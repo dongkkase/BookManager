@@ -1,0 +1,94 @@
+use super::*;
+use panel::Layout;
+
+pub(super) fn comparison(original: u64, lower: u64, upper: u64, estimated: bool, c: Colors) -> Div {
+    let range = if bytes(lower) == bytes(upper) { bytes(lower) } else { format!("{} – {}", bytes(lower), bytes(upper)) };
+    let portion = if original == 0 { 1. } else { lower as f32 / original as f32 };
+    let ratio = percent(original, original.saturating_sub(lower));
+    let badge = if estimated { interface::translated!("최대 {}% 절감", ratio.trim_end_matches('%')) }
+        else { interface::translated!("{}% 절감", ratio.trim_end_matches('%')) };
+    row().gap(px(18.)).w_full().bg(rgb(c.panel))
+        .child(col().flex_none().gap(px(2.)).child(label("원본 용량", 11., 490., c.muted))
+            .child(label(bytes(original), 18., 650., c.ink)))
+        .child(div().flex_1().min_w_0().h(px(11.)).bg(rgb(c.line)).rounded_full()
+            .child(div().h_full().w(relative(portion.clamp(0., 1.))).bg(rgb(c.accent)).rounded_full()))
+        .child(col().gap(px(2.)).min_w_0().child(line(if estimated { "예상 결과 용량" } else { "저장 결과" }, 11., 490., c.muted))
+            .child(line(range, 18., 650., c.accent)))
+        .child(line(badge, 11., 610., c.accent).px(px(7.)).py(px(3.)).rounded(px(5.)).bg(rgb(c.tint)))
+}
+
+impl Desk {
+    pub(super) fn epub_recheck(&self, cx: &Context<Self>) -> Stateful<Div> {
+        let c = self.c;
+        button(control(c).flex_none().child(icon("RefreshCw", 14., c.muted)).child(label("다시 검사", 12., 570., c.ink)),
+            "epub-info-recheck", c, cx, Self::inspect_epub)
+    }
+
+    pub(super) fn epub_summary(&self, l: Layout, item: &Book, data: &Analysis, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let t = &self.work.tools.epub;
+        let e = item.estimate;
+        let version = format!("EPUB {}", data.version);
+        let name = line(item.name.clone(), 14., 650., c.ink).flex_1().id("epub-title");
+        let title = row().flex_none().px(px(l.inset)).gap(px(10.)).h(px(l.header())).border_b_1().border_color(rgb(c.line))
+            .child(explain(name, item.path.display().to_string(), c))
+            .when(!item.checked, |n| n.child(line("실행 대상 아님", 11., 570., c.gold)))
+            .child(self.epub_recheck(cx))
+            .child(line(version, 11., 630., c.accent).rounded(px(5.)).bg(rgb(c.tint)).px(px(7.)).py(px(3.)));
+        let mut info = col().flex_none().w_full().child(title);
+        if data.fixed {
+            info = info.child(label("고정 레이아웃 EPUB입니다. 공통 설정에서는 원본 이미지 크기를 유지합니다. 자료별 설정에서 크기를 줄이면 확대 시 선명도가 낮아질 수 있습니다.", 12., 480., c.gold).whitespace_normal().px(px(l.inset)).py(px(6.)));
+        }
+        if !data.warnings.is_empty() {
+            let warning = row().gap(px(6.)).px(px(l.inset)).py(px(5.)).child(icon("AlertTriangle", 14., c.gold))
+                .child(label(format!("{} ({})", interface::tr("확인 사항"), data.warnings.len()), 12., 580., c.gold))
+                .child(icon(if t.warnings { "ChevronUp" } else { "ChevronDown" }, 14., c.muted));
+            info = info.child(button(warning, "epub-info-warnings", c, cx, |s, _, _| {
+                let t = &mut s.work.tools.epub;
+                t.warnings = !t.warnings;
+            }));
+            if t.warnings {
+                let mut warnings = col().px(px(l.inset)).pb(px(8.)).gap(px(4.));
+                for text in &data.warnings { warnings = warnings.child(label(text.clone(), 12., 480., c.muted).whitespace_normal()); }
+                if !data.missing.is_empty() {
+                    warnings = warnings.child(label(interface::translated!("원본에서 찾을 수 없는 자료 ({}개)", data.missing.len()), 12., 580., c.ink));
+                    for name in data.missing.iter().take(100) { warnings = warnings.child(line(name.clone(), 12., 480., c.muted)); }
+                }
+                info = info.child(warnings);
+            }
+        }
+        let sizes = comparison(item.size(), item.size().saturating_sub(e.maximum), item.size(), true, c)
+            .px(px(l.inset)).h(px(interface::row_height(if l.short { 61. } else { 70. }))).id("epub-estimates");
+        info = info.child(explain(sizes, "설정에 따른 추정치이며 실제 결과와 다를 수 있습니다. 파일 변환과 저장은 최적화 실행을 눌렀을 때만 진행합니다.", c));
+        let savings = row().gap(px(6.)).child(label("예상 절감량", 11., 410., c.muted))
+            .child(label(bytes(e.likely), 11., 610., c.ink)).id("epub-savings");
+        let mut composition = row().px(px(l.inset)).gap(px(5.)).flex_wrap()
+            .min_h(px(interface::row_height(if l.short { 31. } else { 36. }))).border_t_1().border_color(rgb(c.line))
+            .child(explain(savings, interface::translated!("예상 범위 {} ~ {}", bytes(0), bytes(e.maximum)), c)).child(grow());
+        for (offset, kind) in Kind::ALL.into_iter().enumerate() {
+            let size = e.total[kind as usize];
+            if size == 0 { continue; }
+            let index = offset + 4;
+            let selected = t.filters.kind == index;
+            let color = [c.accent, c.gold, c.good, 0x9764c6, c.muted][offset];
+            let name = interface::tr(kind.title());
+            let n = row().gap(px(4.)).rounded(px(5.)).p(px(4.)).when(selected, |n| n.bg(rgb(c.tint)))
+                .child(div().size(px(7.)).rounded_full().bg(rgb(color)))
+                .child(label(format!("{name} {}", bytes(size)), 11., 500., if selected { c.accent } else { c.muted }));
+            let hint = if selected { interface::tr("자료 종류 필터 해제").to_string() }
+                else { interface::translated!("{} 자료만 보기", name) };
+            composition = composition.child(explain(button(n, ("epub-info-group", offset), c, cx, move |s, _, cx| {
+                let t = &mut s.work.tools.epub;
+                t.show_resources = true;
+                t.set_choice(0, if selected { 0 } else { index }, cx);
+                if l.stacked { t.body.scroll_to_bottom(); }
+            }), hint, c));
+        }
+        info = info.child(composition);
+        let pane = layout::surface(c).w_full().flex_none().overflow_hidden();
+        if l.stacked || !data.fixed && data.warnings.is_empty() { return pane.child(info); }
+        let height = if l.tabs { (self.height * 0.31).max(180.) } else { (self.height * 0.28).max(176.) };
+        let content = col().size_full().overflow_hidden().id("epub-summary").overflow_y_scroll().child(info);
+        pane.h(px(height)).child(self.scroll_region(content, &t.summary, 42, cx))
+    }
+}

@@ -70,24 +70,22 @@ fn run(files:Vec<Item>,options:&renamer::Options,link:&Shared,p:&Progress)->(Rep
 }
 
 impl Desk {
-    pub(super) fn metadata_confirm(&mut self,all:bool,w:&mut Window,cx:&mut Context<Self>) {
-        self.flush_metadata(cx);
+    pub(super) fn metadata_save(&mut self,all:bool,w:&mut Window,cx:&mut Context<Self>) {
+        self.finish_metadata_input(w, cx);
         let queue=&self.work.queues[2];
-        if self.pending || self.work_busy() {return;}
+        if self.menu != Menu::None || self.pending || self.work_busy() {return;}
         if self.work.metadata.covers.choosing {self.message("표지를 확인한 뒤 저장하세요.",cx);return;}
-        let paths=targets(queue,all).map(|(_,f)|f.path.clone()).collect::<Vec<_>>();
-        if paths.is_empty() {
+        if !all && let Some(file) = queue.active.and_then(|i| queue.files.get(i))
+            && let Some(reason) = tags::supported(&file.path,file.stamp.size) {
+            self.message(reason,cx);
+            return;
+        }
+        if targets(queue,all).next().is_none() {
             self.message(if all {"먼저 저장할 파일을 체크하세요."} else {"파일 한 개를 선택하세요."},cx);
             return;
         }
-        if !self.work_output_allowed(paths.iter(),cx) {return;}
         self.work.metadata.editing=None;
         self.work.metadata.lookup.cancel();
-        self.pop(Menu::MetaSave(all),w,cx);
-    }
-
-    pub(super) fn metadata_save(&mut self,all:bool,w:&mut Window,cx:&mut Context<Self>) {
-        if self.menu!=Menu::MetaSave(all) || self.pending || self.work_busy() {return;}
         let files=targets(&self.work.queues[2],all).filter_map(|(i,f)|Some(Item{
             index:i,path:f.path.clone(),stamp:f.stamp.clone(),draft:f.meta.clone()?,fields:f.fields.clone(),
         })).collect::<Vec<_>>();

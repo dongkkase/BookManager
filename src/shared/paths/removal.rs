@@ -142,7 +142,7 @@ impl Shared {
         };
         if publish().is_err() {
             batch.action=Action::Report;
-            batch.errors.push("파일 처리는 끝났으나 서재 정리에 실패했습니다. 전체 메뉴의 ‘삭제 기록 정리’로 다시 확인하세요.".into());
+            batch.errors.push("파일 처리는 끝났으나 서재 정리에 실패했습니다. 서재 연결 관리의 ‘삭제 기록 정리’로 다시 확인하세요.".into());
         }
         Ok((batch,gone))
     }

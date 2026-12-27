@@ -64,6 +64,7 @@ use windows::{
 };
 
 use crate::FontRenderingParams;
+use crate::backdrop::Kernel;
 use crate::directx_atlas::DirectXAtlas;
 use crate::directx_devices::{DirectXDevices, try_to_recover_from_device_lost};
 use crate::directx_renderer::shader_resources::{ShaderModule, ShaderStage, shader_bytes};
@@ -112,6 +113,9 @@ struct DirectXResources {
     render_target_view: Option<ID3D11RenderTargetView>,
     depth_stencil_texture: ID3D11Texture2D,
     depth_stencil_view: Option<ID3D11DepthStencilView>,
+
+    backdrop: Option<BackdropPipeline>,
+    targets: Option<BackdropTargets>,
 
     // Cached viewport
     viewport: D3D11_VIEWPORT,
@@ -269,11 +273,10 @@ impl D3D11Renderer {
                 _pad: [0; 2],
             }],
         )?;
+        let target = resources.targets.as_ref().map_or(&resources.render_target_view, |t| &t.layer.output);
         unsafe {
             device_context.ClearRenderTargetView(
-                resources
-                    .render_target_view
-                    .as_ref()
+                target.as_ref()
                     .context("missing render target view")?,
                 clear_color,
             );
@@ -287,7 +290,7 @@ impl D3D11Renderer {
                 0,
             );
             device_context.OMSetRenderTargets(
-                Some(slice::from_ref(&resources.render_target_view)),
+                Some(slice::from_ref(target)),
                 resources.depth_stencil_view.as_ref(),
             );
             device_context.RSSetViewports(Some(slice::from_ref(&resources.viewport)));
@@ -420,6 +423,20 @@ impl D3D11Renderer {
         scene: &Scene,
         background_appearance: WindowBackgroundAppearance,
     ) -> Result<()> {
+        let mut layers = scene.quads.iter().enumerate()
+            .filter_map(|(i, quad)| crate::backdrop::radius(quad).map(|radius| (i, radius))).peekable();
+        let resources = self.resources.as_mut().context("resources missing")?;
+        if layers.peek().is_none() {
+            resources.targets = None;
+        } else if resources.targets.is_none() {
+            let device = &self.devices.as_ref().context("devices missing")?.device;
+            // If a device cannot allocate scratch surfaces, preserve the normal
+            // scrim and modal controls rather than dropping the frame.
+            if let Err(error) = resources.prepare_backdrop(device) {
+                log::warn!("Unable to prepare backdrop: {error}");
+            }
+        }
+        let filter = resources.targets.is_some();
         let depth_scale = quad_depth_scale(scene.quads.len());
         self.pre_draw(
             &match background_appearance {
@@ -443,7 +460,8 @@ impl D3D11Renderer {
                     HSTRING::from(format!("opaque quads ({})", scene.quads.len())),
                 )
             });
-            self.draw_opaque_quads(scene.quads.len())?;
+            let end = if filter { layers.peek().map(|v| v.0) } else { None };
+            self.draw_opaque_quads(0..end.unwrap_or(scene.quads.len()))?;
         }
 
         let mut quad_cursor: u32 = 0;
@@ -466,7 +484,19 @@ impl D3D11Renderer {
                 PrimitiveBatch::Shadows(range) => self.draw_shadows(range.start, range.len()),
                 PrimitiveBatch::Quads(range) => {
                     quad_cursor += range.len() as u32;
-                    self.draw_quads(range.start, range.len())
+                    // Process the opaque prepass within each layer. The modal
+                    // must never occlude content sampled by its own backdrop.
+                    let mut cursor = range.start;
+                    while let (true, Some(&(split, radius))) = (filter, layers.peek()) {
+                        if split >= range.end { break; }
+                        self.draw_quads(cursor, split - cursor)?;
+                        layers.next();
+                        let next = layers.peek().map(|v| v.0);
+                        self.blur_backdrop(radius, next.is_some())?;
+                        self.draw_opaque_quads(split..next.unwrap_or(scene.quads.len()))?;
+                        cursor = split;
+                    }
+                    self.draw_quads(cursor, range.end - cursor)
                 }
                 PrimitiveBatch::Paths(range) => {
                     let tiles_start = path_tile_cursor;
@@ -604,7 +634,41 @@ impl D3D11Renderer {
         Ok(())
     }
 
-    fn draw_opaque_quads(&self, quad_count: usize) -> Result<()> {
+    fn blur_backdrop(&self, radius: f32, nested: bool) -> Result<()> {
+        let context = &self.devices.as_ref().context("devices missing")?.device_context;
+        let resources = self.resources.as_ref().context("resources missing")?;
+        let targets = resources.targets.as_ref().context("backdrop targets missing")?;
+        let pipeline = resources.backdrop.as_ref().context("backdrop pipeline missing")?;
+        let params = pipeline.params.as_ref().context("backdrop kernel missing")?;
+        let depth = resources.depth_stencil_view.as_ref().context("missing depth stencil view")?;
+        let output = if nested { &targets.layer.output } else { &resources.render_target_view };
+        // SAFETY: Bind only distinct, live views. Do not depth-test the filter.
+        // Unbind each input before reusing it as the next render target.
+        unsafe {
+            context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+            context.VSSetShader(&pipeline.vertex, None);
+            context.PSSetShader(&pipeline.fragment, None);
+            context.PSSetSamplers(0, Some(slice::from_ref(&self.globals.sampler)));
+            context.PSSetConstantBuffers(2, Some(slice::from_ref(&pipeline.params)));
+            context.OMSetBlendState(None, None, u32::MAX);
+            for (from, to, horizontal) in [
+                (&targets.layer.input, &targets.intermediate.output, true),
+                (&targets.intermediate.input, output, false),
+            ] {
+                update_buffer(context, params, &[Kernel::new(radius, horizontal)])?;
+                context.OMSetRenderTargets(Some(slice::from_ref(to)), None);
+                context.PSSetShaderResources(0, Some(slice::from_ref(from)));
+                context.Draw(4, 0);
+                context.PSSetShaderResources(0, Some(&[None]));
+            }
+            context.PSSetConstantBuffers(2, Some(&[None]));
+            context.ClearDepthStencilView(depth, D3D11_CLEAR_DEPTH.0, 0.0, 0);
+            context.OMSetRenderTargets(Some(slice::from_ref(output)), depth);
+        }
+        Ok(())
+    }
+
+    fn draw_opaque_quads(&self, range: Range<usize>) -> Result<()> {
         let devices = self.devices.as_ref().context("devices missing")?;
         self.pipelines.opaque_quad_pipeline.draw(
             &devices.device_context,
@@ -613,7 +677,7 @@ impl D3D11Renderer {
                 .batch_params_buffer
                 .as_ref()
                 .context("batch params buffer missing")?,
-            quad_count as u32,
+            range.start as u32..range.end as u32,
         )
     }
 
@@ -948,7 +1012,61 @@ impl D3D11Renderer {
     }
 }
 
+// BookManager uses two texture views only on frames with a modal overlay.
+// A separate source and destination avoid read/write hazards in both passes.
+struct BackdropSurface {
+    output: Option<ID3D11RenderTargetView>,
+    input: Option<ID3D11ShaderResourceView>,
+}
+
+struct BackdropTargets {
+    layer: BackdropSurface,
+    intermediate: BackdropSurface,
+}
+
+struct BackdropPipeline {
+    vertex: ID3D11VertexShader,
+    fragment: ID3D11PixelShader,
+    params: Option<ID3D11Buffer>,
+}
+
 impl DirectXResources {
+    fn prepare_backdrop(&mut self, device: &ID3D11Device) -> Result<()> {
+        use windows::Win32::Graphics::Direct3D11::D3D11_BIND_RENDER_TARGET;
+        if self.backdrop.is_none() {
+            self.backdrop = Some(BackdropPipeline {
+                vertex: create_vertex_shader(device, shader_bytes(ShaderModule::Backdrop, ShaderStage::Vertex)?)?,
+                fragment: create_fragment_shader(device, shader_bytes(ShaderModule::Backdrop, ShaderStage::Fragment)?)?,
+                params: create_constant_buffer::<Kernel>(device)?,
+            });
+        }
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: self.viewport.Width as u32,
+            Height: self.viewport.Height as u32,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: RENDER_TARGET_FORMAT,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+            ..Default::default()
+        };
+        let surface = || -> Result<BackdropSurface> {
+            let (mut texture, mut output, mut input) = (None, None, None);
+            // SAFETY: Both views retain the single-sample texture. Its format,
+            // size and bind flags match the corresponding shader and viewport.
+            unsafe {
+                device.CreateTexture2D(&desc, None, Some(&mut texture))?;
+                let texture = texture.context("missing backdrop texture")?;
+                device.CreateRenderTargetView(&texture, None, Some(&mut output))?;
+                device.CreateShaderResourceView(&texture, None, Some(&mut input))?;
+            }
+            Ok(BackdropSurface { output, input })
+        };
+        self.targets = Some(BackdropTargets { layer: surface()?, intermediate: surface()? });
+        Ok(())
+    }
+
     pub fn new(
         devices: &DirectXRendererDevices,
         width: u32,
@@ -979,6 +1097,8 @@ impl DirectXResources {
         Ok(Self {
             swap_chain,
             render_target: Some(render_target),
+            backdrop: None,
+            targets: None,
             render_target_view,
             depth_stencil_texture,
             depth_stencil_view,
@@ -1000,6 +1120,7 @@ impl DirectXResources {
             depth_stencil_view,
             viewport,
         ) = create_resources(devices, &self.swap_chain, width, height)?;
+        self.targets = None;
         self.render_target = Some(render_target);
         self.render_target_view = render_target_view;
         self.depth_stencil_texture = depth_stencil_texture;
@@ -1343,22 +1464,21 @@ impl OpaqueQuadPipeline {
         })
     }
 
-    /// Draws every quad, last first. The vertex shader drops all but opaque
+    /// Draws the layer range, last first. The vertex shader drops all but opaque
     /// rectangles.
     fn draw(
         &self,
         device_context: &ID3D11DeviceContext,
         quad_pipeline: &PipelineState<Quad>,
         batch_params_buffer: &ID3D11Buffer,
-        quad_count: u32,
+        range: Range<u32>,
     ) -> Result<()> {
-        if quad_count == 0 {
-            return Ok(());
-        }
-        quad_pipeline.ensure_range(0, quad_count)?;
+        if range.is_empty() { return Ok(()); }
+        let quad_count = range.end - range.start;
+        quad_pipeline.ensure_range(range.start, quad_count)?;
         // Drawing front to back lets the depth test skip pixels that a later
         // quad already covers.
-        update_batch_start(device_context, batch_params_buffer, quad_count - 1)?;
+        update_batch_start(device_context, batch_params_buffer, range.end - 1)?;
         set_pipeline_state(
             device_context,
             slice::from_ref(&quad_pipeline.instances.view),
@@ -1774,6 +1894,7 @@ pub(crate) mod shader_resources {
     pub(crate) enum ShaderModule {
         Quad,
         OpaqueQuad,
+        Backdrop,
         Shadow,
         Underline,
         PathTile,
@@ -1838,6 +1959,8 @@ pub(crate) mod shader_resources {
 
     pub(crate) fn shader_bytes(module: ShaderModule, stage: ShaderStage) -> Result<&'static [u8]> {
         let bytes: &'static [u8] = match (module, stage) {
+            (ShaderModule::Backdrop, ShaderStage::Vertex) => compiled_shader!("backdrop_vs"),
+            (ShaderModule::Backdrop, ShaderStage::Fragment) => compiled_shader!("backdrop_ps"),
             (ShaderModule::Quad, ShaderStage::Vertex) => compiled_shader!("quad_vs"),
             (ShaderModule::Quad, ShaderStage::Fragment) => compiled_shader!("quad_ps"),
             (ShaderModule::OpaqueQuad, ShaderStage::Vertex) => compiled_shader!("opaque_quad_vs"),

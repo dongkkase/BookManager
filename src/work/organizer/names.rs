@@ -3,7 +3,10 @@ use std::{path::Path,sync::LazyLock};
 use regex::{Regex,Captures};
 use unicode_normalization::UnicodeNormalization;
 
-pub const ACTIONS:[&str;8]=["권","화","기존 파일명","폴더명 추출","제목 추출","폴더명 + 자동 순번","순번 + 화","순번 + 권"];
+pub const ACTIONS: [&str;8] = [
+    "일괄: 권", "일괄: 화", "일괄: 기존파일명", "일괄: 폴더명 추출",
+    "일괄: 제목추출", "일괄: 폴더명 + 자동순번", "일괄: 폴더명 + 자동순번 + 화", "일괄: 폴더명 + 자동순번 + 권",
+];
 
 static NUMBER:LazyLock<Regex>=LazyLock::new(||Regex::new(r"[0-9]+(?:\.[0-9]+)?").unwrap());
 static TOKEN:LazyLock<Regex>=LazyLock::new(||Regex::new(

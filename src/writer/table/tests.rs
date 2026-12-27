@@ -67,8 +67,20 @@ fn styles_widths_header_and_bad_rectangles()->Result<()> {
     let table=create(3,3,true)?;
     let (n,_,_)=grid(&table)?.change(Rect::one(0,0),Action::Width(1,170))?;
     let range=Rect{top:1,left:0,bottom:2,right:1};
-    let (n,_,_)=grid(&n)?.change(range,Action::Style{background:Some("#ab0012".into()),align:"bottom",padding:14})?;
-    let (n,_,_)=grid(&n)?.change(range,Action::Header)?;
+    let mut doc = Node::doc(vec![n]);
+    let flow = Flow::new(&doc);
+    let selection = Selection { path: vec![0], area: range, grid: grid(&doc.content[0])? };
+    let positions = selection.text_range(&flow)?;
+    assert_eq!(flow.table(&doc, &positions)?.area, range);
+    let selected = selection.cell_starts(&flow);
+    assert_eq!(selected.len(), 4);
+    assert!(!selected.contains(&flow.rows[5].start));
+    assert!(selected.contains(&flow.rows[7].start));
+    for (key, value) in [("backgroundColor", json!("#ab0012")), ("verticalAlign", json!("bottom")), ("cellPadding", json!(14))] {
+        assert!(flow.style_cells(&mut doc, &positions, key, value)?);
+    }
+    assert!(doc.content[0].content[1].content[2].attrs["backgroundColor"].is_null());
+    let (n,_,_)=grid(&doc.content[0])?.change(range,Action::Header)?;
     let g=grid(&n)?;
     assert_eq!(g.widths,vec![0,170,0]);
     let cell=g.locate(2,1).unwrap();
@@ -80,5 +92,33 @@ fn styles_widths_header_and_bad_rectangles()->Result<()> {
     let mut bad=n;
     Node::edit(&mut bad,&[1,0])?.attrs["rowspan"]=json!(9);
     assert!(Grid::read(&bad).is_err());
+    Ok(())
+}
+
+#[test]
+fn inspector_styles_only_the_requested_attribute_and_includes_spanned_cells() -> Result<()> {
+    let table = create(3, 3, true)?;
+    let (mut table, _, _) = grid(&table)?.change(Rect { top: 0, left: 0, bottom: 1, right: 0 }, Action::Merge)?;
+    let cell = Node::edit(&mut table, &[1, 0])?;
+    cell.attrs["backgroundColor"] = json!("#112266");
+    cell.attrs["verticalAlign"] = json!("bottom");
+    let mut root = Node::doc(vec![table]);
+    let flow = Flow::new(&root);
+    let range = flow.rows[0].start..flow.rows[3].end;
+    assert!(flow.style_cells(&mut root, &range, "cellPadding", json!(17))?);
+    let grid = grid(&root.content[0])?;
+    for cell in &grid.cells {
+        assert_eq!(cell.node.attrs["cellPadding"] == 17, cell.row <= 1 && cell.col <= 1);
+    }
+    let cell = grid.locate(1, 1).unwrap();
+    assert_eq!(cell.node.attrs["backgroundColor"], "#112266");
+    assert_eq!(cell.node.attrs["verticalAlign"], "bottom");
+    assert_eq!(grid.locate(1, 0).unwrap().h, 2);
+    let flow = Flow::new(&root);
+    assert!(!flow.style_cells(&mut root, &range, "cellPadding", json!(17))?);
+    assert!(flow.style_cells(&mut root, &range, "cellPadding", json!(33)).is_err());
+    assert!(flow.style_cells(&mut root, &range, "rowspan", json!(2)).is_err());
+    assert!(flow.style_cells(&mut root, &range, "backgroundColor", Value::Null)?);
+    assert!(root.at(&[0, 1, 0]).unwrap().attrs["backgroundColor"].is_null());
     Ok(())
 }

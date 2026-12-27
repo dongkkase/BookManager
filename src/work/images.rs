@@ -5,22 +5,26 @@ use crate::{import::Identity,publication::{artwork::{self,Candidate},metadata::M
 use anyhow::{Result,Context as _,ensure};
 use image::GenericImageView;
 
+mod artwork_frame;
+pub(crate) mod menu;
+pub(super) use self::artwork_frame::Artwork;
 pub(super) mod web;
-const PAGE:usize=12;
+pub(super) const PAGE: usize = 40;
 
-fn internal(name:&str)->bool {
-    supported(name) || name.to_ascii_lowercase().ends_with(".svg")
-        && !name.split(['\\','/']).any(|part|part.starts_with('.') || part=="__MACOSX")
+// Both editors use the same supported images and EPUB cover precedence.
+// Rendering the first page belongs to the reader and library thumbnails.
+#[derive(Clone)]
+pub(super) struct EpubImage {
+    pub index: usize,
+    pub name: String,
+    pub current: bool,
 }
 
-fn raster(name:&str,data:Vec<u8>)->Result<Vec<u8>> {
-    if !name.to_ascii_lowercase().ends_with(".svg") {return Ok(data);}
-    let original=leaf::epub::svg_size(&data).context("SVG 이미지를 확인하세요.")?;
-    let ratio=(2048./original.w.max(original.h)).min(1.);
-    let (w,h)=((original.w*ratio).round().max(1.) as u32,(original.h*ratio).round().max(1.) as u32);
-    let bytes=leaf::epub::svg_pixels(&data,w,h,false).context("SVG 이미지를 그릴 수 없습니다.")?;
-    let image=image::RgbaImage::from_raw(w,h,bytes).context("SVG 이미지 크기를 확인하세요.")?;
-    artwork::encode(image.into(),image::ImageFormat::Png,92)
+impl EpubImage {
+    pub fn caption(&self) -> String {
+        let file = self.name.rsplit('/').next().unwrap_or_default();
+        if self.current { format!("{file} ({})", interface::tr("현재 표지")) } else { file.to_owned() }
+    }
 }
 
 #[derive(Clone,PartialEq)]
@@ -39,22 +43,17 @@ impl Book {
         let mut data=None;
         match Media::of(path) {
             Media::Audio=>{data=artwork::embedded_audio(path).ok();}
-            Media::Book|Media::Comic=>{
-                let mut archive=container::Archive::open(path,&Progress::default())?;
-                let declared=if Media::of(path)==Media::Book {declared(path)} else {None};
-                let picked=archive.entries.iter().enumerate().filter(|(_,e)|internal(&e.name) && !e.directory)
-                    .min_by(|(_,a),(_,b)|{
-                        if Media::of(path)==Media::Comic {
-                            return leaf::comic::order(&leaf::comic::order_key(&a.name),&leaf::comic::order_key(&b.name));
-                        }
-                        let priority=|s:&str|if declared.as_deref()==Some(s) {0}
-                            else if s.to_lowercase().contains("cover") {1} else {2};
-                        priority(&a.name).cmp(&priority(&b.name)).then_with(||leaf::comic::natural(&a.name,&b.name))
-                    });
-                if let Some((index,entry))=picked {
-                    let name=entry.name.clone();
-                    data=Some(raster(&name,archive.read(index,artwork::LIMIT)?)?);
-                }
+            Media::Book => {
+                let images = self.epub_images(&Progress::default())?;
+                return images.iter().find(|image| image.current)
+                    .map(|image| self.image(image.index, &image.name)).transpose();
+            }
+            Media::Comic => {
+                let mut archive = container::Archive::open(path, &Progress::default())?;
+                let picked = archive.entries.iter().enumerate()
+                    .filter(|(_, entry)| supported(&entry.name) && !entry.directory)
+                    .min_by(|(_, a), (_, b)| leaf::comic::order(&leaf::comic::order_key(&a.name), &leaf::comic::order_key(&b.name)));
+                if let Some((index, _)) = picked { data = Some(archive.read(index, artwork::LIMIT)?); }
             }
             _=>()
         }
@@ -62,35 +61,73 @@ impl Book {
         data.as_deref().map(Candidate::new).transpose()
     }
 
+    pub fn epub_images(&self, job: &Progress) -> Result<Vec<EpubImage>> {
+        self.check()?;
+        let archive = container::Archive::open(&self.path, job)?;
+        let images = self.epub_entries(&archive);
+        self.check()?;
+        Ok(images)
+    }
+
+    fn epub_entries(&self, archive: &container::Archive) -> Vec<EpubImage> {
+        let mut images = archive.entries.iter().enumerate()
+            .filter(|(_, entry)| !entry.directory && supported(&entry.name))
+            .map(|(index, entry)| EpubImage { index, name: entry.name.clone(), current: false })
+            .collect::<Vec<_>>();
+        images.sort_by(|a,b| leaf::comic::natural(&a.name,&b.name));
+        let declared = declared(&self.path);
+        let cover = images.iter().position(|item| declared.as_ref() == Some(&item.name))
+            .or_else(|| images.iter().position(|item| {
+                let name = item.name.rsplit('/').next().unwrap_or_default();
+                name.split(['-', '_']).any(|part| part.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("cover")))
+            })).unwrap_or(0);
+        if let Some(item) = images.get_mut(cover) { item.current = true; }
+        images
+    }
+
     pub fn image(&self,index:usize,expected:&str)->Result<Candidate> {
+        self.load_image(index, expected, false)
+    }
+
+    pub fn epub_image(&self, entry: &EpubImage) -> Result<Candidate> {
+        self.load_image(entry.index, &entry.name, true)
+    }
+
+    fn load_image(&self, index:usize, expected:&str, internal:bool)->Result<Candidate> {
         self.check()?;
         let mut archive=container::Archive::open(&self.path,&Progress::default())?;
         ensure!(archive.entries.get(index).is_some_and(|e|e.name==expected && !e.directory),"내부 이미지 순서가 바뀌었습니다.");
-        let bytes=raster(expected,archive.read(index,artwork::LIMIT)?)?;
+        ensure!(supported(expected), "지원하지 않는 이미지 형식입니다.");
+        let bytes = archive.read(index, artwork::LIMIT)?;
         self.check()?;
-        Candidate::new(&bytes)
+        if internal { Candidate::from_entry(&bytes, expected) } else { Candidate::new(&bytes) }
     }
 
     pub fn slice(&self,at:usize,job:&Progress)->Result<Gallery> {
         self.check()?;
         let mut archive=container::Archive::open(&self.path,job)?;
-        let list=archive.entries.iter().enumerate()
-            .filter(|(_,entry)|!entry.directory && internal(&entry.name))
-            .map(|(index,e)|(index,e.name.clone())).collect::<Vec<_>>();
-        let mut list=list.into_iter().map(|item|(leaf::comic::order_key(&item.1),item)).collect::<Vec<_>>();
-        list.sort_by(|a,b|leaf::comic::order(&a.0,&b.0));
-        let total=list.len();
-        let start=at.min((total.saturating_sub(1))/PAGE)*PAGE;
-        let cover=if Media::of(&self.path)==Media::Book {declared(&self.path)}
-            else {list.first().map(|(_,(_,name))|name.clone())};
-        let mut items=Vec::new();
-        for (_,(index,name)) in list.into_iter().skip(start).take(PAGE) {
+        let images = if Media::of(&self.path) == Media::Book {
+            self.epub_entries(&archive)
+        } else {
+            let mut pages = archive.entries.iter().enumerate()
+                .filter(|(_, entry)| !entry.directory && supported(&entry.name))
+                .map(|(index, entry)| (leaf::comic::order_key(&entry.name), index))
+                .collect::<Vec<_>>();
+            pages.sort_by(|a, b| leaf::comic::order(&a.0, &b.0));
+            pages.into_iter().enumerate().map(|(page, (_, index))| EpubImage {
+                index, name: archive.entries[index].name.clone(), current: page == 0,
+            }).collect()
+        };
+        let total = images.len();
+        let start = at.min(total.saturating_sub(1) / PAGE) * PAGE;
+        let mut items = Vec::new();
+        for EpubImage { index, name, current } in images.into_iter().skip(start).take(PAGE) {
             ensure!(!job.stopped(),"내부 이미지 불러오기를 중단했습니다.");
-            let preview=archive.read(index,artwork::LIMIT).and_then(|data|raster(&name,data)).and_then(|data|bitmap::decode(&data)).ok().map(|img|{
+            let preview=archive.read(index,16 << 20).and_then(|data|bitmap::decode(&data)).ok().map(|img|{
                 let (x,y)=img.dimensions();
-                (art::texture(img.thumbnail(x.min(204),y.min(280)).into_rgba8()),x,y)
+                (Artwork::new(art::texture(img.thumbnail(x.min(204), y.min(280)).into_rgba8())), x, y)
             });
-            items.push(Entry{index,current:cover.as_ref()==Some(&name),name,preview});
+            items.push(Entry { index, current, name, preview });
         }
         self.check()?;
         Ok(Gallery{items,page:start/PAGE,total})
@@ -117,13 +154,13 @@ pub(super) struct Entry {
     pub index:usize,
     pub current:bool,
     pub name:String,
-    pub preview:Option<(Picture,u32,u32)>,
+    pub preview:Option<(Artwork,u32,u32)>,
 }
 
 impl Gallery {
     pub fn release(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
         for entry in self.items.drain(..) {
-            if let Some((img,_,_))=entry.preview {cx.drop_image(img,Some(w));}
+            if let Some((image, _, _)) = entry.preview { image.release(w, cx); }
         }
         self.total=0;
         self.page=0;
@@ -181,47 +218,73 @@ impl Desk {
     }
 }
 
-type Select=fn(&mut Desk,usize,&mut Window,&mut Context<Desk>);
 
-impl Desk {
-    pub(super) fn image_grid(&self,grid:&Gallery,cursor:usize,loading:bool,page_to:Select,accept:Select,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let mut body=col().w_full().gap(px(9.)).p(px(9.));
-        let cell=((self.height-286.)/3.).clamp(94.,154.);
-        let mut title=row().gap(px(6.)).child(label(crate::interface::translated!("내부 이미지 {}개",number(grid.total)),13.,650.,c.ink)).child(grow());
-        for i in 0..2usize {
-            if i==1 {title=title.child(label(format!("{} / {}",grid.page+1,grid.pages()),12.5,590.,c.muted));}
-            let button_node=square(if i==0 {"ChevronLeft"} else {"ChevronRight"},c);
-            if i==0 && grid.page>0 || i==1 && grid.page+1<grid.pages() {
-                let page=if i==0 {grid.page-1} else {grid.page+1};
-                title=title.child(button(button_node,("meta-art-page",i),c,cx,move|s,w,cx|page_to(s,page,w,cx)));
-            } else {title=title.child(button_node.opacity(0.38));}
-        }
-        body=body.child(title);
-        if loading || grid.items.is_empty() {
-            return body.child(center().h(px(180.)).child(label(if loading {"이미지를 확인하고 있습니다…"} else {"선택할 수 있는 이미지가 없습니다."},13.,570.,c.muted)));
-        }
-        for (r,items) in grid.items.chunks(4).enumerate() {
-            let mut cells=row().w_full().gap(px(8.)).h(px(cell)).flex_none();
-            for (col,e) in items.iter().enumerate() {
-                let i=r*4+col;
-                let active=i==cursor;
-                let node=div().flex().flex_col().items_center().gap(px(4.)).rounded(px(8.)).h(px(cell)).min_w_0().flex_1()
-                    .border_1().border_color(rgb(if active {c.accent} else {c.line})).p(px(7.)).bg(rgb(if active {c.tint} else {c.card}));
-                if let Some((preview,x,y))=&e.preview {
-                    let node=node.child(img(preview.clone()).h(px(cell-56.)).w_full().object_fit(ObjectFit::Contain))
-                        .child(line(e.name.clone(),12.,600.,c.ink).w_full().text_center())
-                        .child(line(format!("{}{x} × {y}",if e.current {"현재 표지   ·   "} else {""}),11.,560.,if e.current {c.accent} else {c.muted}));
-                    cells=cells.child(button(node,("meta-picture",i),c,cx,move |s,w,cx|accept(s,i,w,cx)));
-                } else {
-                    cells=cells.child(node.justify_center().child(icon("FileImage",22.,c.muted))
-                        .child(line("이미지를 읽지 못했습니다.",11.,560.,c.muted)));
-                }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Cursor, Write};
+
+    fn book(root: &Path, stem: &str, entries: &[&str]) -> Result<Book> {
+        let path = root.join(stem);
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path)?);
+        let mut add = |name: &str, data: &[u8]| -> Result<()> {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())?;
+            zip.write_all(data)?;
+            Ok(())
+        };
+        add("META-INF/container.xml", br#"<container><rootfile full-path="book.opf"/></container>"#)?;
+        add("book.opf", br#"<package><manifest><item href="chosen.png" properties="cover-image" id="front" media-type="image/png"/></manifest></package>"#)?;
+        add("art/sea.svg", b"<svg/>")?;
+        let mut png = Cursor::new(Vec::new());
+        image::DynamicImage::new_rgba8(3, 7).write_to(&mut png, image::ImageFormat::Png)?;
+        for name in entries { add(name, png.get_ref())?; }
+        zip.finish()?;
+        let version = crate::import::identity(&path)?.unwrap();
+        Ok(Book { path, version })
+    }
+
+    #[::core::prelude::v1::test]
+    fn gallery_and_current_epub_preview_agree_on_usable_cover_and_order() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let job = Progress::default();
+        let svg = book(temp.path(), "vector.epub", &[])?;
+        assert!(svg.embedded()?.is_none());
+        assert!(svg.slice(0, &job)?.items.is_empty());
+        for (name, expected, entries) in [
+            ("declared.epub", "chosen.png", &["01.png", "cover.png", "chosen.png"][..]),
+            ("inferred.epub", "cover.png", &["art/10.png", "cover.png", "art/2.png"][..]),
+            ("first.epub", "2.png", &["__MACOSX/cover.png", "10.png", "2.png"][..]),
+        ] {
+            let source = book(temp.path(), name, entries)?;
+            let images = source.epub_images(&job)?;
+            let page = source.slice(0, &job)?;
+            assert_eq!(images.len(), page.total);
+            assert_eq!(page.items.iter().filter(|item| item.current).count(), 1);
+            assert_eq!(page.items.iter().find(|item| item.current).unwrap().name, expected);
+            for (item, image) in page.items.iter().zip(images) {
+                assert_eq!((&item.name, item.current, item.index), (&image.name, image.current, image.index));
+                assert!(item.preview.is_some());
             }
-            for _ in items.len()..4 {cells=cells.child(div().flex_1());}
-            body=body.child(cells);
+            assert_eq!(source.embedded()?.unwrap().dimensions(), (3, 7));
         }
-        body.child(row().gap(px(7.)).child(line("방향키로 이동하고 Enter로 선택하세요.",12.,530.,c.muted)).child(grow())
-            .child(button(chip("Check","표지 선택",c),"meta-art-accept",c,cx,move |s,w,cx|accept(s,cursor,w,cx))))
+        Ok(())
+    }
+
+    #[::core::prelude::v1::test]
+    fn comic_gallery_limits_decoding_and_refuses_a_stale_pick() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let job = Progress::default();
+        let names: Vec<_> = (1..=PAGE + 1).rev().map(|i| format!("{i}.png")).collect();
+        let book = book(temp.path(), "comic.cbz", &names.iter().map(String::as_str).collect::<Vec<_>>())?;
+        let first = book.slice(0, &job)?;
+        assert_eq!(first.items.len(), PAGE);
+        assert_eq!(first.items[0].name, "1.png");
+        let last = book.slice(usize::MAX, &job)?;
+        assert_eq!(last.items.len(), 1);
+        assert_eq!(last.items[0].name, format!("{}.png", PAGE + 1));
+        assert!(book.image(last.items[0].index, "1.png").is_err());
+        std::fs::write(&book.path, "replaced")?;
+        assert!(book.image(first.items[0].index, "1.png").is_err());
+        Ok(())
     }
 }

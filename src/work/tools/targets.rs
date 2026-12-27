@@ -2,6 +2,17 @@
 //! the library index, leaving all filesystem checks to the tool's worker.
 use super::*;
 
+fn menu_icon(tool: Tool) -> &'static str {
+    match tool {
+        Tool::Names => "ContextFileSignature",
+        Tool::Cover => "ContextImage",
+        Tool::RemoveTags | Tool::Epub => "ContextSliders",
+        Tool::AddTags => "SidebarPlus",
+        Tool::Cleaner => "ContextFileLines",
+        _ => tool.icon(),
+    }
+}
+
 #[derive(Clone,Debug)]
 struct Input {
     path:PathBuf,
@@ -69,9 +80,9 @@ fn collect(tool:Tool,clicked:&Input,selected:impl IntoIterator<Item=Input>)->Del
 }
 
 impl Desk {
-    fn send_to_tool(&mut self,tool:Tool,target:Entry,w:&mut Window,cx:&mut Context<Self>) {
+    fn send_to_tool(&mut self,tool:Tool,target:Entry,single:bool,w:&mut Window,cx:&mut Context<Self>) {
         let Some(clicked)=Input::of(&self.lib,target) else {return;};
-        let entries=if self.browser.route==Route::Dashboard {vec![target]}
+        let entries=if single || self.browser.route==Route::Dashboard {vec![target]}
             else {crate::catalog::Picker::selected(target,&self.browser,&self.lib)};
         let Delivery{paths,skipped}=collect(tool,&clicked,entries.into_iter().filter_map(|e|Input::of(&self.lib,e)));
         if paths.is_empty() {
@@ -89,21 +100,24 @@ impl Desk {
         }
     }
 
-    pub(in crate::work) fn folder_tools(&self,mut body:Div,target:Entry,cx:&Context<Self>)->Div {
+    pub(crate) fn folder_tools(&self,mut body:Div,target:Entry,single:bool,cx:&Context<Self>)->Div {
         let Some(input)=Input::of(&self.lib,target) else {return body;};
         let c=self.c;
-        let tools=[Tool::Cover,Tool::Names,Tool::RemoveTags,Tool::AddTags,Tool::Epub,Tool::Cleaner,Tool::Writer];
+        let tools=[Tool::Cover,Tool::Names,Tool::RemoveTags,Tool::AddTags,Tool::Epub,Tool::Cleaner];
         for (i,tool) in tools.into_iter().enumerate() {
             let enabled=input.allows(tool);
             if (tool==Tool::Cleaner && self.browser.route.reading_list()) ||
                 (!enabled && (input.folder || matches!(tool,Tool::Cover|Tool::Writer))) {continue;}
-            let base=row().h(px(34.)).flex_none().w_full().rounded(px(7.)).px(px(9.)).gap(px(8.))
-                .child(icon(tool.icon(),15.,c.muted)).child(line(tool.title(),12.5,580.,if enabled {c.ink}else{c.muted}));
+            let mut colors = c;
+            if !enabled { colors.ink = c.disabled; colors.muted = c.disabled; }
+            let base = crate::popup::context_item(menu_icon(tool), tool.title(), "", false, colors);
             if enabled {
-                body=body.child(button(base,("folder-tool",i),c,cx,move |s,w,cx|s.send_to_tool(tool,target,w,cx)));
+                body=body.child(click(base,("folder-tool",i),cx,move |s,w,cx| {
+                    s.menu = Menu::None;
+                    s.send_to_tool(tool,target,single,w,cx);
+                }).hover(move |n| n.bg(rgb(c.tint))));
             } else {
-                let ext=match tool {Tool::Epub=>"EPUB",Tool::Cleaner=>"TXT",_=>"CBZ"};
-                body=body.child(base.opacity(0.64).child(grow()).child(label(ext,11.,550.,c.muted)));
+                body=body.child(base);
             }
         }
         body
@@ -111,20 +125,27 @@ impl Desk {
 
     pub(crate) fn root_tool_options(&self,id:usize,cx:&Context<Self>)->Div {
         let c=self.c;
-        let mut body=col().w_full().gap(px(2.)).flex_none()
-            .child(line(self.lib.folders[id].name.clone(),13.,650.,c.ink).mx(px(9.)).my(px(5.)));
+        let mut body=col().w_full().flex_none();
         for (i,tool) in [Tool::Names,Tool::RemoveTags,Tool::AddTags].into_iter().enumerate() {
-            body=body.child(crate::popup::item(i,tool.icon(),tool.title(),false,c,cx,move|s,w,cx|{
-                s.open_tool(tool,vec![s.lib.folders[id].path.clone()],w,cx);
-            }));
+            let node = crate::popup::context_item(menu_icon(tool), tool.title(), "", false, c);
+            body = body.child(click(node, ("option", i), cx, move |s, w, cx| {
+                s.menu = Menu::None;
+                s.open_tool(tool, vec![s.lib.folders[id].path.clone()], w, cx);
+            }).hover(move |n| n.bg(rgb(c.tint))));
         }
         body
     }
 
-    pub(crate) fn detail_cover_action(&self,body:Div,id:usize,cx:&Context<Self>)->Div {
-        let Some(book)=Input::of(&self.lib,Entry::Book(id)).filter(|v|v.allows(Tool::Cover)) else {return body;};
-        body.child(crate::popup::item(5,"Image","표지 추가 및 교체",false,self.c,cx,move|s,w,cx|
-            s.open_tool(Tool::Cover,vec![book.path.clone()],w,cx)))
+    pub(crate) fn can_edit_cover(&self, id: usize) -> bool {
+        self.lib.local && Input::of(&self.lib, Entry::Book(id)).is_some_and(|v| v.allows(Tool::Cover))
+    }
+
+    pub(crate) fn edit_selected_covers(&mut self, entry: Entry, w: &mut Window, cx: &mut Context<Self>) {
+        self.send_to_tool(Tool::Cover, entry, false, w, cx);
+    }
+
+    pub(crate) fn edit_single_cover(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.send_to_tool(Tool::Cover, Entry::Book(id), true, w, cx);
     }
 }
 
@@ -181,7 +202,7 @@ mod tests {
         assert_eq!(selected(Entry::Book(0)),[Entry::Book(0)]);
         assert_eq!(selected(Entry::Book(1)),b.entries[..2]);
         assert_eq!(selected(Entry::Folder(1)),b.entries[..2]);
-        let isolated=crate::catalog::Picker::from_entries(vec![Entry::Folder(1)],&lib);
+        let isolated=crate::catalog::Picker::from_entries(vec![Entry::Folder(1)]);
         assert_eq!(isolated.entries,[Entry::Folder(1)]);
     }
 }

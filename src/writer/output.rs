@@ -40,7 +40,7 @@ fn plain(node:&Node)->String {
     text
 }
 
-fn body_title(ch:&Chapter)->Option<&Node> {
+pub(crate) fn body_title(ch:&Chapter)->Option<&Node> {
     let first=ch.content.content.iter().find(|n|n.kind!="paragraph" ||
         n.content.iter().any(|v|!(v.kind=="hardBreak" || v.kind=="text" && v.text.trim().is_empty())))?;
     let compact=|s:&str|s.split_whitespace().collect::<Vec<_>>().join(" ").nfc().collect::<String>();

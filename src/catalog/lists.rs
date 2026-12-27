@@ -7,7 +7,7 @@ use unicode_normalization::UnicodeNormalization;
 #[derive(Default)]
 pub struct Picker {
     pub entries: Vec<Entry>,
-    pub matches: Vec<usize>,
+    pub selected: Option<usize>,
 }
 
 impl Picker {
@@ -29,17 +29,21 @@ impl Picker {
         entries
     }
 
-    fn new(target: Entry, b: &Browser, lib: &Library) -> Self {
-        Self::from_entries(Self::selected(target, b, lib), lib)
+    pub(crate) fn from_entries(entries: Vec<Entry>) -> Self {
+        Self { entries, selected: None }
     }
 
-    pub(crate) fn from_entries(entries: Vec<Entry>, lib: &Library) -> Self {
-        let selected = entries.iter().copied().collect::<HashSet<_>>();
-        let matches = lib.collections.iter().map(|list| {
-            list.files.iter().filter(|&&id| selected.contains(&Entry::Book(id))).count()
-                + list.folders.iter().filter(|&&id| selected.contains(&Entry::Folder(id))).count()
-        }).collect();
-        Self { entries, matches }
+    fn additions(&self, list: &crate::library::Collection) -> Vec<Entry> {
+        let mut remaining: HashSet<_> = self.entries.iter().copied().collect();
+        for &id in &list.files { remaining.remove(&Entry::Book(id)); }
+        for &id in &list.folders { remaining.remove(&Entry::Folder(id)); }
+        self.entries.iter().copied().filter(|e| remaining.remove(e)).collect()
+    }
+}
+
+impl Menu {
+    pub(crate) fn collection_dialog(self) -> bool {
+        matches!(self, Self::PickCollection | Self::NewCollection | Self::RenameCollection(_) | Self::RemoveCollection(_))
     }
 }
 
@@ -107,8 +111,26 @@ impl Desk {
 
     pub(crate) fn pick_collection(&mut self, target: Entry, w: &mut Window, cx: &mut Context<Self>) {
         if !self.lib.local || self.pending || self.saving_catalog { return; }
-        self.picker = Picker::new(target, &self.browser, &self.lib);
+        self.pick_entries(Picker::selected(target, &self.browser, &self.lib), w, cx);
+    }
+
+    pub(crate) fn pick_entries(&mut self, entries: Vec<Entry>, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.lib.local || self.pending || self.saving_catalog || entries.is_empty() { return; }
+        self.picker = Picker::from_entries(entries);
+        self.form_error = None;
+        self.editor.update(cx, |t, cx| t.reset(w, cx));
         self.pop(Menu::PickCollection, w, cx);
+    }
+
+    pub(crate) fn prompt_collection_delete(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.menu.collection_dialog() {
+            self.picker = Picker { selected: Some(i), ..Picker::default() };
+            self.editor.update(cx, |t, cx| t.reset(w, cx));
+        }
+        self.form_error = None;
+        self.menu = Menu::RemoveCollection(i);
+        self.focus.focus(w, cx);
+        cx.notify();
     }
 
     pub(crate) fn new_collection(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -119,15 +141,17 @@ impl Desk {
     pub(crate) fn edit_collection(&mut self, index: Option<usize>, w: &mut Window, cx: &mut Context<Self>) {
         if !self.lib.local || self.pending || self.saving_catalog { return; }
         self.form_error = None;
-        self.pop(index.map_or(Menu::NewCollection, Menu::RenameCollection), w, cx);
+        if !self.menu.collection_dialog() { self.picker = Picker { selected: index, ..Picker::default() }; }
+        self.menu = index.map_or(Menu::NewCollection, Menu::RenameCollection);
         let name = index.map_or("", |i| self.lib.collections[i].name.as_str());
         self.editor.update(cx, |field, cx| field.set(name, w, cx));
         self.editor.focus_handle(cx).focus(w, cx);
+        cx.notify();
     }
 
     pub(crate) fn save_collection_name(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let editing = match self.menu {
-            Menu::NewCollection => None,
+            Menu::NewCollection | Menu::PickCollection => None,
             Menu::RenameCollection(i) => Some(i),
             _ => return,
         };
@@ -143,17 +167,8 @@ impl Desk {
             |i| self.lib.collections[i].key.clone());
         let mut change = ListChange::new(key);
         change.name = Some(name);
-        let message = if editing.is_some() {
-            "컬렉션 이름을 변경했습니다.".to_owned()
-        } else {
-            change.entries = std::mem::take(&mut self.picker.entries);
-            if change.entries.is_empty() {
-                "새 컬렉션을 만들었습니다.".to_owned()
-            } else {
-                crate::interface::translated!("새 컬렉션에 항목 {}개를 추가했습니다.", number(change.entries.len()))
-            }
-        };
-        self.save_list(change, message, w, cx);
+        let message = if editing.is_some() { "컬렉션 이름을 변경했습니다." } else { "새 컬렉션을 만들었습니다." };
+        self.save_list(change, message.to_owned(), w, cx);
     }
 
     pub(crate) fn clear_collection(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -186,31 +201,25 @@ impl Desk {
         self.save_list(change,message,w,cx);
     }
 
-    pub(crate) fn toggle_members(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn add_members(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(i) = self.picker.selected else { return; };
+        let Some(list) = self.lib.collections.get(i) else { return; };
         if self.picker.entries.is_empty() { return; }
-        let mut change = ListChange::new(self.lib.collections[i].key.clone());
-        let total = self.picker.entries.len();
-        let matched = self.picker.matches[i];
-        change.include = matched < total;
-        change.entries = std::mem::take(&mut self.picker.entries);
-        if change.include && matched > 0 {
-            let list = &self.lib.collections[i];
-            let current: HashSet<_> = list.files.iter().copied().map(Entry::Book)
-                .chain(list.folders.iter().copied().map(Entry::Folder)).collect();
-            change.entries.retain(|entry| !current.contains(entry));
+        let mut change = ListChange::new(list.key.clone());
+        change.entries = self.picker.additions(list);
+        if change.entries.is_empty() {
+            self.form_error = Some(crate::interface::tr("이미 등록된 항목입니다.").to_owned());
+            cx.notify();
+            return;
         }
-        let message = if change.include {
-            crate::interface::translated!("컬렉션에 항목 {}개를 추가했습니다.", number(total - matched))
-        } else {
-            crate::interface::translated!("컬렉션에서 항목 {}개를 제외했습니다.", number(total))
-        };
+        let message = crate::interface::translated!("파일·폴더 {}개를 추가했습니다.", number(change.entries.len()));
         self.save_list(change, message, w, cx);
     }
 
     fn save_list(&mut self, change: ListChange, message: String, w: &mut Window, cx: &mut Context<Self>) {
         if !self.lib.local || self.pending || self.saving_catalog { return; }
-        self.menu = Menu::None;
-        self.focus.focus(w, cx);
+        let editing = self.menu.collection_dialog() && (change.name.is_some() || change.clear);
+        let dialog = self.menu;
         let paths = match change.paths(&self.lib) {
             Ok(paths) => paths,
             Err(e) => {
@@ -219,6 +228,8 @@ impl Desk {
                 return;
             }
         };
+        if !editing { self.menu = Menu::None; }
+        self.focus.focus(w, cx);
         self.saving_catalog = true;
         let revision = self.lib.catalog_revision;
         let shared = self.lib.shared.clone();
@@ -243,10 +254,17 @@ impl Desk {
                     Err(e) => s.message(crate::interface::translated!("서재 변경 저장 실패 · {}", crate::interface::tr(&e.to_string())), cx),
                     Ok(change) => {
                         let wishes = change.key == "wishlist";
+                        let edited_key = change.key.clone();
                         if let Some(i) = change.install(&mut s.lib) { forget(&mut s.browser, i); }
                         if (wishes && (s.browser.route == Route::Want || s.browser.filter == Filter::Wish))
                             || (!wishes && matches!(s.browser.route, Route::Collections | Route::Collection(_))) {
                             s.refresh(w, cx);
+                        }
+                        if editing && (s.menu == dialog || s.menu == Menu::None) {
+                            s.picker.selected = s.lib.collections.iter().position(|list| list.key == edited_key);
+                            s.form_error = None;
+                            s.editor.update(cx, |t, cx| t.reset(w, cx));
+                            s.menu = if s.picker.entries.is_empty() { Menu::NewCollection } else { Menu::PickCollection };
                         }
                         s.message(message, cx);
                     }
@@ -262,6 +280,15 @@ impl Desk {
 mod tests {
     use super::*;
     use crate::library::Collection;
+
+    #[test]
+    fn readding_members_skips_duplicates_without_removing_anything() {
+        let list = Collection { files: vec![4], folders: vec![9], ..Default::default() };
+        let mut picker = Picker { entries: vec![Entry::Folder(9), Entry::Book(4)], selected: Some(0) };
+        assert!(picker.additions(&list).is_empty());
+        picker.entries.extend([Entry::Book(9), Entry::Book(9), Entry::Folder(4)]);
+        assert_eq!(picker.additions(&list), [Entry::Book(9), Entry::Folder(4)]);
+    }
 
     #[test]
     fn names_and_route_history_keep_the_right_list() {

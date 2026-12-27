@@ -53,7 +53,7 @@ pub(super) struct Assist {
     language:usize,
     candidates:Vec<ai::Title>,
     selected:usize,
-    status:String,
+    pub(super) status:String,
 }
 
 impl Desk {
@@ -209,11 +209,25 @@ impl Desk {
 }
 
 impl Desk {
+    pub(super) fn find_cover_title(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.prompt_assist(Request::Identify,w,cx);
+    }
+
+    pub(super) fn translate_selected(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(v) = &self.work.metadata.explorer.session {
+            self.prompt_assist(Request::Translate(LANGUAGES[v.assist.language].0),w,cx);
+        }
+    }
+
     fn next_assist_language(&mut self,_:&mut Window,cx:&mut Context<Self>) {
         if let Some(v)=self.work.metadata.explorer.session.as_mut() {
             let a=&mut v.assist;
-            if a.confirm.is_some() || a.busy {return;}
+            if a.busy || a.confirm.as_ref().is_some_and(|request| request.task == Request::Identify) { return; }
             a.language=(a.language+1)%LANGUAGES.len();
+            if let Some(confirm) = &mut a.confirm {
+                confirm.task = Request::Translate(LANGUAGES[a.language].0);
+                confirm.recipient = self.work.metadata.explorer.policy.recipient(confirm.task);
+            }
             a.translated=false;
             a.result=None;
             a.status.clear();
@@ -265,6 +279,10 @@ impl Desk {
             if let Some(pic)=a.preview.as_ref() {
                 controls=controls.child(img(pic.clone()).w(px(55.)).h(px(72.)).object_fit(ObjectFit::Contain));
             }
+            if matches!(approval.task, Request::Translate(_)) {
+                let lang = outline(c).child(label(LANGUAGES[a.language].1,12.,600.,c.muted)).child(icon("ChevronRight",13.,c.muted));
+                controls = controls.child(button(lang,"translate-language",c,cx,Self::next_assist_language));
+            }
             let node=controls.child(col().gap(px(3.)).flex_1().min_w_0()
                 .child(label(crate::interface::translated!("{}에 전송 · 요금이 발생할 수 있습니다",approval.recipient),12.5,650.,c.ink))
                 .child(label(title,12.,530.,c.muted).whitespace_normal())).child(cancel)
@@ -293,16 +311,6 @@ impl Desk {
                 .child(line(crate::interface::translated!("선택하면 {}에서 바로 검색합니다.",v.source.name()),11.5,540.,c.muted).flex_1())
                 .child(cancel)).child(items),size);
         }
-        controls=controls.child(button(chip("Sparkles","표지로 제목 추정",c),"identify-local",c,cx,
-            |s,w,cx|s.prompt_assist(Request::Identify,w,cx))).child(line(a.status.clone(),12.,540.,c.muted).flex_1());
-        if v.hit().is_some() {
-            let (language,name)=LANGUAGES[a.language];
-            let text=if a.translated {"원문"} else {"번역"};
-            controls=controls.child(button(outline(c).child(label(name,12.,600.,c.muted)).child(icon("ChevronRight",13.,c.muted)),
-                "translate-language",c,cx,Self::next_assist_language))
-                .child(button(outline(c).child(label(text,12.,630.,c.accent)),"translate-selection",c,cx,
-                    move |s,w,cx|s.prompt_assist(Request::Translate(language),w,cx)));
-        }
-        (controls,40.)
+        (div(), 0.)
     }
 }

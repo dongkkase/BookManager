@@ -4,14 +4,16 @@ use api::{Hit,Policy};
 use crate::art::Picture;
 
 mod settings;
+mod filters;
 mod assist;
 mod thumbnails;
 #[cfg(feature="visual-checks")]
 mod probe;
 use assist::Assist;
 mod render;
+mod detail;
 mod input;
-use settings::Form;
+use filters::Form;
 
 #[derive(Default)]
 pub(super) struct Explorer {
@@ -19,9 +21,11 @@ pub(super) struct Explorer {
     pub(super) loading:bool,
     pub(super) saving:bool,
     policy:Policy,
-    local:bool,
     back:bool,
     form:Option<Form>,
+    backdrop: crate::style::Visibility,
+    size:Option<(f32,f32)>,
+    pending_page:Option<usize>,
     session:Option<Session>,
     error:String,
 }
@@ -31,6 +35,7 @@ struct Session {
     page:usize,
     media:Media,
     source:Provider,
+    choice:Provider,
     auto:bool,
     results:api::Batch,
     visible:Vec<usize>,
@@ -48,7 +53,7 @@ struct Session {
 
 impl Session {
     fn new(media:Media,source:Provider,term:String,page:usize,auto:bool)->Self {
-        Self{media,source,term,page,auto,results:Default::default(),visible:vec![],selected:0,detailed:HashSet::new(),
+        Self{media,source,choice:source,term,page,auto,results:Default::default(),visible:vec![],selected:0,detailed:HashSet::new(),
             scroll:Default::default(),card:Default::default(),image:None,detail_pending:false,image_pending:false,notice:String::new(),assist:Default::default(),thumbs:Default::default()}
     }
 
@@ -96,8 +101,7 @@ impl Desk {
     pub(super) fn provider_source(&self,media:Media)->Provider {
         let d=&self.work.metadata.explorer;
         if self.automated && let Some(v)=&d.session {return v.source;}
-        if d.local || self.automated || self.lib.shared.is_none() || !d.error.is_empty() {Provider::Library}
-        else {d.policy.preferences[media.kind()]}
+        d.policy.preferences[media.kind()]
     }
 
     pub(crate) fn adopt_search_preferences(&mut self,policy:Policy) {
@@ -111,8 +115,10 @@ impl Desk {
     pub(super) fn discovery_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.menu==Menu::MetaFilters {self.configure_if_ready(w,cx);}
         if self.menu==Menu::MetaSearch {self.discover_images(w,cx);}
+        let present = self.discovery_present();
         let state=&mut self.work.metadata;
         let d=&mut state.explorer;
+        if !present { d.backdrop = Default::default(); }
         if !matches!(self.menu,Menu::MetaSearch|Menu::MetaSources|Menu::MetaFilters|Menu::MetaCover) {
             d.form=None;
             if d.session.is_some() {d.discard(w,cx);state.lookup.cancel();}
@@ -138,13 +144,15 @@ impl Desk {
     }
 
     pub(super) fn discover(&mut self,page:usize,auto:bool,w:&mut Window,cx:&mut Context<Self>) {
-        self.flush_metadata(cx);
+        self.finish_metadata_input(w, cx);
         let Some(file)=self.metadata_active() else {return;};
         let (path,media)=(file.path.clone(),file.media());
         let Some(link)=self.lib.shared.clone() else {self.message("기존 서재에 연결한 뒤 검색하세요.",cx);return;};
         let d=&self.work.metadata.explorer;
         if d.loading || d.saving {self.message("검색 설정을 확인하고 있습니다.",cx);return;}
-        let source=self.provider_source(media);
+        // The isolated desktop fixture searches a local catalogue. Only
+        // explicit searches from an interactive session use the provider.
+        let source = if self.automated { Provider::Library } else { self.provider_source(media) };
         let mut term=self.work.metadata.query.read(cx).content.trim().to_string();
         if auto {
             let inferred=rules::infer(file,true);
@@ -152,6 +160,12 @@ impl Desk {
             term=api::query_title(title);
         }
         if term.is_empty() {self.message("검색할 제목을 입력하세요.",cx);return;}
+        if !self.automated && self.menu == Menu::MetaSearch && let Some(session) = &d.session
+            && session.choice != source {
+            self.search_with_source(media, session.choice, page, w, cx);
+            return;
+        }
+        if self.menu != Menu::MetaSearch { self.work.metadata.explorer.size = None; }
         if auto {self.work.metadata.query.update(cx,|f,cx|f.set(&term,w,cx));}
         let state=&mut self.work.metadata;
         state.editing=None;
@@ -202,12 +216,11 @@ impl Desk {
     }
 
     fn active_discovery(&self,id:u64,path:&Path)->bool {
-        matches!(self.menu,Menu::MetaSearch|Menu::MetaCover) && self.work.metadata.lookup.id==id
+        self.discovery_present() && self.work.metadata.lookup.id==id
             && self.metadata_active().is_some_and(|file|file.path==path)
     }
 
     fn inspect_hit(&mut self,position:usize,w:&mut Window,cx:&mut Context<Self>) {
-        let Some(link)=self.lib.shared.clone() else {return;};
         let state=&mut self.work.metadata;
         let Some(guard)=state.bound.clone() else {return;};
         let Some(session)=state.explorer.session.as_mut() else {return;};
@@ -228,6 +241,11 @@ impl Desk {
         state.lookup.pending=session.detail_pending;
         cx.notify();
         if session.detail_pending {
+            let Some(link) = self.lib.shared.clone() else {
+                state.lookup.pending = false;
+                session.detail_pending = false;
+                return;
+            };
             let code=hit.id.clone();
             let provider=hit.provider;
             let worker=cx.background_spawn(async move {

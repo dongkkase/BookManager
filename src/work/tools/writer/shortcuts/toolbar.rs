@@ -6,7 +6,8 @@ pub(in crate::work::tools::writer) struct Toolbar {
     controls:Vec<FocusHandle>,
     count:Cell<usize>,
     return_to:Option<FocusHandle>,
-    pub scroll:ScrollHandle,
+    pub query: Entity<TextInput>,
+    pub tab_help: bool,
     pub rack:ScrollHandle,
     reveal:Rc<Cell<Option<usize>>>,
     #[cfg(feature="visual-checks")]
@@ -15,7 +16,18 @@ pub(in crate::work::tools::writer) struct Toolbar {
 
 impl Toolbar {
     pub fn new(cx:&mut Context<Desk>)->Self {
-        Self{controls:(0..72).map(|_|cx.focus_handle()).collect(),count:Cell::new(0),return_to:None,scroll:ScrollHandle::new(),
+        let query = cx.new(|cx| TextInput::new("기능 찾기", cx));
+        let mut previous = SharedString::default();
+        cx.observe(&query, move |d, input, cx| {
+            let text = &input.read(cx).content;
+            if previous == *text { return; }
+            previous = text.clone();
+            if d.writer_help_open() {
+                d.keys.inner.set_offset(Point::default());
+                cx.notify();
+            }
+        }).detach();
+        Self{controls:(0..72).map(|_|cx.focus_handle()).collect(),count:Cell::new(0),return_to:None,query,tab_help:true,
             rack:ScrollHandle::new(),reveal:Rc::default(),
             #[cfg(feature="visual-checks")] state:(None,false)}
     }
@@ -28,10 +40,10 @@ impl Toolbar {
         let reveal=self.reveal.clone();
         let scroll=self.rack.clone();
         let entity=cx.entity_id();
-        let item=button(node.on_children_prepainted(move|children,w,_|{
+        let item=keyboard::click_with_focus(node.on_children_prepainted(move|children,w,_|{
             if reveal.get()!=Some(index){return;}
             reveal.set(None);
-            let Some(text)=children.first() else{return;};
+            let Some(text)=children.last() else{return;};
             let viewport=scroll.bounds();
             let shift=(viewport.top()+px(7.)-text.top()).max(px(0.))+
                 (viewport.bottom()-px(7.)-text.bottom()).min(px(0.));
@@ -40,22 +52,28 @@ impl Toolbar {
                 scroll.set_offset(point(px(0.),y));
                 w.on_next_frame(move|_,cx|cx.notify(entity));
             }
-        }),id,c,cx,action);
-        let Some(handle)=self.controls.get(index) else {return item;};
+        }), id.into(), self.controls.get(index), cx, action)
+            .hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint)));
+        if index >= self.controls.len() { return item; }
         self.count.set(index+1);
-        item.track_focus(handle)
-            .focus(move|v|v.bg(rgb(c.tint)).border_1().border_color(rgb(c.good)))
+        item.focus(move|v|v.bg(rgb(c.tint)))
     }
 
     pub fn active(&self,w:&Window)->Option<usize> {
         self.controls[..self.count.get()].iter().position(|h|h.is_focused(w))
     }
 
-    pub fn save(&mut self,w:&Window,cx:&App) {self.scroll.set_offset(point(px(0.),px(0.)));self.return_to=w.focused(cx);}
+    pub fn save(&mut self,w:&Window,cx:&App) {self.return_to=w.focused(cx);}
     pub fn take(&mut self)->Option<FocusHandle> {self.return_to.take()}
 
     pub(super) fn focus(&self,index:usize,w:&mut Window,cx:&mut Context<Desk>) {
-        self.reveal.set(Some(index));
+        if index == 0 || index + 1 == self.count.get() {
+            let y = if index == 0 { px(0.) } else { -self.rack.max_offset().y };
+            self.rack.set_offset(point(px(0.), y));
+            self.reveal.set(None);
+        } else {
+            self.reveal.set(Some(index));
+        }
         self.controls[index].focus(w,cx);
         cx.notify();
     }

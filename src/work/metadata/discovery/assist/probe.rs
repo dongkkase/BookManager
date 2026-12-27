@@ -44,7 +44,9 @@ impl Desk {
                 assert_eq!(state.query.read(cx).content,"Song of the Sea");
                 assert_eq!(v.term,"Song of the Sea");
                 assert_eq!(v.page,1);
-                assert_eq!(state.lookup.error,"자동 검증 중에는 외부 요청이 차단됩니다.");
+                assert_eq!(v.source, Provider::Library);
+                assert!(!state.lookup.pending && state.lookup.error.is_empty());
+                assert_eq!(v.results.received, 1);
             }
             action=>{
                 let pending=self.begin_assist(w,cx).expect("confirmed request");

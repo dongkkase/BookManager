@@ -43,7 +43,7 @@ impl Paint {
         let [width, height] = self.raster;
         let [w, h] = self.size.map(|v| v as f32);
         let (sx, sy) = (width as f32 / w, height as f32 / h);
-        let paper = if self.swatch { c.bg } else { c.paper };
+        let paper = if self.swatch { c.panel } else { c.paper };
         let ink = Ink::new(self, c);
         let tile = BACKGROUNDS[theme.background].tile.as_ref().and_then(|tile| {
             let [tw, th] = tile.dimensions(theme.scale, sx, sy);

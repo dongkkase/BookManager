@@ -43,7 +43,8 @@ export async function buildBrowser({optional=false,force=false}={}) {
     const { default: pdfAssets } = await import(source('vitePdfAssetsPlugin.js'));
     const { WEB_LIBRARY_HTML, WEB_LIBRARY_CSS, WEB_LIBRARY_JS } = await import(source('electron','servers','web','webLibraryPage.js'));
     const Zip = resolver('adm-zip');
-    const inputs = new Set([fileURLToPath(import.meta.url),join(original,'package-lock.json'),
+    const icon = join(root,'docs','app.ico');
+    const inputs = new Set([fileURLToPath(import.meta.url),icon,join(original,'package-lock.json'),
         join(original,'vitePdfAssetsPlugin.js'),join(original,'electron','servers','web','webLibraryPage.js'),
         join(original,'electron','servers','web','webResponseCache.js')]);
     const packages = new Set(['@fortawesome/free-solid-svg-icons','pdfjs-dist']);
@@ -82,6 +83,7 @@ export async function buildBrowser({optional=false,force=false}={}) {
         if (!name || name.includes('..') || name.startsWith('/') || name.includes('\\')) throw new Error('Invalid web asset');
         archive.addFile(name,Buffer.from(content));
     };
+    add('favicon.ico',readFileSync(icon));
     add('library.html',WEB_LIBRARY_HTML);
     add('assets/web-library.css',WEB_LIBRARY_CSS);
     add('assets/web-library.js',WEB_LIBRARY_JS);

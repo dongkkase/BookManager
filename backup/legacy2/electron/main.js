@@ -626,11 +626,8 @@ function createTray() {
     if (!iconPath) throw new Error('Application icon not found');
 
     if (process.platform === 'darwin') {
-      const trayIcon = nativeImage.createFromPath(iconPath).resize({
-        width: 16,
-        height: 16,
-        quality: 'best',
-      });
+      const template = getResourcePath('src', 'images', 'trayTemplate@2x.png');
+      const trayIcon = nativeImage.createFromBuffer(fs.readFileSync(template), { scaleFactor: 2 });
       trayIcon.setTemplateImage(true);
       tray = new Tray(trayIcon);
     } else {

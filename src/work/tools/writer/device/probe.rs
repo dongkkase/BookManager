@@ -6,6 +6,7 @@ impl Device {
         let c=self.camera();
         json!({"view":self.size,"preset":self.preset,"dark":self.dark,"zoom":self.zoom,
             "scale":c.scale,"overflow":c.overflow,"height":c.limit,"top":self.position.top,
+            "audible":self.sound.count(),
             "edge":[c.edge(self.position,false),c.edge(self.position,true)],
             "tiles":self.pages.as_ref().map(|p|p.pictures.len()),"error":self.error.is_some()})
     }
@@ -17,9 +18,9 @@ impl Desk {
         match op {
             "device-on"|"device-off"=>self.key(&KeyDownEvent{keystroke:Keystroke::parse("ctrl-alt-w").unwrap(),
                 is_held:false,prefer_character_input:false},w,cx),
-            "device-phone"=>self.device_size(1,false,w,cx),
-            "device-presets"=>d.popup=Some(Popup::Device),
-            "device-dark"=>{d.dark = !d.dark;d.popup=None;}
+            "device-phone"=>{self.menu=Menu::None;self.device_size(1,false,w,cx);}
+            "device-presets"=>self.pop(Menu::ToolChoice(ToolChoice::Writer(Choice::Device)),w,cx),
+            "device-dark"=>{d.dark = !d.dark;}
             "device-rotate"=>self.device_size(0,true,w,cx),
             "device-input"|"device-cancel"=>{
                 for (i,v) in ["816.8","961"].into_iter().enumerate() {

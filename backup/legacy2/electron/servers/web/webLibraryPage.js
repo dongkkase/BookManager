@@ -44,6 +44,7 @@ export const WEB_LIBRARY_HTML = `<!DOCTYPE html>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>BookManager Web Library</title>
+    <link rel="icon" href="/favicon.ico">
     <link rel="stylesheet" href="/assets/web-library.css">
 </head>
 <body>

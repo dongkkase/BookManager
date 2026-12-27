@@ -22,6 +22,9 @@ pub(crate) mod speech {
     }
 }
 mod layout;
+mod toolbar;
+mod menus;
+mod ambient;
 mod motion;
 mod adjacent;
 mod voice;
@@ -412,11 +415,11 @@ pub fn show(Opened(session,bytes):Opened,automated:bool,cx:&mut App)->Result<()>
 }
 
 #[derive(Clone,Copy,Default,PartialEq,Eq)]
-enum Panel {#[default] None,Settings,Contents,Find,Bookmarks,Highlights,Help,Zoom,Selection(Lookup),Speech}
+enum Panel {#[default] None,Settings,Contents,Find,Bookmarks,BookmarkMenu,BookmarkEditor,Highlights,Help,Zoom,Selection(Lookup),Speech}
 
 struct Tile {
     image:Picture,
-    ambient:Option<Picture>,
+    ambient:Option<crate::cover::Halo>,
     text:Arc<Text>,
     used:u64,
 }
@@ -446,12 +449,17 @@ struct Reader {
     focus:FocusHandle,
     search:Entity<TextInput>,
     page_input:Entity<TextInput>,
+    scroll_input: Entity<TextInput>,
     position_focused:bool,
     panel:Panel,
     paper_open:bool,
     panel_scroll:ScrollHandle,
     toolbar:bool,
     peek:bool,
+    chrome_motion: toolbar::ChromeMotion,
+    author: String,
+    navigation_art: Option<Picture>,
+    art_requested: bool,
     help_topic:usize,
     lookup:lookup::Sheet,
     viewport:Size,
@@ -465,6 +473,7 @@ struct Reader {
     anchor:Option<(usize,usize)>,
     reflowing:bool,
     cache:HashMap<Key,Tile>,
+    backdrop:ambient::Backdrop,
     invalid:HashSet<Key>,
     desired:Vec<Key>,
     tick:u64,
@@ -492,6 +501,7 @@ struct Reader {
     notice:Option<(String,Instant)>,
     check:Option<probe::Check>,
     frames:Vec<Instant>,
+    wheel_buttons: input::WheelButtons,
     last_wheel:Option<Instant>,
     last_turn_ms:f32,
     anim_start:Option<Instant>,
@@ -501,9 +511,10 @@ impl Reader {
     fn new(id:u64,session:Session,bytes:BookData,automated:bool,w:&mut Window,cx:&mut Context<Self>)->Self {
         if !session.proof {crate::placement::track(crate::placement::Role::Reader,w,cx);}
         let focus=cx.focus_handle();
-        let search=cx.new(|cx|TextInput::new("책에서 검색",cx));
-        let page_input=cx.new(|cx|TextInput::new("1",cx));
+        let search=cx.new(|cx|TextInput::new("책에서 찾기",cx));
+        let page_input=cx.new(|cx|TextInput::new("1",cx).centered());
         Self::attach_position_bar(&page_input,w,cx);
+        let scroll_input = Self::create_scroll_input(w, cx);
         w.focus(&focus,cx);
         let dims=w.viewport_size();
         let viewport=Size{w:dims.width.into(),h:dims.height.into()};
@@ -538,6 +549,7 @@ impl Reader {
         cx.observe_window_activation(w,|s,w,cx|{
             if s.soundtrack.enabled {cx.notify();}
             if !w.is_window_active() {
+                s.wheel_buttons = Default::default();
                 if !s.automated && (s.scroller.auto || s.scroller.menu.is_some()) {
                     s.scroller.stop();
                     s.scroller.menu=None;
@@ -558,15 +570,16 @@ impl Reader {
             if slot.get().is_some_and(|(current,_)|current==id){slot.take();}
         }).detach();
         Self{session,adjacent:Default::default(),page_events,prefs,writer,families:vec![],typefaces:Default::default(),facing,voice:voice::Bar::default(),interaction:interactions::State::default(),
-            soundtrack:sound::Playlist::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,position_focused:false,
-            panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,help_topic:0,lookup:Default::default(),viewport,scale:w.scale_factor(),
+            soundtrack:sound::Playlist::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,scroll_input,position_focused:false,
+            panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,chrome_motion:toolbar::ChromeMotion::default(),author:String::new(),
+            navigation_art: None, art_requested: false, help_topic:0,lookup:Default::default(),viewport,scale:w.scale_factor(),
             page:0,positions:Default::default(),meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
-            layout,generation:0,anchor:None,reflowing:true,cache:HashMap::new(),invalid:HashSet::new(),desired:vec![],
+            layout,generation:0,anchor:None,reflowing:true,cache:HashMap::new(),backdrop:Default::default(),invalid:HashSet::new(),desired:vec![],
             tick:0,fatal:false,empty_epub:false,original_only:false,recovery:Default::default(),scroll:0.,scroller:scroll::State::default(),restore_fraction:None,
             pan:(0.,0.),strip:Default::default(),drag:None,animation:None,
             pending:VecDeque::new(),old_frames:VecDeque::new(),selection:None,selection_point:(0.,0.),
             query_id:0,submitted:String::new(),follow_hit:None,finding:false,results:vec![],found:None,notice:None,
-            check:(automated && !proof).then(||probe::Check::new(initial)),frames:vec![],last_wheel:None,last_turn_ms:0.,anim_start:None}
+            check:(automated && !proof).then(||probe::Check::new(initial)),frames:vec![],wheel_buttons:Default::default(),last_wheel:None,last_turn_ms:0.,anim_start:None}
     }
 
     fn count(&self)->usize {self.meta.sizes.len()}
@@ -583,6 +596,8 @@ impl Reader {
                     if self.strip.requested.contains(&page) {self.strip.captions.insert(page,text);}
                 }
             }
+            Event::Author(name) => self.author = name,
+            Event::NavigationArt(image) => self.navigation_art = image,
             Event::Families(names)=>self.families=names,
             Event::OnlyOriginal(id) if id==self.generation && self.prefs.optimized=>{
                 let opening=self.count()==0;

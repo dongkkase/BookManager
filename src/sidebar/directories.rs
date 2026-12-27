@@ -139,10 +139,12 @@ impl Desk {
                 self.check_cover_stamps(Some(id),w,cx);
             } else {self.refresh_directory(id,w,cx);}
         }
+        self.schedule_folder_alert(w, cx);
     }
 
     pub(crate) fn refresh_directory(&mut self,id:usize,w:&mut Window,cx:&mut Context<Self>) {
         if !self.lib.folders[id].transient {return;}
+        if self.directories.current == Some(id) { self.cancel_folder_alert(); }
         self.directories.errors.remove(&id);
         self.directories.queue.request(id,true);
         self.start_directories(w,cx);
@@ -204,6 +206,7 @@ impl Desk {
                                 if job.files {
                                     s.directories.remember(&mut s.lib,job.id);
                                     s.check_cover_stamps(Some(job.id),w,cx);
+                                    if s.directories.current == Some(job.id) { s.schedule_folder_alert(w, cx); }
                                 }
                                 if skipped>0 {s.directories.errors.insert(job.id,Problem::Skipped(skipped));}
                             }
@@ -279,6 +282,11 @@ impl Desk {
         let base=profile::root().parent().unwrap().to_owned();
         let loose=base.join("loose");
         match op {
+            "standalone" => {
+                self.install_library(Library::empty(), false, false, w, cx);
+                self.directories.install(&mut self.lib, vec![loose, base.join("empty")]);
+                self.go(Route::Folder(self.directories.roots[0]), w, cx);
+            }
             "roots"=>{
                 self.directories.install(&mut self.lib,vec![base.join("books"),loose.clone(),base.join("empty"),
                     loose,base.join("gone")]);

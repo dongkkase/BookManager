@@ -215,6 +215,7 @@ pub fn spine_text(bytes: crate::BookBytes, mut receive: impl FnMut(&str) -> bool
 }
 
 pub struct Package {
+    pub(super) author: String,
     pub(super) overlays:super::sound::Overlays,
     pub added_cover:bool,
     pub toc:Vec<(String,String,u8)>,
@@ -297,6 +298,10 @@ impl Package {
         let package=archive.string(&opf)?;
         let opts=roxmltree::ParsingOptions{allow_dtd:true,nodes_limit:200_000,..Default::default()};
         let xml=roxmltree::Document::parse_with_options(&package,opts)?;
+        let author = xml.descendants().find(|n| n.has_tag_name("metadata")).into_iter()
+            .flat_map(|n| n.children()).filter(|n| n.has_tag_name("creator"))
+            .filter_map(|n| n.text()).map(str::trim).filter(|v| !v.is_empty())
+            .take(16).map(|v| v.chars().take(128).collect::<String>()).collect::<Vec<_>>().join(", ");
         let cover_id=xml.descendants().find(|n|n.has_tag_name("meta") && n.attribute("name")==Some("cover"))
             .and_then(|n|n.attribute("content"));
         let mut cover=None;
@@ -411,7 +416,7 @@ impl Package {
         for path in audio_paths {
             if let Ok(xml)=archive.string(&path) {overlays.parse(&path,&xml,&archive);}
         }
-        Ok(Self{archive,spine,toc,styles,added_cover,overlays})
+        Ok(Self{archive,spine,toc,styles,added_cover,overlays,author})
     }
 }
 

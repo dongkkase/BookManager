@@ -72,7 +72,11 @@ impl Desk {
         self.work.tab==Tab::Releases && self.work.guide.page==guide::Page::News && self.work.releases.scroll.moving()
     }
 
-    pub(in crate::work) fn unread_releases(&self)->bool { !self.work.releases.feed.unread.is_empty() }
+    pub(in crate::work) fn unread_release_date(&self)->Option<&str> {
+        let feed=&self.work.releases.feed;
+        if feed.unread.is_empty() {return None;}
+        feed.notes.iter().find(|note|note.key().is_some_and(|id|feed.unread.contains(&id))).map(|note|note.date.as_str())
+    }
 
     pub(crate) fn refresh_releases(&mut self,cx:&mut Context<Self>){
         self.fetch_releases(Request::Manual,cx);

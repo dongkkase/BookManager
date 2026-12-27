@@ -206,6 +206,8 @@ pub struct Positions {
 }
 
 pub trait Source {
+    /// First book illustration for the navigation panel, without page text.
+    fn navigation_art(&self) -> Option<Raster> { None }
     fn positions(&self)->Positions {Positions::default()}
     fn families(&self)->Vec<String> {vec![]}
     fn meta(&self) -> Meta;

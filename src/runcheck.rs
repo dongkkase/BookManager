@@ -342,7 +342,7 @@ impl Probe {
     }
 }
 
-fn click_at(x: f32, y: f32, count: usize, modifiers: Modifiers, w: &mut Window, cx: &mut App) {
+pub(crate) fn click_at(x: f32, y: f32, count: usize, modifiers: Modifiers, w: &mut Window, cx: &mut App) {
     let position = point(px(x), px(y));
     w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, modifiers, ..Default::default() }), cx);
     w.dispatch_event(
@@ -413,7 +413,8 @@ fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
         }
         7 => {
             assert_eq!(b.view, View::Table);
-            click(1239., 131., w, cx);
+            let p = s.control_center(keyboard::Area::Toolbar, ("view", 2usize));
+            click(f32::from(p.x), f32::from(p.y), w, cx);
         }
         8 => {
             assert_eq!(b.view, View::Tile);
@@ -425,12 +426,17 @@ fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
         }
         10 => {
             assert_eq!(b.route, Route::Dashboard);
+            // The owned-book count is a read-only statistic on the dashboard.
             click(387., 493., w, cx);
+            assert_eq!(desk.read(cx).browser.route, Route::Dashboard);
+            key("cmd-f", w, cx);
         }
         11 => {
             assert_eq!(b.route, Route::All);
             assert_eq!(b.entries.len(), library::COUNT);
-            click(1409., 717., w, cx);
+            assert!(s.search.focus_handle(cx).is_focused(w));
+            key("escape", w, cx);
+            w.on_next_frame(move |w, cx| click(1409., 717., w, cx));
         }
         12 => {
             assert!(last_visible(&s.visible, b.entries.len(), bottom_gap(s)));
@@ -455,33 +461,40 @@ fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
         }
         16 => {
             assert_eq!(b.entries.len(), library::COUNT);
-            click(266., 131., w, cx);
+            let p = s.control_center(keyboard::Area::Toolbar, "filters");
+            click(f32::from(p.x), f32::from(p.y), w, cx);
         }
         17 => {
             assert_eq!(s.menu, Menu::Filter);
-            click(315., 255., w, cx);
+            let p = s.control_center(keyboard::Area::Options, ("filter-status", 1usize));
+            click(f32::from(p.x), f32::from(p.y), w, cx);
         }
         18 => {
             assert_eq!(b.filter, Filter::Unread);
             assert!(!b.entries.is_empty() && b.entries.len() < library::COUNT);
-            key("escape", w, cx);
+            assert_eq!(s.menu, Menu::Filter);
+            let p = s.control_center(keyboard::Area::Options, "filter-reset");
+            click(f32::from(p.x), f32::from(p.y), w, cx);
         }
         19 => {
             assert!(!b.filter_on());
-            // Theme precedes shortcuts, help, language and settings.
-            click(1275., 28., w, cx);
+            let p = s.control_center(keyboard::Area::Header, ("toolbar", 2usize));
+            click(f32::from(p.x), f32::from(p.y), w, cx);
         }
         20 => {
             assert!(s.c.dark);
-            click(198., 28., w, cx);
+            let p = s.control_center(keyboard::Area::Header, "panel");
+            click(f32::from(p.x), f32::from(p.y), w, cx);
         }
         21 => {
             assert!(!s.sidebar_open);
-            click(191., 28., w, cx);
+            let p = s.control_center(keyboard::Area::Header, "panel");
+            click(f32::from(p.x), f32::from(p.y), w, cx);
         }
         22 => {
             assert!(s.sidebar_open);
-            click(1314., 130., w, cx);
+            let p = s.control_center(keyboard::Area::Toolbar, "detail");
+            click(f32::from(p.x), f32::from(p.y), w, cx);
         }
         23 => {
             assert!(!s.detail);
@@ -603,7 +616,7 @@ fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
             w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
                 position, button, modifiers, click_count: 1, first_mouse: false,
             }), cx);
-            assert!(matches!(desk.read(cx).drag, Some(Drag::TreeHorizontal(..))));
+            assert!(matches!(desk.read(cx).drag, Some(Drag::Horizontal(shell::Strip::Tree, ..))));
             let position = point(bounds.right() - px(3.), position.y);
             w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent {
                 position, pressed_button: Some(button), ..Default::default()

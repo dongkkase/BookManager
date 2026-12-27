@@ -262,7 +262,7 @@ pub(crate) fn exercise(op:&str,link:Option<Shared>,colors:Colors,cx:&mut App) {
             "close"=>Command::Close,
             "progress"|"error"|"complete"=>{
                 s.confirm=false;
-                s.progress=Status{busy:op=="progress",corrupt:op=="error",valid:op=="complete",
+                s.progress=Status{directory:None,busy:op=="progress",corrupt:op=="error",valid:op=="complete",
                     percent:if op=="complete" {100}else{68},message:match op {
                         "progress"=>"모델 내려받기","error"=>"크기나 SHA-256이 일치하지 않습니다. 다시 시도하세요.",
                         _=>"파일 17개를 모두 확인했습니다.",

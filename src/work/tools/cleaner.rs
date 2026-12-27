@@ -1,5 +1,5 @@
 use super::*;
-use crate::{cleaner as txt,manuscript::{Manuscript,Signal,QUOTES},work::panel::check};
+use crate::{cleaner as txt,manuscript::{Manuscript,Signal,QUOTES},work::panel::archive_check as check};
 use std::{ops::Range,rc::Rc};
 use anyhow::{Result,ensure};
 use ropey::Rope;
@@ -8,7 +8,9 @@ mod actions;
 mod search;
 mod review;
 mod panel;
+mod rules;
 mod dialogs;
+mod find;
 mod symbols;
 #[cfg(feature="visual-checks")]
 mod probe;
@@ -17,6 +19,7 @@ enum Request {
     Open(PathBuf),
     Reanalyze(txt::Options),
     Home,
+    Switch(Launch),
     Close,
 }
 
@@ -28,21 +31,14 @@ struct Session {
     protected:usize,
     review:txt::Review,
     manual:bool,
-    cursor:Option<usize>,
-    quote:bool,
-    filter:Option<txt::Kind>,
-    visible:Rc<Vec<usize>>,
-    scroll:UniformListScrollHandle,
+    cursor: [usize; 2],
+    quote: bool,
 }
 
 impl Session {
-    fn filter(&mut self) {
-        self.cursor=None;
-        self.scroll=UniformListScrollHandle::new();
-        self.visible=Rc::new(if self.quote {(0..self.review.issues.len()).collect()} else {
-            self.changes.iter().enumerate().filter(|(_,r)|self.filter.is_none_or(|k|r.kind==k)).map(|(i,_)|i).collect()
-        });
-    }
+    fn active_index(&self) -> usize { self.cursor[usize::from(self.quote)] }
+    fn items(&self) -> usize { if self.quote { self.review.issues.len() } else { self.changes.len() } }
+
     fn highlight(&self,cx:&mut Context<Desk>) {
         let ranges=self.review.issues.iter().map(|i|i.range.clone()).collect();
         self.docs[1].update(cx,|m,cx|m.issues(ranges,cx));
@@ -54,16 +50,22 @@ pub(super) struct Editor {
     loaded:bool,
     name:Entity<TextInput>,
     backup:bool,
-    sync:bool,
+    presets: bool,
+    preset: Option<usize>,
+    preset_status: String,
+    scroll: [ScrollHandle; 7],
+    search_focus: Option<(usize, usize)>,
+    focused: Option<usize>,
     session:Option<Session>,
     pending:Option<Request>,
+    asking: bool,
     review:Option<Arc<AtomicBool>>,
     inspect:bool,
     searches:[search::Search;2],
     replace:bool,
+    dialog_replace: bool,
     symbols:symbols::Picker,
     status:String,
-    find_focus:FocusHandle,
 }
 
 fn stop(token:&mut Option<Arc<AtomicBool>>) {
@@ -72,11 +74,12 @@ fn stop(token:&mut Option<Arc<AtomicBool>>) {
 
 impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
-        let name=cx.new(|cx|TextInput::new("설정 이름 (1~40자)",cx));
+        let name=cx.new(|cx|TextInput::new("설정 이름",cx));
         cx.observe(&name,|_,_,cx|cx.notify()).detach();
-        Self{prefs:txt::Preferences::default(),loaded:false,name,backup:true,sync:true,session:None,pending:None,
-            review:None,inspect:false,searches:std::array::from_fn(|_|search::Search::new(cx)),replace:false,
-            symbols:symbols::Picker::new(cx),status:String::new(),find_focus:cx.focus_handle()}
+        Self{prefs:txt::Preferences::default(),loaded:false,name,backup:true,presets:false,preset:None,preset_status:String::new(),
+            scroll:std::array::from_fn(|_| ScrollHandle::new()),focused:None,search_focus:None,session:None,pending:None,asking:false,
+            review:None,inspect:false,searches:std::array::from_fn(|_|search::Search::new(cx)),replace:true,dialog_replace:true,
+            symbols:symbols::Picker::new(cx),status:String::new()}
     }
     pub(super) fn active(&self)->bool {self.session.is_some()}
     pub(super) fn waiting(&self)->bool {self.inspect || self.review.is_some() || self.searches.iter().any(search::Search::busy)}
@@ -88,8 +91,12 @@ impl Editor {
         self.inspect=false;
         self.session=None;
         self.pending=None;
+        self.asking=false;
         self.status.clear();
-        self.replace=false;
+        self.replace=true;
+        self.scroll = std::array::from_fn(|_| ScrollHandle::new());
+        self.focused = None;
+        self.search_focus = None;
         for f in &mut self.searches {f.clear(w,cx);}
     }
     pub(super) fn remap(&mut self,map:&crate::files::engine::Remap) {
@@ -106,6 +113,12 @@ impl Drop for Editor {
 }
 
 impl Desk {
+    pub(crate) fn cleaner_scroll(&self, index: usize) -> &ScrollHandle { &self.txt().scroll[index - 24] }
+
+    pub(crate) fn cleaning_text(&self) -> bool {
+        self.work.tab == Tab::Tools && self.work.tools.current == Tool::Cleaner && self.txt().active()
+    }
+
     fn txt(&self)->&Editor {&self.work.tools.cleaner}
     fn txt_mut(&mut self)->&mut Editor {&mut self.work.tools.cleaner}
 
@@ -116,11 +129,20 @@ impl Desk {
             self.load_cleaner_prefs(w,cx);
             return;
         }
+        self.txt_mut().focused = self.txt().session.as_ref().and_then(|s| s.docs.iter().position(|doc| doc.focus_handle(cx).is_focused(w)));
+        self.txt_mut().search_focus = self.txt().searches.iter().enumerate().find_map(|(i, f)| {
+            [&f.term, &f.fill].into_iter().position(|field| field.focus_handle(cx).is_focused(w)).map(|j| (i, j))
+        });
         if self.txt().inspect {self.inspect_txt(cx);}
         for i in 0..2 {self.txt_search_tick(i,w,cx);}
     }
 
+    pub(in crate::work::tools) fn switch_from_txt(&mut self, launch: Launch, w: &mut Window, cx: &mut Context<Self>) {
+        self.request_txt(Request::Switch(launch), w, cx);
+    }
+
     pub(crate) fn confirm_text_quit(&mut self,w:&mut Window,cx:&mut Context<Self>)->bool {
+        if self.txt().asking { return true; }
         if !self.txt().dirty(cx) {return false;}
         self.txt_mut().pending=Some(Request::Close);
         self.menu=Menu::TxtConfirm;

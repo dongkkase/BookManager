@@ -3,20 +3,36 @@
 use super::*;
 use crate::writer::table::Action;
 use format::Style;
-use map::Command;
+pub(super) use map::Command;
 use table::Operation;
 use typography::Page;
 
 mod map;
 mod toolbar;
+mod help;
 pub(super) use toolbar::Toolbar;
+
+pub(super) fn shortcut(command: Command) -> Option<String> {
+    map::LIST.iter().find(|(key, _, _, _)| *key == command).map(|(_, _, mask, key)| map::display(*mask, key))
+}
+
+pub(super) fn hint(command: Command, title: &str) -> String {
+    let name = interface::tr(title);
+    shortcut(command).map_or_else(|| name.to_owned(), |keys| format!("{name} ({keys})"))
+}
 
 impl Desk {
     pub(crate) fn writer_capture(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>) {
-        if self.work.tab!=Tab::Tools || self.work.tools.current!=Tool::Writer ||
-            self.menu!=Menu::None || self.work_busy() || self.saving_catalog || self.find.index.busy() {return;}
+        if self.work.tab != Tab::Tools || self.work.tools.current != Tool::Writer || self.work_busy() { return; }
+        if self.menu == Menu::Writer && self.studio().dialog == Dialog::Media {
+            self.media_key(e, w, cx);
+            return;
+        }
+        if self.menu != Menu::None || self.saving_catalog || self.find.index.busy() { return; }
         let t=self.studio();
         if t.leaving || t.session.is_none() || t.body.read(cx).composing() || e.prefer_character_input {return;}
+        if self.chapter_tools_key(e, w, cx) { return; }
+        let t = self.studio();
         if !e.keystroke.modifiers.modified() && t.toolbar.active(w).is_some() {
             if matches!(e.keystroke.key.as_str(),"escape"|"tab") {self.restore_writer_focus(w,cx);}
             else if !t.toolbar.navigation(e,w,cx) {return;}
@@ -26,20 +42,25 @@ impl Desk {
         let Some(cmd)=map::find(&e.keystroke) else {return;};
         let editing=t.body.focus_handle(cx).is_focused(w);
         let proof=t.device.open || t.press.source.is_some();
-        let tools=t.toolbar.active(w).is_some();
+        let tools=t.toolbar.active(w).is_some() || t.inline.tools.active(w).is_some();
         if proof && !matches!(cmd,Command::Save|Command::SaveAs|Command::Export|Command::Inspect|
             Command::CommonCss|Command::ChapterCss|Command::Source|Command::Preview|Command::PreviewViewer|Command::Shortcuts) {return;}
         if !editing && !tools && !proof {
             if !matches!(cmd,Command::Toolbar|Command::Shortcuts) {return;}
-            if [&t.title,&t.toc,&t.filter].iter().any(|f|f.read(cx).marked_range.is_some()) {return;}
+            if [&t.title,&t.paper_title,&t.toc,&t.filter].iter().any(|f|f.read(cx).marked_range.is_some()) {return;}
         }
         if !e.is_held {self.author_command(cmd,w,cx);}
         cx.stop_propagation();
         cx.notify();
     }
 
-    fn author_command(&mut self,cmd:Command,w:&mut Window,cx:&mut Context<Self>) {
+    pub(super) fn author_command(&mut self,cmd:Command,w:&mut Window,cx:&mut Context<Self>) {
         use Command::*;
+        if let Some(pick) = cmd.dropdown() {
+            self.open_toolbar_menu(("write-command", cmd as usize), Menu::ToolChoice(ToolChoice::Writer(pick)),
+                &self.writer_toolbar_scroll(), w, cx);
+            return;
+        }
         let style=match cmd {
             Bold=>Style::Mark("bold"),Italic=>Style::Mark("italic"),
             Underline=>Style::Mark("underline"),Strike=>Style::Mark("strike"),
@@ -58,9 +79,9 @@ impl Desk {
             other=>{
                 match other {
                     Toolbar=>{
+                        if self.studio().inline.tools.focus_first(w, cx) { return; }
                         if self.studio().toolbar.active(w).is_some() {self.restore_writer_focus(w,cx);}
                         else {
-                            self.studio_mut().focus=false;
                             self.studio().toolbar.focus(0,w,cx);
                         }
                     }
@@ -75,16 +96,60 @@ impl Desk {
                         self.studio_mut().focus = !self.studio().focus;
                         self.restore_writer_focus(w,cx);
                     }
+                    ParagraphFormatCreate => self.open_presets(presets::Page::Formats, true, w, cx),
+                    OpenDoubleQuote | CloseDoubleQuote | OpenSingleQuote | CloseSingleQuote | WrapDoubleQuotes | WrapSingleQuotes => {
+                        let pair = if matches!(cmd, OpenDoubleQuote | CloseDoubleQuote | WrapDoubleQuotes) { ('“', '”') } else { ('‘', '’') };
+                        let body = &self.studio().body;
+                        body.focus_handle(cx).focus(w, cx);
+                        if matches!(cmd, WrapDoubleQuotes | WrapSingleQuotes)
+                            || matches!(cmd, OpenDoubleQuote | OpenSingleQuote) && !body.read(cx).range().is_empty() {
+                            self.writer_insert_pair(pair, w, cx);
+                        } else {
+                            let ch = if matches!(cmd, CloseDoubleQuote | CloseSingleQuote) { pair.1 } else { pair.0 };
+                            self.writer_insert_symbol(&ch.to_string(), w, cx);
+                        }
+                    }
+                    EditMedia => self.author_video(w, cx),
+                    ImageProperties | AudioProperties | CellProperties | ImageSize | ImageAlt => {
+                        self.show_writer_panel(Panel::Properties, w, cx);
+                        self.writer_panel_scroll(55).set_offset(Point::default());
+                        if matches!(cmd, ImageSize | ImageAlt) {
+                            cx.on_next_frame(w, move |d, w, cx| {
+                                let t = d.studio();
+                                if d.menu != Menu::None || t.mode() != header::View::Edit { return; }
+                                let Some(s) = &t.session else { return; };
+                                let n = &s.flow.row(t.body.read(cx).range().start).node;
+                                if n.kind != "image" || cmd == ImageAlt && n.attrs["decorative"] == true { return; }
+                                let field = &t.illustration.fields[if cmd == ImageAlt { 1 } else { 2 }];
+                                if t.right == Some(Panel::Properties) && let Some(bounds) = field.read(cx).rendered_bounds() {
+                                    field.focus_handle(cx).focus(w, cx);
+                                    keyboard::reveal(&d.writer_panel_scroll(55), bounds);
+                                }
+                            });
+                        }
+                    }
+                    ImageEdit => self.edit_illustration(w, cx),
+                    OpenMedia => {
+                        let at = self.studio().body.read(cx).range().start;
+                        self.quick_format(crate::manuscript::Quick::Video { at, open: true }, w, cx);
+                    }
+                    AttachAudio | EditAudioRange => self.attach_writer_audio(false, w, cx),
+                    UnlinkAudioRange => {
+                        let t = self.studio();
+                        if t.session.as_ref().is_some_and(|s| s.flow.marked(t.body.read(cx).range().start, "audioRange").is_some()) {
+                            self.attach_writer_audio(false, w, cx);
+                            if self.menu == Menu::Writer { self.save_media(true, w, cx); }
+                        }
+                    }
+                    RemoveBlankLines=>self.inspect_blank(false,w,cx),
                     ImportText=>self.begin_writer_text(None,w,cx),
                     SplitChapter=>self.writer_chapter(chapters::Change::Split,w,cx),
                     MergeChapters=>self.writer_prompt(Dialog::Merge,w,cx),
                     Undo|Redo=>self.writer_history(cmd==Redo,false,w,cx),
-                    ParagraphFormat=>self.typeface(Page::Paragraph,w,cx),
-                    TextStyles=>self.typeface(Page::Style,w,cx),
                     TextBackground=>self.typeface(Page::Background,w,cx),
-                    Highlight=>self.typeface(Page::Marker,w,cx),
                     Color=>self.typeface(Page::Text,w,cx),
-                    Media|AddAudio=>self.author_media(cmd==Media,false,w,cx),
+                    Media => self.author_video(w, cx),
+                    AddAudio => self.insert_writer_audio(w, cx),
                     SpecialCharacters|Emoji=>self.show_symbols(cmd==Emoji,w,cx),
                     DoubleQuotes|SingleQuotes=>{
                         let quote=if cmd==DoubleQuotes {('“','”')} else {('‘','’')};
@@ -97,7 +162,7 @@ impl Desk {
                     HorizontalRule=>self.writer_prompt(Dialog::Divider,w,cx),
                     Columns=>self.editor_columns(2,w,cx),
                     Footnote=>self.author_note(w,cx),
-                    AddImage=>self.pick_writer_asset(true,w,cx),
+                    AddImage=>self.pick_writer_asset(assets::AssetUse::Image,w,cx),
                     Templates|ParagraphFormats=>self.open_presets(if cmd==Templates {presets::Page::Templates}
                         else {presets::Page::Formats},false,w,cx),
                     Tts=>self.writer_voice(w,cx),
@@ -118,44 +183,5 @@ impl Desk {
             }
         };
         self.writer_format(style,w,cx);
-    }
-
-    pub(super) fn scroll_author_help(&self,key:&str,cx:&mut Context<Self>)->bool {
-        let scroll=&self.studio().toolbar.scroll;
-        let y=scroll.offset().y;
-        let min= -scroll.max_offset().y;
-        let dest=match key {
-            "home"=>px(0.),"end"=>min,"down"=>y-px(32.),"up"=>y+px(32.),
-            "pagedown"|"space"=>y-px(245.),"pageup"=>y+px(245.),
-            _=>return false,
-        };
-        scroll.set_offset(point(px(0.),dest.clamp(min,px(0.))));
-        cx.stop_propagation();
-        cx.notify();
-        true
-    }
-
-    pub(super) fn author_help(&self,outer:Div)->Div {
-        let mut form=col().w_full().flex_none().gap(px(10.)).pr(px(12.));
-        let c=self.c;
-        let modifier=if cfg!(target_os="macos") {"⌘"} else {"Ctrl"};
-        form=form.child(label(crate::interface::translated!("{} + 스크롤   편집 50~200% · 미리보기 5~200%", modifier),12.5,610.,c.good))
-            .child(muted("도구 모음에서 방향키로 이동 · Enter 또는 Space로 실행 · Esc로 본문 복귀",c));
-        for &(command,label_text,flags,key) in map::LIST {
-            let category=match command {
-                Command::Save=>"프로젝트와 장",Command::Bold=>"서식과 블록",Command::Link=>"삽입과 찾기",
-                Command::AddRowBefore=>"표에서",Command::CommonCss=>"보기와 작업 공간",_=>"",
-            };
-            if !category.is_empty() {form=form.child(label(category,13.,690.,c.good).mt(px(6.)));}
-            form=form.child(row().w_full().child(label(label_text,13.,560.,c.ink))
-                .child(grow()).child(muted(map::display(flags,key),c)));
-        }
-        for (title,keys) in [("프로젝트 열기","Mod + O"),("찾기와 바꾸기","Mod + H"),
-            ("이전 · 다음 결과","Shift + Enter · Enter"),("이전 장 · 다음 장","Alt + ↑ · ↓"),
-            ("CSS 적용","Mod + Enter"),("창 닫기","Esc")] {
-            form=form.child(row().w_full().child(label(title,13.,560.,c.ink)).child(grow()).child(muted(keys.replace("Mod",modifier),c)));
-        }
-        outer.child(col().w_full().h(px(335.)).flex_none().id("author-help")
-            .track_scroll(&self.studio().toolbar.scroll).overflow_y_scroll().child(form))
     }
 }

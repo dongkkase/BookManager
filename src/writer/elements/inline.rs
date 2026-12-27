@@ -26,7 +26,7 @@ impl Flow {
         let mut offset=row.start;
         for child in &row.node.content {
             let end=offset+child.inline_str().len();
-            if child.kind=="footnote" && offset<=at && at<=end {return Some((child,offset..end));}
+            if child.kind=="footnote" && offset<=at && at<end {return Some((child,offset..end));}
             offset=end;
         }
         None
@@ -48,8 +48,8 @@ impl Flow {
         let mut content=inline_range(&last.node,0..range.start-last.start);
         let mut end=range.start;
         if let Some(text)=text {
-            ensure!(text.encode_utf16().count()<=20000 && !text.trim().is_empty(),"각주는 1~20,000자로 입력하세요.");
-            content.push(Node::leaf("footnote",json!({"id":id,"text":text.trim()})));
+            ensure!(text.encode_utf16().count() <= 20000, "각주는 20,000자까지 입력하세요.");
+            content.push(Node::leaf("footnote",json!({"id":id,"text":text})));
             end+=flow::OBJECT.len();
         }
         for n in inline_range(&last.node,range.end-last.start..usize::MAX) {flow::append(&mut content,n);}

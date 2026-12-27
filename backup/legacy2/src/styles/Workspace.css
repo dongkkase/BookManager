@@ -48,8 +48,15 @@
     border-radius: 6px;
 }
 
-.workspace-home svg {
-    color: var(--ui-accent);
+[data-app-mode="dark"] .workspace-home img,
+:root[data-motion="reduced"] :is(.folder-scan-feedback, .file-tools-loading) > img,
+:root[data-motion="reduced"] .workspace-lock :is(.app-library-indexing-image, .app-lock-working-image) {
+    background: #fcf9f2;
+    border-radius: 20%;
+}
+
+:root[data-motion="reduced"] .file-tools-loading > img {
+    width: 52px;
 }
 
 .workspace-header .tab-bar-container {

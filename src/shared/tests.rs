@@ -298,6 +298,28 @@ fn exercise_catalog(link: &Shared, book: &Path) -> Result<()> {
 }
 
 #[test]
+fn latest_shelf_keeps_millisecond_order_without_inventing_added_dates() -> Result<()> {
+    let fixture = sandbox(None)?;
+    let first = fixture.book.with_file_name("a.epub");
+    let second = fixture.book.with_file_name("b.epub");
+    fixture.link.write(|db| {
+        db.execute("UPDATE files SET mtime=1700000000999", [])?;
+        db.execute("INSERT INTO reading_file_activity(path,added_at) VALUES(?1,'2020-01-01T00:00:00Z')",
+            [key(&fixture.book)?])?;
+        db.execute("INSERT INTO files(path,ext,mtime) VALUES(?1,'.epub',1700000000100),(?2,'.epub',1700000000900)",
+            params![key(&first)?, key(&second)?])?;
+        Ok(())
+    })?;
+    let lib = fixture.link.load()?;
+    let a = lib.lookup(&first).unwrap();
+    let b = lib.lookup(&second).unwrap();
+    assert_eq!(lib.activity.latest, [b, a, lib.lookup(&fixture.book).unwrap()]);
+    assert_eq!(lib.activity.added_at[a], 0);
+    assert_eq!(lib.books[b].modified, 1_700_000_000);
+    Ok(())
+}
+
+#[test]
 fn dates_are_limited_after_scope_and_shortcuts_do_not_expand_the_catalog() -> Result<()> {
     let fixture = sandbox(None)?;
     let link = &fixture.link;
@@ -433,7 +455,7 @@ fn bidirectional_metadata_list_and_settings_edits_do_not_replace_other_values() 
 }
 
 #[test]
-fn dashboard_filters_devices_epochs_and_roots_and_preserves_missing_titles() -> Result<()> {
+fn dashboard_filters_devices_epochs_and_roots_and_keeps_activity_for_missing_books() -> Result<()> {
     let Fixture { link, book, _folder } = sandbox(None)?;
     let path = key(&book)?;
     let parent = book.parent().unwrap();
@@ -466,8 +488,8 @@ fn dashboard_filters_devices_epochs_and_roots_and_preserves_missing_titles() -> 
     let entries = activity.entries_for_day(date);
     assert_eq!(entries.len(),3);
     assert!(entries[0].completed && entries[0].book == Some(0));
-    assert!(entries[1].book.is_none() && entries[1].missing=="missing");
-    assert!(entries[2].completed && entries[2].seconds==0);
+    assert_eq!((entries[1].book, entries[1].seconds, entries[1].completed), (None, 4, false));
+    assert_eq!((entries[2].book, entries[2].seconds, entries[2].completed), (None, 0, true));
     assert_eq!(activity.stats.devices["2024-02"],2);
     let synced = &activity.stats.synced[date];
     assert_eq!((synced.seconds,synced.books,synced.turns),(72,2,4));

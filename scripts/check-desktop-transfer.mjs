@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { ReadiveStore } from '../backup/legacy2/electron/readive/store.js';
 
-export async function checkDesktopTransfer({source, folder, original, home, txn, token, control, check}) {
+export async function checkDesktopTransfer({source, folder, original, home, txn, token, control, check, press}) {
     assert.ok(basename(dirname(source)).startsWith('bm-interop-') && folder===join(dirname(source),'books'));
     const dir=join(folder,'Outgoing');
     mkdirSync(dir);
@@ -32,7 +32,26 @@ export async function checkDesktopTransfer({source, folder, original, home, txn,
         await api('destinations/'+next.id,page);
         return wait(t=>t.ready || (!t.waiting && t.summary.files>100));
     };
-    const pending=await send('launch');
+    const choose = await send('launch');
+    assert.equal(choose.device, null);
+    assert.ok(!choose.waiting && !choose.ready);
+    assert.equal((await press('tab')).modal, 'send-devices');
+    assert.equal((await press('space')).direct.delivery.choice, 0);
+    assert.equal((await press('down')).direct.delivery.choice, 1);
+    assert.equal((await press('escape')).direct.delivery.choice, null);
+    assert.equal((await press('tab')).modal, 'send-rescan');
+    assert.equal((await press('tab')).modal, 'send-files');
+    assert.ok(!(await press('space')).direct.delivery.filesVisible);
+    assert.ok((await press('enter')).direct.delivery.filesVisible);
+    assert.equal((await press('tab')).modal, 'send-include');
+    assert.equal((await press('tab')).modal, 'send-include');
+    assert.equal((await press('tab')).direct.delivery.row, 0);
+    assert.equal((await press('space')).direct.delivery.summary.files, 0);
+    assert.equal((await press('tab')).modal, 'send-roots');
+    assert.ok((await press('enter')).direct.delivery.sources);
+    assert.equal((await press('shift-tab')).direct.delivery.row, 0);
+    assert.equal((await press('space')).direct.delivery.summary.files, 2);
+    const pending = await send('old');
     assert.equal(pending.device,'device-old');
     assert.ok(pending.waiting && !pending.ready && !pending.error);
     assert.deepEqual([pending.summary.files,pending.summary.folders,pending.summary.skipped],[2,1,1]);
@@ -77,6 +96,8 @@ export async function checkDesktopTransfer({source, folder, original, home, txn,
     assert.equal((await send('clear')).ready,false);
     assert.equal((await send('all')).summary.files,2);
     assert.equal((await send('omit')).summary.files,1);
+    assert.equal((await send('exclude-root')).summary.files, 0);
+    assert.equal((await send('restore-root')).summary.files, 1);
     assert.equal((await send('rescan')).summary.files,2);
     assert.equal((await send('omit')).summary.files,1);
     const submitted=await send('send');

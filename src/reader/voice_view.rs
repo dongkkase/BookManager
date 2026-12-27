@@ -27,7 +27,7 @@ impl Reader {
         let status=if !bar.ready {"확인 중"}else if paused {"일시 정지"}else if waiting {"준비 중"}
             else if bar.preview.is_some() {"미리 듣는 중"}else if running {"읽는 중"}else{"읽어주기"};
         let play=running && !paused && bar.preview.is_none();
-        row().w_full().flex_none().h(px(51.)).bg(rgb(chrome().card)).px(px(if tiny {5.}else{15.}))
+        row().w_full().flex_none().h(px(self.tool_layout().height)).bg(rgb(chrome().bg)).px(px(if tiny {5.}else{15.}))
             .gap(px(if narrow {4.}else{10.})).border_b_1().border_color(rgb(chrome().line))
             .when(!tiny,|d|d.child(row().flex_1().min_w_0().overflow_hidden().gap(px(8.))
                 .child(icon("AudioLines",17.,chrome().accent)).child(label("TTS",13.,700.,chrome().ink))

@@ -11,21 +11,20 @@ pub(super) struct Search {
     pub current:Option<usize>,
     pub total:usize,
     pub error:String,
-    pub replacing:bool,
     jump:Option<bool>,
+    pub reveal: Rc<std::cell::Cell<bool>>,
 }
 
 impl Search {
     pub fn new(cx:&mut Context<Desk>)->Self {
-        let term=cx.new(|cx|TextInput::new("찾기",cx));
-        let fill=cx.new(|cx|TextInput::new("바꿀 내용",cx));
+        let term=cx.new(|cx|TextInput::new("검색",cx));
+        let fill=cx.new(|cx|TextInput::new("바꾸기",cx));
         for field in [&term,&fill] {cx.observe(field,|_,_,cx|cx.notify()).detach();}
         Self{term,fill,options:Query::default(),stamp:None,running:None,hits:Rc::default(),
-            current:None,total:0,error:String::new(),replacing:false,jump:None}
+            current:None,total:0,error:String::new(),jump:None,reveal:Rc::default()}
     }
     pub fn abort(&mut self) {
         stop(&mut self.running);
-        self.replacing=false;
         self.jump=None;
     }
     pub fn invalidate(&mut self) {
@@ -34,6 +33,7 @@ impl Search {
         self.total=0;
         self.hits=Rc::default();
         self.current=None;
+        self.reveal.set(true);
         self.error.clear();
     }
     pub fn clear(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
@@ -43,10 +43,8 @@ impl Search {
     }
     pub fn busy(&self)->bool {self.running.is_some()}
     pub fn count(&self)->String {
-        if self.busy() {return if self.replacing {"바꾸는 중"} else {"찾는 중"}.into();}
-        if !self.error.is_empty() {return crate::interface::tr("오류").into();}
-        if self.total==0 {return "0".into();}
-        format!("{}/{}{}",self.current.map_or(0,|i|i+1),number(self.total),if self.total>self.hits.len() {format!(" {}",crate::interface::tr("· 10만 건 표시"))} else {String::new()})
+        if self.busy() { return "…".to_owned(); }
+        format!("{}/{}", self.current.map_or(0, |i| i + 1), self.total)
     }
     pub fn toggle(&mut self,n:usize) {
         let q=&mut self.options;
@@ -98,7 +96,6 @@ impl Desk {
         let f=&mut self.txt_mut().searches[i];
         stop(&mut f.running);
         f.running=Some(flag.clone());
-        f.replacing=replacing;
         f.error.clear();
         cx.spawn_in(w,async move|view,cx|{
             if !replacing {cx.background_executor().timer(Duration::from_millis(175)).await;}
@@ -115,7 +112,6 @@ impl Desk {
                 if flag.load(Ordering::Acquire) {return;}
                 let f=&mut s.txt_mut().searches[i];
                 f.running=None;
-                f.replacing=false;
                 cx.notify();
                 let current=f.query(cx);
                 if !f.current(revision,&current) || doc.read(cx).revision()!=revision || doc.read(cx).composing() {return;}
@@ -147,6 +143,7 @@ impl Desk {
         let direction=f.jump.take().or_else(||replacing.then_some(true));
         let found=f.hits.partition_point(|v|v.start<next);
         let n=f.hits.len();
+        f.reveal.set(true);
         f.current=if direction.is_some() && n>0 {
             Some(if direction==Some(false) {(found+n-1)%n} else {found%n})
         } else {None};
@@ -169,6 +166,7 @@ impl Desk {
             let at=f.hits.partition_point(|v|v.start<range.start);
             if forward {at%n} else {(at+n-1)%n}
         };
+        f.reveal.set(true);
         f.current=Some(next);
         doc.update(cx,|m,cx|m.show(f.hits[next].clone(),true,w,cx));
     }
@@ -177,7 +175,9 @@ impl Desk {
         self.txt_search_tick(1,w,cx);
         let Some(doc)=self.txt().doc(1) else {return;};
         let f=&self.txt().searches[1];
-        if f.busy() || !f.error.is_empty() || f.total==0 || doc.read(cx).composing() || f.fill.read(cx).marked_range.is_some() {return;}
+        if f.busy() || !f.error.is_empty() || f.total == 0 || doc.read(cx).composing()
+            || f.term.read(cx).marked_range.is_some() || f.fill.read(cx).marked_range.is_some()
+            || !f.current(doc.read(cx).revision(), &f.query(cx)) { return; }
         let mut q=f.query(cx);
         q.replacement=Some(f.fill.read(cx).content.to_string());
         q.preserve_case=f.options.preserve_case;

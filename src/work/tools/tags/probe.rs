@@ -1,7 +1,7 @@
 use super::*;
 
 impl Desk {
-    pub(in crate::work::tools) fn cbz_report(&self)->serde_json::Value {
+    pub(in crate::work::tools) fn cbz_report(&self, cx: &App)->serde_json::Value {
         let t=&self.work.tools.tags;
         let scan=t.scan.as_ref();
         let summary=t.result.as_ref();
@@ -10,7 +10,9 @@ impl Desk {
             "genres":scan.map(|v|v.labels[0].len()),"tags":scan.map(|v|v.labels[1].len()),"selected":t.selected(),
             "auto":t.auto,"backup":t.backup,"pages":t.pages(),"page":t.page,"preview":t.plan.as_ref().map(|v|v.len()),
             "saved":summary.map(|v|v.saved),"errors":summary.map(|v|v.errors),"warnings":summary.map(|v|v.warnings),
-            "pending":t.recovery.len()})
+            "field":t.filter, "committed": t.raw[0], "draft":t.values[0].read(cx).content.as_ref(),
+            "journals":summary.map(|r|r.lines.iter().filter(|l|l.journal.as_ref().is_some_and(|p|p.is_file())).count()),
+            "pendingVisible":t.pending_visible, "pending":t.recovery.len()})
     }
 
     pub(in crate::work::tools) fn exercise_cbz(&mut self,op:&str,folder:PathBuf,w:&mut Window,cx:&mut Context<Self>) {
@@ -23,11 +25,15 @@ impl Desk {
             "organize-tool-cbz-scan"=>self.scan_cbz(w,cx),
             "organize-tool-cbz-genre"=>self.choose_label(0,"삭제",w,cx),
             "organize-tool-cbz-pick"=>self.choose_label(1,"TaG",w,cx),
+            "organize-tool-cbz-preview" => self.preview_cbz(w, cx),
+            "organize-tool-cbz-apply" => self.apply_cbz(w, cx),
+            "organize-tool-cbz-focus" => t.values[0].focus_handle(cx).focus(w, cx),
+            "organize-tool-cbz-draft" => t.values[0].update(cx, |v, cx| v.set("판타지, 액션, 판타지", w, cx)),
+            "organize-tool-cbz-kind" => self.focus_tool_control(("tool-choice", 1usize).into(), w, cx),
             "organize-tool-cbz-filter"=>t.query.update(cx,|v,cx|v.set("태그",w,cx)),
             "organize-tool-cbz-backup"=>{t.backup= !t.backup;t.plan=None;}
             "organize-tool-cbz-switch"=>self.open_tool(Tool::AddTags,vec![],w,cx),
             "organize-tool-cbz-add"=>{
-                t.examples=true;
                 t.values[0].update(cx,|v,cx|v.set("판타지, 액션",w,cx));
                 t.values[1].update(cx,|v,cx|v.set("TaG, 로맨스/일상, 완결",w,cx));
                 t.query.update(cx,|v,cx|v.set("",w,cx));

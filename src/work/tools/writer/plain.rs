@@ -82,7 +82,7 @@ impl Desk {
         let cursor=t.import.cursor.then_some(t.import.pos);
         let values=t.session.as_ref().map(|s|(s.project().clone(),s.i));
         let store=self.writer_store();
-        let lang=LANGUAGES[t.locale];
+        let lang=interface::LANGUAGES[interface::current()].0;
         self.run_job("본문에 원고를 추가하고 있습니다",w,cx,move|p|{
             let stop=||p.stopped();
             let build=||->Result<Data>{
@@ -110,7 +110,7 @@ impl Desk {
                     let range=t.body.read(cx).range();
                     let cursor=t.import.cursor;
                     let pos=t.import.pos;
-                    if let Err(e)=s.structure(range,move|p,_,_|{*p = *next;Ok(j)}) {
+                    if let Err(e)=s.structure(range,true,move|p,_,_|{*p = *next;Ok(j)}) {
                         d.message(e.to_string(),cx);return;
                     }
                     s.select=if cursor {pos..pos} else {0..0};

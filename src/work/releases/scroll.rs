@@ -32,8 +32,23 @@ impl Position {
 
     pub fn cancel(&mut self){self.travel=None;self.anchor=None;}
 
+    pub(super) fn nav_height(&self)->f32 {
+        let bar=if self.index.max_offset().x>px(0.) {10.}else{0.};
+        18.+interface::size(17.)+6.+interface::row_height(32.)+4.+bar
+    }
+
+    pub(super) fn nav_top(&self,compact:bool)->f32 {
+        let lead=self.body.bounds_for_item(0).map(|b|f32::from(b.bottom()-self.body.bounds().top()))
+            .unwrap_or(if compact {74.}else{100.});
+        (lead+f32::from(self.body.offset().y)).max(15.)
+    }
+
+    // The overview scrolls with the articles. Only the version chooser sticks
+    // to the viewport, above the text on small windows and alongside it on wide ones.
     fn top(&self,i:usize)->Option<f32>{
-        Some(f32::from(self.body.bounds_for_item(i)?.top()-self.body.bounds().top()))
+        let view=self.body.bounds();
+        let inset=if view.size.width<=px(680.) {self.nav_height()+30.}else{15.};
+        Some(f32::from(self.body.bounds_for_item(i+1)?.top()-view.top())-inset)
     }
 
     fn put(&self,y:f32){
@@ -42,7 +57,7 @@ impl Position {
     }
 
     pub fn pin(&mut self){
-        if self.travel.is_some(){return;}
+        if self.travel.is_some() || self.body.offset().y>=px(-2.) {return;}
         if let Some(y)=self.top(self.selected){
             let gap=-f32::from(self.body.offset().y)-y;
             self.anchor=Some((self.selected,gap,2));
@@ -54,9 +69,11 @@ impl Position {
         let old=self.selected;
         let next=previous.and_then(|id|notes.iter().position(|n|n.id==id)).unwrap_or(0);
         let offset=-f32::from(self.body.offset().y);
-        let gap=if next>0 || old==0 {offset-self.top(old).unwrap_or_default()}else{0.};
         self.selected=if offset>2.{next}else{0};
-        self.anchor=Some((self.selected,if offset>2.{gap}else{0.},2));
+        if offset>2. {
+            let gap=if next>0 || old==0 {offset-self.top(old).unwrap_or_default()}else{0.};
+            self.anchor=Some((self.selected,gap,2));
+        }else{self.put(0.);}
         self.reveal=true;
     }
 
@@ -71,7 +88,7 @@ impl Position {
     }
 
     pub fn update(&mut self,count:usize,w:&mut Window,cx:&mut Context<Desk>){
-        if count==0 {self.cancel();self.selected=0;return;}
+        if count==0 {self.cancel();self.selected=0;self.put(0.);return;}
         let starts=(0..count).map(|i|self.top(i)).collect::<Option<Vec<_>>>();
         let Some(starts)=starts else{
             // The new cards have no bounds until their first layout.
@@ -108,6 +125,7 @@ impl Position {
 }
 
 impl Desk {
+    pub(crate) fn version_scroll(&self)->ScrollHandle {self.work.releases.scroll.index.clone()}
     pub(crate) fn release_scroll(&self)->ScrollHandle {self.work.releases.scroll.body.clone()}
 
     pub(crate) fn interrupt_release_scroll(&mut self){

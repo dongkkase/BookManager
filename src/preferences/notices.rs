@@ -25,7 +25,7 @@ pub fn all()->&'static [(&'static str,&'static str)] {
 }
 
 impl Desk {
-    pub(super) fn preference_licenses(&self,cx:&Context<Self>)->Stateful<Div> {
+    pub(super) fn preference_licenses(&self,cx:&Context<Self>)->Div {
         let c = self.c;
         let entries = all();
         let mut lines = entries[0].1.lines();
@@ -61,11 +61,11 @@ impl Desk {
                 .border_color(rgb(c.line)).child(row().w_full().justify_end()
                     .child(button(chip("Copy","원문 복사",c),("notice-copy",index),c,cx,
                         move|s,_,cx|s.copy_notice(index,cx))));
-            for paragraph in all()[index].1.trim().split("\n\n") {
-                body=body.child(div().w_full().flex_none().text_color(rgb(c.ink))
+            for (n,paragraph) in all()[index].1.trim().split("\n\n").enumerate() {
+                let line=div().w_full().flex_none().text_color(rgb(c.ink))
                     .font_family(if cfg!(target_os="macos"){"Menlo"}else{"Consolas"})
-                    .text_size(px(interface::size(11.5))).line_height(px(interface::size(19.)))
-                    .child(paragraph));
+                    .text_size(px(interface::size(11.5))).line_height(px(interface::size(19.)));
+                body=body.child(self.selectable(line,Passage::Notice(index),n,paragraph,cx));
             }
             card=card.child(body);
         }

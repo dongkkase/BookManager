@@ -13,6 +13,13 @@
 - [배포 파일 저장 단계](../../scripts/release-output.mjs)에서 모든 대상의 서명과 압축 해제 검사를 통과한 ZIP을 복사하고 SHA-256을 대조한 뒤 고정 경로의 파일을 교체합니다. 최신 ZIP과 버전별 원본은 독립된 파일입니다.
 - 자동 업데이트는 원본 ZIP의 파일명까지 검증합니다. GitHub 릴리스에는 `dist/releases/<버전>-<UTC 시각>/`에 저장된 [플랫폼별 원본 ZIP과 서명](#수동-패키징과-업데이트-규격)을 사용하세요. 최신 ZIP은 직접 전달하거나 압축을 풀어 사용할 수 있습니다.
 
+## 앱 아이콘 갱신
+
+[홈페이지 로고](../../docs/home/mark.svg)가 앱과 웹의 원본입니다. Rust 앱은 시작 화면과 상단 버튼, 업데이트 탭, 종료 창과 동작 줄이기 화면에서 이 SVG를 직접 그립니다.
+
+- 로고를 바꾼 뒤 `cargo run --release --locked --example app_icons`를 실행하면 [아이콘 생성기](../../examples/app_icons.rs)가 macOS 앱과 메뉴 막대, Windows 실행 파일과 알림 영역, 웹과 Electron용 아이콘을 갱신합니다.
+- `cargo run --release --locked --example app_icons -- --check`는 파일을 쓰지 않고 원본과 일치하는지 검사합니다. macOS 메뉴 막대는 시스템 색상에 맞춰 단색으로 표시합니다.
+
 ## Mac만 빌드
 
 ```sh

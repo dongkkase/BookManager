@@ -4,7 +4,7 @@ use anyhow::{Result,ensure};
 use serde_json::Value;
 use std::path::Path;
 use crate::library::{Library, Note};
-use crate::snapshot::profile;
+use crate::snapshot::{Position, profile};
 use chrono::Local;
 use rusqlite::{Connection, params};
 
@@ -380,6 +380,7 @@ pub fn apply(lib: &mut Library) -> Result<()> {
     let mut query = db.prepare("SELECT book,field,json,updated FROM storage WHERE book<>'' ORDER BY updated")?;
     let mut rows = query.query([])?;
     lib.notes.clear();
+    lib.annotation_count = 0;
     lib.note_read_errors = 0;
     lib.note_revision = lib.note_revision.wrapping_add(1);
     for b in &mut lib.books {
@@ -392,20 +393,20 @@ pub fn apply(lib: &mut Library) -> Result<()> {
         match row.get_ref(1)?.as_str()? {
             "state" if lib.shared.is_none() => {
                 let count = v["pageCount"].as_u64().unwrap_or_default();
-                if let Some(seconds) = v["positionSeconds"].as_f64() {
+                let (position, completed) = if let Some(elapsed) = v["positionSeconds"].as_f64() {
                     let duration = v["durationSeconds"].as_f64().unwrap_or_default();
-                    b.percent = if v["completed"] == true { 100 }
-                        else { (seconds * 100. / duration.max(1.)).round().clamp(1., 99.) as u8 };
-                    lib.activity.positions.insert(id, format!("{} / {}", crate::audio::clock(seconds), crate::audio::clock(duration)));
+                    (Position::Audio { elapsed, duration }, v["completed"] == true)
                 } else if count == 0 {
                     continue;
                 } else {
                     let page = v["pageIndex"].as_u64().unwrap_or_default().min(count - 1);
                     b.pages = count.min(u32::MAX as u64) as u32;
-                    lib.activity.positions.insert(id, format!("{} / {}p", page + 1, count));
-                    b.percent = if v["completed"] == true || (v["completed"].is_null() && page + 1 == count) { 100 }
-                        else { ((page + 1) as f64 * 100. / count as f64).round().clamp(1., 99.) as u8 };
-                }
+                    let completed = v["completed"] == true || (v["completed"].is_null() && page + 1 == count);
+                    let scroll = v["scrollPercent"].as_f64().unwrap_or_default();
+                    (Position::Pages { index: page.min(u64::from(b.pages - 1)) as u32, count: b.pages, scroll }, completed)
+                };
+                b.percent = if completed { 100 } else { position.percent().clamp(1, 99) };
+                lib.activity.positions.insert(id, position);
                 lib.recent.retain(|&i| i != id);
                 lib.recent.insert(0, id);
                 lib.activity.dates[0].insert(id,row.get(3)?);
@@ -430,6 +431,7 @@ pub fn apply(lib: &mut Library) -> Result<()> {
                     let timestamp = crate::notes::timestamp(&created_at,item["sourceId"].as_str().unwrap_or_default());
                     let color = |field: &str| item[field].as_u64().filter(|&v|v<12).map(|v| v as usize);
                     b.marks = b.marks.saturating_add(1);
+                    lib.annotation_count += usize::from(field == "highlights");
                     lib.notes.push((id,Note {
                         text:text.to_owned(),
                         page:item["pageIndex"].as_u64().unwrap_or_default().min(999999) as u32 + 1,

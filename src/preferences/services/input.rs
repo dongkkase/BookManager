@@ -1,7 +1,7 @@
 use super::*;
 
 impl Desk {
-    pub(in crate::preferences) fn service_action(&mut self,action:Action,delta:i32,w:&mut Window,cx:&mut Context<Self>) {
+    pub(in crate::preferences) fn service_action(&mut self,action:Action,w:&mut Window,cx:&mut Context<Self>) {
         let p=&mut self.prefs;
         let Some(state)=&mut p.search else {return;};
         if state.active() || p.page!=4 || p.selected.is_some() || state.composing(cx) {return;}
@@ -13,26 +13,25 @@ impl Desk {
                 if !disabled.remove(&provider) {disabled.insert(provider);}
                 p.changed();
             }
-            Action::Type(n)=>{
-                if n!=state.media && n<api::TYPES.len() {
-                    for i in 3..6 {state.sync(i,cx);}
-                    state.media=n;
-                    state.bind(w,cx);
-                }
+            Action::Remove(group,index)=>{
+                state.remove_term(group,index);
+                let target=PrefAction::Service(Action::Edit(group+3));
+                p.focus=Focus::Body(p.actions().iter().position(|a|*a==target).unwrap());
+                p.changed();
             }
-            Action::Help(provider)=>state.dialog=Some(Dialog::Guide(provider,0)),
+            Action::Help(provider)=>{
+                state.help_scroll=ScrollHandle::new();
+                state.dialog=Some(Dialog::Guide(provider,0));
+            }
             Action::Edit(i)=>state.fields[i].focus_handle(cx).focus(w,cx),
-            Action::Key(i)=>{
-                let text=if delta<0 {None}
-                    else if self.automated {return;}
-                    else {Some(cx.read_from_clipboard().and_then(|item|item.text()).unwrap_or_default())};
-                self.stage_service_key(i,text.as_deref());
-            }
-            Action::Clear=>state.dialog=Some(Dialog::Clear(false)),
+            Action::Clear=>if !self.ask_preference(Question::Search,w,cx) && let Some(state)=&mut self.prefs.search {
+                state.dialog=Some(Dialog::Clear(false));
+            },
         }
         cx.notify();
     }
 
+    #[cfg(feature="visual-checks")]
     pub(super) fn stage_service_key(&mut self,i:usize,value:Option<&str>) {
         let p=&mut self.prefs;
         let Some(state)=&mut p.search else {return;};
@@ -65,7 +64,27 @@ impl Desk {
         let state=p.search.as_mut().unwrap();
         let field=state.fields[i].clone();
         if field.read(cx).marked_range.is_some() {return false;}
-        if state.sync(i,cx) {p.changed();}
+        if i>=3 {
+            let group=i-3;
+            if !cmd && matches!(k,"enter"|","|"comma") {
+                state.commit_terms(group,w,cx);
+                p.focus=Focus::Body(p.actions().iter().position(|a|*a==action).unwrap());
+                p.changed();
+                return true;
+            }
+            if k=="backspace" && field.read(cx).content.is_empty() && !cmd {
+                if let Some(last)=state.terms()[group].len().checked_sub(1) {
+                    state.remove_term(group,last);
+                    p.focus=Focus::Body(p.actions().iter().position(|a|*a==action).unwrap());
+                    p.changed();
+                }
+                return true;
+            }
+            if matches!(k,"tab"|"escape") {
+                state.commit_terms(group,w,cx);
+                p.focus=Focus::Body(p.actions().iter().position(|a|*a==action).unwrap());
+            }
+        }else if state.sync(i,cx) {p.changed();}
         match k {
             "tab"=>{
                 self.focus.focus(w,cx);
@@ -76,8 +95,8 @@ impl Desk {
                 self.focus.focus(w,cx);
                 self.read_preferences(cx);
             }
-            "enter" if i>=2=>field.update(cx,|f,cx|f.newline(w,cx)),
-            "up"|"down" if i>=2 && !cmd=>field.update(cx,|f,cx|f.vertical(k=="down",shift,w,cx)),
+            "enter" if i==2=>field.update(cx,|f,cx|f.newline(w,cx)),
+            "up"|"down" if i==2 && !cmd=>field.update(cx,|f,cx|f.vertical(k=="down",shift,w,cx)),
             "escape"|"enter"=>{
                 self.focus.focus(w,cx);
                 p.keyboard_nav=true;
@@ -87,17 +106,21 @@ impl Desk {
         true
     }
 
+    pub(in crate::preferences) fn clear_search_cache(&mut self) {
+        api::clear();
+        self.prefs.status=Some(interface::tr("검색 결과 캐시를 비웠습니다.").into());
+    }
+
     pub(super) fn service_dialog_select(&mut self,index:usize,cx:&mut Context<Self>) {
         let Some(state)=&mut self.prefs.search else {return;};
         match state.dialog.take() {
             Some(Dialog::Clear(_)) if index==1=>{
-                api::clear();
-                self.prefs.status=Some(interface::tr("검색 결과 캐시를 비웠습니다.").into());
+                self.clear_search_cache();
             }
-            Some(Dialog::Guide(provider,_)) if index>0 && !self.automated=>{
-                let (home,registration)=urls(provider);
-                if let Some(url)=if index==1 {Some(home)} else {registration} {
-                    cx.open_url(url);
+            Some(Dialog::Guide(provider,_)) if index>0=>{
+                if let Some((_,url))=links(provider).get(index-1) {
+                    state.dialog=Some(Dialog::Guide(provider,index));
+                    if !self.automated {cx.open_url(url);}
                 }
             }
             _=>{}
@@ -109,13 +132,28 @@ impl Desk {
         let Some(dialog)=state.dialog else {return false;};
         let (index,size)=match dialog {
             Dialog::Clear(yes)=>(usize::from(yes),2),
-            Dialog::Guide(provider,index)=>(index,2+usize::from(urls(provider).1.is_some())),
+            Dialog::Guide(provider,index)=>(index,2+links(provider).len()),
         };
         match key {
+            "up"|"down"|"pageup"|"pagedown"|"home"|"end" if matches!(dialog,Dialog::Guide(..))=>{
+                let scroll=&state.help_scroll;
+                let delta=if matches!(key,"up"|"down") {px(40.)}else{scroll.bounds().size.height*0.875};
+                let max=scroll.max_offset().y.max(px(0.));
+                let y=match key {
+                    "home"=>px(0.),"end"=>-max,
+                    "up"|"pageup"=>scroll.offset().y+delta,
+                    _=>scroll.offset().y-delta,
+                };
+                scroll.set_offset(point(px(0.),y.clamp(-max,px(0.))));
+            }
             "escape"=>state.dialog=None,
             "left"|"right"|"tab"=>{
                 let back=key=="left" || (key=="tab" && shift);
                 let next=if back {(index+size-1)%size} else {(index+1)%size};
+                if matches!(dialog,Dialog::Guide(..)) {
+                    if next==0 {state.help_scroll.set_offset(Default::default());}
+                    else {state.help_scroll.scroll_to_bottom();}
+                }
                 state.dialog=Some(match dialog {
                     Dialog::Clear(_)=>Dialog::Clear(next!=0),
                     Dialog::Guide(provider,_)=>Dialog::Guide(provider,next),

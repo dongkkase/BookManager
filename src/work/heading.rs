@@ -1,73 +1,36 @@
-//! The EPUB shortcut re-enters the Tools workspace. Keep persisted tab IDs
-//! and drag destinations independent from the number of controls we draw.
+//! Use the workspace tabs themselves as drag targets, including in compact layouts.
 use super::*;
-use tools::Tool;
+use crate::shell::BarButton;
 
-#[derive(Clone, Copy)]
-enum EntryPoint {
-    Tab(usize, Tab),
-    Writer,
-}
-
-impl EntryPoint {
-    fn title(self)->&'static str {
+impl Tab {
+    pub(super) fn caption(self) -> &'static str {
         match self {
-            Self::Writer=>Tool::Writer.title(),
-            Self::Tab(_,Tab::Organizer)=>"압축 파일 구조 정리(평탄화)",
-            Self::Tab(_,Tab::Metadata)=>"메타데이터 관리",
-            Self::Tab(_,t)=>t.name(),
-        }
-    }
-
-    fn short(self)->&'static str {
-        match self {
-            Self::Writer=>"EPUB",
-            Self::Tab(_,Tab::Organizer)=>"평탄화",
-            Self::Tab(_,Tab::Renamer)=>"내부 이름",
-            Self::Tab(_,Tab::Metadata)=>"정보",
-            Self::Tab(_,Tab::Tools)=>"도구",
-            Self::Tab(_,Tab::Sharing)=>"공유",
-            _=>self.title(),
-        }
-    }
-
-    fn symbol(self)->&'static str {
-        match self {
-            Self::Writer=>"BookOpenText",
-            Self::Tab(_,t)=>t.icon(),
-        }
-    }
-
-    fn selected(self,tab:Tab,writer:bool)->bool {
-        match self {
-            Self::Writer=>writer,
-            Self::Tab(_,t)=>!writer && tab==t,
+            Self::Organizer => "압축 파일 구조 정리(평탄화)",
+            Self::Metadata => "메타데이터 관리",
+            _ => self.name(),
         }
     }
 }
 
-fn entries()->impl Iterator<Item=EntryPoint> {
-    ORDER.into_iter().enumerate().filter(|(_,t)|t.available()).flat_map(|(i,t)|{
-        std::iter::once(EntryPoint::Tab(i,t)).chain((t==Tab::Tools).then_some(EntryPoint::Writer))
-    })
+fn entries() -> impl Iterator<Item = (usize, Tab)> {
+    ORDER.into_iter().enumerate().filter(|(_, t)| t.available())
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Layout {
-    brand: f32,
-    menu: bool,
-    full: bool,
-    short: bool,
-    active: bool,
-    open: bool,
-    labels_only: bool,
-    inset: f32,
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Strip { Full, Labels, Icons }
+
+fn caption(line: ShapedLine, height: f32) -> Div {
+    let width = line.width;
+    let height = px(height);
+    div().flex_none().w(width).h(height).child(canvas(|_, _, _| (), move |bounds, _, w, cx| {
+        let _ = line.paint(bounds.origin, height, TextAlign::Left, None, w, cx);
+    }).size_full())
 }
 
 fn brand_width(width: f32, sidebar: f32, em: f32) -> f32 {
     let inner = width - 2. * 18.;
     if inner <= 512. + 49. * em {
-        92.
+        90.
     } else if inner <= 680. + 51. * em || sidebar == 0. {
         207.
     } else {
@@ -75,140 +38,126 @@ fn brand_width(width: f32, sidebar: f32, em: f32) -> f32 {
     }
 }
 
-fn fit(width: f32, brand: f32, menu: f32, labels: [f32; 3], count: usize, open: f32) -> Layout {
-    // Keep the active tab visible while the others switch from text and
-    // symbols to text only, then to symbols only. Reserve all native actions.
-    let free = width - (8. * 30. + 7. * 3. + 18.) - 6.;
-    let icons = count as f32 * 27.;
-    let brand = brand.min(free - icons).max(0.);
-    let room = (free - brand - icons).max(0.);
-    let [long, brief, selected] = labels;
-    let menu = if brand > 92. && room >= menu + selected { menu } else { 0. };
-    let strip = free - brand - menu;
-    let em = 12.5 * interface::scale();
-    let (compact, text) = if interface::current() == interface::language("ja") {
+fn named_brand_width(width: f32, wordmark: f32, toggle: Option<f32>) -> f32 {
+    let home = 26. + 7. + wordmark;
+    let controls = toggle.map_or(0., |hit| 8. + hit);
+    width.max(18. + home + controls + 8.)
+}
+
+fn strip_mode(room: f32, em: f32, japanese: bool, labels: f32, count: f32) -> (Strip, f32, f32) {
+    let (compact, text) = if japanese {
         (165. + 49. * em, 272. + 50. * em)
     } else {
         (180. + 40. * em, 311. + 43. * em)
     };
-    let preferred = strip > compact;
-    let labels_only = preferred && strip <= text;
-    let saved = if labels_only { count.saturating_sub(1) as f32 * 20. } else { 0. };
-    let budget = room - menu + saved;
-    let full = preferred && budget >= long;
-    let short = preferred && !full && budget >= brief;
-    let active = !full && !short && room - menu >= selected;
-    let labels_only = labels_only && (full || short);
-    let inset = if !full && !short && room - menu >= selected + count as f32 * 10. { 10. } else { 5. };
-    Layout {
-        brand, menu: menu > 0., full, short, active, labels_only, inset,
-        open: full && !labels_only && budget - long >= open,
+    if room <= compact || room < labels + count * 10. + 19. {
+        (Strip::Icons, 10., 4.)
+    } else if room <= text || room < labels + count * 29. {
+        (Strip::Labels, 5., 4.)
+    } else if room <= 340. + 52. * em {
+        (Strip::Full, 5., 4.)
+    } else {
+        (Strip::Full, 0., 5.)
     }
 }
 
 impl Desk {
-    pub(super) fn launch_writer_shortcut(&mut self,w:&mut Window,cx:&mut Context<Self>){
-        if self.menu!=Menu::None || self.work_busy() || self.saving_catalog || self.pending || self.find.index.busy(){return;}
-        self.open_tool(Tool::Writer,Vec::new(),w,cx);
+    pub(crate) fn brand_home(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.menu == Menu::None && !self.transfer_locked() {
+            self.go(Route::Dashboard, w, cx);
+        }
     }
 
-    pub(crate) fn work_tabs(&self,w:&Window,cx:&Context<Self>)->(Div,f32,bool) {
-        let c=self.c;
-        let writer=self.work.tab==Tab::Tools && self.work.tools.current==Tool::Writer;
-        let selected=|e:EntryPoint|e.selected(self.work.tab,writer);
-        let mut widths=[0.;3];
-        let mut count=0;
-        for e in entries(){
-            let weight=if selected(e){680.}else{560.};
-            let long=caption_width(w,e.title(),12.5,weight);
-            let short=if e.title()==e.short(){long}else{caption_width(w,e.short(),12.5,weight)};
-            widths[0]+=long+12.;
-            widths[1]+=short+6.;
-            if selected(e){widths[2]=short+6.;}
-            count+=1;
+    pub(crate) fn work_tabs(&self, w: &Window, cx: &Context<Self>) -> (Div, f32, Option<Div>) {
+        let c = self.c;
+        let em = interface::size(13.);
+        let hit = header_hit();
+        let folder = self.work.folder();
+        let brand = brand_width(self.width, self.left(), em);
+        let named = brand > 90.;
+        let wordmark = named.then(|| Lettering { size: interface::size(17.), weight: 650., spacing: -0.045, ink: c.ink }
+            .system("BookManager", w));
+        let brand = if let Some(mark) = &wordmark {
+            named_brand_width(brand, f32::from(mark.width), folder.then_some(hit))
+        } else if folder { brand + hit - 30. } else { 52. };
+        let command = 41. + if named { 7. + caption_width(w, "전체 메뉴", 12., 580.) } else { 0. };
+        let utilities = (hit + 3.) * if folder { 6. } else { 5. } + 18. + command;
+        let room = (self.width - brand - utilities - 8.).max(0.);
+        let unread = self.unread_release_date();
+        let size = interface::size(12.);
+        let captions: Vec<_> = entries().map(|(i, tab)| {
+            let active = tab == self.work.tab;
+            let (ink, bg) = if self.dragging_over_tab(tab) { (c.accent, rgb(c.tint)) }
+                else if active { (c.accent, rgba(0)) }
+                else { self.bar_colors(BarButton::Tab(i), false) };
+            let font = Lettering { size, weight: if active {700.} else {560.}, spacing: -0.010 * em / size, ink };
+            (i, tab, font.shape(interface::tr(tab.caption()), w), ink, bg)
+        }).collect();
+        let labels = captions.iter().map(|(_, _, text, ..)| f32::from(text.width)).sum::<f32>()
+            + if unread.is_some() { 11. } else { 0. };
+        let count = captions.len() as f32;
+        let (mode, mut inset, gap) = strip_mode(room, em, interface::current() == interface::language("ja"), labels, count);
+        if inset == 0. {
+            inset = (self.width * 0.007).clamp(7., 13.).min(((room - labels) / count - 20.) / 2.);
+        } else if mode == Strip::Icons {
+            inset = inset.min(((room - 58.) / count - 15.) / 2.).max(2.);
         }
-        let brand = brand_width(self.width, self.left(), interface::size(13.));
-        let layout=fit(self.width,brand,
-            19.+caption_width(w,"전체 메뉴",12.,620.),widths,count,46.+caption_width(w,"책 열기",12.,620.));
-        let mut tabs=row().h_full().flex_1().min_w_0().gap(px(if layout.full {8.} else {2.})).overflow_hidden();
-        for e in entries(){
-            let active=selected(e);
-            let ink=if active {c.accent} else {c.muted};
-            let title=if layout.full {e.title()}else{e.short()};
-            let show=layout.full || layout.short || layout.active && active;
-            let item=row().relative().gap(px(5.)).px(px(layout.inset)).flex_none().h_full()
-                .when(active || !layout.labels_only, |n| n.child(icon(e.symbol(),15.,ink)))
-                .when(matches!(e,EntryPoint::Tab(_,Tab::Releases)) && self.unread_releases(),|n|
-                    n.child(dot(6.,c.accent).absolute().top(px(12.)).right(px(1.))))
-                .when(show,|el|el.child(label(title,12.5,if active {680.}else{560.},ink)))
-                .when(active,|el|el.child(div().absolute().bottom_0().left(px(4.)).right(px(4.)).h(px(2.)).bg(rgb(c.accent))));
-            let node=match e {
-                EntryPoint::Tab(i,tab)=>self.tab_target(item,tab,i,cx),
-                EntryPoint::Writer=>button(item,"launch-writer",c,cx,Self::launch_writer_shortcut),
+        let max_active = (room - count * (15. + inset * 2.) - gap - 12.).max(0.);
+        let mut tabs = row().h_full().flex_1().min_w_0().mr(px(8.)).overflow_hidden();
+        for (i, tab, text, ink, bg) in captions {
+            let active = tab == self.work.tab;
+            let show = mode != Strip::Icons || active;
+            let item = center().relative().bg(bg).gap(px(gap)).px(px(inset)).flex_none().h_full()
+                .when(active || mode != Strip::Labels, |n| n.child(icon(tab.icon(), 15., ink)))
+                .when(show, |n| {
+                    if mode == Strip::Icons && text.width > px(max_active) {
+                        n.child(line(tab.caption(), 12., 700., ink).max_w(px(max_active)))
+                    } else {
+                        n.child(caption(text, size * 1.4))
+                    }
+                })
+                .when(tab == Tab::Releases && unread.is_some(), |n| n.child(dot(6., c.danger)))
+                .when(active, |n| n.child(div().absolute().bottom_0().left(px(9.)).right(px(9.)).h(px(2.)).bg(rgb(c.accent))));
+            let node = self.tab_target(item, tab, i, cx);
+            let tip = match (tab, unread) {
+                (Tab::Releases, Some(date)) => interface::translated!("새 업데이트 · {}", date),
+                _ => interface::tr(tab.caption()).to_owned(),
             };
-            tabs=tabs.child(if show && title==e.title() {node} else {explain(node,e.title(),c)});
+            tabs = tabs.child(explain(self.bar_button(node, BarButton::Tab(i), cx), tip, c));
         }
-        if layout.open {
-            tabs=tabs.child(button(chip("BookOpen","책 열기",c),"open-book",c,cx,Self::pick_book));
-        }
-        (tabs,layout.brand,layout.menu)
+        (tabs, brand, wordmark.map(|mark| caption(mark, interface::size(17.) * 1.15)))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{EntryPoint,Tab,ORDER,entries,fit};
+    use super::{Strip, Tab, entries, strip_mode};
 
     #[test]
-    fn shortcut_has_no_persistent_or_drag_slot() {
-        let order=entries().filter_map(|e|if let EntryPoint::Tab(i,t)=e {Some((i,t))}else{None}).collect::<Vec<_>>();
-        assert_eq!(order,ORDER.into_iter().enumerate().filter(|(_,t)|t.available()).collect::<Vec<_>>());
-        assert_eq!(entries().filter(|e|e.selected(Tab::Tools,true)).count(),1);
-        assert_eq!(entries().filter(|e|e.selected(Tab::Tools,false)).count(),1);
-        assert_eq!(Tab::resolve("tools",Some(5)),Tab::Tools);
-        assert_eq!(Tab::resolve("",Some(4)),Tab::Sharing);
-        assert_eq!(Tab::resolve("5",None),Tab::Releases);
+    fn only_workspace_tabs_have_a_header_and_drag_slot() {
+        let order = entries().map(|(i, t)| (i, t.id(), t.icon())).collect::<Vec<_>>();
+        assert_eq!(order, [
+            (0, "folder", "Folders"), (1, "organizer", "FileArchive"), (2, "renamer", "FilePenLine"),
+            (3, "metadata", "Tags"), (4, "tools", "Wrench"), (5, "sharing", "Server"), (6, "releases", "History"),
+        ]);
+        assert_eq!(Tab::resolve("tools", Some(5)), Tab::Tools);
+        assert_eq!(Tab::resolve("", Some(4)), Tab::Sharing);
+        assert_eq!(Tab::resolve("5", None), Tab::Releases);
     }
 
     #[test]
     fn header_tracks_the_visible_strip_and_the_effective_font_size() {
-        for (width, brand, menu, text, compact) in [
-            (1440., 221., true, false, false),
-            (1280., 207., true, true, false),
-            (1200., 207., true, false, true),
-            (1120., 92., false, true, false),
-            (864., 92., false, false, true),
-        ] {
-            let wanted = super::brand_width(width, 224., 13.);
-            assert_eq!(wanted, brand);
-            let layout = fit(width, wanted, 67., [500., 246., 30.], 8, 97.);
-            assert_eq!((layout.menu, layout.labels_only, layout.active), (menu, text, compact));
+        for (room, mode) in [(1100., Strip::Full), (879., Strip::Full), (820., Strip::Labels), (680., Strip::Icons)] {
+            assert_eq!(strip_mode(room, 13., false, 482., 7.).0, mode);
         }
+        assert_eq!(strip_mode(780., 13., true, 480., 7.).0, Strip::Icons);
+        assert_eq!(strip_mode(900., 13., false, 720., 7.).0, Strip::Labels);
         assert_eq!(super::brand_width(1440., 520., 13.), 248.);
-        assert_eq!(super::brand_width(1280., 224., 17.), 92.);
+        assert_eq!(super::brand_width(1280., 224., 17.), 90.);
         assert_eq!(super::brand_width(1920., 0., 13.), 207.);
-    }
-
-    #[test]
-    fn all_buttons_fit_even_at_minimum_size_with_wide_sidebar() {
-        for width in [790.,862.,980.,1040.,1200.,1440.,1600.,1920.] {
-            for scale in [0.8,1.,1.25,1.55] {
-                for text in [[495.,278.,76.],[624.,357.,92.],[659.,366.,95.]] {
-                    let labels=text.map(|x|x*scale);
-                    let menu=20.+80.*scale;
-                    let open=46.+80.*scale;
-                    let layout=fit(width,width*0.4,menu,labels,8,open);
-                    let mut actual=279.+layout.brand+8.*(17.+layout.inset*2.);
-                    if layout.labels_only {actual-=7.*20.;}
-                    assert!(layout.brand>=205.);
-                    if layout.menu {actual+=menu;}
-                    if layout.open {actual+=open;}
-                    if layout.full {actual+=labels[0];}
-                    if layout.short {actual+=labels[1];}
-                    if layout.active {actual+=labels[2];}
-                    assert!(actual<=width,"{layout:?} {actual} > {width}");
-                }
-            }
-        }
+        let default_window = super::brand_width(1200., 256., 13.);
+        assert_eq!(super::named_brand_width(default_window, 116., Some(30.)), 213.);
+        assert_eq!(super::named_brand_width(default_window, 116., None), 207.);
+        assert_eq!(super::named_brand_width(248., 116., Some(30.)), 248.);
     }
 }

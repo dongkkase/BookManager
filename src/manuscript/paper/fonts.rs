@@ -49,7 +49,7 @@ impl Page {
         }
         None
     }
-    pub(super) fn family(&self,run:&mut TextRun,name:&str) {
+    pub(in crate::manuscript) fn family(&self,run:&mut TextRun,name:&str) {
         if let Some(Some(custom))=self.fonts.get(name) {run.font.family=custom.clone();}
         else {family(run,name);}
     }

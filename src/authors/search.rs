@@ -11,9 +11,10 @@ mod pages;
 mod naver;
 
 pub const SOURCES:&[(&str,&str)]=&[
-    ("all","전체"),("wikidata","Wikidata"),("wikipedia","Wikipedia"),("openlibrary","Open Library"),
+    ("all","전체 소스"),("wikidata","Wikidata"),("wikipedia","Wikipedia"),("openlibrary","Open Library"),
+    ("google","Google"),("namuwiki","나무위키"),
     ("aladin","알라딘"),("kyobo","교보문고"),("cartoon","한국만화가협회"),("kmas","한국웹툰"),
-    ("google","Google"),("namuwiki","나무위키"),("naver","네이버"),
+    ("naver","네이버"),
 ];
 const HOSTS:&[&str]=&["namu.wiki","www.google.com","www.wikidata.org","ko.wikipedia.org","ja.wikipedia.org","en.wikipedia.org",
     "commons.wikimedia.org","openlibrary.org","www.aladin.co.kr","store.kyobobook.co.kr","docs.google.com","www.kmas.or.kr"];

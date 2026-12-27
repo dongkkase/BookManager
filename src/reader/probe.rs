@@ -21,11 +21,36 @@ pub(super) fn notify(value:Value) {
     let _=std::io::stdout().flush();
 }
 
+#[cfg(feature = "visual-checks")]
+fn book_gesture(w: &mut Window, x: f32, y: f32, button: gpui::MouseButton, wheel: f32) {
+    use gpui::{MouseDownEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollEvent};
+    let position = point(px(x), px(y));
+    w.on_next_frame(move |w, cx| {
+        w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
+            position, button, modifiers: Default::default(), click_count: 1, first_mouse: false,
+        }), cx);
+        if wheel != 0. {
+            w.dispatch_event(PlatformInput::Scroll(ScrollEvent {
+                position, delta: ScrollDelta::Pixels(point(px(0.), px(wheel))), ..Default::default()
+            }), cx);
+        }
+        w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent {
+            position, button, modifiers: Default::default(), click_count: 1,
+        }), cx);
+    });
+}
+
 impl Reader {
     pub(super) fn probe_command(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
         if !self.automated {return;}
         self.check=Some(Check::new(op));
         let action=match op {
+            #[cfg(feature="visual-checks")]
+            "reader-compact" | "reader-wide" => {
+                let (width, height) = if op == "reader-compact" { (960., 720.) } else { (1750., 1050.) };
+                w.resize(size(px(width), px(height)));
+                None
+            }
             #[cfg(feature="visual-checks")]
             "resize-reader" if cx.try_global::<crate::placement::Positions>().is_some()=>{
                 w.resize(size(px(831.),px(545.)));
@@ -80,6 +105,15 @@ impl Reader {
             "smooth"=>Some(Action::ScrollSet(scroll::Field::Behavior,1)),
             "instant"=>Some(Action::ScrollSet(scroll::Field::Behavior,0)),
             "auto-scroll"=>Some(Action::AutoScroll),
+            #[cfg(feature="visual-checks")]
+            "scroll-amount" | "scroll-edit" => {
+                self.action(Action::EditAmount(self.panel == Panel::Settings), w, cx);
+                let amount = if op == "scroll-amount" { "72" } else { "84" };
+                self.scroll_input.update(cx, |f, cx| f.set(amount, w, cx));
+                None
+            }
+            #[cfg(feature="visual-checks")]
+            "scroll-options" => Some(Action::ScrollMenu(scroll::Field::Wheel, self.panel == Panel::Settings)),
             "scroll-key"=>{self.scroll_key(1,w,cx);None}
             "scroll-wheel"=>{self.scroll_wheel(60.,w,cx);None}
             "scroll-half"=>Some(Action::ScrollSet(scroll::Field::Wheel,1)),
@@ -90,9 +124,33 @@ impl Reader {
                 None
             }
             "immersive"=>Some(Action::Immersive(true)),
+            "solid"=>Some(Action::Immersive(false)),
+            "zoom-menu" => Some(Action::Panel(Panel::Zoom)),
+            "navigation" => Some(Action::Navigation),
+            "toggle-toolbar" => Some(Action::Toolbar),
+            "hover-toolbar" => { self.hover_toolbar(16., cx); None }
+            "leave-toolbar" => { self.hover_toolbar(200., cx); None }
+            "zoom-mid" => {
+                let (left, _) = self.zoom_origin();
+                self.set_zoom_at(left + 164., w, cx);
+                None
+            }
             "zoom"=>Some(Action::Zoom(10)),
+            #[cfg(feature = "visual-checks")]
+            "left-wheel" | "right-wheel" | "right-click" => {
+                if let Some(place) = self.places(self.page).last() {
+                    let rect = place.rect;
+                    let (button, dy) = match op {
+                        "left-wheel" => (gpui::MouseButton::Left, 24.),
+                        "right-wheel" => (gpui::MouseButton::Right, -24.),
+                        _ => (gpui::MouseButton::Right, 0.),
+                    };
+                    book_gesture(w, rect.x + rect.w * 0.5, self.top() + rect.y + rect.h * 0.5, button, dy);
+                }
+                None
+            }
             "zoom-pointer"=>{
-                self.zoom_at(30,self.stage().w*0.42,self.stage().h*0.63,w,cx);
+                self.step_zoom(30, Some((self.stage().w * 0.42, self.stage().h * 0.63)), w, cx);
                 None
             }
             "scroll-end"=>{
@@ -110,6 +168,10 @@ impl Reader {
             }
             "search"=>Some(Action::Panel(Panel::Find)),
             "bookmark"=>Some(Action::Bookmark),
+            "bookmark-menu" => Some(Action::Panel(Panel::BookmarkMenu)),
+            "bookmark-editor" => Some(Action::Panel(Panel::BookmarkEditor)),
+            "bookmark-delete" => Some(Action::RemoveMark(false, 0)),
+            "bookmark-clear" => Some(Action::ClearBookmarks),
             "first-bookmark"=>Some(Action::SelectMark(false,0)),
             "bookmarks"=>Some(Action::Panel(Panel::Bookmarks)),
             "pin"=>Some(Action::Toolbar),
@@ -224,6 +286,21 @@ impl Reader {
             "chapter-link"=>self.text_at(self.page).and_then(|t|t.links.first().map(|x|Action::Page(x.1))),
             "mark-underline"=>Some(Action::Highlight(crate::notes::UNDERLINE)),
             "mark-strike"=>Some(Action::Highlight(crate::notes::STRIKE)),
+            #[cfg(feature = "visual-checks")]
+            "selection-right" | "selection-search" | "selection-dictionary" | "selection-find" => {
+                let (x, y) = self.selection_point;
+                if op == "selection-right" {
+                    book_gesture(w, self.viewport.w * 0.65, self.viewport.h * 0.5, gpui::MouseButton::Right, 0.);
+                } else {
+                    let (x, y) = match op {
+                        "selection-find" => (x - 40., y + 2.),
+                        "selection-dictionary" => (x + 58., y - 41.),
+                        _ => (x, y - 41.),
+                    };
+                    w.on_next_frame(move |w, cx| crate::runcheck::click_at(x, y, 1, Default::default(), w, cx));
+                }
+                None
+            }
             "select-dictionary"=>Some(Action::Panel(Panel::Selection(Lookup::Dictionary))),
             "select-translate"=>Some(Action::Panel(Panel::Selection(Lookup::Translation))),
             "lookup-read"=>Some(Action::ReadLookup),
@@ -295,6 +372,12 @@ impl Reader {
         let Some(check)=self.check.as_ref() else {return;};
         if check.waiting || self.facing.pending.is_some() || self.facing.deferred.is_some() {return;}
         let failed=self.fatal || check.since.elapsed().as_secs()>32;
+        #[cfg(feature = "visual-checks")]
+        if !failed && check.stage.starts_with("snapshot-")
+            && (self.chrome_motion.side.running() || self.chrome_motion.slide.running() || self.chrome_motion.menus.running()) {
+            w.request_animation_frame();
+            return;
+        }
         let allow_hold = check.stage.starts_with("hold-") || check.stage.starts_with("snapshot-");
         let pending = self.animation.as_ref().is_some_and(|a| {
             !allow_hold || !a.holding || !self.ready(a.target) || a.effect!=Effect::Page
@@ -370,7 +453,7 @@ impl Reader {
         let mut report=json!({
             "stage":op,"viewport":[self.viewport.w,self.viewport.h],"dpr":self.scale,
             "chrome":{"dark":chrome().dark,"accent":chrome().accent,"paper":self.prefs.backdrop(),"language":crate::interface::current(),
-                "scrollOptions":[scroll::Field::Behavior.choices()[1],scroll::Field::Seconds.choices()[2]]},
+                "scrollOptions":[scroll::Field::Behavior.choices(false)[1],scroll::Field::Seconds.choices(false)[2]]},
             "help":(self.panel==Panel::Help).then_some(self.help_topic),
             "lookupLevel":match self.panel {Panel::Selection(Lookup::Menu)=>1,Panel::Selection(Lookup::Preview(_))=>3,
                 Panel::Selection(_)=>2,_=>0},
@@ -398,7 +481,23 @@ impl Reader {
                 .filter(|m|m.imported.is_some() && m.loc.is_some()).count(),
             "marks":self.session.marks.len(),"highlights":self.session.highlights.len(),"movement":movement
         });
+        report["bookmarkMenu"] = json!(self.panel == Panel::BookmarkMenu);
+        report["bookmarkEditor"] = json!(self.panel == Panel::BookmarkEditor);
+        report["navigationArt"] = json!(self.navigation_art.is_some());
+        report["amountEditing"] = json!(self.scroller.editing.is_some());
+        report["keyboardAmount"] = json!(self.prefs.keyboard);
+        report["scrollMenu"] = json!(self.scroller.menu.is_some());
+        report["toolbarHeight"] = json!(self.top());
+        report["peek"] = json!(self.peek);
+        report["zoomMenu"] = json!(self.panel == Panel::Zoom);
+        report["contents"] = json!(self.panel == Panel::Contents);
+        report["navigationAuthor"] = json!(!self.author.is_empty());
         let (pending,failed)=self.writer.save_status();
+        report["ambient"] = json!({
+            "enabled": self.prefs.immersive,
+            "glows": self.places(self.page).iter().filter(|p| self.cache.get(&p.key).is_some_and(|tile| tile.ambient.is_some())).count(),
+            "cached": self.cache.values().filter(|tile| tile.ambient.is_some()).count(),
+        });
         report["savePending"]=Value::Bool(pending);
         report["saveError"]=Value::Bool(failed);
         report["lookupFailed"]=Value::Bool(matches!(self.lookup.state,lookup::State::Failed));

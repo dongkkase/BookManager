@@ -3,6 +3,7 @@ use super::*;
 use crate::sharing::{self,Options,Interface,Protocol,Server};
 use std::collections::VecDeque;
 mod panel;
+mod logs;
 mod connection;
 
 // Capture the queue length once. Requests arriving during a clear belong
@@ -16,6 +17,7 @@ pub(super) struct Service {
     direct:connection::Panel,
     draft:Options,
     fields:[Entity<TextInput>;5],
+    urls: [Entity<TextInput>; 3],
     devices:Vec<Interface>,
     started:[Option<Server>;3],
     loading:bool,
@@ -27,9 +29,13 @@ pub(super) struct Service {
     did_enter:bool,
     visible:bool,
     help:bool,
-    addresses:bool,
+    focus: Option<usize>,
+    gate: keyboard::FocusLoop,
+    https: style::SwitchEffect,
     logs:VecDeque<(String,String,bool)>,
-    lines:ScrollHandle,
+    lines:ListState,
+    omitted:usize,
+    log_focus:FocusHandle,
     scroll:ScrollHandle,
     watch:bool,
     tx:crossbeam_channel::Sender<sharing::Log>,
@@ -46,10 +52,12 @@ impl Service {
             cx.observe(&entry,|_,_,cx|cx.notify()).detach();
             entry
         });
-        Self{base:None,direct:connection::Panel::new(cx),draft:Options::read(&serde_json::Value::Null),fields,
+        let urls = std::array::from_fn(|_| cx.new(TextInput::read_only));
+        Self{urls,https:style::SwitchEffect::new(false),base:None,direct:connection::Panel::new(cx),draft:Options::read(&serde_json::Value::Null),fields,
             devices:vec![],started:[None,None,None],loading:false,saving:false,busy:None,launch:None,confirm:None,
-            error:None,did_enter:false,visible:false,help:false,addresses:false,logs:VecDeque::new(),
-            lines:ScrollHandle::new(),scroll:ScrollHandle::new(),watch:false,tx,rx,debounce:0,pending:false}
+            error:None,did_enter:false,visible:false,help:false,focus:None,gate:keyboard::FocusLoop::new(cx),logs:VecDeque::new(),
+            lines:ListState::new(0,ListAlignment::Top,px(125.)),omitted:0,log_focus:cx.focus_handle().tab_stop(true),
+            scroll:ScrollHandle::new(),watch:false,tx,rx,debounce:0,pending:false}
     }
 
     pub(super) fn waiting(&self)->bool {self.loading || self.saving || self.busy.is_some() || self.pending || self.direct.busy || self.direct.sending()}
@@ -62,13 +70,6 @@ impl Service {
         !self.enabled() || self.started[i.min(2)].is_some()
     }
 
-    fn note(&mut self,line:String,error:bool) {
-        while self.logs.len()>=200 {self.logs.pop_front();}
-        let stamp=chrono::Local::now().format("%H:%M:%S").to_string();
-        self.logs.push_back((stamp,line,error));
-        self.lines.scroll_to_bottom();
-    }
-
     fn collect_requests(&mut self)->bool {
         let events=received_logs(&self.rx).collect::<Vec<_>>();
         if events.is_empty() {return false;}
@@ -78,10 +79,13 @@ impl Service {
         true
     }
 
+    #[cfg(feature = "visual-checks")]
     fn clear_logs(&mut self) {
         received_logs(&self.rx).for_each(drop);
         self.direct.clear_logs();
         self.logs.clear();
+        self.lines.reset(0);
+        self.omitted = 0;
     }
 
     fn fail(&mut self,message:impl Into<String>) {
@@ -102,11 +106,27 @@ impl Service {
         }
     }
 
+    fn refresh_urls(&self, w: &mut Window, cx: &mut App) {
+        for kind in Protocol::ALL {
+            let i = kind as usize;
+            let value = if let Some(server) = &self.started[i] {
+                server.url.clone()
+            } else {
+                let port = &self.fields[i].read(cx).content;
+                kind.url(self.draft.address, port, self.draft.tls)
+            };
+            if self.urls[i].read(cx).content.as_ref() != value {
+                self.urls[i].update(cx, |input, cx| input.set(&value, w, cx));
+            }
+        }
+    }
+
     fn apply(&mut self,options:Options,w:&mut Window,cx:&mut App) {
         for (i,port) in options.ports.iter().enumerate() {self.set(i,&port.to_string(),w,cx);}
         self.set(3,&options.username,w,cx);
         self.mask(false,cx);
         self.set(4,&options.password,w,cx);
+        self.https = style::SwitchEffect::new(options.tls);
         self.draft=options.clone();
         self.base=Some(options);
     }
@@ -177,11 +197,14 @@ impl Desk {
         if !tab && !m.did_enter {return;}
         let enter=tab && !m.did_enter;
         m.did_enter=tab;
+        m.focus = if !tab { None } else if m.direct.open { m.direct.focused_field(w, cx) }
+            else { m.fields.iter().position(|f| f.focus_handle(cx).is_focused(w))
+                .or_else(|| m.urls.iter().position(|f| f.focus_handle(cx).is_focused(w)).map(|i| 7 + i)) };
+        m.direct.update_picker(w);
         if !tab {
             m.mask(false,cx);
             m.direct.dismiss();
             m.confirm=None;
-            m.addresses=false;
         }
         if enter && !m.waiting() {
             let direct=m.direct.open;
@@ -189,7 +212,9 @@ impl Desk {
             if direct {self.refresh_direct(w,cx);}
             return;
         }
-        if m.capture(w,cx,!tab) {
+        let changed = m.capture(w, cx, !tab);
+        if tab && !m.direct.open { m.refresh_urls(w, cx); }
+        if changed {
             m.pending=true;
             m.debounce+=1;
             let update=m.debounce;
@@ -262,6 +287,7 @@ impl Desk {
             if let Err(e)=m.draft.check(kind) {m.fail(e.to_string());cx.notify();return;}
             if !m.draft.address.is_loopback() && m.confirm!=Some(kind) {
                 m.confirm=Some(kind);
+                self.focus.focus(w, cx);
                 cx.notify();
                 return;
             }
@@ -329,10 +355,23 @@ impl Desk {
     }
 
     pub(crate) fn service_key(&mut self,key:&str,shift:bool,w:&mut Window,cx:&mut Context<Self>) {
-        if self.work.share.direct.open {self.direct_key(key,shift,w,cx);return;}
+        if self.work.share.log_key(key, w) { cx.stop_propagation(); cx.notify(); return; }
+        if key == "tab" {
+            self.service_tab(shift, w, cx);
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if self.work.share.direct.open {
+            if !matches!(key, "escape" | "enter") { return; }
+            self.work.share.direct.dismiss();
+            self.focus.focus(w, cx);
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         let m=&mut self.work.share;
         if key=="escape" {
-            m.addresses=false;
             m.help=false;
             m.confirm=None;
             m.mask(false,cx);
@@ -341,14 +380,6 @@ impl Desk {
             m.capture(w,cx,true);
             self.focus.focus(w,cx);
             self.save_services(cx);
-        } else if key=="tab" {
-            let order=[0,1,3,4,2].into_iter().filter(|i|!m.disabled(*i)).collect::<Vec<_>>();
-            if !order.is_empty() {
-                let pos=order.iter().position(|i|m.fields[*i].focus_handle(cx).is_focused(w));
-                let n=order.len();
-                let next=if shift {pos.map_or(n-1,|p|(p+n-1)%n)}else{pos.map_or(0,|p|(p+1)%n)};
-                m.fields[order[next]].focus_handle(cx).focus(w,cx);
-            }
         } else {return;}
         cx.stop_propagation();
         cx.notify();
@@ -400,10 +431,11 @@ impl Desk {
     }
 
     #[cfg(feature="visual-checks")]
-    pub(super) fn sharing_probe(&self)->serde_json::Value {
+    pub(super) fn sharing_probe(&self, w: &Window)->serde_json::Value {
         let m=&self.work.share;
         serde_json::json!({"ready":m.enabled(),"started":m.count(),"running":self.running_services(),"masked":!m.visible,"events":m.logs.len(),"queuedEvents":m.rx.len(),
-            "error":m.error.is_some(),"confirm":m.confirm.is_some(),"waiting":m.waiting(),"direct":self.direct_probe()})
+            "control":self.toolbar_target(w).map(|(id, _)| id),"modal":self.sharing_target(w).map(|(id, _)| id),
+            "focus":m.focus,"help":m.help,"omitted":m.omitted,"error":m.error.is_some(),"confirm":m.confirm.is_some(),"waiting":m.waiting(),"direct":self.direct_probe()})
     }
 
     #[cfg(feature="visual-checks")]
@@ -422,6 +454,9 @@ impl Desk {
             "opds"|"opds-off"=>self.toggle_service(Protocol::Opds,w,cx),
             "reset"=>m.clear_logs(),
             "info"=>m.help=true,
+            "address" => self.focus_tool_control("network-list".into(), w, cx),
+            "help" => self.focus_tool_control("network-help".into(), w, cx),
+            "mask" => self.focus_tool_control("show-password".into(), w, cx),
             "jump"=>self.service_key("tab",false,w,cx),
             "toggle"=>m.mask(!m.visible,cx),
             _=>panic!("unknown command"),

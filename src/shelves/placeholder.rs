@@ -22,7 +22,7 @@ impl Cache {
         }
     }
 
-    fn picture(&self, directory: bool) -> Option<Picture> {
+    pub(super) fn picture(&self, directory: bool) -> Option<Picture> {
         self.icons[usize::from(directory)].get_or_init(|| {
             let data = raster(self.theme.0, self.theme.1, directory)?;
             Some(art::texture(image::RgbaImage::from_raw(SIDE, SIDE, data)?))
@@ -77,7 +77,7 @@ fn raster(accent: u32, dark: bool, directory: bool) -> Option<Vec<u8>> {
 }
 
 impl Desk {
-    pub(super) fn file_art(&self, width: f32, height: f32, directory: bool) -> Div {
+    pub(crate) fn file_art(&self, width: f32, height: f32, directory: bool) -> Div {
         let c = self.c;
         let surface = linear_gradient(
             145.,

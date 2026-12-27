@@ -59,3 +59,21 @@ fn moving_a_divider_and_columns_keeps_original_nodes()->Result<()> {
     assert_eq!(d.flatten(),"갑을병");
     Ok(())
 }
+
+#[test]
+fn consecutive_notes_keep_their_text_and_do_not_overlap() -> Result<()> {
+    let mut root = Node::doc(vec![Node::paragraph("")]);
+    let first = Flow::new(&root).footnote(&mut root, 0..0, Some("첫 각주"))?;
+    let second = Flow::new(&root).footnote(&mut root, first.end..first.end, Some(""))?;
+    assert_eq!(first.end, second.start);
+    let flow = Flow::new(&root);
+    assert!(flow.note(second.end).is_none());
+    assert_eq!(flow.note(second.start).unwrap().0.attr("text"), "");
+    flow.footnote(&mut root, second.clone(), Some(" 두 줄\n각주 "))?;
+    let flow = Flow::new(&root);
+    assert_eq!(flow.note(first.start).unwrap().0.attr("text"), "첫 각주");
+    assert_eq!(flow.note(second.start).unwrap().0.attr("text"), " 두 줄\n각주 ");
+    flow.footnote(&mut root, second, None)?;
+    assert_eq!(Flow::new(&root).note(first.start).unwrap().0.attr("text"), "첫 각주");
+    Ok(())
+}

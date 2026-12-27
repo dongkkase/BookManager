@@ -81,6 +81,15 @@ export async function checkReadive({source,port,config,run,folder,library,root})
     };
     const before = await control('open');
     assert.ok(before.open && !before.error && !before.running && before.devices===1 && !before.qr && !before.prompt);
+    const key = async name => (await run('service-key-' + name));
+    assert.equal((await control('address')).picker, null);
+    assert.equal((await key('up')).direct.picker, 1);
+    assert.ok((await key('enter')).direct.manual);
+    assert.equal((await key('tab')).focus, 5);
+    assert.equal((await key('shift-tab')).control, 'readive-address');
+    assert.equal((await key('down')).direct.picker, 0);
+    assert.ok(!(await key('enter')).direct.manual);
+    assert.equal((await key('tab')).focus, 6);
     assert.ok(!(await control('manual')).running);
     assert.ok(!(await control('on')).running);
     await control('local');
@@ -102,7 +111,10 @@ export async function checkReadive({source,port,config,run,folder,library,root})
     assert.equal((await txn(200,manual(a.requestId)+'/status',credentials)).status,'pending');
     const code = manualPairingCode(fingerprint,a.nonce,a.deviceId);
     assert.equal((await check(d=>d.prompt)).prompt,code);
-    await control('deny');
+    assert.equal((await key('tab')).modal, 'direct-deny');
+    assert.equal((await key('shift-tab')).modal, 'direct-allow');
+    assert.equal((await key('tab')).modal, 'direct-deny');
+    await key('enter');
     assert.equal((await txn(200,manual(a.requestId)+'/status',credentials)).status,'denied');
     const b = requestBody();
     await txn(200,'manual-pair',b);
@@ -133,7 +145,7 @@ export async function checkReadive({source,port,config,run,folder,library,root})
     const { checkMobileTransfer } = await import('./check-mobile-transfer.mjs');
     await checkMobileTransfer({source,folder,root,library,original,home,txn,token});
     const { checkDesktopTransfer } = await import('./check-desktop-transfer.mjs');
-    await checkDesktopTransfer({source,folder,original,home,txn,token,control,check});
+    await checkDesktopTransfer({source,folder,original,home,txn,token,control,check,press:key});
     const { checkReadingExchange } = await import('./check-reading-exchange.mjs');
     await checkReadingExchange({source,folder,original,home,txn,token,config,library});
     const { checkReadingActivity } = await import('./check-reading-activity.mjs');

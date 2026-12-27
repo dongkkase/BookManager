@@ -29,17 +29,20 @@ impl Library {
         let mut actors:HashMap<&str,(String,Vec<usize>)>=HashMap::new();
         let mut grouped:HashMap<&str,Vec<(String,String)>>=HashMap::new();
         let mut paths=HashSet::new();
+        let mut books=HashSet::new();
         for b in self.registered() {
             if !b.author.trim().is_empty() {grouped.entry(&b.author).or_insert_with(||names(&b.author));}
         }
         for (i,b) in self.registered().iter().enumerate() {
             let Some(authors)=grouped.get(b.author.as_str()) else {continue;};
+            if !authors.is_empty() { books.insert((b.folder, b.file.as_ref(), b.file.is_none().then_some(i))); }
             for (key,name) in authors {
                 if let Some(file)=&b.file && !paths.insert((key,b.folder,file)) {continue;}
                 actors.entry(key).or_insert_with(|| (name.clone(),Vec::new())).1.push(i);
             }
         }
         let mut actors:Vec<_>=actors.into_values().collect();
+        self.authored_books = books.len();
         actors.sort_unstable_by(|a,b|a.0.cmp(&b.0));
         (self.authors,self.author_items)=actors.into_iter().map(|(label,items)|((label,items.len()),items)).unzip();
     }
@@ -105,6 +108,7 @@ mod tests {
         let i=lib.author_id("김  예지").unwrap();
         let j=lib.author_id("kim g").unwrap();
         assert_eq!(lib.authors.len(),4);
+        assert_eq!(lib.authored_books, 2);
         assert_eq!(lib.authors[i].1,2);
         assert_eq!(lib.author_items[j],[0,1]);
         let mut b=Browser {route:Route::Author(i),..Default::default()};
@@ -113,11 +117,15 @@ mod tests {
         assert!(b.entries.contains(&Entry::Book(0)) && b.entries.contains(&Entry::Book(1)));
         lib.books[0].title="파란 등대".into();
         lib.activity.added_at=vec![2,5,7];
+        b.view = crate::browser::View::Table;
         b.visit(Route::Authors,&lib,true);
+        assert_eq!(b.shelf_view(), crate::browser::View::Grid);
+        assert_eq!(b.groups, [(0,"ㄱ".into(),1), (1,"ㄴ".into(),1), (2,"ㅅ".into(),1), (3,"K".into(),1)]);
         b.query="등대".into();
         b.rebuild(&lib);
         assert_eq!(b.entries.len(),3);
         b.visit(Route::Author(i),&lib,true);
+        assert_eq!(b.view, crate::browser::View::Table);
         b.sort=crate::browser::Sort::Activity;
         b.descending=true;
         b.rebuild(&lib);

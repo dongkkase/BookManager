@@ -59,6 +59,13 @@ fn resize(mut input:RgbaImage,(w,h):Size)->RgbaImage {
     out
 }
 
+// Downsample before uploading to the GPU. The desktop renderer otherwise
+// samples the edges of a large, transparent image without mipmaps.
+pub(super) fn preview(image: RgbaImage, limit: u32) -> RgbaImage {
+    let size = fit(image.dimensions(), limit);
+    resize(image, size)
+}
+
 pub(super) fn reduced(candidate:&Candidate)->Result<RgbaImage> {
     let image=bitmap::decode(&candidate.bytes()?)?.into_rgba8();
     Ok(resize(image,fit(candidate.dimensions(),1000)))
@@ -66,7 +73,7 @@ pub(super) fn reduced(candidate:&Candidate)->Result<RgbaImage> {
 
 pub(super) fn apply(mut image:RgbaImage,recipe:&Recipe,preview:bool,canvas:bool,p:&Progress)->Result<RgbaImage> {
     ensure!(recipe.masks.len()<=MAX_MASKS && recipe.filter<FILTERS.len() && recipe.border<BORDERS.len(),"편집 옵션을 확인하세요.");
-    ensure!(limited(recipe.size)==recipe.size,"이미지 해상도 한도를 확인하세요.");
+    ensure!(preview || limited(recipe.size)==recipe.size,"이미지 해상도 한도를 확인하세요.");
     ensure!(!p.stopped(),"편집을 취소했습니다.");
     match recipe.turns%4 {
         1=>image=imageops::rotate90(&image),

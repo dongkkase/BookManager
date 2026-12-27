@@ -70,9 +70,14 @@ impl Desk {
 
     pub fn move_target(&mut self,entry:Entry,series:bool,w:&mut Window,cx:&mut Context<Self>) {
         if !self.lib.local || self.pending || self.opening_book || self.tracking_reader {return;}
-        let folder=matches!(entry,Entry::Folder(_));
+        let entries = catalog::Picker::selected(entry, &self.browser, &self.lib);
+        self.move_entries(entries, matches!(entry, Entry::Folder(_)), series, w, cx);
+    }
+
+    pub(crate) fn move_entries(&mut self, entries: Vec<Entry>, folder: bool, series: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.lib.local || self.pending || self.opening_book || self.tracking_reader {return;}
         let mut paths=Vec::new();
-        for e in catalog::Picker::selected(entry,&self.browser,&self.lib) {
+        for e in entries {
             match e {
                 Entry::Folder(i) if folder && !self.lib.folders[i].transient && !self.lib.roots.contains(&i)=>paths.push(self.lib.folders[i].path.clone()),
                 Entry::Book(i) if !folder && i<self.lib.registered().len()=>{

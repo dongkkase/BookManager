@@ -17,10 +17,16 @@ struct Plan {
     cover:usize,
 }
 
-fn page(entry:&Entry)->bool {
-    !entry.directory && !entry.name.split(['\\','/']).any(|v|v.starts_with('.') || v.eq_ignore_ascii_case("__MACOSX"))
-        && matches!(super::super::extension(Path::new(&entry.name)).as_str(),
+pub(crate) fn page_name(name: &str) -> bool {
+    !name.split(['\\', '/']).any(|v| v.starts_with('.') || v.eq_ignore_ascii_case("__MACOSX"))
+        && matches!(super::super::extension(Path::new(name)).as_str(),
             "jpg"|"jpeg"|"jpe"|"jfif"|"png"|"webp"|"gif"|"bmp"|"svg")
+}
+
+pub(crate) fn numbered(index: usize, total: usize, suffix: &str) -> String {
+    let width = 4.max(total.to_string().len());
+    let dot = if suffix.is_empty() { "" } else { "." };
+    format!("{index:0width$}{dot}{suffix}")
 }
 
 fn plan(entries:&[Entry],ext:&str,append:bool,renumber:bool)->Result<Plan> {
@@ -28,7 +34,7 @@ fn plan(entries:&[Entry],ext:&str,append:bool,renumber:bool)->Result<Plan> {
     let mut names=HashSet::new();
     let mut order=Vec::with_capacity(entries.len()+2);
     for (index,e) in entries.iter().enumerate() {
-        if page(e) {pages.push(index);}
+        if !e.directory && page_name(&e.name) {pages.push(index);}
         else {
             names.insert(container::check_name(&e.name)?);
             order.push(Slot{index,name:e.name.clone()});
@@ -40,20 +46,19 @@ fn plan(entries:&[Entry],ext:&str,append:bool,renumber:bool)->Result<Plan> {
     pages=keys.iter().map(|e|e.0).collect();
     let cover=if append {entries.len()} else {pages[0]};
     let total=pages.len()+usize::from(append);
-    let width=4.max(total.to_string().len());
     let mut arranged=Vec::with_capacity(total);
     for (i,&index) in pages.iter().enumerate() {
         let old=&entries[index].name;
         let (stem,suffix)=old.rsplit_once('.').context("그림 확장자를 확인하세요.")?;
         let suffix=if index==cover {ext} else {suffix};
-        let name=if renumber {format!("{:0width$}.{suffix}",i+usize::from(append))}
+        let name=if renumber {numbered(i + usize::from(append), total, suffix)}
             else {format!("{stem}.{suffix}")};
         ensure!(names.insert(container::check_name(&name)?),"변경할 이미지 이름이 다른 항목과 겹칩니다.");
         arranged.push((leaf::comic::order_key(&name),Slot{index,name}));
     }
     if append {
         let first=&keys[0].1;
-        let name=if renumber {format!("{:0width$}.{ext}",0)} else {
+        let name=if renumber {numbered(0, total, ext)} else {
             (0..512).map(|i|format!("!{}0000-cover.{ext}"," ".repeat(i)))
                 .find(|s|!names.contains(s) && leaf::comic::order(s,first).is_lt())
                 .context("첫 쪽에 넣으려면 연속 번호를 켜세요.")?

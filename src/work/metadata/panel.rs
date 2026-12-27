@@ -1,175 +1,240 @@
 use super::*;
-use crate::work::panel::check;
+use super::layout::{Layout, Tone, action, check};
+use crate::style::mix;
 use tree::Row;
+use crate::shell::Strip;
+
+fn series_hint(text: &'static str) -> String {
+    format!("{} {}", interface::tr(text), interface::tr("그룹과 유형이 같으면 체크하지 않은 책도 포함됩니다."))
+}
+
+fn save_key(all: bool) -> &'static str {
+    match (cfg!(target_os = "macos"), all) {
+        (true, false) => "⌘S",
+        (true, true) => "⌘⇧S",
+        (false, false) => "Ctrl+S",
+        (false, true) => "Ctrl+Shift+S",
+    }
+}
 
 impl Desk {
-    fn metadata_row(&self,i:usize,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let tree=&self.work.metadata.tree;
-        let q=&self.work.queues[2];
-        let entry=tree.rows[i];
-        let base=row().w_full().h(px(46.)).px(px(9.)).gap(px(5.)).border_b_1().border_color(rgb(c.line));
-        let content=match entry {
-            Row::Group(g)=>{
-                let group=&tree.groups[g];
-                base.bg(rgb(if tree.selected==Some(g) {c.tint} else {c.soft}))
-                    .child(icon(if tree.closed(g) {"ChevronRight"} else {"ChevronDown"},14.,c.muted))
-                    .child(icon(if tree.closed(g) {"Folder"} else {"FolderOpen"},16.,c.accent))
-                    .child(line(group.name.clone(),13.,650.,c.ink).flex_1())
-                    .child(label(number(group.files.len()),11.5,620.,c.muted))
-            }
-            Row::File(j)=>{
-                let f=&q.files[j];
-                let selected=q.active==Some(j);
-                let dirty=f.meta.as_ref().is_some_and(|d|d.dirty(&f.fields));
-                let date=rules::date(f.media(),&f.fields);
-                let mut info=row().w_full().gap(px(5.)).child(line(date,11.,520.,c.muted).flex_1())
-                    .child(label(bytes(f.stamp.size),11.,510.,c.muted));
-                if dirty {info=info.child(dot(6.,c.accent));}
-                base.bg(rgb(if selected {c.tint} else {c.card})).child(button(check(usize::from(f.checked),1,c),
-                    ("meta-check",j),c,cx,move |s,_,_|s.work.queues[2].toggle(j)))
-                    .child(col().flex_1().gap(px(2.)).child(line(filename(&f.path),12.5,if selected {660.} else {530.},
-                        if selected {c.accent} else {c.ink})).child(info))
-            }
-        };
-        let content=content.child(button(center().size(px(19.)).rounded(px(4.)).child(icon("X",12.,c.muted)),
-            ("meta-delete",i),c,cx,move |s,w,cx|match entry {
-                Row::Group(g)=>s.pop(Menu::MetaRemove(g),w,cx),
-                Row::File(_)=>s.metadata_remove(entry,w,cx),
-            }));
-        div().w_full().child(button(content,("meta-file",i),c,cx,move |s,w,cx|s.metadata_select(entry,true,w,cx)))
-    }
-
-    fn metadata_tree(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let q=&self.work.queues[2];
-        let tree=&self.work.metadata.tree;
-        let title=tree.selected.map(|g|tree.groups[g].name.as_str()).unwrap_or("작업 목록");
-        let list=uniform_list("meta-tree",tree.rows.len(),cx.processor(|s,range:std::ops::Range<usize>,_,cx|{
-            range.map(|j|s.metadata_row(j,cx)).collect::<Vec<_>>()
-        })).size_full().track_scroll(&q.scroll);
-        col().h_full().w(px((self.width*0.21).clamp(243.,356.))).flex_none().border_r_1().border_color(rgb(c.line))
-            .bg(rgb(c.panel)).child(row().h(px(55.)).flex_none().px(px(10.)).gap(px(6.)).border_b_1().border_color(rgb(c.line))
-                .child(button(check(q.checked,q.files.len(),c),"meta-select-all",c,cx,|s,_,_|{
-                    let q=&mut s.work.queues[2];q.check_all(q.checked!=q.files.len());
-                })).child(line(title.to_owned(),13.,660.,c.ink).flex_1())
-                .child(label(format!("{} / {}",number(q.checked),number(q.files.len())),12.,640.,c.accent)))
-            .child(div().flex_1().min_h_0().child(list))
-    }
-
-    fn metadata_bar(&self,i:usize,cx:&Context<Self>)->Div {
-        let state=&self.work.metadata;
-        let c=self.c;
-        let group=state.tree.group(i);
-        let source=self.provider_source(self.work.queues[2].files[i].media());
-        let at=group.iter().position(|&n|n==i).unwrap_or_default();
-        let mut bar=row().h(px(55.)).w_full().flex_none().gap(px(7.)).px(px(15.)).bg(rgb(c.card)).border_b_1().border_color(rgb(c.line))
-            .child(label("검색",12.5,650.,c.muted))
-            .child(outline(c).h(px(34.)).min_w_0().flex_1().max_w(px(480.))
-                .when(self.menu!=Menu::MetaSearch,|e|e.child(state.query.clone()))
-                .when(self.menu==Menu::MetaSearch,|e|e.child(line(state.query.read(cx).content.clone(),13.,550.,c.muted).flex_1())))
-            .child(button(outline(c).h(px(34.)).child(label(source.name(),12.,600.,c.ink)).child(icon("ChevronDown",13.,c.muted)),
-                "meta-sources",c,cx,Self::choose_source))
-            .child(button(chip("Search",if state.lookup.pending {"검색 중"} else if state.key_mode {"검색 S"} else {"검색"},c)
-                .h(px(34.)),"meta-search",c,cx,|s,w,cx|s.metadata_lookup(false,w,cx)))
-            .child(button(chip("Sparkles",if self.width>1200. {"시리즈 자동 매칭"} else {"자동 매칭"},c).h(px(34.)),
-                "meta-auto",c,cx,|s,w,cx|s.discover(1,true,w,cx))).child(grow().max_w(px(12.)));
-        for d in [-1isize,1] {
-            if d==1 {bar=bar.child(label(format!("{} / {}",at+1,group.len()),12.,590.,c.muted));}
-            let node=outline(c).w(px(31.)).px_0().child(icon(if d<0 {"ChevronLeft"} else {"ChevronRight"},14.,c.ink));
-            if let Some(j)=state.tree.sibling(i,d) {
-                bar=bar.child(button(node,("meta-prev",usize::from(d==1)),c,cx,move |s,w,cx|s.metadata_select(Row::File(j),false,w,cx)));
-            } else {bar=bar.child(node.opacity(0.36));}
+    pub(crate) fn metadata_strip(&self, strip: Strip) -> ScrollHandle {
+        let state = &self.work.metadata;
+        match strip {
+            Strip::MetadataTabs => state.tab_scroll.clone(),
+            Strip::MetadataActions => state.action_scroll.clone(),
+            Strip::MetadataFooter => state.bottom_scroll.clone(),
+            _ => unreachable!(),
         }
-        bar
     }
 
-    fn metadata_tabs(&self,file:&Source,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let state=&self.work.metadata;
-        let mut tabs=row().gap(px(5.)).h(px(38.)).min_w_0();
-        for (j,&(name,_)) in file.media().sections().iter().enumerate() {
-            let active=j==state.section;
-            let node=center().h_full().px(px(6.)).border_b_2().border_color(rgb(if active {c.accent} else {c.card}))
-                .child(label(name,12.,if active {670.} else {570.},if active {c.accent} else {c.muted}));
-            tabs=tabs.child(button(node,("meta-tab",j),c,cx,move |s,_,_|{
-                s.work.metadata.section=j;
-                s.work.metadata.scroll.scroll_to_top_of_item(j);
-            }));
+    fn metadata_bar(&self, layout: Layout, media: Media, cx: &Context<Self>) -> Div {
+        let state = &self.work.metadata;
+        let c = self.c;
+        let source = self.provider_source(media);
+        let height = layout.action();
+        let mut bar = row().w_full().flex_none().gap(px(10.)).px(px(layout.padding))
+            .py(px(if layout.compact { 7. } else { 14. })).border_b_1().border_color(rgb(c.line));
+        if !layout.narrow {
+            bar = bar.child(label("메타데이터 검색", 12., 680., c.ink));
         }
-        let mut actions=row().gap(px(5.));
-        for (j,(title,short,action)) in [
-            ("시리즈 초기화","",None),("최신권 불러오기","D",None),("원본 전체 복사","",Some(Action::CopyToBatch)),
-            ("현재 책 적용","X",Some(Action::ApplyCurrent)),("시리즈 적용","C",Some(Action::ApplySeries)),
-        ].into_iter().enumerate() {
-            let mut text=title.to_string();
-            if state.key_mode && !short.is_empty() {text=format!("{text}  {short}");}
-            let node=outline(c).px(px(8.)).child(label(text,11.7,610.,if j==4 {c.accent} else {c.ink}));
-            actions=actions.child(button(node,("meta-action",j),c,cx,move |s,w,cx|{
-                if let Some(action)=action {s.metadata_action(action,w,cx);}
-                else if j==0 {s.pop(Menu::MetaReset,w,cx);}
-                else {s.metadata_lookup(true,w,cx);}
-            }));
-        }
-        let container=row().w_full().flex_none().px(px(12.)).bg(rgb(c.card));
-        if self.width<1220. {
-            return col().flex_none().child(container.child(tabs))
-                .child(row().w_full().h(px(42.)).px(px(12.)).justify_end().bg(rgb(c.card)).child(actions));
-        }
-        container.h(px(48.)).child(tabs).child(grow()).child(actions)
-    }
-
-    fn metadata_head(&self,file:&Source,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let state=&self.work.metadata;
-        row().w_full().h(px(42.)).px(px(15.)).flex_none().gap(px(7.)).bg(rgb(c.panel))
-            .border_y_1().border_color(rgb(c.line)).child(div().w(px(fields::label_width(self.width))).flex_none())
-            .child(row().flex_1().gap(px(7.)).child(label("내 원본",12.,670.,c.ink)).child(line(filename(&file.path),11.5,520.,c.muted)))
-            .child(div().w(px(54.)).flex_none())
-            .child(row().flex_1().gap(px(6.)).child(label("일괄 편집",12.,680.,c.accent)).child(grow())
-                .child(button(row().gap(px(1.)).child(check(usize::from(state.apply_empty),1,c))
-                    .child(label("빈 값 덮어쓰기",11.5,550.,c.muted)),"meta-empty",c,cx,|s,_,_|{
-                        s.work.metadata.apply_empty = !s.work.metadata.apply_empty;
-                    })))
-    }
-
-    fn metadata_footer(&self,file:Option<&Source>,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let state=&self.work.metadata;
-        let q=&self.work.queues[2];
-        let mut bar=row().w_full().h(px(55.)).px(px(13.)).gap(px(7.)).flex_none().bg(rgb(c.panel)).border_t_1().border_color(rgb(c.line))
-            .child(button(row().gap(px(3.)).child(check(usize::from(state.key_mode),1,c)).child(label("단축키",12.,560.,c.muted)),
-                "meta-key-mode",c,cx,|s,_,_|s.work.metadata.key_mode = !s.work.metadata.key_mode));
-        if let Some(file)=file {
-            let hint=tags::supported(&file.path,file.stamp.size).unwrap_or_else(||match file.media() {
-                Media::Text=>"TXT는 본문을 유지하고 서재 DB에 저장합니다.",
-                Media::Comic=>"ComicInfo.xml",Media::Book=>"EPUB · OPF",Media::Pdf=>"PDF · XMP",Media::Audio=>"오디오 태그",
-            });
-            bar=bar.child(line(hint,11.5,540.,c.muted).flex_1());
-        } else {bar=bar.child(grow());}
-        for all in [false,true] {
-            let enabled=if all {q.checked>0} else {file.is_some_and(|v|tags::supported(&v.path,v.stamp.size).is_none())};
-            let title=if all {crate::interface::translated!("모두 저장 ({})",number(q.checked))} else {crate::interface::tr("한 권 저장").into()};
-            let node=if all {chip("Save",&title,c)} else {outline(c).child(icon("Save",14.,c.muted)).child(label(title,12.,610.,c.ink))};
-            if enabled {
-                bar=bar.child(button(node.h(px(34.)),("meta-save",usize::from(all)),c,cx,move |s,w,cx|s.metadata_confirm(all,w,cx)));
-            } else {bar=bar.child(node.h(px(34.)).opacity(0.42));}
-        }
-        bar
-    }
-
-    pub(crate) fn metadata_screen(&self,body:Div,cx:&Context<Self>)->Div {
-        let q=&self.work.queues[2];
-        let file=self.metadata_active();
-        let c=self.c;
-        let mut editor=col().h_full().flex_1().min_w_0().bg(rgb(c.card));
-        if let (Some(i),Some(f))=(q.active,file) {
-            editor=editor.child(self.metadata_bar(i,cx)).child(self.metadata_tabs(f,cx))
-                .child(self.metadata_head(f,cx)).child(self.metadata_fields(f,cx));
+        let selector = row().h(px(layout.control.max(32.))).w(px(if layout.narrow { 125. } else { 145. }))
+            .flex_none().px(px(10.)).border_1().border_color(rgb(c.line)).rounded(px(8.))
+            .child(line(source.name(), 13., 430., c.ink).flex_1()).child(icon("ChevronDown", 14., c.ink));
+        bar = bar.child(button(selector, "meta-sources", c, cx, Self::choose_source));
+        let mut query = row().h(px(height)).pl(px(16.)).pr(px(2.)).gap(px(7.)).flex_1().min_w_0()
+            .border_1().border_color(rgb(c.line)).rounded(c.round(8.)).child(icon("Search", 16., c.muted));
+        let text = &state.query.read(cx).content;
+        query = if self.discovery_present() {
+            query.child(line(text.clone(), 13., 500., c.muted).flex_1())
         } else {
-            editor=editor.child(center().flex_1().gap(px(8.)).child(icon("Tags",18.,c.muted))
-                .child(label("왼쪽에서 편집할 파일을 선택하세요.",13.,550.,c.muted)));
+            query.child(div().min_w_0().flex_1().child(state.query.clone()))
+        };
+        let settings = center().w(px(30.)).h(px(28.)).flex_none().rounded(px(6.)).child(icon("Settings", 15., c.muted));
+        let settings = button(settings, "meta-settings", c, cx, Self::metadata_preferences);
+        bar = bar.child(query.child(if self.menu == Menu::None { explain(settings, "메타데이터 검색 설정", c) } else { settings }));
+        let search = action(layout, c, Tone::Primary, "", if state.lookup.pending { "검색 중" } else { "검색" }, "S");
+        if state.lookup.pending || text.trim().is_empty() {
+            bar.child(search.opacity(0.48))
+        } else {
+            bar.child(click(search, "meta-search", cx, |s,w,cx| s.metadata_lookup(false,w,cx))
+                .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.13)))))
         }
-        body.child(row().min_h_0().flex_1().child(self.metadata_tree(cx)).child(editor.child(self.metadata_footer(file,cx))))
+    }
+
+    fn metadata_tabs(&self, layout: Layout, media: Media, cx: &Context<Self>) -> Div {
+        let state = &self.work.metadata;
+        let c = self.c;
+        let mut tabs = row().id("meta-tabs").min_w_0().w_full().px(px(layout.padding))
+            .gap(px((self.width * 0.02).clamp(14., 29.)));
+        for (j, &(name, _)) in media.sections().iter().enumerate() {
+            let active = j == state.section;
+            let title = center().relative().h(px(layout.control.max(43.))).flex_none()
+                .text_color(rgb(if active { c.accent } else { c.muted })).text_size(px(interface::size(13.)))
+                .font(interface::ui_font(550.)).whitespace_nowrap().child(interface::tr(name))
+                .when(active, |node| node.child(div().absolute().bottom_0().left_0().w_full().h(px(3.))
+                    .rounded_t(px(3.)).bg(rgb(c.accent))));
+            tabs = tabs.child(click(title, ("meta-tab", j), cx, move |s,_,_| {
+                s.work.metadata.section = j;
+                s.work.metadata.travel = Some((Instant::now(), -f32::from(s.work.metadata.scroll.offset().y), j));
+            }).hover(move |n| n.text_color(rgb(c.accent))));
+        }
+        let active = self.work.queues[2].active;
+        let group = active.map(|i| state.tree.group(i)).unwrap_or_default();
+        let index = active.map_or(0, |i| state.tree.group_position(i) + 1);
+        let tabs = self.horizontal_strip(Strip::MetadataTabs, tabs, cx);
+        let mut bar = row().w_full().flex_none().pr(px(8.)).child(div().min_w_0().flex_1().child(tabs));
+        for d in [-1, 1] {
+            if d == 1 {
+                bar = bar.child(label(format!("{index} / {}", group.len()), 12., 500., c.muted).px(px(6.)));
+            }
+            let node = center().w(px(30.)).h(px(28.)).rounded(px(6.)).flex_none()
+                .child(icon(if d < 0 { "ChevronLeft" } else { "ChevronRight" }, 15., c.muted));
+            if let Some(i) = active.and_then(|i| state.tree.sibling(i, d)) {
+                let node = button(node, ("meta-prev", usize::from(d == 1)), c, cx, move |s,w,cx| {
+                    s.metadata_select(Row::File(i), false, w, cx);
+                });
+                bar = bar.child(explain(node, if d < 0 { "이전 권" } else { "다음 권" }, c));
+            } else { bar = bar.child(node.opacity(0.48)); }
+        }
+        bar
+    }
+
+    fn metadata_actions(&self, layout: Layout, enabled: bool, cx: &Context<Self>) -> Div {
+        use Tone::*;
+        let c = self.c;
+        let mut actions = row().id("meta-actions").w_full().gap(px(if layout.compact { 5. } else { 7. }));
+        for (j, (name, title, shortcut, tone, command, hint)) in [
+            ("RotateCcw", "시리즈 리셋", "", Neutral, None,
+                "편집한 메타데이터를 원래 값으로 되돌립니다."),
+            ("CloudDownload", "최신권 정보", "D", Neutral, None,
+                "현재 제목에서 권·화 번호를 빼고 서재 인덱스를 검색해 최신권의 공통 정보를 일괄 편집 칸에 채웁니다."),
+            ("Copy", "원본 복사", "", Neutral, Some(Action::CopyToBatch),
+                "현재 책의 정보를 일괄 편집 칸에 복사합니다. 아직 저장하지 않은 수정 내용도 포함됩니다."),
+            ("ArrowLeft", "현재 책 적용", "X", Tonal, Some(Action::ApplyCurrent),
+                "일괄 편집 내용을 현재 책에만 적용합니다. ‘빈 값도 덮어쓰기’를 켜면 빈칸도 반영합니다."),
+            ("Layers3", "시리즈 일괄 적용", "C", Primary, Some(Action::ApplySeries),
+                "일괄 편집 내용을 적용하고 각 파일에서 확인한 제목·번호·페이지 수를 채웁니다."),
+        ].into_iter().enumerate() {
+            if j == 3 { actions = actions.child(grow().min_w_0()); }
+            let node = action(layout, c, tone, name, title, shortcut);
+            if !enabled { actions = actions.child(node.opacity(0.48)); continue; }
+            let hover = if tone == Primary { mix(c.accent, c.ink, 0.13) } else { c.hover };
+            let node = click(node, ("meta-action", j), cx, move |s,w,cx| {
+                if let Some(command) = command { s.metadata_action(command, w, cx); }
+                else if j == 0 { s.ask_metadata(Menu::MetaReset, w, cx); }
+                else { s.metadata_lookup(true, w, cx); }
+            }).hover(move |n| n.bg(rgb(hover)));
+            let text = if j == 0 || j == 4 { series_hint(hint) } else { interface::tr(hint).to_owned() };
+            actions = actions.child(explain(node, text, c));
+        }
+        let actions = self.horizontal_strip(Strip::MetadataActions, actions, cx);
+        col().flex_none().border_t_1().border_color(rgb(c.line)).px(px(layout.padding))
+            .py(px(if layout.compact { 7. } else { 11. })).child(actions)
+    }
+
+    fn metadata_head(&self, layout: Layout, file: Option<&Source>, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let original = if file.is_some_and(|f| f.media() == Media::Text) { "DB 메타데이터" } else { "원본" };
+        let checkbox = row().gap(px(7.)).min_w_0().child(check(self.work.metadata.apply_empty, c))
+            .child(line("빈 값도 덮어쓰기", 11., 450., c.muted));
+        let checkbox = click(checkbox, "meta-empty", cx, |s,_,_| {
+            s.work.metadata.apply_empty = !s.work.metadata.apply_empty;
+        });
+        row().w_full().h(px(interface::row_height(38.))).px(px(layout.padding)).flex_none().gap(px(6.))
+            .bg(rgb(c.panel)).border_y_1().border_color(rgb(c.line))
+            .child(label("항목", 11., 500., c.muted).w(px(layout.label)).flex_none())
+            .child(row().min_w_0().flex_1().gap(px(9.)).child(label(original, 11., 680., c.ink))
+                .when_some(file, |n,f| n.child(line(filename(&f.path), 11., 480., c.muted))))
+            .child(center().w(px(54.)).flex_none().child(icon("ArrowLeftRight", 16., c.muted)))
+            .child(row().min_w_0().flex_1().gap(px(9.)).child(label("일괄 편집", 11., 680., c.accent))
+                .child(grow()).child(checkbox))
+    }
+
+    fn metadata_status(&self, layout: Layout, file: Option<&Source>) -> Div {
+        let c = self.c;
+        let queue = &self.work.queues[2];
+        let tree = &self.work.metadata.tree;
+        let mut bar = row().flex_none().w_full().h(px(interface::row_height(33.))).gap(px(10.)).px(px(layout.padding))
+            .border_t_1().border_color(rgb(c.line)).bg(rgb(c.panel));
+        if let (Some(i), Some(file)) = (queue.active, file) {
+            let group = &tree.groups[tree.parent(i)];
+            let count = group.targets(file.media());
+            let text = interface::translated!("시리즈 일괄 대상 {}개", number(count));
+            let status = row().min_w_0().gap(px(7.)).child(icon("Layers3", 14., c.accent))
+                .child(line(group.name.clone(), 11., 500., c.muted)).child(label("·", 11., 500., c.muted))
+                .child(line(text, 11., 680., c.accent).flex_none());
+            bar = bar.child(status);
+            if let Some(reason) = tags::supported(&file.path, file.stamp.size) {
+                return bar.child(grow()).child(line(reason, 11., 650., c.gold));
+            }
+            bar = bar.child(grow());
+        }
+        bar.when(!layout.short, |n| n.child(line("모두 저장은 체크한 파일만 저장합니다.", 11., 500., c.muted)))
+    }
+
+    fn metadata_footer(&self, layout: Layout, file: Option<&Source>, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let q = &self.work.queues[2];
+        let media = file.map_or(Media::Comic, Source::media);
+        let mut bar = row().id("meta-footer").w_full().gap(px(7.));
+        let mut commands = vec![
+            ("시리즈 자동 매칭", None, "선택한 검색 소스에서 현재 책을 검색해 제외 조건을 통과한 첫 결과를 적용합니다."),
+            ("자동 제목 입력", Some("title"), "파일명에서 제목과 권·화 번호를 찾아 함께 입력합니다."),
+        ];
+        if media == Media::Comic {
+            commands.extend([
+                ("자동 권수 입력", Some("volume"), "파일명에서 권 번호를 찾아 입력합니다."),
+                ("자동 화 입력", Some("number"), "파일명에서 화 번호를 찾아 입력합니다."),
+                ("자동 페이지 수 입력", Some("page_count"), "압축 파일 안의 이미지 수를 페이지 수로 입력합니다."),
+            ]);
+        } else if media != Media::Audio {
+            commands.push(("자동 시리즈번호 입력", Some("volume"), "파일명에서 권 번호를 찾아 시리즈 번호로 입력합니다."));
+        }
+        for (i, (title, key, hint)) in commands.into_iter().enumerate() {
+            let (tone, symbol) = if key.is_none() { (Tone::Tonal, "Sparkles") } else { (Tone::Neutral, "") };
+            let node = action(layout, c, tone, symbol, title, "");
+            if file.is_none() { bar = bar.child(node.opacity(0.48)); continue; }
+            let node = button(node, ("meta-auto", i), c, cx, move |s,w,cx| {
+                if let Some(key) = key { s.metadata_action(Action::Infer(key), w, cx); }
+                else { s.discover(1, true, w, cx); }
+            });
+            bar = bar.child(explain(node, series_hint(hint), c));
+        }
+        bar = bar.child(grow().min_w_0());
+        for all in [false, true] {
+            let enabled = if all { q.checked > 0 } else { file.is_some_and(|f| tags::supported(&f.path, f.stamp.size).is_none()) };
+            let title = if all { interface::translated!("모두 저장 · {}", number(q.checked)) } else { interface::tr("저장").to_owned() };
+            let tone = if all { Tone::Primary } else { Tone::Neutral };
+            let key = save_key(all);
+            let node = action(layout, c, tone, "Save", title, key);
+            if !enabled { bar = bar.child(node.opacity(0.48)); continue; }
+            let node = click(node, ("meta-save", usize::from(all)), cx, move |s,w,cx| s.metadata_save(all, w, cx))
+                .hover(move |n| n.bg(rgb(if all { mix(c.accent, c.ink, 0.13) } else { c.hover })));
+            let hint = if all { key.to_owned() } else { interface::translated!("현재 책 저장 · {}", key) };
+            bar = bar.child(explain(node, hint, c));
+        }
+        card(c).w_full().px(px(layout.padding)).py(px(if layout.compact { 7. } else { 10. }))
+            .child(self.horizontal_strip(Strip::MetadataFooter, bar, cx))
+    }
+
+    pub(crate) fn metadata_screen(&self, body: Div, cx: &Context<Self>) -> Div {
+        let layout = Layout::new(self);
+        let file = self.metadata_active();
+        let media = file.map_or(Media::Comic, Source::media);
+        let tree = self.metadata_tree(layout, cx);
+        let panel = card(self.c).h_full().flex_1().min_w_0().overflow_hidden()
+            .child(self.metadata_bar(layout, media, cx)).child(self.metadata_tabs(layout, media, cx))
+            .child(self.metadata_actions(layout, file.is_some(), cx)).child(self.metadata_head(layout, file, cx));
+        let fields = match file {
+            Some(file) => self.metadata_fields(file, cx),
+            None => self.metadata_no_file(layout, cx),
+        };
+        let panel = panel.child(fields).child(self.metadata_status(layout, file));
+        let view = col().min_h_0().w_full().flex_1().gap(px(layout.gap)).px(px(layout.outer))
+            .pb(px(if layout.compact { 10. } else { 14. }))
+            .child(row().w_full().min_h_0().flex_1().gap(px(layout.gap)).child(tree).child(panel))
+            .child(self.metadata_footer(layout, file, cx));
+        body.child(view)
     }
 }

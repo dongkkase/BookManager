@@ -2,26 +2,26 @@
 //! buttons share GPUI's paint order, including dynamically added fields.
 use super::*;
 
-pub(super) struct Dialog {
+pub(crate) struct Dialog {
     root:FocusHandle,
     end:FocusHandle,
 }
 
 impl Dialog {
-    pub(super) fn new(cx:&App)->Self {
+    pub(crate) fn new(cx:&App)->Self {
         Self {root:cx.focus_handle().tab_stop(true), end:cx.focus_handle().tab_stop(true)}
     }
 
-    pub(super) fn wrap(&self, card:Div)->Div {
+    pub(crate) fn wrap(&self, card:Div)->Div {
         card.tab_group().track_focus(&self.root)
             .child(div().absolute().size(px(0.)).track_focus(&self.end))
     }
 
-    pub(super) fn contains(&self,w:&Window,cx:&App)->bool {
+    pub(crate) fn contains(&self,w:&Window,cx:&App)->bool {
         self.root.contains_focused(w,cx) && !self.root.is_focused(w) && !self.end.is_focused(w)
     }
 
-    pub(super) fn step(&self, reverse:bool, w:&mut Window,cx:&mut App) {
+    pub(crate) fn step(&self, reverse:bool, w:&mut Window,cx:&mut App) {
         let edge=if reverse {&self.end} else {&self.root};
         let advance=|w:&mut Window,cx:&mut App| if reverse {w.focus_prev(cx);} else {w.focus_next(cx);};
         if !self.contains(w,cx) {edge.focus(w,cx);}
@@ -36,13 +36,13 @@ impl Dialog {
 
 impl Menu {
     pub(crate) fn common_dialog(self) -> bool {
-        matches!(self, Self::Libraries|Self::Scan(_,_)|Self::Commands|Self::GroupList|
-            Self::Genres|Self::Index|Self::Columns|Self::Book(_)|Self::AuthorEdit(_)|Self::AuthorAuto|Self::Contributors(_)|
-            Self::EditBook(_)|Self::PickCollection|Self::Collection(_)|Self::NewCollection|
+        matches!(self, Self::TxtConfirm|Self::TxtFind|Self::TxtSymbols(_)|Self::Libraries|Self::ArchiveName|Self::MetaFilters|Self::MetaSearch|Self::MetaReset|Self::MetaRemove(_)|Self::Scan(_,_)|Self::Commands|Self::GroupList|
+            Self::Genres|Self::Index|Self::Columns|Self::SaveLayout|Self::ReplaceLayout|Self::RemoveLayout|Self::MissingVolumes|Self::Book(_)|Self::AuthorEdit(_)|Self::AuthorAuto|Self::Contributors(_)|
+            Self::EditBook(_)|Self::PickCollection|Self::NewCollection|
             Self::RenameCollection(_)|Self::RemoveCollection(_)|Self::Note(_)|Self::NoteBooks|
             Self::DeleteNote(_)|Self::NoteExport|Self::CopyNote|Self::ImportNotes|Self::ClearDuplicates|
             Self::Duplicates|Self::FileCheck|Self::Rename|Self::MoveFiles|Self::DeleteFiles|Self::GoTo|
-            Self::Goal|Self::ReadingStatus|Self::ForgetReading|Self::ClearHistory)
+            Self::ReadingStatus|Self::ForgetReading|Self::ClearHistory)
     }
 }
 
@@ -59,6 +59,19 @@ pub(crate) fn reveal(handle:&ScrollHandle, bounds:Bounds<Pixels>)->Pixels {
     y-offset.y
 }
 
+pub(crate) fn reveal_column(handle: &ScrollHandle, bounds: Bounds<Pixels>) -> Pixels {
+    let viewport = handle.bounds();
+    if viewport.size.width <= px(0.) { return px(0.); }
+    let left = viewport.left() + px(4.) - bounds.left();
+    let right = viewport.right() - px(4.) - bounds.right();
+    let delta = left.max(px(0.)) + right.min(px(0.));
+    if delta == px(0.) { return px(0.); }
+    let offset = handle.offset();
+    let x = (offset.x + delta).clamp(-handle.max_offset().x, px(0.));
+    handle.set_offset(point(x, offset.y));
+    x - offset.x
+}
+
 impl Keys {
     pub(crate) fn wrap_dialog(&self,card:Div)->Div {
         if let Some(dialog)=&self.dialog {dialog.wrap(card)} else {card}
@@ -67,9 +80,13 @@ impl Keys {
     pub(super) fn reveal_focus(&self,w:&Window) {
         let Some(button)=self.options().active(w) else {return;};
         let Some(mut bounds)=button.bounds.get() else {return;};
-        if matches!(button.name(),"toggle-column"|"column-step"|"column-move") {
+        if matches!(button.name(),"toggle-column"|"column-move"|"pick-list"|"rename-list"|"delete-list"|"author-command") {
             bounds.origin.y+=reveal(&self.inner,bounds);
         }
-        if button.name()!="close" {reveal(&self.scroll,bounds);}
+        if matches!(button.name(), "ink-action" | "ink-picker") {
+            reveal(&self.inner, bounds);
+        } else if !matches!(button.name(), "close" | "txt-dismiss" | "txt-all" | "txt-replace" | "symbol-done" | "inline-x" | "inline-apply" | "table-header" | "insert-matrix") {
+            reveal(&self.scroll, bounds);
+        }
     }
 }

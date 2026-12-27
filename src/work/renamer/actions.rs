@@ -34,6 +34,7 @@ impl Desk {
             Ok(file)
         },move|s,file,w,cx|{
             s.work.queues[1].files[i]=file;
+            s.work.queues[1].revision += 1;
             s.work.queues[1].detail=UniformListScrollHandle::new();
             s.focus_source(i,w,cx);
         });
@@ -60,6 +61,10 @@ impl Desk {
         let q=&self.work.queues[1];
         let Some(file)=q.active.and_then(|i|q.files.get(i)) else {return;};
         let value=self.work.rename.input.read(cx).content.trim().to_string();
+        if value.is_empty() || value == filename(&file.path) {
+            self.cancel_archive_name(w,cx);
+            return;
+        }
         if !valid(&value) || intake::ext(Path::new(&value))!=intake::ext(&file.path) {
             self.message("기존 확장자를 유지하고 사용할 수 있는 파일명을 입력하세요.",cx);
             return;
@@ -70,8 +75,9 @@ impl Desk {
         if snapshot::key(&from)==snapshot::key(&to) {self.menu=Menu::None;self.focus.focus(w,cx);cx.notify();return;}
         if !self.work_output_allowed([&from,&to].into_iter(),cx) {return;}
         let link=self.lib.shared.clone().unwrap();
-        self.clear_previews(w,cx);
+        let wait = self.retire_previews(w,cx);
         self.run_job("압축 파일 이름 변경",w,cx,move |p|{
+            wait(&p)?;
             let map=link.rename_source_file(&profile::root(),&from,&to,&stamp,&p)?;
             let versions=import::identity(&to).ok().flatten().map(|v|(snapshot::key(&to),v)).into_iter().collect();
             Ok((map,versions))
@@ -85,10 +91,12 @@ impl Desk {
 
     pub(super) fn confirm_renamer(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         self.work.rename.legacy_cbr=false;
-        self.pop(Menu::ArchiveConfirm,w,cx);
+        if self.work.rename.opts.format == "cbr" { self.pop(Menu::ArchiveConfirm,w,cx); }
+        else { self.run_renamer(w,cx); }
     }
 
     pub(super) fn run_renamer(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if self.work_busy() { return; }
         let q=&self.work.queues[1];
         if q.checked==0 {self.message("변경할 압축 파일을 체크하세요.",cx);return;}
         let files=q.files.iter().enumerate().filter(|(_,f)|f.checked).map(|(i,f)|(i,f.clone())).collect::<Vec<_>>();
@@ -97,14 +105,18 @@ impl Desk {
         let legacy_cbr=std::mem::take(&mut self.work.rename.legacy_cbr);
         let link=self.lib.shared.clone().unwrap();
         self.work.rename.editing=None;
-        self.clear_previews(w,cx);
+        let wait = self.retire_previews(w,cx);
         self.run_job("내부 파일명 변경",w,cx,
-            move|p|crate::telemetry::Activity::start(crate::telemetry::Feature::Renamer,None)
-                .result(engine::run(files,&opts,legacy_cbr,&link,&profile::root(),&p),p.stopped()),
+            move |p| {
+                wait(&p)?;
+                crate::telemetry::Activity::start(crate::telemetry::Feature::Renamer,None)
+                    .result(engine::run(files,&opts,legacy_cbr,&link,&profile::root(),&p),p.stopped())
+            },
             |s,mut result,w,cx|{
                 let queue=&mut s.work.queues[1];
                 let changed=!result.changed.is_empty();
                 for (i,file) in result.changed.drain(..) {queue.files[i]=file;}
+                queue.revision += 1;
                 queue.detail=UniformListScrollHandle::new();
                 s.work.queues[0]=Queue::default();
                 s.work.queues[2]=Queue::default();

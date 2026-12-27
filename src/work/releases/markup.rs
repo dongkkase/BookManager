@@ -106,7 +106,7 @@ fn rich(text:&str)->Rich{
 
 #[derive(Clone,Debug)]
 pub(super) enum Block {
-    Heading(usize,Rich),
+    Heading(Rich),
     Text(Rich),
     Item(usize,String,Rich),
     Code(String),
@@ -174,7 +174,7 @@ pub(super) fn parse(text:&str)->Article {
             paragraph(&mut para,&mut out);
             let caption=rich(line[level..].trim());
             if let Some(tab)=destination(&caption) && !out.destinations.contains(&tab){out.destinations.push(tab);}
-            out.blocks.push(Block::Heading(level,caption));
+            out.blocks.push(Block::Heading(caption));
         } else if let Some(photo)=image(line.trim()) {
             paragraph(&mut para,&mut out);
             out.blocks.push(Block::Image(photo));

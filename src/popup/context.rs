@@ -1,0 +1,288 @@
+//! Shelf menus share the same actions as the keyboard, but a tree or library
+//! command always belongs to that node, even when the shelf has a selection.
+use super::*;
+
+pub(crate) fn context_item(icon_name: &'static str, title: &'static str, shortcut: &'static str, danger: bool, c: Colors) -> Div {
+    let ink = if danger { c.danger } else { c.ink };
+    let icon_name = if danger && icon_name.is_empty() { "ContextTrash" } else { icon_name };
+    row().w_full().flex_none().h(px(interface::row_height(28.))).px(px(20.)).gap(px(8.))
+        .when(!icon_name.is_empty(), |n| n.child(center().w(px(16.)).flex_none().child(icon(icon_name, 12., ink))))
+        .child(line(title, 12., 400., ink).flex_1())
+        .when(!shortcut.is_empty(), |n| n.child(label(shortcut, 11., 400., ink).min_w(px(48.)).text_right()))
+}
+
+struct Items<'a, 'app> {
+    c: Colors,
+    cx: &'a Context<'app, Desk>,
+    body: Div,
+    root: bool,
+}
+
+impl<'a, 'app> Items<'a, 'app> {
+    fn new(c: Colors, cx: &'a Context<'app, Desk>) -> Self {
+        Self { c, cx, body: col().w_full().flex_none(), root: false }
+    }
+
+    fn separator(&mut self) {
+        self.push(hairline(self.c.line).my(px(4.)));
+    }
+
+    fn push(&mut self, child: impl IntoElement) {
+        self.body = std::mem::replace(&mut self.body, div()).child(child);
+    }
+
+    fn add(&mut self, id: usize, text: (&'static str, &'static str, &'static str), enabled: bool, danger: bool,
+        action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) {
+        let c = self.c;
+        let (symbol, title, shortcut) = text;
+        let ink = if !enabled { c.disabled } else if danger { c.danger } else { c.ink };
+        let more = shortcut == "›";
+        let item = if self.root {
+            row().w_full().flex_none().h(px(interface::row_height(32.))).gap(px(11.)).px(px(10.)).rounded(px(6.))
+                .child(icon(symbol, 15., ink)).child(line(title, 13., 415., ink).flex_1())
+        } else {
+            let mut colors = c;
+            if !enabled { colors.ink = c.disabled; colors.muted = c.disabled; colors.danger = mix(c.card, c.danger, 0.55); }
+            context_item(symbol, title, if more { "" } else { shortcut }, danger, colors)
+        }.when(more, |n| n.child(icon("ContextChevronRight", 10., c.muted)));
+        if !enabled { self.push(item); return; }
+        let hover = if self.root { c.hover } else { c.tint };
+        self.push(click(item, ("option", id), self.cx, move |s, w, cx| {
+            s.menu = Menu::None;
+            s.focus.focus(w, cx);
+            action(s, w, cx);
+        }).hover(move |n| n.bg(rgb(hover))));
+    }
+
+    fn submenu(&mut self, id: usize, symbol: &'static str, title: &'static str, menu: Menu) {
+        self.add(id, (symbol, title, "›"), true, false, move |s, w, cx| s.pop(menu, w, cx));
+    }
+
+    fn progress(&mut self, target: Entry, single: bool, enabled: bool) {
+        self.separator();
+        for (id, name, change) in [(10, "읽음으로 표시", shared::Update::Read), (11, "읽기 진행률 초기화", shared::Update::Reset)] {
+            self.add(id, ("", name, ""), enabled, false, move |s, w, cx| {
+                let entries = if single { vec![target] } else { catalog::Picker::selected(target, &s.browser, &s.lib) };
+                s.set_reading_progress(entries, Some(change), w, cx);
+            });
+        }
+        self.separator();
+    }
+}
+
+impl Desk {
+    pub(super) fn root_options(&self, id: usize, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let mut items = Items::new(c, cx);
+        items.root = true;
+        let shared = self.lib.shared.is_some();
+        items.push(line(self.lib.folders[id].name.clone(), 12., 650., c.muted).mx(px(11.)).mt(px(8.)).mb(px(5.)));
+        items.add(1, ("RefreshCw", "인덱스 색인 갱신", ""), shared, false, move |s, w, cx| s.select_scan(id, false, w, cx));
+        items.add(2, ("Tags", "메타데이터 최적화", ""), shared, false, move |s, w, cx| s.select_scan(id, true, w, cx));
+        items.separator();
+        items.add(3, ("SlidersHorizontal", "라이브러리 관리", ""), true, false, Self::open_library_settings);
+        items.separator();
+        items.submenu(8, "Plus", "추가", Menu::RootLists(id));
+        items.submenu(9, "FileText", "파일 도구", Menu::RootTools(id));
+        items.add(6, ("FolderOpen", "탐색기에서 열기", ""), self.lib.local, false,
+            move |s, _, cx| cx.reveal_path(&s.lib.folders[id].path));
+        items.separator();
+        items.add(7, ("Trash2", "라이브러리 제거", ""), self.lib.local, true, move |s, w, cx| {
+            if s.lib.shared.is_some() { s.edit_libraries(Some(id), true, w, cx); }
+            else { s.detach_folder(id, w, cx); }
+        });
+        items.body
+    }
+
+    pub(super) fn add_options(&self, target: Entry, single: bool, cx: &Context<Self>) -> Div {
+        let mut items = Items::new(self.c, cx);
+        let (n, total) = if single {
+            let wanted = match target {
+                Entry::Folder(id) => self.lib.folder_wishes.contains(&id),
+                Entry::Book(id) => self.lib.books[id].want,
+                _ => false,
+            };
+            (usize::from(wanted), 1)
+        } else { self.wish_count(target) };
+        let available = self.lib.local || matches!(target, Entry::Book(_));
+        for (id, name, include) in [(0, "읽고 싶은 책 추가", true), (2, "읽고 싶은 책 삭제", false)] {
+            let enabled = available && if include { n < total } else { n > 0 };
+            items.add(id, ("", name, ""), enabled, !include && !single, move |s, w, cx| {
+                if !s.lib.local && let Entry::Book(id) = target { s.toggle_want(id, w, cx); }
+                else if single { s.save_wish_entries(vec![target], include, w, cx); }
+                else { s.save_wishes(target, include, w, cx); }
+            });
+        }
+        if !single && let Route::Collection(i) = self.browser.route {
+            items.add(1, ("", "컬렉션에서 제외", ""), self.lib.local, true,
+                move |s, w, cx| s.exclude_members(i, target, w, cx));
+        } else {
+            items.add(1, ("", "컬렉션에 추가", ""), self.lib.local, false, move |s, w, cx| {
+                if !single { s.pick_collection(target, w, cx); return; }
+                s.pick_entries(vec![target], w, cx);
+            });
+        }
+        items.body
+    }
+
+    pub(super) fn collection_actions(&self, i: usize, cx: &Context<Self>) -> Div {
+        let list = &self.lib.collections[i];
+        let imported = list.imported() && self.lib.shared.is_none();
+        let mut items = Items::new(self.c, cx);
+        items.add(0, ("ContextFolderOpen", "열기", ""), true, false, move |s, w, cx| s.go(Route::Collection(i), w, cx));
+        items.add(1, ("", "이름 변경", ""), true, false, move |s, w, cx| s.edit_collection(Some(i), w, cx));
+        let label = if imported { "가져온 상태로 복원" } else { "삭제" };
+        items.add(2, ("", label, ""), !imported || list.original.is_some(), true,
+            move |s, w, cx| s.prompt_collection_delete(i, w, cx));
+        items.body
+    }
+
+    pub(super) fn detail_actions(&self, id: usize, cx: &Context<Self>) -> Div {
+        let mut items = Items::new(self.c, cx);
+        let book = Entry::Book(id);
+        let want = self.lib.books[id].want;
+        for (row, symbol, title, add) in [(0, "ReaderBookmark", "읽고 싶은 책 추가", true), (6, "ContextTrash", "읽고 싶은 책 삭제", false)] {
+            items.add(row, (symbol, title, ""), !self.saving_catalog && add != want, !add, move |s, w, cx| {
+                if s.lib.local { s.save_wish_entries(vec![book], add, w, cx); }
+                else { s.toggle_want(id, w, cx); }
+            });
+        }
+        items.add(1, ("DetailLayers", "컬렉션에 추가", ""), self.lib.local && !self.saving_catalog, false, move |s, w, cx| {
+            s.pick_entries(vec![book], w, cx);
+        });
+        items.separator();
+        let path = self.lib.path(id);
+        let available = self.lib.shared.is_some() && path.as_ref().is_some_and(|p| reading::supported(p));
+        for (row, symbol, title, change) in [(10, "ReaderBookOpen", "읽음으로 표시", shared::Update::Read),
+            (11, "DetailReset", "읽기 진행률 초기화", shared::Update::Reset)] {
+            items.add(row, (symbol, title, ""), available, false,
+                move |s, w, cx| s.set_reading_progress(vec![book], Some(change), w, cx));
+        }
+        items.separator();
+        let editable = self.lib.local && id < self.lib.registered().len();
+        items.add(3, ("SupportStar", "평점 수정", ""), editable, false, move |s, w, cx| s.rate_book(id, w, cx));
+        items.add(4, ("ContextFileLines", "메타데이터 수정", ""), self.lib.local && path.is_some(), false, move |s, w, cx| {
+            if let Some(p) = &path { s.receive_work(work::Tab::Metadata, vec![p.clone()], false, w, cx); }
+        });
+        items.add(5, ("ContextImage", "표지 수정", ""), self.can_edit_cover(id), false,
+            move |s, w, cx| s.edit_single_cover(id, w, cx));
+        items.body
+    }
+
+    pub(super) fn shelf_context(&self, target: Entry, single: bool, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let mut items = Items::new(c, cx);
+        let shared = self.lib.shared.is_some();
+        let local = self.lib.local;
+        let list = self.browser.route.reading_list();
+        let folder = matches!(target, Entry::Folder(_));
+        items.submenu(8, "SidebarPlus", "추가", Menu::AddTo(target, single));
+        items.separator();
+        items.add(101_014, ("", "리디브로 전송", ""), shared, false, move |s, w, cx| {
+            let paths = s.work_target_paths(target, single);
+            s.deliver_paths(paths, w, cx);
+        });
+        match target {
+            Entry::Folder(id) => {
+                let dir = &self.lib.folders[id];
+                let editable = shared && !dir.transient;
+                items.add(0, ("ContextFolderOpen", "폴더 열기", ""), true, false, move |s, w, cx| s.enter_folder(id, w, cx));
+                items.progress(target, single, editable);
+                let favorite = self.lib.favorites.contains(&id);
+                let favorites = self.browser.route == Route::Favorites && !single;
+                let label = if favorite { "즐겨찾기 제거" } else { "즐겨찾기 추가" };
+                items.add(1, (if favorite { "SupportStar" } else { "Pin" }, label, if favorites { "Del" } else { "" }),
+                    true, favorite && !single, move |s, _, cx| {
+                        if favorites { s.remove_favorites(cx); } else { s.toggle_favorite(id, cx); }
+                    });
+                items.separator();
+                items.add(2, ("ContextFolderOpen", "탐색기에서 열기", ""), local, false,
+                    move |s, _, cx| cx.reveal_path(&s.lib.folders[id].path));
+                items.add(101_001, ("", "폴더 이름 변경", "Shift+R"), editable, false,
+                    move |s, w, cx| s.rename_target(target, false, w, cx));
+                if !self.lib.roots.is_empty() && !self.lib.roots.contains(&id) {
+                    items.add(101_004, ("", "라이브러리 폴더로 폴더 이동", ""), editable, false, move |s, w, cx| {
+                        if single { s.move_entries(vec![target], true, false, w, cx); }
+                        else { s.move_target(target, false, w, cx); }
+                    });
+                }
+                items.separator();
+            }
+            Entry::Book(id) => {
+                let path = self.lib.path(id);
+                let readable = path.as_ref().is_some_and(|p| reading::supported(p));
+                items.add(5, ("", "뷰어로 보기", ""), readable, false, move |s, w, cx| {
+                    if w.modifiers().shift { s.read_internal(id, w, cx); }
+                    else { s.read(id, w, cx); }
+                });
+                items.progress(target, single, shared && readable);
+                if id < self.lib.registered().len() && local {
+                    items.add(14, ("SupportStar", "평점 수정", ""), true, false, move |s, w, cx| s.rate_book(id, w, cx));
+                    items.separator();
+                }
+            }
+            _ => return items.body,
+        }
+        if local && (folder || !list) {
+            items.body = self.work_destinations(items.body, target, single, cx);
+        }
+        if local { items.submenu(100_003, "ContextFileLines", "파일 도구", Menu::SendTo(target, single)); }
+        match target {
+            Entry::Folder(id) => {
+                items.separator();
+                let multiple = !single && self.browser.selection.indices.len() > 1;
+                let editable = shared && !self.lib.folders[id].transient && !self.lib.roots.contains(&id);
+                let key = if self.browser.route == Route::Favorites && !single { "" } else { "Del" };
+                items.add(101_003, ("", if multiple { "선택한 항목 삭제" } else { "폴더 삭제" }, key), editable, true,
+                    move |s, w, cx| s.confirm_delete(Some(target), single, w, cx));
+            }
+            Entry::Book(id) => {
+                if !list && shared && id < self.lib.registered().len() {
+                    let mixed = self.browser.selection.indices.iter()
+                        .any(|&i| matches!(self.browser.entries.get(i), Some(Entry::Folder(_))));
+                    if !mixed {
+                        items.add(101_006, ("", "파일 강제 업데이트", ""), true, false,
+                            move |s, w, cx| s.refresh_selected(id, w, cx));
+                        items.separator();
+                        items.add(101_005, ("", "책 제목 기반 시리즈 분류", ""), true, false,
+                            move |s, w, cx| s.move_target(target, true, w, cx));
+                        items.add(101_004, ("", "라이브러리 폴더로 파일 이동", ""), true, false,
+                            move |s, w, cx| s.move_target(target, false, w, cx));
+                    }
+                    items.separator();
+                    items.add(101_003, ("", if mixed { "선택한 항목 삭제" } else { "파일 삭제" }, "Del"), true, true,
+                        move |s, w, cx| s.delete_target(Some(target), w, cx));
+                    items.add(101_001, ("", if mixed { "파일 이름 변경" } else { "이름 바꾸기" }, "Shift+R"), !mixed, false,
+                        move |s, w, cx| s.rename_target(target, true, w, cx));
+                    items.add(101_002, ("", "최근 이름 변경 취소", if cfg!(target_os = "macos") { "Cmd+Z" } else { "Ctrl+Z" }),
+                        true, false, Self::undo_files);
+                }
+                if let Some(path) = self.lib.path(id) {
+                    items.add(1, ("ContextFolderOpen", "탐색기에서 열기", ""), true, false,
+                        move |s, w, cx| s.reveal_book(path.clone(), w, cx));
+                }
+                if self.browser.route == Route::Recent && shared {
+                    items.add(12, ("ContextTrash", "최근 기록에서 제거", ""), true, true, move |s, w, cx| {
+                        s.progress_targets = catalog::Picker::selected(target, &s.browser, &s.lib)
+                            .into_iter().filter_map(|e| e.book(&s.lib)).collect();
+                        s.pop(Menu::ForgetReading, w, cx);
+                    });
+                }
+                if !single {
+                    items.separator();
+                    items.add(101_018, ("", "전체 선택", if cfg!(target_os = "macos") { "Cmd+A" } else { "Ctrl+A" }),
+                        true, false, |s, _, _| s.browser.all(&s.lib));
+                    items.add(101_019, ("", "선택 반전", ""), true, false, |s, _, _| s.browser.invert(&s.lib));
+                }
+            }
+            _ => {}
+        }
+        if let Entry::Folder(id) = target {
+            items.separator();
+            items.add(101_020, ("", "새로고침", "F5"), true, false, move |s, w, cx| s.refresh_context_folder(id, w, cx));
+        } else if !single {
+            items.add(101_020, ("", "새로고침", "F5"), true, false, Self::refresh_listing);
+        }
+        items.body
+    }
+}

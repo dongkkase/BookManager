@@ -1,172 +1,211 @@
 use super::*;
 use super::super::panel::hint;
 
-fn muted_box(c:Colors)->Div {
-    row().h(px(36.)).px(px(11.)).gap(px(8.)).min_w_0().rounded(px(7.)).bg(rgb(c.panel))
-        .border_1().border_color(rgb(c.edge)).text_color(rgb(c.ink)).text_size(px(13.)).font_family("BM Reader 500")
-}
-
 impl Desk {
-    fn direct_qr(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let d=&self.work.share.direct;
-        let active=d.running();
-        let allowed=!d.busy && (active || (d.base.is_some() && d.address(cx).is_some() && d.port(cx).is_some()));
-        let button_text=if d.busy {"처리 중"}else if active {"연동 끄기"}else{"연동 켜기"};
-        let action=outline(c).h(px(34.)).px(px(16.))
-            .bg(rgb(if active {c.card}else{c.accent})).child(label(button_text,13.,650.,if active {0xd05045}else{0xffffff}));
-        let head=row().w_full().gap(px(8.)).child(icon("QrCode",18.,c.accent))
-            .child(label("QR로 기기 등록",16.,700.,c.ink)).child(grow());
-        let head=if allowed {
-            head.child(click(action,"toggle-readive",cx,Self::toggle_direct).hover(|s|s.opacity(0.84)))
-        }else{head.child(action.opacity(0.45))};
-        let scale=if self.width<1100. {2.}else{3.};
-        let size=d.qr.as_ref().map_or(226.,|(_,modules)|modules*scale+8.);
-        let mut square=center().relative().size(px(size)).flex_none().border_1().border_color(rgb(c.line)).rounded(px(12.));
-        if let Some((qr,_))=&d.qr {
-            square=square.bg(rgb(0xffffff)).child(img(qr.clone()).size(px(size-8.)).object_fit(ObjectFit::Contain));
-            if d.server.as_ref().is_some_and(|v|v.logo) {
-                square=square.child(center().absolute().size(px(size*0.15)).rounded(px(3.)).flex_col().bg(rgb(0xffffff))
-                    .child(icon("BookOpen",size*0.085,0x000000)).child(label("Readive",8.,740.,0x000000).line_height(px(9.))));
+    fn direct_qr(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let d = &self.work.share.direct;
+        let active = d.running();
+        let allowed = !d.busy && (active || (d.base.is_some() && d.address(cx).is_some() && d.port(cx).is_some()));
+        let title = if d.busy { "처리 중" } else if active { "연동 끄기" } else { "연동 켜기" };
+        let action = center().h(px(interface::row_height(36.))).px(px(14.)).rounded(px(9.))
+            .border_1().border_color(rgb(if active { c.line } else { c.accent }))
+            .bg(rgb(if active { c.card } else { c.accent }))
+            .child(label(title, 13., 600., if active { c.ink } else { c.button }));
+        let head = row().w_full().gap(px(10.)).child(label("QR로 기기 등록", 17., 690., c.ink)).child(grow());
+        let head = if allowed {
+            head.child(click(action, "toggle-readive", cx, Self::toggle_direct)
+                .hover(move |n| if active { n.border_color(rgb(c.danger)).bg(rgb(mix(c.card, c.danger, 0.08))) }
+                    else { n.bg(rgb(mix(c.accent, c.ink, 0.12))) }).active(|n| n.opacity(0.76)))
+        } else { head.child(action.opacity(0.45)) };
+        let size = (self.width * 0.2).clamp(152., 256.);
+        let mut square = center().relative().size(px(size)).flex_none().border_1().border_color(rgb(c.line)).rounded(px(9.));
+        if let Some((qr, _)) = &d.qr {
+            square = square.bg(rgb(0xffffff)).child(img(qr.clone()).size(px(size - 14.)).object_fit(ObjectFit::Contain));
+            if d.server.as_ref().is_some_and(|v| v.logo) {
+                square = square.child(center().absolute().size(px(size * 0.15)).rounded(px(3.)).flex_col().bg(rgb(0xffffff))
+                    .child(icon("BookOpen", size * 0.08, 0x000000))
+                    .child(label("Readive", 8., 740., 0x000000).line_height(px(9.))));
             }
-        } else {square=square.bg(rgb(c.soft)).child(icon("QrCode",64.,c.muted));}
-        let mut info=col().flex_1().gap(px(10.)).min_w_0()
-            .child(row().gap(px(7.)).child(dot(4.,if active {c.good}else{c.muted}))
-                .child(label(if active {"연동 중"}else{"연동 꺼짐"},13.,660.,if active {c.good}else{c.muted})));
-        if let Some(server)=d.server.as_ref() {
-            info=info.child(line(server.url.clone(),12.,570.,c.ink));
+        } else {
+            square = square.bg(rgb(c.panel)).child(icon("QrCode", 64., mix(c.muted, c.card, 0.20)));
         }
-        info=info.child(hint(if active {"리디브 앱의 북매니저 연결 화면에서 QR을 스캔하세요."}
-            else {"연동을 켜면 기기 등록용 QR이 표시됩니다."},c))
-            .child(hint("기기마다 처음 한 번만 등록하면 됩니다. QR은 연동을 켤 때 새로 만들어집니다.",c));
-        let pair=if self.width<640. || (self.width>=950. && self.width<1020.) {col().items_center()}else{row()};
-        card(c).p(px(20.)).gap(px(16.)).flex_none()
-            .child(head).child(pair.w_full().gap(px(19.)).child(square).child(info))
-            .child(hairline(c.line)).child(self.direct_network(cx))
+        let instruction = if active { "리디브 앱의 북매니저 연결 화면에서 QR을 스캔하세요." }
+            else { "연동을 켜면 기기 등록용 QR이 표시됩니다." };
+        let pair = col().w_full().items_center().mt(px(25.)).mb(px(20.)).gap(px(16.)).child(square)
+            .child(col().w_full().gap(px(4.)).px(px(12.)).items_center()
+                .when(d.base.is_some(), |n| n.child(hint(instruction, c).text_center()))
+                .child(hint("기기마다 처음 한 번만 등록하면 됩니다. QR은 연동을 켤 때 새로 만들어집니다.", c).text_center()));
+        self.sharing_card().child(head).child(pair).child(div().flex_1()).child(self.direct_network(cx))
+            .when_some(d.error.clone(), |n, error| n.child(hint(&error, c).text_color(rgb(c.danger))))
     }
 
-    fn direct_network(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let d=&self.work.share.direct;
-        let active=d.server.is_some();
-        let locked=active || d.busy || d.base.is_none() || d.choices.is_empty();
-        let ip=d.fields[0].read(cx).content.to_string();
-        let edit=|i:usize|muted_box(c).child(div().min_w_0().flex_1().child(d.fields[i].clone()));
-        let selected=if active {ip.clone()}else if d.choices.is_empty() {crate::interface::tr("사용 가능한 네트워크 없음").into()}
-            else if d.manual {crate::interface::tr("IP 직접 입력").into()}
-            else {d.address(cx).map_or_else(||crate::interface::tr("네트워크 선택").into(),|n|format!("{}   ·   {}",n.ip,n.name))};
-        let control=muted_box(c).w_full().child(line(selected,13.,560.,if locked {c.muted}else{c.ink}).flex_1())
-            .child(icon(if d.list {"ChevronUp"}else{"ChevronDown"},14.,c.muted));
-        let mut ips=col().flex_1().min_w_0().gap(px(7.)).child(label("IP 주소",12.,640.,c.muted));
-        ips=if locked {ips.child(control)}else{ips.child(button(control,"direct-menu",c,cx,|s,_,_|{
-            let d=&mut s.work.share.direct;d.list= !d.list;
-        }))};
-        let mut port=col().w(px(106.)).gap(px(7.)).flex_none().child(label("포트",12.,640.,c.muted));
-        port=if locked {port.child(muted_box(c).child(label(d.fields[1].read(cx).content.to_string(),13.,560.,c.muted)))}
-            else{port.child(edit(1))};
-        let mut panel=col().w_full().gap(px(11.)).child(row().w_full().items_start().gap(px(12.)).child(ips).child(port));
-        if d.list && !locked {
-            let mut list=col().rounded(px(8.)).p(px(4.)).bg(rgb(c.soft)).gap(px(2.));
-            for (index,entry) in d.choices.iter().enumerate() {
-                let ip=entry.ip.to_string();
-                list=list.child(button(row().w_full().h(px(32.)).px(px(8.)).rounded(px(6.))
-                    .child(line(format!("{ip}   ·   {}",entry.name),13.,550.,c.ink)),("direct-ip",index),c,cx,move|s,w,cx|{
-                        let d=&mut s.work.share.direct;
-                        d.list=false;
-                        d.manual=false;
-                        d.set(0,&ip,w,cx);
-                    }));
+    fn direct_network(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let d = &self.work.share.direct;
+        let active = d.server.is_some();
+        let locked = active || d.busy || d.base.is_none();
+        let ip = d.fields[0].read(cx).content.to_string();
+        let address = d.address(cx);
+        let value = if !d.manual && let Some(ref address) = address { format!("{} · {}", address.name, ip) }
+            else if d.choices.is_empty() { interface::tr("사용 가능한 LAN 또는 Tailscale 주소가 없습니다").into() }
+            else { interface::tr("IP 직접 입력").into() };
+        let item = |title| row().w_full().gap(px(12.)).py(px(13.)).border_t_1().border_color(rgb(c.line))
+            .child(label(title, 13., 580., c.ink)).child(grow());
+        let entry = |i: usize, width| {
+            let field = row().min_w_0().w(px(interface::size(width))).h(px(interface::row_height(31.)))
+                .px(px(10.)).rounded(c.round(7.)).border_1().border_color(rgb(c.line))
+                .text_size(px(interface::size(13.))).font_family("BM Reader 400").text_color(rgb(c.ink));
+            if locked { field.bg(rgb(c.panel)).child(line(d.fields[i].read(cx).content.clone(), 13., 450., c.muted)) }
+            else { field.relative().when(self.work.share.focus == Some(5 + i), |n| n.child(keyboard_ring(c, 9., 4.)))
+                .child(div().min_w_0().flex_1().child(d.fields[i].clone())) }
+        };
+        let pick = row().w(px(interface::size(208.))).min_w_0().h(px(interface::row_height(34.))).px(px(10.))
+            .gap(px(7.)).rounded(c.round(7.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card))
+            .child(line(value, 13., 430., c.ink).flex_1().min_w_0()).child(icon("ChevronDown", 13., c.muted));
+        let address_row = item("IP 주소");
+        let mut body = col().w_full().child(if locked || d.choices.is_empty() { address_row.child(pick.opacity(0.58)) }
+            else { address_row.child(self.sharing_address_picker(pick, true, cx)) });
+        if d.manual && !active { body = body.child(item("IP 직접 입력").child(entry(0, 208.))); }
+        if !locked && address.is_none() {
+            let error = if d.choices.is_empty() { "사용 가능한 LAN 또는 Tailscale 주소가 없습니다" }
+                else { "이 PC에 할당된 LAN 또는 Tailscale IPv4 주소를 입력하세요." };
+            body = body.child(hint(error, c).text_color(rgb(c.danger)));
+        }
+        let port = col().min_w_0().flex_1().gap(px(5.)).child(label("포트", 13., 600., c.ink))
+            .when(active, |n| n.child(hint("연동을 끈 뒤 변경할 수 있습니다.", c)));
+        body = body.child(row().w_full().gap(px(12.)).py(px(13.)).border_t_1().border_color(rgb(c.line))
+            .child(port).child(entry(1, 91.)));
+        if !active && d.port(cx).is_none() {
+            body = body.child(hint("1024부터 65535까지의 포트를 입력하세요.", c).text_color(rgb(c.danger)));
+        }
+        if active {
+            let summary = center().w_full().gap(px(7.)).min_h(px(interface::row_height(36.)))
+                .border_1().border_color(rgb(c.line)).rounded(c.round(7.))
+                .child(icon("ShieldCheck", 16., c.muted)).child(label("IP와 포트로 기기 등록", 13., 600., c.ink));
+            body = body.child(button(summary, "direct-tip", c, cx, |s, _, _| {
+                let state = &mut s.work.share.direct;
+                state.help = !state.help;
+            }));
+            if d.help {
+                let text = interface::translated!("카메라를 사용할 수 없으면 리디브에 IP {}와 포트 {}를 입력하세요. 두 화면의 확인 코드가 같을 때 PC에서 승인하세요.",
+                    ip, d.fields[1].read(cx).content);
+                body = body.child(hint(&text, c).mt(px(7.)));
             }
-            panel=panel.child(list.child(button(row().h(px(32.)).px(px(8.)).rounded(px(6.))
-                .child(label("IP 직접 입력",13.,570.,c.accent)),"direct-ip-manual",c,cx,|s,w,cx|{
-                    let d=&mut s.work.share.direct;
-                    d.list=false;
-                    d.manual=true;
-                    d.fields[0].focus_handle(cx).focus(w,cx);
-                })));
         }
-        if d.manual && !locked {panel=panel.child(edit(0));}
-        if !active && !d.busy && d.base.is_some() {
-            if d.choices.is_empty() {
-                panel=panel.child(hint("사용 가능한 LAN 또는 Tailscale 주소가 없습니다.",c));
-            } else if d.address(cx).is_none() {
-                panel=panel.child(hint("이 PC에 할당된 LAN 또는 Tailscale IPv4 주소를 입력하세요.",c));
-            }
-            if d.port(cx).is_none() {panel=panel.child(hint("1024부터 65535까지의 포트를 입력하세요.",c));}
-        }
-        panel=panel.child(button(row().gap(px(7.)).h(px(30.)).rounded(px(6.)).child(icon("ShieldCheck",16.,c.accent))
-            .child(label("IP와 포트로 기기 등록",13.,630.,c.ink)).child(icon(if d.help {"ChevronUp"}else{"ChevronDown"},14.,c.muted)),
-            "direct-tip",c,cx,|s,_,_|{let d=&mut s.work.share.direct;d.help= !d.help;}));
-        if d.help {
-            let body=if active {crate::interface::translated!("리디브에 IP {}와 포트 {}를 입력하세요. 두 화면의 확인 코드가 같을 때 PC에서 승인하세요.", ip,d.fields[1].read(cx).content)}
-                else{crate::interface::tr("연동을 켠 다음 리디브에 이 PC의 IP와 포트를 입력하세요. 등록 요청이 오면 확인 코드가 표시됩니다.").into()};
-            panel=panel.child(hint(&body,c));
-        }
-        panel
+        body
     }
 
-    fn direct_devices(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let d=&self.work.share.direct;
-        let mut group=card(c).p(px(18.)).gap(px(12.)).flex_none()
-            .child(row().w_full().gap(px(8.)).child(icon("Smartphone",17.,c.accent)).child(label("등록된 기기",15.,680.,c.ink))
-                .child(label(crate::interface::translated!("{}대",d.devices.len()),12.,580.,c.muted))).child(hairline(c.line));
+    fn direct_devices(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let d = &self.work.share.direct;
+        let mut group = self.sharing_card().w_full().gap(px(10.)).flex_none()
+            .child(label("등록된 기기", 15., 680., c.ink).line_height(px(interface::size(20.))));
         if d.devices.is_empty() && d.base.is_some() {
-            group=group.child(hint("아직 등록된 기기가 없습니다. QR로 연결할 기기를 등록해 주세요.",c));
+            group = group.child(hint("아직 등록된 기기가 없습니다. QR로 연결할 기기를 등록해 주세요.", c));
         }
-        for (i,entry) in d.devices.iter().enumerate() {
-            let device=entry.clone();
-            let date=chrono::DateTime::parse_from_rfc3339(&entry.last_seen).ok()
-                .map(|v|v.with_timezone(&chrono::Local).format("%Y.%m.%d %H:%M").to_string()).unwrap_or_else(||"–".into());
-            let name=device.name.to_lowercase();
-            let tablet=["ipad","tablet","태블릿"].iter().any(|key|name.contains(key));
-            group=group.child(row().w_full().gap(px(10.)).child(icon(if tablet {"Tablet"}else{"Smartphone"},18.,c.muted))
-                .child(col().flex_1().min_w_0().gap(px(4.)).child(line(entry.name.clone(),13.,650.,c.ink))
-                    .child(line(crate::interface::translated!("마지막 연결 {}", date),11.5,530.,c.muted)))
-                .child(button(outline(c).child(label("등록 해제",12.,610.,0xd05045)),("unpair",i),c,cx,move|s,_,_|{
-                    let d=&mut s.work.share.direct;
-                    if !d.busy {d.confirm=Some(device.clone());}
-                })));
+        for (i, entry) in d.devices.iter().enumerate() {
+            let date = chrono::DateTime::parse_from_rfc3339(&entry.last_seen).ok()
+                .map(|v| crate::shelves::format_date(v.timestamp(), true));
+            let name = entry.name.to_lowercase();
+            let tablet = ["ipad", "tablet", "태블릿"].iter().any(|key| name.contains(key));
+            let title = row().w_full().gap(px(7.)).child(icon(if tablet { "Tablet" } else { "Smartphone" }, 16., c.muted))
+                .child(line(entry.name.clone(), 13., 600., c.ink).flex_1().min_w_0());
+            let details = col().gap(px(4.)).flex_1().min_w(px(126.)).child(title)
+                .when_some(date, |n, value| n.child(hint(&interface::translated!("최근 연결 {}", value), c)));
+            let mut device = row().w_full().py(px(13.)).gap(px(12.)).flex_wrap()
+                .when(i > 0, |n| n.border_t_1().border_color(rgb(c.line)).mt(px(-10.))).child(details);
+            let unlink = center().h(px(interface::row_height(34.))).px(px(2.)).rounded(c.round(7.));
+            if d.confirm.as_ref().is_some_and(|pending| pending.id == entry.id) {
+                let text = format!("{} {}", interface::tr("이 기기의 등록을 해제할까요? 다시 사용하려면 QR로 등록해야 합니다."),
+                    interface::tr("이 기기의 전송과 요청도 함께 종료됩니다."));
+                let mut actions = row().w_full().justify_end().gap(px(8.))
+                    .child(button(outline(c).child(label("취소", 12., 560., c.ink)), "unpair-cancel", c, cx,
+                        |s, _, _| s.work.share.direct.confirm = None));
+                let confirm = unlink.px(px(10.)).bg(rgb(mix(c.card, c.danger, 0.1))).child(label("등록 해제", 13., 600., c.danger));
+                if !d.busy { actions = actions.child(button(confirm, "unpair-ok", c, cx, Self::revoke_direct)); }
+                device = device.child(col().w_full().p(px(12.)).rounded(c.round(7.)).bg(rgb(c.soft)).gap(px(8.))
+                    .child(hint(&text, c).text_color(rgb(c.ink))).child(actions));
+            } else {
+                let badge = row().rounded_full().h(px(22.)).px(px(8.)).gap(px(5.)).bg(rgb(c.tint))
+                    .child(dot(4., c.accent)).child(label("등록됨", 11., 600., c.accent));
+                device = device.child(badge);
+                let unlink = unlink.child(label("등록 해제", 13., 580., c.accent));
+                if d.busy { device = device.child(unlink.opacity(0.45)); }
+                else {
+                    let selected = entry.clone();
+                    device = device.child(click(unlink, ("unpair", i), cx, move |s, _, _| {
+                        s.work.share.direct.confirm = Some(selected.clone());
+                    }).hover(move |n| n.bg(rgb(mix(c.card, c.danger, 0.10)))).active(|n| n.opacity(0.76)));
+                }
+            }
+            group = group.child(device);
         }
+        group.child(self.transfers_box(cx))
+    }
+
+    fn direct_libraries(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let d = &self.work.share.direct;
+        let mut group = self.sharing_card().w_full().gap(px(10.)).flex_1()
+            .child(label("모바일 탐색 라이브러리", 15., 680., c.ink).line_height(px(interface::size(20.))));
+        if d.base.is_none() { return group; }
+        if self.lib.registrations.is_empty() {
+            return group.child(hint("설정에서 라이브러리 폴더를 등록하면 연결한 기기에서 바로 탐색할 수 있습니다.", c));
+        }
+        let mut list = col().w_full().min_w_0().id("readive-libraries").overflow_y_scroll();
+        let height = interface::row_height(50.);
+        for (i, reg) in self.lib.registrations.iter().enumerate() {
+            let item = row().w_full().flex_none().h(px(height)).gap(px(8.))
+                .when(i != 0, |n| n.border_t_1().border_color(rgb(c.line)))
+                .child(icon("Folder", 16., c.muted))
+                .child(line(reg.title(), 13., 530., c.ink).flex_1().min_w_0())
+                .when_some(self.lib.scan_states.get(i), |n, status| {
+                    n.child(label(interface::translated!("{}권", number(status.indexed)), 12., 500., c.muted))
+                });
+            list = list.child(explain(item.id(("readive-library", i)), reg.path.to_string_lossy().into_owned(), c));
+        }
+        let extent = (height * self.lib.registrations.len() as f32).min((self.height * 0.34).clamp(200., 400.));
+        group = group.child(col().h(px(extent)).flex_none().child(self.scroll_region(list.h_full(), &d.libraries, 59, cx)));
         group
     }
 
-    pub(in crate::work::sharing) fn direct_view(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let d=&self.work.share.direct;
-        let gap=(self.width*0.016).clamp(14.,20.);
-        let compact=self.width<950.;
-        let mut inner=col().w_full().max_w(px(1500.)).flex_none().p(px((self.width*0.03).clamp(22.,50.))).gap(px(gap))
-            .child(row().w_full().gap(px(12.))
-                .child(col().flex_1().gap(px(5.)).child(label("리디브 연동",25.,740.,c.ink))
-                    .child(hint("이 PC에서 리디브 연결을 받을 네트워크와 포트를 선택하세요.",c)))
-                .child(button(chip("Server","공유 서버",c),"direct-back",c,cx,|s,w,cx|{
-                    let d=&mut s.work.share.direct;d.open=false;d.dismiss();s.focus.focus(w,cx);
-                }))
-                .child(button(square("RefreshCw",c),"direct-refresh",c,cx,Self::refresh_direct)));
-        if let Some(message)=&d.error {
-            inner=inner.child(row().w_full().gap(px(8.)).p(px(10.)).rounded(px(7.)).bg(rgb(mix(c.card,0xd25048,0.09)))
-                .child(icon("AlertCircle",16.,0xd25048)).child(hint(message,c).flex_1()));
-        }
-        let side=col().gap(px(gap)).flex_none().when(!compact,|n|n.w(px((self.width.min(1500.)/2.75).max(335.))))
-            .when(compact,|n|n.w_full()).child(self.direct_devices(cx)).child(self.service_logs(cx));
-        let layout=if compact {col()}else{row().items_start()};
-        let center_pane=col().gap(px(gap)).when(compact,|n|n.w_full()).when(!compact,|n|n.flex_1().min_w_0())
-            .child(self.direct_qr(cx)).child(self.transfers_box(cx));
-        inner=inner.child(layout.w_full().flex_none().gap(px(gap)).child(center_pane).child(side));
-        let mut root=col().relative().size_full().bg(rgb(c.bg))
-            .child(col().items_center().size_full().id("direct").track_scroll(&d.scroll).overflow_y_scroll().child(inner));
-        if let Some(device)=&d.confirm {
-            let dialog=card(c).w(px(430.)).max_w_full().p(px(23.)).gap(px(16.))
-                .child(label("이 기기의 등록을 해제할까요?",18.,690.,c.ink))
-                .child(line(device.name.clone(),14.,630.,c.accent))
-                .child(hint("이 기기가 받는 중인 작업은 취소됩니다. 다시 사용하려면 기기를 등록해야 합니다.",c))
-                .child(row().justify_end().gap(px(8.))
-                    .child(button(outline(c).child(label("취소",13.,620.,c.ink)),"unpair-cancel",c,cx,|s,_,_|s.work.share.direct.confirm=None))
-                    .child(button(outline(c).child(label("등록 해제",13.,650.,0xd05045)),"unpair-ok",c,cx,Self::revoke_direct)));
-            root=root.child(center().absolute().inset_0().occlude().bg(rgba(0x13223a60)).child(dialog));
-        }
-        root
+    pub(in crate::work::sharing) fn direct_view(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let m = &self.work.share;
+        let d = &m.direct;
+        let padding = (self.width * 0.03).clamp(22., 50.);
+        let gap = (self.width * 0.016).clamp(14., 20.);
+        let width = (self.width - 10.).min(1500.);
+        let compact = width - padding * 2. <= 750.;
+        let layout = if compact { col().w_full() } else { row().w_full().items_stretch() };
+        let details = col().when(compact, |n| n.w_full().flex_none()).when(!compact, |n| n.flex_1().min_w_0())
+            .child(self.direct_qr(cx).w_full().when(!compact, |n| n.flex_1()).when(compact, |n| n.flex_none()));
+        let devices = col().gap(px(gap)).when(compact, |n| n.w_full().flex_none())
+            .when(!compact, |n| n.flex_1().min_w_0())
+            .child(self.direct_devices(cx))
+            .child(self.direct_libraries(cx).when(compact, |n| n.flex_none()));
+        let layout = layout.relative().flex_none().gap(px(gap)).child(details).child(devices)
+            .when_some(d.attention.filter(|_| !d.busy && !d.running() && d.base.is_some()), |n, start| {
+                n.child(canvas(|_, _, _| (), move |bounds, _, w, cx| {
+                    let elapsed = start.elapsed().as_secs_f32();
+                    if elapsed >= 3.6 || cx.global::<settings::Motion>().reduced(cx) { return; }
+                    let phase = 1. - (elapsed.rem_euclid(1.2) / 0.6 - 1.).abs();
+                    let amount = style::bezier(phase, [0.42, 0., 0.58, 1.]);
+                    w.paint_quad(gpui::outline(bounds, rgba(c.accent << 8 | (amount * 255.) as u32), gpui::BorderStyle::default())
+                        .border_widths(px(1.)).corner_radii(px(15.)));
+                    w.paint_quad(gpui::outline(bounds.inset(px(1.)), rgba(0x60a5fa00 | (amount * 102.) as u32), gpui::BorderStyle::default())
+                        .border_widths(px(1.)).corner_radii(px(14.)));
+                    w.request_animation_frame();
+                }).absolute().inset_0().size_full())
+            });
+        let inner = col().w(px(width)).flex_none().p(px(padding)).gap(px(gap))
+            .child(self.sharing_header(true, cx))
+            .child(layout)
+            .child(self.service_logs(cx));
+        let body = col().items_center().size_full().pr(px(10.)).id("direct").overflow_y_scroll().child(inner);
+        col().relative().size_full().bg(rgb(c.bg)).child(self.scroll_region(body, &d.scroll, 58, cx))
+            .children(self.service_address_options(cx))
     }
 
     pub(crate) fn direct_prompt(&self,cx:&Context<Self>)->Option<Div> {
@@ -182,6 +221,7 @@ impl Desk {
             .child(row().justify_end().gap(px(9.))
                 .child(button(outline(c).child(label("거절",13.,640.,c.ink)),"direct-deny",c,cx,move|s,_,cx|s.decide_direct(&p,false,cx)))
                 .child(button(chip("CircleCheck","코드가 같습니다 · 승인",c),"direct-allow",c,cx,move|s,_,cx|s.decide_direct(&second,true,cx))));
-        Some(center().absolute().inset_0().occlude().bg(rgba(0x13223a70)).child(dialog))
+        Some(center().absolute().inset_0().occlude().child(style::backdrop(c.scrim(), 4.))
+            .child(self.work.share.gate.wrap(dialog.rounded(px(24.)))))
     }
 }

@@ -1,14 +1,18 @@
 //! Groups can span more than one viewport. Track the individual controls so
 //! keyboard focus reveals the right row even when the helper text wraps.
 use super::*;
+use crate::style::SwitchEffect;
 use std::{cell::{Cell,RefCell},rc::Rc};
 
 type Marker=Rc<Cell<Option<Bounds<Pixels>>>>;
+type Rows=Rc<RefCell<Vec<Option<Bounds<Pixels>>>>>;
 
 #[derive(Default)]
 pub(super) struct Layout {
-    rows:Rc<RefCell<Vec<Option<Bounds<Pixels>>>>>,
+    rows:Rows,
     pub(super) tracks:[Marker;2],
+    switches:RefCell<Vec<(PrefAction,SwitchEffect)>>,
+    choices:Rows,
 }
 
 impl Layout {
@@ -16,8 +20,15 @@ impl Layout {
         self.rows.borrow().get(i).copied().flatten()
     }
 
+    pub(super) fn choice_bounds(&self,i:usize)->Option<Bounds<Pixels>> {
+        self.choices.borrow().get(i).copied().flatten()
+    }
+
     pub(super) fn mark(&self,node:Div,i:usize)->Div {
-        let rows=self.rows.clone();
+        Self::track(node,i,self.rows.clone())
+    }
+
+    fn track(node:Div,i:usize,rows:Rows)->Div {
         node.relative().child(canvas(move|bounds,_,_|{
             let mut slots=rows.borrow_mut();
             if slots.len()<=i {slots.resize(i+1,None);}
@@ -27,26 +38,45 @@ impl Layout {
 }
 
 pub(super) fn fieldset(c:Colors,inset:f32)->Div {
-    col().w_full().flex_none().border_1().border_color(rgb(c.line)).bg(rgb(c.card))
-        .p(px(inset)).rounded(px(13.)).gap(px(16.)).shadow_sm()
+    card(c).w_full().p(px(inset)).rounded(px(13.)).gap(px(16.))
+}
+
+pub(super) fn notice(text:impl crate::interface::Caption,c:Colors)->Div {
+    row().w_full().flex_none().items_start().gap(px(10.)).px(px(14.)).py(px(12.))
+        .rounded(px(6.)).border_1().border_color(rgb(c.line)).bg(rgb(c.soft))
+        .child(icon("Info",15.,c.ink)).child(copy(text,c).flex_1().text_color(rgb(c.ink)))
+}
+
+pub(super) fn immediate(c:Colors)->Div {
+    notice("이 영역의 관리 작업은 하단의 ‘적용’ 버튼과 별개로 실행됩니다.",c)
 }
 
 pub(super) fn copy(text:impl crate::interface::Caption,c:Colors)->Div {
     div().min_w_0().max_w_full().whitespace_normal()
-        .text_size(px(interface::size(11.5))).line_height(px(interface::size(18.5)))
-        .font(interface::ui_font(450.)).text_color(rgb(c.muted)).child(text.caption())
+        .text_size(px(interface::size(11.))).line_height(px(interface::size(18.15)))
+        .font(interface::ui_font(400.)).text_color(rgb(c.muted)).child(text.caption())
 }
 
 impl Desk {
-    pub(super) fn form_page(&self)->Stateful<Div> {
-        let p=&self.prefs;
-        col().w_full().flex_1().gap(px(18.)).pr(px(6.)).pb(px(10.))
-            .id("preferences-content").track_scroll(&p.scroll).overflow_y_scroll()
+    pub(super) fn preference_toggle(&self,action:PrefAction,on:bool)->Div {
+        let mut switches=self.prefs.form.switches.borrow_mut();
+        let effect=if let Some((_,effect))=switches.iter().find(|(entry,_)|*entry==action) {
+            effect.clone()
+        }else{
+            let effect=SwitchEffect::new(on);
+            switches.push((action,effect.clone()));
+            effect
+        };
+        effect.render(self.c, on)
+    }
+
+    pub(super) fn form_page(&self)->Div {
+        col().w_full().flex_none().gap(px(18.))
     }
 
     pub(super) fn form_group(&self,title:&'static str)->Div {
         fieldset(self.c,(self.width*0.015).clamp(14.,22.)).gap(px(12.))
-            .child(label(title,14.,700.,self.c.ink).whitespace_normal().mb(px(4.)))
+            .child(label(title,13.,700.,self.c.ink).line_height(px(interface::size(19.5))).whitespace_normal().mb(px(4.)))
     }
 
     pub(super) fn form_field(&self,field:Div,action:PrefAction,border:bool)->Div {
@@ -65,7 +95,7 @@ impl Desk {
             s.prefs.keyboard_nav=false;
             s.preference_action(action,1,w,cx);
         });
-        col().flex_none().child(if action==PrefAction::Listen {explain(button,"미리 듣기",c)}else{button})
+        col().flex_none().child(button)
     }
 
     pub(super) fn form_select(&self,list:List,title:&'static str,cx:&Context<Self>)->Div {
@@ -73,18 +103,25 @@ impl Desk {
         let c=self.c;
         let action=PrefAction::Show(list);
         let text=view::choice_name(list,p.titles(list)[p.index(list)]);
-        let node=row().min_h(px(interface::row_height(40.))).pl(px(12.)).pr(px(7.)).gap(px(10.))
-            .child(label(title,12.5,530.,c.ink).whitespace_normal().max_w(relative(0.54)))
-            .child(line(text,12.5,530.,c.ink).flex_1().text_right()).child(icon("ChevronDown",15.,c.ink));
+        let title = if matches!(list, List::Language | List::Font | List::Scale | List::Sound) {
+            format!("{} :", interface::tr(title))
+        } else { interface::tr(title).to_owned() };
+        let mut control=row().flex_1().min_w_0().min_h(px(interface::row_height(38.))).pr(px(5.)).gap(px(7.))
+            .child(line(text,12.,400.,c.ink).flex_1().text_right()).child(icon("ChevronDown",13.,c.ink));
+        if let Some(index)=p.actions().iter().position(|a|*a==action) {
+            control=Layout::track(control,index,p.form.choices.clone());
+        }
+        let node=row().min_h(px(interface::row_height(40.))).pl(px(12.)).gap(px(8.))
+            .child(label(title,12.,500.,c.ink).whitespace_normal().max_w(relative(0.54))).child(control);
         self.form_button(self.form_field(node,action,true),action,cx)
     }
 
     pub(super) fn form_switch(&self,action:PrefAction,on:bool,title:&'static str,description:impl crate::interface::Caption,cx:&Context<Self>)->Div {
         let c=self.c;
         let description=description.caption();
-        let words=col().flex_1().gap(px(3.)).child(label(title,12.5,550.,c.ink).whitespace_normal())
+        let words=col().flex_1().gap(px(3.)).child(label(title,12.,500.,c.ink).line_height(px(interface::size(18.))).whitespace_normal())
             .when(!description.is_empty(),|n|n.child(copy(description,c)));
-        let node=row().gap(px(12.)).min_h(px(36.)).child(words).child(view::toggle(on,c));
+        let node=row().gap(px(10.)).min_h(px(24.)).child(words).child(self.preference_toggle(action,on));
         let button=self.form_button(self.form_field(node,action,false),action,cx);
         if action==PrefAction::Detail {
             col().flex_none().ml(px(16.)).pl(px(16.)).border_l_2().border_color(rgb(c.edge)).child(button)

@@ -1,37 +1,10 @@
 use super::*;
-use crate::popup::item;
 
 fn description(text:impl crate::interface::Caption,c:Colors)->Div {
     div().text_size(px(12.)).line_height(px(19.)).text_color(rgb(c.muted)).child(text.caption())
 }
 
 impl Desk {
-    pub fn root_options(&self,id:usize,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let path=self.lib.folders[id].path.clone();
-        let mut body=col().gap(px(2.)).w_full()
-            .child(line(self.lib.folders[id].name.clone(),13.,650.,c.ink).mx(px(9.)).my(px(5.)));
-        if let Some(state)=self.lib.roots.iter().position(|&r|r==id).and_then(|i|self.lib.scan_states.get(i)) {
-            body=body.child(line(crate::interface::translated!("{}   ·   파일 {}   ·   색인 {}",state.text(),number(state.total),number(state.indexed)),
-                11.5,520.,c.muted).mx(px(9.)).mb(px(6.)));
-        }
-        body.child(item(0,"FolderOpen","이 폴더 열기",false,c,cx,move|s,w,cx|s.go(Route::Folder(id),w,cx)))
-            .child(item(1,"RefreshCw","라이브러리 갱신",false,c,cx,move|s,w,cx|s.select_scan(id,false,w,cx)))
-            .child(item(2,"Database","메타데이터 최적화",false,c,cx,move|s,w,cx|s.select_scan(id,true,w,cx)))
-            .child(hairline(c.line).my(px(4.)))
-            .child(item(3,"FolderPlus","라이브러리 추가",false,c,cx,|s,w,cx|{
-                s.edit_libraries(None,false,w,cx);
-                s.choose_library(w,cx);
-            }))
-            .child(item(4,"Pencil","이름과 그룹 편집",false,c,cx,move|s,w,cx|s.edit_libraries(Some(id),false,w,cx)))
-            .child(item(8,"Layers","목록에 추가·제외  ›",false,c,cx,move|s,w,cx|s.pop(Menu::RootLists(id),w,cx)))
-            .child(item(9,"Wrench","파일 도구  ›",false,c,cx,move|s,w,cx|s.pop(Menu::RootTools(id),w,cx)))
-            .child(item(5,"Tags","메타데이터 관리에 추가",false,c,cx,move|s,w,cx|s.receive_work(work::Tab::Metadata,vec![path.clone()],false,w,cx)))
-            .child(item(6,"Monitor","파일 위치 보기",false,c,cx,move|s,_,cx|cx.reveal_path(&s.lib.folders[id].path)))
-            .child(hairline(c.line).my(px(4.)))
-            .child(item(7,"FolderX","라이브러리에서 등록 해제…",false,c,cx,move|s,w,cx|s.edit_libraries(Some(id),true,w,cx)))
-    }
-
     pub fn scan_options(&self,id:usize,metadata:bool,cx:&Context<Self>)->Div {
         let c=self.c;
         let mut body=col().p(px(10.)).gap(px(12.))

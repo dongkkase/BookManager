@@ -38,24 +38,8 @@ fn action(cmd:Command,visible:bool,dialog:bool)->Command {
     }
 }
 
-const LOGO:&[u8]=include_bytes!("../assets/app.png");
-
-fn small_icon(bytes:&[u8],template:bool)->Option<Vec<u8>>{
-    let decoded=image::load_from_memory_with_format(bytes,image::ImageFormat::Png).ok()?;
-    let mut pixels=decoded.to_rgba8();
-    if template {
-        // The macOS source icon has an opaque navy tile. Preserve the B as
-        // negative space so it remains legible when AppKit applies its tint.
-        for p in pixels.pixels_mut(){
-            let shade=255-u32::from(p[0].max(25)-25)*255/230;
-            *p=image::Rgba([0,0,0,(u32::from(p[3])*shade/255) as u8]);
-        }
-    }
-    let pixels=image::imageops::resize(&pixels,32,32,image::imageops::FilterType::Lanczos3);
-    let mut output=std::io::Cursor::new(Vec::new());
-    pixels.write_to(&mut output,image::ImageFormat::Png).ok()?;
-    Some(output.into_inner())
-}
+const TEMPLATE: &[u8] = include_bytes!("../assets/tray-template.png");
+const COLOR: &[u8] = include_bytes!("../assets/tray.png");
 
 pub(crate) fn main_visible(w:&Window)->bool {platform::visible(w)}
 
@@ -68,16 +52,9 @@ pub(crate) fn reveal(w:&mut Window,cx:&mut App,automated:bool){
 }
 
 impl Desk {
-    pub(super) fn prepare_tray(w:&mut Window,cx:&mut Context<Self>){
-        let picture=cx.background_spawn(async{small_icon(LOGO,cfg!(target_os="macos"))});
-        cx.spawn_in(w,async move|view,cx|{
-            let Some(icon)=picture.await else {return;};
-            let _=view.update_in(cx,|s,w,cx|s.install_tray(&icon,w,cx));
-        }).detach();
-    }
-
-    fn install_tray(&mut self,icon:&[u8],w:&mut Window,cx:&mut Context<Self>){
+    pub(super) fn install_tray(&mut self,w:&mut Window,cx:&mut Context<Self>){
         if self.tray.is_some() || self.exit.draining(){return;}
+        let icon = if cfg!(target_os = "macos") { TEMPLATE } else { COLOR };
         let (tx,rx)=async_channel::bounded(16);
         let Some(handle)=platform::install(w,tx,icon) else{return;};
         self.tray=Some(handle);
@@ -116,17 +93,24 @@ mod tests {
     }
 
     #[::core::prelude::v1::test]
-    fn high_density_template_is_transparent_on_the_letter_and_bad_icons_are_optional(){
-        assert_eq!(small_icon(b"not a png",true),None);
-        for template in [true,false]{
-            let icon=image::load_from_memory(&small_icon(LOGO,template).unwrap()).unwrap().to_rgba8();
+    fn tray_keeps_the_cat_and_book_and_cuts_out_the_pages_on_macos(){
+        for (bytes, template) in [(TEMPLATE, true), (COLOR, false)] {
+            let icon = image::load_from_memory(bytes).unwrap().to_rgba8();
             assert_eq!(icon.dimensions(),(32,32));
             assert!(icon.get_pixel(0,0)[3]<10);
-            assert!(icon.get_pixel(6,16)[3]>200);
+            let cat = icon.get_pixel(16, 8);
+            let book = icon.get_pixel(8, 21);
+            let page = icon.get_pixel(6, 13);
+            assert!(cat[3] > 240 && book[3] > 240);
             if template{
-                assert!(icon.get_pixel(10,16)[3]<90);
+                assert!(page[3] < 90);
+                assert!(icon.get_pixel(16, 24)[3] < 90);
                 assert!(icon.pixels().all(|p|p.0[..3]==[0;3]));
-            }else{assert!(icon.get_pixel(10,16)[3]>220);}
+            } else {
+                assert!(cat[0] < 50 && cat[1] < 50 && cat[2] < 50);
+                assert!(book[0] > 190 && book[1] < 90 && book[2] < 55);
+                assert!(page[0] > 230 && page[1] > 220 && page[2] > 200);
+            }
         }
     }
 }

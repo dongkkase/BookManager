@@ -24,7 +24,7 @@ impl Protocol {
         value.trim().parse::<i64>().map(|v|v.clamp(1024,65_535) as u16).unwrap_or(default)
     }
 
-    pub fn url(self,address:Ipv4Addr,port:u16,secure:bool)->String {
+    pub fn url(self,address:Ipv4Addr,port:impl std::fmt::Display,secure:bool)->String {
         let scheme=if secure {"https"}else{"http"};
         let suffix=if self==Self::Opds {"opds"}else{""};
         format!("{scheme}://{address}:{port}/{suffix}")

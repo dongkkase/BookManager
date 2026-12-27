@@ -5,6 +5,8 @@ use crate::files::engine::{folded,valid};
 pub struct Group {
     pub id:(String,String),
     pub title:String,
+    pub originals: String,
+    pub bytes: u64,
     pub files:Vec<usize>,
     pub count:usize,
     pub start:usize,
@@ -42,10 +44,16 @@ impl Layout {
             let group=*lookup.entry(id.clone()).or_insert_with(||{
                 *counts.entry(id.0.clone()).or_insert(0)+=1;
                 let title=if file.org.series.is_empty() {names::folder(Path::new(&id.0))} else {file.org.series.clone()};
-                self.groups.push(Group{id,title,files:vec![],lengths:vec![],count:0,start:0});
+                self.groups.push(Group{id,title,..Group::default()});
                 self.groups.len()-1
             });
-            self.groups[group].files.push(i);
+            let entry = &mut self.groups[group];
+            if entry.originals.len() < 1024 {
+                if !entry.files.is_empty() { entry.originals.push_str(", "); }
+                entry.originals.push_str(&filename(&file.path));
+            }
+            entry.bytes = entry.bytes.saturating_add(file.stamp.size);
+            entry.files.push(i);
             self.groups[group].lengths.push((i,file.org.volumes.len()));
             self.groups[group].count+=file.org.volumes.len();
         }
@@ -87,7 +95,7 @@ impl Layout {
         }
         self.active=self.groups.get(target).map_or(0,|g|g.start);
         self.anchor=self.active;
-        if !self.rows.is_empty() {self.selected.insert(self.active);}
+        if group.is_some() && !self.rows.is_empty() {self.selected.insert(self.active);}
     }
 
     pub fn expand(&mut self,group:Option<usize>,show:bool) {
@@ -194,7 +202,8 @@ pub fn desired(files:&[Source],format:&str)->Vec<Desired> {
 
 pub fn resolve(requested:Vec<Desired>,cancel:impl Fn()->bool)->anyhow::Result<HashMap<(usize,usize),Output>> {
     use anyhow::{Context,ensure};
-    let mut results=HashMap::new();
+    let mut results = HashMap::<(usize,usize), Output>::new();
+    let mut proposed = HashMap::new();
     let mut reserved=HashSet::new();
     let mut counters=HashMap::<PathBuf,usize>::new();
     for request in requested {
@@ -206,7 +215,16 @@ pub fn resolve(requested:Vec<Desired>,cancel:impl Fn()->bool)->anyhow::Result<Ha
             !base.components().any(|v|v==std::path::Component::ParentDir),"저장 경로 또는 파일명을 확인하세요.");
         let folder=base.parent().context("출력 폴더가 없습니다.")?;
         let mut path=base.clone();
-        let mut conflict=false;
+        // Mark every repeated draft, including the first. Reserving the final
+        // filenames still happens in input order, without overwriting files.
+        let requested_key = folded(&base);
+        let mut conflict = if let Some(first) = proposed.get(&requested_key) {
+            results.get_mut(first).expect("reserved output").conflict = true;
+            true
+        } else {
+            proposed.insert(requested_key, request.index);
+            false
+        };
         loop {
             ensure!(!cancel(),"작업 중단");
             ensure!(valid(&filename(&path)),"출력 파일명이 너무 깁니다.");

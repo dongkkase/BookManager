@@ -91,6 +91,26 @@ fn combined_selection_and_navigation_reset() {
 }
 
 #[test]
+fn mixed_selection_tracks_only_file_size_and_updates_folder_count_on_toggle_and_invert() {
+    let lib = demo();
+    let mut b = Browser {
+        entries: vec![Entry::Book(0), Entry::Folder(1), Entry::Book(1)],
+        ..Default::default()
+    };
+    let files = lib.books[0].size + lib.books[1].size;
+    b.all(lib);
+    assert_eq!((b.selection.directories, b.selection.file_bytes), (1, files));
+    b.selection.choose(1, false, true, &b.entries, lib);
+    assert_eq!((b.selection.directories, b.selection.file_bytes), (0, files));
+    b.invert(lib);
+    assert_eq!((b.selection.directories, b.selection.file_bytes), (1, 0));
+    b.selection.choose(2, true, false, &b.entries, lib);
+    assert_eq!((b.selection.directories, b.selection.file_bytes), (1, lib.books[1].size));
+    b.selection.choose(0, false, false, &b.entries, lib);
+    assert_eq!((b.selection.directories, b.selection.file_bytes), (0, lib.books[0].size));
+}
+
+#[test]
 fn filtering_grouping_and_title_search_work_together() {
     let lib = demo();
     assert_eq!(initial("…깊은 숲"), '#');

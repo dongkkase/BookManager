@@ -3,16 +3,22 @@ use crate::{
     publication::{artwork::{self,Candidate},metadata::Media},
     shared::metadata::artwork::{Method,Options,Request,Choices},
     providers::{self as api,Provider},
-    work::images::{Book,Gallery,Input},
+    work::images::{Artwork, Book, Gallery, Input},
 };
 use anyhow::{Context as _,Result,ensure};
 
 mod preview;
+use crate::work::arrival;
 mod transfer;
 pub(super) mod web;
 mod search;
 mod preferences;
 mod group;
+mod table;
+mod comparison;
+mod gallery;
+mod options;
+mod help;
 mod panel;
 mod save;
 mod dialogs;
@@ -21,6 +27,17 @@ mod keys;
 mod probe;
 use group::{Groups,Row};
 use preview::Preview;
+use options::Origin;
+
+// Prepare the cover workspace's read-only page list off the UI thread, in
+// the same order used by the comic writer. Other tools keep all members.
+pub(super) fn prepare_cover(file: &mut Source) {
+    if Media::of(&file.path) != Media::Comic { return; }
+    file.members.retain(|m| artwork::comic::page_name(&m.name));
+    let mut keyed = file.members.drain(..).map(|m| (leaf::comic::order_key(&m.name), m)).collect::<Vec<_>>();
+    keyed.sort_by(|a, b| leaf::comic::order(&a.0, &b.0));
+    file.members.extend(keyed.into_iter().map(|(_, m)| m));
+}
 
 #[derive(Clone,PartialEq,Eq,Hash,Debug)]
 enum Scope {
@@ -36,6 +53,23 @@ impl Scope {
 
 pub(super) struct Editor {
     groups:Groups,
+    anchors: arrival::Anchors,
+    body: ScrollHandle,
+    table: ScrollHandle,
+    sources: ScrollHandle,
+    gallery_scroll: ScrollHandle,
+    help_scroll: ScrollHandle,
+    help_focus: Option<usize>,
+    queue_focus: FocusHandle,
+    split_focus: FocusHandle,
+    queue_ring: bool,
+    queue_button: Option<(usize, usize)>,
+    split_ring: bool,
+    group_selected: bool,
+    capability: options::Capability,
+    archive: bool,
+    gallery_error: String,
+    origins: HashMap<Scope, Origin>,
     revision:Option<(u64,usize)>,
     by_group:bool,
     candidates:HashMap<Scope,Candidate>,
@@ -49,7 +83,6 @@ pub(super) struct Editor {
     gallery:Gallery,
     gallery_job:Progress,
     fetching:bool,
-    cursor:usize,
     report:Option<save::Report>,
     picker:Entity<TextInput>,
     search_book:Option<PathBuf>,
@@ -62,10 +95,15 @@ impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
         Self{
             groups:Groups::default(),revision:None,by_group:true,candidates:HashMap::new(),missing:0,
+            anchors: Default::default(), body: ScrollHandle::new(), table: ScrollHandle::new(), sources: ScrollHandle::new(),
+            gallery_scroll: ScrollHandle::new(), help_scroll: ScrollHandle::new(), help_focus: None, queue_focus: cx.focus_handle().tab_stop(true),
+            split_focus: cx.focus_handle().tab_stop(true), queue_ring: false, queue_button: None, split_ring: false,
+            group_selected: false, archive: false, gallery_error: String::new(),
+            capability: Default::default(), origins: HashMap::new(),
             prefs:preferences::Prefs::default(),
             options:Options{backup:true,..Default::default()},old:Preview::default(),new:Preview::default(),
             current:None,scope:None,gallery:Gallery::default(),gallery_job:Progress::default(),fetching:false,
-            cursor:0,report:None,picker:cx.new(|cx|TextInput::new("표지 검색어",cx)),search_book:None,search:Default::default(),
+            report:None,picker:cx.new(|cx|TextInput::new("표지 검색어",cx)),search_book:None,search:Default::default(),
             hidden_search:Default::default(),transfer:Default::default(),
         }
     }
@@ -74,6 +112,13 @@ impl Editor {
         self.release(w,cx);
         self.groups=Groups::default();
         self.candidates.clear();
+        self.origins.clear();
+        self.group_selected = false;
+        self.archive = false;
+        self.queue_button = None;
+        self.body.set_offset(Point::default());
+        self.table.set_offset(Point::default());
+        self.report = None;
         self.revision=None;
         self.search_book=None;
         self.missing=0;
@@ -81,13 +126,23 @@ impl Editor {
     }
 
     pub(super) fn busy(&self)->bool {
-        self.old.busy || self.new.busy || self.fetching || self.search.working() || self.prefs.busy || self.new.fade()<1.
+        self.old.busy || self.new.busy || self.fetching || self.search.working() || self.prefs.busy || self.new.arrival.active()
             || self.transfer.zone.as_ref().is_some_and(|zone|zone.pending())
+    }
+
+    pub(super) fn added_books(&mut self) {
+        self.report = None;
+        self.group_selected = false;
+        self.queue_button = None;
     }
 
     pub(super) fn changed(&mut self) {self.revision=None;}
 
     pub(super) fn remap(&mut self,map:&crate::files::engine::Remap) {
+        self.origins = std::mem::take(&mut self.origins).into_iter().map(|(mut scope, value)| {
+            match &mut scope { Scope::File(p) | Scope::Group(p) => map.update(p) }
+            (scope, value)
+        }).collect();
         self.candidates=std::mem::take(&mut self.candidates).into_iter().map(|(mut scope,value)|{
             match &mut scope {Scope::File(p)|Scope::Group(p)=>map.update(p)}
             (scope,value)
@@ -104,6 +159,7 @@ impl Editor {
         self.gallery.release(w,cx);
         self.gallery_job.cancel();
         self.fetching=false;
+        self.gallery_error.clear();
         self.current=None;
         self.scope=None;
     }
@@ -121,6 +177,7 @@ impl Editor {
         if Some(revision)==self.revision {return;}
         self.revision=Some(revision);
         self.groups.build(q);
+        self.capability = options::Capability::new(q);
         if !self.candidates.is_empty() {
             let paths=q.files.iter().map(|file|file.path.as_path()).collect::<HashSet<_>>();
             self.candidates.retain(|key,_|match key {
@@ -128,6 +185,7 @@ impl Editor {
                 Scope::Group(p)=>self.groups.index.contains_key(p),
             });
         }
+        self.origins.retain(|key, _| self.candidates.contains_key(key));
         self.recount(q);
         if q.files.is_empty() {self.search_book=None;}
     }
@@ -144,8 +202,13 @@ impl Desk {
             return;
         }
         editor.sync(q);
-        if editor.new.fade()<1. {cx.on_next_frame(w,|_,_,cx|cx.notify());}
-        if self.menu!=Menu::ArtGallery && (editor.fetching || !editor.gallery.items.is_empty()) {
+        editor.queue_ring = w.last_input_was_keyboard() && editor.queue_focus.is_focused(w);
+        editor.split_ring = w.last_input_was_keyboard() && editor.split_focus.is_focused(w);
+        if !editor.queue_focus.is_focused(w) { editor.queue_button = None; }
+        let hidden = editor.archive || editor.search.catalog || self.menu != Menu::None || editor.report.is_some()
+            || (!self.automated && !w.is_window_active());
+        editor.new.arrival.advance(&editor.anchors, hidden, w, cx);
+        if !editor.archive && (editor.fetching || !editor.gallery.items.is_empty()) {
             editor.gallery.release(w,cx);
             editor.gallery_job.cancel();
             editor.fetching=false;
@@ -154,9 +217,17 @@ impl Desk {
             if editor.current.is_some() || editor.fetching {editor.release(w,cx);}
             return;
         };
+        let search_path = if editor.group_selected { file.path.parent().unwrap_or(&file.path) } else { &file.path };
+        if editor.search_book.as_deref() != Some(search_path) {
+            editor.search.reset(w, cx);
+            editor.hidden_search.reset(w, cx);
+            let term = web::search_title(search_path, editor.group_selected);
+            editor.picker.update(cx, |input, cx| input.set(&term, w, cx));
+            editor.search_book = Some(search_path.to_owned());
+        }
         if editor.current.as_ref().is_some_and(|b|b.path==file.path && b.version==file.stamp)
             && matches!(editor.scope.as_ref(),Some(Scope::Group(_)))==editor.by_group {
-            self.art_strip_tick(w,cx);
+            if !editor.archive { self.art_strip_tick(w,cx); }
             return;
         }
         let book=Book::new(file);
@@ -169,18 +240,16 @@ impl Desk {
         if old {
             editor.old.clear(w,cx);
             editor.current=Some(book.clone());
-            editor.search.reset(w,cx);
-            editor.hidden_search.reset(w,cx);
-            if editor.search_book.as_ref()!=Some(&book.path) {
-                let term=file.fields.get("series").or_else(||file.fields.get("title")).cloned()
-                    .unwrap_or_else(||file.path.file_stem().unwrap_or_default().to_string_lossy().into_owned());
-                editor.picker.update(cx,|input,cx|input.set(&term,w,cx));
-                editor.search_book=Some(book.path.clone());
-            }
+            editor.gallery.release(w, cx);
+            editor.gallery_job.cancel();
+            editor.gallery_error.clear();
+            editor.fetching = false;
         }
         if new {editor.scope=Some(scope);editor.new.clear(w,cx);}
-        if old {self.load_tool_image(false,false,move |_|preview::existing(&book,cover.as_deref()),w,cx);}
-        if new && let Some(art)=candidate {self.load_tool_image(true,false,move |_|Ok(Some(art)),w,cx);}
+        let archive = old && editor.archive;
+        if old {self.load_tool_image(false,None,move |_|preview::existing(&book,cover.as_deref()),w,cx);}
+        if new && let Some(art)=candidate {self.load_tool_image(true,None,move |_|Ok(Some(art)),w,cx);}
+        if archive { self.tool_gallery(0, w, cx); }
     }
 
     fn set_art_scope(&mut self,group:bool,w:&mut Window,cx:&mut Context<Self>) {

@@ -33,14 +33,15 @@ impl Preferences {
         self.mode==Flow::Spread || (self.mode==Flow::Auto && v.w>0. && v.h>0. && v.w>v.h)
     }
 
-    fn content(&self,view:Size,toolbar:bool)->Size {
-        let top=if toolbar {51.}else{0.};
-        let bottom=if self.mode==Flow::Scroll {if self.tray {116.}else{0.}}else if toolbar {42.}else{0.};
+    fn content(&self, view: Size, top: f32) -> Size {
+        let bottom=if self.mode==Flow::Scroll {if self.tray {116.}else{0.}}else if top > 0. {42.}else{0.};
         Size{w:view.w,h:(view.h-top-bottom).max(120.)}
     }
 
     fn paper_size(&self,view:Size,toolbar:bool,epub:bool)->Size {
-        let v=self.content(view,toolbar);
+        let fit = epub && (self.mode == Flow::Scroll || self.paper == PAPER.len() - 1);
+        let top = if toolbar { toolbar::Toolbar::new(view.w, true, fit, false).height } else { 0. };
+        let v = self.content(view, top);
         let spread=self.spread(v);
         let columns=if spread {2.}else{1.};
         let ratio=PAPER[self.paper.min(PAPER.len()-1)].1;
@@ -85,12 +86,12 @@ pub(super) struct Place {
 }
 
 impl Reader {
-    pub(super) fn top(&self)->f32 {if self.toolbar {51.}else{0.}}
+    pub(super) fn top(&self)->f32 {if self.toolbar {self.tool_layout().height}else{0.}}
     pub(super) fn stage(&self)->Size {
         let footer=if self.scrolling() || !self.toolbar {0.}else{42.};
         Size{w:self.viewport.w,h:(self.viewport.h-self.top()-footer-if self.prefs.tray {116.}else{0.}).max(120.)}
     }
-    pub(super) fn spread(&self)->bool {!self.scrolling() && self.prefs.spread(self.prefs.content(self.viewport,self.toolbar))}
+    pub(super) fn spread(&self)->bool {!self.scrolling() && self.prefs.spread(self.prefs.content(self.viewport,self.top()))}
     pub(super) fn has_fit_choices(&self)->bool {
         !self.session.reflowable() || (self.session.kind=="epub" && (self.scrolling() || self.prefs.paper==PAPER.len()-1))
     }
@@ -203,6 +204,7 @@ impl Reader {
     }
 
     pub(super) fn inset(&self)->(f32,f32) {
+        if self.viewport.w < 1240. { return (0., 0.); }
         match self.panel {
             Panel::Settings=>(0.,340.),
             Panel::Contents|Panel::Find|Panel::Bookmarks|Panel::Highlights=>(340.,0.),
@@ -293,6 +295,9 @@ impl Reader {
         self.tick+=1;
         let mut wanted=vec![];
         let mut add=|key:Key|{if !wanted.contains(&key){wanted.push(key);}};
+        if self.panel.navigation() && self.count() > 0 && self.session.kind != "pdf" {
+            add(self.thumbnail(0));
+        }
         if let Some((target,_))=self.facing.deferred {add(self.thumbnail(target));}
         for p in self.places(self.page) {add(p.key);}
         if let Some(a)=&self.animation {
@@ -342,15 +347,15 @@ impl Reader {
             self.desired=wanted;
             let _=self.sender.send(Task::Pages(tasks));
         }
-        let mut bytes=self.cache.keys().map(|k|k.w as u64*k.h as u64*4).sum::<u64>();
+        let mut bytes=self.cache.values().map(Tile::bytes).sum::<u64>();
         let capacity=if self.session.kind=="comic" {24}else{52};
         while self.cache.len()>capacity || bytes>64*1024*1024 {
             let Some((&key,_))=self.cache.iter().filter(|(k,_)|!self.desired.contains(k)).min_by_key(|(_,v)|v.used)
                 else {break;};
             if let Some(tile)=self.cache.remove(&key) {
-                if let Some(bg)=tile.ambient {cx.drop_image(bg,Some(w));}
+                bytes -= tile.bytes();
+                if let Some(bg)=tile.ambient {cx.drop_image(bg.image,Some(w));}
                 cx.drop_image(tile.image,Some(w));
-                bytes-=key.w as u64*key.h as u64*4;
             }
         }
     }

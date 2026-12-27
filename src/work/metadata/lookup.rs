@@ -28,16 +28,75 @@ pub(super) fn title_key(input:&str)->String {
 
 #[derive(Default)]
 pub struct Options {
-    pub choices:Vec<String>,
-    pub cursor:usize,
-    pub scroll:ScrollHandle,
-    pub error:String,
+    pub choices: Vec<String>,
+    pub cursor: usize,
+    pub scroll: UniformListScrollHandle,
+    pub error: String,
+    pub visible: Vec<usize>,
+    pub anchor: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    query: Option<SharedString>,
 }
 
 impl Options {
-    pub fn filtered(&self,value:&str)->Vec<String> {
-        let key=value.nfc().collect::<String>().trim().to_lowercase();
-        self.choices.iter().filter(|v|key.is_empty() || v.to_lowercase().contains(&key)).take(200).cloned().collect()
+    pub fn update(&mut self, key: Key, input: &SharedString, selected: &str) {
+        if self.query.as_ref() == Some(input) { return; }
+        self.query = Some(input.clone());
+        let query = input.nfc().collect::<String>().trim().to_lowercase();
+        self.visible = self.choices.iter().enumerate().filter_map(|(i, v)| {
+            (query.is_empty() || v.to_lowercase().contains(&query) ||
+                option_label(key,v).to_lowercase().contains(&query)).then_some(i)
+        }).collect();
+        let cursor = if searchable(key) { 0 }
+            else { self.visible.iter().position(|&i| self.choices[i] == selected).unwrap_or(0) };
+        self.focus(cursor);
+    }
+
+    pub fn focus(&mut self, index: usize) {
+        self.cursor = index.min(self.visible.len().saturating_sub(1));
+        if !self.visible.is_empty() { self.scroll.scroll_to_item(self.cursor, ScrollStrategy::Nearest); }
+    }
+}
+
+pub(super) fn searchable(key: Key) -> bool {
+    matches!(key, "publisher" | "series_group" | "format" | "age_rating")
+}
+
+pub(super) fn custom(key: Key) -> bool { matches!(key, "publisher" | "series_group" | "age_rating") }
+
+pub(super) fn option_label(key: Key, value: &str) -> &str {
+    match (key, value) {
+        (_, "Unknown") => interface::tr("알 수 없음"),
+        ("language", "ko") => "한국어 (ko)",
+        ("language", "en") => "English (en)",
+        ("language", "ja") => "日本語 (ja)",
+        ("language", "zh") => "中文 (zh)",
+        ("language", "zh-CN") => "简体中文 (zh-CN)",
+        ("language", "zh-TW") => "繁體中文 (zh-TW)",
+        ("language", "fr") => "Français (fr)",
+        ("language", "de") => "Deutsch (de)",
+        ("language", "es") => "Español (es)",
+        ("format", "Tankobon") => interface::tr("단행본"),
+        ("format", "Bunkoban") => interface::tr("문고판"),
+        ("format", "Kanzenban") => interface::tr("완전판"),
+        ("format", "Aizoban") => interface::tr("애장판"),
+        ("format", "Shinsoban") => interface::tr("신장판"),
+        ("format", "Omnibus") => interface::tr("합본"),
+        ("format", "Deluxe") => interface::tr("디럭스판"),
+        ("format", "SpecialEdition") => interface::tr("특별판"),
+        ("format", "LimitedEdition") => interface::tr("한정판"),
+        ("format", "CollectorEdition") => interface::tr("컬렉터 에디션"),
+        ("format", "Hardcover") => interface::tr("하드커버"),
+        ("format", "TradePaperback") => interface::tr("트레이드 페이퍼백"),
+        ("format", "GraphicNovel") => interface::tr("그래픽 노블"),
+        ("format" | "manga", "Webtoon") => interface::tr("웹툰 (Webtoon)"),
+        ("format", "WebComic") => interface::tr("웹코믹"),
+        ("format", "Digital") => interface::tr("디지털판"),
+        ("manga", "No") => interface::tr("일반(No)"),
+        ("manga", "Yes") => interface::tr("만화(Yes)"),
+        ("manga", "YesAndRightToLeft") => interface::tr("일본식 우→좌(YesAndRightToLeft)"),
+        ("black_white", "No") => interface::tr("아니오"),
+        ("black_white", "Yes") => interface::tr("예"),
+        _ => value,
     }
 }
 
@@ -69,8 +128,11 @@ pub(super) fn multi(k:Key)->bool {
     matches!(k,"genre"|"tags"|"characters"|"teams"|"locations"|"main_character"|"story_arc")
 }
 
-pub(super) fn options(k:Key)->bool {
-    multi(k) || matches!(k,"publisher"|"series_group"|"language"|"rating"|"format"|"trapped"|"age_rating"|"manga"|"black_white")
+pub(super) fn options(media: Media, key: Key) -> bool {
+    match media {
+        Media::Comic => matches!(key, "series_group" | "format" | "age_rating" | "manga" | "black_white"),
+        _ => matches!(key, "publisher" | "language" | "trapped"),
+    }
 }
 
 pub(super) fn pairs(file:&Source,k:Key)->bool {matches!(k,"genre"|"tags") && file.media()!=Media::Comic}
@@ -83,17 +145,18 @@ pub(super) fn chips(file:&Source,k:Key,bulk:bool)->Vec<String> {
 fn suggestions(link:Option<Shared>,k:Key,pair:bool,existing:Vec<String>)->(Vec<String>,String) {
     let presets:&[&str]=match k {
         "rating"=>&["1","2","3","4","5","6","7","8","9","10"],
-        "language"=>&["ko","en","ja","zh","fr","de","es","ru"],
+        "language"=>&["ko","en","ja","zh","zh-CN","zh-TW","fr","de","es"],
         "manga"=>&["Unknown","No","Yes","YesAndRightToLeft","Webtoon"],
-        "black_white"=>&["Unknown","No","Yes"],
+        "black_white"=>&["Unknown","Yes","No"],
         "trapped"=>&["True","False","Unknown"],
         "age_rating"=>&tags::AGES,
-        "format"=>&["Comic","Novel","Webtoon","Manga","Magazine"],
+        "format"=>&["Tankobon","Bunkoban","Kanzenban","Aizoban","Shinsoban","Omnibus","Deluxe","SpecialEdition",
+            "LimitedEdition","CollectorEdition","Hardcover","TradePaperback","GraphicNovel","Webtoon","WebComic","Digital"],
         "genre"|"tags"=>&["판타지","로맨스","액션","모험","일상","드라마","코미디","무협","추리","SF","공포","역사"],
         _=>&[],
     };
     let mut seen=HashSet::new();
-    let mut choices=vec![];
+    let mut choices = if multi(k) || k == "publisher" { vec![] } else { vec![String::new()] };
     let mut add=|s:&str|{
         let items=if multi(k) {rules::tags(s)} else {vec![s.trim().to_string()]};
         for v in items {
@@ -101,10 +164,10 @@ fn suggestions(link:Option<Shared>,k:Key,pair:bool,existing:Vec<String>)->(Vec<S
             if !v.is_empty() && seen.insert(v.to_lowercase()) {choices.push(v);}
         }
     };
-    for v in existing {add(&v);}
     for v in presets {add(v);}
+    for v in existing {add(&v);}
     let result=(||->Result<()>{
-        if let Some(link)=link && matches!(k,"publisher"|"series_group"|"genre"|"tags"|"format") {
+        if let Some(link)=link && matches!(k,"publisher"|"series_group"|"genre"|"tags") {
             let db=link.read()?;
             for field in if pair {vec!["genre","tags"]} else {vec![k]} {
                 let mut stmt=db.prepare(&format!("SELECT {field} FROM files WHERE {field}<>'' GROUP BY {field} ORDER BY COUNT(*) DESC,{field} LIMIT 4000"))?;
@@ -188,10 +251,12 @@ pub(super) fn search(link:&Shared,term:&str,path:&Path,media:Media,latest:bool,c
 
 impl Desk {
     pub(super) fn metadata_picker(&mut self,k:Key,bulk:bool,w:&mut Window,cx:&mut Context<Self>) {
-        self.flush_metadata(cx);
+        self.finish_metadata_input(w, cx);
         let Some(file)=self.metadata_active() else {return;};
         let path=file.path.clone();
         let pair=pairs(file,k);
+        let current = get(file.values(bulk), k);
+        let caption = if searchable(k) { option_label(k, current).to_owned() } else { String::new() };
         let mut existing=if multi(k) {chips(file,k,bulk)} else {vec![get(file.values(bulk),k).to_owned()]};
         if matches!(k,"publisher"|"series_group") {
             existing.push(get(file.values(!bulk),k).to_owned());
@@ -204,12 +269,12 @@ impl Desk {
         let state=&mut self.work.metadata;
         state.editing=None;
         state.picking=Some((k,bulk));
-        state.filter.update(cx,|f,cx|f.set("",w,cx));
+        state.filter.update(cx, |f,cx| { f.placeholder = "".into(); f.replace_selection(&caption,w,cx); });
         state.picks=Options::default();
         let (id,_)=state.lookup.begin();
         let link=self.lib.shared.clone();
         self.pop(Menu::MetaPick,w,cx);
-        self.work.metadata.filter.focus_handle(cx).focus(w,cx);
+        if searchable(k) || multi(k) { self.work.metadata.filter.focus_handle(cx).focus(w,cx); }
         let worker=cx.background_spawn(async move {suggestions(link,k,pair,existing)});
         cx.spawn(async move |view,cx|{
             let (choices,error)=worker.await;
@@ -217,7 +282,9 @@ impl Desk {
                 let state=&mut s.work.metadata;
                 if state.lookup.id!=id || state.bound.as_ref()!=Some(&path) {return;}
                 state.lookup.pending=false;
-                state.picks=Options{choices,error,..Default::default()};
+                state.picks.choices = choices;
+                state.picks.error = error;
+                state.picks.query = None;
                 cx.notify();
             });
         }).detach();
@@ -234,16 +301,14 @@ impl Desk {
             self.work.metadata.filter.focus_handle(cx).focus(w,cx);
         } else {
             file.values_mut(bulk).insert(k,value.trim().into());
-            self.menu=Menu::None;
-            self.work.metadata.lookup.cancel();
-            self.focus.focus(w,cx);
+            self.dismiss_metadata_picker(false, w, cx);
         }
         cx.notify();
     }
 
     pub(super) fn metadata_lookup(&mut self,latest:bool,w:&mut Window,cx:&mut Context<Self>) {
         if !latest {self.discover(1,false,w,cx);return;}
-        self.flush_metadata(cx);
+        self.finish_metadata_input(w, cx);
         let Some(link)=self.lib.shared.clone() else {self.message("기존 서재에 연결한 뒤 검색하세요.",cx);return;};
         let Some(file)=self.metadata_active() else {return;};
         let (path,media)=(file.path.clone(),file.media());

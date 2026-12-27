@@ -39,6 +39,7 @@ pub struct TextInput {
     history: history::History,
     pub content: SharedString,
     masked:bool,
+    read_only: bool,
     pub(crate) placeholder: SharedString,
     selected_range: Range<usize>,
     selection_reversed: bool,
@@ -47,6 +48,8 @@ pub struct TextInput {
     paragraph:Option<paragraph::Layout>,
     last_bounds: Option<Bounds<Pixels>>,
     scroll_x: Pixels,
+    centered: bool,
+    pub(crate) inherit_line_height: bool,
     is_selecting: bool,
 }
 
@@ -206,6 +209,7 @@ impl TextInput {
     }
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        if self.read_only { return; }
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             let value=if self.paragraph.is_some() {text.replace("\r\n","\n").replace('\r',"\n")}
                 else {text.replace(['\r', '\n', '\t'], " ")};
@@ -221,6 +225,7 @@ impl TextInput {
         }
     }
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
+        if self.read_only { return; }
         if !self.masked && !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
@@ -441,6 +446,7 @@ impl EntityInputHandler for TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.read_only { return; }
         let range = range_utf16
             .as_ref()
             .map(|range_utf16| self.range_from_utf16(range_utf16))
@@ -473,6 +479,7 @@ impl EntityInputHandler for TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.read_only { return; }
         let range = range_utf16
             .as_ref()
             .map(|range_utf16| self.range_from_utf16(range_utf16))
@@ -666,7 +673,9 @@ impl Element for TextElement {
         }
 
         let cursor_pos = line.x_for_index(cursor);
-        let scroll_x = if input.focus_handle.is_focused(window) {
+        let scroll_x = if input.centered && line.width < width {
+            (line.width - width) * 0.5
+        } else if input.focus_handle.is_focused(window) {
             input.scroll_x.min(cursor_pos).min((line.width - width).max(px(0.)))
                 .max(cursor_pos - width).max(px(0.))
         } else {
@@ -726,7 +735,7 @@ impl Element for TextElement {
             ElementInputHandler::new(bounds, self.input.clone()),
             cx,
         );
-        if let Some(selection) = prepaint.selection.take() {
+        if focus_handle.is_focused(window) && let Some(selection) = prepaint.selection.take() {
             window.paint_quad(selection)
         }
         let line = prepaint.line.take().unwrap();
@@ -740,7 +749,7 @@ impl Element for TextElement {
         )
         .unwrap();
 
-        if focus_handle.is_focused(window)
+        if focus_handle.is_focused(window) && !self.input.read(cx).read_only
             && let Some(cursor) = prepaint.cursor.take()
         {
             window.paint_quad(cursor);
@@ -780,8 +789,10 @@ impl Render for TextInput {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .w_full()
-            .h(self.paragraph.as_ref().map_or(px(crate::interface::size(20.)),|s|s.height))
-            .line_height(px(if self.paragraph.is_some(){20.}else{crate::interface::size(20.)}))
+            .when(self.inherit_line_height, |n| n.h_full())
+            .when(!self.inherit_line_height, |n| n
+                .h(self.paragraph.as_ref().map_or(px(crate::interface::size(20.)),|s|s.height))
+                .line_height(px(if self.paragraph.is_some(){20.}else{crate::interface::size(20.)})))
             .overflow_hidden()
             .when(self.paragraph.is_some(),|d|d.child(paragraph::Area{input:cx.entity()}))
             .when(self.paragraph.is_none(),|d|d.child(TextElement { input: cx.entity() }))
@@ -795,15 +806,26 @@ impl Focusable for TextInput {
 }
 
 impl TextInput {
+    pub fn centered(mut self) -> Self {
+        self.centered = true;
+        self
+    }
+
     pub fn new(placeholder: &str, cx: &mut Context<Self>) -> Self {
         Self {
-            focus_handle: cx.focus_handle().tab_stop(true), content: "".into(), masked:false,
+            focus_handle: cx.focus_handle().tab_stop(true), content: "".into(), masked:false, read_only:false,
             history: history::History::default(),
             placeholder: placeholder.to_string().into(), selected_range: 0..0,
             selection_reversed: false, marked_range: None, last_layout: None,
-            last_bounds: None, paragraph:None, scroll_x: px(0.), is_selecting: false,
+            last_bounds: None, paragraph:None, scroll_x: px(0.), centered: false, inherit_line_height: false, is_selecting: false,
         }
     }
+
+    pub(crate) fn read_only(cx: &mut Context<Self>) -> Self {
+        Self { read_only: true, ..Self::new("", cx) }
+    }
+
+    pub(crate) fn rendered_bounds(&self) -> Option<Bounds<Pixels>> { self.last_bounds }
 
     pub fn set(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.reset(window, cx);
@@ -816,6 +838,10 @@ impl TextInput {
         let end=if folder {value.len()} else {value.rfind('.').filter(|&i|i>0).unwrap_or(value.len())};
         self.move_to(0,w,cx);
         self.select_to(end,w,cx);
+    }
+
+    pub fn highlight_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_all(&SelectAll, window, cx);
     }
 
     pub fn replace_selection(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {

@@ -183,7 +183,8 @@ impl Search {
 
 impl Desk {
     pub fn drive_search(&mut self, cx: &mut Context<Self>) {
-        let placeholder = if !self.browser.can_search_all() { "목록 내 검색" }
+        let placeholder = if self.browser.route == crate::Route::Recent { "최근 읽은 항목 검색" }
+            else if !self.browser.can_search_all() { "이 목록에서 검색" }
             else if !self.browser.global_search || !self.lib.local { "제목, 파일명, 작가, 출판사 검색" }
             else {
                 match self.browser.target {

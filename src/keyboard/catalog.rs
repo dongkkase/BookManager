@@ -6,8 +6,16 @@ impl Desk {
     pub(super) fn catalog_frame(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if !self.catalog_open() {
             self.keys.groups[Area::Catalog as usize]=Group::default();
+            self.keys.catalog_hover = None;
+            self.keys.catalog_focus = None;
             return;
         }
+        self.keys.catalog_focus = self.keys.groups[Area::Catalog as usize].active(w)
+            .filter(|_| w.last_input_was_keyboard())
+            .and_then(|button| match &button.id {
+                ElementId::NamedInteger(_, index) => Some(*index as usize),
+                _ => None,
+            });
         if self.menu!=Menu::None || self.work_busy() {return;}
         if let Some(id)=self.keys.return_card.take() {
             cx.on_next_frame(w,move|s,w,cx|{
@@ -19,6 +27,26 @@ impl Desk {
                     cx.notify();
                 }
             });
+        }
+    }
+
+    pub(crate) fn focus_tool_control(&self, id: ElementId, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(button) = self.keys.groups[Area::Toolbar as usize].entries.iter().find(|b| b.id == id) {
+            button.focus.focus(w, cx);
+            if let Some(bounds) = button.bounds.get() {
+                if self.work.folder() && self.browser.route == Route::Dashboard { dialog::reveal(&self.home_scroll, bounds); }
+                else if self.cleaning_text() { self.reveal_txt_control(button.name(), bounds); }
+                else if self.queue_tool_open() { self.reveal_tool_control(Some((button.id.clone(), bounds)), w, cx); }
+                else if self.work.tab == work::Tab::Sharing { dialog::reveal(&self.service_scroll(58), bounds); }
+                else { dialog::reveal(self.welcome_scroll(), bounds); }
+            }
+        }
+    }
+
+    pub(crate) fn active_writer_record(&self, w: &Window) -> Option<usize> {
+        match &self.keys.groups[Area::Toolbar as usize].active(w)?.id {
+            ElementId::NamedInteger(name, i) if matches!(name.as_ref(), "writer-recovery" | "writer-duplicate" | "writer-remove") => Some(*i as usize),
+            _ => None,
         }
     }
 
@@ -56,7 +84,11 @@ impl Desk {
             if let Some((_,card))=nearest {card.focus.focus(w,cx);}
             else {cards.focus(edge,w,cx);}
         } else {return false;}
-        self.reveal_card(w);
+        if key == "home" {
+            self.keys.catalog_scroll.set_offset(point(px(0.), px(0.)));
+        } else {
+            self.reveal_card(w);
+        }
         w.prevent_default();
         cx.stop_propagation();
         cx.notify();

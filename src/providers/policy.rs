@@ -44,6 +44,12 @@ impl Provider {
     }
 }
 
+pub const FILTER_LABELS:[(&str,&str);3]=[
+    ("제목에 포함된 단어","예: 특별 세트 — 제목에 이 문구가 포함된 검색 결과를 숨깁니다."),
+    ("결과의 장르·태그","예: 연재 — 등록한 장르·태그와 일치하는 항목이 있는 검색 결과를 숨깁니다."),
+    ("적용하지 않을 장르·태그","등록한 장르·태그는 검색 결과를 편집기에 불러올 때 제외합니다."),
+];
+
 pub const TYPES:[Media;5]=[Media::Comic,Media::Book,Media::Text,Media::Pdf,Media::Audio];
 pub const FILTER_NAMES:[Key;3]=["excludedTitleTerms","excludedResultTags","excludedTags"];
 pub const PROVIDER_KEYS:[Key;5]=["itunes_country","itunes_cover_resolution","kobo_country","kobo_language","audible_region"];

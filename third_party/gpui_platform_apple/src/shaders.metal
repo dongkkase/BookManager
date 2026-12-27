@@ -1,10 +1,27 @@
-// BookManager changed only the indentation of two color conversion expressions.
+// BookManager adds a separable filter between the background and modal draw passes.
 #include <metal_stdlib>
 #include <simd/simd.h>
 
 using namespace metal;
 
 constant uint SIMPLE_PRIMITIVE_FLAG = 1u << 31;
+
+vertex float4 backdrop_vertex(uint id [[vertex_id]]) {
+  return float4(float(id & 1u) * 2.0 - 1.0, float(id & 2u) - 1.0, 0.0, 1.0);
+}
+
+fragment float4 backdrop_fragment(float4 pixel [[position]],
+                                  texture2d<float> source [[texture(0)]],
+                                  constant float4 *coefficients [[buffer(0)]]) {
+  constexpr sampler bilinear(coord::pixel, address::clamp_to_edge, filter::linear);
+  float4 value = source.sample(bilinear, pixel.xy) * coefficients[0].y;
+  for (uint i = 1; i <= uint(coefficients[0].x); ++i) {
+    float4 tap = coefficients[i];
+    value += (source.sample(bilinear, pixel.xy - tap.xy)
+           +  source.sample(bilinear, pixel.xy + tap.xy)) * tap.z;
+  }
+  return value;
+}
 
 float4 hsla_to_rgba(Hsla hsla);
 float3 srgb_to_linear(float3 color);

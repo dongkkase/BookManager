@@ -18,8 +18,7 @@ impl Default for Layouts {
 #[derive(Default)]
 pub struct Table {
     pub saved: Layouts,
-    pub draft: Layouts,
-    pub editing: Option<String>,
+    pub editor: super::editor::Editor,
     pub removing: Option<String>,
     pub offset: f32,
     pub exporting: bool,
@@ -135,6 +134,16 @@ impl Desk {
         if self.organizer_release(cx) || self.end_lift(e,w,cx) {return;}
         match self.drag.take() {
             Some(Drag::AppearanceSlider(..)) => self.flush_appearance(w, cx),
+            Some(Drag::Sidebar(offset, _)) => {
+                self.sidebar = sidebar::width(f32::from(e.position.x) + offset, self.width);
+                cx.notify();
+            }
+            Some(Drag::LayoutColumn(from, _)) => {
+                if let Some(to) = self.column_drop(e.position) {
+                    self.reorder_layout_column(from, to.saturating_sub(usize::from(from < to)));
+                }
+                cx.notify();
+            }
             Some(Drag::Shortcut(from,_,to)) => self.move_link(from,to,cx),
             Some(Drag::Chapter(from,_,to))=>self.drop_chapter(from,to,w,cx),
             Some(Drag::Registration(from,_,to,group))=>self.move_registration(from,to,group,w,cx),

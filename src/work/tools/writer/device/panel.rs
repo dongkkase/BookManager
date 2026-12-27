@@ -1,63 +1,92 @@
 use super::*;
 
-impl Desk {
-    fn device_toolbar(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let d=&self.studio().device;
-        let chooser=|kind:Popup,name:String,id:&'static str|{
-            let open=d.popup==Some(kind);
-            button(toggle(open,name,c),id,c,cx,move|s,w,cx|{
-                s.studio_mut().device.popup=(!open).then_some(kind);
-                s.focus.focus(w,cx);
-                cx.notify();
-            })
-        };
-        let zoom=if let Some(z)=d.zoom {format!("{z:.0}% ▾")} else {crate::interface::translated!("창에 맞춤 {}% ▾",format!("{:.0}",d.camera().scale*100.))};
-        let field=|i:usize|outline(c).w(px(62.)).child(d.fields[i].clone());
-        let bar=row().w_full().px(px(9.)).gap(px(6.)).flex_wrap().py(px(5.)).flex_none().bg(rgb(c.card))
-            .child(button(toggle(false,"편집",c),"proof-edit",c,cx,Self::writer_device))
-            .child(chooser(Popup::Chapters,crate::interface::tr("장 목록 ▾").into(),"proof-contents"))
-            .child(rule(c.line,18.))
-            .child(chooser(Popup::Device,format!("{} ▾",SIZES[d.preset].0),"proof-sizes"))
-            .child(field(0)).child(muted("×",c)).child(field(1))
-            .child(button(toggle(false,"회전",c),"proof-rotate",c,cx,|s,w,cx|s.device_size(0,true,w,cx)))
-            .child(chooser(Popup::Zoom,zoom,"proof-zoom"))
-            .child(button(toggle(!d.dark,"라이트",c),"proof-light",c,cx,|s,_,cx|{
-                s.studio_mut().device.dark=false;
-                cx.notify();
-            }))
-            .child(button(toggle(d.dark,"다크",c),"proof-dark",c,cx,|s,_,cx|{
-                s.studio_mut().device.dark=true;
-                cx.notify();
-            }))
-            .child(grow())
-            .child(button(toggle(false,"XHTML",c),"proof-markup",c,cx,Self::writer_source))
-            .child(button(toggle(false,"공통 CSS",c),"proof-css",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(false),w,cx)))
-            .child(button(toggle(false,"장 CSS",c),"proof-ch-css",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(true),w,cx)));
-        let mut area=col().w_full().flex_none().child(bar);
-        let mut choices=row().w_full().gap(px(5.)).px(px(10.)).py(px(6.)).flex_wrap().bg(rgb(c.card));
-        match d.popup {
-            Some(Popup::Device)=>{
-                for (i,(name,[width,height])) in SIZES.iter().enumerate() {
-                    let option=if i==0 {name.to_string()} else {format!("{name}  {width}×{height}")};
-                    choices=choices.child(button(toggle(d.preset==i,option,c),("proof-preset",i),c,cx,move|s,w,cx|s.device_size(i,false,w,cx)));
-                }
-                area=area.child(choices);
-            }
-            Some(Popup::Zoom)=>{
-                for z in [0usize,25,50,75,100,125,150,200] {
-                    let zoom=(z!=0).then_some(z as f32);
-                    let title=if z==0 {crate::interface::tr("창에 맞춤").into()} else {format!("{z}%")};
-                    choices=choices.child(button(toggle(d.zoom==zoom,title,c),("proof-percent",z),c,cx,move|s,_,cx|{
-                        s.studio_mut().device.scale(zoom,None);
-                        cx.notify();
-                    }));
-                }
-                area=area.child(choices);
-            }
-            _=>{}
+impl Device {
+    fn zoom_levels(&self) -> Vec<u16> {
+        let mut options = vec![0, 25, 50, 75, 100, 125, 150, 200];
+        if let Some(value) = self.zoom.map(|z| z.round() as u16)
+            && let Err(i) = options.binary_search(&value) {
+            options.insert(i, value);
         }
-        area
+        options
+    }
+
+    pub(in crate::work::tools::writer) fn view_options(&self, pick: Choice) -> usize {
+        if pick == Choice::Device { SIZES.len() } else { self.zoom_levels().len() }
+    }
+
+    pub(in crate::work::tools::writer) fn view_selected(&self, pick: Choice) -> Option<usize> {
+        if pick == Choice::Device { Some(self.preset) }
+        else { self.zoom_levels().binary_search(&(self.zoom.unwrap_or_default().round() as u16)).ok() }
+    }
+
+    pub(in crate::work::tools::writer) fn view_label(&self, pick: Choice, i: usize) -> String {
+        if pick == Choice::Device {
+            let (name, preset) = SIZES[i];
+            if i == 0 { return interface::tr(name).to_owned(); }
+            let [width, height] = if i == self.preset { self.size } else { preset };
+            format!("{} · {width} × {height}", interface::tr(name))
+        } else if i == 0 {
+            let fit = interface::tr("창에 맞춤");
+            if self.zoom.is_none() { format!("{fit} · {:.0}%", self.camera().scale * 100.) } else { fit.to_owned() }
+        } else { format!("{}%", self.zoom_levels()[i]) }
+    }
+}
+
+impl Desk {
+    pub(in crate::work::tools::writer) fn apply_view_option(&mut self, pick: Choice, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let d = &mut self.studio_mut().device;
+        d.entry = None;
+        if pick == Choice::Device {
+            self.device_size(i, false, w, cx);
+        } else {
+            d.scale((i != 0).then(|| d.zoom_levels()[i] as f32), None);
+            cx.notify();
+        }
+    }
+
+    fn device_toolbar(&self, cx: &Context<Self>) -> Div {
+        let d = &self.studio().device;
+        let c = self.c;
+        let height = interface::row_height(30.);
+        let chooser = |pick: Choice, width: f32, id, hint| {
+            let menu = Menu::ToolChoice(ToolChoice::Writer(pick));
+            let current = d.view_selected(pick).unwrap_or_default();
+            let control = row().flex_none().w(px(width)).min_h(px(height)).rounded(px(6.))
+                .bg(rgb(c.soft)).border_1().border_color(rgb(if self.menu == menu { c.accent } else { c.line }))
+                .px(px(7.)).gap(px(6.)).child(line(d.view_label(pick, current), 11., 480., c.ink).flex_1())
+                .child(icon("ChevronDown", 13., c.ink));
+            explain(button(control, id, c, cx, move |s, w, cx| s.pop(menu, w, cx)), hint, c)
+        };
+        let fields = |i: usize, name: &'static str| {
+            let input = center().w(px(70.)).h(px(height)).border_1().rounded(px(6.)).bg(rgb(c.soft))
+                .border_color(rgb(if d.typing == Some(i) { c.accent } else { c.line }))
+                .text_size(px(interface::size(11.))).child(d.fields[i].clone());
+            let text = format!("{} · 240–3840 px", interface::tr(name));
+            explain(input.id(("preview-size", i)), text, c)
+        };
+        let rotate = center().size(px(29.)).rounded(px(6.)).child(icon("ToolRotateRight", 15., c.ink));
+        let mut theme = row().gap(px(2.)).rounded(px(6.)).border_1().border_color(rgb(c.line)).p(px(2.));
+        for dark in [false, true] {
+            let active = dark == d.dark;
+            let dot = div().size(px(11.)).flex_none().rounded_full().border_1().border_color(rgb(0x88928c))
+                .bg(rgb(if dark { 0x202124 } else { 0xffffff }));
+            let option = center().flex_none().gap(px(6.)).h(px(height - 6.)).px(px(8.)).rounded(px(4.))
+                .when(active, |n| n.bg(rgb(c.tint)).border_1().border_color(rgb(c.accent)))
+                .child(dot).child(label(if dark { "다크" } else { "라이트" }, 11., 480., if active { c.ink } else { c.muted }));
+            theme = theme.child(explain(button(option, ("proof-theme", usize::from(dark)), c, cx, move |s, _, cx| {
+                s.studio_mut().device.dark = dark;
+                cx.notify();
+            }), "미리보기의 읽기 테마를 전환합니다. 라이트는 원래 책 서식을 표시하며 저장·내보내기에는 영향을 주지 않습니다.", c));
+        }
+        row().w_full().flex_none().flex_wrap().justify_center().gap_x(px(12.)).gap_y(px(8.))
+            .py(px(8.)).px(px(12.)).bg(rgb(c.card)).border_b_1().border_color(rgb(c.line))
+            .child(row().gap(px(7.)).child(label("화면", 11., 470., c.muted))
+                .child(chooser(Choice::Device, 200., "proof-sizes", "미리보기 기기")))
+            .child(row().gap(px(7.)).child(fields(0, "미리보기 너비")).child(label("×", 11., 420., c.muted))
+                .child(fields(1, "미리보기 높이")).child(label("px", 11., 480., c.muted)))
+            .child(explain(button(rotate, "proof-rotate", c, cx, |s, w, cx| s.device_size(0, true, w, cx)), "가로·세로 전환", c))
+            .child(chooser(Choice::PreviewZoom, 134., "proof-zoom", "설정한 화면 크기와 줄바꿈을 유지하며 표시 배율만 조절합니다. Ctrl/⌘+휠로도 확대·축소할 수 있습니다."))
+            .child(theme)
     }
 
     fn proof_stage(&self,cx:&Context<Self>)->Div {
@@ -80,7 +109,7 @@ impl Desk {
         let [width,height]=camera.size;
         let paper=if d.dark {0x1e2127} else {0xffffff};
         let mut surface=div().absolute().left(px(left)).top(px(top)).w(px(width)).h(px(height))
-            .overflow_hidden().bg(rgb(paper)).shadow_md();
+            .overflow_hidden().bg(rgb(paper)).shadow(shadow(0x00000033, 3., 20.));
         for i in d.visible(p) {
             if let Some(image)=p.pictures.get(&i) {
                 let dy=(p.offsets[i]-d.position.top)*camera.scale;
@@ -106,41 +135,40 @@ impl Desk {
         stage
     }
 
-    pub(in crate::work::tools::writer) fn device_area(&self,s:&Session,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let d=&self.studio().device;
-        let i=s.i;
-        let count=s.project().chapters.len();
-        let mut content=row().flex_1().w_full().min_h_0();
-        if d.popup==Some(Popup::Chapters) {
-            let list=uniform_list("proof-jump",count,cx.processor(move|desk,range:Range<usize>,_,cx|{
-                let t=desk.studio();
-                range.filter_map(|j|{
-                    let entry=t.session.as_ref()?.project().chapters.get(j)?;
-                    let name=format!("{}.  {}",j+1,entry.name());
-                    Some(button(toggle(i==j,name,c).w_full().overflow_hidden(),("proof-go",j),c,cx,move|s,w,cx|s.device_choose(j,None,w,cx)))
-                }).collect::<Vec<_>>()
-            })).size_full();
-            content=content.child(div().w(px(210.)).h_full().p(px(7.)).bg(rgb(c.card)).child(list));
-        }
-        let nav=|forward:bool|{
-            let on=if forward {i+1<count} else {i>0};
-            let label=if forward {"다음 장  →"} else {"←  이전 장"};
-            button(toggle(false,label,c).when(!on,|v|v.opacity(0.37)),("proof-neighbor",usize::from(forward)),c,cx,
-                move|s,w,cx|if on {s.device_move(forward,w,cx)})
-        };
-        let hint=if d.waiting() {"준비 중"} else if d.camera().edge(d.position,true) && i+1<count {"다시 내려 다음 장"}
-            else if d.camera().edge(d.position,false) && i>0 {"다시 올려 이전 장"} else if cfg!(target_os="macos") {"⌘ + 스크롤로 확대"} else {"Ctrl + 휠로 확대"};
-        let footer=row().h(px(42.)).w_full().px(px(10.)).flex_none().bg(rgb(c.card)).gap(px(11.))
-            .child(nav(false)).child(grow())
-            .child(label(format!("{} / {}",i+1,count),12.,570.,c.muted))
-            .child(line(s.current().name().to_string(),13.,620.,c.ink).max_w(px(245.)).min_w_0())
-            .when(self.width>=960.,|v|v.child(muted(hint,c)))
-            .child(grow()).child(nav(true));
-        let center=col().h_full().flex_1().min_w_0().overflow_hidden()
+    fn preview_boundary(&self, s: &Session, forward: bool, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let other = s.i.checked_add_signed(if forward { 1 } else { -1 }).and_then(|i| s.project().chapters.get(i));
+        let mut title = interface::tr(if forward { "다음 장" } else { "이전 장" }).to_owned();
+        if let Some(ch) = other { title.push_str(" · "); title.push_str(ch.name()); }
+        let hint = if forward { "맨 아래에서 잠깐 멈춘 뒤 다시 아래로 스크롤하면 다음 장으로 이동합니다" }
+            else { "맨 위에서 잠깐 멈춘 뒤 다시 위로 스크롤하면 이전 장으로 이동합니다" };
+        let node = center().h(px(interface::row_height(55.))).w_full().gap(px(12.)).px(px(12.))
+            .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).rounded(px(6.))
+            .child(icon(if forward { "ChevronDown" } else { "ChevronUp" }, 14., c.muted))
+            .child(col().min_w_0().gap(px(5.)).child(line(title, 12., 530., c.muted))
+                .child(line(hint, 10., 460., c.muted).opacity(0.83)));
+        let cell = div().flex_1().min_w_0();
+        if other.is_none() { return cell.child(node.opacity(0.4)); }
+        let action = button(node, ("proof-turn", usize::from(forward)), c, cx, move |s, w, cx| s.device_move(forward, w, cx))
+            .hover(move |n| n.border_color(rgb(c.accent)).bg(rgb(c.tint)));
+        cell.child(explain(action, hint, c))
+    }
+
+    pub(in crate::work::tools::writer) fn device_area(&self, s: &Session, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let d = &self.studio().device;
+        let [width, height] = d.size;
+        let caption = format!("{width} × {height} px · {:.0}%", d.camera().scale * 100.);
+        let note = center().h(px(interface::row_height(24.))).w_full().pt(px(7.)).flex_none().gap(px(16.))
+            .child(label(caption, 11., 450., c.muted))
+            .child(if let Some(error) = d.sound.error() { line(error, 11., 450., c.danger) }
+                else { line("독서 앱 설정에 따라 글꼴과 줄바꿈이 달라질 수 있습니다.", 11., 450., c.muted) });
+        let stage = col().min_h_0().flex_1().w_full().p(px(18.)).bg(rgb(c.soft))
             .on_scroll(cx.listener(Self::device_scroll))
-            .child(div().flex().flex_col().w_full().min_h_0().flex_1().p(px(14.)).child(self.proof_stage(cx)))
-            .child(footer);
-        col().flex_1().min_h_0().w_full().child(self.device_toolbar(cx)).child(hairline(c.line)).child(content.child(center))
+            .child(col().w_full().flex_1().min_h_0().p(px(12.)).child(self.proof_stage(cx)))
+            .child(note)
+            .child(row().w_full().flex_none().gap(px(12.)).mt(px(12.))
+                .child(self.preview_boundary(s, false, cx)).child(self.preview_boundary(s, true, cx)));
+        col().flex_1().min_h_0().w_full().child(self.device_toolbar(cx)).child(stage)
     }
 }

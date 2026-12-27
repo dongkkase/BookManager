@@ -2,7 +2,7 @@ use super::*;
 use crate::profile;
 use serde_json::Value;
 
-pub(super) const BASIC:[u32;20]=[0x000000,0x444444,0x777777,0xaaaaaa,0xdddddd,0xffffff,0x9f1239,0xdc2626,
+pub(in crate::work::tools::writer) const BASIC:[u32;20]=[0x000000,0x444444,0x777777,0xaaaaaa,0xdddddd,0xffffff,0x9f1239,0xdc2626,
     0xea580c,0xd97706,0xa16207,0x4d7c0f,0x15803d,0x0f766e,0x0891b2,0x2563eb,0x4338ca,0x7e22ce,0xa21caf,0xbe185d];
 
 pub(in crate::work::tools::writer) fn hex(value:&str)->Option<String> {
@@ -60,11 +60,12 @@ impl Desk {
         let selected=if remove {
             let Some(i)=f.slot else {return;};
             colors.values[i]=None;
-            None
+            Some(i)
         } else {
             let Some(value)=hex(&f.field.read(cx).content) else {self.message("저장할 HEX 값을 확인하세요.",cx);return;};
             if let Some(i)=colors.values.iter().position(|item|item.as_ref()==Some(&value)) {
                 f.slot=Some(i);
+                f.notice = Some("이미 저장된 색상입니다. 해당 색상 칸을 선택했습니다.");
                 cx.notify();
                 return;
             }
@@ -76,7 +77,11 @@ impl Desk {
             Some(i)
         };
         match colors.save() {
-            Ok(())=>{f.palette=Some(colors);f.slot=selected;}
+            Ok(()) => {
+                f.palette = Some(colors);
+                f.slot = selected;
+                f.notice = Some(if remove { "저장한 색상을 삭제했습니다. 본문 색상은 유지됩니다." } else { "사용자 색상을 저장했습니다." });
+            }
             Err(e)=>{f.palette=None;self.message(e.to_string(),cx);}
         }
         cx.notify();

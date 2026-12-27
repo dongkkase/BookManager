@@ -1,7 +1,7 @@
 use super::*;
 
 impl Desk {
-    pub(super) fn preference_privacy(&self,cx:&Context<Self>)->Stateful<Div> {
+    pub(super) fn preference_privacy(&self,cx:&Context<Self>)->Div {
         let c = self.c;
         let draft = &self.prefs.draft;
         let [reports,usage] = crate::telemetry::connected();
@@ -20,7 +20,7 @@ impl Desk {
             if !connected {
                 words = words.child(form::copy("현재 이 서비스에 연결되어 있지 않아 전송하지 않습니다.",c));
             }
-            let field = row().gap(px(12.)).py(px(6.)).px(px(4.)).child(words).child(view::toggle(active,c));
+            let field = row().gap(px(12.)).py(px(6.)).px(px(4.)).child(words).child(self.preference_toggle(action,active));
             panel = panel.child(self.form_button(self.form_field(field,action,false),action,cx));
         }
         self.form_page().child(panel

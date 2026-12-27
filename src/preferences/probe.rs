@@ -8,14 +8,14 @@ impl Desk {
         self.prefs.saved.font_scale = scale;
     }
 
-    pub(crate) fn preferences_probe(&self,cx:&App)->Value {
+    pub(crate) fn preferences_probe(&self,w:&Window,cx:&App)->Value {
         let p=&self.prefs;
         let a=&p.draft.archive;
         let mut result=json!({"boot":self.startup_stage(),"open":self.menu==Menu::Preferences,"ready":p.ready,"dirty":p.dirty(),"apply":p.can_apply(),"page":p.page,
             "lang":interface::LANGUAGES[interface::current()].0,"langMenu":self.menu==Menu::Language,
             "captions":[interface::tr("적용"),interface::translated!("작업 목록에 {}개를 추가했습니다.",12)],
             "scale":(interface::scale()*100.).round() as usize,"font":p.index(List::Font),"fonts":p.fonts.len(),
-            "draftScale":p.draft.font_scale,"draftLang":p.draft.language,"chosen":p.lang_index,"section":p.section,"error":p.error.is_some(),"sound":a.play_sound,"choice":p.index(List::Sound),
+            "draftScale":p.draft.font_scale,"draftLang":p.draft.language,"chosen":self.tested_language_cursor(w),"section":p.section,"error":p.error.is_some(),"sound":a.play_sound,"choice":p.index(List::Sound),
             "list":p.selected.is_some(),"reports":p.draft.telemetry_error_reports,"usage":p.draft.telemetry_usage_stats,
             "viewerDraft":launch::viewer::TYPES.map(|t|p.draft.viewer_paths.contains_key(t)),
             "viewerSaved":launch::viewer::TYPES.map(|t|p.saved.viewer_paths.contains_key(t)),
@@ -25,6 +25,7 @@ impl Desk {
             "accel":p.draft.hardware_acceleration,"logging":a.logging,"detail":a.detailed,"webp":a.webp,"backup":a.backup,
             "quality":a.quality,"threads":a.max_threads,"source":self.lib.shared.is_some() &&
                 p.data==crate::profile::source().unwrap_or_default(),"licenses":notices::all().len()});
+        result["edits"]=json!(p.secrets.editing());
         result["expanded"]=json!(p.expanded.last());
         result["notices"]=json!(p.expanded);
         let visible=if let Focus::Body(i)=p.focus && let Some(b)=p.form.bounds(i) {
@@ -33,7 +34,7 @@ impl Desk {
         }else{false};
         result["motion"]=json!({"saved":p.saved.motion(),"draft":p.draft.motion(),
             "running":cx.try_global::<settings::Motion>(),"local":p.draft.local_motion.is_some()});
-        result["form"]=json!({"visible":visible,"limit":Slider::Threads.limit(),"hints":self.apply_notes().len(),
+        result["form"]=json!({"focus":format!("{:?}",p.focus),"selection":p.selected.map(|(_,i)|i),"visible":visible,"limit":Slider::Threads.limit(),"hints":self.apply_notes().len(),
             "dragging":matches!(self.drag,Some(Drag::PreferenceSlider(_)))});
         result["folders"]=self.folder_preference_report();
         result["search"]=self.service_report(cx);
@@ -85,13 +86,14 @@ impl Desk {
             op if op.starts_with("slide-")=>self.exercise_processing(&op[6..],w,cx),
             "form-wide"=>w.resize(size(px(1440.),px(960.))),
             "form-narrow"=>w.resize(size(px(802.),px(580.))),
+            "backtab"=>self.preference_command("tab",true,false,w,cx),
             "shift-left"=>self.preference_command("left",true,false,w,cx),
             op if op.starts_with("folders-")=>self.exercise_folder_preferences(&op["folders-".len()..],w,cx),
             op if op.starts_with("boot-")=>self.exercise_startup(op,w,cx),
             "quick"=>self.open_language(w,cx),
             "rapid"=>{
                 assert!(self.menu==Menu::Language);
-                self.language_key("enter",w,cx);
+                self.choose_language(self.tested_language_cursor(w).unwrap(),w,cx);
                 assert!(self.prefs.saving);
                 self.open_language(w,cx);
                 assert!(self.menu==Menu::None);
@@ -116,7 +118,12 @@ impl Desk {
             "large"=>self.preference_choose(List::Scale,15),
             "small"=>self.preference_choose(List::Scale,0),
             "snapshot"|"english-saved"|"japanese-saved"|"general-large"|"english-home"=>{},
-            _ if self.menu==Menu::Language=>self.language_key(op,w,cx),
+            _ if self.menu==Menu::Language=>{
+                let key=["home","down","up","end","enter","escape","tab","space"].into_iter()
+                    .find(|&key|key==op).expect("allowed language menu key");
+                let stroke=Keystroke::parse(key).unwrap();
+                w.on_next_frame(move|w,cx|{w.dispatch_keystroke(stroke,cx);});
+            }
             "open"=>self.pop(Menu::Preferences,w,cx),
             "library-shortcut"=>self.open_library_settings(w,cx),
             "read"=>self.read_preferences(cx),
@@ -158,7 +165,6 @@ impl Desk {
             "voice"=>self.prefs.set_page(5),
             _ if op.starts_with("tts-")=>self.exercise_speech(&op[4..],w,cx),
             "sound"=>self.preference_action(PrefAction::Play,1,w,cx),
-            "listen"=>self.preference_action(PrefAction::Listen,1,w,cx),
             "sounds"=>self.preference_action(PrefAction::Show(List::Sound),1,w,cx),
             "usage"=>self.preference_action(PrefAction::Usage,1,w,cx),
             "reports"=>self.preference_action(PrefAction::Errors,1,w,cx),
@@ -175,7 +181,7 @@ impl Desk {
             "scroll"=>self.prefs.scroll.set_offset(point(px(0.),px(-5000.))),
             "back"=>self.prefs.scroll.set_offset(point(px(0.),px(0.))),
             "inspect"=>{},
-            "home"|"end"|"up"|"down"|"tab"|"enter"|"escape"|"left"|"right"|"backspace"=>self.preference_command(op,false,false,w,cx),
+            "home"|"end"|"up"|"down"|"tab"|"enter"|"escape"|"left"|"right"|"backspace"|"pageup"|"pagedown"|"e"|"n"=>self.preference_command(op,false,false,w,cx),
             _=>panic!("unknown preference check"),
         }
     }

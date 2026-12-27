@@ -20,9 +20,8 @@ impl Progress {
     pub fn done(&self)->bool {matches!(self.state.as_str(),"failed"|"cancelled"|"completed")}
     pub fn status(&self)->&'static str {
         match self.state.as_str() {
-            "accepted" if self.failed>0=>"일부 파일 확인 필요",
-            "accepted"=>"수신 중",
-            "completed"=>"수신 완료",
+            "accepted" | "receiving"=>"수신 중",
+            "completed"=>"완료",
             "cancelled"=>"취소됨",
             "failed"=>"전송 실패",
             _=>"수신 확인 대기",

@@ -17,7 +17,7 @@ impl Desk {
         let Some(s)=self.studio().session.as_ref() else {return;};
         if s.composing {return;}
         let store=self.writer_store();
-        let lang=LANGUAGES[self.studio().locale];
+        let lang=interface::LANGUAGES[interface::current()].0;
         self.run_job("보관함 열기",w,cx,move|p|{
             let fmt=Library::<Format>::load(&store);
             let (items,builtins)=if page==Page::Templates {

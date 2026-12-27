@@ -6,18 +6,16 @@ use std::{cell::Cell,rc::Rc,sync::Mutex};
 
 mod geometry;
 mod load;
+mod audio;
 mod events;
 mod panel;
 #[cfg(feature="visual-checks")]
 mod probe;
 
 const SIZES:[(&str,[u16;2]);6]=[
-    ("반응형",[768,1024]),("휴대폰 소형",[375,667]),("휴대폰 대형",[430,932]),
+    ("반응형 · 직접 입력",[768,1024]),("작은 휴대폰",[375,667]),("큰 휴대폰",[430,932]),
     ("태블릿",[768,1024]),("노트북",[1366,768]),("데스크톱",[1920,1080]),
 ];
-
-#[derive(Clone,Copy,PartialEq,Eq)]
-enum Popup {Device,Zoom,Chapters}
 
 #[derive(Clone,PartialEq,Eq)]
 struct Request {
@@ -32,6 +30,7 @@ struct Pages {
     source:Arc<Mutex<leaf::epub::Document>>,
     offsets:Vec<f32>,
     pictures:HashMap<usize,Picture>,
+    sound: audio::Timeline,
 }
 
 pub(super) struct Device {
@@ -42,7 +41,6 @@ pub(super) struct Device {
     dark:bool,
     fields:[Entity<TextInput>;2],
     typing:Option<usize>,
-    popup:Option<Popup>,
     bounds:Rc<Cell<Bounds<Pixels>>>,
     position:Position,
     positions:HashMap<String,Position>,
@@ -52,6 +50,7 @@ pub(super) struct Device {
     current:Option<Request>,
     pages:Option<Pages>,
     error:Option<String>,
+    sound: audio::Playback,
     serial:u64,
     busy:bool,
 }
@@ -59,13 +58,13 @@ pub(super) struct Device {
 impl Device {
     pub fn new(cx:&mut Context<Desk>)->Self {
         let fields=["너비","높이"].map(|hint|{
-            let v=cx.new(|cx|TextInput::new(hint,cx));
+            let v=cx.new(|cx|TextInput::new(hint,cx).centered());
             cx.observe(&v,|_,_,cx|cx.notify()).detach();
             v
         });
-        Self{open:false,preset:0,size:SIZES[0].1,zoom:None,dark:false,fields,typing:None,popup:None,
+        Self{open:false,preset:0,size:SIZES[0].1,zoom:None,dark:false,fields,typing:None,
             bounds:Rc::new(Cell::new(Bounds::default())),position:Position::default(),positions:HashMap::new(),entry:None,
-            turning:Gesture::default(),zooming:Gesture::default(),current:None,pages:None,error:None,serial:0,busy:false}
+            turning:Gesture::default(),zooming:Gesture::default(),current:None,pages:None,error:None,sound:Default::default(),serial:0,busy:false}
     }
 
     pub fn waiting(&self)->bool {
@@ -95,6 +94,7 @@ impl Device {
     }
 
     fn unload(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
+        self.sound.stop();
         self.remember();
         self.serial=self.serial.wrapping_add(1);
         self.current=None;
@@ -110,7 +110,6 @@ impl Device {
         self.open=false;
         self.entry=None;
         self.typing=None;
-        self.popup=None;
         self.zooming=Gesture::default();
         self.turning=Gesture::default();
     }
@@ -128,7 +127,6 @@ impl Device {
     fn scale(&mut self,zoom:Option<f32>,pointer:Option<[f32;2]>) {
         let old=self.camera();
         self.zoom=zoom;
-        self.popup=None;
         let next=self.camera();
         old.rescale(&mut self.position,next,pointer);
     }

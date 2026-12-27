@@ -42,7 +42,7 @@ impl Desk {
         let value=slider.value(p).clamp(1,limit);
         let (title,output)=match slider {
             Slider::Quality=>("이미지 압축 품질 (Quality)",if value==100 {interface::tr("100% (무손실)").to_owned()}else{format!("{value}%")}),
-            Slider::Threads=>("다중 스레드 (Threads)",interface::translated!("{}개 동시 처리",value)),
+            Slider::Threads=>("다중 스레드 (Threads)",interface::translated!("{}개",value)),
         };
         let fraction=(value-1) as f32/(limit-1).max(1) as f32;
         let track=p.form.tracks[slider as usize].clone();
@@ -70,7 +70,7 @@ impl Desk {
         self.form_field(field,slider.action(),true)
     }
 
-    pub(super) fn preference_processing(&self,cx:&Context<Self>)->Stateful<Div> {
+    pub(super) fn preference_processing(&self,cx:&Context<Self>)->Div {
         use PrefAction::*;
         let c=self.c;
         let p=&self.prefs;
@@ -92,11 +92,9 @@ impl Desk {
             .child(form::copy("내부 파일명 변경에서 다시 압축할 때만 적용됩니다. 빠름은 속도 우선, 최대 압축은 용량 우선입니다.",c))
             .child(self.form_switch(Webp,a.webp,"이미지를 WebP로 일괄 변환",
                 "변환 후 용량이 줄어드는 이미지만 WebP로 바꿉니다. 움직이는 이미지와 고색심도 이미지는 그대로 둡니다.",cx));
-        let notice=row().items_start().gap(px(8.)).px(px(14.)).py(px(12.)).rounded(px(6.))
-            .border_1().border_color(rgb(c.line)).bg(rgb(c.soft)).child(icon("Info",15.,c.muted))
-            .child(form::copy(interface::translated!(
-                "동시에 처리할 작업 수입니다. 값을 높이면 CPU 사용량이 늘어납니다. 이 기기에서는 시스템 여유를 남기도록 최대 {}개까지 사용할 수 있습니다.",
-                Slider::Threads.limit()),c).flex_1().text_color(rgb(c.ink)));
+        let notice=form::notice(interface::translated!(
+            "동시에 처리할 작업 수입니다. 값을 높이면 CPU 사용량이 늘어납니다. 이 기기에서는 시스템 여유를 남기도록 최대 {}개까지 사용할 수 있습니다.",
+            Slider::Threads.limit()),c);
         let acceleration=format!("{} {}",interface::tr("화면이 깜빡이거나 표시 오류가 있으면 꺼 보세요."),
             interface::tr(startup::graphics::caption(p.saved.hardware_acceleration,v.hardware_acceleration)));
         let performance=self.form_group("처리 성능")

@@ -6,7 +6,6 @@ use std::cmp::Reverse;
 #[derive(Clone,Default)]
 pub struct Entry {
     pub book: Option<usize>,
-    pub missing: String,
     pub seconds: usize,
     pub completed: bool,
 }
@@ -61,11 +60,7 @@ fn remote(db: &Connection, today: &str, stats: &mut Statistics) -> Result<()> {
 }
 
 fn daily_item(lib: &Library, path: &Path) -> Entry {
-    let book = lib.lookup(path);
-    let missing = if book.is_none() {
-        display(path.file_stem().and_then(|s| s.to_str()).unwrap_or("알 수 없는 책"))
-    } else { String::new() };
-    Entry { book, missing, ..Entry::default() }
+    Entry { book: lib.lookup(path), ..Entry::default() }
 }
 
 fn epoch(db: &Connection, table: &str) -> Result<&'static str> {

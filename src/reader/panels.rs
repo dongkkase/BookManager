@@ -3,6 +3,9 @@ use super::*;
 #[path="voice_view.rs"]
 mod voice_view;
 
+#[path = "selection.rs"]
+mod selection;
+
 fn title(name:&'static str)->Div {
     label(name,13.,700.,chrome().accent).flex_none().mt(px(5.))
 }
@@ -11,7 +14,7 @@ fn hint(s:impl crate::interface::Caption)->Div {
     div().text_size(px(crate::interface::size(11.))).line_height(px(crate::interface::size(18.))).text_color(rgb(chrome().muted)).child(s.caption())
 }
 
-fn subtitle(name:&'static str)->Div {label(name,12.,600.,chrome().ink).flex_none()}
+fn subtitle(name:&'static str)->Div {label(name,12.,600.,chrome().ink).flex_none().mb(px(-5.))}
 
 fn choices(cx:&Context<Reader>,id:&'static str,items:&[(&'static str,&'static str,bool,Action)])->Div {
     choices_except(cx,id,items,None)
@@ -19,15 +22,18 @@ fn choices(cx:&Context<Reader>,id:&'static str,items:&[(&'static str,&'static st
 
 fn choices_except(cx:&Context<Reader>,id:&'static str,items:&[(&'static str,&'static str,bool,Action)],disabled:Option<usize>)->Div {
     let mut group=row().flex_none().w_full().h(px(if items[0].1.is_empty(){34.}else{46.}))
-        .rounded(px(7.)).overflow_hidden().border_1().border_color(rgb(chrome().line)).bg(rgb(chrome().soft));
+        .rounded(px(8.)).overflow_hidden().border_1().border_color(rgb(chrome().line)).bg(rgb(chrome().panel));
     for (i,&(text,name,active,action)) in items.iter().enumerate() {
         let color=if active {chrome().accent}else{chrome().ink};
         let node=col().items_center().justify_center().h_full().flex_1().gap(px(2.))
             .when(i>0,|n|n.border_l_1().border_color(rgb(chrome().line)))
             .when(active,|n|n.bg(rgb(chrome().tint)))
-            .when(!name.is_empty(),|n|n.child(icon(name,15.,color)))
+            .when(!name.is_empty(), |n| n.child(icon(name, 15., color)
+                .when(name == "left_read" && i == 0, |svg| svg.with_transformation(
+                    gpui::Transformation::rotate(gpui::radians(std::f32::consts::PI))))))
             .child(label(text,11.,if active {600.}else{500.},color));
         group=if disabled==Some(i) {group.child(node.opacity(0.45))}
+            else if active {group.child(node)}
             else {group.child(tap(cx,(id,i),action,node).hover(|n|n.bg(rgb(chrome().tint))))};
     }
     group
@@ -42,18 +48,12 @@ fn stepper(cx:&Context<Reader>,id:&'static str,name:&'static str,value:String,le
             .hover(|n|n.bg(rgb(chrome().tint))))
 }
 
-fn dot(cx:&Context<Reader>,id:impl Into<ElementId>,color:u32,active:bool,action:Action)->Stateful<Div> {
-    tap(cx,id,action,center().size(px(31.)).rounded(px(6.)).bg(rgb(color))
-        .border_color(rgb(if active {chrome().accent}else{chrome().edge})).border_1()
-        .when(active,|n|n.shadow(shadow((chrome().accent << 8) | 0x99,0.,2.)).child(icon("Check",14.,chrome().accent))))
-        .hover(|n|n.border_color(rgb(chrome().accent)))
-}
-
 impl Reader {
     fn header(&self,cx:&Context<Self>,name:&'static str)->Div {
-        row().w_full().flex_none().pb(px(12.)).border_b_1().border_color(rgb(chrome().line))
+        row().w_full().flex_none().pt(px(16.)).pb(px(12.)).border_b_1().border_color(rgb(chrome().line))
             .child(label(name,18.,700.,chrome().ink)).child(grow())
-            .child(tool(cx,"dismiss","X",Action::Dismiss,false,true))
+            .child(tap(cx, "dismiss", Action::Dismiss, center().size(px(30.)).bg(rgb(chrome().soft)).rounded(px(9.))
+                .child(icon("ReaderXmark", 15., chrome().muted))).hover(|n| n.bg(rgb(chrome().hover))))
     }
 
     fn theme_choices(&self,cx:&Context<Self>)->Div {
@@ -73,7 +73,7 @@ impl Reader {
                     gpui::linear_color_stop(rgb(ink),0.51)));
             let cell=row().flex_1().px(px(10.)).h(px(35.)).gap(px(10.)).rounded(px(8.))
                 .border_1().border_color(rgb(if selected {chrome().accent}else{chrome().edge}))
-                .bg(rgb(if selected {chrome().tint}else{chrome().soft})).child(disk)
+                .bg(rgb(if selected {chrome().tint}else{chrome().panel})).child(disk)
                 .child(label(name,12.,500.,if selected {chrome().accent}else{chrome().ink}));
             pair=pair.child(tap(cx,("theme",i),Action::Theme(i),cell).hover(|d|d.bg(rgb(chrome().tint))));
         }
@@ -86,26 +86,26 @@ impl Reader {
 
     fn reader_range(&self,option:typesetting::Range,cx:&Context<Reader>)->Div {
         let (name,min,max,_,unit)=option.spec();
-        let width=281.;
-        let left=self.viewport.w-340.+17.+8.;
+        let width = 281. - 26.;
+        let left = self.viewport.w - 340. + 17. + 13. + 8.;
         let n=match &self.drag {
             Some(Drag::Setting(field,_,_,value)) if *field==option=>*value,
             _=>option.read(&self.prefs),
         };
         let ratio=(n-min) as f32/(max-min) as f32;
-        let track=div().relative().w_full().h(px(21.)).flex_none().cursor_pointer()
+        let track=div().relative().w_full().h(px(21.)).flex_none()
             .child(at(8.,9.,width,4.).rounded(px(2.)).bg(rgb(chrome().line)))
             .child(at(8.,9.,width*ratio,4.).rounded(px(2.)).bg(rgb(chrome().accent)))
             .child(at(1.+width*ratio,4.,14.,14.).rounded(px(7.)).bg(rgb(chrome().card))
                 .border_2().border_color(rgb(chrome().accent)).shadow(shadow(0x132f4844,1.,3.)))
-            .on_mouse_down(MouseButton::Left,cx.listener(move|s,e:&gpui::MouseDownEvent,w,cx|{
+            .when(!crate::keyboard::is_passive(), |n| n.cursor_pointer().on_mouse_down(MouseButton::Left,cx.listener(move|s,e:&gpui::MouseDownEvent,w,cx|{
                 cx.stop_propagation();
                 w.focus(&s.focus,cx);
                 s.typefaces.open=false;
                 s.paper_open=false;
                 s.drag=Some(Drag::Setting(option,left,width,option.at(e.position.x.into(),left,width)));
                 cx.notify();
-            }));
+            })));
         col().w_full().flex_none().gap(px(1.)).child(row().w_full().child(subtitle(name)).child(grow())
             .child(label(format!("{n}{unit}"),12.,600.,chrome().accent))).child(track)
     }
@@ -173,9 +173,9 @@ impl Reader {
     fn settings(&self,cx:&Context<Self>)->Div {
         let p=&self.prefs;
         let epub=self.session.reflowable();
+        let comic = self.session.kind == "comic";
         let mut list=col().id("settings-list").flex_1().w_full().overflow_y_scroll().track_scroll(&self.panel_scroll)
-            .pl(px(17.)).pr(px(26.)).py(px(16.)).gap(px(10.))
-            .child(self.header(cx,"뷰어 설정"))
+            .pl(px(17.)).pr(px(26.)).pt(px(12.)).pb(px(16.)).gap(px(11.))
             .child(title("기본 보기"));
         if self.has_fit_choices() {
             list=list.child(subtitle("페이지 맞춤"))
@@ -193,13 +193,26 @@ impl Reader {
                 ("두장보기","read_mode_double_page",p.mode==Flow::Spread,Action::Mode(Flow::Spread)),
                 ("스크롤","read_mode_scroll",p.mode==Flow::Scroll,Action::Mode(Flow::Scroll)),
             ]));
+        if comic && (p.mode == Flow::Auto || self.spread()) {
+            list = list.child(subtitle("커버 표시")).child(choices(cx, "cover", &[
+                ("두장보기에 포함", "read_mode_double_page", !p.cover_alone, Action::Cover),
+                ("단독 표시", "read_mode_one_page", p.cover_alone, Action::Cover),
+            ]));
+        }
         if epub {
             list=list.child(subtitle("용지 판형")).child(self.paper_choices(cx))
                 .child(hint("페이지 보기에서 선택한 책의 비율을 유지하며 창에 맞춥니다. 스크롤 보기에는 적용하지 않습니다."));
         }
+        if self.scrolling() { list = list.child(self.scroll_preferences(cx)); }
+        if comic {
+            list = list.child(subtitle("읽기방향")).child(choices(cx, "direction", &[
+                ("왼쪽에서 오른쪽", "left_read", !p.rtl, Action::Direction),
+                ("오른쪽에서 왼쪽", "left_read", p.rtl, Action::Direction),
+            ]));
+        }
         list=list.child(subtitle("슬라이드 탐색 바"))
-            .child(choices(cx,"tray-choice",&[("표시","slide_navigation",p.tray,if p.tray {Action::Mode(p.mode)}else{Action::ToggleTray}),
-                ("숨기기","EyeOff",!p.tray,if p.tray {Action::ToggleTray}else{Action::Mode(p.mode)})]))
+            .child(choices(cx,"tray-choice",&[("표시","slide_navigation",p.tray,Action::ToggleTray),
+                ("숨기기","EyeOff",!p.tray,Action::ToggleTray)]))
             .child(hairline(chrome().line).mt(px(9.))).child(title("배경"))
             .child(choices(cx,"background-kind",&[
                 ("단색","",!p.immersive,Action::Immersive(false)),
@@ -220,12 +233,18 @@ impl Reader {
                 else if p.optimized {"글자 크기, 글꼴과 줄 간격을 조절할 수 있습니다."}
                 else {"책의 글꼴과 배치를 유지하며 테마와 바깥 여백을 조절할 수 있습니다. 원본 테마를 선택하면 책의 색상을 사용합니다."}))
                 .child(hairline(chrome().line).mt(px(4.)));
+        } else if comic {
+            list = list.child(title("표시")).child(subtitle("좌/우 방향키"))
+                .child(choices(cx, "arrow-keys", &[
+                    ("읽기방향에 자연스럽게", "", !p.arrows_ltr, Action::Arrows(false)),
+                    ("왼쪽에서 오른쪽", "", p.arrows_ltr, Action::Arrows(true)),
+                ]));
         } else if !epub {
             list=list.child(title("표시")).child(subtitle("테마")).child(self.theme_choices(cx));
         }
-        list=list.child(subtitle("넘김 효과"))
+        list=list.child(subtitle("넘김효과"))
             .child(choices(cx,"turn",&[
-                ("효과 없음","",p.effect==Effect::None,Action::Effect(Effect::None)),
+                ("효과없음","",p.effect==Effect::None,Action::Effect(Effect::None)),
                 ("슬라이드","",p.effect==Effect::Slide,Action::Effect(Effect::Slide)),
                 ("페이드","",p.effect==Effect::Fade,Action::Effect(Effect::Fade)),
                 ("책 넘김","",p.effect==Effect::Page,Action::Effect(Effect::Page)),
@@ -235,38 +254,25 @@ impl Reader {
                 .child(hint(if self.reduce(cx) {"동작 줄이기 설정에 따라 전환을 생략합니다."}
                     else {"두장보기에서 좌우 모서리를 끌거나 방향키를 눌러 보세요."}));
         }
-        list=list.child(hairline(chrome().line)).child(title("읽기"))
-            .child(subtitle("읽는 방향"))
-            .child(choices(cx,"direction",&[
-                ("왼쪽에서 오른쪽","",!p.rtl,if p.rtl {Action::Direction}else{Action::Mode(p.mode)}),
-                ("오른쪽에서 왼쪽","",p.rtl,if p.rtl {Action::Mode(p.mode)}else{Action::Direction}),
-            ])).child(subtitle("방향키 동작"))
-            .child(choices(cx,"arrow-keys",&[
-                ("읽기 방향에 맞춤","",!p.arrows_ltr,Action::Arrows(false)),
-                ("왼쪽에서 오른쪽","",p.arrows_ltr,Action::Arrows(true)),
-            ]));
-        if self.session.kind=="comic" {
-            list=list.child(subtitle("표지 표시"))
-                .child(choices(cx,"cover",&[
-                    ("두장보기에 포함","",!p.cover_alone,if p.cover_alone {Action::Cover}else{Action::Mode(p.mode)}),
-                    ("단독 표시","",p.cover_alone,if p.cover_alone {Action::Mode(p.mode)}else{Action::Cover}),
-                ]));
-        }
         if epub {
             use typesetting::{Choice,Range};
             let select=Action::Choose;
-            list=list.child(subtitle("테마")).child(self.theme_choices(cx));
+            let mut reading = col().relative().w_full().flex_none().gap(px(11.)).mt(px(25.)).pt(px(23.)).pb(px(16.)).px(px(12.))
+                .border_1().border_color(rgb(chrome().line)).rounded(px(10.))
+                .child(div().absolute().top(px(-12.)).left(px(10.)).px(px(5.)).bg(rgb(chrome().card))
+                    .child(label("읽기",13.,700.,chrome().accent)))
+                .child(subtitle("테마")).child(self.theme_choices(cx));
             if p.optimized {
-                list=list.child(subtitle("글꼴")).child(self.font_list(cx))
+                reading=reading.child(subtitle("글꼴")).child(self.font_list(cx))
                     .child(self.reader_range(Range::Scale,cx))
                     .child(self.reader_range(Range::Leading,cx))
                     .child(self.reader_range(Range::Spacing,cx));
             }
-            list=list.child(self.reader_range(Range::Vertical,cx))
+            reading=reading.child(self.reader_range(Range::Vertical,cx))
                 .child(self.reader_range(Range::Horizontal,cx));
             if p.optimized {
                 let text=&p.text;
-                list=list.child(self.reader_range(Range::Paragraph,cx))
+                reading=reading.child(self.reader_range(Range::Paragraph,cx))
                     .child(subtitle("글 정렬"))
                     .child(choices(cx,"alignment",&[
                         ("왼쪽 맞춤","",text.align==0,select(Choice::Align(0))),
@@ -294,12 +300,44 @@ impl Reader {
                         ("글자","",text.character_wrap,select(Choice::Characters(true))),
                     ]));
             }
+            list = list.child(reading);
         }
         list=list.child(hairline(chrome().line))
             .child(tap(cx,"reset-all",Action::Reset,center().w_full().h(px(38.)).flex_none().bg(rgb(chrome().soft))
                 .rounded(px(8.)).gap(px(7.)).child(icon("RotateCcw",14.,chrome().muted))
                 .child(label("뷰어 설정 초기화",12.,600.,chrome().ink))).hover(|n|n.bg(rgb(chrome().tint))));
-        col().size_full().child(list)
+        col().size_full()
+            .child(div().w_full().flex_none().pl(px(17.)).pr(px(26.)).child(self.header(cx, "뷰어 설정")))
+            .child(self.scrolling_panel(list, cx))
+    }
+
+    pub(super) fn scrolling_panel(&self, list: Stateful<Div>, cx: &Context<Self>) -> Div {
+        let scroll = self.panel_scroll.clone();
+        let before = (scroll.bounds().size, scroll.max_offset(), scroll.offset());
+        let entity = cx.entity_id();
+        col().flex_1().w_full().relative()
+            .child(list.on_scroll(cx.listener(|_, _, _, cx| cx.notify())))
+            .child(self.panel_thumb(cx))
+            .on_children_prepainted(move |_, w, _| {
+                if before != (scroll.bounds().size, scroll.max_offset(), scroll.offset()) {
+                    w.on_next_frame(move |_, cx| cx.notify(entity));
+                }
+            })
+    }
+
+    fn panel_thumb(&self, cx: &Context<Self>) -> Div {
+        let (top, h, _) = self.panel_thumb_bounds();
+        let mut track = div().absolute().right_0().top_0().h_full().w(px(9.));
+        if h > 0. && !crate::keyboard::is_passive() {
+            track = track.child(div().id("panel-scroll-thumb").absolute().top(px(top)).right(px(2.))
+                .w(px(6.)).h(px(h)).rounded_full().bg(rgb(chrome().edge))
+                .hover(|n| n.bg(rgb(chrome().muted)))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |s, e: &gpui::MouseDownEvent, _, cx| {
+                    s.drag = Some(Drag::PanelThumb(f32::from(e.position.y - s.panel_scroll.bounds().origin.y) - top));
+                    cx.stop_propagation();
+                })));
+        }
+        track
     }
 
 
@@ -346,34 +384,43 @@ impl Reader {
                 .child(hint(status)).child(controls))
     }
 
-    fn navigation(&self,cx:&Context<Self>)->Div {
-        let mut body=col().size_full().py(px(15.)).gap(px(12.));
-        let mut cover=center().w(px(74.)).h(px(96.)).flex_none().rounded(px(6.)).bg(rgb(chrome().tint))
-            .border_1().border_color(rgb(chrome().line)).overflow_hidden();
-        if self.count()>0 && let Some(t)=self.cache.get(&self.thumbnail(0)) {
-            cover=cover.child(img(t.image.clone()).size_full().object_fit(ObjectFit::Contain));
+    fn navigation(&self, panel: Panel, cx:&Context<Self>)->Div {
+        let c = chrome();
+        let mut body = col().size_full().gap(px(12.)).border_r_1().border_color(rgb(c.line));
+        let mut cover = center().w(px(74.)).h(px(96.)).flex_none().rounded(c.round(6.)).bg(rgb(c.tint))
+            .border_1().border_color(rgb(c.line)).overflow_hidden();
+        if let Some(art) = &self.navigation_art {
+            cover = cover.child(img(art.clone()).size_full().object_fit(ObjectFit::Cover));
+        } else if self.count() > 0 && self.session.kind == "comic" && let Some(t) = self.cache.get(&self.thumbnail(0)) {
+            cover = cover.child(img(t.image.clone()).size_full().object_fit(ObjectFit::Cover));
         } else {
-            cover=cover.child(icon("BookOpen",34.,chrome().accent));
+            cover = cover.child(icon("BookOpenFill", 36., c.accent));
         }
-        body=body.child(row().w_full().px(px(16.)).gap(px(14.)).pb(px(16.)).border_b_1().border_color(rgb(chrome().line))
-            .child(cover)
-            .child(col().flex_1().gap(px(18.)).child(row().w_full()
-                .child(line(self.session.name(),14.,700.,chrome().ink).flex_1())
-                .child(tool(cx,"close-panel","X",Action::Dismiss,false,true)))
-                .child(row().w_full().h(px(32.)).rounded(px(8.)).border_1().border_color(rgb(chrome().line)).px(px(6.))
-                    .child(div().flex_1().min_w_0().child(self.search.clone()))
-                    .child(tool(cx,"find-now","Search",Action::Find,false,true)))));
-        let tabs=choices(cx,"nav-tab",&[
-            ("목차","",self.panel==Panel::Contents,Action::Panel(Panel::Contents)),
-            ("북마크","",self.panel==Panel::Bookmarks,Action::Panel(Panel::Bookmarks)),
-            ("하이라이트","",self.panel==Panel::Highlights,Action::Panel(Panel::Highlights)),
-            ("검색결과","",self.panel==Panel::Find,Action::Panel(Panel::Find)),
-        ]);
-        body=body.child(div().px(px(14.)).child(tabs));
-        let mut list=col().id("nav-list").flex_1().px(px(14.)).gap(px(6.)).overflow_y_scroll().track_scroll(&self.panel_scroll);
+        let head = row().w_full().relative().flex_none().min_h(px(135.)).pl(px(18.)).pr(px(48.)).gap(px(16.))
+            .border_b_1().border_color(rgb(c.line)).child(cover)
+            .child(col().flex_1().h(px(96.)).gap(px(7.))
+                .child(line(self.session.name(), 14., 700., c.ink).flex_none())
+                .when(!self.author.is_empty(), |n| n.child(line(self.author.clone(), 12., 400., c.muted).flex_none()))
+                .child(row().w_full().h(px(30.)).flex_none().mt(px(2.)).rounded(c.round(7.))
+                    .border_1().border_color(rgb(c.line)).px(px(9.)).child(self.search.clone())))
+            .child(at(299., 12., 28., 28.).child(tap(cx, "close-panel", Action::Dismiss,
+                center().size_full().rounded(c.round(8.)).bg(rgb(c.soft)).child(icon("ReaderXmark", 15., c.muted)))
+                .hover(move |n| n.bg(rgb(c.hover))).tooltip(|_, cx| cx.new(|_| guide::Hint("닫기")).into())));
+        let mut tabs = row().w_full().flex_none().h(px(36.)).bg(rgb(c.soft)).rounded(c.round(8.)).p(px(3.));
+        for (i, (tab, name)) in [(Panel::Contents, "목차"), (Panel::Highlights, "하이라이트"), (Panel::Find, "검색결과")]
+            .into_iter().enumerate() {
+            let active = panel == tab;
+            let tab_view = center().h_full().flex_1().rounded(c.round(6.))
+                .when(active, |n| n.bg(rgb(c.card)).shadow(shadow(0x142b3b0e, 2., 6.)))
+                .child(line(name, 12., if active { 650. } else { 520. }, if active { c.accent } else { c.muted }));
+            tabs = tabs.child(tap(cx, ("nav-tab", i), Action::NavTab(tab), tab_view).hover(move |n| n.bg(rgb(c.card))));
+        }
+        body = body.child(head).child(div().w_full().flex_none().px(px(14.)).child(tabs));
+        let mut list = col().id("nav-list").flex_1().px(px(14.)).pb(px(12.)).overflow_y_scroll().track_scroll(&self.panel_scroll);
         let item=|i:usize,text:&str,page:usize,depth:u8,action:Action,remove:Option<Action>,selected:bool|{
             let mut node=row().w_full().min_h(px(40.)).flex_none().px(px(9.)).py(px(8.)).gap(px(6.)).rounded(px(8.))
-                .border_1().border_color(rgb(if selected {chrome().accent}else{chrome().line})).bg(rgb(if selected {chrome().tint}else{chrome().card}))
+                .bg(rgb(if selected {c.tint}else{c.card})).text_color(rgb(if selected {c.accent}else{c.ink}))
+                .font(crate::interface::ui_font(if selected { 650. } else { 400. }))
                 .when_some(self.session.highlights.get(i).filter(|_|matches!(action,Action::SelectMark(true,_))),|n,m|{
                     let color=MARKS.get(m.marker_color.unwrap_or(m.color)).copied().unwrap_or(0x4d80d7);
                     let line=matches!(m.color,crate::notes::UNDERLINE|crate::notes::STRIKE);
@@ -384,20 +431,21 @@ impl Reader {
                 })
                 .child(div().pl(px((depth.min(5)*10) as f32)).flex_1().max_h(px(40.)).overflow_hidden()
                     .text_size(px(13.)).line_height(px(19.)).child(text.replace('\n'," ")))
-                .child(label(format!("{}p",page+1),11.,500.,chrome().muted));
+                .child(label(format!("{}p",page+1),11.,500.,if selected { c.accent } else { c.muted }));
             if let Some(a)=remove {node=node.child(tap(cx,("remove",i),a,center().size(px(24.)).rounded(px(5.))
                 .child(icon("Trash2",13.,chrome().muted))).hover(|s|s.bg(rgb(mix(chrome().card,chrome().danger,0.16)))));}
             tap(cx,("nav-entry",i),action,node).hover(|d|d.bg(rgb(chrome().soft)))
         };
-        match self.panel {
+        match panel {
             Panel::Contents=>{
                 if self.meta.toc.is_empty(){list=list.child(hint("이 책에는 목차가 없습니다."));}
-                for (i,c) in self.meta.toc.iter().enumerate().take(1500) {
-                    list=list.child(item(i,&c.title,c.page,c.depth,Action::Page(c.page),None,c.page==self.page));
+                let current = self.meta.toc.iter().rposition(|c| c.page <= self.page).unwrap_or(0);
+                for (i, chapter) in self.meta.toc.iter().enumerate().take(1500) {
+                    list = list.child(item(i, &chapter.title, chapter.page, chapter.depth, Action::Page(chapter.page), None, i == current));
                 }
             }
             Panel::Bookmarks|Panel::Highlights=>{
-                let highlight=self.panel==Panel::Highlights;
+                let highlight=panel==Panel::Highlights;
                 let marks=if highlight {&self.session.highlights}else{&self.session.marks};
                 if marks.is_empty(){list=list.child(hint("아직 저장된 항목이 없습니다."));}
                 for (i,m) in marks.iter().enumerate() {
@@ -422,65 +470,112 @@ impl Reader {
             }
             _=>{}
         }
-        body.child(list)
+        body.child(self.scrolling_panel(list, cx))
     }
 
-    pub(super) fn panel_view(&self,cx:&Context<Self>)->Div {
+    fn bookmark_menu(&self, cx: &Context<Self>) -> Div {
+        let c = chrome();
+        let slot = self.tool_layout().slots[toolbar::MARKS];
+        let x = (slot.x + slot.w - 319.).clamp(8., (self.viewport.w - 326.).max(8.));
+        let y = slot.y + 37.;
+        let button = |text: String, id: usize, action| {
+            let node = row().w_full().h(px(crate::interface::row_height(34.))).px(px(9.)).flex_none()
+                .rounded(c.round(7.)).bg(rgb(if id == 0 { c.tint } else { c.panel }))
+                .child(line(text, 12., if id == 0 { 670. } else { 500. }, if id == 0 { c.accent } else { c.ink }).flex_1());
+            tap(cx, ("bookmark-menu", id), action, node).hover(move |n| n.bg(rgb(c.line)))
+        };
+        let frame = self.chrome_motion.menus.frame();
+        let open = !crate::keyboard::is_passive();
+        let mut menu = col().absolute().left(px(x + (1. - frame.scale) * 318.)).top(px(y + frame.y))
+            .opacity(frame.alpha).w(px(318. * frame.scale)).p(px(10.)).gap(px(4.))
+            .rounded(px(6.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card))
+            .when(open, |n| n.occlude()).shadow(c.floating_shadow());
+        for (id, (name, action)) in [("책갈피 추가 (B)", Action::Bookmark), ("책갈피 모두 삭제", Action::ClearBookmarks),
+            ("책갈피 편집", Action::Panel(Panel::BookmarkEditor))].into_iter().enumerate() {
+            menu = menu.child(button(crate::interface::tr(name).to_owned(), id, action));
+        }
+        let mut list = col().w_full().mt(px(6.)).pt(px(6.)).gap(px(4.)).border_t_1().border_color(rgb(c.line))
+            .max_h(px((self.viewport.h - y - 148.).clamp(28., 240.))).id("bookmark-list")
+            .when_else(open, |n| n.overflow_y_scroll().track_scroll(&self.panel_scroll), |n| n.overflow_hidden());
+        // Limit the quick list without dropping any previously imported marks.
+        for (i, mark) in self.session.marks.iter().take(30).enumerate() {
+            list = list.child(button(mark.text.clone(), i + 3, Action::SelectMark(false, i)));
+        }
+        menu.child(list)
+    }
+
+    fn bookmark_editor(&self, cx: &Context<Self>) -> Div {
+        let c = chrome();
+        let mut list = col().w_full().min_h(px(180.)).max_h(px((self.viewport.h * 0.78 - 60.).max(180.)))
+            .px(px(16.)).pb(px(16.)).id("bookmark-editor").overflow_y_scroll().track_scroll(&self.panel_scroll);
+        if self.session.marks.is_empty() {
+            list = list.child(center().w_full().h(px(150.)).child(label("저장된 책갈피가 없습니다.", 13., 400., c.muted)));
+        }
+        for (i, mark) in self.session.marks.iter().enumerate() {
+            let date = chrono::DateTime::parse_from_rfc3339(&mark.created_at).map(|time|
+                time.with_timezone(&chrono::Local).format("%Y. %m. %d. %H:%M:%S").to_string()).unwrap_or_else(|_| mark.created_at.clone());
+            list = list.child(row().w_full().py(px(10.)).flex_none().gap(px(10.)).border_b_1().border_color(rgb(c.line))
+                .child(col().flex_1().gap(px(3.)).child(line(mark.text.clone(), 13., 700., c.ink))
+                    .child(line(date, 11., 400., c.muted)))
+                .child(tap(cx, ("remove-bookmark", i), Action::RemoveMark(false, i),
+                    center().px(px(10.)).h(px(28.)).rounded(px(4.)).bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
+                        .child(label("삭제", 12., 500., c.ink))).hover(move |n| n.bg(rgb(c.line)))));
+        }
+        let panel = col().w(px((self.viewport.w * 0.92).min(560.))).bg(rgb(c.card)).border_1().border_color(rgb(c.line))
+            .rounded(px(6.)).occlude().shadow(c.floating_shadow())
+            .child(row().w_full().px(px(22.)).pt(px(20.)).pb(px(8.)).child(label("책갈피 편집", 18., 700., c.ink))
+                .child(grow()).child(tool(cx, "dismiss", "X", Action::Dismiss, false, true))).child(list);
+        center().absolute().size_full().top_0().left_0()
+            .child(at(0., 0., self.viewport.w, self.viewport.h).child(crate::style::backdrop(c.scrim(), 5.)).occlude()
+                .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
+                    s.action(Action::Dismiss, w, cx);
+                    cx.stop_propagation();
+                }))).child(panel)
+    }
+
+    pub(super) fn panel_view(&self, progress: f32, cx: &Context<Self>)->Div {
         let top=self.top();
-        let side=|x|at(x,top,340.,self.viewport.h-top).bg(rgb(chrome().card)).occlude()
+        let side=|x|at(x,top,340.,self.viewport.h-top).bg(rgb(chrome().card))
+            .when(!crate::keyboard::is_passive(), |n| n.occlude())
             .shadow(shadow(0x142b3b26,3.,28.)).overflow_hidden();
-        let popup=|x,y,w,h|at(x,y,w,h).bg(rgb(chrome().card)).border_1().border_color(rgb(chrome().line)).rounded(px(14.))
-            .p(px(14.)).occlude().shadow(shadow(0x142b3b38,4.,22.));
-        match self.panel {
-            Panel::Settings=>side(self.viewport.w-340.).child(self.settings(cx)),
-            Panel::Contents|Panel::Bookmarks|Panel::Highlights|Panel::Find=>side(0.).child(self.navigation(cx)),
-            Panel::Zoom=>popup((self.viewport.w-565.).max(15.),top+5.,308.,118.)
-                .child(col().gap(px(12.)).child(stepper(cx,"scale","확대 / 축소",format!("{}%",self.prefs.zoom),
-                    Action::Zoom(-10),Action::Zoom(10)))
-                    .child(tap(cx,"reset-zoom",Action::ResetZoom,center().rounded(px(6.)).bg(rgb(chrome().soft))
-                        .h(px(36.)).child(label("100%로 초기화",12.,600.,chrome().accent))))),
-            Panel::Speech=>self.voice_panel(cx),
-            Panel::Selection(menu)=>{
-                use lookup::{Lookup::*,Provider::*};
-                let (x,y)=self.selection_point;
-                let width=(self.viewport.w-12.).clamp(252.,390.);
-                let left=(x-width*0.5).clamp(6.,(self.viewport.w-width-6.).max(6.));
-                let height=match menu {Menu=>147.,Preview(_)=>142.,_=>99.};
-                let limit=(self.viewport.h-height-6.).max(6.);
-                let top=if y>height+18. {y-height-12.} else {y+20.}.clamp(6.,limit);
-                let show=|next| Action::Panel(Panel::Selection(next));
-                let back=show(menu.parent().unwrap_or(Menu));
-                let body=col().w_full().gap(px(8.));
-                let body=match menu {
-                    Menu=>{
-                        let size=((width-59.)/10.).floor();
-                        let colors=row().w_full().justify_between().children(MARKS.iter().enumerate().map(|(i,&c)|
-                            dot(cx,("mark",i),c,false,Action::Highlight(i)).size(px(size))));
-                        body.child(colors).child(choices(cx,"annotation-style",&[
-                            ("밑줄","",false,Action::Highlight(crate::notes::UNDERLINE)),
-                            ("취소선","",false,Action::Highlight(crate::notes::STRIKE)),
-                            ("복사","",false,Action::Copy),
-                            #[cfg(any(target_os="macos",windows))]
-                            ("읽기","",false,Action::Voice(voice::Cmd::Play)),
-                        ])).child(choices(cx,"selection-tools",&[
-                            ("책 검색","",false,Action::FindSelected),
-                            ("구글 검색","",false,show(Preview(Google))),
-                            ("사전","",false,show(Dictionary)),
-                            ("번역","",false,show(Translation)),
-                        ]))
-                    }
-                    Dictionary=>body.child(subtitle("사전 찾기")).child(choices(cx,"lookup-dictionary",&[
-                        ("이전","",false,back),("Google","",false,show(Preview(Define))),
-                        ("Naver","",false,show(Preview(Naver))),("위키백과","",false,show(Preview(Wiki))),
-                    ])),
-                    Translation=>body.child(subtitle("한국어로 번역")).child(choices(cx,"lookup-translate",&[
-                        ("이전","",false,back),("Google 번역","",false,show(Preview(Translate))),
-                        ("DeepL","",false,show(Preview(DeepL))),
-                    ])),
-                    Preview(provider)=>return self.lookup_sheet(provider,cx),
-                };
-                popup(left,top,width,height).child(body)
+        let panel = if self.panel == Panel::None {
+            self.chrome_motion.menus.closing().unwrap_or(self.chrome_motion.last_side)
+        } else { self.panel };
+        match panel {
+            Panel::Settings => side(self.viewport.w - 340. * progress).child(self.settings(cx)),
+            Panel::Contents | Panel::Bookmarks | Panel::Highlights | Panel::Find =>
+                side(340. * (progress - 1.)).child(self.navigation(panel, cx)),
+            Panel::BookmarkMenu => self.bookmark_menu(cx),
+            Panel::BookmarkEditor => self.bookmark_editor(cx),
+            Panel::Zoom => {
+                let (x, y) = self.zoom_origin();
+                let c = chrome();
+                let zoom = self.strip_width().map_or(self.prefs.zoom as f32, |(_, z)| z);
+                let ratio = ((zoom - 10.) / 490.).clamp(0., 1.);
+                let filled = 186. * ratio;
+                let frame = self.chrome_motion.menus.frame();
+                let open = !crate::keyboard::is_passive();
+                let slider = div().relative().w(px(202.)).h(px(34.)).flex_none()
+                    .child(at(8., 14., 186., 6.).rounded_full().border_1().border_color(rgb(c.edge)).bg(rgb(c.soft)))
+                    .child(at(8., 14., filled, 6.).rounded_full().bg(rgb(c.accent)))
+                    .child(at(filled, 9., 16., 16.).rounded_full().bg(rgb(c.accent)))
+                    .when(open, |n| n.cursor_pointer().on_mouse_down(MouseButton::Left, cx.listener(|s, e: &gpui::MouseDownEvent, w, cx| {
+                        s.set_zoom_at(e.position.x.into(), w, cx);
+                        s.drag = Some(Drag::Zoom);
+                        cx.stop_propagation();
+                    })));
+                at(x, y + frame.y, 320., 36.).opacity(frame.alpha).flex().items_center().px(px(6.)).gap(px(8.))
+                    .rounded(c.round(8.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card))
+                    .shadow(c.floating_shadow()).when(open, |n| n.occlude().on_scroll(cx.listener(Self::zoom_wheel)))
+                    .child(center().w(px(48.)).flex_none().child(label(self.zoom_label(), 12., 400., c.ink)))
+                    .child(slider)
+                    .child(tap(cx, "reset-zoom", Action::ResetZoom,
+                        center().w(px(40.)).h(px(24.)).rounded(c.round(5.)).bg(rgb(c.panel))
+                            .child(line("리셋", 12., 400., c.ink))).hover(move |n| n.bg(rgb(c.hover))))
             }
+            Panel::Speech=>self.voice_panel(cx),
+            Panel::Selection(Lookup::Preview(provider)) => self.lookup_sheet(provider, cx),
+            Panel::Selection(menu) => self.selection_bar(menu, cx),
             Panel::Help=>self.guide(cx),
             Panel::None=>div(),
         }

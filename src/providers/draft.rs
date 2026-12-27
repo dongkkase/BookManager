@@ -42,6 +42,10 @@ impl Draft {
         Ok(())
     }
 
+    pub fn revert(&mut self,key:Key) {
+        self.replacements.remove(key);
+    }
+
     pub fn invalidates_cache(&self)->bool {
         !self.replacements.is_empty() || self.current.options!=self.original.options
     }

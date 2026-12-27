@@ -1,19 +1,44 @@
 use super::*;
 
 impl Desk {
-    pub(crate) fn metadata_probe(&self)->serde_json::Value {
+    pub(crate) fn metadata_probe(&self, w: &Window, cx: &App)->serde_json::Value {
         let state=&self.work.metadata;
         let q=&self.work.queues[2];
         serde_json::json!({
             "rows":state.tree.rows.len(),"current":q.active,"group":state.tree.selected,
+            "source":self.provider_source(self.metadata_active().map_or(Media::Comic, Source::media)).name(),
             "section":state.section,"results":self.visible_results(),"search":self.discovery_status(),
+            "coverCount":state.covers.images.len(),
+            "coverEntry":state.covers.current.as_ref().and_then(|(data,_)|data.entry()),
+            "hasCover":state.covers.current.is_some(),
             "artwork":self.metadata_active().is_some_and(|f|f.meta.as_ref().unwrap().change.changed()),
             "draft":self.metadata_active().is_some_and(|f|f.meta.as_ref().unwrap().dirty(&f.fields)),
             "batch":self.metadata_active().map(|v|v.values(true).len()),
             "result":state.result.as_ref().map(|r|[r.saved,r.failed,r.skipped,r.cancelled]),
             "editing":state.editing.as_ref().map(|e|e.key),
             "pick":state.picks.choices.len(),
+            "option":state.picking.map(|(key,_)|key),
+            "optionCount":state.picks.visible.len(),
+            "optionCursor":state.picks.cursor,
+            "language":self.metadata_active().map(|f|get(&f.fields,"language")),
+            "publisher":self.metadata_active().map(|f|get(&f.fields,"publisher")),
+            "treeFocused":state.tree_focus.is_focused(w),
+            "treeCursor":state.tree.cursor,
+            "fieldFocused":state.field.focus_handle(cx).is_focused(w),
+            "queryFocused":state.query.focus_handle(cx).is_focused(w),
+            "bulk":state.editing.as_ref().map(|e|e.bulk),
+            "scroll":-f32::from(state.scroll.offset().y),
+            "tags":self.metadata_active().map(|file|[false, true].map(|bulk| lookup::chips(file,"genre",bulk).len())),
+            "checked":q.checked,
+            "series":q.active.filter(|i| *i < state.tree.len && !state.tree.invalid).map(|i|
+                state.tree.groups[state.tree.parent(i)].targets(q.files[i].media())),
+            "applyEmpty":state.apply_empty,
         })
+    }
+
+    pub(crate) fn metadata_row_center(&self, index: usize) -> Point<Pixels> {
+        self.work.metadata.tree.viewport.as_ref().and_then(|v| v.bounds_for_item(index))
+            .expect("visible task tree row").center()
     }
 
     pub(crate) fn exercise_metadata(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
@@ -24,14 +49,26 @@ impl Desk {
                 let paths=["Saved_1.cbz","Saved_2.cbz","First 3.txt","Fourth.epub","Fifth.pdf"].map(|v|folder.join(v));
                 self.add_work(Tab::Metadata,paths.to_vec(),true,w,cx);
             }
-            "organize-meta-art-book"|"organize-meta-art-text"=>{
-                let media=if op.ends_with("text") {Media::Text} else {Media::Book};
+            "organize-meta-art-book" | "organize-meta-art-text" | "organize-meta-art-comic" | "organize-meta-art-audio" => {
+                let media = match op {
+                    "organize-meta-art-text" => Media::Text,
+                    "organize-meta-art-comic" => Media::Comic,
+                    "organize-meta-art-audio" => Media::Audio,
+                    _ => Media::Book,
+                };
                 let i=self.work.queues[2].files.iter().position(|f|f.media()==media).unwrap();
                 self.metadata_select(tree::Row::File(i),false,w,cx);
             }
-            "organize-meta-art-gallery"=>self.picture_page(0,w,cx),
+            "organize-meta-art-gallery"=>self.open_epub_images(w,cx),
             "organize-meta-art-choose"=>self.choose_picture(0,w,cx),
             "organize-meta-art-reset"=>self.change_artwork(Change::Keep,w,cx),
+            "organize-meta-filter-compose" | "organize-meta-filter-type" => self.exercise_filter_input(op,w,cx),
+            "organize-meta-type-publisher" => {
+                self.work.metadata.filter.update(cx, |f,cx| f.set("나래출판", w, cx));
+            }
+            "organize-meta-type-tags" => {
+                self.work.metadata.field.update(cx, |f,cx| f.set("밤, 겨울, 밤", w, cx));
+            }
             "organize-meta-first"=>self.metadata_select(tree::Row::File(0),false,w,cx),
             "organize-meta-second"=>self.metadata_select(tree::Row::File(1),false,w,cx),
             "organize-meta-group"=>self.metadata_select(tree::Row::Group(0),true,w,cx),

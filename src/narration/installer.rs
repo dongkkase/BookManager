@@ -2,7 +2,7 @@
 //! Only a private native model directory can be installed or repaired.
 use crate::{net,profile};
 use anyhow::{Context,Result,ensure};
-use leaf::neural::model::{self,FILES};
+use leaf::neural::model::FILES;
 use sha2::{Digest,Sha256};
 use std::{
     fs::{self,File},io::{Read,Write},path::Path,
@@ -15,10 +15,13 @@ const SHA:&str="0311e67fdee659e6b2468a6d7af79dabd9d853b2748d1a539f11d394b8c40fd9
 const REVISION:&str="724fb5abbf5502583fb520898d45929e62f02c0b";
 const HOSTS:[&str;3]=["github.com","objects.githubusercontent.com","release-assets.githubusercontent.com"];
 
+pub(crate) const fn archive_mib()->u64 {(LENGTH+(1<<19))>>20}
+
 #[derive(Default,Clone,PartialEq)]
 pub(crate) struct Status {
     pub busy:bool,
     pub valid:bool,
+    pub directory:Option<std::path::PathBuf>,
     pub corrupt:bool,
     pub percent:u8,
     pub message:String,
@@ -33,10 +36,12 @@ struct Task {
 static INSTALL:Mutex<Option<Task>>=Mutex::new(None);
 
 pub(crate) fn status()->Status {
-    let mut live=INSTALL.lock().unwrap();
-    let s=&mut live.get_or_insert_with(Task::default).status;
-    if !s.busy {s.valid=!s.corrupt && model::installed(&super::model_dir());}
-    s.clone()
+    let mut s=INSTALL.lock().unwrap().as_ref().map(|task|task.status.clone()).unwrap_or_default();
+    if !s.busy {
+        s.directory=if s.corrupt {None}else{super::installed_model()};
+        s.valid=s.directory.is_some();
+    }
+    s
 }
 
 pub(crate) fn busy()->bool {
@@ -192,6 +197,7 @@ fn install(parent:&Path,report:&Report<'_>)->Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use leaf::neural::model;
 
     #[test]
     fn mismatch_cancel_and_off_origin_never_publish()->Result<()> {

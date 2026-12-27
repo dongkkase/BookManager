@@ -64,7 +64,8 @@ fn finishes_full_adopts_unmodified_and_rolls_back_only_matching_partial_tails()-
             if let Some(path)=case.backup {assert_eq!(fs::read(path)?,case.original);}
             assert!(!case.temp.exists());
             assert!(pending(&case.root)?.is_empty());
-            assert!(location(&case.root).join("history").join(format!("{}.jsonl",case.id)).is_file());
+            assert_eq!(restored.journal, location(&case.root).join("history").join(format!("{}.jsonl", case.id)));
+            assert!(restored.journal.is_file());
             assert!(recover(&case.root,&case.id,&case.source,&Job::default()).is_err());
             assert!(Item::load(&case.source,true)?.is_some());
         }

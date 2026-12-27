@@ -1,9 +1,14 @@
 use super::*;
 
+pub(in crate::work::tools) fn levels(current: u16) -> Vec<u16> {
+    let mut options = vec![50, 75, 90, 100, 110, 125, 150, 175, 200];
+    if let Err(i) = options.binary_search(&current) { options.insert(i, current); }
+    options
+}
+
 impl Desk {
-    pub(super) fn writer_zoom(&mut self,value:f32,w:&mut Window,cx:&mut Context<Self>) {
+    pub(in crate::work::tools) fn writer_zoom(&mut self,value:f32,w:&mut Window,cx:&mut Context<Self>) {
         let t=self.studio_mut();
-        t.zoom_menu=false;
         t.body.update(cx,|m,cx|m.set_zoom(value,None,cx));
         t.body.focus_handle(cx).focus(w,cx);
         cx.notify();
@@ -25,49 +30,14 @@ impl Desk {
         self.studio().body.update(cx,|m,cx|m.enter_chapter(forward,w,cx));
     }
 
-    pub(super) fn chapter_zoom_bar(&self,cx:&Context<Self>)->Div {
-        let t=self.studio();
-        let z=t.body.read(cx).chapter_zoom();
-        let c=self.c;
-        row().gap(px(2.)).flex_none()
-            .child(button(toggle(false,"−",c),"write-reduce",c,cx,move|s,w,cx|s.writer_zoom(z-5.,w,cx)))
-            .child(button(toggle(t.zoom_menu,format!("{z:.0}%"),c),"write-zoom",c,cx,|s,_,cx|{
-                s.studio_mut().zoom_menu = !s.studio().zoom_menu;
-                cx.notify();
-            }))
-            .child(button(toggle(false,"+",c),"write-expand",c,cx,move|s,w,cx|s.writer_zoom(z+5.,w,cx)))
-    }
-
-    pub(super) fn zoom_options(&self,cx:&Context<Self>)->Option<Div> {
-        let t=self.studio();
-        if !t.zoom_menu {return None;}
-        let z=t.body.read(cx).chapter_zoom() as usize;
-        let mut list=row().flex_wrap().gap(px(4.)).w_full().pb(px(6.)).justify_center();
-        for step in [50,75,90,100,110,125,150,175,200] {
-            list=list.child(button(toggle(z==step,format!("{step}%"),self.c),("editor-zoom",step),self.c,cx,move|s,w,cx|s.writer_zoom(step as f32,w,cx)));
-        }
-        Some(list)
-    }
-
-    pub(super) fn edge_buttons(&self,s:&Session,cx:&Context<Self>)->Option<Div> {
-        let m=self.studio().body.read(cx);
-        let c=self.c;
-        let mut bar=row().w_full().flex_none().h(px(32.)).px(px(7.)).gap(px(7.));
-        let i=s.i;
-        let prev=i>0 && m.chapter_edge(false);
-        let next=i+1<s.project().chapters.len() && m.chapter_edge(true);
-        if s.project().chapters.len()==1 {return None;}
-        if !prev && !next {return Some(bar.justify_center().child(muted(format!("{} / {}",i+1,s.project().chapters.len()),c)));}
-        if prev {
-            let item=line(format!("↑  {}",s.project().chapters[i-1].name()),12.,570.,c.muted);
-            bar=bar.child(button(item.max_w(px(164.)),"wheel-prev-chapter",c,cx,|d,w,cx|d.writer_turn(false,w,cx)));
-        }
-        bar=bar.child(grow());
-        if self.width>1090. {bar=bar.child(muted("다시 스크롤해 장 이동",c)).child(grow());}
-        if next {
-            let item=line(format!("{}  ↓",s.project().chapters[i+1].name()),12.,570.,c.muted);
-            bar=bar.child(button(item.max_w(px(164.)),"wheel-next-chapter",c,cx,|d,w,cx|d.writer_turn(true,w,cx)));
-        }
-        Some(bar)
+    pub(super) fn chapter_zoom_bar(&self, cx: &Context<Self>) -> Div {
+        let z = self.studio().body.read(cx).chapter_zoom().round() as u16;
+        let c = self.c;
+        let menu = Menu::ToolChoice(ToolChoice::Writer(Choice::Zoom(z)));
+        let item = row().w(px(78.)).px(px(5.)).h(px(interface::row_height(28.))).rounded(px(6.))
+            .when(self.menu == menu, |n| n.bg(rgb(c.tint)))
+            .child(label(format!("{z}%"), 12., 500., c.ink)).child(grow()).child(icon("ChevronDown", 13., c.ink));
+        let b = button(item, "write-zoom", c, cx, move |s, w, cx| s.pop(menu, w, cx));
+        div().flex_none().child(explain(b, "⌘(Mac) 또는 Ctrl 키를 누르고 위로 스크롤하면 확대, 아래로 스크롤하면 축소합니다. 편집: 50~200%, 미리보기: 5~200% 및 창에 맞춤.", c))
     }
 }

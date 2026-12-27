@@ -13,7 +13,7 @@ pub(crate) struct Sample {
 }
 
 #[derive(Clone,Copy)]
-pub(crate) enum Action {Toggle,Seek(f64),Volume(f32)}
+pub(crate) enum Action {Toggle,Seek(f64),Volume(f32),Repeat(bool)}
 
 pub(crate) struct AudioSample {
     send:Sender<Action>,
@@ -56,12 +56,14 @@ fn listen(bytes:Arc<[u8]>,silent:bool,rx:Receiver<Action>,out:&Mutex<Sample>,not
     let mut bank=Bank::default();
     let mut player:Option<Player>=None;
     let mut gain=1.;
+    let mut repeat=false;
     loop {
         if let Ok(mut state)=out.lock() {*state=s.clone();}
         let _=notify.try_send(());
         let next=if s.playing {rx.recv_timeout(Duration::from_millis(80))}
             else {rx.recv().map_err(|_|RecvTimeoutError::Disconnected)};
         match next {
+            Ok(Action::Repeat(enabled)) => repeat = enabled,
             Ok(Action::Toggle)=>{
                 s.error=None;
                 if let Some(p)=&player {
@@ -92,10 +94,15 @@ fn listen(bytes:Arc<[u8]>,silent:bool,rx:Receiver<Action>,out:&Mutex<Sample>,not
         }
         if let Some(p)=&player {
             if p.empty() {
-                player=None;
-                bank.output=None;
                 s.position=Duration::ZERO;
-                s.playing=false;
+                if repeat && s.playing {
+                    player=bank.start(Clip { key:"preview".into(), bytes:bytes.clone(), repeat:false, volume:gain }, silent)?;
+                    s.playing=player.is_some();
+                } else {
+                    player=None;
+                    bank.output=None;
+                    s.playing=false;
+                }
             } else {s.position=p.get_pos();}
         }
     }

@@ -67,7 +67,6 @@ pub(crate) enum Action {
     Merge,
     Split,
     Header,
-    Style{background:Option<String>,align:&'static str,padding:u8},
     Width(usize,usize),
     Remove,
 }
@@ -168,6 +167,15 @@ pub(crate) fn parent(root:&Arc<Node>,path:&[usize])->Option<usize> {
 }
 
 impl Flow {
+    pub fn crosses_cells(&self, root: &Arc<Node>, range: &Range<usize>) -> bool {
+        if range.is_empty() { return false; }
+        let path = &self.row(range.start).path;
+        parent(root, path).is_some_and(|depth| {
+            let end = &self.row(range.end).path;
+            end.starts_with(&path[..depth]) && path.get(..depth + 2) != end.get(..depth + 2)
+        })
+    }
+
     pub fn table(&self,root:&Arc<Node>,r:&Range<usize>)->Result<Selection> {
         let a=&self.row(r.start).path;
         let b=&self.row(r.end).path;
@@ -179,5 +187,31 @@ impl Flow {
         let end=grid.by_path(&b[depth..])?;
         let area=grid.extent((start.row,start.col),(end.row,end.col))?;
         Ok(Selection{path,grid,area})
+    }
+}
+
+impl Flow {
+    /// A live property control edits one attribute. Keep each cell's other
+    /// attributes, child positions, spans and independent column widths intact.
+    pub fn style_cells(&self, root: &mut Arc<Node>, range: &Range<usize>, key: &str, value: Value) -> Result<bool> {
+        let valid = match key {
+            "backgroundColor" => value.is_null() || validation::color(&value),
+            "verticalAlign" => matches!(value.as_str(), Some("top" | "middle" | "bottom")),
+            "cellPadding" => value.as_u64().is_some_and(|n| n <= 32),
+            _ => false,
+        };
+        ensure!(valid, "셀 서식 값을 확인하세요.");
+        let selection = self.table(root, range)?;
+        let mut path = selection.path;
+        let depth = path.len();
+        let mut changed = false;
+        for cell in &selection.grid.cells {
+            if !selection.area.contains(cell.row, cell.col) || cell.node.attrs[key] == value { continue; }
+            path.truncate(depth);
+            path.extend([cell.row, cell.slot]);
+            Node::edit(root, &path)?.attrs[key] = value.clone();
+            changed = true;
+        }
+        Ok(changed)
     }
 }

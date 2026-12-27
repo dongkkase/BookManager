@@ -19,7 +19,8 @@ use layout::{Layout,Output};
 pub(super) struct Editor {
     pub layout:Layout,
     input:Entity<TextInput>,
-    files:Vec<usize>,
+    path_edit: Option<(usize, String)>,
+    tree_focus: FocusHandle,
     group:Option<usize>,
     format:String,
     seen:u64,
@@ -33,8 +34,10 @@ pub(super) struct Editor {
 
 impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
-        Self{layout:Default::default(),input:cx.new(|cx|TextInput::new("저장할 폴더의 전체 경로",cx)),
-            files:vec![],group:None,format:String::new(),seen:0,checking:None,outputs:HashMap::new(),
+        let input = cx.new(|cx| TextInput::new("",cx));
+        cx.observe(&input, |_,_,cx| cx.notify()).detach();
+        Self{layout:Default::default(),input, tree_focus: cx.focus_handle().tab_stop(true),
+            path_edit: None,group:None,format:String::new(),seen:0,checking:None,outputs:HashMap::new(),
             conflicts:0,error:None,result:None,area:None}
     }
 
@@ -52,10 +55,11 @@ impl Editor {
 }
 
 impl Desk {
-    pub(super) fn organizer_tick(&mut self,cx:&mut Context<Self>) {
+    pub(super) fn organizer_tick(&mut self,w:&Window,cx:&mut Context<Self>) {
         if self.work.tab!=Tab::Organizer {
             let state=&mut self.work.organizer;
             state.area=None;
+            state.path_edit = None;
             if state.waiting() {state.invalidate();}
             return;
         }
@@ -65,8 +69,22 @@ impl Desk {
         let format=&self.work.rename.opts.format;
         if state.layout.invalid || state.layout.len!=q.files.len() {
             state.layout.rebuild(q,false);
+            state.path_edit = None;
             state.area=None;
             state.invalidate();
+        }
+        if let Some((g,previous)) = &mut state.path_edit {
+            let input = state.input.read(cx);
+            if input.marked_range.is_none() && input.content.as_ref() != previous.as_str() {
+                *previous = input.content.to_string();
+                for &index in &state.layout.groups[*g].files {
+                    let target = &mut q.files[index].org;
+                    target.target = PathBuf::from(previous.trim());
+                    target.manual = true;
+                }
+                state.invalidate();
+            }
+            if !state.input.focus_handle(cx).is_focused(w) { state.path_edit = None; }
         }
         if &state.format==format && state.seen==q.revision {return;}
         state.invalidate();
@@ -77,7 +95,10 @@ impl Desk {
         let flag=Arc::new(AtomicBool::new(false));
         state.checking=Some(flag.clone());
         let stop=flag.clone();
+        let editing = state.path_edit.is_some();
+        let executor = cx.background_executor().clone();
         let future=cx.background_spawn(async move {
+            if editing { executor.timer(Duration::from_millis(250)).await; }
             layout::resolve(wanted,||stop.load(Ordering::Relaxed))
         });
         cx.spawn(async move |desk,cx|{
@@ -106,6 +127,16 @@ impl Desk {
         [state.layout.groups.len(),state.layout.rows.len(),state.layout.selected.len(),state.outputs.len(),state.conflicts]
     }
 
+    pub(crate) fn organizer_selection(&self, w: &Window, cx: &App) -> serde_json::Value {
+        let state = &self.work.organizer;
+        serde_json::json!({
+            "active": state.layout.active,
+            "tree": state.tree_focus.is_focused(w),
+            "path": state.input.focus_handle(cx).is_focused(w),
+            "missingPath": self.work.queues[0].files.iter().any(|f| f.org.target.as_os_str().is_empty()),
+        })
+    }
+
     pub(crate) fn exercise_organizer(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
         match op {
             "organize-org-add"=>{
@@ -118,8 +149,8 @@ impl Desk {
             }
             "organize-org-fold"=>{self.organizer_key("left",false,false,w,cx);}
             "organize-org-expand"=>{self.organizer_key("right",false,false,w,cx);}
-            "organize-org-path"=>self.organizer_dir(None,None,w,cx),
-            "organize-org-rules"=>self.organizer_rule_menu(None,w,cx),
+            "organize-org-path"=>self.edit_organizer_path(0,w,cx),
+            "organize-org-rules"=>self.organizer_rule_menu(Menu::OrgRules,None,w,cx),
             "organize-org-drafts"=>{
                 self.organizer_highlight(1,false,false,w,cx);
                 self.organizer_highlight(2,true,false,w,cx);
@@ -129,7 +160,7 @@ impl Desk {
                 assert_eq!(self.menu,Menu::Rename);
                 self.organizer_sample_names(w,cx);
             }
-            "organize-org-confirm"=>self.confirm_organizer(w,cx),
+            "organize-org-run"=>self.run_organizer(w,cx),
             "organize-org-next"=>self.result_continue(w,cx),
             _=>panic!("unknown organizer operation"),
         }

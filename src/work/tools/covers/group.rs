@@ -50,6 +50,33 @@ impl Groups {
         }
     }
 
+    pub(super) fn toggle_all(&mut self) {
+        if self.closed.is_empty() {
+            self.closed.extend(self.items.iter().map(|group| group.path.clone()));
+        } else { self.closed.clear(); }
+        self.flatten();
+    }
+
+    pub(super) fn fold(&mut self, g: usize) {
+        if let Some(group) = self.items.get(g) {
+            if !self.closed.remove(&group.path) { self.closed.insert(group.path.clone()); }
+            self.flatten();
+        }
+    }
+
+    pub(super) fn adjacent(&self, current: Option<usize>, key: &str) -> Option<usize> {
+        let pos = current.and_then(|i| self.positions.get(&i).copied())
+            .filter(|&r| matches!(self.rows[r], Row::File(_)));
+        let file = |row: &Row| match row { Row::File(i) => Some(*i), _ => None };
+        match (key, pos) {
+            ("home", _) | ("up" | "down", None) => self.rows.iter().find_map(file),
+            ("end", _) => self.rows.iter().rev().find_map(file),
+            ("up", Some(r)) => self.rows[..r].iter().rev().find_map(file).or(current),
+            ("down", Some(r)) => self.rows[r+1..].iter().find_map(file).or(current),
+            _ => None,
+        }
+    }
+
     pub fn reveal(&mut self,q:&Queue,i:usize,open:bool) {
         if open && let Some(parent)=q.files.get(i).and_then(|v|v.path.parent()) && self.closed.remove(parent) {
             self.flatten();
@@ -76,33 +103,52 @@ impl Desk {
         if i>=q.files.len() {return;}
         q.active=Some(i);
         self.work.tools.covers.groups.reveal(q,i,open);
-        self.focus.focus(w,cx);
-        self.cover_tool_tick(w,cx);
-        cx.notify();
-    }
-
-    pub(super) fn tool_select_group(&mut self,g:usize,check:bool,w:&mut Window,cx:&mut Context<Self>) {
-        let q=&mut self.work.queues[SLOT];
-        let groups=&mut self.work.tools.covers.groups;
-        let Some(group)=groups.items.get(g) else {return;};
-        if check {
-            let next=group.count!=group.indexes.len();
-            for &i in &group.indexes {
-                if q.files[i].checked!=next {q.toggle(i);}
-            }
-        } else {
-            if !groups.closed.remove(&group.path) {groups.closed.insert(group.path.clone());}
-            if !q.active.is_some_and(|i|group.indexes.contains(&i)) {q.active=group.indexes.first().copied();}
-            groups.flatten();
-        }
-        self.focus.focus(w,cx);
+        let editor = &mut self.work.tools.covers;
+        editor.queue_button = None;
+        editor.group_selected = false;
+        editor.queue_focus.focus(w, cx);
         self.cover_tool_tick(w,cx);
         cx.notify();
     }
 
     pub(super) fn remove_tool_group(&mut self,g:usize,w:&mut Window,cx:&mut Context<Self>) {
         self.work.tools.covers.groups.remove(&mut self.work.queues[SLOT],g);
-        self.dismiss_tool_menu(w,cx);
+        self.work.tools.covers.queue_focus.focus(w, cx);
+        self.work.tools.covers.queue_button = None;
+        self.work.tools.covers.group_selected = false;
+        self.work.tools.covers.report = None;
         self.cover_tool_tick(w,cx);
+    }
+}
+
+impl Desk {
+    pub(super) fn choose_cover_folder(&mut self, group: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let t = &mut self.work.tools.covers;
+        let Some(group) = t.groups.items.get(group) else { return; };
+        let q = &mut self.work.queues[SLOT];
+        if !q.active.is_some_and(|i| group.indexes.contains(&i)) { q.active = group.indexes.first().copied(); }
+        t.group_selected = true;
+        t.queue_focus.focus(w, cx);
+        self.cover_tool_tick(w, cx);
+        cx.notify();
+    }
+
+    pub(super) fn remove_art_file(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let q = &mut self.work.queues[SLOT];
+        if i >= q.files.len() { return; }
+        let file = q.files.remove(i);
+        q.checked -= usize::from(file.checked);
+        q.revision += 1;
+        q.active = q.files.len().checked_sub(1).map(|last| {
+            let active = q.active.unwrap_or_default();
+            (active - usize::from(active > i)).min(last)
+        });
+        let t = &mut self.work.tools.covers;
+        t.report = None;
+        t.queue_button = None;
+        t.group_selected = false;
+        t.queue_focus.focus(w, cx);
+        self.cover_tool_tick(w, cx);
+        cx.notify();
     }
 }

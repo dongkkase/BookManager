@@ -1,21 +1,15 @@
 use super::*;
 
-pub(super) fn numbers(fields:&[Entity<TextInput>;2],cx:&App)->Option<(u8,u32)> {
-    let q=fields[0].read(cx).content.trim().parse().ok()?;
-    let d=fields[1].read(cx).content.trim().parse().ok()?;
-    ((40..=100).contains(&q) && (d==0 || (256..=8192).contains(&d))).then_some((q,d))
-}
-
 impl Book {
     pub(super) fn new(path:PathBuf,result:Result<Analysis>)->Self {
         let mut item=Self{checked:true,name:engine::label(&path),search:normalized(&path.to_string_lossy()),path,
-            data:None,error:String::new(),settings:Settings::default(),estimate:Estimate::default(),outcome:String::new()};
+            data:None,error:String::new(),settings:Settings::default(),estimate:Estimate::default(),outcome:None};
         item.load(result);
         item
     }
 
     pub(super) fn load(&mut self,result:Result<Analysis>) {
-        self.outcome.clear();
+        self.outcome = None;
         match result {
             Ok(book)=>{
                 let present=book.resources.iter().map(|r|r.name.as_str()).collect::<HashSet<_>>();
@@ -34,11 +28,11 @@ impl Book {
         self.estimate=Estimate::default();
     }
 
-    pub(super) fn review(&self)->bool {self.data.as_ref().is_none_or(|d|!d.warnings.is_empty())}
+    pub(super) fn review(&self)->bool {self.data.is_none() || self.outcome == Some("중단됨")}
     pub(super) fn size(&self)->u64 {self.data.as_ref().map_or(0,|v|v.stamp.size)}
     pub(super) fn rate(&self)->f64 {self.estimate.likely as f64/self.size().max(1) as f64}
     pub(super) fn refresh(&mut self) {
-        self.outcome.clear();
+        if self.outcome.is_some() { self.outcome = Some("설정 변경됨"); }
         self.estimate=self.data.as_ref().map_or_else(Estimate::default,|d|self.settings.estimate(d));
     }
 }
@@ -46,8 +40,30 @@ impl Book {
 impl Editor {
     pub(super) fn selected(&self)->Option<&Book> {self.books.get(self.active?)}
     pub(super) fn selected_mut(&mut self)->Option<&mut Book> {self.books.get_mut(self.active?)}
-    pub(super) fn valid(&self,cx:&App)->bool {
-        self.selected().is_none_or(|item|item.data.is_none() || !item.settings.general.images || numbers(&self.inputs,cx).is_some())
+    pub(in crate::work::tools) fn choice(&self, slot: usize) -> usize {
+        let f = &self.filters;
+        [f.kind, f.order, f.condition, f.sort][slot]
+    }
+
+    pub(in crate::work::tools) fn set_choice(&mut self, slot: usize, index: usize, cx: &App) {
+        match slot {
+            0 => self.filters.kind = index,
+            1 => self.filters.order = index,
+            2 => self.filters.condition = index,
+            _ => self.filters.sort = index,
+        }
+        if slot < 2 { self.list(true, cx); } else { self.refilter(cx); }
+    }
+
+    pub(super) fn refilter(&mut self, cx: &App) {
+        self.anchor = None;
+        self.queue_button = None;
+        self.filter(cx);
+        self.scroll.0.borrow().base_handle.set_offset(Point::default());
+        if self.filters.condition == 0 && self.filters.books.read(cx).content.trim().is_empty()
+            && let Some(pos) = self.visible.iter().position(|&i| Some(i) == self.active) {
+            self.scroll.scroll_to_item(pos, ScrollStrategy::Nearest);
+        }
     }
 
     pub(super) fn filter(&mut self,cx:&App) {
@@ -59,7 +75,7 @@ impl Editor {
             if b.checked {
                 self.checked+=1;
                 self.estimates.0+=b.size();
-                self.estimates.1+=b.estimate.maximum;
+                self.estimates.1+=b.estimate.likely;
                 self.estimates.2+=usize::from(b.data.is_some());
             }
             let include=match self.filters.condition {1=>b.checked,2=>!b.checked,3=>b.review(),_=>true};
@@ -68,16 +84,16 @@ impl Editor {
         if self.count()<=4 {self.compare=false;return;}
         let books=&self.books;
         match self.filters.sort {
-            1=>self.visible.sort_by(|&a,&b|books[a].name.cmp(&books[b].name)),
-            2=>self.visible.sort_by_key(|&i|std::cmp::Reverse(books[i].size())),
-            3=>self.visible.sort_by_key(|&i|std::cmp::Reverse(books[i].estimate.likely)),
-            4=>self.visible.sort_by(|&a,&b|books[b].rate().total_cmp(&books[a].rate())),
+            1=>self.visible.sort_by(|&a,&b|leaf::comic::natural(&books[a].name,&books[b].name)),
+            2=>self.visible.sort_by_key(|&i|std::cmp::Reverse((books[i].data.is_some(), books[i].size()))),
+            3=>self.visible.sort_by_key(|&i|std::cmp::Reverse((books[i].data.is_some(), books[i].estimate.likely))),
+            4=>self.visible.sort_by(|&a,&b|books[b].data.is_some().cmp(&books[a].data.is_some()).then_with(|| books[b].rate().total_cmp(&books[a].rate()))),
             _=>{}
         }
     }
 
     pub(super) fn list(&mut self,reset:bool,cx:&App) {
-        if reset {self.page=0;self.assets=ScrollHandle::new();}
+        if reset {self.page=0;self.assets=ScrollHandle::new();self.table.set_offset(Point::default());}
         self.resources.clear();
         let Some(item)=self.active.and_then(|i|self.books.get(i)) else {return;};
         let Some(data)=&item.data else {return;};
@@ -85,15 +101,22 @@ impl Editor {
         let query=normalized(&f.assets.read(cx).content);
         for (i,r) in data.resources.iter().enumerate() {
             let a=item.settings.action(r,data.fixed);
-            if f.kind!=0 && r.kind as usize+1!=f.kind {continue;}
-            if !match f.status {1=>a.convert,2=>a.remove,3=>r.removable(),4=>a.repack,_=>true} {continue;}
+            let matches = match f.kind {
+                0 => true,
+                1 => a.convert,
+                2 => a.remove,
+                3 => r.removable(),
+                index => Kind::ALL.get(index - 4) == Some(&r.kind),
+            };
+            if !matches { continue; }
             if !query.is_empty() && !normalized(&r.name).contains(&query) {continue;}
             self.resources.push(i);
         }
         let resources=&data.resources;
         match f.order {
-            0=>self.resources.sort_by_key(|&i|std::cmp::Reverse(resources[i].packed)),
-            1=>self.resources.sort_by(|&a,&b|resources[a].name.cmp(&resources[b].name)),
+            0 => self.resources.sort_by(|&a, &b| resources[b].packed.cmp(&resources[a].packed)
+                .then_with(|| leaf::comic::natural(&resources[a].name, &resources[b].name))),
+            1 => self.resources.sort_by(|&a, &b| leaf::comic::natural(&resources[a].name, &resources[b].name)),
             _=>{}
         }
         self.page=self.page.min(self.resources.len().saturating_sub(1)/PAGE);
@@ -101,17 +124,15 @@ impl Editor {
 
     pub(super) fn reset_filter(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
         self.filters.kind=0;
-        self.filters.status=0;
         self.filters.order=0;
         self.filters.assets.update(cx,|field,cx|field.set("",w,cx));
         self.list(true,cx);
     }
 
     pub(super) fn sync(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
-        if let Some(item)=self.selected() {
-            let g=item.settings.general;
-            self.inputs[0].update(cx,|v,cx|v.set(&g.quality.to_string(),w,cx));
-            self.inputs[1].update(cx,|v,cx|v.set(&g.dimension.to_string(),w,cx));
+        if let Some(item) = self.selected() {
+            let value = item.settings.general.dimension.to_string();
+            self.dimension.update(cx, |v, cx| v.set(&value, w, cx));
         }
     }
 
@@ -119,11 +140,15 @@ impl Editor {
         if i>=self.count() {return;}
         if self.active!=Some(i) {
             self.active=Some(i);
+            self.warnings = false;
+            self.overrides.clear();
+            self.summary.set_offset(Point::default());
             self.reset_filter(w,cx);
             self.sync(w,cx);
         }
         if let Some(n)=self.visible.iter().position(|&b|b==i) {
-            self.scroll.scroll_to_item(n,ScrollStrategy::Nearest);
+            if self.count() > 4 { self.scroll.scroll_to_item(n,ScrollStrategy::Nearest); }
+            else { self.cards.scroll_to_item(n); }
         }
     }
 
@@ -147,7 +172,10 @@ impl Editor {
     pub(super) fn check_all(&mut self,visible:bool,only:bool,cx:&App) {
         if visible {
             let checked=only || !self.visible.iter().all(|&i|self.books[i].checked);
-            if only {for b in &mut self.books {b.checked=false;}}
+            if only {
+                if self.filters.condition == 2 { self.filters.condition = 1; }
+                for b in &mut self.books { b.checked = false; }
+            }
             for &i in &self.visible {self.books[i].checked=checked;}
         } else {
             let checked=self.checked!=self.count();

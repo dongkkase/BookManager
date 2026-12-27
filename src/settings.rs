@@ -47,7 +47,6 @@ struct Display {
     scales: Option<[f32; 3]>,
     #[serde(default)]
     detail_sizes: Option<[f32; 2]>,
-    show_initials: bool,
     show_pages: bool,
     show_progress: bool,
     view: View,
@@ -131,7 +130,10 @@ pub struct Workspace {
     motion: Option<Motion>,
     pub folders: Vec<PathBuf>,
     pub use_folders: bool,
+    pub last_library: [Option<PathBuf>; 2],
     pub tab_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub readive_device: Option<String>,
     pub native_preferences:Option<preferences::Values>,
     appearance: Option<crate::appearance::Theme>,
     pub favorites: BTreeMap<PathBuf, bool>,
@@ -173,6 +175,7 @@ impl Workspace {
 
     pub fn remap(&mut self,paths:&crate::files::engine::Remap) {
         for path in self.folders.iter_mut().chain(self.path_history.iter_mut().flatten()) {paths.update(path);}
+        for path in self.last_library.iter_mut().flatten() { paths.update(path); }
         for map in [&mut self.favorites,&mut self.wishes] {
             *map=std::mem::take(map).into_iter().map(|(mut path,value)|{
                 paths.update(&mut path);
@@ -290,10 +293,13 @@ impl Workspace {
 
     pub fn apply(&self, lib: &mut Library) {
         if !lib.local { return; }
-        for (path, &state) in self.favorites.iter().filter(|_| lib.shared.is_none()) {
-            let Some(id) = lib.directory(path) else { continue };
-            lib.favorites.retain(|&i| i != id);
-            if state { lib.favorites.push(id); }
+        if lib.shared.is_none() {
+            for (path, &state) in &self.favorites {
+                let id = if state { lib.reference_folder(path) } else { lib.directory(path) };
+                let Some(id) = id else { continue };
+                lib.favorites.retain(|&i| i != id);
+                if state { lib.favorites.push(id); }
+            }
         }
         for (path, &state) in &self.wishes {
             if lib.shared.is_some() { break; }
@@ -332,7 +338,7 @@ impl Desk {
         if !self.lib.local { return; }
         self.publish_motion(self.prefs.saved_motion(),cx);
         if let Some(ui) = self.workspace.display {
-            self.sidebar = ui.sidebar.clamp(195., 440.);
+            self.sidebar = ui.sidebar.clamp(220., 520.);
             self.sidebar_open = ui.sidebar_open;
             self.sections = ui.sections;
             self.autoplay = ui.autoplay;
@@ -347,7 +353,6 @@ impl Desk {
             self.detail_sizes = ui.detail_sizes.unwrap_or([184., 355.]);
             self.detail_sizes[usize::from(self.right_detail)] = self.detail_size;
             self.manual_detail_height = ui.manual_detail_height.unwrap_or(self.detail_sizes[0] != 184.);
-            self.show_initials = ui.show_initials;
             self.show_pages = ui.show_pages;
             self.show_progress = ui.show_progress;
             self.browser.view = ui.view;
@@ -445,7 +450,7 @@ impl Desk {
             dark: self.c.dark, accent: self.accent, sidebar: self.sidebar, sidebar_open: self.sidebar_open,
             sections: self.sections, autoplay: self.autoplay, detail: self.detail, right_detail: self.right_detail,
             manual_detail_height: Some(self.manual_detail_height),
-            detail_size: self.detail_size, thumb_size: self.thumb_size, show_initials: self.show_initials,
+            detail_size: self.detail_size, thumb_size: self.thumb_size,
             scales: Some(self.scales), detail_sizes: Some(self.detail_sizes),
             show_pages: self.show_pages, show_progress: self.show_progress,
             view: self.browser.view, sort, descending,
@@ -496,6 +501,29 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::{Library, Location, PAGES, Route, Workspace, fs};
+
+    #[test]
+    fn a_folder_favorite_reopens_without_registering_the_directory_as_a_library() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let profile = base.join("profile");
+        let external = base.join("outside");
+        fs::create_dir(&external).unwrap();
+        let mut workspace = Workspace::open(&profile).unwrap();
+        workspace.favorites.insert(external.clone(), true);
+        workspace.favorites.insert(base.join("removed"), false);
+        workspace.changed = true;
+        workspace.save().unwrap();
+
+        let workspace = Workspace::open(&profile).unwrap();
+        let mut lib = Library::empty();
+        workspace.apply(&mut lib);
+        workspace.apply(&mut lib);
+        assert_eq!(lib.favorites, [lib.directory(&external).unwrap()]);
+        assert!(lib.folders[lib.favorites[0]].transient);
+        assert!(lib.directory(&base.join("removed")).is_none());
+        assert!(lib.roots.is_empty() && lib.registered().is_empty());
+    }
 
     #[test]
     fn old_motion_choice_survives_unrelated_saves_and_failed_writes() {

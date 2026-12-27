@@ -233,7 +233,29 @@ impl Band {
         Some(Self{top:px(0.),start:src.start,next:parts.last()?.next,height,parts,frames})
     }
 
-    pub fn new(editor:&Manuscript,at:usize,width:Pixels,w:&mut Window)->Self {
+    pub fn new(editor: &Manuscript, at: usize, width: Pixels, w: &mut Window) -> Self {
+        let mut band = Self::content(editor, at, width, w);
+        let Some(m) = editor.sheet_metrics(w) else { return band; };
+        if band.next.is_none() {
+            // Measure only as far back as the first page's minimum writing area.
+            let mut used = band.height;
+            let mut before = band.before(editor.text());
+            while used < m.minimum && let Some(at) = before {
+                let prior = Self::content(editor, at, width, w);
+                used += prior.height;
+                before = prior.before(editor.text()).filter(|&next| next < at);
+            }
+            band.height += m.bottom + (m.minimum - used).max(px(0.)) + editor.notes_height(width, w);
+        }
+        if band.start == 0 {
+            band.height += m.intro;
+            for part in &mut band.parts { part.top += m.intro; }
+            for frame in &mut band.frames { frame.bounds.origin.y += m.intro; }
+        }
+        band
+    }
+
+    fn content(editor:&Manuscript,at:usize,width:Pixels,w:&mut Window)->Self {
         if let Some(page)=&editor.page && let Some(group)=Group::new(page,at,width)
             && let Some(band)=group.layout(page,editor,width,w) {return band;}
         if let Some(band)=Self::beside(editor,at,width,w) {return band;}

@@ -18,11 +18,11 @@ impl Desk {
     fn cover_target(&self)->bool {
         let tool=&self.work.tools;
         self.work.tab==Tab::Tools && tool.current==Tool::Cover && !self.work_busy()
-            && tool.covers.current.is_some() && tool.covers.scope.is_some()
+            && tool.covers.report.is_none() && tool.covers.current.is_some() && tool.covers.scope.is_some()
     }
 
     fn accepts_cover_drop(&self)->bool {
-        self.cover_target() && self.menu==Menu::None && !self.work.tools.covers.search.catalog
+        self.cover_target() && self.menu==Menu::None && !self.work.tools.covers.search.catalog && !self.work.tools.covers.archive
     }
 
     pub(in crate::work::tools) fn cover_drop_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -71,7 +71,8 @@ impl Desk {
         self.dismiss_tool_menu(w,cx);
         if self.automated || !self.cover_target() {return;}
         if let Some(url)=address {
-            self.load_tool_image(true,true,move |_|Input::Address(url.into()).load().map(Some),w,cx);
+            self.art_tab(0, w, cx);
+            self.load_tool_image(true,Some(Origin::Local),move |_|Input::Address(url.into()).load().map(Some),w,cx);
         }
     }
 }

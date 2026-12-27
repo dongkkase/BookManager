@@ -1,5 +1,6 @@
 //! Daily recommendations are keyed by the original path. IDs are valid for one catalog only.
 use crate::*;
+use crate::style::Visibility;
 use std::{cell::Cell,rc::Rc};
 mod volume;
 mod state;
@@ -33,6 +34,11 @@ pub struct Daily {
     anchor:Rc<Cell<Option<Bounds<Pixels>>>>,
     pub focus:FocusHandle,
     hover:bool,
+    previous_book: Option<usize>,
+    backwards: bool,
+    reveal: Visibility,
+    cover_motion: Visibility,
+    pub(crate) cover_hover: bool,
     due:Option<Instant>,
 }
 
@@ -45,8 +51,24 @@ impl Daily {
             draft:Default::default(),query,error:None,
             job:None,ticket:0,motion:None,anchor:Rc::default(),focus:cx.focus_handle().tab_stop(true),
             hover:false,due:None,
+            previous_book: None, backwards: false, reveal: Visibility::new(false),
+            cover_motion: Visibility::new(false), cover_hover: false,
         }
     }
+
+    pub(crate) fn slide(&mut self, id: usize, focused: bool, reduced: bool, w: &mut Window) -> (f32, f32, f32) {
+        if self.previous_book != Some(id) {
+            self.previous_book = Some(id);
+            self.reveal = Visibility::new(false);
+        }
+        let fraction = self.reveal.ease_out(true, 280., reduced, w);
+        let offset = (1. - fraction) * if self.backwards { -16. } else { 16. };
+        let hover = self.cover_motion.ease_out(!reduced && (self.cover_hover || focused), 300., reduced, w);
+        (offset, 0.35 + 0.65 * fraction, hover)
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn moving(&self) -> bool { self.reveal.running() || self.cover_motion.running() }
 
     pub fn filtered(&self)->bool {self.saved.preferences.active()}
 
@@ -172,15 +194,16 @@ impl Desk {
                         && !cx.global::<settings::Motion>().reduced(cx)
                         && s.focus.is_focused(w) && !s.daily.focus.is_focused(w);
                     if s.daily.tick(enabled,Instant::now()) {
-                        s.change_daily((s.suggestion+1)%s.lib.suggestions.len(),cx);
+                        s.change_daily((s.suggestion+1)%s.lib.suggestions.len(), false, cx);
                     }
                 }).is_err() {break;}
             }
         }).detach();
     }
 
-    pub fn change_daily(&mut self,index:usize,cx:&mut Context<Self>) {
-        if index>=self.lib.suggestions.len() {return;}
+    pub fn change_daily(&mut self, index: usize, backwards: bool, cx: &mut Context<Self>) {
+        if index >= self.lib.suggestions.len() || index == self.suggestion { return; }
+        self.daily.backwards = backwards;
         self.suggestion=index;
         self.daily.due=None;
         if let Some(record)=&mut self.daily.saved.record && let Some(path)=record.paths.get(index) {
@@ -196,6 +219,8 @@ impl Desk {
     pub fn reset_closed_daily(&mut self) {
         if self.browser.route!=Route::Dashboard {
             self.daily.hover=false;
+            self.daily.cover_hover = false;
+            self.daily.previous_book = None;
             self.daily.due=None;
         }
         if matches!(self.daily.job,Some(Request::Shuffle)) && self.menu!=Menu::Redraw
@@ -311,6 +336,7 @@ impl Desk {
         self.daily.saved=saved;
         self.lib.suggestions=result.ids;
         self.suggestion=result.at;
+        self.daily.backwards = false;
         if kind!=Request::Today {self.close_daily(w,cx);}
         cx.notify();
     }
@@ -353,10 +379,10 @@ impl Desk {
         if self.browser.route!=Route::Dashboard || self.menu!=Menu::None || !self.daily.focus.is_focused(w) {return false;}
         let n=self.lib.suggestions.len();
         match key {
-            "left" if n>0=>self.change_daily((self.suggestion+n-1)%n,cx),
-            "right" if n>0=>self.change_daily((self.suggestion+1)%n,cx),
+            "left" if n>0=>self.change_daily((self.suggestion+n-1)%n, true, cx),
+            "right" if n>0=>self.change_daily((self.suggestion+1)%n, false, cx),
             "enter" if n>0=>self.read(self.lib.suggestions[self.suggestion],w,cx),
-            "space"=>self.autoplay = !self.autoplay,
+            "space" if n > 1 && !cx.global::<settings::Motion>().reduced(cx) => self.autoplay = !self.autoplay,
             "escape"=>self.focus.focus(w,cx),
             _=>return false,
         }

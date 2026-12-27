@@ -3,6 +3,7 @@ use crate::sharing::direct::{Device,Network,Overview,OverviewSettings,Prompt,Ser
 use std::net::Ipv4Addr;
 
 mod view;
+mod address;
 mod delivery;
 
 pub(super) struct Panel {
@@ -12,14 +13,17 @@ pub(super) struct Panel {
     base:Option<OverviewSettings>,
     choices:Vec<Network>,
     manual:bool,
-    list:bool,
+    picker: address::Picker,
     help:bool,
     qr:Option<(crate::art::Picture,f32)>,
     server:Option<Arc<Direct>>,
     devices:Vec<Device>,
     jobs:Vec<crate::sharing::direct::Progress>,
+    history_open: bool,
+    history_scroll: ScrollHandle,
+    libraries: ScrollHandle,
     shipment:Option<delivery::Dialog>,
-    selected:Option<String>,
+    attention: Option<Instant>,
     error:Option<String>,
     confirm:Option<Device>,
     prompt:Option<Prompt>,
@@ -35,8 +39,8 @@ impl Panel {
             cx.observe(&field,|_,_,cx|cx.notify()).detach();
             field
         });
-        Self{open:false,busy:false,fields,base:None,choices:vec![],manual:false,list:false,
-            help:false,qr:None,server:None,devices:vec![],jobs:vec![],shipment:None,selected:None,error:None,confirm:None,prompt:None,scroll:ScrollHandle::new(),watcher:0,refresh_after_clear:false}
+        Self{open:false,busy:false,fields,base:None,choices:vec![],manual:false,picker:address::Picker::new(cx),
+            help:false,qr:None,server:None,devices:vec![],jobs:vec![],history_open:false,history_scroll:ScrollHandle::new(),libraries:ScrollHandle::new(),shipment:None,attention:None,error:None,confirm:None,prompt:None,scroll:ScrollHandle::new(),watcher:0,refresh_after_clear:false}
     }
 
     pub fn sending(&self)->bool {self.shipment.as_ref().is_some_and(delivery::Dialog::busy)}
@@ -59,7 +63,15 @@ impl Panel {
         self.fields[i].update(cx,|f,cx|f.set(text,w,cx));
     }
 
-    pub fn dismiss(&mut self) {self.list=false;self.confirm=None;self.help=false;}
+    pub fn dismiss(&mut self) {self.picker.cursor = None; self.attention = None; self.confirm=None;self.help=false;}
+
+    pub(super) fn focused_field(&self, w: &Window, cx: &App) -> Option<usize> {
+        self.fields.iter().position(|f| f.focus_handle(cx).is_focused(w)).map(|i| 5 + i)
+    }
+
+    pub(super) fn update_picker(&mut self, w: &Window) {
+        if !self.picker.focus.is_focused(w) { self.picker.cursor = None; }
+    }
 
     fn address(&self,cx:&App)->Option<Network> {
         let ip=self.fields[0].read(cx).content.parse::<Ipv4Addr>().ok()?;
@@ -74,12 +86,18 @@ impl Panel {
 
     fn fail(&mut self,text:impl Into<String>) {self.error=Some(text.into());}
 
+    #[cfg(feature = "visual-checks")]
     pub(super) fn clear_logs(&mut self) {
         // These messages also signal device or transfer changes. Keep that
         // refresh even when the user discards the corresponding log entries.
         if let Some(server)=&self.server {
             self.refresh_after_clear |= received_logs(&server.events).count()>0;
         }
+    }
+
+    fn set_jobs(&mut self, jobs: Vec<crate::sharing::direct::Progress>) {
+        if self.jobs.is_empty() != jobs.is_empty() { self.history_open = !jobs.is_empty(); }
+        self.jobs = jobs;
     }
 
     fn clear(&mut self) {
@@ -93,12 +111,21 @@ impl Panel {
 }
 
 impl Desk {
+    pub(crate) fn service_scroll(&self, index: usize) -> ScrollHandle {
+        let m = &self.work.share;
+        if (60..=63).contains(&index) && let Some(t) = &m.direct.shipment { return t.visible_scroll(index); }
+        if index == 64 { return m.direct.history_scroll.clone(); }
+        if index == 59 { m.direct.libraries.clone() }
+        else if m.direct.open { m.direct.scroll.clone() } else { m.scroll.clone() }
+    }
+
     pub(in crate::work::sharing) fn show_direct(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let m=&mut self.work.share;
         m.mask(false,cx);
         m.direct.open=true;
+        m.direct.scroll.set_offset(Point::default());
         m.confirm=None;
-        m.addresses=false;
+        m.direct.picker.cursor = None;
         self.focus.focus(w,cx);
         self.refresh_direct(w,cx);
     }
@@ -130,7 +157,7 @@ impl Desk {
                             d.choices.push(Network::isolated());
                         }
                         d.devices=status.devices;
-                        d.jobs=status.jobs;
+                        d.set_jobs(status.jobs);
                         let settings=status.settings;
                         if d.server.is_none() {
                             d.manual=false;
@@ -140,6 +167,7 @@ impl Desk {
                             d.set(1,&settings.port.to_string(),w,cx);
                         }
                         d.base=Some(settings);
+                        if d.attention.is_some() { d.attention = Some(Instant::now()); }
                     }
                     Err(_)=>{
                         d.base=None;
@@ -189,6 +217,7 @@ impl Desk {
                 match result {
                     Ok(mut server)=>{
                         d.base=Some(settings);
+                        d.attention = None;
                         let modules=(server.qr.width()/4) as f32;
                         d.qr=Some((crate::art::texture(std::mem::take(&mut server.qr)),modules));
                         d.server=Some(Arc::new(server));
@@ -274,7 +303,7 @@ impl Desk {
                     match refreshed {
                         Ok((devices,jobs)) if devices!=d.devices || jobs!=d.jobs=>{
                             d.devices=devices;
-                            d.jobs=jobs;
+                            d.set_jobs(jobs);
                             if let Some(dialog)=d.shipment.as_mut(){dialog.sync_devices(&d.devices);}
                             cx.notify();
                         }
@@ -325,32 +354,80 @@ impl Desk {
         d.prompt.is_some() || d.shipment.is_some()
     }
 
-    pub(crate) fn direct_capture(&mut self,event:&KeyDownEvent,_:&mut Window,cx:&mut Context<Self>) {
-        if self.work_busy(){return;}
-        let key=event.keystroke.key.as_str();
-        let mods=event.keystroke.modifiers;
-        if let Some(prompt)=self.work.share.direct.prompt.clone() {
-            if matches!(key,"escape"|"enter") || ((mods.platform || mods.control) && matches!(key,"w"|"q")) {
-                self.decide_direct(&prompt,false,cx);
+    pub(crate) fn service_overlay_visible(&self) -> bool {
+        self.direct_overlay_open() || self.work.share.confirm.is_some()
+    }
+
+    fn service_port_step(&mut self, forward: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let m = &mut self.work.share;
+        let input = if m.direct.open {
+            let d = &m.direct;
+            if d.server.is_some() || d.busy || d.base.is_none() { return false; }
+            &d.fields[1]
+        } else {
+            let Some(i) = (0..3).find(|&i| !m.disabled(i) && m.fields[i].focus_handle(cx).is_focused(w)) else { return false; };
+            &m.fields[i]
+        };
+        if !input.focus_handle(cx).is_focused(w) || input.read(cx).marked_range.is_some() { return false; }
+        let old = input.read(cx).content.parse::<i64>().unwrap_or_default();
+        let port = old.saturating_add(if forward { 1 } else { -1 }).clamp(1024, 65535);
+        input.update(cx, |f, cx| f.set(&port.to_string(), w, cx));
+        true
+    }
+
+    pub(super) fn service_tab(&self, reverse: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let m = &self.work.share;
+        let fields: &[Entity<TextInput>] = if m.direct.open { &m.direct.fields } else { &m.fields };
+        if fields.iter().any(|f| f.read(cx).marked_range.is_some()) { return; }
+        if reverse { w.focus_prev(cx); } else { w.focus_next(cx); }
+        let bounds = fields.iter().chain(&m.urls).find(|f| f.focus_handle(cx).is_focused(w))
+            .and_then(|field| field.read(cx).rendered_bounds())
+            .or_else(|| self.toolbar_target(w).map(|(_, rect)| rect));
+        if let Some(mut rect) = bounds {
+            if let Some(("cancel-delivery", _)) = self.toolbar_target(w) {
+                rect.origin.y += keyboard::reveal(&m.direct.history_scroll, rect);
             }
-            cx.stop_propagation();
-        } else if self.work.share.direct.shipment.is_some() {
-            if key=="escape" || ((mods.platform || mods.control) && matches!(key,"q"|"w")) {self.dismiss_delivery(cx);}
-            cx.stop_propagation();
+            keyboard::reveal(&self.service_scroll(58), rect);
         }
     }
 
-    pub(in crate::work::sharing) fn direct_key(&mut self,key:&str,_shift:bool,w:&mut Window,cx:&mut Context<Self>) {
-        let d=&mut self.work.share.direct;
-        if key=="escape" || key=="enter" {
-            d.dismiss();
-            self.focus.focus(w,cx);
-        } else if key=="tab" && d.server.is_none() && !d.busy && d.base.is_some() && !d.choices.is_empty() {
-            let target=usize::from(!d.manual || !d.fields[1].focus_handle(cx).is_focused(w));
-            d.fields[target].focus_handle(cx).focus(w,cx);
-        } else {return;}
-        cx.stop_propagation();
-        cx.notify();
+    pub(crate) fn direct_capture(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if self.work_busy() || self.exit.active() { return; }
+        let key = event.keystroke.key.as_str();
+        let mods = event.keystroke.modifiers;
+        if self.service_overlay_visible() {
+            let delivery = self.work.share.direct.prompt.is_none() && self.work.share.direct.shipment.is_some();
+            if delivery && self.delivery_key(event, w, cx) {
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
+            let gate = &self.work.share.gate;
+            let focused = gate.contains(w, cx);
+            let close = key == "escape" || ((mods.platform || mods.control) && matches!(key, "w" | "q"));
+            if key == "tab" && !mods.platform && !mods.control && !mods.alt {
+                gate.step(mods.shift, w, cx);
+                if delivery { self.reveal_delivery(mods.shift, w); }
+            } else if close || (key == "enter" && !focused) {
+                if let Some(prompt) = self.work.share.direct.prompt.clone() {
+                    self.decide_direct(&prompt, false, cx);
+                } else if self.work.share.direct.shipment.is_some() {
+                    if close { self.dismiss_delivery(w, cx); }
+                } else {
+                    self.work.share.confirm = None;
+                }
+            } else if focused && !mods.modified() && matches!(key, "enter" | "space") && !event.is_held {
+                return;
+            }
+            cx.stop_propagation();
+            cx.notify();
+        } else if self.work.tab == Tab::Sharing && self.menu == Menu::None &&
+            !mods.platform && !mods.control && !mods.alt &&
+            (self.address_key(key, w, cx) || (!mods.shift && matches!(key, "up" | "down")
+                && self.service_port_step(key == "up", w, cx))) {
+            cx.stop_propagation();
+            cx.notify();
+        }
     }
 }
 
@@ -359,7 +436,7 @@ impl Desk {
     pub(in crate::work::sharing) fn direct_probe(&self)->serde_json::Value {
         let d=&self.work.share.direct;
         serde_json::json!({"open":d.open,"error":d.error.is_some(),"devices":d.devices.len(),"running":d.running(),
-            "delivery":self.delivery_probe(),"jobs":d.jobs.len(),"qr":d.qr.is_some(),"confirm":d.confirm.is_some(),"prompt":d.prompt.as_ref().map(|p|p.code.clone())})
+            "picker":d.picker.cursor,"manual":d.manual,"delivery":self.delivery_probe(),"jobs":d.jobs.len(),"historyOpen":d.history_open,"libraries":self.lib.registrations.len(),"qr":d.qr.is_some(),"confirm":d.confirm.is_some(),"prompt":d.prompt.as_ref().map(|p|p.code.clone())})
     }
 
     pub(in crate::work::sharing) fn exercise_direct(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
@@ -371,6 +448,8 @@ impl Desk {
             "open"=>self.show_direct(w,cx),
             "on"|"off"=>self.toggle_direct(w,cx),
             "help"=>d.help=true,
+            "address" => self.focus_tool_control("readive-address".into(), w, cx),
+            "history" => self.focus_tool_control("send-history".into(), w, cx),
             "inspect"|"qr"=>{},
             "jobs"=>d.scroll.set_offset(point(px(0.),px(-9900.))),
             "top"=>d.scroll.set_offset(point(px(0.),px(0.))),

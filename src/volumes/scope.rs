@@ -1,13 +1,16 @@
 use super::*;
 use crate::{shared,snapshot};
 use anyhow::{Result,ensure};
-use std::{collections::HashSet,path::PathBuf,sync::atomic::{AtomicBool,Ordering},time::Duration};
+use std::{collections::HashSet,path::{Path,PathBuf},sync::atomic::{AtomicBool,Ordering},time::Duration};
 
 #[derive(Default)]
 pub struct Detection {
+    pub(super) folder: folder::Alert,
     token:Option<Arc<AtomicBool>>,
     serial:u64,
     announced:bool,
+    pub(super) expanded: HashSet<usize>,
+    pub(super) results: Vec<usize>,
     pub warning:Option<&'static str>,
 }
 
@@ -23,6 +26,8 @@ struct Sources {
     skipped:usize,
 }
 
+pub(super) const BACKGROUND_DELAY: Duration = Duration::from_millis(2500);
+
 fn stopped(flag:&AtomicBool)->bool {flag.load(Ordering::Relaxed)}
 
 fn list(db:rusqlite::Connection,roots:&[PathBuf],manual:bool,flag:&AtomicBool)->Result<Sources> {
@@ -36,7 +41,7 @@ fn list(db:rusqlite::Connection,roots:&[PathBuf],manual:bool,flag:&AtomicBool)->
         let path=Path::new(r.get_ref(0)?.as_str()?);
         if !eligible(path) {continue;}
         let path=snapshot::key(path);
-        if !roots.iter().any(|p|path.starts_with(p)) {continue;}
+        if !roots.iter().any(|root| visible_in(&path, root)) {continue;}
         let name=r.get_ref(1)?.as_str().unwrap_or_default().trim();
         let title=if name.is_empty(){None}else{Some(Arc::from(name))};
         if manual {
@@ -51,7 +56,7 @@ fn list(db:rusqlite::Connection,roots:&[PathBuf],manual:bool,flag:&AtomicBool)->
             let path=Path::new(r.get_ref(0)?.as_str()?);
             if !eligible(path) {continue;}
             let path=snapshot::key(path);
-            if roots.iter().any(|p|path.starts_with(p)) {output.data.entry(path).or_default();}
+            if roots.iter().any(|root| visible_in(&path, root)) {output.data.entry(path).or_default();}
         }
     } else {
         drop(rows);
@@ -67,10 +72,10 @@ fn list(db:rusqlite::Connection,roots:&[PathBuf],manual:bool,flag:&AtomicBool)->
             for entry in dir {
                 ensure!(!stopped(flag));
                 let Ok(file)=entry else {output.skipped+=1;continue;};
-                if file.file_name().as_encoded_bytes().starts_with(b".") {continue;}
                 let Ok(kind)=file.file_type() else {output.skipped+=1;continue;};
-                if kind.is_dir() {todo.push(file.path());}
-                else if kind.is_file() && eligible(&file.path()) && shared::scan::supported(&file.path()) {
+                if kind.is_dir() {
+                    if !file.file_name().as_encoded_bytes().starts_with(b".") { todo.push(file.path()); }
+                } else if kind.is_file() && eligible(&file.path()) {
                     let path=snapshot::key(&file.path());
                     let title=series.remove(&path).flatten();
                     output.data.insert(path,title);
@@ -82,9 +87,16 @@ fn list(db:rusqlite::Connection,roots:&[PathBuf],manual:bool,flag:&AtomicBool)->
     Ok(output)
 }
 
+fn visible_in(path: &Path, root: &Path) -> bool {
+    path.parent().and_then(|p| p.strip_prefix(root).ok()).is_some_and(|relative| {
+        !relative.components().any(|p| p.as_os_str().as_encoded_bytes().starts_with(b"."))
+    })
+}
+
 fn eligible(path:&Path)->bool {
     path.is_absolute() && !path.components().any(|p|p==std::path::Component::ParentDir)
-        && path.file_stem().is_some_and(|f|f.as_encoded_bytes().iter().any(u8::is_ascii_digit))
+        && path.file_name().is_some_and(|f|f.as_encoded_bytes().iter().any(u8::is_ascii_digit))
+        && shared::scan::supported(path)
 }
 
 type Findings=(BTreeMap<usize,Gap>,HashMap<usize,PathBuf>,usize);
@@ -102,8 +114,8 @@ fn detect(source:Sources,flag:&AtomicBool)->Result<Findings> {
             folders.push(dir.file_name().unwrap_or_default().to_string_lossy().nfc().collect());
             folders.len()-1
         });
-        let stem=path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        data.push(Input{id,folder,stem,series:series.clone()});
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        data.push(Input { id, folder, name, series: series.clone() });
     }
     let result=find_interruptible(data,folders,||stopped(flag));
     ensure!(!stopped(flag));
@@ -113,6 +125,7 @@ fn detect(source:Sources,flag:&AtomicBool)->Result<Findings> {
 
 impl Desk {
     pub fn stop_volumes(&mut self) {
+        self.cancel_folder_alert();
         self.volumes.serial=self.volumes.serial.wrapping_add(1);
         if let Some(token)=self.volumes.token.take() {token.store(true,Ordering::Relaxed);}
         self.lib.detecting_gaps=false;
@@ -124,13 +137,22 @@ impl Desk {
         let generation=self.generation;
         let check=self.volumes.serial;
         cx.spawn_in(w,async move|view,cx|{
-            cx.background_executor().timer(Duration::from_millis(2500)).await;
+            cx.background_executor().timer(BACKGROUND_DELAY).await;
             let _=view.update_in(cx,|s,w,cx|{
                 if s.volumes.serial==check && s.generation==generation && !s.work_busy() && !s.pending {
                     s.find_volumes(w,cx);
                 }
             });
         }).detach();
+    }
+
+    pub(crate) fn check_missing_volumes(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending || self.lib.detecting_gaps || self.checking_matches() { return; }
+        if self.lib.local {
+            self.run_volume_check(true, w, cx);
+        } else {
+            self.go(Route::Missing, w, cx);
+        }
     }
 
     pub fn recheck_volumes(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -145,6 +167,44 @@ impl Desk {
         if self.lib.gaps.is_none() {self.run_volume_check(false,w,cx);}
     }
 
+    pub(super) fn finish_volumes(&mut self, mapped: BTreeMap<usize, Gap>, manual: bool, skipped: usize,
+        w: &mut Window, cx: &mut Context<Self>) {
+        let count = mapped.len();
+        self.volumes.results.clear();
+        if manual {
+            let mut rows: Vec<_> = mapped.iter().collect();
+            rows.sort_by(|a, b| a.1.title.cmp(&b.1.title));
+            self.volumes.results.extend(rows.into_iter().map(|(&id, _)| id));
+        }
+        self.volumes.expanded.clear();
+        self.lib.gaps = Some(mapped);
+        if self.browser.route == Route::Missing {
+            self.browser.update_stats(&self.lib);
+            if self.browser.entries.is_empty() { self.grid_scroll = gpui::UniformListScrollHandle::new(); }
+        }
+        if skipped > 0 {
+            self.volumes.warning = Some("일부 폴더에 접근하지 못했습니다. 다시 검사하세요.");
+            self.message(crate::interface::translated!("누락 {}개 시리즈 · 연결되지 않은 항목 {}개", count, skipped), cx);
+        }
+        if manual && count > 0 && self.menu == crate::Menu::None {
+            self.volumes.announced = true;
+            self.pop(crate::Menu::MissingVolumes, w, cx);
+        } else if manual && count == 0 && skipped == 0 {
+            let message = crate::interface::tr("누락된 권수가 없습니다.");
+            if self.automated || self.menu != crate::Menu::None {
+                self.message(message, cx);
+            } else {
+                let title = crate::interface::tr("누락 권수 확인");
+                let ok = crate::interface::tr("확인");
+                drop(w.prompt(gpui::PromptLevel::Info, title, Some(message), &[ok], cx));
+            }
+        } else if skipped == 0 && count > 0 && (manual || (!self.volumes.announced && self.menu == crate::Menu::None && !self.work_busy())) {
+            self.volumes.announced = true;
+            self.message(crate::interface::translated!("누락된 권/화가 있는 시리즈가 {}건 있습니다.", count), cx);
+        }
+        cx.notify();
+    }
+
     fn run_volume_check(&mut self,manual:bool,w:&mut Window,cx:&mut Context<Self>) {
         if !self.lib.local || self.lib.detecting_gaps || self.work_busy() {return;}
         self.lib.detecting_gaps=true;
@@ -153,20 +213,38 @@ impl Desk {
         self.volumes.token=Some(flag.clone());
         let link=self.lib.shared.clone();
         let roots=self.lib.connections();
-        let fallback=link.is_none().then(||(inputs(&self.lib),self.lib.folders.iter().map(|f| f.name.clone()).collect()));
-        let reader=flag.clone();
-        let task=cx.background_spawn(async move {
-            if let Some((files,folders))=fallback {
-                return Ok((find_interruptible(files,folders,||stopped(&reader)),HashMap::new(),0));
-            }
-            detect(list(link.unwrap().read()?,&roots,manual,&reader)?,&reader)
-        });
+        let current = match self.browser.route {
+            Route::Folder(id) if manual && roots.is_empty() => Some(id),
+            _ => None,
+        };
+        let reader = flag.clone();
+        let task = if let Some(id) = current {
+            self.cancel_folder_alert();
+            cx.spawn_in(w, async move |view, cx| {
+                let gaps = folder::inspect(&view, cx, id, reader).await.unwrap_or_default();
+                Ok((gaps, HashMap::new(), 0))
+            })
+        } else if let Some(link) = link {
+            cx.background_spawn(async move {
+                detect(list(link.read()?, &roots, manual, &reader)?, &reader)
+            })
+        } else {
+            let files = inputs(&self.lib);
+            let folders = self.lib.folders.iter().map(|f| f.name.clone()).collect();
+            cx.background_spawn(async move {
+                Ok((find_interruptible(files, folders, || stopped(&reader)), HashMap::new(), 0))
+            })
+        };
         cx.spawn_in(w,async move|desk,cx|{
             let result=task.await;
-            let _=desk.update_in(cx,|s,_,cx|{
+            let _=desk.update_in(cx,|s,w,cx|{
                 if !s.volumes.token.as_ref().is_some_and(|job|Arc::ptr_eq(&flag,job)) {return;}
                 s.volumes.token=None;
                 s.lib.detecting_gaps=false;
+                if current.is_some_and(|id| s.browser.route != Route::Folder(id) || !s.work.folder()) {
+                    cx.notify();
+                    return;
+                }
                 let Ok((found,paths,skipped))=result else {
                     let warning="누락 권수를 확인하지 못했습니다. 폴더 연결 후 다시 검사하세요.";
                     s.volumes.warning=Some(warning);
@@ -181,20 +259,7 @@ impl Desk {
                     } else {index};
                     mapped.insert(id,gap);
                 }
-                let count=mapped.len();
-                s.lib.gaps=Some(mapped);
-                if s.browser.route==Route::Missing {
-                    s.browser.update_stats(&s.lib);
-                    if s.browser.entries.is_empty() {s.grid_scroll=gpui::UniformListScrollHandle::new();}
-                }
-                if skipped>0 {
-                    s.volumes.warning=Some("일부 폴더에 접근하지 못했습니다. 다시 검사하세요.");
-                    s.message(crate::interface::translated!("누락 {}개 시리즈 · 연결되지 않은 항목 {}개", count, skipped),cx);
-                } else if manual || (count>0 && !s.volumes.announced && s.menu==crate::Menu::None && !s.work_busy()) {
-                    s.volumes.announced=true;
-                    s.message(if count==0 {"누락된 권·화가 없습니다.".into()} else {crate::interface::translated!("누락된 권·화가 있는 시리즈 {}개를 찾았습니다.", count)},cx);
-                }
-                cx.notify();
+                s.finish_volumes(mapped, manual, skipped, w, cx);
             });
         }).detach();
         cx.notify();
@@ -219,12 +284,22 @@ mod tests {
         for path in [&one,&three,&root.with_file_name("외부").join("책 9권.txt")] {
             init.execute("INSERT INTO dup_target_index VALUES(?1)",[path.to_str()])?;
         }
+        let hidden = root.join(".hidden");
+        std::fs::create_dir(&hidden)?;
+        for path in [hidden.join("책 5권.txt"), root.join("책 8권.png")] {
+            std::fs::write(&path, "ignored")?;
+            init.execute("INSERT INTO dup_target_index VALUES(?1)", [path.to_str()])?;
+            init.execute("INSERT INTO files VALUES(?1,'책')", [path.to_str()])?;
+        }
+        assert!(visible_in(&hidden.join("책 5권.txt"), &hidden));
         let run=|manual,flag:&AtomicBool|detect(list(rusqlite::Connection::open(&db)?,std::slice::from_ref(&root),manual,flag)?,flag);
         let index=run(false,&AtomicBool::default())?;
         assert_eq!(index.0.values().next().unwrap().missing,[2]);
         assert!(run(true,&AtomicBool::default())?.0.is_empty());
         std::fs::write(three,"c")?;
-        assert_eq!(run(true,&AtomicBool::default())?.0.len(),1);
+        let disk = run(true, &AtomicBool::default())?;
+        assert_eq!(disk.0.len(), 1);
+        assert_eq!(disk.0.values().next().unwrap().missing, [2]);
         assert!(run(true,&AtomicBool::new(true)).is_err());
         assert!(run(false,&AtomicBool::new(true)).is_err());
         Ok(())

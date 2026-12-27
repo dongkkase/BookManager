@@ -31,6 +31,7 @@ impl Target {
 }
 
 struct Log {
+    journal: Option<PathBuf>,
     path:PathBuf,
     note:String,
     backup:Option<PathBuf>,
@@ -59,9 +60,15 @@ pub(super) struct Editor {
     raw:[String;2],
     auto:bool,
     backup:bool,
-    filter:usize,
+    pub(super) filter: usize,
     details:bool,
-    examples:bool,
+    errors_open: bool,
+    pending_visible: bool,
+    result_page: usize,
+    preview_focus: FocusHandle,
+    scope: ScrollHandle,
+    existing: [ScrollHandle; 2],
+    additions: [ScrollHandle; 2],
     selection:[HashSet<String>;2],
     scan:Option<Arc<batch::Scan>>,
     plan:Option<batch::Plan>,
@@ -76,9 +83,9 @@ pub(super) struct Editor {
 
 impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
-        let search=cx.new(|cx|TextInput::new("이름 또는 전체 경로 검색",cx));
-        let query=cx.new(|cx|TextInput::new("장르·태그 검색",cx));
-        let values=["추가할 장르를 쉼표로 구분","추가할 태그를 쉼표로 구분"]
+        let search=cx.new(|cx|TextInput::new("폴더명·파일명 또는 경로 검색",cx));
+        let query=cx.new(|cx|TextInput::new("항목 검색",cx));
+        let values=["직접 입력 후 Enter 또는 쉼표"; 2]
             .map(|label|cx.new(|cx|TextInput::new(label,cx)));
         cx.observe(&search,|s,field,cx|{
             let t=&mut s.work.tools.tags;
@@ -87,16 +94,16 @@ impl Editor {
             cx.notify();
         }).detach();
         cx.observe(&query,|_,_,cx|cx.notify()).detach();
-        for (i,input) in values.iter().enumerate() {
-            cx.observe(input,move|s,value,cx|{
-                let t=&mut s.work.tools.tags;
-                let content=value.read(cx).content.as_ref();
-                if content!=t.raw[i] {t.plan=None;t.raw[i]=content.to_owned();}
+        for input in &values {
+            cx.observe(input, |s, field, cx| {
+                if !field.read(cx).content.is_empty() { s.work.tools.tags.plan = None; }
                 cx.notify();
             }).detach();
         }
         Self{library:false,add:false,provided:vec![],libraries:vec![],folded:false,page:0,search,query,
-            values,raw:Default::default(),auto:false,backup:true,filter:0,details:false,examples:false,selection:Default::default(),
+            values,raw:Default::default(),auto:false,backup:true,filter:0,details:false, errors_open: false, pending_visible: false, result_page: 0,
+            preview_focus: cx.focus_handle().tab_stop(false),
+            scope: ScrollHandle::new(), existing: Default::default(), additions: Default::default(), selection:Default::default(),
             scan:None,plan:None,result:None,recovery:vec![],recovery_page:0,body:ScrollHandle::new(),targets:ScrollHandle::new(),
             visible:vec![],needle:String::new()}
     }
@@ -107,19 +114,17 @@ impl Editor {
     fn pages(&self)->usize {self.visible.len().div_ceil(PAGE).max(1)}
     fn selected(&self)->usize {self.selection.iter().map(HashSet::len).sum()}
 
-    pub(super) fn active(&self,cx:&Context<Desk>)->bool {
-        !self.provided.is_empty() || self.libraries.iter().any(|v|v.checked) || self.auto ||
-            self.values.iter().any(|v|!v.read(cx).content.is_empty())
-    }
-
     fn input(&self,cx:&Context<Desk>)->batch::Input {
         if self.add {
-            batch::Input::Add{values:std::array::from_fn(|i|self.values[i].read(cx).content.to_string()),auto:self.auto}
+            batch::Input::Add{values: std::array::from_fn(|i| batch::merge(&self.raw[i], &self.values[i].read(cx).content)),auto:self.auto}
         } else {batch::Input::Remove(self.selection.clone())}
     }
 
     fn invalidate(&mut self) {
         self.scan=None;
+        self.errors_open = false;
+        self.result_page = 0;
+        self.result = None;
         self.plan=None;
         self.selection=Default::default();
         self.body.set_offset(Point::default());
@@ -151,7 +156,9 @@ impl Editor {
         self.backup=true;
         self.folded=false;
         self.details=false;
-        self.examples=false;
+        self.raw = Default::default();
+        self.pending_visible = false;
+        self.scope.set_offset(Point::default());
         self.filter=0;
         self.recovery.clear();
         self.result=None;
@@ -175,8 +182,7 @@ impl Editor {
         let mut exists=self.provided.iter().enumerate().map(|(i,t)|(snapshot::key(&t.path),i)).collect::<HashMap<_,_>>();
         for path in paths {
             let at=exists.entry(snapshot::key(&path)).or_insert(self.provided.len());
-            if let Some(item)=self.provided.get_mut(*at) {item.checked=true;}
-            else {self.provided.push(Target::new(path,None));}
+            if *at == self.provided.len() { self.provided.push(Target::new(path, None)); }
         }
         self.folded=false;
         self.use_libraries(false);

@@ -140,20 +140,48 @@ impl Editor {
         if self.search.page!=0 && term.as_ref()!=Some(&self.search.query) {self.search.reset(w,cx);}
     }
 
-    fn media(&self)->Media {
+    pub(super) fn media(&self)->Media {
         self.current.as_ref().map_or(Media::Book,|b|Media::of(&b.path))
     }
 
-    fn source(&self)->Provider {
+    pub(super) fn source(&self)->Provider {
         self.prefs.selected.filter(|p|self.prefs.policy.targets(self.media(),*p).is_ok()).unwrap_or(Provider::Unified)
     }
 }
 
 impl Desk {
+    pub(crate) fn cover_web_picture(&self, i: usize, cx: &App) -> Option<crate::work::WebPicture> {
+        let editor = &self.work.tools.covers;
+        let state = &editor.search;
+        if self.menu != Menu::None || self.work.tab != Tab::Tools || self.work.tools.current != Tool::Cover
+            || !self.split_web() || state.busy || editor.report.is_some()
+            || web::query(&editor.picker.read(cx).content).as_ref() != Some(&state.query) { return None; }
+        let address = match state.results.entries.get(i)? {
+            Entry::Web(hit) => Some(hit.preview.clone()),
+            #[cfg(feature = "visual-checks")]
+            Entry::Sample(_) => None,
+            _ => return None,
+        };
+        Some(crate::work::WebPicture {
+            address, guard: state.stop.clone(), back: state.page > 1,
+            picture: state.visible.get(&i).and_then(|v| v.as_ref()).map(|(p, _)| p.clone()),
+        })
+    }
+
+    pub(crate) fn cover_picture_action(&mut self, i: usize, row: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let page = self.work.tools.covers.search.page;
+        match row {
+            0 => self.choose_art_hit(i, w, cx),
+            3 if page > 1 => self.begin_art_search(page - 1, w, cx),
+            4 => self.begin_art_search(page, w, cx),
+            _ => {}
+        }
+    }
+
     pub(super) fn begin_art_search(&mut self,page:usize,w:&mut Window,cx:&mut Context<Self>) {
         if self.automated || self.work_busy() || self.menu!=Menu::None {return;}
         let editor=&mut self.work.tools.covers;
-        if editor.current.is_none() {return;}
+        if editor.current.is_none() || editor.archive || editor.report.is_some() {return;}
         let Some(term)=web::query(&editor.picker.read(cx).content) else {
             self.message("검색어는 1~300자로 입력하세요.",cx);
             return;
@@ -163,6 +191,7 @@ impl Desk {
         let state=&mut editor.search;
         let page=if term!=state.query {1} else {page.clamp(1,10000)};
         state.reset(w,cx);
+        editor.sources.set_offset(Point::default());
         state.query=term.clone();
         state.page=page;
         state.busy=true;
@@ -205,8 +234,9 @@ impl Desk {
         let width=self.art_strip_width();
         let state=&mut self.work.tools.covers.search;
         if state.results.entries.is_empty() {return;}
-        state.animate(width,w,cx);
-        let visible=state.range(width);
+        if !state.catalog { state.animate(width,w,cx); }
+        let visible = self.art_search_range();
+        let state = &mut self.work.tools.covers.search;
         state.visible.retain(|idx,item|{
             if visible.contains(idx) {return true;}
             if let Some((old,_))=item.take() {cx.drop_image(old,Some(w));}
@@ -253,17 +283,11 @@ impl Desk {
             if !matches!(hit,Entry::Sample(_)) {return;}
         }
         let thumb=state.visible.get(&i).and_then(|v|v.as_ref()).map(|(_,asset)|asset.clone());
+        let origin = if state.catalog { Origin::Catalog } else { Origin::Web(state.engine) };
         state.selected=Some(i);
         let link=self.lib.shared.clone();
         self.focus.focus(w,cx);
-        if let Some((pic,candidate))=state.visible.get(&i).and_then(|v|v.as_ref()).cloned() {
-            let Some(scope)=editor.scope.clone() else {return;};
-            editor.candidates.insert(scope,candidate.clone());
-            editor.new.clear(w,cx);
-            editor.new.content=Some((candidate,pic));
-            editor.recount(&self.work.queues[SLOT]);
-        }
-        self.load_tool_image(true,true,move |stop|{
+        self.load_tool_image(true, Some(origin), move |stop| {
             let better=hit.original(link,media,thumb.as_ref(),stop);
             let chosen=match (better,thumb) {
                 (Some(v),Some(t))=>if larger(&v,&t) {v} else {t},

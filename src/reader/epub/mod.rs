@@ -340,10 +340,16 @@ impl Document {
         Ok(true)
     }
 
+    pub fn author(&self) -> &str { &self.package.author }
+
     pub fn layout(&self)->Layout {self.layout}
 }
 
 impl Source for Document {
+    fn navigation_art(&self) -> Option<Raster> {
+        let (id, _) = self.pages.iter().find_map(|p| p.pictures.first())?;
+        self.pictures.navigation_art(*id)
+    }
     fn meta(&self)->Meta {self.meta.clone()}
     fn families(&self)->Vec<String> {self.fonts.choices()}
 

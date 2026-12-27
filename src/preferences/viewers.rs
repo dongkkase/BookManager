@@ -50,19 +50,14 @@ impl Desk {
         }).detach();
     }
 
-    pub(super) fn preference_viewers(&self,cx:&Context<Self>)->Stateful<Div> {
+    pub(super) fn preference_viewers(&self,cx:&Context<Self>)->Div {
         let c = self.c;
         let mut viewers = self.form_group("외부 뷰어")
             .child(form::copy("경로를 비워 두면 BookManager 내장 뷰어로 엽니다.",c));
         for (index, title) in TITLES.into_iter().enumerate() {
             viewers = viewers.child(self.viewer_field(index,title,cx));
         }
-        let help = row().min_h(px(32.)).gap(px(8.)).px(px(8.))
-            .child(icon("BookOpen",15.,c.accent))
-            .child(label("뷰어 사용 방법",12.5,580.,c.accent).whitespace_normal())
-            .child(grow()).child(icon("ChevronRight",14.,c.accent));
-        viewers = viewers.child(self.form_button(self.form_field(help,PrefAction::Reader,false),PrefAction::Reader,cx));
-        self.form_page().child(viewers).child(self.association_panel(cx))
+        viewers
     }
 
     fn viewer_field(&self,index:usize,title:&'static str,cx:&Context<Self>)->Div {
@@ -71,8 +66,9 @@ impl Desk {
         let action = PrefAction::Viewer(index);
         let scale = interface::scale().max(1.);
         let narrow = self.width.min(1240.)-self.preference_sidebar()-2.*self.preference_inset() < 410.*scale;
-        let name = label(title,12.5,580.,c.ink).flex_none().pl(px(10.));
-        let action_button = |text:&'static str| center().flex_none().min_h(px(36.*scale)).px(px(10.))
+        let title = if index==3 {"TXT"}else{interface::tr(title)};
+        let name = label(format!("{title}:"),12.,500.,c.ink).flex_none().pl(px(12.));
+        let action_button = |text:&'static str| center().flex_none().min_h(px(38.*scale)).px(px(10.))
             .border_l_1().border_color(rgb(c.line)).child(label(text,12.,570.,c.ink));
         let mut tools = row().flex_none().child(button(action_button("찾기"),("choose-viewer",index),c,cx,
             move |s,w,cx|s.preference_action(action,1,w,cx)));
@@ -82,7 +78,7 @@ impl Desk {
         } else {
             tools.child(clear.opacity(0.45))
         };
-        let path = row().min_w_0().flex_1().px(px(8.)).min_h(px(36.*scale));
+        let path = row().min_w_0().flex_1().px(px(8.)).min_h(px(38.*scale));
         let path = if let Some(value)=current {
             let full = value.clone();
             let scroll = row().id(("viewer-path",index)).w_full().overflow_x_scroll()
@@ -100,8 +96,7 @@ impl Desk {
         };
         let mut item = col().flex_none().w_full().gap(px(6.))
             .child(self.form_field(field.overflow_hidden(),action,true));
-        if index==0 {item=item.child(form::copy("ZIP, CBZ, CBR, RAR, 7Z, CB7",c));}
-        if index==3 {item=item.child(form::copy("TXT, TEXT, LOG, MD",c));}
+        if index==0 {item=item.child(form::copy("연결 파일: ZIP, CBZ, CBR, RAR, 7Z, CB7",c).mt(px(6.)));}
         item
     }
 }

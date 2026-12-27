@@ -7,7 +7,13 @@ const SHIFT:u8=1;
 macro_rules! bindings {
     ($($action:ident, $label:literal, $mask:expr, $key:literal;)*)=>{
         #[derive(Clone,Copy,PartialEq,Eq,Debug)]
-        pub(super) enum Command {$($action,)*}
+        pub(in crate::work::tools::writer) enum Command {
+            $($action,)*
+            AttachAudio, RemoveBlankLines, ParagraphFormatCreate,
+            OpenDoubleQuote, CloseDoubleQuote, OpenSingleQuote, CloseSingleQuote, WrapDoubleQuotes, WrapSingleQuotes,
+            EditMedia, ImageProperties, AudioProperties, CellProperties, ImageAlt, ImageSize, ImageEdit, OpenMedia,
+            EditAudioRange, UnlinkAudioRange,
+        }
         pub(super) const LIST:&[(Command,&str,u8,&str)]=&[$((Command::$action,$label,$mask,$key),)*];
     };
 }
@@ -127,7 +133,7 @@ fn legacy(mask:u8,key:&str)->String {
 
 pub(super) fn display(mask:u8,key:&str)->String {
     let (cmd,alt)=if cfg!(target_os="macos") {("⌘","⌥")} else {("Ctrl","Alt")};
-    legacy(mask,key).replace("Mod",cmd).replace("Alt",alt).replace("Arrow","").replace('-', " + ")
+    legacy(mask,key).replace("Mod",cmd).replace("Alt",alt).replace("Arrow","").replace('-', "+")
 }
 
 #[cfg(test)]

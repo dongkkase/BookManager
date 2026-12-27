@@ -3,6 +3,7 @@ use journal::Outcome;
 
 pub(crate) struct Update {
     pub path:PathBuf,
+    pub journal: PathBuf,
     pub stamp:Identity,
     pub backup:Option<PathBuf>,
     pub db_error:Option<String>,
@@ -50,7 +51,7 @@ impl Update {
             Ok(row)=>(row,None),
             Err(error)=>(Value::Null,Some(error.to_string())),
         };
-        Self{path:output.path,stamp:output.stamp,backup:output.backup,appended:output.appended,db_error,previous:output.previous,
+        Self{path:output.path,journal:output.journal,stamp:output.stamp,backup:output.backup,appended:output.appended,db_error,previous:output.previous,
             before:output.before,changes:output.changes,data}
     }
 

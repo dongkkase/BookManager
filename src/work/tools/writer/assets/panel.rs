@@ -61,14 +61,23 @@ impl Desk {
         let mut detail=format!("{}   ·   {} B",a.mime,number(a.size));
         if let Some((width,height))=p.size {detail.push_str(&format!("   ·   {width} × {height} px"));}
         if let Some(name)=&p.font {detail.push_str(&format!("   ·   {name}"));}
-        let primary=if a.kind=="font" {"글꼴 적용"} else {"삽입"};
+        let primary = if a.kind == "font" { "책에 적용" } else { "본문에 삽입" };
         let mut form=col().p(px(15.)).w_full().gap(px(9.)).child(content)
             .child(line(a.name.clone(),14.,630.,c.ink).w_full()).child(line(detail,12.,540.,c.muted).w_full());
         if !p.warning.is_empty() {form=form.child(muted(crate::interface::tr(&p.warning).to_string(),c));}
-        form.child(row().w_full().gap(px(7.)).mt(px(8.)).child(grow())
-            .child(button(toggle(false,"닫기",c),"asset-close",c,cx,Self::close_writer_prompt))
-            .child(click(center().h(px(29.)).px(px(14.)).rounded(px(7.)).bg(rgb(0x19704e))
-                .child(label(primary,12.5,650.,0xffffff)),"asset-use",cx,Self::insert_writer_preview).hover(|d|d.bg(rgb(0x12553b)))))
+        let id = a.id.clone();
+        let remove = center().h(px(32.)).px(px(10.)).rounded(px(6.)).child(label("제거", 12., 500., c.danger));
+        let close = center().h(px(32.)).px(px(12.)).rounded(px(6.)).border_1().border_color(rgb(c.line))
+            .child(label("닫기", 12., 500., c.ink));
+        let apply = center().h(px(32.)).px(px(12.)).rounded(px(6.)).bg(rgb(c.accent)).child(label(primary, 12., 540., 0xffffff));
+        form.child(row().w_full().gap(px(8.)).mt(px(8.))
+            .child(button(remove, "writer-remove-file", c, cx, move |d, w, cx| {
+                d.close_writer_prompt(w, cx);
+                d.discard_writer_asset(&id, w, cx);
+            }))
+            .child(grow()).child(button(close, "asset-close", c, cx, Self::close_writer_prompt))
+            .child(click(apply, "asset-use", cx, Self::insert_writer_preview)
+                .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.13))))))
     }
 
     pub(in crate::work::tools::writer) fn rejected_files(&self,cx:&Context<Self>)->Option<Div> {
@@ -87,73 +96,101 @@ impl Desk {
         Some(col().w_full().flex_none().px(px(12.)).py(px(5.)).bg(rgb(c.soft)).gap(px(3.)).child(heading).child(list))
     }
 
-    fn writer_file(&self,i:usize,a:&Asset,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let t=self.studio();
-        let thumb=t.resources.thumbs.iter().find(|(id,_)|*id==a.id).and_then(|(_,p)|p.as_ref());
-        let kind=FILTERS.iter().find(|(key,_)|*key==a.kind).map_or("자료",|x|x.1);
-        let mut stamp=center().size(px(37.)).flex_none().bg(rgb(c.soft)).rounded(px(6.)).overflow_hidden();
-        if let Some(pic)=thumb {
-            stamp=stamp.child(img(pic.clone()).size_full().object_fit(ObjectFit::Contain));
-        } else if a.kind=="font" {
-            stamp=stamp.child(label("Aa",16.,620.,c.ink));
-        } else {stamp=stamp.child(icon(if a.kind=="image" {"Image"}else{"Music"},17.,c.muted));}
-        let heading=row().flex_1().min_w_0().gap(px(7.)).h(px(43.)).rounded(px(6.)).child(stamp)
-            .child(col().gap(px(3.)).flex_1().min_w_0().child(line(a.name.clone(),12.,610.,c.ink).w_full())
-                .child(line(format!("{} · {}",crate::interface::tr(kind),bytes(a.size as u64)),11.,530.,c.muted).w_full()));
-        let insert=a.id.clone();
-        let mut heading=click(heading,("asset-title",i),cx,move|d,w,cx|d.use_writer_asset(&insert,w,cx))
-            .hover(move|d|d.bg(rgb(c.tint)));
-        if a.kind!="font" {
-            let drag=Item{owner:t.session.as_ref().map(|s|s.work.id.clone()).unwrap_or_default(),id:a.id.clone(),name:a.name.clone(),c};
-            heading=heading.cursor_grab().on_drag(drag,|info,_,_,cx|cx.new(|_|info.clone()));
+    fn writer_file(&self, i: usize, a: &Asset, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let t = self.studio();
+        let thumb = t.resources.thumbs.iter().find(|(id, _)| *id == a.id).and_then(|(_, p)| p.as_ref());
+        let mut stamp = center().w_full().h(px(70.)).flex_none().bg(rgba(0xffffff99)).overflow_hidden();
+        if let Some(pic) = thumb {
+            stamp = stamp.child(img(pic.clone()).size_full().object_fit(ObjectFit::Contain));
+        } else if a.kind == "font" {
+            stamp = stamp.child(label("Aa", 28., 620., 0x26372d));
+        } else {
+            stamp = stamp.child(icon(if a.kind == "image" { "ToolImage" } else { "ToolMusic" }, 16., 0x26372d));
         }
-        let id=a.id.clone();
-        let peek=id.clone();
-        let insert=id.clone();
-        col().w_full().h(px(84.)).gap(px(4.)).border_b_1().border_color(rgb(c.line))
-            .child(heading)
-            .child(row().gap(px(4.)).w_full()
-                .child(button(toggle(false,"미리보기",c).px(px(6.)),("asset-preview",i),c,cx,move|d,w,cx|d.show_writer_asset(&peek,w,cx)))
-                .child(button(toggle(false,if a.kind=="font" {"적용"}else{"삽입"},c).px(px(6.)),("writer-add-file",i),c,cx,
-                    move|d,w,cx|d.use_writer_asset(&insert,w,cx)))
-                .child(grow()).child(button(toggle(false,"제거",c).px(px(6.)),("writer-remove-file",i),c,cx,
-                    move|d,w,cx|d.discard_writer_asset(&id,w,cx))))
+        let node = col().size_full().gap(px(7.)).p(px(5.)).rounded(px(5.)).border_1().border_color(rgb(c.line))
+            .child(stamp).child(line(a.name.clone(), 9., 460., c.ink).w_full().text_center());
+        let insert = a.id.clone();
+        let mut tile = click(node, ("asset-title", i), cx, move |d, w, cx| d.use_writer_asset(&insert, w, cx))
+            .hover(move |n| n.border_color(rgb(c.accent))).active(move |n| n.bg(rgb(c.tint)));
+        let mut title = a.name.clone();
+        if a.kind != "font" {
+            let drag = Item { owner: t.session.as_ref().map(|s| s.work.id.clone()).unwrap_or_default(), id: a.id.clone(), name: a.name.clone(), c };
+            title.push_str(&format!(" · {}", interface::tr("본문으로 드래그하여 삽입")));
+            tile = tile.cursor_grab().on_drag(drag, |info, _, _, cx| cx.new(|_| info.clone()));
+        }
+        let id = a.id.clone();
+        let eye = center().absolute().right(px(5.)).top(px(5.)).size(px(26.)).rounded(px(5.))
+            .bg(rgb(c.card)).border_1().border_color(rgb(c.line)).shadow(shadow(0x08152c14, 2., 7.))
+            .child(icon("ToolEye", 12., c.ink));
+        let preview = click(eye, ("asset-preview", i), cx, move |d, w, cx| d.show_writer_asset(&id, w, cx))
+            .hover(move |n| n.border_color(rgb(c.accent))).active(move |n| n.bg(rgb(c.tint)));
+        div().flex_1().min_w_0().relative().h_full()
+            .child(explain(tile, title, c)).child(explain(preview, format!("{} · {}", interface::tr("자료 미리보기"), a.name), c))
     }
 
-    pub(in crate::work::tools::writer) fn writer_assets(&self,s:&Session,cx:&Context<Self>)->Div {
-        let files=&s.project().assets;
-        let c=self.c;
-        let lib=&self.studio().resources;
-        let indices=lib.results(s.project(),cx);
-        let size=files.iter().map(|f|f.size as u64).sum();
-        let mut top=col().w_full().gap(px(6.)).child(row().w_full().child(label("자료",13.5,650.,c.ink)).child(grow())
-            .child(button(toggle(false,"등록",c),"writer-import-assets",c,cx,Self::choose_writer_assets)))
-            .child(muted(crate::interface::translated!("{}개   ·   {} / 128 MiB",files.len(),bytes(size)),c));
+    fn writer_imports(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let mut actions = col().w_full().gap(px(7.)).flex_none();
+        for (i, (glyph, title)) in [("ToolImage", "이미지 가져오기"), ("ToolFile", "폰트 가져오기"), ("ToolMusic", "오디오 삽입")].into_iter().enumerate() {
+            let node = center().w_full().h(px(interface::row_height(32.))).flex_none().gap(px(8.))
+                .rounded(px(6.)).border_1().border_color(rgb(c.line)).child(icon(glyph, 12., c.ink))
+                .child(line(title, 12., 490., c.ink));
+            let trigger = button(node, ("writer-import-assets", i), c, cx, move |s, w, cx| match i {
+                0 => s.pick_writer_asset(AssetUse::Images, w, cx),
+                1 => s.pick_writer_asset(AssetUse::Font, w, cx),
+                _ => s.insert_writer_audio(w, cx),
+            });
+            actions = actions.child(trigger);
+        }
+        let drop_zone = col().w_full().flex_none().items_center().gap(px(7.)).py(px(16.)).px(px(8.))
+            .border_1().border_dashed().border_color(rgb(c.accent)).rounded(px(6.))
+            .child(icon("ToolDownload", 12., c.muted))
+            .child(label("파일을 놓아 자료에 등록", 12., 470., c.muted).w_full().whitespace_normal().text_center())
+            .child(label("PNG · JPEG · WebP · MP3 · M4A · TTF · OTF · WOFF · WOFF2", 9., 460., c.muted)
+                .w_full().whitespace_normal().text_center().line_height(px(interface::size(14.4))));
+        col().w_full().flex_none().gap(px(12.)).child(label("자료", 11., 610., c.ink).mb(px(3.))).child(actions).child(drop_zone)
+    }
+
+    pub(in crate::work::tools::writer) fn writer_assets(&self, s: &Session, cx: &Context<Self>) -> Div {
+        let files = &s.project().assets;
+        let c = self.c;
+        let lib = &self.studio().resources;
+        let hint = if files.is_empty() { "이미지·폰트·오디오를 모아두세요." }
+            else { "이미지·오디오를 본문 원하는 위치로 드래그하세요. 클릭하면 현재 커서 위치에 삽입됩니다." };
+        let mut body = col().flex_none().w_full().px(px(13.)).py(px(16.)).gap(px(12.))
+            .child(self.writer_imports(cx))
+            .child(label(hint, 11., 460., c.muted).w_full().whitespace_normal().line_height(px(interface::size(18.7))));
         if !files.is_empty() {
-            let mut kinds=row().w_full().gap(px(3.)).flex_wrap();
-            for (i,(_,title)) in FILTERS.into_iter().enumerate() {
-                kinds=kinds.child(button(toggle(lib.filter==i,title,c).px(px(5.)),("asset-filter",i),c,cx,
-                    move|d,_,cx|d.filter_assets(i,cx)));
+            let indices = lib.results(s.project(), cx);
+            let menu = Menu::ToolChoice(ToolChoice::Writer(Choice::AssetFilter));
+            let search = row().flex_1().min_w_0().h_full().border_1().border_color(rgb(c.line)).rounded(px(6.))
+                .bg(rgb(c.soft)).px(px(8.)).child(lib.query.clone());
+            let select = row().h_full().border_1().border_color(rgb(if self.menu == menu { c.accent } else { c.line }))
+                .rounded(px(6.)).bg(rgb(c.soft)).px(px(8.)).gap(px(7.)).child(label(FILTERS[lib.filter].1, 11., 470., c.ink))
+                .child(icon("ChevronDown", 12., c.ink));
+            let filter = button(select, "writer-asset-filter", c, cx, move |d, w, cx| d.pop(menu, w, cx));
+            body = body.child(row().w_full().h(px(interface::row_height(32.))).gap(px(8.)).flex_none()
+                .child(search).child(explain(filter, "자료 종류", c)))
+                .child(label(format!("{} / {}", indices.len(), files.len()), 10., 460., c.muted));
+            if indices.is_empty() {
+                body = body.child(label("일치하는 자료가 없습니다. 검색어나 종류를 변경하세요.", 12., 460., c.muted)
+                    .w_full().whitespace_normal().text_center().line_height(px(interface::size(21.6))).px(px(10.)).py(px(22.)));
+            } else {
+                let height = interface::row_height(113.);
+                let (mut grid, rows) = self.writer_rows(indices.len().div_ceil(2), height, cx);
+                let visible = indices[(rows.start * 2).min(indices.len())..(rows.end * 2).min(indices.len())].to_vec();
+                for pair in visible.chunks(2) {
+                    let mut tiles = row().w_full().h(px(height)).pb(px(8.)).flex_none().gap(px(8.));
+                    for &i in pair { tiles = tiles.child(self.writer_file(i, &files[i], cx)); }
+                    if pair.len() == 1 { tiles = tiles.child(div().flex_1()); }
+                    grid = grid.child(tiles);
+                }
+                let load = canvas(cx.processor(move |d, _, w, cx| d.asset_thumbnails(&visible, w, cx)), |_, _, _, _| {});
+                body = body.child(grid.child(load.absolute().size_0()));
             }
-            top=top.child(outline(c).w_full().gap(px(4.)).child(lib.query.clone())
-                .child(muted(format!("{}/{}",indices.len(),files.len()),c).flex_none())).child(kinds);
         }
-        let mut body=col().p(px(10.)).w_full().flex_1().min_h_0().gap(px(8.)).child(top);
-        if indices.is_empty() {
-            return body.child(muted(if files.is_empty() {"이미지나 오디오를 본문에 끌어 놓으세요. 파일 한 개당 최대 20 MiB"}
-                else {"일치하는 자료가 없습니다."},c));
-        }
-        let count=indices.len();
-        let list=uniform_list("writer-assets",count,cx.processor(move|d,range:Range<usize>,w,cx|{
-            if let Some(visible)=indices.get(range.clone()) {d.asset_thumbnails(visible,w,cx);}
-            let Some(session)=&d.studio().session else {return vec![];};
-            range.filter_map(|j|{
-                let i=*indices.get(j)?;
-                Some(d.writer_file(i,session.project().assets.get(i)?,cx))
-            }).collect::<Vec<_>>()
-        })).track_scroll(&lib.scroll).size_full();
-        body=body.child(div().flex_1().min_h_0().child(list));
-        body
+        let scroll = div().id("writer-assets").size_full().overflow_y_scroll().child(body);
+        self.scroll_region(scroll, &self.writer_panel_scroll(53), 53, cx)
     }
 }

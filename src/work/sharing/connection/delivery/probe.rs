@@ -10,6 +10,8 @@ impl Desk {
             "failed":dest.failed,"waiting":dest.request.is_some(),"ready":dialog.block(d.running()).is_none(),
             "depth":dest.trail.len(),"entries":dest.entries.len(),"more":dest.more.is_some(),
             "error":dialog.error.is_some(),"large":dialog.large,
+            "bodyOverflow": f32::from(dialog.body.max_offset().y),"bodyOffset": f32::from(-dialog.body.offset().y),
+            "filesVisible":dialog.show_files,"sources":dialog.sources,"row":dialog.review_row,"choice":dialog.picker.cursor,
             "job":dialog.job,"state":job.map(|j|&j.state),"saved":job.map(|j|j.saved),"failedFiles":job.map(|j|j.failed)})
     }
 
@@ -27,11 +29,12 @@ impl Desk {
             "first"=>self.browse_device("open",Some(0)),
             "up"|"refresh"|"more"=>self.browse_device(op,None),
             "clear"|"all"=>d.shipment.as_mut().unwrap().change(None,op=="all"),
+            "exclude-root" | "restore-root" => d.shipment.as_mut().unwrap().change(Some(0), op == "restore-root"),
             "omit"=>d.shipment.as_mut().unwrap().change(Some(1),false),
             "confirm"=>d.shipment.as_mut().unwrap().large=true,
             "send"=>self.enqueue_delivery(w,cx),
             "rescan"=>self.inspect_delivery(w,cx),
-            "close"=>self.dismiss_delivery(cx),
+            "close"=>self.dismiss_delivery(w, cx),
             "cancel"=>{
                 let job=d.jobs.iter().find(|j|d.shipment.as_ref().is_some_and(|t|t.job.as_ref()==Some(&j.id))).unwrap().clone();
                 self.cancel_delivery(job,cx);

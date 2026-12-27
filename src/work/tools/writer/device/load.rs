@@ -25,10 +25,13 @@ impl Desk {
             d.busy=true;
             let prepare=cx.background_spawn(async move {
                 let [width,height]=key.screen;
-                let doc=book.screen(i)?.open(width,height,key.dark)?;
+                let screen = book.screen(i)?;
+                let files: HashMap<_, _> = screen.resources.iter().cloned().collect();
+                let doc = screen.open(width, height, key.dark)?;
+                let sound = audio::Timeline::new(&doc, &files);
                 let offsets=doc.scroll_offsets();
                 ensure!(offsets.len()>=2,"표시할 본문이 없습니다.");
-                Ok::<_,anyhow::Error>(Pages{source:Arc::new(Mutex::new(doc)),offsets,pictures:HashMap::new()})
+                Ok::<_,anyhow::Error>(Pages{source:Arc::new(Mutex::new(doc)),offsets,pictures:HashMap::new(),sound})
             });
             cx.spawn_in(w,async move |view,cx|{
                 let result=prepare.await;

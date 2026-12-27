@@ -111,3 +111,42 @@ fn every_border_works_on_extreme_aspects_and_region_count_is_bounded()->Result<(
     }
     Ok(())
 }
+
+#[::core::prelude::v1::test]
+fn masks_are_edited_in_cropped_coordinates_and_circles_follow_output_pixels() {
+    let mut s = Recipe::new((1600, 1000));
+    s.recrop(Area { x: 0.125, y: 0.25, w: 0.625, h: 0.5 });
+    let mid = s.add_area(false);
+    assert_eq!(mid.relative_to(s.crop).percentages(), [25., 25., 50., 50.]);
+    assert_eq!(mid.pixels(s.source), (450, 375, 500, 250));
+    let circle = s.add_area(true);
+    assert_eq!(circle.pixels(s.source), (575, 375, 250, 250));
+    s.masks.push(Mask { area: circle, ellipse: true, ..Mask::default() });
+    s.adjust_mask(0, 3, 25.2);
+    let rect = s.masks[0].area.relative_to(s.crop);
+    assert_eq!(rect.percentages(), [37.5, 25., 12.6, 25.2]);
+    assert_eq!(rect.pixels(s.size), (375, 125, 126, 126));
+    s.adjust_mask(0, 2, 100.);
+    let rect = s.masks[0].area.relative_to(s.crop);
+    assert_eq!(rect.pixels(s.size), (375, 0, 500, 500));
+    s.adjust_mask(0, 0, 92.);
+    assert_eq!(s.masks[0].area.relative_to(s.crop).percentages(), [50., 0., 50., 100.]);
+    s.recrop(Area::FULL);
+    assert_eq!(s.masks[0].area.pixels(s.size), (700, 250, 500, 500));
+}
+
+#[::core::prelude::v1::test]
+fn oversized_edits_keep_a_bounded_preview_and_do_not_allocate_an_output() -> Result<()> {
+    let mut s = Recipe::new((80, 120));
+    s.resize(0, MAX_SIDE, Some(s.size));
+    assert_eq!(s.size, (80, 120));
+    s.resize(0, MAX_SIDE, None);
+    s.resize(1, MAX_SIDE, None);
+    assert!(s.oversized());
+    let p = Progress::default();
+    assert_eq!(render::apply(input(80, 120, true), &s, true, false, &p)?.dimensions(), (1000, 1000));
+    assert!(render::apply(input(80, 120, true), &s, false, false, &p).is_err());
+    s.resize(1, MAX_SIDE / 2, None);
+    assert!(!s.oversized());
+    Ok(())
+}

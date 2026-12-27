@@ -85,7 +85,119 @@ impl Arrangement {
     }
 }
 
-const ROW: f32 = 36.;
+pub(crate) fn width(requested: f32, window: f32) -> f32 {
+    requested.round().clamp(220., (window - 520.).clamp(220., 520.))
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct SectionMotion {
+    start: Instant,
+    from: f32,
+}
+
+impl SectionMotion {
+    fn openness(self, expanded: bool) -> (f32, f32) {
+        let t = (self.start.elapsed().as_secs_f32() / 0.22).min(1.);
+        let target = if expanded { 1. } else { 0. };
+        let height = self.from + (target - self.from) * bezier(t, [0.22, 1., 0.36, 1.]);
+        let opacity = self.from + (target - self.from) * ease(t);
+        (height, opacity)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Switch {
+    start: Instant,
+    on: bool,
+    from: (f32, f32),
+    values: (f32, f32),
+}
+
+#[derive(Default)]
+pub(crate) struct Switches([Option<Switch>; columns::FIELDS.len()]);
+
+impl Desk {
+    pub(crate) fn animate_menu_switches(&mut self, w: &mut Window, cx: &Context<Self>) {
+        if !matches!(self.menu, Menu::LibraryDisplay | Menu::Section | Menu::Columns) || cx.global::<settings::Motion>().reduced(cx) {
+            self.menu_switches = Switches::default();
+            return;
+        }
+        let now = Instant::now();
+        let mut toggles = [false; columns::FIELDS.len()];
+        if self.menu == Menu::Columns {
+            for column in &self.table.editor.active().columns {
+                toggles[column.index()] = column.visible;
+            }
+        } else {
+            let state = self.links();
+            for (i, entry) in ENTRIES.iter().enumerate() {
+                toggles[i] = !state.hidden.contains(entry.0);
+            }
+            toggles[ENTRIES.len()..12].copy_from_slice(&self.library_display().info);
+        }
+        for (i, on) in toggles.into_iter().enumerate() {
+            let amount = u8::from(on) as f32;
+            let values = (amount, amount);
+            let state = self.menu_switches.0[i].get_or_insert(Switch { start: now, on, from: values, values });
+            if state.on != on {
+                state.on = on;
+                state.from = state.values;
+                state.start = now;
+            }
+            if state.values != values {
+                let t = now.saturating_duration_since(state.start).as_secs_f32() / 0.18;
+                if t >= 1. {
+                    state.values = values;
+                } else {
+                    state.values = (state.from.0 + (amount - state.from.0) * ease(t),
+                        state.from.1 + (amount - state.from.1) * bezier(t, [0.2, 0.8, 0.2, 1.]));
+                    w.request_animation_frame();
+                }
+            }
+        }
+    }
+
+    pub(crate) fn menu_switch(&self, id: usize, on: bool, large: bool) -> Div {
+        let c = self.c;
+        let amount = u8::from(on) as f32;
+        let (color, position) = self.menu_switches.0[id].map_or((amount, amount), |s| s.values);
+        let (width, height) = if large { (40., 24.) } else { (30., 18.) };
+        row().w(px(width)).h(px(height)).flex_none().px(px(3.)).rounded_full()
+            .bg(rgb(mix(c.edge, c.accent, color)))
+            .child(dot(height - 6., 0xf2f6fc).ml(px((width - height) * position)))
+    }
+
+    fn field_toggle(&self, title: &str, id: usize, on: bool) -> Div {
+        let c = self.c;
+        let switch = self.menu_switch(id, on, false);
+        row().h(px(interface::row_height(30.))).gap(px(8.))
+            .child(line(title.to_owned(), 12., 400., c.ink).flex_1()).child(switch)
+    }
+
+    pub(crate) fn toggle_section(&mut self, index: usize, cx: &mut Context<Self>) {
+        let was_open = self.sections[index];
+        if let Some(motion) = self.section_motion.get_mut(index) {
+            let from = motion.map_or(if was_open { 1. } else { 0. }, |m| m.openness(was_open).0);
+            *motion = (!cx.global::<settings::Motion>().reduced(cx)).then(|| SectionMotion { start: Instant::now(), from });
+        }
+        self.sections[index] = !was_open;
+        cx.notify();
+    }
+
+    pub(crate) fn section_frame(&mut self, w: &mut Window, cx: &Context<Self>) -> [(f32, f32); 3] {
+        std::array::from_fn(|i| {
+            let expanded = self.sections[i];
+            if let Some(motion) = self.section_motion[i] {
+                if motion.start.elapsed() < Duration::from_millis(220) && !cx.global::<settings::Motion>().reduced(cx) {
+                    w.request_animation_frame();
+                    return motion.openness(expanded);
+                }
+                self.section_motion[i] = None;
+            }
+            if expanded { (1., 1.) } else { (0., 0.) }
+        })
+    }
+}
 
 impl Desk {
     pub fn links(&self) -> &Arrangement {
@@ -109,20 +221,30 @@ impl Desk {
     }
 
     pub fn drag_link(&mut self, slot: usize, start: f32, y: f32) {
-        let to = (slot as f32 + ((y - start) / ROW).round()).clamp(0.,(ENTRIES.len()-1) as f32);
+        let to = (slot as f32 + ((y - start) / interface::row_height(32.)).round()).clamp(0.,(ENTRIES.len()-1) as f32);
         self.drag = Some(Drag::Shortcut(slot,start,to as usize));
     }
 
-    pub fn link_key(&mut self, key: &str, reverse: bool, cx: &mut Context<Self>) -> bool {
+    pub fn link_key(&mut self, key: &str, reverse: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let i = self.link_cursor;
         match key {
-            "tab" => self.link_cursor = (i + if reverse { ENTRIES.len()-1 } else { 1 }) % ENTRIES.len(),
-            "home" => self.link_cursor = 0,
-            "end" => self.link_cursor = ENTRIES.len()-1,
-            "up" => self.move_link(i,i.saturating_sub(1),cx),
-            "down" => self.move_link(i,(i+1).min(ENTRIES.len()-1),cx),
-            "space" | "enter" => self.update_links(i,|state| state.toggle(i),cx),
-            "escape" => { self.menu = Menu::None; self.drag = None; }
+            "tab" => self.leave_display_menu(reverse, w, cx),
+            "escape" => {
+                self.menu = Menu::None;
+                self.drag = None;
+                self.restore_control(true, w, cx);
+            }
+            "left" => self.link_grip = true,
+            "right" => self.link_grip = false,
+            "up" if self.link_grip => self.move_link(i, i.saturating_sub(1), cx),
+            "down" if self.link_grip => self.move_link(i, (i + 1).min(ENTRIES.len() - 1), cx),
+            "up" => self.link_cursor = (i + ENTRIES.len() - 1) % ENTRIES.len(),
+            "down" => self.link_cursor = (i + 1) % ENTRIES.len(),
+            "home" | "end" => {
+                self.link_cursor = if key == "home" { 0 } else { ENTRIES.len() - 1 };
+                self.link_grip = false;
+            }
+            "space" | "enter" if !self.link_grip => self.update_links(i, |state| state.toggle(i), cx),
             _ => return false,
         }
         cx.stop_propagation();
@@ -132,32 +254,40 @@ impl Desk {
 
     pub fn link_options(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let mut panel = col().w_full().flex_none();
         let state = self.links();
-        let target = match self.drag { Some(Drag::Shortcut(_,_,to)) => to, _ => self.link_cursor };
-        for (i,id) in state.rows().into_iter().enumerate() {
-            let (key,route,_) = ENTRIES[id];
-            let active = !state.hidden.contains(key);
-            let grip = center().h(px(32.)).w(px(30.)).flex_none().rounded(px(6.))
-                .when(target == i,|n|n.bg(rgb(c.tint))).cursor_pointer()
-                .child(icon("GripVertical",15.,if target == i { c.accent } else { c.muted }))
-                .on_mouse_down(MouseButton::Left,cx.listener(move |s, e: &MouseDownEvent,_,cx| {
+        let mut panel = col().w_full().flex_none().child(
+            label("끌어서 순서 변경", 11., 400., mix(c.muted, c.card, 0.46)).px(px(14.)).py(px(9.)));
+        let drag = match self.drag { Some(Drag::Shortcut(from, _, to)) => Some((from, to)), _ => None };
+        for (i, id) in state.rows().into_iter().enumerate() {
+            let (key, route, _) = ENTRIES[id];
+            let on = !state.hidden.contains(key);
+            let focused = drag.is_none() && self.link_cursor == i && self.menu == Menu::Section;
+            let outline = |n: Div| n.relative().child(keyboard_ring(c, 4., 0.));
+            let grip = center().h_full().w(px(28.)).flex_none().rounded(px(4.))
+                .when(focused && self.link_grip, outline)
+                .cursor_grab().child(icon("HandleDots", 12., mix(c.muted, c.card, 0.46)))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |s, e: &MouseDownEvent, _, cx| {
+                    if s.menu != Menu::Section { return; }
                     s.link_cursor = i;
-                    s.drag = Some(Drag::Shortcut(i,f32::from(e.position.y),i));
+                    s.link_grip = true;
+                    s.drag = Some(Drag::Shortcut(i, f32::from(e.position.y), i));
                     cx.stop_propagation();
                     cx.notify();
                 }));
-            let toggle = row().flex_1().h(px(32.)).px(px(8.)).rounded(px(6.)).gap(px(9.))
-                .child(icon(if active { "SquareCheck" } else { "Square" },15.,if active {c.accent} else {c.muted}))
-                .child(label(route.title(&self.lib).to_owned(),12.5,570.,if active {c.ink} else {c.muted}));
-            panel = panel.child(row().w_full().h(px(ROW)).flex_none()
-                .child(grip).child(button(toggle,("toggle-shortcut",id),c,cx,move |s,_,cx|
-                    s.update_links(i,|state|state.toggle(i),cx))));
+            let toggle = self.field_toggle(route.title(&self.lib), id, on).flex_1().h_full().px(px(8.)).rounded(px(4.))
+                .when(focused && !self.link_grip, outline);
+            let entry = row().relative().w_full().px(px(6.)).h(px(interface::row_height(32.))).flex_none()
+                .when(drag.is_some_and(|(from, _)| from == i), |n| n.opacity(0.45))
+                .child(grip).child(button(toggle, ("toggle-shortcut", id), c, cx, move |s, _, cx| {
+                    s.link_grip = false;
+                    s.update_links(i, |state| state.toggle(i), cx);
+                }));
+            panel = panel.child(entry.when_some(drag.filter(|&(from, to)| to == i && from != to), |n, (from, to)| {
+                let bar = div().absolute().left(px(6.)).right(px(6.)).h(px(2.)).bg(rgb(c.accent));
+                n.child(if to > from { bar.bottom_0() } else { bar.top_0() })
+            }));
         }
-        panel.child(hairline(c.line).my(px(6.))).child(row().w_full().gap(px(6.)).px(px(5.))
-            .child(label("끌기 또는 Tab과 ↑ ↓",11.,530.,c.muted)).child(grow())
-            .child(button(chip("RotateCcw","초기화",c),"reset-shortcuts",c,cx,|s,_,cx|
-                s.update_links(0,|state|*state=Arrangement::default(),cx))))
+        panel
     }
 }
 
@@ -165,6 +295,14 @@ impl Desk {
 mod tests {
     use super::{Arrangement,Route};
     use serde_json::json;
+
+    #[test]
+    fn sidebar_keeps_space_for_the_file_list_and_restores_large_widths() {
+        assert_eq!(super::width(184., 1920.), 220.);
+        assert_eq!(super::width(520., 900.), 380.);
+        assert_eq!(super::width(518.6, 1280.), 519.);
+        assert_eq!(super::width(900., 1600.), 520.);
+    }
 
     #[test]
     fn old_order_excludes_dashboard_and_keeps_hidden_rows_movable() {

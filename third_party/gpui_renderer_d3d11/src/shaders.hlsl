@@ -16,6 +16,27 @@ cbuffer BatchParams: register(b1) {
 Texture2D<float4> t_sprite: register(t0);
 SamplerState s_sprite: register(s0);
 
+// BookManager filters the previous layer before drawing the modal scrim.
+cbuffer BackdropKernel: register(b2) {
+    float4 backdrop_taps[37];
+};
+
+float4 backdrop_vertex(uint id: SV_VertexID): SV_Position {
+    return float4(float(id & 1u) * 2.0 - 1.0, float(id & 2u) - 1.0, 0.0, 1.0);
+}
+
+float4 backdrop_fragment(float4 pixel: SV_Position): SV_Target {
+    float2 uv = pixel.xy / global_viewport_size;
+    float4 value = t_sprite.SampleLevel(s_sprite, uv, 0) * backdrop_taps[0].y;
+    [loop]
+    for (uint i = 1; i <= uint(backdrop_taps[0].x); ++i) {
+        float2 delta = backdrop_taps[i].xy / global_viewport_size;
+        value += (t_sprite.SampleLevel(s_sprite, uv - delta, 0)
+                + t_sprite.SampleLevel(s_sprite, uv + delta, 0)) * backdrop_taps[i].z;
+    }
+    return value;
+}
+
 struct SubpixelSpriteFragmentOutput {
     float4 foreground : SV_Target0;
     float4 alpha : SV_Target1;

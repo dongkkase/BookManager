@@ -7,6 +7,7 @@ pub(crate) struct Attachment {
     pub selection:Range<usize>,
     pub current:Option<Value>,
     pub excerpt:String,
+    pub warning: Option<&'static str>,
 }
 
 fn selected(text:&str,range:&Range<usize>,start:usize)->Option<Range<usize>> {
@@ -17,6 +18,12 @@ fn selected(text:&str,range:&Range<usize>,start:usize)->Option<Range<usize>> {
 
 impl Flow {
     pub fn audio_attachment(&self,root:&Arc<Node>,r:Range<usize>)->Result<Attachment> {
+        let link = self.audio_snapshot(root, r)?;
+        if let Some(message) = link.warning { bail!(message); }
+        Ok(link)
+    }
+
+    pub fn audio_snapshot(&self, root: &Arc<Node>, r: Range<usize>) -> Result<Attachment> {
         ensure!(r.start<=r.end && r.end<=self.text.len_bytes(),"텍스트 범위를 다시 선택하세요.");
         let mut active=None;
         let mut plain=false;
@@ -45,7 +52,12 @@ impl Flow {
                 }
             }
         }
-        ensure!(!overlap && !(plain && active.is_some()),"이미 연결된 구간과 겹칩니다. 그 안을 선택해 수정하거나 해제하세요.");
+        overlap |= plain && active.is_some();
+        if overlap { active = None; }
+        let warning = if restricted { Some("코드가 없는 본문 텍스트를 선택하세요. 여러 문단을 함께 연결할 수 있습니다.") }
+            else if overlap { Some("선택에 기존 오디오 범위가 섞여 있습니다. 기존 범위 안에 커서를 놓아 수정하거나 연결을 해제한 뒤 다시 선택하세요.") }
+            else if active.is_none() && excerpt.trim().is_empty() { Some("오디오를 연결할 텍스트를 먼저 드래그하여 선택하세요.") }
+            else { None };
         if let Some(attrs)=active.as_ref() {
             excerpt.clear();
             let mut previous=None;
@@ -60,11 +72,8 @@ impl Flow {
                     offset+=run.inline_str().len();
                 }
             }
-        } else {
-            ensure!(!restricted,"코드에는 오디오를 연결할 수 없습니다.");
-            ensure!(!excerpt.trim().is_empty(),"오디오를 연결할 글을 먼저 선택하세요.");
         }
-        Ok(Attachment{root:root.clone(),selection:r,current:active,excerpt})
+        Ok(Attachment{root:root.clone(),selection:r,current:active,excerpt,warning})
     }
 
     pub fn media(&self,root:&mut Arc<Node>,r:Range<usize>,url:&str,title:&str,edit:bool)->Result<Range<usize>> {
@@ -87,6 +96,7 @@ impl Flow {
 
 impl Attachment {
     pub fn apply(&self,flow:&Flow,root:&mut Arc<Node>,settings:Option<Value>,source:Option<usize>)->Result<Range<usize>> {
+        if let Some(message) = self.warning { bail!(message); }
         ensure!(Arc::ptr_eq(root,&self.root),"선택 후 본문이 변경됐습니다. 범위를 다시 선택하세요.");
         let mut start=self.selection.clone();
         let mut next=root.clone();
@@ -136,6 +146,11 @@ mod tests {
         assert_eq!(doc.content.len(),2);
         let flow=Flow::new(&doc);
         assert!(flow.audio_attachment(&doc,0..3).is_err());
+        let overlap = flow.audio_snapshot(&doc, 0..3)?;
+        assert_eq!(overlap.excerpt, "abc");
+        assert!(overlap.current.is_none() && overlap.warning.is_some());
+        assert!(overlap.apply(&flow, &mut doc, Some(attrs.clone()), None).is_err());
+        assert!(flow.audio_snapshot(&doc, 0..0)?.warning.is_some());
         assert!(audio.apply(&f,&mut doc,Some(attrs.clone()),None).is_err());
         let old=flow.audio_attachment(&doc,6..6)?;
         assert_eq!(old.excerpt,"bcde\nfg");

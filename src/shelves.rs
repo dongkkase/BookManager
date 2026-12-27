@@ -4,11 +4,32 @@ use crate::metadata::Field;
 pub(crate) mod rows;
 pub(crate) mod placeholder;
 mod layout;
+mod media;
+pub(crate) mod batch;
+mod effects;
+mod disclosure;
+pub(crate) use disclosure::Disclosure;
+pub(crate) use effects::Effects;
 pub(crate) use layout::row_gap;
 
 impl Desk {
+    pub(crate) fn has_detail_panel(&self) -> bool {
+        let b = &self.browser;
+        !b.entries.is_empty() && !matches!(b.route, Route::Collections | Route::Authors)
+            && (!matches!(b.route, Route::Author(_) | Route::Notes) || b.selection.active.is_some())
+    }
+
+    pub(crate) fn browse_width(&self) -> f32 {
+        self.width - self.left() - if self.right_detail { self.detail_length() } else { 0. }
+    }
+
     fn detail_length(&self) -> f32 {
-        if !self.detail {
+        let ratio = self.details_motion.visible(self.detail, self.right_detail);
+        if ratio <= 0. { 0. } else { ratio * self.expanded_detail_length() }
+    }
+
+    fn expanded_detail_length(&self) -> f32 {
+        if !self.has_detail_panel() {
             0.
         } else if self.right_detail {
             self.detail_size.clamp(215., ((self.width - self.left()) * 0.50).max(215.))
@@ -20,9 +41,13 @@ impl Desk {
             if self.manual_detail_height {
                 return layout::panel_height(area, Some(self.detail_size), false, 0.);
             }
-            let single = width >= 1040. && b.selection.indices.len() == 1;
+            let single = width >= 1080. && b.selection.indices.len() == 1
+                && b.selection.active.and_then(|i| b.entries.get(i)).is_some_and(|entry| match entry {
+                    &Entry::Book(id) => self.short_media_panel(id),
+                    _ => false,
+                });
             let preferred = layout::panel_height(area, None, single, 0.);
-            if b.view == View::Table || b.entries.is_empty() {
+            if b.view == View::Table || b.entries.is_empty() || matches!(b.route, Route::Author(_)) {
                 return preferred;
             }
             let grid = Grid { width, height: area - preferred - 1., ..Grid::default() }
@@ -33,24 +58,36 @@ impl Desk {
         }
     }
     fn extra_bar(&self) -> bool {
-        self.show_initials || self.browser.filter_on() || self.browser.group != Group::Off || self.browser.route.recent().is_some()
+        self.browser.route.browse_filters() && (self.browser.filter_on() || self.browser.group != Group::Off)
     }
     fn shelf_content_top(&self) -> f32 {
-        156. + self.search_extra() + self.author_header_size() + if self.extra_bar() { 35. } else { 0. }
+        let filters = self.filter_bar_height();
+        let note = if self.browser.route.recent().is_some() { 32. } else if self.extra_bar() { 35. } else { 0. };
+        107. + filters + self.search_extra() + note
     }
     pub fn measure_grid(&self) -> Grid {
         let detail = self.detail_length();
         let width = self.width - self.left() - if self.right_detail { detail } else { 0. };
-        let origin = self.shelf_content_top() + if self.browser.view == View::Table { 35. } else { 0. };
+        let origin = self.shelf_content_top() + if self.browser.shelf_view() == View::Table { 35. } else { 0. };
         let height = self.height - origin - 35. - 47. - if self.right_detail { 0. } else { detail }
             - if self.audio.is_some() { 64. } else { 0. };
         let b = &self.browser;
+        if matches!(b.route, Route::Author(_)) {
+            return self.author_grid(width, height, origin);
+        }
+        if b.route == Route::Authors {
+            let available = (width - 28. - 64. - 10.).max(1.);
+            let cols = ((available + 14.) / 138.).floor().max(1.) as usize;
+            let cover = (available + 14.) / cols as f32 - 14.;
+            let step = 166. + (interface::size(12.) * 1.5).round();
+            return Grid { width, height, origin, cols, cover, step, ..Grid::default() };
+        }
         Grid { width, height, origin, ..Grid::default() }.arrange(b.view, self.scales[b.view as usize],
             !b.letters.is_empty(), b.entries.len(), &b.groups)
     }
     pub fn reveal(&self, ix: usize, strategy: ScrollStrategy) {
         let rows=self.shelf_rows();
-        if rows.grouped() {
+        if rows.grouped() || matches!(self.browser.route, Route::Author(_)) {
             let handle=&self.grid_scroll.0.borrow().base_handle;
             let actual=f32::from(handle.bounds().size.height);
             rows.reveal(ix,strategy,handle,if actual>0. {actual} else {self.grid.height});
@@ -87,14 +124,17 @@ impl Desk {
         self.placeholders.update(c, w, cx);
         let last = self.grid;
         let g = self.measure_grid();
-        let resized=last.cols!=g.cols || last.step!=g.step || last.height!=g.height;
+        let rows_changed=last.cols!=g.cols || last.step!=g.step;
+        let resized=rows_changed || last.height!=g.height;
         let keep=resized && last.cols>0 && !self.visible.is_empty() &&
             self.grid_scroll.0.borrow().base_handle.bounds().size.height>px(0.);
         self.grid = g;
         if keep {
             if let Some(i)=self.browser.selection.active.filter(|i|self.visible.contains(i)) {
                 self.reveal(i,ScrollStrategy::Nearest);
-            } else {
+            } else if rows_changed {
+                // A height-only change keeps row positions. Restoring the old
+                // first row would undo a simultaneous Home or End navigation.
                 self.reveal(self.visible.start,ScrollStrategy::Top);
             }
         }
@@ -102,34 +142,51 @@ impl Desk {
         if last.cols != g.cols || last.height != g.height || last.step != g.step || last.origin != g.origin {
             cx.on_next_frame(w, |_, _, cx| cx.notify());
         }
-        let mut body = self.controls(keyboard::Area::Toolbar,|s| {
-            col().relative().h_full().flex_1().child(s.path_bar(cx)).child(s.filter_bar(cx))
+        let scroll = self.grid_scroll.0.borrow().base_handle.clone();
+        let map = self.shelf_rows();
+        self.set_profile_focus(self.keys.profile_focused(w));
+        let (mut body, author_detail) = self.controls(keyboard::Area::Toolbar, |s| {
+            let body = col().relative().h_full().flex_1().child(s.path_bar(cx)).child(s.filter_bar(cx));
+            let detail = if let Route::Author(id) = s.browser.route {
+                Some(s.author_detail(id, g, &map, &scroll, w, cx))
+            } else { None };
+            (body, detail)
         });
-        if let Route::Author(id)=self.browser.route {
-            self.request_author(id,w,cx);
-            body=body.child(self.author_header(id,false,cx));
-        }
-        if self.extra_bar() {
+        if self.browser.route.recent().is_some() {
+            body = body.child(self.recent_hint());
+        } else if self.extra_bar() {
             body = body.child(self.filter_tags(cx));
         }
         let mut results = col().h_full().flex_1();
-        let is_table = self.browser.view == View::Table;
+        let is_table = self.browser.shelf_view() == View::Table;
+        let authors = self.browser.route == Route::Authors;
         if is_table {
             results = results.child(self.table_header(cx));
         }
-        let scroll = self.grid_scroll.0.borrow().base_handle.clone();
         let n = self.browser.entries.len();
         let rows = n.div_ceil(g.cols);
         let mut list=col().relative().flex_1().w_full().overflow_hidden().id("content-area")
-            .on_mouse_down(MouseButton::Left,cx.listener(Self::begin_area));
+            .when(authors, |n| n.bg(c.surface(c.panel)))
+            .when(!matches!(self.browser.route, Route::Authors | Route::Author(_)), |n| n.on_mouse_down(MouseButton::Left,cx.listener(Self::begin_area)));
         if is_table { list = list.on_scroll(cx.listener(Self::table_wheel)); }
-        let map=self.shelf_rows();
-        if rows==0 && let Some(notice)=self.directory_notice(false,cx) {
+        let profile = author_detail.is_some();
+        if let Some(detail) = author_detail {
+            list = list.child(detail);
+        } else if rows==0 && let Some(notice)=self.directory_notice(false,cx) {
             self.visible=0..0;
             list=list.child(notice);
         } else if map.grouped() {
             let items=self.grouped_list(&map,g,&scroll,w,cx);
             list=list.child(items).child(self.scroll_thumb(&scroll,g.height,1,cx));
+        } else if rows == 0 && authors {
+            self.visible = 0..0;
+            let filtered = !self.lib.authors.is_empty();
+            list = list.child(col().w_full().pt(px(84.)).items_center().gap(px(16.))
+                .child(icon("Users", 32., c.muted))
+                .child(label(if filtered { "검색 조건에 맞는 저자가 없습니다." } else { "표시할 저자가 없습니다." }, 16., 700., c.muted))
+                .child(label(if filtered { "저자 이름 또는 도서 제목으로 검색" } else {
+                    "라이브러리를 스캔하고 도서 정보에 저자를 등록하면 이곳에 표시됩니다."
+                }, 13., 400., c.muted).whitespace_normal()));
         } else if rows == 0 {
             self.visible = 0..0;
             let missing = self.browser.route == Route::Missing;
@@ -148,9 +205,9 @@ impl Desk {
             } else if self.browser.route == Route::Notes {
                 "책을 읽으며 저장한 책갈피와 강조가 여기에 표시됩니다."
             } else if self.browser.route == Route::Collections {
-                "함께 보고 싶은 책과 폴더를 모아 보세요."
-            } else if matches!(self.browser.route, Route::Collection(_)) {
-                "서재에서 책이나 폴더를 우클릭해 이 컬렉션에 추가하세요."
+                "등록된 컬렉션이 없습니다. 새 컬렉션을 만들어 보세요."
+            } else if self.browser.route.reading_list() {
+                "목록에 파일이나 폴더가 없습니다."
             } else {
                 "표시할 항목이 없습니다."
             };
@@ -159,8 +216,8 @@ impl Desk {
                 .justify_center()
                 .flex_1()
                 .gap(px(13.))
-                .child(icon("SearchX", 33., c.edge))
-                .child(label(text, 14., 640., c.muted));
+                .child(icon(if self.browser.route.reading_list() { "BookOpen" } else { "SearchX" }, 24., c.muted))
+                .child(label(text, 12., 450., c.muted));
             if !self.browser.groups.is_empty() {
                 empty = empty.child(button(chip("ChevronDown", "모두 펼치기", c), "expand-groups", c, cx,
                     |s,w,cx| s.fold_groups(None, false, w, cx)));
@@ -175,12 +232,7 @@ impl Desk {
                         s.apply_search(String::new(), w, cx);
                     },
                 ));
-            } else if self.lib.local && self.browser.route == Route::Collections {
-                empty = empty.child(button(chip("Plus", "새 컬렉션", c), "empty-new-list", c, cx, Desk::new_collection));
-            } else if self.lib.local && matches!(self.browser.route, Route::Collection(_)) {
-                empty = empty.child(button(chip("LibraryBig", "전체 도서 보기", c), "empty-list-all", c, cx,
-                    |s, w, cx| s.go(Route::All, w, cx)));
-            } else if self.lib.local && !missing && self.browser.route != Route::Notes {
+            } else if self.lib.local && !missing && !self.browser.route.reading_list() {
                 empty = empty.child(button(chip("FolderOpen", "폴더 열기", c), "empty-open", c, cx, Desk::pick));
             }
             list = list.child(empty);
@@ -200,43 +252,48 @@ impl Desk {
             list = list.child(items);
             list = list.child(self.scroll_thumb(&scroll, g.height, 1, cx));
         }
-        if !self.browser.letters.is_empty() && g.height > 92. {
+        if !profile && !self.browser.letters.is_empty() && g.height > 92. {
             list = list.child(self.initial_index(g, cx));
         }
         if is_table && self.table.max(g.width) > 0. {
             list = list.child(self.table_track(cx));
         }
         results = results.child(list).child(self.status_bar(g.width, cx));
-        let mut panel = if self.right_detail { row().items_stretch() } else { col() };
-        panel = panel.relative().flex_1().w_full().min_h_0().child(results);
-        if let Some(view)=self.controls(keyboard::Area::Details,|s|s.detail.then(||s.details(w,cx))) {
+        let side = self.right_detail;
+        let mut panel = if side {
+            row().items_stretch().h_full().child(std::mem::replace(&mut body, div()).child(results))
+        } else {
+            col().flex_1().min_h_0().child(results)
+        }.relative().w_full();
+        if let Some(view) = self.controls(keyboard::Area::Details, |s| {
+            let size = s.detail_length();
+            if size <= 0. { return None; }
+            let pane = if s.detail { s.details(w, cx) } else { keyboard::passive(|| s.details(w, cx)) };
+            let clip = col().relative().flex_none().overflow_hidden().opacity(s.details_motion.amount)
+                .when_else(side, |n| n.w(px(size)).h_full(), |n| n.w_full().h(px(size)));
+            Some(clip.child(pane).when(!s.detail, |n| n.child(div().absolute().size_full().occlude())))
+        }) {
             panel = panel.child(view);
         }
-        if !self.right_detail {
-            let toggle = button(
-                center()
-                    .w(px(38.))
-                    .h(px(24.))
-                    .rounded(px(8.))
-                    .bg(rgb(c.card))
-                    .border_1()
-                    .border_color(rgb(c.edge))
-                    .shadow(shadow(0x1a29430a, 3., 13.))
-                    .child(icon(if self.detail { "ChevronDown" } else { "ChevronUp" }, 14., c.muted)),
-                "detail-handle",
-                c,
-                cx,
-                |s, _, _| s.detail = !s.detail,
-            );
-            panel = panel.child(
-                div()
-                    .absolute()
-                    .left(px(g.width * 0.5 - 19.))
-                    .bottom(px((self.detail_length() - 15.).max(0.)))
-                    .child(toggle),
-            );
+        if self.has_detail_panel() {
+            let arrow = match (side, self.detail) {
+                (true, true) => "ChevronRight",
+                (true, false) => "ChevronLeft",
+                (false, true) => "ChevronDown",
+                (false, false) => "ChevronUp",
+            };
+            let toggle = center().rounded(px(8.)).bg(rgb(c.card)).border_1().border_color(rgb(c.edge))
+                .shadow(shadow(0x1a29430a, 3., 13.))
+                .when_else(side, |n| n.w(px(16.)).h(px(38.)), |n| n.w(px(38.)).h(px(24.)))
+                .child(icon(arrow, 14., c.muted));
+            let trigger = button(toggle, "detail-handle", c, cx, |s, _, _| s.detail = !s.detail);
+            let title = if self.detail { "상세 패널 접기" } else { "상세 패널 열기" };
+            let edge = px((self.detail_length() - if side { 12. } else { 15. }).max(0.));
+            panel = panel.child(div().absolute().when_else(side,
+                |n| n.top(px((self.height - 56. - if self.audio.is_some() { 53. } else { 34. }) / 2. - 19.)).right(edge),
+                |n| n.left(px(g.width * 0.5 - 19.)).bottom(edge)).child(explain(trigger, title, c)));
         }
-        body.child(panel)
+        if side { panel } else { body.child(panel) }
     }
 
     fn letter_jump(&mut self, slot: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -303,14 +360,8 @@ impl Desk {
                     .when(s.letter_at == Some(i),|n| n.bg(rgb(c.tint))).cursor_pointer()
                     .child(label(library::initial_label(key),10.,680.,c.muted))
                     .on_mouse_down(MouseButton::Left,cx.listener(move |s,_,w,cx| {
-                        if s.show_initials {
-                            s.browser.initial_filter = Some(key);
-                            s.show_initials = false;
-                            s.refresh(w,cx);
-                        } else {
-                            s.drag = Some(Drag::Letters);
-                            s.letter_jump(i,w,cx);
-                        }
+                        s.drag = Some(Drag::Letters);
+                        s.letter_jump(i, w, cx);
                         cx.stop_propagation();
                     }))
             }).collect::<Vec<_>>()
@@ -324,23 +375,39 @@ impl Desk {
 
     fn result_row(&mut self, entries: std::ops::Range<usize>, g: Grid, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
-        let view = self.browser.view;
-        let (cell,gap,left)=g.cell_metrics(view);
+        let view = self.browser.shelf_view();
+        let (cell,gap,left) = if self.browser.route == Route::Authors { (g.cover, 14., 28.) } else { g.cell_metrics(view) };
         let mut out=row().items_start().w_full().h(px(g.step)).flex_none().pl(px(left)).gap(px(gap));
         for (column, ix) in entries.enumerate() {
             let entry = self.browser.entries[ix];
             let width = layout::cell_width(cell, column);
             self.request_entry_covers(entry,w,cx);
             let active = self.browser.selection.indices.contains(&ix);
+            if let Entry::Author(id) = entry {
+                out = out.child(self.author_card(id, ix, width, g.step - 14., active, cx));
+                continue;
+            }
+            let hover = self.shelf_effects.values(ix, entry);
             let child = match view {
-                View::Grid => self.thumbnail(entry, width, g, active),
-                View::Tile => self.tile(entry, width, g.cover, g.step, active),
+                View::Grid => self.thumbnail(entry, width, g, active, hover),
+                View::Tile => self.tile(entry, width, g.cover, g.step, active, hover.1),
                 View::Table => self.table_row(entry, cell, g.cover, active),
+            };
+            let hint = if view == View::Table { None } else {
+                Some(match entry {
+                    Entry::Book(i) => self.lib.books[i].name(),
+                    _ => self.display_title(entry),
+                })
             };
             let item = child
                 .id(("result", ix))
                 .cursor_pointer()
-                .hover(move |n| n.bg(rgb(if active { c.tint } else { c.hover })))
+                .when_else(view == View::Table, |n| n.hover(move |n| n.bg(rgb(if active { c.tint } else { c.hover }))),
+                    |n| n.on_hover(cx.listener(move |s, over, _, cx| {
+                        s.shelf_effects.hover(ix, entry, *over);
+                        cx.notify();
+                    })))
+                .when_some(hint, |n, text| n.tooltip(move |_, cx| style::explanation(text.clone(), c, cx)))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |s,e,w,cx|s.begin_lift(ix,e,w,cx)))
                 .on_mouse_down(
                     MouseButton::Right,
@@ -363,7 +430,7 @@ impl Desk {
         }
         out
     }
-    fn picture(&self, entry: Entry, width: f32, height: f32, selected: bool, show_count: bool) -> Div {
+    pub(crate) fn picture(&self, entry: Entry, width: f32, height: f32, selected: bool, show_count: bool) -> Div {
         if let Entry::Author(id)=entry {
             return center().w(px(width)).h(px(height)).child(self.author_avatar(id,width.min(height)));
         }
@@ -373,43 +440,36 @@ impl Desk {
             .flex_none()
             .w(px(width))
             .h(px(height))
-            .rounded(px(4.))
-            .when(show_count, |n| n.shadow(shadow(0x121f3230, 3., 6.)))
+            .rounded(px(5.)).rounded_l(px(3.))
+            .when(show_count, |n| {
+                let mut shadows = shadow(0x111d2f20, 3., 9.);
+                shadows.extend(shadow(0x00000011, 1., 2.));
+                n.shadow(shadows)
+            })
             .bg(rgb(c.soft));
         if let Some(id) = entry.book(&self.lib) {
             let b = &self.lib.books[id];
             if self.lib.local && !self.has_picture(id) {
                 pic = pic.child(self.file_art(width, height, false));
             } else {
-                pic = pic.child(self.book_cover(id, width, height, 3.));
+                pic = pic.child(self.book_cover(id, width, height, 3.).opacity(self.shelf_effects.opacity(id)));
             }
             if width > 66. {
-                let mut tags = row().absolute().right(px(4.)).top(px(4.)).gap(px(4.));
-                let pill = || {
-                    center()
-                        .px(px(4.))
-                        .h(px(18.))
-                        .rounded(px(6.))
-                        .bg(rgba(0x101821dc))
-                        .border_1()
-                        .border_color(rgba(0xffffff38))
-                };
+                let mut tags = row().absolute().right(px(5.)).top(px(5.)).gap(px(4.));
+                let pill = || center().px(px(5.)).h(px(18.)).rounded(px(7.)).bg(rgba(0x11181fdc))
+                    .border_1().border_color(rgba(0xffffff29));
                 if self.show_pages && show_count && b.pages > 0 {
-                    let mut page = pill().gap(px(2.));
-                    if b.rating > 0 && width > 105. && !selected {
-                        page = page.child(icon("StarFill", 10., 0xfad052));
-                    }
-                    tags = tags.child(page.child(label(format!("{}p", b.pages), 10., 720., 0xffffff)));
+                    tags = tags.child(pill().child(label(format!("{}p", b.pages), 11., 900., 0xffffff)));
                 }
                 if self.show_progress && b.percent > 0 && width > 81. {
-                    tags = tags.child(pill().child(icon(
+                    tags = tags.child(pill().w(px(20.)).px_0().child(icon(
                         if b.percent == 100 { "BookCheck" } else { "BookOpenFill" },
                         10.,
                         if b.percent == 100 { 0xaeb8bc } else { 0xf6a22f },
                     )));
                 }
                 if b.marks > 0 && width > 90. {
-                    tags = tags.child(pill().child(icon("BookmarkFill", 10., 0xf5cb43)));
+                    tags = tags.child(pill().w(px(20.)).px_0().child(icon("BookmarkFill", 10., 0xf5c84b)));
                 }
                 pic = pic.child(tags);
                 if let Some(&hits)=self.lib.duplicate_counts.get(&id).filter(|&&v|v>0) {
@@ -430,28 +490,11 @@ impl Desk {
                         .left_0(),
                     );
                 }
-                if selected && show_count {
-                    pic = pic.child(
-                        center()
-                            .absolute()
-                            .left(px(5.))
-                            .top(px(5.))
-                            .size(px(20.))
-                            .rounded(px(5.))
-                            .bg(rgb(c.accent))
-                            .child(icon("Check", 12., c.button)),
-                    );
-                    if b.rating > 0 {
-                        pic = pic.child(
-                            pill()
-                                .absolute()
-                                .left(px(5.))
-                                .bottom(px(7.))
-                                .gap(px(3.))
-                                .child(icon("StarFill", 11., 0xfad052))
-                                .child(label(b.rating_label(), 10., 650., 0xfad052)),
-                        );
-                    }
+                if show_count && b.rating > 0 {
+                    pic = pic.child(pill().absolute().left(px(5.))
+                        .when_else(selected, |n| n.bottom(px(8.)), |n| n.top(px(5.)))
+                        .gap(px(3.)).child(icon("StarFill", 11., 0xffd95a))
+                        .child(label(b.rating_label(), 11., 900., 0xffd95a)));
                 }
             }
         } else {
@@ -491,13 +534,18 @@ impl Desk {
             }
         }
         if selected && show_count {
+            pic = pic.child(center().absolute().top(px(6.))
+                .when_else(matches!(entry, Entry::Folder(_) | Entry::Collection(_)),
+                    |n| n.right(px(10.)), |n| n.left(px(6.)))
+                .size(px(20.)).rounded(px(5.)).bg(rgb(c.accent)).shadow(shadow(0x00000044, 1., 4.))
+                .child(icon("Check", 14., c.button)));
             pic = pic.child(
                 div()
                     .absolute()
-                    .left(px(-5.))
-                    .top(px(-5.))
-                    .w(px(width + 10.))
-                    .h(px(height + 10.))
+                    .left(px(-4.))
+                    .top(px(-4.))
+                    .w(px(width + 8.))
+                    .h(px(height + 8.))
                     .rounded(px(8.))
                     .border_2()
                     .border_color(rgb(c.accent)),
@@ -508,7 +556,7 @@ impl Desk {
     fn display_title(&self, entry: Entry) -> String {
         self.gap(entry).map_or_else(|| entry.display(&self.lib,self.browser.route).to_owned(), |g| g.title.clone())
     }
-    fn thumbnail(&self, entry: Entry, cover: f32, grid: Grid, selected: bool) -> Div {
+    fn thumbnail(&self, entry: Entry, cover: f32, grid: Grid, selected: bool, hover: (f32, f32)) -> Div {
         let c = self.c;
         let step = grid.step;
         let height = (grid.cover * 1.5).round();
@@ -530,15 +578,13 @@ impl Desk {
             .when(selected, |n| n.child(div().absolute().top(px(-5.)).left(px(-5.))
                 .w(px(cover + 10.)).h(px(step - row_gap(View::Grid) + 10.))
                 .rounded(c.round(8.)).bg(rgb(c.tint))))
-            .child(self.picture(entry, cover, height, selected, true))
-            .child(
-                line(self.display_title(entry), 12., 620., if selected { c.accent } else { c.ink })
-                    .line_height(px(interface::size(17.)))
-                    .mt(px(7.)),
-            )
-            .child(line(subtitle, 11., 520., c.caption()).line_height(px(interface::size(17.))).mt(px(2.)))
+            .child(col().relative().top(px(hover.0)).w_full()
+                .child(effects::lit(self.picture(entry, cover, height, selected, true), hover.1))
+                .child(line(self.display_title(entry), 12., 650., if selected { c.accent } else { c.ink })
+                    .line_height(px(interface::size(16.32))).mt(px(7.)))
+                .child(line(subtitle, 11., 450., c.caption()).line_height(px(interface::size(14.96))).mt(px(3.))))
     }
-    fn tile(&self, entry: Entry, cell: f32, cover: f32, step: f32, selected: bool) -> Div {
+    fn tile(&self, entry: Entry, cell: f32, cover: f32, step: f32, selected: bool, hover: f32) -> Div {
         let c = self.c;
         let height = (cover * 1.5).round();
         let body_height = step - row_gap(View::Tile) - 18.;
@@ -546,52 +592,56 @@ impl Desk {
             .flex_1()
             .h(px(body_height))
             .pt(px(3.))
-            .child(line(self.display_title(entry), 13., 680., c.ink).mb(px(7.)));
+            .pr(px(2.)).overflow_hidden()
+            .child(line(self.display_title(entry), 13., 670., c.ink).mb(px(7.)).flex_none());
         if let Some(i) = entry.book(&self.lib) {
             let book = &self.lib.books[i];
             let desc = if let Some(note) = entry.note(&self.lib) {
                 note.label()
             } else if let Some(gap) = self.gap(entry) {
                 gap.label()
-            } else if book.author.is_empty() {
-                book.name()
             } else {
                 [book.author.as_str(), &*book.publisher, &*book.genre]
                     .into_iter().filter(|v| !v.trim().is_empty()).collect::<Vec<_>>().join(" · ")
             };
             let mut counts = self.lib.duration(i).unwrap_or_else(|| {
-                if book.pages > 0 { format!("{}p", book.pages) } else { bytes(book.size) }
+                if book.pages > 0 { format!("{}p", book.pages) } else { "-".to_owned() }
             });
             if book.rating > 0 {
                 counts.push_str(&format!(" · ★  {}", book.rating_label()));
             }
             if let Some(&n)=self.lib.duplicate_counts.get(&i) {counts.push_str(&format!(" · {}",interface::translated!("중복 후보 {}건",number(n))));}
             let summary = entry.note(&self.lib).map(|n| n.snippet()).or_else(|| self.lib.summary(i))
-                .unwrap_or_else(|| "줄거리 정보가 없습니다.".to_owned());
+                .filter(|s| !s.trim().is_empty()).unwrap_or_else(|| interface::tr("줄거리 정보가 없습니다.").to_owned());
+            let meta = |value: String| line(value, 11., 480., c.muted).line_height(px(interface::size(14.85))).flex_none();
+            let lines = ((body_height - 70.) / interface::size(15.95)).floor().clamp(1., 6.) as usize;
             details = details
-                .child(line(desc, 11., 520., c.muted))
-                .child(line(counts, 11., 550., c.muted))
-                .child(line(summary, 11., 500., c.muted).mt(px(9.)));
+                .child(meta(if desc.is_empty() { "-".to_owned() } else { desc }))
+                .child(meta(counts))
+                .child(label(summary, 11., 480., c.muted).whitespace_normal().line_clamp(lines)
+                    .mt(px(11.)).line_height(px(interface::size(15.95))).overflow_hidden());
         } else {
-            details = details.child(line(entry.info(&self.lib), 12., 530., c.muted)).child(label(
-                entry.size_label(&self.lib),
-                11.,
-                570.,
-                c.muted,
-            ));
+            let (kind, description) = match entry {
+                Entry::Folder(i) => (interface::tr("폴더"), self.lib.folders[i].path.display().to_string()),
+                Entry::Collection(_) => (interface::tr("컬렉션"), entry.info(&self.lib)),
+                _ => (entry.format(&self.lib), entry.size_label(&self.lib)),
+            };
+            details = details.child(line(kind.to_owned(), 11., 480., c.muted))
+                .child(label(description, 11., 480., c.muted).mt(px(11.)).whitespace_normal().line_clamp(6));
         }
         row()
             .w(px(cell))
             .h(px(step - row_gap(View::Tile)))
             .flex_none()
-            .rounded(c.round(10.))
+            .rounded(c.round(9.))
             .border_1()
             .border_color(rgb(c.line))
+            .bg(rgb(mix(c.card, c.panel, hover)))
             .p(px(8.))
             .gap(px(14.))
             .overflow_hidden()
             .when(selected, |n| n.border_2().border_color(rgb(c.accent)).p(px(7.)).bg(rgb(c.tint)))
-            .child(self.picture(entry, cover, height, selected, false))
+            .child(effects::lit(self.picture(entry, cover, height, selected, false), hover))
             .child(details)
     }
 }
@@ -683,15 +733,9 @@ impl Desk {
     }
     fn details(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
-        let size = self.detail_length();
+        let size = self.expanded_detail_length();
         let side = self.right_detail;
-        let selected = self.browser.selection.active.map(|ix| self.browser.entries[ix]);
-        let current = selected.filter(|_| self.browser.selection.indices.len() == 1);
-        if current != self.detail_entry {
-            self.detail_entry = current;
-            self.detail_scroll = ScrollHandle::new();
-            cx.on_next_frame(w, |_, _, cx| cx.notify());
-        }
+        let selected = self.detail_entry;
         let handle = div()
             .absolute()
             .left_0()
@@ -705,22 +749,26 @@ impl Desk {
                     cx.stop_propagation();
                 }),
             );
-        let mut pane = col()
+        let surface = if side { mix(c.panel, c.line, 0.20) } else { c.panel };
+        let pane = col()
             .relative()
             .flex_none()
-            .bg(c.surface(c.panel))
+            .bg(c.surface(surface))
             .overflow_hidden()
             .when(side, |e| e.h_full().w(px(size)).border_l_1().border_color(rgb(c.line)))
             .when(!side, |e| e.h(px(size)).w_full());
+        let pane = if side { pane.child(self.side_detail_heading(selected, cx)) } else { pane };
+        let mut layer = col().flex_1().relative().w_full().overflow_hidden();
         if self.browser.selection.indices.len()>1 {
-            pane = pane.child(self.selection_information(side,cx));
-        } else if let Some(Entry::Author(id))=selected {
-            self.request_author(id,w,cx);
-            pane=pane.child(col().id("author-detail").size_full().overflow_y_scroll().p(px(12.))
-                .child(self.author_header(id,side,cx)));
+            layer = layer.child(self.selection_information(side, w, cx));
         } else if let Some(entry) = selected {
             self.request_entry_covers(entry,w,cx);
-            pane = pane.child(self.detail_body(entry, size, side, cx));
+            layer = layer.child(self.media_panel(entry, size, side, &self.detail_scroll, cx));
+            if let Some(old) = &self.details_motion.outgoing {
+                let contents = keyboard::passive(|| self.media_panel(old.entry, size, side, &old.scroll, cx));
+                layer = layer.child(col().absolute().size_full().top_0().left_0().bg(rgb(surface))
+                    .opacity(old.opacity).id("outgoing-details").child(contents));
+            }
         } else {
             let art = col()
                 .items_center()
@@ -730,20 +778,20 @@ impl Desk {
                         .w(px(55.))
                         .h(px(80.))
                         .rounded(px(8.))
-                        .bg(rgb(mix(c.panel, c.accent, 0.05)))
-                        .border_1()
+                        .bg(rgb(mix(c.card, c.accent, 0.055)))
+                        .border_1().border_dashed()
                         .border_color(rgb(c.line))
                         .child(icon("BookOpen", 31., mix(c.bg, c.accent, 0.76))),
                 )
                 .child(div().w(px(100.)).h(px(7.)).rounded_full().bg(rgb(c.line)))
                 .child(div().w(px(72.)).h(px(7.)).rounded_full().bg(rgb(c.line)));
             let group = if side { col().items_center().justify_center() } else { center() };
-            pane = pane.child(
+            layer = layer.child(
                 group.size_full().gap(px(22.)).child(art).child(
                     col()
                         .gap(px(5.))
                         .when(side, |n| n.items_center())
-                        .child(label("선택한 항목이 없습니다", 15., 690., c.ink))
+                        .child(label("선택한 항목이 없습니다", 15., 570., c.ink))
                         .child(line(
                             if side {
                                 "폴더나 책을 선택해 주세요."
@@ -757,230 +805,27 @@ impl Desk {
                 ),
             );
         }
-        pane.child(handle)
+        pane.child(layer).child(handle)
     }
 
-    fn detail_body(&self, entry: Entry, size: f32, side: bool, cx: &Context<Self>) -> Div {
+    fn side_detail_heading(&self, selected: Option<Entry>, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let width = if side { size } else { self.grid.width };
-        let book = entry.book(&self.lib).map(|id| &self.lib.books[id]);
-        let compact = !side && (565. ..1040.).contains(&width) && book.is_some();
-        let padding = if compact { (width * 0.016).clamp(12., 16.) } else { 19. };
-        let height = if side { 194. } else if compact { 109.5 } else { (size - 34.).clamp(70., 175.) };
-        let text_width = if side { width - 38. } else if compact { (width * 0.192).clamp(165., 187.) } else { 215. };
-        let metadata_width = if side {
-            width - 38.
-        } else if compact {
-            // Deduct the scroll track, margins, poster, gaps and separators.
-            (width - 10. - padding * 2. - 73. - 34. - text_width - 2.) * 0.5
-        } else {
-            382.
-        };
-        let title = self.display_title(entry);
-        let gap = self.gap(entry);
-        let poster =
-            click(self.picture(entry, height * (2. / 3.), height, false, false).child(self.preview.anchor()),
-                "detail-pic", cx, move |s, w, cx| {
-                if let Some(id)=entry.book(&s.lib) {
-                    s.preview_cover(id,cover::Source::Shelf,w,cx);
-                } else { s.show_entry(entry,w,cx); }
-            });
-        let action = row()
-            .gap(px(6.))
-            .w_full()
-            .mt(px(if compact { 39. } else { 8. }))
-            .mb(px(6.))
-            .child(click(
-                center()
-                    .flex_1()
-                    .h(px(32.))
-                    .gap(px(6.))
-                    .rounded(px(5.))
-                    .bg(rgb(c.accent))
-                    .child(icon(if book.is_some() && gap.is_none() { "BookOpen" } else { "FolderOpen" }, 18., c.button))
-                    .child(label(if gap.is_some() { "폴더 열기" } else { "열기" }, 12., 670., c.button)),
-                "detail-open",
-                cx,
-                move |s, w, cx| s.show_entry(entry, w, cx),
-            ))
-            .when_some(entry.book(&self.lib).filter(|_|gap.is_none()),|n,id|
-                n.child(button(square("Info",c).bg(rgb(c.card)),"detail-info",c,cx,move |s,w,cx|s.pop(Menu::Book(id),w,cx))))
-            .child(button(square("EllipsisVertical", c).bg(rgb(c.card)), "detail-more", c, cx, move |s,w,cx| {
-                if let Entry::Book(id)=entry {s.pop(Menu::DetailActions(id),w,cx);}
-                else {s.show_context(w,cx);}
-            }));
-        let mut text = col()
-            .w(px(text_width))
-            .flex_none()
-            .child(line(title, 18., 720., c.ink))
-            .child(
-                row()
-                    .mt(px(4.))
-                    .gap(px(6.))
-                    .child(line(
-                        entry.note(&self.lib).map(|n| n.label()).or_else(|| gap.map(|g| g.label()))
-                            .or_else(|| book.map(|b| b.author.clone()))
-                            .or_else(||if let Entry::Folder(id)=entry && !self.lib.folders[id].transient {Some(interface::translated!("도서 {}권",number(self.lib.folders[id].count)))} else {None})
-                            .unwrap_or_else(|| entry.info(&self.lib)),
-                        12.,
-                        640.,
-                        c.accent,
-                    ))
-                    .child(
-                        label(entry.format(&self.lib).to_owned(), 10., 680., c.accent)
-                            .px(px(6.))
-                            .py(px(1.))
-                            .rounded(px(3.))
-                            .bg(rgb(c.tint)),
-                    )
-                    .when(book.is_some_and(|b| !b.genre.is_empty()), |n| {
-                        n.child(
-                            line(book.unwrap().genre.to_string(), 10., 580., c.muted)
-                                .px(px(6.))
-                                .py(px(1.))
-                                .rounded(px(3.))
-                                .bg(rgb(c.hover)),
-                        )
-                    }),
-            )
-            .child(action);
-        if let Some(b) = book {
-            text = text
-                .child(line(format!("{} ({})", b.name(), bytes(b.size)), 10., 510., c.muted))
-                .child(line(format_date(b.modified, true), 10., 500., c.muted))
-                .child(line(
-                    if self.lib.local {
-                        b.date()
-                    } else {
-                        format!("{} 오전 12:00:00", b.date().replace(".", ". "))
-                    },
-                    10.,
-                    500.,
-                    c.muted,
-                ));
-        } else {
-            text = text.child(line(entry.size_label(&self.lib), 11., 540., c.muted));
-        }
-        let head = if side { col().flex_none().items_center().w_full() } else { row().flex_none().items_start() };
-        let mut sections = if side {
-            col().w_full().flex_none()
-        } else {
-            row().min_w_0().items_start().w_full()
-                .when(compact, |n| n.min_h(px(228.))).when(!compact, |n| n.h_full())
-        };
-        sections = sections.gap(px(if compact { 0. } else { 18. }))
-            .child(head.gap(px(17.)).when(compact, |n| n.mr(px(17.))).child(poster).child(text));
-        if let Some(note) = entry.note(&self.lib) {
-            sections = sections.child(col().flex_1().min_w_0().gap(px(9.))
-                .child(line(format!("{} · {}", note.label(), note.date), 12., 630., c.accent))
-                .child(div().text_size(px(14.)).line_height(px(22.)).text_color(rgb(c.ink)).child(note.text.clone())));
-        } else if let Entry::Book(i) = entry {
-            let b = &self.lib.books[i];
-            let value = |key,field| self.item_value(i,key,field);
-            let comic = matches!(&*b.format, "CBZ" | "ZIP" | "CB7" | "7Z" | "RAR" | "CBR");
-            let duration = self.lib.duration(i).or_else(||self.inspector.get(entry,"duration_seconds")
-                .parse::<f64>().ok().filter(|v|v.is_finite() && *v>0.).map(audio::clock));
-            let audio = inspect::audio_format(&b.format.to_ascii_lowercase());
-            let fallback = |text:&str,key| if text.is_empty() {self.inspector.get(entry,key).to_owned()} else {text.to_owned()};
-            let pages = if b.pages>0 {b.pages} else {self.inspector.get(entry,"page_count").parse().unwrap_or_default()};
-            let fields = [
-                if audio { ("Headphones", "앨범", value("album",Field::Album)) }
-                    else if &*b.format=="PDF" { ("FileText","PDF 버전",self.inspector.get(entry,"pdf_version").to_owned()) }
-                    else { ("FileText", "시리즈번호", fallback(self.lib.volume(i),"number")) },
-                ("User", if audio {"아티스트"} else if comic {"제작진"} else {"작가"},
-                    if comic && !self.lib.field(i,Field::Creators).is_empty() {value("creators",Field::Creators)} else {fallback(&b.author,"writer")}),
-                ("Library", "출판사", fallback(&b.publisher,"publisher")),
-                ("CalendarDays", "발행일", value("publish_date",Field::Published)),
-                if comic { ("BookOpen", "전체 권수", value("volume_count",Field::VolumeCount)) }
-                    else if audio { ("FileText", "코덱", value("codec",Field::Codec)) }
-                    else { ("Tags", "ISBN", value("isbn",Field::Isbn)) },
-                if comic { ("Tags", "연령 등급", value("age_rating",Field::AgeRating)) }
-                    else if audio { ("User","작곡가",self.inspector.get(entry,"composer").to_owned()) }
-                    else { ("Languages", "언어 코드", value("language",Field::Language)) },
-                ("Star", "평점", b.rating_label()),
-                (
-                    "Clock3",
-                    if audio { "재생 시간" } else { "예상 독서 시간" },
-                    if audio {
-                        duration.unwrap_or_default()
-                    } else if pages > 0 {
-                        let m = pages.div_ceil(3);
-                        if m>=60 {interface::translated!("{}시간 {}분",m/60,m%60)}else{interface::translated!("{}분",m)}
-                    } else {
-                        "-".into()
-                    },
-                ),
-            ];
-            if side || width >= 565. {
-                let mut stats = col().w(px(metadata_width)).flex_none();
-                for group in fields.chunks(if side || compact { 1 } else { 2 }) {
-                    let mut each = row().h(px(if compact { 28.5 } else { 34. })).flex_none().gap(px(9.))
-                        .border_b_1().border_color(rgb(c.line)).when(compact, |n| n.px(px(8.)));
-                    for (icon_name, name, value) in group {
-                        let field = row()
-                                .flex_1()
-                                .min_w_0()
-                                .gap(px(7.))
-                                .child(icon(icon_name, 12., c.muted))
-                                .child(line(*name, 11., 560., c.muted).w(px(if compact { 60. } else { 67. })))
-                                .child(line(
-                                    if value.is_empty() { "-".to_owned() } else { value.to_owned() },
-                                    11.5,
-                                    630.,
-                                    if matches!(*name,"작가"|"평점") { c.accent } else { c.ink },
-                                ));
-                        if *name == "평점" && self.lib.path(i).is_some() {
-                            each = each.child(button(field.rounded(px(6.)), "detail-rating", c, cx,
-                                move |s,w,cx|s.rate_book(i,w,cx)));
-                        } else if matches!(*name,"작가"|"제작진"|"아티스트") && !b.author.is_empty() {
-                            each=each.child(button(field.rounded(px(6.)), "detail-writer", c, cx,
-                                move |s,w,cx|s.open_contributors(i,w,cx)));
-                        } else {
-                            each = each.child(field);
-                        }
-                    }
-                    stats = stats.child(each);
-                }
-                if !side {
-                    sections = sections.child(rule(c.line, if compact { 228. } else { height }));
-                }
-                sections = sections.child(stats);
+        let batch = self.browser.selection.indices.len() > 1;
+        let heading = if batch { "선택한 항목" } else if matches!(selected, Some(Entry::Folder(_))) {
+            "폴더 상세"
+        } else { "상세 정보" };
+        let mut bar = row().w_full().flex_none().h(px(55.)).px(px((self.width * 0.0135).clamp(16., 25.))).gap(px(2.))
+            .child(line(heading, 15., 700., c.ink).flex_1());
+        if selected.is_some() || batch {
+            if !matches!(self.browser.route, Route::Author(_)) {
+                bar = bar.child(explain(button(square("Ellipsis", c), "side-actions", c, cx,
+                    |s, w, cx| s.show_context(w, cx)), "파일 작업", c));
             }
-            if side || width >= 565. {
-                if !side {
-                    sections = sections.child(rule(c.line, if compact { 228. } else { height }));
-                }
-                let desc = gap.map(|g| g.label()).or_else(|| self.lib.summary(i))
-                    .or_else(||Some(self.inspector.get(entry,"summary").to_owned()).filter(|v|!v.is_empty()))
-                    .unwrap_or_else(|| "-".into());
-                let tags = self.lib.field(i, Field::Tags);
-                sections = sections.child(
-                    col()
-                        .when(!side, |e| e.flex_1())
-                        .when(side, |e| e.flex_none())
-                        .when(compact, |e| e.px(px(12.)).pt(px(15.)))
-                        .pt(px(13.))
-                        .gap(px(7.))
-                        .child(row().gap(px(6.)).child(icon("FileText", 13., c.gold)).child(label(
-                            if gap.is_some() { "누락 권·화" } else { "책설명" },
-                            11.,
-                            650.,
-                            c.gold,
-                        )))
-                        .when(!tags.is_empty() && gap.is_none(), |n| n.child(line(tags.to_owned(), 11., 590., c.accent)))
-                        .child(self.description(desc,"inspect-description",cx)),
-                );
-            }
-        } else if let Entry::Folder(i) = entry {
-            sections=sections.child(self.folder_information(i,side));
+            bar = bar.child(explain(button(square("X", c), "side-clear", c, cx, |s, w, cx| {
+                s.browser.selection = Selection::default();
+                s.focus.focus(w, cx);
+            }), "선택 해제", c));
         }
-        let mut content=col().id("item-details").w_full().h_full().overflow_y_scroll().px(px(padding)).py(px(16.))
-            .track_scroll(&self.detail_scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
-            .child(sections.flex_none());
-        if let Entry::Book(i)=entry && gap.is_none() {
-            content=content.child(self.about_book(i,false,cx));
-        }
-        let visible = if side { f32::from(self.detail_scroll.bounds().size.height) } else { size };
-        col().relative().size_full().child(content).child(self.scroll_thumb(&self.detail_scroll, visible, 8, cx))
+        bar
     }
 }

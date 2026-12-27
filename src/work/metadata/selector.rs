@@ -1,0 +1,153 @@
+use super::*;
+
+impl Desk {
+    pub(super) fn metadata_option(&self, title: impl interface::Caption, selected: bool, active: bool) -> Div {
+        let c = self.c;
+        let ink = if selected || active { c.accent } else { c.ink };
+        row().min_h(px(interface::row_height(35.))).flex_none().w_full().px(px(10.)).py(px(6.)).gap(px(8.))
+            .rounded(px(6.)).when(active, |n| n.bg(rgb(c.hover))).when(selected, |n| n.bg(rgb(c.tint)))
+            .child(center().size(px(16.)).flex_none().when(selected, |n| n.child(icon("Check",14.,c.accent))))
+            .child(label(title,13.,450.,ink).line_height(px(interface::size(18.))).whitespace_normal().min_w_0().flex_1())
+    }
+
+    fn finish_metadata_picker(&mut self, accept: bool, advance: Option<bool>, w: &mut Window, cx: &mut Context<Self>) {
+        let state = &mut self.work.metadata;
+        let Some((key, bulk)) = state.picking.take() else { return; };
+        state.lookup.cancel();
+        self.menu = Menu::None;
+        let queue = &mut self.work.queues[2];
+        let Some(file) = queue.active.and_then(|i| queue.files.get_mut(i)) else { return; };
+        let path = file.path.clone();
+        if accept && lookup::custom(key) {
+            let current = get(file.values(bulk),key);
+            let input = state.filter.read(cx);
+            if input.marked_range.is_none() && input.content.as_ref() != lookup::option_label(key,current) {
+                file.values_mut(bulk).insert(key, input.content.trim().to_string());
+            }
+        }
+        let target = file.media().sections().iter().enumerate().find_map(|(j,(_,fields))|
+            fields.iter().position(|&k| k == key).map(|i| j*200 + i*2 + usize::from(bulk)));
+        self.focus.focus(w,cx);
+        if let Some(index) = target {
+            cx.on_next_frame(w,move |s,w,cx| {
+                if s.menu == Menu::None && s.work.tab == Tab::Metadata && s.focus.is_focused(w)
+                    && s.work.metadata.editing.is_none() && s.metadata_active().is_some_and(|file| file.path == path) {
+                    s.focus_metadata_select(index,advance,w,cx);
+                }
+            });
+        }
+        cx.notify();
+    }
+
+    pub(super) fn dismiss_metadata_picker(&mut self, accept: bool, w: &mut Window, cx: &mut Context<Self>) {
+        self.finish_metadata_picker(accept,None,w,cx);
+    }
+
+    pub(super) fn metadata_option_key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let state = &self.work.metadata;
+        let Some((key,_)) = state.picking else { return true; };
+        if state.filter.read(cx).marked_range.is_some() { return true; }
+        let mods = event.keystroke.modifiers;
+        let current = state.picks.cursor;
+        let editing = lookup::searchable(key);
+        match event.keystroke.key.as_str() {
+            "up" => self.work.metadata.picks.focus(current.saturating_sub(1)),
+            "down" => self.work.metadata.picks.focus(current + 1),
+            "home" if !editing => self.work.metadata.picks.focus(0),
+            "end" if !editing => self.work.metadata.picks.focus(usize::MAX),
+            "pageup" if !editing => self.work.metadata.picks.focus(current.saturating_sub(10)),
+            "pagedown" if !editing => self.work.metadata.picks.focus(current + 10),
+            "escape" => self.dismiss_metadata_picker(false,w,cx),
+            "tab" => self.finish_metadata_picker(true,Some(mods.shift),w,cx),
+            "space" if editing => return true,
+            "enter" | "space" if !event.is_held => {
+                if let Some(&index) = state.picks.visible.get(current) {
+                    let value = state.picks.choices[index].clone();
+                    self.metadata_pick(&value,w,cx);
+                } else if lookup::custom(key) {
+                    self.dismiss_metadata_picker(true,w,cx);
+                }
+            }
+            _ => return true,
+        }
+        w.prevent_default();
+        cx.stop_propagation();
+        cx.notify();
+        true
+    }
+
+    fn metadata_candidates(&self, key: Key, bulk: bool, max_height: f32, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let state = &self.work.metadata;
+        let count = state.picks.visible.len();
+        if count == 0 {
+            let title = if state.lookup.pending { "불러오는 중…" } else if !state.picks.error.is_empty() {
+                state.picks.error.as_str()
+            } else { "No Data" };
+            return label(title.to_owned(),13.,450.,c.muted).w_full().px(px(8.)).py(px(7.));
+        }
+        let height = interface::row_height(35.);
+        let rows = uniform_list("meta-options", count, cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
+            let options = &s.work.metadata.picks;
+            let selected = s.metadata_active().map(|file| get(file.values(bulk),key)).unwrap_or_default();
+            range.filter_map(|i| {
+                let index = *options.visible.get(i)?;
+                let value = options.choices.get(index)?.clone();
+                let caption = lookup::option_label(key, &value);
+                let text = if caption.is_empty() && lookup::searchable(key) { "-" } else { caption };
+                let node = s.metadata_option(text.to_owned(), selected == value, options.cursor == i)
+                    .h(px(height)).overflow_hidden();
+                Some(click(node, ("meta-option",i), cx, move |s,w,cx| s.metadata_pick(&value,w,cx))
+                    .hover(move |n|n.bg(rgb(c.hover))))
+            }).collect::<Vec<_>>()
+        })).track_scroll(&state.picks.scroll).w_full().h(px((count as f32 * height).min(max_height)));
+        col().w_full().child(rows)
+    }
+
+    pub(crate) fn metadata_select_window(&mut self, _w: &Window, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let menu = self.menu;
+        let nested = menu == Menu::MetaSources && self.discovery_present();
+        let mut layer = div().absolute().inset_0().size_full().when(nested, |n| n.occlude());
+        let max_height = 420f32.min(self.height-32.);
+        let (anchor, width, content, estimated) = if menu == Menu::MetaPick {
+            let state = &self.work.metadata;
+            let Some((key, bulk)) = state.picking else { return layer; };
+            let Some(anchor) = state.picks.anchor.get() else { return layer; };
+            let max = if lookup::searchable(key) { (self.height * 0.36).min(320.) } else { max_height };
+            let count = state.picks.visible.len().max(1);
+            let estimated = (count as f32 * interface::row_height(35.) + 12.).min(max);
+            (anchor, anchor.size.width, self.metadata_candidates(key,bulk,max-12.,cx), estimated)
+        } else if menu == Menu::MetaPictures {
+            let anchor = self.keys.anchor().unwrap_or_else(|| Bounds::new(self.popup_origin, size(px(330.),px(0.))));
+            let (content, count) = self.epub_picture_options(max_height-12.,cx);
+            let estimated = (count as f32 * interface::row_height(35.) + 12.).min(max_height);
+            let width = anchor.size.width.max(px(236.)).min(px(520f32.min(self.width-20.)));
+            (anchor, width, content, estimated)
+        } else {
+            let anchor = self.keys.anchor().unwrap_or_else(|| Bounds::new(self.popup_origin, size(px(145.), px(0.))));
+            let width = anchor.size.width.max(px(interface::size(151.))).min(px(self.width - 20.));
+            let content = self.controls(keyboard::Area::Options, |s| s.metadata_source_options(cx));
+            let options = col().id("metadata-selector").max_h(px(max_height-12.)).w_full().overflow_y_scroll()
+                .track_scroll(&self.keys.scroll).child(content);
+            (anchor, width, col().w_full().child(options), max_height)
+        };
+        let pane = card(c).w(width).p(px(5.)).rounded(c.round(8.).min(px(16.)))
+            .shadow(c.floating_shadow()).bg(rgb(c.card)).occlude().child(content)
+            .on_mouse_down_out(cx.listener(move |s, e: &MouseDownEvent, w, cx| {
+                if s.menu != menu || !nested && anchor.contains(&e.position) { return; }
+                if menu == Menu::MetaPick { s.dismiss_metadata_picker(true,w,cx); }
+                else if menu == Menu::MetaPictures { s.close_epub_images(w,cx); }
+                else { s.close_discovery(w,cx); }
+            }));
+        let above = menu != Menu::MetaSources && anchor.bottom() + px(estimated+8.) > px(self.height)
+            && anchor.top() > px(self.height)-anchor.bottom();
+        let attach = if above {
+            anchored().anchor(Anchor::BottomLeft).attach(anchor, Anchor::TopLeft).offset(point(px(0.),px(-4.)))
+        } else {
+            anchored().attach(anchor,Anchor::BottomLeft).offset(point(px(0.),px(4.)))
+        };
+        layer = layer.child(attach.snap_to_window_with_margin(px(8.)).child(pane));
+        layer
+    }
+}

@@ -1,12 +1,13 @@
 use super::*;
-use crate::{audio::cues::{Clip,Cues},writer::soundtrack::Attachment};
+use crate::{audio::cues::preview::{Action,AudioSample,Sample},writer::soundtrack::Attachment};
 use serde_json::Value;
 
 mod panel;
+mod choices;
+mod preview;
 
 enum Mode {
     Video(bool),
-    Audio(bool),
     Attach(Attachment),
 }
 
@@ -14,15 +15,17 @@ pub(super) struct Form {
     mode:Mode,
     title:Entity<TextInput>,
     url:Entity<TextInput>,
-    volume:Entity<TextInput>,
+    volume:u8,
     asset:String,
     source:Option<usize>,
     background:bool,
     repeat:bool,
     controls:bool,
     owner:(String,u64),
-    track:Cues,
-    playing:bool,
+    track: Option<AudioSample>,
+    sample: Sample,
+    pub(super) sliders: [FocusHandle; 2],
+    options: choices::Options,
     serial:u64,
     warning:String,
 }
@@ -34,25 +37,26 @@ impl Form {
             cx.observe(&field,|_,_,cx|cx.notify()).detach();
             field
         };
-        Self{mode:Mode::Audio(false),title:input("제목"),url:input("YouTube 또는 Vimeo 주소"),volume:input("0~100"),
+        Self{mode:Mode::Video(false),title:input(""),url:input("https://www.youtube.com/watch?v=…"),volume:100,
             asset:String::new(),source:None,background:false,repeat:false,controls:true,owner:Default::default(),
-            track:Cues::default(),playing:false,serial:0,warning:String::new()}
+            track:None,sample:Sample::default(),sliders:std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),serial:0,warning:String::new(),options:choices::Options::new(cx)}
     }
 
     pub fn stop(&mut self) {
         self.serial+=1;
-        self.playing=false;
-        self.track.stop();
+        self.track = None;
+        self.sample = Sample::default();
     }
 
     pub fn clear(&mut self) {
         self.stop();
-        self.mode=Mode::Audio(false);
+        self.mode=Mode::Video(false);
+        self.options.clear();
         self.owner=Default::default();
     }
 
     pub fn composing(&self,cx:&App)->bool {
-        [&self.title,&self.url,&self.volume].iter().any(|f|f.read(cx).marked_range.is_some())
+        [&self.title,&self.url].iter().any(|f|f.read(cx).marked_range.is_some())
     }
 
     fn load(&mut self,attrs:&Value,source:Option<usize>,w:&mut Window,cx:&mut Context<Desk>) {
@@ -63,15 +67,25 @@ impl Form {
         self.background=attrs["kind"]=="background";
         self.repeat=attrs["loop"]==true;
         self.controls=attrs["controls"].as_bool().unwrap_or(!matches!(self.mode,Mode::Attach(_)));
-        let volume=(attrs["volume"].as_f64().unwrap_or(1.)*100.).round().to_string();
-        self.volume.update(cx,|f,cx|f.set(&volume,w,cx));
+        self.volume=(attrs["volume"].as_f64().unwrap_or(1.)*100.).round().clamp(0., 100.) as u8;
         self.title.update(cx,|f,cx|f.set(attrs["title"].as_str().unwrap_or_default(),w,cx));
         self.url.update(cx,|f,cx|f.set(attrs["url"].as_str().unwrap_or_default(),w,cx));
     }
 
-    fn volume(&self,cx:&App)->Result<f64> {
-        let n=self.volume.read(cx).content.trim().parse::<u8>().ok().filter(|&n|n<=100).context("음량은 0~100 사이로 입력하세요.")?;
-        Ok(n as f64/100.)
+    pub(super) fn heading(&self) -> &'static str {
+        match &self.mode {
+            Mode::Video(true) => "미디어 수정",
+            Mode::Video(false) => "미디어 삽입",
+            Mode::Attach(a) if a.current.is_some() => "연결 오디오 설정",
+            Mode::Attach(_) => "텍스트에 오디오 연결",
+        }
+    }
+
+    fn enabled(&self, cx: &App) -> bool {
+        match &self.mode {
+            Mode::Video(_) => crate::writer::video(self.url.read(cx).content.trim()).is_some(),
+            Mode::Attach(a) => a.warning.is_none() && !self.asset.is_empty(),
+        }
     }
 
     fn edit(&self,s:&mut Session,r:Range<usize>,remove:bool,cx:&App)->Result<()> {
@@ -85,24 +99,11 @@ impl Form {
                 ensure!(s.project().asset(&self.asset).is_some_and(|a|a.kind=="audio"),"오디오를 선택하세요.");
                 ensure!(title.encode_utf16().count()<=2000,"제목은 2,000자까지 입력하세요.");
                 Some(json!({"assetId":self.asset,"title":title,"kind":if self.background {"background"} else {"effect"},
-                    "loop":self.repeat,"controls":self.controls,"volume":self.volume(cx)?}))
+                    "loop":self.repeat,"controls":self.controls,"volume":f64::from(self.volume) / 100.}))
             };
             match &self.mode {
                 Mode::Video(_)=>unreachable!(),
                 Mode::Attach(a)=>a.apply(&s.flow,&mut root,settings,self.source)?,
-                Mode::Audio(edit)=>{
-                    let mut v=settings.context("오디오 설정을 확인하세요.")?;
-                    if *edit {
-                        let row=s.flow.row(r.start);
-                        let n=Node::edit(&mut root,&row.path)?;
-                        ensure!(n.kind=="audio","오디오 위치를 확인하세요.");
-                        for (k,value) in v.as_object().context("오디오 설정을 확인하세요.")? {n.attrs[k]=value.clone();}
-                        row.start..row.end
-                    } else {
-                        v["id"]=json!(crate::writer::uid("n"));
-                        s.flow.insert_blocks(&mut root,r.start,vec![Node::leaf("audio",v)])?
-                    }
-                }
             }
         };
         s.edited(root,next)
@@ -110,36 +111,46 @@ impl Form {
 }
 
 impl Desk {
-    pub(super) fn author_media(&mut self,video:bool,attach:bool,w:&mut Window,cx:&mut Context<Self>) {
-        let t=self.studio_mut();
-        let Some(s)=&t.session else {return;};
-        if s.composing {return;}
-        let r=t.body.read(cx).range();
-        let row=s.flow.row(r.start);
-        let m=&mut t.media;
-        let default=||{
-            let asset=s.project().assets.iter().find(|a|a.kind=="audio");
-            json!({"assetId":asset.map(|a|&a.id),"title":asset.map(|a|&a.name)})
+    pub(super) fn author_video(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let t = self.studio_mut();
+        let Some(s) = &t.session else { return; };
+        if s.composing { return; }
+        let row = s.flow.row(t.body.read(cx).range().start);
+        let editing = row.node.kind == "media";
+        t.media.owner = (s.current().id.clone(), s.project().revision);
+        t.media.mode = Mode::Video(editing);
+        t.media.load(if editing { &row.node.attrs } else { &Value::Null }, None, w, cx);
+        self.writer_prompt(Dialog::Media, w, cx);
+        self.studio().media.url.focus_handle(cx).focus(w, cx);
+    }
+
+    pub(super) fn insert_writer_audio(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.attach_writer_audio(true, w, cx);
+    }
+
+    pub(super) fn attach_writer_audio(&mut self, insert: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let t = self.studio_mut();
+        let Some(s) = &t.session else { return; };
+        if s.composing { return; }
+        let range = t.body.read(cx).range();
+        let link = match s.flow.audio_snapshot(&s.current().content, range) {
+            Ok(v) => v,
+            Err(e) => { self.message(e.to_string(), cx); return; }
         };
-        let (mode,value)=if video {
-            let editing=row.node.kind=="media";
-            (Mode::Video(editing),if editing {row.node.attrs.clone()} else {Value::Null})
-        } else if attach {
-            let link=match s.flow.audio_attachment(&s.current().content,r) {
-                Ok(v)=>v,
-                Err(e)=>{self.message(e.to_string(),cx);return;}
-            };
-            let attrs=link.current.clone().unwrap_or_else(default);
-            (Mode::Attach(link),attrs)
-        } else {
-            let editing=row.node.kind=="audio";
-            (Mode::Audio(editing),if editing {row.node.attrs.clone()} else {default()})
-        };
-        m.owner=(s.current().id.clone(),s.project().revision);
-        m.mode=mode;
-        m.load(&value,None,w,cx);
-        self.writer_prompt(Dialog::Media{video,attach},w,cx);
-        if video {self.studio().media.url.focus_handle(cx).focus(w,cx);}
+        if insert && link.current.is_none() && link.excerpt.is_empty() {
+            self.pick_writer_asset(assets::AssetUse::Audio, w, cx);
+            return;
+        }
+        let value = link.current.clone().unwrap_or_else(|| {
+            let first = s.project().assets.iter().find(|a| a.kind == "audio");
+            json!({"assetId":first.map(|a| &a.id), "title":first.map(|a| &a.name)})
+        });
+        t.media.owner = (s.current().id.clone(), s.project().revision);
+        t.media.mode = Mode::Attach(link);
+        t.media.options.collect(s);
+        t.media.load(&value, None, w, cx);
+        self.writer_prompt(Dialog::Media, w, cx);
+        self.studio().media.focus_select(w, cx);
     }
 
     pub(super) fn save_media(&mut self,remove:bool,w:&mut Window,cx:&mut Context<Self>) {
@@ -147,7 +158,7 @@ impl Desk {
         let Some(s)=&mut t.session else {return;};
         let range=t.body.read(cx).range();
         let form=&mut t.media;
-        if form.composing(cx) {return;}
+        if form.composing(cx) || (!remove && !form.enabled(cx)) {return;}
         s.select=range.clone();
         match form.edit(s,range,remove,cx) {
             Ok(())=>{
@@ -164,14 +175,19 @@ impl Desk {
         let Some(s)=&t.session else {return;};
         if let Some(row)=source.and_then(|i|s.flow.rows.get(i)) {t.media.load(&row.node.attrs,source,w,cx);}
         else if let Some(a)=s.project().asset(id) {
-            t.media.load(&json!({"assetId":id,"title":a.name}),None,w,cx);
+            let m = &mut t.media;
+            m.stop();
+            m.warning.clear();
+            m.source = None;
+            m.asset.clone_from(&a.id);
+            m.title.update(cx, |f, cx| f.set(&a.name, w, cx));
         }
         cx.notify();
     }
 
     fn import_track(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.automated {return;}
-        let Dialog::Media{video:false,attach}=self.studio().dialog else {return;};
+        if self.studio().dialog != Dialog::Media || !matches!(self.studio().media.mode, Mode::Attach(_)) { return; }
         let t=self.studio_mut();
         let Some(s)=&t.session else {return;};
         let mut book=s.work.book.clone();
@@ -189,7 +205,7 @@ impl Desk {
                     ensure!(p.finish(),"중단");
                     Ok::<_,anyhow::Error>((book,id))
                 })()),move|d,result,w,cx|{
-                    d.writer_prompt(Dialog::Media{video:false,attach},w,cx);
+                    d.writer_prompt(Dialog::Media,w,cx);
                     let t=d.studio_mut();
                     let Some(s)=t.session.as_mut() else {return;};
                     if s.current().id!=owner.0 || s.project().revision!=owner.1 {t.media.warning="원고가 바뀌었습니다.".into();return;}
@@ -201,6 +217,7 @@ impl Desk {
                                 t.media.owner.1=s.project().revision;
                                 t.changed();
                             }
+                            if let Some(s) = t.session.as_ref() { t.media.options.collect(s); }
                             d.pick_track(None,&id,w,cx);
                         }
                         Err(e)=>t.media.warning=e.to_string(),
@@ -210,40 +227,11 @@ impl Desk {
         }).detach();
     }
 
-    fn preview_track(&mut self,cx:&mut Context<Self>) {
-        let silent=self.automated;
-        let t=self.studio_mut();
-        let Some(s)=&t.session else {return;};
-        let m=&mut t.media;
-        if m.playing {m.stop();return;}
-        let Some(bytes)=s.work.book.resources.get(&m.asset).cloned() else {m.warning="오디오를 선택하세요.".into();return;};
-        let volume=match m.volume(cx) {Ok(v)=>v as f32,Err(e)=>{m.warning=e.to_string();return;}};
-        m.serial+=1;
-        let serial=m.serial;
-        let item=Clip{key:format!("{}-{serial}",m.asset),bytes,repeat:m.repeat,volume};
-        if let Err(e)=m.track.present(vec![item],silent) {m.warning=e.to_string();return;}
-        m.playing=true;
-        m.warning.clear();
-        cx.spawn(async move|view,cx|loop {
-            cx.background_executor().timer(Duration::from_millis(90)).await;
-            let keep=view.update(cx,|d,cx|{
-                let visible=d.menu==Menu::Writer && matches!(d.studio().dialog,Dialog::Media{..});
-                let m=&mut d.studio_mut().media;
-                if serial!=m.serial {return false;}
-                if !visible {m.stop();return false;}
-                let (playing,error)=m.track.status();
-                if !playing {m.playing=false;m.warning=error.unwrap_or_default();cx.notify();}
-                playing
-            }).unwrap_or(false);
-            if !keep {break;}
-        }).detach();
-        cx.notify();
-    }
 }
 
-#[cfg(feature="visual-checks")]
+#[cfg(feature = "visual-checks")]
 impl Desk {
-    pub(super) fn media_report(&self)->Value {
+    pub(super) fn media_report(&self,cx:&App)->Value {
         let t=self.studio();
         let Some(s)=&t.session else {return Value::Null;};
         let mut audio=0;
@@ -258,43 +246,53 @@ impl Desk {
             }
         });
         json!({"audio":audio,"video":videos,"groups":ids.len(),"parts":pieces,"warning":!t.media.warning.is_empty(),
-            "editing":matches!(t.dialog,Dialog::Media{video:true,..}) && matches!(t.media.mode,Mode::Video(true))})
+            "form": (self.menu == Menu::Writer && t.dialog == Dialog::Media).then(|| json!([t.media.heading(), t.media.enabled(cx), t.media.options.cursor, t.media.source, t.media.volume, t.media.repeat, t.media.controls, t.media.background, t.media.title.read(cx).content.as_ref()])),
+            "editing":matches!(t.dialog,Dialog::Media) && matches!(t.media.mode,Mode::Video(true))})
     }
 
     pub(super) fn exercise_media(&mut self,op:&str,folder:PathBuf,w:&mut Window,cx:&mut Context<Self>) {
         let select=|d:&Desk,r:Range<usize>,w:&mut Window,cx:&mut Context<Self>|d.studio().body.update(cx,|m,cx|m.show(r,false,w,cx));
         match op {
+            "clip-empty" => self.attach_writer_audio(false, w, cx),
+            "clip-selection" => self.insert_writer_audio(w, cx),
+            "clip-media" => self.author_video(w, cx),
+            "clip-error" | "clip-valid" => {
+                let value = if op == "clip-error" { "abc" } else { "https://vimeo.com/123456" };
+                self.studio().media.url.update(cx, |f, cx| f.set(value, w, cx));
+            }
             "clip-file"=>self.register_writer_assets(vec![folder.join("Voice.mp3")],None,w,cx),
             "clip-block"=>{
                 let end=self.studio().body.read(cx).text().len_bytes();
                 select(self,end..end,w,cx);
-                self.author_media(false,false,w,cx);
+                let id = self.studio().session.as_ref().unwrap().project().assets.iter()
+                    .find(|a| a.kind == "audio").unwrap().id.clone();
+                self.writer_edit(w, cx, move |s, _| s.insert_assets(end, &[id]));
             }
             "clip-attach"=>{
                 let s=self.studio().session.as_ref().unwrap();
                 let source=s.flow.rows.iter().position(|r|r.node.kind=="audio");
                 select(self,0..s.flow.rows[1].end,w,cx);
-                self.author_media(false,true,w,cx);
+                self.insert_writer_audio(w,cx);
                 self.pick_track(source,"",w,cx);
             }
             "clip-tune"=>{
                 let f=&mut self.studio_mut().media;
-                f.volume.update(cx,|v,cx|v.set("45",w,cx));
+                f.volume=45;
                 f.title.update(cx,|v,cx|v.set("바닷소리",w,cx));
                 f.controls=false;
                 f.repeat=true;
                 f.background=true;
             }
-            "clip-check"=>self.preview_track(cx),
+            "clip-check"=>self.track_action(Action::Toggle,cx),
             "clip-edit"=>{
                 select(self,3..3,w,cx);
-                self.author_media(false,true,w,cx);
+                self.insert_writer_audio(w,cx);
             }
             "clip-remove"=>self.save_media(true,w,cx),
             "clip-web"=>{
                 let end=self.studio().body.read(cx).text().len_bytes();
                 select(self,end..end,w,cx);
-                self.author_media(true,false,w,cx);
+                self.author_video(w,cx);
                 let form=&self.studio().media;
                 form.url.update(cx,|v,cx|v.set("https://youtu.be/dQw4w9WgXcQ?t=2m3s",w,cx));
                 form.title.update(cx,|v,cx|v.set("미디어 보기",w,cx));

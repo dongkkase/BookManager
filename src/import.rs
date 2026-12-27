@@ -109,6 +109,9 @@ pub(crate) fn settings(config: &Path, source: &Path) -> Result<Value> {
     if let Some(path)=raw["last_library_move_target"].as_str().filter(|p|Path::new(p).is_absolute() && p.len()<=32768) {
         out["last_library_move_target"]=json!(path);
     }
+    if let Some(path) = raw["last_selected_library"].as_str().filter(|p| Path::new(p).is_absolute() && p.len() <= 32768) {
+        out["last_selected_library"] = json!(path);
+    }
     let mut places = Vec::new();
     for key in ["folder_last_path", "last_folder_path", "last_selected_folder_path", "last_selected_library"] {
         if let Some(path) = raw[key].as_str().filter(|p| Path::new(p).is_absolute() && p.len() <= 32768)

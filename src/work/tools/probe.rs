@@ -1,10 +1,10 @@
 use super::*;
 
 impl Desk {
-    pub(in crate::work) fn tool_probe(&self,cx:&App)->serde_json::Value {
+    pub(in crate::work) fn tool_probe(&self,w:&Window,cx:&App)->serde_json::Value {
         let q=&self.work.queues[SLOT];
         serde_json::json!({"tool":format!("{:?}",self.work.tools.current),"count":q.files.len(),"checked":q.checked,
-            "writer":self.writer_report(cx),"cleaner":self.cleaner_report(cx),"compact":self.epub_report(),"optimizer":self.optimizer_report(),"tags":self.cbz_report(),"art":self.cover_status(),"editor":self.image_report()})
+            "writer":self.writer_report(cx),"cleaner":self.cleaner_report(w,cx),"compact":self.epub_report(),"optimizer":self.optimizer_report(),"tags":self.cbz_report(cx),"art":self.cover_status(cx),"editor":self.image_report(cx)})
     }
 
     pub(crate) fn exercise_card_return(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -28,7 +28,23 @@ impl Desk {
             "organize-tool-drop"=>self.active_tool_files(["Saved_2.cbz","Fourth.epub","sample.png"].map(|v|folder.join(v)).to_vec(),true,w,cx),
             "organize-tool-image"=>self.active_tool_files(vec![folder.join("sample.png")],true,w,cx),
             "organize-tool-replace"=>self.receive_choice(true,w,cx),
-            "organize-tool-leave"=>self.confirm_leave(w,cx),
+            "organize-tool-back" => self.tool_back(w, cx),
+            "organize-tool-stage-bulk" => {
+                let mut paths = vec![folder.join("02 바다를 걷는 시간.epub")];
+                paths.extend((2..=7).map(|i| folder.join(format!("바다를 걷는 시간 {i}권.epub"))));
+                self.open_tool(Tool::Epub, paths, w, cx);
+            }
+            "organize-tool-stage-epub" => self.open_tool(Tool::Epub, vec![folder.join("02 바다를 걷는 시간.epub")], w, cx),
+            "organize-tool-stage-artbooks" | "organize-tool-stage-cover" | "organize-tool-stage-add" | "organize-tool-stage-remove" => {
+                let mut paths = vec![folder.join("03 한 걸음 01권.cbz"), folder.join("03 한 걸음 02권.cbz")];
+                let tool = if op.ends_with("cover") {
+                    paths.insert(0, folder.join("01 Coast.pdf"));
+                    paths.insert(0, folder.join("02 바다를 걷는 시간.epub"));
+                    Tool::Cover
+                } else if op.ends_with("artbooks") { Tool::Cover }
+                else if op.ends_with("add") { Tool::AddTags } else { Tool::RemoveTags };
+                self.open_tool(tool, paths, w, cx);
+            }
             key if key.starts_with("organize-tool-edit-")=>self.exercise_image(op,w,cx),
             _=>self.exercise_art(op,w,cx),
         }

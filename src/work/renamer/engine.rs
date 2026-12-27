@@ -36,6 +36,12 @@ impl ResultSet {
     }
 }
 
+pub(super) fn output_path(original: &str, label: &str, flatten: bool) -> String {
+    if flatten { return label.to_owned(); }
+    let prefix = &original[..original.len()-base(original).len()];
+    format!("{}{label}", prefix.replace('\\', "/"))
+}
+
 pub fn names(file:&Source,opts:&Options)->Result<Vec<Slot>> {
     let mut seen=HashSet::new();
     let mut slots=Vec::new();
@@ -51,12 +57,7 @@ pub fn names(file:&Source,opts:&Options)->Result<Vec<Slot>> {
         ensure!(suffix==actual || opts.webp && suffix=="webp"
             || matches!(suffix.as_str(),"jpeg"|"jpg") && matches!(actual.as_str(),"jpeg"|"jpg"),
             "이미지 형식을 바꾸려면 WebP 변환을 사용하세요.");
-        let mut name=String::new();
-        if !opts.flatten {
-            let prefix=&original.name[..original.name.len()-base(&original.name).len()];
-            name.push_str(&prefix.replace('\\',"/"));
-        }
-        name.push_str(&label);
+        let name = output_path(&original.name, &label, opts.flatten);
         ensure!(seen.insert(container::check_name(&name)?),"같은 이름으로 저장할 페이지가 있습니다.");
         slots.push(Slot{index:original.index,name});
     }

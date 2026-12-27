@@ -96,12 +96,17 @@ impl Transfer {
 }
 
 impl Desk {
+    pub(super) fn dragging_over_tab(&self, tab: Tab) -> bool {
+        self.work.transfer.hovering == Some(tab)
+    }
+
     pub(super) fn tab_target(&self,item:Div,tab:Tab,i:usize,cx:&Context<Self>)->Stateful<Div> {
         let c=self.c;
         let cell=self.work.transfer.tabs[i].clone();
         let badge=canvas(move |b,_,_|cell.set(Some(b)),|_,_,_,_|{}).absolute().size_full();
-        button(item.child(badge).when(self.work.transfer.hovering==Some(tab),|e|e.bg(rgb(c.tint))),
-            ("tabs",i),c,cx,move |s,w,cx|s.select_tab(tab,w,cx))
+        let item=item.child(badge).when(self.dragging_over_tab(tab),|e|e.child(
+            div().absolute().inset_0().rounded(c.round(8.)).border_1().border_color(rgb(c.accent))));
+        click(item,("tabs",i),cx,move |s,w,cx|s.select_tab(tab,w,cx))
     }
 
     pub(crate) fn selected_work_paths(&self,one:Option<usize>)->Vec<PathBuf> {
@@ -126,34 +131,33 @@ impl Desk {
         self.receive_work(TARGETS[slot],paths,false,w,cx);
     }
 
-    pub(in crate::work) fn work_target_paths(&self,target:Entry)->Vec<PathBuf> {
-        if !self.lib.local {return Vec::new();}
-        if self.browser.route!=Route::Dashboard && self.browser.selection.indices.iter().any(|&i|{
-            self.browser.entries.get(i).is_some_and(|&v|v==target || matches!(target,Entry::Book(id) if v.book(&self.lib)==Some(id)))
-        }) {return self.selected_work_paths(None);}
+    pub(crate) fn work_target_paths(&self, target: Entry, single: bool) -> Vec<PathBuf> {
+        if !self.lib.local { return vec![]; }
+        if !single && self.browser.route != Route::Dashboard && self.browser.selection.indices.iter().any(|&i| {
+            self.browser.entries.get(i).is_some_and(|&v| v == target || matches!(target, Entry::Book(id) if v.book(&self.lib) == Some(id)))
+        }) { return self.selected_work_paths(None); }
         match target {
-            Entry::Folder(id)=>self.lib.folders.get(id).map(|f|f.path.clone()).into_iter().collect(),
-            Entry::Book(id)=>self.lib.path(id).into_iter().collect(),
-            _=>Vec::new(),
+            Entry::Folder(id) => self.lib.folders.get(id).map(|f| f.path.clone()).into_iter().collect(),
+            Entry::Book(id) => self.lib.path(id).into_iter().collect(),
+            _ => vec![],
         }
     }
 
-    pub fn work_destinations(&self,mut body:Div,target:Entry,cx:&Context<Self>)->Div {
-        if !matches!(target,Entry::Folder(_)) && self.browser.route.reading_list() {
-            return self.folder_tools(body,target,cx);
+    pub(crate) fn work_destinations(&self, mut body: Div, target: Entry, single: bool, cx: &Context<Self>) -> Div {
+        for (i, tab) in TARGETS.into_iter().enumerate() {
+            let name = match tab {
+                Tab::Organizer => "압축 파일 구조 정리(평탄화)",
+                Tab::Metadata => "메타데이터 관리",
+                _ => tab.name(),
+            };
+            let option = crate::popup::context_item("", name, ["F1", "F2", "F3"][i], false, self.c);
+            body = body.child(button(option, ("task-send", i), self.c, cx, move |s, w, cx| {
+                let paths = s.work_target_paths(target, single);
+                s.menu = Menu::None;
+                s.receive_work(tab, paths, false, w, cx);
+            }));
         }
-        let c=self.c;
-        for (i,tab) in TARGETS.into_iter().enumerate() {
-            body=body.child(button(row().h(px(34.)).rounded(px(7.)).px(px(9.)).gap(px(8.)).w_full()
-                .child(icon(tab.icon(),15.,c.muted)).child(label(tab.name(),12.5,580.,c.ink))
-                .child(grow()).child(label(format!("F{}",i+1),11.,560.,c.muted)),("task-send",i),c,cx,
-                move |s,w,cx|{
-                    let paths=s.work_target_paths(target);
-                    s.menu=Menu::None;
-                    s.receive_work(tab,paths,false,w,cx);
-                }));
-        }
-        self.folder_tools(body.child(hairline(c.line).my(px(4.))),target,cx)
+        body
     }
 
     pub fn begin_lift(&mut self,i:usize,e:&MouseDownEvent,w:&mut Window,cx:&mut Context<Self>) {
@@ -257,6 +261,9 @@ impl Desk {
             Some(Tab::Folder)=>{
                 self.return_folder(w,cx);
                 self.dropped_books(paths.to_vec(),w,cx);
+            }
+            Some(Tab::Metadata) if y >= 56. => {
+                self.metadata_drop(paths.to_vec(), replace(Tab::Metadata, y, 109., self.work_height()), w, cx);
             }
             Some(tab) if tab.slot().is_some()=>{
                 self.receive_work(tab,paths.to_vec(),replace(tab,y,109.,self.work_height()),w,cx);

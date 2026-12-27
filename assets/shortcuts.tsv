@@ -9,9 +9,6 @@ Alt+← →	⌘+[ ] / ⌥+← →	뒤로 · 앞으로	Back / forward	戻る・�
 Enter / Space	Enter / Space	트리의 폴더 선택	Choose folder in tree	ツリーのフォルダを選択
 1 / 2 / 3	1 / 2 / 3	목록 · 타일 · 표지	List · tiles · covers	リスト・タイル・表紙
 Esc	Esc	열린 창 닫기	Close the current dialog	開いている画面を閉じる
-Ctrl+O	⌘+O	폴더 열기	Open folder	フォルダを開く
-Ctrl+Shift+O	⌘+Shift+O	책 파일 열기	Open book file	本のファイルを開く
-Ctrl+,	⌘+,	환경 설정 열기	Open preferences	環境設定を開く
 @selection	SquareCheck	목록 선택	Selection	リストの選択
 ↑ ↓ / ← →	↑ ↓ / ← →	줄 이동 · 격자에서 열 이동	Move by row or grid column	行・グリッド内の列移動
 Shift+↑ ↓ ← →	Shift+↑ ↓ ← →	선택 범위 늘리기 · 줄이기	Extend / shrink selection	選択範囲を拡大・縮小
@@ -20,7 +17,7 @@ Shift+Click	Shift+Click	기준점부터 연속 선택	Select a range	範囲選�
 Ctrl+Drag	⌘+Drag	빈 곳에서 추가 영역 선택	Add a rectangle from empty space	空白から範囲を追加選択
 Ctrl+A	⌘+A	전체 선택	Select all	すべて選択
 Ctrl+I	⌘+I	선택 반전	Invert selection	選択を反転
-Enter / Space	Enter / Space	Enter로 폴더 이동·파일 위치 표시, Space로 도서 열기	Enter to open a folder or show a file, Space to read	Enter でフォルダーを開く・ファイルの場所を表示、Space で本を開く
+Enter	Enter	폴더 진입 · 파일 위치 확인	Enter folder / reveal file	フォルダを開く・ファイルの場所を表示
 Shift+R	Shift+R	이름 변경	Rename	名前変更
 Ctrl+Z	⌘+Z	마지막 이름 변경 취소	Undo last rename	直前の名前変更を取り消す
 Delete / Backspace	Delete / Backspace	파일 삭제 · 모아보기에서 제외	Delete file / remove from shelf	ファイル削除・一覧から除外
@@ -75,18 +72,8 @@ Ctrl+F	⌘+F	본문 검색	Find in book	本文検索
 B	B	현재 위치에 책갈피	Bookmark position	しおりを追加
 + / = / − / 0	+ / = / − / 0	확대 · 축소 · 실제 크기	Zoom in / out / actual size	拡大・縮小・実寸
 7 / 8 / 9	7 / 8 / 9	너비 · 높이 · 화면 맞춤	Fit width / height / screen	幅・高さ・画面に合わせる
-Space	Space	낭독 패널에서 재생 · 일시정지	Play / pause in the narration panel	読み上げパネルで再生・一時停止
+Space	Space	낭독 재생 · 일시정지	Play / pause narration	読み上げの再生・一時停止
 Esc	Esc	열린 도구부터 닫고 뷰어 닫기	Dismiss tools before closing the viewer	ツールを閉じてからビューアを閉じる
-Space	Space	낭독 패널이 닫힌 경우 다음 페이지 · 아래로 스크롤	Next page or scroll down when narration is closed	読み上げパネルを閉じているときは次ページ・下へスクロール
-Shift+B	Shift+B	책갈피 목록 열기	Show bookmarks	しおり一覧を表示
-H	H	선택한 문장 강조 · 선택이 없으면 강조 목록 열기	Highlight selection or show all highlights	選択範囲をハイライト・未選択時は一覧を表示
-Ctrl+C	⌘+C	선택한 글 복사	Copy selection	選択した文字列をコピー
-1 / 2 / 3	1 / 2 / 3	한 쪽 · 두 쪽 · 스크롤	One page / two pages / scroll	単ページ・見開き・スクロール
-P	P	책장 넘김 효과 전환	Toggle page turn effect	ページめくり効果の切り替え
-S / ,	S / ,	뷰어 설정	Viewer settings	ビューア設定
-F1 / ?	F1 / ?	뷰어 도움말	Viewer help	ビューアヘルプ
-G	G	페이지 번호 입력으로 이동	Focus page number	ページ番号入力に移動
-Alt+← / Backspace	⌥+← / Backspace	링크를 따라가기 전 위치로 이동	Return to the position before following a link	リンクの移動元に戻る
 @covers	Image	추천과 표지	Picks and covers	おすすめと表紙
 ← →	← →	오늘의 추천 이동	Browse daily picks	今日のおすすめを移動
 ← ↑ / → ↓	← ↑ / → ↓	확대 표지 이전 · 다음	Previous / next enlarged cover	前後の拡大表紙
@@ -96,12 +83,6 @@ Ctrl+' / Ctrl+Shift+'	⌘+' / ⌘+Shift+'	텍본에서 작은따옴표 · 큰따
 ← → / Home / End	← → / Home / End	선택 도구 · 저자 정보 탭 이동	Move in selection tools / author tabs	選択ツール・著者タブの移動
 ↑ ↓ ← → / Home / End	↑ ↓ ← → / Home / End	설정 · 검색 API 하위 메뉴 이동	Settings / API submenu navigation	設定・検索API内の移動
 Alt+↑ ↓	⌥+↑ ↓	등록 폴더 · 그룹 순서 변경	Reorder library folders / groups	登録フォルダ・グループの並べ替え
-@releases	History	업데이트	Updates	アップデート
-F5 / Ctrl+R	F5 / ⌘+R	릴리스 목록 새로고침	Refresh releases	リリース一覧を更新
-← →	← →	위 · 아래 버전으로 이동	Move to previous or next release	前後のリリースに移動
-↑ ↓ / PageUp / PageDown	↑ ↓ / PageUp / PageDown	릴리스 본문 스크롤	Scroll through release notes	リリースノートをスクロール
-Home / End	Home / End	처음 · 마지막 버전	First / last release	最初・最後のリリース
-Tab / Esc	Tab / Esc	업데이트 확인에서 응답 전환 · 취소	Switch choice or cancel the update prompt	更新確認で選択を切り替え・キャンセル
 @global	NotebookPen	EPUB 원고	EPUB project	EPUB原稿
 Ctrl+S	⌘+S	저장	Save	保存
 Ctrl+Shift+S	⌘+Shift+S	다른 이름으로 저장	Save as	名前を付けて保存

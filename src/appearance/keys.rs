@@ -69,6 +69,7 @@ impl Desk {
     pub(crate) fn open_appearance(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let p = &mut self.appearance;
         p.focus = Control::Accent;
+        p.keyboard = w.last_input_was_keyboard();
         p.error = false;
         p.hover = None;
         p.scroll = ScrollHandle::new();
@@ -89,6 +90,7 @@ impl Desk {
     pub(super) fn choose_appearance(&mut self, control: Control, index: usize, w: &mut Window, cx: &mut Context<Self>) {
         let p = &mut self.appearance;
         p.focus = control;
+        p.keyboard = w.last_input_was_keyboard();
         let mut theme = p.current;
         match control {
             Control::Reset => {
@@ -122,6 +124,7 @@ impl Desk {
         let mut theme = self.appearance.current;
         slider.set(&mut theme, raw.into());
         self.appearance.focus = Control::Slide(slider);
+        self.appearance.keyboard = false;
         self.change_appearance(theme, true, w, cx);
         cx.notify();
     }
@@ -132,6 +135,7 @@ impl Desk {
         let mods = event.keystroke.modifiers;
         if event.prefer_character_input || mods.platform || mods.control || mods.alt { return; }
         let p = &mut self.appearance;
+        p.keyboard = true;
         let focus = p.focus;
         match key {
             "escape" if !event.is_held => self.close_appearance(w, cx),

@@ -98,6 +98,8 @@ impl Desk {
     }
 
     pub(in crate::work::tools::writer) fn use_writer_asset(&mut self,id:&str,w:&mut Window,cx:&mut Context<Self>) {
+        self.writer_mode(header::View::Edit, w, cx);
+        if self.studio().mode() != header::View::Edit { return; }
         let Some(asset)=self.studio().session.as_ref().and_then(|s|s.project().asset(id)) else {return;};
         if asset.kind=="font" {
             self.set_book("font",&format!("font-{id}"),w,cx);
@@ -105,7 +107,7 @@ impl Desk {
         } else {
             self.writer_edit(w,cx,|s,range|s.insert_assets(range.start,&[id.to_owned()]));
         }
-        if self.width<980. {self.studio_mut().left=None;}
+        if self.studio().compact {self.studio_mut().left=None;}
         self.studio().body.focus_handle(cx).focus(w,cx);
         cx.notify();
     }

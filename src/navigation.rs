@@ -25,6 +25,7 @@ struct Conditions {
     recursive: bool,
     files_only: bool,
     filter: Filter,
+    missing_metadata: bool,
     formats: BTreeSet<String>,
     tags: find::tags::Filter,
     initial: Option<char>,
@@ -35,7 +36,7 @@ impl Conditions {
     fn get(b: &Browser) -> Self {
         Self { text: b.query.clone(), recent: b.route.independent_sort().then_some((b.period,b.sort,b.descending)),
             global: b.global_search, target: b.target, recursive: b.recursive, files_only: b.files_only, filter: b.filter,
-            formats: b.formats.clone(), tags: b.tags.clone(), initial: b.initial_filter, folded: b.folded.clone() }
+            missing_metadata: b.missing_metadata, formats: b.formats.clone(), tags: b.tags.clone(), initial: b.initial_filter, folded: b.folded.clone() }
     }
 
     fn apply(&self, b: &mut Browser) {
@@ -50,6 +51,7 @@ impl Conditions {
         b.recursive = self.recursive;
         b.files_only = self.files_only;
         b.filter = self.filter;
+        b.missing_metadata = self.missing_metadata;
         b.formats.clone_from(&self.formats);
         b.tags.clone_from(&self.tags);
         b.initial_filter = self.initial;

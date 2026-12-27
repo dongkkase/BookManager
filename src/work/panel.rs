@@ -5,162 +5,222 @@ pub(super) fn check(count:usize,total:usize,c:Colors)->Div {
     center().size(px(22.)).flex_none().child(icon(key,17.,if count>0 {c.accent} else {c.muted}))
 }
 
-fn field(label_text:&str,value:String,c:Colors)->Div {
-    row().w_full().gap(px(10.)).py(px(8.)).border_b_1().border_color(rgb(c.line)).items_start()
-        .child(label(interface::tr(label_text).to_owned(),12.,520.,c.muted).w(px(76.)).flex_none())
-        .child(div().min_w_0().flex_1().text_size(px(13.)).text_color(rgb(c.ink)).line_height(px(19.)).child(value))
+pub(super) fn archive_check(count: usize, total: usize, c: Colors) -> Div {
+    let mut node = center().size(px(15.)).flex_none().rounded(px(2.)).border_1().bg(rgb(c.card)).border_color(rgb(c.muted));
+    if count > 0 {
+        node = node.bg(rgb(c.accent)).border_color(rgb(c.accent))
+            .child(icon(if count == total { "Check" } else { "Minus" }, 13., c.button));
+    }
+    node
+}
+
+#[derive(Default, Clone, Copy)]
+pub(super) struct ArchiveTotals {
+    bytes: u64,
+    output: usize,
+    deleted: usize,
+}
+
+impl Queue {
+    fn archive_totals(&self, organizer: bool) -> ArchiveTotals {
+        if let Some((revision, totals)) = self.totals.get() && revision == self.revision {
+            return totals;
+        }
+        let mut totals = ArchiveTotals::default();
+        for file in self.files.iter().filter(|file| file.checked) {
+            totals.bytes = totals.bytes.saturating_add(file.stamp.size);
+            if organizer {
+                totals.output += file.org.volumes.len();
+            } else {
+                totals.output += file.pages.count();
+                totals.deleted += file.pages.deleted;
+            }
+        }
+        self.totals.set(Some((self.revision, totals)));
+        totals
+    }
 }
 
 impl Desk {
-    pub(super) fn work_toolbar(&self,slot:usize,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let q=&self.work.queues[slot];
-        let all=q.checked==q.files.len() && !q.files.is_empty();
-        let mut bar=row().h(px(53.)).w_full().flex_none().px(px(16.)).bg(c.surface(c.panel)).gap(px(7.))
-            .border_b_1().border_color(rgb(c.line))
-            .when(slot==3,|n|n.child(button(square("ArrowLeft",c),"tool-list",c,cx,Self::tool_back))
-                .child(label(self.work.tools.current.title(),13.,680.,c.ink)).child(rule(c.line,23.)))
-            .child(button(chip("FolderPlus","폴더 추가",c),"work-add-dir",c,cx,|s,w,cx|s.choose_work_files(true,w,cx)))
-            .child(button(outline(c).child(icon("FilePlus2",15.,c.muted)).child(label("파일 추가",12.,620.,c.ink)),
-                "work-add-file",c,cx,|s,w,cx|s.choose_work_files(false,w,cx)))
-            .child(rule(c.line,22.));
-        for (i,(name,title,enabled)) in [
-            ("",if all {"전체 해제"} else {"전체 선택"},!q.files.is_empty()),
-            ("Minus","선택 제외",q.checked>0),
-            ("Trash2","목록 비우기",!q.files.is_empty()),
+    pub(crate) fn archive_scroll(&self, index: usize) -> ScrollHandle {
+        let handle = match index {
+            19 => &self.work.queues[0].scroll,
+            20 => &self.work.queues[1].scroll,
+            21 => &self.work.queues[1].detail,
+            _ => unreachable!(),
+        };
+        handle.0.borrow().base_handle.clone()
+    }
+
+    pub(super) fn archive_compact(&self) -> bool {
+        self.width <= 1200. || self.height <= 800.
+    }
+
+    fn queue_compact(&self) -> bool {
+        match self.work.tab {
+            Tab::Organizer | Tab::Renamer => self.archive_compact(),
+            _ => self.width <= 1150. || self.height <= 760.,
+        }
+    }
+
+    pub(super) fn work_button(&self, name: &'static str, text: &'static str, primary: bool, empty: bool) -> Div {
+        let c = self.c;
+        let ink = if primary { c.button } else { c.ink };
+        let archive = matches!(self.work.tab, Tab::Organizer | Tab::Renamer);
+        let small = !empty && self.queue_compact();
+        let padding = if small { 8. } else if archive { 11. } else { 12. };
+        let size = if small { 12. } else if archive { 12.5 } else { 13. };
+        let height = if small && archive { 30. } else { 34. };
+        outline(c).gap(px(6.)).px(px(padding)).h(px(interface::size(28.).max(height)))
+            .when(primary, |n| n.bg(rgb(c.accent)).border_color(rgb(c.accent)))
+            .when(empty || self.width > 920., |n| n.child(icon(name, 16., ink)))
+            .child(label(text, size, 600., ink))
+    }
+
+    pub(super) fn add_work_buttons(&self, empty: bool, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let gap = if empty { 8. } else if self.queue_compact() { 5. } else { 7. };
+        row().gap(px(gap)).flex_none()
+            .child(explain(click(self.work_button("FolderPlus", "폴더 추가", empty, empty),
+                if empty { "work-empty-folder" } else { "work-add-dir" }, cx,
+                |s, w, cx| s.choose_work_files(true, w, cx))
+                .hover(move |v| v.bg(rgb(if empty { mix(c.accent, c.ink, 0.13) } else { c.hover }))), "폴더 추가", c))
+            .child(explain(button(self.work_button("FilePlus2", "파일 추가", false, empty),
+                if empty { "work-empty-file" } else { "work-add-file" }, c, cx,
+                |s, w, cx| s.choose_work_files(false, w, cx)), "파일 추가", c))
+    }
+
+    pub(super) fn work_toolbar(&self, slot: usize, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let q = &self.work.queues[slot];
+        let tab = self.work.tab;
+        let all = q.checked == q.files.len() && !q.files.is_empty();
+        let archive = slot < 2;
+        let small = self.width <= 1150. || self.height <= 760.;
+        let (top,bottom,inset) = if archive {
+            if self.archive_compact() { (10.,10.,12.) } else { (18.,15.,20.) }
+        } else {
+            let pad = if small { 8. } else { 14. };
+            (pad,pad,(self.width * 0.015).clamp(12., 24.))
+        };
+        let mut bar = row().w_full().flex_none().flex_wrap().pt(px(top)).pb(px(bottom))
+            .px(px(inset)).gap(px(if self.queue_compact() { 5. } else { 7. }));
+        let count = if slot == 0 { interface::translated!("{}개 그룹", number(self.work.organizer.layout.groups.len())) }
+            else { interface::translated!("{}개 파일", number(q.files.len())) };
+        bar = bar.child(row().gap(px(if small { 7. } else { 10. })).min_w_0()
+            .child(icon(tab.icon(), 22., c.accent))
+            .child(c.heading(tab.caption(), if small { 17. } else { 20. }, 760.).truncate())
+            .child(label(count, 11., 670., c.accent).flex_none().rounded(px(6.))
+                .bg(rgb(c.tint)).px(px(interface::size(6.6))).py(px(interface::size(2.42)))));
+        bar = bar.child(grow());
+        if !q.omitted.is_empty() || q.duplicates > 0 {
+            bar = bar.child(button(chip("AlertCircle", &interface::translated!("제외 {}", number(q.omitted.len() + q.duplicates)), c),
+                "work-excluded", c, cx, |s, w, cx| s.pop(Menu::WorkReport, w, cx)));
+        }
+        bar = bar.child(self.add_work_buttons(false, cx));
+        let check_icon = if all { "SquareCheck" } else if q.checked > 0 { "SquareMinus" } else { "Square" };
+        for (i, (name, title, enabled)) in [
+            (check_icon, if all { "전체 해제" } else { "전체 체크" }, !q.files.is_empty()),
+            ("Trash2", "체크 삭제", q.checked > 0),
+            ("X", "전체 비우기", !q.files.is_empty()),
         ].into_iter().enumerate() {
-            let child=outline(c).gap(px(5.))
-                .when(i==0,|e|e.child(check(q.checked,q.files.len(),c)))
-                .when(i!=0,|e|e.child(icon(name,14.,c.muted))).child(label(title,12.,590.,c.ink));
-            if !enabled {bar=bar.child(child.opacity(0.45));continue;}
-            bar=bar.child(button(child,("work-btn",i),c,cx,move |s,w,cx|{
-                let q=&mut s.work.queues[slot];
+            let child = self.work_button(name, title, false, false);
+            if !enabled { bar = bar.child(child.opacity(0.4)); continue; }
+            let hint = if i == 1 { "체크한 파일을 목록에서 제거합니다" } else { title };
+            bar = bar.child(explain(button(child, ("work-btn", i), c, cx, move |s, w, cx| {
+                let q = &mut s.work.queues[slot];
                 match i {
-                    0=>q.check_all(!all),
-                    1=>q.remove(false),
-                    _=>s.pop(Menu::ClearWork,w,cx),
+                    0 => q.check_all(!all),
+                    1 => q.remove(false),
+                    _ => s.pop(Menu::ClearWork, w, cx),
                 }
-            }));
+            }).when(i > 0, |b| b.hover(move |v| v.bg(rgb(mix(c.card, c.danger, 0.1))))), hint, c));
         }
-        bar=bar.child(grow());
-        if !q.omitted.is_empty() || q.duplicates>0 {
-            bar=bar.child(button(chip("AlertCircle",&crate::interface::translated!("제외 {}",number(q.omitted.len()+q.duplicates)),c),"work-excluded",c,cx,
-                |s,w,cx|s.pop(Menu::WorkReport,w,cx)));
-        }
-        bar.when(self.width>=960.,|e|e.child(label(crate::interface::translated!("선택 {} / 전체 {}",number(q.checked),number(q.files.len())),
-            12.,620.,c.accent)))
+        bar
     }
 
-    fn source_row(&self,slot:usize,i:usize,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let queue=&self.work.queues[slot];
-        let file=&queue.files[i];
-        let selected=queue.active==Some(i);
-        let title=filename(&file.path);
-        let parent=file.path.parent().unwrap_or(Path::new("")).to_string_lossy().into_owned();
-        let row=row().w_full().h(px(50.)).gap(px(8.)).px(px(9.)).border_b_1().border_color(rgb(c.line))
-            .bg(rgb(if selected {c.tint} else {c.card}))
-            .child(button(check(usize::from(file.checked),1,c),("work-check",i),c,cx,
-                move |s,_,_|s.work.queues[slot].toggle(i)))
-            .child(icon(if file.members.is_empty() {"FileText"} else {"FileArchive"},16.,if selected {c.accent} else {c.muted}))
-            .child(col().min_w_0().flex_1().gap(px(1.))
-                .child(line(title,13.,620.,if selected {c.accent} else {c.ink}))
-                .child(line(parent,11.,490.,c.muted)))
-            .child(label(bytes(file.stamp.size),11.,530.,c.muted));
-        div().child(button(row,("work-source",i),c,cx,move |s,_,_|s.work.queues[slot].activate(i)))
+    pub(super) fn archive_empty(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let tab = self.work.tab;
+        let size = (self.height * 0.11).clamp(78., 105.);
+        let mut content = col().items_center().flex_none().p(px(14.));
+        if tab == Tab::Renamer {
+            content = content.child(center().size(px(72.)).rounded(px(18.)).bg(rgb(c.tint)).mb(px(16.))
+                .child(icon("FolderInput", 34., c.accent)));
+        } else {
+            content = content.child(img(self.art.drop_illustration.clone()).size(px(size)).mb(px(12.)));
+        }
+        let detail = if tab == Tab::Metadata { "만화 · 도서 · 오디오북" } else { "ZIP · CBZ · CBR · 7Z · RAR" };
+        content = content.child(label(tab.caption(), 16., 690., c.ink))
+            .child(label("폴더 및 파일을 이 화면으로 드래그 앤 드롭하세요", 13., 520., c.muted)
+                .whitespace_normal().text_center().mt(px(6.)).mb(px(14.)))
+            .child(self.add_work_buttons(true, cx))
+            .child(label(detail, 11., 520., c.muted).mt(px(12.)));
+        center().min_h_0().w_full().flex_1().child(div().id("archive-empty").max_h_full().overflow_y_scroll().child(content))
     }
 
-    fn file_detail(&self,slot:usize,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let q=&self.work.queues[slot];
-        let mut pane=col().h_full().flex_1().min_w_0().bg(c.surface(c.card));
-        let Some(i)=q.active else {return pane;};
-        let file=&q.files[i];
-        let title=filename(&file.path);
-        let readable=reading::supported(&file.path);
-        pane=pane.child(row().w_full().h(px(50.)).flex_none().gap(px(10.)).px(px(15.)).bg(c.surface(c.panel))
-            .border_b_1().border_color(rgb(c.line)).child(icon(self.work.tab.icon(),17.,c.accent))
-            .child(line(title,14.,680.,c.ink)).child(grow())
-            .when(readable,|n|n.child(button(chip("BookOpen","열기",c),"work-view",c,cx,move |s,w,cx|{
-                if let Some(f)=s.work.queues[slot].files.get(i) {s.open_file(f.path.clone(),vec![],w,cx);}
-            })))
-            .child(button(square("FolderOpen",c),"work-show",c,cx,move |s,w,cx|{
-                if let Some(f)=s.work.queues[slot].files.get(i) {s.reveal_book(f.path.clone(),w,cx);}
-            })));
-        if self.work.tab==Tab::Metadata {
-            let mut info=col().id(("work-book",i)).flex_1().min_h_0().overflow_y_scroll().px(px(16.))
-                .child(field("경로",file.path.to_string_lossy().into_owned(),c));
-            for (k,name) in [("title","제목"),("writer","저자"),("series","시리즈"),("number","번호"),
-                ("volume","권"),("publisher","출판사"),("genre","장르"),("tags","태그"),("language","언어"),
-                ("publish_date","발행일"),("isbn","ISBN"),("rating","평점"),("summary","소개")] {
-                if let Some(v)=file.fields.get(k) {info=info.child(field(name,v.clone(),c));}
-            }
-            if file.fields.is_empty() {
-                info=info.child(line("원본에서 읽은 서지 정보가 없습니다.",12.,500.,c.muted).py(px(16.)));
-            }
-            return pane.child(info);
-        }
-        let count=file.members.len();
-        let details=uniform_list(("work-members",slot),count,cx.processor(move |s,range:std::ops::Range<usize>,_,_|{
-            let c=s.c;
-            let members=&s.work.queues[slot].files[i].members;
-            range.map(|j|{
-                let item=&members[j];
-                let name=if item.image {"FileImage"} else if item.nested {"FileArchive"} else {"File"};
-                row().w_full().h(px(32.)).gap(px(9.)).px(px(14.)).border_b_1().border_color(rgb(c.line))
-                    .child(label((item.index+1).to_string(),11.,510.,c.muted).w(px(36.)))
-                    .child(icon(name,14.,if item.image {c.accent} else {c.muted}))
-                    .child(line(item.name.clone(),12.5,540.,c.ink).flex_1())
-                    .child(label(bytes(item.size),11.,510.,c.muted))
-            }).collect::<Vec<_>>()
-        })).size_full().track_scroll(&q.detail);
-        pane.child(row().h(px(34.)).bg(rgb(c.soft)).flex_none().px(px(15.))
-            .child(label(crate::interface::translated!("내부 항목 {}개",number(count)),12.,610.,c.muted)))
-            .child(div().flex_1().min_h_0().child(details))
+    pub(super) fn archive_run_bar(&self, ready: bool, cx: &Context<Self>,
+        run: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static) -> Div {
+        let c = self.c;
+        let organizer = self.work.tab == Tab::Organizer;
+        let q = &self.work.queues[usize::from(!organizer)];
+        let totals = q.archive_totals(organizer);
+        let mb = totals.bytes as f64 / (1024. * 1024.);
+        let size = if mb >= 1024. { format!("{:.1} GB", mb / 1024.) } else { format!("{mb:.1} MB") };
+        let units = if organizer { interface::translated!("{}개 항목", number(totals.output)) }
+            else { interface::page_count(totals.output) };
+        let note = if organizer { "실행 시 내부 파일명 변경·메타데이터 목록 초기화" } else { "실행 시 구조 정리·메타데이터 목록 초기화" };
+        let backup = if self.work.rename.opts.backup { "원본 백업 켜짐" } else { "원본 백업 꺼짐" };
+        let compact = self.archive_compact();
+        let action = center().min_w(px(114.)).h(px(interface::size(28.).max(37.))).px(px(17.)).gap(px(6.))
+            .rounded(c.round(8.)).flex_none().bg(rgb(c.accent))
+            .child(icon("Play", 16., c.button)).child(label("최적화 실행", 12.5, 650., c.button));
+        let counts = row().flex_wrap().gap(px(10.)).min_w_0()
+            .child(label(interface::translated!("{}개 파일 체크", number(q.checked)), 13., 700., c.accent))
+            .child(rule(c.line, interface::size(19.))).child(label(units, 13., 500., c.muted)).child(label(size, 13., 500., c.muted))
+            .when(totals.deleted > 0, |v| v.child(label(interface::translated!("삭제 예정 {}개", number(totals.deleted)), 13., 700., c.danger)));
+        let narrow = self.width <= 920.;
+        let info = row().gap(px(6.)).min_w_0()
+            .when(narrow || self.width <= 1150. || self.height <= 760., |v| v.max_w(relative(if narrow { 0.36 } else { 0.44 })))
+            .child(icon("Info", 14., c.muted))
+            .child(label(backup, 11., 500., c.muted).flex_none().pr(px(10.)).border_r_1().border_color(rgb(c.line)))
+            .child(label(note, 11., 500., c.muted).whitespace_normal().min_w_0());
+        let mut bar = row().mt(px(12.)).flex_none().w_full().flex_wrap().gap(px(10.))
+            .px(px(if compact { 11. } else { 16. })).py(px(if compact { 8. } else { 12. }))
+            .bg(c.surface(c.card)).border_1().border_color(rgb(c.line)).rounded(c.round(14.)).shadow(c.card_shadow())
+            .child(counts).child(grow())
+            .child(explain(keyboard::focusable(info, "archive-info", cx),
+                format!("{} {}", interface::tr("성공 시 출력 파일로 원본을 대체합니다."),
+                    interface::tr("중복된 경로는 저장 시 다시 확인합니다.")), c));
+        if ready {
+            bar = bar.child(click(action, "archive-run", cx, run).hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.13)))));
+        } else { bar = bar.child(action.opacity(0.5)); }
+        bar
     }
 
-    pub fn work_screen(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let tab=self.work.tab;
-        if tab==Tab::Sharing {return self.sharing_view(cx);}
-        if tab==Tab::Releases {return self.releases_view(cx);}
-        if tab==Tab::Tools {return self.tools_screen(cx);}
-        if tab==Tab::Renamer {return self.rename_screen(cx);}
-        let slot=tab.slot().expect("active queue");
-        let q=&self.work.queues[slot];
-        let mut body=col().relative().size_full().min_h_0().bg(rgb(c.bg)).child(self.work_toolbar(slot,cx));
-        if tab==Tab::Metadata && !q.files.is_empty() {return self.metadata_screen(body,cx);}
-        if tab==Tab::Organizer && !q.files.is_empty() {return self.organizer_screen(body,cx);}
-        if q.files.is_empty() {
-            let accepted=if tab==Tab::Metadata {"만화 압축 파일 · EPUB · PDF · TXT · 오디오북"} else {"ZIP · CBZ · 7Z · CB7 · RAR · CBR"};
-            let shortcut=format!("F{}",slot+1);
-            return body.child(center().flex_1().w_full().p(px(24.)).child(
-                col().size_full().items_center().justify_center().rounded(px(13.)).border_1().border_color(rgb(c.line))
-                    .gap(px(13.)).bg(c.surface(c.panel))
-                    .child(center().size(px(68.)).bg(rgb(c.tint)).rounded(px(18.)).child(icon(tab.icon(),33.,c.accent)))
-                    .child(label(tab.name(),21.,710.,c.ink))
-                    .child(label("작업할 파일이나 폴더를 여기에 놓으세요.",14.,550.,c.ink))
-                    .child(label(accepted,12.,510.,c.muted))
-                    .child(row().gap(px(8.)).mt(px(9.))
-                        .child(button(chip("FolderPlus","폴더 추가",c),"work-empty-folder",c,cx,|s,w,cx|s.choose_work_files(true,w,cx)))
-                        .child(button(outline(c).child(icon("FilePlus2",15.,c.muted)).child(label("파일 추가",12.,600.,c.ink)),
-                            "work-empty-file",c,cx,|s,w,cx|s.choose_work_files(false,w,cx))))
-                    .child(button(center().gap(px(7.)).h(px(30.)).px(px(9.)).rounded(px(7.))
-                        .child(label("폴더에서 선택해 보내기",12.,590.,c.accent))
-                        .child(label(shortcut,11.,600.,c.accent).px(px(6.)).rounded(px(5.)).bg(rgb(c.tint))),
-                        "work-to-library",c,cx,|s,w,cx|s.return_folder(w,cx)))));
+    pub fn work_screen(&mut self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let tab = self.work.tab;
+        if tab == Tab::Sharing { return self.controls(keyboard::Area::Toolbar, |s| s.sharing_view(cx)); }
+        if self.release_news_visible() { return self.controls(keyboard::Area::Toolbar, |s| s.releases_view(cx)); }
+        if tab == Tab::Releases { return self.releases_view(cx); }
+        if tab == Tab::Tools { return self.tools_screen(cx); }
+        let slot = tab.slot().expect("active queue");
+        let body = col().relative().size_full().when(!c.backdrop, |n| n.bg(rgb(c.panel)));
+        if tab == Tab::Metadata {
+            return self.controls(keyboard::Area::Toolbar, |s| {
+                let body = body.child(s.work_toolbar(slot, cx));
+                if s.work.queues[slot].files.is_empty() { return body.child(s.archive_empty(cx)); }
+                s.metadata_screen(body, cx)
+            });
         }
-        let files=uniform_list(("work-files",slot),q.files.len(),cx.processor(move |s,range:std::ops::Range<usize>,_,cx|{
-            range.map(|i|s.source_row(slot,i,cx)).collect::<Vec<_>>()
-        })).size_full().track_scroll(&q.scroll);
-        let list=col().h_full().w(px((self.width*0.39).clamp(300.,610.))).bg(c.surface(c.card)).border_r_1().border_color(rgb(c.line))
-            .child(row().w_full().h(px(40.)).flex_none().bg(c.surface(c.panel)).px(px(15.)).child(label("작업 목록",13.,670.,c.ink))
-                .child(grow()).child(label(crate::interface::translated!("{}개 선택 · {}개",number(q.checked),number(q.files.len())),12.,550.,c.muted)))
-            .child(div().flex_1().min_h_0().child(files));
-        body=body.child(row().w_full().flex_1().min_h_0().items_stretch().child(list).child(self.file_detail(slot,cx)));
-        body.child(row().w_full().px(px(16.)).h(px(42.)).flex_none().bg(c.surface(c.panel)).border_t_1().border_color(rgb(c.line))
-            .child(icon("Info",14.,c.muted)).gap(px(8.))
-            .child(line("체크한 파일을 작업 목록에서 제외해도 원본은 그대로 유지됩니다.",12.,520.,c.muted)))
+        self.controls(keyboard::Area::Toolbar, |s| {
+            let body = body.child(s.work_toolbar(slot, cx));
+            let compact = s.archive_compact();
+            let content = col().flex_1().min_h_0().w_full().px(px(if compact { 12. } else { 20. }))
+                .pb(px(if compact { 9. } else { 14. }));
+            body.child(if tab == Tab::Renamer { s.rename_screen(content, cx) } else { s.organizer_screen(content, cx) })
+        })
     }
 
     pub fn work_dialog(&self,menu:Menu,cx:&Context<Self>)->Div {

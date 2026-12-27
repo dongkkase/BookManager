@@ -162,6 +162,7 @@ impl Desk {
                 if let Some((stamp,image))=result && s.cover_cache.requested.contains(&id)
                     && source==Source::new(&s.lib,id) {
                     if let Some(path)=source.file {s.cover_cache.previous.remove(&path);}
+                    if image.is_some() { s.shelf_effects.cover_loaded(id); }
                     s.pictures.insert(id,image);
                     if let Some(old)=s.cover_cache.keep(id,stamp)
                         && let Some(Some(image))=s.pictures.remove(&old) {cx.drop_image(image,Some(w));}

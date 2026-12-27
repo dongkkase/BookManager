@@ -6,6 +6,33 @@ use scraper::{Html,Selector};
 use url::Url;
 use unicode_normalization::UnicodeNormalization;
 
+pub(super) fn search_title(path: &Path, folder: bool) -> String {
+    use std::sync::LazyLock;
+    static SUFFIX: LazyLock<regex::Regex> = LazyLock::new(|| {
+        let n = r"\d+(?:\.\d+)?";
+        let range = r"[-~～–—]";
+        let unit = r"[화권회편巻話]";
+        let volume = r"(?:vol(?:ume)?\.?|ch(?:apter)?\.?|ep(?:isode)?\.?)";
+        let episode = format!(r"[제第]?\s*{n}\s*{unit}(?:\s*{range}\s*[제第]?\s*{n}\s*{unit}?)?");
+        let numbers = format!(r"[제第]?\s*{n}\s*{range}\s*{n}\s*{unit}?");
+        let english = format!(r"{volume}\s*{n}(?:\s*{range}\s*(?:{volume}\s*)?{n})?");
+        regex::Regex::new(&format!(r"(?i)(?P<local>{episode}|{numbers})($|[\s_\])\[(])|(?P<volume>{english})($|[\s_\])\[(])")).unwrap()
+    });
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let name = name.rsplit('\\').next().unwrap_or_default();
+    let stem = if folder { name } else { name.rsplit_once('.').filter(|(_, ext)| !ext.is_empty()).map_or(name, |(base, _)| base) };
+    let raw: String = stem.nfc().collect();
+    let mut title = raw.trim();
+    for m in SUFFIX.captures_iter(title) {
+        let mark = m.get(0).unwrap();
+        let prefix = &title[..mark.start()];
+        if m.name("volume").is_some() && prefix.ends_with(|c: char| c.is_ascii_alphabetic()) { continue; }
+        let clean = prefix.trim_end_matches(|c: char| c.is_whitespace() || "_-–—:[(".contains(c));
+        if !clean.is_empty() { title = clean; break; }
+    }
+    title.to_string()
+}
+
 pub(super) fn query(raw:&str)->Option<String> {
     let term=raw.trim();
     if term.is_empty() || term.encode_utf16().take(301).count()>300 || term.chars().any(char::is_control) {

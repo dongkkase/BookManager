@@ -50,7 +50,7 @@ impl Desk {
                 .child(grow()).child(button(flag("다시 읽기",false,c),"notes-refresh",c,cx,Self::rescan)));
         }
         if results.is_empty() {
-            let empty = self.lib.notes.is_empty();
+            let empty = self.lib.annotation_count == 0;
             cards = cards.child(center().flex_col().gap(px(12.)).h(px(252.)).w_full()
                 .child(icon("TextQuote",31.,c.edge))
                 .child(label(if empty { "기억하고 싶은 문장을 모아보세요" } else { "조건에 맞는 주석이 없습니다" },17.,700.,c.ink))
@@ -240,12 +240,11 @@ impl Desk {
         }
         panel=panel.child(title).child(bars).child(hairline(c.line));
         let mut styles=row().flex_wrap().w_full().gap(px(4.));
-        for (i,name) in ["모든 표시","하이라이트","밑줄","취소선","책갈피"].into_iter().enumerate() {
+        for (i,name) in ["모든 표시","하이라이트","밑줄","취소선"].into_iter().enumerate() {
             let value=i.checked_sub(1);
             if value.is_some_and(|v|catalog.styles[v]==0) {continue;}
             styles=styles.child(button(flag(name,n.filter.style==value,c),("note-style",i),c,cx,move |s,_,_| {
                 s.notebook.filter.style=value;
-                if value==Some(3) {s.notebook.filter.color=None;}
                 s.notebook.change();
             }));
         }
@@ -261,7 +260,6 @@ impl Desk {
                 .child(label(number(count),11.,580.,c.muted));
             colors=colors.child(button(button_node,("note-ink",i),c,cx,move |s,_,_|{
                 s.notebook.filter.color=(!on).then_some(i);
-                if s.notebook.filter.style==Some(3) {s.notebook.filter.style=None;}
                 s.notebook.change();
             }));
         }

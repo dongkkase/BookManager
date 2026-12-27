@@ -1,6 +1,40 @@
 use super::*;
 
-pub(super) const HEIGHT:f32=40.;
+#[derive(Clone, Copy)]
+pub(super) struct Metrics {
+    pub header: f32,
+    pub root: f32,
+    pub child: f32,
+    pub narrow: bool,
+}
+
+impl Metrics {
+    pub fn new(width: f32, height: f32) -> Self {
+        let compact = width <= 1200. || height <= 810.;
+        let font = interface::size(13.);
+        Self {
+            header: (interface::size(28.) + 5.).max(34.),
+            root: if compact { (font * 3.2).max(43.) } else { (font * 3.8).max(57.) },
+            child: if compact { interface::size(23.).max(25.) } else { (interface::size(28.) + 2.).max(32.) },
+            narrow: width <= 1100.,
+        }
+    }
+
+    // Each root before the row replaces one child height. Use the existing
+    // group offsets to avoid measuring the whole archive on every scroll.
+    pub fn top(self, layout: &Layout, i: usize) -> f32 {
+        let roots = layout.rows.get(i).map_or(layout.groups.len(), |r| r.group + usize::from(r.at.is_some()));
+        i as f32 * self.child + roots as f32 * (self.root - self.child)
+    }
+
+    pub fn at(self, layout: &Layout, y: f32) -> usize {
+        let group = layout.groups.partition_point(|g| self.top(layout,g.start) <= y).saturating_sub(1);
+        let Some(g) = layout.groups.get(group) else { return 0; };
+        let inner = y - self.top(layout,g.start) - self.root;
+        if inner < 0. { return g.start; }
+        (g.start + 1 + (inner / self.child) as usize).min(layout.rows.len() - 1)
+    }
+}
 
 pub(super) struct Area {
     start:[f32;2],
@@ -15,7 +49,7 @@ impl Desk {
         let Some(row)=tree.rows.get(index) else {return;};
         let same=tree.rows[tree.active].at.is_some()==row.at.is_some();
         tree.select(index,shift && same,add && same);
-        self.focus.focus(w,cx);
+        self.work.organizer.tree_focus.focus(w,cx);
         cx.notify();
     }
 
@@ -57,9 +91,9 @@ impl Desk {
         area.end=[x,y];
         area.moved=true;
         let tree=&mut state.layout;
-        let last=tree.rows.len()-1;
-        let a=((area.start[1]/HEIGHT) as usize).min(last);
-        let b=((y/HEIGHT) as usize).min(last);
+        let metrics = Metrics::new(self.width,self.height);
+        let a = metrics.at(tree,area.start[1]);
+        let b = metrics.at(tree,y);
         tree.selected.clone_from(&area.keep);
         tree.selected.extend((a.min(b)..=a.max(b)).filter(|&i|tree.rows[i].at.is_some()));
         tree.active=if tree.rows[b].at.is_some() {b} else {a};
@@ -88,6 +122,7 @@ impl Desk {
         let tree=&mut self.work.organizer.layout;
         if group.is_none() && tree.selected.iter().any(|&i|tree.rows[i].at.is_some()) {return;}
         let targets=if let Some(g)=group {tree.groups[g].files.iter().copied().collect()} else {tree.selected_files()};
+        if targets.is_empty() { return; }
         let q=&mut self.work.queues[0];
         let mut n=0;
         q.files.retain(|_|{n+=1;!targets.contains(&(n-1))});
@@ -108,26 +143,36 @@ impl Desk {
         }
     }
 
-    fn organizer_scroll(&self) {
-        let tree=&self.work.organizer.layout;
-        let q=&self.work.queues[0];
-        let first=(-f32::from(q.scroll.0.borrow().base_handle.offset().y)/HEIGHT) as usize;
-        let index=tree.active;
-        if index<=first+1 {q.scroll.scroll_to_item(index.saturating_sub(1),ScrollStrategy::Top);}
-        else {q.scroll.scroll_to_item(index,ScrollStrategy::Nearest);}
+    pub(super) fn organizer_scroll(&self) {
+        let tree = &self.work.organizer.layout;
+        let scroll = &self.work.queues[0].scroll.0.borrow().base_handle;
+        let m = Metrics::new(self.width,self.height);
+        let offset = -f32::from(scroll.offset().y);
+        let height = f32::from(scroll.bounds().size.height);
+        let i = tree.active;
+        let top = m.top(tree,i);
+        let bottom = m.top(tree,i+1);
+        let inset = if tree.rows.get(i).is_some_and(|r|r.at.is_some()) { m.root } else { 0. };
+        let new = if top < offset + inset { top - inset } else { (bottom - height).max(offset) };
+        let end = (m.top(tree,tree.rows.len()) - height).max(0.);
+        scroll.set_offset(point(px(0.),px(-new.clamp(0.,end))));
     }
 
     pub(crate) fn organizer_key(&mut self,key:&str,cmd:bool,shift:bool,w:&mut Window,cx:&mut Context<Self>)->bool {
         if self.work.tab!=Tab::Organizer {return false;}
-        if self.menu==Menu::OrgPath {
-            if self.work.organizer.input.read(cx).marked_range.is_some() {return true;}
-            if key=="enter" {self.apply_organizer_dir(w,cx);}
-            if key=="escape" {self.menu=Menu::None;self.focus.focus(w,cx);cx.notify();}
+        let state = &self.work.organizer;
+        if state.path_edit.is_some() && state.input.focus_handle(cx).is_focused(w) {
+            if state.input.read(cx).marked_range.is_none() && matches!(key, "enter" | "escape") {
+                state.tree_focus.focus(w,cx);
+                w.prevent_default();
+                cx.stop_propagation();
+                cx.notify();
+            }
             return true;
         }
-        if self.menu==Menu::OrgConfirm && key=="enter" {self.run_organizer(w,cx);return true;}
         if self.menu!=Menu::None {return false;}
-        if cmd && key=="enter" {self.confirm_organizer(w,cx);return true;}
+        if self.keys.focused(w) { return true; }
+        if cmd && key=="enter" {return true;}
         let tree=&mut self.work.organizer.layout;
         let index=tree.active;
         let Some(&row)=tree.rows.get(index) else {return false;};
@@ -141,6 +186,7 @@ impl Desk {
                 tree.anchor=0;
                 None
             }
+            "left"|"right" if tree.selected.is_empty() || inside => return true,
             "left"|"right"=>{
                 let mut groups=tree.selected.iter().map(|&i|tree.rows[i].group).collect::<HashSet<_>>();
                 groups.insert(g);
@@ -154,8 +200,7 @@ impl Desk {
             }
             "home"=>Some(0),
             "end"=>Some(tree.groups[last].start),
-            "up" if inside=>Some(index-1),
-            "down" if inside=>Some((index+1).min(tree.rows.len()-1)),
+            "up" | "down" if tree.selected.is_empty() || inside => Some(0),
             "up"=>Some(tree.groups[g.saturating_sub(1)].start),
             "down"=>Some(tree.groups[(g+1).min(last)].start),
             "pageup"=>Some(index.saturating_sub(10)),
@@ -172,7 +217,7 @@ impl Desk {
             "delete"|"backspace"=>{self.organizer_remove(None,cx);return true;}
             _=>return false,
         };
-        if let Some(next)=next {self.organizer_highlight(next,shift,false,w,cx);}
+        if let Some(next)=next {self.organizer_highlight(next,false,false,w,cx);}
         self.organizer_scroll();
         cx.notify();
         true

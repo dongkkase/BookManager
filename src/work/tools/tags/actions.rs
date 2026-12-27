@@ -16,6 +16,8 @@ impl Desk {
             t.add=add;
             t.auto=false;
             t.filter=0;
+            t.query.update(cx, |v, cx| v.set("", w, cx));
+            t.pending_visible = false;
             t.invalidate();
         }
         t.filter_paths();
@@ -40,7 +42,7 @@ impl Desk {
             let t=&mut s.work.tools.tags;
             t.update_targets(paths,replace);
             t.search.update(cx,|v,cx|v.set("",w,cx));
-            s.scan_cbz(w,cx);
+            if t.checked() > 0 { s.scan_cbz(w,cx); }
             if skipped!=0 {s.message(crate::interface::translated!("지원하지 않는 경로 {}개를 제외했습니다.",number(skipped)),cx);}
         });
     }
@@ -52,21 +54,32 @@ impl Desk {
         if paths.is_empty() {self.message("검사할 대상을 체크하세요.",cx);return;}
         t.invalidate();
         let link=self.lib.shared.clone();
-        self.intake_job("CBZ 장르·태그 검사",w,cx,move|p|batch::Scan::read(link.as_ref(),&paths,library,add,&p),
-            |s,scan,_,_|s.work.tools.tags.scan=Some(scan));
+        let root = profile::root();
+        self.intake_job("CBZ 장르·태그 검사", w, cx, move |p| {
+            let scan = batch::Scan::read(link.as_ref(), &paths, library, add, &p)?;
+            Ok((scan, batch::pending(&root)?))
+        }, |s, (scan, pending), _, _| {
+            let t = &mut s.work.tools.tags;
+            t.scan = Some(scan);
+            t.pending_visible = true;
+            t.recovery = pending;
+            t.recovery_page = 0;
+        });
     }
 
     pub(super) fn preview_cbz(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let t=&mut self.work.tools.tags;
+        if t.add { t.commit_labels(w, cx); }
         let Some(scan)=t.scan.clone() else {self.message("작업 대상을 먼저 검사하세요.",cx);return;};
         let backup=t.backup;
         let input=t.input(cx);
+        if !t.can_preview(cx) { return; }
         t.plan=None;
         self.run_job("태그 변경 미리보기",w,cx,move|p|scan.preview(input,backup,&p),|s,plan,w,cx|{
             let t=&mut s.work.tools.tags;
             t.plan=Some(plan);
-            t.body.set_offset(Point::default());
-            s.focus.focus(w,cx);
+            t.body.scroll_to_top_of_item(1 + usize::from(t.pending_visible));
+            t.preview_focus.focus(w, cx);
         });
     }
 
@@ -80,21 +93,23 @@ impl Desk {
         if !self.work_output_allowed(plan.paths(),cx) {return;}
         let Some(link)=self.lib.shared.clone() else {return;};
         let root=profile::root();
+        self.work.tools.tags.pending_visible = false;
         self.run_job("장르·태그 일괄 저장",w,cx,move|p|plan.apply(&link,&root,&p),Self::cbz_result);
     }
 
     pub(super) fn cbz_pending(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let root=profile::root();
-        self.run_atomic("중단된 태그 작업 확인",w,cx,move||batch::pending(&root),|s,items,w,cx|{
+        self.run_atomic("중단된 태그 작업 확인",w,cx,move||batch::pending(&root),|s,items,_,_|{
             let t=&mut s.work.tools.tags;
             t.recovery_page=0;
             t.recovery=items;
-            s.pop(Menu::CbzRecovery,w,cx);
+            t.pending_visible = true;
+            t.body.set_offset(Point::default());
         });
     }
 
     pub(super) fn resolve_cbz(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
-        if self.menu!=Menu::CbzResolve(i) || self.work.tools.tags.recovery.len()<=i {return;}
+        if self.menu != Menu::None || self.work.tools.tags.recovery.len() <= i { return; }
         let task=self.work.tools.tags.recovery.remove(i);
         if !self.work_output_allowed(std::iter::once(&task.path),cx) {return;}
         let Some(link)=self.lib.shared.clone() else {return;};
@@ -122,9 +137,9 @@ impl Desk {
                 }
             }
             if update.backup.is_none() {note.push_str(" · 원본 백업 없음");}
-            summary.lines.push(Log{path:update.path,note,backup:update.backup,ok:update.db_error.is_none()});
+            summary.lines.push(Log{path:update.path,journal:Some(update.journal),note,backup:update.backup,ok:update.db_error.is_none()});
         }
-        for (path,note) in report.errors {summary.lines.push(Log{path,note,ok:false,backup:None});}
+        for (path,note) in report.errors {summary.lines.push(Log{path,note,ok:false,journal:None,backup:None});}
         q.revision+=1;
         self.work.metadata.changed();
         let t=&mut self.work.tools.tags;
@@ -132,61 +147,90 @@ impl Desk {
         let changed=summary.saved>0;
         t.result=Some(summary);
         if changed {self.rescan(w,cx);self.work_sound();}
-        self.pop(Menu::CbzLog(false),w,cx);
+        cx.notify();
     }
 
     pub(super) fn choose_label(&mut self,i:usize,value:&str,w:&mut Window,cx:&mut Context<Self>) {
         let t=&mut self.work.tools.tags;
         t.plan=None;
         if t.add {
-            t.values[i].update(cx,|field,cx|{
-                if field.marked_range.is_none() {field.set(&batch::merge(&field.content,value),w,cx);}
-            });
+            t.commit_labels(w, cx);
+            t.raw[i] = batch::merge(&t.raw[i], value);
+            t.additions[i].scroll_to_bottom();
         } else if !t.selection[i].remove(value) {t.selection[i].insert(value.into());}
         cx.notify();
     }
 
-    pub(in crate::work::tools) fn cbz_key(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
-        let key=e.keystroke.key.as_str();
-        let cmd=e.keystroke.modifiers.platform || e.keystroke.modifiers.control;
-        if matches!(self.menu,Menu::CbzLog(_)|Menu::CbzRecovery|Menu::CbzResolve(_)) {
-            if !e.is_held {
-                match key {
-                    "escape"=>self.dismiss_tool_menu(w,cx),
-                    "enter"=>if let Menu::CbzResolve(i)=self.menu {self.resolve_cbz(i,w,cx);},
-                    _=>{}
-                }
+    pub(in crate::work::tools) fn cbz_tick(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let t = &mut self.work.tools.tags;
+        if !t.add { return; }
+        for i in 0..2 {
+            if !t.values[i].focus_handle(cx).is_focused(w) && !t.values[i].read(cx).content.is_empty() {
+                t.commit_field(i, w, cx);
             }
-            cx.stop_propagation();
-            return true;
         }
-        if self.menu!=Menu::None || cmd && key=="k" {return false;}
-        let t=&mut self.work.tools.tags;
-        let inputs=[&t.search,&t.query,&t.values[0],&t.values[1]];
-        let focus=inputs.iter().position(|f|f.focus_handle(cx).is_focused(w));
-        if focus.is_some_and(|i|inputs[i].read(cx).marked_range.is_some()) {return true;}
-        if e.is_held {return true;}
-        match key {
-            "escape" if focus.is_some()=>self.focus.focus(w,cx),
-            "escape" if t.plan.is_some()=>t.plan=None,
-            "escape"=>self.tool_back(w,cx),
-            "s" if cmd && t.plan.is_none()=>self.preview_cbz(w,cx),
-            "s" if cmd=>self.apply_cbz(w,cx),
-            "f" if cmd=>t.query.focus_handle(cx).focus(w,cx),
-            "tab" if t.add=>{
-                let current=focus.unwrap_or(1);
-                let next=(current+if e.keystroke.modifiers.shift {3} else {1})%4;
-                inputs[next].focus_handle(cx).focus(w,cx);
+    }
+
+    pub(in crate::work::tools) fn cbz_key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let key = e.keystroke.key.as_str();
+        let cmd = e.keystroke.modifiers.platform || e.keystroke.modifiers.control;
+        if self.menu != Menu::None || cmd && key == "k" { return false; }
+        let t = &mut self.work.tools.tags;
+        let focus = [&t.search, &t.query, &t.values[0], &t.values[1]].iter().position(|f| f.focus_handle(cx).is_focused(w));
+        if self.tag_composing(cx) || e.is_held { return true; }
+        let t = &mut self.work.tools.tags;
+        if let Some(i @ 2..=3) = focus {
+            let slot = i - 2;
+            match key {
+                "enter" | "," | "comma" => t.commit_field(slot, w, cx),
+                "backspace" if t.values[slot].read(cx).content.is_empty() => t.pop_label(slot),
+                "escape" => self.focus.focus(w, cx),
+                _ => return true,
             }
-            _ if focus.is_some()=>return true,
-            "a" if cmd=>t.select(None,false),
-            "enter" if t.plan.is_none() && t.scan.is_none()=>self.scan_cbz(w,cx),
-            "enter" if t.plan.is_none()=>self.preview_cbz(w,cx),
-            "backspace"|"delete" if !t.library=>t.select(None,true),
-            _=>return true,
+        } else {
+            match key {
+                "escape" => self.focus.focus(w, cx),
+                "f" if cmd && !t.add && t.scan.is_some() => t.query.focus_handle(cx).focus(w, cx),
+                "f" if cmd && !t.folded => t.search.focus_handle(cx).focus(w, cx),
+                _ if focus.is_some() => return true,
+                "a" if cmd => t.select(None, false),
+                "enter" if t.checked() > 0 && t.scan.is_none() && t.result.is_none() => self.scan_cbz(w, cx),
+                "enter" if t.plan.is_none() && t.can_preview(cx) => self.preview_cbz(w, cx),
+                "backspace" | "delete" if !t.library => t.select(None, true),
+                _ => return true,
+            }
         }
         cx.stop_propagation();
         cx.notify();
         true
+    }
+}
+
+impl Editor {
+    pub(super) fn can_preview(&self, cx: &Context<Desk>) -> bool {
+        let Some(scan) = &self.scan else { return false; };
+        if !self.add { return self.selected() > 0; }
+        scan.count() > 0 && (self.auto || self.raw.iter().any(|v| !v.is_empty())
+            || self.values.iter().any(|f| !f.read(cx).content.trim().is_empty()))
+    }
+
+    fn commit_field(&mut self, i: usize, w: &mut Window, cx: &mut Context<Desk>) {
+        let draft = self.values[i].read(cx);
+        if draft.content.is_empty() || draft.marked_range.is_some() { return; }
+        self.raw[i] = batch::merge(&self.raw[i], &draft.content);
+        self.values[i].update(cx, |field, cx| field.set("", w, cx));
+        self.additions[i].scroll_to_bottom();
+        self.plan = None;
+        cx.notify();
+    }
+
+    fn commit_labels(&mut self, w: &mut Window, cx: &mut Context<Desk>) {
+        for i in 0..2 { self.commit_field(i, w, cx); }
+    }
+
+    pub(super) fn pop_label(&mut self, i: usize) {
+        let end = self.raw[i].rfind(", ").unwrap_or_default();
+        self.raw[i].truncate(end);
+        self.plan = None;
     }
 }

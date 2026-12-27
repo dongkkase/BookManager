@@ -227,10 +227,13 @@ pub struct Library {
     pub catalog_revision: i64,
     pub original_details: HashMap<usize, crate::catalog::Details>,
     pub notes: Vec<(usize, Note)>,
+    // The sidebar counts highlights only. The general list can also open bookmarks.
+    pub annotation_count: usize,
     pub searches: Vec<String>,
     pub duplicate_counts: HashMap<usize, usize>,
     pub authors: Vec<(String, usize)>,
     pub author_items: Vec<Vec<usize>>,
+    pub authored_books: usize,
     pub profiles: crate::authors::store::Profiles,
     pub local: bool,
     pub snapshot: Option<crate::snapshot::Snapshot>,
@@ -455,6 +458,7 @@ impl Library {
                 (id,note)
             }));
         }
+        lib.annotation_count = lib.notes.iter().filter(|(_, note)| !note.bookmark).count();
         let mut by_name = HashMap::new();
         let mut templates = Vec::new();
         for (folder, meta) in seed.folders.iter().zip(&seed.library_order) {
@@ -689,7 +693,7 @@ impl Library {
                 continue;
             }
             let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().nfc().collect();
-            lib.add_folder(name, path.clone(), "로컬 폴더".into(), None);
+            lib.add_folder(name, path.clone(), String::new(), None);
             accepted.push(path);
         }
         let mut dir = 0;

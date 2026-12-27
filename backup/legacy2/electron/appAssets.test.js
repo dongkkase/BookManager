@@ -478,13 +478,14 @@ test('Electron 개발 실행은 ELECTRON_RUN_AS_NODE를 제거한 런처를 사�
     assert.match(watchLauncherSource, /spawn\(electron,\s*\['\.',\s*'--dev'\]/);
 });
 
-test('macOS 메뉴 막대 아이콘은 16px 템플릿 이미지로 생성한다', () => {
+test('macOS 메뉴 막대 아이콘은 32px 템플릿을 2배율로 읽어 16pt로 표시한다', () => {
     const mainSource = fs.readFileSync(path.join(projectRoot, 'electron', 'main.js'), 'utf8');
+    const template = path.join(projectRoot, 'src', 'images', 'trayTemplate@2x.png');
 
-    assert.match(mainSource, /nativeImage\.createFromPath\(iconPath\)\.resize\(\{/);
-    assert.match(mainSource, /width:\s*16/);
-    assert.match(mainSource, /height:\s*16/);
-    assert.match(mainSource, /setTemplateImage\(true\)/);
+    assert.deepEqual(readPngSize(template), { width: 32, height: 32 });
+    assert.match(mainSource, /getResourcePath\('src',\s*'images',\s*'trayTemplate@2x\.png'\)/);
+    assert.match(mainSource, /nativeImage\.createFromBuffer\(fs\.readFileSync\(template\),\s*\{\s*scaleFactor:\s*2\s*\}\)/);
+    assert.match(mainSource, /trayIcon\.setTemplateImage\(true\)/);
     assert.match(mainSource, /new Tray\(trayIcon\)/);
 });
 

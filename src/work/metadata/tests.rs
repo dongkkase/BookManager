@@ -55,6 +55,27 @@ fn batch_edits_follow_the_group_and_media_while_save_follows_checks()->Result<()
 }
 
 #[::core::prelude::v1::test]
+fn series_reset_only_discards_txt_artwork_drafts() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut q, tree) = setup(dir.path())?;
+    for index in [0, 1, 3] {
+        q.files[index].meta.as_mut().unwrap().change = Change::Remove;
+        q.files[index].fields.insert("publisher", "draft".into());
+    }
+    assert_eq!(actions::apply(&mut q, &tree, Action::Reset, false), 2);
+    for index in [0, 1] {
+        assert!(!q.files[index].meta.as_ref().unwrap().change.changed());
+        assert_eq!(get(&q.files[index].fields, "publisher"), "keep");
+    }
+    assert_eq!(get(&q.files[3].fields, "publisher"), "draft");
+    q.active = Some(3);
+    assert_eq!(actions::apply(&mut q, &tree, Action::Reset, false), 1);
+    assert!(q.files[3].meta.as_ref().unwrap().change.changed());
+    assert_eq!(get(&q.files[3].fields, "publisher"), "keep");
+    Ok(())
+}
+
+#[::core::prelude::v1::test]
 fn removal_reselects_a_neighbor_and_never_touches_files()->Result<()> {
     let dir=tempfile::tempdir()?;
     let (mut q,mut tree)=setup(dir.path())?;
@@ -107,5 +128,24 @@ fn cover_series_tracks_the_current_text_draft_without_touching_pdf_or_another_gr
     assert_eq!(covers::spread(&mut q,&tree,Some(pic)),1);
     assert!(matches!(change(1,&q),Change::Remove));
     assert!(matches!((change(2,&q),change(3,&q)),(Change::Keep,Change::Keep)));
+    Ok(())
+}
+
+#[::core::prelude::v1::test]
+fn individual_automatic_fields_follow_type_and_group_without_using_the_save_checkboxes() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let (mut queue, tree) = setup(home.path())?;
+    let group = &tree.groups[tree.parent(0)];
+    assert_eq!(group.targets(Media::Text), 2);
+    assert_eq!(group.targets(Media::Pdf), 1);
+    let before = group.checked(&queue);
+    queue.toggle(1);
+    assert_eq!(group.checked(&queue), before - 1);
+    for file in &mut queue.files { file.fields.insert("title", "수정한 제목".to_owned()); }
+    assert_eq!(actions::apply(&mut queue, &tree, Action::Infer("title"), false), 2);
+    for (i, file) in queue.files.iter().enumerate() {
+        assert_eq!(get(&file.fields, "title") == "수정한 제목", i >= 2);
+    }
+    assert_eq!(group.checked(&queue), before - 1);
     Ok(())
 }

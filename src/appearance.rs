@@ -39,6 +39,7 @@ pub(crate) struct State {
     world: bool,
     focus: Control,
     hover: Option<(Control, usize)>,
+    keyboard: bool,
     previous: Option<FocusHandle>,
     pub scroll: ScrollHandle,
     #[cfg(feature = "visual-checks")]

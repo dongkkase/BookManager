@@ -72,17 +72,16 @@ pub(super) fn pdf(bytes:&[u8],fields:&mut Fields)->Result<()> {
     Ok(())
 }
 
-pub fn opf(xml:&str, fields:&mut Fields)->Result<()> {
-    for (key,value) in super::metadata::epub::parse(xml)? {set(fields,key,&value);}
-    Ok(())
-}
-
 pub fn comic(xml:&str, fields:&mut Fields)->Result<()> {
     for (key,value) in super::metadata::comic::parse(xml)? {set(fields,key,&value);}
     Ok(())
 }
 
 pub fn supplement(path:&Path, fields:&mut Fields)->Result<()> {
+    read_fields(path, fields, false)
+}
+
+pub(crate) fn read_fields(path: &Path, fields: &mut Fields, display: bool) -> Result<()> {
     let (actual,info)=leaf::book_file::locate(path)?;
     ensure!(info.is_file(),"일반 도서 파일이 아닙니다.");
     let ext=super::extension(path);
@@ -98,7 +97,10 @@ pub fn supplement(path:&Path, fields:&mut Fields)->Result<()> {
             let mut zip=ZipArchive::new(File::open(actual)?)?;
             if ext=="epub" {
                 let name=markup::package(&mut zip)?;
-                opf(&packed::read_text(&mut zip,&name)?,fields)?;
+                let xml = packed::read_text(&mut zip, &name)?;
+                for (key, value) in super::metadata::epub::parse_fields(&xml, display)? {
+                    set(fields, key, &value);
+                }
             } else if let Some(name)=super::metadata::comic::member(zip.file_names())? {
                 comic(&packed::read_text(&mut zip,&name)?,fields)?;
             }

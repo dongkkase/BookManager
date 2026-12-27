@@ -1,0 +1,214 @@
+// Keep the order and values of the desktop metadata checkboxes.
+const GENRES: &[&str] = &[
+    "액션", "모험", "코미디", "드라마", "판타지", "SF",
+    "미스터리", "공포", "스릴러", "심리", "로맨스", "일상",
+    "학원", "스포츠", "역사", "군사", "범죄", "추리",
+    "초자연", "마법", "이세계", "포스트 아포칼립스", "사이버펑크", "메카",
+    "무협", "사무라이", "닌자", "요리", "의료", "음악",
+    "게임", "도박", "생존", "비극", "패러디", "풍자",
+];
+
+const TAGS: &[&str] = &[
+    "복수", "토너먼트", "퀘스트", "여행", "수사", "범죄 작전",
+    "생존", "시간 여행", "타임 루프", "평행세계", "환생", "회귀",
+    "빙의", "안티히어로", "악역 주인공", "천재 주인공", "먼치킨", "약자 성장형",
+    "선택받은 자", "스승", "라이벌", "팀워크", "의형제", "가족",
+    "마법 체계", "길드", "던전", "아카데미", "왕국", "제국",
+    "수련", "무림", "멸망 세계", "사이보그", "우주 여행", "우정",
+    "배신", "삼각관계", "짝사랑",
+];
+
+use super::*;
+use super::layout::{Layout, Tone, action, check};
+use crate::style::mix;
+
+pub(super) fn is_tag(key: Key) -> bool { matches!(key, "genre" | "tags" | "characters") }
+
+pub(super) fn choices(key: Key, combined: bool) -> Vec<&'static str> {
+    if key == "characters" { return Vec::new(); }
+    let mut seen = HashSet::new();
+    [GENRES, TAGS].into_iter().enumerate()
+        .filter(|(index, _)| combined || (*index == 0) == (key == "genre"))
+        .flat_map(|(_, options)| options.iter().map(|&tag| interface::tr(tag)))
+        .filter(|tag| seen.insert(*tag)).collect()
+}
+
+fn values(fields: &Fields, key: Key, combined: bool) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let keys: &[Key] = if combined { &["genre", "tags"] } else { std::slice::from_ref(&key) };
+    keys.iter().flat_map(|&k| get(fields, k).split(',')).map(str::trim)
+        .filter(|value| !value.is_empty() && seen.insert(*value)).map(str::to_owned).collect()
+}
+
+fn store(fields: &mut Fields, key: Key, combined: bool, values: &[String]) {
+    if combined {
+        fields.insert("genre", values.first().cloned().unwrap_or_default());
+        fields.insert("tags", values.get(1..).unwrap_or_default().join(", "));
+    } else { fields.insert(key, values.join(", ")); }
+}
+
+// In the paired editor the first chip represents the genre. Removing that
+// chip promotes the next one instead of leaving a hole in the saved values.
+pub(super) fn copy(from: &Fields, to: &mut Fields, key: Key, combined: bool, allow_empty: bool) {
+    let list = values(from, key, combined);
+    if allow_empty || !list.is_empty() { store(to, key, combined, &list); }
+}
+
+pub(super) fn append(fields: &mut Fields, key: Key, combined: bool, draft: &str) -> bool {
+    let mut list = values(fields, key, combined);
+    let old = list.len();
+    let mut seen: HashSet<_> = list.iter().cloned().collect();
+    for tag in draft.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        if seen.insert(tag.to_owned()) { list.push(tag.to_owned()); }
+    }
+    if old == list.len() { return false; }
+    store(fields, key, combined, &list);
+    true
+}
+
+impl Desk {
+    fn toggle_keyword(&mut self, key: Key, bulk: bool, tag: &str, w: &mut Window, cx: &mut Context<Self>) {
+        self.finish_metadata_input(w, cx);
+        let queue = &mut self.work.queues[2];
+        let Some(file) = queue.active.and_then(|i| queue.files.get_mut(i)) else { return; };
+        let combined = lookup::pairs(file, key);
+        let fields = file.values_mut(bulk);
+        let mut list = values(fields, key, combined);
+        if let Some(i) = list.iter().position(|v| v == tag) { list.remove(i); }
+        else { list.push(tag.to_owned()); }
+        store(fields, key, combined, &list);
+        cx.notify();
+    }
+
+    pub(super) fn update_draft(&mut self, remove: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let state = &self.work.metadata;
+        let Some(edit) = state.editing.as_ref().filter(|e| is_tag(e.key)) else { return; };
+        let input = state.field.read(cx);
+        if input.marked_range.is_some() { return; }
+        let queue = &mut self.work.queues[2];
+        let Some(file) = queue.active.and_then(|i| queue.files.get_mut(i)).filter(|v| v.path == edit.path) else { return; };
+        let key = edit.key;
+        let combined = lookup::pairs(file, key);
+        let fields = file.values_mut(edit.bulk);
+        if remove {
+            if !input.content.is_empty() { return; }
+            let mut list = values(fields, key, combined);
+            if list.pop().is_none() { return; }
+            store(fields, key, combined, &list);
+        } else {
+            if input.content.is_empty() { return; }
+            append(fields, key, combined, &input.content);
+            state.field.update(cx, |field,cx| field.set("", w, cx));
+        }
+        cx.notify();
+    }
+
+    fn keyword_box(&self, file: &Source, key: Key, id: usize, bulk: bool, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let state = &self.work.metadata;
+        let editing = state.editing.as_ref().is_some_and(|e| e.key == key && e.bulk == bulk);
+        let items = values(file.values(bulk), key, lookup::pairs(file, key));
+        let mut node = row().min_h(px(interface::row_height(82.))).w_full().flex_wrap().items_start()
+            .content_start().gap(px(5.)).p(px(8.)).border_1().rounded(c.round(7.))
+            .border_color(rgb(if editing { c.accent } else { c.line }))
+            .bg(rgb(if bulk { mix(c.card, c.accent, 0.035) } else { c.card }));
+        for (index, tag) in items.iter().take(80).enumerate() {
+            let text = tag.clone();
+            let key_id = ("meta-chip", id * 100 + index);
+            let close = button(center().size(px(16.)).rounded_full().child(icon("X", 12., c.accent)),
+                key_id, c, cx, move |s,w,cx| s.toggle_keyword(key, bulk, &text, w, cx));
+            node = node.child(row().rounded(px(6.)).h(px(interface::row_height(23.))).max_w_full()
+                .bg(rgb(c.tint)).pl(px(7.)).pr(px(3.)).gap(px(5.)).child(line(tag.clone(), 12., 560., c.accent)).child(close));
+        }
+        if items.len() > 80 { node = node.child(label(format!("+{}", items.len() - 80), 11., 550., c.muted)); }
+        if editing {
+            return node.child(div().flex_1().min_w(px(74.)).child(state.field.clone()))
+                .capture_action(cx.listener(|s, _: &crate::input::Backspace, w, cx| {
+                    let input = s.work.metadata.field.read(cx);
+                    if input.content.is_empty() && input.marked_range.is_none() {
+                        s.update_draft(true, w, cx);
+                        cx.stop_propagation();
+                    }
+                }));
+        }
+        if items.is_empty() { node = node.child(line("입력 후 Enter...", 12., 450., c.muted)); }
+        div().w_full().child(click(node, ("meta-edit", id), cx, move |s,w,cx| s.edit_metadata(key, bulk, 1, w, cx)))
+    }
+
+    pub(super) fn keyword_fields(&self, file: &Source, key: Key, index: usize, cx: &Context<Self>) -> Div {
+        let layout = Layout::new(self);
+        let c = self.c;
+        let combined = lookup::pairs(file, key);
+        let title = match (file.media(), key) {
+            (Media::Comic, "characters") => "등장인물",
+            (Media::Comic, "genre") => "장르",
+            (Media::Comic, _) => "태그",
+            (Media::Pdf, _) => "PDF 키워드",
+            _ => "장르/키워드/카테고리",
+        };
+        let selected = values(&file.fields, key, combined);
+        let width = (layout.form - layout.label - 6.).max(1.);
+        let columns = ((width + 4.) / (interface::size(120.).max(138.) + 4.)).floor().max(1.) as usize;
+        let choices = choices(key, combined);
+        let mut grid = col().flex_1().min_w_0().gap(px(4.));
+        for (i, chunk) in choices.chunks(columns).enumerate() {
+            let mut row = row().w_full().gap(px(4.));
+            for (j, &tag) in chunk.iter().enumerate() {
+                let on = selected.iter().any(|item| item == tag);
+                let node = crate::style::row().flex_1().min_w_0().p(px(4.)).rounded(px(5.)).gap(px(6.))
+                    .when(on, |n| n.bg(rgb(c.tint))).child(check(on, c))
+                    .child(label(tag.to_owned(), 12., 500., if on { c.accent } else { c.ink })
+                        .line_height(px(interface::size(15.))).whitespace_normal().min_w_0().flex_1());
+                let node = click(node, ("meta-choice", index * 100 + i * columns + j), cx,
+                    move |s,w,cx| s.toggle_keyword(key, false, tag, w, cx));
+                row = row.child(node.when(!on, |n| n.hover(move |v| v.bg(rgb(c.hover)))));
+            }
+            for _ in chunk.len()..columns { row = row.child(grow()); }
+            grid = grid.child(row);
+        }
+        let title_box = label(title, 12., 550., c.muted).whitespace_normal().w(px(layout.label)).flex_none();
+        let columns = row().gap(px(6.)).w_full()
+            .child(col().flex_1().min_w_0().child(self.keyword_box(file, key, index * 2, false, cx)))
+            .child(self.metadata_copy_buttons(key, index, title, cx))
+            .child(col().flex_1().min_w_0().child(self.keyword_box(file, key, index * 2 + 1, true, cx)));
+        let apply = action(layout, c, Tone::Neutral, "Layers", "시리즈 전체 일괄 덮어쓰기", "")
+            .w(px(layout.input_width())).overflow_hidden();
+        let apply = button(apply, ("meta-all", index), c, cx, move |s,w,cx| s.metadata_action(Action::Field(key),w,cx));
+        let editor = col().flex_1().min_w_0().gap(px(6.)).child(columns).child(apply);
+        let start = row().w_full().items_start().gap(px(6.)).child(title_box);
+        let container = col().w_full().gap(px(10.)).flex_none().pb(px(12.));
+        if choices.is_empty() { container.child(start.child(editor)) }
+        else { container.child(start.child(grid)).child(row().w_full().pl(px(layout.label + 6.)).child(editor)) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{append, choices, copy, values, Fields, get, interface};
+
+    #[test]
+    fn choices_and_drafts_keep_the_first_genre_and_deduplicate_in_order() {
+        for lang in 0..3 {
+            interface::with_language(lang, || {
+                let genres = choices("genre", false);
+                let tags = choices("tags", false);
+                let combined = choices("genre", true);
+                assert_eq!((genres.len(), tags.len()), (36, 39));
+                assert_eq!(&combined[..genres.len()], &genres);
+                assert_eq!(combined.iter().filter(|v| **v == genres[32]).count(), 1);
+            });
+        }
+        let mut data = Fields::new();
+        assert!(append(&mut data, "genre", true, "액션, 여행, 액션, SF, sf"));
+        assert_eq!(get(&data, "genre"), "액션");
+        assert_eq!(get(&data, "tags"), "여행, SF, sf");
+        assert!(!append(&mut data, "genre", true, "여행"));
+        let mut target = Fields::from([("genre", "소설".to_owned())]);
+        copy(&data, &mut target, "genre", true, false);
+        assert_eq!(values(&target, "genre", true), ["액션", "여행", "SF", "sf"]);
+        copy(&Fields::new(), &mut target, "genre", true, false);
+        assert_eq!(target, data);
+        copy(&Fields::new(), &mut target, "genre", true, true);
+        assert!(values(&target, "genre", true).is_empty());
+    }
+}

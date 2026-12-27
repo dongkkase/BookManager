@@ -1,6 +1,6 @@
 use super::*;
 
-fn divider(area:Bounds<Pixels>,name:&str,color:u32,w:&mut Window) {
+pub(crate) fn divider(area:Bounds<Pixels>,name:&str,color:u32,w:&mut Window) {
     if !crate::writer::elements::decoration(name).is_empty() {return;}
     let width=area.size.width*if matches!(name,"short"|"shortDouble") {0.28} else {1.};
     let x=area.left()+(area.size.width-width)*0.5;
@@ -9,11 +9,11 @@ fn divider(area:Bounds<Pixels>,name:&str,color:u32,w:&mut Window) {
         w.paint_quad(fill(Bounds::new(point(x,y),size(length,px(height))),rgb(color)));
     };
     match name {
-        "double"|"shortDouble"=>{line(x,y-px(2.),width,1.);line(x,y+px(2.),width,1.);}
+        "double"|"shortDouble"=>{line(x,y-px(1.),width,1.);line(x,y+px(1.),width,1.);}
         "dashed"|"dotted"=>{
-            let (length,step)=if name=="dashed" {(10.,16.)} else {(2.,6.)};
+            let (length,step,weight) = if name=="dashed" {(3.,5.,1.)} else {(2.,4.,2.)};
             let mut at=px(0.);
-            while at<width {line(x+at,y,px(length).min(width-at),2.);at+=px(step);}
+            while at<width {line(x+at,y,px(length).min(width-at),weight);at+=px(step);}
         }
         _=>line(x,y,width,match name {"heavy"=>3.,"short"=>2.,_=>1.}),
     }
@@ -36,7 +36,8 @@ impl Layout {
             if y<self.bounds.top() {y+=px((f32::from(self.bounds.top()-y)/step).floor()*step);}
             while y<=y1 && y<self.bounds.bottom() {
                 let left=if y==y0 {self.left+a.x} else {self.left+part.dx};
-                let edge=part.clip.map_or(self.bounds.right()-px(10.),|(_,max)|self.left+max-px(2.));
+                let end = if self.paper.is_some() { self.left + self.width } else { self.bounds.right() - px(10.) };
+                let edge=part.clip.map_or(end,|(_,max)|self.left+max-px(2.));
                 let right=if y==y1 && range.end<=part.end {self.left+b.x} else {edge};
                 let h=if underline {2.} else {part.object.as_ref().map_or(step,|o|f32::from(o.height))};
                 w.paint_quad(fill(Bounds::new(point(left,if underline {y+px(step-h)} else {y}),size((right-left).max(px(2.)),px(h))),rgba(color)));
@@ -56,7 +57,7 @@ impl Layout {
 
 impl Element for Area {
     type RequestLayoutState=();
-    type PrepaintState=Rc<Layout>;
+    type PrepaintState = (Rc<Layout>, Option<gpui::AnyElement>);
     fn id(&self)->Option<ElementId> {None}
     fn source_location(&self)->Option<&'static core::panic::Location<'static>> {None}
     fn request_layout(&mut self,_:Option<&GlobalElementId>,_:Option<&InspectorElementId>,w:&mut Window,cx:&mut App)->(LayoutId,()) {
@@ -66,17 +67,25 @@ impl Element for Area {
         (w.request_layout(style,[],cx),())
     }
     fn prepaint(&mut self,_:Option<&GlobalElementId>,_:Option<&InspectorElementId>,bounds:Bounds<Pixels>,
-        _:&mut (),w:&mut Window,cx:&mut App)->Rc<Layout> {
-        Rc::new(Layout::new(self.editor.read(cx),bounds,w))
+        _:&mut (),w:&mut Window,cx:&mut App)->Self::PrepaintState {
+        let layout = Rc::new(Layout::new(self.editor.read(cx),bounds,w));
+        let sheet = layout.prepaint_sheet(&self.editor, w, cx);
+        if self.editor.read(cx).sheet.is_some() {
+            // Let the chapter controls prepaint against this frame without committing the scroll position early.
+            self.editor.read(cx).staged_sheet.replace(Rc::downgrade(&layout));
+        }
+        (layout, sheet)
     }
     fn paint(&mut self,_:Option<&GlobalElementId>,_:Option<&InspectorElementId>,bounds:Bounds<Pixels>,
-        _:&mut (),layout:&mut Rc<Layout>,w:&mut Window,cx:&mut App) {
+        _:&mut (),state:&mut Self::PrepaintState,w:&mut Window,cx:&mut App) {
+        let (layout, sheet) = state;
+        if let Some(node) = sheet { node.paint(w, cx); }
         let editor=self.editor.read(cx);
         let focused=editor.focus.is_focused(w) && !editor.locked;
         let selection=editor.range();
         let resizing=matches!(editor.drag,Some(Drag::Column{..}));
         let handles=editor.handles(layout);
-        let plain=editor.page.is_none();
+        let plain=editor.page.is_none() && !editor.cleaner;
         let video_controls=editor.navigation.is_some() && !editor.locked;
         let over_video=editor.over_video;
         let matches=editor.matches.clone();
@@ -88,10 +97,14 @@ impl Element for Area {
         if !editor.locked {w.handle_input(&editor.focus,ElementInputHandler::new(bounds,self.editor.clone()),cx);}
         let gutter=Bounds::new(bounds.origin,size((layout.left-bounds.left()-px(7.)).max(px(1.)),bounds.size.height));
         if plain {w.paint_quad(fill(gutter,rgb(c.soft)));}
+        let cells = editor.page.as_ref().filter(|page| !layout.frames.is_empty() && page.flow.crosses_cells(&page.root, &selection))
+            .and_then(|page| page.flow.table(&page.root, &selection).ok().map(|s| s.cell_starts(&page.flow)));
         for frame in &layout.frames {
             let Some(_)=frame.column else {continue;};
-            let active=frame.range.contains(&selection.start) || frame.range.end==selection.start;
+            let selected = cells.as_ref().is_some_and(|positions| positions.contains(&frame.range.start));
+            let active = cells.is_none() && (frame.range.contains(&selection.start) || frame.range.end == selection.start);
             let bg=frame.bg.unwrap_or(if frame.header {c.soft} else {c.card});
+            let bg = if selected { crate::style::mix(bg, c.accent, 0.19) } else { bg };
             let border=if active {c.good} else {c.line};
             w.paint_quad(gpui::quad(frame.bounds,px(0.),rgb(bg),px(if active {1.5} else {0.75}),rgb(border),Default::default()));
         }
@@ -122,7 +135,7 @@ impl Element for Area {
         }
         layout.ranges(&matches,0xf5b63766,false,w);
         layout.ranges(&issues,0xe9982ecc,true,w);
-        if !selection.is_empty() {layout.tint(&selection,if focused {0x4a90e460} else {0x69a5dd42},false,w);}
+        if cells.is_none() && !selection.is_empty() {layout.tint(&selection,if focused {0x4a90e460} else {0x69a5dd42},false,w);}
         if let Some(mark)=marked.as_ref() {layout.tint(mark,0x498cfbff,true,w);}
         for part in &layout.parts {
             if part.top>=bounds.bottom() {continue;}
@@ -167,7 +180,7 @@ impl Element for Area {
                     old.height!=p.height || old.object.as_ref().is_none_or(|o|o.image.is_none()));
                 if changed || s.layout.bounds!=bounds {cx.notify();}
             }
-            if s.floating && (s.layout.bounds!=bounds || s.layout.anchor.at!=layout.anchor.at ||
+            if s.floating && s.sheet.is_none() && (s.layout.bounds!=bounds || s.layout.anchor.at!=layout.anchor.at ||
                 s.layout.anchor.dy!=layout.anchor.dy) {cx.notify();}
             s.request_images(layout,w,cx);
             s.sync=false;

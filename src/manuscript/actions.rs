@@ -38,7 +38,7 @@ impl Manuscript {
         let at=self.doc.clip(self.layout.hit(e.position));
         self.handle=None;
         if self.start_move(e.position,at,w,cx) {return;}
-        let gutter=e.position.x<self.layout.left-px(5.);
+        let gutter=!self.cleaner && self.sheet.is_none() && e.position.x<self.layout.left-px(5.);
         if e.click_count>=2 || gutter {
             let r=self.doc.span(at,e.click_count>=3 || gutter);
             self.doc.select(r.start,r.end);
@@ -129,6 +129,7 @@ impl Manuscript {
     }
 
     pub(super) fn key(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>) {
+        if !self.focus.is_focused(w) { return; }
         let k=&e.keystroke;
         let m=k.modifiers;
         let cmd=m.platform || m.control;
@@ -190,7 +191,7 @@ impl Manuscript {
                 } else {range};
                 self.replace(span,"",w,cx);
             }
-            (false,"tab") if self.author=>return,
+            (false,"tab") if self.author || self.cleaner=>return,
             (false,"enter"|"tab")=>{self.replace(range,if key=="enter" {"\n"} else {"\t"},w,cx);}
             (false,"escape") if self.floating=>{self.floating=false;cx.notify();}
             (false,_) if !m.alt && !self.locked && !range.is_empty()=>{

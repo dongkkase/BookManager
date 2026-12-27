@@ -1,162 +1,243 @@
 use super::*;
-use panel::{text,toggle,PathTip};
-use crate::work::panel::check;
+use panel::{action, linked, text};
+use crate::work::panel::archive_check;
 
-fn reference(name:&str,c:Colors,on:bool)->Div {
-    row().h(px(28.)).max_w(px(320.)).rounded(px(6.)).border_1().px(px(9.)).gap(px(5.))
-        .bg(rgb(if on {c.tint} else {c.soft})).border_color(rgb(if on {c.accent} else {c.line}))
-        .child(line(name.to_owned(),12.5,570.,if on {c.accent} else {c.ink}))
+fn cloud_tag(name: &str, count: usize, selected: bool, c: Colors) -> Div {
+    let ink = if selected { c.accent } else { c.ink };
+    let background = if selected { c.tint } else { c.card };
+    row().gap(px(6.)).px(px(10.)).min_h(px(interface::row_height(33.))).max_w_full().flex_none()
+        .rounded(px(8.)).bg(rgb(background)).border_1().border_color(rgb(if selected { c.accent } else { c.line }))
+        .child(line(name.to_owned(), 13., 630., ink))
+        .when(count > 0, |n| n.child(label(number(count), 12., 400., ink).px(px(5.)).py(px(1.)).flex_none()
+            .rounded(px(3.)).bg(rgb(if selected { c.card } else { mix(c.card, 0x7f7f7f, 0.16) }))))
 }
 
 impl Desk {
-    fn cbz_header(&self,cx:&Context<Self>)->Div {
-        let t=&self.work.tools.tags;
-        let c=self.c;
-        let mut bar=col().flex_none().w_full().px(px(14.)).py(px(11.)).gap(px(9.))
-            .border_b_1().border_color(rgb(c.line));
-        let mut status=row().gap(px(7.)).w_full().flex_wrap().child(icon("Tags",18.,c.accent))
-            .child(label(if t.add {"장르/태그 일괄 추가"} else {"장르/태그 일괄 제거"},15.,660.,c.ink));
-        if let Some(scan)=&t.scan {
-            status=status.child(label(crate::interface::translated!("CBZ {}개  ·  대상 {}개",number(scan.found),number(scan.count())),12.,580.,c.muted));
-            if scan.missing>0 {status=status.child(label(crate::interface::translated!("XML 없음 {}개",number(scan.missing)),12.,540.,c.muted));}
-            if !scan.errors.is_empty() {
-                status=status.child(button(toggle(false,&crate::interface::translated!("제외 {}개",number(scan.errors.len())),c),"cbz-errors",c,cx,
-                    |s,w,cx|s.pop(Menu::CbzLog(true),w,cx)));
-            }
-        }
-        status=status.child(grow()).child(button(square("Info",c),"cbz-more",c,cx,|s,_,_|{
-            let t=&mut s.work.tools.tags;t.details= !t.details;
-        }));
-        bar=bar.child(status);
-        if t.scan.is_some() {
-            let mut actions=row().w_full().gap(px(6.)).flex_wrap()
-                .child(outline(c).h(px(31.)).w(px(198.)).child(icon("Search",14.,c.muted)).child(t.query.clone()));
-            for (i,name) in ["전체","장르","태그"].into_iter().enumerate() {
-                actions=actions.child(button(toggle(t.filter==i,name,c),("cbz-scope",i),c,cx,move |s,_,_|s.work.tools.tags.filter=i));
-            }
-            if !t.add {
-                actions=actions.child(grow()).child(label(crate::interface::translated!("{}개 선택",number(t.selected())),12.,620.,c.accent))
-                    .child(button(toggle(false,"선택 해제",c),"cbz-uncheck",c,cx,|s,_,_|{
-                        let t=&mut s.work.tools.tags;t.selection=Default::default();t.plan=None;
-                    }));
-            }
-            bar=bar.child(actions);
-        }
-        bar
+    fn tag_toggle(&self, auto: bool, cx: &Context<Self>) -> Div {
+        let t = &self.work.tools.tags;
+        let c = self.c;
+        let title = if auto { "권/화/전체 권수 자동 수정" } else { "원본 백업 보관" };
+        let checked = if auto { t.auto } else { t.backup };
+        let node = row().gap(px(8.)).min_h(px(interface::row_height(19.))).rounded(px(4.))
+            .child(archive_check(usize::from(checked), 1, c)).child(label(title, 13., 500., c.ink).whitespace_normal());
+        row().child(button(node, if auto { "tag-auto" } else { "tag-backup" }, c, cx, move |s, _, _| {
+            let t = &mut s.work.tools.tags;
+            if auto { t.auto = !t.auto; } else { t.backup = !t.backup; }
+            t.plan = None;
+        }))
     }
 
-    fn cbz_inputs(&self,cx:&Context<Self>)->Div {
-        let t=&self.work.tools.tags;
-        let c=self.c;
-        let mut pane=col().w_full().flex_none().gap(px(9.));
-        let auto=row().gap(px(6.)).rounded(px(5.)).p(px(4.)).child(check(usize::from(t.auto),1,c))
-            .child(label("권/화/전체 권수 자동 수정",13.,610.,c.ink));
-        pane=pane.child(row().w_full().gap(px(6.)).flex_wrap()
-            .child(button(auto,"cbz-auto",c,cx,|s,_,_|{let t=&mut s.work.tools.tags;t.auto= !t.auto;t.plan=None;}))
-            .child(grow()).child(button(toggle(t.examples,"Kavita · Komga 예시",c),"cbz-examples",c,cx,|s,_,_|{
-                let t=&mut s.work.tools.tags;t.examples= !t.examples;
-            })));
-        if t.auto {pane=pane.child(text("시리즈별 최대 번호를 전체 권수로 사용합니다. Kavita에서 완결로 판단할 수 있으니 대상 범위를 확인하세요.",c));}
-        if t.examples {pane=pane.child(text("Kavita 스마트 필터와 OPDS, Komga 태그 검색에 활용할 수 있습니다. 시리즈 묶음은 Komga 컬렉션에서 관리합니다. ‘완결’ 태그 자체는 출판 상태를 바꾸지 않습니다.",c));}
-        for (i,field_title) in KEYS.into_iter().enumerate() {
-            let field=t.values[i].clone();
-            let mut inputs=row().w_full().gap(px(12.))
-                .child(label(field_title,13.,620.,c.muted))
-                .child(outline(c).flex_1().min_w_0().h(px(36.)).child(field.clone()));
-            if !field.read(cx).content.is_empty() {
-                inputs=inputs.child(button(square("X",c),("cbz-empty",i),c,cx,move|_,w,cx|field.update(cx,|v,cx|v.set("",w,cx))));
-            }
-            pane=pane.child(inputs);
-            let content=t.values[i].read(cx);
-            if content.marked_range.is_none() && !content.content.trim().is_empty() {
-                let values=batch::merge("",&content.content);
-                let mut tags=row().ml(px(36.)).gap(px(5.)).flex_wrap();
-                for (j,name) in values.split(", ").filter(|s|!s.is_empty()).take(200).enumerate() {
-                    let term=key(name);
-                    tags=tags.child(button(reference(name,c,true).child(icon("X",12.,c.accent)),("cbz-input-token",i*200+j),c,cx,move|s,w,cx|{
-                        s.work.tools.tags.values[i].update(cx,|input,cx|{
-                            let rest=batch::merge("",&input.content).split(", ").filter(|s|key(s)!=term).collect::<Vec<_>>().join(", ");
-                            input.set(&rest,w,cx);
-                        });
-                    }));
-                }
-                pane=pane.child(tags);
-            }
-            if t.examples {
-                let mut row=row().ml(px(36.)).gap(px(5.)).flex_wrap();
-                let examples=if i==0 {["액션","판타지","일상","로맨스"]} else {["완결","연재 중","추천","소장"]};
-                for (j,name) in examples.into_iter().enumerate() {
-                    row=row.child(button(reference(name,c,false),("cbz-example",i*4+j),c,cx,move|s,w,cx|s.choose_label(i,name,w,cx)));
-                }
-                pane=pane.child(row);
-            }
+    fn tag_controls(&self, cx: &Context<Self>) -> Div {
+        let t = &self.work.tools.tags;
+        let c = self.c;
+        let selected = t.selected();
+        let mut filters = row().w_full().flex_none().flex_wrap().gap(px(8.)).py(px(10.)).mt(px(12.)).mb(px(20.))
+            .bg(rgb(c.card)).border_y_1().border_color(rgb(c.line));
+        if !t.add {
+            let search = row().min_w(px(164.)).flex_1().gap(px(8.)).px(px(9.)).h(px(interface::row_height(33.)))
+                .rounded(px(7.)).border_1().border_color(rgb(c.line)).child(icon("ToolMagnifyingGlass", 12., c.muted))
+                .child(t.query.clone());
+            let clear = action(c, false).child(label("선택 해제", 13., 630., c.ink));
+            filters = filters.child(search)
+                .child(self.tool_select(ToolChoice::TagField, t.filter, 1, true, cx)
+                    .w(px(interface::size(if interface::current() == 0 { 96. } else { 143. }))))
+                .child(label(interface::translated!("{}개 선택", number(selected)), 12., 500., c.accent).flex_none());
+            filters = if selected == 0 { filters.child(clear.opacity(0.45)) } else {
+                filters.child(button(clear, "tag-clear", c, cx, |s, _, _| {
+                    let t = &mut s.work.tools.tags;
+                    t.selection = Default::default();
+                    t.plan = None;
+                }))
+            };
         }
-        pane.child(text("기존 값을 유지하며, 이미 있는 값은 중복해서 추가하지 않습니다.",c))
+        let preview = action(c, true).flex_none().child(icon("ToolEye", 12., c.button))
+            .child(label("변경 내용 미리보기", 13., 630., c.button));
+        if !t.can_preview(cx) { filters.child(preview.opacity(0.47)) }
+        else { filters.child(linked(preview, "tag-preview", c, cx, Self::preview_cbz)) }
     }
 
-    fn cbz_preview(&self,plan:&batch::Plan)->Div {
-        let c=self.c;
-        let mut panel=col().flex_none().w_full().rounded(px(10.)).border_1().border_color(rgb(c.accent)).p(px(13.)).gap(px(8.))
-            .child(label(crate::interface::translated!("변경 미리보기  ·  {}개 파일",number(plan.len())),15.,660.,c.accent))
-            .child(text(crate::interface::translated!("원본 백업 {}   ·   파일 증가량 {}   ·   임시 공간 최대 {}",
-                library::bytes(plan.copies),library::bytes(plan.growth),library::bytes(plan.temporary)),c));
-        if plan.skipped>0 {
-            panel=panel.child(text(crate::interface::translated!("범위·번호·단위를 확정할 수 없는 {}개는 전체 권수를 유지합니다.",number(plan.skipped)),c));
+    fn tag_cloud(&self, field: usize, scan: &batch::Scan, search: &str, cx: &Context<Self>) -> (Div, usize) {
+        let t = &self.work.tools.tags;
+        let c = self.c;
+        let mut tags = row().items_start().flex_wrap().gap(px(6.)).w_full().flex_none();
+        let mut shown = 0;
+        for (i, item) in scan.labels[field].iter().enumerate() {
+            if !search.is_empty() && !key(&item.text).contains(search) { continue; }
+            let name = item.text.clone();
+            let selected = !t.add && t.selection[field].contains(&name);
+            let node = cloud_tag(&name, item.count, selected, c);
+            let id = if t.add { "tag-existing" } else { "tag-remove-value" };
+            let hint = if t.add { interface::translated!("{}을(를) 모든 대상에 추가", name) }
+                else { format!("{} · {} ({})", interface::tr(KEYS[field]), name, number(item.count)) };
+            tags = tags.child(explain(click(node, (id, i * 2 + field), cx,
+                move |s, w, cx| s.choose_label(field, &name, w, cx))
+                .hover(move |n| n.bg(rgb(if selected { c.tint } else { c.hover })).border_color(rgb(c.accent)))
+                .active(move |n| n.bg(rgb(c.tint))), hint, c));
+            shown += 1;
         }
-        if plan.len()==0 {panel=panel.child(text("바뀌는 값이 없습니다.",c));}
-        if plan.len()>20 {panel=panel.child(text("앞의 20개 파일을 예시로 표시합니다.",c));}
-        for (path,before,edits) in plan.samples() {
-            let mut file=col().flex_none().gap(px(4.)).border_t_1().border_color(rgb(c.line)).pt(px(8.)).w_full()
-                .child(line(engine::label(path),13.,640.,c.ink));
-            for (&field,after) in edits {
-                let old=get(before,field);
-                let show=|value:&str|if value.is_empty() {crate::interface::tr("없음").to_string()} else {value.replace(['\n','\r'],", ")};
-                let name=match field {"genre"=>"장르","tags"=>"태그","volume"=>"권","number"=>"화",_=>"전체 권수"};
-                file=file.child(text(format!("{name}    {}   →   {}",show(old),show(after)),c));
+        (tags, shown)
+    }
+
+    fn tag_remove_groups(&self, scan: &batch::Scan, cx: &Context<Self>) -> Div {
+        let t = &self.work.tools.tags;
+        let c = self.c;
+        let search = key(&t.query.read(cx).content);
+        let mut groups = col().gap(px(20.)).w_full().flex_none();
+        let mut empty = true;
+        for (i, title) in KEYS.iter().enumerate() {
+            if t.filter != 0 && t.filter != i + 1 { continue; }
+            let (cloud, count) = self.tag_cloud(i, scan, &search, cx);
+            if count == 0 { continue; }
+            empty = false;
+            groups = groups.child(col().gap(px(12.)).pt(px(4.)).child(row().gap(px(8.))
+                .child(label(*title, 13., 670., c.ink)).child(label(number(count), 12., 400., c.muted))).child(cloud));
+        }
+        groups.when(empty, |n| n.child(text("표시할 항목이 없습니다.", c).mb(px(8.))))
+    }
+
+    fn tag_input(&self, i: usize, cx: &Context<Self>) -> Div {
+        let t = &self.work.tools.tags;
+        let c = self.c;
+        let mut tokens = row().flex_wrap().items_start().gap(px(6.)).w_full();
+        for (j, name) in t.raw[i].split(", ").filter(|s| !s.is_empty()).enumerate() {
+            let tag = row().gap(px(5.)).max_w_full().min_h(px(25.)).px(px(7.)).bg(rgb(c.tint)).rounded(px(6.))
+                .child(line(name.to_owned(), 12., 600., c.accent)).child(icon("X", 12., c.accent));
+            let hint = interface::translated!("{} 제거", name);
+            tokens = tokens.child(explain(button(tag, ("tag-token", j * 2 + i), c, cx, move |s, w, cx| {
+                let t = &mut s.work.tools.tags;
+                t.raw[i] = t.raw[i].split(", ").enumerate().filter_map(|(n, v)| (n != j).then_some(v)).collect::<Vec<_>>().join(", ");
+                t.plan = None;
+                t.values[i].focus_handle(cx).focus(w, cx);
+            }), hint, c));
+        }
+        tokens = tokens.child(row().flex_1().min_w(px(120.)).h(px(interface::row_height(28.))).child(t.values[i].clone()));
+        let field = t.values[i].clone();
+        let list = col().id(("tag-editor", i)).size_full().overflow_y_scroll().p(px(9.)).cursor_text().child(tokens)
+            .capture_action(cx.listener(move |s, _: &crate::input::Backspace, _, cx| {
+                let t = &mut s.work.tools.tags;
+                let draft = t.values[i].read(cx);
+                if draft.content.is_empty() && draft.marked_range.is_none() {
+                    t.pop_label(i);
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, w, cx| field.focus_handle(cx).focus(w, cx)));
+        col().w_full().h(px(interface::row_height(100.))).border_1().border_color(rgb(c.edge)).rounded(px(5.)).bg(rgb(c.panel))
+            .child(div().id(("tag-input-focus", i)).size_full().rounded(px(5.))
+                .in_focus(move |n| n.border_color(rgb(c.accent)).border_1())
+                .child(self.scroll_region(list, &t.additions[i], 38 + i, cx).size_full()))
+    }
+
+    fn tag_add_columns(&self, i: usize, scan: &batch::Scan, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let t = &self.work.tools.tags;
+        let (chips, count) = self.tag_cloud(i, scan, "", cx);
+        let list = col().id(("tag-present", i)).size_full().overflow_y_scroll().p(px(9.)).child(chips)
+            .when(count == 0, |n| n.child(label("표시할 항목이 없습니다.", 12., 400., c.muted)));
+        let existing = col().w_full().h(px(interface::row_height(82.))).rounded(px(5.)).border_1().border_color(rgb(c.line))
+            .bg(rgb(c.panel)).child(self.scroll_region(list, &t.existing[i], 36 + i, cx));
+        let narrow = self.width <= 800.;
+        let column = |title, content| col().min_w_0().gap(px(9.)).when(!narrow, |n| n.flex_1()).when(narrow, |n| n.w_full())
+            .child(label(title, 13., 640., c.ink).text_center()).child(content);
+        let columns = if narrow { col() } else { row().items_start() };
+        col().flex_none().gap(px(12.)).child(label(KEYS[i], 13., 670., c.ink))
+            .child(columns.gap(px(15.)).child(column("현재 목록의 항목", existing)).child(column("일괄 추가할 항목", self.tag_input(i, cx))))
+    }
+
+    fn tag_add_groups(&self, scan: &batch::Scan, cx: &Context<Self>) -> Div {
+        let t = &self.work.tools.tags;
+        let c = self.c;
+        let numbering = col().gap(px(9.)).child(label("권·화 정보", 13., 670., c.ink))
+            .child(self.tag_toggle(true, cx))
+            .child(text("파일명에서 권·화를 읽고, 선택한 대상 중 같은 시리즈의 가장 큰 번호를 전체 권수로 사용합니다. 번호가 모호하거나 권·화가 섞인 그룹의 전체 권수는 유지합니다.", c))
+            .when(t.auto, |n| n.child(text("선택한 파일 기준입니다. Kavita는 전체 권수가 있으면 출판 종료로 판단할 수 있으므로 미리보기에서 확인하세요.", c)
+                .p(px(10.)).bg(rgb(mix(c.card, c.gold, 0.12))).text_color(rgb(c.gold))));
+        let mut examples = col().gap(px(10.)).child(label("Kavita · Komga 예시", 13., 670., c.ink))
+            .child(text("누르면 입력란에 추가됩니다. 두 서비스의 장르·태그에는 전용 예약값이 없으며, 아래는 검색·필터용 예시입니다.", c));
+        for (i, values) in ["액션, 판타지, 로맨스, SF", "완결, 연재 중, 웹툰, 전권 보유"].iter().enumerate() {
+            let mut sample = row().w_full().gap(px(6.)).flex_wrap().child(label(KEYS[i], 13., 640., c.ink).mr(px(7.)));
+            for (j, name) in interface::tr(values).split(", ").enumerate() {
+                let label = name.to_owned();
+                let tag = cloud_tag(&label, 0, false, c);
+                sample = sample.child(explain(button(tag, ("tag-example", 2 * j + i), c, cx,
+                    move |s, w, cx| s.choose_label(i, &label, w, cx)), interface::translated!("{} 추가", name), c));
             }
-            panel=panel.child(file);
+            examples = examples.child(sample);
         }
+        examples = examples.child(text("Kavita: 태그 조건을 스마트 필터로 저장하면 OPDS에서도 볼 수 있습니다. 완결 태그 자체는 출판 상태를 변경하지 않습니다.", c))
+            .child(text("Komga: 웹 검색에서 tag:완결처럼 조회합니다. OPDS용 컬렉션은 메타데이터 관리의 시리즈 그룹에서 지정합니다.", c));
+        col().w_full().flex_none().gap(px(32.)).mt(px(28.)).child(numbering)
+            .child(self.tag_add_columns(0, scan, cx)).child(self.tag_add_columns(1, scan, cx)).child(examples)
+    }
+
+    fn tag_selection(&self, scan: &batch::Scan, cx: &Context<Self>) -> Div {
+        let t = &self.work.tools.tags;
+        let c = self.c;
+        let summary = if t.add {
+            interface::translated!("검사 {}개 · 편집 가능 {}개 · 제외·오류 {}개", number(scan.found), number(scan.count()), number(scan.errors.len()))
+        } else {
+            interface::translated!("검사 {}개 · 메타데이터 {}개 · XML 없음 {}개 · 제외/오류 {}개", number(scan.found), number(scan.count()),
+                number(scan.missing), number(scan.errors.len()))
+        };
+        let hint = if t.add { "기존 항목을 유지하며 추가합니다. 앞뒤 공백·유니코드 표기·영문 대소문자 차이는 중복으로 처리합니다." }
+            else { "장르와 태그를 따로 선택합니다. 쉼표·줄바꿈으로 구분한 항목 전체가 일치할 때만 삭제하며 영문 대소문자를 구분합니다." };
+        let mut intro = col().gap(px(8.)).child(label(if t.add { "일괄 추가 설정" } else { "삭제할 항목 선택" }, 14., 670., c.ink).mb(px(2.)))
+            .child(text(summary, c)).child(text(hint, c)).child(self.tag_toggle(false, cx).mt(px(4.)));
+        if !scan.errors.is_empty() {
+            let toggle = row().gap(px(5.)).child(icon(if t.errors_open { "ChevronDown" } else { "ChevronRight" }, 13., c.muted))
+                .child(label("제외·오류 내역 (최대 100개)", 12., 500., c.muted));
+            intro = intro.child(button(toggle, "tag-issues", c, cx, |s, _, _| {
+                let t = &mut s.work.tools.tags;
+                t.errors_open = !t.errors_open;
+            }));
+            if t.errors_open {
+                for (path, error) in scan.errors.iter().take(100) {
+                    intro = intro.child(text(format!("{} · {}", path.display(), error), c));
+                }
+            }
+        }
+        let mut panel = layout::surface(c).p(px((self.width * 0.016).clamp(12., 22.))).flex_none().child(intro);
+        if t.add { panel = panel.child(self.tag_add_groups(scan, cx)); }
+        panel = panel.child(self.tag_controls(cx));
+        if !t.add { panel = panel.child(self.tag_remove_groups(scan, cx)); }
         panel
     }
 
-    pub(super) fn cbz_body(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let t=&self.work.tools.tags;
-        let mut list=col().id("cbz-data").w_full().flex_1().min_h_0().p(px(15.)).gap(px(13.)).track_scroll(&t.body).overflow_y_scroll();
-        if t.details {
-            list=list.child(text("하위 CBZ의 ComicInfo.xml을 읽습니다. 숨김, bak, 링크는 검사하지 않습니다. 값은 쉼표나 줄바꿈으로 나누며 슬래시는 유지합니다. 저장하면 새 XML과 ZIP 목록이 파일 끝에 추가됩니다.",c)
-                .p(px(10.)).bg(rgb(c.soft)).rounded(px(7.)).flex_none());
-        }
-        if let Some(plan)=&t.plan {list=list.child(self.cbz_preview(plan));}
-        if t.add {list=list.child(self.cbz_inputs(cx));}
-        if let Some(scan)=&t.scan {
-            let term=key(&t.query.read(cx).content);
-            for (i,title) in KEYS.into_iter().enumerate() {
-                if t.filter!=0 && t.filter!=i+1 {continue;}
-                let mut chips=row().w_full().gap(px(6.)).flex_wrap();
-                let mut n=0;
-                let selected=if t.add {key(&t.values[i].read(cx).content).split([',','\r','\n'])
-                    .map(|v|v.trim().to_string()).collect::<HashSet<_>>()} else {HashSet::new()};
-                for (j,v) in scan.labels[i].iter().enumerate() {
-                    if !term.is_empty() && !key(&v.text).contains(&term) {continue;}
-                    n+=1;
-                    let on=if t.add {selected.contains(&key(&v.text))} else {t.selection[i].contains(&v.text)};
-                    let name=v.text.clone();
-                    let caption=crate::interface::translated!("{} · {}개 파일",v.text,number(v.count));
-                    let chip=reference(&v.text,c,on).child(label(number(v.count),11.5,530.,c.muted));
-                    chips=chips.child(button(chip,("cbz-label",j*2+i),c,cx,move|s,w,cx|s.choose_label(i,&name,w,cx))
-                        .tooltip(move|_,cx|cx.new(|_|PathTip(caption.clone(),c)).into()));
-                }
-                let mut group=col().flex_none().w_full().p(px(13.)).gap(px(10.)).rounded(px(9.)).border_1().border_color(rgb(c.line))
-                    .child(row().gap(px(8.)).child(label(title,13.5,640.,c.ink)).child(label(number(n),12.,560.,c.muted)));
-                group=if n==0 {group.child(text("표시할 항목이 없습니다.",c))} else {group.child(chips)};
-                list=list.child(group);
-            }
+    pub(super) fn cbz_body(&self, cx: &Context<Self>) -> Div {
+        let t = &self.work.tools.tags;
+        let c = self.c;
+        let mut list = col().id("tag-data").size_full().px(px(2.)).overflow_y_scroll();
+        if t.pending_visible { list = list.child(self.tag_recovery(cx).mb(px(7.))); }
+        if let Some(scan) = &t.scan {
+            list = list.child(self.tag_selection(scan, cx).mb(px(14.)));
+        } else if let Some(summary) = &t.result {
+            list = list.child(self.tag_result(summary, cx).mb(px(14.)));
         } else {
-            let hint=if t.checked()==0 {"폴더나 CBZ를 끌어 놓거나 라이브러리를 선택하세요."} else {"대상을 검사하면 장르와 태그를 선택할 수 있습니다."};
-            list=list.child(col().flex_none().w_full().justify_center().items_center().gap(px(12.)).p(px(34.))
-                .rounded(px(10.)).bg(rgb(c.soft)).child(icon("FolderPlus",32.,c.muted)).child(text(hint,c)));
+            let checked = t.checked() > 0;
+            let title = if checked { "검사할 파일을 선택했습니다." } else { "폴더 및 파일을 이 화면으로 드래그 앤 드롭하세요" };
+            let hint = if !checked { "폴더 또는 CBZ 파일을 추가하세요. 상단의 폴더 추가·파일 추가 버튼도 사용할 수 있습니다." }
+                else if t.add { "왼쪽의 장르·태그 검사를 눌러 현재 항목을 불러오세요." }
+                else { "왼쪽의 장르·태그 검사를 눌러 삭제할 항목을 확인하세요." };
+            let size = (self.height * 0.12).clamp(82., 124.);
+            list = list.child(layout::surface(c).min_h(px(240.)).flex_1().items_center().justify_center().gap(px(12.))
+                .child(img(self.art.drop_illustration.clone()).size(px(size)))
+                .child(label(title, 17., 630., c.ink).text_center().whitespace_normal())
+                .child(text(hint, c).w_full().max_w(px(420.)).text_center()));
         }
-        card(c).flex_1().h_full().min_w_0().overflow_hidden().child(self.cbz_header(cx)).child(list)
+        if let Some(plan) = &t.plan { list = list.child(self.tag_preview(plan).mb(px(14.))); }
+        let mut main = col().h_full().flex_1().child(self.scroll_region(list, &t.body, 34, cx));
+        if let Some(plan) = &t.plan {
+            let title = match (t.add, plan.backup) {
+                (true, true) => "백업 후 일괄 추가", (true, false) => "백업 없이 일괄 추가",
+                (false, true) => "백업 후 일괄 제거", (false, false) => "백업 없이 일괄 제거",
+            };
+            let run = action(c, true).h(px(interface::row_height(40.))).child(icon("ToolFloppyDisk", 14., c.button))
+                .child(label(title, 13., 630., c.button));
+            let bottom = row().flex_none().justify_end().pt(px(8.)).px(px(4.)).border_t_1().border_color(rgb(c.line));
+            main = main.child(if plan.len() == 0 { bottom.child(run.opacity(0.45)) }
+                else { bottom.child(linked(run, "tag-apply", c, cx, Self::apply_cbz)) });
+        }
+        main
     }
 }

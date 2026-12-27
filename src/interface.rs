@@ -31,13 +31,16 @@ pub fn with_language<T>(id:usize, task:impl FnOnce()->T)->T {
 }
 
 fn lookup(key:&str,id:usize)->&str {
-    if id==0 || key.is_ascii(){return key;}
+    if id==0 {return key;}
     static TABLE:OnceLock<HashMap<&str,[&str;2]>>=OnceLock::new();
     TABLE.get_or_init(||TEXT.lines().filter_map(|line|{
         let (ko,rest)=line.split_once('\t')?;
         let (en,ja)=rest.split_once('\t')?;
         Some((ko,[en,ja]))
-    }).collect()).get(key).map(|v|v[id-1]).unwrap_or(key)
+    }).chain([
+        ("상품 식별번호\n(GTIN / ISBN)", ["Product identifier\n(GTIN / ISBN)", "商品識別番号\n(GTIN / ISBN)"]),
+        ("시리즈 그룹\n(세계관 묶기 등)", ["Series Group\n(e.g. universe)", "シリーズグループ\n（世界観など）"]),
+    ]).collect()).get(key).map(|v|v[id-1]).unwrap_or(key)
 }
 
 pub fn tr(key:&str)->&str {lookup(key,current())}
@@ -225,6 +228,8 @@ mod tests {
             LANGUAGE.set(language(key));
             assert_eq!("설정".caption().as_str(),["설정","Settings","設定"][id]);
             assert_eq!("설정".to_owned().caption().as_str(),"설정");
+            assert_eq!("SF".caption().as_str(),["SF","Sci-Fi","SF"][id]);
+            assert_eq!("SF".to_owned().caption().as_str(),"SF");
         }
         LANGUAGE.set(0);
     }

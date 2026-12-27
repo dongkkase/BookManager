@@ -152,8 +152,7 @@ export async function checkProcessing({source,folder,config,step,root}) {
         const rename=async (change,expected)=>{
             await run('work-log-ren');
             if (change) await run('work-log-change');
-            await run('ren-confirm');
-            const result=await run('enter');
+            const result=await run('ren-run');
             assert.equal(result.menu,'ArchiveDone');
             assert.equal(result.log.focus,'Close');
             assert.deepEqual(result.log.counts,expected);
@@ -185,8 +184,7 @@ export async function checkProcessing({source,folder,config,step,root}) {
         await pref('apply');
         await pref('cancel');
         await run('work-log-org');
-        await run('org-confirm');
-        assert.equal((await run('enter')).menu,'OrgDone');
+        assert.equal((await run('org-run')).menu,'OrgDone');
         assert.deepEqual(readFileSync(pathD),bytesD);
         assert.ok(!existsSync(join(dir,'bak','D.cbz')));
         assert.ok(read().includes('압축 파일 구조 정리 · D.cbz · 유지'));
@@ -194,8 +192,8 @@ export async function checkProcessing({source,folder,config,step,root}) {
         await run('key-escape');
         await run('work-log-meta');
         await run('work-log-fields');
-        await run('key-meta-batch');
-        const savedLog=await run('enter');
+        const savedLog=await run('key-meta-batch');
+        assert.equal(savedLog.menu,'MetaDone');
         assert.deepEqual(savedLog.metadata.result,[4,0,0,0]);
         assert.deepEqual(savedLog.log.counts,[4,0,0]);
         assert.equal(savedLog.log.next,null);

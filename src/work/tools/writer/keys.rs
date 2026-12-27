@@ -1,6 +1,37 @@
 use super::*;
 
 impl Desk {
+    fn writer_panel_tab(&self, reverse: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let t = self.studio();
+        let fields = [&t.title, &t.toc].into_iter().chain(t.inspector.fields.iter())
+            .chain(t.inspector.details.fields.iter()).chain(t.illustration.fields.iter());
+        if fields.clone().chain([&t.paper_title, &t.filter, &t.resources.query]).any(|f| f.read(cx).marked_range.is_some()) {
+            return;
+        }
+        if reverse { w.focus_prev(cx); } else { w.focus_next(cx); }
+        let active = |input: &Entity<TextInput>| input.focus_handle(cx).is_focused(w);
+        let target = if let Some(f) = fields.into_iter().find(|f| active(f)) {
+            f.read(cx).rendered_bounds().map(|b| (55, b))
+        } else if let Some(f) = [&t.filter, &t.resources.query].into_iter().find(|f| active(f)) {
+            f.read(cx).rendered_bounds().map(|b| (53, b))
+        } else {
+            self.toolbar_target(w).and_then(|(name, bounds)| {
+                let i = match name {
+                    "write-to-format" | "write-toc" | "write-local" | "opt-img" | "edit-pixels" | "image-unit" | "image-decor"
+                    | "inspector-color" => 55,
+                    n if n.starts_with("book-") || n.starts_with("element-") => 55,
+                    "write-add" | "write-chapter-action" | "write-structure" | "write-element" | "writer-import-assets"
+                    | "writer-asset-filter" | "asset-title" | "asset-preview" => 53,
+                    _ => return None,
+                };
+                Some((i, bounds))
+            })
+        };
+        if let Some((i, bounds)) = target { keyboard::reveal(&self.writer_panel_scroll(i), bounds); }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
     pub(in crate::work::tools) fn writer_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
         let k=&event.keystroke;
         let key=k.key.as_str();
@@ -9,8 +40,20 @@ impl Desk {
         let alt=k.modifiers.alt;
         if self.menu==Menu::None && self.studio().session.is_some() {
             if self.studio().body.read(cx).composing() || event.prefer_character_input {return true;}
+            let t = self.studio();
+            if key == "tab" && !cmd && !alt && t.find.open && t.find.active.is_some() {
+                self.writer_search_tab(shift, w, cx);
+                cx.stop_propagation();
+                return true;
+            }
+            if key == "tab" && !cmd && !alt && !t.body.focus_handle(cx).is_focused(w)
+                && t.press.source.is_none() {
+                self.writer_panel_tab(shift, w, cx);
+                return true;
+            }
             let device=self.studio().device.open;
             let source=self.studio().press.source.is_some() || device;
+            if source && self.inspector_key(event, w, cx) { return true; }
             let hot=cmd && alt && !shift && !event.is_held;
             match key {
                 "w" if cmd && alt && shift && !event.is_held=>self.proof_reader(w,cx),
@@ -47,17 +90,17 @@ impl Desk {
         let t=self.studio();
         if matches!(self.menu,Menu::TxtSymbols(_)) {return self.symbol_key(event,w,cx);}
         if self.menu==Menu::Writer {
-            if t.dialog==Dialog::Shortcuts && self.scroll_author_help(key,cx) {return true;}
+            if t.dialog == Dialog::Shortcuts { return self.writer_help_key(event, w, cx); }
             if matches!(t.dialog,Dialog::Css(_)) && t.sheets.composing(cx) {return true;}
             if t.dialog==Dialog::Pronunciation && t.voice.composing(cx) {return true;}
-            if matches!(t.dialog,Dialog::Media{..}) && t.media.composing(cx) {return true;}
+            if t.dialog == Dialog::Media && t.media.composing(cx) {return true;}
             if t.input.read(cx).marked_range.is_some() || t.css.read(cx).composing() || t.typography.field.read(cx).marked_range.is_some() {return true;}
             match key {
                 "escape"=>self.close_writer_prompt(w,cx),
                 "s" if cmd && !event.is_held && matches!(t.dialog,Dialog::Css(_))=>{
                     if t.sheets.open() {self.store_sheet(false,w,cx);} else {self.apply_writer_prompt(w,cx);}
                 }
-                "enter" if !event.is_held && (cmd || matches!(t.dialog,Dialog::Shortcuts|Dialog::Imported|Dialog::Merge|Dialog::Typography(_)))=>self.apply_writer_prompt(w,cx),
+                "enter" if !event.is_held && (cmd || matches!(t.dialog,Dialog::Imported|Dialog::Merge|Dialog::Typography(_)))=>self.apply_writer_prompt(w,cx),
                 "tab" if !matches!(t.dialog,Dialog::Css(_))=>{}
                 _=>return true,
             }
@@ -66,7 +109,7 @@ impl Desk {
         else if key=="o" && cmd && alt && !shift && !event.is_held {self.begin_writer_text(None,w,cx);}
         else if key=="0" && alt && !cmd {self.writer_prompt(Dialog::Shortcuts,w,cx);}
         else if let Some(s)=&t.session {
-            let field=[&t.title,&t.toc,&t.filter,&t.resources.query].into_iter().find(|f|f.focus_handle(cx).is_focused(w));
+            let field=[&t.title,&t.paper_title,&t.toc,&t.filter,&t.resources.query].into_iter().find(|f|f.focus_handle(cx).is_focused(w));
             if field.is_some_and(|f|f.read(cx).marked_range.is_some()) || t.body.read(cx).composing() {return true;}
             match key {
                 "m" if cmd && alt && shift && !event.is_held=>self.writer_prompt(Dialog::Merge,w,cx),
@@ -98,9 +141,7 @@ impl Desk {
                 "up"|"down"|"home"|"end" if !t.records.is_empty()=>{
                     let max=t.records.len()-1;
                     let next=match key {"home"=>0,"end"=>max,"up"=>i.saturating_sub(1),_=>(i+1).min(max)};
-                    let t=self.studio_mut();
-                    t.active_record=next;
-                    t.recent_focus[next].focus(w,cx);
+                    self.focus_writer_record(next, w, cx);
                 }
                 "enter" if !event.is_held && !t.records.is_empty()=>self.writer_resume(i,w,cx),
                 "escape"=>self.tool_back(w,cx),

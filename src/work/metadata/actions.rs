@@ -10,7 +10,16 @@ pub(super) fn apply(q:&mut Queue,tree:&tree::Tree,action:Action,empty:bool)->usi
             rules::apply(&mut draft.bulk,&file.fields,media.keys(),true);
         }
         Action::ApplyCurrent=>rules::apply(&mut file.fields,&file.meta.as_ref().unwrap().bulk,media.keys(),empty),
-        Action::Infer(k)=>rules::complete(file,Some(k),false),
+        Action::Infer(k) => {
+            let mut count = 0;
+            for &j in tree.group(i) {
+                let target = &mut q.files[j];
+                if target.media().kind() != media.kind() { continue; }
+                rules::complete(target, Some(k), false);
+                count += 1;
+            }
+            return count;
+        }
         Action::Field(_)|Action::ApplySeries|Action::Reset=>{
             let mut bulk=file.values(true).clone();
             let keys=if let Action::Field(k)=action {
@@ -20,6 +29,7 @@ pub(super) fn apply(q:&mut Queue,tree:&tree::Tree,action:Action,empty:bool)->usi
                 }
                 keys
             } else {media.keys().collect()};
+            let tags_only = matches!(action, Action::Field(key) if keywords::is_tag(key));
             if action==Action::ApplySeries && !empty && !keys.iter().any(|&k|!get(&bulk,k).trim().is_empty()) {return 0;}
             let mut n=0;
             for &j in tree.group(i) {
@@ -29,7 +39,11 @@ pub(super) fn apply(q:&mut Queue,tree:&tree::Tree,action:Action,empty:bool)->usi
                 n+=1;
                 if action==Action::Reset {
                     target.fields.clone_from(&target.meta.as_ref().unwrap().original);
-                    target.meta.as_mut().unwrap().change=Change::Keep;
+                    if other == Media::Text { target.meta.as_mut().unwrap().change = Change::Keep; }
+                    continue;
+                }
+                if tags_only {
+                    keywords::copy(&bulk, &mut target.fields, keys[0], media != Media::Comic, true);
                     continue;
                 }
                 let preserve_number=action==Action::ApplySeries && other==Media::Text;
@@ -45,7 +59,7 @@ pub(super) fn apply(q:&mut Queue,tree:&tree::Tree,action:Action,empty:bool)->usi
 
 impl Desk {
     pub(super) fn metadata_action(&mut self,action:Action,w:&mut Window,cx:&mut Context<Self>) {
-        self.flush_metadata(cx);
+        self.finish_metadata_input(w, cx);
         self.focus.focus(w,cx);
         let state=&mut self.work.metadata;
         state.editing=None;
@@ -55,19 +69,22 @@ impl Desk {
         if action==Action::Reset {self.refresh_artwork(w,cx);}
         self.menu=Menu::None;
         if n==0 && covers>0 {self.message(crate::interface::translated!("같은 그룹 TXT {}권의 표지를 변경했습니다. 저장 전에 확인하세요.", covers),cx);return;}
-        if n==0 {self.message("일괄 편집란에 적용할 값을 입력하세요.",cx);return;}
-        let note=match action {
-            Action::CopyToBatch=>"원본 값을 일괄 편집란에 복사했습니다.".into(),
-            Action::ApplyCurrent=>"현재 책에 적용했습니다.".into(),
-            Action::Reset=>crate::interface::translated!("시리즈 {}권을 처음 읽은 값으로 되돌렸습니다.",number(n)),
-            Action::Field(_)|Action::ApplySeries=>crate::interface::translated!("시리즈 {}권에 적용했습니다. 변경 사항을 저장하세요.",number(n)),
-            Action::Infer(_)=>"파일명과 파일 정보에서 자동으로 입력했습니다.".into(),
+        if n == 0 { self.message("복사할 일괄 편집 데이터가 없습니다.", cx); return; }
+        let note = match action {
+            Action::CopyToBatch => { cx.notify(); return; }
+            Action::Reset => "시리즈 데이터가 초기화되었습니다.",
+            Action::ApplyCurrent | Action::Field(_) => "입력된 값이 시리즈에 일괄 적용되었습니다.",
+            Action::ApplySeries => "일괄 편집 결과가 시리즈에 일괄 적용되었습니다.",
+            Action::Infer("volume") => "시리즈의 자동 권수가 입력되었습니다.",
+            Action::Infer("number") => "시리즈의 자동 화가 입력되었습니다.",
+            Action::Infer("page_count") => "시리즈의 자동 페이지 수가 입력되었습니다.",
+            Action::Infer(_) => "시리즈의 자동 제목 및 권/화가 입력되었습니다.",
         };
-        self.message(note,cx);
+        self.message(note, cx);
     }
 
     pub(super) fn metadata_copy(&mut self,k:Key,to_bulk:bool,w:&mut Window,cx:&mut Context<Self>) {
-        self.flush_metadata(cx);
+        self.finish_metadata_input(w, cx);
         self.focus.focus(w,cx);
         self.work.metadata.editing=None;
         let q=&mut self.work.queues[2];
@@ -77,13 +94,13 @@ impl Desk {
         let combined=matches!(k,"genre"|"tags") && file.media()!=Media::Comic;
         let fields=file.values_mut(to_bulk);
         let empty=to_bulk || self.work.metadata.apply_empty;
-        if combined {rules::apply(fields,&values,["genre","tags"].into_iter(),empty);}
+        if keywords::is_tag(k) { keywords::copy(&values, fields, k, combined, empty); }
         else {rules::apply(fields,&values,std::iter::once(k),empty);}
         cx.notify();
     }
 
     pub(super) fn metadata_step(&mut self,k:Key,bulk:bool,up:bool,w:&mut Window,cx:&mut Context<Self>) {
-        self.flush_metadata(cx);
+        self.finish_metadata_input(w, cx);
         self.focus.focus(w,cx);
         self.work.metadata.editing=None;
         let q=&mut self.work.queues[2];

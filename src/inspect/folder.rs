@@ -5,7 +5,7 @@ use std::{collections::HashMap, fs, path::MAIN_SEPARATOR};
 use unicode_normalization::UnicodeNormalization;
 
 #[derive(Default, Debug)]
-pub(super) struct Summary {
+pub(crate) struct Summary {
     pub files: usize,
     pub folders: usize,
     pub pages: usize,

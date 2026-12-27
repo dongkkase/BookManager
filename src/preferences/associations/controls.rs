@@ -1,7 +1,7 @@
 use super::*;
 use super::super::view::help;
 
-const BEGIN:usize=launch::viewer::TYPES.len()+1;
+const BEGIN:usize=launch::viewer::TYPES.len();
 const BUTTONS:[Action;4]=[Action::Refresh,Action::All,Action::None,Action::Apply];
 
 struct Hint(String,Colors);
@@ -56,7 +56,7 @@ impl Desk {
             if checked {check=check.bg(rgb(c.accent)).child(icon("Check",12.,0xffffff));}
             let mut node=row().flex_1().gap(px(7.)).p(px(10.)).border_1()
                 .rounded(px(6.)).border_color(rgb(focus)).bg(rgb(if checked {c.tint}else{c.card}))
-                .child(check).child(label(ext.to_ascii_uppercase(),12.5,660.,c.ink)).child(grow());
+                .child(check).child(label(ext.to_ascii_uppercase(),12.,550.,c.ink)).child(grow());
             if a.status.windows && entry.is_some_and(|e|e.registered) {
                 node=node.child(label("등록됨",10.,590.,c.accent));
             }
@@ -99,19 +99,20 @@ impl Desk {
     pub(in super::super) fn association_panel(&self,cx:&Context<Self>)->Div {
         let c=self.c;
         let a=&self.prefs.associations;
-        let mut panel=form::fieldset(c,14.).gap(px(12.))
-            .child(row().gap(px(8.)).child(label("파일 연결",14.,700.,c.ink))
-                .child(grow()).child(label(interface::translated!("{}개 선택",a.choices.len()),12.,610.,c.accent)))
-            .child(row().gap(px(8.)).child(icon("Info",15.,c.accent))
-                .child(help("이 영역의 관리 작업은 하단의 ‘적용’ 버튼과 별개로 실행됩니다.",c).flex_1()))
-            .child(form::copy("체크는 연결할 대상이고 배지는 현재 기본 앱입니다. 연결을 실행하면 위 뷰어 경로도 저장됩니다.",c));
-        if let Some(text)=a.status.disabled {panel=panel.child(help(text,c).text_color(rgb(c.accent)));}
+        let mut panel=self.form_group("파일 연결")
+            .child(form::immediate(c))
+            .child(form::copy("BookManager를 통해 열 확장자를 체크한 뒤 적용하세요. 상태 배지는 현재 기본 앱 연결을 표시합니다.",c))
+            .child(form::copy("체크는 BookManager로 연결할 대상을 선택합니다. 적용 시 위 뷰어 경로도 함께 저장됩니다. 기존 기본 앱을 다른 앱으로 바꾸려면 운영체제 설정을 사용하세요.",c));
+        if let Some(text)=a.status.disabled {
+            panel=panel.child(form::copy(text,c).bg(rgb(mix(c.card,c.gold,0.1))).px(px(11.)).py(px(8.))
+                .text_color(rgb(c.gold)).rounded(px(5.)));
+        }
         let width=self.width.min(1240.)-self.preference_sidebar()-2.*self.preference_inset()-36.;
         let narrow=self.width<=760. || width<440.*interface::scale().max(1.);
         let mut index=BEGIN;
         for (title,group) in GROUPS {
             let mut section=col().w_full().flex_none().gap(px(7.))
-                .child(label(title,12.5,620.,c.muted));
+                .child(label(title,11.,600.,c.muted));
             for fields in group.chunks(if narrow {1}else{2}) {
                 let mut pair=row().w_full().gap(px(6.));
                 for ext in fields {
@@ -169,6 +170,6 @@ impl Desk {
             .child(button(no,"association-cancel",c,cx,|s,_,_|s.prefs.associations.confirm=None))
             .child(click(yes,"association-apply",cx,Self::confirm_associations));
         body=body.child(details).child(buttons);
-        center().absolute().inset_0().occlude().bg(rgba(0x13223a70)).child(body)
+        center().absolute().inset_0().occlude().child(crate::style::backdrop(c.scrim(),5.)).child(body)
     }
 }

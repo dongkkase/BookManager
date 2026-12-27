@@ -135,6 +135,10 @@ impl Route {
         !matches!(self,Self::Folder(_)|Self::All|Self::Libraries|Self::Missing|Self::Checked(_))
     }
 
+    pub(crate) fn browse_filters(self) -> bool {
+        !self.reading_list() || matches!(self, Self::Favorites | Self::Collections | Self::Collection(_))
+    }
+
     pub fn title(self, lib: &Library) -> &str {
         match self {
             Self::All => crate::interface::tr("전체 도서"),
@@ -188,6 +192,10 @@ pub enum Sort {
     Column(usize),
 }
 impl Sort {
+    pub const BROWSE: [Self; 7] = [
+        Self::Column(8), Self::Size, Self::Date, Self::Format, Self::Column(7), Self::Title, Self::Author,
+    ];
+
     pub fn text(self) -> &'static str {
         match self {
             Self::Date => "수정일",
@@ -195,7 +203,7 @@ impl Sort {
             Self::Title => "제목",
             Self::Author => "작가",
             Self::Size => "용량",
-            Self::Format => "형식",
+            Self::Format => "확장자",
             Self::Rating => "평점",
             Self::Progress => "읽기 진도",
             Self::Column(i) => crate::columns::table::heading(i),
@@ -219,7 +227,7 @@ impl Group {
     pub fn label(self) -> &'static str {
         match self {
             Self::Off => "그룹화",
-            Self::Format => "형식",
+            Self::Format => "확장자",
             Self::Genre => "장르",
             Self::Directory => "폴더",
             Self::Author => "작가",
@@ -239,18 +247,16 @@ pub enum Filter {
     Done,
     Wish,
     Rated,
-    Incomplete,
 }
 impl Filter {
     pub fn label(self) -> &'static str {
         match self {
             Self::Off => "필터",
-            Self::Unread => "읽지 않음",
+            Self::Unread => "미독",
             Self::Reading => "읽는 중",
             Self::Done => "완독",
             Self::Wish => "읽고 싶은 책",
             Self::Rated => "평점 있음",
-            Self::Incomplete => "메타데이터 없음",
         }
     }
 }
@@ -261,12 +267,35 @@ pub struct Selection {
     pub active: Option<usize>,
     pub anchor: Option<usize>,
     pub bytes: u64,
+    pub directories: usize,
+    pub file_bytes: u64,
+    pub unsupported_covers: usize,
 }
 impl Selection {
+    // Keep the mixed-selection footer constant-time, including during a drag
+    // or a hover animation after the user selects the entire library.
+    fn count(&mut self, entry: Entry, lib: &Library, added: bool) {
+        let size = entry.size(lib);
+        let adjust = |total: &mut u64| {
+            *total = if added { total.saturating_add(size) } else { total.saturating_sub(size) };
+        };
+        adjust(&mut self.bytes);
+        if matches!(entry, Entry::Folder(_)) {
+            if added { self.directories += 1; } else { self.directories -= 1; }
+        } else {
+            adjust(&mut self.file_bytes);
+            if !crate::work::cover_format(entry.format(lib)) {
+                if added { self.unsupported_covers += 1; } else { self.unsupported_covers -= 1; }
+            }
+        }
+    }
+
     pub fn from_indices(indices: BTreeSet<usize>, active: Option<usize>, entries: &[Entry], lib: &Library) -> Self {
         let active = active.filter(|i| indices.contains(i)).or_else(|| indices.last().copied());
-        let bytes = indices.iter().map(|&i| entries[i].size(lib)).fold(0u64, u64::saturating_add);
-        Self { indices, active, anchor: active, bytes }
+        let mut next = Self { active, anchor: active, ..Self::default() };
+        for &i in &indices { next.count(entries[i], lib, true); }
+        next.indices = indices;
+        next
     }
 
     pub fn choose(&mut self, index: usize, extend: bool, toggle: bool, entries: &[Entry], lib: &Library) {
@@ -275,22 +304,21 @@ impl Selection {
         }
         let anchor = self.anchor.unwrap_or(index).min(entries.len() - 1);
         if !toggle {
-            self.indices.clear();
-            self.bytes = 0;
+            *self = Self::default();
         }
         if extend {
             self.anchor=Some(anchor);
             for (ix, entry) in entries.iter().enumerate().take(anchor.max(index) + 1).skip(anchor.min(index)) {
                 if self.indices.insert(ix) {
-                    self.bytes = self.bytes.saturating_add(entry.size(lib));
+                    self.count(*entry, lib, true);
                 }
             }
         } else {
             if !self.indices.insert(index) {
                 self.indices.remove(&index);
-                self.bytes = self.bytes.saturating_sub(entries[index].size(lib));
+                self.count(entries[index], lib, false);
             } else {
-                self.bytes = self.bytes.saturating_add(entries[index].size(lib));
+                self.count(entries[index], lib, true);
             }
             self.anchor = Some(index);
         }
@@ -309,7 +337,12 @@ pub struct Browser {
     pub period: u8,
     pub descending: bool,
     pub view: View,
+    pub author_list: bool,
+    pub book_query: String,
     pub formats: BTreeSet<String>,
+    pub format_choices: Vec<(String, usize)>,
+    pub initial_choices: Vec<(char, usize)>,
+    pub missing_metadata: bool,
     pub filter: Filter,
     pub query: String,
     pub target: crate::find::Target,
@@ -347,7 +380,12 @@ impl Default for Browser {
             period: 0,
             descending: true,
             view: View::Grid,
+            author_list: false,
+            book_query: String::new(),
             formats: BTreeSet::new(),
+            format_choices: Vec::new(),
+            initial_choices: Vec::new(),
+            missing_metadata: false,
             filter: Filter::Off,
             query: String::new(),
             target: crate::find::Target::default(),
@@ -393,7 +431,7 @@ impl Browser {
             browser.descending = s.display.order == "desc";
             width = s.display.width();
         } else if lib.local {
-            browser.sort = Sort::Title;
+            browser.sort = Sort::from_key("name");
             browser.descending = false;
         }
         (browser, width)
@@ -405,6 +443,7 @@ impl Browser {
         self.query.clear();
         self.formats.clear();
         self.filter = Filter::Off;
+        self.missing_metadata = false;
         self.files_only = false;
         self.tags = Default::default();
     }
@@ -428,8 +467,13 @@ impl Browser {
             self.sort = sort;
             self.descending = descending;
         }
+        let directory = matches!(target, Route::Author(_)) && matches!(self.route, Route::Authors | Route::Author(_));
+        let query = directory.then(|| std::mem::take(&mut self.query));
         self.route = target;
+        self.author_list = false;
+        self.book_query.clear();
         self.reset_filters();
+        if let Some(query) = query { self.query = query; }
         self.folded.clear();
         self.rebuild(lib);
     }
@@ -439,15 +483,16 @@ impl Browser {
             indices: (0..n).collect(),
             active: self.selection.active.or((n > 0).then_some(0)),
             anchor: (n > 0).then_some(0),
-            bytes: self.entries.iter().map(|e| e.size(lib)).sum(),
+            ..Selection::default()
         };
+        for &entry in &self.entries { self.selection.count(entry, lib, true); }
     }
     pub fn invert(&mut self, lib: &Library) {
         let indices = (0..self.entries.len()).filter(|i| !self.selection.indices.contains(i)).collect();
         self.selection = Selection::from_indices(indices, None, &self.entries, lib);
     }
     pub fn filter_on(&self) -> bool {
-        self.filter != Filter::Off || self.files_only || self.period != self.route.default_period()
+        self.filter != Filter::Off || self.files_only || self.missing_metadata || self.period != self.route.default_period()
             || !self.formats.is_empty()
             || self.initial_filter.is_some()
             || !self.query.is_empty()
@@ -466,11 +511,15 @@ impl Browser {
         self.letters.clear();
         self.unfolded = Vec::new();
         self.initials.clear();
+        self.format_choices.clear();
+        self.initial_choices.clear();
         self.selection = Selection::default();
         if self.route == Route::Dashboard {
             return;
         }
-        let query = self.query.nfc().collect::<String>().to_lowercase();
+        let profile = matches!(self.route, Route::Author(_));
+        let query = if profile { &self.book_query } else { &self.query };
+        let query = query.nfc().collect::<String>().to_lowercase();
         let whole = self.full_search();
         let indexed = self.indexed_search(lib);
         if self.needs_results(lib) { return; }
@@ -530,45 +579,59 @@ impl Browser {
             Route::Dashboard => unreachable!(),
         }
         let cutoff = self.period_cutoff(chrono::Utc::now().timestamp_millis());
+        // Count after matching the location, query and display options, but before
+        // applying the quick filters, so a second choice never disappears.
+        let mut formats = BTreeMap::<&str, usize>::new();
+        let recent = source.recent().is_some();
+        let mut initials = BTreeMap::<char, usize>::new();
+        let choosing = !self.formats.is_empty() || self.initial_filter.is_some() || self.filter != Filter::Off;
         entries.retain(|item| {
             if self.files_only && matches!(item, Entry::Folder(_)) { return false; }
-            if self.initial_filter.is_some_and(|c| item.initial(lib) != c) {
-                return false;
-            }
             if let Some(id) = item.book(lib) {
                 let b = &lib.books[id];
+                if recent && !b.format.is_empty() { *formats.entry(&b.format).or_default() += 1; }
                 if cutoff.is_some_and(|t| source.date(lib,id) < t) { return false; }
                 let gap = (source == Route::Missing).then(|| lib.gaps.as_ref()?.get(&id)).flatten();
-                if !indexed && !query.is_empty() && !b.matches(&query)
+                if profile && !query.is_empty() && !b.title.to_lowercase().contains(&query)
+                    && !b.name().to_lowercase().contains(&query) { return false; }
+                if !profile && !indexed && !query.is_empty() && !b.matches(&query)
                     && !gap.is_some_and(|g| g.title.to_lowercase().contains(&query) || g.label().contains(&query))
                     && !item.note(lib).is_some_and(|note| note.snippet().nfc().collect::<String>().to_lowercase().contains(&query)
                         || note.label().contains(&query)) {
                     return false;
                 }
-                if !self.formats.is_empty() && !self.formats.contains(&*b.format) {
+                if self.missing_metadata && !b.incomplete || !self.tags.matches(lib, id) {
                     return false;
                 }
-                if !self.tags.matches(lib,id) {
-                    return false;
-                }
-                match self.filter {
-                    Filter::Off => true,
-                    Filter::Unread => b.percent == 0,
-                    Filter::Reading => (1..100).contains(&b.percent),
-                    Filter::Done => b.percent == 100,
-                    Filter::Wish => b.want,
-                    Filter::Rated => b.rating > 0,
-                    Filter::Incomplete => b.incomplete,
-                }
-            } else {
-                self.formats.is_empty()
-                    && self.filter == Filter::Off
-                    && !self.tags.active()
-                    && (query.is_empty() || item.title(lib).to_lowercase().contains(&query)
-                        || item.display(lib,source).to_lowercase().contains(&query)
-                        || matches!(item,Entry::Author(i) if lib.matches_author(*i,&query)))
+                if !recent && !b.format.is_empty() { *formats.entry(&b.format).or_default() += 1; }
+            } else if self.missing_metadata || self.tags.active()
+                || !(query.is_empty() || item.title(lib).to_lowercase().contains(&query)
+                    || item.display(lib,source).to_lowercase().contains(&query)
+                    || matches!(item,Entry::Author(i) if lib.matches_author(*i,&query))) {
+                return false;
+            }
+            if !choosing { return true; }
+            let key = item.initial(lib);
+            *initials.entry(key).or_default() += 1;
+            if self.initial_filter.is_some_and(|c| key != c) { return false; }
+            let Some(id) = item.book(lib) else { return self.filter == Filter::Off && self.formats.is_empty() };
+            let b = &lib.books[id];
+            if !self.formats.is_empty() && !self.formats.contains(&*b.format) { return false; }
+            match self.filter {
+                Filter::Off => true,
+                Filter::Unread => b.percent == 0,
+                Filter::Reading => (1..100).contains(&b.percent),
+                Filter::Done => b.percent == 100,
+                Filter::Wish => b.want,
+                Filter::Rated => b.rating > 0,
             }
         });
+        self.format_choices.extend(formats.into_iter().map(|(name, count)| (name.to_owned(), count)));
+        if !recent { self.format_choices.sort_by_key(|(_, count)| std::cmp::Reverse(*count)); }
+        if choosing {
+            self.initial_choices.extend(initials);
+            self.initial_choices.sort_unstable_by_key(|&(key, _)| crate::library::initial_order(key));
+        }
         if whole && !indexed { entries.truncate(crate::find::LIMIT); }
         let preserve_order = matches!(
             source,
@@ -591,7 +654,21 @@ impl Browser {
         } else if self.sort != Sort::Date || !self.descending || !preserve_order {
             entries.sort_by(|&a, &b| self.sort.compare(a.as_item(lib), b.as_item(lib), lib, self.descending));
         }
-        if self.group != Group::Off {
+        if source == Route::Authors && !entries.is_empty() {
+            // Keep alphabetical order within each initial, independent of the folder sort.
+            entries.sort_by_cached_key(|entry| crate::library::initial_order(entry.initial(lib)));
+            let mut start = 0;
+            for group in entries.chunk_by(|a, b| a.initial(lib) == b.initial(lib)) {
+                self.offsets.push(start);
+                self.groups.push((start, crate::library::initial_label(group[0].initial(lib)), group.len()));
+                start += group.len();
+            }
+            self.folded.clear();
+            self.unfolded = entries;
+            self.project_groups(lib);
+            return;
+        }
+        if source.browse_filters() && self.group != Group::Off {
             let mut groups = BTreeMap::<std::borrow::Cow<str>, Vec<Entry>>::new();
             let mut directories = Vec::new();
             for item in entries.drain(..) {
@@ -617,6 +694,15 @@ impl Browser {
         }
         self.entries = entries;
         self.summarize(lib);
+    }
+
+    pub(crate) fn shelf_view(&self) -> View {
+        match self.route {
+            Route::Authors => View::Grid,
+            Route::Author(_) if self.author_list => View::Tile,
+            Route::Author(_) => View::Grid,
+            _ => self.view,
+        }
     }
 
     pub fn can_search_all(&self) -> bool {
@@ -666,8 +752,16 @@ impl Browser {
     fn summarize(&mut self, lib: &Library) {
         if self.initials.is_empty() {
             let rows = if self.groups.is_empty() { &self.entries } else { &self.unfolded };
+            let mut counts = BTreeMap::<char, usize>::new();
+            let choices = self.initial_choices.is_empty();
             for (i, entry) in rows.iter().enumerate() {
-                self.initials.entry(entry.initial(lib)).or_insert(i);
+                let ch = entry.initial(lib);
+                self.initials.entry(ch).or_insert(i);
+                if choices { *counts.entry(ch).or_default() += 1; }
+            }
+            if choices {
+                self.initial_choices.extend(counts);
+                self.initial_choices.sort_unstable_by_key(|&(key, _)| crate::library::initial_order(key));
             }
             self.letters = self.initials.keys().copied().collect();
             self.letters.sort_unstable_by_key(|&c| crate::library::initial_order(c));

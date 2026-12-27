@@ -12,7 +12,9 @@ mod chapter;
 pub(crate) use chapter::ChapterPosition;
 mod layout;
 mod paint;
+pub(crate) use paint::divider;
 mod paper;
+mod sheet;
 pub(crate) use paper::register_font;
 mod picture;
 mod video;
@@ -45,7 +47,7 @@ pub(crate) struct Revision {
 }
 
 #[derive(Clone,Copy)]
-pub(crate) enum Quick {Mark(&'static str),Color(bool),Marker,Paragraph,Clear,Video{at:usize,open:bool}}
+pub(crate) enum Quick {Mark(&'static str),Color(bool),Marker,Paragraph,Clear,Footnote,Video{at:usize,open:bool}}
 pub(crate) enum Signal {
     Edited(Edit),Revision(Revision),History(bool),Quick(Quick),Committed,Scroll(f64),Limit,
     Paste(Range<usize>,crate::writer::selection::Fragment),
@@ -62,6 +64,7 @@ pub(crate) struct Manuscript {
     doc:Document,
     locked:bool,
     layout:Rc<Layout>,
+    staged_sheet: std::cell::RefCell<std::rc::Weak<Layout>>,
     jump:Jump,
     delta:Pixels,
     sync:bool,
@@ -75,10 +78,12 @@ pub(crate) struct Manuscript {
     navigation:Option<chapter::Navigation>,
     code:Option<crate::writer::css::Code>,
     author:bool,
+    cleaner: bool,
     escape_tab:bool,
     at_divider:bool,
     over_video:Option<video::Hit>,
     page:Option<paper::Page>,
+    sheet:Option<sheet::Sheet>,
     paired:Option<(char,char)>,
 }
 
@@ -88,9 +93,12 @@ impl Focusable for Manuscript {
 
 impl Manuscript {
     pub fn new(text:Rope,locked:bool,dirty:bool,cx:&mut Context<Self>)->Self {
-        Self{focus:cx.focus_handle(),doc:Document::new(text,dirty),locked,layout:Rc::default(),
+        Self{focus:cx.focus_handle(),doc:Document::new(text,dirty),locked,layout:Rc::default(),staged_sheet:Default::default(),
             jump:Jump::None,delta:px(0.),sync:false,drag:None,handle:None,column:None,floating:false,
-            matches:Rc::default(),issues:Rc::default(),dark:false,navigation:None,code:None,author:false,escape_tab:false,at_divider:false,over_video:None,page:None,paired:None}
+            matches:Rc::default(),issues:Rc::default(),dark:false,navigation:None,code:None,author:false,cleaner:false,escape_tab:false,at_divider:false,over_video:None,page:None,sheet:None,paired:None}
+    }
+    pub(crate) fn cleaner(text: Rope, locked: bool, dirty: bool, cx: &mut Context<Self>) -> Self {
+        Self { cleaner: true, focus: cx.focus_handle().tab_stop(true), ..Self::new(text, locked, dirty, cx) }
     }
     pub fn author(cx:&mut Context<Self>)->Self {
         Self{author:true,..Self::new(Rope::new(),false,false,cx)}
@@ -100,6 +108,7 @@ impl Manuscript {
         self.drag=None;
         self.handle=None;
         self.layout=Rc::default();
+        *self.staged_sheet.get_mut() = std::rc::Weak::new();
         self.over_video=None;
         self.paired=None;
         self.matches=Rc::default();
@@ -203,7 +212,7 @@ impl Manuscript {
     }
 
     fn popup(&self,cx:&Context<Self>)->Option<Div> {
-        if !self.floating || self.locked || self.composing() || self.range().is_empty() {return None;}
+        if self.sheet.is_some() || !self.floating || self.locked || self.composing() || self.range().is_empty() {return None;}
         let bounds=self.layout.bounds;
         let pos=self.layout.position(self.head())?;
         if pos.y<bounds.top()-px(STEP) || pos.y>bounds.bottom() {return None;}
@@ -254,7 +263,8 @@ impl Render for Manuscript {
             .on_mouse_up(MouseButton::Left,cx.listener(Self::release))
             .on_mouse_up_out(MouseButton::Left,cx.listener(Self::release))
             .on_scroll(cx.listener(Self::wheel))
-            .text_size(px(14.)).line_height(px(STEP))
+            .text_size(px(if self.cleaner { crate::interface::size(13.) } else { 14. })).line_height(px(STEP))
+            .when(self.cleaner, |n| n.font_family(if cfg!(windows) { "Consolas" } else { "Menlo" }))
             .child(paint::Area{editor:cx.entity()}).children(self.popup(cx))
     }
 }

@@ -35,18 +35,29 @@ export async function checkProviderPreferences({ run, source, config }) {
         await run('down');
         assert.equal((await run('enter')).search.sources[0],'리디북스');
         const catalog=await search('catalog');
-        assert.equal(catalog.count,50);
+        assert.equal(catalog.count,57);
+        assert.equal((await run('tab')).form.focus,'Panel');
         for (let i=0;i<catalog.count;i++) {
             const state=await run('tab');
             assert.equal(state.form.visible,true,'source control '+i);
         }
         await search('catalog');
+        assert.equal((await run('tab')).form.focus,'Panel');
         await run('tab');
         assert.equal((await run('enter')).search.active,true);
         assert.equal((await run('escape')).search.active,false);
         assert.equal((await search('yes24')).active,true);
         await run('tab');
         assert.equal((await run('escape')).search.active,false);
+        assert.deepEqual((await run('search-catalog')).edits,[0,0]);
+        const rejected = await run('search-bad-type');
+        assert.ok(rejected.dirty && !rejected.apply);
+        assert.equal(rejected.search.staged[1],null);
+        assert.deepEqual((await run('search-type')).edits,[1,0]);
+        assert.deepEqual((await run('search-reveal')).edits,[1,1]);
+        assert.deepEqual((await run('search-cover')).edits,[1,0]);
+        await search('catalog');
+        assert.deepEqual((await run('search-erase')).edits,[0,0]);
         assert.equal((await search('invalid')).staged[1],null);
         assert.equal((await search('google')).staged[1],true);
         assert.equal((await search('remove')).staged[1],false);
@@ -59,8 +70,9 @@ export async function checkProviderPreferences({ run, source, config }) {
         await search('itunes');
         await search('kobo');
         await search('audible');
-        await search('google');
+        await search('type');
         await search('cover');
+        assert.equal((await run('tab')).form.focus,'Panel');
         await run('tab');
         assert.equal((await run('enter')).list,true);
         await run('end');
@@ -75,6 +87,10 @@ export async function checkProviderPreferences({ run, source, config }) {
         await search('filters');
         assert.deepEqual((await search('epub')).filters[1],[1,0,0]);
         await search('txt');
+        await search('terms');
+        assert.deepEqual((await search('field-enter')).filters[2],[2,0,0]);
+        assert.deepEqual((await search('field-backspace')).filters[2],[1,0,0]);
+        assert.deepEqual((await search('remove-term')).filters[2],[0,0,0]);
         await search('terms');
         await search('field-tab');
         await search('genres');
@@ -93,6 +109,7 @@ export async function checkProviderPreferences({ run, source, config }) {
         const saved=await run('apply');
         assert.equal(saved.error,false);
         assert.equal(saved.dirty,false);
+        assert.deepEqual(saved.edits,[0,0]);
         const live=config();
         assert.equal(live.metadata_api_enabled['리디북스'],false);
         assert.equal(live.metadata_api_enabled.extra,true);

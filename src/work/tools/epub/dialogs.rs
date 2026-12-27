@@ -1,24 +1,16 @@
 use super::*;
 
-pub(super) const CHOICES:[&[&str];5]=[
-    &["모든 종류","이미지","폰트","음원","문서","기타"],
-    &["전체 처리","변환 대상","삭제 예정","삭제 가능","ZIP 대상"],
-    &["용량순","경로순","저장 순"],
-    &["전체","체크함","미체크","확인 필요"],
-    &["추가순","파일명순","원본 용량","예상 절감량","예상 절감률"],
-];
-
-impl Filters {
-    fn choice(&self,i:usize)->usize {[self.kind,self.status,self.order,self.condition,self.sort][i]}
-}
-
 impl Desk {
     pub(in crate::work) fn compact_report(&self)->Option<crate::work::results::Report>{
         use crate::work::results::{LogEntry,Outcome,Report};
         let t=&self.work.tools.epub;
         let entries=t.logs.iter().map(|item|{
             let kind=if !item.good{Outcome::Error}else if item.unchanged{Outcome::Skipped}else{Outcome::Saved};
-            let note=std::iter::once(item.summary.as_str()).chain(item.detail.iter().map(String::as_str)).collect::<Vec<_>>().join("\n");
+            let mut lines = vec![item.path.display().to_string()];
+            if let Some(path) = &item.backup { lines.push(format!("{}: {}", interface::tr("백업 위치"), path.display())); }
+            lines.push(item.summary.clone());
+            lines.extend(item.detail.iter().cloned());
+            let note = lines.join("\n");
             LogEntry::new(&item.path,kind,note)
         }).collect();
         let mut report=Report::new("EPUB 최적화 결과",entries);
@@ -26,90 +18,59 @@ impl Desk {
         report.summary=t.message.clone();
         Some(report)
     }
+}
 
-    pub(super) fn epub_choices(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
-        let t=&mut self.work.tools.epub;
-        t.cursor=t.filters.choice(i);
-        self.pop(Menu::EpubChoices(i),w,cx);
+impl Desk {
+    pub(in crate::work) fn compact_overview_height(&self) -> f32 {
+        let logs = &self.work.tools.epub.logs;
+        let chart = if logs.iter().any(|log| log.sizes.is_some_and(|(before, _)| before > 0)) {
+            interface::row_height(if self.height <= 760. { 60. } else { 71. }) + 8.
+        } else { 0. };
+        chart + logs.len() as f32 * interface::row_height(59.) + 1.
     }
 
-    pub(super) fn choose_epub_filter(&mut self,i:usize,value:usize,w:&mut Window,cx:&mut Context<Self>) {
-        let t=&mut self.work.tools.epub;
-        let f=&mut t.filters;
-        match i {
-            0=>f.kind=value,1=>f.status=value,2=>f.order=value,
-            3=>f.condition=value,_=>f.sort=value,
+    pub(in crate::work) fn compact_overview(&self, size: f32, scroll: &UniformListScrollHandle, cx: &Context<Self>) -> Div {
+        let t = &self.work.tools.epub;
+        let c = self.c;
+        let (before, after) = t.logs.iter().filter_map(|log| log.sizes)
+            .fold((0, 0), |(x, y), (b, a)| (x + b, y + a));
+        let mut area = col().w_full().h(px(size)).flex_none().gap(px(8.)).overflow_hidden();
+        if before > 0 {
+            area = area.child(summary::comparison(before, after, after, false, c).px(px(16.)).flex_none()
+                .h(px(interface::row_height(if self.height <= 760. { 60. } else { 71. }))).rounded(px(8.)));
         }
-        if i<3 {t.list(true,cx);} else {t.filter(cx);}
-        self.dismiss_tool_menu(w,cx);
+        let entries = uniform_list("compact-outcomes", t.logs.len(), cx.processor(|s, range: std::ops::Range<usize>, _, cx| {
+            range.filter_map(|i| s.compact_outcome(i, cx)).collect::<Vec<_>>()
+        })).track_scroll(scroll).size_full().on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
+        let handle = scroll.0.borrow().base_handle.clone();
+        let box_ = div().w_full().relative().min_h_0().flex_1().border_b_1().border_color(rgb(c.line)).child(entries)
+            .child(self.scroll_thumb(&handle, f32::from(handle.bounds().size.height), 46, cx));
+        area.child(box_)
     }
 
-    pub(super) fn edit_epub_size(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
-        let t=&self.work.tools.epub;
-        let Some(b)=t.selected() else {return;};
-        let Some(data)=&b.data else {return;};
-        let Some(r)=data.resources.get(i) else {return;};
-        let a=b.settings.action(r,data.fixed);
-        if !b.settings.general.manual || a.remove || r.kind!=Kind::Image {return;}
-        let [q,d]=t.exception.clone();
-        self.pop(Menu::EpubSize(i),w,cx);
-        q.update(cx,|v,cx|v.set(&a.quality.to_string(),w,cx));
-        d.update(cx,|v,cx|v.set(&a.dimension.to_string(),w,cx));
-        d.focus_handle(cx).focus(w,cx);
-    }
-
-    pub(super) fn commit_epub_size(&mut self,i:usize,reset:bool,w:&mut Window,cx:&mut Context<Self>) {
-        let t=&mut self.work.tools.epub;
-        let value=state::numbers(&t.exception,cx);
-        if !reset && value.is_none() {return;}
-        t.change_one(i,cx,|v|{
-            let set=value.filter(|_|!reset);
-            v.quality=set.map(|(q,_)|q);
-            v.dimension=set.map(|(_,d)|d);
-        });
-        self.dismiss_tool_menu(w,cx);
-    }
-
-    pub(crate) fn epub_dialog(&self,menu:Menu,cx:&Context<Self>)->Div {
-        let t=&self.work.tools.epub;
-        let c=self.c;
-        let mut body=col().w_full().gap(px(12.)).p(px(10.));
-        let close=button(toggle(false,"닫기",c),"compact-close",c,cx,Self::dismiss_tool_menu);
-        match menu {
-            Menu::EpubChoices(i)=>{
-                let mut choices=col().w_full().gap(px(2.));
-                for (n,&name) in CHOICES[i].iter().enumerate() {
-                    let cell=row().w_full().h(px(31.)).rounded(px(6.)).px(px(9.))
-                        .when(n==t.cursor,|v|v.bg(rgb(c.tint)))
-                        .child(label(name,12.5,590.,c.ink)).child(grow())
-                        .when(n==t.filters.choice(i),|v|v.child(icon("Check",14.,c.accent)));
-                    choices=choices.child(button(cell,("compact-choice",n),c,cx,move|s,w,cx|s.choose_epub_filter(i,n,w,cx)));
-                }
-                return choices;
-            }
-            Menu::EpubSize(i)=>{
-                let Some(r)=t.selected().and_then(|v|v.data.as_ref()).and_then(|a|a.resources.get(i)) else {return body;};
-                let valid=state::numbers(&t.exception,cx).is_some();
-                body=body.child(line(r.name.clone(),13.,620.,c.ink).w_full())
-                    .child(settings::inputs(&t.exception,true,c,cx))
-                    .child(text(if r.media=="image/png" {"PNG는 해상도만 조절합니다."}else{"이미지는 원래 비율을 유지하며 확대하지 않습니다."},c))
-                    .child(row().w_full().gap(px(8.)).child(button(toggle(false,"공통값 사용",c),"compact-inherit",c,cx,
-                        move|s,w,cx|s.commit_epub_size(i,true,w,cx))).child(grow()).child(close)
-                        .child(button(chip("Check","적용",c),"compact-apply",c,cx,move|s,w,cx|s.commit_epub_size(i,false,w,cx))
-                            .opacity(if valid {1.} else {0.5})));
-                return body;
-            }
-            Menu::EpubReview=>{
-                let Some(d)=t.selected().and_then(|b|b.data.as_ref()) else {return body;};
-                for message in &d.warnings {body=body.child(text(message.clone(),c));}
-                let list=uniform_list("compact-missing",d.missing.len(),cx.processor(|s,range:std::ops::Range<usize>,_,_|{
-                    let Some(d)=s.work.tools.epub.selected().and_then(|b|b.data.as_ref()) else {return vec![];};
-                    range.filter_map(|i|d.missing.get(i).map(|v|line(v.clone(),12.,540.,s.c.muted).h(px(27.)).w_full())).collect::<Vec<_>>()
-                })).size_full();
-                body=body.child(div().w_full().h(px((self.height-354.).clamp(90.,210.))).child(list));
-            }
-            _=>{}
+    fn compact_outcome(&self, i: usize, _: &Context<Self>) -> Option<Div> {
+        let c = self.c;
+        let t = &self.work.tools.epub;
+        let log = t.logs.get(i)?;
+        let (status, color) = if log.cancelled { ("중단됨", c.gold) } else if !log.good { ("실패", c.danger) }
+            else if log.unchanged { ("절감 효과 없음", c.muted) } else { ("저장됨", c.good) };
+        let art = center().w(px(30.)).flex_none().h(px(42.)).bg(rgb(c.panel)).rounded(px(4.)).overflow_hidden()
+            .border_1().border_color(rgb(c.line));
+        let art = if t.books.get(log.book).is_some_and(|b| b.path == log.path)
+            && let Some(Some(pic)) = t.covers.pictures.get(&log.book) {
+            art.child(img(pic.clone()).object_fit(ObjectFit::Cover).size_full())
+        } else { art.child(icon("BookOpen", 15., c.muted)) };
+        let title = intake::filename(&log.path);
+        let path = if let Some(path) = &log.backup { format!("{} · {}", interface::tr("백업 위치"), path.display()) }
+            else { log.path.display().to_string() };
+        let detail = col().flex_1().min_w_0().gap(px(2.)).child(line(title, 13., 630., c.ink))
+            .child(line(path.clone(), 11., 420., c.muted)).id(("compact-outcome", i));
+        let mut row = row().w_full().h(px(interface::row_height(59.))).gap(px(10.)).px(px(8.)).border_t_1().border_color(rgb(c.line))
+            .child(art).child(explain(detail, path, c));
+        if let Some((before, after)) = log.sizes {
+            row = row.child(line(bytes(before), 13., 510., c.ink)).child(icon("ArrowRight", 14., c.muted))
+                .child(line(bytes(after), 13., 510., c.ink));
         }
-        body.child(row().w_full().child(grow()).child(close))
+        Some(row.child(line(status, 11., 600., color).rounded(px(5.)).bg(rgb(mix(c.card, color, 0.11))).px(px(7.)).py(px(4.))))
     }
 }

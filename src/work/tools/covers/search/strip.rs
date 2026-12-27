@@ -29,37 +29,15 @@ impl Search {
 }
 
 impl Desk {
-    pub(in crate::work::tools::covers) fn art_source_list(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let editor=&self.work.tools.covers;
-        let media=editor.media();
-        let mut list=col().id("art-sources").w_full().overflow_y_scroll().max_h(px((self.height-180.).clamp(142.,450.)));
-        for (i,item) in editor.prefs.policy.list(media).into_iter().enumerate() {
-            let on=item==editor.source();
-            let available=item==Provider::Unified || editor.prefs.policy.targets(media,item).is_ok();
-            let mut node=row().w_full().rounded(px(6.)).flex_none().h(px(36.)).px(px(12.)).gap(px(8.))
-                .when(on,|n|n.bg(rgb(c.tint))).child(label(item.name(),13.,580.,if on {c.accent} else {c.ink})).child(grow());
-            if !available {
-                list=list.child(node.child(label("인증 정보 필요",11.,510.,c.muted)).opacity(0.6));
-                continue;
-            }
-            if on {node=node.child(icon("Check",15.,c.accent));}
-            list=list.child(button(node,("art-source",i),c,cx,move |s,w,cx|{
-                let editor=&mut s.work.tools.covers;
-                if editor.source()!=item {editor.search.reset(w,cx);}
-                editor.prefs.selected=Some(item);
-                s.dismiss_tool_menu(w,cx);
-            }));
-        }
-        col().w_full().gap(px(10.)).p(px(8.)).child(label(crate::interface::translated!("{} 표지 · 검색원 설정을 따릅니다.",api::type_name(media)),12.,540.,c.muted)).child(list)
+    pub(in crate::work::tools::covers) fn split_web(&self) -> bool {
+        let t = &self.work.tools.covers;
+        !t.archive && !t.search.catalog
     }
 
-    pub(in crate::work::tools::covers) fn split_web(&self)->bool {
-        !self.work.tools.covers.search.catalog && self.width-self.tool_width()>812.
-    }
-
-    pub(super) fn art_strip_width(&self)->f32 {
-        (self.width-self.tool_width()-124.-if self.split_web() {245.} else {0.}).max(160.)
+    pub(super) fn art_strip_width(&self) -> f32 {
+        let l = panel::Layout::new(self);
+        let visible = if l.main <= interface::size(540.) { l.main - 24. } else { (l.main - 44.) / 2. };
+        (visible - 62.).max(130.)
     }
 
     fn scroll_art_hits(&mut self,dx:f32,cx:&mut Context<Self>) {
@@ -73,14 +51,13 @@ impl Desk {
         let c=self.c;
         let state=&self.work.tools.covers.search;
         let width=self.art_strip_width();
-        let blank=if state.busy {"표지를 찾고 있습니다…"}
-            else if !state.results.warning.is_empty() {&state.results.warning}
-            else if state.page>0 && !state.catalog {"가져올 수 있는 이미지가 없습니다. 브라우저에서 열어 그림을 복사할 수 있습니다."}
-            else if state.page>0 {"표지 검색 결과가 없습니다."}
-            else if state.catalog {"검색 결과에서 원하는 표지를 선택하세요."}
-            else {"웹 이미지 검색 · 검색어를 입력하고 검색을 누르세요."};
         if state.busy || state.results.entries.is_empty() {
-            return center().w_full().min_h_0().flex_1().child(line(blank.to_string(),12.,530.,c.muted));
+            let text = if state.busy { interface::tr("검색 화면을 불러오는 중입니다.") }
+                else if !state.results.warning.is_empty() { &state.results.warning }
+                else if state.page > 0 { interface::tr("검색 화면을 불러오지 못했습니다. 연결을 확인한 뒤 다시 검색하세요.") }
+                else { interface::tr("검색어를 입력해 이미지를 검색하세요. 결과 이미지를 왼쪽으로 끌거나 우클릭해 표지로 선택할 수 있습니다.") };
+            return center().w_full().min_h_0().flex_1().px(px(18.))
+                .child(label(text.to_owned(), 11., 450., c.muted).w_full().whitespace_normal().text_center());
         }
         let range=state.range(width);
         let mut cards=row().ml(px(STEP*range.start as f32-state.offset)).h_full().gap(px(6.)).flex_none();
@@ -95,7 +72,13 @@ impl Desk {
             let card=col().p(px(4.)).h_full().w(px(STEP-6.)).flex_none().gap(px(3.)).rounded(px(7.))
                 .bg(rgb(if on {c.tint} else {c.panel})).border_1().border_color(rgb(if on {c.accent} else {c.line}))
                 .child(preview).child(line(state.results.entries[i].title().to_owned(),11.,530.,c.ink).text_center());
-            cards=cards.child(button(card,("art-card",i),c,cx,move |s,w,cx|s.choose_art_hit(i,w,cx)));
+            let drag = DragHit { index: i, stop: state.stop.clone(), title: state.results.entries[i].title().to_owned(), c };
+            let card = button(card, ("art-card", i), c, cx, move |s, w, cx| s.choose_art_hit(i, w, cx))
+                .on_mouse_down(MouseButton::Right, cx.listener(move |s, event: &MouseDownEvent, w, cx| {
+                    if !s.web_picture_context(false, i, event.position, cx) { s.choose_art_hit(i, w, cx); }
+                    cx.stop_propagation();
+                })).on_drag(drag, |hit, _, _, cx| cx.new(|_| hit.clone()));
+            cards = cards.child(card);
         }
         let strip=row().flex_1().h_full().min_w_0().overflow_hidden().child(cards)
             .on_scroll(cx.listener(move |s,e:&gpui::ScrollEvent,_,cx|{
@@ -112,96 +95,251 @@ impl Desk {
             .child(button(square("ChevronRight",c),"art-next-strip",c,cx,move |s,_,cx|s.scroll_art_hits(step,cx)))
     }
 
-    fn art_search_bar(&self,cx:&Context<Self>)->Div {
-        let editor=&self.work.tools.covers;
-        let state=&editor.search;
-        let c=self.c;
-        let mut bar=row().w_full().gap(px(5.)).min_w_0().flex_none();
-        if state.catalog {
-            bar=bar.child(button(outline(c).child(label(editor.source().name(),12.,570.,c.ink)).child(icon("ChevronDown",13.,c.muted)),
-                "art-change-source",c,cx,|s,w,cx|s.pop(Menu::ArtSources,w,cx)));
-        } else {
-            let tight=self.width-self.tool_width()<684.;
-            for (i,engine) in [Engine::Google,Engine::Bing,Engine::Naver].into_iter().enumerate() {
-                let name=if tight {["G","B","N"][i]} else {engine.name()};
-                let on=engine==state.engine;
-                let item=label(name,12.,610.,if on {c.accent} else {c.muted})
-                    .px(px(if tight {5.} else {8.})).py(px(6.)).rounded(px(6.)).when(on,|d|d.bg(rgb(c.tint)));
-                bar=bar.child(button(item,("art-engine",i),c,cx,move |s,w,cx|{
-                    let state=&mut s.work.tools.covers.search;
-                    if state.engine!=engine {state.reset(w,cx);state.engine=engine;}
-                }));
+    fn art_search_bar(&self, cx: &Context<Self>) -> Div {
+        let t = &self.work.tools.covers;
+        let catalog = t.search.catalog;
+        let c = self.c;
+        let enabled = t.report.is_none();
+        let height = px(interface::row_height(34.));
+        let slot = if catalog { 3 } else { 2 };
+        let kind = ToolChoice::Cover(slot);
+        let width = interface::size(if catalog { 150. } else { 94. });
+        let mut query = row().flex_1().min_w_0().h(height).px(px(10.)).gap(px(6.))
+            .border_1().border_color(rgb(c.line)).rounded(px(8.)).bg(rgb(c.card));
+        let valid = !t.picker.read(cx).content.trim().is_empty();
+        if enabled {
+            query = query.child(div().min_w_0().flex_1().child(t.picker.clone()));
+            if valid {
+                let clear = center().size(px(24.)).rounded_full().child(icon("X", 13., c.muted));
+                query = query.child(explain(button(clear, "art-source-clear", c, cx, |s, w, cx| {
+                    let editor = &mut s.work.tools.covers;
+                    editor.picker.update(cx, |v, cx| v.set("", w, cx));
+                    editor.search.reset(w, cx);
+                    editor.picker.focus_handle(cx).focus(w, cx);
+                }), "검색 초기화", c));
             }
-        }
-        bar=bar.child(outline(c).flex_1().min_w_0().h(px(32.)).child(editor.picker.clone()))
-            .child(button(chip("Search","검색",c),"art-search-start",c,cx,|s,w,cx|s.begin_art_search(1,w,cx)));
-        if !state.catalog {
-            bar=bar.child(button(outline(c).child(label("브라우저",12.,580.,c.muted)),"art-web",c,cx,|s,_,cx|{
-                let editor=&s.work.tools.covers;
-                if s.automated {return;}
-                let Some(term)=web::query(&editor.picker.read(cx).content) else {
-                    s.message("검색어는 1~300자로 입력하세요.",cx);
-                    return;
-                };
-                let page=if term==editor.search.query {editor.search.page.max(1)} else {1};
-                cx.open_url(editor.search.engine.link(&term,page).as_str());
-            }));
-        }
-        bar
+        } else { query = query.child(line(t.picker.read(cx).content.to_string(), 12., 500., c.muted)); }
+        let trigger = center().flex_none().px(px(10.)).gap(px(5.)).h(height).rounded(px(8.)).bg(rgb(c.accent))
+            .child(icon("Search", 15., c.button)).child(label("검색", 12., 600., c.button));
+        let main = panel::Layout::new(self).main;
+        let tight = !catalog && main > interface::size(540.) && main < interface::size(710.);
+        let bar = row().w_full().flex_none().min_w_0().gap(px(6.))
+            .child(self.tool_select(kind, self.cover_choice(slot), slot + 6, enabled, cx).w(px(if tight { width.min(interface::size(78.)) } else { width })))
+            .child(query);
+        if !enabled || !valid || t.search.busy { bar.child(trigger.opacity(0.48)) }
+        else { bar.child(click(trigger, "art-source-search", cx, |s, w, cx| s.begin_art_search(1, w, cx))
+            .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.12))))
+            .active(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.22))))) }
     }
 
-    pub(in crate::work::tools::covers) fn art_inputs(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let editor=&self.work.tools.covers;
-        let state=&editor.search;
-        let gallery=editor.current.as_ref().is_some_and(|b|matches!(Media::of(&b.path),Media::Comic|Media::Book));
-        let wide=self.split_web();
-        let mut tabs=row().w_full().flex_none().gap(px(5.)).h(px(39.)).px(px(9.)).border_b_1().border_color(rgb(c.line));
-        for (i,name) in ["로컬 · 웹 이미지","표지 검색"].into_iter().enumerate() {
-            let on=state.catalog==(i==1);
-            let tab=label(name,12.,630.,if on {c.accent} else {c.muted}).px(px(9.)).py(px(6.)).rounded(px(6.)).when(on,|n|n.bg(rgb(c.tint)));
-            tabs=tabs.child(button(tab,("art-tabs",i),c,cx,move |s,w,cx|{
-                s.work.tools.covers.switch_search(i==1,w,cx);
-                s.focus.focus(w,cx);
-            }));
-        }
-        if gallery {
-            tabs=tabs.child(button(chip("Image","내부 이미지",c),"tool-gallery",c,cx,|s,w,cx|s.tool_gallery(0,w,cx)));
-        }
-        tabs=tabs.child(grow());
-        if !wide && !state.catalog {
-            tabs=tabs.child(button(square("FolderOpen",c),"tool-pick",c,cx,Self::choose_tool_image))
-                .child(button(square("ClipboardList",c),"tool-paste",c,cx,Self::tool_paste));
-        }
-        if state.page>0 && !state.busy {
-            let n=state.page;
-            if self.width-self.tool_width()>730. && !state.results.entries.is_empty() {
-                tabs=tabs.child(line(crate::interface::translated!("{}개  {}",state.results.entries.len(),state.results.warning),11.5,520.,c.muted));
+    fn art_pagination(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let t = &self.work.tools.covers;
+        let state = &t.search;
+        let mut pager = row().gap(px(5.)).flex_none();
+        for next in [false, true] {
+            if next && state.page > 0 {
+                pager = pager.child(label(interface::translated!("{} 페이지", number(state.page)), 11., 540., c.muted));
             }
-            if n>1 {tabs=tabs.child(button(square("ChevronLeft",c),"art-prev",c,cx,move |s,w,cx|s.begin_art_search(n-1,w,cx)));}
-            tabs=tabs.child(label(crate::interface::translated!("{}쪽", n),11.5,570.,c.muted));
-            if state.results.next {tabs=tabs.child(button(square("ChevronRight",c),"art-next",c,cx,move |s,w,cx|s.begin_art_search(n+1,w,cx)));}
+            let item = center().size(px(28.)).rounded(px(6.)).child(icon(if next { "ChevronRight" } else { "ChevronLeft" }, 15., c.muted));
+            if t.report.is_none() && !state.busy && if next { state.results.next } else { state.page > 1 } {
+                let page = if next { state.page + 1 } else { state.page - 1 };
+                pager = pager.child(button(item, ("art-source-page", usize::from(next)), c, cx, move |s, w, cx| s.begin_art_search(page, w, cx)));
+            } else { pager = pager.child(item.opacity(0.46)); }
         }
-        if state.page>0 {
-            tabs=tabs.child(button(square("X",c),"art-close-search",c,cx,|s,w,cx|{
-                s.work.tools.covers.search.reset(w,cx);
-                s.focus.focus(w,cx);
-            }));
+        pager
+    }
+
+    fn art_local_input(&self, l: panel::Layout, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let editor = &self.work.tools.covers;
+        let small = l.compact || l.height - l.files < 293.;
+        let split = l.main > interface::size(540.);
+        let height = if split { (l.height - l.files - if small { 78. } else { 85. }).max(155.) } else { 176. };
+        let caption = format!("{} · {}", interface::tr("이미지 또는 주소 붙여넣기"),
+            if cfg!(target_os = "macos") { "⌘ V" } else { "Ctrl+V" });
+        let picker = center().gap(px(6.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card)).px(px(12.))
+            .h(px(interface::row_height(34.))).rounded(px(8.)).child(icon("FileImage", 15., c.ink))
+            .child(label("이미지 파일 선택", 12., 590., c.ink));
+        let mut local = col().items_center().justify_center().gap(px(if small { 5. } else { 10. }))
+            .relative().min_w_0().rounded(px(10.)).bg(rgb(c.panel)).border_1().border_dashed().border_color(rgb(c.line))
+            .flex_none().when_else(split, |n| n.flex_1().h_full(), |n| n.w_full().h(px(176.)))
+            .child(icon("UploadCloud", 28., c.accent)).child(label("여기에 이미지를 놓으세요", 13., 630., c.ink))
+            .child(line(caption, if small { 11. } else { 12. }, 460., c.muted));
+        local = if editor.report.is_none() {
+            local.child(button(picker, "art-source-pick", c, cx, Self::choose_tool_image))
+        } else { local.child(picker.opacity(0.45)) };
+        local = local.child(line("JPEG · PNG · WebP · GIF · BMP · 16 MiB", if small { 11. } else { 12. }, 450., c.muted));
+        local = local.child(arrival::measure(&editor.anchors.picker));
+        if let Some(zone) = &editor.transfer.zone { local = local.child(zone.layer()); }
+        let local = local.id("cover-drop-area").on_drop(cx.listener(|s, hit: &DragHit, w, cx| {
+            let t = &s.work.tools.covers;
+            if !hit.stop.load(Ordering::Acquire) && Arc::ptr_eq(&hit.stop, &t.search.stop) && s.menu == Menu::None {
+                s.choose_art_hit(hit.index, w, cx);
+            }
+        }));
+        let mut web = col().gap(px(8.)).min_w_0().when_else(split, |n| n.flex_1().h_full(), |n| n.w_full().h(px(260.)).flex_none())
+            .child(self.art_search_bar(cx));
+        let area = col().w_full().flex_1().min_h_0().border_1().border_color(rgb(c.line)).bg(rgb(c.panel))
+            .child(self.art_cards(cx));
+        web = web.child(area);
+        if editor.search.page > 0 { web = web.child(self.art_pagination(cx)); }
+        let body = if split { row().w_full().h(px(height)).flex_none() } else { col().w_full().flex_none() };
+        let content = body.gap(px(14.)).child(local).child(web);
+        let scroll = col().min_w_0().size_full().id("art-source-local").overflow_y_scroll().p(px(if l.compact { 8. } else { 14. })).child(content);
+        self.scroll_region(scroll, &editor.sources, 49, cx)
+    }
+
+    pub(in crate::work::tools::covers) fn art_inputs(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let t = &self.work.tools.covers;
+        let l = panel::Layout::new(self);
+        let tab = if t.archive { 2 } else { usize::from(t.search.catalog) };
+        let mut tabs = row().w_full().flex_none().gap(px(if l.stacked { 2. } else { 16. }))
+            .h(px(interface::row_height(if l.compact { 39. } else { 44. }))).px(px(if l.stacked { 6. } else { 15. }))
+            .border_b_1().border_color(rgb(c.line));
+        for (i, (name, glyph)) in [("이미지 파일", "ImageOutline"), ("표지 검색", "Search"), ("책 내부 이미지", "FileArchive")].into_iter().enumerate() {
+            let button = crate::shell::BarButton::CoverSource(i);
+            let amount = self.bar_hover.amount(button);
+            let color = if tab == i { c.accent } else { mix(c.muted, c.ink, amount) };
+            let base = if tab == i { c.tint } else { c.card };
+            let item = center().h_full().gap(px(6.)).px(px(4.)).min_w_0()
+                .rounded_t(px(3.)).bg(rgb(mix(base, c.hover, amount)))
+                .border_b(px(3.)).border_color(if tab == i { rgb(c.accent) } else { rgba(0) })
+                .child(icon(glyph, 15., color)).child(line(name, if l.compact { 12. } else { 13. }, 560., color));
+            tabs = if t.report.is_some() { tabs.child(item.opacity(0.48)) } else {
+                let node = click(item, ("art-tabs", i), cx, move |s, w, cx| {
+                    s.art_tab(i, w, cx);
+                    s.focus_tool_control(("art-tabs", i).into(), w, cx);
+                }).active(move |n| n.bg(rgb(c.tint)));
+                tabs.child(self.bar_button(node, button, cx))
+            };
         }
-        let mut body=row().min_h_0().w_full().flex_1().overflow_hidden();
-        if wide {
-            let short=self.height<730. || self.work.tools.height>self.height-490.;
-            let mut local=col().w(px(245.)).h_full().flex_none().items_center().justify_center().gap(px(8.)).bg(rgb(c.panel)).border_r_1().border_color(rgb(c.line));
-            if !short {local=local.child(icon("UploadCloud",28.,c.accent)).child(label("이미지를 여기에 놓으세요",12.5,610.,c.ink));}
-            local=local.child(row().gap(px(4.))
-                .child(button(chip("FileImage","이미지 선택",c),"tool-pick",c,cx,Self::choose_tool_image))
-                .child(button(outline(c).child(label("붙여넣기",12.,570.,c.ink)),"tool-paste",c,cx,Self::tool_paste)))
-                .child(label("JPEG · PNG · WebP · GIF · BMP",11.,530.,c.muted));
-            if let Some(zone)=&editor.transfer.zone {local=local.relative().child(zone.layer());}
-            body=body.child(local);
+        if let Some(scope) = &t.scope && l.main > interface::size(512.) {
+            let (title, path) = match scope { Scope::Group(p) => ("폴더별", p), Scope::File(p) => ("파일별", p) };
+            let text = format!("{} · {}", interface::tr(title), filename(path));
+            let info = line(text, 12., 550., c.muted).max_w(px(l.main * 0.33)).id("art-select-scope");
+            tabs = tabs.child(grow()).child(explain(info, path.to_string_lossy().into_owned(), c));
         }
-        body=body.child(col().h_full().flex_1().min_w_0().px(px(11.)).py(px(7.)).gap(px(6.))
-            .child(self.art_search_bar(cx)).child(self.art_cards(cx)));
-        super::super::panel::box_panel(c).w_full().flex_1().min_h_0().child(tabs).child(body)
+        let body = match tab {
+            1 => self.catalog_art_results(l, cx),
+            2 => self.gallery_panel(l, cx),
+            _ => self.art_local_input(l, cx),
+        };
+        panel::box_panel(c).w_full().flex_1().min_h_0().child(tabs).child(body)
+    }
+}
+
+#[derive(Clone)]
+struct DragHit {
+    index: usize,
+    stop: Arc<AtomicBool>,
+    title: String,
+    c: Colors,
+}
+
+impl Render for DragHit {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        outline(self.c).shadow_sm().max_w(px(276.)).child(icon("ImageOutline", 15., self.c.accent))
+            .child(line(self.title.clone(), 12., 540., self.c.ink))
+    }
+}
+
+struct Grid {
+    columns: usize,
+    pad: f32,
+    gap: f32,
+    width: f32,
+    height: f32,
+}
+
+impl Grid {
+    fn new(l: panel::Layout) -> Self {
+        let (pad, gap, min) = if l.compact { (8., 8., 120.) } else { (13., 12., 136.) };
+        let space = l.main - 2. - pad * 2. + gap;
+        let columns = (space / (min + gap)).floor().max(1.) as usize;
+        let width = (space / columns as f32 - gap).floor();
+        let height = (width - 16.) * 1.25 + interface::size(52.) + 21.;
+        Self { columns, pad, gap, width, height }
+    }
+
+    fn visible(&self, handle: &ScrollHandle, len: usize) -> std::ops::Range<usize> {
+        let y = -f32::from(handle.offset().y);
+        let height = f32::from(handle.bounds().size.height).max(100.);
+        let stride = self.height + self.gap;
+        let bottom = self.gap + 8. + (self.width - 16.) * 1.25;
+        let start = ((y - bottom) / stride).ceil() as usize;
+        // The grid starts with a gap and each thumbnail starts below the card's border and padding.
+        let end = ((y + height - self.gap - 8.) / stride).ceil() as usize;
+        start.saturating_mul(self.columns).min(len)..(end.max(start + 1) * self.columns).min(len)
+    }
+}
+
+impl Desk {
+    pub(in crate::work::tools::covers) fn art_search_range(&self) -> std::ops::Range<usize> {
+        let t = &self.work.tools.covers;
+        if t.search.catalog {
+            Grid::new(panel::Layout::new(self)).visible(&t.sources, t.search.results.entries.len())
+        } else { t.search.range(self.art_strip_width()) }
+    }
+
+    fn catalog_art_results(&self, l: panel::Layout, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let t = &self.work.tools.covers;
+        let state = &t.search;
+        let mut panel = col().w_full().flex_1().min_h_0().child(row().w_full().flex_none()
+            .h(px(interface::row_height(51.))).px(px(15.)).gap(px(8.)).border_b_1().border_color(rgb(c.line))
+            .child(div().flex_1().min_w_0().max_w(px(640.)).child(self.art_search_bar(cx))).child(grow())
+            .child(self.art_pagination(cx)));
+        if state.busy || state.results.entries.is_empty() {
+            let message = if state.busy { interface::tr("표지를 찾는 중입니다.") }
+                else if !state.results.warning.is_empty() { &state.results.warning }
+                else if state.page > 0 { interface::tr("표지가 있는 검색 결과가 없습니다.") }
+                else { interface::tr("메타데이터 관리와 같은 검색을 사용합니다. 결과에서 표지를 선택한 뒤 미리보기를 확인하고 저장하세요.") };
+            let blank = col().gap(px(10.)).flex_1().items_center().justify_center()
+                .child(icon("Search", 24., c.muted))
+                .child(label(message.to_owned(), 12., 480., c.muted).max_w(px(250.)).whitespace_normal().text_center());
+            return panel.child(blank);
+        }
+        if !state.results.warning.is_empty() {
+            panel = panel.child(line(state.results.warning.clone(), 11., 540., c.gold).px(px(15.)).py(px(5.)));
+        }
+        let grid = Grid::new(l);
+        let mut cards = row().size_full().items_start().flex_wrap().gap(px(grid.gap)).content_start()
+            .px(px(grid.pad)).py(px(grid.gap)).id("art-search-results").overflow_y_scroll();
+        for (i, entry) in state.results.entries.iter().enumerate() {
+            let title = entry.title().to_owned();
+            let byline = match entry {
+                Entry::Catalog(item) => [item.provider.name(), item.fields.get("writer").map_or("", String::as_str),
+                    item.fields.get("publisher").map_or("", String::as_str)]
+                    .into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join(" · "),
+                _ => interface::tr("통합검색").to_owned(),
+            };
+            let selected = state.selected == Some(i) && t.scope.as_ref().is_some_and(|key| matches!(t.origins.get(key), Some(Origin::Catalog)));
+            let mut thumbnail = center().relative().w_full().flex_1().min_h_0().rounded(px(5.)).bg(rgb(c.panel)).p(px(6.));
+            let dimensions = if let Some(Some((picture, asset))) = state.visible.get(&i) {
+                thumbnail = thumbnail.child(img(picture.clone()).size_full().object_fit(ObjectFit::Contain));
+                let (x, y) = asset.dimensions();
+                format!("{x} × {y}")
+            } else {
+                thumbnail = thumbnail.child(icon("ImageOutline", 24., c.muted));
+                interface::tr("크기 확인 불가").to_owned()
+            };
+            if selected {
+                thumbnail = thumbnail.child(center().absolute().right(px(4.)).top(px(4.)).size(px(20.)).rounded_full()
+                    .bg(rgb(c.accent)).child(icon("Check", 14., c.button)));
+            }
+            let card = col().min_w_0().w(px(grid.width)).h(px(grid.height)).border_1().flex_none().gap(px(3.)).p(px(7.))
+                .border_color(rgb(if selected { c.accent } else { c.line })).rounded(px(9.))
+                .when(selected, |n| n.bg(rgb(c.tint))).child(thumbnail)
+                .child(line(title.clone(), 12., 610., c.ink)).child(line(byline.clone(), 11., 470., c.muted))
+                .child(line(dimensions, 11., 420., c.muted));
+            if t.report.is_none() {
+                let button = button(card, ("art-source-card", i), c, cx, move |s, w, cx| s.choose_art_hit(i, w, cx))
+                    .hover(move |n| n.bg(rgb(c.tint)).border_color(rgb(c.accent)));
+                cards = cards.child(explain(button, format!("{title}\n{byline}"), c));
+            } else { cards = cards.child(card.opacity(0.5)); }
+        }
+        panel.child(self.scroll_region(cards, &t.sources, 49, cx).h_full())
     }
 }

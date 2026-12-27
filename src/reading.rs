@@ -74,7 +74,13 @@ impl Desk {
 
     pub fn progress_dialog(&mut self, target: Entry, w: &mut Window, cx: &mut Context<Self>) {
         if self.pending || self.saving_catalog || self.lib.shared.is_none() { return; }
-        let mut stack = catalog::Picker::selected(target, &self.browser, &self.lib);
+        let entries = catalog::Picker::selected(target, &self.browser, &self.lib);
+        self.set_reading_progress(entries, None, w, cx);
+    }
+
+    pub(crate) fn set_reading_progress(&mut self, mut stack: Vec<Entry>, action: Option<shared::Update>,
+        w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending || self.saving_catalog || self.lib.shared.is_none() { return; }
         let mut seen = HashSet::new();
         let mut books = vec![];
         while let Some(entry) = stack.pop() {
@@ -98,7 +104,8 @@ impl Desk {
             return;
         }
         self.progress_targets = books;
-        self.pop(Menu::ReadingStatus, w, cx);
+        if let Some(action) = action { self.change_progress(action, w, cx); }
+        else { self.pop(Menu::ReadingStatus, w, cx); }
     }
 
     pub fn change_progress(&mut self, action: shared::Update, w: &mut Window, cx: &mut Context<Self>) {

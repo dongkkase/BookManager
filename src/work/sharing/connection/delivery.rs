@@ -3,6 +3,8 @@ use crate::sharing::direct::{self,FolderItem,Page,Pending,Plan,Summary,Progress}
 use serde_json::{Value,json};
 
 mod view;
+mod navigation;
+mod review;
 #[cfg(feature="visual-checks")]
 mod probe;
 
@@ -71,6 +73,16 @@ pub(super) struct Dialog {
     destination:Destination,
     list:UniformListScrollHandle,
     sources:bool,
+    source_list: UniformListScrollHandle,
+    show_files: bool,
+    skipped: usize,
+    body: ScrollHandle,
+    picker: address::Picker,
+    close_focus: FocusHandle,
+    review_focus: FocusHandle,
+    dest_focus: FocusHandle,
+    review_row: usize,
+    dest_row: usize,
     large:bool,
     sending:bool,
     error:Option<String>,
@@ -85,10 +97,14 @@ impl Dialog {
     pub(super) fn busy(&self)->bool {self.scanning || self.sending}
     pub(super) fn cancel_preparation(&self){self.stop.store(true,Ordering::Release);}
 
-    fn new(paths:Vec<PathBuf>)->Self {
+    fn new(paths:Vec<PathBuf>, cx: &App)->Self {
         Self{paths,plan:None,scanning:false,stop:Arc::new(AtomicBool::new(false)),
             excluded:HashSet::new(),selected:vec![],summary:Summary::default(),device:None,
             destination:Destination::default(),list:UniformListScrollHandle::new(),sources:false,
+            body: ScrollHandle::new(), source_list: UniformListScrollHandle::new(), show_files: true, skipped: 0,
+            picker: address::Picker::new(cx), close_focus: cx.focus_handle().tab_stop(true),
+            review_focus: cx.focus_handle().tab_stop(true),
+            dest_focus: cx.focus_handle().tab_stop(true), review_row: 0, dest_row: 0,
             large:false,sending:false,error:None,job:None}
     }
     fn change(&mut self,index:Option<usize>,include:bool) {
@@ -98,13 +114,7 @@ impl Dialog {
             let Some(item)=plan.items.get(i) else{return;};
             if item.skip.is_some() || item.parent.is_some_and(|p|!self.selected[p]){return;}
             if !include {self.excluded.insert(i);}
-            else{
-                self.excluded.remove(&i);
-                if item.folder {
-                    let prefix=format!("{}/",item.relative);
-                    self.excluded.retain(|n|!plan.items[*n].relative.starts_with(&prefix));
-                }
-            }
+            else { self.excluded.remove(&i); }
         }else if include {self.excluded.clear();}
         else{self.excluded=(0..plan.items.len()).collect();}
         (self.selected,self.summary)=plan.selected(&self.excluded);
@@ -113,6 +123,8 @@ impl Dialog {
     fn choose(&mut self,device:Option<Device>,server:Option<&Direct>) {
         if self.sending || self.job.is_some(){return;}
         self.destination=Destination::default();
+        self.dest_row = 0;
+        self.picker.cursor = None;
         self.device=device;
         self.large=false;
         if let (Some(server),Some(device))=(server,&self.device){
@@ -133,37 +145,48 @@ impl Dialog {
     }
 
     fn block(&self,on:bool)->Option<&'static str> {
-        if self.scanning {return Some("하위 폴더·파일·메타데이터·표지를 검사하는 중입니다.");}
+        if self.scanning {return Some("하위 폴더·파일·메타데이터·표지를 검사하는 중…");}
         if self.sending {return Some("전송을 요청하는 중입니다.");}
         if self.job.is_some(){return Some("전송을 요청했습니다.");}
-        if !on {return Some("리디브 연동을 켜고 받을 기기를 연결하세요.");}
-        if self.device.is_none(){return Some("받을 기기를 선택하세요.");}
-        if self.destination.request.is_some(){return Some("기기의 보관함을 기다리고 있습니다.");}
-        if self.destination.selection().is_none(){return Some("저장할 폴더를 선택하세요.");}
-        let Some(plan)=&self.plan else{return Some("전송할 항목을 다시 검사하세요.");};
-        if plan.blocked || self.summary.blocked(){return Some("전송 상한을 넘었습니다. 범위를 줄여 다시 검사하세요.");}
-        if self.summary.files==0{return Some("전송할 파일을 선택하세요.");}
-        if self.summary.large() && !self.large{return Some("대량 전송 여부를 확인하세요.");}
+        if !on {return Some("공유 서버 탭에서 리디브 연동을 켜고 기기를 등록해 주세요.");}
+        if self.device.is_none(){return Some("받을 기기를 선택하세요");}
+        if self.destination.request.is_some(){return Some("보관함을 불러오는 중…");}
+        if self.destination.selection().is_none(){return Some("저장할 폴더를 선택해 주세요.");}
+        let Some(plan)=&self.plan else{return Some("전체 전송 범위를 검사하지 못했습니다. 파일 접근 권한을 확인하고 다시 검사하세요.");};
+        if plan.blocked || self.summary.blocked(){return Some("전송 상한을 넘었거나 전체 범위를 확인하지 못했습니다. 파일 1,000개·폴더 300개·10 GiB·깊이 20 이하로 선택 범위를 줄여 다시 검사하세요.");}
+        if self.summary.files==0{return Some("전송할 파일을 하나 이상 선택해 주세요.");}
+        if self.summary.large() && !self.large{return Some("대량 전송입니다. 파일 100개·폴더 30개·2 GiB 중 하나를 초과하는 이 전송을 진행합니다.");}
         None
     }
 }
 
 impl Desk {
-    pub(crate) fn deliver_target(&mut self,target:Entry,w:&mut Window,cx:&mut Context<Self>) {
-        let targets=self.work_target_paths(target);
-        self.menu=Menu::None;
-        self.deliver_paths(targets,w,cx);
-    }
-
-    fn deliver_paths(&mut self,targets:Vec<PathBuf>,w:&mut Window,cx:&mut Context<Self>) {
-        if targets.is_empty() || self.lib.shared.is_none() || self.work.share.direct.busy {return;}
-        self.focus.focus(w,cx);
-        let d=&mut self.work.share.direct;
-        let mut dialog=Dialog::new(targets);
-        let device=d.devices.iter().find(|dev|Some(&dev.id)==d.selected.as_ref()).or_else(||d.devices.first());
+    pub(crate) fn deliver_paths(&mut self,targets:Vec<PathBuf>,w:&mut Window,cx:&mut Context<Self>) {
+        if targets.is_empty() || self.lib.shared.is_none() || self.work.share.direct.busy { return; }
+        let d = &self.work.share.direct;
+        if !d.running() || d.devices.is_empty() {
+            self.select_tab(Tab::Sharing, w, cx);
+            if self.work.tab != Tab::Sharing { return; }
+            let d = &mut self.work.share.direct;
+            d.open = true;
+            d.scroll.set_offset(Point::default());
+            d.attention = (!d.running()).then(Instant::now);
+            cx.notify();
+            return;
+        }
+        self.focus.focus(w, cx);
+        let d = &mut self.work.share.direct;
+        let mut dialog = Dialog::new(targets, cx);
+        let device = d.devices.iter().find(|dev| Some(&dev.id) == self.workspace.readive_device.as_ref())
+            .or_else(|| (d.devices.len() == 1).then(|| &d.devices[0]));
+        if let Some(current) = device && self.workspace.readive_device.as_ref() != Some(&current.id) {
+            self.workspace.readive_device = Some(current.id.clone());
+            self.workspace.changed = true;
+        }
         dialog.choose(device.cloned(),d.server.as_deref());
-        d.shipment=Some(dialog);
-        self.inspect_delivery(w,cx);
+        dialog.close_focus.focus(w, cx);
+        d.shipment = Some(dialog);
+        self.inspect_delivery(w, cx);
     }
 
     fn choose_delivery(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -195,12 +218,16 @@ impl Desk {
                 let Some(dialog)=s.work.share.direct.shipment.as_mut().filter(|d|Arc::ptr_eq(&d.stop,&token)) else{return;};
                 dialog.scanning=false;
                 if let Ok(plan)=result {
+                    dialog.skipped = plan.items.iter().filter(|item| item.skip.is_some()).count();
                     dialog.plan=Some(Arc::new(plan));
                     dialog.change(None,true);
                     dialog.list=UniformListScrollHandle::new();
-                    dialog.sources=false;
+                    dialog.sources = false;
+                    dialog.show_files = true;
+                    dialog.review_row = 0;
+                    dialog.source_list = UniformListScrollHandle::new();
                 }else{
-                    dialog.error=Some("모든 항목을 검사하지 못했습니다. 같은 이름의 폴더나 파일, 접근 권한과 변경 여부를 확인하세요.".into());
+                    dialog.error=Some("전체 전송 범위를 검사하지 못했습니다. 파일 접근 권한을 확인하고 다시 검사하세요.".into());
                     dialog.summary=Summary::default();
                 }
                 cx.notify();
@@ -208,16 +235,24 @@ impl Desk {
         }).detach();
     }
 
-    pub(in crate::work::sharing::connection) fn dismiss_delivery(&mut self,cx:&mut Context<Self>) {
-        let d=&mut self.work.share.direct;
-        if !d.shipment.as_ref().is_some_and(|t|t.sending){d.shipment=None;}
+    pub(in crate::work::sharing::connection) fn dismiss_delivery(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let d = &mut self.work.share.direct;
+        if d.shipment.as_ref().is_some_and(|t| t.sending) { return; }
+        d.shipment = None;
+        self.focus.focus(w, cx);
         cx.notify();
     }
 
     fn pick_device(&mut self,id:&str) {
         let d=&mut self.work.share.direct;
         let device=d.devices.iter().find(|v|v.id==id).cloned();
-        if let Some(dialog)=&mut d.shipment {dialog.choose(device,d.server.as_deref());}
+        if let Some(dialog) = &mut d.shipment && !dialog.sending && dialog.job.is_none() {
+            if let Some(peer) = &device && self.workspace.readive_device.as_ref() != Some(&peer.id) {
+                self.workspace.readive_device = Some(peer.id.clone());
+                self.workspace.changed = true;
+            }
+            dialog.choose(device, d.server.as_deref());
+        }
     }
 
     fn browse_device(&mut self,op:&str,index:Option<usize>){
@@ -239,6 +274,7 @@ impl Desk {
             _=>return,
         }
         dialog.large=false;
+        if cursor.is_none() { dialog.dest_row = 0; }
         dest.ask(server,device,cursor);
     }
 
@@ -255,20 +291,19 @@ impl Desk {
         let token=dialog.stop.clone();
         let task=cx.background_spawn(async move{
             let result=server.send_plan(&plan,&device,&excluded,&dest,large);
-            (result,device.id,server.history())
+            (result,server.history())
         });
         cx.spawn(async move|s,cx|{
-            let (result,device,jobs)=task.await;
+            let (result,jobs)=task.await;
             let _=s.update(cx,|s,cx|{
                 let d=&mut s.work.share.direct;
-                if let Ok(list)=jobs {d.jobs=list;}
+                if let Ok(list)=jobs {d.set_jobs(list);}
                 let Some(dialog)=d.shipment.as_mut().filter(|d|Arc::ptr_eq(&d.stop,&token)) else{return;};
                 dialog.sending=false;
                 if let Ok(id)=result {
-                    d.selected=Some(device);
                     dialog.job=Some(id);
                 }else{
-                    dialog.error=Some("저장 위치와 파일 상태가 바뀌었거나 전송을 요청하지 못했습니다. 새로고침 후 다시 검사하세요.".into());
+                    dialog.error=Some("전송을 시작하지 못했습니다. 파일 변경, 만료된 검사 결과 또는 기기 연결을 확인한 후 다시 검사하세요.".into());
                     dialog.destination.failed=true;
                 }
                 cx.notify();
@@ -287,7 +322,7 @@ impl Desk {
             let _=s.update(cx,|s,cx|{
                 let d=&mut s.work.share.direct;
                 d.busy=false;
-                if let Ok(list)=result {d.jobs=list;}
+                if let Ok(list)=result {d.set_jobs(list);}
                 else{d.fail("전송 취소를 확인하지 못했습니다. 상태를 새로 고치세요.");}
                 cx.notify();
             });

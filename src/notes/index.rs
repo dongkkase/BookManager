@@ -30,7 +30,7 @@ pub(super) struct Catalog {
     pub indices: Vec<usize>,
     pub months: Vec<(String,usize)>,
     pub books: Vec<(usize,usize)>,
-    pub styles: [usize;4],
+    pub styles: [usize;3],
     pub colors: [usize;12],
     pub before_month: usize,
 }
@@ -71,11 +71,12 @@ impl Catalog {
         let normalized = norm(&filter.query);
         let tokens = normalized.split_whitespace().collect::<Vec<_>>();
         for (index,(book,note)) in lib.notes.iter().enumerate() {
+            if note.bookmark { continue; }
             result.styles[note.style()] += 1;
-            if !note.bookmark { result.colors[note.marker()] += 1; }
+            result.colors[note.marker()] += 1;
             *books.entry(*book).or_insert(0) += 1;
             if filter.book.is_some_and(|b| b!=*book) || filter.style.is_some_and(|v| v!=note.style())
-                || filter.color.is_some_and(|v| note.bookmark || v!=note.marker()) { continue; }
+                || filter.color.is_some_and(|v| v!=note.marker()) { continue; }
             if !tokens.is_empty() {
                 let b = &lib.books[*book];
                 let text = norm(&format!("{} {} {}",note.text,b.title,b.author));

@@ -213,7 +213,7 @@ impl Desk {
             .border_1().border_color(rgb(if selected{c.accent}else{c.edge}))
             .bg(rgb(if selected{c.accent}else{c.card})).child(label(name,13.,630.,if selected{c.card}else{c.ink}));
         let mut panel=card(c).w(px(435.)).gap(px(15.)).p(px(22.))
-            .child(row().gap(px(9.)).child(icon("Brand",19.,c.accent)).child(label(title,16.,660.,c.ink).whitespace_normal()))
+            .child(row().gap(px(9.)).child(self.art.logo(19., c.dark)).child(label(title,16.,660.,c.ink).whitespace_normal()))
             .child(label(body,14.,530.,c.ink).whitespace_normal());
         if !finishing {
             let mut actions=row().w_full().justify_end().gap(px(9.));

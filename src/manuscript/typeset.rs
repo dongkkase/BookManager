@@ -99,6 +99,15 @@ impl Typeset {
         out
     }
 
+    pub fn note_boxes(&self, step: Pixels) -> impl Iterator<Item = (usize, Bounds<Pixels>)> + '_ {
+        self.lines.iter().enumerate().flat_map(move |(i, line)| {
+            line.chunks.iter().filter(|chunk| chunk.note).map(move |chunk| {
+                let origin = point(line.x + chunk.x, step * i as f32 + chunk.shift);
+                (chunk.start, Bounds::new(origin, size(chunk.shape.width, step)))
+            })
+        })
+    }
+
     pub fn height(&self,step:Pixels)->Pixels {step*self.lines.len() as f32}
 
     pub fn position(&self,index:usize,step:Pixels)->Point<Pixels> {

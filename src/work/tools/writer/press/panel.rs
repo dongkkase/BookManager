@@ -63,34 +63,56 @@ impl Desk {
 
     pub(in crate::work::tools::writer) fn source_area(&self,s:&Session,cx:&Context<Self>)->Div {
         let c=self.c;
-        let i=s.i;
-        let t=self.studio();
-        let n=s.project().chapters.len();
-        let header=row().w_full().gap(px(6.)).flex_wrap().flex_none()
-            .child(button(toggle(false,"본문",c),"source-back",c,cx,Self::writer_source))
-            .child(button(toggle(false,"미리보기",c),"source-preview",c,cx,Self::writer_device))
-            .child(toggle(true,"XHTML",c))
-            .child(button(toggle(false,"공통 CSS",c),"source-common",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(false),w,cx)))
-            .child(button(toggle(false,"현재 장 CSS",c),"source-current",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(true),w,cx)))
-            .child(grow()).child(label("읽기 전용",12.,600.,c.muted))
-            .child(button(square("ChevronLeft",c).when(i==0,|d|d.opacity(0.4)),"source-prev",c,cx,
-                move|s,w,cx|s.writer_choose(i.saturating_sub(1),w,cx)))
-            .child(label(format!("{} / {n}",i+1),12.,590.,c.muted))
-            .child(button(square("ChevronRight",c).when(i+1>=n,|d|d.opacity(0.4)),"source-next",c,cx,
-                move|s,w,cx|s.writer_choose(i+1,w,cx)));
-        let list=uniform_list("source-chapters",n,cx.processor(|d,range:Range<usize>,_,cx|{
-            let Some(s)=&d.studio().session else {return vec![];};
-            let c=d.c;
-            range.filter_map(|i|s.project().chapters.get(i).map(|ch|{
-                let line=row().h(px(34.)).w_full().px(px(7.)).rounded(px(5.)).when(i==s.i,|e|e.bg(rgb(c.tint)))
-                    .child(line(format!("{}.  {}",i+1,ch.name()),12.,570.,if i==s.i {c.good} else {c.ink}).w_full());
-                button(line,("source-jump",i),c,cx,move|d,w,cx|d.writer_choose(i,w,cx))
-            })).collect::<Vec<_>>()
-        })).size_full().track_scroll(&t.scroll);
-        col().w_full().min_h_0().flex_1().gap(px(10.)).p(px(12.))
-            .child(header)
-            .child(row().flex_1().w_full().min_h_0().gap(px(10.))
-                .when(self.width>875.,|d|d.child(card(c).h_full().w(px(195.)).p(px(5.)).child(list)))
-                .child(card(c).h_full().flex_1().min_w_0().overflow_hidden().child(t.press.pane.clone())))
+        let t = self.studio();
+        let compare = t.press.compare;
+        let mut header = row().w_full().gap(px(6.)).flex_wrap().flex_none();
+        for (i, (glyph, title)) in [
+            (Some("ToolFileCode"), "소스"), (Some("ToolPalette"), "공통 CSS"), (Some("ToolFileCode"), "현재 장 CSS"),
+            (None, if compare { "코드만 보기" } else { "나란히 보기" }),
+            (Some("ToolEye"), "미리보기"), (Some("ToolBookOpen"), "북매니저 뷰어"),
+        ].into_iter().enumerate() {
+            let color = if i == 0 { c.accent } else { c.ink };
+            let tab = center().flex_none().gap(px(6.)).px(px(11.)).h(px(interface::row_height(30.)))
+                .border_1().border_color(rgb(if i == 0 { c.accent } else { c.line })).rounded(px(6.))
+                .when(i == 0, |n| n.bg(rgb(c.tint)))
+                .children(glyph.map(|g| icon(g, 14., color))).child(label(title, 11., 500., color));
+            header = header.child(button(tab, ("writer-source", i), c, cx, move |d, w, cx| match i {
+                1 | 2 => d.writer_prompt(Dialog::Css(i == 2), w, cx),
+                3 => d.studio_mut().press.compare = !compare,
+                4 => d.writer_device(w, cx),
+                5 => d.proof_reader(w, cx),
+                _ => d.studio().press.pane.focus_handle(cx).focus(w, cx),
+            }));
+        }
+        let narrow = t.compact || self.width < 1110.;
+        let code = col().min_w_0().flex_1().min_h_0().h_full().gap(px(11.)).child(header)
+            .child(label("생성되는 XHTML을 확인하는 화면입니다. 본문은 편집 탭에서 수정하세요.", 11., 450., c.muted).w_full().whitespace_normal().flex_none())
+            .child(div().w_full().flex_1().min_h_0().bg(rgb(c.card)).border_1().border_color(rgb(c.edge))
+                .rounded(px(7.)).overflow_hidden().child(t.press.pane.clone()));
+        let mut stage = row().w_full().flex_1().min_h_0().items_stretch().gap(px(14.)).p(px(18.)).bg(rgb(c.soft));
+        if compare && narrow {
+            let body = col().w_full().gap(px(14.)).child(div().h(px(495.)).w_full().child(code))
+                .child(div().h(px(550.)).w_full().child(self.source_proof(s)));
+            let scroller = div().id("write-source-stack").size_full().overflow_y_scroll().child(body);
+            return stage.child(scroller);
+        }
+        stage = stage.child(code);
+        if compare { stage = stage.child(self.source_proof(s)); }
+        stage
+    }
+
+    fn source_proof(&self, s: &Session) -> Div {
+        let c = self.c;
+        let color = |name: &str, fallback| s.project().style[name].as_str()
+            .and_then(|v| u32::from_str_radix(v.trim_start_matches('#'), 16).ok()).unwrap_or(fallback);
+        let accent = color("accent", c.accent);
+        col().min_w_0().flex_1().h_full().bg(rgb(color("background", c.card))).border_1().border_color(rgb(c.line))
+            .rounded(px(7.)).p(px(28.)).gap(px(20.)).when(crate::writer::output::body_title(s.current()).is_none(), |n| {
+                let size = s.project().style["fontSize"].as_f64().unwrap_or(18.)
+                    * s.project().style["headingScale"].as_f64().unwrap_or(1.7);
+                n.child(line(s.current().name().to_owned(), size as f32, 650., accent)
+                    .font_family(if cfg!(windows) { "Batang" } else { "AppleMyungjo" }))
+                    .child(hairline(accent))
+            }).child(div().w_full().flex_1().min_h_0().child(self.studio().press.proof.clone()))
     }
 }

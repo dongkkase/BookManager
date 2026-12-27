@@ -13,6 +13,8 @@ use crate::metadata::Metadata;
 
 mod statistics;
 mod cover_sources;
+mod position;
+pub(crate) use position::Position;
 pub use statistics::Entry as DayBook;
 
 #[derive(Deserialize, Default)]
@@ -57,6 +59,7 @@ pub struct Browse {
     pub folder_detail_panel_position: String,
     pub folder_last_source: String,
     pub folder_last_collection_id: String,
+    pub last_selected_library: Option<PathBuf>,
     pub last_library_move_target: Option<PathBuf>,
     pub folder_locations: Vec<PathBuf>,
     pub folder_search_history: Vec<String>,
@@ -132,10 +135,32 @@ pub struct Activity {
     pub local_days: BTreeMap<String, f64>,
     pub completions: BTreeMap<String, usize>,
     pub goals: HashMap<String, [usize; 2]>,
-    pub positions: HashMap<usize, String>,
+    pub positions: HashMap<usize, Position>,
     pub stats: statistics::Statistics,
     pub local_daily: HashMap<String, Vec<(usize, f64)>>,
     pub local_completed: HashMap<String, usize>,
+}
+
+// Keep only the dashboard shelf while reading the catalog, before Book.modified
+// loses the millisecond part of the legacy timestamp.
+#[derive(Default)]
+pub(crate) struct LatestBooks(Vec<(i64, PathBuf, usize)>);
+
+impl LatestBooks {
+    pub(crate) fn consider(&mut self, id: usize, stamp: i64, path: impl FnOnce() -> Option<PathBuf>) {
+        const LIMIT: usize = 12;
+        if self.0.len() == LIMIT && self.0[LIMIT - 1].0 > stamp { return; }
+        let Some(path) = path() else { return; };
+        let at = self.0.partition_point(|(time, name, _)| *time > stamp || (*time == stamp && name < &path));
+        if at < LIMIT {
+            self.0.insert(at, (stamp, path, id));
+            self.0.truncate(LIMIT);
+        }
+    }
+
+    pub(crate) fn into_ids(self) -> Vec<usize> {
+        self.0.into_iter().map(|(_, _, id)| id).collect()
+    }
 }
 
 pub fn profile() -> PathBuf {
@@ -362,6 +387,7 @@ impl Snapshot {
         let declared = declared.join(" OR ");
         let mut labels = HashMap::new();
         let (added_at, activity) = added_date_query(db)?;
+        let mut latest = LatestBooks::default();
         snapshot.metadata.reserve(count)?;
         let mut stmt = db.prepare(&format!(
             "SELECT files.path, coalesce(title, ''), coalesce(writer, ''), coalesce(genre, ''), coalesce(publisher, ''),
@@ -401,6 +427,13 @@ impl Snapshot {
             snapshot.metadata.push(&mut labels, |i| text(15 + i));
             let added = chrono::DateTime::parse_from_rfc3339(text(12)).ok().map_or(0,|d| d.timestamp_millis());
             lib.activity.added_at.push(added);
+            let mtime = row.get::<_, i64>(7).unwrap_or_default();
+            let (modified, millis) = if mtime >= 100_000_000_000 {
+                (mtime / 1000, mtime)
+            } else {
+                (mtime, mtime.saturating_mul(1000))
+            };
+            latest.consider(lib.books.len(), if added > 0 { added } else { millis }, || Some(path.to_owned()));
             lib.books.push(Book {
                 title,
                 author: display(text(2)),
@@ -409,10 +442,7 @@ impl Snapshot {
                 format: pool(&mut strings, text(5)),
                 folder: dir,
                 size: row.get::<_, i64>(6).unwrap_or(0).max(0) as u64,
-                modified: match row.get::<_, i64>(7).unwrap_or_default() {
-                    ms if ms >= 100_000_000_000 => ms / 1000,
-                    seconds => seconds,
-                },
+                modified,
                 created: 0,
                 pages: row.get(8).unwrap_or_default(),
                 rating: (row.get::<_, f64>(9).unwrap_or_default() * 10.).round().clamp(0., 100.) as u8,
@@ -443,7 +473,7 @@ impl Snapshot {
                 lib.favorites.push(id);
             }
         }
-        lib.latest_books();
+        lib.activity.latest = latest.into_ids();
         snapshot.load_activity(db, &mut lib)?;
         snapshot.network_folders = cover_sources::network_folders(&lib.folders);
         lib.snapshot = Some(snapshot);
@@ -454,12 +484,12 @@ impl Snapshot {
         let Some(link) = lib.shared.as_ref() else { return Ok(()) };
         let mut db = link.read()?;
         let tx = db.transaction()?;
-        Self::read_progress(&tx, lib)?;
+        Self::read_progress(&tx, lib, None)?;
         tx.commit()?;
         Ok(())
     }
 
-    fn read_progress(db: &Connection, lib: &mut Library) -> Result<()> {
+    fn read_progress(db: &Connection, lib: &mut Library, loading: Option<&Metadata>) -> Result<()> {
         let tie = if db.column_exists(None,"reading_states","updated_at")? { ", updated_at DESC" } else { "" };
         let mut query = db.prepare(&format!(
             "SELECT file_path, status, page_index, page_count, scroll_percent,
@@ -494,26 +524,20 @@ impl Snapshot {
                 b.pages = pages;
             }
             let scroll: f64 = row.get(4)?;
-            let audio: f64 = row.get(6)?;
+            let elapsed: f64 = row.get(5)?;
+            let duration: f64 = row.get(6)?;
             let locator: serde_json::Value = serde_json::from_str(row.get_ref(7)?.as_str()?).unwrap_or_default();
-            let percent = if audio > 0. {
-                row.get::<_, f64>(5)? * 100. / audio
-            } else if let Some(fraction) = locator["normalizedPosition"].as_f64() {
-                fraction * 100.
-            } else if scroll > 0. {
-                scroll
+            let position = if locator["kind"] == "normalized" {
+                Position::Normalized(locator["normalizedPosition"].as_f64().map_or(scroll, |f| f * 100.))
+            } else if duration > 0. || elapsed > 0. || locator["kind"] == "audio-time" || crate::audio::supports(path) {
+                let duration = loading.or_else(|| lib.snapshot.as_ref().map(|s| &s.metadata))
+                    .and_then(|m| m.get(id, crate::metadata::Field::Duration))
+                    .and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.).unwrap_or(duration);
+                Position::Audio { elapsed, duration }
             } else {
-                (index as f64 + 1.) * 100. / f64::from(b.pages.max(1))
+                Position::Pages { index, count: b.pages, scroll }
             };
-            b.percent = if row.get_ref(1)?.as_str()? == "completed" { 100 } else { percent.round().clamp(1., 99.) as u8 };
-            let position = if audio > 0. {
-                let clock = |s: f64| format!("{}:{:02}", s as u64 / 60, s as u64 % 60);
-                format!("{} / {}", clock(row.get(5)?), clock(audio))
-            } else if b.pages > 0 {
-                format!("{} / {}p", index.saturating_add(1).min(b.pages), b.pages)
-            } else {
-                b.format.to_string()
-            };
+            b.percent = if row.get_ref(1)?.as_str()? == "completed" { 100 } else { position.percent().clamp(1, 99) };
             lib.activity.positions.insert(id, position);
             if file.is_none() { continue; }
             if b.percent == 100 {
@@ -526,7 +550,7 @@ impl Snapshot {
     }
 
     fn load_activity(&mut self, db: &Connection, lib: &mut Library) -> Result<()> {
-        Self::read_progress(db, lib)?;
+        Self::read_progress(db, lib, Some(&self.metadata))?;
         let item = |lib: &Library, path: &str| lib.lookup(Path::new(path));
         let cutoff = (Utc::now() - Duration::days(14)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
         for (slot,column) in [(1,"added_at"), (2,"updated_at")] {
@@ -618,12 +642,6 @@ impl Snapshot {
 }
 
 impl Library {
-    pub fn position(&self, id: usize) -> String {
-        let book = &self.books[id];
-        self.activity.positions.get(&id).cloned()
-            .unwrap_or_else(|| format!("{} / {}p", book.page(), book.pages))
-    }
-
     pub fn wishes(&self) -> usize {
         self.wanted.len() + self.folder_wishes.len()
     }

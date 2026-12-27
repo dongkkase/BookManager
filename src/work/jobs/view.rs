@@ -14,8 +14,7 @@ impl Animation {
         let mut frames=Vec::new();
         let mut period=Duration::ZERO;
         if reduced {
-            let image=image::load_from_memory(include_bytes!("../../../assets/app.png")).ok()?;
-            frames.push((period,art::texture(image.thumbnail(300,300).into_rgba8())));
+            frames.push((period, art::render_mark(300)?));
         }else{
             let bytes=include_bytes!("../../../assets/working.gif");
             let gif=image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
@@ -41,10 +40,39 @@ struct Tile{
     shift:Option<f32>,
 }
 
+// Continue a width transition from its displayed value when the worker
+// reports another batch before the previous 150 ms transition has ended.
+#[derive(Default)]
+struct FooterProgress {
+    from: f32,
+    to: f32,
+    start: Option<Instant>,
+}
+
+impl FooterProgress {
+    fn update(&mut self, fraction: Option<f32>, now: Instant, reduced: bool) {
+        let to = fraction.unwrap_or(0.);
+        if reduced || fraction.is_none() {
+            *self = Self { from: to, to, start: None };
+        } else if self.to != to {
+            self.from = self.at(now);
+            self.to = to;
+            self.start = Some(now);
+        }
+    }
+
+    fn at(&self, now: Instant) -> f32 {
+        let Some(start) = self.start else { return self.to; };
+        let t = now.saturating_duration_since(start).as_secs_f32() / 0.15;
+        self.from + (self.to - self.from) * style::ease(t)
+    }
+}
+
 pub(super) struct Panel{
     title:&'static str,
     signal:Progress,
     status:Notice,
+    footer: FooterProgress,
     start:Instant,
     changed:Instant,
     reduced:bool,
@@ -65,7 +93,7 @@ impl Panel{
             "frames":self.animation.as_ref().map_or(0,|a|a.frames.len()),"count":self.cards.len(),
             "images":self.cards.iter().filter(|tile|tile.texture.is_some()).count(),
             "focused":self.focused,"cancelled":n.stopped,"finishing":n.finishing,
-            "fraction":n.fraction(),"uptime":self.start.elapsed().as_millis()})
+            "fraction":n.fraction(),"footer":self.footer(),"uptime":self.start.elapsed().as_millis()})
     }
 
     #[cfg(feature="visual-checks")]
@@ -91,7 +119,9 @@ impl Panel{
             if !active{break;}
         }).detach();
         let status=signal.snapshot();
-        Self{title,signal,start,changed:start,reduced,mode:Mode::Files,status,cards:vec![],
+        let mut footer = FooterProgress::default();
+        footer.update(status.fraction(), start, reduced);
+        Self{title,signal,start,changed:start,reduced,mode:Mode::Files,status,footer,cards:vec![],
             animation:None,index:0,decoding:false,closed:false,focused:false}
     }
 
@@ -108,18 +138,35 @@ impl Panel{
 
     pub fn cancel(&mut self,cx:&mut Context<Self>){
         self.signal.cancel();
-        self.status=self.signal.snapshot();
+        self.refresh_status();
         self.focused=false;
         cx.notify();
     }
 
-    fn synchronize(&mut self,w:&mut Window,cx:&mut Context<Self>){
-        let latest=self.signal.snapshot();
-        let elapsed=self.start.elapsed();
-        if latest!=self.status{
-            self.status=latest;
-            cx.notify();
+    fn refresh_status(&mut self) -> bool {
+        let latest = self.signal.snapshot();
+        if self.status == latest { return false; }
+        self.footer.update(latest.fraction(), Instant::now(), self.reduced);
+        self.status = latest;
+        true
+    }
+
+    fn message(&self) -> String {
+        let mut text = interface::tr(self.title).to_owned();
+        if !self.status.phase.is_empty() && self.status.phase != self.title {
+            text.push_str(" · ");
+            text.push_str(interface::tr(&self.status.phase));
         }
+        text
+    }
+
+    pub(super) fn footer(&self) -> (String, f32) {
+        (self.message(), self.footer.at(Instant::now()))
+    }
+
+    fn synchronize(&mut self,w:&mut Window,cx:&mut Context<Self>){
+        let elapsed=self.start.elapsed();
+        if self.refresh_status() { cx.notify(); }
         if !self.status.stopped && let Some(feed)=&self.signal.feed{
             let (mode,cards)=feed.lock().unwrap_or_else(|e|e.into_inner()).visible(self.signal.elapsed());
             if self.mode!=mode || !cards.iter().map(|v|v.version).eq(self.cards.iter().map(|c|c.item.version)){
@@ -190,7 +237,8 @@ impl Panel{
             let size=150f32.min(width*0.38).min(height*0.21);
             let mut box_=center().size(px(size));
             if let Some((_,frame))=self.animation.as_ref().and_then(|a|a.frames.get(self.index)){
-                box_=box_.child(img(frame.clone()).size_full().object_fit(ObjectFit::Contain));
+                box_=box_.when(self.reduced, |el| el.bg(rgb(0xfcf9f2)).rounded(px(size * 0.2)))
+                    .child(img(frame.clone()).size_full().object_fit(ObjectFit::Contain));
             }else{
                 box_=box_.child(icon("FolderSync",42.,0xd2ecff));
             }
@@ -255,13 +303,8 @@ impl Render for Panel {
         let size=w.viewport_size();
         let width=f32::from(size.width);
         let height=f32::from(size.height);
-        self.status=self.signal.snapshot();
         let n=&self.status;
-        let mut message=interface::tr(self.title).to_owned();
-        if !n.phase.is_empty() && n.phase!=self.title{
-            message.push_str(" · ");
-            message.push_str(interface::tr(&n.phase));
-        }
+        let message = self.message();
         let count=if n.bytes{n.current.clone()}else if n.total>0{format!("{} / {}",number(n.done.min(n.total)),number(n.total))}
             else if n.done>0{interface::format("{}개 확인",&[&number(n.done)])}else{String::new()};
         let details=center().w(px(760f32.min(width*0.8))).gap(px(8.)).min_h(px(interface::size(21.)))
@@ -284,13 +327,39 @@ impl Render for Panel {
         }else{
             body=body.child(div().h(px(interface::row_height(34.))));
         }
-        center().absolute().top_0().left_0().size_full().bg(rgba(0x060b10ca)).occlude().child(body)
+        if !self.reduced {
+            let t = self.start.elapsed().as_secs_f32() / 0.1;
+            if t < 1. {
+                body = body.opacity(style::bezier(t, [0., 0., 0.58, 1.]));
+                w.request_animation_frame();
+            }
+        }
+        center().absolute().top_0().left_0().size_full().occlude()
+            .child(style::backdrop(rgba(0x060b10ca), 12.)).child(body)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn footer_uses_css_easing_across_batches_and_never_queues_reduced_motion() {
+        let mut meter = FooterProgress::default();
+        let now = Instant::now();
+        meter.update(Some(0.6), now, false);
+        let next = now + Duration::from_millis(75);
+        let displayed = meter.at(next);
+        assert!((displayed - 0.48144).abs() < 0.001);
+        meter.update(Some(1.), next, false);
+        assert_eq!(meter.at(next), displayed);
+        assert_eq!(meter.at(next + Duration::from_millis(150)), 1.);
+        meter.update(None, next, false);
+        assert_eq!(meter.at(next), 0.);
+        meter.update(Some(0.75), next, true);
+        assert_eq!(meter.at(next), 0.75);
+        assert!(meter.start.is_none());
+    }
 
     #[::core::prelude::v1::test]
     fn artwork_respects_the_original_loop_and_reduced_mode(){

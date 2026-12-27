@@ -4,23 +4,6 @@ use super::draft::Edit;
 use crate::writer::table::Action as Cell;
 
 impl Desk {
-    pub(in crate::work::tools::writer) fn paragraph_choices(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let mut list=col().w_full().gap(px(6.));
-        if let Some(l)=&self.studio().presets.formats && !l.records.is_empty() {
-            let mut items=row().id("own-formats").w_full().max_h(px(85.)).flex_wrap().gap(px(5.)).overflow_y_scroll();
-            for (i,f) in l.records.iter().enumerate() {
-                let style=f.clone();
-                items=items.child(button(toggle(false,f.name().chars().take(24).collect::<String>(),c),("apply-pf",i),c,cx,
-                    move|d,w,cx|d.apply_paragraph(style.clone(),w,cx)));
-            }
-            list=list.child(items);
-        }
-        list.child(row().w_full().gap(px(5.))
-            .child(button(toggle(false,"현재 문단에서 형식 만들기",c),"format-seed",c,cx,|d,w,cx|d.open_presets(Page::Formats,true,w,cx)))
-            .child(button(toggle(false,"문단 형식 관리",c),"format-manage",c,cx,|d,w,cx|d.open_presets(Page::Formats,false,w,cx))))
-    }
-
     fn preset_sidebar(&self,cx:&Context<Self>)->Div {
         let m=&self.studio().presets;
         let c=self.c;

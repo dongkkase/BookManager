@@ -17,7 +17,8 @@ export async function checkSpeechPreferences({ run, source, config }) {
         const first=await open();
         assert.equal(first.busy,false);
         assert.deepEqual(first.present,[false,false]);
-        assert.equal(first.count,4);
+        assert.equal(first.count,5);
+        assert.equal((await run('tab')).form.focus,'Panel');
         assert.equal((await run('tab')).form.visible,true);
         if (!first.valid) {
             assert.equal((await run('enter')).speech.confirm,false);

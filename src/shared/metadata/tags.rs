@@ -7,7 +7,7 @@ use disk::Stamp;
 mod disk;
 pub(crate) use disk::space;
 mod journal;
-pub(crate) use journal::{Pending,location,pending};
+pub(crate) use journal::{Pending,pending};
 mod selection;
 mod scan;
 mod apply;

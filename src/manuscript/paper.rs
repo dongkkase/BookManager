@@ -12,7 +12,7 @@ pub(super) struct Page {
     source:String,
     pub(super) root:Arc<Node>,
     pub(super) flow:Arc<Flow>,
-    style:Value,
+    pub(super) style:Value,
     sources:HashMap<String,Arc<[u8]>>,
     names:HashMap<String,String>,
     images:HashMap<String,Option<Picture>>,
@@ -20,7 +20,7 @@ pub(super) struct Page {
     custom:bool,
     fonts:HashMap<String,Option<SharedString>>,
     font_loading:bool,
-    notes:HashMap<usize,usize>,
+    pub(super) notes: Vec<(usize, Arc<Node>)>,
 }
 
 pub(super) struct Object {
@@ -49,18 +49,18 @@ pub(super) struct Format {
     pub object:Option<Object>,
 }
 
-fn numeric(value:&Value,fallback:f32)->f32 {value.as_f64().map(|v|v as f32).unwrap_or(fallback)}
-fn color(value:&Value)->Option<u32> {u32::from_str_radix(value.as_str()?.strip_prefix('#')?,16).ok()}
+pub(super) fn numeric(value:&Value,fallback:f32)->f32 {value.as_f64().map(|v|v as f32).unwrap_or(fallback)}
+pub(super) fn color(value:&Value)->Option<u32> {u32::from_str_radix(value.as_str()?.strip_prefix('#')?,16).ok()}
 
 impl Manuscript {
     pub fn paper(&mut self,book:&Book,i:usize,flow:Arc<Flow>,cx:&mut Context<Self>) {
         let project=&book.project;
         let old=self.page.take();
-        let mut notes=HashMap::new();
+        let mut notes = Vec::new();
         for row in &flow.rows {
             let mut pos=row.start;
             for inline in &row.node.content {
-                if inline.kind=="footnote" {notes.insert(pos,notes.len()+1);}
+                if inline.kind=="footnote" {notes.push((pos, inline.clone()));}
                 pos+=inline.inline_str().len();
             }
         }
@@ -76,6 +76,7 @@ impl Manuscript {
     }
 
     pub fn clear_paper(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        self.sheet = None;
         if let Some(page)=self.page.take() {
             for texture in page.images.into_values().flatten() {cx.drop_image(texture,Some(w));}
         }
@@ -263,9 +264,14 @@ impl Page {
                     if m.kind=="superscript" {scale*=0.72;shift = -0.36;}
                     if m.kind=="subscript" {scale*=0.72;shift=0.22;}
                 }
-                if part.kind=="footnote" {scale=0.72;shift = -0.32;piece.color=rgb(accent).into();}
+                let note = if part.kind == "footnote" {
+                    scale = 0.72;
+                    shift = -0.32;
+                    piece.color = rgb(accent).into();
+                    self.notes.binary_search_by_key(&offset, |(pos, _)| *pos).ok().map(|i| i + 1)
+                } else { None };
                 max_size=max_size.max(font_size);
-                metrics.push(typeset::Metrics{size:px(font_size*scale),shift:px(font_size*shift),note:self.notes.get(&offset).copied()});
+                metrics.push(typeset::Metrics{size:px(font_size*scale),shift:px(font_size*shift),note});
                 runs.push(piece);
             }
             if end>=span.end {break;}

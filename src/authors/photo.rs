@@ -1,7 +1,7 @@
 use crate::{Picture,art};
 use anyhow::{Result,ensure};
-use image::{DynamicImage,ImageDecoder,ImageFormat,ImageReader,RgbaImage,imageops};
-use std::{fs::File,io::{Cursor,Read},path::Path,sync::Arc};
+use image::{DynamicImage,ImageDecoder,ImageFormat,ImageReader,RgbaImage};
+use std::{fs::File,io::{Cursor,Read},path::Path};
 
 pub const MAX:u64=16*1024*1024;
 
@@ -38,41 +38,36 @@ pub fn thumbnail(data:&[u8])->Result<Picture> {
     Ok(art::texture(decode(data,240)?))
 }
 
-#[derive(Clone)]
+// The square crop belongs only to the small avatar. Keep the rectangular
+// photo for the profile detail and the next editing session.
+pub fn normalized(bytes: &[u8]) -> Result<Vec<u8>> {
+    let mut output = Cursor::new(Vec::new());
+    decode(bytes, 512)?.write_to(&mut output, ImageFormat::Png)?;
+    Ok(output.into_inner())
+}
+
 pub struct Edit {
-    pub raster: Arc<RgbaImage>,
+    pub asset: crate::publication::artwork::Candidate,
     pub image: Picture,
-    pub zoom:f32,
-    pub position:[f32;2],
+    pub png: Vec<u8>,
+    pub modified: bool,
 }
 
 impl Edit {
-    pub fn new(bytes:&[u8])->Result<Self> {
-        let raster=decode(bytes,1500)?;
-        Ok(Self {image:art::texture(raster.clone()),raster:Arc::new(raster),zoom:1.,position:[0.5;2]})
+    pub fn new(bytes: &[u8]) -> Result<Self> {
+        let png = normalized(bytes)?;
+        let asset = crate::publication::artwork::Candidate::new(bytes)?;
+        Self::preview(asset, png, false)
     }
 
-    pub fn rotate(&mut self) {
-        let image=imageops::rotate90(self.raster.as_ref());
-        self.raster=Arc::new(image.clone());
-        self.image=art::texture(image);
-        self.position=[1.-self.position[1],self.position[0]];
+    pub fn edited(asset: crate::publication::artwork::Candidate) -> Result<Self> {
+        let png = normalized(&asset.bytes()?)?;
+        Self::preview(asset, png, true)
     }
 
-    pub fn bounds(&self)->[u32;3] {
-        let (w,h)=self.raster.dimensions();
-        let edge=((w.min(h) as f32/self.zoom.clamp(1.,4.)).round() as u32).max(1);
-        let start=|dim:u32,i:usize| ((dim-edge) as f32*self.position[i].clamp(0.,1.)).round() as u32;
-        [start(w,0),start(h,1),edge]
-    }
-
-    pub fn crop(&self)->Result<Vec<u8>> {
-        let [x,y,edge]=self.bounds();
-        let area=imageops::crop_imm(self.raster.as_ref(),x,y,edge,edge);
-        let output=if edge>512 {imageops::thumbnail(&*area,512,512)} else {area.to_image()};
-        let mut bytes=Cursor::new(Vec::new());
-        output.write_to(&mut bytes,ImageFormat::Png)?;
-        Ok(bytes.into_inner())
+    fn preview(asset: crate::publication::artwork::Candidate, png: Vec<u8>, modified: bool) -> Result<Self> {
+        let image = art::texture(decode(&png, 512)?);
+        Ok(Self { asset, image, png, modified })
     }
 }
 
@@ -81,21 +76,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bounded_photo_input_crop_and_rotation_match_the_preview()->Result<()> {
-        let image=RgbaImage::from_fn(120,80,|x,y|image::Rgba([x as u8,y as u8,7,255]));
-        for format in [ImageFormat::Png,ImageFormat::Jpeg,ImageFormat::WebP,ImageFormat::Gif,ImageFormat::Bmp] {
-            let mut data=Cursor::new(vec![]);
-            DynamicImage::ImageRgba8(image.clone()).write_to(&mut data,format)?;
-            let mut edit=Edit::new(data.get_ref())?;
-            assert_eq!(edit.bounds(),[20,0,80]);
-            edit.position=[1.,0.];
-            edit.zoom=2.;
-            assert_eq!(edit.bounds(),[80,0,40]);
-            edit.rotate();
-            assert_eq!(edit.bounds(),[40,80,40]);
-            let result=decode(&edit.crop()?,512)?;
-            assert_eq!(result.dimensions(),(40,40));
-            if format==ImageFormat::Png {assert_eq!(result.get_pixel(0,0).0,[80,39,7,255]);}
+    fn author_photo_keeps_the_full_frame_and_fits_the_storage_limit() -> Result<()> {
+        for (w, h, expected) in [(120, 80, (120, 80)), (800, 400, (512, 256)), (400, 800, (256, 512))] {
+            let source = RgbaImage::from_fn(w, h, |x, y| image::Rgba([(255*x/w) as u8, (255*y/h) as u8, 7, 255]));
+            let mut data = Cursor::new(Vec::new());
+            source.write_to(&mut data, ImageFormat::Png)?;
+            let draft = Edit::new(data.get_ref())?;
+            assert_eq!(draft.asset.dimensions(), (w, h));
+            let result = decode(&draft.png, 512)?;
+            assert_eq!(result.dimensions(), expected);
+            assert!(result.get_pixel(0, 0)[0] < 4);
+            assert!(result.get_pixel(expected.0 - 1, expected.1 - 1)[1] > 250);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn bounded_photo_input_supports_the_upload_formats() -> Result<()> {
+        let image = RgbaImage::from_pixel(120, 80, image::Rgba([22, 94, 7, 255]));
+        for format in [ImageFormat::Png, ImageFormat::Jpeg, ImageFormat::WebP, ImageFormat::Gif, ImageFormat::Bmp] {
+            let mut data = Cursor::new(vec![]);
+            DynamicImage::ImageRgba8(image.clone()).write_to(&mut data, format)?;
+            let edit = Edit::new(data.get_ref())?;
+            assert_eq!(decode(&edit.png, 512)?.dimensions(), (120, 80));
         }
         let folder=tempfile::tempdir()?;
         let path=folder.path().join("bytes.png");

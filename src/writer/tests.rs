@@ -328,3 +328,36 @@ fn asset_guides_respect_object_boundaries_and_korean_text()->Result<()> {
     assert_eq!(root.content[3].flatten()," 문장");
     Ok(())
 }
+
+#[test]
+fn text_undo_crosses_an_import_and_keeps_reordering_separate() -> Result<()> {
+    use history::{History, Point, Scope};
+    let mut project = sample()?.project;
+    let mut history = History::default();
+    let chapter = project.chapters[0].id.clone();
+    let previous = project.chapters[0].content.clone();
+    let replace = |p: &mut Project, value: &str| {
+        Arc::make_mut(&mut p.chapters[0]).content = Node::doc(vec![Node::paragraph(value)]);
+    };
+    let text = Scope::Text(chapter.clone());
+    let snapshot = |p: &Project| Point::capture(&Scope::Structure, p, 0, 0..0);
+    let first = snapshot(&project);
+    replace(&mut project, "가져온 문장");
+    history.push_structure(first, snapshot(&project), true);
+    let typed = Point::capture(&text, &project, 0, 0..0);
+    replace(&mut project, "가져온 문장👍🏽");
+    history.push(text.clone(), typed, Point::capture(&text, &project, 0, 0..0), false);
+    for (redo, expected) in [(false, text.clone()), (false, Scope::Structure), (true, Scope::Structure), (true, text.clone())] {
+        let scope = history.selected(&chapter, redo);
+        assert_eq!(scope, expected);
+        assert!(history.step(&mut project, &scope, redo)?.is_some());
+        if !redo && scope == Scope::Structure { assert_eq!(project.chapters[0].content, previous); }
+    }
+    assert_eq!(project.chapters[0].content.flatten(), "가져온 문장👍🏽");
+    let order = snapshot(&project);
+    project.chapters.swap(0, 1);
+    history.push_structure(order, Point::capture(&Scope::Structure, &project, 1, 0..0), false);
+    history.chapter(&chapter);
+    assert_eq!(history.selected(&chapter, false), text);
+    Ok(())
+}

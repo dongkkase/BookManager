@@ -36,7 +36,7 @@ fn mime(name:&str)->&'static str {
     match name.rsplit('.').next().unwrap_or_default() {
         "html"=>"text/html; charset=utf-8","css"=>"text/css; charset=utf-8",
         "mjs"|"js"=>"application/javascript; charset=utf-8","json"=>"application/json",
-        "svg"=>"image/svg+xml","png"=>"image/png","gif"=>"image/gif","webp"=>"image/webp",
+        "svg"=>"image/svg+xml","png"=>"image/png","gif"=>"image/gif","webp"=>"image/webp","ico"=>"image/x-icon",
         "woff"=>"font/woff","woff2"=>"font/woff2","ttf"=>"font/ttf","otf"=>"font/otf",
         "txt"=>"text/plain; charset=utf-8","wasm"=>"application/wasm",_=>"application/octet-stream",
     }
@@ -71,6 +71,7 @@ impl Assets {
         let decoded=percent_encoding::percent_decode_str(route).decode_utf8().ok()?;
         let name=match decoded.as_ref() {
             "/"|"/index.html"=>"library.html",
+            "/favicon.ico"=>"favicon.ico",
             "/viewer"|"/viewer/"|"/viewer/index.html"=>"index.html",
             "/licenses.txt"=>"licenses.txt",
             route if route.starts_with("/assets/") && !route.contains(['\\','%']) &&

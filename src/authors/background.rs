@@ -111,7 +111,7 @@ impl Job {
         if let Some(p)=&mut info && !p.photo_url.is_empty() && p.photo.is_empty() {
             #[cfg(feature="visual-checks")]
             if self.sample {anyhow::bail!("사진 요청을 차단했습니다.");}
-            if let Ok(data)=search::photo(&p.photo_url).and_then(|data|photo::Edit::new(&data)?.crop()) {
+            if let Ok(data)=search::photo(&p.photo_url).and_then(|data|photo::normalized(&data)) {
                 p.photo=uuid::Uuid::new_v4().to_string();
                 image=Some(data);
             } else {failed=true;}
@@ -126,6 +126,13 @@ impl Job {
 
 impl Desk {
     pub(crate) fn automatic_authors(&self)->bool {self.lib.profiles.lookup}
+
+    pub(super) fn author_queued(&self, k: &str) -> bool {
+        let queue = &self.portraits.queue;
+        self.automatic_authors() && self.can_automate_authors() && !queue.paused
+            && (!self.automated || queue.simulated())
+            && check(&self.lib.profiles, k, chrono::Utc::now().timestamp_millis()) == Check::Now
+    }
 
     pub(crate) fn can_automate_authors(&self)->bool {
         let store=&self.lib.profiles;

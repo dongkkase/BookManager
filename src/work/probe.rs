@@ -1,28 +1,44 @@
 use super::*;
 
 impl Desk {
-    pub fn probe_queues(&self,cx:&App)->serde_json::Value {
+    pub fn probe_queues(&self,w:&Window,cx:&App)->serde_json::Value {
+        let layout = (self.menu == Menu::Commands).then(|| {
+            let columns = columns::normalize(&serde_json::Value::Null);
+            serde_json::json!({
+                "tabs": ORDER.into_iter().filter(|t| t.available())
+                    .map(|t| (t.id(), t.caption(), t.icon())).collect::<Vec<_>>(),
+                "sort": Sort::BROWSE.map(Sort::key),
+                "groups": Group::OPTIONS.map(|(field, _)| field.key()),
+                "columns": columns.iter().map(|column| (&column.key, column.width, column.visible, column.sort().is_some()))
+                    .collect::<Vec<_>>(),
+            })
+        });
         serde_json::json!({
+            "layout": layout,
             "tab":self.work.tab.id(),
-            "sharing":self.sharing_probe(),
+            "commands": self.command_report(cx),
+            "commandIndex":self.work.cursor,"commandY":f32::from(-self.command_scroll().offset().y),
+            "sharing":self.sharing_probe(w),
             "releases":self.release_report(),
             "guide":self.guide_report(cx),
             "dropReport":self.work.drops.summary(),
-            "prefs":self.preferences_probe(cx),
+            "prefs":self.preferences_probe(w,cx),
             "setup":self.setup_probe(),
             "closing":self.exit_probe(),
             "job":self.job_probe(cx),
             "log":self.log_probe(),
             "recovery":[self.recovery.failed,crate::reader::failed_surface(cx)],
             "organizer":self.organizer_probe(),
-            "metadata":self.metadata_probe(),
+            "organizerFocus":self.organizer_selection(w,cx),
+            "renamer":self.renamer_selection(w,cx),
+            "metadata":self.metadata_probe(w, cx),
             "forward":self.probe_forward(),
             "metadataOrder":self.work.queues[2].files.iter().take(8).map(|f|self.work.queues[1].files.iter().position(|v|v.path==f.path)).collect::<Vec<_>>(),
             "pages":self.work.queues[1].files.first().map(|f|[f.pages.count(),f.pages.deleted,f.pages.active]),
             "images":self.work.previews.each_ref().map(|p|p.image.is_some()),
             "menu":format!("{:?}",self.menu),
             "queues":self.work.queues.iter().take(3).map(|q|[q.files.len(),q.checked,q.omitted.len(),q.duplicates]).collect::<Vec<_>>(),
-            "tools":self.tool_probe(cx),
+            "tools":self.tool_probe(w,cx),
             "selected":self.browser.selection.indices.len(),
             "dragging":self.lifting(),
             "delivery":self.work.transfer.deliveries,
@@ -85,6 +101,10 @@ impl Desk {
                 self.work.command.update(cx,|f,cx|f.set("메타데이터",w,cx));
                 assert_eq!(self.menu,Menu::Commands);
             }
+            "organize-work-no-command"=>{
+                assert_eq!(self.menu,Menu::Commands);
+                self.work.command.update(cx,|f,cx|f.set("zzz-no-such-entry",w,cx));
+            }
             "organize-work-org"=>self.select_tab(Tab::Organizer,w,cx),
             "organize-work-ren"=>self.select_tab(Tab::Renamer,w,cx),
             "organize-work-meta"=>self.select_tab(Tab::Metadata,w,cx),
@@ -115,7 +135,12 @@ impl Desk {
                 self.detail=false;
             }
             "organize-work-replace"=>{
-                self.receive_work(Tab::Metadata,vec![self.lib.path(pdf).unwrap()],true,w,cx);
+                self.metadata_drop(vec![self.lib.path(pdf).unwrap()], true, w, cx);
+            }
+            "organize-work-meta-drop" => {
+                let paths = self.selected_work_paths(None);
+                self.select_tab(Tab::Metadata, w, cx);
+                self.metadata_drop(paths, false, w, cx);
             }
             "organize-work-guard"=>{
                 self.start_search(w,cx);
@@ -132,6 +157,7 @@ impl Desk {
     }
 
     pub fn task_gesture(&self,op:&str,cx:&App)->Vec<PlatformInput> {
+        if let Some(mode) = op.strip_prefix("organize-gesture-edit-") { return self.picture_gesture(mode); }
         if let Some(mode)=op.strip_prefix("organize-gesture-asset-") {return self.asset_gesture(mode,cx);}
         let handle=self.grid_scroll.0.borrow().base_handle.clone();
         let area=handle.bounds();
@@ -145,6 +171,14 @@ impl Desk {
         });
         let movement=|position|PlatformInput::MouseMove(MouseMoveEvent {position,pressed_button:Some(MouseButton::Left),modifiers});
         let up=|position|PlatformInput::MouseUp(MouseUpEvent {position,button:MouseButton::Left,click_count:1,modifiers});
+        if matches!(op, "organize-gesture-sheet-note" | "organize-gesture-sheet-inline") {
+            let here = self.sheet_note_target(op.ends_with("-inline"), cx);
+            return vec![down(here), up(here)];
+        }
+        if matches!(op, "organize-gesture-sheet-prev" | "organize-gesture-sheet-next") {
+            let here = self.sheet_turn_target(op.ends_with("-next"), cx);
+            return vec![down(here), up(here)];
+        }
         match op {
             "organize-gesture-over-renamer"|"organize-gesture-over-sharing"=>{
                 assert!(runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());

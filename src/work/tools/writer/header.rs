@@ -1,0 +1,149 @@
+use super::*;
+use shortcuts::{Command, hint};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum View { Edit, Source, Preview }
+
+impl Editor {
+    pub(super) fn mode(&self) -> View {
+        if self.device.open { View::Preview }
+        else if self.press.source.is_some() { View::Source }
+        else { View::Edit }
+    }
+}
+
+impl Desk {
+    pub(super) fn writer_mode(&mut self, next: View, w: &mut Window, cx: &mut Context<Self>) {
+        let current = self.studio().mode();
+        if self.studio().body.read(cx).composing() || current == next { return; }
+        match (next, current) {
+            (View::Preview, _) | (View::Edit, View::Preview) => self.writer_device(w, cx),
+            _ => self.writer_source(w, cx),
+        }
+    }
+
+    pub(super) fn writer_top(&self, s: &Session, cx: &Context<Self>) -> Div {
+        let t = self.studio();
+        let c = self.c;
+        let title = s.project().meta("title");
+        let author = s.project().meta("author");
+        let (state, color) = if !t.error.is_empty() { ("자동 복구 실패", c.danger) }
+            else if s.work.pending() || t.writing { ("저장되지 않은 변경", c.gold) }
+            else if s.work.dirty() { ("복구 기록 저장됨", c.accent) }
+            else { ("프로젝트 저장됨", c.good) };
+        let mut note = format!("{} · EPUB 3", interface::tr(state));
+        if !author.is_empty() { note.push_str(" · "); note.push_str(author); }
+        let short = self.height <= 790.;
+        let compact = self.width < 980.;
+        let small = self.width < 900. || self.width < interface::size(855.);
+        let tight = self.width < interface::size(726.);
+        let pad = if compact { 10. } else { 18. };
+        let header = row().w_full().flex_none().min_h(px(interface::row_height(if short { 59. } else { 71. })))
+            .px(px(pad)).gap(px(if small { 6. } else { 12. })).bg(rgb(c.card)).border_b_1().border_color(rgb(c.line));
+        let back = center().size(px(29.)).rounded(px(7.)).child(icon("ToolChevronLeft", 15., c.ink));
+        let identity = row().flex_1().min_w_0().gap(px(11.))
+            .when(!small, |n| n.child(center().flex_none().w(px(35.)).h(px(39.)).rounded(px(6.))
+                .bg(rgb(c.tint)).child(icon("ToolBookOpen", 18., c.accent))))
+            .child(col().min_w_0().flex_1().gap(px(5.))
+                .child(line(if title.is_empty() { interface::tr("제목 없는 책") } else { title }.to_owned(), 17., 680., c.ink))
+                .child(row().w_full().gap(px(5.)).child(div().flex_none().size(px(5.)).rounded_full().bg(rgb(color)))
+                    .child(line(note, 10., 450., c.muted).min_w_0())));
+        let mut actions = row().flex_none().gap(px(if compact { 4. } else { 7. }));
+        for (i, (title, glyph, command)) in [
+            ("단축키·명령", Some("ToolKeyboard"), Some(Command::Shortcuts)),
+            ("작업 목록", None, None),
+            ("저장", Some("ToolFloppyDisk"), Some(Command::Save)),
+            ("다른 이름으로 저장", Some("ToolCopy"), Some(Command::SaveAs)),
+            ("검사", Some("ToolCircleCheck"), Some(Command::Inspect)),
+            ("EPUB 내보내기", Some("ToolDownload"), Some(Command::Export)),
+        ].into_iter().enumerate() {
+            let primary = i == 5;
+            let only_icon = i == 3 || (tight && matches!(i, 0 | 2 | 4));
+            let ink = if primary { c.button } else { c.ink };
+            let node = center().gap(px(6.)).rounded(px(7.)).h(px(interface::row_height(32.)))
+                .when(only_icon, |n| n.w(px(interface::row_height(29.))))
+                .when(!only_icon, |n| n.px(px(if compact { 9. } else { 11. })))
+                .when(i != 3, |n| n.border_1().border_color(rgb(if primary { c.accent } else { c.line })))
+                .when(primary, |n| n.bg(rgb(c.accent))).children(glyph.map(|name| icon(name, 15., ink)))
+                .when(!only_icon, |n| n.child(label(title, 12., if primary { 630. } else { 520. }, ink)));
+            let item = click(node, ("writer-head", i), cx, move |d, w, cx| match i {
+                0 => d.writer_prompt(Dialog::Shortcuts, w, cx),
+                1 => d.writer_leave(Exit::Home, w, cx),
+                2 | 3 => d.writer_save(i == 3, w, cx),
+                _ => d.check_publication(primary, w, cx),
+            }).hover(move |n| n.bg(rgb(if primary { mix(c.accent, c.ink, 0.13) } else { c.hover })))
+                .active(move |n| n.bg(rgb(if primary { mix(c.accent, c.ink, 0.23) } else { c.tint })));
+            actions = actions.child(if let Some(command) = command { explain(item, hint(command, title), c) } else { item });
+        }
+        header.child(explain(button(back, "write-home", c, cx, Self::tool_back), "도구 목록", c))
+            .child(identity).child(actions)
+    }
+
+    pub(super) fn writer_modes(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let t = self.studio();
+        let mode = t.mode();
+        let small = self.width <= 1190.;
+        let dense = self.width < interface::size(790.);
+        let compact = self.height <= 790.;
+        let mut bar = row().w_full().flex_none().bg(rgb(c.card)).border_b_1().border_color(rgb(c.line))
+            .px(px(if dense { 5. } else { 10. })).h(px(interface::row_height(if compact { 41. } else { 43. })))
+            .gap(px(if dense { 3. } else { 7. }));
+        let toggle = |right: bool| {
+            let (title, glyph, on) = if right { ("속성 패널 접기·펼치기", "ToolSliders", t.right.is_some()) }
+                else { ("구성 패널 접기·펼치기", "ToolList", t.left.is_some()) };
+            let selected = on && !t.focus;
+            let node = center().size(px(29.)).rounded(px(6.)).flex_none()
+                .when(selected, |n| n.bg(rgb(c.tint)).border_1().border_color(rgb(c.accent)))
+                .child(icon(glyph, 15., if selected { c.accent } else { c.ink }));
+            explain(button(node, ("writer-toggle", usize::from(right)), c, cx, move |s, w, cx| {
+                s.toggle_writer_panel(right, w, cx);
+            }), title, c)
+        };
+        bar = bar.child(toggle(false));
+        let mut modes = row().flex_1().min_w_0();
+        for (i, (name, glyph, view, pane)) in [
+            ("본문", Some("ToolPenToSquare"), Some(View::Edit), None),
+            ("소스", Some("ToolFileCode"), Some(View::Source), None),
+            ("자료", None, None, Some(Panel::Assets)),
+            ("책 정보", None, None, Some(Panel::Book)),
+            ("스타일", None, None, Some(Panel::Styles)),
+            ("미리보기", Some("ToolEye"), Some(View::Preview), None),
+            ("북매니저 뷰어", Some("ToolBookOpen"), None, None),
+        ].into_iter().enumerate() {
+            let selected = Some(mode) == view;
+            let linked = !t.focus && pane.is_some() && (pane == t.left || pane == t.right);
+            let ink = if selected || linked { c.accent } else { c.muted };
+            let node = center().flex_none().gap(px(6.)).h(px(interface::row_height(28.))).rounded(px(7.))
+                .px(px(if dense { 5. } else if small { 6. } else { 10. }))
+                .when(selected, |n| n.bg(rgb(c.tint)))
+                .children(glyph.map(|name| icon(name, 15., ink)))
+                .when(!dense || glyph.is_none(), |n| n.child(label(name, 12., if linked || selected { 650. } else { 480. }, ink)
+                    .when(linked, |n| n.border_b_1().border_color(rgb(c.accent)))));
+            let control = button(node, ("writer-mode", i), c, cx, move |s, w, cx| {
+                if let Some(view) = view { s.writer_mode(view, w, cx); }
+                else if let Some(panel) = pane { s.show_writer_panel(panel, w, cx); }
+                else { s.proof_reader(w, cx); }
+            });
+            let hint = match i {
+                1 => hint(Command::Source, name),
+                5 => hint(Command::Preview, name),
+                6 => hint(Command::PreviewViewer, "현재 편집 내용을 북매니저 뷰어에서 미리봅니다. 다시 누르면 최신 내용으로 열립니다."),
+                _ => interface::tr(name).to_owned(),
+            };
+            modes = modes.child(explain(control, hint, c));
+        }
+        let focus = center().h(px(interface::row_height(32.))).gap(px(6.)).rounded(px(7.)).px(px(10.)).flex_none()
+            .border_1().border_color(rgb(if t.focus { c.accent } else { c.line }))
+            .when(t.focus, |n| n.bg(rgb(c.tint)))
+            .child(icon(if t.focus { "ToolCompress" } else { "ToolExpand" }, 15., c.ink))
+            .when(!dense, |n| n.child(label(if t.focus { "집중 모드 종료" } else { "집중 모드" }, 12., 500., c.ink)));
+        let focus = button(focus, "write-focus", c, cx, |s, _, cx| {
+            s.studio_mut().focus = !s.studio().focus;
+            cx.notify();
+        });
+        bar.child(modes).when(mode == View::Edit, |n| n.child(self.chapter_zoom_bar(cx)))
+            .child(explain(focus, hint(Command::FocusMode, "양쪽 패널을 접고 본문에 집중합니다. 다시 누르면 이전 배치를 복원합니다."), c))
+            .child(toggle(true))
+    }
+}

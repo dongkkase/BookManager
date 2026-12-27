@@ -45,7 +45,7 @@ impl Rules {
 }
 
 #[derive(PartialEq,Debug,Clone,Copy)]
-pub(super) enum State {Ready,Occupied,Unchanged,Invalid,Stale}
+pub(super) enum State {Ready,Occupied,Unchanged,Invalid,Stale,Checking(u64)}
 
 #[derive(Clone)]
 pub(super) struct Row {
@@ -68,14 +68,13 @@ impl Row {
 
     pub fn status(&self)->&'static str {
         match self.state {
-            State::Ready if self.duplicate=>"목적지 중복",
-            State::Ready if self.next!=self.suggested=>"직접 수정",
-            State::Ready if self.review=>"검토 필요",
-            State::Ready=>"변경 가능",
-            State::Occupied=>"이미 존재",
-            State::Unchanged=>"변경 없음",
-            State::Invalid=>"잘못된 이름",
-            State::Stale=>"다시 검사",
+            State::Ready if self.duplicate => "이름 중복",
+            State::Ready if self.review => "확인 필요",
+            State::Ready => "정상",
+            State::Occupied => "이름 중복",
+            State::Unchanged => "변경 없음",
+            State::Invalid | State::Stale => "사용 불가",
+            State::Checking(_) => "확인 중",
         }
     }
 
@@ -206,7 +205,22 @@ impl Listing {
                 }
             }
         }
-        result.rows.sort_by(|a,b|a.path.parent().cmp(&b.path.parent()).then_with(||leaf::comic::natural(&a.name,&b.name)));
+        // Keep discovery order, including the order of individual files dropped
+        // from several folders. Only regroup when a folder occurs in two runs.
+        let mut order = HashMap::new();
+        let mut previous = None;
+        let mut regroup = false;
+        for row in &result.rows {
+            let folder = row.path.parent();
+            if folder != previous {
+                let index = order.len();
+                regroup |= *order.entry(folder.unwrap_or(Path::new("")).to_owned()).or_insert(index) != index;
+                previous = folder;
+            }
+        }
+        if regroup {
+            result.rows.sort_by_cached_key(|row| order[row.path.parent().unwrap_or(Path::new(""))]);
+        }
         result.conflicts();
         p.mark("파일명 검사 완료","",result.scanned,result.scanned);
         ensure!(!p.stopped(),"검사를 중단했습니다.");

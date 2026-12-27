@@ -285,12 +285,7 @@ impl Desk {
     }
 
     pub fn root_actions(&mut self,id:usize,w:&mut Window,cx:&mut Context<Self>) {
-        if self.lib.shared.is_some() {
-            self.pop(Menu::Root(id),w,cx);
-        } else {
-            self.go(Route::Folder(id),w,cx);
-            self.pop(Menu::Folders,w,cx);
-        }
+        self.pop(Menu::Root(id), w, cx);
     }
 
     pub fn select_scan(&mut self,id:usize,metadata:bool,w:&mut Window,cx:&mut Context<Self>) {
@@ -311,6 +306,26 @@ impl Desk {
         if !self.lib.roots.contains(&id) {return;}
         let priority=if let Route::Folder(i)=self.browser.route {Some(self.lib.folders[i].path.clone())} else {None};
         self.start_scan(Scope::Library{root:self.lib.folders[id].path.clone(),priority,metadata,force},w,cx);
+    }
+
+    pub(crate) fn refresh_context_folder(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending || self.work_busy() || self.saving_catalog { return; }
+        if self.lib.folders[id].transient {
+            self.refresh_directory(id, w, cx);
+            return;
+        }
+        if let Route::Folder(active) = self.browser.route && self.lib.under(id, active) {
+            self.refresh_listing(w, cx);
+        } else if self.lib.shared.is_some() && let Some(&root) = self.lib.roots.iter().find(|&&r| self.lib.under(id, r)) {
+            let scope = Scope::Folder {
+                root: self.lib.folders[root].path.clone(),
+                dir: self.lib.folders[id].path.clone(),
+                recursive: false,
+            };
+            self.start_scan(scope, w, cx);
+        } else {
+            self.rescan(w, cx);
+        }
     }
 
     // Explicit user refresh only. Reopening the shared DB after a write or a

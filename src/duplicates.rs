@@ -13,8 +13,32 @@ mod scan;
 
 const PAGE: usize = 3;
 
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Scope {
+    Selected,
+    #[default]
+    Listing,
+    Library,
+}
+
+impl Scope {
+    fn targets(self, target: Option<usize>, b: &Browser, lib: &Library) -> Vec<usize> {
+        match self {
+            Self::Selected => target.into_iter().flat_map(|id| catalog::Picker::selected(Entry::Book(id), b, lib))
+                .filter_map(|entry| entry.book(lib)).collect(),
+            Self::Listing => {
+                let mut seen = HashSet::new();
+                b.entries.iter().filter_map(|entry| entry.book(lib)).filter(|&id| seen.insert(id)).collect()
+            }
+            Self::Library => (0..lib.registered().len()).collect(),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Dialog {
+    scope: Scope,
+    target: Option<usize>,
     targets: Vec<usize>,
     roots: Vec<(PathBuf, bool)>,
     progress: Option<Arc<Progress>>,
@@ -32,6 +56,14 @@ impl Drop for Dialog {
 }
 
 impl Dialog {
+    fn new(scope: Scope, target: Option<usize>, targets: Vec<usize>) -> Self {
+        let mut dialog = Self::default();
+        dialog.scope = scope;
+        dialog.target = target;
+        dialog.targets = targets;
+        dialog
+    }
+
     fn cancel(&mut self) {
         if let Some(progress) = self.progress.take() { progress.cancelled.store(true, Relaxed); }
     }
@@ -60,25 +92,16 @@ impl Dialog {
 impl Desk {
     pub fn duplicate_dialog(&mut self, target: Option<usize>, w: &mut Window, cx: &mut Context<Self>) {
         if !self.lib.local { return; }
-        let targets = if let Some(id) = target {
-            catalog::Picker::selected(Entry::Book(id), &self.browser, &self.lib).iter()
-                .filter_map(|e| e.book(&self.lib)).collect::<Vec<_>>()
-        } else if self.browser.route == Route::Dashboard {
-            (0..self.lib.registered().len()).collect()
-        } else {
-            let mut seen = HashSet::new();
-            self.browser.entries.iter().filter_map(|e| e.book(&self.lib))
-                .filter(|&id| seen.insert(id)).collect()
-        };
+        let scope = if target.is_some() { Scope::Selected }
+            else if self.browser.route == Route::Dashboard { Scope::Library } else { Scope::Listing };
+        let targets = scope.targets(target, &self.browser, &self.lib);
         if targets.is_empty() { self.message("검사할 도서를 선택하세요.", cx); return; }
-        let mut dialog = Dialog::default();
-        dialog.targets = targets;
+        let mut dialog = Dialog::new(scope, target, targets);
         dialog.roots = self.lib.connections().into_iter().map(|path| (path, true)).collect();
         if let Some(id)=target && let Some(result)=self.tracking.last.as_ref()
             && let Some(slot)=result.subjects.iter().position(|item|item.id==id) {
             dialog.subject=slot;
             dialog.result=Some(result.clone());
-            dialog.targets=result.verified.iter().map(|(i,_)|*i).collect();
             dialog.roots.clone_from(&self.tracking.roots);
             dialog.stored=self.tracking.stored;
         }
@@ -90,7 +113,7 @@ impl Desk {
 
     pub fn check_duplicates(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(dialog) = &mut self.duplicates else { return };
-        if dialog.checking() || !dialog.roots.iter().any(|(_, on)| *on) { return; }
+        if dialog.targets.is_empty() || dialog.checking() || !dialog.roots.iter().any(|(_, on)| *on) { return; }
         dialog.reset();
         let roots = dialog.roots.iter().filter(|(_, on)| *on).map(|(p, _)| p.clone()).collect();
         let targets = dialog.targets.iter().filter_map(|&id| self.lib.path(id).map(|path| (id, path))).collect();
@@ -146,13 +169,32 @@ impl Desk {
                 if let Some(d) = &mut s.duplicates { d.reset(); }
             }));
         }
-        if selected > 0 {
+        if selected > 0 && !d.targets.is_empty() {
             let text = if d.result.is_some() { "다시 검사" } else { "검사 시작" };
             top = top.child(button(chip("FolderSearch", text, c), "check-duplicates", c, cx, Self::check_duplicates));
         }
         body = body.child(top).child(hairline(c.line));
         let Some(report) = &d.result else {
-            body = body.child(label("비교할 라이브러리를 선택하세요.", 12.5, 620., c.ink))
+            let mut scopes = row().w_full().gap(px(5.));
+            for (i, (scope, title)) in [(Scope::Selected, "선택한 도서"), (Scope::Listing, "현재 목록"),
+                (Scope::Library, "전체 서재")].into_iter().enumerate() {
+                if scope == Scope::Selected && d.target.is_none() || scope == Scope::Listing && self.browser.route == Route::Dashboard {
+                    continue;
+                }
+                let active = scope == d.scope;
+                let choice = center().flex_none().h(px(28.)).px(px(11.)).rounded(c.round(7.))
+                    .when(active, |n| n.bg(rgb(c.tint))).child(label(title, 12., 580., if active { c.accent } else { c.muted }));
+                scopes = scopes.child(button(choice, ("dup-scope", i), c, cx, move |s, _, cx| {
+                    let Some(d) = s.duplicates.as_mut() else { return; };
+                    if d.checking() || scope == d.scope { return; }
+                    let targets = scope.targets(d.target, &s.browser, &s.lib);
+                    if targets.is_empty() { s.message("검사할 도서를 선택하세요.", cx); return; }
+                    d.reset();
+                    d.scope = scope;
+                    d.targets = targets;
+                }));
+            }
+            body = body.child(scopes).child(label("비교할 라이브러리를 선택하세요.", 12.5, 620., c.ink))
                 .child(line("선택한 폴더의 현재 파일명과 비교합니다. 본문을 읽거나 파일을 변경하지 않습니다.", 12., 520., c.muted))
                 .child(line("숫자가 모두 같고 제목 유사도가 70% 이상인 다른 파일을 찾습니다.", 12., 520., c.muted));
             for (i, (path, on)) in d.roots.iter().enumerate() {
@@ -257,5 +299,24 @@ impl Desk {
                 cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
                 s.message("파일 경로를 복사했습니다.", cx);
             }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Browser, Entry, Library, Scope};
+
+    #[test]
+    fn scopes_keep_selection_list_and_registered_library_distinct() {
+        let mut lib = Library::default();
+        lib.books.resize_with(5, Default::default);
+        let mut b = Browser { entries: vec![Entry::Book(2), Entry::Book(1), Entry::Book(4), Entry::Book(2)],
+            ..Browser::default() };
+        b.selection.choose(0, false, false, &b.entries, &lib);
+        b.selection.choose(1, false, true, &b.entries, &lib);
+        assert_eq!(Scope::Selected.targets(Some(1), &b, &lib), [2, 1]);
+        assert_eq!(Scope::Selected.targets(Some(4), &b, &lib), [4]);
+        assert_eq!(Scope::Listing.targets(None, &b, &lib), [2, 1, 4]);
+        assert_eq!(Scope::Library.targets(None, &b, &lib), [0, 1, 2, 3, 4]);
     }
 }

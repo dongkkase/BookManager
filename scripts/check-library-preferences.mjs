@@ -41,7 +41,6 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
         assert.deepEqual(f.order,[0,1,2,3]);
         assert.equal((await state('row')).active,0);
         assert.equal((await state('preview')).active,1);
-        await key('enter');
         await state('focus-alias');
         await key('tab');
         await state('focus-group');
@@ -124,6 +123,9 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
         await state('narrow');
         const narrow=await state('narrow-entry');
         assert.ok(narrow.compact && !narrow.sideBySide && narrow.active===0);
+        await state('focus-alias');
+        assert.equal((await key('end')).active,0);
+        await key('shift-tab');
         const last=await key('end');
         assert.ok(last.active===3 && last.visible);
         const top=await key('home');

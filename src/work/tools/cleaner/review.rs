@@ -28,7 +28,7 @@ impl Desk {
         let t=self.txt_mut();
         let Some(session)=&mut t.session else {return;};
         match event {
-            Signal::Scroll(f)=>{if t.sync {session.scroll(i,*f,cx);}return;}
+            Signal::Scroll(f)=>{session.scroll(i,*f,cx);return;}
             Signal::Edited(e)=>{
                 session.manual=true;
                 t.status.clear();
@@ -39,7 +39,7 @@ impl Desk {
                     *r=start..e.map(r.end,true).max(start);
                 }
                 session.review=txt::Review::default();
-                if session.quote {session.filter();}
+                session.cursor[1] = 0;
                 stop(&mut t.review);
                 t.inspect = !session.docs[1].read(cx).composing();
             }
@@ -79,7 +79,7 @@ impl Desk {
                     Ok(review)=>{
                         session.review=review;
                         session.highlight(cx);
-                        if session.quote {session.filter();}
+                        session.cursor[1] = 0;
                     }
                     Err(error)=>s.message(error.to_string(),cx),
                 }
@@ -88,90 +88,135 @@ impl Desk {
         }).detach();
     }
 
-    pub(super) fn txt_row(&mut self,n:usize,w:&mut Window,cx:&mut Context<Self>) {
-        let Some(session)=&mut self.txt_mut().session else {return;};
-        let Some(&i)=session.visible.get(n) else {return;};
-        session.cursor=Some(n);
-        session.scroll.scroll_to_item(n,ScrollStrategy::Nearest);
+    pub(super) fn txt_review_tab(&mut self, quote: bool) {
+        if let Some(session) = &mut self.txt_mut().session {
+            session.quote = quote;
+            self.cleaner_scroll(27).set_offset(point(px(0.), px(0.)));
+        }
+    }
+
+    pub(super) fn txt_quote_caption(&self, session: &Session) -> String {
+        let count = if self.txt().inspect || self.txt().review.is_some() {
+            interface::tr("검사 중…").to_owned()
+        } else { number(session.review.total) };
+        interface::translated!("따옴표 확인 · {}", count)
+    }
+
+    pub(super) fn txt_row(&mut self, n: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = &mut self.txt_mut().session else { return; };
+        if n >= session.items() { return; }
+        session.cursor[usize::from(session.quote)] = n;
         if session.quote {
-            let range=session.review.issues[i].range.clone();
-            session.docs[1].update(cx,|m,cx|m.show(range,true,w,cx));
+            let range = session.review.issues[n].range.clone();
+            session.docs[1].update(cx, |m, cx| m.show(range, true, w, cx));
         } else {
-            let change=&session.changes[i];
-            let spans=[change.source.clone(),change.result.clone()];
-            for (i,r) in spans.into_iter().enumerate() {session.docs[i].update(cx,|m,cx|m.show(r,false,w,cx));}
-        }
-    }
-
-    pub(super) fn txt_next_change(&mut self,forward:bool,w:&mut Window,cx:&mut Context<Self>) {
-        let Some(session)=&self.txt().session else {return;};
-        if session.visible.is_empty() {return;}
-        let n=session.visible.len();
-        self.txt_row(if forward {session.cursor.map_or(0,|i|(i+1)%n)} else {session.cursor.unwrap_or(0).checked_sub(1).unwrap_or(n-1)},w,cx);
-    }
-
-    fn txt_review_row(&self,n:usize,i:usize,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let Some(session)=&self.txt().session else {return div();};
-        let active=session.cursor==Some(n);
-        let base=row().h(px(30.)).w_full().px(px(9.)).gap(px(9.)).rounded(px(5.)).when(active,|d|d.bg(rgb(c.tint)));
-        let content=if session.quote {
-            let item=&session.review.issues[i];
-            let mut reason=crate::interface::tr(item.reason.title()).to_owned();
-            if let Some(ch)=item.actual {reason.push_str(&format!("  {ch}"));}
-            if let Some(ch)=item.expected {reason.push_str(&format!("  →  {ch}"));}
-            base.child(label(crate::interface::line_number(item.line),11.5,570.,c.muted).w(px(64.)))
-                .child(label(reason,12.,600.,c.gold)).child(line(item.preview.clone(),12.5,500.,c.ink).flex_1())
-        } else {
-            let item=&session.changes[i];
-            let display=|text:&str|if text.is_empty() {crate::interface::tr("(없음)").into()} else {text.replace('\n'," ↵ ")};
-            base.child(label(crate::interface::line_number(item.line),11.5,570.,c.muted).w(px(64.)))
-                .child(label(item.kind.title(),11.5,600.,c.accent).w(px(66.)))
-                .child(line(display(&item.before),12.,490.,c.muted).flex_1())
-                .child(icon("ArrowRight",12.,c.muted))
-                .child(line(display(&item.after),12.,530.,c.ink).flex_1())
-        };
-        div().w_full().h(px(31.)).child(button(content,("txt-review",n),c,cx,move|s,w,cx|s.txt_row(n,w,cx)))
-    }
-
-    pub(super) fn txt_review(&self,session:&Session,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let h=(self.height*0.22).clamp(125.,220.);
-        let mut head=row().w_full().h(px(34.)).gap(px(4.)).px(px(6.)).flex_none();
-        let inspecting=self.txt().review.is_some() || self.txt().inspect;
-        for (i,(title,n)) in [("변경",session.count),("따옴표",session.review.total)].into_iter().enumerate() {
-            let text=if i==1 && inspecting {crate::interface::tr("따옴표 검사 중").into()} else {format!("{title}  {}",number(n))};
-            head=head.child(button(toggle(session.quote==(i==1),text,c),("txt-group",i),c,cx,move|s,_,_|{
-                if let Some(session)=&mut s.txt_mut().session {session.quote=i==1;session.filter();}
-            }));
-        }
-        if !session.quote {
-            use txt::Kind::*;
-            for (i,k) in [None,Some(Whitespace),Some(LineBreak),Some(BlankLine),Some(Indentation)].into_iter().enumerate() {
-                head=head.child(button(toggle(k==session.filter,k.map_or("전체",txt::Kind::title),c),("txt-filter",i),c,cx,move|s,_,_|{
-                    if let Some(session)=&mut s.txt_mut().session {session.filter=k;session.filter();}
-                }));
+            let change = &session.changes[n];
+            let spans = [change.source.clone(), change.result.clone()];
+            for (i, r) in spans.into_iter().enumerate() {
+                session.docs[i].update(cx, |m, cx| m.show(r, false, w, cx));
             }
         }
-        let more=if session.quote {session.review.total-session.review.issues.len()} else {session.count-session.changes.len()};
-        head=head.child(grow());
-        if more>0 {head=head.child(label(crate::interface::translated!("{}건 생략",number(more)),11.,520.,c.gold));}
-        let count=session.visible.len();
-        head=head.child(label(format!("{} / {}",session.cursor.map_or(0,|n|n+1),number(count)),11.5,540.,c.muted))
-            .child(button(square("ChevronUp",c),"txt-review-up",c,cx,|s,w,cx|s.txt_next_change(false,w,cx)))
-            .child(button(square("ChevronDown",c),"txt-review-down",c,cx,|s,w,cx|s.txt_next_change(true,w,cx)));
-        let mut panel=card(c).w_full().h(px(h)).flex_none().child(head).child(hairline(c.line));
-        if count==0 {
-            let msg=if session.quote && inspecting {"수정한 결과를 다시 검사하고 있습니다."}
-                else if session.quote {"의심되는 따옴표가 없습니다."} else {"해당하는 변경이 없습니다."};
-            panel=panel.child(center().flex_1().child(label(msg,12.,540.,c.muted)));
-        } else {
-            let list=uniform_list("txt-review-list",count,cx.processor(|s,range:Range<usize>,_,cx|{
-                let Some(session)=&s.txt().session else {return vec![];};
-                range.filter_map(|n|session.visible.get(n).map(|&i|s.txt_review_row(n,i,cx))).collect::<Vec<_>>()
-            })).track_scroll(&session.scroll).size_full();
-            panel=panel.child(div().flex_1().min_h_0().p(px(4.)).child(list));
+        cx.notify();
+    }
+
+    pub(super) fn txt_next_change(&mut self, forward: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(s) = &self.txt().session else { return; };
+        let index = s.active_index();
+        if forward { self.txt_row(index + 1, w, cx); }
+        else if index > 0 { self.txt_row(index - 1, w, cx); }
+    }
+
+    fn change_sample(&self, side: usize, title: &'static str, text: String, index: usize, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let pane = style::text_style(11., 400., c.ink).font_family(if cfg!(windows) { "Consolas" } else { "Menlo" })
+            .line_height(px(interface::size(11.) * 1.4)).whitespace_normal().w_full().px(px(8.)).py(px(6.));
+        let scroll = div().id(("txt-change-preview", side)).w_full().h(px(68.))
+            .overflow_y_scroll().rounded(c.round(6.).min(px(10.))).bg(rgb(c.panel)).border_1().border_color(rgb(c.edge))
+            .child(self.selectable(pane, Passage::TextChange(index), side, text, cx));
+        col().flex_1().gap(px(3.)).child(label(title, 11., 400., c.muted)).child(scroll)
+    }
+
+    pub(super) fn txt_review(&self, session: &Session, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let short = self.height <= 780.;
+        let index = session.active_index();
+        let count = session.items();
+        let mut tabs = row().w_full().flex_none().gap(px(8.)).mb(px(if short { 0. } else { 8. }));
+        for (i, title) in [interface::tr("변경 전·후").to_owned(), self.txt_quote_caption(session)].into_iter().enumerate() {
+            let on = session.quote == (i == 1);
+            let node = center().px(px(8.)).py(px(4.)).rounded(c.round(6.).min(px(10.))).border_1().border_color(rgb(c.line))
+                .when(on, |n| n.bg(rgb(c.soft))).child(label(title, 13., 400., if on { c.ink } else { c.muted })
+                    .line_height(px(interface::size(13.) * 1.31)));
+            tabs = tabs.child(click(node, ("txt-review-tab", i), cx, move |s, _, _| s.txt_review_tab(i == 1)));
         }
-        panel
+        let mut summary = row().w_full().flex_none().gap(px(12.));
+        if session.quote {
+            summary = summary.child(label("의심 구간입니다. 위치로 이동해 직접 확인하고 수정하세요.", 11., 400., c.muted)
+                .whitespace_normal().flex_1());
+        } else {
+            summary = summary.child(row().gap(px(12.)).flex_1().flex_wrap()
+                .when(!short, |n| n.child(label("변경 전·후", 13., 700., c.ink)))
+                .child(label(interface::translated!("변경 {}건", number(session.count)), 11., 400., c.muted))
+                .when(session.count > count, |n| n.child(label(interface::translated!("앞의 {}건 표시", number(count)), 11., 400., c.muted)))
+                .child(label(interface::translated!("보호된 줄 {}개", number(session.protected)), 11., 400., c.muted)));
+        }
+        let mut nav = row().flex_none().gap(px(6.));
+        for (i, forward) in [false, true].into_iter().enumerate() {
+            if forward {
+                nav = nav.child(label(format!("{} / {}", if count == 0 { 0 } else { index + 1 }, count), 11., 400., c.muted));
+            }
+            let enabled = if forward { index + 1 < count } else { index > 0 };
+            let node = center().w(px(28.)).h(px(26.)).rounded(px(6.)).border_1().border_color(rgb(c.line))
+                .child(icon(if forward { "ContextChevronRight" } else { "ToolChevronLeft" }, 11., c.ink));
+            nav = if enabled {
+                let title = match (session.quote, forward) {
+                    (false, false) => "이전 변경", (false, true) => "다음 변경",
+                    (true, false) => "이전 따옴표 의심 구간", (true, true) => "다음 따옴표 의심 구간",
+                };
+                nav.child(explain(click(node, ("txt-review-nav", i), cx, move |s, w, cx| s.txt_next_change(forward, w, cx))
+                    .hover(move |n| n.bg(rgb(c.tint))), title, c))
+            } else { nav.child(node.opacity(0.42)) };
+        }
+        let mut content = col().w_full().flex_none().px(px(12.)).py(px(10.)).child(tabs).child(summary.child(nav));
+        if session.quote {
+            if let Some(item) = session.review.issues.get(index) {
+                let text = match (item.expected, item.actual) {
+                    (Some(expected), Some(actual)) => interface::translated!("짝 불일치 의심: {} 대신 {}", expected, actual),
+                    (Some(expected), None) => interface::translated!("닫는 따옴표 {} 누락 의심", expected),
+                    (None, Some(actual)) => interface::translated!("여는 따옴표 누락 의심: {}", actual),
+                    _ => interface::tr(item.reason.title()).to_owned(),
+                };
+                let target = format!("{} · {} · {}", interface::line_number(item.line), text, interface::tr("위치로 이동"));
+                content = content.child(row().mt(px(8.)).child(click(label(target, 12., 500., c.accent).whitespace_normal(),
+                    "txt-review-go", cx, move |s, w, cx| s.txt_row(index, w, cx))))
+                    .child(self.selectable(style::text_style(12., 400., c.ink).whitespace_normal().p(px(9.)).mt(px(6.))
+                        .bg(rgb(c.panel)).rounded(px(6.)), Passage::TextChange(index), 2, item.preview.clone(), cx));
+                if session.review.total > count {
+                    content = content.child(label(interface::translated!("앞의 {}건 표시", number(count)), 11., 400., c.muted));
+                }
+            } else {
+                let checking = self.txt().review.is_some() || self.txt().inspect;
+                content = content.child(hint(if checking { "검사 중…" } else { "따옴표 오류 의심 구간이 없습니다." }, c).mt(px(12.)));
+            }
+        } else if let Some(item) = session.changes.get(index) {
+            let title = if item.kind == txt::Kind::Indentation { "문단 들여쓰기" } else { item.kind.title() };
+            let kind = format!("{} · {}", interface::tr(title), interface::line_number(item.line));
+            let after = if item.after.is_empty() {
+                interface::tr(if item.kind == txt::Kind::BlankLine { "삭제됨" } else { "(공백 없이 붙임)" }).to_owned()
+            } else { item.after.clone() };
+            content = content.child(label(kind, 11., 400., c.accent).mt(px(8.)).mb(px(5.)))
+                .child(row().w_full().gap(px(8.)).child(self.change_sample(0, "수정할 문자열", item.before.clone(), index, cx))
+                    .child(center().flex_none().w(px(24.)).pt(px(17.)).child(icon("ArrowRight", 14., c.muted)))
+                    .child(self.change_sample(1, "수정될 문자열", after, index, cx)));
+        } else {
+            content = content.child(hint("선택한 규칙으로 바뀔 내용이 없습니다.", c).mt(px(12.)));
+        }
+        let base = if session.quote || count == 0 { 142. } else { 199. };
+        let h = if short { 127. } else { (base * interface::scale().max(1.)).min(self.height * 0.28) };
+        let scroll = self.cleaner_scroll(27);
+        let body = col().id("txt-review").size_full().overflow_y_scroll()
+            .when(scroll.max_offset().y > px(0.), |n| n.pr(px(10.))).child(content);
+        col().w_full().h(px(h)).flex_none().rounded(c.round(8.).min(px(14.))).bg(rgb(c.card)).border_1()
+            .border_color(rgb(c.line)).overflow_hidden().child(self.scroll_region(body, scroll, 27, cx))
     }
 }

@@ -14,8 +14,41 @@ pub fn dimensions(source:&Picture)->(u32,u32) {
     (size.width.into(),size.height.into())
 }
 
-fn paint_edges(bytes:&[u8],sw:u32,sh:u32)->RgbaImage {
-    let scale=(360./sw.max(sh) as f32).min(1.);
+// Center crop before blurring. The 24 px blur only needs a small sample of
+// the cover, even on large displays. Source and destination both use BGRA.
+pub(crate) fn journey_art(source: &Picture, width: f32, height: f32) -> Option<Picture> {
+    let (sw, sh) = dimensions(source);
+    let bytes = source.as_bytes(0)?;
+    if sw == 0 || sh == 0 || width <= 0. || height <= 0. { return None; }
+    let w = 128;
+    let h = (height / width * w as f32).round().clamp(1., 128.) as u32;
+    let scale = (sw as f32 / w as f32).min(sh as f32 / h as f32);
+    let sample = |i: u32, extent: u32, src: u32| {
+        let pos = (i as f32 + 0.5 - extent as f32 * 0.5) * scale + src as f32 * 0.5;
+        (pos as u32).min(src - 1)
+    };
+    let pixels = RgbaImage::from_fn(w, h, |x, y| {
+        let index = ((sample(y, h, sh) * sw + sample(x, w, sw)) * 4) as usize;
+        let alpha = 0.75 * f32::from(bytes[index + 3]) / 255.;
+        let blend = |i: usize, bg: f32| (bg + (f32::from(bytes[index + i]) - bg) * alpha) as u8;
+        Rgba([blend(0, 50.), blend(1, 25.), blend(2, 15.), 255])
+    });
+    let mut bg = image::imageops::fast_blur(&pixels, 24. * w as f32 / width);
+    let slope = 10f32.to_radians().tan();
+    for (x, y, pixel) in bg.enumerate_pixels_mut() {
+        let t = (x as f32 + slope * y as f32) / (w as f32 + slope * h as f32);
+        let stop = (t / 0.49).min(1.);
+        let alpha = (238. - 51. * stop) * ((1. - t) / 0.51).min(1.) / 255.;
+        let tint = [45. - 7. * stop, 15. + stop, 8. + 4. * stop];
+        for (channel, value) in pixel.0.iter_mut().zip(tint) {
+            *channel = (f32::from(*channel) * (1. - alpha) + value * alpha) as u8;
+        }
+    }
+    Some(texture(bg))
+}
+
+fn paint_edges(bytes:&[u8],sw:u32,sh:u32,limit:f32)->RgbaImage {
+    let scale=(limit/sw.max(sh) as f32).min(1.);
     let w=((sw as f32*scale) as u32).max(1);
     let h=((sh as f32*scale) as u32).max(1);
     let edge=|length:u32| ((length as f32*0.04).round() as u32).min(length/4).max(1);
@@ -45,11 +78,21 @@ pub struct Halo {
 }
 
 pub fn ambient(source:&Picture,display_height:f32)->Option<Halo> {
+    blurred_edges(source,display_height,360.)
+}
+
+// The viewer can show several pages at once. Keep each cached glow small,
+// retaining the same blur radius in logical screen pixels as the cover.
+pub(crate) fn page_ambient(source:&Picture,display_height:f32)->Option<Halo> {
+    blurred_edges(source,display_height,144.)
+}
+
+fn blurred_edges(source:&Picture,display_height:f32,limit:f32)->Option<Halo> {
     let (w,h)=dimensions(source);
     if w==0 || h==0 {return None;}
-    let edges=paint_edges(source.as_bytes(0)?,w,h);
+    let edges=paint_edges(source.as_bytes(0)?,w,h,limit);
     let scale=edges.height() as f32/display_height.max(1.);
-    let sigma=(74.*scale).clamp(2.,65.);
+    let sigma=(74.*scale).clamp(2.,limit*65./360.);
     let pad=(sigma*2.75).ceil() as u32;
     let width=edges.width()+2*pad;
     let height=edges.height()+2*pad;
@@ -112,7 +155,7 @@ mod tests {
             if x<20 {p.0=[255,0,0,255];}
             if x>=460 {p.0=[0,0,255,255];}
         }
-        let edges=paint_edges(img.as_raw(),480,720);
+        let edges=paint_edges(img.as_raw(),480,720,360.);
         assert_eq!(edges.dimensions(),(240,360));
         assert_eq!(edges.get_pixel(3,120)[0],255);
         assert_eq!(edges.get_pixel(234,120)[2],255);
@@ -121,6 +164,6 @@ mod tests {
         assert!(halo.width>1. && halo.height>1.);
         let result=tilt(picture,(1.,-0.5),620.).unwrap();
         assert_eq!(result.as_bytes(0).unwrap()[3],0);
-        assert_eq!(paint_edges(&[255,255,255,0],1,1).get_pixel(0,0)[0],0);
+        assert_eq!(paint_edges(&[255,255,255,0],1,1,360.).get_pixel(0,0)[0],0);
     }
 }

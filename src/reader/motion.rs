@@ -11,6 +11,9 @@ pub(super) enum Drag {
     Volume(f32,f32),
     Setting(typesetting::Range,f32,f32,i32),
     Slider(usize),
+    Zoom,
+    PanelThumb(f32),
+    ScrollAmount(usize),
     Thumb(f32),
 }
 
@@ -35,6 +38,7 @@ pub(super) struct Animation {
     started:Option<Instant>,
     pub(super) holding:bool,
     pub progress:f32,
+    pub elapsed_fraction: f32,
 }
 
 impl Reader {
@@ -114,7 +118,7 @@ impl Reader {
             }
         }
         self.animation=Some(Animation{sheets:None,target,left,effect,turn,from:0.,to:1.,started:None,
-            progress:0.,holding:false,duration:match effect {
+            progress:0.,elapsed_fraction:0.,holding:false,duration:match effect {
                 Effect::Page=>self.prefs.speed.clamp(180,1400) as f32,
                 Effect::Fade=>curl::FADE_MS,Effect::Slide=>curl::SLIDE_MS,Effect::None=>0.,
             }});
@@ -193,6 +197,7 @@ impl Reader {
         // of the turn, avoiding one extra stationary frame on a 60 Hz display.
         let elapsed=now.duration_since(start).as_secs_f32()*1000.;
         let k=if elapsed+0.5>=a.duration || reduced {1.}else{elapsed/a.duration};
+        a.elapsed_fraction = k;
         let eased=match a.effect {
             Effect::Page=>curl::ease(k),
             Effect::Fade=>curl::fade(k),
@@ -243,7 +248,8 @@ impl Reader {
             (mx,my)
         } else {(0,0)};
         let color=self.prefs.backdrop();
-        let paper=Rgba([color as u8,(color>>8) as u8,(color>>16) as u8,255]);
+        let paper = if self.prefs.immersive { Rgba([0; 4]) }
+            else { Rgba([color as u8, (color >> 8) as u8, (color >> 16) as u8, 255]) };
         let mut images:Vec<Picture>=Vec::with_capacity(4);
         for pair in [from,next] {
             for side in 0..2 {

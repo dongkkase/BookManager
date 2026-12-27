@@ -21,12 +21,21 @@ impl Default for Navigation {
 
 impl Manuscript {
     pub fn chapter(cx:&mut Context<Self>)->Self {
-        Self{navigation:Some(Navigation::default()),..Self::author(cx)}
+        Self{focus:cx.focus_handle().tab_stop(true),navigation:Some(Navigation::default()),..Self::author(cx)}
     }
 
     pub fn reset_chapter(&mut self) {self.navigation=Some(Navigation::default());}
     pub fn chapter_zoom(&self)->f32 {self.navigation.as_ref().map_or(100.,|n|n.zoom)}
     pub fn chapter_turn(&self)->Option<bool> {self.navigation.as_ref()?.turn}
+    pub(super) fn ask_turn(&mut self, forward: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.composing() || self.drag.is_some() { return; }
+        if let Some(nav) = &mut self.navigation {
+            nav.turn = Some(forward);
+            self.focus.focus(w, cx);
+            cx.notify();
+        }
+    }
+
     pub fn end_turn(&mut self) {if let Some(n)=&mut self.navigation {n.turn=None;}}
 
     pub fn chapter_position(&self)->ChapterPosition {

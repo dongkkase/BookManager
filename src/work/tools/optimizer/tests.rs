@@ -74,3 +74,13 @@ fn manual_edits_conflict_only_in_the_same_folder_and_versions_are_rechecked()->R
     assert_eq!(scan(next.rows)?.rows[b].next,"보존 가.txt");
     Ok(())
 }
+
+#[::core::prelude::v1::test]
+fn dropped_files_stay_in_first_seen_folder_and_file_order() -> Result<()> {
+    let (_tmp, root) = fixture()?;
+    let files = ["자료/ㅎㅏㄴㄱㅡㄹ.cbz", "검토 ㄱㅣ.dat", "자료/ㄱㅏ.txt", "보존 ㄱㅏ.txt"].map(|name| root.join(name));
+    fs::write(&files[2], b"test")?;
+    let paths = Listing::scan(&files, &Rules::default(), &HashSet::new(), vec![], &Progress::default())?.rows;
+    assert_eq!(paths.iter().map(|r| &r.path).collect::<Vec<_>>(), [&files[0], &files[2], &files[1], &files[3]]);
+    Ok(())
+}

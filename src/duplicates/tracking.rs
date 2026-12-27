@@ -95,19 +95,14 @@ impl Desk {
     }
 
     pub fn auto_matches(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        self.browser.selection = Selection::default();
         if self.tracking.enabled {self.stop_matching(w,cx);}
         else {self.tracking.enabled=true;self.tracking.request=None;self.listing_matches(cx);cx.notify();}
     }
 
     pub fn checking_matches(&self)->bool {self.tracking.job.is_some()}
 
-    pub fn match_toggle(&self,compact:bool,cx:&Context<Self>)->Stateful<Div> {
-        let c=self.c;
-        let enabled=self.tracking.enabled;
-        let text=if self.tracking.job.is_some() {"비교 중"} else if enabled {"검사 해제"} else {"중복 검사"};
-        let ink=if enabled {c.accent} else {c.muted};
-        button(row().h(px(28.)).rounded(px(6.)).px(px(6.)).gap(px(5.)).when(enabled,|n|n.bg(rgb(c.tint)))
-            .child(icon(if enabled {"Check"} else {"FolderSearch"},14.,ink))
-            .when(!compact,|n|n.child(label(text,11.5,610.,ink))),"match-watch",c,cx,Self::auto_matches)
+    pub(crate) fn matching_enabled(&self) -> bool {
+        self.tracking.enabled
     }
 }

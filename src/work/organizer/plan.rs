@@ -141,6 +141,10 @@ pub fn analyze(path:&Path,members:&[Member],p:&Progress)->Result<Plan> {
             plan.volumes[0].pages=children.iter().filter(|m|m.image).count().max(1);
         }
     }
+    // A child name is used to identify wrappers, but "original format"
+    // always refers to the archive the user added to the queue.
+    let outer = intake::ext(path);
+    for volume in &mut plan.volumes { volume.suffix.clone_from(&outer); }
     add_attachments(&mut plan,&archive);
     Ok(plan)
 }

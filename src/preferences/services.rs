@@ -1,32 +1,35 @@
-//! Search settings share the main preferences draft. Service keys are
-//! entered by explicit paste only and never placed in a text editor.
+//! Search and metadata settings share the Apply and Cancel boundary.
 use super::*;
 use crate::{providers as api,providers::Provider,publication::metadata::{Media,Key}};
 
 mod view;
 mod input;
+mod filters;
 #[cfg(feature="visual-checks")]
 mod probe;
 
+const RULE_HINTS:[&str;3]=[
+    "Shounen, 소년만화 -> 소년\nAction -> 액션",
+    "Shounen, Shonen -> Shonen\nAction -> Action",
+    "Shounen, 少年漫画 -> 少年\nAction -> アクション",
+];
 const MEDIA:[Media;4]=[Media::Comic,Media::Book,Media::Pdf,Media::Audio];
 const ENGINES:[Key;2]=["Gemini","OpenAI"];
 const REGIONS:[Key;5]=["iTunes 국가","iTunes 표지 해상도","Kobo 국가","Kobo 언어","Audible 지역"];
-const EXCLUDE:[Key;3]=["제목에 포함되면 검색 결과에서 숨길 단어","장르나 태그가 일치하면 숨길 검색 결과","결과는 남기고 적용할 때만 제외할 태그"];
-
 #[derive(Clone,Copy,PartialEq,Eq)]
 pub(super) enum Choice {
     Source(usize),
     Region(usize),
     Engine,
+    Media,
 }
 
 #[derive(Clone,Copy,PartialEq,Eq)]
 pub(super) enum Action {
     Switch(Provider),
     Help(Option<Provider>),
-    Key(usize),
     Edit(usize),
-    Type(usize),
+    Remove(usize,usize),
     Clear,
 }
 
@@ -41,13 +44,15 @@ pub(super) struct State {
     fields:[Entity<TextInput>;6],
     bound:bool,
     media:usize,
+    pending:[bool;3],
     dialog:Option<Dialog>,
+    help_scroll:ScrollHandle,
 }
 
 impl State {
     pub fn new(settings:api::Policy,cx:&mut Context<Desk>)->Self {
-        let fields=["gemini-2.5-flash","gpt-4.1-mini","원래 태그, 동의어 -> 바꿀 태그",
-            "쉼표 또는 줄바꿈으로 구분","쉼표 또는 줄바꿈으로 구분","쉼표 또는 줄바꿈으로 구분"]
+        let fields=["gemini-2.5-flash","gpt-4.1-mini",RULE_HINTS[interface::current()],
+            "입력 후 Enter...","입력 후 Enter...","입력 후 Enter..."]
             .map(|hint|cx.new(|cx|TextInput::new(hint,cx)));
         for (i,field) in fields.iter().enumerate() {
             cx.observe(field,move|s,input,cx|{
@@ -60,7 +65,7 @@ impl State {
                 }
             }).detach();
         }
-        Self {draft:api::Draft::new(settings),fields,bound:false,media:0,dialog:None}
+        Self {draft:api::Draft::new(settings),fields,bound:false,media:0,pending:[false;3],dialog:None,help_scroll:ScrollHandle::new()}
     }
 
     pub fn composing(&self,cx:&App)->bool {
@@ -75,12 +80,9 @@ impl State {
         let text=input.content.as_ref();
         let current=&mut self.draft.current;
         if i>=3 {
-            let media=api::type_key(api::TYPES[self.media]);
-            let field=&mut current.filters.get_mut(media).unwrap().0[i-3];
-            if text==field.join(", ") {return false;}
-            let terms=api::split_tags(text);
-            if *field==terms {return false;}
-            *field=terms;
+            let pending=!text.trim().is_empty();
+            if pending==self.pending[i-3] {return false;}
+            self.pending[i-3]=pending;
         } else {
             let (slot,value)=if i==2 {(&mut current.tag_rules,text)}
                 else {(&mut current.models[i],text.trim())};
@@ -92,6 +94,11 @@ impl State {
 
     pub fn prepare(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
         if !self.bound {self.bind(w,cx);}
+        let hint=RULE_HINTS[interface::current()];
+        if self.fields[2].read(cx).placeholder.as_ref()!=hint {
+            self.fields[2].update(cx,|input,cx|{input.placeholder=hint.into();cx.notify();});
+        }
+        self.finish_terms(false,w,cx);
     }
 
     pub fn acknowledge(&mut self,sent:&api::Draft,saved:api::Policy,w:&mut Window,cx:&mut Context<Desk>) {
@@ -101,21 +108,18 @@ impl State {
 
     fn bind(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
         let state=&self.draft.current;
-        let filters=&state.filter(api::TYPES[self.media]).0;
-        for (i,field) in self.fields.iter().enumerate() {
+        for (i,field) in self.fields[..3].iter().enumerate() {
             let value=match i {
                 0|1=>state.models[i].clone(),
-                2=>state.tag_rules.clone(),
-                _=>filters[i-3].join(", "),
+                _=>state.tag_rules.clone(),
             };
             if self.bound {
                 let input=field.read(cx);
                 let text=input.content.as_ref();
-                if text==value || input.marked_range.is_some() || (i<2 && text.trim()==value)
-                    || (i>=3 && api::split_tags(text)==filters[i-3]) {continue;}
+                if text==value || input.marked_range.is_some() || (i<2 && text.trim()==value) {continue;}
             }
             field.update(cx,|input,cx|{
-                if i>=2 {input.lines(if i==2 {9}else{3},cx);}
+                if i==2 {input.lines(7,cx);}
                 input.set(&value,w,cx);
             });
         }
@@ -132,24 +136,36 @@ impl State {
         match section {
             0=>fields.extend((0..MEDIA.len()).map(|i|select(Choice::Source(i)))),
             1=>{
-                fields.extend([item(Help(None)),item(Key(4)),item(Key(5))]);
+                let key_actions=|i:usize|{
+                    let key=api::API_FIELDS[i].0;
+                    let clear=self.draft.staged(key).is_some() || self.draft.current.keys_present.contains(key);
+                    Secret::Search(i).actions(clear)
+                };
+                fields.push(item(Help(None)));
+                fields.extend(key_actions(4));
+                fields.extend(key_actions(5));
                 for p in api::ALL {
+                    if let Some(key)=p.key() && let Some(i)=api::API_FIELDS.iter().position(|v|v.0==key) {
+                        fields.extend(key_actions(i));
+                    }
                     fields.push(item(Switch(p)));
                     fields.push(item(Help(Some(p))));
-                    if let Some(key)=p.key() && let Some(i)=api::API_FIELDS.iter().position(|v|v.0==key) {
-                        fields.push(item(Key(i)));
-                    }
                     for &i in regions(p) {fields.push(select(Choice::Region(i)));}
                 }
             }
             2=>{
                 let engine=self.engine();
-                fields.extend([select(Choice::Engine),item(Key(6+engine)),item(Edit(engine))]);
+                let key=api::API_FIELDS[6+engine].0;
+                fields.push(select(Choice::Engine));
+                fields.extend(Secret::Search(6+engine).actions(self.draft.staged(key).is_some() || self.draft.current.keys_present.contains(key)));
             }
             3=>fields.push(item(Edit(2))),
             4=>{
-                fields.extend((0..api::TYPES.len()).map(|i|item(Type(i))));
-                fields.extend((3..6).map(|i|item(Edit(i))));
+                fields.push(select(Choice::Media));
+                for (group,terms) in self.terms().iter().enumerate() {
+                    fields.extend((0..terms.len()).map(|index|item(Remove(group,index))));
+                    fields.push(item(Edit(group+3)));
+                }
             }
             _=>fields.push(item(Clear)),
         }
@@ -171,7 +187,8 @@ impl Choice {
         match self {
             Self::Source(i)=>["만화","전자책 · TXT","PDF","오디오북"][i],
             Self::Region(i)=>REGIONS[i],
-            Self::Engine=>"표지 제목 판독 서비스",
+            Self::Media=>"책 유형",
+            Self::Engine=>"AI 모델 선택",
         }
     }
 
@@ -187,6 +204,7 @@ impl Choice {
                 }
                 values
             }
+            Self::Media=>api::TYPES.into_iter().map(api::type_name).collect(),
             Self::Engine=>ENGINES.to_vec(),
         }
     }
@@ -196,6 +214,7 @@ impl Choice {
         let current=match self {
             Self::Source(i)=>v.preferences[MEDIA[i].kind()].name(),
             Self::Region(i)=>v.options[i].as_str(),
+            Self::Media=>return state.media,
             Self::Engine=>v.ai,
         };
         self.values(state).iter().position(|&name|name==current).unwrap_or_default()
@@ -213,14 +232,23 @@ impl Choice {
             Self::Region(i)=>if let Some(value)=api::PROVIDER_OPTIONS[i].get(index) {
                 v.options[i]=(*value).into();
             }
+            Self::Media=>if index<api::TYPES.len() {state.media=index;},
             Self::Engine=>if let Some(engine)=ENGINES.get(index) {v.ai=engine;},
         }
     }
 }
 
-fn urls(provider:Option<Provider>)->(Key,Option<Key>) {
-    match provider {
-        Some(p)=>p.guide(),
-        None=>api::NAVER_PHOTO,
+fn links(source:Option<Provider>)->Vec<(String,Key)> {
+    let (guide,register)=source.map_or(api::NAVER_PHOTO,Provider::guide);
+    let mut links=vec![];
+    if let Some(url)=register {
+        let title=source.map_or("NAVER API HUB",Provider::name);
+        links.push((format!("{} · {}",interface::tr(title),interface::tr("API 등록 / 키 발급")),url));
     }
+    if register!=Some(guide) && !guide.is_empty() {
+        let title=source.map_or_else(||interface::tr("NAVER API HUB 공식 등록 안내").to_owned(),
+            |p|format!("{} · {}",interface::tr(p.name()),interface::tr("설정 안내 / 사이트")));
+        links.push((title,guide));
+    }
+    links
 }

@@ -1,0 +1,165 @@
+use super::*;
+use std::{cell::{Cell, RefCell}, rc::Rc, sync::Weak};
+
+pub(super) struct Panels {
+    tabs: [FocusHandle; 6],
+    scrolls: [ScrollHandle; 3],
+    row_top: Rc<Cell<Pixels>>,
+    pub(super) outline: RefCell<Option<outline::Index>>,
+    counts: RefCell<HashMap<String, (Weak<Node>, usize)>>,
+}
+
+impl Panels {
+    pub fn new(cx: &mut Context<Desk>) -> Self {
+        Self {
+            tabs: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            scrolls: std::array::from_fn(|_| ScrollHandle::new()),
+            counts: RefCell::default(),
+            row_top: Rc::default(),
+            outline: RefCell::default(),
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.counts.get_mut().clear();
+        self.outline.take();
+        self.row_top.set(px(0.));
+        for scroll in &self.scrolls { scroll.set_offset(Point::default()); }
+    }
+
+    pub fn count(&self, chapter: &Chapter) -> usize {
+        let mut cache = self.counts.borrow_mut();
+        if let Some((node, count)) = cache.get(&chapter.id)
+            && std::ptr::eq(node.as_ptr(), Arc::as_ptr(&chapter.content)) {
+            return *count;
+        }
+        let mut count = 0;
+        chapter.content.visit(&mut |n| count += n.text.encode_utf16().count());
+        if cache.len() > 512 { cache.clear(); }
+        cache.insert(chapter.id.clone(), (Arc::downgrade(&chapter.content), count));
+        count
+    }
+}
+
+const LEFT: [(Panel, &str); 3] = [(Panel::Chapters, "책 구성"), (Panel::Elements, "요소"), (Panel::Assets, "자료")];
+const RIGHT: [(Panel, &str); 3] = [(Panel::Properties, "장·요소"), (Panel::Styles, "책 기본 서식"), (Panel::Book, "책 정보")];
+
+impl Desk {
+    pub(crate) fn writer_panel_scroll(&self, index: usize) -> ScrollHandle {
+        if index == 54 { return self.studio().scroll.0.borrow().base_handle.clone(); }
+        self.studio().panels.scrolls[index - 53].clone()
+    }
+
+    // Keep the panel header and the virtual rows in the same scrollable area.
+    pub(super) fn writer_rows(&self, count: usize, height: f32, cx: &Context<Self>) -> (Div, Range<usize>) {
+        let scroll = self.writer_panel_scroll(53);
+        let top = self.studio().panels.row_top.clone();
+        let offset = f32::from(-scroll.offset().y - top.get());
+        let first = ((offset / height) as usize).saturating_sub(1).min(count);
+        let end = (((offset + f32::from(scroll.bounds().size.height)) / height).ceil() as usize + 1).min(count);
+        let id = cx.entity_id();
+        let measure = canvas(move |b, w, _| {
+            let y = b.top() - scroll.bounds().top() - scroll.offset().y;
+            if (top.replace(y) - y).abs() > px(0.5) { w.on_next_frame(move |_, cx| cx.notify(id)); }
+        }, |_, _, _, _| {});
+        let body = col().relative().w_full().flex_none().h(px(count as f32 * height))
+            .child(measure.absolute().size_full().top_0().left_0())
+            .child(div().flex_none().h(px(first as f32 * height)));
+        (body, first..end)
+    }
+
+    pub(super) fn show_writer_panel(&mut self, panel: Panel, w: &mut Window, cx: &mut Context<Self>) {
+        let right = RIGHT.iter().any(|&(p, _)| p == panel);
+        let t = self.studio_mut();
+        t.focus = false;
+        if right {
+            if t.right != Some(panel) { t.panels.scrolls[2].set_offset(Point::default()); }
+            t.right = Some(panel);
+            t.last_right = panel;
+            if t.compact { t.left = None; }
+        } else {
+            if t.left != Some(panel) { t.panels.scrolls[0].set_offset(Point::default()); }
+            t.left = Some(panel);
+            t.last_left = panel;
+            if t.compact { t.right = None; }
+        }
+        t.panels.tabs[panel as usize].focus(w, cx);
+        cx.notify();
+    }
+
+    pub(super) fn toggle_writer_panel(&mut self, right: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let t = self.studio_mut();
+        if t.focus || if right { t.right.is_none() } else { t.left.is_none() } {
+            let target = if right { t.last_right } else { t.last_left };
+            return self.show_writer_panel(target, w, cx);
+        }
+        if right { t.right = None; } else { t.left = None; }
+        if t.mode() == header::View::Edit { t.body.focus_handle(cx).focus(w, cx); }
+        else { self.focus.focus(w, cx); }
+        cx.notify();
+    }
+
+    fn writer_panel_tabs(&self, active: Panel, right: bool, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let t = self.studio();
+        let mut tabs = row().w_full().flex_none().h(px(interface::row_height(43.))).border_b_1().border_color(rgb(c.line));
+        let entries = if right { RIGHT } else { LEFT };
+        for (i, (panel, title)) in entries.into_iter().enumerate() {
+            let selected = panel == active;
+            let node = center().flex_1().min_w_0().h_full().border_b(px(2.))
+                .border_color(if selected { rgb(c.accent) } else { rgba(0) })
+                .when(selected, |n| n.bg(rgb(c.tint)))
+                .child(line(title, 11., if selected { 650. } else { 490. }, if selected { c.accent } else { c.muted }));
+            let tab = keyboard::click_with_focus(node, ("writer-panel", panel as usize).into(),
+                Some(&t.panels.tabs[panel as usize]), cx, move |d, w, cx| d.show_writer_panel(panel, w, cx))
+                .hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint)))
+                .on_key_down(cx.listener(move |s, e: &KeyDownEvent, w, cx| {
+                    if e.keystroke.modifiers.modified() { return; }
+                    let next = match e.keystroke.key.as_str() {
+                        "left" => (i + 2) % 3, "right" => (i + 1) % 3,
+                        "home" => 0, "end" => 2,
+                        "escape" => { s.toggle_writer_panel(right, w, cx); cx.stop_propagation(); return; }
+                        _ => return,
+                    };
+                    s.show_writer_panel(entries[next].0, w, cx);
+                    cx.stop_propagation();
+                }));
+            tabs = tabs.child(tab);
+        }
+        if t.compact {
+            let close = center().size(px(30.)).flex_none().rounded(px(5.)).child(icon("X", 17., c.muted));
+            tabs = tabs.child(explain(button(close, ("writer-close-pane", usize::from(right)), c, cx,
+                move |s, w, cx| s.toggle_writer_panel(right, w, cx)), "닫기", c));
+        }
+        tabs
+    }
+
+    pub(super) fn writer_side(&self, s: &Session, right: bool, cx: &Context<Self>) -> Option<Div> {
+        let t = self.studio();
+        if t.focus || t.compact && right && t.left.is_some() { return None; }
+        let active = if right { t.right } else { t.left }?;
+        let c = self.c;
+        let width = if t.compact { 310. } else if right { (self.width * 0.19).clamp(228., 348.) - 12. }
+            else { (self.width * 0.16).clamp(196., 310.) - 12. };
+        let panel = col().w(px(width.round())).h_full().flex_none().rounded(px(11.)).overflow_hidden()
+            .border_1().border_color(rgb(c.line)).bg(rgb(c.card))
+            .child(self.writer_panel_tabs(active, right, cx));
+        let panel = match active {
+            Panel::Chapters => panel.child(self.chapter_panel(s, cx)),
+            Panel::Elements => panel.child(self.element_list(s, cx)),
+            Panel::Assets => panel.child(self.writer_assets(s, cx)),
+            _ => panel.child(self.writer_inspector(s, cx)),
+        };
+        let panel = panel.when(!right, |panel| {
+            let book = row().w_full().h(px(interface::row_height(45.))).px(px(13.)).rounded(px(6.)).border_1().border_color(rgb(c.line))
+                .child(icon("ToolBook", 14., c.ink)).child(grow()).child(label("책 정보", 12., 630., c.ink))
+                .child(grow()).child(icon("ToolChevronRight", 12., c.ink));
+            panel.child(div().w_full().flex_none().p(px(10.)).child(button(book, "write-book-info", c, cx,
+                |s, w, cx| s.show_writer_panel(Panel::Book, w, cx))))
+        });
+        Some(if t.compact {
+            panel.absolute().top_0().when(right, |p| p.right(px(8.))).when(!right, |p| p.left(px(8.)))
+                .shadow(shadow(0x08152c32, 6., 23.)).occlude()
+        } else { panel })
+    }
+}

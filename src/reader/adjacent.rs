@@ -80,8 +80,9 @@ impl Reader {
                 reader.finish();
                 reader.cancel_motion(w, cx);
                 reader.interaction_cmd(interactions::Cmd::Close, w, cx);
+                reader.clear_ambient(w, cx);
+                if let Some(art) = reader.navigation_art.take() { cx.drop_image(art, Some(w)); }
                 for (_, tile) in reader.cache.drain() {
-                    if let Some(bg) = tile.ambient { cx.drop_image(bg, Some(w)); }
                     cx.drop_image(tile.image, Some(w));
                 }
                 let id = preview::serial(false).fetch_add(1, Ordering::Relaxed);

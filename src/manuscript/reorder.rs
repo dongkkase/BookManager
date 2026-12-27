@@ -125,7 +125,7 @@ pub(super) fn markers(data:(Vec<Pixels>,Option<Target>),layout:&Layout,c:Colors,
         }
     }
     if let Some(t)=data.1 {
-        w.paint_quad(fill(Bounds::new(point(layout.left,t.y-px(1.)),size(layout.bounds.size.width-px(24.),px(2.))),rgb(c.good)));
+        w.paint_quad(fill(Bounds::new(point(layout.left,t.y-px(1.)),size(layout.width,px(2.))),rgb(c.good)));
         let caption="여기로 이동";
         let run=TextRun{len:caption.len(),font:w.text_style().font(),color:rgb(0xffffff).into(),background_color:None,
             underline:None,strikethrough:None};

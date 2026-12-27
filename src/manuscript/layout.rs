@@ -60,7 +60,8 @@ impl Part {
         let (start,end,next,number)=segment(text,at);
         let content:SharedString=text.byte_slice(start..end).to_string().into();
         let style=w.text_style();
-        let run=TextRun{len:content.len(),font:style.font(),color:style.color,background_color:None,
+        let ink = if editor.sheet.is_some() { rgb(0x282923).into() } else { style.color };
+        let run=TextRun{len:content.len(),font:style.font(),color:ink,background_color:None,
             underline:None,strikethrough:None};
         let fmt=if let Some(page)=&editor.page {
             let scale=editor.chapter_zoom()/100.;
@@ -82,7 +83,7 @@ impl Part {
         let dx=fmt.indent+(fmt.width-used).max(px(0.))*fmt.align;
         Self{start,end,next,number,top:fmt.before,height:height+fmt.gap,content_height:height,clip:None,shape,rich,dx,step:fmt.step,marker:fmt.marker,object:fmt.object}
     }
-    fn contains(&self,byte:usize)->bool {
+    pub(super) fn contains(&self,byte:usize)->bool {
         self.start<=byte && byte<=self.end && self.next!=Some(byte)
     }
     fn before(&self,text:&Rope)->Option<usize> {
@@ -106,7 +107,9 @@ pub(super) struct Layout {
     pub parts:VecDeque<Part>,
     pub frames:Vec<Frame>,
     pub bounds:Bounds<Pixels>,
+    pub paper: Option<Bounds<Pixels>>,
     pub left:Pixels,
+    pub width: Pixels,
     pub anchor:Anchor,
     pub bar:Bounds<Pixels>,
     pub fraction:f64,
@@ -121,11 +124,17 @@ impl Layout {
         let mut anchor=editor.layout.anchor;
         anchor.at=doc.clip(anchor.at);
         anchor.dy+=editor.delta;
-        let left=bounds.left()+if editor.page.is_some() {px(13.)} else {px(17.+text.len_lines().to_string().len().max(2) as f32*6.5)};
+        let left=bounds.left()+if editor.cleaner {px(18.)} else if editor.page.is_some() {px(13.)} else {px(17.+text.len_lines().to_string().len().max(2) as f32*6.5)};
         let width=(bounds.right()-left-px(13.)).max(px(16.));
+        let sheet = editor.sheet_metrics(w);
+        let mut page_area = bounds;
+        page_area.size.width = (bounds.size.width - px(10.)).max(px(16.));
+        let (left, width) = sheet.map_or((left, width), |m| m.columns(page_area, w.viewport_size().width));
         let height=bounds.size.height.max(px(STEP));
         let mut snap=None;
         match editor.jump {
+            Jump::Reveal | Jump::Center if sheet.is_some() && head == 0 && editor.layout.parts.is_empty() => anchor = Anchor::default(),
+            Jump::Fraction(0.) if sheet.is_some() => anchor = Anchor::default(),
             Jump::Reveal|Jump::Center=>{
                 let y=editor.layout.position(head).map(|p|p.y-editor.layout.bounds.top());
                 let current=editor.layout.revision==doc.revision;
@@ -148,7 +157,12 @@ impl Layout {
         if let Some((at,_))=snap {anchor.at=at;}
         let mut first=Band::new(editor,anchor.at,width,w);
         if let Some((at,y))=snap {anchor.dy=first.position(at).y-y;}
-        if matches!(editor.jump,Jump::ChapterEnd) {anchor.dy=first.height-height;}
+        if matches!(editor.jump, Jump::ChapterEnd | Jump::Fraction(1.0)) && sheet.is_some() {
+            // A chapter ends below the final editable character, after notes and navigation.
+            anchor.dy = first.height - height;
+        } else if let Jump::Fraction(f) = editor.jump && sheet.is_some() && first.start == 0 && first.next.is_none() {
+            anchor.dy = (first.height - height).max(px(0.)) * f.clamp(0., 1.) as f32;
+        }
         anchor.dy=anchor.dy.max(-height*8.);
         if editor.delta>px(0.) {anchor.dy=anchor.dy.min(first.height+height*8.);}
         while anchor.dy>=first.height {
@@ -205,6 +219,14 @@ impl Layout {
         let f=if last>=1. && first>0. {1.} else {first};
         let bar=Bounds::new(point(bounds.right()-px(7.),bounds.top()+(height-h)*f as f32),
             size(px(5.),if first==0. && last>=1. {px(0.)} else {h}));
+        let paper = sheet.map(|m| {
+            let first = &parts[0];
+            let last = parts.back().unwrap();
+            let top = if first.start == 0 { first.top + px(sheet::MARGIN) + m.before } else { bounds.top() - m.intro };
+            let end = if last.next.is_none() { last.top + last.height - px(sheet::MARGIN) - m.after } else { bottom + px(32.) };
+            let width = (page_area.size.width - px(2. * sheet::MARGIN)).min(px(760. * editor.chapter_zoom() / 100.)).max(px(16.));
+            Bounds::new(point(page_area.center().x - width * 0.5, top), size(width, (end - top).max(px(1.))))
+        });
         let mut frames=vec![];
         let mut visible=VecDeque::new();
         for band in parts {
@@ -214,7 +236,7 @@ impl Layout {
                 frames.push(frame);
             }
         }
-        Self{parts:visible,frames,bounds,left,anchor,bar,fraction:f,revision:doc.revision}
+        Self{parts:visible,frames,bounds,paper,left,width,anchor,bar,fraction:f,revision:doc.revision}
     }
 
     pub fn step_at(&self,at:usize)->Pixels {

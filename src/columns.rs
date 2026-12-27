@@ -8,6 +8,7 @@ pub(crate) mod table;
 pub(crate) mod export;
 pub(crate) mod disk;
 mod editor;
+pub(crate) use editor::LayoutField;
 pub use table::{Table, Layouts};
 
 pub const FIELDS: [(&str, &str, u16); 24] = [
@@ -54,7 +55,7 @@ impl Column {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Preset {
     pub columns: Vec<Column>,

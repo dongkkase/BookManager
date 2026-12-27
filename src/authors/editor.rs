@@ -1,7 +1,7 @@
 use super::*;
 use anyhow::{Result,ensure};
 
-pub(super) const INPUTS:[&str;7]=["이름","생년월일","사망일","대표작","소개","다른 이름","작품 목록"];
+pub(super) const INPUTS: [&str; 5] = ["이름", "출생", "사망", "대표작", "소개"];
 
 impl Editor {
     pub(super) fn current(&self,cx:&App)->Option<&search::Report> {
@@ -10,16 +10,35 @@ impl Editor {
 
     pub(super) fn report_notice(&mut self) {
         let Some(report)=&self.report else {return;};
-        let total=report.items.len();
-        let mut text=if !report.failures.is_empty() {
-            crate::interface::translated!("검색 결과 {}건 · 연결 실패  {}",total,report.failures.join(", "))
-        } else if total==0 {crate::interface::tr("검색 결과가 없습니다.").to_owned()}
-        else {crate::interface::translated!("검색 결과 {}건",total)};
-        if report.missing_key && self.source=="naver" {
-            text.push_str(" · ");
-            text.push_str(crate::interface::tr("API 설정에서 네이버 Client ID와 Client Secret을 입력하세요."));
-        }
-        self.notice=Some(text);
+        self.notice = if report.missing_key && self.source == "naver" {
+            Some("네이버 이미지 검색을 사용하려면 설정 → 메타데이터 검색 및 API에서 NAVER API HUB의 Client ID와 Client Secret을 입력하세요.".into())
+        } else if !report.failures.is_empty() {
+            Some(if report.items.is_empty() { "검색하지 못했습니다. 잠시 후 다시 시도해 주세요." }
+                else { "일부 소스를 검색하지 못했습니다." }.into())
+        } else { None };
+    }
+
+    pub(super) fn selection(&self, cx: &App) -> Option<&Profile> {
+        self.current(cx)?.items.get(self.selected?)
+    }
+
+    pub(super) fn google(&self) -> bool {
+        self.tab == Tab::Pictures && self.source == "google"
+    }
+
+    pub(super) fn accepts_drop(&self) -> bool {
+        (self.tab == Tab::Upload || self.google()) && !self.busy && self.source_picker.is_none()
+    }
+
+    pub(super) fn reset_results(&mut self) {
+        self.stop();
+        self.report = None;
+        self.selected = None;
+        self.source_picker = None;
+        self.photo_history.clear();
+        self.notice = None;
+        self.scroll = ScrollHandle::new();
+        self.preview_scroll = ScrollHandle::new();
     }
 
     pub(super) fn stop(&mut self) {
@@ -27,6 +46,7 @@ impl Editor {
         self.task.store(true,Ordering::Relaxed);
         self.task=Arc::new(AtomicBool::new(false));
         self.busy=false;
+        self.searching=false;
     }
 
     fn start(&mut self)->Arc<AtomicBool> {
@@ -38,8 +58,7 @@ impl Editor {
 
     pub(super) fn fill(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
         let p=&self.draft;
-        let values=[p.name.clone(),p.birth_date.clone(),p.death_date.clone(),p.top_work.clone(),
-            p.description.replace(['\r','\n']," "),p.alternate_names.join(", "),p.works.join(" | ")];
+        let values = [p.name.clone(), p.birth_date.clone(), p.death_date.clone(), p.top_work.clone(), p.description.clone()];
         for (input,text) in self.inputs.iter().zip(values) {
             input.update(cx,|field,cx|field.set(&text,w,cx));
         }
@@ -48,18 +67,15 @@ impl Editor {
     fn edited(&self,cx:&App)->Result<Profile> {
         let mut next=self.draft.clone();
         let fields=self.inputs.each_ref().map(|input|input.read(cx).content.trim().to_owned());
-        let [name,birth,death,work,desc,aliases,works]=fields;
-        ensure!(!name.is_empty(),"표시할 이름을 입력하세요.");
-        ensure!(name.chars().count()<=300 && birth.chars().count()<=100 && death.chars().count()<=100
-            && work.chars().count()<=1000 && desc.chars().count()<=1000 && aliases.len()<=8000 && works.len()<=32000,
-            "이름은 300자, 소개와 대표작은 각 1,000자까지 입력할 수 있습니다.");
-        next.name=name;
-        next.birth_date=birth;
-        next.death_date=death;
-        next.top_work=work;
-        if next.description.replace(['\r','\n']," ").trim()!=desc {next.description=desc;}
-        next.alternate_names=index::names(&aliases).into_iter().map(|(_,name)|name).take(32).collect();
-        next.works=works.split('|').map(str::trim).filter(|s|!s.is_empty()).take(32).map(str::to_owned).collect();
+        let [name, birth, death, work, desc] = fields;
+        ensure!(!name.is_empty(), "이름을 입력해 주세요.");
+        ensure!([&name, &birth, &death, &work, &desc].iter().all(|text| text.encode_utf16().count() <= 1000),
+            "각 항목은 1,000자까지 입력할 수 있습니다.");
+        next.name = name;
+        next.birth_date = birth;
+        next.death_date = death;
+        next.top_work = work;
+        next.description = desc;
         if next.provider.is_empty() {
             next.provider="local".into();
             next.id=format!("local:{}",uuid::Uuid::new_v4());
@@ -67,16 +83,22 @@ impl Editor {
         Ok(next)
     }
 
-    pub(super) fn remove_photo(&mut self) {
-        self.preview=None;
-        self.photo_data=None;
-        self.photo_source=None;
-        self.photo_edit=None;
-        self.draft.photo.clear();
-        self.draft.photo_url.clear();
-        self.draft.image_source_url.clear();
-        self.draft.image_license.clear();
-        self.draft.image_artist.clear();
+    fn profile_with_photo(&mut self) -> Option<Profile> {
+        let photo = self.photo_edit.as_ref()?;
+        let origin = self.photo_source.clone().unwrap_or_default();
+        let mut next = self.original.clone();
+        next.photo = uuid::Uuid::new_v4().to_string();
+        next.photo_url.clear();
+        next.image_license = origin.image_license;
+        next.image_artist = origin.image_artist;
+        next.image_source_url = if origin.image_source_url.is_empty() { origin.source_url }
+            else { origin.image_source_url };
+        if next.provider.is_empty() || next.provider == "naver" {
+            next.provider = "local".into();
+            next.id = format!("local:{}", next.photo);
+        }
+        self.photo_data = Some(photo.png.clone());
+        Some(next)
     }
 }
 
@@ -87,59 +109,50 @@ impl Desk {
         let name=&self.lib.authors[id].0;
         let k=key(name);
         let profile=self.lib.profiles.current(name).cloned().unwrap_or_else(||Profile {name:name.clone(),..Default::default()});
-        let preview=self.portraits.cache.get(&profile.photo).cloned().flatten();
-        let query=cx.new(|cx|TextInput::new("저자 이름으로 검색",cx));
-        query.update(cx,|q,cx|q.set(name,w,cx));
+        let query = cx.new(|cx| TextInput::new("저자 이름 또는 작품명", cx));
+        query.update(cx, |q, cx| q.set(name, w, cx));
+        let inputs = std::array::from_fn(|i| cx.new(|cx| {
+            let mut field = TextInput::new(if i == 1 || i == 2 { "예: 1970 또는 1970-01-01" } else { "" }, cx);
+            if i == 4 { field.lines(5, cx); }
+            field
+        }));
+        cx.observe(&query, |_, _, cx| cx.notify()).detach();
+        cx.observe(&inputs[0], |_, _, cx| cx.notify()).detach();
         let mut editor=Editor {
             author:id,revision:self.lib.profiles.revision(&k),key:k,tab,
-            inputs:INPUTS.map(|name|cx.new(|cx|TextInput::new(name,cx))),
-            query,draft:profile,pending_profile:None,preview,photo_edit:None,photo_data:None,photo_source:None,source:"all",
+            inputs, original: profile.clone(), selected: None, editing_result: false,
+            query, draft: profile, pending_profile: None, photo_edit: None, photo_data: None, photo_source: None,
+            source: if tab == Tab::Pictures { "google" } else { "all" },
+            source_picker: None, photo_history: VecDeque::new(), profile_provider: "all", photo_provider: "google", searching: false,
+            arrival: arrival::Arrival::default(), anchors: arrival::Anchors::default(), previous_photo: None,
+            animate_upload: false, open_editor: false, focus_edit: false, initial_focus: true, positions: Default::default(),
+            scroll: ScrollHandle::new(), preview_scroll: ScrollHandle::new(), tab_scroll: ScrollHandle::new(),
             notice:self.lib.profiles.error.then(||"저장된 저자 정보를 읽을 수 없습니다. 저장 경로를 확인하세요.".into()),
             report:None,shown:6,busy:false,task:Arc::new(AtomicBool::new(false)),restore:false,hide:false,
         };
         editor.fill(w,cx);
         self.portraits.editor=Some(editor);
         self.pop(Menu::AuthorEdit(id),w,cx);
-        if tab!=Tab::Edit {self.author_tab(tab,w,cx);}
+        let edit = self.portraits.editor.as_ref().unwrap();
+        match tab {
+            Tab::Edit => edit.inputs[0].focus_handle(cx).focus(w, cx),
+            Tab::Find | Tab::Pictures => edit.query.focus_handle(cx).focus(w, cx),
+            Tab::Upload => cx.on_next_frame(w, |s, w, cx| {
+                if matches!(s.menu, Menu::AuthorEdit(_)) { s.focus_popup_option("author-pick", w, cx); }
+            }),
+        }
     }
 
-    pub(super) fn author_tab(&mut self,tab:Tab,w:&mut Window,cx:&mut Context<Self>) {
-        let Some(edit)=self.portraits.editor.as_mut() else {return;};
-        if edit.tab!=tab {
-            edit.stop();
-            edit.report=None;
-            edit.notice=None;
-            if edit.source=="naver" {edit.source="all";}
-            edit.tab=tab;
+    pub(super) fn author_tab(&mut self, tab: Tab, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = self.portraits.editor.as_mut() else { return; };
+        if edit.busy || edit.pending_profile.is_some() { return; }
+        if edit.tab != tab {
+            edit.reset_results();
+            edit.tab = tab;
+            edit.source = if tab == Tab::Pictures { edit.photo_provider } else { edit.profile_provider };
         }
-        if matches!(tab,Tab::Find|Tab::Pictures) {edit.query.focus_handle(cx).focus(w,cx);}
-        else {self.focus.focus(w,cx);}
-        cx.notify();
-    }
-
-    pub fn author_key(&mut self,key:&str,shift:bool,cmd:bool,w:&mut Window,cx:&mut Context<Self>) {
-        let Some(edit)=self.portraits.editor.as_ref() else {return;};
-        if edit.inputs.iter().chain([&edit.query]).any(|f|f.read(cx).marked_range.is_some()) {return;}
-        match key {
-            "escape" if edit.pending_profile.is_some()=>{
-                self.portraits.editor.as_mut().unwrap().pending_profile=None;
-            }
-            "escape"=>{
-                self.portraits.editor=None;
-                self.menu=Menu::None;
-                self.focus.focus(w,cx);
-            }
-            "tab" if edit.tab==Tab::Edit=>{
-                let current=edit.inputs.iter().position(|f|f.focus_handle(cx).is_focused(w));
-                let next=current.map_or(0,|i|(i+if shift {INPUTS.len()-1} else {1})%INPUTS.len());
-                edit.inputs[next].focus_handle(cx).focus(w,cx);
-                cx.stop_propagation();
-            }
-            "enter" if matches!(edit.tab,Tab::Find|Tab::Pictures)=>self.author_search(cx),
-            "enter" if edit.tab==Tab::Edit && cmd=>self.author_save(w,cx),
-            "v" if edit.tab==Tab::Upload && cmd=>self.author_paste(cx),
-            _=>return,
-        }
+        edit.initial_focus = false;
+        self.focus_popup_option("author-tab", w, cx);
         cx.notify();
     }
 
@@ -173,9 +186,21 @@ impl Desk {
         }
         let link=self.lib.shared.clone();
         let token=edit.start();
+        edit.searching = true;
         if next.is_none() {
+            if edit.google() && let Some(old) = edit.report.take() && old.query != query {
+                edit.photo_history.push_back(old);
+                if edit.photo_history.len() > 8 { edit.photo_history.pop_front(); }
+            }
+            if photos {
+                edit.photo_edit = None;
+                edit.photo_source = None;
+            }
+            edit.selected = None;
+            edit.scroll = ScrollHandle::new();
+            edit.preview_scroll = ScrollHandle::new();
             edit.report=None;
-            edit.shown=6;
+            edit.shown = if photos { 24 } else { 80 };
         }
         let task=cx.background_spawn(async move {
             let report=if let Some(start)=next {search::more(&query,start,link.as_ref(),&token)}
@@ -187,6 +212,7 @@ impl Desk {
             let _=view.update(cx,|s,cx|{
                 let Some(edit)=s.portraits.editor.as_mut().filter(|edit|Arc::ptr_eq(&token,&edit.task)) else {return;};
                 edit.busy=false;
+                edit.searching=false;
                 cx.notify();
                 if edit.query.read(cx).content.trim()!=query {return;}
                 let Ok(result)=report else {
@@ -207,59 +233,84 @@ impl Desk {
         let Some(edit)=self.portraits.editor.as_mut() else {return;};
         let Some(report)=edit.current(cx) else {return;};
         let Some(p)=report.items.get(slot).cloned() else {return;};
+        if edit.busy {return;}
+        let original = report.originals.get(&p.photo_url).cloned();
+        edit.selected = Some(slot);
+        edit.preview_scroll = ScrollHandle::new();
         if edit.tab==Tab::Pictures {
-            if let Some(original)=report.originals.get(&p.photo_url).cloned() {
-                if self.automated {return;}
+            self.focus_popup_option("close", w, cx);
+            if self.automated {
+                #[cfg(feature = "visual-checks")]
+                self.sample_author_picture(p, slot, cx);
+                return;
+            }
+            if let Some(original) = original {
                 self.read_portrait(Some(p),move ||crate::work::image_bytes(&original),cx);
             } else {self.download_portrait(p,cx);}
         } else {
-            let has_photo=!edit.draft.photo.is_empty() || !edit.draft.photo_url.is_empty();
-            edit.pending_profile=Some(p);
-            if !has_photo {self.resolve_candidate(false,w,cx);}
+            edit.notice = None;
             cx.notify();
         }
     }
 
-    pub(super) fn resolve_candidate(&mut self,keep:bool,w:&mut Window,cx:&mut Context<Self>) {
-        let Some(edit)=self.portraits.editor.as_mut() else {return;};
-        let Some(mut p)=edit.pending_profile.take() else {return;};
+    pub(super) fn edit_selected_profile(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = self.portraits.editor.as_mut() else { return; };
+        if edit.busy { return; }
+        let Some(next) = edit.selection(cx).cloned() else { return; };
+        edit.draft = next;
+        edit.editing_result = true;
+        edit.fill(w, cx);
+        self.author_tab(Tab::Edit, w, cx);
+        let edit = self.portraits.editor.as_mut().unwrap();
+        edit.initial_focus = true;
+        edit.inputs[0].focus_handle(cx).focus(w, cx);
+    }
+
+    pub(super) fn resolve_candidate(&mut self, keep: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = self.portraits.editor.as_mut() else { return; };
+        let Some(mut p) = edit.pending_profile.take() else { return; };
         if keep {
-            p.photo.clone_from(&edit.draft.photo);
-            p.photo_url.clone_from(&edit.draft.photo_url);
-            p.image_source_url.clone_from(&edit.draft.image_source_url);
-            p.image_artist.clone_from(&edit.draft.image_artist);
-            p.image_license.clone_from(&edit.draft.image_license);
-        } else {edit.remove_photo();}
-        edit.draft=p;
-        edit.hide=false;
-        edit.restore=false;
-        edit.fill(w,cx);
-        self.author_tab(Tab::Edit,w,cx);
-    }
-
-    pub(super) fn automatic_author(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        let Some(edit)=self.portraits.editor.as_mut() else {return;};
-        let Some(report)=edit.current(cx) else {return;};
-        let works=self.lib.author_items[edit.author].iter().map(|&i|key(&self.lib.books[i].title)).collect::<HashSet<_>>();
-        let info=search::automatic(report,&edit.key,&works);
-        if info.is_none() {
-            edit.notice=Some("저자를 한 명으로 확인할 수 없습니다. 후보를 직접 선택해 주세요.".into());
-            return;
+            p.photo.clone_from(&edit.original.photo);
+            p.photo_url.clone_from(&edit.original.photo_url);
+            p.image_source_url.clone_from(&edit.original.image_source_url);
+            p.image_artist.clone_from(&edit.original.image_artist);
+            p.image_license.clone_from(&edit.original.image_license);
         }
-        let update=Update::Automatic(Automatic {info,expires:chrono::Utc::now().timestamp_millis()+7*86_400_000,failed:false});
-        self.persist_author(update,w,cx);
+        self.persist_author(Update::Manual(Some(p)), w, cx);
     }
 
-    pub(super) fn author_save(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        let Some(edit)=self.portraits.editor.as_mut() else {return;};
-        if edit.busy {return;}
-        let change=if edit.hide {Update::Manual(None)} else if edit.restore {Update::Restore} else {
-            match edit.edited(cx) {
-                Ok(profile)=>Update::Manual(Some(profile)),
-                Err(error)=>{edit.notice=Some(error.to_string());cx.notify();return;}
+    pub(super) fn author_save(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = self.portraits.editor.as_mut() else { return; };
+        if edit.busy || edit.pending_profile.is_some() || self.saving_catalog || self.lib.profiles.error { return; }
+        edit.photo_data = None;
+        let change = if edit.hide { Update::Manual(None) } else if edit.restore { Update::Restore } else {
+            let next = match edit.tab {
+                Tab::Edit => match edit.edited(cx) {
+                    Ok(profile) => profile,
+                    Err(error) => { edit.notice = Some(error.to_string()); cx.notify(); return; }
+                },
+                Tab::Find => {
+                    let Some(p) = edit.selection(cx).cloned() else { return; };
+                    p
+                }
+                Tab::Upload | Tab::Pictures => {
+                    let Some(p) = edit.profile_with_photo() else { return; };
+                    p
+                }
+            };
+            let replace = edit.tab == Tab::Find || (edit.tab == Tab::Edit && edit.editing_result);
+            if replace && (!edit.original.photo.is_empty() || !edit.original.photo_url.is_empty()) {
+                edit.pending_profile = Some(next);
+                self.focus.focus(w, cx);
+                cx.on_next_frame(w, |s, w, cx| {
+                    if matches!(s.menu, Menu::AuthorEdit(_)) { s.focus_popup_option("author-keep-photo", w, cx); }
+                });
+                cx.notify();
+                return;
             }
+            Update::Manual(Some(next))
         };
-        self.persist_author(change,w,cx);
+        self.persist_author(change, w, cx);
     }
 
     fn persist_author(&mut self,mut change:Update,w:&mut Window,cx:&mut Context<Self>) {
@@ -267,8 +318,7 @@ impl Desk {
         if self.saving_catalog || self.pending || self.lib.profiles.error || edit.busy {return;}
         let k=edit.key.clone();
         let revision=edit.revision;
-        let fetch=matches!(change,Update::Automatic(_)) || self.lib.profiles.current(&self.lib.authors[edit.author].0)
-            .is_none_or(|old|old.photo_url!=edit.draft.photo_url);
+        let fetch = matches!(&change, Update::Manual(Some(p)) if p.photo_url != edit.original.photo_url);
         let image=if matches!(change,Update::Manual(Some(_))) {edit.photo_data.clone()} else {None};
         let root=profile::root();
         self.saving_catalog=true;
@@ -282,7 +332,7 @@ impl Desk {
             let mut missing=false;
             let mut image=image;
             if fetch && let Some(record)=record && record.photo.is_empty() && !record.photo_url.is_empty() {
-                let fetched=search::photo(&record.photo_url).and_then(|data|photo::Edit::new(&data)?.crop());
+                let fetched=search::photo(&record.photo_url).and_then(|data|photo::normalized(&data));
                 if let Ok(data)=fetched {
                     record.photo=uuid::Uuid::new_v4().to_string();
                     image=Some(data);
@@ -297,14 +347,11 @@ impl Desk {
                 s.saving_catalog=false;
                 match result {
                     Ok((key,change,missing))=>{
-                        let manual_override=matches!(change,Update::Automatic(_)) && s.lib.profiles.manual.contains_key(&key);
                         s.lib.profiles.apply(key,change,revision+1);
                         s.menu=Menu::None;
                         s.portraits.editor=None;
-                        s.focus.focus(w,cx);
-                        s.message(if missing {"저자 정보는 저장했지만 사진을 가져올 수 없습니다."}
-                            else if manual_override {"자동 정보를 저장했습니다. 직접 저장한 정보가 우선 표시됩니다."}
-                            else {"저자 정보를 저장했습니다."},cx);
+                        s.restore_control(true,w,cx);
+                        if missing { s.message("저자 정보는 저장했지만 사진을 가져올 수 없습니다.", cx); }
                     }
                     Err(e)=>if let Some(edit)=s.portraits.editor.as_mut() {
                         edit.notice=Some(crate::interface::translated!("저자 정보 저장 실패 · {}", crate::interface::tr(&e.to_string())));
@@ -331,6 +378,7 @@ impl Desk {
     }
 
     pub fn author_drop(&mut self,paths:&[PathBuf],cx:&mut Context<Self>) {
+        if !self.portraits.editor.as_ref().is_some_and(Editor::accepts_drop) {return;}
         if paths.len()!=1 {
             if let Some(e)=self.portraits.editor.as_mut() {e.notice=Some("사진 파일 한 장을 선택하세요.".into());}
             cx.notify();
@@ -342,6 +390,7 @@ impl Desk {
 
     pub(super) fn receive_portrait(&mut self,input:crate::work::ImageInput,cx:&mut Context<Self>) {
         use crate::work::{self,ImageInput};
+        if !self.portraits.editor.as_ref().is_some_and(Editor::accepts_drop) {return;}
         match input {
             ImageInput::Bytes(data)=>self.read_portrait(None,move ||Ok(data),cx),
             ImageInput::Path(path)=>self.author_drop(&[path],cx),
@@ -393,32 +442,56 @@ impl Desk {
         self.read_portrait(Some(p),move ||search::photo(&url),cx);
     }
 
-    pub(super) fn edit_current_portrait(&mut self,cx:&mut Context<Self>) {
-        let Some(edit)=self.portraits.editor.as_ref() else {return;};
-        let p=edit.draft.clone();
-        if let Some(data)=edit.photo_data.clone() {self.read_portrait(Some(p),move ||Ok(data),cx);}
-        else if !p.photo.is_empty() {
-            let id=p.photo.clone();
-            self.read_portrait(Some(p),move ||store::photo(&profile::root(),&id),cx);
-        } else if !p.photo_url.is_empty() {self.download_portrait(p,cx);}
+
+    pub(super) fn edit_current_portrait(&mut self, cx: &mut Context<Self>) {
+        let Some(edit) = self.portraits.editor.as_ref() else { return; };
+        let profile = edit.original.clone();
+        if !profile.photo.is_empty() {
+            let id = profile.photo.clone();
+            self.load_portrait(Some(profile), true, move || photo::Edit::new(&store::photo(&profile::root(), &id)?), cx);
+        } else if !profile.photo_url.is_empty() && !self.automated {
+            let url = profile.photo_url.clone();
+            self.load_portrait(Some(profile), true, move || photo::Edit::new(&search::photo(&url)?), cx);
+        }
     }
 
-    fn read_portrait(&mut self,origin:Option<Profile>,load:impl FnOnce()->Result<Vec<u8>>+Send+'static,cx:&mut Context<Self>) {
-        let Some(edit)=self.portraits.editor.as_mut() else {return;};
-        let token=edit.start();
-        edit.tab=Tab::Upload;
-        let task=cx.background_spawn(async move {photo::Edit::new(&load()?)});
-        cx.spawn(async move |view,cx|{
-            let result=task.await;
-            let _=view.update(cx,|s,cx|{
-                let Some(edit)=s.portraits.editor.as_mut().filter(|edit|Arc::ptr_eq(&token,&edit.task)) else {return;};
-                edit.busy=false;
+    pub(super) fn read_portrait(&mut self, origin: Option<Profile>, load: impl FnOnce() -> Result<Vec<u8>> + Send + 'static,
+        cx: &mut Context<Self>) {
+        self.load_portrait(origin, false, move || photo::Edit::new(&load()?), cx);
+    }
+
+    pub(super) fn adjust_portrait(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = self.portraits.editor.as_mut() else { return; };
+        if edit.busy || self.saving_catalog { return; }
+        let Some(photo) = &edit.photo_edit else { return; };
+        let asset = photo.asset.clone();
+        let origin = edit.photo_source.clone();
+        self.edit_picture(asset, true, w, cx, move |s, result, _, cx| {
+            s.load_portrait(origin, false, move || photo::Edit::edited(result), cx);
+        });
+    }
+
+    fn load_portrait(&mut self, origin: Option<Profile>, open_editor: bool,
+        load: impl FnOnce() -> Result<photo::Edit> + Send + 'static, cx: &mut Context<Self>) {
+        let Some(edit) = self.portraits.editor.as_mut() else { return; };
+        if edit.busy || !matches!(edit.tab, Tab::Upload | Tab::Pictures) { return; }
+        let token = edit.start();
+        let task = cx.background_spawn(async move { load() });
+        cx.spawn(async move |view, cx| {
+            let result = task.await;
+            let _ = view.update(cx, |s, cx| {
+                let Some(edit) = s.portraits.editor.as_mut().filter(|edit| Arc::ptr_eq(&token, &edit.task)) else { return; };
+                edit.busy = false;
                 match result {
-                    Err(e)=>edit.notice=Some(crate::interface::translated!("사진을 열지 못했습니다 · {}", crate::interface::tr(&e.to_string()))),
-                    Ok(photo)=>{
-                        edit.photo_edit=Some(photo);
-                        edit.photo_source=origin;
-                        edit.notice=Some("사진을 조정하고 편집 적용을 누르세요.".into());
+                    Err(error) => edit.notice = Some(crate::interface::translated!("사진을 열지 못했습니다 · {}",
+                        crate::interface::tr(&error.to_string()))),
+                    Ok(photo) => {
+                        edit.animate_upload = edit.tab == Tab::Upload && !photo.modified && !open_editor;
+                        edit.previous_photo = edit.photo_edit.take().map(|p| p.image);
+                        edit.photo_edit = Some(photo);
+                        edit.photo_source = origin;
+                        edit.open_editor = open_editor;
+                        edit.preview_scroll = ScrollHandle::new();
                     }
                 }
                 cx.notify();
@@ -426,40 +499,5 @@ impl Desk {
         }).detach();
         cx.notify();
     }
-
-    pub(super) fn apply_portrait(&mut self,cx:&mut Context<Self>) {
-        let Some(edit)=self.portraits.editor.as_mut() else {return;};
-        let Some(photo)=edit.photo_edit.clone() else {return;};
-        let token=edit.start();
-        let task=cx.background_spawn(async move {
-            let png=photo.crop()?;
-            Ok::<_,anyhow::Error>((photo::thumbnail(&png)?,png))
-        });
-        cx.spawn(async move |view,cx|{
-            let result=task.await;
-            let _=view.update(cx,|s,cx|{
-                let Some(edit)=s.portraits.editor.as_mut().filter(|edit|Arc::ptr_eq(&token,&edit.task)) else {return;};
-                edit.busy=false;
-                match result {
-                    Err(e)=>edit.notice=Some(e.to_string()),
-                    Ok((preview,data))=>{
-                        let origin=edit.photo_source.take().unwrap_or_default();
-                        edit.remove_photo();
-                        edit.preview=Some(preview);
-                        edit.photo_data=Some(data);
-                        edit.draft.photo=uuid::Uuid::new_v4().to_string();
-                        edit.draft.image_license=origin.image_license;
-                        edit.draft.image_artist=origin.image_artist;
-                        edit.draft.image_source_url=if origin.image_source_url.is_empty() {origin.source_url}
-                            else {origin.image_source_url};
-                        edit.hide=false;
-                        edit.restore=false;
-                        edit.tab=Tab::Edit;
-                        edit.notice=Some("사진을 적용했습니다. 이 정보 사용을 누르면 저장됩니다.".into());
-                    }
-                }
-                cx.notify();
-            });
-        }).detach();
-    }
 }
+

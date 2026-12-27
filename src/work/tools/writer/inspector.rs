@@ -3,13 +3,16 @@ use crate::{art::Picture,publication::artwork::Candidate};
 use serde_json::Value;
 
 mod panel;
+mod controls;
+mod calendar;
+mod element;
 
-const META:[(&str,&str);8]=[("title","제목"),("author","저자"),("language","언어"),
-    ("publisher","출판사"),("date","발행일"),("description","책 소개"),("rights","권리"),("isbn","ISBN")];
-const COVER:[(&str,&str);3]=[("subtitle","부제"),("background","표지 배경"),("color","표지 글자")];
-const NUMBERS:[(&str,&str,f64,f64,f64);5]=[("fontSize","크기",10.,32.,1.),("lineHeight","줄 간격",1.,3.,0.05),
-    ("paragraphGap","문단 간격",0.,3.,0.1),("indent","첫 줄",0.,3.,0.1),("headingScale","제목 배율",1.,3.,0.1)];
-const COLORS:[(&str,&str);3]=[("color","글자색"),("accent","강조색"),("background","배경색")];
+const META:[(&str,&str);8]=[("title","책 제목"),("author","저자"),("language","언어"),
+    ("publisher","출판사"),("date","발행일"),("description","책 소개"),("rights","권리"),("isbn","ISBN (선택)")];
+const COVER:[(&str,&str);3]=[("subtitle","표지 부제"),("background","배경색"),("color","글자색")];
+const NUMBERS:[(&str,&str,f64,f64,f64);5]=[("fontSize","글자 크기",10.,32.,1.),("lineHeight","줄 간격",1.,3.,0.05),
+    ("paragraphGap","문단 간격",0.,3.,0.1),("indent","첫 줄 들여쓰기",0.,3.,0.1),("headingScale","제목 배율",1.,3.,0.1)];
+const COLORS:[(&str,&str);3]=[("color","글자색"),("accent","제목·강조색"),("background","배경색")];
 
 fn property(i:usize)->(&'static str,&'static str) {
     match i {
@@ -24,6 +27,10 @@ fn property(i:usize)->(&'static str,&'static str) {
 fn read(p:&Project,i:usize)->&Value {
     let key=property(i).0;
     match i {0..8|19=>&p.metadata[key],8..11=>&p.cover[key],_=>&p.style[key]}
+}
+
+fn inspector_hex(raw: &str) -> Option<String> {
+    (raw.len() == 7 && raw.starts_with('#') && raw[1..].bytes().all(|b| b.is_ascii_hexdigit())).then(|| raw.to_ascii_lowercase())
 }
 
 fn parse(i:usize,raw:&str)->Result<Value> {
@@ -46,8 +53,12 @@ fn parse(i:usize,raw:&str)->Result<Value> {
 
 pub(super) struct Inspector {
     owner:String,
-    fields:[Entity<TextInput>;20],
+    pub(super) fields:[Entity<TextInput>;20],
     invalid:[bool;20],
+    sliders: [FocusHandle; 8],
+    pub(super) details: element::Details,
+    color_focus: Option<usize>,
+    date: chrono::NaiveDate,
     error:String,
     selection:Option<(String,String)>,
     picture:Option<Picture>,
@@ -58,8 +69,8 @@ impl Inspector {
     pub fn new(cx:&mut Context<Desk>)->Self {
         let fields=std::array::from_fn(|i|{
             let f=cx.new(|cx|{
-                let mut field=TextInput::new(match i {2=>"ko",4=>"YYYY-MM-DD",9|10|16..19=>"#RRGGBB",_=>property(i).1},cx);
-                if i==5 {field.lines(5,cx);}
+                let mut field=TextInput::new(match i {4=>"연도. 월. 일.",9|10|16..19=>"#RRGGBB",_=>""},cx);
+                if i==5 {field.lines(3,cx);}
                 field
             });
             cx.observe(&f,move|d,f,cx|{
@@ -70,7 +81,8 @@ impl Inspector {
             }).detach();
             f
         });
-        Self{fields,invalid:[false;20],error:String::new(),owner:String::new(),selection:None,picture:None,loading:false}
+        let sliders = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
+        Self{fields,sliders,details:element::Details::new(cx),date:chrono::Local::now().date_naive(),color_focus:None,invalid:[false;20],error:String::new(),owner:String::new(),selection:None,picture:None,loading:false}
     }
 
     pub fn reset(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
@@ -79,6 +91,7 @@ impl Inspector {
         self.loading=false;
         self.error.clear();
         self.invalid.fill(false);
+        self.color_focus = None;
         if let Some(img)=self.picture.take() {cx.drop_image(img,Some(w));}
     }
 
@@ -102,6 +115,9 @@ impl Desk {
         let Some(s)=t.session.as_mut() else {return;};
         let f=&mut t.inspector;
         if f.owner!=s.work.id {return;}
+        // An in-progress ColorField draft must not overwrite the last complete RGB value.
+        // Imported settings and programmatic color assignments also accept short HEX.
+        if f.color_focus == Some(i) && inspector_hex(raw).is_none() { return; }
         let value=match parse(i,raw) {
             Ok(v)=>v,
             Err(e)=>{f.invalid[i]=true;f.error=e.to_string();cx.notify();return;}
@@ -121,11 +137,18 @@ impl Desk {
     pub(super) fn writer_inspect_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let t=self.studio_mut();
         let Some(s)=&t.session else {return;};
+        let active = t.mode() == header::View::Edit && t.right == Some(Panel::Properties);
+        t.inspector.details.sync(s, t.body.read(cx).range(), active, w, cx);
         let f=&mut t.inspector;
         if f.owner!=s.work.id {
             f.reset(w,cx);
             f.owner=s.work.id.clone();
             f.load(s.project(),0..20,w,cx);
+        }
+        let editing = [9, 10, 16, 17, 18].into_iter().find(|&i| f.fields[i].focus_handle(cx).is_focused(w));
+        if editing != f.color_focus {
+            if let Some(i) = f.color_focus { f.load(s.project(), i..i + 1, w, cx); }
+            f.color_focus = editing;
         }
         let cover=&s.project().cover;
         let id=cover["assetId"].as_str().unwrap_or_default();
@@ -164,9 +187,6 @@ impl Desk {
             "font"=>p.style["font"]=json!(value),
             "mode"=>{
                 p.cover["mode"]=json!(value);
-                if value=="image" && p.cover["assetId"]=="" && let Some(a)=p.assets.iter().find(|a|a.kind=="image") {
-                    p.cover["assetId"]=json!(a.id);
-                }
             }
             "image"=>p.cover["assetId"]=json!(value),
             _=>return,
@@ -187,7 +207,12 @@ impl Desk {
 
     pub(super) fn inspector_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
         let t=self.studio();
-        if self.menu!=Menu::None || !matches!(t.right,Some(Panel::Styles|Panel::Book)) {return false;}
+        if self.menu != Menu::None { return false; }
+        if t.right == Some(Panel::Properties) { return self.detail_key(event, w, cx); }
+        if !matches!(t.right, Some(Panel::Styles | Panel::Book)) { return false; }
+        if let Some(j) = t.inspector.sliders[..5].iter().position(|f| f.is_focused(w)) {
+            return self.style_slider_key(j, event, w, cx);
+        }
         let Some(i)=t.inspector.fields.iter().position(|f|f.focus_handle(cx).is_focused(w)) else {return false;};
         let key=&event.keystroke;
         let field=&t.inspector.fields[i];
@@ -253,6 +278,7 @@ impl Desk {
                 let a=self.studio().session.as_ref().unwrap().project().assets.iter().find(|a|a.kind=="font").unwrap();
                 self.set_book("font",&format!("font-{}",a.id),w,cx);
             }
+            "book-cover-import" => self.register_writer_files(vec![folder.join("sample.png")], None, assets::AssetUse::Cover, w, cx),
             "book-image"|"book-none"|"book-design"=>{
                 self.studio_mut().right=Some(Panel::Book);
                 self.set_book("mode",&cmd[5..],w,cx);

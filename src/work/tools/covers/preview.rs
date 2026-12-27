@@ -2,32 +2,42 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Preview {
-    pub content:Option<(Candidate,Picture)>,
+    pub content:Option<(Candidate,Artwork)>,
     pub busy:bool,
     pub notice:String,
-    pub arrived:Option<Instant>,
+    pub arrival: arrival::Arrival,
     signal:Progress,
 }
 
 impl Preview {
     pub fn clear(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
         self.signal.cancel();
-        if let Some((_,picture))=self.content.take() {cx.drop_image(picture,Some(w));}
+        self.arrival.clear(w, cx);
+        if let Some((_,picture))=self.content.take() {picture.release(w, cx);}
         *self=Self::default();
     }
 
-    pub fn fade(&self)->f32 {
-        self.arrived.map_or(1.,|instant|(instant.elapsed().as_secs_f32()/0.2).clamp(0.,1.))
-    }
+}
+
+pub(super) fn normalized_image(asset: Candidate) -> Result<Candidate> {
+    let (w, h) = asset.dimensions();
+    ensure!(asset.size() <= 16 << 20 && u64::from(w) * u64::from(h) <= 64_000_000,
+        "16 MiB와 6,400만 픽셀 이하인 이미지를 선택하세요.");
+    if matches!(asset.format(), image::ImageFormat::Jpeg | image::ImageFormat::Png) { return Ok(asset); }
+    let data = asset.render(image::ImageFormat::Png)?;
+    ensure!(data.len() <= 16 << 20, "16 MiB와 6,400만 픽셀 이하인 이미지를 선택하세요.");
+    Candidate::new(&data)
 }
 
 pub(super) fn existing(book:&Book,cover:Option<&Path>)->Result<Option<Candidate>> {
     book.check()?;
-    if let Some(path)=cover.filter(|p|p.is_absolute()) && let Ok(external)=Candidate::local(path) {
+    let media = Media::of(&book.path);
+    if matches!(media, Media::Pdf | Media::Text | Media::Audio)
+        && let Some(path) = cover.filter(|p| p.is_absolute()) && let Ok(external) = Candidate::local(path) {
         return Ok(Some(external));
     }
     let pic=book.embedded()?;
-    if pic.is_some() || !matches!(Media::of(&book.path),Media::Book|Media::Pdf) {return Ok(pic);}
+    if pic.is_some() || media != Media::Pdf { return Ok(pic); }
     let Some(rendered)=art::full_cover(&book.path) else {return Ok(None);};
     let size=rendered.size(0);
     let (x,y):(u32,u32)=(size.width.into(),size.height.into());
@@ -44,12 +54,21 @@ impl Editor {
 }
 
 impl Desk {
-    pub(super) fn load_tool_image(&mut self,new:bool,chosen:bool,
+    pub(super) fn load_tool_image(&mut self,new:bool,origin:Option<Origin>,
         operation:impl FnOnce(&AtomicBool)->Result<Option<Candidate>>+Send+'static,w:&mut Window,cx:&mut Context<Self>) {
+        let animate = matches!(origin, Some(Origin::Local | Origin::Web(_)));
+        self.preview_operation(new, origin, animate, operation, w, cx);
+    }
+
+    fn preview_operation(&mut self, new: bool, origin: Option<Origin>, animate: bool,
+        operation: impl FnOnce(&AtomicBool) -> Result<Option<Candidate>> + Send + 'static, w: &mut Window, cx: &mut Context<Self>) {
         let editor=&mut self.work.tools.covers;
+        let chosen = origin.is_some();
+        if chosen && editor.report.is_some() { return; }
         let Some(scope)=editor.scope.clone() else {return;};
         let Some(book)=editor.current.clone() else {return;};
         let preview=editor.preview_mut(new);
+        preview.arrival.clear(w, cx);
         preview.signal.cancel();
         preview.signal=Progress::default();
         preview.busy=true;
@@ -59,12 +78,13 @@ impl Desk {
         let executor=cx.background_executor().clone();
         let worker=cx.background_spawn(async move {
             if !chosen {executor.timer(Duration::from_millis(80)).await;}
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<Option<(Candidate,Picture)>>{
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<Option<(Candidate,Artwork)>>{
                 if progress.stopped() {return Ok(None);}
                 if !new {book.check()?;}
                 let Some(asset)=operation(progress.flag())? else {return Ok(None);};
                 if progress.stopped() {return Ok(None);}
-                let image=asset.preview()?;
+                let asset = if chosen { normalized_image(asset)? } else { asset };
+                let image = Artwork::new(asset.preview()?);
                 if !new {book.check()?;}
                 Ok(Some((asset,image)))
             })).unwrap_or_else(|_|Err(anyhow::anyhow!("표지를 읽지 못했습니다.")))
@@ -77,16 +97,22 @@ impl Desk {
                 editor.preview_mut(new).busy=false;
                 match result {
                     Ok(Some(pair))=>{
-                        if chosen {
+                        if let Some(origin) = origin {
                             if editor.scope.as_ref()!=Some(&scope) {return;}
+                            editor.origins.insert(scope.clone(), origin);
                             editor.candidates.insert(scope,pair.0.clone());
                             editor.recount(&s.work.queues[SLOT]);
                         }
-                        let preview=editor.preview_mut(new);
-                        if let Some((_,old))=preview.content.replace(pair) {cx.drop_image(old,Some(w));}
-                        if chosen && !cx.global::<settings::Motion>().reduced(cx) {preview.arrived=Some(Instant::now());}
+                        let previous = editor.preview_mut(new).content.replace(pair);
+                        if new && animate && !cx.global::<settings::Motion>().reduced(cx) {
+                            editor.new.arrival.start(&editor.anchors, previous, w);
+                        } else if let Some((_, old)) = previous { old.release(w, cx); }
                     }
                     Ok(None)=>{}
+                    Err(error) if chosen => {
+                        let text = error.to_string();
+                        s.message(interface::tr(&text).to_owned(), cx);
+                    }
                     Err(error)=>editor.preview_mut(new).notice=error.to_string(),
                 }
                 cx.notify();
@@ -102,8 +128,9 @@ impl Desk {
             self.offer_remote_cover(&url,w,cx);
             return;
         }
+        self.art_tab(0, w, cx);
         self.focus.focus(w,cx);
-        self.load_tool_image(true,true,move |_|input.load().map(Some),w,cx);
+        self.load_tool_image(true,Some(Origin::Local),move |_|input.load().map(Some),w,cx);
     }
 
     pub(super) fn choose_tool_image(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -135,7 +162,7 @@ impl Desk {
 
     pub(super) fn clear_tool_image(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let editor=&mut self.work.tools.covers;
-        if let Some(scope)=editor.scope.as_ref() {editor.candidates.remove(scope);}
+        if let Some(scope)=editor.scope.as_ref() {editor.candidates.remove(scope);editor.origins.remove(scope);}
         editor.new.clear(w,cx);
         editor.recount(&self.work.queues[SLOT]);
         self.focus.focus(w,cx);
@@ -150,7 +177,8 @@ impl Desk {
         self.edit_picture(image.clone(),false,w,cx,move |s,asset,w,cx|{
             let editor=&s.work.tools.covers;
             if editor.current!=book || editor.scope!=target {s.message("편집 중 대상이 바뀌었습니다.",cx);return;}
-            s.load_tool_image(true,true,move |_|Ok(Some(asset)),w,cx);
+            let origin = target.as_ref().and_then(|v| editor.origins.get(v)).cloned().unwrap_or_default();
+            s.preview_operation(true, Some(origin), false, move |_| Ok(Some(asset)), w, cx);
         });
     }
 
@@ -160,39 +188,55 @@ impl Desk {
         }
     }
 
-    pub(super) fn tool_gallery(&mut self,page:usize,w:&mut Window,cx:&mut Context<Self>) {
-        let editor=&mut self.work.tools.covers;
-        let Some(book)=editor.current.clone() else {return;};
-        if !matches!(Media::of(&book.path),Media::Comic|Media::Book) {return;}
-        editor.gallery.release(w,cx);
+    pub(super) fn art_tab(&mut self, tab: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let t = &mut self.work.tools.covers;
+        if t.report.is_some() { return; }
+        t.archive = tab == 2;
+        t.sources.set_offset(Point::default());
+        if t.archive {
+            t.transfer.zone = None;
+            self.tool_gallery(0, w, cx);
+        } else { t.switch_search(tab == 1, w, cx); }
+        cx.notify();
+    }
+
+    pub(super) fn tool_gallery(&mut self, page: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let editor = &mut self.work.tools.covers;
+        let Some(book) = editor.current.clone() else { return; };
+        editor.archive = true;
+        editor.gallery.release(w, cx);
         editor.gallery_job.cancel();
-        editor.gallery_job=Progress::default();
-        editor.fetching=true;
-        editor.cursor=0;
-        let job=editor.gallery_job.clone();
-        self.pop(Menu::ArtGallery,w,cx);
-        let worker=cx.background_spawn(async move {let data=book.slice(page,&job);(data,job)});
-        cx.spawn(async move |view,cx|{
-            let (result,guard)=worker.await;
-            let _=view.update(cx,|s,cx|{
-                if guard.stopped() || s.menu!=Menu::ArtGallery {return;}
-                let editor=&mut s.work.tools.covers;
-                editor.fetching=false;
+        editor.gallery_error.clear();
+        editor.gallery_scroll.set_offset(Point::default());
+        editor.fetching = false;
+        if !matches!(Media::of(&book.path), Media::Comic | Media::Book) { return; }
+        editor.gallery_job = Progress::default();
+        editor.fetching = true;
+        let job = editor.gallery_job.clone();
+        let signal = job.clone();
+        let worker = cx.background_spawn(async move { book.slice(page, &job) });
+        cx.spawn(async move |view, cx| {
+            let result = worker.await;
+            let _ = view.update(cx, |s, cx| {
+                let t = &mut s.work.tools.covers;
+                if signal.stopped() || !t.archive { return; }
+                t.fetching = false;
                 match result {
-                    Ok(gallery)=>editor.gallery=gallery,
-                    Err(e)=>{s.menu=Menu::None;s.message(e.to_string(),cx);}
+                    Ok(gallery) => t.gallery = gallery,
+                    Err(e) => t.gallery_error = e.to_string(),
                 }
                 cx.notify();
             });
         }).detach();
     }
 
-    pub(super) fn gallery_choice(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
-        let editor=&self.work.tools.covers;
-        let Some(book)=editor.current.clone() else {return;};
-        let Some(item)=editor.gallery.items.get(i).filter(|v|v.preview.is_some()) else {return;};
-        let (index,name)=(item.index,item.name.clone());
-        self.dismiss_tool_menu(w,cx);
-        self.load_tool_image(true,true,move |_|book.image(index,&name).map(Some),w,cx);
+    pub(super) fn gallery_choice(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let t = &self.work.tools.covers;
+        if !t.archive || t.report.is_some() { return; }
+        let Some(book) = t.current.clone() else { return; };
+        let Some(item) = t.gallery.items.get(i) else { return; };
+        let (index, name) = (item.index, item.name.clone());
+        let origin = Origin::Archive(book.path.clone(), name.clone());
+        self.load_tool_image(true, Some(origin), move |_| book.image(index, &name).map(Some), w, cx);
     }
 }

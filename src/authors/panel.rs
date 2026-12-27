@@ -1,216 +1,189 @@
 use super::*;
-use crate::style::outline;
+use crate::interface;
+use navigation::TABS;
 
-fn hint(text:impl Into<String>,c:Colors)->Div {
-    div().w_full().min_w_0().text_size(px(12.)).line_height(px(18.)).text_color(rgb(c.muted)).child(text.into())
+mod results;
+mod fields;
+mod pictures;
+
+fn control(c: Colors, id: &'static str, title: &'static str, glyph: &'static str, enabled: bool,
+    cx: &Context<Desk>, run: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) -> Div {
+    let primary = id == "author-use";
+    let search = matches!(id, "author-search" | "author-web");
+    let color = if primary { c.button } else { c.ink };
+    let height = (if search { 26. } else { 20. }) + interface::size(17.);
+    let node = center().flex_none().h(px(height)).px(px(13.)).gap(px(7.)).rounded(px(7.))
+        .border_1().border_color(rgb(if primary { c.accent } else { c.line }))
+        .bg(rgb(if primary { c.accent } else { c.card }))
+        .when(!glyph.is_empty(), |n| n.child(icon(glyph, 14., color)))
+        .child(label(title, 12., 400., color));
+    if !enabled {
+        let dim = mix(c.panel, c.accent, 0.55);
+        return if primary { node.bg(rgb(dim)).border_color(rgb(dim)) } else { node.opacity(0.55) };
+    }
+    let hover = if primary { mix(c.accent, 0, 0.15) } else { mix(c.card, c.accent, 0.09) };
+    div().flex_none().child(click(node, id, cx, run).hover(move |n| n.bg(rgb(hover)).border_color(rgb(c.accent))))
 }
 
-fn input(field:&Entity<TextInput>,c:Colors)->Div {
-    row().min_w_0().flex_1().p(px(9.)).bg(rgb(c.soft)).border_1().border_color(rgb(c.line)).rounded(px(7.)).child(field.clone())
+fn empty(c: Colors, glyph: &'static str, title: &'static str) -> Div {
+    center().flex_col().flex_1().w_full().min_h(px(100.)).gap(px(10.)).px(px(16.)).py(px(28.))
+        .when(!glyph.is_empty(), |n| n.child(icon(glyph, 32., c.muted)))
+        .child(label(title, 13., 400., c.muted).whitespace_normal().text_center()
+            .max_w(px(interface::size(232.))).line_height(px(interface::size(22.1))))
+}
+
+fn link(c: Colors, id: &'static str, title: &'static str, url: String, cx: &Context<Desk>) -> Stateful<Div> {
+    click(row().gap(px(5.)).child(label(title, 12., 400., c.accent))
+        .child(icon("ToolArrowUpRightFromSquare", 11., c.accent)), id, cx, move |_, _, cx| cx.open_url(&url))
+        .hover(|n| n.underline())
+}
+
+impl Editor {
+    fn hint(&self) -> &'static str {
+        match self.tab {
+            Tab::Edit => "이름, 출생·사망 정보, 대표작과 소개를 수정하세요.",
+            Tab::Find if self.source == "google" => "구글 검색 결과의 제목·요약을 확인하고 사용할 프로필을 선택하세요.",
+            Tab::Find => "이름과 대표작을 확인한 뒤 사용할 프로필을 선택하세요.",
+            Tab::Pictures if self.google() => "사진을 왼쪽으로 끌어 놓거나 우클릭해 ‘프로필 사진으로 선택’을 누르세요.",
+            Tab::Pictures if self.source == "all" => "Google 이미지는 검색 소스에서 Google을 선택해 따로 검색하세요.",
+            Tab::Pictures => "검색 결과에서 사진을 선택하면 왼쪽에서 확인하고 편집할 수 있습니다.",
+            Tab::Upload => "편집을 적용한 뒤 이 사진 사용을 눌러 저장하세요.",
+        }
+    }
+
+    fn can_save(&self, cx: &App) -> bool {
+        !self.busy && match self.tab {
+            Tab::Edit => !self.inputs[0].read(cx).content.trim().is_empty(),
+            Tab::Find => self.selection(cx).is_some(),
+            Tab::Upload | Tab::Pictures => self.photo_edit.is_some(),
+        }
+    }
+
+    fn tabs(&self, pad: f32, c: Colors, cx: &Context<Desk>) -> Div {
+        let mut tabs = row().h_full().gap(px(6.)).px(px(pad)).py(px(4.));
+        for (i, (tab, title, key)) in TABS.into_iter().enumerate() {
+            let active = self.tab == tab;
+            let color = if active { c.accent } else { c.muted };
+            let cell = center().h_full().flex_none().gap(px(7.)).px(px(if pad < 20. { 10. } else { 16. }))
+                .border_b_2().border_color(if active { rgb(c.accent) } else { rgba(0) })
+                .child(icon(key, 14., color))
+                .child(label(title, 12., if active { 600. } else { 400. }, color));
+            if self.busy {
+                tabs = tabs.child(cell.opacity(0.55));
+                continue;
+            }
+            let cell = if active {
+                click(cell, "author-tab", cx, move |s, w, cx| s.author_tab(tab, w, cx))
+            } else {
+                cell.id(("author-tab-other", i)).cursor_pointer().on_click(cx.listener(move |s, _, w, cx| {
+                    cx.stop_propagation();
+                    s.author_tab(tab, w, cx);
+                }))
+            };
+            tabs = tabs.child(cell.hover(move |n| n.bg(rgb(mix(c.card, c.accent, 0.09))).border_color(rgb(c.accent))));
+        }
+        div().flex_none().w_full().h(px(29. + interface::size(17.))).border_b_1().border_color(rgb(c.line))
+            .child(tabs.h(px(36. + interface::size(17.))).mt(px(-4.)).flex_none().id("author-tabs")
+                .overflow_x_scroll().track_scroll(&self.tab_scroll))
+    }
 }
 
 impl Desk {
-    pub fn author_dialog(&self,id:usize,cx:&Context<Self>)->Div {
-        let Some(edit)=self.portraits.editor.as_ref() else {return div();};
-        let c=self.c;
-        let mut tabs=row().w_full().gap(px(6.));
-        for (i,(tab,title,key)) in [(Tab::Edit,"프로필 편집","Pencil"),(Tab::Find,"프로필 찾기","Search"),
-            (Tab::Pictures,"사진 찾기","User"),(Tab::Upload,"사진 업로드","FolderOpen")].into_iter().enumerate() {
-            let active=edit.tab==tab;
-            let ink=if active {c.accent} else {c.muted};
-            tabs=tabs.child(button(center().gap(px(6.)).flex_1().h(px(34.)).rounded(px(7.))
-                .when(active,|n|n.bg(rgb(c.tint))).child(icon(key,14.,ink)).child(label(title,13.,620.,ink)),
-                ("author-tab",i),c,cx,move |s,w,cx|s.author_tab(tab,w,cx)));
-        }
-        let content=match edit.tab {
-            Tab::Edit=>self.author_form(id,edit,cx),
-            Tab::Find|Tab::Pictures=>self.author_results(edit,cx),
-            Tab::Upload=>self.author_upload(edit,cx),
+    fn author_footer(&self, edit: &Editor, pad: f32, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let photo = matches!(edit.tab, Tab::Upload | Tab::Pictures);
+        let current = !edit.original.photo.is_empty() || !edit.original.photo_url.is_empty();
+        let enabled = edit.can_save(cx) && !self.lib.profiles.error && !self.saving_catalog;
+        let caption = match edit.tab {
+            Tab::Edit => "변경사항 저장",
+            Tab::Find => "이 프로필 선택",
+            _ => "이 사진 사용",
         };
-        let mut body=col().w_full().gap(px(13.)).p(px(11.)).flex_none().child(tabs)
-            .when(edit.busy,|n|n.child(row().w_full().child(label("처리 중…",13.,580.,c.accent)).child(grow())
-                .child(button(chip("X","중단",c),"author-stop",c,cx,|s,_,_|{
-                    if let Some(edit)=s.portraits.editor.as_mut() {edit.stop();edit.notice=Some("작업을 중단했습니다.".into());}
-                }))))
-            .when_some(edit.notice.clone(),|n,text|n.child(row().p(px(8.)).rounded(px(6.)).bg(rgb(c.soft)).child(hint(text,c))))
-            .child(content);
-        let mut bottom=row().w_full().gap(px(8.)).child(grow())
-            .child(button(outline(c).child(label("취소",13.,570.,c.muted)),"cancel-author",c,cx,|s,w,cx|{
-                s.menu=Menu::None;
-                s.portraits.editor=None;
-                s.focus.focus(w,cx);
-            }));
-        if edit.tab==Tab::Edit {
-            let action=if edit.hide {"현재 정보 해제"} else if edit.restore {"자동 정보로 복원"} else {"이 정보 사용"};
-            let enabled=!edit.busy && !self.lib.profiles.error;
-            bottom=bottom.child(center().rounded(px(6.)).px(px(15.)).h(px(33.)).gap(px(6.))
-                .bg(rgb(c.accent)).child(icon("Check",14.,c.button)).child(label(action,13.,640.,c.button))
-                .id("author-use").when(!enabled,|n|n.opacity(0.42)).when(enabled,|n|n.cursor_pointer()
-                    .on_click(cx.listener(|s,_,w,cx|{cx.stop_propagation();s.author_save(w,cx);}))));
-        }
-        body=body.child(hairline(c.line)).child(bottom);
-        body
+        row().w_full().flex_none().px(px(pad)).py(px(if pad < 20. { 12. } else { 16. }))
+            .border_t_1().border_color(rgb(c.line)).gap(px(8.))
+            .when(photo && current, |n| n.child(control(c, "author-current", "현재 사진 편집", "ToolPen", !edit.busy,
+                cx, |s, _, cx| s.edit_current_portrait(cx))))
+            .child(grow())
+            .child(control(c, "cancel-author", "닫기", "", !self.saving_catalog, cx, Self::close_author))
+            .when(edit.tab == Tab::Find, |n| n.child(control(c, "author-edit-result", "이 프로필 편집", "ToolPen",
+                enabled, cx, Self::edit_selected_profile)))
+            .child(control(c, "author-use", if self.saving_catalog { "저장 중…" } else { caption }, "ToolCheck",
+                enabled, cx, Self::author_save))
     }
 
-    fn author_form(&self,id:usize,edit:&Editor,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let mut avatar=center().size(px(92.)).rounded_full().bg(rgb(c.soft)).overflow_hidden();
-        avatar=if let Some(image)=edit.preview.as_ref().or_else(||self.portraits.cache.get(&edit.draft.photo)?.as_ref()) {
-            avatar.child(img(image.clone()).size_full().rounded_full().object_fit(ObjectFit::Cover))
-        } else {avatar.child(icon("User",38.,c.muted))};
-        let mut details=col().gap(px(6.)).flex_1().min_w_0()
-            .child(line(self.lib.authors[id].0.clone(),19.,730.,c.ink))
-            .child(line(crate::interface::translated!("소장 {}권 · {}",self.lib.authors[id].1,search::label(&edit.draft.provider)),12.,520.,c.muted));
-        let mut actions=row().flex_wrap().w_full().gap(px(6.)).child(button(chip("FolderOpen","사진 선택",c),"select-author-image",c,cx,
-            |s,w,cx|s.author_tab(Tab::Upload,w,cx)));
-        if !edit.draft.photo.is_empty() || !edit.draft.photo_url.is_empty() {
-            actions=actions.child(button(chip("Pencil","사진 편집",c),"crop-current",c,cx,|s,_,cx|s.edit_current_portrait(cx)))
-                .child(button(outline(c).child(label("사진 제거",12.,550.,c.muted)),"remove-photo",c,cx,
-                    |s,_,_|if let Some(e)=s.portraits.editor.as_mut(){e.remove_photo();}));
+    fn author_editor_card(&self, edit: &Editor, name: &str, w: &Window, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let small = self.width <= 720.;
+        let pad = if small { 16. } else { 24. };
+        let inset = if small { 20. } else { 48. };
+        let width = (self.width - inset).min(1100.);
+        let height = (self.height - inset).min(760.);
+        let header = row().w_full().flex_none().gap(px(12.)).px(px(pad)).pt(px(if small { 16. } else { 20. }))
+            .pb(px(if small { 16. } else { 18. })).child(label("프로필 수정", 18., 650., c.ink))
+            .child(line(name.to_owned(), 13., 400., c.muted).flex_1().pt(px(4.)))
+            .child(click(center().size(px(32.)).rounded(px(7.)).border_1().border_color(rgba(0))
+                .child(icon("ToolXmark", 14., c.ink)), "close", cx, Self::close_author)
+                .hover(move |n| n.bg(rgb(mix(c.card, c.accent, 0.09))).border_color(rgb(c.accent))));
+        let mut card = col().relative().w(px(width)).h(px(height)).rounded(px(14.)).border_1().border_color(rgb(c.line))
+            .bg(rgb(c.panel)).text_color(rgb(c.ink)).shadow(shadow(0x00000066, 24., 80.)).overflow_hidden()
+            .child(arrival::measure(&edit.anchors.panel))
+            .child(header).child(edit.tabs(pad, c, cx));
+        if matches!(edit.tab, Tab::Find | Tab::Pictures) {
+            card = card.child(self.author_search_bar(edit, pad, w, cx));
         }
-        for (name,link) in [("정보 출처",&edit.draft.source_url),("사진 출처",&edit.draft.image_source_url)] {
-            if !(search::reference(link) || name=="사진 출처" && crate::work::image_origin(link).is_some()
-                || name=="정보 출처" && search::profile_reference(&edit.draft)) {continue;}
-            let link=link.clone();
-            actions=actions.child(button(outline(c).child(label(name,12.,580.,c.accent)),name,c,cx,
-                move |_,_,cx|cx.open_url(&link)));
+        card = card.child(div().w_full().flex_none().px(px(pad)).pt(px(if small { 10. } else { 11. }))
+            .pb(px(if small { 10. } else { 15. })).child(label(edit.hint(), 12., 400., c.muted)
+                .whitespace_normal().line_height(px(interface::size(18.)))));
+        if let Some(notice) = &edit.notice {
+            card = card.child(div().mx(px(pad)).mb(px(12.)).px(px(12.)).py(px(10.)).rounded(px(7.))
+                .bg(rgb(mix(c.card, c.accent, 0.08))).child(label(interface::tr(notice).to_owned(), 12., 400., c.ink)
+                    .whitespace_normal().line_height(px(interface::size(18.)))));
         }
-        details=details.child(actions);
-        let mut body=col().gap(px(9.)).w_full().child(row().w_full().gap(px(16.))
-            .child(click(center().child(avatar),"editor-photo",cx,|s,w,cx|s.author_tab(Tab::Pictures,w,cx))).child(details));
-        if !edit.draft.image_artist.is_empty() || !edit.draft.image_license.is_empty() {
-            body=body.child(hint(crate::interface::translated!("사진  {}  {}",edit.draft.image_artist,edit.draft.image_license),c));
+        let body = match edit.tab {
+            Tab::Edit => self.author_form(edit, pad, w, cx),
+            Tab::Find => self.author_results(edit, width - 2., cx),
+            Tab::Pictures | Tab::Upload => self.author_pictures(edit, width - 2., cx),
+        };
+        card = card.child(body.flex_1().w_full().min_h_0().border_t_1().border_color(rgb(c.line)))
+            .child(self.author_footer(edit, pad, cx));
+        if let Some(photo) = &edit.photo_edit {
+            card = card.children(edit.arrival.flying_picture(&photo.image, photo.asset.dimensions()));
         }
-        for (i,field) in edit.inputs.iter().enumerate() {
-            body=body.child(row().w_full().gap(px(8.))
-                .child(label(editor::INPUTS[i],12.5,620.,c.muted).w(px(80.)).flex_none()).child(input(field,c)));
-        }
-        let mut toggles=row().w_full().gap(px(8.)).child(button(
-            chip(if edit.hide {"Check"} else {"X"},"현재 정보 해제",c),"author-hide",c,cx,|s,_,_|{
-                if let Some(e)=s.portraits.editor.as_mut(){e.hide = !e.hide;e.restore=false;}
-            }));
-        if self.lib.profiles.manual.contains_key(&edit.key) {
-            toggles=toggles.child(button(chip(if edit.restore {"Check"} else {"RotateCcw"},"자동 정보로 복원",c),
-                "author-restore",c,cx,|s,_,_|if let Some(e)=s.portraits.editor.as_mut(){e.restore = !e.restore;e.hide=false;}));
-        }
-        let hint_text=if edit.hide {"저장하면 선택한 저자의 프로필을 숨깁니다. 도서의 저자명은 유지됩니다."}
-            else if edit.restore {"저장하면 직접 입력한 정보가 해제됩니다. 자동 정보가 없으면 빈 프로필이 표시됩니다."}
-            else {"다른 이름은 쉼표, 작품은 | 기호로 구분합니다. 저자 정보는 Rust 프로필에 보관합니다."};
-        body.child(toggles).child(hint(hint_text,c))
+        if let Some(slot) = edit.source_picker { card = card.child(self.author_sources(edit, slot, pad, height, cx)); }
+        card
     }
 
-    fn author_results(&self,edit:&Editor,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let photos=edit.tab==Tab::Pictures;
-        let mut providers=row().flex_wrap().gap(px(5.)).w_full();
-        for (i,&(source,name)) in search::SOURCES.iter().enumerate() {
-            if source=="naver" && !photos {continue;}
-            let selected=source==edit.source;
-            providers=providers.child(button(center().h(px(28.)).px(px(9.)).rounded(px(6.))
-                .bg(rgb(if selected {c.tint} else {c.soft})).child(label(name,12.,580.,if selected {c.accent} else {c.muted})),
-                ("profile-provider",i),c,cx,move |s,_,_|if let Some(e)=s.portraits.editor.as_mut() {
-                    e.stop();e.source=source;e.report=None;e.notice=None;
-                }));
+    pub(crate) fn author_dialog(&self, id: usize, w: &Window, cx: &Context<Self>) -> Div {
+        let Some(edit) = &self.portraits.editor else { return div(); };
+        let Some((name, _)) = self.lib.authors.get(id) else { return div(); };
+        let active = matches!(self.menu, Menu::AuthorEdit(_)) && edit.pending_profile.is_none();
+        let surface = || self.author_editor_card(edit, name, w, cx);
+        let card = if active { self.keys.wrap_dialog(surface()) } else { crate::keyboard::passive(surface) };
+        let mut layer = center().absolute().left_0().top_0().size_full()
+            .child(div().absolute().inset_0().occlude().bg(rgba(0x00000099))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {
+                    if active { s.close_author(w, cx); }
+                    cx.stop_propagation();
+                }))).child(card.occlude());
+        if let Some(next) = &edit.pending_profile {
+            let c = self.c;
+            let message = if next.photo_url.is_empty() && next.photo.is_empty() {
+                "선택한 프로필에는 사진이 없습니다. 기존 사진을 지우고 이니셜로 표시할까요?\n\n예: 사진 없이 새 프로필을 저장합니다.\n아니오: 기존 사진을 유지하고 프로필 정보만 변경합니다."
+            } else {
+                "프로필 정보와 함께 사진도 변경할까요?\n\n예: 선택한 프로필의 사진으로 변경합니다.\n아니오: 기존 사진을 유지하고 프로필 정보만 변경합니다."
+            };
+            let ask = col().gap(px(20.)).w(px(430.)).p(px(24.)).rounded(px(16.)).bg(rgb(c.card))
+                .border_1().border_color(rgb(c.line)).shadow(c.floating_shadow())
+                .child(label("프로필 사진 변경", 16., 650., c.ink))
+                .child(label(message, 13., 450., c.ink).whitespace_normal())
+                .child(row().w_full().gap(px(8.)).child(grow())
+                    .child(control(c, "author-choice-cancel", "취소", "", true, cx, Self::cancel_author_choice))
+                    .child(control(c, "author-keep-photo", "아니오", "", true, cx, |s, w, cx| s.resolve_candidate(true, w, cx)))
+                    .child(control(c, "author-new-photo", "예", "", true, cx, |s, w, cx| s.resolve_candidate(false, w, cx))));
+            layer = layer.child(center().absolute().inset_0().occlude().bg(rgba(0x00000055))
+                .child(self.keys.wrap_dialog(ask)));
         }
-        if let Some(p)=&edit.pending_profile {
-            let empty=p.photo_url.is_empty() && p.photo.is_empty();
-            return col().w_full().gap(px(12.)).p(px(10.))
-                .child(line(p.name.clone(),16.,680.,c.ink))
-                .child(label(if empty {"선택한 프로필에 사진이 없습니다. 현재 사진을 유지할까요?"}
-                    else {"프로필 정보와 함께 사진도 변경할까요?"},14.,620.,c.ink).whitespace_normal())
-                .child(row().gap(px(7.)).flex_wrap()
-                    .child(button(outline(c).child(label("취소",13.,550.,c.muted)),"author-revise",c,cx,|s,_,_|{
-                        if let Some(e)=s.portraits.editor.as_mut() {e.pending_profile=None;}
-                    }))
-                    .child(button(outline(c).child(label(if empty {"사진 제거"} else {"후보 사진으로 교체"},13.,620.,c.ink)),
-                        "author-new-photo",c,cx,|s,w,cx|s.resolve_candidate(false,w,cx)))
-                    .child(button(chip("Check","현재 사진 유지",c),"author-keep-photo",c,cx,|s,w,cx|s.resolve_candidate(true,w,cx))));
-        }
-        let web=search::web(edit.source,"test",photos).is_some();
-        let mut body=col().gap(px(10.)).w_full().child(providers)
-            .child(row().w_full().gap(px(9.)).child(input(&edit.query,c))
-                .child(button(chip("Search","검색",c),"author-search",c,cx,|s,_,cx|s.author_search(cx)))
-                .when(web,|n|n.child(button(outline(c).child(label("브라우저에서 검색",12.,580.,c.muted)),
-                    "author-web",c,cx,|s,_,cx|s.lookup_author(None,true,cx)))))
-            .child(hint(crate::interface::tr(if web {"결과가 제한되면 브라우저에서 검색하세요. 사진은 업로드 탭에 끌어 놓을 수 있습니다."}
-                else if photos && edit.source=="all" {"‘전체’에서는 등록한 네이버 키로 사진도 찾습니다. Google 이미지는 따로 검색하세요."}
-                else {"검색하면 선택한 서비스에 검색어를 보냅니다. 일치하는 저자를 선택하세요."}),c));
-        let Some(report)=edit.current(cx) else {return body;};
-        if !photos && report.items.iter().any(|p|matches!(p.provider.as_str(),"openlibrary"|"wikidata"|"wikipedia")) {
-            body=body.child(row().w_full().gap(px(8.)).child(button(chip("Check","일치하는 자동 정보 저장",c),
-                "author-current-auto",c,cx,|s,w,cx|s.automatic_author(w,cx))).child(line("직접 저장한 내용이 우선합니다.",12.,520.,c.muted)));
-        }
-        for (i,p) in report.items.iter().take(edit.shown).enumerate() {
-            let provider=search::label(&p.provider);
-            let mut info=col().min_w_0().flex_1().gap(px(4.))
-                .child(row().gap(px(7.)).child(line(p.name.clone(),14.,680.,c.ink))
-                    .child(label(provider,11.,600.,c.accent).px(px(5.)).bg(rgb(c.tint)).rounded(px(4.))));
-            let summary=[p.birth_date.as_str(),p.top_work.as_str(),p.description.as_str()].into_iter()
-                .filter(|s|!s.is_empty()).collect::<Vec<_>>().join("  ·  ");
-            if !summary.is_empty() {
-                info=if !photos && p.provider=="google" {
-                    info.child(label(summary.chars().take(200).collect::<String>(),12.,520.,c.muted).whitespace_normal())
-                } else {info.child(line(summary,12.,520.,c.muted))};
-            }
-            let source=p.source_url.clone();
-            let preview=if photos {
-                let frame=center().size(px(64.)).flex_none().rounded(px(8.)).overflow_hidden().bg(rgb(c.soft));
-                match self.portraits.thumbnails.get(&p.photo_url) {
-                    Some(Some(image))=>frame.child(img(image.clone()).size_full().object_fit(ObjectFit::Cover)),
-                    Some(None)=>frame.child(label("미리보기 실패",10.,520.,c.muted)),
-                    None=>frame.child(label("…",16.,540.,c.muted)),
-                }
-            } else {center().child(icon("BookOpen",24.,c.muted))};
-            body=body.child(row().w_full().gap(px(6.)).p(px(10.)).border_1().border_color(rgb(c.line)).rounded(px(9.))
-                .child(preview).child(info)
-                .child(button(outline(c).child(label("출처",12.,560.,c.muted)),("profile-link",i),c,cx,
-                    move |_,_,cx|cx.open_url(&source)))
-                .child(button(chip(if photos {"Pencil"} else {"Check"},if photos {"사진 열기"} else {"선택"},c),
-                    ("profile-choose",i),c,cx,move |s,w,cx|s.use_candidate(i,w,cx))));
-        }
-        if !edit.busy && (report.items.len()>edit.shown || report.next.is_some()) {
-            body=body.child(button(chip("ChevronDown","더 보기",c),"profile-more",c,cx,|s,_,cx|s.more_authors(cx)));
-        }
-        body
-    }
-
-    fn author_upload(&self,edit:&Editor,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let mut body=col().items_center().gap(px(12.)).w_full().child(center().gap(px(10.))
-            .child(button(chip("FolderOpen","사진 파일 선택",c),"author-pick",c,cx,|s,w,cx|s.author_choose_photo(w,cx)))
-            .child(button(chip("Copy","클립보드에서 붙여넣기",c),"author-paste",c,cx,|s,_,cx|s.author_paste(cx))));
-        if let Some(photo)=&edit.photo_edit {
-            let [x,y,width]=photo.bounds();
-            let scale=232./width as f32;
-            let (a,b)=photo.raster.dimensions();
-            body=body.child(center().size(px(232.)).relative().bg(rgb(c.soft)).rounded(px(10.)).overflow_hidden()
-                .child(img(photo.image.clone()).absolute().left(px(-(x as f32)*scale)).top(px(-(y as f32)*scale))
-                    .w(px(a as f32*scale)).h(px(b as f32*scale)).object_fit(ObjectFit::Fill)));
-            let mut controls=center().gap(px(6.));
-            for (i,text) in ["축소","확대","왼쪽","오른쪽","위","아래","회전","가운데"].into_iter().enumerate() {
-                controls=controls.child(button(outline(c).child(label(text,12.,600.,c.ink)),("author-crop",i),c,cx,
-                    move |s,_,_|if let Some(p)=s.portraits.editor.as_mut().and_then(|e|e.photo_edit.as_mut()) {
-                        match i {
-                            0=>p.zoom=(p.zoom-0.2).max(1.),
-                            1=>p.zoom=(p.zoom+0.2).min(4.),
-                            2..=5=>{
-                                let axis=(i-2)/2;
-                                p.position[axis]=(p.position[axis]+if i%2==0 {-0.06} else {0.06}).clamp(0.,1.);
-                            }
-                            6=>p.rotate(),
-                            _=>{p.position=[0.5;2];p.zoom=1.;}
-                        }
-                    }));
-            }
-            body=body.child(controls)
-                .child(button(chip("Check","편집 적용",c),"apply-photo",c,cx,|s,_,cx|s.apply_portrait(cx)));
-        } else {
-            body=body.child(col().items_center().justify_center().gap(px(13.)).w_full().h(px(193.)).bg(rgb(c.soft))
-                .border_1().border_color(rgb(c.line)).rounded(px(12.)).child(icon("User",43.,c.muted))
-                .child(label("여기에 사진 한 장 또는 웹 이미지 주소를 끌어 놓으세요.",14.,620.,c.ink))
-                .child(label("JPG · PNG · WebP · GIF · BMP  /  16 MB 이하",12.,520.,c.muted))
-                .relative().when_some(self.portraits.drop_zone.as_ref(),|n,zone|n.child(zone.layer())));
-        }
-        body
+        layer
     }
 }
+

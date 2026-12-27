@@ -11,7 +11,7 @@ fn main() {
     assert_eq!(env::var("TARGET").unwrap(), "x86_64-pc-windows-gnullvm");
     assert_eq!(env::var("PROFILE").unwrap(), "release");
     assert!(env::var_os("CARGO_FEATURE_VISUAL_CHECKS").is_none());
-    println!("cargo:rerun-if-changed=backup/legacy2/app.ico");
+    println!("cargo:rerun-if-changed=docs/app.ico");
     println!("cargo:rerun-if-changed=dist/bookmanager-web-client.zip");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let rc = out.join("bookmanager.rc");
@@ -20,7 +20,7 @@ fn main() {
     let components:Vec<_> = version.split('.').map(|v| v.parse::<u16>().expect("Windows version")).collect();
     assert_eq!(components.len(), 3);
     let numbers = version.replace('.', ",");
-    fs::write(&rc, format!(r#"1 ICON "backup/legacy2/app.ico"
+    fs::write(&rc, format!(r#"1 ICON "docs/app.ico"
 1 VERSIONINFO
 FILEVERSION {numbers},0
 PRODUCTVERSION {numbers},0

@@ -95,10 +95,12 @@ impl Element for Area {
     fn prepaint(&mut self,_:Option<&GlobalElementId>,_:Option<&gpui::InspectorElementId>,
         bounds:Bounds<Pixels>,_:&mut (),window:&mut Window,cx:&mut App)->Layout {
         let input=self.input.read(cx);
-        let text=input.content.clone();
+        let placeholder=input.content.is_empty();
+        let text=if placeholder {crate::interface::tr(&input.placeholder).to_owned().into()}else{input.content.clone()};
         let style=window.text_style();
         let font_size=style.font_size.to_pixels(window.rem_size());
-        let run=TextRun{len:text.len(),font:style.font(),color:style.color,background_color:None,underline:None,strikethrough:None};
+        let color=if placeholder {style.color.opacity(0.64)}else{style.color};
+        let run=TextRun{len:text.len(),font:style.font(),color,background_color:None,underline:None,strikethrough:None};
         let width=(bounds.size.width-px(3.)).max(px(1.));
         let lines=window.text_system().shape_text(text.clone(),font_size,&[run],Some(width),None).unwrap_or_default().into_vec();
         let previous=input.paragraph.as_ref().map_or(px(0.),|p|p.scroll);

@@ -4,6 +4,7 @@ use std::{cell::Cell,rc::Rc};
 mod raster;
 mod cache;
 pub use cache::Cache;
+pub(crate) use raster::{Halo, journey_art, page_ambient};
 
 #[derive(Clone,Copy,PartialEq,Eq)]
 pub enum Source { Shelf, Daily, Book }
@@ -15,8 +16,14 @@ pub struct Preview {
     version:u64,
 }
 
+#[derive(PartialEq)]
+enum Origin {
+    Library(Source),
+    Search { title: String, author: String },
+}
+
 struct Gallery {
-    source:Source,
+    source:Origin,
     items:Vec<(usize,usize)>,
     at:usize,
     opened:Instant,
@@ -63,7 +70,7 @@ impl Preview {
 
     pub fn probe(&self)->Option<[usize;3]> {
         let g=self.gallery.as_ref()?;
-        Some([g.at,g.items.len(),usize::from(g.image.is_some())])
+        Some([g.at,g.count(),usize::from(g.image.is_some())])
     }
 
     pub fn pending(&self)->bool {
@@ -77,6 +84,16 @@ fn display_height(width:f32,height:f32,ratio:f32)->f32 {
 }
 
 impl Gallery {
+    fn count(&self) -> usize { self.items.len().max(1) }
+
+    fn destination(&self, delta: isize) -> Option<usize> {
+        if self.closing.is_some() || self.items.len() < 2 { return None; }
+        if self.source == Origin::Library(Source::Daily) {
+            return Some((self.at as isize + delta).rem_euclid(self.items.len() as isize) as usize);
+        }
+        self.at.checked_add_signed(delta).filter(|&i| i < self.items.len())
+    }
+
     fn id(&self)->usize {self.items[self.at].1}
     fn clear(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
         if let Some(im)=self.image.take() && self.owned {cx.drop_image(im,Some(w));}
@@ -129,7 +146,7 @@ impl Gallery {
 }
 
 impl Desk {
-    fn picture_for(&self,id:usize)->Option<Picture> {
+    pub(crate) fn picture_for(&self,id:usize)->Option<Picture> {
         self.lib.books[id].cover.and_then(|i|self.art.covers.get(i))
             .or_else(||self.pictures.get(&id)?.as_ref()).cloned()
     }
@@ -146,7 +163,7 @@ impl Desk {
     pub fn preview_cover(&mut self,id:usize,source:Source,w:&mut Window,cx:&mut Context<Self>) {
         if !self.has_picture(id) || self.pending || self.preview.gallery.is_some() {return;}
         let items:Vec<_>=match source {
-            Source::Daily=>self.lib.suggestions.iter().copied().enumerate().filter(|&(_,i)|self.has_picture(i)).collect(),
+            Source::Daily=>self.lib.suggestions.iter().copied().enumerate().collect(),
             Source::Shelf=>self.browser.entries.iter().enumerate().filter_map(|(ix,e)|{
                 let book=e.book(&self.lib)?;
                 self.cover_candidate(book).then_some((ix,book))
@@ -157,12 +174,41 @@ impl Desk {
             .or_else(||items.iter().position(|&(_,k)|k==id)) else {return};
         let now=Instant::now();
         self.preview.gallery=Some(Gallery {
-            source,items,at,opened:now,closing:None,last:now,loading:true,owned:false,
+            source:Origin::Library(source),items,at,opened:now,closing:None,last:now,loading:true,owned:false,
             image:None,halo:None,tilted:None,busy:false,tilt:Spring::default(),frame:[0.,0.],
         });
         self.menu=Menu::Cover;
         self.focus.focus(w,cx);
         self.load_poster(w,cx);
+    }
+
+    pub(crate) fn preview_search_cover(&mut self, image: Picture, title: String, author: String, w: &mut Window, cx: &mut Context<Self>) {
+        if self.menu != Menu::MetaSearch || self.preview.gallery.is_some() { return; }
+        self.preview.version += 1;
+        let version = self.preview.version;
+        let now = Instant::now();
+        self.preview.gallery = Some(Gallery {
+            source: Origin::Search { title, author },
+            items: Vec::new(), at: 0, opened: now, closing: None, last: now, loading: true,
+            image: Some(image.clone()), owned: false, halo: None, tilted: None, busy: false,
+            tilt: Spring::default(), frame: [0.,0.],
+        });
+        self.menu = Menu::MetaCover;
+        self.focus.focus(w,cx);
+        let (a,b) = raster::dimensions(&image);
+        let h = display_height(self.width,self.height,a as f32/b.max(1) as f32);
+        let task = cx.background_spawn(async move { raster::ambient(&image,h) });
+        cx.spawn(async move |desk,cx| {
+            let halo = task.await;
+            let _ = desk.update(cx, |s,cx| {
+                if s.preview.version == version && let Some(g) = &mut s.preview.gallery {
+                    g.loading = false;
+                    g.halo = halo;
+                    cx.notify();
+                }
+            });
+        }).detach();
+        cx.notify();
     }
 
     fn load_poster(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -205,13 +251,12 @@ impl Desk {
 
     pub fn step_cover(&mut self,delta:isize,w:&mut Window,cx:&mut Context<Self>) {
         let Some(g)=&mut self.preview.gallery else {return};
-        if g.closing.is_some() {return;}
-        let Some(at)=g.at.checked_add_signed(delta).filter(|&i|i<g.items.len()) else {return};
+        let Some(at) = g.destination(delta) else { return; };
         g.at=at;
         let (ix,_)=g.items[at];
-        if g.source==Source::Daily {
-            self.change_daily(ix,cx);
-        } else if g.source==Source::Shelf {
+        if g.source==Origin::Library(Source::Daily) {
+            self.change_daily(ix, delta < 0, cx);
+        } else if g.source==Origin::Library(Source::Shelf) {
             self.browser.selection.choose(ix,false,false,&self.browser.entries,&self.lib);
             self.reveal(ix,ScrollStrategy::Center);
         }
@@ -229,13 +274,29 @@ impl Desk {
         cx.notify();
     }
 
-    pub fn end_cover(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+    // Restore the parent before its controls are built, including on the last
+    // frame of an animated close. Focus can then return to the opener.
+    pub(crate) fn advance_cover(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.menu, Menu::Cover | Menu::MetaCover)
+            || self.preview.gallery.as_ref().is_some_and(|g| {
+                g.closing.is_some() && g.amount(cx.global::<settings::Motion>().reduced(cx)) <= 0.
+            })
+        {
+            self.end_cover(w,cx);
+        }
+    }
+
+    fn end_cover(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if let Some(mut g)=self.preview.gallery.take() {
             self.preview.version+=1;
             g.clear(w,cx);
-            if self.menu==Menu::Cover {
-                self.menu=if g.source==Source::Book {Menu::Book(g.id())} else {Menu::None};
-                if g.source==Source::Daily {self.daily.focus.focus(w,cx);}
+            if self.menu == Menu::MetaCover {
+                self.menu = Menu::MetaSearch;
+                self.focus.focus(w,cx);
+                self.restore_result_focus(w,cx);
+            } else if self.menu==Menu::Cover {
+                self.menu=if g.source==Origin::Library(Source::Book) {Menu::Book(g.id())} else {Menu::None};
+                if g.source==Origin::Library(Source::Daily) {self.daily.focus.focus(w,cx);}
                 else {self.focus.focus(w,cx);}
             }
         }

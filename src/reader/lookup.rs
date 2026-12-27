@@ -8,7 +8,7 @@ fn language()->&'static str {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Lookup {
-    Menu, Dictionary, Translation, Preview(Provider),
+    Menu, Search, Dictionary, Translation, Preview(Provider),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -56,6 +56,7 @@ impl Lookup {
     pub(super) fn parent(self) -> Option<Self> {
         match self {
             Self::Menu => None,
+            Self::Preview(Provider::Google) => Some(Self::Search),
             Self::Preview(Provider::Naver|Provider::Define|Provider::Wiki) => Some(Self::Dictionary),
             Self::Preview(Provider::Translate|Provider::DeepL) => Some(Self::Translation),
             _ => Some(Self::Menu),

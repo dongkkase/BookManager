@@ -1,6 +1,7 @@
 //! Continuous reading uses the same time constants and input accumulation as
 //! viewerScroll.js. A cumulative height index keeps dragging and seeking cheap.
 use super::*;
+use gpui::Focusable;
 
 const SPEEDS: [u32; 5] = [40, 30, 20, 12, 8];
 const WHEEL: [f32; 4] = [1., 0.5, 1.5, 2.];
@@ -11,11 +12,15 @@ pub(super) enum Field {
 }
 
 impl Field {
-    pub(super) fn choices(self) -> Vec<String> {
+    pub(super) fn choices(self, settings: bool) -> Vec<String> {
         match self {
+            Self::Wheel if settings => ["시스템 설정 사용", "느리게 (0.5배)", "빠르게 (1.5배)", "더 빠르게 (2배)"]
+                .map(|text| crate::interface::tr(text).to_owned()).into(),
+            Self::Seconds if settings => ["아주 느림 · 화면당 40초", "느림 · 화면당 30초", "보통 · 화면당 20초", "빠름 · 화면당 12초", "아주 빠름 · 화면당 8초"]
+                .map(|text| crate::interface::tr(text).to_owned()).into(),
             Self::Behavior => ["기본", "부드러운 이동"].map(|s|crate::interface::tr(s).to_owned()).into(),
             Self::Wheel => ["시스템", "0.5×", "1.5×", "2×"].map(|s|crate::interface::tr(s).to_owned()).into(),
-            Self::Keyboard => (10..=100).step_by(5).map(|n| n.to_string()).collect(),
+            Self::Keyboard => Vec::new(),
             Self::Seconds => SPEEDS.map(|n| crate::interface::translated!("화면당 {}초", n)).into(),
         }
     }
@@ -41,7 +46,8 @@ impl Field {
 
 #[derive(Default)]
 pub(super) struct State {
-    pub(super) menu: Option<Field>,
+    pub(super) menu: Option<(Field, bool)>,
+    pub(super) editing: Option<bool>,
     pub(super) auto: bool,
     target: Option<f64>,
     previous: Option<Instant>,
@@ -86,7 +92,64 @@ impl State {
     }
 }
 
+fn keyboard_percent(text: &str) -> Option<usize> {
+    let n = text.trim().parse::<f64>().ok()?;
+    n.is_finite().then(|| (n / 5.).round().clamp(2., 20.) as usize * 5)
+}
+
 impl Reader {
+    pub(super) fn create_scroll_input(w: &mut Window, cx: &mut Context<Self>) -> Entity<TextInput> {
+        let input = cx.new(|cx| TextInput::new("", cx));
+        cx.on_blur(&input.focus_handle(cx), w, |s, _, cx| s.commit_amount(cx)).detach();
+        input
+    }
+
+    pub(super) fn commit_amount(&mut self, cx: &mut Context<Self>) {
+        if self.scroller.editing.take().is_none() { return; }
+        if let Some(percent) = keyboard_percent(&self.scroll_input.read(cx).content)
+            && percent != self.prefs.keyboard {
+            self.prefs.keyboard = percent;
+            self.save();
+        }
+        cx.notify();
+    }
+
+    pub(super) fn edit_amount(&mut self, settings: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let value = self.prefs.keyboard.to_string();
+        self.scroller.editing = Some(settings);
+        self.scroll_input.update(cx, |field, cx| field.replace_selection(&value, w, cx));
+        w.focus(&self.scroll_input.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    pub(super) fn amount_at(&self, x: f32) -> usize {
+        let start = self.viewport.w - 340. + 17. + 11. + 8.;
+        (18. * ((x - start) / 161.).clamp(0., 1.)).round() as usize
+    }
+
+    pub(super) fn preview_amount(&mut self, x: f32, cx: &mut Context<Self>) {
+        self.drag = Some(Drag::ScrollAmount(self.amount_at(x)));
+        cx.notify();
+    }
+
+    pub(super) fn panel_thumb_bounds(&self) -> (f32, f32, f32) {
+        let height = f32::from(self.panel_scroll.bounds().size.height) - 4.;
+        let max = f32::from(self.panel_scroll.max_offset().y);
+        if max <= 0. || height <= 24. { return (0., 0., 0.); }
+        let h = (height * height / (height + max)).clamp(24., height);
+        let travel = height - h;
+        let offset = (-f32::from(self.panel_scroll.offset().y) / max).clamp(0., 1.);
+        (2. + travel * offset, h, travel)
+    }
+
+    pub(super) fn move_panel_thumb(&self, y: f32, grab: f32) {
+        let travel = self.panel_thumb_bounds().2;
+        if travel > 0. {
+            let offset = ((y - grab - 2.) / travel).clamp(0., 1.);
+            self.panel_scroll.set_offset(gpui::point(px(0.), -self.panel_scroll.max_offset().y * offset));
+        }
+    }
+
     pub(super) fn scrolling(&self) -> bool {
         self.prefs.mode==Flow::Scroll || (self.prefs.mode==Flow::Auto && self.facing.decided==Some(true))
     }
@@ -229,18 +292,36 @@ impl Reader {
         if self.scroller.previous.is_some() { w.request_animation_frame(); }
     }
 
-    pub(super) fn zoom_at(&mut self,delta:i32,x:f32,y:f32,w:&mut Window,cx:&mut Context<Self>) {
-        use super::input::Action;
+    fn current_zoom(&self) -> i32 {
+        self.strip_width().map_or(self.prefs.zoom, |(_, level)| level.round() as i32)
+    }
+
+    pub(super) fn step_zoom(&mut self, delta: i32, pointer: Option<(f32, f32)>, w: &mut Window, cx: &mut Context<Self>) {
+        let step = if self.session.kind == "comic" { delta / 2 } else { delta };
+        let next = (self.current_zoom() + step).clamp(10, 500);
+        self.change_zoom(next, pointer, w, cx);
+    }
+
+    pub(super) fn change_zoom(&mut self, next: i32, pointer: Option<(f32, f32)>, w: &mut Window, cx: &mut Context<Self>) {
+        let current = self.current_zoom();
+        let apply = |s: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+            s.facing.manual = s.facing.decided == Some(true);
+            s.prefs.zoom = next;
+            s.relayout(w, cx);
+        };
         if self.session.reflowable() || self.reflowing || self.count()==0 {
-            self.action(Action::Zoom(delta),w,cx);
+            apply(self, w, cx);
             return;
         }
-        let row=self.places(self.page).into_iter().find(|p|p.rect.contains(x,y));
+        let places = self.places(self.page);
+        let (x, y) = zoom_anchor(self.stage(), current, next, pointer,
+            |x, y| places.iter().any(|p| p.rect.contains(x, y)));
+        let row = places.into_iter().find(|p| p.rect.contains(x, y));
         let local=if self.scrolling() {
             let (index,inside)=self.scroller.locate(self.scroll_position()+(y-self.scroll_padding()) as f64);
             Some((index,inside/self.page_size(index).h.max(1.)))
         } else {None};
-        self.action(Action::Zoom(delta),w,cx);
+        apply(self, w, cx);
         if let Some((index,fraction))=local {
             let top=self.scroller.position(index,fraction*self.page_size(index).h);
             self.write_scroll(top-(y-self.scroll_padding()) as f64,w,cx);
@@ -267,9 +348,39 @@ impl Reader {
     }
 }
 
+fn zoom_anchor(stage: Size, current: i32, next: i32, pointer: Option<(f32, f32)>, on_page: impl Fn(f32, f32) -> bool) -> (f32, f32) {
+    if current >= 100 && next >= 100 && let Some((x, y)) = pointer && on_page(x, y) {
+        return (x, y);
+    }
+    (stage.w * 0.5, stage.h * 0.5)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zoom_keeps_the_pointer_on_the_page_or_falls_back_to_the_center() {
+        let stage = Size { w: 900., h: 800. };
+        let on_page = |x, y| x > 20. && y > 30.;
+        let center = (450., 400.);
+        let point = Some((200., 110.));
+        assert_eq!(zoom_anchor(stage, 100, 110, point, on_page), (200., 110.));
+        assert_eq!(zoom_anchor(stage, 100, 90, point, on_page), center);
+        assert_eq!(zoom_anchor(stage, 95, 100, point, on_page), center);
+        assert_eq!(zoom_anchor(stage, 105, 110, Some((18., 333.)), on_page), center);
+        assert_eq!(zoom_anchor(stage, 105, 110, None, on_page), center);
+    }
+
+    #[test]
+    fn keyboard_amount_snaps_on_commit_and_ignores_empty_or_invalid_text() {
+        for (text, expected) in [("8", 10), ("72", 70), ("72.5", 75), ("1000", 100), (" 85 ", 85)] {
+            assert_eq!(keyboard_percent(text), Some(expected));
+        }
+        for text in ["", " ", "NaN", "inf", "eight"] {
+            assert_eq!(keyboard_percent(text), None);
+        }
+    }
 
     #[test]
     fn tall_index_skips_to_correct_page_and_preserves_subpixel_precision() {

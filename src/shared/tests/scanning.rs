@@ -280,6 +280,25 @@ fn folder_refresh(snapshot:Option<&Path>)->Result<()> {
 }
 
 #[test]
+fn sidebar_trusts_a_completed_index_with_a_fingerprint_after_the_root_timestamp_changes() -> Result<()> {
+    let (fixture, dir) = setup(None)?;
+    let lib = &fixture.link;
+    let scope = Scope::Library { root: dir, metadata: false, priority: None, force: false };
+    lib.scan(scope, &Progress::default())?;
+    lib.write(|tx| {
+        tx.execute("UPDATE library_scan_state SET root_mtime = 0", [])?;
+        Ok(())
+    })?;
+    assert!(!lib.load()?.scan_states[0].retry);
+    lib.write(|tx| {
+        tx.execute("UPDATE library_scan_state SET fingerprint = ''", [])?;
+        Ok(())
+    })?;
+    assert!(lib.load()?.scan_states[0].retry);
+    Ok(())
+}
+
+#[test]
 fn index_refresh_metadata_only_selection_cancellation_and_disconnection()->Result<()> {
     roundtrip(None)
 }

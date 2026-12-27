@@ -6,7 +6,11 @@ use anyhow::Result;
 
 mod values;
 mod view;
+mod question;
+use question::Question;
 mod form;
+mod credentials;
+use credentials::Secret;
 mod processing;
 mod general;
 pub(crate) use processing::Slider;
@@ -23,17 +27,19 @@ mod speech;
 mod probe;
 pub(crate) use values::Values;
 
-const PAGES:[(&str,&str);8]=[
+pub(crate) const PAGES:[(&str,&str);8]=[
     ("Settings2","일반"),("Archive","파일 처리"),("LibraryBig","라이브러리"),("BookOpen","뷰어 및 파일 연결"),
     ("Search","메타데이터 검색 및 API"),("Headphones","음성 읽기"),("ShieldCheck","개인정보"),("FileText","라이선스"),
 ];
 const API:[&str;6]=["자주 사용하는 검색 API","검색 API 설정","AI 표지 제목 검색","태그 표준화 규칙","검색 결과 및 태그 제외","검색 캐시"];
 
-#[derive(Clone,Copy,Default,PartialEq,Eq)]
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
 enum Focus {
     #[default]
     Pages,
     Sections,
+    Dismiss,
+    Panel,
     Body(usize),
     Apply,
     Close,
@@ -53,7 +59,8 @@ enum List {
 
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum PrefAction {
-    Show(List),Play,Listen,Data,Native,Screen,Library,Folder(library::Action),Viewer(usize),Association(associations::Action),Reader,Service(services::Action),Speech(speech::Action),
+    Credential(Secret),Reveal(Secret),Erase(Secret),
+    Show(List),Play,Data,Native,Library,Folder(library::Action),Viewer(usize),Association(associations::Action),Service(services::Action),Speech(speech::Action),
     Errors,Usage,Notice(usize),Backup,Webp,Flatten,Pass,Acceleration,Log,Detail,Threads,Quality,
 }
 
@@ -67,24 +74,28 @@ pub(crate) struct Panel {
     saving:bool,
     ready:bool,
     confirm_reset:Option<bool>,
+    question:Option<Question>,
     choosing_viewer:bool,
     opening_folder:Option<PrefAction>,
     associations:associations::State,
     folders:Option<library::State>,
     search:Option<services::State>,
     speech:speech::State,
+    secrets:credentials::Fields,
     revision:u64,
     returning:bool,
     data:PathBuf,
     fonts:Vec<String>,
-    lang_index:usize,
     preview_language:bool,
     selected:Option<(List,usize)>,
+    typeahead:Option<(std::time::Instant,String)>,
+    previous_focus:Option<FocusHandle>,
     expanded:Vec<usize>,
     focus:Focus,
     keyboard_nav:bool,
     navigation:ScrollHandle,
     subnavigation:ScrollHandle,
+    show_section:std::rc::Rc<std::cell::Cell<Option<usize>>>,
     scroll:ScrollHandle,
     form:form::Layout,
     choices:UniformListScrollHandle,
@@ -98,9 +109,9 @@ pub(crate) struct Panel {
 impl Panel {
     fn dirty(&self)->bool {
         self.draft!=self.saved || self.folders.as_ref().is_some_and(library::State::dirty)
-            || self.search.as_ref().is_some_and(|state|state.draft.dirty()) || self.speech.dirty()
+            || self.search.as_ref().is_some_and(services::State::dirty) || self.speech.dirty()
     }
-    fn can_apply(&self)->bool {self.ready && self.dirty() && !self.saving && !self.choosing_viewer && !self.loading
+    fn can_apply(&self)->bool {self.ready && self.question.is_none() && self.dirty() && self.secrets.valid() && !self.saving && !self.choosing_viewer && !self.loading
         && !self.search.as_ref().is_some_and(services::State::active) && self.speech.confirm.is_none() && !self.speech.choosing
         && !self.associations.busy && self.associations.confirm.is_none() && !self.folders.as_ref().is_some_and(library::State::busy)}
     fn set_page(&mut self,n:usize){
@@ -113,6 +124,7 @@ impl Panel {
     fn set_section(&mut self,n:usize){
         self.section=n%API.len();
         self.subnavigation.scroll_to_item(self.section);
+        self.show_section.set(Some(self.section));
         self.focus=Focus::Sections;
         self.reset_body();
     }
@@ -127,10 +139,8 @@ impl Panel {
         match self.page {
             0=>{
                 let mut all=vec![Show(List::Language),Show(List::Font),Show(List::Scale),Show(List::Motion),Play];
-                if self.draft.archive.play_sound {all.extend([Show(List::Sound),Listen]);}
+                if self.draft.archive.play_sound {all.push(Show(List::Sound));}
                 all.push(Data);
-                if self.data!=profile::root() {all.push(Native);}
-                all.push(Screen);
                 all
             }
             1=>{
@@ -143,7 +153,7 @@ impl Panel {
                 [Add,Browse,Refresh,Clear].into_iter().map(Folder).collect()
             }
             2=>vec![Library],
-            3=>(0..launch::viewer::TYPES.len()).map(Viewer).chain([Reader])
+            3=>(0..launch::viewer::TYPES.len()).map(Viewer)
                 .chain(self.associations.actions().map(Association)).collect(),
             4=>self.search.as_ref().map(|s|s.actions(self.section)).unwrap_or_default(),
             5=>self.speech.actions(),
@@ -210,7 +220,10 @@ impl Desk {
     pub(crate) fn preference_writing(&self)->bool {self.prefs.saving}
 
     pub(crate) fn preference_waiting(&self)->bool {
-        (self.prefs.opened && (self.prefs.loading || self.prefs.associations.busy)) || self.prefs.saving
+        let p = &self.prefs;
+        // The panel requests the first model check during render. A probe can
+        // run one frame earlier, before the background worker is registered.
+        p.saving || p.opened && (p.loading || p.associations.busy || p.ready && p.page == 5 && p.speech.checking())
     }
 
     pub(crate) fn restore_preferences(&mut self){
@@ -234,11 +247,17 @@ impl Desk {
         if self.lib.snapshot.is_none(){self.apply_archive_preferences(&self.prefs.saved.archive.clone());}
     }
 
+    pub(crate) fn open_preference_page(&mut self, page: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.pop(Menu::Preferences, w, cx);
+        if self.menu == Menu::Preferences { self.prefs.set_page(page); }
+    }
+
     pub(crate) fn begin_preferences(&mut self,w:&mut Window,cx:&mut Context<Self>){
         if self.prefs.saving {return;}
         if !self.prefs.opened{telemetry::menu("settings");}
         let revision=self.prefs.revision.wrapping_add(1);
-        let next=Panel{opened:true,revision,saved:self.prefs.saved.clone(),draft:self.prefs.saved.clone(),
+        let next=Panel{opened:true,revision,previous_focus:w.focused(cx),focus:Focus::Dismiss,
+            keyboard_nav:w.last_input_was_keyboard(),saved:self.prefs.saved.clone(),draft:self.prefs.saved.clone(),
             data:profile::root(),..Default::default()};
         #[cfg(feature="visual-checks")]
         let next={
@@ -258,6 +277,7 @@ impl Desk {
         let p=&mut self.prefs;
         p.revision=p.revision.wrapping_add(1);
         p.waiting_archive=waiting;
+        p.question=None;
         p.opening_folder=None;
         p.preview_language=false;
         if waiting {
@@ -271,6 +291,7 @@ impl Desk {
         p.folders=None;
         p.search=None;
         p.speech=Default::default();
+        p.secrets=Default::default();
         let Some(link)=self.lib.shared.clone() else {
             p.ready=true;
             p.draft=p.saved.clone();
@@ -293,6 +314,7 @@ impl Desk {
                         let mut config=page.general;
                         p.search=Some(services::State::new(page.search,cx));
                         p.speech.editor=Some(crate::shared::voice::Draft::new(page.voice));
+                        p.secrets=credentials::Fields::new(cx);
                         s.workspace.bind_motion(&mut config);
                         let motion=config.motion();
                         p.folders=Some(library::State::new(folders,cx));
@@ -316,9 +338,11 @@ impl Desk {
         let lang=if p.opened && p.preview_language {&p.draft.language}else{&p.saved.language};
         interface::sync(lang,&p.saved.font_family,p.saved.font_scale,cx);
         if !self.prefs.opened {return;}
+        self.prefs.prepare_credentials(cx);
+        if let Some(state)=&mut self.prefs.folders {state.animation(self.prefs.page==2,w,cx);}
         self.ensure_associations(cx);
         self.preference_speech_tick(cx);
-        if self.prefs.page==4 && let Some(state)=&mut self.prefs.search {
+        if let Some(state)=&mut self.prefs.search && (self.prefs.page==4 || state.bound()) {
             state.prepare(w,cx);
         }
         if self.prefs.waiting_archive && self.menu==Menu::Preferences && !self.archive_preferences_pending() {
@@ -335,6 +359,7 @@ impl Desk {
             self.prefs.folders=None;
             self.prefs.search=None;
             self.prefs.speech=Default::default();
+            self.prefs.secrets=Default::default();
             self.prefs.preview=None;
             self.prefs.draft=self.prefs.saved.clone();
         }
@@ -342,20 +367,25 @@ impl Desk {
 
     fn close_preferences(&mut self,w:&mut Window,cx:&mut Context<Self>){
         let p=&mut self.prefs;
-        if p.saving || p.associations.busy{return;}
+        if p.saving || p.question.is_some() || p.associations.busy{return;}
         p.selected=None;
         p.opened=false;
         p.folders=None;
         p.search=None;
         p.speech=Default::default();
+        p.secrets=Default::default();
         p.preview=None;
         p.draft=p.saved.clone();
         self.menu=Menu::None;
-        self.focus.focus(w,cx);
+        let previous=p.previous_focus.take();
+        self.restore_control(false,w,cx);
+        if self.focus.is_focused(w) && let Some(origin)=previous {origin.focus(w,cx);}
         cx.notify();
     }
 
     fn save_preferences(&mut self,w:&mut Window,cx:&mut Context<Self>){
+        if self.prefs.secrets.composing(cx) {return;}
+        if let Some(state)=&mut self.prefs.search {state.finish_terms(true,w,cx);}
         if !self.prefs.can_apply() || self.prefs.confirm_reset.is_some() ||
             self.prefs.folders.as_ref().is_some_and(|state|state.composing(cx))
             || self.prefs.search.as_ref().is_some_and(|state|state.composing(cx)) {return;}
@@ -391,6 +421,7 @@ impl Desk {
     fn submit_preferences(&mut self,submitted:Values,folders:Option<library::Change>,
         services:Option<crate::shared::Services>,w:&mut Window,cx:&mut Context<Self>){
         let p=&mut self.prefs;
+        if p.focused_credential(w,cx).is_some() {self.focus.focus(w,cx);}
         telemetry::submit(&submitted);
         p.saving=true;
         p.error=None;
@@ -412,6 +443,7 @@ impl Desk {
                             if submitted.search.invalidates_cache() {crate::providers::clear();}
                             state.acknowledge(&submitted.search,page.search.clone(),w,cx);
                             s.prefs.speech.editor=Some(crate::shared::voice::Draft::new(page.voice));
+                            s.prefs.saved_credentials(w,cx);
                             s.adopt_search_preferences(page.search);
                         }
                         if let Some(rows)=after {
@@ -500,22 +532,28 @@ impl Desk {
 
     fn preference_action(&mut self,action:PrefAction,delta:i32,w:&mut Window,cx:&mut Context<Self>){
         let p=&mut self.prefs;
-        if !p.ready || p.loading || p.confirm_reset.is_some() || p.associations.confirm.is_some(){return;}
+        if !p.ready || p.loading || p.question.is_some() || p.confirm_reset.is_some() || p.associations.confirm.is_some(){return;}
+        if let Some(state)=&mut p.search && !matches!(action,PrefAction::Service(services::Action::Edit(_))) {
+            state.finish_terms(true,w,cx);
+            self.focus.focus(w,cx);
+        }
         if let Some(i)=p.actions().iter().position(|v|*v==action){p.focus=Focus::Body(i);}
         let v=&mut p.draft;
         use PrefAction::*;
         match action {
+            Show(List::Sound) if !v.archive.play_sound => return,
             Show(list)=>{
                 let i=p.index(list);
+                p.typeahead=None;
                 p.choices=UniformListScrollHandle::new();
                 p.choices.scroll_to_item(i,ScrollStrategy::Center);
                 p.selected=Some((list,i));
                 return;
             }
-            Listen=>{self.listen();return;}
             Play=>{v.archive.play_sound= !v.archive.play_sound;p.preview=None;}
-            Speech(command)=>{self.speech_action(command,cx);return;}
-            Service(command)=>{self.service_action(command,delta,w,cx);return;}
+            Credential(slot)|Reveal(slot)|Erase(slot)=>{self.credential_action(action,slot,w,cx);return;}
+            Speech(command)=>{self.speech_action(command,w,cx);return;}
+            Service(command)=>{self.service_action(command,w,cx);return;}
             Association(command)=>{self.association_action(command,cx);return;}
             Folder(command)=>{self.library_action(command,w,cx);return;}
             Viewer(index)=>{
@@ -566,16 +604,11 @@ impl Desk {
                 }
                 return;
             }
-            Screen|Library|Reader=>{
+            Library=>{
                 if p.saving{return;}
                 p.preview=None;
                 p.returning=true;
-                match action {
-                    Screen=>self.pop(Menu::Settings,w,cx),
-                    Library=>self.library_setup(w,cx),
-                    Reader=>self.pop(Menu::Help,w,cx),
-                    _=>{}
-                }
+                self.library_setup(w,cx);
                 if self.menu==Menu::Preferences {self.prefs.returning=false;}
                 return;
             }

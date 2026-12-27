@@ -4,7 +4,7 @@
 - 편집기의 문자 목록에는 기존 BookManager의 문자 자료와 [Unicode Emoji 17.0 및 CLDR 48](assets/UNICODE-LICENSE.txt)의 한국어 설명을 포함합니다.
 - GPUI의 입력 예제와 Apple·Windows용 그리기 모듈을 수정해 사용했습니다. [GPUI 라이선스](assets/GPUI-LICENSE.txt)와 [원본 패키지 및 수정 내역](third_party/README.md)을 확인할 수 있습니다.
 - 아이콘에 대한 [Lucide 라이선스](assets/Lucide-LICENSE.txt)와 글꼴에 대한 [Noto Sans KR 라이선스](assets/NotoSansKR-OFL.txt)를 포함했습니다. BM Reader는 기존 비교판에서 사용한 Noto Sans KR 한글·라틴 부분 글꼴입니다.
-
+- [탐색기, 파일 도구, 뷰어와 하단 상태 표시줄 아이콘](assets/support-icons.json)은 기존 앱에서 사용한 [Font Awesome Free](https://fontawesome.com/)의 아이콘 경로를 단색 SVG로 옮겼습니다. 저작권은 Fonticons, Inc.에 있으며 [CC BY 4.0 라이선스](https://creativecommons.org/licenses/by/4.0/)가 적용됩니다.
 - 뷰어의 [Nanum Gothic](https://raw.githubusercontent.com/google/fonts/main/ofl/nanumgothic/OFL.txt), [Nanum Gothic Coding](https://raw.githubusercontent.com/google/fonts/main/ofl/nanumgothiccoding/OFL.txt), [Jua](https://raw.githubusercontent.com/google/fonts/main/ofl/jua/OFL.txt)는 기존 BookManager와 같은 글꼴 파일입니다. [글꼴별 저작권과 SIL Open Font License 원문](assets/ViewerFonts-OFL.txt)을 포함했습니다.
 - [방파제의 작은 기록](examples/typography/방파제의%20작은%20기록.epub)의 글과 그림은 비교용으로 직접 제작했습니다. 예제의 두 글꼴은 BM Reader를 사용하며 EPUB 안에도 OFL 원문을 포함합니다. 실제 서재 도서의 본문과 화면은 예제와 보고서에 포함하지 않았습니다.
 

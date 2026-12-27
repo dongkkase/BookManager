@@ -25,8 +25,10 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
         let file = |path: &PathBuf| s.lib.lookup(path).expect("book");
         let root = selected.root.as_ref().map(|p| s.lib.directory(p).expect("root"));
         s.browser.view = View::Grid;
-        s.browser.sort = Sort::Title;
-        s.browser.descending = false;
+        if !s.lib.local {
+            s.browser.sort = Sort::Title;
+            s.browser.descending = false;
+        }
         let result = (file(&selected.pdf), file(&selected.epub), root.unwrap_or(s.lib.roots[0]));
         s.go(Route::Dashboard, w, cx);
         ready("dashboard".to_string(), w, cx, None);
@@ -133,11 +135,13 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                             return;
                         }
                         let author=op.strip_prefix("organize-tool-writer-key-").filter(|s|matches!(*s,
-                            "ctrl-alt-w"|"ctrl-alt-shift-w"|"ctrl-alt-u"|"alt-f10"|"right"|"left"|"home"|"end"|"escape"|"alt-0"|"ctrl-alt-v"|
-                            "ctrl-shift-x"|"ctrl-alt-x"|"ctrl-z"|"ctrl-alt-t"|"ctrl-alt-r"|"ctrl-alt-down"|"ctrl-alt-right"|"ctrl-alt-backspace"|
-                            "ctrl-alt-delete"|"ctrl-alt-shift-h"|"ctrl-alt-shift-delete"|"ctrl-alt-2"|"ctrl-alt-0"|"ctrl-alt-shift-r"|"ctrl-alt-shift-y"|
-                            "ctrl-alt-shift-f"|"ctrl-alt-shift-7"|"ctrl-alt-a"|"ctrl-alt-shift-s"|"ctrl-alt-s"|"ctrl-f"|"ctrl-k"|"cmd-k"|"ctrl-enter"));
-                        if author.is_some() || matches!(op, "organize-enter" | "organize-tab" | "organize-backtab" |
+                            "ctrl-alt-w"|"ctrl-alt-shift-w"|"ctrl-alt-u"|"alt-f10"|"enter"|"space"|"down"|"up"|"tab"|"shift-tab"|"right"|"left"|"home"|"end"|"escape"|"alt-0"|"ctrl-alt-v"|
+                            "shift-enter"|"ctrl-shift-x"|"ctrl-alt-x"|"ctrl-z"|"ctrl-alt-t"|"ctrl-alt-r"|"ctrl-alt-down"|"ctrl-alt-right"|"ctrl-alt-backspace"|
+                            "ctrl-alt-delete"|"ctrl-alt-m"|"ctrl-alt-p"|"ctrl-alt-shift-h"|"ctrl-alt-shift-delete"|"ctrl-alt-2"|"ctrl-alt-0"|"ctrl-alt-shift-r"|"ctrl-alt-shift-y"|
+                            "ctrl-alt-shift-f"|"ctrl-alt-shift-p"|"ctrl-alt-shift-t"|"ctrl-alt-shift-c"|"ctrl-alt-shift-b"|"ctrl-alt-shift-7"|"ctrl-alt-a"|"ctrl-alt-shift-s"|"ctrl-alt-s"|"ctrl-f"|"ctrl-k"|"cmd-k"|"ctrl-enter"));
+                        let service = op.strip_prefix("organize-work-service-key-").filter(|s| matches!(*s,
+                            "tab" | "shift-tab" | "up" | "down" | "home" | "end" | "enter" | "escape" | "space" | "pageup" | "pagedown"));
+                        if author.is_some() || service.is_some() || matches!(op, "organize-enter" | "organize-tab" | "organize-backtab" |
                             "organize-key-meta-latest"|"organize-key-meta-save"|"organize-key-meta-batch"|"organize-key-meta-down"|"organize-key-meta-up"|"organize-key-meta-select"|"organize-key-meta-cover"|
                             "organize-key-delete"|"organize-key-backspace"|"organize-key-rename"|"organize-key-undo"|"organize-key-f1"|"organize-key-f2"|"organize-key-f3"|"organize-key-escape"|"organize-key-space") {
                             let key = match op { "organize-tab" => "tab", "organize-backtab" => "shift-tab", "organize-key-f1"=>"f1","organize-key-f2"=>"f2","organize-key-f3"=>"f3",
@@ -148,7 +152,7 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                                 "organize-key-rename"=>"shift-r","organize-key-undo"=>if cfg!(target_os="macos") {"cmd-z"} else {"ctrl-z"},
                                 "organize-key-escape"=>"escape","organize-key-space"=>"space",_=>"enter" };
                             let desk = cx.entity();
-                            let stroke=Keystroke::parse_with_os(author.unwrap_or(key),if cfg!(target_os="macos") {OperatingSystem::Mac} else {OperatingSystem::Windows}).unwrap();
+                            let stroke=Keystroke::parse_with_os(author.or(service).unwrap_or(key),if cfg!(target_os="macos") {OperatingSystem::Mac} else {OperatingSystem::Windows}).unwrap();
                             w.on_next_frame(move |w, cx| {
                                 w.dispatch_keystroke(stroke, cx);
                                 desk.update(cx, |_, cx| ready(operation, w, cx, None));
@@ -254,6 +258,8 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         s.inspect_selection(cx);
         s.work_tick(w,cx);
         #[cfg(feature="visual-checks")]
+        if stage == "organize-tool-image" { s.capture_art_arrival(w); }
+        #[cfg(feature="visual-checks")]
         if crate::narration::manage::waiting(cx) {ready(stage,w,cx,first);return;}
         #[cfg(feature="visual-checks")]
         if stage=="fault-viewer" && reader::failed_surface(cx).is_some_and(|s|!s.0){
@@ -290,7 +296,20 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
                 return;
             }
             #[cfg(feature = "visual-checks")]
+            if stage.starts_with("organize-keys-cover-") && s.shelf_effects.fading()
+                || stage.starts_with("organize-keys-bar-") && (s.bar_hover.running() || s.popup_transition.running())
+                || stage.starts_with("organize-keys-sidebar-") && s.popup_transition.running() {
+                ready(stage, w, cx, Some(listed));
+                return;
+            }
+            #[cfg(feature = "visual-checks")]
             if let Some(path) = std::env::var_os("BM_GPUI_PICTURES") {
+                if s.popup_transition.running() || s.shelf_effects.fading() || s.details_motion.running()
+                    || s.browser.route == Route::Dashboard && s.work.folder()
+                        && (!s.lib.suggestions.is_empty() && s.daily.moving() || s.journey.moving()) {
+                    ready(stage, w, cx, Some(listed));
+                    return;
+                }
                 if let Some(op)=stage.strip_prefix("organize-tool-writer-press-auth-") && op.chars().all(|c|c.is_ascii_alphanumeric() || c=='-') {
                     crate::narration::manage::capture(&PathBuf::from(&path).join(format!("auth-{op}.png")),cx);
                 }
@@ -313,7 +332,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             #[cfg(feature="visual-checks")]
             let profiles=s.author_probe();
             #[cfg(feature="visual-checks")]
-            let work=s.probe_queues(cx);
+            let work=s.probe_queues(w,cx);
             #[cfg(feature="visual-checks")]
             let appearance=stage.starts_with("appearance-").then(|| s.appearance_probe());
             #[cfg(not(feature="visual-checks"))]
@@ -330,7 +349,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             let ime=stage.starts_with("organize-ime-").then(||super::input_keys::report(s,w,cx));
             #[cfg(not(feature="visual-checks"))]
             let ime=serde_json::Value::Null;
-            notify(json!({
+            let mut state = json!({
                 "ime":ime,"controls":controls,
                 "shelfFocus":s.focus.is_focused(w),"renderedFocus":w.focused(cx).is_some_and(|h|h.is_rendered(w)),
                 "stage":stage,"pid":std::process::id(),"authors":profiles,"work":work,"appearance":appearance,
@@ -358,7 +377,21 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
                 "covers": if home {s.pictures.values().filter(|p| p.is_some()).count()} else {covers},
                 "visible": visible,
                 "rows":s.visible.len()
-            }));
+            });
+            if matches!(stage.as_str(), "dashboard" | "home") && let Some(&id) = s.lib.recent.first() {
+                state["latestProgress"] = json!(s.lib.progress_label(id));
+            }
+            if stage.starts_with("organize-notes") {
+                state["annotationCount"] = s.lib.annotation_count.into();
+            }
+            if stage == "organize-gap-notice" {
+                state["notice"] = json!(s.status);
+                state["libraryCheck"] = json!(s.lib.gaps.as_ref().map(|gaps| gaps.len()));
+            }
+            if stage == "organize-gap-recheck" && let Some(gaps) = &s.lib.gaps {
+                state["gaps"] = json!(gaps.values().map(|gap| (&gap.title, &gap.missing)).collect::<Vec<_>>());
+            }
+            notify(state);
         });
     });
 }
@@ -435,7 +468,6 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
             s.right_detail=true;
             s.choose(s.browser.entries.iter().position(|e|*e==Entry::Book(pdf)).unwrap(),false,false,w,cx);
         }
-        "organize-info-expand" => s.inspector.expanded=true,
         "organize-rating" => {
             s.rate_book(epub,w,cx);
             s.rating.edit_file = false;
@@ -495,17 +527,19 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
             s.sections[0] = false;
             s.pop(Menu::Section,w,cx);
             s.popup_origin = point(px(208.),px(81.));
-            assert!(s.link_key("down",false,cx));
+            assert!(s.link_key("left",false,w,cx));
+            assert!(s.link_key("down",false,w,cx));
+            assert!(s.link_key("right",false,w,cx));
             assert_eq!(s.links().visible().next().unwrap().1,Route::Collections);
-            s.link_key("space",false,cx);
+            s.link_key("space",false,w,cx);
             assert_eq!(s.links().visible().count(),8);
         }
         "organize-link-check" => {
             assert_eq!(s.menu,Menu::Section);
-            s.link_key("space",false,cx);
+            s.link_key("space",false,w,cx);
             s.move_link(1,0,cx);
             assert_eq!(s.links().visible().next().unwrap().1,Route::Favorites);
-            s.link_key("escape",false,cx);
+            s.link_key("escape",false,w,cx);
             s.sections[0] = true;
             s.go(Route::Added,w,cx);
             assert_eq!(s.browser.period,14);
@@ -576,12 +610,14 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
         "organize-layout" => {
             s.set_view(View::Table, w, cx);
             s.edit_layout(None, w, cx);
-            s.layout_name.update(cx, |t,cx| t.set("독서용", w,cx));
-            s.table.draft.columns.swap(2,8);
-            s.table.draft.columns[2].width = 266;
+            s.table.editor.current.columns.swap(2,8);
+            s.table.editor.current.columns[2].width = 266;
         }
         "organize-layout-save" => {
             s.apply_layout(w,cx);
+            s.menu = Menu::SaveLayout;
+            s.layout_name.update(cx, |t, cx| t.set("독서용", w, cx));
+            s.finish_preset(w, cx);
             let chosen = &s.table.saved.named["독서용"];
             assert_eq!(chosen.columns[2].key, "name");
             assert_eq!(chosen.columns[2].width, 266);
@@ -695,6 +731,7 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
         "organize-dup-load"=>{s.go(Route::All,w,cx);s.duplicate_dialog(None,w,cx);s.load_matches(w,cx);}
         "organize-dup-clear"=>s.pop(Menu::ClearDuplicates,w,cx),
         "organize-dup-delete"=>s.clear_matches(w,cx),
+        "organize-gap-notice" => {},
         "organize-gap-recheck"=>s.recheck_volumes(w,cx),
         "organize-duplicate" => s.duplicate_dialog(Some(pdf), w, cx),
         "organize-compare" => s.check_duplicates(w, cx),
@@ -752,6 +789,12 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
             assert!(s.editor.focus_handle(cx).is_focused(w));
             s.editor.update(cx, |input, cx| input.set("주말에 읽을 책", w, cx));
         }
+        "organize-add" => {
+            assert_eq!(s.picker.entries.len(), 2);
+            assert_eq!(s.picker.selected, Some(0));
+            assert!(s.lib.collections[0].files.is_empty());
+            s.add_members(w, cx);
+        }
         "organize-wishes" => {
             let target = Entry::Book(pdf);
             s.save_wishes(target, true, w, cx);
@@ -771,14 +814,21 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
             s.edit_collection(Some(0), w, cx);
             s.editor.update(cx, |input, cx| input.set("여행", w, cx));
         }
-        "organize-toggle" => {
+        "organize-add-duplicate" => {
             assert_eq!(s.lib.collections[0].name, "여행");
             s.pick_collection(Entry::Book(pdf), w, cx);
-            s.toggle_members(0, w, cx);
+            s.picker.selected = Some(0);
+            s.add_members(w, cx);
+            assert!(s.form_error.is_some());
+            assert_eq!(s.lib.collections[0].files.len(), 2);
+        }
+        "organize-exclude" => {
+            s.menu = Menu::None;
+            s.exclude_members(0, Entry::Book(pdf), w, cx);
         }
         "organize-confirm" => {
             assert_eq!(s.browser.entries, [Entry::Book(epub)]);
-            s.pop(Menu::RemoveCollection(0), w, cx);
+            s.prompt_collection_delete(0, w, cx);
         }
         "organize-delete" => {
             assert_eq!(s.menu, Menu::RemoveCollection(0));

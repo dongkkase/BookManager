@@ -235,6 +235,7 @@ pub(crate) fn plan(zip:&mut ZipArchive<File>,opf:&str,text:&str,cover:&Candidate
     let mut ids=HashSet::new();
     let declared=image_id(root);
     let mut previous=None;
+    let mut selected = None;
     let mut nav=Vec::new();
     let mut patches=vec![];
     for item in root.descendants().filter(|v|named(*v,"item") || named(*v,"reference")) {
@@ -243,6 +244,10 @@ pub(crate) fn plan(zip:&mut ZipArchive<File>,opf:&str,text:&str,cover:&Candidate
         let id=item.attribute("id").context("목록에 식별자가 없습니다.")?;
         ensure!(!id.is_empty() && ids.insert(id.to_lowercase()),"EPUB 내부 식별자가 중복됩니다.");
         if Some(id)==declared && zip.index_for_name(&target).is_some() {previous=Some(target.clone());}
+        if !prepend && cover.entry() == Some(&target) && matches!(cover.format(), ImageFormat::Png | ImageFormat::Jpeg)
+            && item.attribute("media-type") == Some(cover.format().to_mime_type()) {
+            selected = Some((target.clone(), id.to_owned()));
+        }
         if property(item,"nav") {nav.push(target);}
     }
     let mut page=section(zip,opf,root,previous.as_deref(),prepend)?;
@@ -250,8 +255,18 @@ pub(crate) fn plan(zip:&mut ZipArchive<File>,opf:&str,text:&str,cover:&Candidate
     let format=if cover.format()==ImageFormat::Png {ImageFormat::Png} else {ImageFormat::Jpeg};
     let data=cover.render(format)?;
     ensure!(data.len()<=16<<20,"EPUB 표지는 16 MiB 이하여야 합니다.");
-    let reuse=previous.as_ref().filter(|name|!prepend && ImageFormat::from_path(name).ok()==Some(format));
-    let (picture,picture_id)=if let Some(old)=reuse {
+    // An explicitly selected illustration remains a body image. Repoint the
+    // manifest and cover page without replacing either image's original bytes.
+    let existing = selected.is_some();
+    let reuse=previous.as_ref().filter(|name|cover.entry().is_none() && !prepend && ImageFormat::from_path(name).ok()==Some(format));
+    let (picture,picture_id) = if let Some((entry, id)) = selected {
+        let image = zip.by_name(&entry)?;
+        ensure!(image.size() == data.len() as u64, "선택한 EPUB 내부 이미지가 변경되었습니다.");
+        let mut bytes = Vec::new();
+        image.take(data.len() as u64 + 1).read_to_end(&mut bytes)?;
+        ensure!(bytes == data, "선택한 EPUB 내부 이미지가 변경되었습니다.");
+        (entry, id)
+    } else if let Some(old)=reuse {
         (old.clone(),declared.context("기존 표지 ID가 없습니다.")?.to_string())
     } else {
         (unique(&names,&format!("{base}images/bookmanager-cover"),&format!(".{}",extension(format)))?,
@@ -260,7 +275,7 @@ pub(crate) fn plan(zip:&mut ZipArchive<File>,opf:&str,text:&str,cover:&Candidate
     ids.insert(picture_id.to_lowercase());
     let mut inserted=String::new();
     let prefix=markup::prefix(manifest);
-    if reuse.is_none() {
+    if !existing && reuse.is_none() {
         inserted+=&format!(r#"<{prefix}item id="{}" href="{}" media-type="{}" properties="cover-image"/>"#,
             escape(&picture_id),href(opf,&picture),format.to_mime_type());
     }
@@ -311,7 +326,7 @@ pub(crate) fn plan(zip:&mut ZipArchive<File>,opf:&str,text:&str,cover:&Candidate
     for item in nav {link_nav(zip,&item,&page.entry,&mut updates)?;}
     updates.insert(opf.to_owned(),new.into_bytes());
     updates.insert(page.entry.clone(),page_xml(&page.entry,&picture));
-    updates.insert(picture.clone(),data);
+    if !existing { updates.insert(picture.clone(),data); }
     Ok(Plan{updates,mapping:page.mapping,image:picture})
 }
 
@@ -374,6 +389,33 @@ mod tests {
         <item id="b" href="body.xhtml" media-type="application/xhtml+xml"/></manifest>
         <spine><itemref idref="dust" linear="no"/><itemref idref="b"/></spine>
         <guide><reference type="cover" href="text/dust.xhtml"/></guide></package>"#;
+
+    #[test]
+    fn selected_epub_image_preserves_the_original_cover_and_illustration() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let opf = OPF.replace("</manifest>", r#"<item id="illustration" href="art/inside.png" media-type="image/png"/></manifest>"#);
+        let bytes = include_bytes!("../../../assets/app.png");
+        let original = dir.path().join("test.epub");
+        let dest = dir.path().join("cover.epub");
+        let entry = "OPS/art/inside.png";
+        drop(make(dir.path(), &opf, &[])?);
+        let mut file = ZipWriter::new_append(File::options().read(true).write(true).open(&original)?)?;
+        file.start_file(entry, SimpleFileOptions::default())?;
+        file.write_all(bytes)?;
+        file.finish()?;
+        let candidate = Candidate::from_entry(bytes, entry)?;
+        write(&original, &dest, &candidate, false)?;
+        let mut zip = ZipArchive::new(File::open(&dest)?)?;
+        verify(&dest, entry)?;
+        let xml = packed::read_text(&mut zip, "OPS/package.opf")?;
+        assert!(xml.contains(r#"name="cover" content="illustration""#));
+        assert_eq!(packed::read_text(&mut zip, "OPS/art/old cover.jpg")?, "unchanged");
+        let mut output = Vec::new();
+        zip.by_name(entry)?.read_to_end(&mut output)?;
+        assert_eq!(output, bytes);
+        assert!(!zip.file_names().any(|name| name.contains("bookmanager-cover.png")));
+        Ok(())
+    }
 
     #[test]
     fn preserve_noncover_images_and_repair_relative_paths_nav_and_guide()->Result<()> {

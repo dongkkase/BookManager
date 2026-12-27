@@ -88,7 +88,7 @@ impl Point {
     }
 }
 
-struct Action {before:Point,after:Point,serial:u64}
+struct Action {before:Point,after:Point,serial:u64,content_structure:bool}
 #[derive(Default)]
 struct Stack {past:Vec<Action>,future:Vec<Action>}
 
@@ -100,22 +100,40 @@ pub(crate) struct History {
 }
 
 impl History {
+    pub fn available(&self, scope: &Scope, redo: bool) -> bool {
+        self.stacks.get(scope).is_some_and(|s| if redo { !s.future.is_empty() } else { !s.past.is_empty() })
+    }
+
     pub fn selected(&self,chapter:&str,redo:bool)->Scope {
         match &self.selected {
-            Some(Scope::Structure)=>Scope::Structure,
-            Some(Scope::Css(None))=>Scope::Css(None),
-            Some(Scope::Css(Some(id))) if id==chapter=>Scope::Css(Some(id.clone())),
-            _=>{
-                let text=Scope::Text(chapter.into());
-                let serial=|scope:&Scope|self.stacks.get(scope).and_then(|s|if redo {s.future.last()} else {s.past.last()}).map(|a|a.serial);
-                match (serial(&text),serial(&Scope::Book)) {
-                    (None,Some(_))=>Scope::Book,
-                    (Some(a),Some(b)) if (a>b)==redo=>Scope::Book,
-                    _=>text,
-                }
+            Some(Scope::Css(None)) => return Scope::Css(None),
+            Some(Scope::Css(Some(id))) if id == chapter => return Scope::Css(Some(id.clone())),
+            _ => {}
+        }
+        let action = |scope: &Scope| self.stacks.get(scope).and_then(|stack|
+            if redo { stack.future.last() } else { stack.past.last() });
+        let structure = action(&Scope::Structure);
+        if self.selected == Some(Scope::Structure) && structure.is_some_and(|a| !a.content_structure) {
+            return Scope::Structure;
+        }
+        let text = Scope::Text(chapter.into());
+        let candidate = match (action(&text), action(&Scope::Book)) {
+            (None, Some(_)) => Scope::Book,
+            (Some(a), Some(b)) if (a.serial > b.serial) == redo => Scope::Book,
+            _ => text,
+        };
+        // Import, split and merge replace the editing state of the affected chapters.
+        // Cross that boundary before applying an older body edit to the replaced text.
+        if let Some(item) = structure.filter(|a| a.content_structure) {
+            let local = item.before.chapter == chapter || item.after.chapter == chapter;
+            if action(&candidate).is_none_or(|next|
+                (local || candidate == Scope::Book) && (next.serial > item.serial) == redo) {
+                return Scope::Structure;
             }
         }
+        candidate
     }
+
     pub fn chapter(&mut self,id:&str) {
         self.focus(Scope::Text(id.to_owned()));
     }
@@ -123,6 +141,14 @@ impl History {
     pub fn focus(&mut self,s:Scope) {self.selected=Some(s);}
 
     pub fn push(&mut self,scope:Scope,before:Point,after:Point,join:bool) {
+        self.record(scope, before, after, join, false);
+    }
+
+    pub fn push_structure(&mut self, before: Point, after: Point, changes_content: bool) {
+        self.record(Scope::Structure, before, after, false, changes_content);
+    }
+
+    fn record(&mut self, scope: Scope, before: Point, after: Point, join: bool, content_structure: bool) {
         self.serial+=1;
         self.focus(scope.clone());
         let limit=if matches!(scope,Scope::Structure|Scope::Book) {40} else {140};
@@ -130,7 +156,7 @@ impl History {
         if join && stack.future.is_empty() && let Some(last)=stack.past.last_mut() {
             last.after=after;
         } else {
-            stack.past.push(Action{before,after,serial:self.serial});
+            stack.past.push(Action{before,after,serial:self.serial,content_structure});
             if stack.past.len()>limit {stack.past.remove(0);}
         }
         stack.future.clear();

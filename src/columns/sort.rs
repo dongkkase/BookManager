@@ -126,9 +126,9 @@ impl Sort {
 
 impl Group {
     pub const OPTIONS: [(Self, &'static str); 9] = [
-        (Self::Off, "none"), (Self::Format, "ext"), (Self::Series, "series"),
+        (Self::Off, "none"), (Self::Directory, "folder_path"), (Self::Format, "ext"), (Self::Series, "series"),
         (Self::AuthorSeries, "author_series"), (Self::Title, "title"), (Self::Author, "author"),
-        (Self::Publisher, "publisher"), (Self::Genre, "genre"), (Self::Directory, "folder_path"),
+        (Self::Publisher, "publisher"), (Self::Genre, "genre"),
     ];
     pub fn from_key(name: &str) -> Self {
         Self::OPTIONS.iter().find(|(_,k)| *k == name).map_or(Self::Off, |(g,_)| *g)

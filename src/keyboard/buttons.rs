@@ -23,6 +23,17 @@ impl Button {
         }
     }
 
+    pub fn journey(&self) -> bool {
+        match &self.id {
+            ElementId::NamedInteger(name, index) => match name.as_ref() {
+                "prev" | "next" => *index == 0,
+                "page-dot" => *index < 100,
+                _ => false,
+            },
+            _ => matches!(self.name(), "reading" | "continue-info" | "resume"),
+        }
+    }
+
     pub fn explanation(&self) -> Option<SharedString> {
         if let Some(text)=&self.hint {return Some(text.clone());}
         let index=match &self.id { ElementId::NamedInteger(_,i)=>*i, _=>0 };
@@ -41,29 +52,28 @@ impl Button {
             "search-scope" if index==0=>"검색 범위",
             "search-scope"=>"검색 대상",
             "genres"=>"태그 검색",
-            "filters"=>"도서 필터",
+            "filters"=>"필터",
             "groups"=>"그룹화",
             "sort"=>"정렬",
             "initial"=>"초성 필터",
-            "view-options"=>"컬럼과 레이아웃",
+            "view-options"=>"레이아웃 관리",
             "view"=>["표 보기","격자 보기","타일 보기"].get(index as usize).copied()?,
-            "more"=>"보기 설정",
+            "more"=>"더보기",
             "actions"|"detail-more"|"info-context"=>"도서 작업",
             "detail"=>"상세 패널",
             "detail-info"=>"도서 정보",
             "close"=>"닫기",
-            "column-step" if index%2==0=>"너비 줄이기",
-            "column-step"=>"너비 늘리기",
-            "column-move" if index%2==0=>"위로 이동",
-            "column-move"=>"아래로 이동",
+            "column-move"=>"끌어서 순서 변경",
             _=>return None,
         };
         Some(interface::tr(name).to_owned().into())
     }
 
     pub fn opens_list(&self) -> bool {
-        matches!(self.name(), "filters"|"groups"|"sort"|"more"|"actions"|"search-scope"|
-            "path-folders"|"info-context"|"detail-more"|"root-actions")
+        matches!(&self.id,ElementId::NamedInteger(name,4) if name=="toolbar") ||
+            matches!(&self.id,ElementId::NamedInteger(name,1 | 2) if name=="org-action") ||
+            matches!(self.name(), "txt-choice"|"tool-choice"|"rename-pattern"|"org-folder"|"org-batch"|"meta-art-images"|"meta-pick"|"meta-sources"|"api-source"|"filters"|"groups"|"sort"|"more"|"initial"|"view-options"|"actions"|"search-scope"|
+            "path-folders"|"info-context"|"detail-more"|"root-actions"|"root-menu"|"section-more"|"author-sort"|"recent-filter"|"layout-target"|"layout-group"|"layout-sort"|"layout-order")
     }
 
     pub fn present(&self) -> bool {
@@ -84,6 +94,18 @@ struct Drawing {
 
 thread_local! {
     static DRAWING: RefCell<Option<Drawing>> = const { RefCell::new(None) };
+    static PASSIVE: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(crate) fn is_passive() -> bool { PASSIVE.get() }
+
+pub(crate) fn passive<T>(draw: impl FnOnce() -> T) -> T {
+    struct RestoreFlag(bool);
+    impl Drop for RestoreFlag {
+        fn drop(&mut self) { PASSIVE.set(self.0); }
+    }
+    let _restore = RestoreFlag(PASSIVE.replace(true));
+    draw()
 }
 
 // Restore the parent scope on unwind as well as on normal return. GPUI
@@ -129,12 +151,57 @@ pub(crate) fn checked(yes:bool) {
     }
 }
 
-pub(crate) fn describe(text:&SharedString) {
+pub(crate) fn describe(id:&ElementId,text:&SharedString)->Option<Rc<Cell<Option<Bounds<Pixels>>>>> {
     DRAWING.with_borrow_mut(|current| {
-        if let Some(button)=current.as_mut().and_then(|d|d.buttons.entries.last_mut()) {
-            button.hint=Some(text.clone());
-        }
+        let entries=&mut current.as_mut()?.buttons.entries;
+        let button=entries.iter_mut().rev().find(|b|b.id==*id)?;
+        button.hint=Some(text.clone());
+        Some(button.bounds.clone())
+    })
+}
+
+fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Context<Desk>) -> (Stateful<Div>, Option<Button>) {
+    let button=DRAWING.with_borrow_mut(|current| {
+        let drawing=current.as_mut()?;
+        let old=drawing.previous.get_mut(&id).and_then(VecDeque::pop_front);
+        let mut button=old.unwrap_or_else(|| Button {
+            id:id.clone(),focus:handle.cloned().unwrap_or_else(||cx.focus_handle().tab_stop(true)),
+            bounds:Rc::default(),hint:None,checked:false,
+        });
+        if let Some(handle) = handle { button.focus = handle.clone(); }
+        button.checked=false;
+        button.hint=None;
+        drawing.buttons.entries.push(button.clone());
+        Some((button,drawing.accent))
     });
+    let node = node.id(id);
+    let Some((button, accent)) = button else { return (node, None); };
+    let bounds=button.bounds.clone();
+    let target=button.focus.clone();
+    let library_option = button.name() == "library-option";
+    let tab = button.name() == "tabs";
+    let profile_tab = button.name() == "author-tab";
+    let journal_outline = matches!(button.name(), "today" | "prev-month" | "next-month" | "goal" | "goal-cancel"
+        | "goal-save" | "tracking" | "retry-activity");
+    let catalog = button.name() == "tool-entry";
+    let node = node.track_focus(&button.focus)
+        .child(canvas(move |r,_,_|bounds.set(Some(r)),move |r,_,w,_|{
+            if !catalog && target.is_focused(w) && w.last_input_was_keyboard() {
+                let frame=if journal_outline { r.inset(px(-5.)) } else if tab {r.inset(px(1.))} else if profile_tab {r.inset(px(-4.))} else {r};
+                w.paint_quad(gpui::outline(frame,rgb(accent),BorderStyle::default())
+                    .border_widths(px(2.)).corner_radii(px(if library_option || tab || profile_tab { 0. } else { 6. })));
+            }
+        }).absolute().size_full().left_0().top_0());
+    (node, Some(button))
+}
+
+pub(crate) fn focusable_with_handle(node: Div, id: impl Into<ElementId>, handle: &FocusHandle, cx: &Context<Desk>) -> Stateful<Div> {
+    focus_target(node, id.into(), Some(handle), cx).0
+}
+
+pub(crate) fn focusable(node: Div, id: impl Into<ElementId>, cx: &Context<Desk>) -> Stateful<Div> {
+    if is_passive() { return node.id(id); }
+    focus_target(node, id.into(), None, cx).0
 }
 
 pub(crate) fn click(
@@ -143,20 +210,20 @@ pub(crate) fn click(
     cx:&Context<Desk>,
     action:impl Fn(&mut Desk,&mut Window,&mut Context<Desk>)+'static,
 ) -> Stateful<Div> {
-    let button=DRAWING.with_borrow_mut(|current| {
-        let drawing=current.as_mut()?;
-        let old=drawing.previous.get_mut(&id).and_then(VecDeque::pop_front);
-        let mut button=old.unwrap_or_else(|| Button {
-            id:id.clone(),focus:cx.focus_handle().tab_stop(true),
-            bounds:Rc::default(),hint:None,checked:false,
-        });
-        button.checked=false;
-        button.hint=None;
-        drawing.buttons.entries.push(button.clone());
-        Some((button,drawing.accent))
-    });
-    let node=node.id(id).cursor_pointer();
-    let Some((button,accent))=button else {
+    click_with_focus(node, id, None, cx, action)
+}
+
+pub(crate) fn click_with_focus(
+    node: Div,
+    id: ElementId,
+    handle: Option<&FocusHandle>,
+    cx: &Context<Desk>,
+    action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static,
+) -> Stateful<Div> {
+    if is_passive() { return node.id(id); }
+    let (node, button) = focus_target(node, id, handle, cx);
+    let node = node.cursor_pointer();
+    let Some(button) = button else {
         return node.on_click(cx.listener(move |desk,_,w,cx| {
             cx.stop_propagation();
             action(desk,w,cx);
@@ -166,20 +233,21 @@ pub(crate) fn click(
     let action:Rc<Action>=Rc::new(action);
     let invoke=action.clone();
     let keyboard=button.clone();
-    let bounds=button.bounds.clone();
-    let target=button.focus.clone();
-    node.track_focus(&button.focus)
-        .child(canvas(move |r,_,_|bounds.set(Some(r)),move |r,_,w,_|{
-            if target.is_focused(w) && w.last_input_was_keyboard() {
-                w.paint_quad(gpui::outline(r,rgb(accent),BorderStyle::default())
-                    .border_widths(px(2.)).corner_radii(px(6.)));
+    let node = if button.branch() {
+        let hovered = button.clone();
+        let action = action.clone();
+        node.on_mouse_move(cx.listener(move |desk, _, w, cx| {
+            if !w.last_input_was_keyboard() && desk.open_on_hover(&hovered) {
+                desk.invoke_control(&hovered, None, &*action, w, cx);
             }
-        }).absolute().size_full().left_0().top_0())
-        .on_key_down(cx.listener(move |desk,e:&KeyDownEvent,w,cx| {
+        }))
+    } else { node };
+    node.on_key_down(cx.listener(move |desk,e:&KeyDownEvent,w,cx| {
             if !keyboard.focus.is_focused(w) || e.prefer_character_input || e.keystroke.modifiers.modified() {return;}
             let edge=match e.keystroke.key.as_str() {
                 "up" if keyboard.opens_list()=>Edge::Last,
                 "down" if keyboard.opens_list()=>Edge::First,
+                "right" if keyboard.branch() && desk.menu.context_parent() => Edge::First,
                 "enter"|"space"=>Edge::Selected,
                 _=>return,
             };

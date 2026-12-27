@@ -1,6 +1,34 @@
 use super::*;
 
 impl Desk {
+    pub(in crate::work) fn sheet_note_target(&self, inline: bool, cx: &App) -> Point<Pixels> {
+        self.studio().body.read(cx).sheet_note_point(inline)
+    }
+
+    pub(in crate::work) fn sheet_turn_target(&self, forward: bool, cx: &App) -> Point<Pixels> {
+        self.studio().body.read(cx).sheet_turn_point(forward)
+    }
+
+    pub(crate) fn writer_tool_point(&self, name: &str, cx: &App) -> Point<Pixels> {
+        use shortcuts::Command::*;
+        let area = keyboard::Area::Toolbar;
+        match name {
+            "title" => self.studio().paper_title.read(cx).rendered_bounds().unwrap().center(),
+            "zoom" => self.control_center(area, "write-zoom"),
+            "family" | "size" | "indent" => self.control_center(area, ("write-picker",
+                match name { "family" => 0usize, "size" => 1, _ => 2 })),
+            _ => {
+                let command = match name {
+                    "paragraph" => ParagraphFormat, "style" => TextStyles, "highlight" => Highlight,
+                    "bold" | "bold-over" => Bold, "color" => Color, "find" => Search, "help" => Shortcuts,
+                    "blank" => RemoveBlankLines, "symbols" => SpecialCharacters, "emoji" => Emoji,
+                    _ => panic!("unknown author command"),
+                };
+                self.control_center(area, ("write-command", command as usize))
+            }
+        }
+    }
+
     pub(in crate::work::tools) fn writer_report(&self,cx:&App)->serde_json::Value {
         let t=self.studio();
         let doc=t.session.as_ref();
@@ -23,8 +51,8 @@ impl Desk {
             "presets":t.presets.probe(cx),
             "book":self.book_report(),
             "picture":self.figure_report(),
-            "media":self.media_report(),
-            "device":t.device.report(),"toolbar":t.toolbar.state,"help":f32::from(t.toolbar.scroll.offset().y),
+            "media":self.media_report(cx),
+            "device":t.device.report(),"toolbar":t.toolbar.state,"help":f32::from(self.keys.inner.offset().y),
             "rack":[f32::from(t.toolbar.rack.bounds().size.height),f32::from(-t.toolbar.rack.offset().y),f32::from(t.toolbar.rack.max_offset().y)],
             "strike":doc.is_some_and(|s|s.on(format::Style::Mark("strike"),t.body.read(cx).range().start)),
             "press":self.press_report(cx),
@@ -32,11 +60,32 @@ impl Desk {
             "cells":cells,
             "css":doc.map(|s|s.project().common_css.len()),"chars":t.body.read(cx).text().len_chars()});
         report["resources"]=self.resource_report(cx);
+        report["details"] = self.detail_report(cx);
+        report["contextTools"] = t.inline.tools.report();
+        report["linkForm"] = self.link_report(cx);
+        report["tableRange"] = json!(t.matrix.fields.each_ref().map(|f| f.read(cx).content.to_string()));
+        report["searchPanel"] = json!([t.find.active, t.find.whole, t.find.case, t.find.regex, t.find.term.read(cx).content.as_ref()]);
+        report["toolAnchor"] = json!(t.body.read(cx).tool_anchor(false).map(|p| [f32::from(p.top()), f32::from(p.bottom())]));
+        report["tableSize"] = json!([t.matrix.fields[0].read(cx).content.as_ref(), t.matrix.fields[1].read(cx).content.as_ref()]);
+        report["dividers"] = json!(doc.map(|s| s.flow.rows.iter().filter(|r| r.node.kind == "horizontalRule")
+            .map(|r| r.node.attr("dividerStyle")).collect::<Vec<_>>()));
+        report["ink"] = json!({
+            "field": t.typography.field.read(cx).content.as_ref(),
+            "picker": self.color_chooser.is_some(),
+            "scroll": f32::from(-self.keys.inner.offset().y),
+        });
+        report["workspace"] = json!({
+            "mode": format!("{:?}", t.mode()), "compact": t.compact, "focus": t.focus,
+            "left": t.left.map(|p| format!("{p:?}")), "right": t.right.map(|p| format!("{p:?}")),
+            "titlesMatch": doc.is_some_and(|s| [&t.title, &t.paper_title].iter()
+                .all(|f| f.read(cx).content.as_ref() == s.current().title)),
+        });
         report
     }
     pub(in crate::work::tools) fn exercise_writer(&mut self,op:&str,folder:PathBuf,w:&mut Window,cx:&mut Context<Self>) {
         let file=folder.join("Draft.bmepub");
         match op.trim_start_matches("organize-tool-writer-") {
+            next if next.starts_with("detail-") => self.detail_probe(next, folder, w, cx),
             next if next.starts_with("preset-")=>self.preset_probe(next,w,cx),
             "stamped"=>self.writer_target(folder.join("Stamped.bmepub"),true,w,cx),
             next if next.starts_with("book-")=>self.book_probe(next,folder,w,cx),
@@ -47,7 +96,24 @@ impl Desk {
             next if next.starts_with("voice-")=>self.exercise_voice(next,folder,w,cx),
             next if next.starts_with("asset-")=>self.exercise_assets(next,folder,w,cx),
             next if next.starts_with("clip-")=>self.exercise_media(next,folder,w,cx),
+            "pane-chapters" => self.show_writer_panel(Panel::Chapters, w, cx),
+            "pane-assets" => self.show_writer_panel(Panel::Assets, w, cx),
+            "pane-elements" => self.show_writer_panel(Panel::Elements, w, cx),
+            "pane-properties" => self.show_writer_panel(Panel::Properties, w, cx),
+            "pane-book" => self.show_writer_panel(Panel::Book, w, cx),
+            "pane-style" => self.show_writer_panel(Panel::Styles, w, cx),
+            "mode-source" => self.writer_mode(header::View::Source, w, cx),
+            "mode-preview" => self.writer_mode(header::View::Preview, w, cx),
+            "mode-edit" => self.writer_mode(header::View::Edit, w, cx),
+            "mode-focus" => self.author_command(shortcuts::Command::FocusMode, w, cx),
+            "paper-title" => self.studio().paper_title.update(cx, |v, cx| v.set("수평선 너머", w, cx)),
+            "side-title" => self.studio().title.update(cx, |v, cx| v.set("두 번째 장", w, cx)),
             "middle"=>self.studio().body.update(cx,|m,cx|m.scroll_to(0.5,cx)),
+            "help-strike" => {
+                let query = &self.studio().toolbar.query;
+                assert!(self.writer_help_open() && query.focus_handle(cx).is_focused(w));
+                query.update(cx, |f, cx| f.set(interface::tr("취소선"), w, cx));
+            }
             "key-start"=>{
                 self.studio().body.focus_handle(cx).focus(w,cx);
                 self.studio().body.update(cx,|m,cx|m.show(0.."하늘".len(),false,w,cx));
@@ -60,7 +126,7 @@ impl Desk {
             "edge-start"=>self.studio().body.update(cx,|m,cx|m.enter_chapter(true,w,cx)),
             "edge-end"=>self.studio().body.update(cx,|m,cx|m.enter_chapter(false,w,cx)),
             "long-body"=>self.studio().body.update(cx,|m,cx|m.insert(&"해가 저물자 서쪽 창이 물들었다.\n".repeat(190),w,cx)),
-            "shortcut"=>self.launch_writer_shortcut(w,cx),
+            "shortcut"=>self.select_tab(Tab::Tools,w,cx),
             "compose"=>self.studio().body.update(cx,|m,cx|m.replace_and_mark_text_in_range(None,"ㅎ",None,w,cx)),
             "uncompose"=>self.studio().body.update(cx,|m,cx|m.replace_text_in_range(None,"",w,cx)),
             "home"=>self.open_tool(Tool::Writer,vec![],w,cx),
@@ -71,6 +137,13 @@ impl Desk {
             "short"=>{assert!(self.drop_writer_text(&[folder.join("First 3.txt")],w,cx));}
             "cursor"=>self.studio_mut().import.cursor=true,
             "sym"=>self.show_symbols(false,w,cx),
+            "emoji" => self.show_symbols(true, w, cx),
+            "symbol-search" => self.character_query("올린 엄지", w, cx),
+            "symbol-clear" => self.character_query("", w, cx),
+            "symbol-jamo" => self.character_query("ㅁ+한자", w, cx),
+            "find-phrase" => self.studio().find.term.update(cx, |f, cx| f.set("하늘", w, cx)),
+            "find-clear" => self.studio().find.term.update(cx, |f, cx| f.set("", w, cx)),
+            "find-fill" => self.studio().find.fill.update(cx, |f, cx| f.set("우주", w, cx)),
             "find"=>{
                 self.writer_find_open(true,w,cx);
                 let f=&mut self.studio_mut().find;
@@ -99,25 +172,43 @@ impl Desk {
                 self.writer_format(format::Style::Mark("bold"),w,cx);
             }
             "heading"=>self.writer_format(format::Style::Heading(2),w,cx),
-            "paragraph"=>self.typeface(typography::Page::Paragraph,w,cx),
             "list"=>self.writer_format(format::Style::Paragraph(Block::List(true)),w,cx),
-            "large"=>{
-                self.typeface(typography::Page::Font,w,cx);
-                self.studio().typography.field.update(cx,|v,cx|v.set("32",w,cx));
+            "large" => {
+                let pick = Choice::Size(0);
+                let i = (0..self.writer_options(pick)).find(|i| self.writer_label(pick, *i) == "32 px").unwrap();
+                self.writer_apply(pick, i, w, cx);
             }
             "colors"=>self.typeface(typography::Page::Text,w,cx),
+            #[cfg(target_os = "macos")]
+            "panel-pick" | "panel-closed" => {
+                use objc2_app_kit::{NSColor, NSColorPanel, NSColorPanelColorDidChangeNotification};
+                assert!(self.automated && std::env::var_os("BM_TEST_COLOR_PANEL").is_some());
+                let panel = NSColorPanel::sharedColorPanel(objc2::MainThreadMarker::new().unwrap());
+                if op.ends_with("closed") {
+                    assert!(!panel.isVisible());
+                } else {
+                    assert!(panel.isVisible());
+                    panel.setColor(&NSColor::colorWithSRGBRed_green_blue_alpha(0.2, 0.4, 0.6, 1.));
+                    // SAFETY: The AppKit notification and color panel live on this thread.
+                    unsafe { objc2_foundation::NSNotificationCenter::defaultCenter()
+                        .postNotificationName_object(NSColorPanelColorDidChangeNotification, Some(&panel)); }
+                }
+            }
             "custom"=>{
                 self.studio().typography.field.update(cx,|v,cx|v.set("#126",w,cx));
                 self.save_swatch(false,cx);
             }
             "indented"=>self.writer_format(format::Style::Paragraph(Block::First(Some(-1))),w,cx),
+            "link-url" => self.studio().inline.address.update(cx, |v, cx| v.set("https://example.org/", w, cx)),
             "link"=>{
                 self.studio().body.update(cx,|m,cx|m.show(0.."하늘".len(),false,w,cx));
                 self.author_link(w,cx);
-                self.select_link_chapter(Some(0),cx);
-                self.studio_mut().inline.path=vec![0];
+                self.link_target_for_test(0, &[0], w, cx);
             }
             "follow"=>self.follow_link(w,cx),
+            "note-end" => self.studio().body.update(cx, |m, cx| m.scroll_to(1., cx)),
+            "note-top" => self.studio().body.update(cx, |m, cx| m.scroll_to(0., cx)),
+            "note-edit" => self.studio().inline.note.update(cx, |v, cx| v.set("다시 쓴 각주입니다.\n두 줄로 표시합니다.", w, cx)),
             "note"=>{
                 let at=self.studio().session.as_ref().unwrap().flow.rows[0].end;
                 self.studio().body.update(cx,|m,cx|m.show(at..at,false,w,cx));
@@ -135,7 +226,11 @@ impl Desk {
                 self.studio().body.update(cx,|m,cx|m.show(at..at,false,w,cx));
                 self.writer_prompt(Dialog::Divider,w,cx);
             }
-            "stars"=>self.element_action(crate::writer::elements::Change::Separator(8),w,cx),
+            "select-star" => self.select_divider(8, w, cx),
+            "stars" => {
+                self.select_divider(8, w, cx);
+                self.apply_writer_prompt(w, cx);
+            }
             "down"=>self.element_action(crate::writer::elements::Change::Move(true),w,cx),
             "split"=>{
                 let at="하늘을 걷는 밤\n".len();
@@ -158,17 +253,15 @@ impl Desk {
             "cells"=>self.writer_table(true,w,cx),
             "combine"=>{
                 for field in &self.studio().matrix.fields[2..4] {field.update(cx,|f,cx|f.set("2",w,cx));}
-                self.edit_table(table::Operation::Action(crate::writer::table::Action::Merge),w,cx);
+                self.select_table_cells(w, cx);
+                self.author_command(shortcuts::Command::MergeCells, w, cx);
             }
-            "divide"=>{
-                self.writer_table(true,w,cx);
-                self.edit_table(table::Operation::Action(crate::writer::table::Action::Split),w,cx);
-            }
-            "tint"=>{
-                self.writer_table(true,w,cx);
-                self.studio().matrix.fields[4].update(cx,|f,cx|f.set("#f7d",w,cx));
-                self.edit_table(table::Operation::Style,w,cx);
-            }
+            "divide" => self.author_command(shortcuts::Command::SplitCell, w, cx),
+            "tint" => self.writer_edit(w, cx, |s, range| {
+                let mut root = s.current().content.clone();
+                s.flow.style_cells(&mut root, &range, "backgroundColor", json!("#ff77dd"))?;
+                s.edited(root, range)
+            }),
             "width"=>self.writer_edit(w,cx,|s,r|s.resize_column(r.start,0,165)),
             "table-end"=>{
                 let t=self.studio();

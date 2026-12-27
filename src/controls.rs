@@ -1,4 +1,5 @@
 use super::*;
+use crate::shell::BarButton;
 
 #[derive(Debug, PartialEq)]
 enum Crumb {
@@ -34,38 +35,50 @@ impl Desk {
         out
     }
     pub fn search_extra(&self) -> f32 {
-        if self.width - self.left() < 760. { 33. } else { 0. }
+        if self.browse_width() <= 760. { 38. } else { 0. }
     }
+    pub(crate) fn browse_padding(&self) -> Pixels {
+        px((self.width * 0.0135).clamp(10., 24.))
+    }
+
     pub fn path_bar(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let avail = self.width - self.left();
+        let avail = self.browse_width();
         let compact = avail < 890.;
         let action = |name, text: &str| if avail < 680. { square(name, c).bg(rgb(c.tint)) } else { chip(name, text, c) };
         let wrap = self.search_extra() > 0.;
-        let tag_title = !compact || (wrap && avail >= 565.);
+        let padding = self.browse_padding();
+        let inner = avail - 2. * f32::from(padding);
+        let tools_width = if wrap { inner } else { (inner * 0.56).clamp(300., 680.) };
+        let small = tools_width <= 425_f32.max(interface::size(24. * 13.));
+        let tag_title = !small;
+        let narrow = tools_width <= 545.;
+        let along = if small { 24. } else { 28. };
         let mut bar = row().w_full().flex_none()
             .h(px(if wrap { 44. } else { 51. })).pt(px(if wrap { 6. } else { 10. }))
-            .px(px(if compact { 8. } else { 19. })).gap(px(3.));
+            .px(padding).gap(px(3.));
         let route = self.browser.route;
+        let list = route.reading_list();
+        let virtual_path = matches!(route, Route::Favorites | Route::Collections | Route::Collection(_) | Route::Authors | Route::Author(_) | Route::Notes);
+        let collections = matches!(route, Route::Collections | Route::Collection(_));
         for (i, name) in ["ChevronLeft", "ChevronRight", "ChevronUp"].into_iter().enumerate() {
+            let parent = matches!(route, Route::Author(_) | Route::Finished | Route::Collection(_));
             let enabled = match i {
-                0 => !self.browser.back.is_empty(),
-                1 => !self.browser.forward.is_empty(),
-                _ => true,
+                0 => parent || !list && !self.browser.back.is_empty(),
+                1 => !list && !self.browser.forward.is_empty(),
+                _ => parent || !list && self.parent_route(route) != route,
             };
-            bar = bar.child(button(
-                if enabled { square(name, c) } else { square(name, c.inactive()).opacity(0.58) },
-                ("nav", i),
-                c,
-                cx,
-                move |s, w, cx| match i {
-                    0 => s.history(false, w, cx),
+            if enabled {
+                bar = bar.child(button(square(name, c), ("nav", i), c, cx, move |s, w, cx| match i {
+                    0 if !list => s.history(false, w, cx),
                     1 => s.history(true, w, cx),
                     _ => s.go(s.parent_route(route), w, cx),
-                },
-            ));
+                }));
+            } else {
+                bar = bar.child(square(name, c.inactive()).opacity(0.58));
+            }
         }
-        bar = bar.child(rule(c.line, 30.).mx(px(5.)));
+        bar = bar.child(rule(c.line, 30.).mx(px(4.)));
         let mut path = row().flex_1().gap(px(7.)).overflow_hidden().child(button(
             square("FolderOpen", c),
             "choose-path",
@@ -73,15 +86,16 @@ impl Desk {
             cx,
             Desk::edit_path,
         ));
-        let limit = if avail > 1080. || (wrap && avail >= 565.) { 3 } else if compact { 1 } else { 2 };
-        let (hidden, parts) = trail(&self.lib, &self.crumbs(route), limit);
+        let limit = if avail > 1080. || wrap { 3 } else if compact { 1 } else { 2 };
+        let location = if matches!(route, Route::Author(_)) { Route::Authors } else { route };
+        let (hidden, parts) = trail(&self.lib, &self.crumbs(location), limit);
         let last = parts.len().saturating_sub(1);
-        if hidden && !compact {
+        if hidden && (!compact || wrap) {
             path = path.child(button(row().h(px(28.)).child(label("…", 12., 500., c.muted)),
                 "more-crumbs", c, cx, Desk::edit_path));
         }
         for (i, part) in parts.into_iter().enumerate() {
-            if i > 0 || hidden && !compact {
+            if i > 0 || hidden && (!compact || wrap) {
                 path = path.child(icon("ChevronRight", 10., c.muted));
             }
             let caption = match &part {
@@ -95,6 +109,7 @@ impl Desk {
                 )),
                 ("crumb", i), c, cx,
                 move |s, w, cx| {
+                    if i == last && matches!(route, Route::Author(_)) { s.go(Route::Authors, w, cx); return; }
                     if i == last { s.edit_path(w, cx); return; }
                     match &part {
                         Crumb::Location(loc) => s.go(*loc, w, cx),
@@ -106,22 +121,25 @@ impl Desk {
                 },
             ));
         }
-        bar = bar
-            .child(path)
-            .child(button(square("ChevronDown", c), "path-folders", c, cx, |s, w, cx| s.pop(Menu::Folders, w, cx)));
-        if route == Route::Collections && self.lib.local {
-            bar = bar.child(button(action("Plus", "새 컬렉션"), "new-list", c, cx, Self::new_collection));
-        } else if matches!(route,Route::Authors|Route::Author(_)) && self.can_automate_authors() {
-            let enabled=self.automatic_authors();
-            bar=bar.child(button(action(if enabled {"RefreshCw"} else {"Search"},
-                interface::tr(if enabled {"자동 조회 중"} else {"저자 자동 조회"})),"author-auto",c,cx,
-                |s,w,cx|s.pop(Menu::AuthorAuto,w,cx)));
-        } else if route == Route::Recent && self.lib.shared.is_some() {
-            bar = bar.child(button(action("Trash2", "기록 비우기"), "clear-history", c, cx, Self::confirm_history))
-                .child(button(square("RefreshCw", c), "refresh-recent", c, cx, Self::rescan));
-        } else if let Route::Collection(i) = route && self.lib.local {
-            bar = bar.child(button(action("Layers", "컬렉션 관리"), "manage-list", c, cx,
-                move |s, w, cx| s.pop(Menu::Collection(i), w, cx)));
+        bar = bar.child(path);
+        if !virtual_path {
+            bar = bar.child(button(square("ChevronDown", c), "path-folders", c, cx, |s, w, cx| s.pop(Menu::Folders, w, cx)));
+        }
+        if list {
+            bar = bar.child(button(square("RefreshCw", c).mx(px(6.)), "rescan", c, cx, Self::rescan));
+            if collections && self.lib.local {
+                let (name, text) = if self.lib.collections.is_empty() { ("Plus", "컬렉션 등록") } else { ("Settings", "컬렉션 관리") };
+                let node = outline(c).h(px(34.)).gap(px(6.)).ml(px(10.)).child(icon(name, 13., c.ink))
+                    .when(!compact || wrap, |n| n.child(label(text, 12., 550., c.ink)));
+                bar = bar.child(button(node, "new-list", c, cx, Self::new_collection));
+            } else if matches!(route, Route::Authors | Route::Author(_)) && self.can_automate_authors() {
+                let enabled = self.automatic_authors();
+                bar = bar.child(button(action(if enabled { "RefreshCw" } else { "Search" },
+                    interface::tr(if enabled { "자동 조회 중" } else { "저자 자동 조회" })), "author-auto", c, cx,
+                    |s, w, cx| s.pop(Menu::AuthorAuto, w, cx)));
+            } else if route == Route::Notes {
+                bar = bar.child(button(action("TextQuote", "주석 모아보기"), "show-notes", c, cx, |s, _, _| s.notebook.feed = true));
+            }
         } else if route == Route::Missing && self.lib.local {
             if !self.browser.entries.is_empty() {
                 bar = bar.child(button(action("Copy", "목록 복사"), "copy-gaps", c, cx, Self::copy_gaps));
@@ -131,10 +149,7 @@ impl Desk {
         } else if matches!(route, Route::Checked(_)) {
             bar = bar.child(button(action("FolderSearch", "검사 결과"), "files-return", c, cx,
                 |s, w, cx| s.pop(Menu::FileCheck, w, cx)));
-        } else if route == Route::Notes {
-            bar = bar.child(button(action("TextQuote", "주석 모아보기"), "show-notes", c, cx,
-                |s,_,_| s.notebook.feed = true));
-        } else if !compact || wrap {
+        } else if matches!(route, Route::Folder(_)) {
             let fav = matches!(route,Route::Folder(i) if self.lib.favorites.contains(&i));
             let star = center().size(px(30.)).rounded(c.round(6.)).child(icon(
                 if fav { "StarFill" } else { "Star" },
@@ -151,18 +166,19 @@ impl Desk {
                 }))
                 .child(button(square("RefreshCw", c).mx(px(6.)), "rescan", c, cx, Desk::rescan));
         }
-        let search_size = if wrap { (avail - if tag_title { 107. } else { 68. }).max(190.) } else if compact { 376. } else { (avail * 0.474).min(710.) };
+        let accessory = if route == Route::Recent { if compact && !wrap { 46. } else { 145. } }
+            else if list { 0. } else if small { 45. } else if narrow { 74. } else { 84. };
+        let search_size = (tools_width - accessory - if collections && !wrap { 108. } else { 0. }).max(180.);
         let mut search = row()
             .h(px(40.))
-            .w(px(search_size))
-            .flex_none()
-            .rounded(px(7.))
-            .px(px(7.))
+            .when_else(wrap, |n| n.flex_1(), |n| n.w(px(search_size)).flex_none())
+            .rounded(c.round(8.))
+            .px(px(6.))
             .bg(rgb(c.soft))
             .border_1()
             .border_color(rgb(if self.menu == Menu::Search { c.accent } else { c.line }))
-            .ml(px(if compact { 2. } else { 11. }));
-        if search_size > 375. {
+            .ml(px(if wrap { 0. } else { 17. }));
+        if !list {
             let targets = self.browser.global_search && self.browser.can_search_all() && self.lib.local;
             let target = if targets { self.browser.target.label() } else { "파일 정보" };
             for (i, text) in [if self.browser.global_search { "전체 서재" } else { "현재 위치" }, target]
@@ -174,22 +190,23 @@ impl Desk {
                     continue;
                 }
                 if i == 1 && !targets { continue; }
-                let node = row()
-                    .gap(px(5.))
-                    .h(px(28.))
-                    .rounded(c.round(6.))
-                    .px(px(10.))
-                    .child(label(text, 12., 570., c.ink))
-                    .child(icon("ChevronDown", 11., c.muted));
-                search = search
-                    .child(button(node, ("search-scope", i), c, cx, move |s, w, cx| {
-                        s.pop(if i == 0 { Menu::Scope } else { Menu::Target }, w, cx);
-                    }))
-                    .child(rule(c.line, 15.));
+                let menu = if i == 0 { Menu::Scope } else { Menu::Target };
+                let expanded = self.menu == menu;
+                let key = BarButton::Browse("search-scope", i);
+                let hover = self.bar_hover.amount(key);
+                let ink = if expanded { c.accent } else { mix(c.ink, c.muted, 0.4 * (1. - hover)) };
+                let node = row().gap(px(5.)).h(px(30.)).rounded(px(6.))
+                    .px(px(if narrow { 6. } else { 10. }))
+                    .when(small, |n| n.max_w(px(search_size * 0.29)))
+                    .bg(if expanded { rgb(c.tint) } else { rgba((c.hover << 8) | (255. * hover) as u32) })
+                    .child(line(text, if narrow { 12. } else { 12.5 }, 500., ink).min_w_0())
+                    .child(icon("ChevronDown", 12., c.muted));
+                let trigger = click(node, ("search-scope", i), cx, move |s, w, cx| s.pop(menu, w, cx));
+                search = search.child(self.bar_button(trigger, key, cx)).child(rule(c.line, 14.));
             }
         }
         search = search
-            .child(button(square("Search", c).mx(px(4.)), "search-go", c, cx, |s, w, cx| {
+            .child(button(square("Search", c).w(px(along)).mx(px(4.)), "search-go", c, cx, |s, w, cx| {
                 let value = s.search.read(cx).content.to_string();
                 if value.is_empty() {
                     s.start_search(w, cx);
@@ -205,7 +222,7 @@ impl Desk {
             search = search.child(button(square("X", c), "search-clear", c, cx, |s, w, cx| {
                 s.apply_search(String::new(), w, cx)
             }));
-        } else if search_size > 420. {
+        } else if tools_width > 465_f32.max(interface::size(28. * 13.)) {
             search = search.child(button(
                 center()
                     .h(px(18.))
@@ -222,138 +239,209 @@ impl Desk {
                 Desk::start_search,
             ));
         }
-        search = search.child(button(square("History", c).ml(px(5.)), "search-history", c, cx, Desk::start_search));
-        if self.lib.local && search_size > 375. {
+        search = search.child(button(square("History", c).w(px(along)).ml(px(5.)), "search-history", c, cx, Desk::start_search));
+        if !list && self.lib.local {
             search = search
-                .child(button(square("Database", c), "search-db", c, cx, Self::open_index));
+                .child(button(square("Database", c).w(px(along)), "search-db", c, cx, Self::open_index));
         }
-        let tags = button(
-            outline(c)
-                .h(px(40.))
-                .ml(px(6.))
-                .px(px(if tag_title { 14. } else { 8. }))
-                .child(icon("Tags", 15., c.ink))
-                .when(tag_title, |e| e.child(label("태그", 13., 620., c.ink))),
-            "genres",
-            c,
-            cx,
-            Self::open_tags,
-        );
-        if wrap {
-            col().flex_none().w_full().child(bar).child(
-                row().flex_none().h(px(40.)).w_full().px(px(12.)).child(search).child(tags)
-            )
-        } else { bar.child(search).child(tags) }
+        let (path, mut tools) = if wrap { (Some(bar), row().flex_none().h(px(40.)).w_full().px(padding)) }
+            else { (None, bar) };
+        tools = tools.child(search);
+        if !list {
+            let tags = outline(c).h(px(40.)).ml(px(if wrap { 9. } else { 6. })).px(px(if narrow { 9. } else { 14. }))
+                .child(icon("Tags", 15., c.ink)).when(tag_title, |e| e.child(label("태그", 13., 620., c.ink)));
+            tools = tools.child(button(tags, "genres", c, cx, Self::open_tags));
+        } else if route == Route::Recent {
+            let clear = outline(c).ml(px(10.)).h(px(34.)).gap(px(6.)).child(icon("Trash2", 12., c.danger))
+                .when(!compact || wrap, |n| n.child(label("최근 기록 전체 삭제", 12., 550., c.danger)));
+            tools = if self.lib.recent.is_empty() || self.lib.shared.is_none() { tools.child(clear.opacity(0.45)) }
+                else { tools.child(button(clear, "clear-history", c, cx, Self::confirm_history)) };
+        }
+        if let Some(path) = path { col().flex_none().w_full().gap(px(5.)).child(path).child(tools) } else { tools }
     }
+
+    fn stacked_filters(&self) -> bool {
+        let width = self.browse_width() - 2. * f32::from(self.browse_padding());
+        let b = &self.browser;
+        let mut target = if self.has_detail_panel() { 536. } else { 500. };
+        if b.initial_choices.len() < 2 && b.initial_filter.is_none() { target -= 42.; }
+        if b.group == Group::AuthorSeries { target += 40.; }
+        if self.browser.route == Route::Collections { target += 22.; }
+        if interface::current() != 0 { target += 62.; }
+        b.route.browse_filters() && width < target + 210. * (interface::scale() - 1.)
+    }
+
+    pub(crate) fn filter_bar_height(&self) -> f32 {
+        let compact = self.search_extra() > 0.;
+        let base = if matches!(self.browser.route, Route::Authors | Route::Author(_)) {
+            return if compact { 4. } else { 9. };
+        } else if compact { 44. } else { 49. };
+        if self.stacked_filters() { base + interface::row_height(36.) } else { base }
+    }
+
     pub fn filter_bar(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
         let b = &self.browser;
-        let width = self.width - self.left();
-        let compact = width < 850.;
-        let mut bar = row()
-            .w_full()
-            .flex_none()
-            .h(px(49.))
-            .px(px(if compact { 8. } else { 19. }))
-            .gap(px(6.))
-            .border_b_1()
-            .border_color(rgb(c.line));
-        let filter = outline(c)
-            .gap(px(6.))
-            .h(px(29.))
-            .px(px(8.))
-            .when(b.filter_on(), |e| e.bg(rgb(c.tint)))
-            .child(icon("SlidersHorizontal", 14., c.ink))
-            .when(width > 630., |n| n.child(label(b.filter.label(), 11.5, 610., c.ink)))
-            .child(icon("ChevronDown", 11., c.muted));
-        let group = row()
-            .gap(px(6.))
-            .px(px(7.))
-            .h(px(29.))
-            .rounded(c.round(6.))
-            .child(icon("Layers", 15., c.ink))
-            .when(width > 725., |n| n.child(label(b.group.label(), 11.5, 620., c.ink)))
-            .child(icon("ChevronDown", 11., c.muted));
-        let sort = center()
-            .gap(px(6.))
-            .h(px(29.))
-            .px(px(9.))
-            .rounded(c.round(6.))
-            .bg(rgb(c.tint))
-            .child(label(b.sort_label(), 11.5, 620., c.accent))
-            .child(icon(if b.descending { "ArrowDown" } else { "ArrowUp" }, 14., c.accent));
-        bar = bar
-            .child(button(filter, "filters", c, cx, |s, w, cx| s.pop(Menu::Filter, w, cx)))
-            .child(button(group, "groups", c, cx, |s, w, cx| s.pop(Menu::Group, w, cx)))
-            .child(rule(c.line, 15.))
-            .child(button(sort, "sort", c, cx, |s, w, cx| s.pop(Menu::Sort, w, cx)))
-            .child(button(
-                center()
-                    .px(px(6.))
-                    .h(px(28.))
-                    .rounded(c.round(6.))
-                    .when(self.show_initials, |n| n.bg(rgb(c.tint)))
-                    .child(label("ㄱ-ㅎ", 11., 630., c.ink)),
-                "initial",
-                c,
-                cx,
-                |s, _, _| s.show_initials = !s.show_initials,
-            ));
-        if width > 955. && (b.files > b.folders && b.entries.len() > b.folders || !b.formats.is_empty()) {
-            for (i, format) in ["EPUB", "CBZ", "PDF", "TXT", "M4B"].into_iter().enumerate() {
-                let active = b.formats.contains(format);
-                let node = center()
-                    .px(px(4.))
-                    .h(px(26.))
-                    .rounded(px(5.))
-                    .when(active, |n| n.bg(rgb(c.tint)))
-                    .child(label(format, 11., 570., if active { c.accent } else { c.muted }));
-                bar = bar.child(button(node, ("format", i), c, cx, move |s, w, cx| s.filter_format(format, w, cx)));
+        let width = self.browse_width();
+        let stacked = self.stacked_filters();
+        let mut bar = (if stacked { col().justify_center().gap(px(7.)) } else { row().gap(px(6.)) })
+            .w_full().flex_none().h(px(self.filter_bar_height())).px(self.browse_padding())
+            .border_b_1().border_color(rgb(c.line));
+        if matches!(b.route, Route::Authors | Route::Author(_)) { return bar; }
+        if b.route.recent().is_some() {
+            bar = bar.child(self.recent_toolbar(cx));
+        } else if b.route.browse_filters() {
+            bar = bar.child(self.browse_tools(width, cx));
+        } else { bar = bar.child(grow()); }
+        bar.child(self.view_controls(width, cx))
+    }
+
+    fn browse_tools(&self, width: f32, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let b = &self.browser;
+        let compact = width <= 1080.;
+        let narrow = width <= 890.;
+        let gap = if compact { 2. } else { 4. };
+        let padding = if narrow { 4. } else if compact { 5. } else { 8. };
+        let mut tools = row().gap(px(gap)).when_else(self.stacked_filters(),
+            |n| n.w_full().flex_none(), |n| n.flex_1());
+        let filtered = b.filter != Filter::Off || b.recursive || b.files_only || b.missing_metadata
+            || b.initial_filter.is_some() || !b.formats.is_empty();
+        let sorted = b.sort.key() != "name" || b.descending;
+        let initial = b.initial_filter.map(library::initial_label)
+            .unwrap_or_else(|| interface::tr("ㄱ–ㅎ").to_owned());
+        for (name, menu, caption, glyph, selected) in [
+            ("filters", Menu::Filter, interface::tr("필터"), Some("SlidersHorizontal"), filtered),
+            ("groups", Menu::Group, interface::tr(b.group.label()), Some("Layers"), b.group != Group::Off),
+            ("sort", Menu::Sort, interface::tr(b.sort_label()), None, sorted),
+            ("initial", Menu::Initials, initial.as_str(), None, b.initial_filter.is_some()),
+        ] {
+            if menu == Menu::Initials && b.initial_choices.len() < 2 && !selected { continue; }
+            let key = BarButton::Browse(name, 0);
+            let hover = self.bar_hover.amount(key);
+            let active = self.menu == menu || selected;
+            let ink = if active { c.accent } else { c.ink };
+            let boxed = menu == Menu::Filter && !active;
+            let bg = if boxed || active {
+                rgb(mix(if active { c.tint } else { c.card }, c.hover, hover))
+            } else { rgba((c.hover << 8) | (255. * hover) as u32) };
+            if menu == Menu::Sort {
+                tools = tools.child(rule(c.line, 15.).ml(px(if compact { 0. } else { 4. })).mr(px(6. - gap)));
             }
+            let node = center().flex_none().gap(px(if compact { 4. } else { 6. }))
+                .h(px(interface::row_height(29.))).px(px(padding)).rounded(px(6.))
+                .border_1().border_color(if boxed { rgb(c.line) } else { rgba(0) }).bg(bg)
+                .when(menu == Menu::Initials, |n| n.min_w(px(interface::size(39.6))))
+                .when_some(glyph, |n, name| n.child(icon(name, 15., ink)))
+                .child(label(caption.to_owned(), 11., if active { 650. } else { 550. }, ink))
+                .when(glyph.is_some() && !narrow, |n| n.child(icon("ChevronDown", 12., mix(c.card, ink, 0.6))))
+                .when(menu == Menu::Sort, |n| n.child(icon(if b.descending { "ArrowDown" } else { "ArrowUp" }, 15., ink)));
+            let trigger = self.bar_button(click(node, name, cx, move |s, w, cx| s.pop(menu, w, cx)), key, cx);
+            let tip = match menu {
+                Menu::Sort if b.descending => Some("내림차순"),
+                Menu::Sort => Some("오름차순"),
+                Menu::Initials => Some("초성 필터"),
+                _ => None,
+            };
+            tools = tools.child(if let Some(text) = tip && self.menu != menu {
+                explain(trigger, text, c)
+            } else { trigger });
         }
-        if self.lib.local && width>705. {
-            bar=bar.child(self.match_toggle(width<1110.,cx));
+        let formats = b.format_choices.len() >= 2 || !b.formats.is_empty();
+        if formats && width > 960_f32.max(interface::size(72. * 13.)) {
+            let mut quick = row().id("quick-formats").flex_1().min_w_0().gap(px(4.)).ml(px(7. - gap)).overflow_x_scroll();
+            for (i, (format, count)) in b.format_choices.iter().enumerate() {
+                let active = b.formats.contains(format);
+                let key = format.clone();
+                let id = BarButton::Browse("format", i);
+                let hover = self.bar_hover.amount(id);
+                let node = center().flex_none().px(px(5.)).min_w(px(24.)).h(px(23.)).rounded(px(4.))
+                    .bg(if active { rgb(c.tint) } else { rgba((c.hover << 8) | (255. * hover) as u32) })
+                    .child(label(format.clone(), 11., if active { 660. } else { 540. }, if active { c.accent } else { c.muted }));
+                let button = click(node, ("format", i), cx, move |s, w, cx| s.filter_format(&key, w, cx));
+                quick = quick.child(explain(self.bar_button(button, id, cx), format!("{} · {}", format, number(*count)), c));
+            }
+            if !b.formats.is_empty() {
+                quick = quick.child(explain(button(center().size(px(24.)).rounded(px(4.)).child(icon("X", 13., c.muted)),
+                    "clear-formats", c, cx, |s, w, cx| {
+                        s.browser.formats.clear();
+                        s.refresh(w, cx);
+                    }), "선택 해제", c));
+            }
+            tools = tools.child(quick);
         }
-        bar = bar.child(grow());
-        if width > 730. {
-            bar = bar
-                .child(button(square("Columns3", c), "view-options", c, cx, |s, w, cx| s.edit_layout(None, w, cx)));
+        tools
+    }
+
+    fn view_controls(&self, width: f32, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let b = &self.browser;
+        let narrow = width <= 480.;
+        let mut bar = row().flex_none().gap(px(if narrow { 4. } else { 6. }))
+            .when(self.stacked_filters(), |n| n.w_full().justify_end());
+        let dropdown = |id, name, menu, active| {
+            let key = BarButton::Browse(id, 0);
+            let hover = self.bar_hover.amount(key);
+            let active = self.menu == menu || active;
+            let ink = if active { c.accent } else { mix(c.muted, c.ink, hover) };
+            let node = center().flex_none().w(px(30.)).h(px(31.))
+                .rounded(if menu == Menu::Layouts { c.round(8.) } else { px(7.) })
+                .bg(if active { rgb(c.tint) } else { rgba((c.hover << 8) | (255. * hover) as u32) })
+                .child(icon(name, 16., ink));
+            let trigger = click(node, id, cx, move |s, w, cx| s.pop(menu, w, cx));
+            self.bar_button(trigger, key, cx)
+        };
+        if b.route.browse_filters() {
+            let layout = dropdown("view-options", "Columns3", Menu::Layouts, false);
+            bar = bar.child(if self.menu == Menu::Layouts { layout } else { explain(layout, "레이아웃 관리", c) });
         }
-        let mut modes =
-            row().h(px(32.)).rounded(px(8.)).bg(rgb(c.panel)).p(px(2.)).border_1().border_color(rgb(c.line));
-        for (i, (view, name)) in
-            [(View::Table, "List"), (View::Grid, "Grid2X2"), (View::Tile, "Rows3")].into_iter().enumerate()
-        {
-            let node = center()
-                .w(px(32.))
-                .h(px(27.))
-                .rounded(c.round(6.))
-                .when(b.view == view, |n| n.bg(rgb(c.card)).border_1().border_color(rgb(c.line)))
-                .child(icon(name, 15., if b.view == view { c.accent } else { c.muted }));
-            modes = modes.child(button(node, ("view", i), c, cx, move |s, w, cx| s.set_view(view, w, cx)));
+        let mut modes = row().flex_none().gap(px(1.)).h(px(32.)).rounded(c.round(8.))
+            .bg(rgb(c.panel)).p(px(2.)).border_1().border_color(rgb(c.line));
+        for (i, (view, name, title)) in [
+            (View::Table, "List", "자세히"),
+            (View::Grid, "LayoutGrid", "썸네일"),
+            (View::Tile, "Rows3", "타일"),
+        ].into_iter().enumerate() {
+            let key = BarButton::Browse("view", i);
+            let hover = self.bar_hover.amount(key);
+            let node = center().w(px(if narrow { 28. } else { 31. })).h(px(26.)).rounded(c.round(5.))
+                .when_else(b.view == view, |n| n.bg(rgb(c.card))
+                    .shadow(shadow(0x18293918, 1., 3.)).relative()
+                    .child(div().absolute().inset(px(-1.)).rounded(c.round(6.)).border_1().border_color(rgb(c.line))),
+                    |n| n.bg(rgba((c.hover << 8) | (255. * hover) as u32)))
+                .child(icon(name, 16., if b.view == view { c.accent } else { c.muted }));
+            let trigger = click(node, ("view", i), cx, move |s, w, cx| s.set_view(view, w, cx));
+            modes = modes.child(explain(self.bar_button(trigger, key, cx), title, c));
         }
-        let selection = !b.selection.indices.is_empty();
-        let author=b.route==Route::Authors;
-        let work = outline(c)
-            .h(px(30.))
-            .gap(px(5.))
-            .when(selection, |n| n.bg(rgb(c.accent)))
-            .child(icon(if author {"Pencil"} else {"Wrench"}, 15., if selection { c.button } else { c.edge }))
-            .when(!compact, |n| n.child(label(if author {"저자 편집"} else {"파일 작업"}, 11.5, 610., if selection { c.button } else { c.edge })));
-        bar.child(modes)
-            .child(button(square("Ellipsis", c), "more", c, cx, |s, w, cx| s.pop(Menu::More, w, cx)))
-            .child(button(
-                center().size(px(30.)).rounded(c.round(6.)).when(self.detail, |n| n.bg(rgb(c.tint))).child(icon(
-                    if self.right_detail { "PanelRight" } else { "PanelBottom" },
-                    16.,
-                    c.accent,
-                )),
-                "detail",
-                c,
-                cx,
-                |s, _, _| s.detail = !s.detail,
-            ))
-            .child(click(work, "actions", cx, |s, w, cx| s.show_context(w, cx)))
+        bar = bar.child(modes);
+        if b.route.browse_filters() {
+            bar = bar.child(dropdown("more", "Ellipsis", Menu::More, self.matching_enabled()));
+        }
+        if self.has_detail_panel() {
+            let key = BarButton::Browse("detail", 0);
+            let hover = self.bar_hover.amount(key);
+            let node = center().size(px(30.)).flex_none().rounded(px(6.))
+                .bg(if self.detail { rgb(c.tint) } else { rgba((c.hover << 8) | (255. * hover) as u32) })
+                .child(icon(if self.right_detail { "PanelRight" } else { "PanelBottom" }, 17.,
+                    if self.detail { c.accent } else { mix(c.muted, c.ink, hover) }));
+            let trigger = click(node, "detail", cx, |s, _, _| s.detail = !s.detail);
+            bar = bar.child(explain(self.bar_button(trigger, key, cx),
+                if self.detail { "상세 패널 접기" } else { "상세 패널 열기" }, c));
+        }
+        let enabled = !b.selection.indices.is_empty();
+        let collection = b.route == Route::Collections;
+        let key = BarButton::Browse("actions", 0);
+        let ink = if enabled { c.button } else { c.muted };
+        let work = center().h(px(30.)).gap(px(6.)).px(px(if narrow { 6. } else { 10. })).rounded(px(7.))
+            .border_1().border_color(rgb(c.line)).bg(rgb(if enabled {
+                mix(c.accent, c.ink, self.bar_hover.amount(key) * 0.14)
+            } else { c.card }))
+            .child(icon(if collection { "Layers" } else { "Wrench" }, 15., ink))
+            .child(line(if collection { "컬렉션 관리" } else { "파일 작업" }, 11., 560., ink));
+        if enabled {
+            let trigger = click(work, "actions", cx, |s, w, cx| s.show_context(w, cx));
+            bar.child(self.bar_button(trigger, key, cx))
+        } else { bar.child(work.opacity(0.5)) }
     }
 
     pub fn filter_format(&mut self, format: &str, w: &mut Window, cx: &mut Context<Self>) {
@@ -380,7 +468,7 @@ impl Desk {
             Some(Entry::Collection(i)) if self.lib.local => self.pop(Menu::Collection(i), w, cx),
             Some(Entry::Collection(i)) => self.go(Route::Collection(i), w, cx),
             Some(Entry::Author(i)) => self.edit_author(i,authors::Tab::Edit,w,cx),
-            Some(_) => self.pop(Menu::Folders, w, cx),
+            Some(Entry::Folder(id)) => self.pop(Menu::FolderContext(id, false), w, cx),
             None => self.notice(notice::Tone::Warning,"먼저 도서나 폴더를 선택해 주세요.", cx),
         }
     }
@@ -399,9 +487,7 @@ impl Desk {
             .border_color(rgb(c.line))
             .id("tags")
             .overflow_x_scroll();
-        if b.route.recent().is_some() {
-            tags = tags.child(self.period_buttons(cx));
-        } else if b.filter_on() {
+        if b.filter_on() {
             tags = tags.child(button(chip("X", "조건 해제", c).h(px(24.)), "clear-all", c, cx, |s, w, cx| {
                 s.browser.reset_filters();
                 s.apply_search(String::new(), w, cx);
@@ -421,26 +507,6 @@ impl Desk {
         }
         if let Some(ch) = b.initial_filter {
             tags = tags.child(label(library::initial_label(ch), 12., 600., c.muted));
-        }
-        if self.show_initials {
-            for (i, &ch) in b.letters.iter().enumerate().take(108) {
-                tags = tags.child(button(
-                    center().flex_none().w(px(22.)).h(px(23.)).rounded(px(5.)).child(label(
-                        library::initial_label(ch),
-                        11.,
-                        620.,
-                        c.ink,
-                    )),
-                    ("pick-initial", i),
-                    c,
-                    cx,
-                    move |s, w, cx| {
-                        s.browser.initial_filter = (s.browser.initial_filter != Some(ch)).then_some(ch);
-                        s.show_initials = false;
-                        s.refresh(w, cx);
-                    },
-                ));
-            }
         }
         if !b.groups.is_empty() {
             tags = tags.child(button(chip("Layers", &interface::translated!("그룹 {}개", number(b.groups.len())), c).h(px(24.)),
@@ -536,13 +602,15 @@ impl Desk {
             desc.push_str(" · ");
         }
         let total = if b.size_unknown { "—".to_string() } else { bytes(b.total) };
-        if b.route==Route::Authors {
-            desc=interface::translated!("저자 {}명",number(b.entries.len()));
+        let authors = matches!(b.route, Route::Authors | Route::Author(_));
+        if authors {
+            desc = format!("{} · {}", interface::translated!("저자 {}명", number(self.lib.authors.len())),
+                interface::translated!("도서 {}권", number(self.lib.authored_books)));
         } else {
             desc.push_str(&interface::translated!("파일 {}개",number(b.files)));
             desc.push_str(&format!(" · {total}"));
         }
-        if selected > 0 && b.route!=Route::Authors {
+        if selected > 0 && !authors {
             let unknown = b.size_unknown && b.selection.indices.iter().any(|&i| b.entries[i].known_size(&self.lib).is_none());
             desc.push_str(" · ");
             desc.push_str(&interface::translated!("선택 용량 {}", if unknown { "—".to_owned() } else { bytes(b.selection.bytes) }));
@@ -569,23 +637,26 @@ impl Desk {
             .when(selected > 0, |n| n.bg(rgb(c.tint)))
             .child(label(text, 11., 610., if selected > 0 { c.accent } else { c.muted }))
             .when(selected > 0, |n| n.child(icon("X", 12., c.accent)));
-        bar = bar
-            .child(button(selection, "select-all", c, cx, move |s, _, _| {
+        if !b.entries.is_empty() && !authors {
+            bar = bar.child(button(selection, "select-all", c, cx, move |s, _, _| {
                 if selected > 0 {
                     s.browser.selection = Selection::default();
                 } else {
                     s.browser.all(&s.lib);
                 }
-            }))
-            .child(grow());
+            }));
+        }
+        bar = bar.child(grow());
         if !self.browser.entries.is_empty() && let Some(status)=self.directory_notice(true,cx) {
             bar=bar.child(status);
         } else if let Some((id,text))=self.changed_folder() {
             bar=bar.child(button(chip("RefreshCw",text,c),"disk-delta",c,cx,
                 move|s,w,cx|s.select_scan(id,false,w,cx)));
         }
+        if authors { return bar; }
+        let jump = !b.entries.is_empty();
         if width > 735. {
-            let start = self.left() + width - 340.;
+            let start = self.left() + width - if jump { 340. } else { 146. };
             let limit = if b.view == View::Table { 100. } else { 150. };
             let point = (self.scales[b.view as usize] - 10.) / (limit - 10.) * 118.;
             let slider = row()
@@ -612,6 +683,7 @@ impl Desk {
                 );
             bar = bar.child(slider.mr(px(9.)));
         }
+        if !jump { return bar; }
         bar.child(button(square("ChevronUp", c).w(px(23.)), "first-item", c, cx, |s, w, cx| s.jump_to(0, w, cx)))
             .when(width > 560., |e| e.child(label("항목 이동", 11., 550., c.muted)))
             .child(

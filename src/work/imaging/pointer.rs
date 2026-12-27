@@ -41,9 +41,12 @@ fn hit(r:Area,(x,y):(f32,f32),tol:(f32,f32))->Option<Mode> {
 impl Editor {
     fn begin(&mut self,bounds:Bounds<Pixels>,point:Point<Pixels>,slider:Option<(usize,i16,i16)>) {
         if self.editing {return;}
-        let start=relative(point,bounds);
+        let start = relative(point, bounds);
+        let masks = self.page == Page::Masks && slider.is_none();
+        let start = if masks { self.recipe.in_crop(start) } else { start };
         let previous=self.selected;
-        let tol=(10./f32::from(bounds.size.width).max(1.),10./f32::from(bounds.size.height).max(1.));
+        let crop = if masks { self.recipe.crop } else { Area::FULL };
+        let tol = (6. * crop.w / f32::from(bounds.size.width).max(1.), 6. * crop.h / f32::from(bounds.size.height).max(1.));
         let before=self.recipe.clone();
         let (mode,initial)=if let Some((i,min,max))=slider {
             (Mode::Slider(i,min,max),Area::FULL)
@@ -58,12 +61,20 @@ impl Editor {
             (mode,crop)
         } else if self.page==Page::Masks {
             if let Some((i,mask,mode))=self.recipe.masks.iter().enumerate().rev()
-                .find_map(|(i,&mask)|hit(mask.area,start,tol).map(|m|(i,mask,m))) {
+                .find_map(|(i, &mask)| {
+                    let area = mask.area;
+                    let mode = hit(area, start, tol)?;
+                    if Some(i) == previous && matches!(mode, Mode::Corner(..)) { return Some((i, mask, mode)); }
+                    let dx = (start.0 - area.x) / area.w - 0.5;
+                    let dy = (start.1 - area.y) / area.h - 0.5;
+                    let inside = if mask.ellipse { dx * dx + dy * dy <= 0.25 } else { dx.abs().max(dy.abs()) <= 0.5 };
+                    inside.then_some((i, mask, Mode::Move))
+                }) {
                 self.selected=Some(i);
                 self.template=mask;
                 (mode,mask.area)
             } else {
-                if self.recipe.masks.len()>=MAX_MASKS {self.message="영역은 최대 100개까지 추가할 수 있습니다.".into();return;}
+                if self.recipe.masks.len()>=MAX_MASKS {self.message="한 이미지에 최대 100개 영역을 추가할 수 있습니다.".into();return;}
                 self.selected=Some(self.recipe.masks.len());
                 let area=Area{x:start.0,y:start.1,w:0.001,h:0.001}.clamp();
                 self.recipe.masks.push(Mask{area,..self.template});
@@ -76,14 +87,14 @@ impl Editor {
 
     fn motion(&mut self,point:Point<Pixels>) {
         let Some(g)=self.pointer.as_ref() else {return;};
-        let pos=relative(point,g.bounds);
+        let pos = relative(point, g.bounds);
+        let pos = if self.page == Page::Masks && !matches!(g.mode, Mode::Slider(..)) { self.recipe.in_crop(pos) } else { pos };
         let (x,y)=pos;
         let (sx,sy)=g.start;
         let r=g.initial;
         let rect=match g.mode {
             Mode::Slider(i,min,max)=>{
                 let n=min+((max-min) as f32*x).round() as i16;
-                self.original=false;
                 match i {
                     0..5=>self.recipe.adjust[i]=n,
                     5=>self.recipe.width=n as u32,
@@ -102,8 +113,8 @@ impl Editor {
                 let mut rect=Area::sorted(origin,pos);
                 if self.page==Page::Crop && self.ratio()>0. {
                     rect=rect.fit(self.ratio(),self.recipe.transformed());
-                    rect.x=if origin.0>x {origin.0-rect.w} else {origin.0};
-                    rect.y=if origin.1>y {origin.1-rect.h} else {origin.1};
+                } else if self.page == Page::Masks && self.template.ellipse {
+                    rect = self.recipe.circle(rect);
                 }
                 rect.clamp()
             }
@@ -118,18 +129,17 @@ impl Editor {
         }
     }
 
-    fn end(&mut self,cancel:bool) {
+    pub(super) fn end(&mut self,cancel:bool) {
         let Some(g)=self.pointer.take() else {return;};
         let small=|r:Area|r.w*f32::from(g.bounds.size.width)<3. || r.h*f32::from(g.bounds.size.height)<3.;
         let too_small=matches!(g.mode,Mode::New|Mode::Corner(_,_)) && if self.page==Page::Crop {
             small(self.recipe.crop)
-        } else {self.selected.and_then(|i|self.recipe.masks.get(i)).is_some_and(|m|small(m.area))};
+        } else {self.selected.and_then(|i|self.recipe.masks.get(i)).is_some_and(|m|small(m.area.relative_to(g.before.crop)))};
         if cancel || too_small {
             self.recipe=g.before;
             self.selected=g.previous;
             if let Some(v)=self.selected.and_then(|i|self.recipe.masks.get(i)) {self.template = *v;}
         } else {
-            if self.page==Page::Crop {self.aspect=self.recipe.size;}
             self.record(g.before);
         }
         self.dirty=true;
@@ -139,23 +149,32 @@ impl Editor {
 impl Desk {
     pub(super) fn image_press(&mut self,anchor:&Anchor,pos:Point<Pixels>,slider:Option<(usize,i16,i16)>,w:&mut Window,cx:&mut Context<Self>) {
         if let (Some(v),Some(bounds))=(&mut self.work.imaging,anchor.get()) {
+            v.commit_active(w, cx);
             self.focus.focus(w,cx);
+            v.nav.focus = slider.map(|(i, _, _)| Control::Slider(i));
+            v.nav.ring = false;
             v.begin(bounds,pos,slider);
             cx.stop_propagation();
             cx.notify();
         }
     }
 
-    pub(super) fn image_move(&mut self,e:&MouseMoveEvent,_:&mut Window,cx:&mut Context<Self>) {
+    pub(super) fn image_move(&mut self,e:&MouseMoveEvent,w:&mut Window,cx:&mut Context<Self>) {
         if let Some(v)=&mut self.work.imaging && v.pointer.is_some() {
             v.motion(e.position);
+            v.sync(None, w, cx);
             cx.stop_propagation();
             cx.notify();
         }
     }
 
-    pub(super) fn image_release(&mut self,_:&MouseUpEvent,w:&mut Window,cx:&mut Context<Self>) {
+    pub(super) fn image_release(&mut self,e:&MouseUpEvent,w:&mut Window,cx:&mut Context<Self>) {
         if let Some(v)=&mut self.work.imaging && v.pointer.is_some() {
+            if let Some(g) = &v.pointer {
+                let mut pos = relative(e.position, g.bounds);
+                if v.page == Page::Masks && !matches!(g.mode, Mode::Slider(..)) { pos = v.recipe.in_crop(pos); }
+                if pos != g.start { v.motion(e.position); }
+            }
             v.end(false);
             v.sync(None,w,cx);
             cx.stop_propagation();
@@ -163,36 +182,34 @@ impl Desk {
         }
     }
 
-    pub(crate) fn image_key(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
-        if self.menu!=Menu::ImageEditor {return false;}
-        let Some(editor)=&mut self.work.imaging else {return true;};
-        let key=e.keystroke.key.as_str();
-        let mods=e.keystroke.modifiers;
-        let cmd=mods.platform || mods.control;
-        let focus=editor.fields.iter().position(|f|f.focus_handle(cx).is_focused(w));
-        if let Some(i)=focus {
-            if editor.fields[i].read(cx).marked_range.is_some() {return true;}
-            if matches!(key,"enter"|"escape"|"tab") {
-                editor.sync(None,w,cx);
-                if key=="tab" && i!=2 {
-                    let next=&editor.fields[1-i];
-                    next.focus_handle(cx).focus(w,cx);
-                    let value=editor.values()[1-i].clone();
-                    next.update(cx,|t,cx|t.replace_selection(&value,w,cx));
-                } else {self.focus.focus(w,cx);}
-            } else {return true;}
-        } else if !e.is_held {
-            match key {
-                "escape" if editor.pointer.is_some()=>{editor.end(true);editor.sync(None,w,cx);}
-                "escape"=>self.close_image(w,cx),
-                "enter" if cmd=>self.apply_image(w,cx),
-                "z" if cmd=>self.image_action(Action::Undo(mods.shift),w,cx),
-                "backspace"|"delete" if editor.page==Page::Masks=>self.image_action(Action::Remove,w,cx),
-                _=>{}
+}
+
+#[cfg(feature = "visual-checks")]
+impl Desk {
+    pub(in crate::work) fn picture_gesture(&self, mode: &str) -> Vec<PlatformInput> {
+        assert!(self.automated && self.menu == Menu::ImageEditor);
+        let v = self.work.imaging.as_ref().unwrap();
+        let area = v.stage.get().expect("preview geometry");
+        let at = |x: f32, y: f32| area.origin + point(area.size.width * x, area.size.height * y);
+        let (start, end) = match mode {
+            "crop" => (at(0.1, 0.25), at(0.9, 0.75)),
+            "mask" => (at(0.25, 0.20), at(0.75, 0.8)),
+            "move" => (at(0.5, 0.5), at(0.6, 0.6)),
+            "corner" => (at(0.75, 0.8), at(0.8, 0.9)),
+            "remove" => {
+                let Some(mask) = v.selected.and_then(|i| v.recipe.masks.get(i)) else { return Vec::new(); };
+                let mask = mask.area.projected(v.recipe.crop);
+                let x = at(mask.x + mask.w, mask.y) - point(px(9.), px(9.));
+                (x, x)
             }
-        }
-        cx.stop_propagation();
-        cx.notify();
-        true
+            _ => panic!("unknown editor gesture"),
+        };
+        let modifiers = Modifiers::default();
+        let button = MouseButton::Left;
+        vec![
+            PlatformInput::MouseDown(MouseDownEvent { position: start, button, click_count: 1, first_mouse: false, modifiers }),
+            PlatformInput::MouseMove(MouseMoveEvent { position: end, pressed_button: Some(button), modifiers }),
+            PlatformInput::MouseUp(MouseUpEvent { position: end, button, click_count: 1, modifiers }),
+        ]
     }
 }

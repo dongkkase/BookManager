@@ -109,16 +109,6 @@ impl Grid {
                     Arc::make_mut(&mut cell.node).kind=if enable {"tableHeader"} else {"tableCell"}.into();
                 }
             }
-            Action::Style{background,align,padding}=>{
-                ensure!(padding<=32 && matches!(align,"middle"|"top"|"bottom") &&
-                    background.as_ref().is_none_or(|v|validation::color(&json!(v))),"셀 서식 값을 확인하세요.");
-                for cell in self.cells.iter_mut().filter(|c|a.contains(c.row,c.col)) {
-                    let n=Arc::make_mut(&mut cell.node);
-                    n.attrs["backgroundColor"]=json!(background);
-                    n.attrs["verticalAlign"]=json!(align);
-                    n.attrs["cellPadding"]=json!(padding);
-                }
-            }
             Action::Width(column,n)=>{
                 ensure!(column<self.columns && (n==0 || (24..=10000).contains(&n)),"열 너비를 확인하세요.");
                 self.widths[column]=n;
@@ -135,6 +125,19 @@ impl Selection {
         path.extend([cell.row,cell.slot]);
         let i=flow.rows.partition_point(|r|r.path<path);
         flow.rows.get(i).filter(|n|n.path.starts_with(&path)).map(|row|row.start).context("선택할 셀이 없습니다.")
+    }
+
+    pub fn cell_starts(&self, flow: &Flow) -> std::collections::HashSet<usize> {
+        self.grid.cells.iter().filter(|c| self.area.contains(c.row, c.col))
+            .filter_map(|cell| self.position(flow, cell).ok()).collect()
+    }
+
+    pub fn text_range(&self, flow: &Flow) -> Result<Range<usize>> {
+        let a = self.grid.locate(self.area.top, self.area.left).context("시작 셀을 확인하세요.")?;
+        let b = self.grid.locate(self.area.bottom, self.area.right).context("마지막 셀을 확인하세요.")?;
+        let start = self.position(flow, a)?;
+        let end = self.position(flow, b)?;
+        Ok(start.min(end)..start.max(end))
     }
 
     pub fn tab(self,root:&mut Arc<Node>,flow:&Flow,backward:bool)->Result<Option<usize>> {

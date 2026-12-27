@@ -1,5 +1,4 @@
 use super::*;
-use crate::popup::item;
 use panel::{PATTERNS,flag};
 
 impl Desk {
@@ -22,6 +21,55 @@ impl Desk {
 
     pub(in crate::work) fn retire_renamer_result(&mut self){self.work.rename.result=None;}
 
+    pub(super) fn cancel_archive_name(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.work.rename.editing = None;
+        self.menu = Menu::None;
+        self.focus.focus(w, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn archive_name_window(&mut self, w: &Window, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let field = &self.work.rename.input;
+        let focused = field.focus_handle(cx).is_focused(w);
+        let height = interface::size(28.).max(32.);
+        let confirm = |primary| center().h(px(interface::size(28.).max(36.))).px(px(14.))
+            .rounded(px(4.)).border_1().border_color(rgb(c.edge))
+            .bg(rgb(if primary { c.accent } else { c.card }))
+            .child(label(if primary { "확인" } else { "취소" }, 13., 600., if primary { c.button } else { c.ink }));
+        let form = self.controls(keyboard::Area::Options, |s| {
+            let close = center().size(px(height)).flex_none().border_1().border_color(rgb(c.edge)).rounded(px(4.))
+                .child(icon("X", 17., c.ink));
+            let input = row().w_full().h(px(height)).flex_none().px(px(9.)).pb(px(2.))
+                .rounded(px(4.)).border_1().border_color(rgb(c.edge)).bg(rgb(c.card))
+                .when(focused, |n| n.shadow(vec![BoxShadow {
+                    color: rgb(c.accent).into(), offset: point(px(0.), px(0.)), inset: false, blur_radius: px(0.), spread_radius: px(3.),
+                }, BoxShadow {
+                    color: rgb(c.card).into(), offset: point(px(0.), px(0.)), inset: false, blur_radius: px(0.), spread_radius: px(1.),
+                }])).child(s.work.rename.input.clone());
+            col().w_full().p(px(20.))
+                .child(row().w_full().mb(px(16.)).child(line("파일 이름 변경", 15., 700., c.ink)).child(grow())
+                    .child(button(close, "archive-name-close", c, cx, Self::cancel_archive_name)))
+                .child(label("새로운 파일 이름을 입력하세요 (확장자 포함):", 13., 500., c.ink).mb(px(8.)).whitespace_normal())
+                .child(input)
+                .child(row().w_full().mt(px(16.)).gap(px(8.)).child(grow())
+                    .child(button(confirm(false), "archive-cancel", c, cx, Self::cancel_archive_name))
+                    .child(click(confirm(true), "archive-source-go", cx, Self::rename_archive)
+                        .hover(move |n| n.bg(rgb(crate::style::mix(c.accent,c.ink,0.13))))))
+        });
+        let card = col().relative().w(px(480f32.min(self.width-32.))).border_1().border_color(rgb(c.line))
+            .bg(rgb(c.card)).rounded(px(14.)).shadow(shadow(0x00000066, 12., 32.)).occlude()
+            .child(div().id("archive-name-content").max_h(px(self.height-34.)).overflow_y_scroll()
+                .track_scroll(&self.keys.scroll).child(form));
+        center().absolute().inset_0().size_full()
+            .child(div().absolute().inset_0().size_full().bg(rgba(0x00000099)).occlude()
+                .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
+                    cx.stop_propagation();
+                    s.cancel_archive_name(w,cx);
+                })))
+            .child(self.keys.wrap_dialog(card))
+    }
+
     pub(crate) fn archive_dialog(&self,menu:Menu,cx:&Context<Self>)->Div {
         let c=self.c;
         let state=&self.work.rename;
@@ -32,69 +80,43 @@ impl Desk {
             "archive-cancel",c,cx,|s,w,cx|{s.menu=Menu::None;s.focus.focus(w,cx);});
         match menu {
             Menu::ArchivePattern=>{
-                body=body.p(px(1.)).gap(px(1.));
-                for (i,label) in PATTERNS.iter().enumerate() {
-                    body=body.child(item(i,"FilePenLine",*label,opts.pattern==i,c,cx,move|s,_,_|s.work.rename.opts.pattern=i));
+                body = col().w_full();
+                for (i, &title) in PATTERNS.iter().enumerate() {
+                    let active = opts.pattern == i;
+                    let ink = if active { c.accent } else { c.ink };
+                    let option = row().w_full().h(px(interface::row_height(35.))).flex_none()
+                        .px(px(10.)).gap(px(10.)).rounded(px(6.)).when(active, |n| n.bg(rgb(c.tint)))
+                        .child(icon(if active { "Check" } else { "Type" },14.,if active { c.accent } else { c.muted }))
+                        .child(line(title,13.,500.,ink));
+                    body = body.child(button(option,("option",i),c,cx,move |s,w,cx| {
+                        s.work.rename.opts.pattern = i;
+                        s.menu = Menu::None;
+                        s.focus.focus(w,cx);
+                        cx.notify();
+                    }));
+                    keyboard::checked(active);
                 }
             }
-            Menu::ArchiveSettings=>{
-                let mut formats=row().w_full().gap(px(5.));
-                for (i,name) in options::FORMATS.into_iter().enumerate() {
-                    let on=name==opts.format;
-                    formats=formats.child(button(outline(c).when(on,|n|n.border_color(rgb(c.accent)).bg(rgb(c.tint)))
-                        .child(label(if i==0 {crate::interface::tr("기존 형식").into()} else {name.to_ascii_uppercase()},12.,650.,if on {c.accent} else {c.ink})),
-                        ("archive-format",i),c,cx,move|s,_,_|s.work.rename.opts.format=name.into()));
+            Menu::ArchiveSource => {
+                body = col().w_full();
+                for (i, (symbol, text)) in [("FolderSearch", "경로 찾기"), ("PencilOutline", "파일 이름 변경"),
+                    ("RefreshCw", "다시 불러오기")].into_iter().enumerate() {
+                    let option = row().w_full().flex_none().h(px(interface::row_height(35.)))
+                        .px(px(10.)).gap(px(8.)).rounded(px(4.)).child(icon(symbol, 15., c.ink))
+                        .child(line(text, 13., 550., c.ink));
+                    body = body.child(button(option, ("option", i), c, cx, move |s, w, cx| {
+                        s.menu = Menu::None;
+                        s.focus.focus(w, cx);
+                        match i {
+                            0 => {
+                                let q = &s.work.queues[1];
+                                if let Some(f) = q.active.and_then(|i| q.files.get(i)) { s.reveal_book(f.path.clone(), w, cx); }
+                            }
+                            1 => s.edit_source(w, cx),
+                            _ => s.reload_archive(w, cx),
+                        }
+                    }));
                 }
-                body=body.child(label("저장할 압축 형식",13.,670.,c.ink)).child(formats);
-                let mut modes=row().w_full().gap(px(6.));
-                for (i,name) in ["자동","빠른 저장","최대 압축"].into_iter().enumerate() {
-                    let mode=options::MODES[i];
-                    let on=mode==opts.compression;
-                    modes=modes.child(button(flag(name,on,c),("archive-mode",i),c,cx,move|s,_,_|s.work.rename.opts.compression=mode.into()));
-                }
-                body=body.child(label("재압축 방식",13.,670.,c.ink)).child(modes)
-                    .child(row().w_full().gap(px(9.))
-                        .child(button(flag("원본 백업",opts.backup,c),"archive-backup",c,cx,|s,_,_|s.work.rename.opts.backup = !s.work.rename.opts.backup))
-                        .child(button(flag("하위 폴더 제거",opts.flatten,c),"archive-flatten",c,cx,|s,_,_|s.work.rename.opts.flatten = !s.work.rename.opts.flatten))
-                        .child(button(flag("WebP 변환",opts.webp,c),"archive-webp",c,cx,|s,_,_|s.work.rename.opts.webp = !s.work.rename.opts.webp)));
-                let mut quality=row().gap(px(8.)).child(label("JPEG · WebP 품질",13.,610.,c.ink));
-                if matches!(state.editing,Some(Edit::Quality(_))) {
-                    quality=quality.child(outline(c).w(px(70.)).child(state.input.clone()));
-                } else {
-                    quality=quality.child(button(outline(c).w(px(70.)).child(label(opts.quality.to_string(),13.,620.,c.accent)),
-                        "archive-quality",c,cx,|s,w,cx|{
-                            let n=s.work.rename.opts.quality;
-                            s.start_edit(Edit::Quality(n),&n.to_string(),w,cx);
-                        }));
-                }
-                body=body.child(quality.child(label("1 ~ 100",12.,540.,c.muted)))
-                    .child(label("WebP는 품질 100에서 무손실로 저장합니다. 용량이 줄어야 적용합니다.",12.,530.,c.muted).whitespace_normal())
-                    .child(label("CBR은 기본 RAR이며 저장 전에 ZIP을 선택할 수 있습니다. 7Z는 주석을 제외합니다.",12.,530.,c.muted).whitespace_normal())
-                    .child(row().w_full().gap(px(7.))
-                        .child(button(flag("로그 파일 남기기",opts.logging,c),"archive-logging",c,cx,
-                            |s,_,_|s.work.rename.opts.logging = !s.work.rename.opts.logging))
-                        .when_else(opts.logging,|n|n.child(button(flag("디테일한 기록",opts.detailed,c),"archive-detail",c,cx,
-                            |s,_,_|s.work.rename.opts.detailed = !s.work.rename.opts.detailed)),
-                            |n|n.child(flag("디테일한 기록",opts.detailed,c).opacity(0.4))))
-                    .when(opts.logging,|n|n.child(line("결과 폴더의 BookManager.operations.bmlog에 기록합니다.",12.,540.,c.muted)))
-                    .child(row().w_full().child(grow()).child(close("닫기")));
-            }
-            Menu::ArchiveSource=>{
-                body=body.p(px(1.)).gap(px(1.))
-                    .child(item(0,"FolderOpen","파일 위치 보기",false,c,cx,|s,w,cx|{
-                        let q=&s.work.queues[1];
-                        if let Some(f)=q.active.and_then(|i|q.files.get(i)) {s.reveal_book(f.path.clone(),w,cx);}
-                    }))
-                    .child(item(1,"FilePenLine","이름 변경",false,c,cx,|s,w,cx|s.edit_source(w,cx)))
-                    .child(item(2,"RefreshCw","다시 불러오기",false,c,cx,|s,w,cx|s.reload_archive(w,cx)));
-            }
-            Menu::ArchiveName=>{
-                body=body.child(label("원본 파일명은 바로 바뀝니다. 확장자는 유지하세요.",13.,560.,c.ink).whitespace_normal())
-                    .child(label("압축 안의 파일명은 실행할 때 변경됩니다.",12.,510.,c.muted).whitespace_normal())
-                    .child(row().w_full().h(px(34.)).px(px(9.)).bg(rgb(c.card)).rounded(px(6.)).border_1()
-                        .border_color(rgb(c.accent)).child(state.input.clone()))
-                    .child(row().gap(px(7.)).child(grow()).child(close("취소"))
-                        .child(button(chip("Check","이름 변경",c),"archive-source-go",c,cx,|s,w,cx|s.rename_archive(w,cx))));
             }
             Menu::ArchiveConfirm=>{
                 let selected=q.files.iter().filter(|f|f.checked);

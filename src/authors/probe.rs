@@ -1,7 +1,31 @@
 use super::*;
 use image::{ImageFormat,Rgba,RgbaImage};
 
+fn photo_sample(i: usize) -> RgbaImage {
+    RgbaImage::from_fn(160, 190, |x, y| Rgba([(67 + i * 19) as u8, (x / 2 + 67) as u8, (y + 42) as u8, 255]))
+}
+
 impl Desk {
+    pub(crate) fn author_dialog_probe(&self, w: &Window, cx: &App) -> serde_json::Value {
+        let Some(edit) = &self.portraits.editor else { return serde_json::Value::Null; };
+        serde_json::json!({
+            "profileTab": navigation::TABS.iter().position(|item| item.0 == edit.tab),
+            "field": edit.inputs.iter().position(|text| text.focus_handle(cx).is_focused(w)),
+            "query": edit.query.focus_handle(cx).is_focused(w),
+            "provider": edit.source, "providerMenu": edit.source_picker,
+            "choice": edit.pending_profile.is_some(), "candidate": edit.selected,
+            "photo": edit.photo_edit.as_ref().map(|p| p.asset.dimensions()),
+            "pictureMenu": self.picture_cursor(), "scroll": f32::from(-edit.scroll.offset().y),
+        })
+    }
+
+    pub(super) fn sample_author_picture(&mut self, p: Profile, i: usize, cx: &mut Context<Self>) {
+        if p.photo_url != format!("https://example.org/image/{i}") { return; }
+        let mut png = std::io::Cursor::new(Vec::new());
+        photo_sample(i).write_to(&mut png, ImageFormat::Png).unwrap();
+        self.read_portrait(Some(p), move || Ok(png.into_inner()), cx);
+    }
+
     pub fn author_probe(&self)->[usize;4] {
         let records=&self.lib.profiles;
         let current=records.current("테스트 작가");
@@ -36,6 +60,9 @@ impl Desk {
             }
             "organize-author-profile"=>self.go(Route::Author(id),w,cx),
             "organize-author-edit"=>self.edit_author(id,Tab::Edit,w,cx),
+            "organize-author-dialog"=>self.edit_author(id,Tab::Find,w,cx),
+            "organize-author-portrait"=>self.edit_author(id,Tab::Pictures,w,cx),
+            "organize-author-edit-result"=>self.edit_selected_profile(w,cx),
             "organize-author-find"=>{
                 self.author_tab(Tab::Find,w,cx);
                 let editor=self.portraits.editor.as_mut().unwrap();
@@ -64,6 +91,21 @@ impl Desk {
                 });
                 editor.report_notice();
             }
+            "organize-author-images" => {
+                let e = self.portraits.editor.as_mut().unwrap();
+                assert!(self.automated && e.google() && self.lib.shared.is_none());
+                let mut report = search::Report { query: e.query.read(cx).content.to_string(), ..Default::default() };
+                for i in 0..9 {
+                    let url = format!("https://example.org/image/{i}");
+                    self.portraits.thumbnails.insert(url.clone(), Some(crate::art::texture(photo_sample(i))));
+                    report.items.push(Profile {
+                        name: format!("테스트 작가 {}", i + 1), provider: "google".into(),
+                        photo_url: url.clone(), source_url: url, ..Default::default()
+                    });
+                }
+                e.shown = 24;
+                e.report = Some(report);
+            }
             "organize-author-stale"=>{
                 let edit=self.portraits.editor.as_mut().unwrap();
                 edit.query.update(cx,|v,cx|v.set("바뀐 검색어",w,cx));
@@ -71,18 +113,14 @@ impl Desk {
                 self.use_candidate(0,w,cx);
                 assert!(self.portraits.editor.as_ref().unwrap().pending_profile.is_none());
             }
-            "organize-author-replace"=>{
-                self.use_candidate(0,w,cx);
-                let e=self.portraits.editor.as_ref().unwrap();
-                assert!(e.pending_profile.is_some() && !e.draft.photo.is_empty());
+            "organize-author-replace" => {
+                self.use_candidate(0, w, cx);
+                let e = self.portraits.editor.as_ref().unwrap();
+                assert!(e.pending_profile.is_none() && e.selection(cx).is_some() && !e.original.photo.is_empty());
+                self.author_save(w, cx);
+                assert!(self.portraits.editor.as_ref().unwrap().pending_profile.is_some());
             }
-            "organize-author-keep"=>{
-                let before=self.portraits.editor.as_ref().unwrap().draft.photo.clone();
-                self.resolve_candidate(true,w,cx);
-                let e=self.portraits.editor.as_ref().unwrap();
-                assert_eq!(e.draft.photo,before);
-                assert_eq!(e.draft.provider,"google");
-            }
+            "organize-author-keep" => self.resolve_candidate(true, w, cx),
             "organize-author-kept"=>{
                 let p=self.lib.profiles.current("테스트 작가").unwrap();
                 assert_eq!(p.provider,"google");
@@ -103,14 +141,20 @@ impl Desk {
                 #[cfg(not(target_os="macos"))]
                 self.receive_portrait(crate::work::image_address(&html).unwrap(),cx);
             }
-            "organize-author-crop"=>{
-                let photo=self.portraits.editor.as_mut().unwrap().photo_edit.as_mut().unwrap();
-                assert_eq!(photo.raster.dimensions(),(260,190));
-                photo.zoom=1.4;
-                photo.rotate();
-                self.apply_portrait(cx);
+            "organize-author-crop" => {
+                let photo = self.portraits.editor.as_ref().unwrap().photo_edit.as_ref().unwrap();
+                assert_eq!(photo.asset.dimensions(), (260, 190));
+                self.adjust_portrait(w, cx);
             }
-            "organize-author-save"=>self.author_key("enter",false,true,w,cx),
+            "organize-author-rotate" | "organize-author-apply" => {
+                self.exercise_portrait_adjustment(op.ends_with("rotate"), w, cx);
+            }
+            "organize-author-rotated" => {
+                let photo = self.portraits.editor.as_ref().unwrap().photo_edit.as_ref().unwrap();
+                assert!(photo.modified);
+                assert_eq!(photo.asset.dimensions(), (190, 260));
+            }
+            "organize-author-save" => self.author_save(w, cx),
             "organize-author-cancel"=>self.author_key("escape",false,false,w,cx),
             "organize-author-reload"=>{
                 assert_eq!(self.author_probe(),[1,1,1,1]);

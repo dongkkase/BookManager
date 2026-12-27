@@ -15,10 +15,14 @@ use std::sync::LazyLock;
 const MARK:char='\u{fffc}';
 
 pub(crate) fn model_dir()->std::path::PathBuf {
+    installed_model().unwrap_or_else(||crate::profile::root().join("models/supertonic-3"))
+}
+
+fn installed_model()->Option<std::path::PathBuf> {
     let local=crate::profile::root().join("models/supertonic-3");
-    if leaf::neural::model::installed(&local) {return local;}
+    if leaf::neural::model::installed(&local) {return Some(local);}
     crate::profile::source().map(|root|root.join("models/supertonic-3"))
-        .filter(|path|leaf::neural::model::installed(path)).unwrap_or(local)
+        .filter(|path|leaf::neural::model::installed(path))
 }
 
 #[derive(Default)]

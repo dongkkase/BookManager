@@ -2,23 +2,51 @@ use super::*;
 use std::cmp::Reverse;
 use std::path::Path;
 
+#[derive(Default)]
+pub(crate) struct Journey {
+    book: Option<usize>,
+    transition: Option<crate::style::Visibility>,
+    backdrop: Option<(ImageId, Picture)>,
+}
+
+impl Journey {
+    pub(crate) fn clear(&mut self, w: &mut Window, cx: &mut Context<Desk>) {
+        if let Some((_, image)) = self.backdrop.take() { cx.drop_image(image, Some(w)); }
+        self.book = None;
+        self.transition = None;
+    }
+
+    pub(super) fn update(&mut self, id: Option<usize>, cover: Option<Picture>, size: (f32, f32),
+        w: &mut Window, cx: &mut Context<Desk>) -> (Option<Picture>, f32) {
+        if self.book != id {
+            self.clear(w, cx);
+            self.book = id;
+            self.transition = id.map(|_| crate::style::Visibility::new(false));
+        }
+        if self.backdrop.as_ref().map(|(key, _)| *key) != cover.as_ref().map(|image| image.id) {
+            if let Some((_, image)) = self.backdrop.take() { cx.drop_image(image, Some(w)); }
+            self.backdrop = cover.and_then(|image| cover::journey_art(&image, size.0, size.1).map(|bg| (image.id, bg)));
+        }
+        let reduced = cx.global::<settings::Motion>().reduced(cx);
+        let opacity = self.transition.as_mut().map_or(1., |motion| motion.ease_out(true, 180., reduced, w));
+        (self.backdrop.as_ref().map(|(_, image)| image.clone()), opacity)
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn moving(&self) -> bool { self.transition.as_ref().is_some_and(|t| t.running()) }
+}
+
 impl Library {
     /// The dashboard spans the whole catalog. The linked activity list has
     /// its own 14-day window, so an old but valid catalog can still have a shelf.
     pub fn latest_books(&mut self) {
-        let mut latest: Vec<(i64,PathBuf,usize)> = Vec::with_capacity(13);
+        let mut latest = snapshot::LatestBooks::default();
         for (id,book) in self.registered().iter().enumerate() {
             let stamp = self.activity.added_at.get(id).copied().filter(|&time| time>0)
                 .unwrap_or_else(|| if book.created>0 { book.created } else { book.modified }.saturating_mul(1000));
-            if latest.len()==12 && latest[11].0>stamp { continue; }
-            let Some(path) = self.path(id) else { continue };
-            let at = latest.partition_point(|(time,name,_)| *time>stamp || (*time==stamp && name<&path));
-            if at<12 {
-                latest.insert(at,(stamp,path,id));
-                latest.truncate(12);
-            }
+            latest.consider(id, stamp, || self.path(id));
         }
-        self.activity.latest = latest.into_iter().map(|(_,_,id)| id).collect();
+        self.activity.latest = latest.into_ids();
     }
 
     fn resume_candidates(&self) -> Vec<(usize,PathBuf)> {
@@ -37,6 +65,30 @@ fn available(candidates: Vec<(usize,PathBuf)>, exists: impl Fn(&Path) -> bool) -
 }
 
 impl Desk {
+    pub(super) fn resume_details(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.go(Route::Recent, w, cx);
+        let find = |s: &Self| s.browser.entries.iter().position(|e| e.book(&s.lib) == Some(id));
+        if find(self).is_none() && self.lib.recent.contains(&id) {
+            // Retain the user's sort when a prior search or filter hides this book.
+            let order = (self.browser.sort, self.browser.descending);
+            self.browser.reset_filters();
+            (self.browser.sort, self.browser.descending) = order;
+            self.search.update(cx, |field, cx| field.reset(w, cx));
+            self.browser.rebuild(&self.lib);
+        }
+        if let Some(index) = find(self) {
+            self.detail = true;
+            self.choose(index, false, false, w, cx);
+            self.grid = self.measure_grid();
+            self.reveal(index, ScrollStrategy::Center);
+        }
+    }
+
+    pub(crate) fn cycle_journey(&mut self, backwards: bool) {
+        let count = self.continuations().len();
+        if count > 1 { self.hero = (self.hero + if backwards { count - 1 } else { 1 }) % count; }
+    }
+
     pub(super) fn continuations(&self) -> &[usize] {
         if !self.lib.local { return &self.lib.reading[..self.lib.reading.len().min(3)]; }
         self.lib.activity.resume.as_deref().unwrap_or_default()

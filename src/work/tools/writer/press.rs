@@ -12,12 +12,15 @@ pub(super) struct Press {
     checked:Option<(String,u64)>,
     pub source:Option<(usize,u64)>,
     pane:Entity<Manuscript>,
+    proof: Entity<Manuscript>,
+    compare: bool,
     published:bool,
 }
 
 impl Press {
     pub fn new(cx:&mut Context<Desk>)->Self {
         Self{report:Report::default(),checked:None,source:None,
+            proof: cx.new(|cx| Manuscript::new(Default::default(), true, false, cx)), compare: true,
             pane:cx.new(|cx|Manuscript::new(Default::default(),true,false,cx)),published:false}
     }
 
@@ -26,6 +29,10 @@ impl Press {
         self.source=None;
         self.checked=None;
         self.published=false;
+        self.proof.update(cx, |m, cx| {
+            m.clear_paper(w, cx);
+            m.load(Default::default(), 0..0, w, cx);
+        });
         self.pane.update(cx,|m,cx|m.markup(Default::default(),Default::default(),w,cx));
     }
 
@@ -75,8 +82,21 @@ impl Desk {
             if t.session.as_ref().is_none_or(|s|s.i!=i || s.project().revision!=revision) {return;}
             t.press.source=Some((i,revision));
             t.press.pane.update(cx,|m,cx|m.markup(doc,code,w,cx));
+            if let Some(s) = &t.session {
+                t.press.proof.update(cx, |m, cx| {
+                    m.load(s.flow.text.clone(), 0..0, w, cx);
+                    m.paper(&s.work.book, s.i, s.flow.clone(), cx);
+                    m.scroll_to(0., cx);
+                });
+            }
             t.press.pane.focus_handle(cx).focus(w,cx);
         });
+    }
+
+    pub(in crate::work) fn resume_writer(&self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.work.tools.current == Tool::Writer && self.studio().active() {
+            self.restore_writer_focus(w, cx);
+        }
     }
 
     pub(super) fn restore_writer_focus(&self,w:&mut Window,cx:&mut Context<Self>) {

@@ -81,7 +81,11 @@ pub(super) fn build(item:&Input,opts:&Options,batch:&mut Batch,p:&Progress)->Res
         let kind=if separate.is_some() {Kind::detect(input)?} else {source_kind};
         let format=v.extension(&opts.format);
         let full=separate.is_some() || org.volumes.len()==1 && v.original=="Root_Files" && v.prefix.is_empty();
-        let target=if opts.format=="none" && full {kind} else {kind.target(format)};
+        let target = if opts.format == "none" {
+            // The enclosing archive can contain a different archive type.
+            // Preserve the outer type when extracting a whole nested volume.
+            source_kind
+        } else { kind.target(format) };
         let can_copy=full && target==kind && !opts.webp && !opts.flatten;
         if can_copy && separate.is_none() && source==dest {return Ok(false);}
         let (slots,pages)=if separate.is_some() {
@@ -93,7 +97,9 @@ pub(super) fn build(item:&Input,opts:&Options,batch:&mut Batch,p:&Progress)->Res
         } else {(v.slots.clone(),v.pages)};
         batch.stage(path,&file.stamp,dest,Some(pages),|out|{
             if can_copy {direct(input,out,p)?;} else {
-                let format=if target==kind {"none"} else {format};
+                let format = if target == kind { "none" } else if opts.format != "none" { format } else {
+                    match target { Kind::Seven => "7z", Kind::Zip => "zip", Kind::Rar => "rar" }
+                };
                 render(input,out,format,slots,opts,p)?;
             }
             let actual=Archive::open(out,p)?;

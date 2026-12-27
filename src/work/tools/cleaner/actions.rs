@@ -65,10 +65,32 @@ impl Desk {
     }
 
     pub(super) fn request_txt(&mut self,request:Request,w:&mut Window,cx:&mut Context<Self>) {
-        if self.work_busy() {return;}
-        let confirm=if matches!(request,Request::Reanalyze(_)) {
-            self.txt().session.as_ref().is_some_and(|s|s.manual)
-        } else {self.txt().dirty(cx)};
+        if self.work_busy() || self.txt().asking { return; }
+        let reanalyze = matches!(request, Request::Reanalyze(_));
+        let confirm = if reanalyze {
+            self.txt().session.as_ref().is_some_and(|s| s.manual)
+        } else { self.txt().dirty(cx) };
+        let message = if reanalyze { "직접 수정한 내용이 사라집니다. 원본을 다시 분석할까요?" }
+            else { "저장하지 않은 정리 결과를 버릴까요?" };
+        if confirm && !self.automated && self.menu == Menu::None && let Some(doc) = self.txt().doc(1)
+            && let Some(answer) = crate::popup::yes_no(w, interface::tr("경고"), interface::tr(message), cx) {
+            let revision = doc.read(cx).revision();
+            self.txt_mut().asking = true;
+            cx.spawn_in(w, async move |view, cx| {
+                let confirmed = answer.await;
+                let _ = view.update_in(cx, |s, w, cx| {
+                    if s.txt().doc(1).as_ref() != Some(&doc) { return; }
+                    s.txt_mut().asking = false;
+                    if confirmed && s.menu == Menu::None && s.cleaning_text() && !s.work_busy()
+                        && doc.read(cx).revision() == revision && !doc.read(cx).composing() {
+                        s.txt_mut().pending = Some(request);
+                        s.accept_txt(w, cx);
+                    }
+                    cx.notify();
+                });
+            }).detach();
+            return;
+        }
         self.txt_mut().pending=Some(request);
         if confirm {self.pop(Menu::TxtConfirm,w,cx);}
         else {self.accept_txt(w,cx);}
@@ -82,7 +104,11 @@ impl Desk {
                 self.txt_mut().clear(w,cx);
                 self.request_exit(w,cx);
             }
-            Request::Home=>self.txt_mut().clear(w,cx),
+            Request::Home=>{
+                self.txt_mut().clear(w,cx);
+                self.tool_back(w,cx);
+            }
+            Request::Switch(launch) => self.enter_tool(launch, w, cx),
             Request::Open(path)=>{
                 let prefs=self.txt().loaded.then(||self.txt().prefs.clone());
                 let import=self.lib.local && !self.automated;
@@ -115,15 +141,14 @@ impl Desk {
 
     fn install_txt(&mut self,opened:Opened,w:&mut Window,cx:&mut Context<Self>) {
         let Opened{file,original,result,dirty,analysis,review}=opened;
-        let docs=[cx.new(|cx|Manuscript::new(original,true,false,cx)),cx.new(|cx|Manuscript::new(result,false,dirty,cx))];
+        let docs=[cx.new(|cx|Manuscript::cleaner(original,true,false,cx)),cx.new(|cx|Manuscript::cleaner(result,false,dirty,cx))];
         for (side,entity) in docs.iter().enumerate() {
             cx.subscribe(entity,move |s,doc,event,cx|{
                 if s.txt().doc(side).as_ref()==Some(&doc) {s.txt_event(side,event,cx);}
             }).detach();
         }
-        let mut session=Session{file,docs,changes:analysis.changes,count:analysis.count,protected:analysis.protected,
-            review,manual:false,cursor:None,quote:false,filter:None,visible:Rc::default(),scroll:UniformListScrollHandle::new()};
-        session.filter();
+        let session=Session{file,docs,changes:analysis.changes,count:analysis.count,protected:analysis.protected,
+            review,manual:false,cursor:[0; 2],quote:false};
         session.highlight(cx);
         let t=self.txt_mut();
         stop(&mut t.review);
@@ -137,7 +162,6 @@ impl Desk {
     }
 
     pub(super) fn txt_options(&mut self,options:txt::Options,w:&mut Window,cx:&mut Context<Self>) {
-        if self.menu==Menu::TxtPresets {self.dismiss_tool_menu(w,cx);}
         if options!=self.txt().prefs.options {self.request_txt(Request::Reanalyze(options),w,cx);}
     }
 
@@ -183,6 +207,7 @@ impl Desk {
         });
     }
 
+    #[cfg(feature="visual-checks")]
     pub(super) fn txt_history(&mut self,redo:bool,w:&mut Window,cx:&mut Context<Self>) {
         if let Some(doc)=self.txt().doc(1) {
             doc.focus_handle(cx).focus(w,cx);

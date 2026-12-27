@@ -86,6 +86,10 @@ fn append(list:&mut Vec<String>,value:String) {
 }
 
 pub fn parse(xml:&str)->Result<Fields> {
+    parse_fields(xml, false)
+}
+
+pub(crate) fn parse_fields(xml: &str, display: bool) -> Result<Fields> {
     let doc=Document::parse(xml)?;
     let root=package(&doc)?;
     let refs=Refs::read(root);
@@ -104,6 +108,16 @@ pub fn parse(xml:&str)->Result<Fields> {
             "isbn"=>{data.entry(k).or_insert_with(||isbn(&v).unwrap_or(v));}
             "series"|"volume" if matches!(property(n).as_str(),"belongs-to-collection"|"group-position")=>{data.insert(k,v);}
             _=>{data.entry(k).or_insert(v);}
+        }
+    }
+    // The shelf shows the package identifier when there is no ISBN. A UUID
+    // must never be passed to the editor as a writable ISBN.
+    if display && !data.contains_key("isbn") {
+        let primary = doc.root_element().attribute("unique-identifier");
+        let mut identifiers = root.children().filter(|n| n.is_element() && n.tag_name().name() == "identifier");
+        let first = identifiers.clone().next();
+        if let Some(n) = primary.and_then(|id| identifiers.find(|n| n.attribute("id") == Some(id))).or(first) {
+            data.insert("identifier", text(n));
         }
     }
     if !subjects.is_empty() {
@@ -231,6 +245,21 @@ pub fn write(path:&Path,dest:&Path,fields:&Fields,patch:&Fields,cover:Option<&cr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn primary_identifier_only_fills_the_read_only_display() -> Result<()> {
+        let xml = r#"<package unique-identifier="book"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:identifier>urn:test:first</dc:identifier><dc:identifier id="book">urn:test:coast</dc:identifier>
+            </metadata></package>"#;
+        assert_eq!(parse_fields(xml, true)?["identifier"], "urn:test:coast");
+        let edit = parse(xml)?;
+        assert!(!edit.contains_key("identifier") && !edit.contains_key("isbn"));
+        let real = xml.replace("</metadata>", "<dc:identifier>urn:isbn:9781234567897</dc:identifier></metadata>");
+        let actual = parse_fields(&real, true)?;
+        assert_eq!(actual["isbn"], "9781234567897");
+        assert!(!actual.contains_key("identifier"));
+        Ok(())
+    }
 
     #[test]
     fn namespaced_epub_keeps_credits_cover_uuid_and_other_collections()->Result<()> {

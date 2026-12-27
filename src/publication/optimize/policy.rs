@@ -4,9 +4,9 @@ use super::*;
 pub(crate) enum Kind {Image,Font,Audio,Text,Other}
 
 impl Kind {
-    pub const ALL:[Self;5]=[Self::Image,Self::Font,Self::Audio,Self::Text,Self::Other];
+    pub const ALL:[Self;5]=[Self::Image,Self::Font,Self::Text,Self::Audio,Self::Other];
     pub fn title(self)->&'static str {
-        match self {Self::Image=>"이미지",Self::Font=>"폰트",Self::Audio=>"음원",Self::Text=>"문서",Self::Other=>"기타"}
+        match self {Self::Image=>"이미지",Self::Font=>"폰트",Self::Audio=>"오디오",Self::Text=>"본문·스타일",Self::Other=>"기타"}
     }
     pub(super) fn classify(media:&str,name:&str)->Self {
         if media.starts_with("image/") {Self::Image}
@@ -66,6 +66,7 @@ pub(crate) struct Estimate {
     pub likely:u64,
     pub maximum:u64,
     pub candidates:[usize;3],
+    pub candidate_bytes: [u64; 3],
     pub remove:[usize;3],
     pub bytes:[u64;3],
     pub total:[u64;5],
@@ -107,7 +108,10 @@ impl Settings {
             let i=r.kind as usize;
             let action=self.action(r,book.fixed);
             result.total[i]+=r.packed;
-            if r.removable() {result.candidates[i]+=1;}
+            if r.removable() {
+                result.candidates[i] += 1;
+                result.candidate_bytes[i] += r.packed;
+            }
             if action.remove {
                 deleted+=r.packed;
                 result.remove[i]+=1;

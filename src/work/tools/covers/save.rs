@@ -4,6 +4,7 @@ use crate::shared::{Shared,metadata::Draft};
 #[derive(Default)]
 pub(super) struct Report {
     pub logs:Vec<(PathBuf,String,bool)>,
+    pub positions: HashMap<usize, usize>,
     pub saved:usize,
     pub failed:usize,
     pub skipped:usize,
@@ -33,7 +34,7 @@ fn collect(q:&Queue,state:&Editor)->Result<Vec<(usize,Request)>> {
         let file=&q.files[i];
         let draft=file.meta.as_ref().context("파일 정보를 확인하세요.")?.artwork_snapshot();
         let image=state.selected(file).context("표지가 누락되었습니다.")?.clone();
-        Ok((i,Request{path:file.path.clone(),stamp:file.stamp.clone(),draft,image,options:state.options}))
+        Ok((i,Request{path:file.path.clone(),stamp:file.stamp.clone(),draft,image,options:state.policy()}))
     }).collect()
 }
 
@@ -43,6 +44,7 @@ fn reload(link:&Shared,path:PathBuf)->Result<Source> {
     let draft=Draft::load(Some(&link.read()?),&item.path,&item.stamp,Default::default(),Default::default(),&p)?;
     item.fields=draft.saved.clone();
     item.meta=Some(Box::new(draft));
+    prepare_cover(&mut item);
     Ok(item)
 }
 
@@ -52,11 +54,12 @@ fn run(link:&Shared,root:&Path,items:Vec<(usize,Request)>,p:&Progress)->(Report,
     let mut done=Vec::new();
     let mut written=HashSet::new();
     for (n,(i,mut request)) in items.into_iter().enumerate() {
+        report.positions.insert(i, report.logs.len());
         let path=request.path.clone();
         let name=filename(&path);
         if p.stopped() {
             report.skipped+=1;
-            report.logs.push((path,crate::interface::tr("작업 중단 · 원본 유지").into(),false));
+            report.logs.push((path,crate::interface::tr("중단됨").into(),false));
             continue;
         }
         p.mark("표지 저장",&name,n,total);
@@ -73,10 +76,16 @@ fn run(link:&Shared,root:&Path,items:Vec<(usize,Request)>,p:&Progress)->(Report,
         match result {
             Ok(saved)=>{
                 if let Some(hash)=hash {written.insert(hash);}
-                let mut note=if saved.path!=path {crate::interface::translated!("원본 유지 · CBZ 변환  {}",saved.path.display())}
-                    else if let Some(file)=saved.linked {crate::interface::translated!("DB 표지  {}",file.display())}
-                    else if let Some(file)=saved.backup {crate::interface::translated!("원본 백업  {}",file.display())}
-                    else {crate::interface::tr("저장 완료 · 백업 해제").to_string()};
+                let mut note = interface::tr("표지를 저장했습니다.").to_owned();
+                if saved.path != path {
+                    note.push_str(&format!("\n{}: {}", interface::tr("저장 파일"), saved.path.display()));
+                }
+                if let Some(file) = saved.backup {
+                    note.push_str(&format!("\n{}: {}", interface::tr("백업"), file.display()));
+                }
+                if saved.linked.as_ref().is_some_and(|file| !file.is_file()) {
+                    note.push_str(&format!("\n{}", interface::tr("·  저장했지만 다시 읽을 수 없습니다. 목록을 새로 고치세요.")));
+                }
                 match reload(link,saved.path.clone()) {
                     Ok(file)=>done.push((i,file)),
                     Err(_)=>{
@@ -85,7 +94,7 @@ fn run(link:&Shared,root:&Path,items:Vec<(usize,Request)>,p:&Progress)->(Report,
                     }
                 }
                 report.saved+=1;
-                report.logs.push((saved.path,note,true));
+                report.logs.push((path, note, true));
             }
             Err(e)=>{
                 report.failed+=1;
@@ -99,16 +108,7 @@ fn run(link:&Shared,root:&Path,items:Vec<(usize,Request)>,p:&Progress)->(Report,
 
 impl Desk {
     pub(super) fn art_confirm(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        let state=&self.work.tools.covers;
-        let q=&self.work.queues[SLOT];
-        if self.work_busy() || self.pending {return;}
-        if let Err(e)=checked(q,state) {self.message(e.to_string(),cx);return;}
-        let paths=q.files.iter().filter(|v|v.checked).map(|v|v.path.clone()).collect::<Vec<_>>();
-        if self.work_output_allowed(paths.iter(),cx) {self.pop(Menu::ArtSave,w,cx);}
-    }
-
-    pub(super) fn save_tool_art(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        if self.menu!=Menu::ArtSave || self.work_busy() || self.pending {return;}
+        if self.menu != Menu::None || self.work_busy() || self.pending || self.work.tools.covers.report.is_some() { return; }
         let Some(link)=self.lib.shared.clone() else {return;};
         let requests=match collect(&self.work.queues[SLOT],&self.work.tools.covers) {
             Ok(v)=>v,
@@ -123,6 +123,9 @@ impl Desk {
                 let row=&mut q.files[i];
                 if row.path!=file.path && let Some(chosen)=editor.candidates.remove(&Scope::File(row.path.clone())) {
                     editor.candidates.insert(Scope::File(file.path.clone()),chosen);
+                }
+                if row.path != file.path && let Some(origin) = editor.origins.remove(&Scope::File(row.path.clone())) {
+                    editor.origins.insert(Scope::File(file.path.clone()), origin);
                 }
                 file.checked=row.checked;
                 *row=file;

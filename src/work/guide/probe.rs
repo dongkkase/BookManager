@@ -3,14 +3,18 @@ use serde_json::{Value,json};
 
 impl Desk{
     pub(in crate::work) fn guide_report(&self,cx:&App)->Value{
-        let g=&self.work.guide;
+        let g=self.active_guide();
         json!({
-            "page":format!("{:?}",self.guide_page()),"hub":format!("{:?}",g.page),
+            "page":format!("{:?}",self.guide_page()),"hub":format!("{:?}",self.work.guide.page),
+            "selectedChars":self.passages.count(),
             "section":g.section,"mac":g.mac,"expanded":g.expanded,
             "rows":if self.guide_page()==Page::Keys{self.shortcut_count(cx)}else{0},
             "highlight":g.highlight.map(|a|format!("{a:?}")),
             "blocked":self.status.as_deref()==Some("편집 중인 내용을 먼저 저장하거나 정리한 뒤 이동하세요."),
             "dialog":matches!(self.menu,Menu::Help|Menu::About),
+            "scroll":f32::from(-self.guide_scroll().offset().y),
+            "limit":f32::from(self.guide_scroll().max_offset().y),
+            "topics":f32::from(-g.topics.offset().x),
         })
     }
 
@@ -23,14 +27,14 @@ impl Desk{
             }
             "cmd"|"ctrl"|"empty"|"missing"=>{
                 let text=match op{"cmd"=>"command + S","ctrl"=>"control + S","missing"=>"zz_no_action",_=>""};
-                self.work.guide.search.update(cx,|q,cx|q.set(text,w,cx));
+                self.active_guide().search.update(cx,|q,cx|q.set(text,w,cx));
                 return;
             }
             "mac"=>Action::Platform(true),
             "windows"=>Action::Platform(false),
             "all"=>Action::Topic(0),
             "reader"=>Action::Topic(7),
-            "editor"=>Action::Topic(13),
+            "editor"=>Action::Topic(keys::SECTIONS.iter().position(|s| s.id=="editor").unwrap()+1),
             "shortcuts"=>Action::Shortcut,
             "keys"=>Action::Page(Page::Keys),
             "support"=>Action::Page(Page::Support),

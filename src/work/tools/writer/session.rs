@@ -22,7 +22,7 @@ impl Session {
         self.last_type=None;
     }
 
-    pub(super) fn structure(&mut self,range:Range<usize>,action:impl FnOnce(&mut Project,usize,&Flow)->Result<usize>)->Result<()> {
+    pub(super) fn structure(&mut self,range:Range<usize>,changes_content:bool,action:impl FnOnce(&mut Project,usize,&Flow)->Result<usize>)->Result<()> {
         let scope=Scope::Structure;
         let before=SavedPoint::capture(&scope,self.project(),self.i,range.clone());
         let mut p=self.project().clone();
@@ -33,7 +33,7 @@ impl Session {
         self.bump();
         self.choose(i,None);
         let after=SavedPoint::capture(&scope,self.project(),i,self.select.clone());
-        self.history.push(scope,before,after,false);
+        self.history.push_structure(before, after, changes_content);
         Ok(())
     }
 
@@ -125,17 +125,27 @@ impl Desk {
             t.positions.insert(previous,t.body.read(cx).chapter_position());
         }
         if s.painted!=Some(s.project().revision) {
-            t.body.update(cx,|m,cx|m.paper(&s.work.book,s.i,s.flow.clone(),cx));
+            t.body.update(cx, |m, cx| {
+                m.paper(&s.work.book, s.i, s.flow.clone(), cx);
+                let show_title = crate::writer::output::body_title(s.current()).is_none();
+                m.chapter_sheet(s.project(), s.i, show_title, t.paper_title.clone());
+            });
             s.painted=Some(s.project().revision);
+        }
+        let ch = s.current();
+        if t.toc.read(cx).placeholder.as_ref() != ch.title {
+            t.toc.update(cx, |f, _| f.placeholder = ch.title.clone().into());
+        }
+        for (field, value) in [(&t.title, &ch.title), (&t.paper_title, &ch.title), (&t.toc, &ch.toc_title)] {
+            let input = field.read(cx);
+            if input.content.as_ref() != value && (s.reload || input.marked_range.is_none()) {
+                field.update(cx, |f, cx| f.set(value, w, cx));
+            }
         }
         if !s.reload {return;}
         s.reload=false;
-        let ch=s.current();
         let text=s.flow.text.clone();
         let sel=s.select.clone();
-        for (field,value) in [(&t.title,&ch.title),(&t.toc,&ch.toc_title)] {
-            if field.read(cx).content.as_ref()!=value {field.update(cx,|f,cx|f.set(value,w,cx));}
-        }
         t.body.update(cx,|m,cx|m.load(text,sel,w,cx));
         t.filter(cx);
     }
@@ -162,7 +172,6 @@ impl Desk {
         s.choose(i,None);
         s.history.chapter(&s.work.book.project.chapters[s.i].id);
         let position=t.positions.get(&s.current().id).copied();
-        t.zoom_menu=false;
         t.body.focus_handle(cx).focus(w,cx);
         self.writer_sync(w,cx);
         if let Some(position)=position {self.studio().body.update(cx,|m,cx|m.restore_position(position,cx));}

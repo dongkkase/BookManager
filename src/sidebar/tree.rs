@@ -36,7 +36,7 @@ impl Branch {
     pub fn status(self) -> &'static str {
         match self.kind {
             Kind::Loading => "폴더를 읽고 있습니다.",
-            Kind::Empty => "하위 폴더가 없습니다.",
+            Kind::Empty => "하위 폴더 없음",
             Kind::Failed => "폴더 읽기 실패",
             Kind::Folder => "",
         }
@@ -50,7 +50,7 @@ impl Branch {
 impl Tree {
     pub fn can_expand(&self, lib: &Library, id: usize) -> bool {
         let dir = &lib.folders[id];
-        if !dir.transient { return !dir.children.is_empty() || dir.parent.is_none(); }
+        if !dir.transient { return !dir.children.is_empty(); }
         self.unknown(id) || self.busy(id) || self.failed(id)
             || dir.children.iter().any(|&child| lib.folders[child].transient)
     }
@@ -112,12 +112,12 @@ mod tests {
     use crate::library::Folder;
 
     #[test]
-    fn an_empty_library_root_can_be_expanded_and_collapsed() {
+    fn empty_root_has_no_expander_but_opening_it_from_the_library_shows_the_empty_row() {
         let mut lib = Library::default();
         lib.folders.push(Folder::default());
         lib.roots.push(0);
         let tree = Tree::default();
-        assert!(tree.can_expand(&lib, 0));
+        assert!(!tree.can_expand(&lib, 0));
         let rows = tree.rows(&lib, &HashSet::from([0]));
         assert_eq!(rows[1].kind, Kind::Empty);
         assert_eq!(neighbor(&rows, 0, "down"), None);

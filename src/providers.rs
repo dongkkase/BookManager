@@ -24,7 +24,7 @@ mod common;
 #[cfg(test)]
 mod tests;
 
-pub use policy::{Provider,Policy,Access,TYPES,type_key,type_name,FILTER_NAMES,PROVIDER_KEYS,PROVIDER_OPTIONS,ALL};
+pub use policy::{Provider,Policy,Access,TYPES,type_key,type_name,FILTER_NAMES,FILTER_LABELS,PROVIDER_KEYS,PROVIDER_OPTIONS,ALL};
 pub use service::{Batch,search,detail,clear};
 pub use rank::query_title;
 use http::Client;

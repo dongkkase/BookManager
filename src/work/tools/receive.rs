@@ -25,7 +25,7 @@ impl Desk {
 
     pub(super) fn launch_tool(&mut self,launch:Launch,w:&mut Window,cx:&mut Context<Self>) {
         if self.work_busy() || self.pending || self.saving_catalog || self.find.index.busy()
-            || matches!(self.menu,Menu::ToolReceive|Menu::ToolLeave) {
+            || self.menu==Menu::ToolReceive {
             if self.work.tools.queue.len()<64 {self.work.tools.queue.push_back(launch);}
             else {self.message("대기 중인 파일 요청이 많습니다. 작업이 끝난 뒤 다시 시도하세요.",cx);}
             return;
@@ -39,25 +39,17 @@ impl Desk {
             self.tag_intake(launch,w,cx);
             return;
         }
-        if self.work.tools.current!=launch.tool && (!self.work.queues[SLOT].files.is_empty()
-            || !self.work.tools.optimizer.paths.is_empty() || self.work.tools.tags.active(cx) || self.work.tools.epub.count()>0
-            || self.work.tools.cleaner.active()) {
-            self.work.tools.leave=Some(launch);
-            self.pop(Menu::ToolLeave,w,cx);
+        if self.work.tools.current == Tool::Cleaner && launch.tool != Tool::Cleaner && self.work.tools.cleaner.active() {
+            self.switch_from_txt(launch, w, cx);
             return;
         }
-        self.enter_tool(launch,w,cx);
-    }
-
-    pub(super) fn confirm_leave(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        let Some(launch)=self.work.tools.leave.take() else {return;};
-        self.dismiss_tool_menu(w,cx);
         self.enter_tool(launch,w,cx);
     }
 
     pub(super) fn enter_tool(&mut self,launch:Launch,w:&mut Window,cx:&mut Context<Self>) {
         if self.work.tools.current!=launch.tool {
             self.clear_tool_workspace(w,cx);
+            self.work.tools.welcome = ScrollHandle::new();
             self.work.tools.current=launch.tool;
             match launch.tool {
                 Tool::Cleaner=>crate::telemetry::tool("text-cleaner"),
@@ -105,6 +97,7 @@ impl Desk {
             let only_images=books.is_empty();
             let mut batch=intake::collect(Tab::Tools,books,HashSet::new(),p.clone(),threads)?;
             metadata::prepare(&mut batch,link.as_ref(),&p)?;
+            for item in &mut batch.items { covers::prepare_cover(item); }
             Ok((batch,images,only_images))
         },move |s,(batch,mut images,only_images),w,cx|{
             let count=images.len();
@@ -139,14 +132,16 @@ impl Desk {
             data.duplicates+=n-data.items.len();
         }
         let q=&mut self.work.queues[SLOT];
-        let n=q.receive(data,false);
+        q.receive(data,false);
+        if valid {
+            self.work.tools.covers.added_books();
+        }
         let rejected=q.omitted.len();
         let duplicates=q.duplicates;
         self.work.tools.covers.changed();
         if valid && let Some(path)=image {self.import_tool_image(images::Input::Path(path),w,cx);}
         if rejected>0 || duplicates>0 {self.pop(Menu::WorkReport,w,cx);}
         else if !valid {self.message("지원하는 파일이 없어 기존 작업 목록을 유지합니다.",cx);}
-        else {self.message(crate::interface::translated!("작업 목록에 {}개를 추가했습니다.",number(n)),cx);}
         cx.notify();
     }
 }

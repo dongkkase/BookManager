@@ -4,12 +4,19 @@ use crate::style::{outline,button};
 use std::{collections::{HashMap,HashSet},path::{Path,PathBuf},sync::{Arc,atomic::{AtomicBool,Ordering}}};
 
 mod intake;
+
+pub(crate) fn cover_format(format: &str) -> bool {
+    match format {
+        "CBZ" | "ZIP" | "RAR" | "CBR" | "CB7" | "7Z" | "TXT" | "PDF" | "EPUB" => true,
+        _ => intake::accepts(Tab::Tools, &format.to_ascii_lowercase()),
+    }
+}
 mod dropped;
 pub(crate) mod limits;
 mod organizer;
 mod metadata;
 mod tools;
-pub(crate) use tools::google_images;
+pub(crate) use tools::{google_images, ToolChoice};
 pub(crate) mod container;
 pub(crate) mod bitmap;
 mod jobs;
@@ -24,8 +31,10 @@ mod heading;
 mod commands;
 mod preview;
 mod images;
+pub(crate) use images::menu::WebPicture;
 pub(crate) use images::{Input as ImageInput,web::{clipboard as image_address,bytes as image_bytes,origin as image_origin}};
 mod imaging;
+pub(crate) mod arrival;
 mod history;
 pub(crate) mod sound;
 mod transfer;
@@ -76,8 +85,8 @@ impl Tab {
 
     fn icon(self)->&'static str {
         match self {
-            Self::Folder=>"Folders",Self::Organizer=>"Archive",Self::Renamer=>"FilePenLine",Self::Metadata=>"Tags",
-            Self::Tools=>"Wrench",Self::Sharing=>"Server",Self::Releases=>"CloudDownload",
+            Self::Folder=>"Folders",Self::Organizer=>"FileArchive",Self::Renamer=>"FilePenLine",Self::Metadata=>"Tags",
+            Self::Tools=>"Wrench",Self::Sharing=>"Server",Self::Releases=>"History",
         }
     }
 
@@ -97,6 +106,7 @@ struct Queue {
     omitted:Vec<(PathBuf,String)>,
     duplicates:usize,
     revision:u64,
+    totals: std::cell::Cell<Option<(u64, panel::ArchiveTotals)>>,
 }
 
 impl Queue {
@@ -183,12 +193,14 @@ pub struct Work {
     queues:[Queue;4],
     tools:tools::Bench,
     imaging:Option<imaging::Editor>,
+    image_menu: Option<images::menu::MenuState>,
     job:Option<jobs::Job>,
     results:results::Results,
     incoming:Option<Incoming>,
     command:Entity<TextInput>,
+    command_query:SharedString,
     cursor:usize,
-    commands:UniformListScrollHandle,
+    commands:ScrollHandle,
     transfer:transfer::Transfer,
     drops:dropped::Requests,
     previews:[preview::Preview;2],
@@ -198,22 +210,26 @@ pub struct Work {
     share:sharing::Service,
     releases:releases::Releases,
     guide:guide::Guide,
+    guide_dialog:guide::Guide,
 }
 
 impl Work {
     pub fn new(cx:&mut Context<Desk>)->Self {
-        let command=cx.new(|cx|TextInput::new("화면·도구·명령 찾기",cx));
-        cx.observe(&command,|s,_,cx|{
-            if s.menu==Menu::Commands {
+        let command=cx.new(|cx|TextInput::new("탭, 도구 또는 설정 검색",cx));
+        cx.observe(&command,|s,input,cx|{
+            let text=&input.read(cx).content;
+            if s.menu==Menu::Commands && *text!=s.work.command_query {
+                s.work.command_query=text.clone();
                 s.work.cursor=0;
-                s.work.commands.scroll_to_item(0,ScrollStrategy::Top);
+                s.work.commands.set_offset(Default::default());
                 cx.notify();
             }
         }).detach();
-        Self {tab:Tab::Folder,queues:Default::default(),tools:tools::Bench::new(cx),imaging:None,job:None,incoming:None,command,
-            cursor:0,commands:UniformListScrollHandle::new(),transfer:Default::default(),drops:Default::default(),results:results::Results::new(cx),
+        Self {tab:Tab::Folder,queues:Default::default(),tools:tools::Bench::new(cx),imaging:None,image_menu:None,job:None,incoming:None,command,
+            command_query:SharedString::default(),cursor:0,commands:ScrollHandle::new(),transfer:Default::default(),drops:Default::default(),results:results::Results::new(cx),
             previews:Default::default(),rename:renamer::Editor::new(cx),organizer:organizer::Editor::new(cx),metadata:metadata::Editor::new(cx),
-            share:sharing::Service::new(cx),releases:Default::default(),guide:guide::Guide::new(cx)}
+            share:sharing::Service::new(cx),releases:Default::default(),guide:guide::Guide::new(false,cx),
+            guide_dialog:guide::Guide::new(true,cx)}
     }
 
     pub fn prune(&mut self,gone:&crate::files::removal::Removed) {
@@ -279,7 +295,7 @@ impl Desk {
     }
 
     pub(crate) fn preview_waiting(&self)->bool {
-        self.releases_moving() || self.work.drops.waiting() || self.work.previews.iter().any(|p|p.loading) || self.work.organizer.waiting() || self.work.metadata.waiting() || self.work.tools.waiting()
+        self.releases_moving() || self.work.drops.waiting() || self.work.previews.iter().any(|p|p.loading) || self.work.organizer.waiting() || self.work.metadata.waiting() || self.work.metadata.travel.is_some() || self.work.tools.waiting()
             || self.work.imaging.as_ref().is_some_and(imaging::Editor::waiting) || self.work.share.waiting()
     }
 
@@ -298,9 +314,11 @@ impl Desk {
         self.drag=None;
         if self.work.tab!=tab{
             self.work.drops.cancel();
+            if self.work.folder() { self.cancel_folder_alert(); }
             crate::telemetry::menu(tab.id());
         }
         self.work.tab=tab;
+        if tab == Tab::Tools { self.resume_writer(w, cx); }
         if !self.automated && self.workspace.tab_id.as_deref()!=Some(tab.id()) {
             self.workspace.tab_id=Some(tab.id().into());
             self.workspace.changed=true;
@@ -344,11 +362,13 @@ impl Desk {
                 let added=queue.receive(batch,replace);
                 let rejected=queue.omitted.len();
                 let duplicates=queue.duplicates;
-                let notice=if added==0 {"추가할 파일이 없어 기존 목록을 유지합니다.".to_string()}
-                    else {crate::interface::translated!("{}개 분석 완료",number(added))};
-                if rejected>0 || duplicates>0 {
+                if rejected > 0 || duplicates > 0 {
                     s.pop(Menu::WorkReport,w,cx);
-                } else {s.message(notice,cx);}
+                } else if added == 0 {
+                    s.message("추가할 파일이 없어 기존 목록을 유지합니다.", cx);
+                } else if !matches!(tab, Tab::Organizer | Tab::Renamer | Tab::Metadata) {
+                    s.message(crate::interface::translated!("{}개 분석 완료", number(added)), cx);
+                }
             });
     }
 
@@ -360,34 +380,74 @@ impl Desk {
         }
         let paths=intake::unique(paths,false);
         if paths.is_empty() {self.message("먼저 도서나 폴더를 선택하세요.",cx);return;}
-        if tab==Tab::Metadata {
-            let check=paths.clone();
-            self.run_job("대상 경로 확인",w,cx,move |signal|{
-                let mut files=Vec::new();
-                for (i,p) in check.iter().enumerate() {
-                    anyhow::ensure!(!signal.stopped(),"작업 중단");
-                    if i%32==0 {signal.mark("파일과 폴더 구분",&filename(p),i,check.len());}
-                    if p.symlink_metadata().is_ok_and(|a|a.is_file()) && intake::accepts(tab,&intake::ext(p)) {
-                        files.push(i);
-                    }
+        if tab.slot().is_some() { self.add_work(tab, paths, replace, w, cx); }
+    }
+
+    // Shelf commands, the file picker and tab drops already identify the
+    // desired paths. Only a drop in the metadata workspace asks about parents.
+    fn metadata_drop(&mut self, paths: Vec<PathBuf>, replace: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let tab = Tab::Metadata;
+        let paths = intake::unique(paths, false);
+        if paths.is_empty() || self.menu != Menu::None || self.transfer_locked() { return; }
+        let check=paths.clone();
+        self.run_job("대상 경로 확인",w,cx,move |signal|{
+            let mut files=Vec::new();
+            for (i,p) in check.iter().enumerate() {
+                anyhow::ensure!(!signal.stopped(),"작업 중단");
+                if i%32==0 {signal.mark("파일과 폴더 구분",&filename(p),i,check.len());}
+                if p.symlink_metadata().is_ok_and(|a|a.is_file()) && intake::accepts(tab,&intake::ext(p)) {
+                    files.push(i);
                 }
-                anyhow::ensure!(signal.finish(),"작업 중단");
-                Ok(files)
-            },move |s,files,w,cx|{
-                if s.menu!=Menu::None || s.transfer_locked() {return;}
-                if !files.is_empty() {
-                    s.work.incoming=Some(Incoming {tab,files,paths,replace});
-                    s.pop(Menu::MetadataScope,w,cx);
-                } else {s.add_work(tab,paths,replace,w,cx);}
-            });
-        } else if tab.slot().is_some() {
-            self.add_work(tab,paths,replace,w,cx);
+            }
+            anyhow::ensure!(signal.finish(),"작업 중단");
+            Ok(files)
+        },move |s,files,w,cx|{
+            if s.menu!=Menu::None || s.transfer_locked() {return;}
+            if !files.is_empty() {
+                s.choose_metadata_scope(Incoming { tab, files, paths, replace }, w, cx);
+            } else {s.add_work(tab,paths,replace,w,cx);}
+        });
+    }
+
+    fn choose_metadata_scope(&mut self, request: Incoming, w: &mut Window, cx: &mut Context<Self>) {
+        if self.automated {
+            self.work.incoming = Some(request);
+            self.pop(Menu::MetadataScope, w, cx);
+            return;
         }
+        let answers = [
+            PromptButton::ok(interface::tr("예")),
+            PromptButton::new(interface::tr("아니오")),
+            PromptButton::cancel(interface::tr("취소")),
+        ];
+        let message = [
+            "파일이 선택되었습니다.",
+            "선택한 파일이 포함된 '폴더 전체(시리즈)'를 추가하시겠습니까?",
+            "",
+            "• Yes: 파일이 속한 폴더의 모든 압축파일 함께 추가",
+            "• No: 드래그한 파일만 개별 추가",
+        ].map(interface::tr).join("\n");
+        let (title, detail) = if cfg!(target_os = "macos") { (message.as_str(), None) }
+            else { (interface::tr("추가 방식 선택"), Some(message.as_str())) };
+        let reply = w.prompt(PromptLevel::Info, title, detail, &answers, cx);
+        let generation = self.generation;
+        cx.spawn_in(w, async move |weak, cx| {
+            let Ok(answer @ (0 | 1)) = reply.await else { return; };
+            let _ = weak.update_in(cx, |s,w,cx| {
+                if s.generation != generation || s.work.tab != Tab::Metadata || s.menu != Menu::None
+                    || s.transfer_locked() { return; }
+                s.add_metadata_paths(request, answer == 0, w, cx);
+            });
+        }).detach();
     }
 
     fn apply_scope(&mut self,parents:bool,w:&mut Window,cx:&mut Context<Self>) {
         self.menu=Menu::None;
         let Some(request)=self.work.incoming.take() else {return;};
+        self.add_metadata_paths(request, parents, w, cx);
+    }
+
+    fn add_metadata_paths(&mut self, request: Incoming, parents: bool, w: &mut Window, cx: &mut Context<Self>) {
         let mut paths=request.paths;
         if parents {
             for index in request.files {paths[index].pop();}

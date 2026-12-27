@@ -63,7 +63,7 @@ impl Desk {
     fn open_manuscript(&mut self,source:Source,w:&mut Window,cx:&mut Context<Self>) {
         if self.studio().active() || self.work_busy() {return;}
         let store=self.writer_store();
-        let lang=LANGUAGES[self.studio().locale];
+        let lang=interface::LANGUAGES[interface::current()].0;
         self.run_job("EPUB 제작 프로젝트를 준비하고 있습니다",w,cx,move|p|{
             let stop=||p.stopped();
             let mut report=None;
@@ -80,13 +80,18 @@ impl Desk {
             };
             p.mark("프로젝트 검증과 복구 기록","",1,2);
             if work.pending() {store.persist(&mut work,&stop)?;}
-            Ok((Session::new(work),report))
-        },|s,(session,report),w,cx|{
+            let formats = crate::writer::presets::Library::load(&store).ok();
+            Ok((Session::new(work), report, formats))
+        }, |s, (session, report, formats), w, cx| {
             let narrow=s.width<980.;
             let t=s.studio_mut();
             t.session=Some(session);
             t.report=report;
+            t.presets.formats = formats;
             t.scroll=UniformListScrollHandle::new();
+            t.compact = narrow;
+            t.last_left = Panel::Chapters;
+            t.last_right = Panel::Properties;
             t.left=(!narrow).then_some(Panel::Chapters);
             t.right=(!narrow).then_some(Panel::Properties);
             t.focus=false;
@@ -114,7 +119,12 @@ impl Desk {
             t.records=records;
             t.missing=missing;
             t.active_record=focus.and_then(|id|t.records.iter().position(|v|v.id==id)).unwrap_or_else(||i.min(t.records.len().saturating_sub(1)));
-            if !t.records.is_empty() {t.recent_focus[t.active_record].focus(w,cx);}
+            let index = t.active_record;
+            cx.on_next_frame(w, move |s, w, cx| {
+                if s.work.tools.current == Tool::Writer && s.tool_welcome_open() && s.menu == Menu::None {
+                    s.focus_writer_record(index, w, cx);
+                }
+            });
             cx.notify();
         });
     }

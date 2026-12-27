@@ -223,6 +223,10 @@ impl Desk {
         cx.notify();
     }
 
+    pub(crate) fn job_footer(&self, cx: &App) -> Option<(String, f32)> {
+        Some(self.work.job.as_ref()?.panel.read(cx).footer())
+    }
+
     pub fn job_overlay(&self)->Option<impl IntoElement+use<>> {
         self.work.job.as_ref().map(|job|job.panel.clone())
     }

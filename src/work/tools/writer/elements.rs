@@ -1,15 +1,18 @@
 use super::*;
 use crate::writer::elements::{self,Change};
+mod context;
 mod dialog;
+mod link;
+mod surface;
 
 pub(super) struct Inlines {
     pub note:Entity<TextInput>,
-    pub display:Entity<TextInput>,
-    pub address:Entity<TextInput>,
-    pub lookup:Entity<TextInput>,
-    pub chapter:Option<usize>,
-    pub path:Vec<usize>,
-    choices:Vec<(String,Vec<usize>)>,
+    pub divider: usize,
+    pub divider_focus: [FocusHandle; 12],
+    pub redesign: bool,
+    pub address: Entity<TextInput>,
+    links: link::Options,
+    pub(super) tools: context::Tools,
 }
 
 impl Inlines {
@@ -20,11 +23,9 @@ impl Inlines {
             v
         };
         let note=field("각주 내용");
-        let display=field("표시할 문구");
-        let address=field("https:// 또는 mailto:");
-        let lookup=field("장 제목 검색");
+        let address=field("외부 주소");
         note.update(cx,|v,cx|v.lines(6,cx));
-        Self{note,display,address,lookup,chapter:None,path:vec![],choices:vec![]}
+        Self{note,divider:0,divider_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),redesign:false,address,links:link::Options::new(cx),tools:context::Tools::new(cx)}
     }
 }
 
@@ -87,58 +88,6 @@ impl Desk {
             let after=s.flow.footnote(&mut root,r,(!remove).then_some(value.as_str()))?;
             s.edited(root,after)
         });
-    }
-
-    pub(super) fn author_link(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        let t=self.studio_mut();
-        let Some(s)=&t.session else {return;};
-        let r=t.body.read(cx).range();
-        let href=s.flow.marked(r.start,"link").and_then(|(m,_)|m.attrs["href"].as_str().map(str::to_owned)).unwrap_or_default();
-        let inside=href.strip_prefix("epub:").map(|v|v.split_once('#').unwrap_or((v,"")));
-        let selected=inside.and_then(|(id,_)|s.project().chapter(id));
-        t.inline.address.update(cx,|v,cx|v.set(if inside.is_none(){&href}else{""},w,cx));
-        t.inline.lookup.update(cx,|v,cx|v.set("",w,cx));
-        t.inline.display.update(cx,|v,cx|v.set("",w,cx));
-        self.select_link_chapter(selected,cx);
-        if let Some((_,anchor))=inside && !anchor.is_empty() {
-            let t=self.studio_mut();
-            if let (Some(s),Some(i))=(&t.session,selected) && let Some((_,path))=t.inline.choices.iter().find(|(_,path)|
-                s.project().chapters[i].content.at(path).is_some_and(|v|v.attr("id")==anchor)) {
-                t.inline.path=path.clone();
-            }
-        }
-        self.writer_prompt(Dialog::Link,w,cx);
-        self.studio().inline.address.focus_handle(cx).focus(w,cx);
-    }
-
-    pub(super) fn select_link_chapter(&mut self,i:Option<usize>,cx:&mut Context<Self>) {
-        let t=self.studio_mut();
-        let (Some(s),f)=(&t.session,&mut t.inline) else {return;};
-        f.path.clear();
-        f.choices.clear();
-        f.chapter=i;
-        if let Some(i)=i && let Some(ch)=s.project().chapters.get(i) {
-            fn walk(n:&Node,path:&mut Vec<usize>,choices:&mut Vec<(String,Vec<usize>)>) {
-                if n.kind=="heading" {choices.push((n.flatten().chars().take(120).collect(),path.clone()));}
-                for (j,child) in n.content.iter().enumerate() {
-                    path.push(j);walk(child,path,choices);path.pop();
-                }
-            }
-            walk(&ch.content,&mut vec![],&mut f.choices);
-        }
-        cx.notify();
-    }
-
-    pub(super) fn save_link(&mut self,remove:bool,w:&mut Window,cx:&mut Context<Self>) {
-        let f=&self.studio().inline;
-        let dest=if remove {None} else {f.chapter.map(|i|(i,f.path.clone()))};
-        let href=if remove {String::new()} else {f.address.read(cx).content.trim().to_owned()};
-        if !remove && dest.is_none() && href.is_empty() {self.message("주소 또는 책 안의 위치를 지정하세요.",cx);return;}
-        let mut display=f.display.read(cx).content.to_string();
-        if display.is_empty() && let Some(i)=f.chapter && let Some(s)=&self.studio().session {
-            display=f.choices.iter().find(|(_,path)|path==&f.path).map_or_else(||s.project().chapters[i].name().to_owned(),|(name,_)|name.clone());
-        }
-        self.writer_edit(w,cx,|s,r|s.set_link(r,dest,href,display));
     }
 
     pub(super) fn follow_link(&mut self,w:&mut Window,cx:&mut Context<Self>) {

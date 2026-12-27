@@ -1,0 +1,167 @@
+use super::*;
+use crate::work::panel::archive_check;
+use panel::{Layout, box_panel, storage};
+
+#[derive(Clone, Copy)]
+struct Columns {
+    size: f32,
+    preview: f32,
+    state: f32,
+    remove: f32,
+}
+
+impl Columns {
+    fn new(total: f32) -> Self {
+        let em = interface::size(12.);
+        Self {
+            size: (total * 0.1).clamp(7. * em, 12. * em),
+            preview: (total * 0.1).clamp(8.5 * em, 12. * em),
+            state: (total * 0.09).max(10. * em),
+            remove: (5. * em).max(60.),
+        }
+    }
+
+    fn header(&self, c: Colors) -> Div {
+        let mut head = row().w_full().flex_none().h(px(interface::row_height(34.))).bg(rgb(c.panel))
+            .border_b_1().border_color(rgb(c.line)).child(line("파일명", 12., 570., c.muted).pl(px(16.)).flex_1());
+        for (key, width) in [("페이지 수", self.size), ("용량", self.size), ("미리보기", self.preview),
+            ("상태", self.state), ("제거", self.remove)] {
+            head = head.child(center().w(px(width)).flex_none().child(line(key, 12., 570., c.muted)));
+        }
+        head
+    }
+}
+
+impl Editor {
+    pub(super) fn can_preview(&self, file: &Source) -> bool {
+        self.report.is_none() && self.options.renumber && Media::of(&file.path) == Media::Comic && !file.members.is_empty()
+    }
+
+    fn row_status(&self, file: &Source, i: usize, c: Colors) -> (&'static str, u32) {
+        if let Some(report) = &self.report && let Some(&position) = report.positions.get(&i)
+            && let Some((_, _, saved)) = report.logs.get(position) {
+            return if *saved { ("저장됨", c.good) }
+                else if position >= report.saved + report.failed { ("중단됨", c.gold) } else { ("실패", c.danger) };
+        }
+        if self.selected(file).is_some() { ("표지 설정됨", c.good) } else { ("표지 선택 필요", c.muted) }
+    }
+}
+
+impl Desk {
+    fn art_row_action(&self, r: usize, column: usize, node: Div, cx: &Context<Self>) -> Stateful<Div> {
+        let c = self.c;
+        let t = &self.work.tools.covers;
+        let on = t.queue_ring && t.queue_button == Some((r, column));
+        node.rounded(px(5.)).when(on, |n| n.border_2().border_color(rgb(c.accent)))
+            .id(("art-row-button", r * 3 + column)).cursor_pointer()
+            .hover(move |n| n.bg(rgb(if column == 2 { mix(c.card, c.danger, 0.11) } else { c.hover })))
+            .active(move |n| n.bg(rgb(c.tint)))
+            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
+            .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
+                s.art_row_command(r, column, e.click_count() == 2, w, cx);
+                cx.stop_propagation();
+            }))
+    }
+
+    fn art_row(&self, r: usize, columns: Columns, cx: &Context<Self>) -> Option<Div> {
+        let c = self.c;
+        let q = &self.work.queues[SLOT];
+        let t = &self.work.tools.covers;
+        let base = row().w_full().h(px(interface::row_height(37.))).border_b_1().border_color(rgb(c.line));
+        let remove = center().size(px(27.)).flex_none().child(icon("X", 15., c.muted));
+        let remove = self.art_row_action(r, 2, remove, cx);
+        match *t.groups.rows.get(r)? {
+            Row::Group(g) => {
+                let group = &t.groups.items[g];
+                let collapsed = t.groups.closed.contains(&group.path);
+                let open = center().w(px(24.)).h(px(26.)).flex_none()
+                    .child(icon(if collapsed { "ChevronRight" } else { "ChevronDown" }, 14., c.muted));
+                let open = self.art_row_action(r, 0, open, cx);
+                let path = group.path.to_string_lossy().into_owned();
+                let name = row().flex_1().min_w_0().h(px(26.)).gap(px(7.)).px(px(4.))
+                    .child(icon(if collapsed { "Folder" } else { "FolderOpen" }, 16., c.muted))
+                    .child(line(filename(&group.path), 13., 590., c.ink).max_w(px(210.)))
+                    .child(line(path.clone(), 12., 440., c.muted).flex_1());
+                let mut content = base.bg(rgb(c.panel)).pl(px(8.)).gap(px(4.))
+                    .child(explain(open, if collapsed { "그룹 펼치기" } else { "그룹 접기" }, c))
+                    .child(explain(self.art_row_action(r, 1, name, cx), path.clone(), c))
+                    .child(label(interface::translated!("{}/{}개 선택", number(group.count), number(group.indexes.len())), 12., 500., c.muted));
+                if t.by_group {
+                    let chosen = t.candidates.contains_key(&Scope::Group(group.path.clone()));
+                    let status = if chosen { "표지 설정됨" } else { "표지 선택 필요" };
+                    let badge = label(status, 11., 600., if chosen { c.good } else { c.muted }).rounded(px(6.))
+                        .px(px(7.)).py(px(2.)).when(chosen, |n| n.bg(rgb(mix(c.card, c.good, 0.1))));
+                    content = content.child(badge);
+                }
+                let hint = interface::translated!("{} 그룹을 목록에서 제거", path);
+                Some(content.child(center().w(px(columns.remove)).child(explain(remove, hint, c))))
+            }
+            Row::File(i) => {
+                let file = &q.files[i];
+                let active = q.active == Some(i);
+                let method = t.policy().method(&file.path);
+                let color = if active { c.accent } else { c.ink };
+                let cell = |text: String| center().flex_none().w(px(columns.size)).child(line(text, 12., 500., color));
+                let check = center().size(px(23.)).flex_none().child(archive_check(usize::from(file.checked), 1, c));
+                let file_name = line(filename(&file.path), 12., if active { 610. } else { 530. }, color)
+                    .id(("art-file-name", i));
+                let mut title = row().flex_1().min_w_0().gap(px(5.)).pl(px(15.))
+                    .child(self.art_row_action(r, 0, check, cx))
+                    .child(explain(file_name, file.path.to_string_lossy().into_owned(), c));
+                if matches!(method, Method::Linked | Method::Text | Method::Convert) {
+                    title = title.child(label(storage(method), 10., 610., c.gold).flex_none()
+                        .rounded(px(4.)).bg(rgb(mix(c.card, c.gold, 0.11))).px(px(6.)).py(px(2.)));
+                }
+                let comic = Media::of(&file.path) == Media::Comic;
+                let pages = if comic { number(file.members.len()) } else { "—".to_string() };
+                let preview = center().gap(px(5.)).px(px(6.)).h(px(27.))
+                    .child(icon("Eye", 14., c.muted)).child(line("미리보기", 12., 510., c.muted));
+                let (preview, hint) = if t.can_preview(file) {
+                    (self.art_row_action(r, 1, preview, cx), "파일명 변경 미리보기")
+                } else {
+                    let hint = if !comic { "이 파일은 페이지 파일명 변경을 지원하지 않습니다." }
+                        else { "페이지 파일명 연속 번호로 변경을 켜면 미리보기를 볼 수 있습니다." };
+                    (preview.opacity(0.45).id(("art-preview-disabled", i)), hint)
+                };
+                let (text, ink) = t.row_status(file, i, c);
+                let status = center().flex_none().gap(px(5.)).w(px(columns.state)).child(dot(5., ink)).child(line(text, 12., 550., ink));
+                let row = base.child(div().w(px(3.)).flex_none().h_full().when(active, |n| n.bg(rgb(c.accent))))
+                    .when(active, |n| n.bg(rgb(c.tint))).child(title).child(cell(pages))
+                    .child(cell(format!("{:.1} MB", file.stamp.size as f64 / 1048576.)))
+                    .child(center().flex_none().w(px(columns.preview)).child(explain(preview, hint, c)))
+                    .child(status).child(center().w(px(columns.remove)).child(explain(remove, "목록에서 제거", c)))
+                    .id(("art-select", i)).cursor_pointer().when(!active, |n| n.hover(move |n| n.bg(rgb(c.hover))))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| s.tool_select_file(i, false, w, cx)));
+                Some(div().w_full().child(row))
+            }
+        }
+    }
+
+    pub(super) fn art_queue(&self, l: Layout, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let t = &self.work.tools.covers;
+        let q = &self.work.queues[SLOT];
+        let total = interface::translated!("총 {}개 파일", number(q.files.len()));
+        let count = center().w_full().flex_none().h(px(interface::row_height(27.))).border_t_1().border_color(rgb(c.line))
+            .bg(rgb(c.panel)).child(label(total, 11., 550., c.muted));
+        let panel = box_panel(c).w_full().child(self.art_options(l, cx));
+        if q.files.is_empty() {
+            return panel.child(self.tool_empty("표지 추가 및 교체", "상단에서 파일·폴더를 추가하거나 여기에 파일을 놓으세요.",
+                "만화책 · EPUB · TXT · PDF · 오디오북", false, false, cx)).child(count);
+        }
+        let width = (l.main - 2.).max(interface::size(588.).max(608.));
+        let columns = Columns::new(width);
+        let rows = uniform_list("art-file-list", t.groups.rows.len(),
+            cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
+                range.filter_map(|r| s.art_row(r, columns, cx)).collect::<Vec<_>>()
+            })).size_full().track_scroll(&q.scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
+        let handle = q.scroll.0.borrow().base_handle.clone();
+        let table = col().flex_none().w(px(width)).h_full().child(columns.header(c)).child(div().flex_1().min_h_0().child(rows));
+        let scroll = row().id("art-wide").size_full().overflow_x_scroll().track_scroll(&t.table).child(table);
+        let focus = t.queue_ring && t.queue_button.is_none();
+        let frame = div().relative().min_h_0().flex_1().track_focus(&t.queue_focus).overflow_hidden()
+            .when(focus, |n| n.border_1().border_color(rgb(c.accent)))
+            .child(scroll).child(self.scroll_thumb(&handle, f32::from(handle.bounds().size.height), 48, cx));
+        panel.child(frame).child(count)
+    }
+}

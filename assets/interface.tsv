@@ -388,6 +388,7 @@ Rust 앱에만 저장	Save to the Rust app only	Rust アプリにのみ保存
 최근 읽은 책을 확인하고 있습니다	Checking your recent books	最近読んだ本を確認中
 아직 읽기 기록이 없습니다	No reading history yet	まだ読書履歴がありません
 서재에서 책을 열면 이곳에서 이어 읽을 수 있습니다.	Open a book in your library to continue reading here.	本棚から本を開くと、ここで続きを読めます。
+계속 듣기	Continue listening	続きを聴く
 계속 읽기	Resume	続きを読む
 오늘의 추천	Today’s picks	今日のおすすめ
 새로운 추천	Refresh picks	他のおすすめ
@@ -1082,6 +1083,8 @@ Windows 설정에서 BookManager Rust를 기본 앱으로 선택하세요.	Selec
 프로그램 경로를 확인하세요.	Check the application path.	アプリのパスを確認してください。
 서재를 열지 못했습니다.	Could not open the library.	ライブラリを開けませんでした。
 저장 폴더와 쓰기 권한을 확인한 뒤 다시 시작하세요. 기존 DB 위에 빈 서재를 만들지 않습니다.	Check the data folder and write permissions, then restart. Your existing library will be preserved.	保存先と書き込み権限を確認し、再起動してください。既存のライブラリは保持されます。
+내 모든 책을	All your books,	すべての本を、
+한곳에.	in one place.	ひとつの本棚に。
 북매니저를 준비하고 있습니다	Starting BookManager	BookManager を起動しています
 라이브러리를 준비하고 있습니다	Opening the library	ライブラリを開いています
 준비가 완료되었습니다	Ready	準備が完了しました
@@ -1203,6 +1206,7 @@ GitHub의 요청 한도에 도달했습니다. 잠시 후 다시 시도하세요
 나머지 내용은 원문에서 확인하세요.	Open the original for the rest.	続きは原文をご覧ください。
 {} 열기	Open {}	{}を開く
 GitHub에서 원문 보기	View on GitHub	GitHub で原文を見る
+버전	Versions	バージョン
 버전 목록	Versions	バージョン一覧
 업데이트 목록 새로고침	Refresh updates	更新情報を再取得
 릴리스 노트	Release notes	リリースノート
@@ -3978,3 +3982,1051 @@ AI 표지 제목 검색	AI Cover Title Search	AI表紙タイトル検索
 태그 표준화 규칙	Tag Standardization Rules	タグ標準化ルール
 서비스 계정 JSON을 선택할 수 없습니다.	Unable to select the service account JSON file.	サービス アカウントの JSON ファイルを選択できません。
 모델 설치는 확인 후 바로 시작합니다. 아래 ‘적용’ 버튼은 설정을 저장할 때만 사용합니다.	Installation starts as soon as you confirm. Apply saves your settings separately.	モデルのインストールは確認後すぐに始まります。下の「適用」ボタンは設定の保存にのみ使用します。
+모아보기 표시 설정	Reading list display options	一覧の表示設定
+뷰어로 보기	View	ビューアで開く
+즐겨찾기 추가	Add to Favorites	お気に入りに追加
+즐겨찾기 제거	Remove from Favorites	お気に入りから削除
+탐색기에서 열기	Open in Explorer	エクスプローラーで開く
+선택한 항목 삭제	Delete selected items	選択した項目を削除
+선택 반전	Invert Selection	選択を反転
+파일 강제 업데이트	Update files	ファイルを強制更新
+파일 삭제	Delete Files	ファイルを削除
+라이브러리 폴더로 폴더 이동	Move Folder to Library	ライブラリへフォルダを移動
+라이브러리 폴더로 파일 이동	Move File to Library	ライブラリへファイルを移動
+{}개 항목 표시	Show {} items	{}項目を表示
+라이브러리 수동 스캔	Scan library manually	ライブラリを手動スキャン
+최근 이름 변경 취소	Undo Last Rename	名前変更を元に戻す
+책 제목 기반 시리즈 분류	Group by Series Title	タイトルに基づくシリーズ分類
+파일 이름 변경	Rename File	ファイル名変更
+평점 수정	Edit rating	評価を編集
+폴더 삭제	Delete folder	フォルダーを削除
+컬렉션에서 제외	Remove from Collection	コレクションから除外
+읽고 싶은 책 추가	Add to Want to Read	読みたい本に追加
+읽고 싶은 책 삭제	Remove from Want to Read	読みたい本から削除
+컬렉션에 추가	Add to Collection	コレクションに追加
+라이브러리 제거	Remove library	ライブラリを削除
+읽기 진행률 초기화	Reset reading progress	読書進捗をリセット
+작업 탭	Workspace	作業タブ
+도움말·문의	Help and support	ヘルプとサポート
+업데이트 및 릴리즈 노트	Updates and release notes	更新とリリースノート
+탭, 도구 또는 설정 검색	Search tabs, tools, or settings	タブ、ツール、設定を検索
+일치하는 메뉴가 없습니다	No matching menus	一致するメニューはありません
+EPUB 에디터	EPUB Studio	EPUBエディター
+메타데이터 수정	Edit metadata	メタデータを編集
+표지 수정	Edit cover	表紙を編集
+하위 폴더 없음	No subfolders	サブフォルダーなし
+책갈피 추가 (B)	Add bookmark (B)	しおりを追加 (B)
+책갈피 모두 삭제	Clear all bookmarks	しおりをすべて削除
+책갈피 편집	Edit bookmarks	しおりを編集
+저장된 책갈피가 없습니다.	No saved bookmarks.	保存されたしおりはありません。
+책갈피 · 책갈피 추가 (B)	Bookmarks · Add bookmark (B)	しおり · しおりを追加 (B)
+현재 위치를 저장하거나 저장한 책갈피를 편집합니다.	Save your position or manage saved bookmarks.	現在の位置を保存したり、保存したしおりを編集したりします。
+첫 장 단독 표시	Show first page alone	最初のページを単独で表示
+라이브러리 표시 설정	Library display settings	ライブラリ表示設定
+폴더 수 표시	Show folder count	フォルダ数を表示
+파일 수 표시	Show file count	ファイル数を表示
+업데이트 날짜 표시	Show update date	更新日を表示
+파일명 패턴	Naming pattern	ファイル名パターン
+일괄 폴더명	Batch Folder Name	一括フォルダ名
+일괄 파일명	Batch File Name	一括ファイル名
+경로 중복 {}	{} conflicts	パス重複 {}
+총 {}개 그룹 / {}개 파일	{} groups / {} files	{}グループ / {}ファイル
+하위 항목 {}개 선택	{} entries selected	下位項目 {}件を選択
+{}개 그룹 선택	{} groups selected	{}グループを選択
+← → 접기·펼치기	← → Collapse / expand	← → 開閉
+Shift 범위 선택 · Shift+R 이름 변경	Shift to select a range · Shift+R to rename	Shift 範囲選択 · Shift+R 名前変更
+{}개 그룹	{} groups	{}グループ
+{}개 파일	{} files	{}ファイル
+체크 삭제	Remove checked	チェック項目を除外
+체크한 파일을 목록에서 제거합니다	Remove checked files from the list	チェックしたファイルをリストから外します
+만화 · 도서 · 오디오북	Comics · Books · Audiobooks	コミック · 書籍 · オーディオブック
+폴더 및 파일을 이 화면으로 드래그 앤 드롭하세요	Drag and drop folders or files to this screen	ここにフォルダ/ファイルをドラッグ＆ドロップ
+{}개 항목	{} items	{} 件
+실행 시 내부 파일명 변경·메타데이터 목록 초기화	Running clears the renamer and metadata queues	実行時に内部ファイル名変更・メタデータの一覧をリセット
+실행 시 구조 정리·메타데이터 목록 초기화	Running clears the organizer and metadata queues	実行時に構造整理・メタデータの一覧をリセット
+원본 백업 켜짐	Backup on	バックアップあり
+원본 백업 꺼짐	Backup off	バックアップなし
+{}개 파일 체크	{} files checked	{}ファイルをチェック
+삭제 예정 {}개	{} marked for removal	削除予定 {}件
+성공 시 출력 파일로 원본을 대체합니다. 중복된 경로는 저장 시 다시 확인합니다.	Successful outputs replace the originals. Conflicting paths are checked again when saving.	成功時は出力ファイルで元のファイルを置き換えます。重複するパスは保存時に再確認します。
+기본 숫자 패딩 (000, 001...)	Basic Number Padding (000, 001...)	基本数字パディング (000, 001...)
+영문 도서 스타일 (Cover, Page_001...)	English Book Style (Cover, Page_001...)	英語書籍スタイル (Cover, Page_001...)
+압축파일명 동기화 (파일명_000...)	Sync with Archive Name (File_000...)	アーカイブ名と同期 (ファイル名_000...)
+압축파일명 + 도서 (파일명_Cover...) - 추천	Archive + Book (File_Cover...) - Recommended	アーカイブ名 + 書籍 (ファイル名_Cover...) - 推奨
+사용자 정의 (직접입력_000...)	Custom (Input_000...)	カスタム (直接入力_000...)
+시작 번호 증가	Increase start number	開始番号を増やす
+시작 번호 감소	Decrease start number	開始番号を減らす
+내부 파일명 유지	Keep original names	元のファイル名を保持
+줄바꿈과 공백, 문단 정리	Clean line breaks, spaces and paragraphs	改行・空白・段落を整理
+장 구성부터 내보내기까지	Organize chapters and export a book	章の編集から書き出しまで
+분리된 한글과 파일명 확인	Review names and recompose Korean text	分離したハングルとファイル名を確認
+폴더 구조와 저장 경로 확인	Review folders and output paths	フォルダー構成と保存先を確認
+이미지 순서와 파일명 변경	Reorder and rename images	画像の順序と名前を変更
+원본 표지와 후보 비교	Compare covers before applying changes	現在の表紙と候補を比較
+이미지와 내부 자료 용량 줄이기	Reduce image and resource sizes	画像と内部データの容量を削減
+원본과 검색 결과를 대조해 편집	Compare and edit book information	元の情報と検索結果を比較・編集
+불필요한 장르와 태그 제거	Remove unused genres and tags	不要なジャンルとタグを削除
+분류 추가와 권·화 정리	Add tags and set volume or issue numbers	分類と巻・話数を設定
+작업할 파일과 목적에 맞는 도구를 선택하세요.	Choose a tool for your files.	ファイルと目的に合うツールを選びます。
+파일 처리 설정	File processing settings	ファイル処理設定
+텍스트 분할/병합	Split/merge text	テキストの分割・結合
+이미지 해상도 변경	Change image resolution	画像の解像度変更
+AI 화질 향상	AI image enhancement	AI画質向上
+PDF 분할/병합	Split/merge PDF	PDFの分割・結合
+파일 처리는 끝났으나 서재 정리에 실패했습니다. 서재 연결 관리의 ‘삭제 기록 정리’로 다시 확인하세요.	The files were processed, but the library could not be updated. Run “Clean up deletion records” in Library connections.	ファイル処理は完了しましたが、本棚の更新に失敗しました。本棚の接続管理で「削除履歴の整理」を実行してください。
+책에서 찾기	Find in book	本の中を検索
+커버 표시	Cover display	表紙の表示
+읽기방향	Reading direction	読む方向
+좌/우 방향키	Left/right arrow keys	左右方向キー
+읽기방향에 자연스럽게	Follow reading direction	読む方向に合わせる
+넘김효과	Page effect	ページ効果
+효과없음	None	効果なし
+리셋	Reset	リセット
+시스템 설정 사용	Use system settings	システム設定を使用
+느리게 (0.5배)	Slower (0.5×)	遅く (0.5倍)
+빠르게 (1.5배)	Faster (1.5×)	速く (1.5倍)
+더 빠르게 (2배)	Fastest (2×)	さらに速く (2倍)
+아주 느림 · 화면당 40초	Very slow · 40 s/screen	非常に遅い · 1画面40秒
+느림 · 화면당 30초	Slow · 30 s/screen	遅い · 1画面30秒
+보통 · 화면당 20초	Normal · 20 s/screen	標準 · 1画面20秒
+빠름 · 화면당 12초	Fast · 12 s/screen	速い · 1画面12秒
+아주 빠름 · 화면당 8초	Very fast · 8 s/screen	非常に速い · 1画面8秒
+화면	Screen	画面
+스크롤 방식	Scroll behavior	スクロール方式
+마우스 휠 이동량	Mouse wheel distance	マウスホイールの移動量
+키보드 이동량	Keyboard scroll distance	キー操作の移動量
+자동 스크롤 속도	Auto-scroll speed	自動スクロール速度
+자동 스크롤 중	Auto-scrolling	自動スクロール中
+자동 스크롤 정지	Auto-scroll stopped	自動スクロール停止中
+확대/축소 (+ / -)	Zoom (+ / -)	ズーム (+ / -)
+미독	Unread	未読
+언어 변경	Change language	言語を変更
+정렬 기준	Sort by	並べ替え
+검색 위치	Search in	検索場所
+현 레이아웃 저장	Save Current Layout	現在のレイアウトを保存
+레이아웃 삭제	Delete Layouts	レイアウトを削除
+분석 중...	Analyzing...	分析中...
+레이아웃 편집	Edit List Layout	レイアウトの編集
+{} 수정	Edit {}	{}を編集
+{} 삭제	Remove {}	{} を削除
+‘{}’ 레이아웃을 삭제하시겠습니까?	Delete the ‘{}’ layout?	「{}」レイアウトを削除しますか？
+저장할 레이아웃 이름을 입력하세요:	Enter layout name to save:	保存するレイアウト名を入力してください:
+CSV 내보내기	Export CSV	CSV エクスポート
+상세를 아래로	Move details below	詳細を下に移動
+상세를 오른쪽으로	Move details to the right	詳細を右に移動
+결과 전체 선택	Select all results	結果をすべて選択
+중복 검사 끄기	Turn off duplicate check	重複チェックをオフ
+오름차순/내림차순 전환	Toggle Order	昇順/降順を切り替え
+제목 초성	Title initial	タイトルの頭文字
+{}개 보기	Show items ({})	{}件を表示
+{}권 보기	Show books ({})	{}冊を表示
+표시 항목	Display options	表示項目
+다음 시리즈들에 누락된 권/화가 발견되었습니다:	Missing volumes were found in the following series:	以下のシリーズに抜け巻が見つかりました：
+... (총 {}권)	... (Total {} vols)	... (計 {}巻)
+누락: {}	Missing: {}	抜け: {}
+레이아웃 관리	Manage layouts	レイアウトの管理
+‘{}’ 레이아웃을 덮어쓰시겠습니까?	Replace the “{}” layout?	「{}」レイアウトを上書きしますか？
+레이아웃 추가	Add layout	レイアウトを追加
+편집 대상	Edit layout	編集対象
+방향	Order	順序
+현재 레이아웃	Current layout	現在のレイアウト
+오름차순	Ascending	昇順
+내림차순	Descending	降順
+왼쪽 핸들로 순서를 바꾸고, 오른쪽 스위치로 표시 여부를 설정하세요.	Reorder columns with the left handles and toggle visibility on the right.	左のハンドルで順序を変更し、右のスイッチで表示を切り替えます。
+컬렉션 등록	Create Collection	コレクション登録
+최근 기록 전체 삭제	Clear recent history	最近の履歴をすべて削除
+상세 패널 접기	Collapse details panel	詳細パネルを折りたたむ
+최근 읽은 항목 검색	Search recently read items	最近読んだ項目を検索
+이 목록에서 검색	Search this list	この一覧を検索
+추가 날짜	Date added	追加日時
+업데이트 날짜	Date updated	更新日時
+검색어와 필터, 정렬을 초기화했습니다.	Search, filters, and sorting have been reset.	検索語、絞り込み、並べ替えをリセットしました。
+등록된 컬렉션이 없습니다. 새 컬렉션을 만들어 보세요.	No collections yet. Create a collection to get started.	コレクションがありません。新しく作成してください。
+목록에 파일이나 폴더가 없습니다.	No files or folders in this list.	この一覧にファイル・フォルダーはありません。
+정렬 방향	Sort direction	並び順
+모든 형식	All types	すべての形式
+전체 기간	All time	全期間
+최근 {}일	Last {} days	過去{}日間
+모든 상태	All statuses	すべての状況
+모두 읽음	Completed	読了
+읽기 진행률	Reading progress	読書進捗
+최근 1,000개 중 {}개 표시	Showing {} from the latest 1,000 files	最新1,000件のうち{}件を表示
+{} / {}개 표시	Showing {} of {}	{}件中{}件を表示
+최근 읽은 항목을 최대 50개 표시합니다. 마지막으로 읽은 날짜 기준입니다.	Up to 50 recently read items, based on their last read date.	最近読んだ項目を最大50件表示します。最後に読んだ日時が基準です。
+현재 등록된 라이브러리 내 파일 중 최근 14일 동안 생성된 파일을 최대 1,000개 표시합니다. 파일 생성 날짜가 없으면 수정 날짜를 사용합니다.	Up to 1,000 files created in the last 14 days within currently registered libraries. The file modification date is used when its creation date is unavailable.	現在登録されているライブラリ内のファイルのうち、過去14日間に作成されたファイルを最大1,000件表示します。ファイルの作成日時が取得できない場合は更新日時を使用します。
+현재 등록된 라이브러리 내 파일 중 최근 14일 동안 수정된 파일을 최대 1,000개 표시합니다. 파일 수정 날짜와 앱에서 도서 정보를 수정한 날짜 중 최신 날짜를 사용합니다.	Up to 1,000 files updated in the last 14 days within currently registered libraries, using the later of the file modification date and the date book information was edited in the app.	現在登録されているライブラリ内のファイルのうち、過去14日間に更新されたファイルを最大1,000件表示します。ファイルの更新日時とアプリで書籍情報を編集した日時のうち、新しい方を使用します。
+상세 패널 열기	Open details panel	詳細パネルを開く
+파일·폴더 {}개를 추가했습니다.	Added {} files or folders.	ファイル・フォルダーを{}件追加しました。
+새 컬렉션 이름	New collection name	新しいコレクション名
+선택한 파일·폴더 {}개	{} selected files and folders	選択したファイル・フォルダー{}件
+선택한 파일과 폴더를 각각 항목으로 등록합니다.	Selected files and folders are added as individual items.	選択したファイルとフォルダーをそれぞれ項目として登録します。
+“{}” 컬렉션을 삭제할까요? 원본 파일과 폴더는 삭제되지 않습니다.	Delete “{}”? The original files and folders will be kept.	「{}」を削除しますか？元のファイル・フォルダーは削除されません。
+이미 등록된 항목입니다.	Already in this collection.	すでにこのコレクションに登録されています。
+검색 조건에 맞는 저자가 없습니다.	No authors match your search.	検索条件に一致する著者がありません。
+표시할 저자가 없습니다.	No authors yet.	著者がまだありません。
+저자 이름 또는 도서 제목으로 검색	Search author names or book titles	著者名または書籍名で検索
+라이브러리를 스캔하고 도서 정보에 저자를 등록하면 이곳에 표시됩니다.	Scan your libraries and add authors to book information to see them here.	ライブラリをスキャンし、書籍情報に著者を登録するとここに表示されます。
+사진 불러오는 중…	Loading photo…	写真を読み込み中…
+사진 찾는 중…	Finding photo…	写真を検索中…
+조회 대기	Waiting for lookup	検索待ち
+소장 도서 검색	Search your books	所蔵書籍を検索
+최근 추가순	Recently added	追加順
+제목순	Title	タイトル順
+표지 보기	Cover view	表紙表示
+사진 변경	Change photo	写真を変更
+프로필 변경	Change profile	プロフィール変更
+이니셜로 표시	Show initials	イニシャルを表示
+자동으로 찾기	Find automatically	自動で探す
+저자 프로필	Author profile	著者プロフィール
+최근 추가	Last added	最近追加
+배포 페이지 열기	Open releases	配布ページを開く
+새 소식 확인	Refresh releases	新着を確認
+새 버전	New version	新しいバージョン
+표시할 릴리즈 노트가 없습니다.	No release notes available.	リリースノートがありません。
+OPDS 공유 서버 (Readive, Panels 지원)	OPDS Sharing Server (for Readive and Panels)	OPDS 共有サーバー (Readive・Panels対応)
+라이브러리와 함께 최근 읽음, 최근 추가됨, 최근 업데이트됨, 읽고 싶은 책, 컬렉션을 탐색할 수 있습니다. 읽기 목록에는 공유 라이브러리 안의 항목만 표시됩니다.	Browse libraries, Recently Read, Recently Added, Recently Updated, Want to Read, and Collections. Reading lists show only items within shared libraries.	ライブラリに加え、最近読んだ本、最近追加、最近更新、読みたい本、コレクションを閲覧できます。読書リストには共有ライブラリ内の項目のみ表示されます。
+Web 공유 서버 (브라우저 접속)	Web Sharing Server (Browser)	Web 共有サーバー (ブラウザ接続)
+브라우저에서 라이브러리를 탐색하고 검색/다운로드할 수 있습니다.	Browse, search, and download the library from a browser.	ブラウザでライブラリを参照、検索、ダウンロードできます。
+WebDAV 공유 서버 (Readive, ComicGlass 지원)	WebDAV Server (for Readive and ComicGlass)	WebDAV 共有サーバー (Readive・ComicGlass対応)
+※ 앱에서 접속 시 사용할 계정을 설정하세요.	※ Set the account to use for clients like ComicGlass.	※ ComicGlassなどのアプリで接続するアカウントを設定してください。
+WebDAV 계정	WebDAV account	WebDAV アカウント
+아이디:	ID:	ID:
+비밀번호:	PW:	パスワード:
+{} 서버 끄기	Turn Off {}	{} サーバー停止
+{} 서버 켜기	Turn On {}	{} サーバー起動
+서버 로그가 준비되었습니다.	Server log is ready.	サーバーログの準備ができました。
+서버 상태 로그	Server Status Log	サーバー状態ログ
+로그 지우기	Clear log	ログを消去
+현재 목록	Current list	現在の一覧
+이 책에서 검색	Search in this book	この本で検索
+Naver 사전	Naver Dictionary	Naver 辞書
+Google 사전	Google Dictionary	Google 辞書
+위키피디아	Wikipedia	ウィキペディア
+DeepL 번역	DeepL Translate	DeepL 翻訳
+밑줄 긋기	Underline	下線を引く
+취소선 긋기	Strikethrough	取り消し線を引く
+선택 영역 TTS 읽기	Read selection with TTS	選択範囲をTTSで読む
+Ctrl+마우스 휠	Ctrl+mouse wheel	Ctrl+マウスホイール
+상단 툴바를 표시하거나 숨깁니다. 숨긴 상태에서는 창 위쪽에 마우스를 올려 잠시 표시할 수 있습니다.	Show or hide the top toolbar. When hidden, move the pointer to the top of the window to reveal it temporarily.	上部のツールバーを表示または非表示にします。非表示のときはウィンドウ上端にポインターを合わせると一時的に表示できます。
+이전파일과 다음파일로 이동합니다.	Move to the previous or next file.	前のファイルまたは次のファイルへ移動します。
+이전장과 다음장으로 이동합니다. 만화책의 좌우 키는 좌/우 방향키 설정을 따릅니다. ↑·PageUp은 이전, ↓·PageDown은 다음으로 이동하며, 스크롤 모드에서는 설정된 양만큼 본문을 스크롤합니다.	Move to the previous or next page. In comics, left/right keys follow the arrow key setting. ↑ and PageUp move back; ↓ and PageDown move forward. In scroll mode, they scroll by the configured amount.	前のページまたは次のページへ移動します。コミックの左右キーは左右方向キーの設定に従います。↑・PageUpは前へ、↓・PageDownは次へ移動し、スクロール表示では設定した量だけ本文をスクロールします。
+한장보기와 두장보기에서는 페이지를 넘기고, 스크롤에서는 본문을 스크롤합니다.	In single and two-page modes, it turns pages. In scroll mode, it scrolls the content.	1ページ表示と2ページ表示ではページをめくり、スクロール表示では本文をスクロールします。
+스와이프	Swipe	スワイプ
+터치 화면에서 좌우로 스와이프해 이전장과 다음장으로 이동합니다.	Swipe left or right on a touch screen to move to the previous or next page.	タッチ画面で左右にスワイプすると前のページまたは次のページへ移動します。
+페이지 드래그	Page drag	ページドラッグ
+책넘김 효과에서는 페이지를 끌어서 넘깁니다. 텍스트 페이지는 바깥쪽 가장자리에서 끌고, 짧게 끌었다 놓으면 원래 페이지로 돌아옵니다.	With the page curl effect, drag a page to turn it. Start at the outer edge on text pages. A short drag returns to the original page.	ページめくり効果では、ページをドラッグしてめくります。テキストページは外側の端からドラッグします。短くドラッグして離すと元のページに戻ります。
+현재 문서의 처음과 끝으로 이동합니다. 두장보기에서는 첫 펼침면과 마지막 펼침면으로, 스크롤 모드에서는 본문 맨 위와 맨 아래로 이동합니다.	Go to the beginning or end of the current document. In two-page mode, show the first or last spread. In scroll mode, go to the top or bottom of the content.	現在の文書の最初または最後へ移動します。2ページ表示では最初または最後の見開きへ、スクロール表示では本文の最上部または最下部へ移動します。
+TTS 도구 모음이 열린 동안 재생과 일시정지를 전환합니다.	Toggle playback and pause while the TTS toolbar is open.	TTSツールバーが開いている間、再生と一時停止を切り替えます。
+좌클릭+마우스 휠	left-click+mouse wheel	左クリック+マウスホイール
+우클릭+마우스 휠	right-click+mouse wheel	右クリック+マウスホイール
+Ctrl/⌘+휠 또는 마우스 버튼+휠은 페이지 위의 포인터를 기준으로 확대/축소합니다. 100% 미만 구간과 페이지 밖 여백에서는 화면 중앙을 기준으로 합니다. 툴바와 +/- 키는 항상 중앙을 기준으로 조절합니다.	Ctrl/⌘+wheel or mouse button+wheel zooms around the pointer on the page. Zooming below 100%, back up from below 100%, or with the pointer outside the page uses the center of the view. Toolbar controls and +/- keys always use the center.	Ctrl/⌘+ホイールまたはマウスボタン+ホイールはページ上のポインターを基準に拡大・縮小します。100%未満への縮小、100%未満からの拡大、ページ外の余白では画面中央を基準にします。ツールバーと +/- キーは常に中央を基準に調整します。
+원본 크기, 가로 맞춤, 높이 맞춤, 전체 맞춤으로 전환합니다.	Switch between original size, fit width, fit height, and fit page.	原寸、幅に合わせる、高さに合わせる、全体表示を切り替えます。
+현재 페이지를 책갈피로 추가합니다.	Add the current page as a bookmark.	現在のページをしおりに追加します。
+목차 및 검색 패널을 열고 검색 입력 또는 목차 탭으로 이동합니다.	Open the contents and search panel and move to the search field or table of contents tab.	目次と検索パネルを開き、検索入力または目次タブへ移動します。
+더블클릭	Double-click	ダブルクリック
+마우스 휠 클릭	Middle-click	マウスホイールクリック
+뷰어 본문 또는 창 전체화면을 전환합니다.	Toggle fullscreen for the viewer content area or window.	ビューア本文またはウィンドウの全画面を切り替えます。
+열린 패널을 닫고, 닫을 패널이 없으면 뷰어 창을 닫습니다.	Close the open panel, or close the viewer window if no panel is open.	開いているパネルを閉じ、パネルがない場合はビューアウィンドウを閉じます。
+원본 크기로 표시하고 배율을 100%로 되돌립니다.	Show the original size and reset zoom to 100%.	原寸で表示し、ズームを100%に戻します。
+버튼에 마우스를 올리면 기능과 사용할 수 있는 단축키가 표시됩니다.	Hover over a button to see its function and available keyboard shortcuts.	ボタンにポインターを合わせると、機能と使用できるショートカットが表示されます。
+⌘+마우스 휠	⌘+mouse wheel	⌘+マウスホイール
+일시정지	Pause	一時停止
+최근 읽은 50개 항목 중 아직 다 읽지 않은 책을 먼저 보여줍니다.	Unfinished books appear first, from your 50 most recently read items.	最近読んだ50件のうち、まだ読み終わっていない本を先に表示します。
+최근 읽은 책 상세 정보	Recently read book details	最近読んだ本の詳細
+인덱싱 중	Indexing	インデックス作成中
+스캔 중단됨	Scan stopped	スキャン中断
+스캔 실패	Scan failed	スキャン失敗
+폴더: {} · items: {} · {}	Folders: {} · items: {} · {}	フォルダ: {} · items: {} · {}
+화면 찾기	Find a screen	画面を検索
+라이브러리를 채워 보세요	Build your library	ライブラリを充実させましょう
+표시할 도서가 없습니다. 라이브러리 설정에서 등록한 폴더와 검색 인덱스를 확인하세요.	No books to display. Check your registered folders and search index in Library settings.	表示する書籍がありません。ライブラリ設定で登録フォルダーと検索インデックスを確認してください。
+소장 도서와 최신 도서는 현재 등록된 라이브러리를 기준으로 표시합니다.	Book totals and latest books reflect your currently registered libraries.	所蔵数と新しい本は、現在登録されているライブラリをもとに表示します。
+책을 열면 이곳에서 다시 찾고 이어서 읽을 수 있습니다.	Open a book to find it here and continue reading later.	本を開くと、ここから再び見つけて続きを読むことができます。
+다 읽은 책이 이곳에 쌓입니다.	Your finished books will gather here.	読み終えた本がここに並びます。
+마지막 페이지까지 읽거나 읽기 상태를 완독으로 표시해 보세요.	Read to the last page or mark a book as finished.	最後のページまで読むか、読書状態を読了にしてください。
+책 정리가 편해졌다면 GitHub에 스타를 남겨 주세요. 여러분의 응원이 새 기능을 만드는 힘이 돼요.	Has BookManager made organizing your books easier? Give us a star on GitHub! Your support keeps us building new features.	本の整理が少し楽になったら、GitHub でスターを付けていただけるとうれしいです。新しい機能を作る励みになります。
+BookManager가 마음에 드셨나요? 커피 한 잔으로 개발을 응원해 주세요.	Enjoying BookManager? Buy us a coffee to support development.	BookManager はお役に立ちましたか？ コーヒー1杯で開発を応援しませんか？
+좋아하는 책, 어디서든 읽어 볼까요? App Store에서 Readive를 만나 보세요.	Take your favorite books with you. Get Readive on the App Store.	お気に入りの本と一緒に出かけませんか？ App Store で Readive をダウンロード
+좋아하는 책, 어디서든 읽어 볼까요? Google Play에서 Readive를 만나 보세요.	Take your favorite books with you. Get Readive on Google Play.	お気に入りの本と一緒に出かけませんか？ Google Play で Readive をダウンロード
+App Store에서 Readive 다운로드	Download Readive on the App Store	App StoreでReadiveをダウンロード
+Google Play에서 Readive 다운로드	Download Readive on Google Play	Google PlayでReadiveをダウンロード
+누락된 권수가 없습니다.	No missing volumes.	抜け巻はありません。
+누락된 권/화가 있는 시리즈가 {}건 있습니다.	{} series have missing volumes.	抜け巻があるシリーズが {} 件あります。
+현재 폴더에 누락된 권/화가 있는 시리즈가 {}건 있습니다.	There are {} series with missing volumes in the current view.	現在のフォルダに抜け巻があるシリーズが {} 件あります。
+BookManager를 통해 열 확장자를 체크한 뒤 적용하세요. 상태 배지는 현재 기본 앱 연결을 표시합니다.	Select the extensions to open through BookManager, then apply them. Status badges show the current default app.	BookManagerで開く拡張子を選択して適用してください。ステータスバッジには現在の既定アプリが表示されます。
+체크는 BookManager로 연결할 대상을 선택합니다. 적용 시 위 뷰어 경로도 함께 저장됩니다. 기존 기본 앱을 다른 앱으로 바꾸려면 운영체제 설정을 사용하세요.	Checks select the extensions to associate with BookManager in this action. Applying also saves the viewer paths above. Use the operating system settings to switch an existing default to another app.	チェックは今回BookManagerに関連付ける拡張子を選択するものです。適用すると上のビューアパスも保存されます。既存の既定アプリを別のアプリへ変更する場合はOSの設定を使用してください。
+설정, 라이브러리 정보, 썸네일과 캐시 등이 저장되는 BookManagerData 폴더입니다.	The BookManagerData folder stores settings, library information, thumbnails, caches, and other app data.	設定、ライブラリ情報、サムネイル、キャッシュなどを保存するBookManagerDataフォルダーです。
+예: NAS, 로컬, 작업용	Example: NAS, Local, Work	例: NAS、ローカル、作業用
+입력 후 Enter...	Type and press Enter...	入力してEnter...
+책 유형	Book type	本の種類
+API 등록 / 키 발급	Register / get an API key	API登録 / キー取得
+NAVER API HUB 공식 등록 안내	Official NAVER API HUB registration guide	NAVER API HUB公式登録ガイド
+설정 안내 / 사이트	Setup guide / website	設定案内 / サイト
+MangaBaka의 만화·웹툰·라이트노벨에서 작품 소개, 글·그림 작가, 장르·태그와 표지를 검색합니다.	Search MangaBaka manga, webtoons and light novels for descriptions, writers, artists, genres, tags and covers.	MangaBakaの漫画・ウェブトゥーン・ライトノベルから紹介文、原作者、作画担当、ジャンル・タグ、表紙を検索します。
+API 키 없이 리디의 공개 도서 목록을 검색합니다. 소스를 활성화하고 적용한 뒤 제목이나 저자로 검색하세요. 서비스 변경이나 접근 제한으로 검색이 실패할 수 있습니다.	Search Ridi’s public book catalog without an API key. Enable this source, apply your settings, then search by title or author. Service changes or access restrictions may prevent searches.	APIキーなしでリディの公開書籍一覧を検索します。このソースを有効にして設定を適用した後、タイトルや著者で検索してください。仕様変更やアクセス制限で検索できない場合があります。
+API 키 없이 문피아의 웹소설을 검색합니다. 소스를 활성화하고 적용한 뒤 작품명으로 검색하세요. 작품에 등록된 저자, 소개, 장르와 표지를 가져옵니다.	Search Munpia web novels without an API key. Enable this source, apply your settings, then search by title to retrieve the listed author, description, genres and cover.	APIキーなしでムンピアのウェブ小説を検索します。このソースを有効にして設定を適用した後、作品名で検索すると、登録された著者、紹介文、ジャンル、表紙を取得できます。
+API 키 없이 한국 웹툰의 공개 작품 정보를 검색합니다. 소스를 활성화하고 적용한 뒤 만화 검색에서 작품명을 입력하세요. 작품에 등록된 글·그림 작가, 소개와 표지를 가져옵니다.	Search public Korean webtoon information without an API key. Enable this source, apply your settings, then enter a title in comic search to retrieve the listed writers, artists, description and cover.	APIキーなしで韓国ウェブトゥーンの公開作品情報を検索します。このソースを有効にして設定を適用した後、漫画検索で作品名を入力すると、登録された原作者、作画担当、紹介文、表紙を取得できます。
+예스24 Developers에 로그인하고 API Key 신청에서 활용 목적과 설명을 입력해 키를 발급받으세요. 발급한 값을 API Key 입력란에 붙여 넣고 적용합니다. 발급한 키는 API Keys 페이지에서 다시 확인할 수 있습니다.	Sign in to YES24 Developers and request an API key, providing its purpose and description. Paste the issued value into the API Key field and apply. You can find existing keys on the API Keys page.	YES24 Developersにログインし、API Key申請で利用目的と説明を入力してキーを取得してください。発行された値をAPI Key欄に貼り付けて適用します。発行済みのキーはAPI Keysページで確認できます。
+Google Cloud Console에서 프로젝트를 선택하고 Books API를 사용 설정하세요. 사용자 인증 정보에서 API 키를 만든 뒤 API Key 입력란에 붙여 넣고 적용합니다. 이 검색에는 OAuth 클라이언트 ID 대신 API 키를 사용합니다.	Select a project in Google Cloud Console and enable the Books API. Create an API key under Credentials, paste it into the API Key field, and apply. This search uses an API key, rather than an OAuth client ID.	Google Cloud Consoleでプロジェクトを選択し、Books APIを有効にしてください。「認証情報」でAPIキーを作成し、API Key欄に貼り付けて適用します。この検索ではOAuthクライアントIDではなくAPIキーを使用します。
+API 키 없이 AniList의 만화 정보를 검색합니다. 소스를 활성화하고 적용한 뒤 작품명으로 검색하세요. 등록된 제목, 작가, 장르, 평점과 표지를 가져옵니다.	Search AniList manga information without an API key. Enable this source, apply your settings, then search by title to retrieve listed titles, creators, genres, ratings and covers.	APIキーなしでAniListの漫画情報を検索します。このソースを有効にして設定を適用した後、作品名で検索すると、登録されたタイトル、作者、ジャンル、評価、表紙を取得できます。
+Comic Vine API 페이지에서 발급받은 API Key를 입력하고 적용하세요. 만화 시리즈(Volume)의 제목, 출판사, 소개와 표지를 검색합니다.	Enter the API key issued through the Comic Vine API page and apply. Searches retrieve comic volume titles, publishers, descriptions and covers.	Comic Vine APIページで発行されたAPI Keyを入力して適用してください。漫画シリーズ（Volume）のタイトル、出版社、紹介文、表紙を検索します。
+API 키 없이 Amazon.com의 공개 도서 목록을 검색합니다. 소스를 활성화하고 적용한 뒤 제목으로 검색하세요. 페이지 변경이나 접근 제한으로 검색이 실패할 수 있습니다.	Search Amazon.com’s public book catalog without an API key. Enable this source, apply your settings, then search by title. Page changes or access restrictions may prevent searches.	APIキーなしでAmazon.comの公開書籍一覧を検索します。このソースを有効にして設定を適用した後、タイトルで検索してください。ページ変更やアクセス制限で検索できない場合があります。
+설정 필요	Setup required	設定が必要
+검색 소스 설정 안내	Search Source Setup	検索ソースの設定案内
+네이버 클라우드 콘솔 → Application Services → NAVER API HUB로 이동합니다.	In the Naver Cloud console, open Application Services → NAVER API HUB.	Naver CloudコンソールでApplication Services → NAVER API HUBを開きます。
+Subscription → 서비스 이용 신청을 진행합니다.	Open Subscription and apply to use the service.	Subscriptionからサービスの利用を申し込みます。
+Application → 등록에서 NAVER 검색의 이미지를 선택합니다.	Register an Application and select Image under NAVER Search.	Applicationの登録でNAVER検索の画像を選択します。
+이름을 BookManager로 등록한 뒤 인증 정보에서 Client ID·Client Secret을 확인합니다.	Use BookManager as the name, then find the Client ID and Client Secret in Authentication information.	名前をBookManagerとして登録し、認証情報でClient IDとClient Secretを確認します。
+NAVER API HUB 키 발급 방법	Get NAVER API HUB credentials	NAVER API HUBのキー発行方法
+모델 설치는 확인 후 시작되며, 하단의 ‘적용’ 버튼과 별개로 진행됩니다.	Model installation starts after confirmation and runs independently of the Apply button at the bottom.	モデルのインストールは確認後に開始され、下部の「適用」ボタンとは別に進行します。
+연결 파일: ZIP, CBZ, CBR, RAR, 7Z, CB7	Linked files: ZIP, CBZ, CBR, RAR, 7Z, CB7	関連付けファイル: ZIP, CBZ, CBR, RAR, 7Z, CB7
+비밀번호 숨기기	Hide password	パスワードを隠す
+비밀번호 보기	Show password	パスワードを表示
+제목에 포함된 단어	Words in the title	タイトルに含む語句
+예: 특별 세트 — 제목에 이 문구가 포함된 검색 결과를 숨깁니다.	Example: Special Set — hide results whose titles contain this phrase.	例：特別セット — タイトルにこの語句を含む検索結果を非表示にします。
+결과의 장르·태그	Result genres and tags	結果のジャンル・タグ
+예: 연재 — 등록한 장르·태그와 일치하는 항목이 있는 검색 결과를 숨깁니다.	Example: Serialized — hide results with a genre or tag matching an entry.	例：連載 — 登録したジャンル・タグと一致する項目を含む検索結果を非表示にします。
+적용하지 않을 장르·태그	Genres and tags to omit	除外するジャンル・タグ
+등록한 장르·태그는 검색 결과를 편집기에 불러올 때 제외합니다.	These genres and tags are omitted when loading a search result into the editor.	検索結果をエディターに読み込む際に、登録したジャンル・タグを除外します。
+메타데이터 검색 창과 같은 설정입니다. 변경한 내용은 아래 적용 버튼을 누르면 저장됩니다.	These settings are shared with the metadata search window. Use Apply below to save your changes.	メタデータ検索画面と共通の設定です。変更は下の適用ボタンで保存します。
+책 유형별로 따로 적용합니다.	Settings apply separately to each book type.	本の種類ごとに設定を適用します。
+검색 결과 제외	Hide matching results	検索結果から除外
+제목에 단어가 포함되거나 장르·태그가 일치하는 책은 목록과 자동 매칭에서 숨깁니다.	Hide books with these title words or matching genres and tags from results and automatic matching.	タイトルに指定の語句を含む本やジャンル・タグが一致する本を検索結果と自動マッチングから除外します。
+메타데이터 적용 시 태그 제외	Omit tags when applying metadata	メタデータ適用時にタグを除外
+검색 결과는 유지하고, 선택하거나 자동 매칭할 때 해당 장르·태그만 뺍니다.	Keep the results visible and omit these genres and tags when selecting a book or matching automatically.	検索結果はそのままに、選択時と自動マッチング時に指定のジャンル・タグだけを除きます。
+Enter 또는 쉼표로 항목을 추가합니다.	Press Enter or use a comma to add an item.	Enter またはカンマで項目を追加します。
+AI 모델 선택	AI Provider	AIモデル選択
+저장된 인증 정보는 표시하지 않습니다. 새 입력값만 확인할 수 있습니다.	Stored credentials stay hidden. Only new entries can be shown.	保存済みの認証情報は表示されません。新しく入力した内容のみ確認できます。
+API 키 없이 MangaBaka의 만화·웹툰·라이트노벨 정보를 검색합니다. 소스를 활성화하고 적용한 뒤 작품명으로 검색하세요. 만화에서는 만화·웹툰을, EPUB·TXT·PDF에서는 소설을 검색합니다. 제목, 글·그림 작가, 소개, 장르·태그와 표지를 가져옵니다. 데이터는 MangaBaka와 연결된 원본 제공자에서 제공하며, 검색 결과의 작품 링크에서 출처를 확인할 수 있습니다.	Search MangaBaka manga, webtoons and light novels without an API key. Enable this source, apply your settings, then search by title. Comic searches return comics and webtoons; EPUB, TXT and PDF searches return novels. Retrieves titles, writers, artists, descriptions, genres, tags and covers. Data comes from MangaBaka and its linked providers; follow the series link in each result for sources.	APIキーなしでMangaBakaの漫画・ウェブトゥーン・ライトノベル情報を検索します。このソースを有効にして設定を適用した後、作品名で検索してください。漫画検索では漫画・ウェブトゥーン、EPUB・TXT・PDF検索では小説を検索します。タイトル、原作者、作画担当、紹介文、ジャンル・タグ、表紙を取得します。データはMangaBakaと連携元の提供者によるもので、検索結果の作品リンクから出典を確認できます。
+나중에	Later	後で
+다운로드 및 설치	Download and install	ダウンロードしてインストール
+업데이트 페이지로 이동하시겠습니까?	Open the update page?	アップデートページを開きますか？
+v{} 버전을 다운로드한 뒤 앱을 종료하고 실행 파일을 교체합니다. 계속하시겠습니까?	Download v{}, quit the app, and replace the executable. Continue?	v{} をダウンロードしてアプリを終了し、実行ファイルを置き換えます。続行しますか？
+낭독할 텍스트를 외부로 보내지 않고 기기에서 음성을 생성합니다. 최초 모델 설치에는 인터넷 연결이 필요합니다.	Generates speech on this device without sending the text externally. An internet connection is required for the initial model installation.	読み上げるテキストを外部に送信せず、この端末で音声を生成します。初回のモデルインストールにはインターネット接続が必要です。
+모델: Supertonic OpenRAIL-M · 추론 코드: MIT	Model: Supertonic OpenRAIL-M · Inference code: MIT	モデル: Supertonic OpenRAIL-M · 推論コード: MIT
+BookManager의 Google TTS를 사용하려면 서비스 계정 JSON 내용 또는 해당 파일 경로를 입력하세요.	To use Google TTS in BookManager, enter the service account JSON contents or the path to that file.	BookManagerでGoogle TTSを使用するには、サービスアカウントJSONの内容またはそのファイルのパスを入力してください。
+음성 읽기에 사용하는 인증 정보이며, AI 표지 제목 검색과는 별도 항목으로 저장됩니다.	These credentials are used for reading aloud and saved in separate settings fields from AI cover-title search.	音声読み上げに使用する認証情報です。AI表紙タイトル検索とは別の設定項目として保存されます。
+설치 상태 확인 중	Checking installation	インストール状態を確認中
+Supertonic 3 모델 약 {}MB를 다운로드할까요? 모델은 Supertonic OpenRAIL-M 라이선스로 제공됩니다.	Download the approximately {}MB Supertonic 3 model? The model is provided under the Supertonic OpenRAIL-M license.	約{}MBのSupertonic 3モデルをダウンロードしますか？モデルはSupertonic OpenRAIL-Mライセンスで提供されます。
+검색 결과 캐시를 모두 삭제하시겠습니까?	Clear all cached search results?	検索結果のキャッシュをすべて削除しますか？
+저장된 모든 중복 매칭 결과 캐시를 삭제하시겠습니까?	Are you sure you want to clear all saved duplicate match results?	保存済みの重複一致結果をすべてクリアしてもよろしいですか？
+(매칭 속도가 일시적으로 느려질 수 있습니다.)	(Matching may be temporarily slower.)	（マッチング処理が一時的に遅くなる場合があります。）
+새 업데이트 · {}	New update · {}	新しい更新 · {}
+업데이트 가능: v{} ➔ v{}	Update Available: v{} ➔ v{}	アップデート可能: v{} ➔ v{}
+탐색 패널 접기	Collapse navigation	ナビゲーションを閉じる
+탐색 패널 펼치기	Expand navigation	ナビゲーションを開く
+자세히	Detail	詳細
+썸네일	Thumbnail	サムネイル
+타일	Tile	タイル
+하위 폴더의 파일도 목록에 함께 표시합니다.	Include files from subfolders in the list.	サブフォルダーのファイルも一覧に表示します。
+목록에서 폴더를 숨기고 파일만 표시합니다.	Hide folders and show only files in the list.	一覧のフォルダーを非表示にして、ファイルのみ表示します。
+메타데이터가 없는 파일만 보기	Show files without metadata	メタデータがないファイルのみ表示
+상세 정보	Details	詳細情報
+폴더 상세	Folder details	フォルダーの詳細
+선택한 항목	Selected items	選択項目
+듣기	Listen	聴く
+저자에서 {} 검색	Search Authors for {}	著者から「{}」を検索
+주제/설명	Subject / Description	主題/説明
+포맷 / 망가(방향)	Format / Manga	形式 / 漫画
+연령등급	Age Rating	年齢制限
+출간일	Pub Date	発売日
+비트레이트	Bitrate	ビットレート
+포맷/컨테이너	Format/Container	形式/コンテナ
+장르/키워드/카테고리	Genre/Keywords/Categories	ジャンル/キーワード/カテゴリ
+집계 중…	Calculating…	集計中…
+하위 폴더 포함 · 숨김 항목 제외	Includes subfolders · Hidden items excluded	サブフォルダーを含む · 隠し項目を除外
+페이지당 {}초 기준 · 오디오북은 재생 시간 합산	{} seconds per page · Audiobooks use playback duration	1ページ{}秒で計算 · オーディオブックは再生時間を合算
+미확인 파일의 페이지 수와 독서 시간은 합계에서 제외됩니다. 폴더 스캔 후 다시 선택하면 갱신됩니다.	Files with unknown page counts are excluded from the page and time totals. Scan the folder and select it again to update.	ページ数が不明なファイルはページ数と時間の合計から除外されます。フォルダーをスキャンして再選択すると更新されます。
+{}페이지 (미확인 파일 {}개)	{} pages ({} files unknown)	{}ページ（未確認ファイル{}件）
+{} (미확인 파일 {}개)	{} ({} files unknown)	{}（未確認ファイル{}件）
+읽을 수 없는 하위 폴더 {}개는 합계에서 제외되었습니다.	{} unreadable subfolders were excluded from the totals.	読み取れないサブフォルダー{}件は合計から除外されました。
+폴더 정보를 불러오지 못했습니다. 폴더를 다시 선택해 주세요.	Could not load folder details. Select the folder again to retry.	フォルダー情報を読み込めませんでした。フォルダーを再選択してください。
+폴더명	Folder Name	フォルダ名
+전체 경로	Full Path	フルパス
+파일 {}개 · {}	{} files · {}	ファイル {} 件 · {}
+추가 방식 선택	Select Add Method	追加方法の選択
+파일이 선택되었습니다.	Files were dropped.	ファイルが選択されました。
+선택한 파일이 포함된 '폴더 전체(시리즈)'를 추가하시겠습니까?	Add the entire folder (Series)?	選択したファイルが含まれる「フォルダ全体(シリーズ)」を追加しますか？
+• Yes: 파일이 속한 폴더의 모든 압축파일 함께 추가	• Yes: Add all archives in the folder	• Yes: フォルダ内のすべてのアーカイブを一緒に追加
+• No: 드래그한 파일만 개별 추가	• No: Add only selected files	• No: ドラッグしたファイルのみ個別に追加
+SF	Sci-Fi	SF
+미스터리	Mystery	ミステリー
+스릴러	Thriller	スリラー
+심리	Psychological	サイコ
+학원	School	学園
+스포츠	Sports	スポーツ
+군사	Military	ミリタリー
+범죄	Crime	犯罪
+초자연	Supernatural	超自然
+마법	Magic	魔法
+이세계	Isekai	異世界
+포스트 아포칼립스	Post-Apocalyptic	ポストアポカリプス
+사이버펑크	Cyberpunk	サイバーパンク
+메카	Mecha	メカ
+사무라이	Samurai	サムライ
+닌자	Ninja	忍者
+요리	Cooking	料理
+의료	Medical	医療
+음악	Music	音楽
+게임	Game	ゲーム
+도박	Gambling	ギャンブル
+생존	Survival	サバイバル
+비극	Tragedy	悲劇
+패러디	Parody	パロディ
+풍자	Satire	風刺
+복수	Revenge	復讐
+토너먼트	Tournament	トーナメント
+퀘스트	Quest	クエスト
+수사	Investigation	捜査
+범죄 작전	Heist	強盗
+시간 여행	Time Travel	タイムトラベル
+타임 루프	Time Loop	タイムループ
+평행세계	Parallel World	平行世界
+환생	Reincarnation	転生
+회귀	Regression	回帰
+빙의	Possession	憑依
+안티히어로	Anti-Hero	アンチヒーロー
+악역 주인공	Villain Protagonist	悪役主人公
+천재 주인공	Genius Protagonist	天才主人公
+먼치킨	Strong Protagonist	最強主人公
+약자 성장형	Underdog	弱者成長
+선택받은 자	Chosen One	選ばれし者
+스승	Mentor	師匠
+라이벌	Rivalry	ライバル
+팀워크	Teamwork	チームワーク
+의형제	Brotherhood	義兄弟
+가족	Family	家族
+마법 체계	Magic System	魔法体系
+길드	Guild	ギルド
+던전	Dungeon	ダンジョン
+아카데미	Academy	アカデミー
+왕국	Kingdom	王国
+제국	Empire	帝国
+수련	Cultivation	修練
+무림	Martial World	武林
+멸망 세계	Post-Apocalypse	終末世界
+사이보그	Cybernetics	サイボーグ
+우주 여행	Space Travel	宇宙旅行
+우정	Friendship	友情
+배신	Betrayal	裏切り
+삼각관계	Love Triangle	三角関係
+짝사랑	Unrequited Love	片思い
+{}개 체크	{} checked	{}件チェック
+왼쪽 리스트에서 작업할 책을 선택해주세요.	Please select a book from the left list.	アイテムを選択してください。
+이전 권	Prev Vol	前の巻
+다음 권	Next Vol	次の巻
+시리즈 리셋	Reset series	シリーズをリセット
+최신권 정보	Latest volume	最新巻の情報
+현재 제목에서 권·화 번호를 빼고 서재 인덱스를 검색해 최신권의 공통 정보를 일괄 편집 칸에 채웁니다.	Searches your library index by title, ignoring volume and chapter numbers, and loads shared details from the latest volume into Batch Edit.	現在のタイトルから巻数・話数を除いてライブラリのインデックスを検索し、最新巻の共通情報を一括編集欄に読み込みます。
+원본 복사	Copy original	元の値をコピー
+현재 책의 정보를 일괄 편집 칸에 복사합니다. 아직 저장하지 않은 수정 내용도 포함됩니다.	Copies the current book’s details into Batch Edit, including unsaved changes.	未保存の変更も含めて、現在の本の情報を一括編集欄にコピーします。
+일괄 편집 내용을 현재 책에만 적용합니다. ‘빈 값도 덮어쓰기’를 켜면 빈칸도 반영합니다.	Applies Batch Edit to this book only. Empty fields also replace existing values if “Overwrite with empty values” is on.	一括編集の内容を現在の本だけに反映します。「空の値も上書きする」がオンの場合は空欄も反映します。
+시리즈 일괄 적용	Apply to series	シリーズに適用
+DB 메타데이터	DB Metadata	DBメタデータ
+빈 값도 덮어쓰기	Overwrite with empty values	空の値も上書きする
+항목	Field	項目
+시리즈 일괄 대상 {}개	Series batch · {} items	シリーズ一括対象 {}件
+모두 저장은 체크한 파일만 저장합니다.	Save all writes only checked files.	すべて保存ではチェックしたファイルのみを保存します。
+자동 제목 입력	Auto Title	自動タイトル
+자동 권수 입력	Auto Vol.	自動巻数(Vol)
+자동 시리즈번호 입력	Auto Series No.	自動シリーズ番号
+원본 값을 일괄 편집으로 복사	Copy original value to batch edit	原本の値を一括編集にコピー
+일괄 편집 값을 원본으로 복사	Copy batch edit value to original	一括編集の値を原本にコピー
+메타데이터는 앱 DB에, 표지는 TXT 전용 폴더에 저장됩니다. 내용이 같은 파일은 이름이나 경로가 바뀌어도 다시 추가하거나 스캔하면 연결됩니다.	Metadata is stored in the app database and covers in a dedicated TXT folder. Files with identical contents reconnect when added or scanned again, even after a name or path change.	メタデータはアプリのDBに、表紙はTXT専用フォルダに保存されます。内容が同じファイルは、名前やパスが変わっても再追加または再スキャンで関連付けられます。
+그룹과 유형이 같으면 체크하지 않은 책도 포함됩니다.	Includes unchecked books of the same type in this group.	グループと種類が同じ本は、チェックを外しても対象になります。
+편집한 메타데이터를 원래 값으로 되돌립니다.	Restores edited metadata to its original values.	編集したメタデータを元の値に戻します。
+일괄 편집 내용을 적용하고 각 파일에서 확인한 제목·번호·페이지 수를 채웁니다.	Applies Batch Edit and fills in the title, numbering and page count found in each file.	一括編集の内容を反映し、各ファイルから取得できたタイトル・番号・ページ数を入力します。
+선택한 검색 소스에서 현재 책을 검색해 제외 조건을 통과한 첫 결과를 적용합니다.	Looks up this book in the selected source and applies the first result that passes your filters.	選択した検索先で現在の本を検索し、除外条件に該当しない最初の結果を反映します。
+파일명에서 제목과 권·화 번호를 찾아 함께 입력합니다.	Fills in the title and any volume or chapter numbers found in each filename.	ファイル名からタイトルと巻数・話数を読み取って入力します。
+파일명에서 권 번호를 찾아 입력합니다.	Fills in the volume number found in each filename.	ファイル名から巻数を読み取って入力します。
+자동 화 입력	Auto Chap.	自動話数(Ch)
+파일명에서 화 번호를 찾아 입력합니다.	Fills in the chapter number found in each filename.	ファイル名から話数を読み取って入力します。
+자동 페이지 수 입력	Auto Pages	自動ページ数
+압축 파일 안의 이미지 수를 페이지 수로 입력합니다.	Uses the number of images in each archive as its page count.	各圧縮ファイル内の画像数をページ数として入力します。
+파일명에서 권 번호를 찾아 시리즈 번호로 입력합니다.	Uses the volume number in each filename as the series number.	ファイル名の巻数をシリーズ番号として入力します。
+대체 순번	Alternate number	別シリーズの番号
+대체 시리즈 전체 권수	Alternate series count	別シリーズの総巻数
+주요 인물 또는 팀	Main character or team	主要人物またはチーム
+스토리 아크 순번	Story arc number	ストーリーアーク内の番号
+커뮤니티 평점 (0–10)	Community rating (0–10)	コミュニティ評価 (0–10)
+전체 디스크 수	Total Discs	総ディスク数
+전체 트랙 수	Total Tracks	総トラック数
+권리/저작권	Rights/Copyright	権利/著作権
+PDF 생성일	PDF Created	PDF作成日
+PDF 수정일	PDF Modified	PDF更新日
+시리즈 전체 일괄 덮어쓰기	Apply to Series	シリーズ全体に適用
+EPUB 내부 이미지 선택	Choose an image from the EPUB	EPUB 内の画像を選択
+로컬 이미지 선택	Choose a local image	ローカル画像を選択
+표지 변경 취소	Undo cover change	表紙の変更を取り消す
+현재 보이는 표지를 별도 이미지 파일로 저장합니다. 오디오 파일은 변경되지 않습니다.	Save the displayed cover as a separate image file. The audio file stays unchanged.	表示中の表紙を画像ファイルとして書き出します。音声ファイルは変更されません。
+현재 표지가 없어 이미지 파일로 내보낼 수 없습니다.	This audiobook has no cover to export.	表紙がないため、画像を書き出せません。
+컴퓨터에서 새 표지를 선택합니다. 오른쪽 아래 ‘저장’을 누르면 오디오 파일에 적용됩니다.	Choose a cover image from your computer. Click Save at the bottom right to apply it to the audio file.	パソコンから新しい表紙画像を選びます。右下の「保存」を押すと音声ファイルに反映されます。
+이미지 내보내기	Export Image	画像を書き出す
+이미지 찾기	Browse for Image	画像を探す
+원본 임베디드 표지로 복원	Restore Embedded Cover	埋め込み表紙に戻す
+저장하면 원본 임베디드 표지로 복원됩니다.	Save metadata to restore the embedded cover.	保存すると埋め込み表紙に戻ります。
+저장하면 TXT 표지가 교체됩니다.	Save metadata to replace the TXT cover.	保存するとTXTの表紙が交換されます。
+저장 시 썸네일 교체	Replace thumbnail on save	保存時にサムネイルを交換
+저장 시 표지 변경	New cover on save	保存時に表紙を変更
+사용자 지정 썸네일을 사용하고 있습니다.	A custom thumbnail is in use.	カスタムサムネイルを使用しています。
+오디오 파일의 임베디드 표지를 사용합니다.	The audio file's embedded cover is in use.	オーディオファイルの埋め込み表紙を使用しています。
+오디오북 표지 없음	No Audiobook Cover	オーディオブックの表紙なし
+저장된 EPUB 표지를 사용합니다.	Using the saved EPUB cover.	保存済みの EPUB の表紙を使用しています。
+저장된 TXT 표지를 사용합니다.	The saved TXT cover is in use.	保存されたTXTの表紙を使用しています。
+복사할 일괄 편집 데이터가 없습니다.	No batch edit data to copy.	適用するデータがありません。
+시리즈 데이터가 초기화되었습니다.	Series data has been reset.	シリーズデータをリセットしました。
+입력된 값이 시리즈에 일괄 적용되었습니다.	Applied to all books in the series.	シリーズ全体に適用しました。
+일괄 편집 결과가 시리즈에 일괄 적용되었습니다.	Batch edit results applied to all books in the series.	シリーズ全体に適用しました。
+시리즈의 자동 권수가 입력되었습니다.	Auto volume applied to all books in the series.	自動巻数完了。
+시리즈의 자동 화가 입력되었습니다.	Auto chapter applied to all books in the series.	自動話数完了。
+시리즈의 자동 페이지 수가 입력되었습니다.	Auto page count applied to all books in the series.	自動ページ数完了。
+시리즈의 자동 제목 및 권/화가 입력되었습니다.	Auto title and vol/chap applied to all books in the series.	自動タイトル完了。
+아티스트 정보	Artist Info	アーティスト 情報
+트랙 정보	Track Info	トラック 情報
+PDF 문서	PDF Document	PDF 文書
+권리 정보	Rights Info	権利 情報
+기본 정보	Basic Info	基本 情報
+태그 정보	Tags Info	タグ 情報
+작가 및 제작진	Crew Info	制作陣
+기타 정보	Etc Info	その他
+출판 정보	Publish Info	出版 情報
+알 수 없음	Unknown	不明
+단행본	Tankobon	単行本
+문고판	Bunkoban	文庫版
+완전판	Kanzenban	完全版
+애장판	Aizoban	愛蔵版
+신장판	Shinsoban	新装版
+합본	Omnibus	オムニバス
+디럭스판	Deluxe	デラックス版
+특별판	SpecialEdition	特別版
+한정판	LimitedEdition	限定版
+컬렉터 에디션	CollectorEdition	コレクターズ版
+하드커버	Hardcover	ハードカバー
+트레이드 페이퍼백	TradePaperback	トレードペーパーバック
+그래픽 노블	GraphicNovel	グラフィックノベル
+웹툰 (Webtoon)	Webtoon	ウェブトゥーン
+웹코믹	WebComic	ウェブコミック
+디지털판	Digital	デジタル版
+일반(No)	No	一般 (No)
+만화(Yes)	Yes	漫画 (Yes)
+일본식 우→좌(YesAndRightToLeft)	YesAndRightToLeft	日本式 右→左 (YesAndRightToLeft)
+모든 책 종류의 검색 캐시를 비우고 현재 검색을 다시 실행합니다. 제외 설정은 유지됩니다.	Clear the search cache for all book types and run the current search again. Exclusion settings are kept.	すべての種類の検索キャッシュを消去し、現在の検索を再実行します。除外設定は保持されます。
+모든 책 종류의 검색 캐시를 비웁니다. 제외 설정은 유지됩니다.	Clears the search cache for all book types and keeps the filters.	すべての種類の検索キャッシュを消去します。除外設定は維持されます。
+저장 중...	Saving...	保存中...
+모두 저장 · {}	Save All · {}	すべて保存 · {}
+현재 책 저장 · {}	Save current book · {}	現在の本を保存 · {}
+조회할 제목을 입력하세요.	Enter a title to search for.	検索するタイトルを入力してください。
+검색 캐시를 비웠습니다.	Search cache cleared.	検索キャッシュを消去しました。
+EPUB 이미지 로드 중...	Loading EPUB images…	EPUB の画像を読み込み中…
+검색 중...	Searching...	検索中...
+모든 API 검색에 실패했습니다.	All API searches failed.	すべてのAPI検索に失敗しました。
+검색 소스	Search source	検索先
+AI 원제 찾기	Find Original Title	AIで原題を検索
+{} 페이지	Page {}	{} ページ
+↑ ↓ 결과 이동 · 선택한 정보는 일괄 편집에만 채웁니다.	↑ ↓ Navigate · Selection fills the batch editor only.	↑ ↓ 結果の移動 · 選択した情報は一括編集にのみ反映されます。
+빠른 표시를 위해 검색 결과는 7일간 캐싱됩니다.	Results are cached for 7 days.	高速表示のため検索結果は7日間キャッシュされます。
+표지 사용	Use cover	表紙を使用
+클릭하면 적용할 때만 제외됩니다.	Click a tag to omit it when applying metadata.	クリックしたタグは適用時のみ除外します。
+숨김 {}건	{} hidden	非表示 {}件
+영어	English	英語
+중국어	Chinese	中国語
+선택한 EPUB 내부 이미지가 변경되었습니다.	The selected image in the EPUB has changed.	選択した EPUB 内の画像が変更されました。
+표지를 먼저 확인하세요.	Check the cover first.	表紙を確認してください。
+이 시리즈 전체의 메타데이터를 원래 상태로 초기화하시겠습니까?	Reset metadata for this entire series to its original state?	このシリーズ全体のメタデータを元の状態にリセットしますか？
+선택한 시리즈 그룹과 포함된 항목을 목록에서 삭제하시겠습니까?	Remove the selected series group and its items from the list?	選択したシリーズグループとその項目をリストから削除しますか？
+성공 시 출력 파일로 원본을 대체합니다.	Successful outputs replace the originals.	成功すると出力が元のファイルを置き換えます。
+중복된 경로는 저장 시 다시 확인합니다.	Paths are checked again at save time.	保存時にパスを再確認します。
+저장 경로가 서로 다릅니다	Output paths differ	保存先が異なります
+폴더명이 복사되었습니다.	Folder name copied.	フォルダ名をコピーしました。
+책제목	Title	タイトル
+중복된 출력은 저장 시 자동으로 번호를 붙입니다. 눌러서 해당 항목으로 이동합니다.	Conflicting outputs are numbered when saved. Click to go to the next match.	重複する出力は保存時に自動で連番を付けます。クリックで次の該当項目に移動します。
+저장 경로의 폴더명 복사	Copy output folder name	保存先のフォルダ名をコピー
+Everything에서 폴더명 검색	Search folder name in Everything	Everythingでフォルダ名を検索
+작업 대상 및 구조	Original Name & Structure	対象および構造
+완료 저장 경로 (직접 수정 가능)	Output Save Path	完了保存パス (直接修正可能)
+항목수	Items	項目数
+내부 파일 미리보기	Inner Preview	内部ファイルプレビュー
+EXIF 제거 일괄	Batch Del EXIF	EXIF削除一括
+이미지 압축 일괄	Batch Compress	画像圧縮一括
+이미지의 메타데이터(촬영 정보, 프로파일 등) 및 시스템 더미 파일을 제거합니다.	Removes image metadata (EXIF, profiles) and system dummy files.	画像のメタデータ（撮影情報など）やシステムダミーファイルを削除します。
+대상 압축파일	Target archives	対象アーカイブ
+누락페이지	Missing Pages	抜けページ
+변경 후 내부 경로가 중복됩니다	Duplicate output path inside the archive	変更後の内部パスが重複しています
+맨 위로	Move to top	一番上へ
+맨 아래로	Move to bottom	一番下へ
+내부 파일 리스트	Internal files	内部ファイルリスト
+행을 끌어 순서 변경	Drag rows to reorder	ドラッグして並べ替え
+이전 파일 이름	Old Name	Old Name
+순서 변경	Change order	順序の変更
+분석 완료	Analysis Done	分析完了
+새로운 파일 이름을 입력하세요 (확장자 포함):	Enter new file name (including extension):	新しいファイル名を入力してください (拡張子を含む):
+경로 찾기	Find Path	パスを開く
+일부 경로를 확인하지 못했습니다	Some paths could not be checked	一部のパスを確認できませんでした
+정리할 TXT 파일을 선택하세요	Choose a TXT file to clean	整理するTXTファイルを選択してください
+한 번에 한 파일을 열어 자동 정리 결과를 비교하고 직접 수정할 수 있습니다.	Open one file at a time, compare the automatic result, and edit it directly.	ファイルを1つずつ開き、自動整理の結果を比較して直接修正できます。
+TXT 파일을 이 화면에 끌어다 놓아도 됩니다. 최대 128MB	You can also drop a TXT file here. Maximum size: 128 MB	TXTファイルをここにドロップすることもできます。最大128MB
+최근 작업	Recent work	最近の作業
+최근 작업한 파일이 없습니다.	No recent files.	最近のファイルはありません。
+최근 열거나 저장한 TXT 파일 20개를 표시합니다. 다시 열면 디스크에 저장된 파일을 불러옵니다.	The 20 most recently opened or saved TXT files. Reopening loads the file saved on disk.	最近開いた、または保存したTXTファイルを20件表示します。再度開くとディスクに保存されたファイルを読み込みます。
+도구 목록	All tools	ツール一覧
+첫 문장부터 자유롭게	A fresh page for your ideas	最初の一文から自由に
+프롤로그부터 에필로그까지	From prologue to epilogue	プロローグからエピローグまで
+개념과 실전을 차근차근	Structure ideas and practical advice	基本から実践まで
+장 · {}	Chapters · {}	章 · {}
+작업 중인 책	Last manuscript	編集中の本
+편집 계속하기	Continue editing	編集を続ける
+새 프로젝트	New project	新規プロジェクト
+가져오기 및 열기	Import and open	読み込みと開く
+기존 EPUB을 편집 프로젝트로 가져옵니다. 본문과 자료를 수정한 뒤 새 EPUB으로 내보낼 수 있습니다.	Import an EPUB as an editable project, then export your changes as a new EPUB.	既存のEPUBを編集用プロジェクトに読み込み、変更後に新しいEPUBとして書き出せます。
+저장한 .bmepub 프로젝트를 이어서 편집합니다.	Continue a saved .bmepub project.	保存した .bmepub プロジェクトの編集を続けます。
+목차를 구성하고, 글과 이미지를 배치하고, 나만의 전자책을 완성하세요.	Shape the chapters, compose the pages, and publish your own ebook.	章を構成し、文章と画像を配置して、自分の電子書籍を仕上げましょう。
+이어할 작업이 없습니다. 새 책을 만들거나 프로젝트를 열어 보세요.	No projects to resume. Create a book or open a project.	再開する作業がありません。新しい本を作成するか、プロジェクトを開いてください。
+내 컴퓨터에 저장되는 제작 공간	A local workspace for your book	パソコンに保存する制作スペース
+UTF-8 BOM으로 저장	Save as UTF-8 with BOM	UTF-8 BOM 付きで保存
+다른 파일	Open Another	別のファイル
+바꾸기 펼치기/접기	Expand/collapse replace	置換を展開/折りたたみ
+단어 단위로 찾기	Match whole word	単語単位で検索
+정규식 사용	Use regular expression	正規表現を使用
+이전 검색 결과	Previous match	前の検索結果
+다음 검색 결과	Next match	次の検索結果
+찾을 내용	Find what	検索する文字列
+직접 수정됨	Manually edited	直接編集済み
+직접 수정 가능	Editable	直接編集可能
+라인 수: {}	Lines: {}	行数: {}
+{} 따옴표로 감싸기	Wrap with {}	{}で囲む
+단어 사이 띄우기	Keep words separated	単語の間に空白を入れる
+끊긴 낱말 붙이기	Rejoin split words	分断された単語をつなぐ
+저장된 설정 선택	Select a saved preset	保存済みプリセットを選択
+설정 묶음을 삭제했습니다.	Preset deleted.	プリセットを削除しました。
+행 앞 공백·탭 제거	Remove leading spaces and tabs	行頭の空白・タブを削除
+따옴표 제외	Exclude quotations	引用を除外
+맞춤법 교정 · 준비 중	Spell check · Coming soon	スペルチェック · 準備中
+결과를 직접 편집할 수 있습니다. 저장하면 원본을 {}에 보관합니다.	Edit the result directly. Saving keeps the original in {}.	結果を直接編集できます。保存時に原本を {} に残します。
+백업이 꺼져 있습니다. 저장하면 원본을 바로 덮어씁니다.	Backup is off. Saving overwrites the original.	バックアップは無効です。保存すると原本を上書きします。
+검사 중…	Checking…	確認中…
+따옴표 확인 · {}	Check quotes · {}	引用符の確認 · {}
+변경 전·후	Before and after	変更前・変更後
+의심 구간입니다. 위치로 이동해 직접 확인하고 수정하세요.	Review suspected issues at their locations and edit the result directly.	疑わしい箇所へ移動し、直接確認・修正してください。
+변경 {}건	{} changes	変更{}件
+앞의 {}건 표시	Showing the first {}	先頭{}件を表示
+보호된 줄 {}개	{} protected lines	保護した行{}件
+이전 변경	Previous change	前の変更
+다음 변경	Next change	次の変更
+이전 따옴표 의심 구간	Previous suspected quote issue	前の引用符の確認箇所
+다음 따옴표 의심 구간	Next suspected quote issue	次の引用符の確認箇所
+짝 불일치 의심: {} 대신 {}	Possible mismatch: {} instead of {}	不一致の疑い：{} の代わりに {}
+닫는 따옴표 {} 누락 의심	Possibly missing closing quote: {}	閉じ引用符 {} の欠落の疑い
+여는 따옴표 누락 의심: {}	Possibly missing opening quote: {}	開き引用符の欠落の疑い：{}
+위치로 이동	Go to location	該当箇所へ移動
+따옴표 오류 의심 구간이 없습니다.	No suspected quote issues found.	引用符の誤りが疑われる箇所はありません。
+문단 들여쓰기	Paragraph indentation	段落のインデント
+삭제됨	Deleted	削除済み
+(공백 없이 붙임)	(join without a space)	（空白なしで結合）
+수정할 문자열	Original string	修正対象の文字列
+수정될 문자열	Replacement string	修正後の文字列
+선택한 규칙으로 바뀔 내용이 없습니다.	The selected rules do not change this file.	選択したルールで変更される内容はありません。
+설정 묶음을 저장했습니다.	Preset saved.	プリセットを保存しました。
+직접 수정한 내용이 사라집니다. 원본을 다시 분석할까요?	Your direct edits will be lost. Analyze the original again?	直接編集した内容が失われます。原文を再解析しますか？
+일치하는 내용이 없습니다.	No matches.	一致する箇所はありません。
+문자·이름 검색	Search character or name	文字・名前を検索
+문자·이름·자음 검색 (예: ㅁ, ㎡)	Search character, name or consonant (e.g. ㅁ, ㎡)	文字・名前・子音を検索（例: ㅁ、㎡）
+문자를 누르면 커서 위치에 삽입됩니다. 창을 닫지 않고 여러 문자를 연속해서 넣을 수 있습니다.	Click to insert at the cursor. Insert multiple characters without closing this window.	文字を押すとカーソル位置に挿入します。ウィンドウを閉じずに連続して挿入できます。
+따옴표 빠른 입력	Quick quotation marks	引用符のクイック入力
+수학·그리스 문자	Math & Greek	数学・ギリシャ文字
+그리스 문자	Greek letters	ギリシャ文字
+분수·위아래 첨자	Fractions & super/subscripts	分数・上付き・下付き文字
+통화·저작권	Currency & copyright	通貨・著作権
+단위·통화	Units & currency	単位・通貨
+라틴 문자	Latin letters	ラテン文字
+전각 영문	Fullwidth Latin	全角英字
+선·테두리	Box drawing	線・罫線
+원·괄호 한글	Enclosed Hangul	丸・括弧付きハングル
+원·괄호 영문·숫자	Enclosed letters & numbers	丸・括弧付き英数字
+전각·로마 숫자	Fullwidth & Roman numerals	全角・ローマ数字
+한글 자모	Hangul letters	ハングル字母
+키릴 문자	Cyrillic letters	キリル文字
+사람·손짓	People & gestures	人・ジェスチャー
+동물·자연	Animals & nature	動物・自然
+여행·날씨	Travel & weather	旅行・天気
+활동·스포츠	Activities & sports	活動・スポーツ
+국기·깃발	Flags	国旗・旗
+결과의 커서 위치에 삽입합니다. 여는 따옴표를 선택하면 선택한 텍스트를 짝 따옴표로 감쌉니다.	Insert at the result cursor. An opening quotation mark wraps selected text in matching quotes.	結果のカーソル位置に挿入します。開き引用符を選ぶと、選択したテキストを対の引用符で囲みます。
+대소문자를 구분해 찾습니다.\n‘Book’을 검색하면 ‘book’은 제외합니다.	Match capitalization exactly.\nSearching for “Book” skips “book”.	大文字と小文字を区別します。\n「Book」で検索すると「book」は除外されます。
+단어 전체가 일치할 때만 찾습니다.\n‘책’을 검색하면 ‘책장’은 제외합니다.	Find whole words only.\nSearching for “book” skips “bookshelf”.	単語全体が一致する場合だけ検索します。\n「本」で検索すると「本棚」は除外されます。
+정규식으로 패턴을 찾습니다.\n‘제[0-9]+장’은 ‘제1장’, ‘제12장’과 일치합니다.	Search with a regular expression.\n“[0-9]+” finds numbers like 1 and 12.	正規表現で検索します。\n「第[0-9]+章」で「第1章」や「第12章」が見つかります。
+찾은 단어의 대소문자 형식을 유지합니다.\n‘BOOK’을 ‘page’로 바꾸면 ‘PAGE’가 됩니다.	Keep the original capitalization.\nReplacing “BOOK” with “page” gives “PAGE”.	元の大文字・小文字に合わせて置換します。\n「BOOK」を「page」で置換すると「PAGE」になります。
+앞의 {}개 항목까지 이동할 수 있습니다. 모두 바꾸기는 전체에 적용됩니다.	Navigation is limited to the first {} matches. Replace All applies to every match.	先頭の{}件まで移動できます。すべて置換は全件に適用されます。
+정규식 치환: $1, $2, $<이름>, $& · 줄바꿈: \n · 탭: \t	Regex replacement: $1, $2, $<name>, $& · Newline: \n · Tab: \t	正規表現の置換: $1, $2, $<名前>, $& · 改行: \n · タブ: \t
+전체 선택/해제	Toggle All	全て選択/解除
+이름 변경이 취소되었습니다.	Rename operation undone.	名前の変更を元に戻しました。
+정상	OK	正常
+이름 중복	Conflict	重複
+새 파일 이름	New Name	New Name
+{} 그룹을 목록에서 제거	Remove group {} from the list	{}グループを一覧から削除
+{}/{}개 선택	{}/{} selected	{}/{}個選択
+검사 범위	Scan scope	検査範囲
+확장자 직접 지정	Custom extensions	拡張子を指定
+확장자를 입력하세요. 예) txt, zip, cbz	Enter extensions, e.g. txt, zip, cbz	拡張子を入力してください（例 txt, zip, cbz）
+이름이 점(.)으로 시작하는 파일과 폴더를 포함합니다.	Include files and folders whose names start with a dot.	名前がドットで始まるファイルとフォルダを含めます。
+bak 폴더와 .bak 백업 파일을 포함합니다.	Include bak folders and .bak files.	bak フォルダと .bak ファイルを含めます。
+교정 규칙	Corrections	修正ルール
+분리된 한글 합치기	Compose decomposed Hangul	分解されたハングルを合成
+한글 낱자 조합	Join Korean letters	ハングル字母を結合
+초성·중성·종성으로 분리된 한글을 한 글자로 합칩니다.	Compose Hangul syllables from Unicode jamo.	分解されたハングルの初声・中声・終声を合成します。
+ㄴㅏ ㅎㅗㄴㅈㅏ → 나 혼자	ㄴㅏ ㅎㅗㄴㅈㅏ → 나 혼자	ㄴㅏ ㅎㅗㄴㅈㅏ → 나 혼자
+변경한 설정으로 다시 검사하세요.	Rescan to use the updated settings.	変更した設定で再検査してください。
+폴더나 파일을 끌어오거나 상단 도구 모음에서 추가하세요.	Drop files or folders here or add them from the toolbar.	ファイルやフォルダをドロップするか、ツールバーから追加してください。
+검사 경로 {}개	{} scan locations	検査対象 {}件
+검사 {}개  ·  변경 후보 {}개  ·  이름 중복 {}개	{} scanned  ·  {} candidates  ·  {} conflicts	検査 {}件  ·  変更候補 {}件  ·  重複 {}件
+검사 오류 {}개	{} scan errors	検査エラー {}件
+파일명 변경 미리보기	Preview filename changes	ファイル名変更のプレビュー
+한글 분리	Decomposed Hangul	ハングル分解
+한글 낱자	Korean letters	ハングル字母
+한글 분리·낱자	Hangul and letters	ハングル分解・字母
+파일명만 변경합니다. 폴더명과 압축 파일 내부는 그대로 유지합니다.	Only filenames change. Folder names and archive contents are preserved.	ファイル名のみ変更します。フォルダ名と書庫内のファイルは変更しません。
+새 파일명을 눌러 수정할 수 있습니다. 확인 필요 항목은 검토 후 직접 선택하세요.	Click a new name to edit it. Select flagged names after review.	新しい名前をクリックして編集できます。要確認の項目は確認後に選択してください。
+파일명과 확장자를 확인하세요.	Check the name and extension.	ファイル名と拡張子を確認してください。
+같은 이름이 이미 있습니다.	The name is already in use.	同名のファイルがあります。
+원본이 변경되었습니다. 다시 검사하세요.	The source changed. Please rescan.	元のファイルが変更されました。再検査してください。
+EPUB 파일이나 폴더를 끌어오거나 상단 도구 모음에서 추가하세요.	Drop EPUB files or folders here, or add them from the top toolbar.	EPUBファイルやフォルダをドロップするか、上部ツールバーから追加してください。
+검사할 라이브러리	Libraries to inspect	検査するライブラリ
+폴더명·파일명 또는 경로 검색	Search folder, file name or path	フォルダ名・ファイル名・パスを検索
+표시할 검사 대상이 없습니다.	No inspection targets to display.	表示する検査対象がありません。
+목록 접기	Collapse list	リストを閉じる
+목록 펼치기	Expand list	リストを開く
+검사 안내 · 파일은 변경하지 않습니다	Inspection info · files remain unchanged	検査の案内・ファイルは変更しません
+추가한 파일	Added files	追加したファイル
+폴더 또는 CBZ 파일을 추가하세요. 상단의 폴더 추가·파일 추가 버튼도 사용할 수 있습니다.	Add folders or CBZ files using the Add folder and Add file buttons in the toolbar.	フォルダまたはCBZファイルを追加してください。上部のフォルダ追加・ファイル追加ボタンも使えます。
+검사할 파일을 선택했습니다.	Ready to inspect selected files.	検査するファイルを選択しました。
+왼쪽의 장르·태그 검사를 눌러 삭제할 항목을 확인하세요.	Inspect genres and tags on the left to choose items to remove.	左側のジャンル・タグを検査を押して、削除する項目を確認してください。
+라이브러리 등록 없이 추가한 폴더·CBZ 중 체크한 대상만 검사합니다. 폴더는 하위 CBZ를 포함하며 중복 파일은 한 번만 검사합니다.	Inspect checked folders and CBZ files without library registration. Folders include their CBZ files; duplicates are inspected once.	ライブラリ登録なしで、追加したフォルダ・CBZのうちチェックした対象のみ検査します。フォルダ内のCBZを含み、重複ファイルは一度だけ検査します。
+추가 목록 비우기	Clear added paths	追加リストを空にする
+등록된 라이브러리가 없습니다. 폴더·파일 우클릭 메뉴에서도 검사 대상을 추가할 수 있습니다.	No registered libraries. You can also add inspection targets from the folder or file context menu.	登録済みライブラリはありません。フォルダ・ファイルの右クリックメニューからも検査対象を追加できます。
+장르·태그 검사	Inspect genres and tags	ジャンル・タグを検査
+목록 검사는 압축파일 목록과 ComicInfo.xml을 읽으며 파일을 수정하지 않습니다. 저장은 메타데이터 관리와 같은 방식으로 처리하고 변경한 장르·태그를 다시 확인합니다. bak·숨김 폴더와 심볼릭 링크는 제외합니다.	Listing reads the archive directory and ComicInfo.xml without modifying files. Saving uses the metadata manager’s method and checks the updated genres and tags. bak, hidden folders and symbolic links are excluded.	一覧検査では書庫の目録とComicInfo.xmlを読み取り、ファイルを変更しません。メタデータ管理と同じ方式で保存し、変更したジャンル・タグを再確認します。bak・隠しフォルダ・シンボリックリンクを除外します。
+이미지는 다시 복사하지 않습니다. 새 메타데이터를 추가하므로 이전 XML 데이터는 내부에 남고 파일 용량은 조금 늘어납니다.	Images are not copied again. New metadata is appended, so previous XML data remains inside and file sizes increase slightly.	画像を再コピーせず新しいメタデータを追記します。以前のXMLデータは内部に残り、ファイル容量は少し増加します。
+백업을 남기지 않습니다. 저장 완료 후 원본 복원 기능은 제공하지 않습니다. 새 메타데이터와 작은 준비 파일을 저장할 여유 공간은 필요합니다.	No backup is kept. This tool cannot undo a completed save. Free space is required for the new metadata and a small preparation file.	バックアップは残しません。保存完了後に元へ戻す機能はありません。新しいメタデータと小さな準備ファイルの空き容量は必要です。
+백업 용량 없음 · 파일에 추가될 총용량 약 {} · 파일별 준비 공간 최대 약 {} + 여유 공간	No backup space · Total added to files: about {} · Per-file preparation space: up to about {}, plus headroom	バックアップ容量なし・ファイルへの追加容量合計：約{}・ファイルごとの準備領域：最大約{}＋余裕容量
+백업 없이 일괄 제거	Remove without backup	バックアップなしで一括削除
+원본 전체를 같은 폴더의 bak/tag-cleanup-*에 보관하고 검증한 뒤 메타데이터를 추가합니다. 백업은 자동 삭제하지 않습니다.	Full originals are kept in bak/tag-cleanup-* beside each book and verified before appending metadata. Backups are not deleted automatically.	元ファイル全体を同じフォルダのbak/tag-cleanup-*に保存・検証してからメタデータを追記します。バックアップは自動削除しません。
+검사 {}개 · 메타데이터 {}개 · XML 없음 {}개 · 제외/오류 {}개	{} inspected · {} with metadata · {} without XML · {} excluded/errors	検査{}件・メタデータ{}件・XMLなし{}件・除外/エラー{}件
+삭제할 항목 선택	Choose items to remove	削除する項目を選択
+장르와 태그를 따로 선택합니다. 쉼표·줄바꿈으로 구분한 항목 전체가 일치할 때만 삭제하며 영문 대소문자를 구분합니다.	Select genres and tags separately. Only whole comma/newline-separated items are removed, with case-sensitive matching.	ジャンルとタグを別々に選択します。カンマ・改行区切りの項目全体が一致する場合のみ削除し、大文字と小文字を区別します。
+항목 검색	Search items	項目を検索
+장르와 태그	Genres and tags	ジャンルとタグ
+변경 내용 미리보기	Preview changes	変更をプレビュー
+변경 대상 {}개	{} files to change	変更対象{}件
+추가 백업 용량 약 {} · 파일에 추가될 총용량 약 {} · 파일별 준비 공간 최대 약 {} + 여유 공간	Additional backup space: about {} · Total added to files: about {} · Per-file preparation space: up to about {}, plus headroom	追加バックアップ容量：約{}・ファイルへの追加容量合計：約{}・ファイルごとの準備領域：最大約{}＋余裕容量
+변경 예시 (최대 20개)	Change examples (up to 20)	変更例（最大20件）
+백업 후 일괄 제거	Back up and remove	バックアップして一括削除
+저장 {}개 · 오류 {}개 · 남은 파일 {}개	{} saved · {} errors · {} remaining	保存{}件・エラー{}件・残り{}件
+다시 검사하면 남은 항목을 확인할 수 있습니다. 이미 삭제된 항목은 다시 수정하지 않습니다.	Inspect again to find remaining items. Already removed items will not be edited again.	再検査すると残りの項目を確認できます。削除済みの項目は再編集しません。
+저장장치 오류 또는 저장 후 확인 실패로 작업을 멈췄습니다. 표시된 파일과 작업 기록을 확인하세요.	Stopped due to a storage error or verification failure after saving. Check the listed files and operation records.	ストレージエラーまたは保存後の確認失敗で停止しました。表示されたファイルと処理記録を確認してください。
+백업 위치 열기	Show backup	バックアップの場所を開く
+확인이 필요한 작업 {}개	{} operations need verification	確認が必要な処理{}件
+완료된 저장은 검증 후 재검사를 허용합니다. 중간에 끊긴 저장은 원본과 추가 데이터가 기록에 일치할 때만 미완성 부분을 제거해 복구합니다. 다른 변경이 있으면 중단하며 백업은 삭제하지 않습니다.	Completed saves are verified before allowing inspection. Interrupted saves are restored by removing only incomplete appended data that matches the record, after verifying the original. Other changes stop recovery; backups are kept.	完了した保存は検証後に再検査を許可します。中断した保存は元データと追記データが記録と一致する場合のみ未完了部分を削除して復旧します。他の変更があれば停止し、バックアップは保持します。
+확인이 필요한 작업이 없습니다.	No operations need verification.	確認が必要な処理はありません。
+상태 확인·복구 후 재검사 허용	Verify or recover and allow inspection	状態確認・復旧後に再検査を許可
+복구 기록 위치 열기	Show recovery record	復旧記録の場所を開く
+제외·오류 내역 (최대 100개)	Exclusions and errors (up to 100)	除外・エラーの詳細（最大100件）
+일반 ZIP 구조의 CBZ를 지원합니다. ZIP64·암호화·분할 압축, 2 GiB 초과 파일 등은 수정하지 않습니다.	Supports CBZ with standard ZIP structure. ZIP64, encrypted or split archives and files over 2 GiB are not modified.	通常のZIP構造のCBZに対応します。ZIP64・暗号化・分割書庫・2 GiB超のファイルなどは変更しません。
+일괄 추가 설정	Batch addition settings	一括追加の設定
+기존 항목을 유지하며 추가합니다. 앞뒤 공백·유니코드 표기·영문 대소문자 차이는 중복으로 처리합니다.	Merge with existing values. Whitespace, Unicode variants and letter case do not create duplicates.	既存項目に追加します。前後の空白・Unicode表記・英字の大小の違いは重複として扱います。
+왼쪽의 장르·태그 검사를 눌러 현재 항목을 불러오세요.	Inspect genres and tags to load current values.	ジャンル・タグを検査して現在の項目を読み込みます。
+검사 후 항목을 입력하고 변경 내용을 미리 확인합니다. ComicInfo.xml이 없는 CBZ에는 저장할 때 새로 생성합니다.	Enter additions after inspection and preview changes. Saving creates missing ComicInfo.xml files.	検査後に追加項目を入力し、変更をプレビューします。ComicInfo.xmlがなければ保存時に作成します。
+검사 {}개 · 편집 가능 {}개 · 제외·오류 {}개	{} inspected · {} editable · {} exclusions/errors	検査{}件・編集可能{}件・除外／エラー{}件
+백업 후 일괄 추가	Back up and add	バックアップして一括追加
+백업 없이 일괄 추가	Add without backup	バックアップなしで一括追加
+다시 검사하면 저장한 항목을 확인할 수 있습니다. 같은 항목은 중복 저장하지 않습니다.	Inspect again to see saved values. Repeated values are not duplicated.	再検査で保存した項目を確認できます。同じ項目は重複保存しません。
+권·화 정보	Volume and chapter numbers	巻・話の情報
+파일명에서 권·화를 읽고, 선택한 대상 중 같은 시리즈의 가장 큰 번호를 전체 권수로 사용합니다. 번호가 모호하거나 권·화가 섞인 그룹의 전체 권수는 유지합니다.	Read file-name numbers and use the highest within the same selected series as the total. Keep totals for ambiguous names or mixed volume/chapter groups.	ファイル名から巻・話を読み、選択した同じシリーズの最大番号を総数にします。番号が曖昧、または巻と話が混在するグループの総数は保持します。
+선택한 파일 기준입니다. Kavita는 전체 권수가 있으면 출판 종료로 판단할 수 있으므로 미리보기에서 확인하세요.	Based on selected files. Kavita may treat a series with a total count as ended; check the preview.	選択ファイルが基準です。Kavitaは総数があると刊行終了と判断する場合があるため、プレビューで確認してください。
+번호 또는 전체 권수를 확정하지 못한 {}개 파일은 해당 값을 유지합니다.	Kept unconfirmed numbers or totals in {} files.	番号または総数を確定できない{}件は該当値を保持します。
+현재 목록의 항목	Values in current files	現在のファイルの項目
+일괄 추가할 항목	Values to add to all files	一括追加する項目
+직접 입력 후 Enter 또는 쉼표	Type, then press Enter or comma	入力後、Enterまたはカンマ
+{}을(를) 모든 대상에 추가	Add {} to all targets	{}をすべての対象に追加
+누르면 입력란에 추가됩니다. 두 서비스의 장르·태그에는 전용 예약값이 없으며, 아래는 검색·필터용 예시입니다.	Click to add. Neither service has reserved genre/tag values; these are examples for searching and filtering.	押すと追加されます。両サービスに専用の予約タグはなく、検索・絞り込みに使う例です。
+액션, 판타지, 로맨스, SF	Action, Fantasy, Romance, Science Fiction	アクション, ファンタジー, 恋愛, SF
+완결, 연재 중, 웹툰, 전권 보유	Completed, Ongoing, Webtoon, Full collection	完結, 連載中, ウェブトゥーン, 全巻所持
+{} 추가	Add {}	{}を追加
+Kavita: 태그 조건을 스마트 필터로 저장하면 OPDS에서도 볼 수 있습니다. 완결 태그 자체는 출판 상태를 변경하지 않습니다.	Kavita: save a tag Smart Filter for OPDS. A completion tag alone does not change publication status.	Kavita：タグ条件をスマートフィルターに保存するとOPDSでも使えます。完結タグだけでは刊行状態は変わりません。
+Komga: 웹 검색에서 tag:완결처럼 조회합니다. OPDS용 컬렉션은 메타데이터 관리의 시리즈 그룹에서 지정합니다.	Komga: use tag:Completed in web search. Set Series Group in Metadata management for OPDS collections.	Komga：Web検索でtag:完結などを使います。OPDS用コレクションはメタデータ管理のシリーズグループで指定します。
+일괄 추가로 전환	Switch to add	一括追加に切り替え
+일괄 제거로 전환	Switch to remove	一括削除に切り替え
+변경 전: {}	Before: {}	変更前: {}
+변경 후: {}	After: {}	変更後: {}
+{} 제거	Remove {}	{}を削除
+최대 {}% 절감	Up to {}% smaller	最大{}%削減
+{}% 절감	{}% smaller	{}%削減
+설정 보기	Show settings	設定を表示
+파일명·폴더 검색	Search files or folders	ファイル名・フォルダー検索
+체크됨	Checked	チェック済み
+절감량 큰 순	Most savings	削減量の多い順
+절감률 높은 순	Highest % saved	削減率の高い順
+책을 두 번 클릭하거나 Enter를 누르면 해당 책의 설정으로 돌아갑니다.	Double-click a book or press Enter to return to its settings.	本をダブルクリックするかEnterキーを押すと、その本の設定に戻ります。
+조건에 맞는 책이 없습니다.	No matching books.	条件に合う本はありません。
+책을 선택하면 설정이 열립니다. Shift를 누르고 체크하면 직전 체크 위치부터 연속으로 바뀝니다. 방향키로 이동하고 Space로 체크하세요.	Select a book to edit it. Shift-click a checkbox to include a range. Use the arrow keys to move and Space to check.	本を選択して設定を開きます。Shiftキーを押しながらチェックすると範囲を指定できます。矢印キーで移動し、スペースキーでチェックします。
+검색 결과 {}개 체크	Check {} matches	該当する{}件をチェック
+검색 결과 {}개 해제	Uncheck {} matches	該当する{}件のチェックを解除
+지금 보이는 결과를 모두 체크하고, 목록에서 숨겨진 책은 체크 해제합니다.	Check all matching books and uncheck all other books.	絞り込み結果をすべてチェックし、ほかの本のチェックを外します。
+결과 밖 {}개도 체크됨	{} checked outside results	ほかに{}件チェック済み
+선택한 책 보기	Show selected book	選択した本を表示
+책을 선택하면 설정을 볼 수 있습니다. 체크한 책만 최적화합니다.	Select a book to edit its settings. Only checked books will be optimized.	本を選択すると設定を確認できます。チェックした本のみ最適化します。
+실행 대상 아님	Not checked	実行対象外
+{}개 검사 필요	{} need inspection	{}件は要検査
+최적화 결과를 저장하기 전에 원본을 같은 폴더의 bak 폴더에 백업합니다.	Before saving the optimized result, back up the original in the bak subfolder of the same folder.	最適化結果を保存する前に、元のファイルを同じフォルダ内のbakフォルダにバックアップします。
+예상 결과 용량	Estimated size	予想される容量
+저장 결과	Saved size	保存結果
+예상 범위 {} ~ {}	Estimated range: {}–{}	予想範囲 {}〜{}
+설정에 따른 추정치이며 실제 결과와 다를 수 있습니다. 파일 변환과 저장은 최적화 실행을 눌렀을 때만 진행합니다.	Estimates update with your settings and may differ from actual results. Conversion and saving start only when you run optimization.	設定に応じた推定値で、実際の結果とは異なる場合があります。変換と保存は「最適化を実行」を押したときだけ行います。
+체크한 {}개 예상	Estimate for {} checked files	チェックした{}件の予想
+용량이 줄면 백업 없이 원본 파일에 저장합니다.	Smaller results overwrite the originals without a backup.	容量が減った場合、バックアップせず元のファイルに上書きします。
+용량이 줄면 원본을 bak 폴더에 백업한 뒤 저장합니다.	Only smaller results are saved. Originals are backed up in the bak folder first.	容量が減った場合、元のファイルをbakフォルダにバックアップしてから保存します。
+아래 공통 설정을 선택한 EPUB의 자료에 적용합니다. 자료별 설정은 적용하지 않습니다.	Apply the general settings below to the selected EPUB. Per-resource settings are not applied.	下の共通設定を選択したEPUBの素材に適用します。素材別設定は適用しません。
+공통 설정을 기본으로, 자료별 최적화 여부와 이미지 품질·크기, 미사용 자료 삭제 여부를 조절합니다.	Use general settings as a baseline, then adjust optimization, image quality and dimensions, and unused-resource removal for individual resources.	共通設定を基本に、素材ごとの最適化の有無、画像の品質・サイズ、未使用素材の削除を調整します。
+공통 설정 기준의 처리 대상입니다. 자료별로 변경하려면 ‘자료별 설정’을 선택하세요.	These resources are selected for processing according to general settings. Select “Per-resource settings” to change them individually.	共通設定に基づく処理対象です。素材ごとに変更するには「素材別設定」を選択してください。
+이미지·폰트 변환과 미사용 자료 삭제를 각각 선택합니다. ZIP 재압축은 공통 설정을 따릅니다.	Select image or font conversion and unused-resource removal separately. ZIP recompression follows general settings.	画像・フォントの変換と未使用素材の削除をそれぞれ選択します。ZIP再圧縮は共通設定に従います。
+변환·재압축은 더 작아질 때 반영합니다. 폰트 변환·자료 삭제에 필요한 참조 정보는 함께 갱신됩니다.	Conversion and recompression are applied when they reduce size. References needed for font conversion or resource removal are updated along with them.	変換・再圧縮は容量が減る場合に反映します。フォント変換・素材削除に必要な参照情報も同時に更新します。
+이 책의 설정을 기본값으로 되돌리고 자료별 설정을 지웁니다.	Restore the defaults for this book and clear its resource overrides.	この本の設定を初期値に戻し、素材別の設定を消去します。
+긴 변	Max edge	長辺
+0 = 원본	0 = original	0 = 元のサイズ
+빠른 설정은 자료별 설정과 삭제 선택을 초기화합니다.	Presets reset resource overrides and removal choices.	クイック設定は素材別の設定と削除の選択をリセットします。
+JPEG 품질 82, 최대 긴 변 2048 px. 표지는 제외하며 폰트·ZIP 압축을 켭니다. 고정 레이아웃은 공통 설정에서 원본 이미지 크기를 유지합니다.	JPEG quality 82 and maximum edge 2048 px. Exclude covers and enable font and ZIP compression. General settings keep original image dimensions in fixed-layout EPUBs.	JPEG品質82、最大長辺2048 px。表紙を除外し、フォント圧縮・ZIP再圧縮をオンにします。固定レイアウトのEPUBでは、共通設定で元の画像サイズを保持します。
+JPEG 품질 72, 최대 긴 변 1600 px. 표지는 제외하며 폰트·ZIP 압축을 켭니다. 고정 레이아웃은 공통 설정에서 원본 이미지 크기를 유지합니다.	JPEG quality 72 and maximum edge 1600 px. Exclude covers and enable font and ZIP compression. General settings keep original image dimensions in fixed-layout EPUBs.	JPEG品質72、最大長辺1600 px。表紙を除外し、フォント圧縮・ZIP再圧縮をオンにします。固定レイアウトのEPUBでは、共通設定で元の画像サイズを保持します。
+이미지 변환을 끄고 폰트·ZIP 압축을 켭니다. 이미지 품질과 크기는 변경하지 않습니다.	Turn off image conversion and enable font and ZIP compression. Image quality and dimensions stay unchanged.	画像変換をオフにし、フォント圧縮・ZIP再圧縮をオンにします。画像の品質とサイズは変更しません。
+설정을 적용할 다른 책을 체크하세요.	Check another book to apply these settings.	設定を適用する別の本をチェックしてください。
+공통 설정만 복사합니다. 자료별 설정은 각 책에 유지합니다.	Copy general settings only. Each book keeps its resource overrides.	共通設定のみコピーします。素材ごとの設定は各本で保持します。
+체크한 파일에 공통 설정을 적용했습니다.	Applied general settings to checked files.	チェックしたファイルに共通設定を適用しました。
+폰트 무손실 압축 (WOFF)	Lossless font compression (WOFF)	フォントの可逆圧縮 (WOFF)
+표지 이미지의 품질과 크기를 변경하지 않습니다.	Keep cover image quality and dimensions unchanged.	表紙画像の品質とサイズを変更しません。
+JPEG는 품질과 크기, PNG는 크기를 조절합니다. 비율·PNG 투명도를 유지하며 확대하지 않습니다.	Adjust JPEG quality and dimensions, and PNG dimensions. Preserve aspect ratios and PNG transparency without enlarging images.	JPEGは品質とサイズ、PNGはサイズを調整します。縦横比とPNGの透明度を保持し、拡大はしません。
+이미지 품질과 크기를 변경하지 않습니다. 미사용 이미지 삭제는 별도 설정입니다.	Image quality and dimensions stay unchanged. Unused-image removal is a separate setting.	画像の品質とサイズを変更しません。未使用画像の削除は別の設定です。
+품질을 낮추면 용량이 줄어들 수 있지만 이미지 선명도도 낮아질 수 있습니다.	Lower quality may reduce file size but can also reduce image clarity.	品質を下げると容量が減る場合がありますが、画像の鮮明さも低下することがあります。
+EPUB 3의 지원 가능한 TTF/OTF를 글자 삭제 없이 WOFF로 압축합니다. 난독화·암호화되거나 지원하지 않는 폰트는 변환하지 않습니다.	Compress supported EPUB 3 TTF/OTF fonts to WOFF without removing glyphs. Obfuscated, encrypted and unsupported fonts are not converted.	EPUB 3の対応TTF/OTFを文字を削除せずWOFFに圧縮します。難読化・暗号化されたフォントと未対応のフォントは変換しません。
+WOFF로 변환하지 않습니다. 미사용 폰트 삭제는 별도 설정입니다.	Fonts are not converted to WOFF. Unused-font removal is a separate setting.	WOFFに変換しません。未使用フォントの削除は別の設定です。
+내용을 바꾸지 않고 EPUB 내부 파일을 다시 압축합니다. 더 작아질 때만 적용합니다.	Recompress files inside the EPUB without changing their contents. Apply only when smaller.	内容を変更せずEPUB内のファイルを再圧縮します。小さくなる場合のみ適用します。
+별도 ZIP 재압축을 하지 않습니다. 이미지·폰트 변환은 각 설정에 따라 적용합니다.	Skip separate ZIP recompression. Image and font conversions follow their own settings.	追加のZIP再圧縮は行いません。画像・フォントの変換はそれぞれの設定に従います。
+미사용 폰트 삭제	Remove unused fonts	未使用のフォントを削除
+미사용 이미지 삭제	Remove unused images	未使用の画像を削除
+미사용 음원 삭제	Remove unused audio	未使用の音声を削除
+삭제 가능 {}개 · {}	{} removable · {}	削除可能{}件・{}
+삭제 예정 {}개 · {}	{} planned for removal · {}	削除予定{}件・{}
+참조가 없는 자료만 최적화 실행 시 삭제합니다. 표지·암호화 자료와 사용 여부가 불확실한 자료는 유지합니다.	Remove unreferenced resources only when optimization runs. Preserve covers, encrypted resources and resources with uncertain usage.	参照のない素材のみ最適化の実行時に削除します。表紙・暗号化素材・使用状況が不明な素材は保持します。
+자료별 삭제 설정이 종류별 삭제 선택보다 우선합니다.	Per-resource removal settings take priority over category selections.	素材別の削除設定が種類別の削除選択より優先されます。
+삭제 가능 자료	Removable resources	削除可能な素材
+참조 확인 불가	Unverified	参照確認不可
+이미지 최대 긴 변	Maximum image edge	画像の最大長辺
+px	px	px
+긴 변의 최대 크기: 256~8192 px. 0은 원본 크기를 유지합니다.	Maximum length of the longer edge: 256–8192 px. 0 keeps original dimensions.	長辺の最大サイズ：256〜8192 px。0は元のサイズを保持します。
+파일 이름·경로 검색	Search file names or paths	ファイル名・パスを検索
+{} 자료만 보기	Filter by {}	{}だけ表示
+자료 종류 필터 해제	Clear resource type filter	素材の種類の絞り込みを解除
+용량 큰 순	Largest first	容量の大きい順
+EPUB 저장 순	EPUB storage order	EPUB格納順
+전체 {}개 중 {}개	{} of {} resources	全{}件中{}件
+조건에 맞는 자료가 없습니다.	No resources match these filters.	条件に一致する素材はありません。
+전체 자료	All resources	すべての素材
+본문·스타일	Text and styles	本文・スタイル
+EPUB 내 용량	Size in EPUB	EPUB内の容量
+압축 해제 크기	Unpacked size	展開後のサイズ
+현재 EPUB 안에서 이 자료가 차지하는 압축된 크기입니다.	The compressed size this resource occupies inside the current EPUB.	現在のEPUB内でこの素材が占める圧縮されたサイズです。
+현재 자료의 압축을 풀었을 때의 크기입니다.	The size of the current resource when decompressed.	現在の素材を展開したときのサイズです。
+실행 시 처리	Processing on execution	実行時の処理
+폰트 압축 대상	Font compression	フォント圧縮対象
+ZIP 재압축 대상	ZIP recompression	ZIP再圧縮対象
+개별 변환 없음	No individual conversion	個別変換なし
+이미지 변환	Image conversion	画像変換
+{} · {}	{} · {}	{}・{}
+이 선택은 이미지·폰트 변환만 제어합니다. ZIP 재압축과 미사용 자료 삭제는 별도 설정입니다.	This selection controls image or font conversion only. ZIP recompression and unused-resource removal are separate settings.	この選択は画像・フォントの変換のみを制御します。ZIP再圧縮と未使用素材の削除は別の設定です。
+EPUB 식별 파일의 ZIP 순서와 압축 형식을 표준에 맞춥니다.	Normalize the ZIP order and compression format of the EPUB identifier file.	EPUB識別ファイルのZIP内の順序と圧縮形式を標準に合わせます。
+표지는 미사용 자료 삭제에서 제외합니다. 이미지 변환 여부는 별도 설정입니다.	Covers are excluded from unused-resource removal. Image conversion is a separate setting.	表紙は未使用素材の削除から除外します。画像を変換するかどうかは別の設定です。
+난독화·암호화된 자료는 변환·삭제 대상에서 제외합니다.	Obfuscated or encrypted resources are excluded from conversion and removal.	難読化・暗号化された素材は変換・削除の対象から除外します。
+EPUB 구조·관리 파일은 미사용 자료 삭제 대상이 아닙니다.	EPUB structure and management files are not eligible for unused-resource removal.	EPUBの構造・管理ファイルは未使用素材の削除対象ではありません。
+미사용 자료 삭제는 이미지·폰트·음원만 지원합니다.	Unused-resource removal supports images, fonts and audio only.	未使用素材の削除は画像・フォント・音声のみ対応しています。
+본문·스타일 등의 참조를 확인했습니다. 실제 화면 표시·재생 여부를 뜻하지 않습니다.	References were found in content, styles or other resources. This does not indicate whether the resource is actually displayed or played.	本文・スタイルなどからの参照を確認しました。実際に表示・再生されるかどうかを示すものではありません。
+문서에서 참조를 찾지 못한 삭제 가능한 자료입니다.	This resource can be removed because no references to it were found in the documents.	文書内で参照が見つからなかった、削除可能な素材です。
+참조를 충분히 확인하지 못해 삭제하지 않습니다.	This resource will not be removed because its references could not be verified sufficiently.	参照を十分に確認できなかったため削除しません。
+표지 이미지의 품질과 크기는 변경하지 않습니다.	Cover image quality and dimensions stay unchanged.	表紙画像の品質とサイズは変更しません。
+이미지 최적화가 꺼져 있습니다.	Image optimization is turned off.	画像の最適化はオフです。
+폰트 압축이 꺼져 있습니다.	Font compression is turned off.	フォント圧縮はオフです。
+자료별 설정에서 이미지·폰트 변환을 제외했습니다.	Image or font conversion is excluded in per-resource settings.	素材別設定で画像・フォント変換を除外しています。
+이 자료의 변환·삭제 설정을 공통 설정으로 되돌립니다.	Restore general conversion and removal settings for this resource.	この素材の変換・削除設定を共通設定に戻します。
+자료별 설정 초기화	Reset per-resource settings	素材別設定をリセット
+이 EPUB의 모든 자료별 변환·삭제 설정을 초기화합니다. 필터로 숨겨진 자료에도 적용합니다.	Reset conversion and removal settings for every resource in this EPUB, including resources hidden by filters.	このEPUBのすべての素材別の変換・削除設定をリセットします。フィルターで非表示の素材にも適用します。
+해당 자료가 없습니다.	No matching resources.	該当する素材がありません。
+{} / {} 페이지	Page {} of {}	{} / {}ページ
+절감 효과 없음	No reduction	削減なし
+실행할 EPUB 파일을 체크하세요.	Check EPUB files to optimize.	実行するEPUBファイルにチェックしてください。
+작업 결과 보기	View results	作業結果を表示
+설정 변경됨	Settings changed	設定変更あり
+확인 사항	Notes	確認事項
+고정 레이아웃 EPUB입니다. 공통 설정에서는 원본 이미지 크기를 유지합니다. 자료별 설정에서 크기를 줄이면 확대 시 선명도가 낮아질 수 있습니다.	This is a fixed-layout EPUB. General settings keep original image dimensions. Reducing dimensions in per-resource settings may affect sharpness when zoomed in.	固定レイアウトのEPUBです。共通設定では元の画像サイズを保持します。素材別設定で縮小すると拡大時の鮮明さが低下する場合があります。
+지원하지 않는 이미지 형식입니다.	Unsupported image format.	未対応の画像形式です。
+원본에서 찾을 수 없는 자료 ({}개)	Resources missing from the original ({})	元のEPUBにない素材（{}件）
+고정 레이아웃에서는 공통 설정이 원본 이미지 크기를 유지합니다.	General settings preserve image dimensions in fixed-layout EPUBs.	固定レイアウトでは共通設定で元の画像サイズを保持します。
+상세 작업 결과 로그	Detailed Job Log	詳細作業結果ログ
+성공 {}건  ·  건너뜀 {}건  ·  오류 {}건	Success {}  ·  Skipped {}  ·  Errors {}	成功 {}件  ·  スキップ {}件  ·  エラー {}件
+내부 파일명 변경 이어서 하기	Continue to Internal Renaming	内部ファイル名変更を続ける
+메타데이터 관리 이어서 하기	Continue to Metadata Management	メタデータ管理を続ける
+작업 내역 검색	Search results	作業履歴を検索
+작업 완료 · {} / {}건	Completed · {} of {}	作業完了 · {} / {} 件
+{}개 저장 완료	Metadata saved · {}	{} 件を保存しました
+오류 발생 · {}건 중 {}건 성공	Errors occurred · {} of {} succeeded	エラー発生 · {} 件中 {} 件成功
+건너뛴 항목 있음 · {}건 중 {}건 성공	Items skipped · {} of {} succeeded	スキップあり · {} 件中 {} 件成功
+전체 복사	Copy all	すべてコピー
+복사됨	Copied	コピーしました
+복사 실패	Copy failed	コピーに失敗しました
+작업 내역이 없습니다	No log entries	作業履歴がありません
+일치하는 내역이 없습니다	No matching entries	一致する履歴はありません
+작업이 중단되었습니다	Task cancelled	作業を中止しました
+삭제한 자료 {}개 · {}	Removed {} resources · {}	削除した素材{}件・{}
+절감량	Savings	削減量
+상단에서 파일·폴더를 추가하거나 여기에 파일을 놓으세요.	Add files or folders from the top toolbar, or drop files here.	上部のツールバーからファイル・フォルダーを追加するか、ここにファイルをドロップしてください。
+총 {}개 파일	Total {} files	合計 {} ファイル
+새 작업	New task	新しい作業
+표지 설정	Cover settings	表紙設定
+폴더 그룹을 선택해 표지를 지정하세요. 같은 그룹의 체크한 파일에 적용됩니다.	Select a folder group and choose its cover. It applies to checked files in that group.	フォルダーグループを選び、表紙を指定してください。同じグループのチェックしたファイルに適用されます。
+목록에서 파일을 선택해 각각 표지를 지정하세요.	Select each file in the list to assign its cover.	一覧からファイルを選び、それぞれの表紙を指定してください。
+표지 설정됨	Cover assigned	表紙設定済み
+표지 선택 필요	Choose a cover	表紙未選択
+표지 선택 필요 {}개	Covers needed · {}	表紙未指定 {}件
+드래그 또는 위아래 방향키로 크기 조절 · 두 번 클릭하여 초기화	Drag or use the Up and Down arrow keys to resize · Double-click to reset	ドラッグまたは上下矢印キーでサイズ調整 · ダブルクリックでリセット
+새 표지 선택	Choose a new cover	新しい表紙を選択
+이미지 파일 선택	Choose image file	画像ファイルを選択
+이미지를 선택하면 여기에 표시됩니다.	Your selected image will appear here.	選択した画像がここに表示されます。
+이미지 파일	Image file	画像ファイル
+Google 이미지	Google Images	Google 画像
+검색 초기화	Clear search	検索をクリア
+크기 확인 불가	Dimensions unavailable	サイズを確認できません
+메타데이터 관리와 같은 검색을 사용합니다. 결과에서 표지를 선택한 뒤 미리보기를 확인하고 저장하세요.	Uses the same search as Metadata. Select a cover from the results, review the preview, then save.	メタデータ管理と同じ検索を使います。検索結果から表紙を選び、プレビューを確認して保存してください。
+표지를 찾는 중입니다.	Searching for covers…	表紙を検索中です。
+표지가 있는 검색 결과가 없습니다.	No search results with covers found.	表紙のある検索結果がありません。
+책 내부 이미지	Images in book	本の中の画像
+검색어를 입력해 이미지를 검색하세요. 결과 이미지를 왼쪽으로 끌거나 우클릭해 표지로 선택할 수 있습니다.	Search for images, then drag one to the left or right-click it to use it as a cover.	検索語を入力して画像を検索してください。画像を左側にドラッグするか、右クリックで表紙に選択できます。
+검색 화면을 불러오는 중입니다.	Loading search results.	検索画面を読み込んでいます。
+검색 화면을 불러오지 못했습니다. 연결을 확인한 뒤 다시 검색하세요.	Could not load the search page. Check your connection and search again.	検索画面を読み込めませんでした。接続を確認して再度検索してください。
+이미지 원본: {}	Image source: {}	画像の取得元: {}
+{}–{} / {}개 이미지	{}–{} of {} images	{}枚中 {}–{}
+이 파일에서는 내부 이미지를 선택할 수 없습니다. ZIP, CBZ, 7Z, CB7, RAR, CBR 또는 EPUB 파일을 선택하세요.	Images cannot be selected from this file. Choose a ZIP, CBZ, 7Z, CB7, RAR, CBR, or EPUB file.	このファイルの中の画像は選択できません。ZIP、CBZ、7Z、CB7、RAR、CBR または EPUB ファイルを選択してください。
+{}개 파일에 표지 저장	Save cover to {} files	{}個のファイルに表紙を保存
+결과 보기	View results	結果を見る
+저장 {}	Saved {}	保存 {}
+실패 {}	Failed {}	失敗 {}
+중단 {}	Cancelled {}	中止 {}
+선택한 형식에 맞춰 표지를 교체합니다. 첫 페이지에 표지 추가는 모든 적용 대상이 지원할 때만 사용할 수 있습니다.	Covers are replaced according to each file format. Adding a first page is available when all eligible files support it.	各形式に応じて表紙を差し替えます。先頭ページの追加は、適用可能なすべてのファイルが対応している場合に利用できます。
+만화 압축 파일 안의 표지 이미지를 저장합니다.	Save the cover image inside the comic archive.	コミック書庫内に表紙画像を保存します。
+EPUB 안의 표지 이미지와 표지 페이지를 저장합니다.	Save the cover image and cover page inside the EPUB.	EPUB内に表紙画像と表紙ページを保存します。
+표지 변경 도움말	Cover editing help	表紙変更のヘルプ
+표지 변경 안내	About cover editing	表紙変更について
+작업 목록에 책을 추가하고 새 표지를 고른 뒤 저장하세요. 이미지를 선택하는 것만으로는 책 파일이 변경되지 않습니다.	Add books to the list, choose a new cover, then save. Selecting an image does not change the book files until you save.	作業一覧に本を追加し、新しい表紙を選んで保存します。画像を選ぶだけでは本のファイルは変更されません。
+사용 순서	How to use	使い方
+파일 추가와 대상 확인	Add files and check the targets	ファイルの追加と対象の確認
+상단의 파일 추가·폴더 추가를 사용하거나, 폴더 탭에서 파일을 우클릭해 표지 추가 및 교체를 여세요. 체크박스는 저장할 파일을 정합니다. 행을 클릭하면 미리보기가 바뀌며, 파일별 설정에서는 해당 파일의 표지를 지정할 수 있습니다.	Use Add File or Add Folder in the top toolbar, or right-click files in the Folder tab to open Add or replace cover. Checkboxes choose which files to save. Clicking a row changes the preview and, with Set per file, lets you assign a cover to that file.	上部のファイル追加・フォルダ追加を使うか、フォルダタブでファイルを右クリックして表紙の追加・差し替えを開きます。チェックボックスで保存するファイルを指定します。行をクリックするとプレビューが切り替わり、ファイルごとに設定ではそのファイルの表紙を指定できます。
+표지 설정에서 그룹 일괄 적용 또는 파일별 설정을 선택하세요. 이미지 파일·표지 검색·책 내부 이미지 탭에서 표지를 고르고, 기존 표지와 새 표지 미리보기를 비교하세요. 파일별 설정에서는 현재 선택한 행에 표지 선택과 편집 결과를 적용합니다.	Choose Apply as a group or Set per file under Cover settings. Choose a cover from the Image file, Cover search, or Images in book tab, then compare the current and new cover previews. With Set per file, cover selections and image edits apply to the currently selected row.	表紙設定でグループで一括適用またはファイルごとに設定を選びます。画像ファイル・表紙検索・本の中の画像タブから表紙を選び、現在の表紙と新しい表紙のプレビューを比較します。ファイルごとに設定では、表紙の選択と画像の編集結果を現在選択した行に適用します。
+옵션 확인과 저장	Review options and save	オプションの確認と保存
+표지 설정·적용 방식·백업·파일명 정리 옵션을 확인하고 표지 저장을 누르세요. 파일별 설정에서는 체크한 파일 중 확인을 마친 모든 파일에 표지를 지정해야 저장할 수 있습니다. 완료 후 파일별 결과를 보여 주며, 결과 보기로 다시 열 수 있습니다. 같은 파일에 다른 표지를 적용하려면 새 작업을 누르세요.	Review cover settings, operation, backup, and filename numbering, then save the covers. With Set per file, every checked file that passed inspection must have a cover assigned before saving. Results are shown for each file and can be reopened with View results. Choose New task to apply another cover to the same files.	表紙設定・適用方法・バックアップ・ファイル名の連番整理を確認して表紙を保存します。ファイルごとに設定では、チェックしたファイルのうち確認に成功したすべてのファイルに表紙を指定する必要があります。完了後にファイルごとの結果を表示し、結果を見るから再び開けます。同じファイルに別の表紙を適用する場合は、新しい作業を押してください。
+새 표지 가져오기	Choose a cover source	新しい表紙の取り込み
+이미지 파일 한 개를 선택하거나 이 화면 어디에나 끌어 놓으세요. 브라우저의 이미지도 드래그할 수 있으며, 표지 도구에서 Ctrl+V 또는 Cmd+V로 복사한 이미지 또는 이미지 주소를 붙여넣을 수 있습니다. 가져온 이미지는 이미지 파일 탭의 새 표지로 표시됩니다. 검색어 입력란에서는 텍스트를 그대로 붙여넣습니다.	Select one image file or drop it anywhere in this screen. You can also drag an image from your browser, or press Ctrl+V or Cmd+V in the cover editor to paste a copied image or image URL. Imported images appear as the new cover in the Image file tab. Pasting into the search field still inserts text.	画像ファイルを1枚選択するか、この画面の好きな場所にドロップします。ブラウザーの画像をドラッグしたり、表紙エディターでCtrl+VまたはCmd+Vを押してコピーした画像や画像URLを貼り付けたりすることもできます。取り込んだ画像は画像ファイルタブの新しい表紙として表示されます。検索欄への貼り付けではテキストがそのまま入力されます。
+검색 API를 선택하고 검색어를 입력하세요. 기본값은 통합검색이며 마지막 선택을 기억합니다. 설정에 등록한 API 키를 사용하고, 이전·다음으로 결과 페이지를 이동합니다. 선택한 표지만 가져오며 제목·작가 등은 변경하지 않습니다.	Choose a search API and enter a query. Unified search is the default, and your last choice is remembered. Search uses the API keys in Settings. Use Previous and Next to browse results. Only the cover is imported; titles, authors, and other metadata stay the same.	検索APIを選んで検索語を入力します。初期値は統合検索で、最後の選択を記憶します。設定に登録したAPIキーを使い、前へ・次へで結果のページを移動できます。取り込むのは表紙だけで、タイトルや著者などは変更しません。
+작업 목록에서 미리보는 책의 내부 이미지를 표시합니다. 이전·다음으로 썸네일을 확인하고 새 표지로 사용할 이미지를 고르세요. 이미지의 원래 위치는 바뀌지 않습니다.	Browse images inside the book currently shown in the preview. Use Previous and Next to view thumbnails and choose a new cover. The image stays in its original position in the book.	作業一覧でプレビュー中の本の内部画像を表示します。前へ・次へでサムネイルを確認し、新しい表紙に使う画像を選んでください。本の中の画像の位置は変わりません。
+표지를 불러오는 동안 기존 미리보기를 유지하고 저장만 잠시 제한합니다. 다른 썸네일을 선택하면 마지막 선택을 반영합니다. 이미지 선택 오류는 현재 앱 언어의 토스트로 안내합니다.	The existing preview stays visible while a cover loads, and only saving is temporarily unavailable. If you choose another thumbnail, your latest selection is used. Image selection errors appear as toasts in the current app language.	表紙の読み込み中は現在のプレビューを維持し、保存だけを一時的に制限します。別のサムネイルを選ぶと最後の選択を反映します。画像選択のエラーは現在のアプリ言語のトーストでお知らせします。
+표지 설정·적용 방식·백업·파일명 정리·검색 API의 마지막 선택은 앱을 다시 시작해도 유지됩니다. 파일이 지원하지 않는 기능은 사용할 수 없지만 저장된 선택은 유지합니다.	Your last cover settings, operation, backup, filename numbering, and search API choices are kept after restarting the app. Features unavailable for a file cannot be used, but your saved choices are kept.	表紙設定・適用方法・バックアップ・ファイル名の連番整理・検索APIの最後の選択は、アプリを再起動しても維持します。ファイルが対応していない機能は利用できませんが、保存した選択は維持します。
+책 파일·폴더를 화면 위쪽 30%에 놓으면 작업 목록을 교체하고, 나머지 영역에 놓으면 추가합니다. 이미지 한 개를 놓으면 책 목록을 유지한 채 새 표지로 불러옵니다.	Drop book files or folders in the top 30% of the screen to replace the list, or elsewhere to add them. Dropping one image loads a new cover without changing the book list.	本のファイルやフォルダーを画面上部30%にドロップすると作業一覧を置き換え、それ以外では追加します。画像を1枚ドロップすると、本の一覧を維持したまま新しい表紙として読み込みます。
+형식별 저장 방식	How each format is saved	形式別の保存方法
+저장 내용	What is saved	保存内容
+원본 파일 안에 저장	Inside the original file	元のファイル内に保存
+새 CBZ 파일로 저장	In a new CBZ file	新しいCBZファイルに保存
+북매니저에만 저장	Only in BookManager	BookManager内だけに保存
+북매니저에만 저장하는 표지는 앱 데이터에 별도로 보관됩니다. 책 파일만 다른 기기나 앱으로 복사하면 이 표지는 함께 전달되지 않습니다.	Covers saved only in BookManager are stored separately in the app's data. Copying just the book file to another device or app does not include this cover.	BookManager内だけに保存する表紙は、アプリのデータに別途保管されます。本のファイルだけを別の端末やアプリにコピーしても、この表紙は引き継がれません。
+옵션 안내	Options	オプションの説明
+형식별 저장 방식에 따라 기존 표지를 선택한 이미지로 바꿉니다.	Replace the current cover with the selected image using the storage method for that format.	形式ごとの保存方法に従い、現在の表紙を選択した画像に差し替えます。
+만화 압축 파일과 EPUB의 맨 앞에 새 표지를 추가합니다. 기존 표지와 본문 페이지는 유지합니다.	Add a new cover at the beginning of a comic archive or EPUB. The existing cover and content pages are kept.	コミック書庫やEPUBの先頭に新しい表紙を追加します。現在の表紙と本文ページは保持します。
+만화의 페이지 이미지를 압축 파일 최상위로 모으고, 읽는 순서대로 0000, 0001…처럼 최소 4자리 숫자 파일명으로 정리합니다. 이미지 외 파일은 유지하며, 만화 파일 자체의 이름은 바뀌지 않습니다. 파일 목록의 미리보기 버튼으로 파일별 변경 전후 예시를 확인할 수 있습니다.	Move page images to the top level of the comic archive and rename them in reading order using numbers with at least four digits, such as 0000 and 0001. Other files are kept, and the name of the comic file itself stays the same. Use each file's Preview button in the file list to see examples of filenames before and after the change.	ページ画像をコミック書庫の最上位にまとめ、読む順序に沿って0000、0001…のような最低4桁の連番ファイル名に整理します。画像以外のファイルは保持し、コミックファイル自体の名前は変更しません。ファイル一覧のプレビューボタンで、ファイルごとの変更前後の例を確認できます。
+기본으로 켜져 있습니다. 원본을 직접 수정하는 형식은 변경 전 파일을 원본 옆 bak 폴더에 보관합니다. 끄면 백업을 남기지 않습니다. RAR/CBR은 이 옵션과 관계없이 원본을 유지하고 새 CBZ를 만듭니다.	Enabled by default. For formats that modify the original file, a copy from before the change is kept in the adjacent bak folder. Turning this off leaves no backup. RAR/CBR originals are always kept and a new CBZ is created, regardless of this option.	初期状態では有効です。元のファイルを直接変更する形式では、変更前のファイルを隣接するbakフォルダーに保管します。無効にするとバックアップは残りません。RAR/CBRはこの設定にかかわらず元のファイルを保持し、新しいCBZを作成します。
+기존 표지 이미지를 별도 이미지 파일로 저장합니다. 책 파일은 변경하지 않습니다.	Save the current cover as a separate image file. The book file stays the same.	現在の表紙を別の画像ファイルとして保存します。本のファイルは変更しません。
+사용할 수 있는 이미지	Supported images	使用できる画像
+각 표지에는 JPEG, PNG, WebP, GIF, BMP 이미지 한 장을 사용할 수 있습니다. 파일은 16 MiB 이하, 가로 × 세로는 6,400만 픽셀 이하여야 합니다. 이미지는 비율을 유지하여 JPEG 또는 PNG로 변환합니다.	Use one JPEG, PNG, WebP, GIF, or BMP image for each cover. The file must be no larger than 16 MiB, and width × height must not exceed 64 million pixels. Images are converted to JPEG or PNG with their aspect ratio preserved.	各表紙にJPEG、PNG、WebP、GIF、BMPの画像を1枚使用できます。ファイルは16 MiB以下、幅 × 高さは6,400万ピクセル以下にしてください。画像は縦横比を維持してJPEGまたはPNGに変換します。
+여러 파일에 적용할 때	Applying to multiple files	複数のファイルに適用する場合
+그룹 일괄 적용은 체크한 파일에 같은 이미지를 적용하고, 파일별 설정은 행마다 지정한 이미지를 적용합니다. 두 방식의 표지 후보는 따로 유지되어 전환해도 사라지지 않습니다. 파일 추가나 체크 변경은 기존 후보를 유지하며, 파일을 목록에서 제거하면 해당 파일의 후보만 정리합니다. 첫 페이지에 표지 추가를 지원하지 않는 형식이 섞이면 교체만 사용할 수 있습니다. 파일명 정리는 지원하는 만화에만, 백업은 원본을 직접 수정하는 파일에만 적용됩니다.	Apply as a group uses the same image for checked files; Set per file uses the image assigned to each row. Cover candidates for the two modes are kept separately when switching modes. Adding files or changing checks keeps existing candidates; removing a file clears only its candidate. If any format does not support adding a first page, only replacement is available. Filename numbering applies only to supported comics; backups apply only to files whose originals are modified.	グループで一括適用ではチェックしたファイルに同じ画像を、ファイルごとに設定では各行に指定した画像を適用します。両方式の表紙候補は別々に保持され、切り替えても失われません。ファイルの追加やチェックの変更では既存の候補を維持し、一覧からファイルを除くとそのファイルの候補だけを整理します。先頭ページの追加に対応していない形式が含まれる場合は、差し替えのみ利用できます。連番整理は対応するコミックにのみ、バックアップは元のファイルを直接変更する場合にのみ適用されます。
+중단하면 현재 파일의 처리를 마친 뒤 남은 파일의 작업을 중단합니다. 이미 저장한 파일은 되돌리지 않습니다.	Stopping lets the current file finish, then cancels the remaining files. Files already saved are not reverted.	中止すると、現在のファイルの処理を終えてから残りの処理を中止します。保存済みのファイルは元に戻しません。
+이미지를 불러오는 중…	Loading images…	画像を読み込み中…
+표지 이미지가 없습니다.	No cover image.	表紙画像がありません。
+원본 비율로 저장합니다.	Aspect ratio preserved	元の縦横比で保存します。
+선택 취소	Clear	選択を解除
+표지 편집	Edit cover	表紙を編集
+기존 표지 교체	Replace current cover	現在の表紙を差し替え
+기존 표지 이미지를 새 이미지로 바꿉니다.	Replace the existing cover with the new image.	現在の表紙を新しい画像に差し替えます。
+첫 페이지에 표지 추가	Add cover as first page	先頭ページに表紙を追加
+기존 표지와 모든 페이지를 유지합니다.	Keep the current cover and all existing pages.	現在の表紙とすべてのページを保持します。
+파일명 연속 번호	Renumber pages	ファイル名を連番に
+읽는 순서를 유지하며 이미지 파일을 압축 최상위에 0000, 0001…의 연속 번호로 저장합니다. 이미지 외 파일은 유지합니다.	Keep the reading order and save image files at the archive root with sequential names such as 0000, 0001… Other files are kept.	読む順序を維持し、画像ファイルを書庫の直下に0000、0001…の連番で保存します。画像以外のファイルは保持します。
+변경 후 파일명	New filename	変更後のファイル名
+현재 옵션에 따른 미리보기이며, 표지 저장 시 적용됩니다.	This preview reflects the current options. Changes are applied when you save the cover.	現在の設定に基づくプレビューです。表紙を保存すると変更が適用されます。
+페이지 파일명 연속 번호로 변경을 켜면 미리보기를 볼 수 있습니다.	Enable sequential page filenames to view the preview.	ページのファイル名を連番に変更する設定を有効にすると、プレビューを表示できます。
+이 파일은 페이지 파일명 변경을 지원하지 않습니다.	This file does not support page filename changes.	このファイルはページのファイル名変更に対応していません。
+새 표지의 확장자는 선택한 이미지에 따라 결정됩니다.	The new cover's extension depends on the selected image.	新しい表紙の拡張子は選択した画像によって決まります。
+RAR/CBR은 원본을 유지하고 같은 폴더에 “파일명_cover.cbz”로 새로 저장합니다. 이름이 겹치면 번호를 붙입니다.	RAR/CBR originals are kept. A new “filename_cover.cbz” is saved in the same folder, with a number if the name is taken.	RAR/CBRの原本を保持し、同じフォルダーに「ファイル名_cover.cbz」を新規保存します。同名の場合は番号を付けます。
+백업은 원본 파일 옆 bak 폴더에 보관합니다.	Backups are kept in the adjacent bak folder.	バックアップは原本と同じ場所のbakフォルダーに保存します。
+만화책	Comic book	コミック
+전자책 · EPUB	E-book · EPUB	電子書籍 · EPUB
+전자책 · PDF	E-book · PDF	電子書籍 · PDF
+텍스트 · TXT	Text · TXT	テキスト · TXT
+TXT 원문은 변경하지 않고 BookManager 표지를 저장합니다. 같은 내용의 TXT 파일에도 동일한 표지가 적용됩니다.	Save a BookManager cover without changing the TXT file. TXT files with identical contents share this cover.	TXT本文を変更せずBookManager用の表紙を保存します。同じ内容のTXTにも同じ表紙が適用されます。
+PDF 본문과 페이지는 변경하지 않고 BookManager에서 사용할 별도 표지를 저장합니다.	Save a separate BookManager cover. The PDF contents and pages stay unchanged.	PDF本文とページを変更せず、BookManager用の表紙を別途保存します。
+오디오 파일의 표지만 교체합니다. 기존 태그와 재생 데이터는 유지합니다.	Replace only the audio cover, preserving existing tags and audio data.	音声ファイルの表紙のみ差し替え、既存のタグと音声データを保持します。
+이 형식은 표지를 직접 쓸 수 없어 원본을 유지하고 BookManager용 별도 표지를 저장합니다.	This format cannot embed a new cover. Save a separate BookManager cover while keeping the original file.	この形式は表紙を書き込めないため、原本を保持してBookManager用の表紙を別途保存します。
+저장 준비 완료	Ready to save	保存の準備完了
+DB 전용	DB only	DBのみ
+변환 파일	Converted copy	変換したファイル
+파일에 저장	In file	ファイルに保存
+여기에 이미지를 놓으세요	Drop an image here	ここに画像をドロップ
+이미지 또는 주소 붙여넣기	Paste an image or URL	画像またはURLを貼り付け
+같은 폴더에서 체크한 파일에 적용	Apply to checked files in the same folder	同じフォルダー内のチェックしたファイルに適用
+체크한 파일마다 지정한 표지 적용	Use each checked file’s cover	チェックしたファイルごとに指定した表紙を適用
+파일별	Per file	ファイル別
+폴더별	By folder	フォルダ別
+기존 {}페이지 중 처음 {}페이지를 표시합니다.	Of the {} existing pages, only the first {} are shown.	既存の{}ページのうち、先頭の{}ページを表示しています。
+16 MiB와 6,400만 픽셀 이하인 이미지를 선택하세요.	Select an image up to 16 MiB and 64 million pixels.	16 MiB、6,400万ピクセル以下の画像を選択してください。
+표지를 저장했습니다.	Cover saved.	表紙を保存しました。
+저장 파일	Saved file	保存ファイル
+백업	Backup	バックアップ
+너비 (px)	Width (px)	幅 (px)
+높이 (px)	Height (px)	高さ (px)
+가로·세로 비율 유지	Keep aspect ratio	縦横比を固定
+재설정	Reset	リセット
+모두 재설정	Reset all	すべてリセット
+사진 위를 드래그하거나 모서리를 움직여 자를 영역을 지정하세요.	Drag on the image or move a corner to select the crop.	画像上をドラッグするか角を動かし、切り抜く範囲を指定します。
+가로 위치 (%)	Horizontal position (%)	横位置 (%)
+세로 위치 (%)	Vertical position (%)	縦位置 (%)
+자르기 너비 (%)	Crop width (%)	切り抜き幅 (%)
+자르기 높이 (%)	Crop height (%)	切り抜き高さ (%)
+보정	Adjustments	補正
+비네팅	Vignette	周辺光量
+블러	Blur	ぼかし
+원형	Circle	円形
+사진 위를 드래그해 영역을 추가하세요. 영역을 선택하면 모양·방식·강도를 바꿀 수 있습니다.	Drag on the image to add an area. Select an area to change its shape, effect or strength.	画像上をドラッグして範囲を追加します。範囲を選択して形・効果・強さを変更できます。
+영역	Area	範囲
+중앙에 영역 추가	Add area at center	中央に範囲を追加
+선택 영역 삭제	Delete selected area	選択範囲を削除
+전체 삭제	Delete all areas	すべて削除
+영역 가로 위치 (%)	Area horizontal position (%)	範囲の横位置 (%)
+영역 세로 위치 (%)	Area vertical position (%)	範囲の縦位置 (%)
+영역 너비 (%)	Area width (%)	範囲の幅 (%)
+영역 높이 (%)	Area height (%)	範囲の高さ (%)
+한 이미지에 최대 100개 영역을 추가할 수 있습니다.	You can add up to 100 areas per image.	1枚の画像に最大100個の範囲を追加できます。
+테두리 색상	Border color	枠線の色
+편집 결과 미리보기	Edited image preview	編集結果のプレビュー
+원본을 유지하고 편집한 이미지를 새 자료로 추가합니다.	Keep the original and add the edited image as a new asset.	元の画像を保持し、編集結果を新しい素材として追加します。
+최대 8,192px · 3,200만 화소 · 20MB	Up to 8,192 px · 32 megapixels · 20 MB	最大8,192px・3,200万画素・20MB
+이미지를 준비하는 중…	Preparing image…	画像を準備中…
+결과 크기	Output size	出力サイズ
+우아함	Elegant	優雅
+흰 여백	White frame	白い余白
+얇은 선	Outline	輪郭線
+이중 선	Double line	二重線
+거친 검정	Dark rough edge	黒いラフ枠
+거친 흰색	White rough edge	白いラフ枠
+최대 8,192px · 3,200만 화소 · 16MiB	Up to 8,192 px · 32 megapixels · 16MiB	最大8,192px・3,200万画素・16MiB
+편집 결과를 새 표지에 반영합니다. 책에 적용하려면 표지 저장을 누르세요. 최대 16MiB까지 사용할 수 있습니다.	Apply edits to the new cover, then choose Save cover to update the book. Images can be up to 16MiB.	編集結果を新しい表紙に反映します。本に適用するには表紙を保存してください。画像は最大16MiBまで使用できます。
+이미지 크기는 한 변 8,192px, 전체 3,200만 화소 이하여야 합니다.	Images must fit within 8,192 px per side and 32 megapixels.	画像は一辺8,192px、全体3,200万画素以下にしてください。

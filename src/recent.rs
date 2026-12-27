@@ -2,6 +2,9 @@
 use super::*;
 use chrono::Utc;
 
+mod toolbar;
+pub(crate) use toolbar::Selector;
+
 pub const DAY: i64 = 86_400_000;
 
 impl Route {
@@ -29,8 +32,9 @@ impl Route {
     pub fn activity_label(self) -> &'static str {
         match self {
             Self::Recent => "읽은 날짜",
-            Self::Added | Self::Author(_) => "추가일",
-            Self::Updated => "업데이트일",
+            Self::Added => "추가 날짜",
+            Self::Author(_) => "추가일",
+            Self::Updated => "업데이트 날짜",
             _ => "최근 활동",
         }
     }
@@ -128,31 +132,7 @@ impl Desk {
         self.browser.folded.clear();
         self.search.update(cx,|input,cx|input.reset(w,cx));
         self.refresh(w,cx);
-        self.message("이 목록의 검색과 필터를 초기화했습니다.",cx);
-    }
-
-    pub fn period_buttons(&self, cx: &Context<Self>) -> Div {
-        let b = &self.browser;
-        let c = self.c;
-        let mut bar = row().flex_none().gap(px(3.))
-            .child(label(b.route.activity_label(),11.5,620.,c.muted).mr(px(5.)));
-        for day in [0u8,1,3,7,14] {
-            if day == 0 && b.route != Route::Recent { continue; }
-            let selected = day == b.period;
-            let text = if day == 0 { interface::tr("전체").to_owned() } else { crate::interface::translated!("{}일", day) };
-            let node = center().h(px(24.)).px(px(8.)).rounded(px(6.))
-                .when(selected,|n| n.bg(rgb(c.tint)))
-                .child(label(text,11.5,if selected {680.} else {540.},if selected {c.accent} else {c.ink}));
-            bar = bar.child(button(node,("period",day as usize),c,cx,move|s,w,cx| {
-                s.browser.period = day;
-                s.refresh(w,cx);
-            }));
-        }
-        let n = b.route.size(&self.lib);
-        let count = b.export_rows().len();
-        let total = if n == 1000 || n == 50 && b.route == Route::Recent { crate::interface::translated!("최근 {}개",number(n)) } else { crate::interface::translated!("{}개",number(n)) };
-        bar.child(button(chip("RotateCcw","초기화",c).ml(px(5.)).h(px(24.)),"clear-list",c,cx,Self::reset_list))
-            .child(label(crate::interface::translated!("{} 중 {}개 표시", total,number(count)),11.,530.,c.muted).ml(px(8.)))
+        self.message("검색어와 필터, 정렬을 초기화했습니다.",cx);
     }
 }
 

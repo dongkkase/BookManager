@@ -1256,6 +1256,12 @@ export function buildWebApp(config, options = {}, log = () => {}) {
         res.set('Content-Type', 'text/html; charset=utf-8').send(WEB_LIBRARY_HTML);
     });
 
+    app.get('/favicon.ico', (_req, res) => {
+        const root = path.resolve(__dirname, '../..');
+        const resources = root.endsWith('.asar') ? process.resourcesPath : root;
+        res.sendFile(path.join(resources, 'src', 'images', 'app.ico'));
+    });
+
     app.get('/assets/web-library.css', (_req, res) => {
         res.set('Content-Type', 'text/css; charset=utf-8').send(WEB_LIBRARY_CSS);
     });

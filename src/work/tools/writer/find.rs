@@ -8,7 +8,9 @@ struct Key {query:Query,index:usize,revision:u64,whole:bool}
 
 pub(super) struct Find {
     pub open:bool,
-    pub replace:bool,
+    pub(super) buttons: [FocusHandle; 8],
+    pub(super) active: Option<usize>,
+    notice: String,
     pub whole:bool,
     pub regex:bool,
     pub case:bool,
@@ -29,17 +31,32 @@ impl Find {
             cx.observe(&e,|_,_,cx|cx.notify()).detach();
             e
         };
-        Self{term:input("본문에서 찾기"),fill:input("바꿀 내용"),open:false,replace:false,whole:false,regex:false,
+        let term = input("찾을 내용");
+        let fill = input("바꿀 내용");
+        Self{term,fill,open:false,buttons:std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            active:None,notice:String::new(),whole:false,regex:false,
             case:false,key:None,stop:Arc::new(AtomicBool::new(false)),result:None,select:false,pending:false,error:String::new()}
     }
 
     pub fn stop(&mut self) {
         self.stop.store(true,Ordering::Release);
         self.open=false;
+        self.case = false;
+        self.regex = false;
+        self.select = false;
         self.result=None;
         self.key=None;
         self.pending=false;
         self.error.clear();
+        self.active = None;
+        self.notice.clear();
+    }
+
+    pub(super) fn clear(&mut self, w: &mut Window, cx: &mut Context<Desk>) {
+        self.stop();
+        self.whole = false;
+        self.term.update(cx, |f, cx| f.set("", w, cx));
+        self.fill.update(cx, |f, cx| f.set("", w, cx));
     }
 
     pub(super) fn live(&self)->Option<&Results> {
@@ -53,7 +70,7 @@ impl Desk {
         let body=t.body.read(cx);
         let range=body.range();
         let find=&mut t.find;
-        let term=if !range.is_empty() && range.len()<=1024 && !body.composing() {
+        let term=if !find.open && !range.is_empty() && range.len()<=1024 && !body.composing() {
             body.text().byte_slice(range).to_string()
         } else {String::new()};
         if !term.is_empty() && !term.contains(['\n','\u{fffc}']) && term.encode_utf16().count()<=256 && !find.regex {
@@ -61,10 +78,19 @@ impl Desk {
         }
         let text=find.term.read(cx).content.clone();
         find.open=true;
-        find.replace=replace;
-        t.toolbar.rack.scroll_to_bottom();
+        let scroll = t.toolbar.rack.clone();
         find.term.update(cx,|v,cx|v.replace_selection(&text,w,cx));
-        find.term.focus_handle(cx).focus(w,cx);
+        let input = if replace { &find.fill } else { &find.term };
+        input.focus_handle(cx).focus(w, cx);
+        let term = find.term.clone();
+        let fill = find.fill.clone();
+        cx.on_next_frame(w, move |_, _, cx| {
+            let (Some(a), Some(b)) = (term.read(cx).rendered_bounds(), fill.read(cx).rendered_bounds()) else { return; };
+            let both = a.union(&b).dilate(px(8.));
+            let rect = if both.size.height <= scroll.bounds().size.height { both }
+                else if replace { b } else { a };
+            if keyboard::reveal(&scroll, rect) != px(0.) { cx.notify(); }
+        });
         cx.notify();
     }
 
@@ -80,7 +106,15 @@ impl Desk {
         let t=self.studio_mut();
         let Some(s)=t.session.as_ref() else {return;};
         let f=&mut t.find;
-        if !f.open || s.composing || f.term.read(cx).marked_range.is_some() {return;}
+        if !f.open { return; }
+        f.active = if f.term.focus_handle(cx).is_focused(w) { Some(0) }
+            else if f.fill.focus_handle(cx).is_focused(w) { Some(4) }
+            else { f.buttons.iter().position(|h| h.is_focused(w)).map(|i| if i < 3 { i + 1 } else { i + 2 }) };
+        let placeholder = if f.regex { "바꿀 내용 · $1, $2로 그룹 사용" } else { "바꿀 내용" };
+        if f.fill.read(cx).placeholder.as_ref() != placeholder {
+            f.fill.update(cx, |v, _| v.placeholder = placeholder.into());
+        }
+        if s.composing || f.term.read(cx).marked_range.is_some() { return; }
         let query=Query{query:f.term.read(cx).content.to_string(),case_sensitive:f.case,regex:f.regex,..Default::default()};
         let key=Key{query:query.clone(),index:s.i,whole:f.whole,revision:s.project().revision};
         if f.key.as_ref()==Some(&key) {return;}
@@ -89,7 +123,10 @@ impl Desk {
         f.error.clear();
         f.pending=false;
         let whole=f.whole;
-        f.select=f.select || f.key.as_ref().is_none_or(|k|k.query!=query || k.whole!=whole);
+        if f.key.as_ref().is_none_or(|k| k.query != query || k.whole != whole) {
+            f.select = true;
+            f.notice.clear();
+        }
         f.key=Some(key);
         t.body.update(cx,|m,cx|m.highlight(Rc::default(),cx));
         if query.query.is_empty() {f.result=None;return;}
@@ -166,10 +203,13 @@ impl Desk {
             let Some(doc)=&mut t.session else {return;};
             if out.changed==0 {s.writer_find_move(true,w,cx);return;}
             let after=out.after.map_or_else(||range.clone(),|r|r.end..r.end);
+            let chapters = out.chapters.len();
             match doc.apply_rows(out.revision,out.chapters,book,range,after) {
                 Ok(())=>{
                     t.changed();
-                    t.status=crate::interface::translated!("{}개 바꿈",number(out.changed));
+                    t.find.notice = if book {
+                        crate::interface::translated!("{}개 장에서 {}개를 바꿨습니다. 실행 취소로 한 번에 되돌릴 수 있습니다.", number(chapters), number(out.changed))
+                    } else { crate::interface::translated!("{}개를 바꿨습니다.", number(out.changed)) };
                     t.find.select = !all;
                     t.find.fill.focus_handle(cx).focus(w,cx);
                     s.writer_sync(w,cx);

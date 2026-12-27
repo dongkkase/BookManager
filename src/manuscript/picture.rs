@@ -37,7 +37,7 @@ pub(super) fn locate(layout:&Layout,at:usize)->Option<Image> {
 
 impl Manuscript {
     pub fn paper_width(&self)->f64 {
-        let width=self.layout.bounds.right()-self.layout.left-px(13.);
+        let width = self.layout.width;
         if width<px(16.) {680.} else {f32::from(width) as f64}
     }
 

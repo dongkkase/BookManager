@@ -5,14 +5,64 @@ impl Desk {
         let d=&self.work.metadata.explorer;
         serde_json::json!({
             "index":d.session.as_ref().map(|v|v.selected),
+            "choice":d.session.as_ref().map(|v|v.choice.name()),
+            "resultsTop":d.session.as_ref().map(|v| -f32::from(v.scroll.offset().y)),
             "next":d.session.as_ref().is_some_and(|v|v.results.next),
             "assist":d.session.as_ref().map(Session::assist_status),
-            "draft":d.form.is_some(),"omitted":d.policy.filter(Media::Comic).0[2].len(),
+            "draft":d.form.is_some(),"type":d.form.as_ref().map(|f| api::type_key(f.media)),"omitted":d.policy.filter(Media::Comic).0[2].len(),
+            "openType":d.form.as_ref().and_then(|form| form.choice),
+            "terms":d.form.as_ref().map(|form| form.policy.filter(form.media).0.each_ref().map(Vec::len)),
             "saved":self.metadata_active().is_some_and(|v|get(v.values(true),"writer")=="가온"),
         })
     }
 
+    pub(in crate::work::metadata) fn exercise_filter_input(&mut self, op: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let form = self.work.metadata.explorer.form.as_ref().expect("open filters");
+        let field = form.entries.iter().find(|field| field.focus_handle(cx).is_focused(w)).expect("focused rule");
+        field.update(cx, |f,cx| {
+            if op.ends_with("compose") {
+                f.set("별",w,cx);
+                f.marked_range = Some(0..f.content.len());
+            } else {
+                f.set("별빛, 새벽, 별빛",w,cx);
+            }
+        });
+    }
+
     pub(in crate::work::metadata) fn exercise_discovery(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
+        if self.automated && op == "organize-meta-api-result-image" {
+            assert!(self.menu == Menu::MetaSearch);
+            let data = include_bytes!("../../../../assets/app.png").to_vec();
+            let image = Candidate::new(&data).unwrap();
+            let session = self.work.metadata.explorer.session.as_mut().unwrap();
+            session.image = Some((image.preview().unwrap(),data));
+            cx.notify();
+            return;
+        }
+        if self.automated && matches!(op, "organize-meta-api-results" | "organize-meta-api-empty") {
+            let media = self.metadata_active().unwrap().media();
+            let mut session = Session::new(media,Provider::Ridi,"01 Coast".into(),1,false);
+            if op.ends_with("results") {
+                session.results.received = 1;
+                session.results.next = true;
+                for i in 1..=14 {
+                    let mut hit = Hit::new(Provider::Ridi, &format!("해안의 풍경 {i}"));
+                    hit.score = "9.4".into();
+                    for (key,value) in [
+                        ("writer","강물, 고은"), ("publisher","나래출판"), ("year","2026"), ("month","04"), ("day","15"),
+                        ("genre","여행"), ("tags","봄, 바다, 섬, 여행, 지도, 풍경"), ("language","ko"), ("volume_count","14"),
+                        ("isbn","9780001234567"), ("summary","바닷길을 따라 걷는 사람들의 이야기입니다.\n\n파란 등대와 작은 항구에서 만난 풍경을 기록했습니다."),
+                    ] { hit.fields.insert(key, value.to_owned()); }
+                    session.results.items.push(hit);
+                }
+            }
+            let state = &mut self.work.metadata;
+            session.filter(&state.explorer.policy);
+            state.explorer.session = Some(session);
+            self.pop(Menu::MetaSearch,w,cx);
+            self.inspect_hit(0,w,cx);
+            return;
+        }
         assert!(self.automated && runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
         match op {
             op if op.starts_with("organize-meta-api-assist-")=>self.exercise_assist(op,w,cx),
@@ -63,11 +113,10 @@ impl Desk {
             }
             "organize-meta-api-tag"=>self.toggle_tag("모험",w,cx),
             "organize-meta-api-settings"=>self.metadata_preferences(w,cx),
-            "organize-meta-api-providers"=>self.work.metadata.explorer.form.as_mut().unwrap().tab=1,
-            "organize-meta-api-keys"=>self.work.metadata.explorer.form.as_mut().unwrap().tab=3,
+            "organize-meta-api-type-pdf" => self.select_filter_type(Media::Pdf, w, cx),
+            "organize-meta-api-type-comic" => self.select_filter_type(Media::Comic, w, cx),
             "organize-meta-api-rule"=>{
                 let f=self.work.metadata.explorer.form.as_mut().unwrap();
-                f.tab=0;
                 f.entries[0].update(cx,|input,cx|input.set("바다, sea",w,cx));
                 f.entries[1].update(cx,|input,cx|input.set("연재 중",w,cx));
             }

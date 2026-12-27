@@ -1,5 +1,5 @@
 use super::*;
-use crate::work::panel::check;
+use crate::work::panel::archive_check;
 
 #[derive(Clone,Copy)]
 pub(super) enum Change {
@@ -19,8 +19,9 @@ impl Desk {
         let range=t.body.read(cx).range();
         let title=t.input.read(cx).content.to_string();
         let headings=t.headings;
-        let result=s.structure(range.clone(),move|p,i,flow|match change {
-            Change::Add=>p.add_chapter(i+1,&format!("새 장 {}",p.chapters.len()+1)),
+        let content = matches!(change, Change::Merge(_) | Change::Split);
+        let result=s.structure(range.clone(),content,move|p,i,flow|match change {
+            Change::Add => p.add_chapter(p.chapters.len(), &format!("{} {}", interface::tr("장"), p.chapters.len() + 1)),
             Change::Copy=>p.duplicate_chapter(i),
             Change::Remove=>p.remove_chapter(i),
             Change::Move(from,to)=>{
@@ -51,9 +52,8 @@ impl Desk {
         self.writer_sync(w,cx);
         let t=self.studio();
         if matches!(change,Change::Add) {
-            let text=t.title.read(cx).content.clone();
-            t.title.update(cx,|f,cx|f.replace_selection(&text,w,cx));
-            t.title.focus_handle(cx).focus(w,cx);
+            t.paper_title.update(cx, |f, cx| f.highlight_all(w, cx));
+            t.paper_title.focus_handle(cx).focus(w, cx);
         } else {t.body.focus_handle(cx).focus(w,cx);}
         cx.notify();
     }
@@ -62,7 +62,7 @@ impl Desk {
         let t=self.studio();
         let n=t.visible.len();
         if n==0 {return;}
-        let next=(from as isize+((y-at)/ROW).round() as isize).clamp(0,n as isize-1) as usize;
+        let next=(from as isize+((y-at)/chapter_height()).round() as isize).clamp(0,n as isize-1) as usize;
         t.scroll.scroll_to_item(next,ScrollStrategy::Nearest);
         self.drag=Some(Drag::Chapter(from,at,next));
     }
@@ -71,125 +71,144 @@ impl Desk {
         self.writer_chapter(Change::Move(from,to),w,cx);
     }
 
-    pub(super) fn writer_panel(&mut self,panel:Panel,cx:&mut Context<Self>) {
-        let narrow=self.width<980.;
-        let t=self.studio_mut();
-        t.focus=false;
-        if matches!(panel,Panel::Properties) {
-            t.right=(t.right!=Some(panel)).then_some(panel);
-            if narrow {t.left=None;}
+    pub(super) fn chapter_panel(&self, s: &Session, cx: &Context<Self>) -> Div {
+        let t = self.studio();
+        let c = self.c;
+        let count = s.project().chapters.len();
+        let i = s.i;
+        let filter = !t.filter.read(cx).content.trim().is_empty();
+        let height = interface::row_height(32.);
+        let icon_button = |glyph, color| center().size(px(interface::row_height(29.))).rounded(px(6.))
+            .flex_none().child(icon(glyph, 14., color));
+        let add = button(icon_button("ToolPlus", c.ink).bg(rgb(c.tint)), "write-add", c, cx, |d, w, cx| d.writer_chapter(Change::Add, w, cx));
+        let heading = row().w_full().gap(px(13.)).px(px(5.)).flex_none().child(label("책 구성", 11., 620., c.muted))
+            .child(label(number(count), 11., 510., c.muted)).child(grow()).child(explain(add, "장 추가", c));
+        let mut actions = col().w_full().gap(px(6.)).flex_none().px(px(5.));
+        for (j, (title, glyph, enabled, cmd)) in [
+            ("TXT 파일 불러오기", "ToolFileImport", true, shortcuts::Command::ImportText),
+            ("커서 위치에서 장 나누기", "ToolScissors", t.mode() == header::View::Edit, shortcuts::Command::SplitChapter),
+            ("장 합치기", "ToolLayerGroup", i + 1 < count, shortcuts::Command::MergeChapters),
+        ].into_iter().enumerate() {
+            let node = row().w_full().h(px(height)).rounded(px(6.)).border_1().border_color(rgb(c.line))
+                .px(px(10.)).gap(px(6.)).child(icon(glyph, 14., c.ink)).child(line(title, 12., 500., c.ink).min_w_0());
+            actions = if enabled {
+                let button = button(node, ("write-chapter-action", j), c, cx, move |d, w, cx| match j {
+                    0 => d.begin_writer_text(None, w, cx),
+                    1 => d.writer_chapter(Change::Split, w, cx),
+                    _ => d.writer_prompt(Dialog::Merge, w, cx),
+                });
+                actions.child(explain(button, shortcuts::hint(cmd, title), c))
+            } else { actions.child(node.opacity(0.36)) };
+        }
+        let search = row().w_full().flex_none().gap(px(4.)).px(px(5.)).my(px(6.))
+            .child(row().flex_1().min_w_0().h(px(height)).px(px(9.)).bg(rgb(c.soft))
+                .rounded(px(6.)).border_1().border_color(rgb(c.line)).child(t.filter.clone())
+                .when(filter, |n| n.child(explain(button(center().size(px(19.)).child(icon("X", 12., c.muted)),
+                    "write-clear-filter", c, cx, |s, w, cx| {
+                        let input = &s.studio().filter;
+                        input.update(cx, |t, cx| t.set("", w, cx));
+                        input.focus_handle(cx).focus(w, cx);
+                    }), "검색어 지우기", c))))
+            .child(label(format!("{} / {}", number(t.visible.len()), number(count)), 11., 490., c.muted));
+        let mut chapters = col().w_full().flex_1().min_h(px(82.)).relative();
+        if t.visible.is_empty() {
+            chapters = chapters.child(label("일치하는 장이 없습니다. 검색어를 변경하거나 지워주세요.", 11., 430., c.muted)
+                .whitespace_normal().px(px(6.)).py(px(10.)));
         } else {
-            t.left=(t.left!=Some(panel)).then_some(panel);
-            if narrow {t.right=None;}
+            let list = uniform_list("write-chapters", t.visible.len(), cx.processor(|s, range: Range<usize>, _, cx| {
+                let t = s.studio();
+                range.filter_map(|n| t.visible.get(n).map(|&i| s.chapter_item(i, cx))).collect::<Vec<_>>()
+            })).size_full().track_scroll(&t.scroll);
+            let measured = self.writer_panel_scroll(54);
+            chapters = chapters.child(list).child(self.scroll_thumb(&measured, f32::from(measured.bounds().size.height), 54, cx));
         }
-        cx.notify();
+        let mut shift = center().w_full().gap(px(7.)).flex_none();
+        let mut history = center().w_full().gap(px(7.)).flex_none();
+        for (j, (title, glyph, enabled)) in [
+            ("장 복제", "ToolCopy", true),
+            ("위로 이동", "ToolArrowUp", !filter && i > 0),
+            ("아래로 이동", "ToolArrowDown", !filter && i + 1 < count),
+            ("장 삭제", "ToolTrash", count > 1),
+            ("책 구성 되돌리기", "ToolRotateLeft", s.history.available(&Scope::Structure, false)),
+            ("책 구성 다시 실행", "ToolRotateRight", s.history.available(&Scope::Structure, true)),
+        ].into_iter().enumerate() {
+            let item = icon_button(glyph, c.ink);
+            let item = if !enabled { item.opacity(0.36) } else {
+                div().child(explain(button(item, ("write-structure", j), c, cx, move |s, w, cx| match j {
+                    0 => s.writer_chapter(Change::Copy, w, cx),
+                    1 => s.writer_chapter(Change::Move(i, i.saturating_sub(1)), w, cx),
+                    2 => s.writer_chapter(Change::Move(i, i + 1), w, cx),
+                    3 => s.writer_prompt(Dialog::Delete, w, cx),
+                    _ => s.writer_history(j == 5, true, w, cx),
+                }), title, c))
+            };
+            if j <= 3 { shift = shift.child(item); } else { history = history.child(item); }
+        }
+        let content = col().w_full().h_full().min_h(px(397. + 7. * (height - 32.))).px(px(8.)).py(px(16.)).gap(px(10.))
+            .child(heading).child(actions).child(search).child(chapters).child(shift).child(history);
+        let body = div().id("write-structure-contents").size_full().overflow_y_scroll().child(content);
+        self.scroll_region(body, &self.writer_panel_scroll(53), 53, cx)
     }
 
-    pub(super) fn chapter_panel(&self,s:&Session,cx:&Context<Self>)->Div {
-        let t=self.studio();
-        let c=self.c;
-        let count=s.project().chapters.len();
-        let controls=row().w_full().gap(px(4.)).flex_wrap()
-            .child(button(toggle(false,"추가",c),"write-add",c,cx,|s,w,cx|s.writer_chapter(Change::Add,w,cx)))
-            .child(button(toggle(false,"복제",c),"write-copy",c,cx,|s,w,cx|s.writer_chapter(Change::Copy,w,cx)))
-            .child(button(toggle(false,"삭제",c).when(count<=1,|d|d.opacity(0.45)),"write-del",c,cx,move|s,w,cx|
-                if count>1 {s.writer_prompt(Dialog::Delete,w,cx);}));
-        let count_bar=row().w_full().h(px(29.)).gap(px(6.))
-            .child(label(crate::interface::translated!("장 {} / {}",number(t.visible.len()),number(count)),12.,630.,c.muted)).child(grow())
-            .child(button(toggle(false,"↶",c),"write-undo-list",c,cx,|s,w,cx|s.writer_history(false,true,w,cx)))
-            .child(button(toggle(false,"↷",c),"write-redo-list",c,cx,|s,w,cx|s.writer_history(true,true,w,cx)));
-        let mut panel=col().w_full().flex_1().gap(px(7.)).p(px(10.)).child(controls)
-            .child(button(toggle(false,"TXT 파일 불러오기",c).w_full(),"writer-chapter-plain",c,cx,|s,w,cx|s.begin_writer_text(None,w,cx)))
-            .child(outline(c).w_full().gap(px(5.)).child(icon("Search",14.,c.muted)).child(t.filter.clone())).child(count_bar);
-        if t.visible.is_empty() {return panel.child(muted("검색 결과가 없습니다.",c));}
-        let list=uniform_list("write-chapters",t.visible.len(),cx.processor(|s,range:Range<usize>,_,cx|{
-            let t=s.studio();
-            range.filter_map(|n|t.visible.get(n).map(|&i|s.chapter_item(i,cx))).collect::<Vec<_>>()
-        })).size_full().track_scroll(&t.scroll);
-        panel=panel.child(div().flex_1().min_h_0().child(list));
-        let filtered = !t.filter.read(cx).content.is_empty();
-        let mut shift=row().w_full().gap(px(4.)).flex_wrap();
-        for (j,v) in ["위로","아래로"].into_iter().enumerate() {
-            let i=s.i;
-            let next=if j==0 {i.saturating_sub(1)} else {(i+1).min(count-1)};
-            shift=shift.child(button(toggle(false,v,c).when(filtered || i==next,|d|d.opacity(0.4)),("writer-shift",j),c,cx,
-                move|s,w,cx|if i!=next && !filtered {s.writer_chapter(Change::Move(i,next),w,cx);}));
-        }
-        panel.child(shift).child(muted(if filtered {"검색을 지우면 순서를 바꿀 수 있습니다."}
-            else {"장 번호를 끌어 순서를 바꿉니다."},c))
-    }
-
-    fn chapter_item(&self,i:usize,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let t=self.studio();
-        let Some(s)=&t.session else {return div();};
-        let ch=&s.project().chapters[i];
-        let active=s.i==i;
-        let filtered = !t.filter.read(cx).content.is_empty();
-        let moving=matches!(self.drag,Some(Drag::Chapter(from,_,to)) if to==i && from!=i);
-        let handle=center().w(px(30.)).h(px(31.)).rounded(px(6.)).flex_none().id(("chapter-drag",i))
-            .child(label((i+1).to_string(),11.,600.,if active {c.accent} else {c.muted}))
-            .when(!filtered,|d|d.cursor_grab().hover(move|e|e.bg(rgb(c.hover)))
-                .on_mouse_down(MouseButton::Left,cx.listener(move|s,e:&MouseDownEvent,_,cx|{
-                    s.drag=Some(Drag::Chapter(i,e.position.y.into(),i));
+    fn chapter_item(&self, i: usize, cx: &Context<Self>) -> Div {
+        let t = self.studio();
+        let c = self.c;
+        let Some(s) = &t.session else { return div(); };
+        let chapter = &s.project().chapters[i];
+        let active = i == s.i;
+        let filtered = !t.filter.read(cx).content.trim().is_empty();
+        let moving = matches!(self.drag, Some(Drag::Chapter(from, _, to)) if to == i && from != i);
+        let color = if active { c.accent } else { c.ink };
+        let handle = center().w(px(15.)).h_full().flex_none().child(icon("ToolGripVertical", 10., color))
+            .id(("chapter-drag", i)).when(!filtered, |d| d.cursor_grab()
+                .on_mouse_down(MouseButton::Left, cx.listener(move |s, e: &MouseDownEvent, _, cx| {
+                    s.drag = Some(Drag::Chapter(i, e.position.y.into(), i));
                     cx.stop_propagation();
                 })));
-        let entry=row().flex_1().h(px(35.)).rounded(px(7.)).gap(px(5.))
-            .child(line(ch.name().to_owned(),12.5,if active {680.} else {540.},if active {c.accent} else {c.ink}).flex_1())
-            .when(!ch.in_toc,|d|d.child(label("제외",10.,520.,c.muted)));
-        row().w_full().h(px(ROW)).py(px(2.)).pr(px(6.)).gap(px(3.)).rounded(px(7.))
-            .when(active,|d|d.bg(rgb(c.tint))).when(moving,|d|d.border_t_2().border_color(rgb(c.accent))).child(handle)
-            .child(button(entry,("chapter",i),c,cx,move|s,w,cx|{
-                s.writer_choose(i,w,cx);
-                if s.width<980. {s.studio_mut().left=None;}
-            }))
+        let details = col().flex_1().min_w_0().gap(px(4.))
+            .child(line(chapter.name().to_owned(), 12., 560., color))
+            .child(line(format!("{} {}", number(t.panels.count(chapter)), interface::tr("자")), 10., 450., c.muted));
+        let item = row().w_full().h(px(chapter_height() - 5.)).gap(px(10.)).rounded(px(7.)).px(px(8.))
+            .when(active, |n| n.bg(rgb(c.tint))).when(moving, |n| n.border_t_2().border_color(rgb(c.accent)))
+            .child(label(format!("{:02}", i + 1), 10., 500., color)).child(details).child(handle);
+        let item = button(item, ("chapter", i), c, cx, move |d, w, cx| {
+            if d.studio().device.open { d.device_choose(i, None, w, cx); }
+            else { d.writer_choose(i, w, cx); }
+            if d.width < 980. { d.studio_mut().left = None; }
+        });
+        div().w_full().pr(px(10.)).h(px(chapter_height())).child(explain(item, chapter.name().to_owned(), c))
     }
 
-    pub(super) fn chapter_details(&self,s:&Session,cx:&Context<Self>)->Div {
-        let t=self.studio();
-        let c=self.c;
-        let ch=s.current();
-        let row_at=s.flow.row(t.body.read(cx).range().start);
-        let n=s.project().chapters.len();
-        let mut panel=col().w_full().p(px(13.)).gap(px(9.))
-            .child(label("장 제목",12.5,610.,c.muted)).child(outline(c).w_full().child(t.title.clone()))
-            .child(button(row().gap(px(7.)).rounded(px(6.)).h(px(27.)).child(check(usize::from(ch.in_toc),1,c))
-                .child(label("목차에 포함",12.5,570.,c.ink)),"write-toc",c,cx,|s,w,cx|s.writer_chapter(Change::Toc,w,cx)));
-        if let Some(node)=ch.content.at(&row_at.path) && let Some(asset)=s.project().asset(node.attr("assetId")) {
-            panel=panel.child(muted("선택한 자료",c)).child(line(asset.name.clone(),12.5,630.,c.ink).w_full());
+    pub(super) fn chapter_details(&self, s: &Session, cx: &Context<Self>) -> Div {
+        let t = self.studio();
+        let c = self.c;
+        let ch = s.current();
+        let mut panel = col().w_full().px(px(13.)).py(px(16.)).gap(px(13.))
+            .when(self.writer_panel_scroll(55).max_offset().y > px(0.), |v| v.pr(px(23.)));
+        if let Some(section) = self.selection_details(s, cx) { panel = panel.child(section); }
+        else if t.mode() == header::View::Edit {
+            let go = center().px(px(11.)).h(px(interface::row_height(32.))).rounded(px(6.)).border_1().border_color(rgb(c.line))
+                .child(label("글자 서식으로 이동", 12., 490., c.ink));
+            let guide = col().w_full().p(px(13.)).gap(px(9.)).items_start().bg(rgb(c.tint)).rounded(px(6.))
+                .border_1().border_color(rgb(c.line))
+                .child(label("글자·문단 서식은 상단 툴바에서 편집합니다. 이미지·오디오·표를 선택하면 이곳에 상세 설정이 표시됩니다.", 12., 470., c.ink)
+                    .w_full().whitespace_normal().line_height(px(interface::size(20.5))))
+                .child(button(go, "write-to-format", c, cx, |d, w, cx| d.author_command(shortcuts::Command::Toolbar, w, cx)));
+            panel = panel.child(guide);
         }
-        if row_at.node.kind=="image" {panel=panel.child(self.picture_details(&row_at.node,cx));}
-        if ch.in_toc {panel=panel.child(label("목차에 표시할 이름",12.,570.,c.muted)).child(outline(c).w_full().child(t.toc.clone()));}
-        let i=s.i;
-        panel.child(hairline(c.line).my(px(5.)))
-            .child(label("장 구성",13.,640.,c.ink))
-            .child(button(toggle(false,"커서에서 장 나누기",c).w_full(),"write-split",c,cx,|s,w,cx|s.writer_chapter(Change::Split,w,cx)))
-            .child(button(toggle(false,"장 합치기",c).w_full().when(i+1==n,|d|d.opacity(0.4)),"write-merge",c,cx,
-                move|s,w,cx|if i+1<n {s.writer_prompt(Dialog::Merge,w,cx);}))
-            .child(muted(crate::interface::translated!("{}개 요소 · {}자",number(s.flow.rows.len()),number(s.flow.text.len_chars())),c))
-    }
-
-    pub(super) fn element_list(&self,s:&Session,cx:&Context<Self>)->Div {
-        let list=uniform_list("writer-elements",s.flow.rows.len(),cx.processor(|s,range:Range<usize>,_,cx|{
-            let Some(session)=&s.studio().session else {return vec![];};
-            range.filter_map(|i|session.flow.rows.get(i).map(|r|{
-                let c=s.c;
-                let range=r.start..r.end;
-                let name=match r.node.kind.as_str() {
-                    "heading"=>"제목","paragraph"=>"문단","image"=>"이미지","audio"=>"오디오","codeBlock"=>"코드",
-                    "horizontalRule"=>"구분선","media"=>"미디어",_=>"구성",
-                };
-                let text=session.flow.text.byte_slice(range.clone()).chars().take(36).collect::<String>();
-                let tile=col().w_full().gap(px(2.)).px(px(7.)).justify_center().h(px(46.)).rounded(px(6.))
-                    .child(label(format!("{}   {}",i+1,name),11.,560.,c.muted))
-                    .child(line(text,12.,550.,c.ink).w_full());
-                div().h(px(47.)).w_full().child(button(tile,("write-element",i),c,cx,move|s,w,cx|{
-                    let body=&s.studio().body;
-                    body.focus_handle(cx).focus(w,cx);
-                    body.update(cx,|m,cx|m.show(range.clone(),false,w,cx));
-                }))
-            })).collect::<Vec<_>>()
-        })).size_full();
-        col().w_full().flex_1().min_h_0().p(px(7.)).child(list)
+        let field = |name: &'static str, text: &Entity<TextInput>| col().w_full().gap(px(6.)).flex_none()
+            .child(label(name, 11., 470., c.muted))
+            .child(row().w_full().px(px(9.)).h(px(interface::row_height(32.))).bg(rgb(c.soft)).border_1()
+                .border_color(rgb(c.line)).rounded(px(6.)).child(text.clone()));
+        let toc = row().gap(px(7.)).w_full().rounded(px(4.)).child(archive_check(usize::from(ch.in_toc), 1, c))
+            .child(label("목차에 포함", 12., 490., c.ink));
+        panel = panel.child(hairline(c.line).my(px(8.)))
+            .child(label("현재 장 설정", 11., 610., c.muted))
+            .child(field("장 제목", &t.title))
+            .child(button(toc, "write-toc", c, cx, |s, w, cx| s.writer_chapter(Change::Toc, w, cx)));
+        if ch.in_toc { panel = panel.child(field("목차 표시 이름", &t.toc)); }
+        panel.child(row().child(button(center().h(px(interface::row_height(32.))).px(px(11.))
+            .rounded(px(6.)).border_1().border_color(rgb(c.line)).child(label("현재 장 CSS", 12., 490., c.ink)),
+            "write-local", c, cx, |d, w, cx| d.writer_prompt(Dialog::Css(true), w, cx))))
     }
 }

@@ -29,6 +29,7 @@ pub struct Candidate(Arc<Asset>);
 
 struct Asset {
     path:tempfile::TempPath,
+    entry:Option<String>,
     digest:[u8;32],
     size:u64,
     dims:(u32,u32),
@@ -85,7 +86,15 @@ pub fn encode(image:DynamicImage,format:ImageFormat,quality:u8)->Result<Vec<u8>>
 }
 
 impl Candidate {
-    pub fn new(bytes:&[u8])->Result<Self> {
+    pub fn new(bytes:&[u8])->Result<Self> { Self::create(bytes,None) }
+
+    pub(crate) fn from_entry(bytes: &[u8], entry: &str) -> Result<Self> {
+        Self::create(bytes, Some(entry.to_owned()))
+    }
+
+    pub(crate) fn entry(&self) -> Option<&str> { self.0.entry.as_deref() }
+
+    fn create(bytes:&[u8],entry:Option<String>)->Result<Self> {
         ensure!(!bytes.is_empty() && bytes.len() as u64<=LIMIT,"표지 파일 크기는 최대 32 MiB입니다.");
         let format=image::guess_format(bytes)?;
         let ext=extension(format);
@@ -95,7 +104,7 @@ impl Candidate {
         let mut temp=tempfile::Builder::new().prefix("bm-cover-").suffix(&format!(".{ext}")).tempfile()?;
         temp.write_all(bytes)?;
         temp.flush()?;
-        Ok(Self(Arc::new(Asset{path:temp.into_temp_path(),digest:Sha256::digest(bytes).into(),size:bytes.len() as u64,dims,format})))
+        Ok(Self(Arc::new(Asset{path:temp.into_temp_path(),entry,digest:Sha256::digest(bytes).into(),size:bytes.len() as u64,dims,format})))
     }
 
     pub fn local(path:&Path)->Result<Self> {Self::new(&read(path)?)}

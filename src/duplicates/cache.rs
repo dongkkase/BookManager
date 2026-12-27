@@ -111,10 +111,10 @@ impl Desk {
         let Some(d)=&self.duplicates else {return;};
         let targets=d.targets.iter().filter_map(|i|self.lib.path(*i).map(|path|(*i,path))).collect::<Vec<_>>();
         let ids=d.targets.clone();
+        let (scope, target) = (d.scope, d.target);
         self.run_job("저장한 중복 후보 열기",w,cx,move|progress|read(&link,&targets,&progress),move|s,report,_,cx|{
             let roots=s.lib.connections().into_iter().map(|r|(r,true)).collect::<Vec<_>>();
-            let mut dialog=Dialog::default();
-            dialog.targets=ids;
+            let mut dialog = Dialog::new(scope, target, ids);
             dialog.roots=roots.clone();
             s.menu=Menu::Duplicates;
             if report.verified.is_empty() {dialog.warning=Some("현재 목록에 저장된 결과가 없습니다.".into());}

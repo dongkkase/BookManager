@@ -1,176 +1,236 @@
 use super::*;
-use crate::work::panel::check;
+use crate::work::panel::archive_check;
+use layout::{FileActions, surface};
+
+const TITLE: &str = "파일명 변경 미리보기";
+const NOTE: &str = "파일명만 변경합니다. 폴더명과 압축 파일 내부는 그대로 유지합니다.";
+const SCOPES: [Scope; 3] = [Scope::All, Scope::Books, Scope::Custom];
+
+fn heading(title: &'static str, c: Colors) -> Div {
+    row().h(px(interface::row_height(46.))).w_full().flex_none().px(px(16.)).gap(px(6.))
+        .border_b_1().border_color(rgb(c.line)).child(line(title, 14., 670., c.ink))
+}
+
+fn badge(title: impl interface::Caption, ink: u32, bg: u32) -> Div {
+    line(title, 12., 610., ink).px(px(7.)).py(px(4.)).rounded(px(6.)).bg(rgb(bg))
+}
+
+fn button_box(c: Colors) -> Div {
+    row().flex_none().h(px(interface::row_height(30.))).gap(px(6.)).px(px(13.))
+        .rounded(px(7.)).bg(rgb(c.card)).border_1().border_color(rgb(c.edge))
+}
 
 impl Desk {
-    fn optimizer_options(&self,cx:&Context<Self>)->Div {
-        let t=&self.work.tools.optimizer;
-        let r=&t.rules;
-        let c=self.c;
-        let mut opts=col().p(px(16.)).gap(px(9.)).w_full().child(label("검사 설정",15.,670.,c.ink))
-            .child(label("검사 대상",12.,620.,c.muted).mt(px(9.)));
-        for (i,(scope,title)) in [(Scope::All,"모든 파일"),(Scope::Books,"북매니저 지원 파일"),(Scope::Custom,"확장자 직접 입력")].into_iter().enumerate() {
-            let on=r.scope==scope;
-            let radio=center().size(px(15.)).rounded_full().border_1().border_color(rgb(if on {c.accent}else{c.edge}))
-                .when(on,|n|n.child(div().size(px(9.)).bg(rgb(c.accent)).rounded_full()));
-            opts=opts.child(button(row().w_full().gap(px(9.)).h(px(29.)).px(px(5.)).rounded(px(6.))
-                .child(radio).child(label(title,12.5,580.,if on {c.accent} else {c.ink})),("name-scope",i),c,cx,move |s,w,cx|{
-                    let tool=&mut s.work.tools.optimizer;
-                    tool.rules.scope=scope;
-                    if scope==Scope::Custom {tool.custom.focus_handle(cx).focus(w,cx);} else {s.focus.focus(w,cx);}
-                }));
-        }
-        if r.scope==Scope::Custom {opts=opts.child(outline(c).h(px(32.)).w_full().child(t.custom.clone()));}
-        for (i,(title,enabled)) in [("하위 폴더 포함",r.recursive),("숨김 항목 포함",r.hidden),("백업 포함",r.backup),
-            ("분해된 한글 합치기",r.modern),("호환 자모 조합",r.compat)].into_iter().enumerate() {
-            if i==0 || i==3 {opts=opts.child(hairline(c.line).my(px(4.))).child(label(if i==0 {"범위"} else {"변경 규칙"},12.,610.,c.muted));}
-            let node=row().h(px(26.)).px(px(5.)).rounded(px(6.)).gap(px(6.)).child(check(usize::from(enabled),1,c))
-                .child(label(title,12.5,560.,c.ink));
-            opts=opts.child(button(node,("name-options",i),c,cx,move |s,w,cx|{
-                let rule=&mut s.work.tools.optimizer.rules;
-                match i {
-                    0=>rule.recursive = !rule.recursive,1=>rule.hidden = !rule.hidden,2=>rule.backup = !rule.backup,
-                    3=>rule.modern = !rule.modern,_=>rule.compat = !rule.compat,
-                }
-                s.focus.focus(w,cx);
-            }));
-        }
-        let message=r.validate().err().map(|e|e.to_string()).unwrap_or_else(||
-            crate::interface::tr("파일명만 검사합니다. 폴더명과 확장자는 유지합니다. 조합이 모호한 이름은 직접 확인하세요.").into());
-        opts=opts.child(div().text_size(px(12.)).line_height(px(19.)).text_color(rgb(if r.validate().is_ok(){c.muted}else{c.gold}))
-            .bg(rgb(c.soft)).rounded(px(8.)).p(px(11.)).child(message));
-        card(c).w(px(self.tool_width())).h_full().overflow_hidden().child(div().id("name-options-pane").size_full().overflow_y_scroll().child(opts))
+    pub(in crate::work::tools) fn name_scope(&self) -> usize {
+        SCOPES.iter().position(|s| *s == self.work.tools.optimizer.rules.scope).unwrap_or_default()
     }
 
-    fn optimizer_line(&self,line:Line,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let tool=&self.work.tools.optimizer;
-        let base=row().w_full().gap(px(7.)).h(px(40.)).px(px(10.)).border_b_1().border_color(rgb(c.line));
-        let (g,count,total)=match line {
-            Line::Folder(i)=>{
-                let g=&tool.groups[i];
-                (i,g.checked,g.ready)
+    pub(in crate::work::tools) fn set_name_scope(&mut self, i: usize) {
+        self.work.tools.optimizer.rules.scope = SCOPES[i];
+    }
+
+    pub(in crate::work::tools) fn name_scroll(&self, index: usize) -> ScrollHandle {
+        let t = &self.work.tools.optimizer;
+        if index == 31 { t.options.clone() } else { t.scroll.clone() }
+    }
+
+    pub(in crate::work::tools) fn name_composing(&self, cx: &App) -> bool {
+        let t = &self.work.tools.optimizer;
+        t.edit.read(cx).marked_range.is_some() || t.custom.read(cx).marked_range.is_some()
+    }
+
+    pub(in crate::work::tools) fn reveal_name_control(&self, target: Option<(ElementId, Bounds<Pixels>)>, w: &Window, cx: &App) {
+        let t = &self.work.tools.optimizer;
+        if let Some((ElementId::NamedInteger(name, _), bounds)) = target {
+            let handle = match name.as_ref() {
+                "name-options" | "tool-choice" => &t.options,
+                "opt-check" | "opt-name" | "opt-drop" | "opt-folder" | "opt-folder-drop" => &t.scroll,
+                _ => return,
+            };
+            keyboard::reveal(handle, bounds);
+        } else {
+            for (field, scroll) in [(&t.custom, &t.options), (&t.edit, &t.scroll)] {
+                if field.focus_handle(cx).is_focused(w) && let Some(bounds) = field.read(cx).rendered_bounds() {
+                    keyboard::reveal(scroll, bounds);
+                }
             }
-            Line::Item(i)=>{
-                let r=&tool.list.rows[i];
-                (tool.groups.len()+i,usize::from(r.checked),usize::from(r.valid()))
+        }
+    }
+
+    pub(super) fn restore_name_button(&self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.entity().downgrade();
+        w.on_next_frame(move |w, cx| {
+            let _ = view.update(cx, |s, cx| {
+                if s.work.tools.current == Tool::Names && s.queue_tool_open() && s.focus.is_focused(w) && s.menu == Menu::None {
+                    s.focus_tool_control(("opt-name", i).into(), w, cx);
+                }
+            });
+        });
+    }
+
+    fn name_rule(&self, i: usize, cx: &Context<Self>) -> Div {
+        let t = &self.work.tools.optimizer;
+        let r = &t.rules;
+        let c = self.c;
+        let (text, value, hint) = [
+            ("하위 폴더 포함", r.recursive, "하위 폴더 포함"),
+            ("숨김 항목 포함", r.hidden, "이름이 점(.)으로 시작하는 파일과 폴더를 포함합니다."),
+            ("백업 포함", r.backup, "bak 폴더와 .bak 백업 파일을 포함합니다."),
+            ("분리된 한글 합치기", r.modern, "초성·중성·종성으로 분리된 한글을 한 글자로 합칩니다."),
+            ("한글 낱자 조합", r.compat, "ㄴㅏ ㅎㅗㄴㅈㅏ → 나 혼자"),
+        ][i];
+        let node = row().rounded(px(4.)).gap(px(6.)).min_h(px(interface::row_height(23.)))
+            .child(archive_check(usize::from(value), 1, c)).child(label(text, 13., 400., c.ink).whitespace_normal());
+        if t.checking || (i == 3 && !r.compat) || (i == 4 && !r.modern) { return node.opacity(0.5); }
+        div().flex_none().child(explain(click(node, ("name-options", i), cx, move |s, _, _| {
+            let r = &mut s.work.tools.optimizer.rules;
+            match i {
+                0 => r.recursive = !r.recursive,
+                1 => r.hidden = !r.hidden,
+                2 => r.backup = !r.backup,
+                3 => r.modern = !r.modern,
+                _ => r.compat = !r.compat,
             }
+        }).hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint))), hint, c))
+    }
+
+    fn optimizer_options(&self, compact: bool, cx: &Context<Self>) -> Div {
+        let t = &self.work.tools.optimizer;
+        let c = self.c;
+        let mut sections = if compact { row().items_start().gap(px(10.)) } else { col().gap(px(14.)) };
+        for (title, range) in [("검사 범위", 0..3), ("교정 규칙", 3..5)] {
+            let first = range.start == 0;
+            let mut body = if compact {
+                row().flex_wrap().gap_x(px(12.)).gap_y(px(6.)).p(px(9.)).child(label(title, 14., 670., c.ink))
+            } else { col().px(px(16.)).pt(px(14.)).pb(px(16.)).gap(px(12.)) };
+            if first {
+                body = body.child(self.tool_select(ToolChoice::NameScope, self.name_scope(), 0, !t.checking, cx)
+                    .when(compact, |n| n.w(px(167.))).when(!compact, |n| n.w_full()));
+                if t.rules.scope == Scope::Custom {
+                    body = body.child(row().h(px(interface::row_height(30.))).w_full().bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
+                        .rounded(px(7.)).px(px(6.)).child(t.custom.clone()));
+                }
+            }
+            for i in range { body = body.child(self.name_rule(i, cx)); }
+            if !first { body = body.child(label("ㄴㅏ ㅎㅗㄴㅈㅏ → 나 혼자", 11., 400., c.muted)); }
+            sections = sections.child(surface(c).when(compact, |n| n.flex_1().min_w_0())
+                .when(!compact, |n| n.flex_none().child(heading(title, c))).child(body));
+        }
+        if !compact {
+            sections = sections.child(row().items_start().gap(px(10.)).p(px(14.)).rounded(px(10.)).bg(rgb(c.tint))
+                .child(icon("Info", 16., c.accent)).child(label(NOTE, 13., 400., c.accent).min_w_0().flex_1()
+                    .line_height(px(interface::size(20.))).whitespace_normal()));
+        }
+        let pane = div().id("name-options-pane").size_full().overflow_y_scroll().child(sections);
+        self.scroll_region(pane, &t.options, 31, cx).flex_none()
+            .when(compact, |n| n.w_full().h(px(interface::row_height(80.))))
+            .when(!compact, |n| n.h_full().w(px(((self.width - 40.) * 0.23).clamp(232., 360.))))
+    }
+
+    fn optimizer_overview(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let t = &self.work.tools.optimizer;
+        let stale = t.modified();
+        let all = !stale && t.ready > 0 && t.checked == t.ready;
+        let ink = if all { c.accent } else { c.ink };
+        let toggle = button_box(c).when(all, |n| n.bg(rgb(c.tint)).border_color(rgb(c.accent)))
+            .child(icon("ToolSquareCheck", 12., ink)).child(label("전체 선택/해제", 11., 700., ink));
+        let mut bar = row().w_full().flex_none().gap(px(6.)).border_b_1().border_color(rgb(c.line))
+            .px(px(if self.tool_compact() { 6. } else { 12. })).py(px(if self.tool_compact() { 6. } else { 9. }));
+        bar = if stale || t.checking || t.ready == 0 { bar.child(toggle.opacity(0.4)) }
+            else { bar.child(button(toggle, "opt-check-all", c, cx, |s, _, _| s.work.tools.optimizer.select(None))) };
+        let roots = if t.paths.len() == 1 { t.paths[0].to_string_lossy().into_owned() }
+            else { interface::translated!("검사 경로 {}개", number(t.paths.len())) };
+        bar = bar.child(line(roots, 12., 400., c.muted).flex_1());
+        if !t.list.errors.is_empty() {
+            let errors = interface::translated!("검사 오류 {}개", number(t.list.errors.len()));
+            bar = bar.child(button(label(errors, 12., 600., c.danger).p(px(4.)).rounded(px(5.)),
+                "name-errors", c, cx, |s, w, cx| s.pop(Menu::OptimizeLog(true), w, cx)));
+        }
+        let rescan = button_box(c).child(icon("ToolRotateRight", 14., c.ink)).child(label("다시 검사", 11., 700., c.ink));
+        if t.checking || t.rules.validate().is_err() { return bar.child(rescan.opacity(0.45)); }
+        bar.child(button(rescan, "name-rescan", c, cx, |s, w, cx| s.start_name_scan(vec![], false, w, cx)))
+    }
+
+    fn optimizer_rows(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let t = &self.work.tools.optimizer;
+        let stale = t.modified();
+        let valid = t.rules.validate().is_ok();
+        let mut title = heading(TITLE, c);
+        if !t.list.rows.is_empty() && !stale {
+            title = title.child(grow()).child(badge(interface::translated!("{}개 파일 체크", number(t.checked)), c.accent, c.tint));
+        }
+        let mut pane = surface(c).flex_1().min_w_0().min_h_0().overflow_hidden().child(title);
+        if !t.paths.is_empty() { pane = pane.child(self.optimizer_overview(cx)); }
+        if t.paths.is_empty() && valid {
+            return pane.child(self.tool_empty(TITLE, "폴더 및 파일을 이 화면으로 드래그 앤 드롭하세요", NOTE, true, true, cx));
+        }
+        if !valid || stale || t.list.rows.is_empty() {
+            let (name, message) = if !valid { ("AlertCircle", "확장자를 입력하세요. 예) txt, zip, cbz") }
+                else if stale { ("RefreshCw", "변경한 설정으로 다시 검사하세요.") }
+                else { ("Check", "변경할 파일명이 없습니다.") };
+            pane = pane.child(col().flex_1().min_h_0().gap(px(12.)).items_center().justify_center().child(icon(name, 28., c.accent))
+                .child(label(message, 14., 600., c.muted)));
+        } else {
+            pane = pane.child(self.name_table(cx));
+        }
+        if !stale && !t.paths.is_empty() {
+            let total = interface::translated!("검사 {}개  ·  변경 후보 {}개  ·  이름 중복 {}개",
+                number(t.list.scanned), number(t.list.rows.len()), number(t.conflicts));
+            pane = pane.child(center().h(px(interface::row_height(27.))).flex_none().border_t_1().border_color(rgb(c.line))
+                .bg(rgb(c.panel)).child(line(total, 11., 530., c.muted)));
+        }
+        pane
+    }
+
+    pub(in crate::work::tools) fn optimizer_workspace(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let t = &self.work.tools.optimizer;
+        let narrow = self.width <= 980.;
+        let compact = self.tool_compact();
+        let stale = t.modified();
+        let state = FileActions {
+            has_files: !t.paths.is_empty(), eligible: if stale { 0 } else { t.ready },
+            checked: if stale { 0 } else { t.checked }, busy: t.checking,
         };
-        let mut node=base.child(button(check(count,total.max(1),c),("opt-check",g),c,cx,move |s,_,_|s.work.tools.optimizer.select(Some(line)))
-            .opacity(if total==0 {0.4} else {1.}));
-        let remove=button(square("X",c),("opt-drop",g),c,cx,move |s,_,_|s.work.tools.optimizer.exclude(Some(line)));
-        match line {
-            Line::Folder(i)=>{
-                let group=&tool.groups[i];
-                let folded=tool.folded.contains(&group.folder);
-                node=node.bg(rgb(c.panel)).child(icon(if folded {"ChevronRight"} else {"ChevronDown"},14.,c.muted))
-                    .child(icon("Folder",16.,c.accent))
-                    .child(crate::style::line(filename(&group.folder),13.,640.,c.ink))
-                    .child(label(crate::interface::translated!("{}개",number(group.files.len())),11.,600.,c.muted))
-                    .child(crate::style::line(group.folder.to_string_lossy().into_owned(),11.5,530.,c.muted).flex_1()).child(remove);
-                div().child(button(node,("opt-folder",i),c,cx,move |s,_,_|{
-                    let t=&mut s.work.tools.optimizer;
-                    let path=t.groups[i].folder.clone();
-                    if !t.folded.remove(&path) {t.folded.insert(path);}
-                    t.layout();
-                }))
+        let undo = t.undo.as_ref().map(|_| {
+            let entry = button_box(c).child(icon("ToolRotateLeft", 12., c.ink))
+                .when(!narrow, |n| n.child(label("최근 이름 변경 취소", 12., 600., c.ink)));
+            if t.checking { return entry.opacity(0.45); }
+            div().child(explain(button(entry, "opt-undo", c, cx, |s, w, cx| s.run_optimizer(true, w, cx)), "최근 이름 변경 취소", c))
+        });
+        let bar = self.file_toolbar(state, undo, cx, |s, i, _, cx| {
+            s.commit_name_edit(cx);
+            let t = &mut s.work.tools.optimizer;
+            if t.checking { return; }
+            match i {
+                0 => t.select(None),
+                1 => t.exclude(None),
+                _ => t.clear_preview(),
             }
-            Line::Item(i)=>{
-                let file=&tool.list.rows[i];
-                let ink=if !file.valid() || file.review && file.next==file.suggested {c.gold} else {c.good};
-                node=node.bg(rgb(if tool.active==Some(i){c.tint}else{c.card})).child(icon("File",14.,c.muted))
-                    .child(crate::style::line(file.name.clone(),12.5,540.,c.ink).flex_1());
-                if self.width>1060. {
-                    let reason=match file.reason {names::Reason::Both=>"두 규칙",names::Reason::Jamo=>"호환 자모",names::Reason::Modern=>"분해 한글"};
-                    node=node.child(label(reason,11.5,540.,c.muted).w(px(72.)).text_center());
-                }
-                node=node.child(icon("ArrowRight",14.,c.muted)).child(button(outline(c).h(px(30.)).flex_1().min_w_0()
-                    .child(crate::style::line(file.next.clone(),12.5,590.,c.accent).flex_1())
-                    .child(icon("Pencil",12.,c.muted)),("opt-name",i),c,cx,move |s,w,cx|s.rename_one(i,w,cx)))
-                    .child(label(file.status(),11.5,600.,ink).w(px(83.)).text_center()).child(remove);
-                div().child(button(node,("opt-row",i),c,cx,move |s,w,cx|{
-                    s.work.tools.optimizer.active=Some(i);
-                    s.focus.focus(w,cx);
-                }))
-            }
-        }
-    }
-
-    fn optimizer_rows(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let t=&self.work.tools.optimizer;
-        let disabled=t.modified() || t.rules.validate().is_err();
-        let mut bar=row().w_full().gap(px(8.)).h(px(51.)).flex_none().px(px(12.)).border_b_1().border_color(rgb(c.line))
-            .child(label("파일명 변경 제안",14.,670.,c.ink));
-        if !t.paths.is_empty() {
-            let title=if t.paths.len()==1 {t.paths[0].to_string_lossy().into_owned()} else {crate::interface::translated!("경로 {}개",number(t.paths.len()))};
-            bar=bar.child(line(title,11.5,550.,c.muted).flex_1());
-            if !t.list.errors.is_empty() {
-                bar=bar.child(button(label(crate::interface::translated!("오류 {}개",t.list.errors.len()),12.,590.,c.gold).p(px(6.)),"name-errors",c,cx,
-                    |s,w,cx|s.pop(Menu::OptimizeLog(true),w,cx)));
-            }
-            bar=bar.child(button(chip("RefreshCw","다시 검사",c),"name-rescan",c,cx,|s,w,cx|s.start_name_scan(vec![],false,w,cx)));
-        }
-        let mut pane=col().flex_1().min_w_0().h_full().rounded(px(12.)).overflow_hidden().bg(rgb(c.card)).border_1().border_color(rgb(c.line)).child(bar);
-        if t.paths.is_empty() || disabled || t.list.rows.is_empty() {
-            let sentence=if t.paths.is_empty() {"파일이나 폴더를 끌어 놓으세요."}
-                else if disabled {"검사 설정을 확인한 뒤 다시 검사하세요."}
-                else {"변경할 파일명이 없습니다."};
-            return pane.child(center().size_full().child(col().items_center().gap(px(14.)).child(icon("FilePenLine",34.,c.accent))
-                .child(label(sentence,15.,630.,c.muted))
-                .when(t.paths.is_empty(),|n|n.child(button(chip("FolderPlus","폴더 추가",c),"opt-empty",c,cx,|s,w,cx|s.choose_work_files(true,w,cx))))));
-        }
-        let header=row().w_full().gap(px(7.)).flex_none().h(px(37.)).px(px(10.)).bg(rgb(c.panel)).border_b_1().border_color(rgb(c.line))
-            .child(button(check(t.checked,t.ready.max(1),c),"opt-check-all",c,cx,|s,_,_|s.work.tools.optimizer.select(None)))
-            .child(div().w(px(14.))).child(label("기존 이름",12.,600.,c.muted).flex_1())
-            .when(self.width>1060.,|d|d.child(label("변경 사유",12.,600.,c.muted).w(px(72.)).text_center()))
-            .child(div().w(px(14.))).child(label("새 이름",12.,600.,c.muted).flex_1())
-            .child(label("상태",12.,600.,c.muted).w(px(83.)).text_center()).child(div().w(px(30.)));
-        let count=(t.lines.len()-PAGE*t.page).min(PAGE);
-        let list=uniform_list("name-list",count,cx.processor(move |s,range:std::ops::Range<usize>,_,cx|{
-            let t=&s.work.tools.optimizer;
-            range.filter_map(|i|t.lines.get(PAGE*t.page+i).map(|&entry|s.optimizer_line(entry,cx))).collect::<Vec<_>>()
-        })).track_scroll(&t.scroll).size_full();
-        let mut foot=row().w_full().flex_none().h(px(40.)).gap(px(7.)).px(px(11.)).border_t_1().border_color(rgb(c.line))
-            .child(label(crate::interface::translated!("{}개 폴더   ·   변경 가능 {}개",number(t.groups.len()),number(t.ready)),11.5,550.,c.muted)).child(grow());
-        if t.pages()>1 {
-            let n=t.page;
-            foot=foot.child(button(square("ChevronLeft",c),"opt-prev",c,cx,move |s,_,_|s.work.tools.optimizer.show(n.saturating_sub(1))))
-                .child(label(format!("{} / {}",number(n+1),number(t.pages())),12.,590.,c.ink))
-                .child(button(square("ChevronRight",c),"opt-next",c,cx,move |s,_,_|s.work.tools.optimizer.show(n+1)));
-        }
-        pane=pane.child(header).child(div().flex_1().min_h_0().child(list));
-        pane.child(foot)
-    }
-
-    pub(in crate::work::tools) fn optimizer_workspace(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let t=&self.work.tools.optimizer;
-        let enabled=t.checked>0 && !t.modified();
-        let mut bar=row().w_full().h(px(54.)).flex_none().px(px(15.)).gap(px(7.)).bg(rgb(c.card)).border_b_1().border_color(rgb(c.line))
-            .child(button(square("ArrowLeft",c),"opt-return",c,cx,Self::tool_back))
-            .child(label("파일명 최적화",13.5,660.,c.ink)).child(rule(c.line,23.))
-            .child(button(chip("FolderPlus","폴더 추가",c),"opt-folder-add",c,cx,|s,w,cx|s.choose_work_files(true,w,cx)))
-            .child(button(outline(c).child(icon("FilePlus2",15.,c.muted)).child(label("파일 추가",12.,590.,c.ink)),"opt-add",c,cx,
-                |s,w,cx|s.choose_work_files(false,w,cx)));
-        if !t.paths.is_empty() {
-            bar=bar.child(button(outline(c).child(label("선택 제외",12.,570.,c.muted)),"opt-remove",c,cx,|s,_,_|{
-                if !s.work.tools.optimizer.modified() {s.work.tools.optimizer.exclude(None);}
-            }).opacity(if enabled {1.}else{0.5}))
-                .child(button(outline(c).child(label("목록 비우기",12.,570.,c.muted)),"opt-clear",c,cx,
-                    |s,w,cx|s.pop(Menu::OptimizeClear,w,cx)));
-        }
-        bar=bar.child(grow());
-        if t.undo.is_some() {bar=bar.child(button(chip("History","실행 취소",c),"opt-undo",c,cx,|s,w,cx|s.confirm_optimize(true,w,cx)));}
-        let mut foot=row().w_full().flex_none().h(px(53.)).px(px(16.)).gap(px(11.)).bg(rgb(c.card)).border_t_1().border_color(rgb(c.line));
+        });
+        let body = if narrow { col() } else { row().items_stretch() };
+        let body = body.w_full().min_h_0().flex_1().gap(px(if compact { 10. } else { (self.width * 0.015).clamp(14., 24.) }))
+            .child(self.optimizer_options(narrow, cx)).child(self.optimizer_rows(cx));
+        let hint = if !t.list.rows.is_empty() && !stale { "새 파일명을 눌러 수정할 수 있습니다. 확인 필요 항목은 검토 후 직접 선택하세요." }
+            else if t.paths.is_empty() { "폴더나 파일을 끌어오거나 상단 도구 모음에서 추가하세요." } else { NOTE };
+        let status = label(hint, 11., 400., c.muted).whitespace_normal().min_w_0().flex_1();
+        let mut foot = surface(c).flex_row().items_center().gap(px(14.)).px(px(14.)).py(px(if compact { 7. } else { 10. }))
+            .flex_none().child(status);
         if t.report.is_some() {
-            foot=foot.child(button(chip("History","최근 결과",c),"opt-report",c,cx,|s,w,cx|s.pop(Menu::OptimizeLog(false),w,cx)));
+            foot = foot.child(button(label("최근 결과", 12., 600., c.accent).p(px(5.)).rounded(px(5.)),
+                "opt-report", c, cx, |s, w, cx| s.pop(Menu::OptimizeLog(false), w, cx)));
         }
-        let hint=if t.modified() {crate::interface::tr("설정 또는 경로가 변경되었습니다. 다시 검사하세요.").into()}
-            else {crate::interface::translated!("검사 {}개    ·    제안 {}개    ·    체크 {}개",number(t.list.scanned),number(t.list.rows.len()),number(t.checked))};
-        foot=foot.child(grow()).child(line(hint,12.,580.,c.muted))
-            .child(button(chip("Check","파일명 변경",c),"opt-save",c,cx,|s,w,cx|s.confirm_optimize(false,w,cx))
-                .opacity(if enabled {1.} else {0.45}));
-        col().size_full().child(bar).child(row().w_full().flex_1().min_h_0().p(px(12.))
-            .child(self.optimizer_options(cx)).child(self.tool_divider(cx)).child(self.optimizer_rows(cx))).child(foot)
+        let mut text = interface::tr("최적화 실행").to_owned();
+        if state.checked > 0 { text.push_str(&format!(" ({})", number(state.checked))); }
+        let save = center().rounded(px(8.)).h(px(interface::row_height(36.))).flex_none().px(px(16.))
+            .bg(rgb(c.accent)).child(label(text, 12., 630., c.button));
+        foot = if state.checked == 0 || t.checking { foot.child(save.opacity(0.5)) }
+            else { foot.child(click(save, "opt-save", cx, |s, w, cx| s.run_optimizer(false, w, cx))
+                .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.13)))).active(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.22))))) };
+        col().size_full().min_h_0().bg(c.surface(c.panel)).child(bar)
+            .child(col().flex_1().min_h_0().gap(px(if compact { 8. } else { 12. })).px(px(if compact { 12. } else { 20. }))
+                .pb(px(if compact { 10. } else { 12. })).child(body).child(foot))
     }
 }

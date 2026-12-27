@@ -40,14 +40,21 @@ impl Desk {
     pub(crate) fn shelf_rows(&self)->Rc<Rows> {
         let columns=self.grid.cols.max(1);
         let step=self.grid.step.max(1.);
-        let heading=interface::row_height(if self.browser.view==View::Table {33.} else {36.});
+        let authors = self.browser.route == Route::Authors;
+        let profile = matches!(self.browser.route, Route::Author(_));
+        let heading = if profile { self.author_book_top(self.grid.width) }
+            else if authors { 38. + (interface::size(16.) * 1.375).round() }
+            else { interface::row_height(if self.browser.view == View::Table { 33. } else { 36. }) };
         let count=self.browser.entries.len();
         let key=Key{generation:self.generation,revision:self.browser.revision,count,columns,step,heading};
         let mut current=self.row_cache.0.borrow_mut();
         if let Some((saved,rows))=&*current && *saved==key {return rows.clone();}
         let mut rows=Rows::new(count,&self.browser.groups,columns,step,heading);
-        if self.browser.view!=View::Table {
-            let inset=f64::from(layout::PADDING);
+        if profile {
+            for run in &mut rows.runs { run.top += f64::from(heading); }
+            rows.height += f64::from(heading) + 22.;
+        } else if self.browser.shelf_view() != View::Table {
+            let inset = if authors { 26. } else { f64::from(layout::PADDING) };
             for run in &mut rows.runs {run.top+=inset;}
             rows.height+=2.*inset;
         }
@@ -217,6 +224,13 @@ impl Desk {
         let (_,name,n)=&self.browser.groups[i];
         let closed=self.browser.folded.contains(name);
         let c=self.c;
+        if self.browser.route == Route::Authors {
+            return row().h(px(rows.heading as f32)).w_full().flex_none().gap(px(14.))
+                .pl(px(28.)).pr(px(74.)).pb(px(16.))
+                .child(label(name.clone(), 16., 700., c.ink))
+                .child(div().flex_1().h(px(1.)).bg(rgb(c.line)).opacity(0.55))
+                .child(label(number(*n), 11., 400., c.muted));
+        }
         let table=self.browser.view==View::Table;
         let title=interface::translated!("{} ({} 항목)",name,number(*n));
         let head=row().w_full().flex_none().h(px(rows.heading as f32-if table {0.} else {4.}))

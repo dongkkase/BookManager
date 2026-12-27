@@ -64,7 +64,7 @@ export async function checkWebLibrary({webPort,source,folder,root,library,archiv
             assert.equal(res.status,200);
             return res.json();
         };
-        for (const url of ['/','/assets/web-library.css','/assets/web-library.js']) {
+        for (const url of ['/','/favicon.ico','/assets/web-library.css','/assets/web-library.js']) {
             const original = await fetch('http://127.0.0.1:' + legacy.address().port + url,{headers:{Connection:'close'}});
             const current = await binary(url);
             assert.ok(current.equals(Buffer.from(await original.arrayBuffer())),url);

@@ -2,49 +2,62 @@ use super::*;
 
 impl Desk {
     pub(super) fn rename_one(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
-        let tool=&mut self.work.tools.optimizer;
-        let Some(row)=tool.list.rows.get(i) else {return;};
-        if tool.modified() {return;}
-        tool.active=Some(i);
-        let field=tool.edit.clone();
-        let text=row.next.clone();
-        self.pop(Menu::OptimizeEdit(i),w,cx);
-        field.update(cx,|t,cx|t.select_name(&text,false,w,cx));
-        field.focus_handle(cx).focus(w,cx);
+        self.commit_name_edit(cx);
+        let tool = &mut self.work.tools.optimizer;
+        let Some(row) = tool.list.rows.get(i) else { return; };
+        if tool.modified() { return; }
+        let text = row.next.clone();
+        let field = tool.edit.clone();
+        tool.editing = Some(i);
+        tool.active = Some(i);
+        let focus = field.focus_handle(cx);
+        field.update(cx, |t, cx| t.set(&text, w, cx));
+        focus.focus(w, cx);
+        cx.notify();
     }
 
-    pub(super) fn optimizer_edit_ok(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
-        let tool=&self.work.tools.optimizer;
-        if self.menu!=Menu::OptimizeEdit(i) || tool.modified() {return;}
-        let Some(mut row)=tool.list.rows.get(i).cloned() else {return;};
-        row.next=tool.edit.read(cx).content.to_string();
-        if !names::valid(&row.name,&row.next) {
-            self.message("확장자를 유지하고 파일명과 길이를 확인하세요.",cx);
+    pub(super) fn commit_name_edit(&mut self, cx: &mut Context<Self>) {
+        let tool = &mut self.work.tools.optimizer;
+        let Some(i) = tool.editing.take() else { return; };
+        cx.notify();
+        if tool.modified() { return; }
+        let Some(row) = tool.list.rows.get_mut(i) else { return; };
+        let value = tool.edit.read(cx).content.as_ref();
+        if value == row.next { return; }
+        row.next = value.into();
+        row.checked = false;
+        if !names::valid(&row.name, value) || row.name == value {
+            row.state = if row.name == value { State::Unchanged } else { State::Invalid };
+            tool.rebuild();
             return;
         }
-        self.run_atomic("변경할 이름을 확인하고 있습니다",w,cx,move ||{
-            row.state=row.examine();
-            row.checked=row.state==State::Ready;
-            Ok(row)
-        },move |s,row,_,_|{
-            let tool=&mut s.work.tools.optimizer;
-            tool.list.rows[i]=row;
-            tool.rebuild();
-        });
+        // A second edit or a new scan can supersede the disk check.
+        tool.revision = tool.revision.wrapping_add(1);
+        let token = State::Checking(tool.revision);
+        row.state = token;
+        let target = row.clone();
+        tool.rebuild();
+        cx.spawn(async move |view, cx| {
+            let state = cx.background_spawn(async move { target.examine() }).await;
+            let _ = view.update(cx, |s, cx| {
+                let t = &mut s.work.tools.optimizer;
+                let Some(row) = t.list.rows.iter_mut().find(|r| r.state == token) else { return; };
+                row.state = state;
+                row.checked = state == State::Ready;
+                t.rebuild();
+                cx.notify();
+            });
+        }).detach();
     }
 
-    pub(super) fn confirm_optimize(&mut self,undo:bool,w:&mut Window,cx:&mut Context<Self>) {
-        let t=&self.work.tools.optimizer;
-        if undo && t.undo.is_none() || !undo && (t.modified() || t.checked==0) {return;}
-        let paths=if self.automated {t.list.rows.iter().filter(|r|r.checked).map(|r|r.path.clone()).collect()} else {Vec::new()};
-        if !self.work_output_allowed(paths.iter(),cx) {return;}
-        self.pop(Menu::OptimizeConfirm(undo),w,cx);
-    }
-
-    pub(super) fn run_optimizer(&mut self,undo:bool,w:&mut Window,cx:&mut Context<Self>) {
-        if self.menu!=Menu::OptimizeConfirm(undo) {return;}
-        let tool=&self.work.tools.optimizer;
-        if !undo && (tool.modified() || tool.checked==0) {return;}
+    pub(super) fn run_optimizer(&mut self, undo: bool, w: &mut Window, cx: &mut Context<Self>) {
+        self.commit_name_edit(cx);
+        let tool = &self.work.tools.optimizer;
+        if tool.checking || self.menu != Menu::None || self.work_busy() { return; }
+        if undo && tool.undo.is_none() || !undo && (tool.modified() || tool.checked == 0) { return; }
+        let paths = if self.automated { tool.list.rows.iter().filter(|r| r.checked).map(|r| r.path.clone()).collect() } else { Vec::new() };
+        if !self.work_output_allowed(paths.iter(), cx) { return; }
+        let tool = &self.work.tools.optimizer;
         let expected=tool.undo.clone();
         let roots=tool.paths.clone();
         let mut ignored=tool.ignored.clone();
@@ -103,7 +116,11 @@ impl Desk {
                 tool.active=None;
                 tool.layout();
             } else {tool.stale=true;}
-            s.pop(Menu::OptimizeLog(false),w,cx);
+            if undo && tool.undo.is_none() && tool.report.as_ref().is_some_and(|r| r.logs.iter().all(|log| log.2)) {
+                s.message("이름 변경이 취소되었습니다.", cx);
+            } else {
+                s.pop(Menu::OptimizeLog(false),w,cx);
+            }
         });
     }
 
@@ -112,18 +129,15 @@ impl Desk {
         let key=e.keystroke.key.as_str();
         let mods=e.keystroke.modifiers;
         let cmd=mods.platform || mods.control;
-        if matches!(self.menu,Menu::OptimizeEdit(_)|Menu::OptimizeConfirm(_)|Menu::OptimizeClear|Menu::OptimizeLog(_)) {
-            if let Menu::OptimizeEdit(_)=self.menu && tool.edit.read(cx).marked_range.is_some() {return true;}
-            if key=="escape" {self.dismiss_tool_menu(w,cx);}
-            else if key=="enter" && !e.is_held {
-                match self.menu {
-                    Menu::OptimizeEdit(i)=>self.optimizer_edit_ok(i,w,cx),
-                    Menu::OptimizeConfirm(undo)=>self.run_optimizer(undo,w,cx),
-                    Menu::OptimizeClear=>self.clear_optimizer(w,cx),
-                    _=>self.dismiss_tool_menu(w,cx),
-                }
-            } else if matches!(self.menu,Menu::OptimizeEdit(_)) {return true;}
-        } else if self.menu!=Menu::None {return false;}
+        if self.menu != Menu::None { return false; }
+        if let Some(i) = tool.editing && tool.edit.focus_handle(cx).is_focused(w) {
+            if tool.edit.read(cx).marked_range.is_some() || !matches!(key, "escape" | "enter") { return true; }
+            if !e.is_held {
+                if key == "escape" { tool.editing = None; } else { self.commit_name_edit(cx); }
+                self.focus.focus(w, cx);
+                self.restore_name_button(i, w, cx);
+            }
+        }
         else if tool.custom.focus_handle(cx).is_focused(w) {
             if tool.custom.read(cx).marked_range.is_some() {return true;}
             match key {
@@ -135,11 +149,9 @@ impl Desk {
             match key {
                 "k" if cmd=>return false,
                 "o" if cmd=>self.choose_work_files(false,w,cx),
-                "escape" if !e.is_held=>self.tool_back(w,cx),
-                "z" if cmd && !e.is_held=>self.confirm_optimize(true,w,cx),
-                "s" if cmd && !e.is_held=>self.confirm_optimize(false,w,cx),
+                "escape" if !e.is_held=>self.focus.focus(w,cx),
                 "f5" if !e.is_held=>self.start_name_scan(vec![],false,w,cx),
-                _ if tool.modified()=>{},
+                _ if tool.modified() || tool.checking => {},
                 "a" if cmd && !e.is_held=>tool.select(None),
                 "space" if !e.is_held=>if let Some(i)=tool.active {tool.select(Some(Line::Item(i)));},
                 "backspace"|"delete" if !e.is_held=>tool.exclude(None),
@@ -155,8 +167,8 @@ impl Desk {
                         else {(index.map_or(0,|i|i+1)..lines.len()).find(|n|matches!(lines[*n],Line::Item(_)))};
                     if let Some(n)=next && let Line::Item(i)=lines[n] {
                         tool.active=Some(i);
-                        tool.page=n/PAGE;
-                        tool.scroll.scroll_to_item(n%PAGE,ScrollStrategy::Nearest);
+                        tool.page = tool.pages.partition_point(|start| *start <= n) - 1;
+                        tool.scroll.scroll_to_item(n - tool.pages[tool.page]);
                     }
                 }
                 _=>{}
@@ -165,10 +177,5 @@ impl Desk {
         cx.notify();
         cx.stop_propagation();
         true
-    }
-
-    pub(super) fn clear_optimizer(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        self.work.tools.optimizer.clear();
-        self.dismiss_tool_menu(w,cx);
     }
 }

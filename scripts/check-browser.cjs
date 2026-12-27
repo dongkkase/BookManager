@@ -40,7 +40,7 @@ async function checkPage(book) {
         if (url.origin!==base) return;
         const route = url.pathname.split('/').slice(0,4).join('/');
         if (info.statusCode < 400) requests.push(route);
-        else if (!['/api/thumbnail','/favicon.ico'].includes(route)) failures.push(route);
+        else if (route !== '/api/thumbnail') failures.push(route);
     });
     client.on('did-fail-load',(_event,code,error,url)=>{
         console.error('Load failed',code,error,new URL(url).pathname);

@@ -3,20 +3,52 @@
 use super::*;
 use gpui::Focusable;
 
-const KNOB_RADIUS:f32=7.;
+pub(super) const KNOB_RADIUS: f32 = 7.5;
+
+// The range input inherits 12 px of horizontal padding and a 1 px border.
+// Leave a usable travel distance even when the track is at its 36 px minimum.
+fn knob_inset(width: f32) -> f32 {
+    (12. + 1. + KNOB_RADIUS).min(width * 0.25)
+}
+
+pub(super) struct Bar {
+    pub field: f32,
+    pub total: f32,
+    pub gap: f32,
+    pub start: f32,
+    pub width: f32,
+}
+
+impl Bar {
+    // The label, thumb and pointer share the same coordinates, including the
+    // centered 930 px track on wide windows and the narrower mobile spacing.
+    fn measure(viewport: f32, inset: (f32, f32), count: usize, font: f32) -> Self {
+        let (leading, trailing, gap) = if viewport <= 720. { (10., 60., 6.) } else { (64., 64., 10.) };
+        let ch = font * (7. / 12.);
+        let field = ch * 7.;
+        let total = ch * (2. + count.max(1).ilog10() as f32) + gap * 2. + 10.;
+        let percent = ch * 5. + gap + 10.;
+        let available = viewport - inset.0 - inset.1 - leading - trailing - field - total - percent;
+        let width = available.clamp(36., 930.);
+        let start = inset.0 + leading + (available - width).max(0.) / 2. + field + total;
+        Self { field, total, gap, start, width }
+    }
+}
 
 fn fraction(page:usize,count:usize)->f32 {
     page as f32/count.saturating_sub(1).max(1) as f32
 }
 
 fn position(page:usize,count:usize,width:f32,rtl:bool)->f32 {
-    let x=KNOB_RADIUS+(width-2.*KNOB_RADIUS).max(0.)*fraction(page,count);
+    let inset = knob_inset(width);
+    let x = inset + (width - 2. * inset) * fraction(page, count);
     if rtl {width-x}else{x}
 }
 
 fn target(x:f32,count:usize,width:f32,rtl:bool)->usize {
     let from_origin=if rtl {width-x}else{x};
-    let ratio=((from_origin-KNOB_RADIUS)/(width-2.*KNOB_RADIUS).max(1.)).clamp(0.,1.);
+    let inset = knob_inset(width);
+    let ratio = ((from_origin - inset) / (width - 2. * inset).max(1.)).clamp(0., 1.);
     (count.saturating_sub(1) as f32*ratio).round() as usize
 }
 
@@ -79,9 +111,13 @@ impl Reader {
 
     pub(super) fn tray_rtl(&self)->bool {self.session.kind=="comic" && self.prefs.rtl}
 
-    pub(super) fn position_widths(&self)->(f32,f32) {
-        let extra=self.count().max(1).ilog10().saturating_sub(3) as f32*8.;
-        (49.+extra,44.+extra)
+    pub(super) fn position_bar(&self) -> Bar {
+        Bar::measure(self.viewport.w, self.inset(), self.count(), crate::interface::size(12.))
+    }
+
+    pub(super) fn slider_bounds(&self) -> (f32, f32) {
+        let bar = self.position_bar();
+        (bar.start, bar.width)
     }
 
     pub(super) fn progress_x(&self,page:usize)->f32 {
@@ -119,6 +155,50 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn position_bar_matches_the_viewer_with_and_without_side_panels() {
+        // Chromium's fractional text metrics vary by less than a pixel between
+        // font weights. Compare its measured input bounds, then check centering
+        // independently of those metrics.
+        for (viewport, inset, x, length) in [
+            (1280., (0., 0.), 193.42, 930.),
+            (1280., (0., 340.), 156.22, 664.41),
+            (1280., (340., 0.), 496.22, 664.41),
+            (960., (0., 0.), 156.91, 683.72),
+            (1750., (0., 0.), 428.77, 930.),
+            (820., (0., 0.), 156.91, 543.72),
+        ] {
+            let bar = Bar::measure(viewport, inset, 7, 12.);
+            assert!((bar.start - x).abs() < 1. && (bar.width - length).abs() < 1.);
+            let left = bar.start - bar.field - bar.total - inset.0;
+            let right = viewport - inset.1 - bar.start - bar.width - 55.;
+            assert_eq!(left, right);
+        }
+        let compact = Bar::measure(640., (0., 0.), 7, 12.);
+        assert_eq!((compact.start, compact.width), (95., 434.));
+        let big = Bar::measure(960., (0., 0.), 12000, 12.);
+        assert_eq!(big.start, 185.);
+        assert_eq!(big.width, 656.);
+    }
+
+    #[test]
+    fn range_padding_applies_to_both_the_thumb_and_pointer() {
+        for (page, x) in [(0, 20.5), (3, 465.), (6, 909.5)] {
+            assert_eq!(position(page, 7, 930., false), x);
+            assert_eq!(position(6 - page, 7, 930., true), x);
+        }
+        for width in [36., 434., 930.] {
+            for rtl in [false, true] {
+                for page in 0..99 {
+                    let x = position(page, 99, width, rtl);
+                    assert_eq!(target(x, 99, width, rtl), page);
+                }
+            }
+        }
+        assert_eq!(target(14., 100, 930., false), 0);
+        assert_eq!(target(916., 100, 930., false), 99);
+    }
 
     #[test]
     fn knob_preview_matches_every_page_and_clamps_outside_in_both_directions() {

@@ -1,4 +1,4 @@
-use super::{Batch,Source,Progress,Queue,Tab,Path,layout};
+use super::{Batch,Source,Progress,Queue,Tab,Path,layout,tree};
 use anyhow::Result;
 use std::{fs,io::{Cursor,Write}};
 use zip::{ZipWriter,write::SimpleFileOptions};
@@ -39,6 +39,14 @@ fn seasons_independent_inner_archives_and_same_name_wrapper_keep_all_attachments
     let mut layout=layout::Layout::default();
     layout.rebuild(&mut q,true);
     assert_eq!(layout.rows.len(),4);
+    assert!(layout.selected.is_empty());
+    for metrics in [tree::Metrics::new(808.,590.),tree::Metrics::new(1440.,875.)] {
+        for i in 0..4 {
+            let top = metrics.top(&layout,i);
+            assert_eq!(metrics.at(&layout,top),i);
+            assert_eq!(metrics.at(&layout,metrics.top(&layout,i+1)-0.5),i);
+        }
+    }
     layout.select(1,false,false);
     layout.select(3,true,false);
     assert_eq!(layout.selected.len(),3);
@@ -70,6 +78,27 @@ fn a_user_folder_survives_regroup_and_numbers_reset_only_by_output_folder()->Res
     queue.toggle(1);
     assert_eq!(view.targets(&queue,None),vec![0,2]);
     assert_eq!(view.targets(&queue,Some(0)),vec![0,1]);
+    Ok(())
+}
+
+#[test]
+fn every_repeated_path_warns_and_the_outer_extension_is_preserved() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    let nested = zipped(&[("p.png", b"inside")])?;
+    let mut file = source(&dir, "제목.cbz", &[("a/page.png", b"1"), ("b/page.png", b"2"), ("c.zip", &nested)])?;
+    assert_eq!(file.org.volumes.len(), 3);
+    for v in &mut file.org.volumes { v.name = "두 권".into(); }
+    let files = [file];
+    let desired = layout::desired(&files, "none");
+    assert!(desired.iter().all(|v| v.path == dir.join("두 권.cbz")));
+    assert!(layout::desired(&files, "7z").iter().all(|v| v.path == dir.join("두 권.7z")));
+    let outputs = layout::resolve(desired, || false)?;
+    assert!(outputs.values().all(|output| output.conflict));
+    for (i, name) in ["두 권.cbz", "두 권_1.cbz", "두 권_2.cbz"].iter().enumerate() {
+        assert_eq!(outputs[&(0,i)].path, dir.join(name));
+        assert!(!dir.join(name).exists());
+    }
     Ok(())
 }
 

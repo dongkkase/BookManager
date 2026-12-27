@@ -5,6 +5,16 @@ impl Desk {
         let t=self.studio_mut();
         if let Some(s)=&t.session {
             match dialog {
+                Dialog::Divider => {
+                    let node = &s.flow.row(t.body.read(cx).range().start).node;
+                    t.inline.redesign = node.kind == "horizontalRule";
+                    t.inline.divider = crate::writer::elements::DIVIDERS.iter()
+                        .position(|&name| node.attr("dividerStyle") == name).unwrap_or_default();
+                }
+                Dialog::Shortcuts => {
+                    t.toolbar.tab_help = true;
+                    t.toolbar.query.update(cx, |f, cx| f.set("", w, cx));
+                }
                 Dialog::Merge=>{
                     if s.i+1>=s.project().chapters.len() {return;}
                     t.merge_end=s.i+1;
@@ -25,6 +35,16 @@ impl Desk {
         let t=self.studio();
         match dialog {
             Dialog::Css(_)=>t.css.focus_handle(cx).focus(w,cx),
+            Dialog::Table(_) => t.matrix.fields[0].focus_handle(cx).focus(w, cx),
+            Dialog::Shortcuts => t.toolbar.query.focus_handle(cx).focus(w, cx),
+            Dialog::Divider => {
+                t.inline.divider_focus[t.inline.divider].focus(w, cx);
+                cx.on_next_frame(w, |d, w, cx| {
+                    if d.menu == Menu::Writer && d.studio().dialog == Dialog::Divider {
+                        d.focus_popup_option(("separator", d.studio().inline.divider), w, cx);
+                    }
+                });
+            }
             Dialog::Merge=>t.input.focus_handle(cx).focus(w,cx),
             _=>self.focus.focus(w,cx),
         }
@@ -35,6 +55,21 @@ impl Desk {
         if self.menu!=Menu::Writer && !(self.work.tools.current==Tool::Writer && matches!(self.menu,Menu::TxtSymbols(_))) {return false;}
         self.close_writer_prompt(w,cx);
         true
+    }
+
+    pub(in crate::work::tools) fn quote_shortcuts(&self) -> String {
+        use shortcuts::Command::{DoubleQuotes, SingleQuotes};
+        crate::interface::translated!("본문 단축키: 작은따옴표 {}, 큰따옴표 {}. 선택한 글을 감싸거나 쌍을 넣으며, 자동으로 넣은 닫는 따옴표 앞에서 다시 누르면 밖으로 이동합니다.",
+            shortcuts::shortcut(SingleQuotes).unwrap_or_default(), shortcuts::shortcut(DoubleQuotes).unwrap_or_default())
+    }
+
+    pub(in crate::work::tools) fn writer_symbol_selection(&self, cx: &App) -> (bool, u64) {
+        let body = self.studio().body.read(cx);
+        (!body.range().is_empty(), body.revision())
+    }
+
+    pub(in crate::work::tools) fn writer_insert_pair(&mut self, pair: (char, char), w: &mut Window, cx: &mut Context<Self>) {
+        self.studio().body.update(cx, |m, cx| m.wrap(pair, false, w, cx));
     }
 
     pub(in crate::work::tools) fn writer_insert_symbol(&mut self,value:&str,w:&mut Window,cx:&mut Context<Self>) {
@@ -64,7 +99,10 @@ impl Desk {
             if let Some(previous)=t.toolbar.take() {previous.focus(w,cx);}
             else {self.restore_writer_focus(w,cx);}
         }
-        else if !t.records.is_empty() {t.recent_focus[t.active_record].focus(w,cx);}
+        else if !t.records.is_empty() {
+            let index = t.active_record;
+            self.focus_writer_record(index, w, cx);
+        }
     }
 
     pub(super) fn writer_css(&mut self,local:bool,w:&mut Window,cx:&mut Context<Self>) {
@@ -100,13 +138,13 @@ impl Desk {
                 if let Some(target)=self.studio_mut().target.take() {self.output_publication(target,w,cx);}
             }
             Dialog::Pronunciation=>self.apply_voice(w,cx),
-            Dialog::Media{..}=>self.save_media(false,w,cx),
+            Dialog::Media=>self.save_media(false,w,cx),
             Dialog::Asset=>self.insert_writer_preview(w,cx),
             Dialog::Presets(_)=>self.apply_preset(w,cx),
             Dialog::Typography(tab)=>self.apply_typeface(tab,w,cx),
             Dialog::Table(false)=>self.add_table(None,w,cx),
-            Dialog::Table(true)=>self.edit_table(table::Operation::Style,w,cx),
-            Dialog::Divider=>self.close_writer_prompt(w,cx),
+            Dialog::Table(true)=>self.select_table_cells(w,cx),
+            Dialog::Divider=>self.element_action(crate::writer::elements::Change::Separator(self.studio().inline.divider), w, cx),
             Dialog::Footnote=>self.save_note(false,w,cx),
             Dialog::Link=>self.save_link(false,w,cx),
             Dialog::Blank=>self.apply_blank(w,cx),
@@ -125,32 +163,99 @@ impl Desk {
         }
     }
 
-    pub(crate) fn writer_modal(&self)->(&'static str,f32,bool,f32) {
+    fn writer_modal(&self) -> (&'static str, f32) {
         match self.studio().dialog {
-            Dialog::Imported=>("EPUB 가져오기 결과",606.,true,468.),
-            Dialog::Blank=>("빈 줄 삭제",502.,true,281.),
-            Dialog::Export(export)=>(if export {"EPUB 내보내기"} else {"원고 검사"},720f32.min(self.width-36.),true,570.),
-            Dialog::OverwriteEpub=>("EPUB 교체",529.,true,268.),
-            Dialog::Pronunciation=>("TTS 교정",955f32.min(self.width-36.),true,640.),
-            Dialog::Asset=>("자료 미리보기",516.,true,446.),
-            Dialog::Media{video,attach}=>(if video {"미디어"} else if attach {"텍스트에 오디오 연결"} else {"오디오"},534.,true,if video {310.} else {570.}),
-            Dialog::Presets(page)=>(if page==presets::Page::Formats {"문단 형식 관리"} else {"본문 템플릿"},1030f32.min(self.width-36.),true,725.),
-            Dialog::Typography(_)=>("본문 서식",576.,true,480.),
-            Dialog::Table(false)=>("표 삽입",513.,true,357.),
-            Dialog::Table(true)=>("표와 셀 편집",543.,true,503.),
-            Dialog::Divider=>("구분선 디자인",556.,true,428.),
-            Dialog::Link=>("링크",604.,true,462.),
-            Dialog::Footnote=>("각주",510.,true,323.),
-            Dialog::Plain=>("TXT 파일 불러오기",710.,true,600.),
-            Dialog::Leave=>("프로젝트 닫기",465.,true,240.),
-            Dialog::Remove(_)=>("최근 작업 정리",460.,true,210.),
-            Dialog::Delete=>("장 삭제",440.,true,220.),
-            Dialog::Merge=>("장 합치기",518.,true,345.),
-            Dialog::Shortcuts=>("EPUB 제작 단축키",498.,true,491.),
-            Dialog::Overwrite=>("기존 파일 확인",488.,true,216.),
-            Dialog::Css(_) if self.studio().sheets.open()=>("CSS 프리셋",943f32.min(self.width-36.),true,650.),
-            Dialog::Css(local)=>(if local {"현재 장 CSS"} else {"책 공통 CSS"},840f32.min(self.width-36.),true,613.),
+            Dialog::Imported => ("EPUB 가져오기 결과", 620.),
+            Dialog::Blank => ("빈 줄 삭제", 620.),
+            Dialog::Export(export) => (if export { "EPUB 내보내기" } else { "검사" }, 720.),
+            Dialog::OverwriteEpub => ("EPUB 교체", 620.),
+            Dialog::Pronunciation => ("TTS 교정", 900.),
+            Dialog::Asset => ("자료 미리보기", 620.),
+            Dialog::Media => (self.studio().media.heading(), 620.),
+            Dialog::Presets(presets::Page::Formats) => ("문단 형식 관리", 940.),
+            Dialog::Presets(_) => ("템플릿", 1040.),
+            Dialog::Typography(page) => (page.title(), 410.),
+            Dialog::Table(false) => ("표 삽입", 460.),
+            Dialog::Table(true) => ("셀 범위 선택", 620.),
+            Dialog::Divider => (if self.studio().inline.redesign { "구분선 디자인 변경" } else { "구분선" }, 620.),
+            Dialog::Link => ("링크", 620.),
+            Dialog::Footnote => ("각주", 620.),
+            Dialog::Plain => ("TXT 파일 불러오기", 710.),
+            Dialog::Leave => ("프로젝트 닫기", 620.),
+            Dialog::Remove(_) => ("작업 삭제", 480.),
+            Dialog::Delete => ("장 삭제", 480.),
+            Dialog::Merge => ("장 합치기", 620.),
+            Dialog::Shortcuts => ("단축키·명령", 620.),
+            Dialog::Overwrite => ("기존 파일 확인", 620.),
+            Dialog::Css(_) if self.studio().sheets.open() => ("CSS 프리셋", 940.),
+            Dialog::Css(local) => (if local { "현재 장 CSS" } else { "공통 CSS" }, 840.),
         }
+    }
+
+    pub(super) fn writer_insets(&self) -> (f32, f32, f32) {
+        if self.width <= 700. || self.height <= 650. { (14., 53., 34.) } else { (22., 65., 38.) }
+    }
+
+    pub(crate) fn reveal_writer_input(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.studio().dialog == Dialog::Table(false) { self.focus_table_grid(w, cx); }
+        if self.studio().dialog == Dialog::Media { self.reveal_media_input(w, cx); }
+        let field = &self.studio().typography.field;
+        if matches!(self.studio().dialog, Dialog::Typography(_)) && field.focus_handle(cx).is_focused(w)
+            && let Some(rect) = field.read(cx).rendered_bounds() {
+            keyboard::reveal(&self.keys.inner, rect);
+        }
+        let field = &self.studio().inline.note;
+        if self.studio().dialog == Dialog::Footnote && field.focus_handle(cx).is_focused(w)
+            && let Some(rect) = field.read(cx).rendered_bounds() { keyboard::reveal(&self.keys.scroll, rect); }
+    }
+
+    pub(crate) fn writer_tab_dialog(&self) -> bool {
+        self.menu == Menu::Writer && !matches!(self.studio().dialog, Dialog::Css(_))
+    }
+
+    pub(crate) fn writer_window(&mut self, w: &Window, cx: &Context<Self>) -> Div {
+        if self.studio().dialog == Dialog::Link {
+            return self.controls(keyboard::Area::Options, |s| s.link_window(w, cx));
+        }
+        let (title, width) = self.writer_modal();
+        let (padding, header, _) = self.writer_insets();
+        let c = self.c;
+        let (bar, body, footer) = self.controls(keyboard::Area::Options, |s| {
+            let close = center().size(px(32.)).flex_none().rounded(px(7.)).child(icon("X", 16., c.muted));
+            let close = button(close, "close", c, cx, Self::close_writer_prompt);
+            let bar = row().w_full().h(px(header)).flex_none().px(px(padding)).gap(px(15.))
+                .border_b_1().border_color(rgb(c.line)).child(line(title, 17., 680., c.ink).flex_1())
+                .child(explain(close, format!("{} (Esc)", interface::tr("닫기")), c));
+            let body = s.writer_dialog(w, cx);
+            let footer = match s.studio().dialog {
+                Dialog::Typography(page) => Some(s.typeface_footer(page, w, cx)),
+                Dialog::Footnote | Dialog::Divider => Some(s.inline_footer(cx)),
+                Dialog::Table(false) => Some(s.table_picker_footer(w, cx)),
+                Dialog::Table(true) => Some(s.range_footer(cx)),
+                Dialog::Media => Some(s.media_footer(cx)),
+                _ => None,
+            };
+            (bar, body, footer)
+        });
+        let scroll = self.keys.scroll.clone();
+        let geometry = |h: &ScrollHandle| (h.bounds().size.height, h.max_offset().y, h.offset().y);
+        let measured = geometry(&scroll);
+        let entity = cx.entity_id();
+        let content = col().id("author-dialog-content").w_full().max_h(px((self.height - 34. - header).max(40.)))
+            .overflow_y_scroll().track_scroll(&scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+            .child(body.flex_none());
+        let frame = col().relative().w_full().min_h_0().child(content)
+            .child(self.scroll_thumb(&scroll, f32::from(measured.0), 56, cx))
+            .on_children_prepainted(move |_, w, _| {
+                if geometry(&scroll) != measured { w.on_next_frame(move |_, cx| cx.notify(entity)); }
+            });
+        let mut shadows = shadow(0x08152c26, 16., 60.);
+        shadows.extend(shadow(0x08152c12, 3., 12.));
+        let panel = col().w(px(width.min(self.width - 32.))).max_h(px(self.height - 32.)).overflow_hidden().rounded(px(16.))
+            .bg(rgb(c.card)).border_1().border_color(rgb(c.line)).shadow(shadows).occlude().child(bar).child(frame).children(footer);
+        center().absolute().left_0().top_0().size_full().occlude()
+            .child(crate::style::backdrop(rgba(0), 3.)).child(self.keys.wrap_dialog(panel))
+            .when(self.studio().dialog == Dialog::Media, |n| n.children(self.media_options(cx)))
     }
 
     fn merge_options(&self,s:&Session,cx:&Context<Self>)->Div {
@@ -171,7 +276,7 @@ impl Desk {
             .child(row().child(button(toggle(t.headings,"각 장 제목을 본문에 남기기",c),"merge-head",c,cx,|s,_,_|s.studio_mut().headings = !s.studio().headings)))
     }
 
-    pub(crate) fn writer_dialog(&self,cx:&Context<Self>)->Div {
+    fn writer_dialog(&self,w:&Window,cx:&Context<Self>)->Div {
         let t=self.studio();
         let c=self.c;
         let mut form=col().w_full().gap(px(12.)).p(px(12.));
@@ -180,12 +285,13 @@ impl Desk {
         match t.dialog {
             Dialog::Export(_)|Dialog::OverwriteEpub=>return self.publication_dialog(cx),
             Dialog::Pronunciation=>return self.voice_panel(cx),
-            Dialog::Media{..}=>return self.media_dialog(cx),
+            Dialog::Media=>return self.media_dialog(w,cx),
             Dialog::Asset=>return self.writer_asset_preview(cx),
             Dialog::Presets(_)=>return self.preset_panel(cx),
             Dialog::Typography(tab)=>return self.typeface_dialog(tab,cx),
-            Dialog::Table(edit)=>return self.table_dialog(edit,cx),
-            Dialog::Link|Dialog::Divider|Dialog::Footnote=>return self.element_dialog(cx),
+            Dialog::Table(false) => return self.table_picker(cx),
+            Dialog::Table(true) => return self.range_dialog(w, cx),
+            Dialog::Link|Dialog::Divider|Dialog::Footnote=>return self.element_dialog(w, cx),
             Dialog::Imported=>{
                 cancel=false;
                 confirm="편집 시작";
@@ -244,10 +350,7 @@ impl Desk {
                 confirm="덮어쓰기";
             }
             Dialog::Css(local)=>return self.sheet_panel(local,cx),
-            Dialog::Shortcuts=>{
-                cancel=false;
-                form=self.author_help(form);
-            }
+            Dialog::Shortcuts => return self.author_help(w, cx),
         }
         let mut footer=row().w_full().gap(px(7.)).mt(px(6.)).child(grow());
         if cancel {

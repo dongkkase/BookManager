@@ -37,6 +37,11 @@ impl Header {
             fields:edit.changes.keys().map(|k|k.to_string()).collect()})
     }
 
+    fn archived_path(&self) -> Result<PathBuf> {
+        let file = self.journal_path.file_name().context(STOP)?;
+        Ok(self.journal_path.parent().context(STOP)?.join("history").join(file))
+    }
+
     fn verify(&self,log:&Path)->Result<()> {
         let path=&self.source_path;
         ensure!(self.version==3 && self.method=="append" && uuid(&self.id) && path.is_absolute()
@@ -169,7 +174,7 @@ impl Journal {
         let dir=log.parent().context(STOP)?;
         let history=dir.join("history");
         disk::directory(&history,false)?;
-        engine::move_exclusive(log,&history.join(log.file_name().context(STOP)?))?;
+        engine::move_exclusive(log, &h.archived_path()?)?;
         disk::sync(&history)?;
         disk::sync(dir)
     }
@@ -245,6 +250,7 @@ mod writing;
 mod recovery;
 
 pub(super) struct Outcome {
+    pub journal: PathBuf,
     pub path:PathBuf,
     pub stamp:Identity,
     pub previous:Identity,
@@ -306,7 +312,7 @@ impl Journal {
         };
         let stamp=identity(&h.source_path)?.context(STOP)?;
         stat.check(&h.source_path,&file)?;
-        Ok(Outcome{path:h.source_path.clone(),stamp,previous:h.previous.clone(),fields,changes,before:original.fields,appended,
+        Ok(Outcome{path:h.source_path.clone(),journal:h.archived_path()?,stamp,previous:h.previous.clone(),fields,changes,before:original.fields,appended,
             backup:h.backup_path.clone().filter(|f|f.is_file())})
     }
 }

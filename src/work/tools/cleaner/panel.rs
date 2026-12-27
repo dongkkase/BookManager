@@ -1,223 +1,278 @@
 use super::*;
 
 impl Desk {
-    fn txt_home(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let t=self.txt();
-        let recent=&t.prefs.recent;
-        let head=row().w_full().gap(px(8.)).flex_wrap()
-            .child(button(square("ArrowLeft",c),"txt-back",c,cx,Self::tool_back))
-            .child(label("파일 도구",13.,560.,c.muted));
-        let open=center().gap(px(8.)).h(px(38.)).px(px(18.)).rounded(px(9.)).bg(rgb(0x19704e))
-            .child(icon("FolderOpen",16.,0xffffff)).child(label("TXT 파일 열기",13.5,630.,0xffffff));
-        let content=col().w_full().max_w(px(960.)).p(px(28.)).gap(px(16.)).child(head)
-            .child(col().w_full().gap(px(7.)).mt(px(8.)).child(label("텍본 정리기",29.,740.,c.ink))
-                .child(hint("불필요한 공백과 개행을 정리하고, 원본과 결과를 나란히 보며 수정합니다.",c)))
-            .child(card(c).w_full().gap(px(10.)).p(px(34.)).items_center()
-                .child(center().size(px(54.)).rounded(px(15.)).bg(rgb(mix(c.good,c.card,0.89))).child(icon("FileText",25.,c.good)))
-                .child(label("TXT 파일 한 개를 여기에 놓으세요",17.,650.,c.ink))
-                .child(hint("최대 128 MiB · 자동 인코딩 판별 · 저장할 때 원본 백업",c))
-                .child(click(open.mt(px(7.)),"txt-open",cx,Self::choose_txt).hover(|s|s.bg(rgb(0x115b3e)))))
-            .child(row().w_full().gap(px(9.)).mt(px(9.)).child(label("작업 이어하기",17.,670.,c.ink))
-                .child(label(number(recent.len()),13.,610.,c.good)));
-        let mut list=card(c).w_full().p(px(8.));
+    fn txt_home(&self, cx: &Context<Self>) -> Div {
+        use crate::shell::BarButton;
+        use crate::style::Lettering;
+
+        let c = self.c;
+        let header = self.welcome_header(Self::choose_txt, cx);
+        let narrow = self.width <= 760.;
+        let eyebrow = Lettering { size: interface::size(10.), spacing: 2.8 / interface::size(10.), weight: 600., ink: c.accent };
+        let size = (self.width * 0.03).clamp(24., 38.);
+        let title = Lettering { size, spacing: -1.5 / size, weight: 500., ink: c.ink };
+        let intro = col().w_full().mb(px(30.))
+            .child(canvas(|_, _, _| (), move |r, _, w, cx| {
+                let line = eyebrow.shape("BOOKMANAGER / TEXT CLEANER", w);
+                let _ = line.paint(r.origin, r.size.height, TextAlign::Left, None, w, cx);
+            }).w_full().h(px(interface::size(19.))))
+            .child(canvas(|_, _, _| (), move |r, _, w, cx| {
+                let line = title.shape(interface::tr("정리할 TXT 파일을 선택하세요"), w);
+                let _ = line.paint(r.origin, r.size.height, TextAlign::Left, None, w, cx);
+            }).w_full().h(px((size * 1.45).round())).mt(px(16.)).mb(px(12.)))
+            .child(label("한 번에 한 파일을 열어 자동 정리 결과를 비교하고 직접 수정할 수 있습니다.", 13., 400., c.muted)
+                .line_height(px(interface::size(13.) * 1.8)).whitespace_normal());
+        let amount = self.bar_hover.amount(BarButton::CleanText);
+        let open = row().w_full().gap(px(if narrow { 14. } else { 22. })).p(px(if narrow { 16. } else { 20. }))
+            .border_1().border_color(rgb(mix(c.line, c.accent, amount))).rounded(px(10.))
+            .bg(rgb(mix(c.card, c.tint, amount)))
+            .child(center().w(px(if narrow { 54. } else { 76. })).h(px(if narrow { 64. } else { 84. }))
+                .flex_none().rounded(px(6.)).bg(rgb(c.tint)).child(icon("ContextFileLines", 32., c.accent)))
+            .child(col().flex_1().gap(px(8.))
+                .child(label("TXT 파일 열기", 15., 600., c.ink).line_height(px(interface::size(15.) * 1.25)))
+                .child(label("TXT 파일을 이 화면에 끌어다 놓아도 됩니다. 최대 128MB", 11., 400., c.muted)
+                    .line_height(px(interface::size(11.) * 1.6)).whitespace_normal()))
+            .child(icon("ContextChevronRight", 16., c.ink));
+        let open = self.bar_button(click(open, "txt-open", cx, Self::choose_txt), BarButton::CleanText, cx);
+        let recent = &self.txt().prefs.recent;
+        let mut list = col().w_full().mt(px(32.)).child(label("최근 작업", 13., 700., c.ink).mb(px(10.)));
         if recent.is_empty() {
-            list=list.child(center().h(px(80.)).child(label("최근에 연 텍본이 없습니다.",13.,530.,c.muted)));
+            list = list.child(welcome::recent_empty("최근 작업한 파일이 없습니다.", c));
         }
-        for (i,item) in recent.iter().enumerate() {
-            let path=item.file_path.clone();
-            let date=chrono::DateTime::from_timestamp_millis(item.updated_at).map(|d|
+        for (i, item) in recent.iter().enumerate() {
+            let path = item.file_path.clone();
+            let date = chrono::DateTime::from_timestamp_millis(item.updated_at).map(|d|
                 d.with_timezone(&chrono::Local).format("%Y. %m. %d. %H:%M").to_string()).unwrap_or_default();
-            let info=col().gap(px(4.)).flex_1().child(line(filename(&path),13.5,640.,c.ink).w_full())
-                .child(line(format!("{date}   ·   {}",path.display()),12.,500.,c.muted).w_full());
-            let entry=row().h(px(62.)).flex_1().gap(px(12.)).rounded(px(9.)).px(px(12.))
-                .child(icon("FileText",17.,c.good)).child(info).child(icon("ChevronRight",14.,c.muted));
-            list=list.child(row().w_full().gap(px(6.)).child(button(entry,("txt-recent",i),c,cx,move|s,w,cx|
-                s.request_txt(Request::Open(path.clone()),w,cx)))
-                .child(button(square("X",c),("txt-forget",i),c,cx,move|s,_,cx|{
-                    if i<s.txt().prefs.recent.len() {s.txt_mut().prefs.recent.remove(i);s.store_txt_prefs(cx);}
-                }).tooltip(move|_,cx|cx.new(|_|Tip("목록에서 제거".into(),c)).into())));
+            let info = col().gap(px(4.)).flex_1()
+                .child(line(filename(&path), 12., 700., c.ink).w_full())
+                .child(row().w_full().gap(px(12.)).child(line(path.display().to_string(), 10., 400., c.muted))
+                    .child(label(date, 10., 400., c.muted).flex_none()));
+            let entry = row().flex_1().gap(px(15.)).rounded(px(5.)).p(px(12.))
+                .child(icon("ContextFileLines", 14., c.ink)).child(info).child(icon("ContextChevronRight", 12., c.ink));
+            let forget = center().gap(px(7.)).min_h(px(32.)).px(px(11.)).rounded(px(6.)).border_1().border_color(rgb(c.line))
+                .child(icon("ContextTrash", 12., c.danger)).child(label("목록에서 제거", 11., 400., c.danger));
+            list = list.child(row().w_full().gap(px(12.)).py(px(4.)).pr(px(8.)).border_b_1().border_color(rgb(c.line))
+                .child(click(entry, ("txt-recent", i), cx, move |s, w, cx| s.request_txt(Request::Open(path.clone()), w, cx))
+                    .hover(move |n| n.bg(rgb(c.tint))))
+                .child(click(forget, ("txt-forget", i), cx, move |s, w, cx| {
+                    let items = &mut s.txt_mut().prefs.recent;
+                    if i < items.len() {
+                        items.remove(i);
+                        let next = i.min(items.len().saturating_sub(1));
+                        let empty = items.is_empty();
+                        s.store_txt_prefs(cx);
+                        if w.last_input_was_keyboard() {
+                            let target = if empty { ElementId::from("txt-open") } else { ElementId::from(("txt-forget", next)) };
+                            s.focus_tool_control(target, w, cx);
+                        }
+                    }
+                }).hover(move |n| n.bg(rgb(c.tint)))));
         }
-        col().size_full().bg(rgb(c.bg)).child(div().id("txt-home").size_full().overflow_y_scroll()
-            .child(row().w_full().justify_center().child(content.child(list))))
+        let hint = label("최근 열거나 저장한 TXT 파일 20개를 표시합니다. 다시 열면 디스크에 저장된 파일을 불러옵니다.", 11., 400., c.muted)
+            .mt(px(12.)).whitespace_normal().line_height(px(interface::size(11.) * 1.7));
+        self.welcome_page(header, col().child(intro).child(open).child(list).child(hint), cx)
     }
 
-    fn txt_rules(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let t=self.txt();
-        let o=t.prefs.options;
-        let mut rules=col().w_full().p(px(12.)).gap(px(7.))
-            .child(label("자동 정리",14.,690.,c.ink).mb(px(6.)));
-        for (i,(name,on)) in [
-            ("행 앞 공백 제거",o.trim_leading_whitespace),("연속 공백 정리",o.collapse_repeated_spaces),
-            ("문장 중간 개행 연결",o.join_broken_lines),("빈 줄 모두 삭제",o.remove_blank_lines),
-            ("문단 첫 줄 들여쓰기",o.indent_paragraphs),("따옴표 문단 제외",o.indent_exclude_quotes),
-        ].into_iter().enumerate() {
-            let enabled=i!=5 || o.indent_paragraphs;
-            let node=row().w_full().h(px(26.)).gap(px(7.)).pl(px(if i==5 {12.} else {1.})).rounded(px(6.))
-                .child(check(usize::from(on),1,c)).child(label(name,12.,560.,if enabled {c.ink} else {c.muted}));
-            rules=rules.child(button(node,("txt-option",i),c,cx,move|s,w,cx|{
-                if !enabled {return;}
-                let mut options=o;
-                let field=match i {
-                    0=>&mut options.trim_leading_whitespace,1=>&mut options.collapse_repeated_spaces,
-                    2=>&mut options.join_broken_lines,3=>&mut options.remove_blank_lines,
-                    4=>&mut options.indent_paragraphs,_=>&mut options.indent_exclude_quotes,
-                };
-                *field = !*field;
-                s.txt_options(options,w,cx);
-            }));
-            if i==2 {
-                let mut mode=row().gap(px(4.)).pl(px(10.)).flex_wrap().when(!on,|d|d.opacity(0.45));
-                for (j,(value,title)) in [(txt::Join::Space,"한 칸 띄기"),(txt::Join::Word,"붙이기")].into_iter().enumerate() {
-                    mode=mode.child(button(toggle(value==o.line_join_mode,title,c),("txt-mode",j),c,cx,move|s,w,cx|{
-                        if on {s.txt_options(txt::Options{line_join_mode:value,..o},w,cx);}
-                    }));
-                }
-                rules=rules.child(mode);
-            }
-            if i==4 {
-                let mut size=row().gap(px(6.)).pl(px(10.)).when(!on,|d|d.opacity(0.45));
-                for (j,delta) in [-1,1].into_iter().enumerate() {
-                    if j==1 {size=size.child(label(crate::interface::translated!("공백 {}칸",o.paragraph_indent_size),12.,550.,c.ink));}
-                    size=size.child(button(toggle(false,if j==0 {"−"} else {"＋"},c),("txt-size",j),c,cx,move|s,w,cx|{
-                        let n=(i16::from(o.paragraph_indent_size)+delta).clamp(1,8) as u8;
-                        if on {s.txt_options(txt::Options{paragraph_indent_size:n,..o},w,cx);}
-                    }));
-                }
-                rules=rules.child(size);
-            }
-        }
-        let preset=row().w_full().gap(px(5.)).flex_wrap()
-            .child(button(toggle(true,"설정 묶음",c),"txt-presets",c,cx,|s,w,cx|{
-                s.pop(Menu::TxtPresets,w,cx);
-                s.txt().name.focus_handle(cx).focus(w,cx);
-            }))
-            .child(button(toggle(false,"기본값",c),"txt-default",c,cx,|s,w,cx|s.txt_options(Default::default(),w,cx)));
-        rules=rules.child(hairline(c.line).my(px(4.))).child(preset)
-            .child(hint("표와 코드, 구분선 등은 자동 정리에서 제외합니다.",c))
-            .child(hairline(c.line).my(px(5.))).child(label("저장 방식",12.5,630.,c.ink))
-            .child(hint(if t.backup {"원본 옆에 .bak.txt를 남기고 UTF-8 BOM으로 저장합니다."}
-                else {"원본 백업 없이 UTF-8 BOM으로 덮어씁니다."},c));
-        card(c).w(px(self.tool_width())).h_full().rounded(px(12.)).overflow_hidden()
-            .child(div().id("txt-options").size_full().overflow_y_scroll().child(rules))
+    fn txt_toolbar(&self, session: &Session, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let t = self.txt();
+        let dirty = t.dirty(cx);
+        let control = |title: &'static str, symbol, color| {
+            center().flex_none().min_h(px(32.)).px(px(11.)).py(px(6.)).gap(px(7.)).rounded(px(6.))
+                .border_1().border_color(rgb(c.line)).child(icon(symbol, 13., color)).child(label(title, 12., 400., color))
+        };
+        let details = format!("{} · {} · {}", session.file.encoding, library::bytes(session.file.stamp.size), interface::tr("UTF-8 BOM으로 저장"));
+        let name = col().flex_1().gap(px(2.)).min_w(px(100.))
+            .child(row().w_full().gap(px(11.)).child(label("텍본 정리기", 16., 700., c.ink))
+                .child(line(filename(&session.file.path), 13., 400., c.muted).flex_1()))
+            .child(line(details, 11., 400., c.muted).w_full());
+        let start = click(control("도구 목록", "ToolChevronLeft", c.ink), "txt-home", cx,
+            |s, w, cx| s.request_txt(Request::Home, w, cx)).hover(move |n| n.bg(rgb(c.tint)));
+        let mut actions = row().flex_none().gap(px(7.)).flex_wrap()
+            .child(click(control("다른 파일", "ContextFolderOpen", c.ink), "txt-open-more", cx, Self::choose_txt)
+                .hover(move |n| n.bg(rgb(c.tint))))
+            .child(click(control("다시 분석", "ToolRotateLeft", c.ink), "txt-again", cx,
+                |s, w, cx| s.request_txt(Request::Reanalyze(s.txt().prefs.options), w, cx)).hover(move |n| n.bg(rgb(c.tint))))
+            .child(click(row().gap(px(6.)).child(check(usize::from(t.backup), 1, c))
+                .child(label("원본 백업", 12., 400., c.ink)), "txt-backup", cx, |s, _, _| s.txt_mut().backup = !s.txt().backup));
+        let save = control("저장", "ToolFloppyDisk", c.button).bg(rgb(c.accent)).border_color(rgb(c.accent));
+        actions = if dirty {
+            actions.child(click(save, "txt-save", cx, Self::save_txt).hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.12)))))
+        } else { actions.child(save.opacity(0.45)) };
+        let wrap = self.width / interface::scale().max(1.) <= 760.;
+        row().w_full().flex_none().flex_wrap().min_h(px(58.)).px(px(18.)).py(px(9.)).gap(px(14.))
+            .bg(rgb(c.card)).border_b_1().border_color(rgb(c.line))
+            .child(start).child(name).child(actions.when(wrap, |n| n.w_full().justify_end()))
     }
 
-    pub(super) fn txt_search_bar(&self,i:usize,big:bool,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let t=self.txt();
-        let f=&t.searches[i];
-        let replace=i==1 && (big || t.replace);
-        let mut top=row().w_full().gap(px(3.)).flex_none();
-        if i==1 && !big {
-            top=top.child(button(square(if replace {"ChevronDown"} else {"ChevronRight"},c).w(px(20.)).h(px(28.)),
-                "txt-expand",c,cx,|s,_,_|s.txt_mut().replace = !s.txt().replace));
+    pub(super) fn txt_search_bar(&self, i: usize, big: bool, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let t = self.txt();
+        let f = &t.searches[i];
+        let replace = i == 1 && if big { t.dialog_replace } else { t.replace };
+        let has_term = !f.term.read(cx).content.is_empty();
+        let active = f.total > 0 && !f.busy() && f.error.is_empty();
+        let height = if big { 38. } else { 28. };
+        let field = |j| {
+            let focused = t.search_focus == Some((i, j));
+            row().w_full().h(px(interface::row_height(height))).flex_none().rounded(px(if big { 7. } else { 4. }))
+                .border_1().bg(rgb(c.card)).border_color(rgb(if focused && !big { c.accent } else { c.edge }))
+                .when(focused && big, |n| n.child(div().absolute().inset(px(-4.)).border_2().border_color(rgb(c.accent)).rounded(px(10.))))
+        };
+        let cell = || center().flex_none().min_w(px(26.))
+            .when(big, |n| n.h(px(28.)).rounded(px(5.)))
+            .when(!big, |n| n.h_full().border_l_1().border_color(rgb(c.line)));
+        let mut top = field(0).when(!f.error.is_empty(), |n| n.border_color(rgb(c.danger)));
+        if i == 1 {
+            let expansion = icon(if replace { "ChevronDown" } else { "ChevronRight" }, 13., c.muted);
+            let arrow = center().w(px(26.)).flex_none().child(expansion)
+                .when(big, |n| n.h(px(28.)).ml(px(3.)).rounded(px(5.))).when(!big, |n| n.h_full());
+            top = top.child(explain(click(arrow, "txt-expand", cx, move |s, _, _| {
+                if big { s.txt_mut().dialog_replace = !s.txt().dialog_replace; }
+                else { s.txt_mut().replace = !s.txt().replace; }
+            }).hover(move |n| n.bg(rgb(c.hover))), "바꾸기 펼치기/접기", c));
+        } else { top = top.child(center().w(px(28.)).child(icon("Search", 14., c.muted))); }
+        top = top.child(div().flex_1().min_w_0().overflow_hidden().child(f.term.clone()));
+        for (j, (short, on, title)) in [("Aa", f.options.case_sensitive, r"대소문자를 구분해 찾습니다.\n‘Book’을 검색하면 ‘book’은 제외합니다."),
+            ("ab", f.options.whole_word, r"단어 전체가 일치할 때만 찾습니다.\n‘책’을 검색하면 ‘책장’은 제외합니다."),
+            (".*", f.options.regex, r"정규식으로 패턴을 찾습니다.\n‘제[0-9]+장’은 ‘제1장’, ‘제12장’과 일치합니다.")].into_iter().enumerate() {
+            let item = cell().when(on, |n| n.bg(rgb(c.tint)))
+                .child(label(short, 11., 600., if on { c.accent } else { c.muted }).when(j == 1, |n| n.underline()));
+            top = top.child(explain(click(item, ("txt-query", i * 3 + j), cx, move |s, _, _| s.txt_mut().searches[i].toggle(j))
+                .hover(move |n| n.bg(rgb(c.hover))), interface::tr(title).replace("\\n", "\n"), c));
         }
-        top=top.child(outline(c).flex_1().min_w(px(34.)).px(px(6.)).gap(px(4.)).h(px(if big {36.} else {28.}))
-            .child(f.term.clone()).child(line(f.count(),11.,540.,c.muted).max_w(px(if big {154.} else {74.}))));
-        for (j,(short,on,title)) in [("Aa",f.options.case_sensitive,"대소문자 구분"),("ab",f.options.whole_word,"단어 단위"),
-            (".*",f.options.regex,"정규식")].into_iter().enumerate() {
-            top=top.child(button(toggle(on,short,c).px(px(4.)),("txt-query",i*3+j),c,cx,move|s,_,_|s.txt_mut().searches[i].toggle(j))
-                .tooltip(move|_,cx|cx.new(|_|Tip(title.into(),c)).into()));
+        top = top.child(line(if has_term { f.count() } else { String::new() }, 11., 400., c.muted)
+            .text_center().min_w(px(if big || self.width >= 1100. { 52. } else { 24. })).max_w(px(if big { 135. } else { 78. })));
+        let clear = center().w(px(26.)).h_full().flex_none();
+        if has_term {
+            top = top.child(explain(click(clear.child(icon("X", 12., c.muted)), ("txt-clear", i), cx, move |s, w, cx| {
+                let f = &mut s.txt_mut().searches[i];
+                f.term.update(cx, |v, cx| v.set("", w, cx));
+                f.invalidate();
+                f.term.focus_handle(cx).focus(w, cx);
+            }).hover(move |n| n.bg(rgb(c.hover))), "검색어 지우기", c));
+        } else { top = top.child(clear); }
+        for (j, symbol) in ["ChevronUp", "ChevronDown"].into_iter().enumerate() {
+            let node = cell().child(icon(symbol, 13., c.muted));
+            top = if active {
+                top.child(explain(click(node, ("txt-scan", i * 2 + j), cx, move |s, w, cx| s.txt_find_move(i, j == 1, w, cx))
+                    .hover(move |n| n.bg(rgb(c.hover))), if j == 0 { "이전 검색 결과" } else { "다음 검색 결과" }, c))
+            } else { top.child(node.opacity(0.42)) };
         }
-        for (j,icon) in ["ChevronUp","ChevronDown","X"].into_iter().enumerate() {
-            top=top.child(button(square(icon,c).w(px(22.)).h(px(27.)),("txt-scan",i*3+j),c,cx,move|s,w,cx|{
-                if j==2 {
-                    let f=&mut s.txt_mut().searches[i];
-                    f.term.update(cx,|v,cx|v.set("",w,cx));
-                    f.invalidate();
-                } else {s.txt_find_move(i,j==1,w,cx);}
-            }));
+        let mut body = col().w_full().gap(px(if big { 8. } else { 4. })).flex_none();
+        if big {
+            let title = row().w_full().child(label("찾을 내용", 13., 600., c.muted)).child(grow())
+                .when(!f.error.is_empty(), |n| n.child(line(f.error.clone(), 11., 500., c.danger)));
+            body = body.child(title);
         }
-        let mut body=col().w_full().gap(px(5.)).flex_none().child(top);
+        body = body.child(top);
         if replace {
-            let active=f.total>0 && !f.busy() && f.error.is_empty();
-            let lower=row().w_full().gap(px(4.))
-                .child(outline(c).flex_1().px(px(7.)).min_w(px(32.)).h(px(if big {36.} else {28.})).child(f.fill.clone()))
-                .child(button(toggle(f.options.preserve_case,"AB",c),"txt-ab",c,cx,|s,_,_|s.txt_mut().searches[1].toggle(3))
-                    .tooltip(move|_,cx|cx.new(|_|Tip("대소문자 보존".into(),c)).into()))
-                .child(button(toggle(false,"바꾸기",c).when(!active,|d|d.opacity(0.5)),"txt-replace",c,cx,|s,w,cx|s.replace_txt(false,w,cx)))
-                .child(button(toggle(active,"모두 바꾸기",c).when(!active,|d|d.opacity(0.5)),"txt-all",c,cx,|s,w,cx|s.replace_txt(true,w,cx)));
-            body=body.child(lower);
+            if big { body = body.child(label("바꿀 내용", 13., 550., c.muted).mt(px(9.))); }
+            let ab = cell().when(big, |n| n.w(px(36.))).when(f.options.preserve_case, |n| n.bg(rgb(c.tint))).child(label("AB", 11., 600., c.muted));
+            let input = div().flex_1().min_w_0().pl(px(if big { 11. } else { 8. })).overflow_hidden().child(f.fill.clone());
+            let input = input.id(("txt-replacement", i)).when(f.options.regex, |n| explain(n,
+                r"정규식 치환: $1, $2, $<이름>, $& · 줄바꿈: \n · 탭: \t", c));
+            let mut lower = field(1).child(input)
+                .child(explain(click(ab, "txt-ab", cx, |s, _, _| s.txt_mut().searches[1].toggle(3))
+                    .hover(move |n| n.bg(rgb(c.hover))), interface::tr(
+                        r"찾은 단어의 대소문자 형식을 유지합니다.\n‘BOOK’을 ‘page’로 바꾸면 ‘PAGE’가 됩니다.").replace("\\n", "\n"), c));
+            if !big {
+                for (all, title) in [(false, "바꾸기"), (true, "모두 바꾸기")] {
+                    let node = cell().px(px(8.)).child(label(title, 11., 400., c.muted));
+                    lower = if active {
+                        lower.child(click(node, if all { "txt-all" } else { "txt-replace" }, cx,
+                            move |s, w, cx| s.replace_txt(all, w, cx)).hover(move |n| n.bg(rgb(c.hover))))
+                    } else { lower.child(node.opacity(0.42)) };
+                }
+            }
+            body = body.child(lower);
         }
-        if i==0 && t.replace && !big && self.menu!=Menu::TxtFind {
-            body=body.child(row().h(px(28.)).w_full().child(line("읽기 전용   ·   오른쪽에서 바꾸기를 적용합니다.",11.5,520.,c.muted).flex_1()));
+        if f.total > f.hits.len() {
+            body = body.child(label(interface::translated!("앞의 {}개 항목까지 이동할 수 있습니다. 모두 바꾸기는 전체에 적용됩니다.",
+                number(f.hits.len())), 11., 400., c.muted).whitespace_normal().w_full().flex_none());
         }
-        if !f.error.is_empty() {body=body.child(line(f.error.clone(),11.5,560.,c.gold).w_full());}
-        else if !big && !t.searches[1-i].error.is_empty() {body=body.child(div().h(px(17.)));}
+        if !big && !f.error.is_empty() { body = body.child(line(f.error.clone(), 11., 500., c.danger).w_full()); }
         body
     }
 
-    fn txt_page(&self,i:usize,doc:&Entity<Manuscript>,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let t=self.txt();
-        let result=i==1;
-        let d=doc.read(cx);
-        let mut header=row().w_full().h(px(32.)).gap(px(5.))
-            .child(label(if result {"정리 결과"} else {"원본"},13.5,665.,c.ink))
-            .child(line(crate::interface::translated!("{}행",number(d.text().len_lines())),11.5,520.,c.muted).flex_1());
+    fn txt_page(&self, i: usize, session: &Session, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let result = i == 1;
+        let doc = &session.docs[i];
+        let caption = if !result { "읽기 전용" } else if session.manual { "직접 수정됨" } else { "직접 수정 가능" };
+        let mut heading = row().w_full().gap(px(8.)).min_h(px(25.)).flex_wrap()
+            .child(label(if result { "정리 결과" } else { "원본" }, 13., 700., c.ink))
+            .child(label(caption, 11., 400., c.muted));
         if result {
-            for (j,v) in ["↶","↷"].into_iter().enumerate() {
-                header=header.child(button(toggle(false,v,c).h(px(24.)),("txt-history",j),c,cx,move|s,w,cx|s.txt_history(j==1,w,cx)));
-            }
-            header=header.child(button(toggle(false,"찾기 및 바꾸기",c).h(px(25.)).track_focus(&t.find_focus),
-                "txt-find",c,cx,Self::txt_find_dialog));
+            let find = center().min_h(px(24.)).px(px(6.)).rounded(px(4.)).gap(px(5.))
+                .child(icon("Search", 13., c.accent)).child(label("찾기 및 바꾸기", 12., 400., c.accent));
+            heading = heading.child(grow()).child(click(find, "txt-find", cx, Self::txt_find_dialog)
+                .hover(move |n| n.bg(rgb(c.tint))));
+        }
+        let mut tools = col().w_full().min_h(px(117.)).flex_none().gap(px(6.)).py(px(10.))
+            .px(px(if self.width <= 1100. { 7. } else { 12. })).child(heading);
+        if !result || self.menu != Menu::TxtFind { tools = tools.child(self.txt_search_bar(i, false, cx)); }
+        let paper = div().min_h_0().w_full().flex_1().overflow_hidden().py(px(14.)).text_color(rgb(c.ink))
+            .bg(rgb(if result { c.card } else { c.panel })).child(doc.clone());
+        let footer = row().w_full().flex_none().min_h(px(29.)).justify_end().px(px(12.)).bg(rgb(c.panel))
+            .border_t_1().border_color(rgb(c.line))
+            .child(label(interface::translated!("라인 수: {}", number(doc.read(cx).text().len_lines())), 11., 400., c.muted));
+        col().flex_1().h_full().rounded(c.round(8.).min(px(14.))).border_1().bg(rgb(c.card))
+            .border_color(rgb(if self.txt().focused == Some(i) { c.accent } else { c.line }))
+            .overflow_hidden().child(tools).child(hairline(c.line)).child(paper).child(footer)
+    }
+
+    fn txt_insert_bar(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let mut bar = row().flex_none().gap(px(6.)).flex_wrap().w_full()
+            .child(label("결과에 삽입", 12., 600., c.ink));
+        let chip = |text| center().flex_none().px(px(9.)).py(px(5.)).rounded(c.round(6.).min(px(10.)))
+            .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).text_color(rgb(c.ink))
+            .text_size(px(interface::size(12.))).line_height(px(interface::size(17.))).child(text);
+        let rollover = move |n: StyleRefinement| n.text_color(rgb(c.accent)).border_color(rgb(c.accent));
+        for (i, name) in ["특수문자", "이모지"].into_iter().enumerate() {
+            bar = bar.child(click(chip(interface::tr(name).to_owned()), ("txt-pick", i), cx,
+                move |s, w, cx| s.show_symbols(i == 1, w, cx)).hover(rollover));
+        }
+        for j in [2, 3, 0, 1, 4, 5] {
+            let pair = QUOTES[j];
+            let title = interface::translated!("{} 따옴표로 감싸기", format!("{}{}", pair.0, pair.1));
+            let chip = chip(format!("{}…{}", pair.0, pair.1));
+            bar = bar.child(explain(click(chip, ("txt-quote", j), cx,
+                move |s, w, cx| s.txt_insert("", Some(pair), w, cx)).hover(rollover), title, c));
+        }
+        bar.child(click(chip(interface::tr("줄바꿈").to_owned()), "txt-newline", cx,
+            |s, w, cx| s.txt_insert("\n", None, w, cx)).hover(rollover))
+    }
+
+    pub(in crate::work::tools) fn cleaner_workspace(&self, cx: &Context<Self>) -> Div {
+        let t = self.txt();
+        let Some(session) = &t.session else { return self.txt_home(cx); };
+        let compact = self.width <= 1100.;
+        let stacked = self.width <= 910.;
+        let header = self.txt_toolbar(session, cx);
+        let settings = self.txt_rules(session, cx);
+        let scroll = self.cleaner_scroll(26);
+        let pages = row().flex_1().min_h(px(294.)).w_full().gap(px(if compact { 9. } else { 14. })).items_stretch()
+            .child(self.txt_page(0, session, cx)).child(self.txt_page(1, session, cx));
+        let list = col().id("txt-main").size_full().overflow_y_scroll().gap(px(12.))
+            .when(scroll.max_offset().y > px(0.), |n| n.pr(px(10.)))
+            .child(self.txt_insert_bar(cx)).child(pages).child(self.txt_review(session, cx));
+        let main = self.scroll_region(list, scroll, 26, cx);
+        let mut view = col().size_full().bg(rgb(self.c.bg)).child(header);
+        if !t.status.is_empty() {
+            view = view.child(label(t.status.clone(), 12., 500., self.c.muted).px(px(18.)).py(px(6.)).whitespace_normal());
+        }
+        if stacked {
+            let scroll = self.cleaner_scroll(24);
+            let layout = col().id("txt-stacked").size_full().overflow_y_scroll().p(px(12.)).gap(px(10.))
+                .when(scroll.max_offset().y > px(0.), |n| n.pr(px(22.)))
+                .child(main.flex_none().h(px((self.height * 0.68).min(600.)))).child(settings);
+            view.child(self.scroll_region(layout, scroll, 24, cx))
         } else {
-            header=header.child(button(toggle(t.sync,"스크롤 동기화",c).h(px(25.)),"txt-sync",c,cx,|s,_,_|s.txt_mut().sync = !s.txt().sync));
+            view.child(row().items_stretch().w_full().flex_1().min_h_0().gap(px(if compact { 10. } else { 18. }))
+                .px(px(if compact { 12. } else { 20. })).py(px(if compact { 12. } else { 16. }))
+                .child(settings).child(main))
         }
-        let mut tools=col().w_full().flex_none().gap(px(3.)).px(px(9.)).pb(px(6.)).child(header);
-        if !result || self.menu!=Menu::TxtFind {tools=tools.child(self.txt_search_bar(i,false,cx));}
-        let paper=div().min_h_0().w_full().flex_1().overflow_hidden().py(px(5.)).text_color(rgb(c.ink))
-            .bg(rgb(if result {c.card} else {mix(c.card,c.soft,0.23)})).child(doc.clone());
-        card(c).flex_1().h_full().min_h_0().min_w_0().rounded(px(12.)).overflow_hidden().child(tools)
-            .child(hairline(c.line)).child(paper)
-    }
-
-    fn txt_insert_bar(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let mut bar=row().flex_none().gap(px(4.)).flex_wrap().w_full()
-            .child(label("결과에 삽입",12.,610.,c.muted).mr(px(4.)));
-        for (i,name) in ["특수문자","이모지"].into_iter().enumerate() {
-            bar=bar.child(button(toggle(false,name,c),("txt-pick",i),c,cx,move|s,w,cx|s.show_symbols(i==1,w,cx)));
-        }
-        for (j,pair) in QUOTES.into_iter().enumerate() {
-            let title=match pair.0 {'‘'=>"작은따옴표   Ctrl / ⌘ + '",'“'=>"큰따옴표   Ctrl / ⌘ + Shift + '",_=>"따옴표로 감싸기"};
-            bar=bar.child(button(toggle(false,format!("{}{}",pair.0,pair.1),c),("txt-quote",j),c,cx,
-                move|s,w,cx|s.txt_insert("",Some(pair),w,cx)).tooltip(move|_,cx|cx.new(|_|Tip(title.into(),c)).into()));
-        }
-        bar.child(button(toggle(false,"줄바꿈",c),"txt-newline",c,cx,|s,w,cx|s.txt_insert("\n",None,w,cx)))
-    }
-
-    pub(in crate::work::tools) fn cleaner_workspace(&self,cx:&Context<Self>)->Div {
-        let t=self.txt();
-        let c=self.c;
-        let Some(session)=&t.session else {return self.txt_home(cx);};
-        let dirty=t.dirty(cx);
-        let bar=row().w_full().gap(px(9.)).flex_none().flex_wrap().px(px(12.)).py(px(9.)).bg(rgb(c.card))
-            .border_b_1().border_color(rgb(c.line))
-            .child(button(square("ArrowLeft",c),"txt-home",c,cx,|s,w,cx|s.request_txt(Request::Home,w,cx)))
-            .child(label("텍본 정리기",14.,670.,c.ink)).child(rule(c.line,20.))
-            .child(line(filename(&session.file.path),13.,610.,c.ink).flex_1())
-            .child(label(session.file.encoding,11.,560.,c.muted))
-            .child(button(toggle(false,"다른 파일 열기",c),"txt-open-more",c,cx,Self::choose_txt))
-            .child(button(toggle(false,"다시 분석",c),"txt-again",c,cx,|s,w,cx|
-                s.request_txt(Request::Reanalyze(s.txt().prefs.options),w,cx)))
-            .child(button(row().gap(px(5.)).h(px(27.)).rounded(px(5.)).child(check(usize::from(t.backup),1,c))
-                .child(label("원본 백업",12.,610.,if t.backup {c.ink} else {c.gold})),"txt-backup",c,cx,
-                |s,_,_|s.txt_mut().backup = !s.txt().backup))
-            .child(click(center().h(px(30.)).px(px(13.)).gap(px(6.)).rounded(px(7.)).bg(rgb(if dirty {0x19704e} else {c.soft}))
-                .child(icon("Save",14.,if dirty {0xffffff} else {c.muted})).child(label("저장",12.,620.,if dirty {0xffffff} else {c.muted})),
-                "txt-save",cx,Self::save_txt));
-        let status=if t.status.is_empty() {
-            crate::interface::translated!("{}   ·   보호 {}행   ·   원본 {}자   ·   결과 {}자",crate::interface::tr(if dirty {"저장 대기"} else {"저장됨"}),number(session.protected),
-                number(session.docs[0].read(cx).text().len_chars()),number(session.docs[1].read(cx).text().len_chars()))
-        } else {t.status.clone()};
-        let pages=row().flex_1().min_h_0().w_full().gap(px(9.)).items_stretch()
-            .child(self.txt_page(0,&session.docs[0],cx)).child(self.txt_page(1,&session.docs[1],cx));
-        let right=col().flex_1().gap(px(7.)).h_full().child(pages).child(self.txt_insert_bar(cx))
-            .child(self.txt_review(session,cx)).child(line(status,11.5,530.,c.muted).w_full().flex_none());
-        col().size_full().bg(rgb(c.bg)).child(bar)
-            .child(row().items_stretch().w_full().flex_1().min_h_0().p(px(11.))
-                .child(self.txt_rules(cx)).child(self.tool_divider(cx)).child(right))
     }
 }

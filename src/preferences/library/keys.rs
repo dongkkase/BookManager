@@ -7,7 +7,7 @@ impl Desk {
         match index {
             0=>panel.scroll.scroll_to_top_of_item(0),
             1=>if let Some(state)=&panel.folders {state.reveal();},
-            2=>panel.scroll.scroll_to_item(1),
+            2=>panel.scroll.scroll_to_item(2),
             _=>panel.scroll.scroll_to_bottom(),
         }
     }

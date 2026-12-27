@@ -18,16 +18,20 @@ impl Selected {
 }
 
 pub(super) struct Form {
-    fields:[Entity<TextInput>;3],
+    pub(super) fields:[Entity<TextInput>;4],
     current:Option<Selected>,
     last:Option<(usize,Instant)>,
-    error:String,
+    pub(super) error:String,
 }
 
 impl Form {
     pub fn new(cx:&mut Context<Desk>)->Self {
         let fields=std::array::from_fn(|i|{
-            let input=cx.new(|cx|TextInput::new(["이미지를 설명해 보세요","대체 텍스트","너비"][i],cx));
+            let input = cx.new(|cx| {
+                let mut f = TextInput::new(["이미지를 설명해 보세요", "", "너비", "이미지를 설명해 보세요"][i], cx);
+                if i == 1 { f.lines(3, cx); }
+                f
+            });
             cx.observe(&input,move|view,v,cx|{
                 if view.work.tools.current==Tool::Writer && v.read(cx).marked_range.is_none() {
                     let value=v.read(cx).content.clone();
@@ -44,12 +48,21 @@ impl Form {
     pub fn sync(&mut self,s:&Session,at:usize,w:&mut Window,cx:&mut Context<Desk>) {
         let row=s.flow.row(at);
         if row.node.kind!="image" {self.clear();return;}
-        if self.current.as_ref().is_some_and(|sel|sel.matches(s) && sel.path==row.path) {return;}
+        if self.current.as_ref().is_some_and(|sel|sel.matches(s) && sel.path==row.path) {
+            for i in [0, 3] {
+                let field = &self.fields[i];
+                let caption = row.node.attr("caption");
+                if !field.focus_handle(cx).is_focused(w) && field.read(cx).content.as_ref() != caption {
+                    field.update(cx, |v, cx| v.set(caption, w, cx));
+                }
+            }
+            return;
+        }
         self.clear();
         let n=&row.node;
         self.current=Some(Selected{owner:s.work.id.clone(),chapter:s.current().id.clone(),path:row.path.clone(),node:n.clone()});
         let width=n.attrs["width"].to_string();
-        for (f,value) in self.fields.iter().zip([n.attr("caption"),n.attr("alt"),&width]) {
+        for (f,value) in self.fields.iter().zip([n.attr("caption"),n.attr("alt"),&width,n.attr("caption")]) {
             if f.read(cx).content.as_ref()!=value {f.update(cx,|v,cx|v.set(value,w,cx));}
         }
     }
@@ -90,7 +103,7 @@ impl Desk {
         if !selected.matches(s) {return;}
         let current=&selected.node;
         let value=match i {
-            0 if current.attr("caption")!=raw=>Change::Caption(raw.into()),
+            0 | 3 if current.attr("caption")!=raw=>Change::Caption(raw.into()),
             1 if current.attr("alt")!=raw=>Change::Alt(raw.into()),
             2=>{
                 let n=raw.trim().parse::<f64>().unwrap_or_default();
@@ -118,7 +131,7 @@ impl Desk {
         cx.notify();
     }
 
-    fn image_setting(&mut self,action:Change,w:&mut Window,cx:&mut Context<Self>) {
+    pub(super) fn image_setting(&mut self,action:Change,w:&mut Window,cx:&mut Context<Self>) {
         let width=self.studio().body.read(cx).paper_width();
         self.writer_edit(w,cx,move |s,r|{
             let mut root=s.current().content.clone();
@@ -128,7 +141,7 @@ impl Desk {
         });
     }
 
-    fn edit_illustration(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+    pub(super) fn edit_illustration(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let t=self.studio();
         let (Some(s),Some(selected))=(&t.session,t.illustration.current.clone()) else {return;};
         if !selected.matches(s) {return;}
@@ -155,6 +168,15 @@ impl Desk {
         match k.key.as_str() {
             "s" if cmd=>return false,
             "z"|"y" if cmd=>self.writer_history(k.modifiers.shift || k.key=="y",false,w,cx),
+            "enter" if !cmd && input == &t.illustration.fields[1] => input.update(cx, |v, cx| v.newline(w, cx)),
+            "up" | "down" if !cmd && input == &t.illustration.fields[1] =>
+                input.update(cx, |v, cx| v.vertical(k.key == "down", k.modifiers.shift, w, cx)),
+            "up" | "down" if !cmd && input == &t.illustration.fields[2] => {
+                let value = input.read(cx).content.parse::<f64>().unwrap_or(1.);
+                let px = t.illustration.current.as_ref().is_some_and(|s| s.node.attr("widthUnit") == "px");
+                let next = (value + if k.key == "up" { 1. } else { -1. }).clamp(1., if px { 8192. } else { 100. });
+                input.update(cx, |v, cx| v.set(&next.to_string(), w, cx));
+            }
             "enter"|"escape"=>{
                 t.body.focus_handle(cx).focus(w,cx);
                 self.studio_mut().illustration.clear();

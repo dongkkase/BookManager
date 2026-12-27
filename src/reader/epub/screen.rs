@@ -14,7 +14,7 @@ impl Screen {
         let spine=vec![Section{path:self.path,html:self.html.into(),leading_bom:false,layout:Default::default()}];
         let mut files=self.resources;
         files.extend(self.styles.iter().map(|(path,css)|(path.clone(),Arc::from(css.as_bytes()))));
-        let package=Package{overlays:Default::default(),spine,styles:self.styles,toc:vec![],added_cover:false,archive:Archive::editing(files)};
+        let package=Package{author:String::new(),overlays:Default::default(),spine,styles:self.styles,toc:vec![],added_cover:false,archive:Archive::editing(files)};
         let layout=Layout{
             width:width.into(),height:height.into(),pad_x:0.,pad_y:0.,
             tint:dark,paper:if dark {0x1e2127} else {0xffffff},ink:if dark {0xe5e5e5} else {0},
@@ -25,6 +25,12 @@ impl Screen {
 }
 
 impl Document {
+    /// Audio geometry in the same CSS pixels as the chapter tiles. The
+    /// editor needs no copies of glyph positions, links or page text.
+    pub fn screen_cues(&self) -> impl Iterator<Item = &[Cue]> {
+        self.pages.iter().map(|page| page.cues.as_slice())
+    }
+
     /// Start offsets plus the final edge. Trim the unused part of a raster
     /// only after accounting for floating images and the last baseline.
     pub fn scroll_offsets(&self)->Vec<f32> {
@@ -46,6 +52,22 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn screen_respects_root_and_body_paper_unless_tinted() {
+        let render = |css: &str, dark| {
+            let screen = Screen {
+                path: "EPUB/ch.xhtml".into(),
+                html: r#"<html><head><link rel="stylesheet" href="style.css"/></head><body><p>Cover</p></body></html>"#.into(),
+                styles: vec![("EPUB/style.css".into(), css.into())],
+                resources: vec![],
+            };
+            screen.open(768, 1024, dark).unwrap().pages[0].paper
+        };
+        assert_eq!(render("html{background:#fffdf8}", false), 0xfffdf8);
+        assert_eq!(render("html{background:#fffdf8}body{background:#aabbcc}", false), 0xaabbcc);
+        assert_eq!(render("html{background:#fffdf8}body{background:#aabbcc}", true), 0x1e2127);
+    }
 
     #[test]
     fn screen_css_uses_actual_width_height_and_orientation_including_rotation() {

@@ -364,7 +364,7 @@ function ReleaseTab({
             )}
             <div className="release-scroll-area" hidden={section !== 'releases'} ref={scrollAreaRef}>
                 <section className="release-summary">
-                    <span className="release-emblem"><UiIcon name="BookOpen" size={24} /></span>
+                    <span className="release-emblem" aria-hidden="true" />
                     <strong>BookManager <span>{appVersion || '–'}</span></strong>
                     <div className="release-actions">
                         {updateInfo?.available && <span>{t('workspace.updateAvailable')} {updateInfo.latestVersion}</span>}

@@ -2,7 +2,7 @@
 // Test inputs are passed through its loader's newline normalization.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { SPECIAL_CHARACTERS, ALL_EMOJI_CHARACTERS, characterDisplay } from '../backup/legacy2/src/features/fileTools/epubEditor/characters.js';
+import { SPECIAL_CHARACTERS, EMOJI_CHARACTERS, ALL_EMOJI_CHARACTERS, SKIN_TONES, characterDisplay, characterValue } from '../backup/legacy2/src/features/fileTools/epubEditor/characters.js';
 import { IME_SYMBOL_GROUPS } from '../backup/legacy2/src/features/fileTools/epubEditor/imeSymbols.js';
 import { compileFunction } from 'node:vm';
 import * as policy from '../backup/legacy2/src/textCleanerPolicy.js';
@@ -23,6 +23,17 @@ const lines = [
     [item.category, item.keywords ?? '', ...(item.variants ?? []), 'U+' + item.value.codePointAt(0).toString(16).toUpperCase()].join(' ').trim(),
 ]));
 for (const group of IME_SYMBOL_GROUPS) lines.push(fields(['I', group.key, ...group.characters.map(([value]) => value)]));
+// The EPUB picker displays one icon per family. Keep the exact legacy mapping
+// for multi-person sequences and variants which also change the base glyph.
+let base = 0;
+for (const item of EMOJI_CHARACTERS) {
+    if (item.variants.length) {
+        const indices = SKIN_TONES.slice(1).map(tone => 1 + item.variants.indexOf(characterValue(item, tone)));
+        lines.push(fields(['T', base, item.variants.length, ...indices]));
+    }
+    base += 1 + item.variants.length;
+}
+assert.equal(base, ALL_EMOJI_CHARACTERS.length);
 const chars = new URL('../src/manuscript/characters.tsv', import.meta.url);
 const license = new URL('../assets/UNICODE-LICENSE.txt', import.meta.url);
 const unicode = readFileSync(new URL('../backup/legacy2/src/features/fileTools/epubEditor/emojiData.js', import.meta.url), 'utf8')

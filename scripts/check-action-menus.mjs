@@ -8,7 +8,7 @@ export async function checkActionMenus({step}) {
         await step('organize-root');
         assert.equal((await controls('end')).row, 7);
         let row;
-        for (let n = 0; n < (index === 9 ? 3 : 4); n++) row = (await controls('up')).row;
+        for (let n = 0; n < (index === 9 ? 2 : 3); n++) row = (await controls('up')).row;
         assert.equal(row, index);
         const nested = await controls('enter');
         assert.equal(nested.menu, index === 9 ? 'root-tools' : 'root-lists');
@@ -18,8 +18,9 @@ export async function checkActionMenus({step}) {
     };
     const closeTool = async () => {
         const result = await step('organize-key-escape');
-        assert.equal(result.work.menu, 'ToolLeave');
-        assert.equal((await step('organize-tool-leave')).work.tools.tool, 'Home');
+        assert.notEqual(result.work.tools.tool, 'Home');
+        assert.equal(result.work.menu, 'None');
+        assert.equal((await step('organize-tool-back')).work.tools.tool, 'Home');
         assert.equal((await controls('menu-back')).selection, 2);
     };
     await controls('all');
@@ -35,10 +36,13 @@ export async function checkActionMenus({step}) {
     assert.equal((await controls('detail-epub')).menu, 'detail-actions');
     await controls('home');
     await controls('down');
-    assert.equal((await controls('down')).row, 2);
-    const reading = await controls('enter');
-    assert.equal(reading.menu, 'progress');
-    assert.equal(reading.sidebar.progress, 1);
+    const detail = await controls('down');
+    assert.deepEqual(detail.sidebar.actions.slice(1), ['option-1', 'option-10', 'option-11', 'option-3', 'option-4', 'option-5']);
+    assert.equal(detail.row, 10);
+    assert.equal((await controls('up')).row, 1);
+    const fromDetail = await controls('enter');
+    assert.equal(fromDetail.menu, 'picker');
+    assert.equal(fromDetail.sidebar.picker, 1);
     assert.equal((await controls('escape')).menu, 'detail-actions');
     assert.equal((await controls('escape')).menu, 'none');
     for (const [row, tool] of ['Names', 'RemoveTags', 'AddTags'].entries()) {
@@ -64,5 +68,5 @@ export async function checkActionMenus({step}) {
     assert.equal(single.count, 1);
     await closeTool();
     await controls('dashboard');
-    console.log('우클릭 · 라이브러리와 도서 한 권의 대상 구분, 표지와 파일명·태그 전달, 이탈 확인과 포커스 복귀를 확인했습니다.');
+    console.log('우클릭 · 라이브러리와 도서 한 권의 대상 구분, 표지와 파일명·태그 전달, 목록 유지와 포커스 복귀를 확인했습니다.');
 }

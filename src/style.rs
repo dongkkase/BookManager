@@ -4,6 +4,37 @@ use crate::Desk;
 
 use crate::appearance::{Theme, palette::TONES};
 
+mod chooser;
+pub(crate) use chooser::ColorChooser;
+mod lettering;
+pub(crate) use lettering::Lettering;
+mod selection;
+pub(crate) use selection::{Passage,Passages};
+mod transition;
+pub(crate) use transition::{MenuFrame, MenuMotion, Visibility, bezier, ease};
+
+#[derive(Clone)]
+pub(crate) struct SwitchEffect(std::rc::Rc<std::cell::RefCell<[Visibility; 2]>>);
+
+impl SwitchEffect {
+    pub(crate) fn new(on: bool) -> Self {
+        Self(std::rc::Rc::new(std::cell::RefCell::new([Visibility::new(on), Visibility::new(on)])))
+    }
+
+    pub(crate) fn render(&self, c: Colors, on: bool) -> Div {
+        let effect = self.0.clone();
+        div().relative().flex_none().w(px(40.)).h(px(24.)).child(canvas(|_, _, _| (), move |bounds, _, w, cx| {
+            let reduced = cx.global::<crate::settings::Motion>().reduced(cx);
+            let mut curves = effect.borrow_mut();
+            let bg = curves[0].frame(on, 180., reduced, w);
+            let amount = curves[1].slide(on, 180., reduced, w);
+            let knob = Bounds::new(bounds.origin + point(px(4. + 16. * amount), px(4.)), size(px(16.), px(16.)));
+            w.paint_quad(fill(bounds, rgb(mix(c.edge, c.accent, bg))).corner_radii(px(12.)));
+            w.paint_quad(fill(knob, rgb(0xf2f6fc)).corner_radii(px(8.)));
+        }).absolute().inset_0())
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Colors {
     pub dark: bool,
@@ -77,6 +108,10 @@ impl Colors {
 
     pub fn surface(self, color: u32) -> Rgba { rgba((color << 8) | u32::from(self.surface)) }
 
+    pub fn scrim(self) -> Rgba {
+        rgba(if self.dark { 0x020a107d } else { 0x0b1a284f })
+    }
+
     pub fn inactive(self) -> Self { Self { muted: self.disabled, ..self } }
 
     pub fn caption(self) -> u32 {
@@ -91,12 +126,32 @@ impl Colors {
         px(match self.radius { 0 => 0., 2 => 20., 3 => 26., _ => 16. })
     }
 
-    pub fn heading(self, text: impl crate::interface::Caption, size: f32, weight: f32) -> Div {
-        label(text, size, weight, self.ink).when(self.classic, |title| {
-            title.font_family(if cfg!(target_os = "macos") { "AppleMyungjo" }
-                else if cfg!(target_os = "windows") { "Batang" } else { "Noto Serif CJK KR" })
-        })
+    pub fn floating_shadow(self) -> Vec<BoxShadow> {
+        let mut layers = shadow(if self.dark { 0x00000066 } else { 0x10223222 }, 14., 54.);
+        layers.extend(shadow(if self.dark { 0x00000022 } else { 0x1022320a }, 2., 10.));
+        layers
     }
+
+    pub(crate) fn card_shadow(self) -> Vec<BoxShadow> {
+        if self.dark { return shadow(0x00000011, 4., 18.); }
+        let mut layers = if self.classic { shadow(0x6758390b, 2., 1.) } else { shadow(0x0e253007, 6., 24.) };
+        layers.extend(if self.classic { shadow(0x6758390a, 6., 16.) } else { shadow(0x0e253005, 1., 4.) });
+        layers
+    }
+
+    pub fn heading(self, text: impl crate::interface::Caption, size: f32, weight: f32) -> Div {
+        label(text, size, weight, self.ink).when(self.classic, classic_title)
+    }
+}
+
+pub fn classic_title(title: Div) -> Div {
+    let language = crate::interface::current();
+    let family = if cfg!(target_os = "macos") {
+        if language == crate::interface::language("ja") { "Yu Mincho" }
+        else if language == crate::interface::language("en") { "Iowan Old Style" }
+        else { "AppleMyungjo" }
+    } else if cfg!(target_os = "windows") { "Batang" } else { "Noto Serif CJK KR" };
+    title.font_family(family)
 }
 
 thread_local! {
@@ -130,7 +185,7 @@ pub fn center() -> Div {
 pub fn grow() -> Div {
     div().flex_1().min_w_0()
 }
-pub fn label(text: impl crate::interface::Caption, size: f32, weight: f32, color: u32) -> Div {
+pub(crate) fn text_style(size: f32, weight: f32, color: u32) -> Div {
     let size=crate::interface::size(size);
     div()
         .font(crate::interface::ui_font(weight))
@@ -138,11 +193,37 @@ pub fn label(text: impl crate::interface::Caption, size: f32, weight: f32, color
         .line_height(px((size * 1.44).round()))
         .text_color(rgb(color))
         .whitespace_nowrap()
-        .child(text.caption())
+}
+pub fn label(text: impl crate::interface::Caption, size: f32, weight: f32, color: u32) -> Div {
+    text_style(size, weight, color).child(text.caption())
 }
 pub fn line(text: impl crate::interface::Caption, size: f32, weight: f32, color: u32) -> Div {
     label(text, size, weight, color).min_w_0().truncate()
 }
+/// Keep the filter before the dialog and after all background content.
+pub(crate) fn backdrop(tint: Rgba, sigma: f32) -> impl IntoElement {
+    canvas(|_, _, _| (), move |bounds, _, window, _| {
+        #[cfg(target_os = "macos")]
+        gpui_platform_apple::backdrop::paint(bounds, tint, sigma, window);
+        #[cfg(target_os = "windows")]
+        gpui_renderer_d3d11::backdrop::paint(bounds, tint, sigma, window);
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let _ = sigma;
+            window.paint_quad(fill(bounds, tint));
+        }
+    }).absolute().inset_0()
+}
+
+pub(crate) fn keyboard_ring(c: Colors, radius: f32, outset: f32) -> impl IntoElement {
+    canvas(|_, _, _| (), move |bounds, _, w, _| {
+        if w.last_input_was_keyboard() {
+            w.paint_quad(gpui::outline(bounds, rgb(c.accent), BorderStyle::default())
+                .corner_radii(px(radius)).border_widths(px(2.)));
+        }
+    }).absolute().inset(px(-outset))
+}
+
 pub fn icon(name: &'static str, size: f32, color: u32) -> Svg {
     svg().path(name).size(px(size)).flex_none().text_color(rgb(color))
 }
@@ -168,7 +249,7 @@ pub fn card(c: Colors) -> Div {
         .border_1()
         .border_color(rgb(c.line))
         .rounded(c.card_radius())
-        .shadow(if c.classic { shadow(0x6758390b, 2., 4.) } else { shadow(0x142b3b08, 3., 10.) })
+        .shadow(c.card_shadow())
 }
 pub fn click(
     node: Div,
@@ -187,31 +268,20 @@ pub fn button(
 ) -> Stateful<Div> {
     click(node, id, cx, action).hover(move |s| s.bg(rgb(c.hover))).active(move |s| s.bg(rgb(c.tint)))
 }
+pub fn header_hit() -> f32 { crate::interface::size(28.).max(30.) }
+
+pub fn header_icon(name: &'static str, active: bool, c: Colors) -> Div {
+    center().size(px(header_hit())).flex_none().rounded(c.round(8.))
+        .when(active, |n| n.bg(rgb(c.tint)))
+        .child(icon(name, crate::interface::size(16.).clamp(15., 22.), if active { c.accent } else { c.muted }))
+}
+
 pub fn square(name: &'static str, c: Colors) -> Div {
-    center().size(px(30.)).flex_none().rounded(c.round(7.)).child(icon(name, 15., c.muted))
+    center().size(px(30.)).flex_none().rounded(c.round(8.)).child(icon(name, 16., c.muted))
 }
 
-struct Explanation(SharedString, Colors);
-
-impl Render for Explanation {
-    fn render(&mut self, w:&mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let c=self.1;
-        col().max_w((w.viewport_size().width-px(32.)).min(px(590.))).gap(px(3.))
-            .px(px(10.)).py(px(6.)).rounded(px(7.)).border_1().border_color(rgb(c.line))
-            .bg(rgb(c.card)).shadow(shadow(0x10213d24,4.,10.))
-            .children(self.0.lines().map(|text|line(text.to_owned(),12.,560.,c.ink)))
-    }
-}
-
-pub(crate) fn explanation(text:String,c:Colors,cx:&mut App)->AnyView{
-    cx.new(|_|Explanation(text.into(),c)).into()
-}
-
-pub fn explain(node:Stateful<Div>, text:impl crate::interface::Caption, c:Colors)->Stateful<Div> {
-    let content=text.caption();
-    crate::keyboard::describe(&content);
-    node.tooltip(move|_,cx|cx.new(|_|Explanation(content.clone(),c)).into())
-}
+mod tooltip;
+pub(crate) use tooltip::{explain,explanation,placed_tooltip};
 
 pub fn caption_width(w:&Window, key:&str, size:f32, weight:f32)->f32 {
     plain_width(w,crate::interface::tr(key),size,weight)
@@ -227,7 +297,7 @@ pub fn outline(c: Colors) -> Div {
     center()
         .flex_none()
         .gap(px(7.))
-        .rounded(c.round(7.))
+        .rounded(c.round(8.))
         .border_1()
         .border_color(rgb(c.line))
         .bg(rgb(c.card))
@@ -237,13 +307,13 @@ pub fn outline(c: Colors) -> Div {
 pub fn chip(name: &'static str, text: &str, c: Colors) -> Div {
     center()
         .flex_none()
-        .rounded(c.round(7.))
+        .rounded(c.round(8.))
         .px(px(9.))
         .h(px(30.))
         .gap(px(5.))
         .bg(rgb(c.tint))
         .child(icon(name, 14., c.accent))
-        .child(label(crate::interface::tr(text).to_owned(), 12., 620., c.accent))
+        .child(label(crate::interface::tr(text).to_owned(), 12., 580., c.accent))
 }
 pub fn dot(size: f32, color: u32) -> Div {
     div().size(px(size)).rounded_full().flex_none().bg(rgb(color))

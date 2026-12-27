@@ -1,6 +1,8 @@
 // BookManager change: configure WARP before the graphics session is created.
 #![cfg(target_os = "windows")]
 
+#[path = "../../gpui_backdrop.rs"]
+pub mod backdrop;
 mod directx_atlas;
 mod directx_devices;
 mod directx_renderer;

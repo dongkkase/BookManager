@@ -9,7 +9,7 @@ mod inline;
 #[cfg(test)]
 mod tests;
 
-pub(crate) const SEPARATORS:[&str;12]=["실선","굵은 실선","이중선","파선","점선","짧은 실선","짧은 이중선","세 점","별","마름모","삼각 별표","잎 장식"];
+pub(crate) const SEPARATORS:[&str;12]=["실선","굵은 실선","이중선","파선","점선","짧은 실선","짧은 이중선","세 점","별 장식","마름모 장식","삼각 별표","잎 장식"];
 pub(crate) fn decoration(name:&str)->&'static str {
     match name {"dots"=>"● ● ●","stars"=>"✦ ✦ ✦","diamonds"=>"◆ ◇ ◆","asterism"=>"⁂","flourish"=>"❦",_=>""}
 }

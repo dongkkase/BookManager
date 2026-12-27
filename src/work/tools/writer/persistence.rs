@@ -7,7 +7,17 @@ pub(super) fn safe_name(title:&str)->String {
 
 impl Desk {
     pub(in crate::work::tools) fn writer_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if self.studio().device.open { self.play_device_audio(w, cx); }
         if self.work.tools.current!=Tool::Writer || self.work_busy() {return;}
+        let compact = self.width < 980.;
+        let t = self.studio_mut();
+        if let Some(panel) = t.left { t.last_left = panel; }
+        if let Some(panel) = t.right { t.last_right = panel; }
+        if compact && !t.compact {
+            t.left = None;
+            t.right = None;
+        }
+        t.compact = compact;
         if self.menu!=Menu::Writer || self.studio().dialog!=Dialog::Table(true) {self.studio_mut().matrix.layout=None;}
         if self.menu!=Menu::Writer {
             let t=self.studio_mut();
@@ -19,9 +29,15 @@ impl Desk {
         if self.saving_catalog || self.pending || self.find.index.busy() {return;}
         if !self.studio().active() {
             if !self.studio().loaded {self.refresh_manuscripts(w,cx);}
+            if let Some(index) = self.active_writer_record(w) && index < self.studio().records.len() {
+                self.studio_mut().active_record = index;
+            }
             return;
         }
         self.writer_sync(w,cx);
+        if self.menu == Menu::Writer && self.studio().dialog == Dialog::Link { self.sync_link(w, cx); }
+        if self.menu == Menu::Writer && self.studio().dialog == Dialog::Media { self.sync_media(w, cx); }
+        self.sync_chapter_tools(w, cx);
         #[cfg(feature="visual-checks")]
         {
             let t=self.studio_mut();

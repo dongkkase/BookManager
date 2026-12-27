@@ -39,7 +39,6 @@ impl Desk {
             t.body.focus_handle(cx).focus(w,cx);
         } else {
             if t.press.source.is_some() {t.press.reset(w,cx);}
-            t.zoom_menu=false;
             t.device.open=true;
             t.device.sync(w,cx);
             self.focus.focus(w,cx);
@@ -47,10 +46,9 @@ impl Desk {
         cx.notify();
     }
 
-    pub(super) fn device_choose(&mut self,index:usize,enter:Option<bool>,w:&mut Window,cx:&mut Context<Self>) {
+    pub(in crate::work::tools::writer) fn device_choose(&mut self,index:usize,enter:Option<bool>,w:&mut Window,cx:&mut Context<Self>) {
         let t=self.studio_mut();
         let Some(s)=&t.session else {return;};
-        t.device.popup=None;
         if s.i!=index && index<s.project().chapters.len() {
             t.device.unload(w,cx);
             t.device.entry=enter;
@@ -60,7 +58,7 @@ impl Desk {
         cx.notify();
     }
 
-    pub(super) fn device_move(&mut self,forward:bool,w:&mut Window,cx:&mut Context<Self>) {
+    pub(in crate::work::tools::writer) fn device_move(&mut self,forward:bool,w:&mut Window,cx:&mut Context<Self>) {
         let Some(s)=&self.studio().session else {return;};
         if let Some(i)=s.i.checked_add_signed(if forward {1} else {-1}) {
             self.device_choose(i,Some(forward),w,cx);
@@ -70,9 +68,11 @@ impl Desk {
     pub(super) fn device_size(&mut self,preset:usize,rotate:bool,w:&mut Window,cx:&mut Context<Self>) {
         let d=&mut self.studio_mut().device;
         if let Some(index)=d.typing {d.finish_input(index,false,w,cx);}
-        d.popup=None;
         if rotate {d.size.swap(0,1);}
-        else {d.preset=preset;d.size=SIZES[preset].1;}
+        else {
+            d.preset = preset;
+            if preset != 0 { d.size = SIZES[preset].1; }
+        }
         d.sync(w,cx);
         self.focus.focus(w,cx);
         cx.notify();
@@ -81,7 +81,7 @@ impl Desk {
     pub(super) fn device_scroll(&mut self,e:&ScrollEvent,w:&mut Window,cx:&mut Context<Self>) {
         if self.menu!=Menu::None {return;}
         let d=&mut self.studio_mut().device;
-        if d.typing.is_some() || d.popup.is_some() {return;}
+        if d.typing.is_some() {return;}
         let v=e.delta.pixel_delta(px(32.));
         let from=e.position-d.bounds.get().origin;
         let next=d.move_page(-f32::from(v.x),-f32::from(v.y),[from.x.into(),from.y.into()],
@@ -96,6 +96,13 @@ impl Desk {
         let key=e.keystroke.key.as_str();
         if let Some(i)=d.fields.iter().position(|f|f.focus_handle(cx).is_focused(w)) {
             if d.fields[i].read(cx).marked_range.is_some() {return true;}
+            if matches!(key, "up" | "down") {
+                let value = dimension(&d.fields[i].read(cx).content, d.size[i]);
+                let next = (if key == "up" { value + 1 } else { value - 1 }).clamp(240, 3840);
+                d.fields[i].update(cx, |f, cx| f.set(&next.to_string(), w, cx));
+                cx.stop_propagation();
+                return true;
+            }
             if !matches!(key,"escape"|"enter"|"tab") {return true;}
             d.finish_input(i,key=="escape",w,cx);
             if key=="tab" {
@@ -104,7 +111,6 @@ impl Desk {
             } else {self.focus.focus(w,cx);}
         } else {
             match key {
-                "escape" if d.popup.is_some()=>d.popup=None,
                 "escape"=>self.writer_device(w,cx),
                 "home"|"end"=>d.camera().enter(&mut d.position,key=="home"),
                 "left"|"right" if !e.is_held=>self.device_move(key=="right",w,cx),

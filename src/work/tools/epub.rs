@@ -2,7 +2,7 @@
 //! exploring estimates never schedules a conversion or creates a backup.
 use super::*;
 use crate::{files::engine,publication::optimize::{Analysis,Estimate,Kind,Outcome,Settings,Exception,Resource},
-    library::bytes,work::panel::check};
+    work::panel::archive_check};
 use anyhow::{Result,ensure};
 use unicode_normalization::UnicodeNormalization;
 mod state;
@@ -12,29 +12,45 @@ mod settings;
 mod resources;
 mod panel;
 mod dialogs;
+mod navigation;
+mod summary;
 #[cfg(feature="visual-checks")]
 mod probe;
 
 const PAGE:usize=40;
-const ROW:f32=66.;
+pub(super) const CHOICES: [&[&str]; 4] = [
+    &["전체 자료", "변환 대상", "삭제 예정", "삭제 가능 자료", "이미지", "폰트", "본문·스타일", "오디오", "기타"],
+    &["용량 큰 순", "경로순", "EPUB 저장 순"],
+    &["전체", "체크됨", "미체크", "확인 필요"],
+    &["추가순", "파일명순", "용량 큰 순", "절감량 큰 순", "절감률 높은 순"],
+];
 
 fn normalized(text:&str)->String {text.trim().nfkc().collect::<String>().to_lowercase()}
-fn percent(size:u64,saved:u64)->String {format!("{:.1}%",100.*saved as f64/size.max(1) as f64)}
-fn text(value:impl crate::interface::Caption,c:Colors)->Div {
-    div().text_size(px(12.)).line_height(px(18.)).text_color(rgb(c.muted)).child(value.caption())
+fn percent(size:u64,saved:u64)->String {
+    let rate = (1000. * saved as f64 / size.max(1) as f64).round() / 10.;
+    format!("{rate}%")
 }
 
-struct Tip(String,Colors);
-impl Render for Tip {
-    fn render(&mut self,_:&mut Window,_:&mut Context<Self>)->impl IntoElement {
-        card(self.1).max_w(px(448.)).p(px(10.)).child(text(self.0.clone(),self.1))
+fn bytes(value: u64) -> String {
+    match value {
+        0..=1023 => format!("{value} B"),
+        1024..=1048575 => format!("{:.1} KB", value as f64 / 1024.),
+        1048576..=1073741823 => format!("{:.2} MB", value as f64 / 1048576.),
+        _ => format!("{:.2} GB", value as f64 / 1073741824.),
     }
 }
 
-fn toggle(on:bool,title:&str,c:Colors)->Div {
-    outline(c).px(px(7.)).h(px(28.)).when(on,|v|v.bg(rgb(c.tint)).border_color(rgb(c.accent)))
-        .child(label(crate::interface::tr(title).to_string(),12.,590.,if on {c.accent} else {c.ink}))
+fn control(c: Colors) -> Div {
+    center().min_w_0().h(px(interface::row_height(32.))).gap(px(6.)).px(px(10.))
+        .border_1().border_color(rgb(c.line)).rounded(c.round(8.)).bg(rgb(c.card))
 }
+
+fn field(c: Colors) -> Div {
+    row().h(px(interface::row_height(32.))).min_w_0().px(px(9.)).gap(px(8.))
+        .border_1().border_color(rgb(c.line)).rounded(px(8.)).bg(rgb(c.panel))
+}
+
+type ImageFields = [Entity<TextInput>; 2];
 
 struct Book {
     path:PathBuf,
@@ -45,13 +61,17 @@ struct Book {
     error:String,
     settings:Settings,
     estimate:Estimate,
-    outcome:String,
+    outcome: Option<&'static str>,
 }
 
 struct Log {
     path:PathBuf,
     unchanged:bool,
     summary:String,
+    book: usize,
+    sizes: Option<(u64, u64)>,
+    backup: Option<PathBuf>,
+    cancelled: bool,
     detail:Vec<String>,
     good:bool,
 }
@@ -69,7 +89,6 @@ struct Filters {
     sort:usize,
     assets:Entity<TextInput>,
     kind:usize,
-    status:usize,
     order:usize,
 }
 
@@ -85,13 +104,24 @@ pub(super) struct Editor {
     resources:Vec<usize>,
     page:usize,
     filters:Filters,
-    cursor:usize,
+    warnings: bool,
     compare:bool,
     show_resources:bool,
     scroll:UniformListScrollHandle,
     assets:ScrollHandle,
-    inputs:[Entity<TextInput>;2],
-    exception:[Entity<TextInput>;2],
+    table: ScrollHandle,
+    body: ScrollHandle,
+    settings: ScrollHandle,
+    summary: ScrollHandle,
+    resource_pane: ScrollHandle,
+    cards: ScrollHandle,
+    queue_focus: FocusHandle,
+    focus_ring: bool,
+    queue_button: Option<(usize, bool)>,
+    quality: FocusHandle,
+    quality_bounds: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    dimension: Entity<TextInput>,
+    overrides: HashMap<usize, ImageFields>,
     covers:Covers,
     logs:Vec<Log>,
     stopped:bool,
@@ -100,35 +130,22 @@ pub(super) struct Editor {
 
 impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
-        let books=cx.new(|cx|TextInput::new("파일명 · 폴더 검색",cx));
-        let assets=cx.new(|cx|TextInput::new("자료 이름 · 경로 검색",cx));
-        cx.observe(&books,|s,_,cx|{s.work.tools.epub.filter(cx);cx.notify();}).detach();
+        let books=cx.new(|cx|TextInput::new("파일명·폴더 검색",cx));
+        let assets=cx.new(|cx|TextInput::new("파일 이름·경로 검색",cx));
+        cx.observe(&books,|s,_,cx|{s.work.tools.epub.refilter(cx);cx.notify();}).detach();
         cx.observe(&assets,|s,_,cx|{
             s.work.tools.epub.list(true,cx);
             cx.notify();
         }).detach();
-        let mut fields=||[cx.new(|cx|TextInput::new("40~100",cx)),cx.new(|cx|TextInput::new("0, 256~8192",cx))];
-        let inputs=fields();
-        let exception=fields();
-        for input in &inputs {
-            cx.observe(input,|s,_,cx|{
-                let t=&mut s.work.tools.epub;
-                if let Some((quality,dimension))=state::numbers(&t.inputs,cx)
-                    && let Some(book)=t.selected_mut() && book.settings.general.images {
-                    let g=&mut book.settings.general;
-                    if (g.quality,g.dimension)!=(quality,dimension) {
-                        g.quality=quality;
-                        g.dimension=dimension;
-                        t.changed(cx);
-                    }
-                }
-                cx.notify();
-            }).detach();
-        }
-        for input in &exception {cx.observe(input,|_,_,cx|cx.notify()).detach();}
+        let dimension = cx.new(|cx| TextInput::new("0", cx));
+        cx.observe(&dimension, |_, _, cx| cx.notify()).detach();
         Self{books:vec![],offer:None,backup:true,checked:0,estimates:(0,0,0),active:None,anchor:None,visible:vec![],
-            resources:vec![],page:0,filters:Filters{books,assets,condition:0,sort:0,kind:0,status:0,order:0},cursor:0,compare:false,
-            show_resources:false,scroll:UniformListScrollHandle::new(),assets:ScrollHandle::new(),inputs,exception,
+            resources:vec![],page:0,filters:Filters{books,assets,condition:0,sort:0,kind:0,order:0},warnings:false,compare:false,
+            show_resources:false,scroll:UniformListScrollHandle::new(),assets:ScrollHandle::new(), table: ScrollHandle::new(),
+            body: ScrollHandle::new(), settings: ScrollHandle::new(), summary: ScrollHandle::new(),
+            cards: ScrollHandle::new(), resource_pane: ScrollHandle::new(),
+            queue_focus: cx.focus_handle().tab_stop(true), queue_button: None, focus_ring: false,
+            quality: cx.focus_handle().tab_stop(true), quality_bounds: Default::default(), dimension, overrides: HashMap::new(),
             covers:Covers::default(),logs:vec![],message:String::new(),stopped:false}
     }
 
@@ -142,6 +159,12 @@ impl Editor {
         self.offer=None;
         self.anchor=None;
         self.active=None;
+        self.queue_button = None;
+        self.warnings = false;
+        self.overrides.clear();
+        self.body.set_offset(Point::default());
+        self.settings.set_offset(Point::default());
+        self.summary.set_offset(Point::default());
         self.logs.clear();
         self.compare=false;
         self.show_resources=false;

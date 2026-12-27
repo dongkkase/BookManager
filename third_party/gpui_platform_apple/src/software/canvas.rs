@@ -127,7 +127,12 @@ impl Canvas {
         for batch in scene.batches() {
             match batch {
                 Shadows(range) => for shadow in &scene.shadows[range] { self.shadow(shadow); },
-                Quads(range) => for quad in &scene.quads[range] { self.quad(quad); },
+                Quads(range) => for quad in &scene.quads[range] {
+                    if let Some(radius) = crate::backdrop::radius(quad) {
+                        self.pixels = image::imageops::fast_blur(&self.pixels, radius);
+                    }
+                    self.quad(quad);
+                },
                 Paths(range) => self.paths(&scene.paths[range]),
                 Underlines(range) => for line in &scene.underlines[range] { self.underline(line); },
                 MonochromeSprites { texture_id, range } => {

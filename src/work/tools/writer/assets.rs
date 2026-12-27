@@ -8,28 +8,23 @@ mod guide;
 mod probe;
 mod preview;
 
-const FILTERS:[(&str,&str);4]=[("","전체"),("image","이미지"),("audio","오디오"),("font","글꼴")];
+pub(super) const FILTERS:[(&str,&str);4]=[("","전체"),("image","이미지"),("audio","오디오"),("font","글꼴")];
 
 pub(super) struct Library {
     pub query:Entity<TextInput>,
-    filter:usize,
+    pub(super) filter:usize,
     preview:Option<preview::Preview>,
     serial:u64,
     rejected:Vec<(String,String)>,
     thumbs:VecDeque<(String,Option<Picture>)>,
     pending:Option<(String,String)>,
-    scroll:UniformListScrollHandle,
 }
 
 impl Library {
     pub fn new(cx:&mut Context<Desk>)->Self {
         let query=cx.new(|cx|TextInput::new("자료 이름 검색",cx));
-        cx.observe(&query,|d,_,cx|{
-            d.studio().resources.scroll.scroll_to_item(0,gpui::ScrollStrategy::Top);
-            cx.notify();
-        }).detach();
-        Self{query,filter:0,preview:None,serial:0,rejected:Vec::new(),thumbs:VecDeque::new(),pending:None,
-            scroll:UniformListScrollHandle::new()}
+        cx.observe(&query, |_, _, cx| cx.notify()).detach();
+        Self{query,filter:0,preview:None,serial:0,rejected:Vec::new(),thumbs:VecDeque::new(),pending:None}
     }
 
     pub fn close(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
@@ -62,6 +57,20 @@ fn picture(bytes:&[u8],width:u32,height:u32)->Result<(Picture,u32,u32)> {
     let (w,h)=(raster.width(),raster.height());
     let image=raster.thumbnail(w.min(width),h.min(height));
     Ok((crate::art::texture(image.into_rgba8()),w,h))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum AssetUse { Library, Image, Images, Cover, Font, Audio }
+
+impl AssetUse {
+    fn kind(self) -> Option<&'static str> {
+        match self {
+            Self::Library => None,
+            Self::Image | Self::Images | Self::Cover => Some("image"),
+            Self::Font => Some("font"),
+            Self::Audio => Some("audio"),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -102,6 +111,11 @@ impl Session {
 
 impl Desk {
     pub(super) fn register_writer_assets(&mut self,paths:Vec<PathBuf>,at:Option<Insertion>,w:&mut Window,cx:&mut Context<Self>) {
+        self.register_writer_files(paths, at, AssetUse::Library, w, cx);
+    }
+
+    pub(super) fn register_writer_files(&mut self, paths: Vec<PathBuf>, at: Option<Insertion>, usage: AssetUse,
+        w: &mut Window, cx: &mut Context<Self>) {
         let Some(s)=&self.studio().session else {return;};
         let mut book=s.work.book.clone();
         let revision=s.project().revision;
@@ -117,8 +131,22 @@ impl Desk {
                 let name=crate::files::engine::label(path);
                 p.mark("자료 등록",&name,i,paths.len());
                 ensure!(!p.stopped(),"중단했습니다.");
+                let original_count = book.project.assets.len();
                 match book.register(path) {
-                    Ok(id)=>ids.push(id),
+                    Ok(id) => {
+                        if let Some(kind) = usage.kind()
+                            && !book.project.asset(&id).is_some_and(|a| a.kind == kind) {
+                            if book.project.assets.len() > original_count { book.discard_asset(&id)?; }
+                            let reason = match kind {
+                                "font" => "TTF·OTF·WOFF·WOFF2 글꼴을 선택하세요.",
+                                "audio" => "MP3 또는 AAC M4A 파일을 가져오세요.",
+                                _ => "PNG·JPEG·WebP 이미지를 선택하세요.",
+                            };
+                            errors.push((name, reason.to_owned()));
+                            continue;
+                        }
+                        ids.push(id);
+                    }
                     Err(e)=>errors.push((name,e.to_string())),
                 }
             }
@@ -129,7 +157,13 @@ impl Desk {
             if owner!=s.work.id || revision!=s.project().revision || (at.is_some() && s.current().id!=chapter) {d.message("원고가 바뀌었습니다. 자료를 다시 추가하세요.",cx);return;}
             let count=book.project.assets.len().saturating_sub(s.project().assets.len());
             s.work.book=book;
-            if count>0 {s.bump();}
+            let cover = usage == AssetUse::Cover && !ids.is_empty();
+            if cover {
+                let info = &mut s.work.book.project.cover;
+                info["mode"] = json!("image");
+                info["assetId"] = json!(ids[0]);
+            }
+            if count > 0 || cover { s.bump(); }
             let mut status=crate::interface::translated!("자료 {}개 추가 · {}개 재사용",count,ids.len()-count);
             if let Some(at)=at && ids.iter().any(|id|s.project().asset(id).is_some_and(|a|a.kind!="font"))
                 && let Err(e)=s.insert_assets(at,&ids) {status.push_str(&format!("  ·  {e}"));}
@@ -137,35 +171,31 @@ impl Desk {
             if !ids.is_empty() {t.changed();}
             t.status=status;
             t.focus=false;
-            t.left=Some(Panel::Assets);
+            t.last_left = Panel::Assets;
+            if !t.compact || t.right.is_none() { t.left = Some(Panel::Assets); }
             d.writer_sync(w,cx);
             cx.notify();
         });
     }
 
-    pub(super) fn choose_writer_assets(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        self.pick_writer_asset(false,w,cx);
-    }
-
-    pub(super) fn pick_writer_asset(&mut self,picture:bool,w:&mut Window,cx:&mut Context<Self>) {
+    pub(super) fn pick_writer_asset(&mut self,usage:AssetUse,w:&mut Window,cx:&mut Context<Self>) {
         if self.automated {return;}
         let t=self.studio();
         let Some(s)=&t.session else {return;};
         let owner=s.work.id.clone();
         let revision=s.project().revision;
-        let at=picture.then(||Insertion::Caret(t.body.read(cx).range().start));
+        let at = matches!(usage, AssetUse::Image | AssetUse::Audio).then(|| Insertion::Caret(t.body.read(cx).range().start));
         let chapter=s.current().id.clone();
-        let label=if picture {"이미지 삽입"} else {"자료 등록"};
-        let choose=cx.prompt_for_paths(PathPromptOptions{files:true,directories:false,multiple:true,prompt:Some(label.into())});
+        let label = interface::tr(match usage {
+            AssetUse::Cover | AssetUse::Image => "이미지 삽입", AssetUse::Images => "이미지 가져오기",
+            AssetUse::Font => "폰트 가져오기", AssetUse::Audio => "오디오 삽입", AssetUse::Library => "자료 등록",
+        });
+        let choose=cx.prompt_for_paths(PathPromptOptions{files:true,directories:false,multiple:usage==AssetUse::Images,prompt:Some(label.into())});
         cx.spawn_in(w,async move|view,cx|{
             if let Ok(Ok(Some(paths)))=choose.await {
                 let _=view.update_in(cx,|s,w,cx|{
-                    if s.studio().session.as_ref().is_none_or(|session|session.work.id!=owner || session.project().revision!=revision || (picture && session.current().id!=chapter)) || s.menu!=Menu::None {return;}
-                    if picture && paths.iter().any(|path|!matches!(intake::ext(path).as_str(),"jpg"|"jpeg"|"png"|"webp")) {
-                        s.message("PNG·JPEG·WebP 이미지를 선택하세요.",cx);
-                        return;
-                    }
-                    s.register_writer_assets(paths,at,w,cx);
+                    if s.studio().session.as_ref().is_none_or(|session|session.work.id!=owner || session.project().revision!=revision || (at.is_some() && session.current().id!=chapter)) || s.menu!=Menu::None {return;}
+                    s.register_writer_files(paths, at, usage, w, cx);
                 });
             }
         }).detach();
@@ -207,7 +237,6 @@ impl Desk {
     pub(super) fn filter_assets(&mut self,index:usize,cx:&mut Context<Self>) {
         let library=&mut self.studio_mut().resources;
         library.filter=index.min(FILTERS.len()-1);
-        library.scroll.scroll_to_item(0,ScrollStrategy::Top);
         cx.notify();
     }
 

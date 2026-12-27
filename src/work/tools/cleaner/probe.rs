@@ -1,12 +1,16 @@
 use super::*;
 
 impl Desk {
-    pub(in crate::work::tools) fn cleaner_report(&self,cx:&App)->serde_json::Value {
+    pub(in crate::work::tools) fn cleaner_report(&self,w:&Window,cx:&App)->serde_json::Value {
         let t=self.txt();
         let data=t.session.as_ref();
         serde_json::json!({"dirty":t.dirty(cx),"backup":t.backup,"presets":t.prefs.presets.len(),
             "recent":t.prefs.recent.len(),"count":data.map(|d|d.count),"quotes":data.map(|d|d.review.total),
             "hits":t.searches.each_ref().map(|f|f.total),"failed":t.searches[1].error,
+            "quote":data.map(|s|s.quote),"at":data.map(|s|s.active_index()),"changes":data.map(|s|s.items()),
+            "picker":matches!(self.menu, Menu::TxtSymbols(_)).then(|| t.symbols.report(w)),
+            "expanded":if self.menu == Menu::TxtFind { t.dialog_replace } else { t.replace },
+            "searchFocus":t.search_focus,"searchIndex":t.searches[1].current,
             "confirm":t.pending.is_some(),"open":data.is_some(),"menu":format!("{:?}",self.menu)})
     }
 
@@ -18,11 +22,19 @@ impl Desk {
             "double"=>self.active_tool_files(vec![folder.join("Fifth.pdf"),path,folder.join("First 3.txt")],true,w,cx),
             "mixed"=>self.active_tool_files(vec![folder.join("Fifth.pdf"),path,folder.join("First 3.txt")],false,w,cx),
             "preset"=>{
-                self.pop(Menu::TxtPresets,w,cx);
+                self.txt_mut().presets = true;
                 self.txt().name.update(cx,|v,cx|v.set("문단 정리",w,cx));
                 self.txt_save_preset(w,cx);
             }
+            "focus-join" => self.focus_tool_control(("txt-choice", 0usize).into(), w, cx),
+            "focus-backup" => self.focus_tool_control("txt-backup".into(), w, cx),
             "row"=>self.txt_row(0,w,cx),
+            "next-change"=>self.txt_next_change(true,w,cx),
+            "previous-change"=>self.txt_next_change(false,w,cx),
+            "quotes"=>self.txt_review_tab(true),
+            "presets"=>self.txt_mut().presets = true,
+            "settings"=>self.cleaner_scroll(24).set_offset(point(px(0.), -self.cleaner_scroll(24).max_offset().y)),
+            "discard"=>{assert_eq!(self.menu, Menu::TxtConfirm);self.accept_txt(w,cx);}
             "search"=>{
                 self.txt_mut().replace=true;
                 for (i,query) in ["작은 섬","바다"].into_iter().enumerate() {
@@ -37,6 +49,7 @@ impl Desk {
             "all"=>self.replace_txt(true,w,cx),
             "undo"=>self.txt_history(false,w,cx),
             "redo"=>self.txt_history(true,w,cx),
+            "emoji" => self.show_symbols(true, w, cx),
             "symbols"=>self.show_symbols(false,w,cx),
             "edit"=>{
                 let doc=self.txt().doc(1).unwrap();

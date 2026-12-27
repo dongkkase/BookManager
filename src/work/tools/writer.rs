@@ -14,6 +14,10 @@ mod session;
 mod actions;
 mod persistence;
 mod layout;
+mod rack;
+pub(super) use rack::Choice;
+mod header;
+mod panels;
 mod format;
 mod typography;
 mod table;
@@ -34,6 +38,7 @@ mod changes;
 mod find;
 mod home;
 mod chapters;
+mod outline;
 mod dialogs;
 mod keys;
 #[cfg(feature="visual-checks")]
@@ -52,7 +57,7 @@ enum Dialog {
     Pronunciation,
     Export(bool),
     OverwriteEpub,
-    Media{video:bool,attach:bool},
+    Media,
     Asset,
     Divider,
     Link,
@@ -65,7 +70,7 @@ enum Dialog {
 }
 
 enum Exit {Transfer(Launch),Home,Quit}
-#[derive(Clone,Copy,PartialEq)]
+#[derive(Clone,Copy,Debug,PartialEq)]
 enum Panel {Chapters,Elements,Assets,Properties,Styles,Book}
 
 struct Session {
@@ -82,25 +87,23 @@ struct Session {
     last_type:Option<(usize,Instant)>,
 }
 
-const ROW:f32=41.;
-const LANGUAGES:[&str;3]=["ko","en","ja"];
+fn chapter_height() -> f32 { interface::row_height(58.) + 5. }
 
 pub(super) struct Editor {
     records:Vec<Record>,
     missing:usize,
     loaded:bool,
-    locale:usize,
     active_record:usize,
-    recent_focus:[FocusHandle;20],
+    recent_heading: FocusHandle,
     session:Option<Session>,
     body:Entity<Manuscript>,
     displayed:Option<String>,
     positions:HashMap<String,crate::manuscript::ChapterPosition>,
-    zoom_menu:bool,
     toolbar:shortcuts::Toolbar,
     css:Entity<Manuscript>,
     filter:Entity<TextInput>,
     title:Entity<TextInput>,
+    paper_title:Entity<TextInput>,
     toc:Entity<TextInput>,
     input:Entity<TextInput>,
     visible:Vec<usize>,
@@ -126,6 +129,10 @@ pub(super) struct Editor {
     target:Option<Target>,
     merge_end:usize,
     headings:bool,
+    panels: panels::Panels,
+    compact: bool,
+    last_left: Panel,
+    last_right: Panel,
     left:Option<Panel>,
     right:Option<Panel>,
     focus:bool,
@@ -152,22 +159,25 @@ impl Editor {
         };
         let filter=field("장 제목 검색");
         let title=field("장 제목");
-        let toc=field("장 제목 사용");
+        let paper_title=field("장 제목");
+        let toc=field("목차 표시 이름");
         let input=field("제목");
+        paper_title.update(cx, |input, _| input.inherit_line_height = true);
         cx.observe(&filter,|s,_,cx|s.studio_mut().filter(cx)).detach();
-        for (is_title,field) in [(true,&title),(false,&toc)] {
+        for (is_title,field) in [(true,&title),(true,&paper_title),(false,&toc)] {
             cx.observe(field,move|s,f,cx|{
                 if s.work.tools.current!=Tool::Writer || f.read(cx).marked_range.is_some() {return;}
                 s.writer_title(is_title,f.read(cx).content.to_string(),cx);
             }).detach();
         }
-        Self{records:vec![],missing:0,loaded:false,locale:0,active_record:0,recent_focus:std::array::from_fn(|_|cx.focus_handle()),
-            session:None,displayed:None,toolbar:shortcuts::Toolbar::new(cx),positions:HashMap::new(),zoom_menu:false,body,css,filter,title,toc,input,visible:vec![],scroll:UniformListScrollHandle::new(),
+        Self{records:vec![],missing:0,loaded:false,active_record:0,recent_heading:cx.focus_handle(),
+            session:None,displayed:None,toolbar:shortcuts::Toolbar::new(cx),positions:HashMap::new(),body,css,filter,title,paper_title,toc,input,visible:vec![],scroll:UniformListScrollHandle::new(),
             typography:typography::Form::new(cx),matrix:table::Matrix::new(cx),quick:None,
             inline:elements::Inlines::new(cx),presets:presets::Manager::new(cx),inspector:inspector::Inspector::new(cx),
             resources:assets::Library::new(cx),
             illustration:illustration::Form::new(cx),media:media::Form::new(cx),voice:tts::Voice::new(cx),sheets:sheets::Sheets::new(cx),press:press::Press::new(cx),device:device::Device::new(cx),
-            dialog:Dialog::Leave,import:plain::Import::default(),report:None,find:find::Find::new(cx),blank:None,target:None,merge_end:0,headings:false,left:Some(Panel::Chapters),right:Some(Panel::Properties),focus:false,
+            dialog:Dialog::Leave,import:plain::Import::default(),report:None,find:find::Find::new(cx),blank:None,target:None,merge_end:0,headings:false,
+            panels: panels::Panels::new(cx), compact: false, last_left: Panel::Chapters, last_right: Panel::Properties, left:Some(Panel::Chapters),right:Some(Panel::Properties),focus:false,
             exit:None,leaving:false,writing:false,timer:false,due:None,error:String::new(),status:String::new()}
     }
     pub(super) fn active(&self)->bool {self.session.is_some()}
@@ -199,9 +209,9 @@ impl Editor {
         self.sheets.clear();
         self.press.reset(w,cx);
         self.device.reset(w,cx);
+        self.panels.reset();
         self.displayed=None;
         self.positions.clear();
-        self.zoom_menu=false;
         self.body.update(cx,|v,cx|{v.reset_chapter();v.clear_paper(w,cx);v.load(Default::default(),0..0,w,cx);});
         self.filter.update(cx,|v,cx|v.set("",w,cx));
         self.visible.clear();
@@ -212,7 +222,7 @@ impl Editor {
         self.report=None;
         self.blank=None;
         self.quick=None;
-        self.find.stop();
+        self.find.clear(w, cx);
         self.leaving=false;
         self.error.clear();
         self.status.clear();
@@ -234,6 +244,10 @@ impl Editor {
 }
 
 impl Desk {
+    pub(crate) fn in_studio(&self) -> bool {
+        self.work.tab == Tab::Tools && self.work.tools.current == Tool::Writer && self.studio().session.is_some()
+    }
+
     fn studio(&self)->&Editor {&self.work.tools.writer}
     fn studio_mut(&mut self)->&mut Editor {&mut self.work.tools.writer}
     fn writer_store(&self)->Store {Store::new(self.lib.local && !self.automated)}

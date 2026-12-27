@@ -121,6 +121,15 @@ impl Pictures {
         if !alt.is_empty() {self.captions.entry(id).or_insert_with(||alt.chars().take(256).collect());}
     }
 
+    pub fn navigation_art(&self, id: usize) -> Option<crate::Raster> {
+        let size = self.assets.get(id)?.size;
+        let (width, height) = size.fit(Size { w: 512., h: 512. }).raster();
+        let mut image = Pixmap::new(width, height)?;
+        image.fill(tiny_skia::Color::WHITE);
+        self.paint(&mut image, id, Rect { x: 0., y: 0., w: width as f32, h: height as f32 }, 1.)?;
+        Some(crate::Raster::from_rgba(width, height, image.take()))
+    }
+
     pub fn enlarge(&self,id:usize)->Option<(crate::Raster,String)> {
         let asset=self.assets.get(id)?;
         let size=match asset.source {

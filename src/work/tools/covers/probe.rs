@@ -1,12 +1,24 @@
 use super::*;
 
 impl Desk {
-    pub(in crate::work::tools) fn cover_status(&self)->serde_json::Value {
+    pub(crate) fn capture_art_arrival(&self, w: &Window) {
+        if let Some(frame) = self.work.tools.covers.new.arrival.phase()
+            && let Some(root) = std::env::var_os("BM_GPUI_PICTURES") {
+            let path = PathBuf::from(root).join(format!("art-arrival-{frame}.png"));
+            if !path.exists() { w.render_to_image().expect("surface").save(path).expect("png"); }
+        }
+    }
+
+    pub(in crate::work::tools) fn cover_status(&self, cx: &App)->serde_json::Value {
         let v=&self.work.tools.covers;
         serde_json::json!({"groups":v.groups.items.len(),"active":self.work.queues[SLOT].active,
             "zone":v.transfer.zone.is_some(),"origin":v.transfer.origin(),"catalog":v.search.catalog,
             "rows":v.groups.rows.len(),"missing":v.missing,"candidates":v.candidates.len(),
-            "hits":v.search.stats(),"size":v.new.content.as_ref().map(|(v,_)|v.dimensions()),"view":[v.old.content.is_some(),v.new.content.is_some()],"gallery":v.gallery.items.len(),
+            "source":if v.archive { 2 } else { usize::from(v.search.catalog) }, "queue":v.queue_button,
+            "query":v.picker.read(cx).content, "helpFocus":v.help_focus, "group":v.by_group,
+            "body":f32::from(v.body.offset().y),"helpScroll":f32::from(v.help_scroll.offset().y),
+            "append":v.policy().prepend,"canAppend":v.capability.append,"numbered":v.policy().renumber,
+            "range":self.art_search_range(),"hits":v.search.stats(),"size":v.new.content.as_ref().map(|(v,_)|v.dimensions()),"view":[v.old.content.is_some(),v.new.content.is_some()],"gallery":v.gallery.items.len(),
             "results":v.report.as_ref().map(|r|[r.saved,r.failed,r.skipped])})
     }
 
@@ -19,8 +31,8 @@ impl Desk {
                 let term=web::query(&v.picker.read(cx).content).unwrap();
                 v.search.mock(v.new.content.as_ref().unwrap().0.clone(),term,w,cx);
             }
-            "organize-tool-local-tab"=>self.work.tools.covers.switch_search(false,w,cx),
-            "organize-tool-api-tab"=>self.work.tools.covers.switch_search(true,w,cx),
+            "organize-tool-local-tab"=>self.art_tab(0, w, cx),
+            "organize-tool-api-tab"=>self.art_tab(1, w, cx),
             "organize-tool-web-close"=>self.work.tools.covers.search.reset(w,cx),
             "organize-tool-web-link"|"organize-tool-web-drop"=>{
                 use base64::{Engine as _,engine::general_purpose::STANDARD};
@@ -37,12 +49,43 @@ impl Desk {
                 #[cfg(not(target_os="macos"))]
                 self.import_tool_image(images::web::clipboard(&html).unwrap(),w,cx);
             }
-            "organize-tool-sources"=>self.pop(Menu::ArtSources,w,cx),
+            "organize-tool-sources"=>self.pop(Menu::ToolChoice(ToolChoice::Cover(3)),w,cx),
             "organize-tool-choose"=>self.choose_art_hit(0,w,cx),
             "organize-tool-file"=>self.set_art_scope(false,w,cx),
             "organize-tool-group"=>self.set_art_scope(true,w,cx),
-            "organize-tool-collapse"=>self.tool_select_group(0,false,w,cx),
-            "organize-tool-check"=>self.tool_select_group(0,true,w,cx),
+            "organize-tool-collapse" => self.work.tools.covers.groups.fold(0),
+            "organize-tool-check" => {
+                let q = &mut self.work.queues[SLOT];
+                q.check_all(q.checked != q.files.len());
+            }
+            "organize-tool-art-help" => self.pop(Menu::ArtHelp, w, cx),
+            "organize-tool-art-number" => {
+                let o = &mut self.work.tools.covers.options;
+                o.renumber = !o.renumber;
+            }
+            "organize-tool-art-names" => self.art_row_command(1, 1, false, w, cx),
+            "organize-tool-art-list" => self.work.tools.covers.queue_focus.focus(w, cx),
+            "organize-tool-art-split" => self.work.tools.covers.split_focus.focus(w, cx),
+            "organize-tool-art-folder" => self.choose_cover_folder(0, w, cx),
+            "organize-tool-art-restart" => self.reset_cover_job(w, cx),
+            "organize-tool-art-remove" => self.remove_art_file(0, w, cx),
+            "organize-tool-art-second" => self.gallery_choice(1, w, cx),
+            "organize-tool-art-bottom" => self.work.tools.covers.body.scroll_to_bottom(),
+            "organize-tool-art-name-mode" => self.focus_tool_control(("tool-choice", 7usize).into(), w, cx),
+            "organize-tool-art-search-last" => {
+                let end = self.art_search_range().end;
+                let last = self.work.tools.covers.search.stats()[0].saturating_sub(1);
+                if end > 0 { self.focus_tool_control(("art-source-card", last).into(), w, cx); }
+            }
+            "organize-tool-art-search-first" => self.focus_tool_control(("art-source-card", 0usize).into(), w, cx),
+            "organize-tool-art-select-page" => self.focus_tool_control(("art-gallery-item", 0usize).into(), w, cx),
+            "organize-tool-art-check-format" | "organize-tool-art-check-rest" => {
+                let q = &mut self.work.queues[SLOT];
+                for i in 0..q.files.len() {
+                    let append = matches!(Media::of(&q.files[i].path), Media::Comic | Media::Book);
+                    if q.files[i].checked != (append == op.ends_with("format")) { q.toggle(i); }
+                }
+            }
             "organize-tool-first"=>self.tool_select_file(0,true,w,cx),
             "organize-tool-gallery"=>self.tool_gallery(0,w,cx),
             "organize-tool-append"=>{

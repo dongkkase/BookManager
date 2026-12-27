@@ -144,9 +144,26 @@ pub(super) fn fingerprint(files:&[Entry])->String {
     let mut hash=sha1_smol::Sha1::new();
     for item in entries {
         hash.update(item.path.as_bytes());
-        hash.update(format!("\x1f{}\x1f{}\x1e",item.size,item.modified).as_bytes());
+        // JS prints the even decimal at a tie (e.g. .03125 becomes .0312 at
+        // current epoch milliseconds). Rust Display rounds the tie up.
+        let modified = if item.modified.fract() == 0. {
+            item.modified.to_string()
+        } else {
+            serde_json::Value::from(item.modified).to_string()
+        };
+        hash.update(format!("\x1f{}\x1f{}\x1e", item.size, modified).as_bytes());
     }
     format!("sha1:{}:{}",files.len(),hash.digest())
+}
+
+#[test]
+fn signature_matches_node_at_decimal_ties_and_whole_milliseconds() {
+    let epoch = 1_798_380_000_000.;
+    let files: Vec<_> = [epoch + 0.03125, epoch + 0.09375, epoch]
+        .into_iter().enumerate()
+        .map(|(i, modified)| Entry { path: format!("/book{i}"), size: 10, created: 0., modified })
+        .collect();
+    assert_eq!(fingerprint(&files), "sha1:3:9b308669e317c4be0a349c7c1c3b45f2fa9be29a");
 }
 
 #[test]

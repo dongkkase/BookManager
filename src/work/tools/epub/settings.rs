@@ -1,9 +1,11 @@
 use super::*;
 
-const PRESETS:[(&str,&str);3]=[
-    ("균형","JPEG 품질 82, 최대 2048 px · 표지 제외 · 폰트 및 ZIP 압축"),
-    ("용량 우선","JPEG 품질 72, 최대 1600 px · 표지 제외 · 폰트 및 ZIP 압축"),
-    ("이미지 원본 유지","이미지 변환을 끄고 폰트 압축과 ZIP 재압축을 켭니다."),
+use panel::Layout;
+
+const PRESETS: [(&str, &str); 3] = [
+    ("균형", "JPEG 품질 82, 최대 긴 변 2048 px. 표지는 제외하며 폰트·ZIP 압축을 켭니다. 고정 레이아웃은 공통 설정에서 원본 이미지 크기를 유지합니다."),
+    ("용량 우선", "JPEG 품질 72, 최대 긴 변 1600 px. 표지는 제외하며 폰트·ZIP 압축을 켭니다. 고정 레이아웃은 공통 설정에서 원본 이미지 크기를 유지합니다."),
+    ("이미지 원본 유지", "이미지 변환을 끄고 폰트·ZIP 압축을 켭니다. 이미지 품질과 크기는 변경하지 않습니다."),
 ];
 
 impl Editor {
@@ -38,87 +40,249 @@ impl Editor {
     }
 }
 
-pub(super) fn inputs(fields:&[Entity<TextInput>;2],enabled:bool,c:Colors,cx:&App)->Div {
-    let mut area=col().w_full().gap(px(7.));
-    for (i,title) in ["JPEG 품질","최대 긴 변"].into_iter().enumerate() {
-        let mut item=row().w_full().gap(px(7.)).h(px(30.)).child(label(title,12.5,560.,c.muted).w(px(78.)));
-        if enabled {
-            item=item.child(outline(c).h(px(29.)).w(px(85.)).child(fields[i].clone()));
-        } else {
-            item=item.child(outline(c).h(px(29.)).w(px(85.)).bg(rgb(c.soft))
-                .child(label(fields[i].read(cx).content.clone(),12.,560.,c.muted)));
-        }
-        area=area.child(item.child(label(if i==0 {"40~100"} else {"px"},11.5,520.,c.muted)));
+fn number_input(field: &Entity<TextInput>, value: u32, quality: bool, w: &mut Window, cx: &mut Context<Desk>) -> Option<u32> {
+    let input = field.read(cx);
+    if input.marked_range.is_some() { return None; }
+    if field.focus_handle(cx).is_focused(w) {
+        let next = input.content.trim().parse::<u32>().ok()?;
+        let valid = if quality { (40..=100).contains(&next) } else { next == 0 || (256..=8192).contains(&next) };
+        return (valid && next != value).then_some(next);
     }
-    let valid=!enabled || state::numbers(fields,cx).is_some();
-    area.child(label(if valid {"0은 원본 크기 유지 · 256~8192 px"} else {"품질과 긴 변의 범위를 확인하세요."},
-        11.5,520.,if valid {c.muted} else {c.gold}))
+    if input.content != value.to_string() {
+        field.update(cx, |v, cx| v.set(&value.to_string(), w, cx));
+    }
+    None
 }
 
-impl Desk {
-    pub(super) fn epub_settings(&self,item:&Book,book:&Analysis,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let t=&self.work.tools.epub;
-        let g=item.settings.general;
-        let mut body=col().w_full().p(px(13.)).gap(px(9.)).child(label("설정 방식",13.,670.,c.ink));
-        let mut modes=row().w_full().gap(px(11.));
-        for (i,name) in ["공통 설정","자료별 설정"].into_iter().enumerate() {
-            let selected=g.manual==(i==1);
-            let color=if selected {c.accent} else {c.muted};
-            let circle=center().size(px(15.)).rounded_full().border_1().border_color(rgb(color))
-                .when(selected,|v|v.child(style::dot(9.,color)));
-            modes=modes.child(button(row().h(px(24.)).gap(px(5.)).child(circle)
-                .child(label(name,12.5,610.,color)),("compact-mode",i),c,cx,move|s,_,cx|s.work.tools.epub.mode(i==1,cx)));
+impl Editor {
+    // Only the visible resource page owns inputs. An incomplete number is
+    // local to the field and reverts to its last accepted value on blur.
+    pub(super) fn sync_numbers(&mut self, w: &mut Window, cx: &mut Context<Desk>) {
+        let Some(item) = self.selected() else { return; };
+        let Some(data) = item.data.clone() else { return; };
+        let g = item.settings.general;
+        let mut changed = false;
+        if let Some(d) = number_input(&self.dimension, g.dimension, false, w, cx)
+            && g.images && (!data.fixed || g.manual) {
+            self.selected_mut().unwrap().settings.general.dimension = d;
+            changed = true;
         }
-        body=body.child(modes).child(hairline(c.line)).child(label("빠른 설정",12.5,650.,c.ink));
-        let mut presets=row().w_full().flex_wrap().gap(px(5.));
-        for (i,(title,hint)) in PRESETS.into_iter().enumerate() {
-            presets=presets.child(button(toggle(false,title,c),("compact-preset",i),c,cx,
-                move|s,w,cx|s.work.tools.epub.preset(i,w,cx))
-                .tooltip(move|_,cx|cx.new(|_|Tip(format!("{}\n{}",crate::interface::tr(hint),crate::interface::tr("자료별 예외와 삭제 선택을 초기화합니다.")),c)).into()));
-        }
-        body=body.child(presets);
-        for (i,(title,hint,on)) in [
-            ("이미지 최적화","JPEG는 품질과 해상도, PNG는 투명도를 유지하며 크기를 조절합니다. 확대하지 않습니다.",g.images),
-            ("표지 이미지 제외","기존 표지는 변환하지 않습니다. 표지 삭제는 항상 제외됩니다.",g.cover_excluded),
-            ("폰트 압축","EPUB 3의 TTF·OTF를 WOFF로 무손실 압축합니다. 글꼴 경로는 유지합니다.",g.fonts),
-            ("ZIP 재압축","같은 내용을 더 작게 저장할 수 있을 때만 교체합니다.",g.repack),
-        ].into_iter().enumerate() {
-            let mut node=row().h(px(24.)).gap(px(4.)).w_full().rounded(px(5.)).child(check(usize::from(on),1,c))
-                .child(label(title,12.5,600.,c.ink)).child(icon("CircleHelp",13.,c.muted));
-            if i==1 && !g.images {node=node.opacity(0.45);}
-            body=body.child(button(node,("compact-option",i),c,cx,move|s,w,cx|s.work.tools.epub.option(i,w,cx))
-                .tooltip(move|_,cx|cx.new(|_|Tip(hint.into(),c)).into()));
-            if i==0 {
-                body=body.child(inputs(&t.inputs,g.images,c,cx));
-                if book.fixed && g.images {
-                    body=body.child(text(if g.manual {"고정 레이아웃 · 작은 글씨는 축소 시 흐려질 수 있습니다."}
-                        else {"고정 레이아웃 · 공통 설정은 원본 크기를 유지합니다."},c));
+        let start = (self.page * PAGE).min(self.resources.len());
+        let visible = &self.resources[start..(start + PAGE).min(self.resources.len())];
+        self.overrides.retain(|i, _| g.manual && visible.contains(i));
+        if g.manual {
+            for &i in visible {
+                let resource = &data.resources[i];
+                if resource.kind != Kind::Image || !resource.reason.is_empty() || resource.encrypted { continue; }
+                let action = self.selected().unwrap().settings.action(resource, data.fixed);
+                if action.remove || !action.convert {
+                    self.overrides.remove(&i);
+                    continue;
+                }
+                let fields = self.overrides.entry(i).or_insert_with(|| std::array::from_fn(|_| {
+                    let field = cx.new(|cx| TextInput::new("", cx));
+                    cx.observe(&field, |_, _, cx| cx.notify()).detach();
+                    field
+                }));
+                let q = number_input(&fields[0], action.quality as u32, true, w, cx);
+                let d = number_input(&fields[1], action.dimension, false, w, cx);
+                if q.is_some() || d.is_some() {
+                    let settings = &mut self.books[self.active.unwrap()].settings;
+                    let edit = settings.resources.entry(resource.name.clone()).or_default();
+                    if let Some(q) = q { edit.quality = Some(q as u8); }
+                    if let Some(d) = d { edit.dimension = Some(d); }
+                    changed = true;
                 }
             }
         }
-        body=body.child(hairline(c.line)).child(label("미사용 자료 삭제",13.,650.,c.ink));
-        let e=item.estimate;
-        for kind in [Kind::Font,Kind::Image,Kind::Audio] {
-            let i=kind as usize;
-            let possible=e.candidates[i]>0;
-            let info=if possible {crate::interface::translated!("{} / {}개  ·  {}",number(e.remove[i]),number(e.candidates[i]),bytes(e.bytes[i]))}
-                else {crate::interface::tr("삭제 후보 없음").to_owned()};
-            let node=row().w_full().gap(px(4.)).h(px(23.)).rounded(px(5.)).when(!possible,|v|v.opacity(0.5))
-                .child(check(usize::from(g.remove[i] && possible),1,c)).child(label(kind.title(),12.,600.,c.ink)).child(grow())
-                .child(line(info,11.5,550.,if e.remove[i]>0 {c.gold} else {c.muted}));
-            body=body.child(button(node,("compact-remove",i),c,cx,move|s,w,cx|s.work.tools.epub.option(i+4,w,cx)));
+        if changed { self.changed(cx); }
+    }
+}
+
+impl Desk {
+    pub(crate) fn epub_quality_slide(&mut self, x: f32, left: f32, width: f32, cx: &mut Context<Self>) {
+        let t = &mut self.work.tools.epub;
+        let Some(item) = t.selected_mut() else { return; };
+        let g = &mut item.settings.general;
+        let value = 40 + (((x - left) / width).clamp(0., 1.) * 60.).round() as u8;
+        if g.images && value != g.quality {
+            g.quality = value;
+            t.changed(cx);
+            cx.notify();
         }
-        if g.manual {body=body.child(text("개별 삭제 선택이 종류별 선택보다 우선합니다.",c));}
-        let can_copy=t.checked>usize::from(item.checked) && t.valid(cx);
-        body=body.child(hairline(c.line))
-            .child(button(toggle(false,"체크한 파일에 설정 적용",c).w_full().when(!can_copy,|v|v.opacity(0.45)),
-                "compact-copy",c,cx,move|s,_,cx|{
-                    if can_copy {
-                        s.work.tools.epub.copy(cx);
-                        s.message("공통 설정을 복사했습니다. 각 책의 자료별 예외는 유지합니다.",cx);
+    }
+
+    fn epub_quality(&self, item: &Book, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let t = &self.work.tools.epub;
+        let value = item.settings.general.quality;
+        let fraction = (value - 40) as f32 / 60.;
+        let bounds = t.quality_bounds.clone();
+        let target = bounds.clone();
+        let active = item.settings.general.images;
+        let line = row().w_full().gap(px(7.)).h(px(interface::row_height(36.)))
+            .child(label("JPEG 품질", 12., 560., c.ink));
+        let track = center().flex_1().relative().h(px(26.)).px(px(8.)).rounded(px(4.))
+            .child(canvas(move |area, _, _| target.set(Some(area)), |_, _, _, _| {}).absolute().size_full())
+            .child(row().w_full().relative().h(px(7.)).rounded_full().bg(rgb(c.line))
+                .child(div().h_full().w(relative(fraction)).rounded_full().bg(rgb(c.accent)))
+                .child(div().absolute().left(relative(fraction)).ml(px(-7.5)).size(px(15.)).rounded_full().bg(rgb(c.accent))));
+        let track = if active {
+            track.track_focus(&t.quality).id("epub-quality").cursor_pointer()
+                .focus(move |n| n.border_1().border_color(rgb(c.accent)))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |s, e: &MouseDownEvent, w, cx| {
+                    if let Some(area) = bounds.get() {
+                        let left = f32::from(area.origin.x) + 8.;
+                        let width = (f32::from(area.size.width) - 16.).max(1.);
+                        s.work.tools.epub.quality.focus(w, cx);
+                        s.drag = Some(Drag::EpubQuality(left, width));
+                        s.epub_quality_slide(f32::from(e.position.x), left, width, cx);
                     }
-                }).tooltip(move|_,cx|cx.new(|_|Tip("현재 책의 공통 옵션만 복사합니다. 다른 책의 개별 선택은 유지합니다.".into(),c)).into()));
-        card(c).min_h_0().h_full().overflow_hidden().child(div().id("compact-settings").size_full().overflow_y_scroll().child(body))
+                    cx.stop_propagation();
+                }))
+        } else { track.id("epub-quality-off") };
+        line.child(explain(track, "품질을 낮추면 용량이 줄어들 수 있지만 이미지 선명도도 낮아질 수 있습니다.", c))
+            .child(label(format!("{value}%"), 12., 610., c.accent).w(px(interface::size(36.))).text_right())
+    }
+
+    pub(super) fn epub_reset(&self, cx: &Context<Self>) -> Stateful<Div> {
+        let c = self.c;
+        explain(button(square("RotateCcw", c), "epub-tab-reset", c, cx, |s, w, cx| {
+            let t = &mut s.work.tools.epub;
+            if let Some(item) = t.selected_mut() { item.settings = Settings::default(); }
+            t.sync(w, cx);
+            t.changed(cx);
+        }), "이 책의 설정을 기본값으로 되돌리고 자료별 설정을 지웁니다.", c)
+    }
+
+    fn epub_modes(&self, item: &Book, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let mut controls = row().h(px(interface::row_height(28.))).w_full().flex_none().rounded(px(7.))
+            .border_1().border_color(rgb(c.line)).overflow_hidden();
+        for (i, (title, hint)) in [("공통 설정", "아래 공통 설정을 선택한 EPUB의 자료에 적용합니다. 자료별 설정은 적용하지 않습니다."),
+            ("자료별 설정", "공통 설정을 기본으로, 자료별 최적화 여부와 이미지 품질·크기, 미사용 자료 삭제 여부를 조절합니다.")].into_iter().enumerate() {
+            let selected = item.settings.general.manual == (i == 1);
+            let ink = if selected { c.accent } else { c.muted };
+            let radio = center().size(px(13.)).rounded_full().border_1().border_color(rgb(ink))
+                .when(selected, |n| n.child(div().size(px(7.)).rounded_full().bg(rgb(ink))));
+            let mode = center().flex_1().min_w_0().h_full().gap(px(5.)).when(i == 1, |n| n.border_l_1().border_color(rgb(c.line)))
+                .when(selected, |n| n.bg(rgb(c.tint))).child(radio).child(line(title, 12., 600., ink));
+            controls = controls.child(explain(button(mode, ("epub-set-mode", i), c, cx,
+                move |s, _, cx| s.work.tools.epub.mode(i == 1, cx)), hint, c));
+        }
+        controls
+    }
+
+    fn epub_presets(&self, item: &Book, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let mut controls = row().gap(px(6.)).w_full().flex_none();
+        for (i, &(title, hint)) in PRESETS.iter().enumerate() {
+            let mut preset = Settings::default();
+            preset.general.manual = item.settings.general.manual;
+            preset.preset(i);
+            let selected = preset == item.settings;
+            let ink = if selected { c.accent } else { c.ink };
+            let n = control(c).flex_1().px(px(3.)).when(i == 0, |n| n.max_w(relative(0.225)))
+                .when(i == 1, |n| n.max_w(relative(0.30)))
+                .when(i == 2, |n| n.flex_none().w(relative(0.44)).child(icon("ImageOutline", 14., ink)))
+                .when(selected, |n| n.bg(rgb(c.tint)).border_color(rgb(c.tint)))
+                .child(line(title, 12., 610., ink));
+            controls = controls.child(explain(button(n, ("epub-set-preset", i), c, cx,
+                move |s, w, cx| s.work.tools.epub.preset(i, w, cx)), hint, c));
+        }
+        controls
+    }
+
+    fn epub_option(&self, item: &Book, index: usize, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let g = item.settings.general;
+        let (title, checked, hint) = match index {
+            0 => ("이미지 최적화", g.images, if g.images { "JPEG는 품질과 크기, PNG는 크기를 조절합니다. 비율·PNG 투명도를 유지하며 확대하지 않습니다." } else { "이미지 품질과 크기를 변경하지 않습니다. 미사용 이미지 삭제는 별도 설정입니다." }),
+            1 => ("표지 이미지 제외", g.cover_excluded, "표지 이미지의 품질과 크기를 변경하지 않습니다."),
+            2 => ("폰트 무손실 압축 (WOFF)", g.fonts, if g.fonts { "EPUB 3의 지원 가능한 TTF/OTF를 글자 삭제 없이 WOFF로 압축합니다. 난독화·암호화되거나 지원하지 않는 폰트는 변환하지 않습니다." } else { "WOFF로 변환하지 않습니다. 미사용 폰트 삭제는 별도 설정입니다." }),
+            3 => ("ZIP 재압축", g.repack, if g.repack { "내용을 바꾸지 않고 EPUB 내부 파일을 다시 압축합니다. 더 작아질 때만 적용합니다." } else { "별도 ZIP 재압축을 하지 않습니다. 이미지·폰트 변환은 각 설정에 따라 적용합니다." }),
+            i => (["미사용 이미지 삭제", "미사용 폰트 삭제", "미사용 음원 삭제"][i-4], g.remove[i-4], "참조가 없는 자료만 최적화 실행 시 삭제합니다. 표지·암호화 자료와 사용 여부가 불확실한 자료는 유지합니다."),
+        };
+        let enabled = (index != 1 || g.images) && (index < 4 || item.estimate.candidates[index - 4] != 0);
+        let n = row().min_w_0().gap(px(7.)).rounded(px(4.)).min_h(px(interface::row_height(30.)))
+            .child(archive_check(usize::from(checked), 1, c)).child(line(title, 12., 600., c.ink))
+            .when(matches!(index, 0 | 2 | 3), |n| n.child(icon("CircleHelp", 12., c.muted)));
+        if !enabled { return row().child(n.opacity(0.46)); }
+        row().child(explain(button(n, ("epub-set-option", index), c, cx,
+            move |s, w, cx| s.work.tools.epub.option(index, w, cx)), hint, c))
+    }
+
+    fn epub_image_options(&self, item: &Book, data: &Analysis, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let g = item.settings.general;
+        let fixed = data.fixed && !g.manual;
+        let input = field(c).w(px(82.)).flex_none().justify_center().bg(rgb(if fixed || !g.images { c.panel } else { c.card }));
+        let input = if g.images && !fixed { input.child(self.work.tools.epub.dimension.clone()) }
+            else { input.child(label(if fixed { 0 } else { g.dimension }.to_string(), 12., 440., c.muted)) };
+        let dimension = row().h(px(interface::row_height(36.))).gap(px(7.)).child(line("이미지 최대 긴 변", 12., 560., c.ink))
+            .child(grow()).child(line("0 = 원본", 11., 440., c.muted)).child(input).child(label("px", 12., 540., c.ink));
+        let hint = if fixed { "고정 레이아웃에서는 공통 설정이 원본 이미지 크기를 유지합니다." } else { "긴 변의 최대 크기: 256~8192 px. 0은 원본 크기를 유지합니다." };
+        let image = col().gap(px(3.)).pl(px(22.)).child(self.epub_quality(item, cx))
+            .child(explain(dimension.id("epub-long"), hint, c)).child(self.epub_option(item, 1, cx));
+        col().flex_none().child(self.epub_option(item, 0, cx)).child(image.when(!g.images, |n| n.opacity(0.52)))
+    }
+
+    fn epub_removal(&self, item: &Book, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let mut options = col().pt(px(8.)).mt(px(8.)).border_t_1().border_color(rgb(c.line));
+        for i in [1, 0, 2] {
+            let count = item.estimate.candidates[i];
+            let mut summary = col().min_w_0().items_end();
+            if count > 0 {
+                let size = item.estimate.candidate_bytes[i];
+                let chosen = item.estimate.remove[i];
+                let available = interface::translated!("삭제 가능 {}개 · {}", number(count), bytes(size));
+                let plan = interface::translated!("삭제 예정 {}개 · {}", number(chosen), bytes(item.estimate.bytes[i]));
+                summary = summary.child(line(available, 11., 410., c.muted))
+                    .child(line(plan, 11., 540., if chosen > 0 { c.danger } else { c.muted }));
+            } else { summary = summary.child(line("삭제 후보 없음", 11., 420., c.muted)); }
+            options = options.child(row().gap(px(6.)).justify_between().child(self.epub_option(item, 4 + i, cx)).child(summary));
+        }
+        options.when(item.settings.general.manual, |n| n.child(
+            label("자료별 삭제 설정이 종류별 삭제 선택보다 우선합니다.", 11., 400., c.muted).whitespace_normal().mt(px(5.))))
+    }
+
+    pub(super) fn epub_settings(&self, l: Layout, item: &Book, data: &Analysis, cx: &Context<Self>) -> Div {
+        let t = &self.work.tools.epub;
+        let c = self.c;
+        let mut area = layout::surface(c).min_w_0().overflow_hidden()
+            .when(l.stacked, |n| n.flex_none().w_full())
+            .when(l.tabs, |n| n.flex_1().min_h_0().rounded_t(px(0.)).border_t_0());
+        if !l.tabs {
+            area = area.child(row().px(px(l.inset)).gap(px(8.)).h(px(l.header())).flex_none()
+                .border_b_1().border_color(rgb(c.line)).child(icon("SlidersHorizontal", 16., c.muted))
+                .child(line("최적화 설정", 14., 670., c.ink)).child(grow()).child(self.epub_reset(cx)));
+        }
+        let split = l.stacked && l.left >= 700.;
+        let gap = px(if l.short { 6. } else { 7. });
+        let buttons = if split { row().gap(gap)
+            .child(div().flex_1().child(self.epub_modes(item, cx)))
+            .child(div().flex_1().child(self.epub_presets(item, cx))) }
+            else { col().gap(gap).child(self.epub_modes(item, cx)).child(self.epub_presets(item, cx)) };
+        let text = row().gap(px(5.)).flex_none().child(icon("Info", 13., c.muted))
+            .child(label("빠른 설정은 자료별 설정과 삭제 선택을 초기화합니다.", 11., 420., c.muted).whitespace_normal());
+        let image = self.epub_image_options(item, data, cx);
+        let other = col().child(self.epub_option(item, 2, cx)).child(self.epub_option(item, 3, cx)).child(self.epub_removal(item, cx));
+        let options = if split { row().items_start().gap(px(24.)).child(image.flex_1()).child(other.flex_1()) }
+            else { col().child(image).child(other) };
+        let content = col().gap(gap).px(px(l.inset)).py(px(11.)).child(buttons.flex_none()).child(text).child(options.flex_none());
+        area = if l.stacked { area.child(content) } else {
+            area.child(self.scroll_region(content.id("epub-settings").size_full().overflow_y_scroll(), &t.settings, 41, cx))
+        };
+        let apply = control(c).w_full().child(icon("Copy", 14., c.muted)).child(line("체크한 파일에 설정 적용", 12., 570., c.ink));
+        let copy = if t.checked > usize::from(item.checked) {
+            explain(button(apply, "compact-copy", c, cx, |s, _, cx| {
+                s.work.tools.epub.copy(cx);
+                s.message("체크한 파일에 공통 설정을 적용했습니다.", cx);
+            }), "공통 설정만 복사합니다. 자료별 설정은 각 책에 유지합니다.", c)
+        } else {
+            explain(apply.opacity(0.48).id("epub-copy-off"), "설정을 적용할 다른 책을 체크하세요.", c)
+        };
+        area.child(row().px(px(l.inset)).py(px(10.)).flex_none().border_t_1().border_color(rgb(c.line)).child(copy))
     }
 }

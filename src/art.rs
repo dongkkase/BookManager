@@ -15,6 +15,7 @@ impl Icons {
     pub fn load() -> Self {
         let mut icons: HashMap<String, String> = serde_json::from_str(include_str!("../assets/icons.json")).unwrap();
         icons.extend(serde_json::from_str::<HashMap<String,String>>(include_str!("../assets/viewer-icons.json")).unwrap());
+        icons.extend(serde_json::from_str::<HashMap<String,String>>(include_str!("../assets/support-icons.json")).unwrap());
         for key in ["Folder", "Bookmark", "Star", "BookOpen"] {
             let icon = icons[key].replace("fill=\"none\"", "fill=\"black\"");
             icons.insert(format!("{key}Fill"), icon);
@@ -34,8 +35,31 @@ impl AssetSource for Icons {
 pub type Picture = Arc<RenderImage>;
 
 pub struct Art {
+    mark: Picture,
     pub sea: Picture,
+    pub drop_illustration: Picture,
     pub covers: Vec<Picture>,
+}
+
+pub(crate) fn render_mark(size: u32) -> Option<Picture> {
+    let pixels = leaf::epub::svg_pixels(include_bytes!("../docs/home/mark.svg"), size, size, false)?;
+    RgbaImage::from_raw(size, size, pixels).map(texture)
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn set_unbundled_dock_icon() {
+    use objc2::{AnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::{NSBundle, NSData};
+
+    // Cargo launches the executable directly, without the bundle's ICNS.
+    if NSBundle::mainBundle().bundleIdentifier().is_some() { return; }
+    let Some(main) = MainThreadMarker::new() else { return; };
+    let data = NSData::with_bytes(include_bytes!("../assets/app.png"));
+    if let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) {
+        // SAFETY: AppKit receives a non-null image on its main thread.
+        unsafe { NSApplication::sharedApplication(main).setApplicationIconImage(Some(&image)); }
+    }
 }
 
 pub(crate) fn texture(mut raster: RgbaImage) -> Picture {
@@ -60,7 +84,17 @@ impl Art {
                 covers.push(texture(image::imageops::crop_imm(&atlas, tile.x, tile.y, tile.w, tile.h).to_image()));
             }
         }
-        Self { sea: texture(decode(include_bytes!("../assets/sea.png"))), covers }
+        let drop_illustration = texture(image::imageops::thumbnail(
+            &decode(include_bytes!("../assets/draganddrop.png")), 240, 240,
+        ));
+        let mark = render_mark(84).expect("BookManager homepage mark");
+        Self { mark, sea: texture(decode(include_bytes!("../assets/sea.png"))), drop_illustration, covers }
+    }
+
+    pub(crate) fn logo(&self, size: f32, dark: bool) -> gpui::Img {
+        use gpui::{Styled, img, px, rgb, prelude::FluentBuilder};
+        img(self.mark.clone()).size(px(size)).flex_none()
+            .when(dark, |image| image.bg(rgb(0xfcf9f2)).rounded(px(size * 0.2)))
     }
 }
 

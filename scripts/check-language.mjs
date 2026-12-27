@@ -7,6 +7,11 @@ export async function checkLanguage({run,config,source}) {
     const saved=config();
     const write=value=>writeFileSync(join(source,'config.json'),JSON.stringify(value));
     const set=patch=>write({...config(),...patch});
+    const openLanguageMenu=async selected=>{
+        assert.ok((await run('quick')).langMenu);
+        // GPUI focuses the checked item on the frame after the menu opens.
+        assert.equal((await run('snapshot')).chosen,selected);
+    };
     set({language:'ko',lang:'ko',font_family:'Missing BookManager test font',font_scale:100});
     const start=await run('open');
     assert.ok(start.fonts>5 && start.font===start.fonts-1);
@@ -51,7 +56,7 @@ export async function checkLanguage({run,config,source}) {
     await run('cancel');
     const home=await run('english-home');
     assert.ok(home.lang==='en' && home.scale===155);
-    assert.ok((await run('quick')).langMenu);
+    await openLanguageMenu(1);
     assert.equal((await run('down')).chosen,2);
     const jp=await run('rapid');
     assert.ok(!jp.langMenu && jp.lang==='ja');
@@ -61,10 +66,10 @@ export async function checkLanguage({run,config,source}) {
     await run('japanese-saved');
     const stamp=()=>statSync(join(source,'config.json'),{bigint:true}).mtimeNs;
     const before=stamp();
-    assert.equal((await run('quick')).chosen,2);
+    await openLanguageMenu(2);
     assert.equal((await run('enter')).lang,'ja');
     assert.equal(stamp(),before);
-    await run('quick');
+    await openLanguageMenu(2);
     await run('home');
     assert.equal((await run('escape')).lang,'ja');
     assert.equal(config().language,'ja');
@@ -77,7 +82,7 @@ export async function checkLanguage({run,config,source}) {
     assert.ok(normal.lang==='en' && normal.scale===100);
     await run('cancel');
     await run('english-saved');
-    await run('quick');
+    await openLanguageMenu(1);
     await run('home');
     assert.equal((await run('enter')).lang,'ko');
     assert.equal(config().lang,'ko');

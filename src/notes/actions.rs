@@ -45,7 +45,7 @@ impl Desk {
         let value = note.text.clone();
         cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
         if cx.read_from_clipboard().and_then(|item| item.text()).as_deref()==Some(value.as_str()) {
-            self.message("문장을 복사했습니다.",cx);
+            self.notice(notice::Tone::Success, "문장을 복사했습니다.", cx);
         } else {
             self.menu = Menu::CopyNote;
             self.editor.update(cx,|field,cx| field.replace_selection(&value,w,cx));

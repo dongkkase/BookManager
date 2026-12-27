@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import appIcon from './images/app.png';
 import { UiIcon } from './components/UiIcon';
 import { ToolHeadingHost } from './components/ToolHeading';
 import { WorkspaceMenu } from './components/WorkspaceMenu';
@@ -915,11 +916,7 @@ function App() {
             <div className="workspace-brand">
                 <button className="workspace-home" aria-label={'BookManager · ' + t('workspace.dashboard')}
                     onClick={() => chooseCommand({ type: 'shelf', target: 'dashboard' })}>
-                    <svg width="26" height="26" viewBox="0 0 36 36" fill="currentColor" aria-hidden="true">
-                        <path d="M2 6.3c6.7-.2 11.1 1.2 14.7 5.1v20.2c-4.2-3.6-8.4-4.9-14.7-4.8z" />
-                        <path d="M19.3 11.4C23 7.5 28 6 34 6.3v20.5c-6-.1-10.6 1.3-14.7 4.8Z" opacity=".54" />
-                        <path d="M19.3 11.4C21.6 7.3 25 4.5 29.1 3v20.4c-3.7 1.9-7.5 4.3-9.8 8.2Z" />
-                    </svg>
+                    <img src={appIcon} width="26" height="26" alt="" draggable={false} />
                     <span>BookManager</span>
                 </button>
                 {activeTab === 'folder' && (

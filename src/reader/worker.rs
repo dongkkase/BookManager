@@ -17,6 +17,7 @@ pub struct Key {
 }
 
 pub enum Task {
+    NavigationArt,
     Pages(Vec<(Key,leaf::comic::Priority)>),
     Captions(Vec<usize>),
     Layout(u64,Box<Layout>,Option<(usize,u64)>),
@@ -36,6 +37,8 @@ pub struct Hit {
 }
 
 pub enum Event {
+    Author(String),
+    NavigationArt(Option<Picture>),
     Families(Vec<String>),
     Captions(u64,Vec<(usize,String)>),
     Ready(u64,Meta,leaf::Positions),
@@ -67,6 +70,9 @@ pub(super) fn start(data:BookData,layout:Layout,queries:Vec<super::relocate::Que
             match data {
                 BookData::Epub(bytes) => {
                     let doc = epub::Document::new(bytes,layout)?;
+                    if !doc.author().is_empty() && events.send_blocking(Event::Author(doc.author().to_owned())).is_err() {
+                        return Ok(());
+                    }
                     if layout.optimized && !doc.layout().optimized &&
                         events.send_blocking(Event::OnlyOriginal(0)).is_err() {return Ok(());}
                     if doc.has_audio() {
@@ -159,6 +165,12 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
         let mut artwork=None;
         for task in first.into_iter().chain(rx.try_iter()) {
             match task {
+                Task::NavigationArt => {
+                    let art = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        doc.navigation_art().map(texture)
+                    })).ok().flatten();
+                    if events.send_blocking(Event::NavigationArt(art)).is_err() { return Ok(()); }
+                }
                 Task::Pages(wanted)=>queue=wanted.into(),
                 Task::Captions(pages)=>captions=pages.into(),
                 Task::Cue(token,epoch,page,id,source)=>cue=Some((token,epoch,page,id,source)),

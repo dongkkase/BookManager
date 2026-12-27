@@ -24,6 +24,9 @@ pub(super) struct Results{
     filtered:Selection,
     scroll:UniformListScrollHandle,
     focus:Control,
+    keyboard: bool,
+    all_selected: bool,
+    overview: UniformListScrollHandle,
     notice:Option<&'static str>,
     checking:Option<Arc<AtomicBool>>,
     pending:bool,
@@ -34,7 +37,7 @@ pub(super) struct Results{
 
 impl Results{
     pub fn new(cx:&mut Context<Desk>)->Self{
-        let input=cx.new(|cx|TextInput::new("결과 검색",cx));
+        let input=cx.new(|cx|TextInput::new("작업 내역 검색",cx));
         cx.observe(&input,|s,field,cx|{
             if !s.result_open(){return;}
             let input=field.read(cx);
@@ -44,7 +47,8 @@ impl Results{
             }
         }).detach();
         Self{input,report:None,query:String::new(),plain:false,filtered:Selection::default(),focus:Control::Close,
-            scroll:UniformListScrollHandle::new(),notice:None,checking:None,pending:false,serial:0,
+            scroll:UniformListScrollHandle::new(), keyboard: false, all_selected: false,
+            overview: UniformListScrollHandle::new(), notice:None,checking:None,pending:false,serial:0,
             #[cfg(feature="visual-checks")]
             copies:vec![]}
     }
@@ -58,6 +62,9 @@ impl Results{
         self.scroll=UniformListScrollHandle::new();
         self.query.clear();
         self.focus=Control::Close;
+        self.overview = UniformListScrollHandle::new();
+        self.keyboard = false;
+        self.all_selected = false;
         self.plain=false;
         self.notice=None;
         #[cfg(feature="visual-checks")]
@@ -115,6 +122,10 @@ impl Desk{
         cx.notify();
     }
 
+    pub(in crate::work) fn optimization_results_scroll(&self) -> ScrollHandle {
+        self.work.results.overview.0.borrow().base_handle.clone()
+    }
+
     pub(crate) fn result_waiting(&self)->bool{
         let p=&self.work.results;
         self.result_open() && (p.pending || p.checking.is_some())
@@ -129,6 +140,7 @@ impl Desk{
         panel.serial+=1;
         let serial=panel.serial;
         panel.pending=true;
+        panel.all_selected = false;
         panel.notice=None;
         let delay=!query.is_empty() && items.len()>2000;
         cx.spawn(async move|weak,cx|{
@@ -153,15 +165,19 @@ impl Desk{
     fn focus_result(&mut self,control:Control,w:&mut Window,cx:&mut Context<Self>){
         let panel=&mut self.work.results;
         panel.focus=control;
+        panel.keyboard = w.last_input_was_keyboard();
+        if control != Control::Rows { panel.all_selected = false; }
         if control==Control::Search{panel.input.focus_handle(cx).focus(w,cx);}
         else{self.focus.focus(w,cx);}
         cx.notify();
     }
 
     fn close_result(&mut self,w:&mut Window,cx:&mut Context<Self>){
+        let cover = self.menu == Menu::ArtDone;
         self.work.results.retire();
         self.menu=Menu::None;
         self.focus.focus(w,cx);
+        if cover { self.focus_tool_control("cover-report".into(), w, cx); }
         cx.notify();
     }
 
@@ -173,7 +189,7 @@ impl Desk{
             #[cfg(feature="visual-checks")]
             self.work.results.copies.push(text.lines().count());
         }
-        self.work.results.notice=Some("복사했습니다.");
+        self.work.results.notice=Some("복사됨");
         cx.notify();
     }
 
@@ -225,6 +241,11 @@ impl Desk{
         }).detach();
     }
 
+    pub(crate) fn select_result_text(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.work.results.all_selected = false;
+        self.focus_result(Control::Rows, w, cx);
+    }
+
     pub(crate) fn result_keys(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>){
         use Control::*;
         let p=&self.work.results;
@@ -236,7 +257,12 @@ impl Desk{
         let focus=p.focus;
         if cmd && key=="f"{
             self.focus_result(Search,w,cx);
-        }else if cmd && key=="c" && !input{
+            self.work.results.input.update(cx, |v, cx| v.highlight_all(w, cx));
+        }else if cmd && key=="a" && focus==Rows && !input {
+            self.passages.clear();
+            self.work.results.all_selected = true;
+            cx.notify();
+        }else if cmd && key=="c" && !input && focus==Rows && p.all_selected{
             if let Some(r)=&p.report && !p.pending{
                 self.copy_log(full_text(p.filtered.rows.iter().map(|&i|&r.entries[i])),cx);
             }
@@ -259,9 +285,9 @@ impl Desk{
                     let max=f32::from(handle.max_offset().y).max(0.);
                     let step=(f32::from(handle.bounds().size.height)-20.).max(50.);
                     let at=-f32::from(handle.offset().y);
-                    let line=interface::row_height(if p.plain{26.}else{61.});
+                    let line=interface::row_height(if p.plain{22.}else{61.});
                     let target=match key{"home"=>0.,"end"=>max,"up"=>at-line,"down"=>at+line,"pageup"=>at-step,_=>at+step};
-                    handle.set_offset(point(px(0.),px(-target.clamp(0.,max))));
+                    handle.set_offset(point(handle.offset().x,px(-target.clamp(0.,max))));
                     self.focus_result(Rows,w,cx);
                 }
                 _=>return,

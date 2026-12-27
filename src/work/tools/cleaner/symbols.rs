@@ -1,22 +1,45 @@
 //! Read the static BookManager character catalog only when the picker opens.
 use super::*;
 use std::sync::LazyLock;
+mod chapter;
 
-const GROUPS:[(&str,&str);20]=[
-    ("punctuation","문장 부호"),("brackets","괄호"),("math","수학"),("arrows","화살표"),
-    ("currency","통화"),("symbols","기호"),("units","단위"),("letters","문자"),("numbers","숫자"),
-    ("fractions","분수"),("greek","그리스"),("boxDrawing","괘선"),("fullwidthLatin","전각"),
-    ("enclosedHangul","원문자"),("enclosedAlphanumeric","원숫자"),("hangul","한글"),("oldHangul","옛한글"),
-    ("hiragana","히라가나"),("katakana","가타카나"),("cyrillic","키릴"),
+const GROUPS: &[(&str, &str)] = &[
+    ("", "전체"),
+    ("punctuation", "문장 부호"),
+    ("symbols", "기호"),
+    ("brackets", "괄호"),
+    ("math", "수학·그리스 문자"),
+    ("greek", "그리스 문자"),
+    ("fractions", "분수·위아래 첨자"),
+    ("arrows", "화살표"),
+    ("currency", "통화·저작권"),
+    ("units", "단위·통화"),
+    ("letters", "라틴 문자"),
+    ("fullwidthLatin", "전각 영문"),
+    ("boxDrawing", "선·테두리"),
+    ("enclosedHangul", "원·괄호 한글"),
+    ("enclosedAlphanumeric", "원·괄호 영문·숫자"),
+    ("numbers", "전각·로마 숫자"),
+    ("hangul", "한글 자모"),
+    ("oldHangul", "옛한글"),
+    ("hiragana", "히라가나"),
+    ("katakana", "가타카나"),
+    ("cyrillic", "키릴 문자"),
 ];
 
-const EMOJI:[(&str,&str);10]=[
-    ("faces","표정"),("people","사람"),("nature","자연"),("food","음식"),("travel","여행"),
-    ("objects","사물"),("activities","활동"),("hearts","하트"),("symbols","기호"),("flags","깃발"),
+const EMOJI: &[(&str, &str)] = &[
+    ("", "전체"),
+    ("faces", "표정"),
+    ("people", "사람·손짓"),
+    ("nature", "동물·자연"),
+    ("food", "음식"),
+    ("travel", "여행·날씨"),
+    ("objects", "사물"),
+    ("activities", "활동·스포츠"),
+    ("hearts", "하트"),
+    ("symbols", "기호"),
+    ("flags", "국기·깃발"),
 ];
-
-const COLUMNS:usize=14;
-const PAGE:usize=COLUMNS*5;
 
 struct Item {
     value:&'static str,
@@ -30,6 +53,7 @@ struct Item {
 struct Catalog {
     types:[Vec<Item>;2],
     keys:HashMap<&'static str,Vec<usize>>,
+    families: Vec<Option<[usize; 5]>>,
 }
 static TABLE:LazyLock<Catalog>=LazyLock::new(||{
     let mut table=Catalog::default();
@@ -38,11 +62,18 @@ static TABLE:LazyLock<Catalog>=LazyLock::new(||{
         let mut parts=row.split('\t');
         let Some(kind)=parts.next() else {continue;};
         let Some(value)=parts.next() else {continue;};
-        if kind=="I" {
+        if kind == "T" {
+            let base = value.parse::<usize>().expect("emoji family");
+            let mut numbers = parts.map(|s| s.parse::<usize>().expect("emoji offset"));
+            let count = numbers.next().unwrap();
+            table.families[base] = Some(std::array::from_fn(|_| numbers.next().unwrap()));
+            table.families[base + 1..=base + count].fill(None);
+        } else if kind=="I" {
             table.keys.insert(value,parts.filter_map(|v|values.get(v).copied()).collect());
         } else {
             let list=&mut table.types[usize::from(kind=="E")];
             if kind=="S" {values.insert(value,list.len());}
+            if kind == "E" { table.families.push(Some([0; 5])); }
             let (Some(display),Some(name),Some(categories),Some(extra))=(parts.next(),parts.next(),parts.next(),parts.next()) else {continue;};
             list.push(Item{value,display,name,categories,keyword:format!("{value} {name} {extra}").to_lowercase()});
         }
@@ -68,123 +99,366 @@ impl Catalog {
 }
 
 pub(super) struct Picker {
-    field:Entity<TextInput>,
-    emoji:bool,
-    category:&'static str,
-    query:String,
-    results:Vec<usize>,
-    selected:usize,
-    last:String,
+    field: Entity<TextInput>,
+    category_button: FocusHandle,
+    anchor: Rc<std::cell::Cell<Bounds<Pixels>>>,
+    menu: Option<usize>,
+    grid: FocusHandle,
+    emoji: bool,
+    chapter: chapter::Chapter,
+    category: &'static str,
+    query: String,
+    results: Vec<usize>,
+    selected: usize,
+    last: String,
 }
 
 impl Picker {
-    pub fn new(cx:&mut Context<Desk>)->Self {
-        let field=cx.new(|cx|TextInput::new("문자, 이름, U+코드 또는 한글 자음으로 검색",cx));
-        cx.observe(&field,|s,f,cx|{
-            if !matches!(s.menu,Menu::TxtSymbols(_)) {return;}
-            let picker=&mut s.txt_mut().symbols;
-            let query=f.read(cx).content.to_string();
-            if query!=picker.query {picker.query=query;picker.search();cx.notify();}
+    pub fn new(cx: &mut Context<Desk>) -> Self {
+        let field = cx.new(|cx| TextInput::new("문자·이름 검색", cx));
+        cx.observe(&field, |s, f, cx| {
+            if !matches!(s.menu, Menu::TxtSymbols(_)) { return; }
+            let query = f.read(cx).content.to_string();
+            if s.txt().symbols.query != query {
+                s.txt_mut().symbols.query = query;
+                s.reset_symbols();
+                cx.notify();
+            }
         }).detach();
-        Self{field,emoji:false,category:"",query:String::new(),results:vec![],selected:0,last:String::new()}
+        Self {
+            field, category_button: cx.focus_handle().tab_stop(true), anchor: Rc::default(),
+            grid: cx.focus_handle().tab_stop(true), menu: None, emoji: false, category: "", chapter: chapter::Chapter::new(cx),
+            query: String::new(), results: Vec::new(), selected: 0, last: String::new(),
+        }
     }
 
-    fn search(&mut self) {
-        self.results=TABLE.search(self.emoji,&self.query,self.category);
-        self.selected=0;
+    #[cfg(feature = "visual-checks")]
+    pub(super) fn report(&self, w: &Window) -> serde_json::Value {
+        serde_json::json!({"items":self.results.len(), "at":self.selected, "inserted": !self.last.is_empty(),
+            "group":self.category, "dropdown":self.menu, "grid":self.grid.is_focused(w),
+            "category":self.category_button.is_focused(w), "tone":self.chapter.tone, "skin":self.chapter.tone_button.is_focused(w),
+            "value":self.results.get(self.selected).map(|&i| TABLE.types[usize::from(self.emoji)][i].value), "recent":self.chapter.recent.len()})
+    }
+
+    fn groups(&self) -> &'static [(&'static str, &'static str)] {
+        if self.chapter.active { self.chapter.groups(self.emoji) } else if self.emoji { EMOJI } else { GROUPS }
+    }
+
+    fn group(&self) -> usize {
+        self.groups().iter().position(|(key, _)| *key == self.category).unwrap_or(0)
     }
 }
 
 impl Desk {
-    pub(in crate::work::tools) fn show_symbols(&mut self,emoji:bool,w:&mut Window,cx:&mut Context<Self>) {
-        self.pop(Menu::TxtSymbols(emoji),w,cx);
-        let p=&mut self.txt_mut().symbols;
-        p.field.update(cx,|f,cx|f.set("",w,cx));
-        p.emoji=emoji;
-        p.category="";
+    fn reset_symbols(&mut self) {
+        self.cleaner_scroll(29).set_offset(point(px(0.), px(0.)));
+        let p = &mut self.txt_mut().symbols;
+        p.results = if p.chapter.active { p.chapter.search(p.emoji, &p.query, p.category) }
+            else { TABLE.search(p.emoji, &p.query, p.category) };
+        p.selected = 0;
+        p.menu = None;
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(in crate::work::tools) fn character_query(&self, text: &str, w: &mut Window, cx: &mut Context<Self>) {
+        self.txt().symbols.field.update(cx, |v, cx| v.set(text, w, cx));
+    }
+
+    pub(in crate::work::tools) fn show_symbols(&mut self, emoji: bool, w: &mut Window, cx: &mut Context<Self>) {
+        self.pop(Menu::TxtSymbols(emoji), w, cx);
+        let writer = self.work.tools.current == Tool::Writer;
+        let p = &mut self.txt_mut().symbols;
+        p.chapter.open(writer, emoji);
+        p.field.update(cx, |f, cx| {
+            f.placeholder = if emoji { "문자·이름 검색" } else { "문자·이름·자음 검색 (예: ㅁ, ㎡)" }.into();
+            f.set("", w, cx);
+        });
+        p.emoji = emoji;
+        p.category = "";
         p.query.clear();
         p.last.clear();
-        p.search();
-        p.field.focus_handle(cx).focus(w,cx);
+        p.field.focus_handle(cx).focus(w, cx);
+        self.reset_symbols();
     }
 
-    fn insert_symbol(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
-        let p=&mut self.txt_mut().symbols;
-        let Some(&n)=p.results.get(i) else {return;};
-        let item=&TABLE.types[usize::from(p.emoji)][n];
-        p.last=item.display.to_owned();
-        p.selected=i;
-        if self.work.tools.current==Tool::Writer {
-            self.writer_insert_symbol(item.value,w,cx);
-        } else {self.txt_insert(item.value,None,w,cx);}
+    fn insert_symbol(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let p = &mut self.txt_mut().symbols;
+        let Some(&n) = p.results.get(i) else { return; };
+        let item = &TABLE.types[usize::from(p.emoji)][n];
+        p.last = item.display.to_owned();
+        p.selected = i;
+        p.grid.focus(w, cx);
+        if self.work.tools.current == Tool::Writer {
+            self.insert_chapter_character(&[item.value], w, cx);
+        } else { self.txt_insert(item.value, None, w, cx); }
     }
 
-    pub(in crate::work::tools) fn symbol_key(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
-        let p=&mut self.txt_mut().symbols;
-        let more=p.results.len().saturating_sub(1);
-        if p.field.read(cx).marked_range.is_some() {return true;}
-        let search=p.field.focus_handle(cx).is_focused(w);
-        match e.keystroke.key.as_str() {
-            "escape"=>self.close_txt_dialog(w,cx),
-            "enter"=>{let i=p.selected;self.insert_symbol(i,w,cx);}
-            "home" if !search=>p.selected=0,
-            "end" if !search=>p.selected=more,
-            "up"=>p.selected=p.selected.saturating_sub(COLUMNS),
-            "down"=>p.selected=(p.selected+COLUMNS).min(more),
-            "left" if !search=>p.selected=p.selected.saturating_sub(1),
-            "right" if !search=>p.selected=(p.selected+1).min(more),
-            "pageup"=>p.selected=p.selected.saturating_sub(PAGE),
-            "pagedown"=>p.selected=(p.selected+PAGE).min(more),
-            "tab"=>if search {self.focus.focus(w,cx);} else {p.field.focus_handle(cx).focus(w,cx);},
-            _=>return true,
+    fn select_symbol_group(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let p = &mut self.txt_mut().symbols;
+        if p.chapter.picking_tone {
+            p.chapter.tone = index;
+            p.chapter.tone_button.focus(w, cx);
+            p.chapter.picking_tone = false;
+            self.reset_symbols();
+            cx.notify();
+        } else if let Some(&(key, _)) = p.groups().get(index) {
+            p.category = key;
+            p.category_button.focus(w, cx);
+            self.reset_symbols();
+            cx.notify();
         }
+    }
+
+    fn move_symbol_group(&mut self, index: usize) {
+        self.txt_mut().symbols.menu = Some(index);
+        let scroll = self.cleaner_scroll(30);
+        let row = px(interface::row_height(29.));
+        let height = scroll.bounds().size.height.max(row * 7.);
+        let top = row * index as f32;
+        let y = (-scroll.offset().y).clamp((top + row - height + px(6.)).max(px(0.)).min(top), top);
+        scroll.set_offset(point(px(0.), -y));
+    }
+
+    fn symbol_columns(&self) -> usize {
+        let padding = if self.symbol_compact() { 14. } else { 22. };
+        let room = self.symbol_dialog_width() - 2. - 2. * padding - 10.;
+        ((room + 6.) / 48.).floor().max(1.) as usize
+    }
+
+    pub(super) fn symbol_compact(&self) -> bool {
+        if self.work.tools.current == Tool::Writer { self.width <= 700. || self.height <= 650. }
+        else { self.width <= 560. || self.height <= 580. }
+    }
+
+    pub(super) fn symbol_dialog_width(&self) -> f32 {
+        (self.width - 32.).clamp(1., 700.)
+    }
+
+    fn move_symbol(&mut self, target: usize) {
+        let i = target.min(self.txt().symbols.results.len().saturating_sub(1));
+        self.txt_mut().symbols.selected = i;
+        let scroll = self.cleaner_scroll(29);
+        let height = scroll.bounds().size.height.max(px(40.));
+        let top = px((i / self.symbol_columns()) as f32 * 46.);
+        let y = (-scroll.offset().y).clamp((top + px(40.) - height).max(px(0.)), top);
+        scroll.set_offset(point(px(0.), -y));
+        keyboard::reveal(&self.keys.scroll, scroll.bounds());
+    }
+
+    pub(crate) fn symbol_tab(&mut self, reverse: bool, entering: bool, w: &Window) -> bool {
+        let p = &self.txt().symbols;
+        if p.menu.is_some() {
+            self.txt_mut().symbols.menu = None;
+            return true;
+        }
+        if !p.grid.is_focused(w) { return false; }
+        let last = p.results.len().saturating_sub(1);
+        let i = if entering {
+            if reverse { last } else { 0 }
+        } else if reverse && p.selected > 0 {
+            p.selected - 1
+        } else if !reverse && p.selected < last {
+            p.selected + 1
+        } else { return false; };
+        self.move_symbol(i);
+        true
+    }
+
+    pub(in crate::work::tools) fn symbol_key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let p = &self.txt().symbols;
+        if p.field.read(cx).marked_range.is_some() || e.prefer_character_input { return true; }
+        let key = e.keystroke.key.as_str();
+        if key == "escape" {
+            if p.menu.is_some() { self.txt_mut().symbols.menu = None; }
+            else { self.close_txt_dialog(w, cx); }
+        } else if p.category_button.is_focused(w) || p.chapter.tone_button.is_focused(w) {
+            let skin = p.chapter.tone_button.is_focused(w);
+            let last = if skin { chapter::TONES.len() } else { p.groups().len() } - 1;
+            let opened = p.menu.is_some();
+            let current = p.menu.unwrap_or_else(|| if skin { p.chapter.tone } else { p.group() });
+            self.txt_mut().symbols.chapter.picking_tone = skin;
+            match key {
+                "enter" | "space" if opened => self.select_symbol_group(current, w, cx),
+                "enter" | "space" => self.move_symbol_group(current),
+                "up" => self.move_symbol_group(current.saturating_sub(1)),
+                "down" => self.move_symbol_group((current + 1).min(last)),
+                "home" => self.move_symbol_group(0),
+                "end" => self.move_symbol_group(last),
+                _ => return true,
+            }
+        } else if p.grid.is_focused(w) {
+            let step = self.symbol_columns();
+            let current = p.selected;
+            match key {
+                "enter" | "space" => self.insert_symbol(current, w, cx),
+                "home" => self.move_symbol(0),
+                "end" => self.move_symbol(usize::MAX),
+                "up" => self.move_symbol(current.saturating_sub(step)),
+                "down" => self.move_symbol(current + step),
+                "left" => self.move_symbol(current.saturating_sub(1)),
+                "right" => self.move_symbol(current + 1),
+                "pageup" => self.move_symbol(current.saturating_sub(step * 7)),
+                "pagedown" => self.move_symbol(current + step * 7),
+                _ => return true,
+            }
+        } else { return true; }
         cx.stop_propagation();
         cx.notify();
         true
     }
 
-    pub(super) fn symbol_dialog(&self,emoji:bool,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let p=&self.txt().symbols;
-        let categories=if emoji {&EMOJI[..]} else {&GROUPS[..]};
-        let mut head=row().w_full().gap(px(4.)).flex_wrap();
-        for (i,(key,title)) in std::iter::once(("","전체")).chain(categories.iter().copied()).enumerate() {
-            head=head.child(button(toggle(p.category==key,title,c),("symbol-group",i),c,cx,move|s,_,_|{
-                let p=&mut s.txt_mut().symbols;
-                p.category=key;
-                p.search();
-            }));
-        }
-        let current=p.selected/PAGE;
-        let total=p.results.len().div_ceil(PAGE).max(1);
-        let entries=&TABLE.types[usize::from(emoji)];
-        let mut grid=col().gap(px(3.)).w_full().min_h(px(215.));
-        for chunk in p.results.iter().skip(current*PAGE).take(PAGE).collect::<Vec<_>>().chunks(COLUMNS).enumerate() {
-            let mut line=row().gap(px(3.)).w_full();
-            for (k,&&id) in chunk.1.iter().enumerate() {
-                let i=current*PAGE+chunk.0*COLUMNS+k;
-                let item=&entries[id];
-                let target=center().h(px(40.)).flex_1().rounded(px(7.)).when(i==p.selected,|d|d.bg(rgb(c.tint)))
-                    .child(label(item.display,if emoji {22.} else {18.},520.,c.ink));
-                line=line.child(button(target,("symbol",i),c,cx,move|s,w,cx|s.insert_symbol(i,w,cx))
-                    .tooltip(move|_,cx|cx.new(|_|Tip(item.name.into(),c)).into()));
+    // A single tab stop owns the focused cell, including when its row is offscreen.
+    // The spacer preserves the scroll range of all 3,944 emoji without building them.
+    fn symbol_grid(&self, height: f32, w: &Window, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let p = &self.txt().symbols;
+        let scroll = self.cleaner_scroll(29);
+        let columns = self.symbol_columns();
+        let rows = p.results.len().div_ceil(columns);
+        let start = ((f32::from(-scroll.offset().y) / 46.).floor() as usize).saturating_sub(1).min(rows);
+        let end = (start + (height / 46.).ceil() as usize + 3).min(rows);
+        let table = &TABLE.types[usize::from(p.emoji)];
+        let focused = p.grid.is_focused(w) && w.last_input_was_keyboard();
+        let mut content = col().w_full().gap(px(6.)).pr(px(10.)).absolute().top(px(start as f32 * 46.));
+        for row_index in start..end {
+            let mut line = row().w_full().h(px(40.)).flex_none().gap(px(6.));
+            for column in 0..columns {
+                let i = row_index * columns + column;
+                let Some(&entry) = p.results.get(i) else { line = line.child(grow()); continue; };
+                let item = &table[entry];
+                let on = i == p.selected && focused;
+                let invisible = matches!(item.value, "\u{3000}" | "\u{ad}");
+                let code = item.value.chars().next().unwrap_or_default() as u32;
+                let name = if p.chapter.active && p.emoji { item.name.to_owned() } else { format!("{} · U+{code:04X}", item.name) };
+                let cell = center().flex_1().min_w_0().h_full().rounded(px(7.)).overflow_hidden().border_1()
+                    .bg(rgb(if on { c.tint } else { c.card })).border_color(rgb(if on { c.accent } else { c.line }))
+                    .when(on, |n| n.child(style::keyboard_ring(c, 7., 0.)))
+                    .text_size(px(interface::size(if invisible { 14. } else { 20. }).min(28.)))
+                    .line_height(px(30.)).text_color(rgb(if on { c.accent } else { c.ink }))
+                    .child(item.display).id(("symbol", i)).cursor_pointer()
+                    .hover(move |n| n.text_color(rgb(c.accent)).bg(rgb(c.tint)).border_color(rgb(c.accent)))
+                    .on_click(cx.listener(move |s, _, w, cx| {
+                        s.insert_symbol(i, w, cx);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }))
+                    .tooltip(move |_, cx| cx.new(|_| Tip(name.clone(), c)).into());
+                line = line.child(cell);
             }
-            for _ in chunk.1.len()..COLUMNS {line=line.child(grow());}
-            grid=grid.child(line);
+            content = content.child(line);
         }
-        if p.results.is_empty() {grid=grid.child(hint("찾은 문자가 없습니다.",c));}
-        let foot=row().w_full().gap(px(6.))
-            .child(line(p.results.get(p.selected).map_or("",|&i|entries[i].name),12.,560.,c.muted).flex_1())
-            .child(label(crate::interface::translated!("{}개",number(p.results.len())),12.,550.,c.muted))
-            .child(button(square("ChevronLeft",c),"symbol-prev",c,cx,move|s,_,_|s.txt_mut().symbols.selected=current.saturating_sub(1)*PAGE))
-            .child(label(format!("{} / {total}",current+1),12.,550.,c.muted))
-            .child(button(square("ChevronRight",c),"symbol-next",c,cx,move|s,_,_|s.txt_mut().symbols.selected=(current+1).min(total-1)*PAGE));
-        col().w_full().gap(px(12.)).p(px(8.))
-            .child(outline(c).w_full().child(icon("Search",14.,c.muted)).child(p.field.clone()))
-            .child(head).child(grid).child(foot).child(hairline(c.line))
-            .child(row().w_full().gap(px(8.)).child(line(if p.last.is_empty() {crate::interface::tr("Tab 문자 선택  ·  Enter 삽입").to_string()}
-                else {crate::interface::translated!("{} 삽입됨",p.last)},12.,570.,c.good).flex_1())
-                .child(button(toggle(false,"닫기",c),"symbol-done",c,cx,Self::close_txt_dialog)))
+        let track = col().w_full().flex_none().h(px((rows as f32 * 46. - 6.).max(0.))).child(content);
+        let list = div().id("symbol-list").size_full().overflow_y_scroll()
+            .when(rows > 0, |n| n.track_focus(&p.grid).child(track))
+            .when(rows == 0, |n| n.child(center().size_full().gap(px(8.))
+                .child(icon("Search", 18., c.muted)).child(label("검색 결과가 없습니다.", 13., 400., c.muted))));
+        col().w_full().h(px(height)).flex_none().child(self.scroll_region(list, scroll, 29, cx))
+    }
+
+    fn symbol_filters(&self, w: &Window, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let p = &self.txt().symbols;
+        let height = if p.chapter.active && self.symbol_compact() { 34. } else { 38. };
+        let field = |focused| row().min_h(px(interface::row_height(height))).rounded(px(7.)).bg(rgb(c.card))
+            .border_1().border_color(rgb(c.edge)).px(px(11.)).gap(px(9.))
+            .when(focused, |node| node.child(div().absolute().inset(px(-4.)).border_2()
+                .border_color(rgb(c.accent)).rounded(px(10.))));
+        let search = field(p.field.focus_handle(cx).is_focused(w)).flex_1()
+            .child(icon("Search", 15., c.muted)).child(div().flex_1().min_w_0().overflow_hidden().child(p.field.clone()));
+        let anchor = p.anchor.clone();
+        let selector = if p.chapter.active { ((self.symbol_dialog_width() - if height == 34. { 30. } else { 46. }) * 0.26).max(130.) }
+            else { ((self.symbol_dialog_width() - 46.) * 0.24).max(140.) };
+        let category = field(p.category_button.is_focused(w)).w(px(selector)).flex_none()
+            .child(line(p.groups()[p.group()].1, 13., 400., c.ink).flex_1()).child(icon("ChevronDown", 14., c.muted))
+            .child(canvas(move |r, _, _| anchor.set(r), |_, _, _, _| ()).absolute().size_full().top_0().left_0())
+            .id("symbol-category").track_focus(&p.category_button).cursor_pointer()
+            .hover(move |n| n.border_color(rgb(c.accent)))
+            .on_click(cx.listener(|s, _, w, cx| {
+                s.txt_mut().symbols.chapter.picking_tone = false;
+                s.txt().symbols.category_button.focus(w, cx);
+                s.move_symbol_group(s.txt().symbols.group());
+                cx.stop_propagation();
+                cx.notify();
+            }));
+        row().w_full().flex_none().gap(px(12.)).child(search).child(category)
+    }
+
+    pub(super) fn symbol_menu(&self, cx: &Context<Self>) -> Option<Div> {
+        let p = &self.txt().symbols;
+        let current = p.menu?;
+        let skin = p.chapter.picking_tone;
+        let anchor = if skin { p.chapter.tone_anchor.get() } else { p.anchor.get() };
+        let groups = if skin { chapter::TONES } else { p.groups() };
+        let c = self.c;
+        let height = interface::row_height(29.);
+        let width = f32::from(anchor.size.width).max(interface::size(180.)).min(self.width - 24.);
+        let left = (f32::from(anchor.right()) - width).clamp(12., (self.width - 12. - width).max(12.));
+        let below = self.height - f32::from(anchor.bottom()) - 16.;
+        let above = f32::from(anchor.top()) - 16.;
+        let h = (height * groups.len() as f32 + 12.).min(358.).min(below.max(above).max(height));
+        let top = if below >= h { f32::from(anchor.bottom()) + 4. } else { f32::from(anchor.top()) - 4. - h };
+        let mut list = col().id("symbol-categories").size_full().overflow_y_scroll().p(px(5.));
+        for (i, &(key, text)) in groups.iter().enumerate() {
+            let selected = if skin { i == p.chapter.tone } else { key == p.category };
+            let color = if selected { c.accent } else { c.ink };
+            list = list.child(row().w_full().h(px(height)).flex_none().rounded(px(6.)).px(px(8.)).gap(px(6.))
+                .when(i == current, |n| n.bg(rgb(c.tint))).child(line(text, 12., 500., color).flex_1())
+                .when(selected, |n| n.child(icon("Check", 13., c.accent))).id(("symbol-group", i))
+                .cursor_pointer().hover(move |n| n.bg(rgb(c.hover)))
+                .on_click(cx.listener(move |s, _, w, cx| {
+                    cx.stop_propagation();
+                    s.select_symbol_group(i, w, cx);
+                })));
+        }
+        let menu = col().absolute().left(px(left)).top(px(top)).w(px(width)).h(px(h)).bg(rgb(c.card))
+            .border_1().border_color(rgb(c.line)).rounded(px(9.)).shadow(style::shadow(0x08152c29, 5., 16.))
+            .occlude().child(self.scroll_region(list, self.cleaner_scroll(30), 30, cx));
+        let backdrop = div().absolute().inset_0().size_full()
+            .on_mouse_down(MouseButton::Left, cx.listener(|s, _, _, cx| {
+                s.txt_mut().symbols.menu = None;
+                cx.stop_propagation();
+                cx.notify();
+            }));
+        Some(div().absolute().size_full().inset_0().occlude().child(backdrop).child(menu))
+    }
+
+    pub(super) fn symbol_height(&self) -> f32 { (self.height * 0.45).clamp(46., 362.) }
+
+    pub(super) fn symbol_body(&self, padding: f32, compact: bool, w: &Window, cx: &Context<Self>) -> Div {
+        let p = &self.txt().symbols;
+        let c = self.c;
+        if p.chapter.active { return self.chapter_character_body(padding, compact, w, cx); }
+        let mut body = col().id("txt-symbols").w_full().min_h_0().flex_1().overflow_y_scroll()
+            .track_scroll(&self.keys.scroll).p(px(padding)).gap(px(if compact { 12. } else { 16. }));
+        if !p.emoji {
+            let mut quotes = row().w_full().flex_wrap().gap(px(6.)).flex_none();
+            for i in [2, 3, 0, 1, 4, 5] {
+                let pair = QUOTES[i];
+                let title = interface::translated!("{} 따옴표로 감싸기", format!("{}{}", pair.0, pair.1));
+                let chip = center().min_w(px(48.)).min_h(px(32.)).px(px(10.)).rounded(px(7.)).border_1()
+                    .border_color(rgb(c.line)).bg(rgb(c.panel)).text_color(rgb(c.ink)).text_size(px(interface::size(13.)))
+                    .child(format!("{}…{}", pair.0, pair.1));
+                quotes = quotes.child(explain(click(chip, ("symbol-pair", i), cx, move |s, w, cx| {
+                    s.txt_mut().symbols.last = pair.0.to_string();
+                    s.txt_insert("", Some(pair), w, cx);
+                }).hover(move |n| n.border_color(rgb(c.accent)).text_color(rgb(c.accent)).bg(rgb(c.tint))), title, c));
+            }
+            body = body.child(quotes);
+        }
+        body = body.child(self.symbol_filters(w, cx)).child(self.symbol_grid(self.symbol_height(), w, cx));
+        let mut hint = if p.last.is_empty() {
+                interface::tr("결과의 커서 위치에 삽입합니다. 여는 따옴표를 선택하면 선택한 텍스트를 짝 따옴표로 감쌉니다.").to_owned()
+            } else { String::new() };
+        if !p.last.is_empty() {
+            hint.push_str(&interface::translated!("{} 삽입됨", p.last));
+        }
+        let close = center().flex_none().min_h(px(36.)).px(px(11.)).rounded(px(9.)).border_1().border_color(rgb(c.line))
+            .child(label("닫기", 13., 400., c.ink));
+        let foot = row().flex_none().w_full().px(px(padding)).py(px(if compact { 9. } else { 14. }))
+            .gap(px(8.)).border_t_1().border_color(rgb(c.line))
+            .child(label(hint, 12., 400., c.muted).flex_1().line_height(px(interface::size(12.) * 1.55)).whitespace_normal())
+            .child(button(close, "symbol-done", c, cx, Self::close_txt_dialog));
+        col().w_full().flex_1().child(body).child(foot)
     }
 }
 

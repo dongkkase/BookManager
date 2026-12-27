@@ -7,8 +7,7 @@ impl Desk {
         assert!(cx.try_global::<placement::Positions>().is_some()
             || runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap_or(false));
         assert_eq!(quit,self.work_busy());
-        let bytes=small_icon(LOGO,cfg!(target_os="macos")).unwrap();
-        self.install_tray(&bytes,w,cx);
+        self.install_tray(w,cx);
         assert!(self.tray.is_some());
         reveal(w,cx,true);
         // Poll the OS window directly. A hidden window need not deliver paint

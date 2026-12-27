@@ -6,6 +6,8 @@
 //! while leaving application lifecycle, windowing, and input to each platform backend.
 
 // BookManager change: no Metal objects are created in software mode.
+#[path = "../../gpui_backdrop.rs"]
+pub mod backdrop;
 mod software;
 pub use software::{set_software_rendering, software_rendering};
 mod dispatcher;

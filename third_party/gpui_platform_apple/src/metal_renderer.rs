@@ -118,6 +118,32 @@ impl InstanceBufferPool {
     }
 }
 
+// These private attachments exist only while a full-window backdrop is visible.
+// The drawable itself stays framebuffer-only, including in production builds.
+#[derive(Clone)]
+struct BackdropTargets {
+    layer: Retained<ProtocolObject<dyn MTLTexture>>,
+    intermediate: Retained<ProtocolObject<dyn MTLTexture>>,
+}
+
+impl BackdropTargets {
+    fn new(device: &ProtocolObject<dyn MTLDevice>, target: &ProtocolObject<dyn MTLTexture>) -> Option<Self> {
+        let desc = MTLTextureDescriptor::new();
+        // SAFETY: Reuse the dimensions of a render target already allocated by this device.
+        unsafe {
+            desc.setWidth(target.width());
+            desc.setHeight(target.height());
+        }
+        desc.setPixelFormat(target.pixelFormat());
+        desc.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
+        desc.setStorageMode(MTLStorageMode::Private);
+        Some(Self {
+            layer: device.newTextureWithDescriptor(&desc)?,
+            intermediate: device.newTextureWithDescriptor(&desc)?,
+        })
+    }
+}
+
 pub struct MetalRenderer {
     device: Retained<ProtocolObject<dyn MTLDevice>>,
     layer: Option<Retained<CAMetalLayer>>,
@@ -141,6 +167,8 @@ pub struct MetalRenderer {
     depth_write_state: Retained<ProtocolObject<dyn MTLDepthStencilState>>,
     depth_test_state: Retained<ProtocolObject<dyn MTLDepthStencilState>>,
     depth_texture: Option<Retained<ProtocolObject<dyn MTLTexture>>>,
+    backdrop_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    backdrop_targets: Option<BackdropTargets>,
     instance_buffer_pool: Arc<Mutex<InstanceBufferPool>>,
     sprite_atlas: Arc<MetalAtlas>,
     core_video_texture_cache: CFRetained<CVMetalTextureCache>,
@@ -364,6 +392,10 @@ impl MetalRenderer {
             false,
         )?;
 
+        let backdrop_pipeline = build_pipeline_state(
+            &device, &library, "backdrop", "backdrop_vertex", "backdrop_fragment",
+            MTLPixelFormat::BGRA8Unorm, false,
+        )?;
         let depth_write_state = build_depth_stencil_state(&device, true)?;
         let depth_test_state = build_depth_stencil_state(&device, false)?;
 
@@ -408,6 +440,8 @@ impl MetalRenderer {
             depth_write_state,
             depth_test_state,
             depth_texture: None,
+            backdrop_pipeline,
+            backdrop_targets: None,
             instance_buffer_pool,
             sprite_atlas,
             core_video_texture_cache,
@@ -719,35 +753,28 @@ impl MetalRenderer {
         let alpha = if self.opaque { 1. } else { 0. };
         let depth_texture = self.depth_texture_matching(texture)?;
 
-        let command_encoder = new_command_encoder_for_texture(
-            &command_buffer,
-            texture,
-            &depth_texture,
-            viewport_size,
-            MTLClearColor {
-                red: 0.,
-                green: 0.,
-                blue: 0.,
-                alpha,
-            },
-        )?;
-        let depth_scale = quad_depth_scale(scene.quads.len());
-        // SAFETY: Metal copies both values, which match every vertex shader's
-        // `GlobalInputIndex_ViewportSize` and `GlobalInputIndex_DepthScale` arguments.
-        unsafe {
-            command_encoder.setVertexBytes_length_atIndex(
-                ptr::NonNull::from(&viewport_size).cast(),
-                mem::size_of_val(&viewport_size),
-                GlobalInputIndex::ViewportSize as usize,
-            );
-            command_encoder.setVertexBytes_length_atIndex(
-                ptr::NonNull::from(&depth_scale).cast(),
-                mem::size_of_val(&depth_scale),
-                GlobalInputIndex::DepthScale as usize,
-            );
+        let mut layers = scene.quads.iter().enumerate()
+            .filter_map(|(i, quad)| crate::backdrop::radius(quad).map(|radius| (i, radius))).peekable();
+        if layers.peek().is_none() {
+            self.backdrop_targets = None;
+        } else if self.backdrop_targets.as_ref().is_none_or(|t|
+            t.layer.width() != texture.width() || t.layer.height() != texture.height()) {
+            self.backdrop_targets = BackdropTargets::new(&self.device, texture);
         }
-
-        self.draw_opaque_quads(scene.quads.len(), instance_bindings, &command_encoder);
+        let attachments = self.backdrop_targets.clone();
+        let targets = attachments.as_ref();
+        let depth_scale = quad_depth_scale(scene.quads.len());
+        let begin = |target: &ProtocolObject<dyn MTLTexture>| {
+            new_command_encoder_for_texture(
+                &command_buffer, target, &depth_texture, viewport_size, depth_scale,
+                MTLClearColor { red: 0., green: 0., blue: 0., alpha },
+            )
+        };
+        let mut command_encoder = begin(targets.map_or(texture, |t| &*t.layer))?;
+        // Opaque quads are normally drawn first. Keep foreground quads out of
+        // the earlier pass so their pixels cannot bleed into the filtered layer.
+        let end = targets.and_then(|_| layers.peek()).map_or(scene.quads.len(), |v| v.0);
+        self.draw_opaque_quads(0..end, instance_bindings, &command_encoder);
         command_encoder.setDepthStencilState(Some(&self.depth_test_state));
 
         let mut quad_cursor: u32 = 0;
@@ -776,7 +803,23 @@ impl MetalRenderer {
                 }
                 PrimitiveBatch::Quads(range) => {
                     quad_cursor += range.len() as u32;
-                    self.draw_quads(range, instance_bindings, &command_encoder)
+                    let mut cursor = range.start;
+                    while let (Some(targets), Some(&(split, radius))) = (targets, layers.peek()) {
+                        if split >= range.end { break; }
+                        self.draw_quads(cursor..split, instance_bindings, &command_encoder);
+                        command_encoder.endEncoding();
+                        layers.next();
+                        let horizontal = begin(&targets.intermediate)?;
+                        self.blur_backdrop(&targets.layer, &horizontal, radius, true);
+                        horizontal.endEncoding();
+                        let next = layers.peek().map(|v| v.0);
+                        command_encoder = begin(if next.is_some() { &targets.layer } else { texture })?;
+                        self.blur_backdrop(&targets.intermediate, &command_encoder, radius, false);
+                        self.draw_opaque_quads(split..next.unwrap_or(scene.quads.len()), instance_bindings, &command_encoder);
+                        command_encoder.setDepthStencilState(Some(&self.depth_test_state));
+                        cursor = split;
+                    }
+                    self.draw_quads(cursor..range.end, instance_bindings, &command_encoder)
                 }
                 PrimitiveBatch::Paths(range) => {
                     let tiles_start = path_tile_cursor;
@@ -864,16 +907,37 @@ impl MetalRenderer {
         Ok(depth_texture)
     }
 
+    fn blur_backdrop(
+        &self,
+        source: &ProtocolObject<dyn MTLTexture>,
+        encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
+        radius: f32,
+        horizontal: bool,
+    ) {
+        let kernel = crate::backdrop::Kernel::new(radius, horizontal);
+        encoder.setRenderPipelineState(&self.backdrop_pipeline);
+        // SAFETY: Metal copies the float4 array, retains the source texture and
+        // consumes exactly four generated vertices. Both shader slots are zero.
+        unsafe {
+            encoder.setFragmentTexture_atIndex(Some(source), 0);
+            encoder.setFragmentBytes_length_atIndex(
+                ptr::NonNull::from(&kernel).cast(), mem::size_of_val(&kernel), 0,
+            );
+            encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::TriangleStrip, 0, 4);
+        }
+    }
+
     fn draw_opaque_quads(
         &self,
-        quad_count: usize,
+        quads: Range<usize>,
         instance_bindings: &InstanceBindings,
         command_encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
     ) {
-        if quad_count == 0 {
+        if quads.is_empty() {
             return;
         }
-        let quad_count_value = quad_count as u32;
+        let quad_count = quads.len();
+        let quad_count_value = quads.end as u32;
 
         command_encoder.setRenderPipelineState(&self.opaque_quads_pipeline_state);
         command_encoder.setDepthStencilState(Some(&self.depth_write_state));
@@ -1291,6 +1355,7 @@ fn new_command_encoder_for_texture(
     texture: &ProtocolObject<dyn MTLTexture>,
     depth_texture: &ProtocolObject<dyn MTLTexture>,
     viewport_size: Size<DevicePixels>,
+    depth_scale: f32,
     clear_color: MTLClearColor,
 ) -> Result<Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>> {
     let render_pass_descriptor = MTLRenderPassDescriptor::new();
@@ -1323,6 +1388,19 @@ fn new_command_encoder_for_texture(
         znear: 0.0,
         zfar: 1.0,
     });
+    // SAFETY: Metal copies both values into the corresponding global vertex slots.
+    unsafe {
+        command_encoder.setVertexBytes_length_atIndex(
+            ptr::NonNull::from(&viewport_size).cast(),
+            mem::size_of_val(&viewport_size),
+            GlobalInputIndex::ViewportSize as usize,
+        );
+        command_encoder.setVertexBytes_length_atIndex(
+            ptr::NonNull::from(&depth_scale).cast(),
+            mem::size_of_val(&depth_scale),
+            GlobalInputIndex::DepthScale as usize,
+        );
+    }
     Ok(command_encoder)
 }
 

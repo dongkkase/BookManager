@@ -8,8 +8,8 @@ impl Desk {
             if mode.starts_with("end-") {
                 return vec![PlatformInput::MouseUp(MouseUpEvent{position,button:MouseButton::Left,click_count:1,..Default::default()})];
             }
-            let bounds=self.studio().resources.scroll.0.borrow().base_handle.bounds();
-            let start=bounds.origin+point(px(25.),px(21.));
+            let start = self.control_center(keyboard::Area::Toolbar, ("asset-title", 0usize));
+            assert!(self.writer_panel_scroll(53).bounds().contains(&start), "visible asset tile");
             let moved=|position|PlatformInput::MouseMove(MouseMoveEvent{
                 position,pressed_button:Some(MouseButton::Left),modifiers:Default::default()});
             return vec![
@@ -55,6 +55,11 @@ impl Desk {
             f.update(cx,|f,cx|f.set(v,w,cx));
         };
         match op {
+            "asset-reveal" => {
+                let scroll = self.writer_panel_scroll(53);
+                scroll.set_offset(point(px(0.), -scroll.max_offset().y));
+                cx.notify();
+            }
             "asset-files"=>self.register_writer_assets(["sample.png","Type.ttf","Voice.mp3"].map(|n|folder.join(n)).into(),None,w,cx),
             "asset-search"=>query("  SAMple. ",cx,w,self),
             "asset-clear"=>query("",cx,w,self),

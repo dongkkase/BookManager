@@ -54,16 +54,25 @@ pub(crate) struct Status {
 }
 
 impl Status {
-    pub fn text(&self)->String {
+    pub fn text(&self, include_year: bool) -> String {
         use crate::interface::{tr,format};
-        if !self.label.is_empty() {return tr(self.label).into();}
+        let label = match self.label {
+            "진행 중" => "인덱싱 중",
+            "중단됨" => "스캔 중단됨",
+            "오류" => "스캔 실패",
+            "변경 감지" => "",
+            other => other,
+        };
+        if !label.is_empty() { return tr(label).into(); }
         let Some(t)=self.checked else {return tr("인덱스 없음").into();};
         let d=(chrono::Utc::now().timestamp()-t).max(0);
         match d {
             0..60=>tr("방금 전").into(),
             60..3600=>format("{}분 전",&[&(d/60).to_string()]),
             3600..86400=>format("{}시간 전",&[&(d/3600).to_string()]),
-            _=>format("{}일 전",&[&(d/86400).to_string()]),
+            _=>chrono::DateTime::from_timestamp(t, 0).map(|time| time.with_timezone(&chrono::Local)
+                .format(if include_year { "%Y-%m-%d" } else { "%m.%d" }).to_string())
+                .unwrap_or_else(|| tr("인덱스 없음").into()),
         }
     }
 }
@@ -130,9 +139,12 @@ impl Shared {
 
     pub(crate) fn states(&self,db:&Connection,roots:&[Registration])->Result<Vec<Status>> {
         if !paths::has(db,"library_scan_state","last_checked_at")? {return Ok(vec![]);}
-        let mut q=db.prepare("SELECT status,last_scanned_at,last_checked_at,coalesce(root_mtime,0),
-            coalesce(file_count,0),coalesce(indexed_count,0) FROM library_scan_state
-            WHERE library_path IN (?1,?2) ORDER BY library_path=?1 DESC,last_checked_at DESC LIMIT 1")?;
+        let fingerprint = if paths::has(db, "library_scan_state", "fingerprint")? {
+            "coalesce(fingerprint,'')"
+        } else { "''" };
+        let mut q=db.prepare(&format!("SELECT status,last_scanned_at,last_checked_at,coalesce(root_mtime,0),
+            coalesce(file_count,0),coalesce(indexed_count,0),{fingerprint} FROM library_scan_state
+            WHERE library_path IN (?1,?2) ORDER BY library_path=?1 DESC,last_checked_at DESC LIMIT 1"))?;
         let mut out=Vec::new();
         for reg in roots {
             let path=key(&reg.path)?;
@@ -151,12 +163,12 @@ impl Shared {
                     "error"=>"오류",
                     "cancelled"|"scanning"=>"중단됨",
                     _ if status.checked.is_none()=>"인덱스 없음",
-                    _ if mtime.is_some_and(|v|v>previous+2.)=>"변경 감지",
+                    _ if field(6).is_empty() && mtime.is_some_and(|v|v>previous+2.)=>"변경 감지",
                     _=>"",
                 };
                 status.retry=!status.label.is_empty() && !status.running;
             }
-            if mtime.is_none() && !status.running {status.label="연결 끊김";status.retry=true;}
+            if mtime.is_none() && !status.running {status.label="연결 끊김";}
             out.push(status);
         }
         Ok(out)

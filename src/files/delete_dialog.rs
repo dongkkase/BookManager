@@ -19,7 +19,7 @@ impl Desk {
                 if !self.progress_targets.is_empty() {self.pop(Menu::ForgetReading,w,cx);}
             }
             Route::Collections=>{
-                if let Entry::Collection(id)=entry {self.pop(Menu::RemoveCollection(id),w,cx);}
+                if let Entry::Collection(id)=entry {self.prompt_collection_delete(id, w, cx);}
             }
             Route::Want=>self.save_wishes(entry,false,w,cx),
             Route::Collection(id)=>self.exclude_members(id,entry,w,cx),
@@ -33,6 +33,10 @@ impl Desk {
     }
 
     pub fn delete_target(&mut self,target:Option<Entry>,w:&mut Window,cx:&mut Context<Self>) {
+        self.confirm_delete(target, self.tree_focus.is_focused(w), w, cx);
+    }
+
+    pub(crate) fn confirm_delete(&mut self, target: Option<Entry>, single: bool, w: &mut Window, cx: &mut Context<Self>) {
         let Some(link)=self.lib.shared.clone() else {
             self.message("읽기 전용 서재에서는 파일을 삭제할 수 없습니다.",cx);
             return;
@@ -44,7 +48,7 @@ impl Desk {
         let selection=self.browser.selection.active;
         let mut paths=Vec::new();
         if let Some(entry)=target {
-            let entries=if self.tree_focus.is_focused(w) {vec![entry]}
+            let entries=if single {vec![entry]}
                 else {catalog::Picker::selected(entry,&self.browser,&self.lib)};
             for e in entries {
                 match e {

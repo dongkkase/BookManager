@@ -1,155 +1,243 @@
 use super::*;
-use crate::work::panel::check;
+use crate::work::panel::archive_check;
 
-pub(super) fn text(s:impl crate::interface::Caption,c:Colors)->Div {
-    div().text_color(rgb(c.muted)).text_size(px(12.)).line_height(px(18.)).child(s.caption())
+pub(super) fn text(value: impl interface::Caption, c: Colors) -> Div {
+    label(value, 13., 400., c.muted).whitespace_normal().min_w_0().line_height(px(interface::size(20.8)))
 }
 
-pub(super) struct PathTip(pub String,pub Colors);
-impl Render for PathTip {
-    fn render(&mut self,_:&mut Window,_:&mut Context<Self>)->impl IntoElement {
-        card(self.1).max_w(px(485.)).p(px(10.)).child(text(self.0.clone(),self.1))
-    }
+pub(super) fn action(c: Colors, primary: bool) -> Div {
+    let color = if primary { c.accent } else { c.line };
+    center().min_w_0().h(px(interface::row_height(35.))).gap(px(6.)).px(px(10.)).rounded(px(7.))
+        .bg(rgb(if primary { c.accent } else { c.card })).border_1().border_color(rgb(color))
 }
 
-pub(super) fn toggle(on:bool,title:&str,c:Colors)->Div {
-    outline(c).h(px(29.)).px(px(9.)).when(on,|v|v.bg(rgb(c.tint)).border_color(rgb(c.accent)))
-        .child(label(crate::interface::tr(title).to_owned(),12.5,590.,if on {c.accent} else {c.muted}))
+pub(super) fn linked(node: Div, id: impl Into<ElementId>, c: Colors, cx: &Context<Desk>,
+    handler: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) -> Stateful<Div> {
+    click(node, id, cx, handler).hover(move |b| b.bg(rgb(mix(c.accent, c.ink, 0.12))))
+        .active(move |b| b.bg(rgb(mix(c.accent, c.ink, 0.2))))
 }
 
 impl Desk {
-    fn cbz_toolbar(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let t=&self.work.tools.tags;
-        let narrow=self.width<865.;
-        let mut bar=row().w_full().flex_none().flex_wrap().py(px(10.)).px(px(14.)).gap(px(6.))
-            .bg(rgb(c.card)).border_b_1().border_color(rgb(c.line))
-            .child(button(square("ArrowLeft",c),"cbz-back",c,cx,Self::tool_back))
-            .child(label(if narrow {"장르/태그"} else {self.work.tools.current.title()},13.5,660.,c.ink));
-        let switch=if t.add {Tool::RemoveTags} else {Tool::AddTags};
-        bar=bar.child(button(toggle(false,if t.add {"제거로 전환"} else {"추가로 전환"},c),"cbz-swap",c,cx,
-                move|s,w,cx|s.open_tool(switch,vec![],w,cx))).child(rule(c.line,21.))
-            .child(button(chip("FolderPlus","폴더 추가",c),"cbz-folder-add",c,cx,|s,w,cx|s.choose_work_files(true,w,cx)))
-            .child(button(outline(c).child(icon("FilePlus2",15.,c.muted)).child(label("파일 추가",12.,580.,c.ink)),"cbz-file-add",c,cx,
-                |s,w,cx|s.choose_work_files(false,w,cx)));
-        if !t.rows().is_empty() {
-            let all=t.checked()==t.rows().len();
-            bar=bar.child(button(toggle(false,if all {"전체 해제"}else{"전체 선택"},c),"cbz-all",c,cx,|s,_,_|s.work.tools.tags.select(None,false)));
-            if !t.library {
-                bar=bar.child(button(toggle(false,"선택 제외",c),"cbz-exclude",c,cx,|s,_,_|s.work.tools.tags.select(None,true)))
-                    .child(button(toggle(false,"전체 비우기",c),"cbz-clear",c,cx,|s,_,_|s.work.tools.tags.update_targets(vec![],true)));
-            }
-        }
-        bar
+    pub(in crate::work::tools) fn tag_composing(&self, cx: &App) -> bool {
+        let t = &self.work.tools.tags;
+        t.values.iter().chain([&t.search, &t.query]).any(|f| f.read(cx).marked_range.is_some())
     }
 
-    fn cbz_path(&self,i:usize,cx:&Context<Self>)->Div {
-        let t=&self.work.tools.tags;
-        let item=&t.rows()[i];
-        let c=self.c;
-        let path=item.path.to_string_lossy().nfc().collect::<String>();
-        let info=col().flex_1().min_w_0().overflow_hidden().gap(px(2.))
-            .child(line(item.name.clone(),12.5,610.,c.ink).w_full())
-            .child(line(path.clone(),11.5,500.,c.muted).w_full());
-        let cell=row().h(px(51.)).px(px(5.)).gap(px(5.)).rounded(px(6.)).flex_1().min_w_0()
-            .child(check(usize::from(item.checked),1,c)).child(info);
-        let open=button(cell,("cbz-path",i),c,cx,move|s,_,_|s.work.tools.tags.select(Some(i),false))
-            .tooltip(move|_,cx|cx.new(|_|PathTip(path.clone(),c)).into());
-        row().flex_none().w_full().border_b_1().border_color(rgb(c.line)).child(open)
-            .when(!t.library,|r|r.child(button(square("X",c),("cbz-forget",i),c,cx,move|s,_,_|s.work.tools.tags.select(Some(i),true))))
+    fn cbz_toolbar(&self, cx: &Context<Self>) -> Div {
+        let t = &self.work.tools.tags;
+        let state = layout::FileActions {
+            has_files: !t.rows().is_empty(), eligible: t.rows().len(), checked: t.checked(), busy: false,
+        };
+        self.file_toolbar(state, None, cx, |s, i, _, _| {
+            let t = &mut s.work.tools.tags;
+            match i {
+                0 => t.select(None, false),
+                _ if t.library => {
+                    for item in &mut t.libraries { item.checked = false; }
+                    t.invalidate();
+                }
+                1 => t.select(None, true),
+                _ => t.update_targets(vec![], true),
+            }
+        })
     }
 
-    fn cbz_scope(&self,narrow:bool,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let t=&self.work.tools.tags;
-        let count=t.rows().len();
-        let checked=t.checked();
-        let scope=row().w_full().gap(px(4.))
-            .child(button(toggle(!t.library,"추가한 폴더·파일",c).px(px(6.)),"cbz-given",c,cx,|s,_,_|{
-                if s.work.tools.tags.library {s.work.tools.tags.use_libraries(false);}
-            }))
-            .child(button(toggle(t.library,"라이브러리",c).px(px(6.)),"cbz-registered",c,cx,|s,_,_|{
-                if !s.work.tools.tags.library {s.work.tools.tags.use_libraries(true);}
-            }));
-        let fold=row().gap(px(6.)).w_full().h(px(27.)).flex_none()
-            .child(icon(if t.folded {"ChevronRight"} else {"ChevronDown"},14.,c.muted))
-            .child(label("검사 대상",13.,660.,c.ink)).child(grow())
-            .child(label(crate::interface::translated!("{} / {}개",number(checked),number(count)),12.,570.,c.muted));
-        let mut panel=card(c).overflow_hidden().flex_none().p(px(11.)).gap(px(7.))
-            .when(!narrow,|r|r.h_full().w(px(self.tool_width().max(238.))))
-            .when(narrow,|r|r.w_full().h(px(180.)))
-            .child(scope).child(button(fold,"cbz-fold",c,cx,|s,_,_|s.work.tools.tags.folded = !s.work.tools.tags.folded));
-        if !t.folded {
-            if count>0 {
-                panel=panel.child(outline(c).w_full().h(px(31.)).child(icon("Search",14.,c.muted)).child(t.search.clone()));
-            }
-            let mut targets=col().id("cbz-targets").flex_1().w_full().min_h_0().overflow_y_scroll().track_scroll(&t.targets);
-            for &i in t.visible.iter().skip(t.page*PAGE).take(PAGE) {targets=targets.child(self.cbz_path(i,cx));}
-            if t.visible.is_empty() {
-                let hint=if count==0 {
-                    if t.library {"등록된 라이브러리가 없습니다."} else {"검사할 폴더나 CBZ 파일을 추가하세요."}
-                } else {"검색 결과가 없습니다."};
-                targets=targets.child(text(hint,c).p(px(9.)));
-            }
-            panel=panel.child(targets);
-            if t.pages()>1 {
-                let n=t.page;
-                panel=panel.child(row().h(px(30.)).flex_none().justify_center().gap(px(10.))
-                    .child(button(square("ChevronLeft",c),"cbz-prev",c,cx,move|s,_,_|{
-                        let t=&mut s.work.tools.tags;t.page=n.saturating_sub(1);t.targets.set_offset(Point::default());
-                    })).child(label(format!("{} / {}",number(n+1),number(t.pages())),12.,600.,c.ink))
-                    .child(button(square("ChevronRight",c),"cbz-next",c,cx,move|s,_,_|{
-                        let t=&mut s.work.tools.tags;t.page=(n+1).min(t.pages()-1);t.targets.set_offset(Point::default());
-                    })));
-            }
-        } else {panel=panel.child(grow());}
-        if !narrow {
-            panel=panel.child(button(chip("Search",if t.scan.is_some() {"다시 검사"} else {"체크한 대상 검사"},c).w_full(),
-                    "cbz-scan",c,cx,Self::scan_cbz).opacity(if checked==0 {0.5}else{1.}))
-                .child(button(toggle(false,"중단된 작업 확인",c).w_full(),"cbz-pending",c,cx,Self::cbz_pending));
-        }
-        panel
+    pub(in crate::work::tools) fn tag_scroll(&self, index: usize) -> ScrollHandle {
+        let t = &self.work.tools.tags;
+        match index {
+            33 => &t.targets,
+            34 => &t.body,
+            35 => &t.scope,
+            36..=37 => &t.existing[index - 36],
+            _ => &t.additions[index - 38],
+        }.clone()
     }
 
-    fn cbz_footer(&self,narrow:bool,cx:&Context<Self>)->Div {
-        let t=&self.work.tools.tags;
-        let c=self.c;
-        let mut body=row().w_full().flex_none().flex_wrap().gap(px(7.)).bg(rgb(c.card))
-            .border_t_1().border_color(rgb(c.line)).py(px(10.)).px(px(14.));
-        if narrow {
-            body=body.child(button(chip("Search","검사",c),"cbz-scan",c,cx,Self::scan_cbz))
-                .child(button(toggle(false,"중단된 작업 확인",c),"cbz-pending",c,cx,Self::cbz_pending));
-        }
-        if t.result.is_some() {
-            body=body.child(button(toggle(false,"최근 결과",c),"cbz-result",c,cx,|s,w,cx|s.pop(Menu::CbzLog(false),w,cx)));
-        }
-        body=body.child(button(row().gap(px(5.)).rounded(px(6.)).p(px(5.)).child(check(usize::from(t.backup),1,c))
-            .child(label("원본 백업 보관",12.,600.,c.ink)),"cbz-backup",c,cx,|s,_,_|{
-                let t=&mut s.work.tools.tags;
-                t.backup= !t.backup;
-                t.plan=None;
-            }));
-        if !t.backup {
-            body=body.child(label("백업 없이 저장하면 원본을 복원할 수 없습니다.",12.,580.,c.gold));
-        }
-        body=body.child(grow());
-        if let Some(plan)=&t.plan {
-            let title=crate::interface::translated!("백업 {} 일괄 {}",crate::interface::tr(if plan.backup {"후"} else {"없이"}),crate::interface::tr(if t.add {"추가"} else {"제거"}));
-            body=body.child(button(toggle(false,"미리보기 닫기",c),"cbz-preview-close",c,cx,|s,_,_|s.work.tools.tags.plan=None))
-                .child(button(chip("Check",&title,c),"cbz-save",c,cx,Self::apply_cbz).opacity(if plan.len()>0 {1.} else {0.45}));
+    pub(in crate::work::tools) fn reveal_tag_control(&self, target: Option<(ElementId, Bounds<Pixels>)>, w: &Window, cx: &App) {
+        let t = &self.work.tools.tags;
+        let reveal = |inner: Option<&ScrollHandle>, outer: &ScrollHandle, mut bounds: Bounds<Pixels>| {
+            if let Some(inner) = inner { bounds.origin.y += keyboard::reveal(inner, bounds); }
+            keyboard::reveal(outer, bounds);
+        };
+        if let Some((id, bounds)) = target {
+            let (name, index) = match &id {
+                ElementId::NamedInteger(name, index) => (name.as_ref(), *index as usize),
+                ElementId::Name(name) => (name.as_ref(), 0),
+                _ => return,
+            };
+            match name {
+                "tag-path" | "tag-remove" => reveal(Some(&t.targets), &t.scope, bounds),
+                "tag-existing" => reveal(Some(&t.existing[index % 2]), &t.body, bounds),
+                "tag-token" => reveal(Some(&t.additions[index % 2]), &t.body, bounds),
+                "tag-apply" => {}
+                _ if name.starts_with("tag-scope") => reveal(None, &t.scope, bounds),
+                _ if name.starts_with("tag-") || name == "tool-choice" => reveal(None, &t.body, bounds),
+                _ => {}
+            }
+        } else if t.search.focus_handle(cx).is_focused(w) {
+            if let Some(bounds) = t.search.read(cx).rendered_bounds() { reveal(None, &t.scope, bounds); }
         } else {
-            let enabled=t.scan.is_some() && (t.add || t.selected()>0);
-            body=body.child(button(chip("Eye","변경 미리보기",c),"cbz-preview",c,cx,Self::preview_cbz)
-                .opacity(if enabled {1.}else{0.45}));
+            for (field, inner) in [(&t.query, None), (&t.values[0], Some(&t.additions[0])), (&t.values[1], Some(&t.additions[1]))] {
+                if field.focus_handle(cx).is_focused(w) && let Some(bounds) = field.read(cx).rendered_bounds() {
+                    reveal(inner, &t.body, bounds);
+                }
+            }
         }
-        body
     }
 
-    pub(in crate::work::tools) fn tag_workspace(&self,cx:&Context<Self>)->Div {
-        let narrow=self.width<=640.;
-        let center=if narrow {col().gap(px(8.))} else {row()};
-        col().size_full().child(self.cbz_toolbar(cx)).child(center.w_full().flex_1().min_h_0().p(px(12.))
-            .child(self.cbz_scope(narrow,cx)).when(!narrow,|r|r.child(self.tool_divider(cx))).child(self.cbz_body(cx)))
-            .child(self.cbz_footer(narrow,cx))
+    fn tag_target(&self, i: usize, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let t = &self.work.tools.tags;
+        let file = &t.rows()[i];
+        let path = file.path.display().to_string();
+        let details = col().min_w_0().flex_1().gap(px(3.))
+            .child(line(file.name.clone(), 13., 640., c.ink)).child(line(path.clone(), 11., 400., c.muted));
+        let toggle = row().flex_1().min_w_0().gap(px(10.)).h_full().rounded(px(4.))
+            .child(archive_check(usize::from(file.checked), 1, c))
+            .child(center().w(px(29.)).h(px(40.)).flex_none().rounded(px(4.)).bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
+                .child(icon(if file.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cbz")) { "FileArchive" } else { "Folder" }, 16., c.muted)))
+            .child(details);
+        let mut entry = row().h(px(interface::row_height(57.))).flex_none().px(px(8.)).gap(px(7.)).border_b_1().border_color(rgb(c.line))
+            .when(file.checked, |n| n.bg(rgb(mix(c.card, c.tint, 0.53))))
+            .child(explain(button(toggle, ("tag-path", i), c, cx,
+                move |s, _, _| s.work.tools.tags.select(Some(i), false)), path, c));
+        if !t.library {
+            let remove = center().w(px(22.)).h(px(28.)).child(icon("X", 13., c.muted)).rounded(px(7.));
+            entry = entry.child(explain(button(remove, ("tag-remove", i), c, cx,
+                move |s, _, _| s.work.tools.tags.select(Some(i), true)), "목록에서 제외", c));
+        }
+        entry
+    }
+
+    pub(super) fn tag_pages(&self, current: usize, pages: usize, scope: bool, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let mut nav = center().gap(px(6.)).flex_none().pt(px(6.));
+        for (i, title) in ["이전", "다음"].into_iter().enumerate() {
+            let page = if i == 0 { current.saturating_sub(1) } else { (current + 1).min(pages - 1) };
+            if i == 1 { nav = nav.child(label(interface::translated!("{} / {}쪽", current + 1, pages), 12., 400., c.muted)); }
+            let child = action(c, false).h(px(28.)).child(label(title, 12., 630., c.ink));
+            let id = if scope { "tag-scope-page" } else { "tag-result-page" };
+            nav = if page == current { nav.child(child.opacity(0.45)) } else {
+                nav.child(button(child, (id, i), c, cx, move |s, _, _| {
+                    let t = &mut s.work.tools.tags;
+                    if scope { t.page = page; t.targets.set_offset(Point::default()); }
+                    else { t.result_page = page; t.body.set_offset(Point::default()); }
+                }))
+            };
+        }
+        nav
+    }
+
+    fn tag_targets(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let t = &self.work.tools.tags;
+        let mut items = col().id("tag-targets").size_full().overflow_y_scroll();
+        for &i in t.visible.iter().skip(t.page * PAGE).take(PAGE) { items = items.child(self.tag_target(i, cx)); }
+        if t.visible.is_empty() {
+            let hint = if !t.rows().is_empty() { "표시할 검사 대상이 없습니다." }
+                else if t.library { "등록된 라이브러리가 없습니다. 폴더·파일 우클릭 메뉴에서도 검사 대상을 추가할 수 있습니다." }
+                else { "폴더 또는 CBZ 파일을 추가하세요. 상단의 폴더 추가·파일 추가 버튼도 사용할 수 있습니다." };
+            items = items.child(label(hint, 12., 400., c.muted).whitespace_normal().line_height(px(interface::size(19.2)))
+                .text_center().w_full().px(px(10.)).py(px(19.)));
+        }
+        let count = interface::translated!("{} / {}개", number(t.visible.len()), number(t.rows().len()));
+        let mut foot = row().flex_none().min_h(px(28.)).mt(px(6.)).child(label(count, 12., 400., c.muted)).child(grow());
+        if !t.library {
+            let trash = center().size(px(28.)).rounded(px(7.)).child(icon("ContextTrash", 12., c.ink));
+            foot = if t.provided.is_empty() { foot.child(trash.opacity(0.43)) }
+                else { foot.child(explain(button(trash, "tag-scope-clear", c, cx,
+                    |s, _, _| s.work.tools.tags.update_targets(vec![], true)), "추가 목록 비우기", c)) };
+        }
+        col().flex_1().min_h(px(if self.height <= 760. { 132. } else { 146. })).mt(px(8.))
+            .child(row().h(px(interface::row_height(33.))).flex_none().px(px(9.)).gap(px(8.)).mb(px(8.)).rounded(px(7.))
+                .border_1().border_color(rgb(c.line)).child(icon("ToolMagnifyingGlass", 12., c.muted)).child(t.search.clone()))
+            .child(col().flex_1().min_h_0().rounded(px(7.)).bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
+                .overflow_hidden().child(self.scroll_region(items, &t.targets, 33, cx)))
+            .child(foot).when(t.pages() > 1, |n| n.child(self.tag_pages(t.page, t.pages(), true, cx)))
+    }
+
+    fn tag_scope(&self, cx: &Context<Self>) -> Div {
+        let t = &self.work.tools.tags;
+        let c = self.c;
+        let small = self.height <= 760.;
+        let height = px(interface::row_height(if small { 29. } else { 35. }));
+        let fold = center().size(px(28.)).rounded(px(7.))
+            .child(icon(if t.folded { "ToolAngleDown" } else { "ToolAngleUp" }, 12., c.muted));
+        let top = row().flex_none().gap(px(8.)).child(icon("ToolFolderOpen", 13., c.ink))
+            .child(label("검사 대상", 13., 660., c.ink)).child(grow())
+            .child(explain(button(fold, "tag-scope-fold", c, cx, |s, _, _| {
+                let t = &mut s.work.tools.tags;
+                t.folded = !t.folded;
+            }), if t.folded { "목록 펼치기" } else { "목록 접기" }, c));
+        let mut tabs = row().flex_none().border_1().border_color(rgb(c.line)).rounded(px(5.)).overflow_hidden();
+        let mut actions = row().flex_none().gap(px(6.));
+        for (i, (tab, title, name)) in [("추가한 파일", "폴더 추가", "ToolFolderPlus"),
+            ("검사할 라이브러리", "파일 추가", "ToolFileCirclePlus")].into_iter().enumerate() {
+            let selected = t.library == (i == 1);
+            let ink = if selected { c.accent } else { c.ink };
+            let entry = center().gap(px(6.)).flex_1().min_w_0().h(height - px(2.))
+                .when(selected, |n| n.bg(rgb(c.tint))).when(i == 1, |n| n.border_l_1().border_color(rgb(c.line)))
+                .child(line(tab, 13., 630., ink))
+                .when(i == 0, |n| n.child(label(number(t.provided.len()), 12., 500., ink)));
+            tabs = tabs.child(button(entry, ("tag-scope-tab", i), c, cx, move |s, w, cx| {
+                let t = &mut s.work.tools.tags;
+                if t.library != (i == 1) {
+                    t.use_libraries(i == 1);
+                    t.search.update(cx, |v, cx| v.set("", w, cx));
+                    t.folded = false;
+                }
+            }));
+            let add = action(c, false).h(height).flex_1().child(icon(name, 12., c.ink)).child(line(title, 13., 630., c.ink));
+            actions = actions.child(button(add, ("tag-scope-add", i), c, cx, move |s, w, cx| s.choose_work_files(i == 0, w, cx)));
+        }
+        let checked = t.checked();
+        let count = t.rows().len();
+        let all = checked == count && count > 0;
+        let ink = if all { c.accent } else { c.ink };
+        let toggle = action(c, false).h(height).when(all, |n| n.bg(rgb(c.soft)))
+            .child(icon(if all { "ToolSquareCheck" } else { "ToolSquare" }, 12., ink)).child(line("전체 선택/해제", 13., 630., ink))
+            .child(grow()).child(label(format!("{}/{}", number(checked), number(count)), 12., 400., c.muted));
+        let controls = col().flex_none().gap(px(10.)).child(top).child(tabs).child(actions);
+        let controls = if count == 0 { controls.child(toggle.opacity(0.45)) }
+            else { controls.child(button(toggle, "tag-scope-all", c, cx, |s, _, _| s.work.tools.tags.select(None, false))) };
+        let scan = action(c, true).h(height).flex_none().child(icon("ToolMagnifyingGlass", 12., c.button))
+            .child(line("장르·태그 검사", 13., 630., c.button));
+        let bottom = col().flex_none().pt(px(10.)).gap(px(if small { 5. } else { 8. }));
+        let bottom = if checked == 0 { bottom.child(scan.opacity(0.48)) }
+            else { bottom.child(linked(scan, "tag-scope-scan", c, cx, Self::scan_cbz)) };
+        let change = if t.add { Tool::RemoveTags } else { Tool::AddTags };
+        let help = row().gap(px(4.)).min_h(px(18.)).child(icon(if t.details { "ChevronDown" } else { "ChevronRight" }, 11., c.muted))
+            .child(line("검사 안내 · 파일은 변경하지 않습니다", 12., 400., c.muted));
+        let mut bottom = bottom.child(button(action(c, false).h(height).child(icon("ToolClock", 12., c.ink))
+            .child(line("중단된 작업 확인", 13., 630., c.ink)), "tag-scope-recover", c, cx, Self::cbz_pending))
+            .child(button(action(c, false).h(height).child(icon(if t.add { "Minus" } else { "Plus" }, 15., c.accent))
+                .child(line(if t.add { "일괄 제거로 전환" } else { "일괄 추가로 전환" }, 13., 630., c.accent)),
+                "tag-scope-switch", c, cx, move |s, w, cx| s.open_tool(change, vec![], w, cx)))
+            .child(button(help, "tag-scope-help", c, cx, |s, _, _| {
+                let t = &mut s.work.tools.tags;
+                t.details = !t.details;
+                if t.details { t.scope.scroll_to_bottom(); }
+            }));
+        if t.details {
+            let scan = if t.add { "검사 후 항목을 입력하고 변경 내용을 미리 확인합니다. ComicInfo.xml이 없는 CBZ에는 저장할 때 새로 생성합니다." }
+                else { "목록 검사는 압축파일 목록과 ComicInfo.xml을 읽으며 파일을 수정하지 않습니다. 저장은 메타데이터 관리와 같은 방식으로 처리하고 변경한 장르·태그를 다시 확인합니다. bak·숨김 폴더와 심볼릭 링크는 제외합니다." };
+            for help in ["라이브러리 등록 없이 추가한 폴더·CBZ 중 체크한 대상만 검사합니다. 폴더는 하위 CBZ를 포함하며 중복 파일은 한 번만 검사합니다.",
+                scan, "일반 ZIP 구조의 CBZ를 지원합니다. ZIP64·암호화·분할 압축, 2 GiB 초과 파일 등은 수정하지 않습니다."] {
+                bottom = bottom.child(text(help, c).w_full());
+            }
+        }
+        let pane = col().id("tag-scope").size_full().overflow_y_scroll().p(px(if small { 10. } else { 15. }))
+            .child(controls).when(!t.folded, |n| n.child(self.tag_targets(cx))).child(bottom);
+        let width = if self.width <= 800. { 250. } else { ((self.width - self.tag_gap() * 2.) * 0.26).clamp(284., 380.) };
+        layout::surface(c).flex_none().overflow_hidden().w(px(width)).h_full().child(self.scroll_region(pane, &t.scope, 35, cx))
+    }
+
+    fn tag_gap(&self) -> f32 { (self.width * 0.015).clamp(12., 24.) }
+
+    pub(in crate::work::tools) fn tag_workspace(&self, cx: &Context<Self>) -> Div {
+        let gap = px(self.tag_gap());
+        col().size_full().bg(self.c.surface(self.c.panel)).child(self.cbz_toolbar(cx))
+            .child(row().flex_1().w_full().min_h_0().gap(gap).px(gap).pb(gap)
+                .child(self.tag_scope(cx)).child(self.cbz_body(cx)))
     }
 }

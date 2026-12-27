@@ -2,9 +2,13 @@ use super::*;
 use chrono::{Datelike, Local, NaiveDate};
 
 mod journal;
+mod goal;
 mod layout;
 mod onboard;
 mod continue_reading;
+pub(crate) use continue_reading::Journey;
+mod jackets;
+mod lettering;
 
 const MINUTES: [usize; 17] = [28, 0, 66, 85, 0, 91, 80, 0, 83, 0, 34, 56, 27, 70, 46, 85, 62];
 fn duration(n: usize) -> String {
@@ -16,10 +20,22 @@ fn elapsed(seconds: usize) -> String {
 }
 
 impl Desk {
+    fn select_day(&mut self, day: usize) {
+        if self.day != day {
+            self.day_scroll.set_offset(point(px(0.), px(0.)));
+            self.day = day;
+        }
+    }
+
     pub fn calendar_date(&mut self, year: i32, month: usize, day: usize) {
+        if self.year != year || self.month != month {
+            self.day_scroll.set_offset(point(px(0.), px(0.)));
+            self.editing_goal = false;
+            self.goal_error = None;
+        }
         self.year = year;
         self.month = month;
-        self.day = day;
+        self.select_day(day);
         if self.lib.local {
             let [books, minutes] = self.lib.activity.goals.get(&format!("{year:04}-{month:02}")).copied().unwrap_or_default();
             self.goals = [books, minutes];
@@ -37,22 +53,25 @@ impl Desk {
     }
 
     pub fn edit_goal(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.form_error = None;
-        self.pop(Menu::Goal, w, cx);
-        let values = [self.goals[0].to_string(), format!("{:.3}", self.goals[1] as f64 / 60.)
-            .trim_end_matches('0').trim_end_matches('.').to_owned()];
+        if self.pending || self.saving_catalog { return; }
+        self.editing_goal = true;
+        self.goal_error = None;
+        let values = [self.goals[0].to_string(), (self.goals[1] as f64 / 60.).to_string()];
         for (field, value) in self.goal_inputs.iter().zip(values) {
             field.update(cx, |t, cx| t.set(&value, w, cx));
         }
         self.goal_inputs[0].focus_handle(cx).focus(w, cx);
+        cx.on_next_frame(w, |s, w, cx| { s.show_goal_input(w, cx); cx.notify(); });
+        cx.notify();
     }
 
     pub fn save_goal(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.pending || self.saving_catalog || self.menu != Menu::Goal { return; }
+        if self.pending || self.saving_catalog || !self.editing_goal { return; }
         let books = self.goal_inputs[0].read(cx).content.trim().parse::<usize>().ok().filter(|n| *n <= 1000);
         let hours = self.goal_inputs[1].read(cx).content.trim().parse::<f64>().ok().filter(|n| (0.0..=744.).contains(n));
         let (Some(books), Some(hours)) = (books, hours) else {
-            self.form_error = Some("0~1,000권, 0~744시간 범위로 입력하세요.".into());
+            self.goal_error = Some("0~1,000권, 0~744시간 범위로 입력하세요.".into());
+            self.goal_inputs[usize::from(books.is_some())].focus_handle(cx).focus(w, cx);
             cx.notify();
             return;
         };
@@ -77,10 +96,9 @@ impl Desk {
                             s.workspace.precise_goals.insert(month, goal);
                             s.workspace.changed = true;
                         }
-                        s.menu = Menu::None;
-                        s.focus.focus(w, cx);
+                        s.finish_goal(w, cx);
                     }
-                    Err(error) => s.form_error = Some(error.to_string()),
+                    Err(error) => s.goal_error = Some(error.to_string()),
                 }
                 cx.notify();
             });
@@ -103,7 +121,7 @@ impl Desk {
                 (0xe7e1ef, 0x523966),
                 (0x284b56, 0xf8dbaf),
             ];
-            let tone = b.title.chars().fold(0, |x, ch| (x * 31 + ch as usize) % 6);
+            let tone = jackets::tone(b);
             let (paper, ink) = styles[tone];
             let mut jacket = col()
                 .w(px(width))
@@ -129,37 +147,8 @@ impl Desk {
                 );
             }
             let content = width * 0.74;
-            let caption = (content * 0.12).min(interface::size(11.));
-            let title = (content * 0.19).min(interface::size(23.));
             return jacket
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(width * 0.055))
-                        .h_full()
-                        .top_0()
-                        .w(px(2.))
-                        .bg(rgb(mix(paper, ink, 0.12))),
-                )
-                .child(
-                    div()
-                        .font(interface::ui_font(600.))
-                        .text_size(px(caption))
-                        .line_height(px(caption * 1.5))
-                        .text_color(rgb(ink))
-                        .child(b.format.to_string()),
-                )
-                .child(
-                    div()
-                        .mt(px(content * 0.14))
-                        .max_h(px(height * 0.41))
-                        .line_clamp(4)
-                        .text_size(px(title))
-                        .line_height(px(title * 1.35))
-                        .font(interface::ui_font(680.))
-                        .text_color(rgb(ink))
-                        .child(b.title.clone()),
-                )
+                .child(lettering::cover(b.title.clone(), b.format.clone(), content, ink))
                 .child(grow())
                 .child(icon("BookOpen", content * 0.18, ink));
         }
@@ -245,7 +234,15 @@ impl Desk {
         )
     }
 
-    pub fn home(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn last_library(&self) -> Option<usize> {
+        let imported = self.lib.snapshot.as_ref();
+        let saved = self.workspace.last_library[usize::from(imported.is_some())].as_deref()
+            .or_else(|| imported?.display.browse.last_selected_library.as_deref());
+        saved.and_then(|p| self.lib.directory(p)).filter(|id| self.lib.roots.contains(id))
+            .or_else(|| self.lib.roots.first().copied())
+    }
+
+    pub fn home(&mut self, focused: bool, w: &mut Window, cx: &mut Context<Self>) -> Div {
         self.prepare_daily(w,cx);
         if self.lib.local && self.lib.roots.is_empty() {
             let c = self.c;
@@ -304,14 +301,13 @@ impl Desk {
         let (width, gap) = (cards.width, cards.gap);
         let shelf_gap = (available * 0.0187).clamp(16., 31.);
         let section_gap = (available * 0.0255).clamp(20., 40.);
-        let body_h = self.height - 91. - if self.audio.is_some() { 64. } else { 0. };
         let top = row()
             .w_full()
             .h(px(38.))
             .flex_none()
             .child(c.heading("대시보드", 28., 770.).truncate())
             .child(grow())
-            .child(button(square("FolderOpen", c).mr(px(7.)), "open-folder", c, cx, Desk::pick))
+            .child(explain(button(square("FolderOpen", c).mr(px(7.)), "open-folder", c, cx, Desk::edit_path), "경로 이동", c))
             .child(button(
                 outline(c).h(px(38.)).rounded(c.round(9.)).px(px(13.)).child(icon("LibraryBig", 15., c.ink)).child(label(
                     "라이브러리 열기",
@@ -322,7 +318,9 @@ impl Desk {
                 "open-library",
                 c,
                 cx,
-                |s, w, cx| s.pop(Menu::Libraries, w, cx),
+                |s, w, cx| {
+                    if let Some(id) = s.last_library() { s.open_library_root(id, w, cx); }
+                },
             ));
         let first = if cards.stacked { col() } else { row() };
         let lead = first
@@ -330,47 +328,37 @@ impl Desk {
             .w_full()
             .flex_none()
             .mt(px((available * 0.0165).clamp(14., 24.)))
-            .child(self.journey(cards.journey_width, cards.journey_height, cards.journey_padding, cx))
-            .child(self.recommendations(cards.recommendation, w, cx));
+            .child(self.journey(cards.journey_width, cards.journey_height, cards.journey_padding, w, cx))
+            .child(self.recommendations(cards.recommendation, focused, w, cx));
         let body = col()
             .w(px(width))
             .flex_none()
             .pt(px((available * 0.02).clamp(16., 30.)))
             .child(top)
-            .when(self.lib.local && self.lib.registered().is_empty(),|node| node.child(
-                row().mt(px(18.)).w_full().rounded(px(12.)).p(px(16.)).gap(px(12.)).bg(rgb(c.tint))
-                    .child(icon("BookOpen",22.,c.accent))
-                    .child(col().flex_1().min_w_0()
-                        .child(line("등록한 서재에 표시할 책이 없습니다",15.,670.,c.ink))
-                        .child(line("폴더에 책을 넣고 새로고침하거나 다른 폴더를 추가하세요.",12.,520.,c.muted)))
-                    .child(button(outline(c).child(label("새로고침",12.,640.,c.accent)),"refresh-empty",c,cx,Self::rescan))
+            .when(self.lib.local && self.lib.registered().is_empty(), |node| node.child(
+                row().mt(px(gap)).w_full().rounded(c.card_radius()).py(px(14.)).px(px(20.)).gap(px(12.)).bg(rgb(c.panel))
+                    .child(icon("BookOpen", 25., c.accent))
+                    .child(col().flex_1().min_w_0().gap(px(4.))
+                        .child(c.heading("라이브러리를 채워 보세요", 16., 680.))
+                        .child(label("표시할 도서가 없습니다. 라이브러리 설정에서 등록한 폴더와 검색 인덱스를 확인하세요.", 12., 500., c.muted)))
+                    .child(button(outline(c).child(label("라이브러리 설정", 12., 590., c.ink))
+                        .child(icon("ChevronRight", 14., c.muted)), "empty-library-settings", c, cx, Self::open_library_settings))
             ))
             .child(lead)
             .child(self.totals(&cards.totals, cards.stacked, cx).mt(px(gap)))
-            .child(self.shelf(0, width, shelf_gap, w, cx).mt(px(section_gap)))
+            .when(!self.lib.activity.latest.is_empty() || !self.lib.local && !self.lib.added.is_empty(),
+                |body| body.child(self.shelf(0, width, shelf_gap, w, cx).mt(px(section_gap))))
             .child(self.keepsakes(width, gap, w, cx).mt(px(section_gap)))
             .child(self.shelf(1, width, shelf_gap, w, cx).mt(px(section_gap)));
-        let journal = self.journal(width,gap,cx).w(px(width)).mt(px(30.)).pb(px(35.));
-        col()
-            .relative()
-            .h_full()
-            .flex_1()
-            .min_w_0()
-            .child(
-                col()
-                    .id("dashboard")
-                    .size_full()
-                    .items_center()
-                    .pr(px(10.))
-                    .overflow_y_scroll()
-                    .track_scroll(&self.home_scroll)
-                    .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
-                    .child(body)
-                    .child(journal),
-            )
-            .child(self.scroll_thumb(&self.home_scroll, body_h, 0, cx))
+        let journal = self.journal(width, gap, w, cx).w(px(width)).mt(px(30.)).pb(px(35.))
+            .child(row().w_full().items_start().gap(px(8.)).mt(px(26.)).pt(px(16.)).border_t_1().border_color(rgb(c.line))
+                .child(icon("FolderOpen", 16., c.muted))
+                .child(label("소장 도서와 최신 도서는 현재 등록된 라이브러리를 기준으로 표시합니다.", 12., 500., c.muted)));
+        let page = col().id("dashboard").size_full().items_center().pr(px(10.)).overflow_y_scroll()
+            .child(body).child(journal);
+        self.scroll_region(page, &self.home_scroll, 0, cx).h_full()
     }
-    fn journey(&self, width: f32, height: f32, pad: f32, cx: &Context<Self>) -> Div {
+    fn journey(&mut self, width: f32, height: f32, pad: f32, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
         let max = (width - pad * 2.).max(1.);
         let mut hero = col()
@@ -381,44 +369,25 @@ impl Desk {
             .rounded(c.card_radius())
             .overflow_hidden()
             .bg(rgb(0x040e32))
-            .shadow(shadow(0x10254210, 4., 17.))
-            .child(img(self.art.sea.clone()).absolute().size_full().rounded(c.card_radius()).object_fit(ObjectFit::Cover))
-            .child(div().absolute().size_full().rounded(c.card_radius()).bg(linear_gradient(
-                90.,
-                linear_color_stop(rgba(0x040e32c7), 0.25),
-                linear_color_stop(rgba(0x040e3200), 0.84),
-            )));
-        let Some(&id) = self.continuations().get(self.hero) else {
-            return hero.child(
-                col()
-                    .h_full()
-                    .px(px(pad))
-                    .pt(px(35.))
-                    .pb(px(36.))
-                    .child(row().gap(px(7.)).h(px(24.)).child(icon("BookOpen", 16., 0xffffff)).child(label(
-                        "이어서 읽기",
-                        13.,
-                        590.,
-                        0xffffff,
-                    )))
-                    .child(grow())
-                    .child(line(if self.lib.activity.resume.is_none() { "최근 읽은 책을 확인하고 있습니다" }
-                        else { "아직 읽기 기록이 없습니다" }, 24., 700., 0xffffff))
-                    .child(
-                        line(
-                            "서재에서 책을 열면 이곳에서 이어 읽을 수 있습니다.",
-                            12.,
-                            540.,
-                            0xf1f3ff,
-                        )
-                        .mt(px(9.)),
-                    )
-                    .child(grow()),
-            );
-        };
-        let b = &self.lib.books[id];
-        let heading = interface::size((max * 0.05).clamp(24., 40.));
-        let bar = interface::size(234.).min((max * 0.5).max(interface::size(130.))).min(max);
+            .shadow(shadow(0x10254210, 4., 17.));
+        let current = self.continuations().get(self.hero).copied();
+        let artwork = current.filter(|_| self.hero > 0).and_then(|id| self.picture_for(id));
+        let (background, frame) = self.journey.update(current, artwork, (width, height), w, cx);
+        if let (Some(id), Some(image)) = (current, background) {
+            let poster = (width * 0.25).min(145.);
+            hero = hero
+                .child(img(image).absolute().size_full().rounded(c.card_radius()).object_fit(ObjectFit::Cover))
+                .child(self.dashboard_cover(id, poster).absolute().right(px(width * 0.09))
+                    .top(px(height * 0.46 - poster * 0.75)).shadow(shadow(0x00000044, 10., 24.)));
+        } else {
+            hero = hero
+                .child(img(self.art.sea.clone()).absolute().size_full().rounded(c.card_radius()).object_fit(ObjectFit::Cover))
+                .child(div().absolute().size_full().rounded(c.card_radius()).bg(linear_gradient(
+                    90.,
+                    linear_color_stop(rgba(0x040e32c7), 0.25),
+                    linear_color_stop(rgba(0x040e3200), 0.84),
+                )));
+        }
         let title = button(
             row()
                 .gap(px(7.))
@@ -433,6 +402,39 @@ impl Desk {
             cx,
             |s, w, cx| s.go(Route::Recent, w, cx),
         );
+        let title = explain(title, "최근 읽은 50개 항목 중 아직 다 읽지 않은 책을 먼저 보여줍니다.", c);
+        let Some(id) = current else {
+            return hero.child(
+                col()
+                    .h_full()
+                    .px(px(pad))
+                    .pt(px(35.))
+                    .pb(px(36.))
+                    .child(title)
+                    .child(grow())
+                    .child(line(if self.lib.activity.resume.is_none() { "최근 읽은 책을 확인하고 있습니다" }
+                        else { "아직 읽기 기록이 없습니다" }, 24., 700., 0xffffff))
+                    .child(
+                        line(
+                            "책을 열면 이곳에서 다시 찾고 이어서 읽을 수 있습니다.",
+                            12.,
+                            540.,
+                            0xf1f3ff,
+                        )
+                        .mt(px(9.)),
+                    )
+                    .child(grow()),
+            );
+        };
+        let b = &self.lib.books[id];
+        let heading = interface::size((max * 0.05).clamp(24., 40.));
+        let bar = interface::size(234.).min((max * 0.5).max(interface::size(130.))).min(max);
+        let audio = self.lib.path(id).is_some_and(|path| audio::supports(&path));
+        let action = match (b.percent, audio) {
+            (0, _) => "책 열기",
+            (_, true) => "계속 듣기",
+            _ => "계속 읽기",
+        };
         let reading = row()
             .gap(px(7.))
             .h(px(38.))
@@ -445,13 +447,13 @@ impl Desk {
                     .rounded(c.round(9.))
                     .bg(rgb(0xffffff))
                     .child(icon("BookOpenText", 16., 0x101e39))
-                    .child(label("계속 읽기", 13., 580., 0x101e39)),
+                    .child(label(action, 13., 580., 0x101e39)),
                 "resume",
                 Colors::new(false, self.accent),
                 cx,
                 move |s, w, cx| s.read(id, w, cx),
             ))
-            .child(button(
+            .child(explain(button(
                 center()
                     .size(px(38.))
                     .border_1()
@@ -462,14 +464,9 @@ impl Desk {
                 "continue-info",
                 Colors::new(true, 0),
                 cx,
-                move |s, w, cx| s.pop(Menu::Book(id), w, cx),
-            ));
-        let intro = col()
-            .h_full()
-            .justify_center()
-            .pl(px(pad))
-            .w(px((max * 0.67).max(180.).min(max) + pad))
-            .child(title)
+                move |s, w, cx| s.resume_details(id, w, cx),
+            ), "최근 읽은 책 상세 정보", c));
+        let mut text = col().w_full().relative().left(px(8. * (1. - frame))).opacity(0.6 + 0.4 * frame)
             .child(
                 div()
                     .w_full()
@@ -482,17 +479,22 @@ impl Desk {
                     .mt(px(12.))
                     .child(b.title.clone()),
             )
-            .child(line(b.credit(), 14., 450., 0xeef2ff).mt(px(9.)))
-            .child(
-                row()
-                    .mt(px(18.))
-                    .w(px(bar))
-                    .h(px(20.))
-                    .child(label(self.lib.position(id), 13., 540., 0xf4f6ff))
-                    .child(grow())
-                    .child(label(format!("{}%", b.percent), 13., 740., 0xffffff)),
-            )
-            .child(percentage(b.percent, bar, 5., 0xc7c4ff, 0xffffff47).mt(px(7.)))
+            .child(line(b.credit(), 14., 450., 0xeef2ff).mt(px(9.)));
+        if b.percent > 0 {
+            let (position, percent) = self.lib.progress_label(id);
+            text = text.child(row().mt(px(18.)).w(px(bar)).h(px(20.))
+                .child(label(position, 13., 540., 0xf4f6ff))
+                .child(grow())
+                .child(label(format!("{percent}%"), 13., 740., 0xffffff)))
+                .child(percentage(percent, bar, 5., 0xc7c4ff, 0xffffff47).mt(px(7.)));
+        }
+        let intro = col()
+            .h_full()
+            .justify_center()
+            .pl(px(pad))
+            .w(px((max * 0.67).max(180.).min(max) + pad))
+            .child(title)
+            .child(text)
             .child(reading.mt(px(19.)));
         hero = hero.child(intro);
         let count = self.continuations().len();
@@ -514,10 +516,10 @@ impl Desk {
         let c = self.c;
         let light = which == 0;
         let color = if light { 0xffffff } else { c.muted };
-        let change = move |s: &mut Desk, index: usize, w:&mut Window, cx:&mut Context<Self>| match which {
+        let change = move |s: &mut Desk, index: usize, backwards: bool, w:&mut Window, cx:&mut Context<Self>| match which {
             0 => s.hero = index,
             _ => {
-                s.change_daily(index,cx);
+                s.change_daily(index, backwards, cx);
                 s.daily.focus.focus(w,cx);
             }
         };
@@ -525,7 +527,7 @@ impl Desk {
             center().size(px(24.)).child(icon("ChevronLeft", 14., color)),
             ("prev", which),
             cx,
-            move |s, w, cx| change(s, (at + n - 1) % n,w,cx),
+            move |s, w, cx| change(s, (at + n - 1) % n, true, w, cx),
         ));
         for i in 0..n {
             let node = center().h(px(20.)).px(px(1.)).child(
@@ -542,16 +544,16 @@ impl Desk {
                 .when(at == i, |d| d.w(px(17.)))
                 .when(light && i != at, |d| d.opacity(0.46)),
             );
-            line = line.child(click(node, ("page-dot", which * 100 + i), cx, move |s, w, cx| change(s, i,w,cx)));
+            line = line.child(click(node, ("page-dot", which * 100 + i), cx, move |s, w, cx| change(s, i, i < at, w, cx)));
         }
         line.child(click(
             center().size(px(24.)).child(icon("ChevronRight", 14., color)),
             ("next", which),
             cx,
-            move |s, w, cx| change(s, (at + 1) % n,w,cx),
+            move |s, w, cx| change(s, (at + 1) % n, false, w, cx),
         ))
     }
-    fn recommendations(&mut self, layout: layout::Recommendation, w: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn recommendations(&mut self, layout: layout::Recommendation, focused: bool, w: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let n = self.lib.suggestions.len();
         let layout::Recommendation {width, height, pad, top, artwork, gap} = layout;
@@ -587,38 +589,53 @@ impl Desk {
                 .when(!self.daily.loading(),|node|node.child(button(chip("SlidersHorizontal","추천 취향 조절",c),
                     "edit-empty-recommendations",c,cx,Self::open_preferences)))));
         };
+        let reduced = cx.global::<settings::Motion>().reduced(cx);
+        let (offset, alpha, hover) = self.daily.slide(id, focused, reduced, w);
         self.request_cover(id, w, cx);
-        for index in 0..n {
-            self.request_cover(self.lib.suggestions[index],w,cx);
+        if !reduced && n > 1 {
+            self.request_cover(self.lib.suggestions[(self.suggestion + 1) % n], w, cx);
         }
         let b = &self.lib.books[id];
         let cover = artwork.min(150.);
-        let poster=self.book_cover(id,cover,cover*1.5,7.).relative().shadow(shadow(0x061d3d24,4.,12.))
-            .child(self.daily.anchor()).child(self.preview.anchor());
-        let pic=if self.has_picture(id) {
-            click(poster,"rec-book",cx,move|s,w,cx|s.preview_cover(id,cover::Source::Daily,w,cx)).into_any_element()
-        } else {poster.into_any_element()};
+        let height = cover * 1.5;
+        let scale = 1. + 0.035 * hover;
+        let angle = if reduced { 0. } else { (1. - hover) * 12f32.to_radians() };
+        let (width, tall) = (cover * scale * angle.cos(), height * scale);
+        let jacket = self.dashboard_jacket(id, width, tall).absolute()
+            .left(px((cover - width) * 0.5)).top(px((height - tall) * 0.5));
+        let poster = div().relative().w(px(cover)).h(px(height))
+            .child(jacket).child(self.daily.anchor()).child(self.preview.anchor());
+        let pic = if self.has_picture(id) {
+            click(poster, "rec-book", cx, move |s, w, cx| s.preview_cover(id, cover::Source::Daily, w, cx))
+        } else { poster.id("rec-placeholder") }.on_hover(cx.listener(|s, hover: &bool, _, cx| {
+            s.daily.cover_hover = *hover;
+            cx.notify();
+        }));
         let summary = self.lib.summary(id).filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| interface::tr("매일, 읽지 않은 첫 권이나 단독권을 최대 8권 추천합니다.").to_owned());
         let info = col()
             .flex_1()
             .min_w_0()
             .justify_center()
-            .child(line(b.title.clone(), 18., 720., c.ink))
+            .child(div().w_full().line_clamp(2).max_h(px(interface::size(18.) * 2.8))
+                .font(interface::ui_font(720.)).text_color(rgb(c.ink))
+                .text_size(px(interface::size(18.))).line_height(px(interface::size(18.) * 1.4))
+                .child(b.title.clone()))
             .child(line(b.credit(), 12., 450., c.muted).mt(px(6.)))
             .child(
                 div()
                     .mt(px(9.))
                     .mb(px(6.))
                     .line_clamp(2)
-                    .max_h(px(interface::size(41.)))
+                    .max_h(px(interface::size(12.) * 3.4))
+                    .font(interface::ui_font(450.))
                     .text_size(px(interface::size(12.)))
-                    .line_height(px(interface::size(20.)))
+                    .line_height(px(interface::size(12.) * 1.7))
                     .text_color(rgb(c.muted))
                     .child(summary),
             )
             .child(click(
-                row().gap(px(6.)).w(px(64.)).h(px(25.)).child(label("읽기", 13., 680., c.accent)).child(icon(
+                row().gap(px(6.)).min_h(px(header_hit())).self_start().child(label("읽기", 13., 670., c.accent)).child(icon(
                     "ArrowRight",
                     14.,
                     c.accent,
@@ -627,17 +644,19 @@ impl Desk {
                 cx,
                 move |s, w, cx| s.read(id, w, cx),
             ));
-        panel = panel.child(row().flex_1().w_full().gap(px(gap))
+        panel = panel.child(row().relative().left(px(offset)).opacity(alpha).flex_1().w_full().gap(px(gap))
             .child(center().w(px(artwork)).flex_none().child(pic)).child(info));
-        panel.child(center().relative().w_full().h(px(24.)).flex_none().child(self.pager(1, n, self.suggestion, cx)).child(
-            button(
-                square(if self.autoplay { "Pause" } else { "Play" }, c).absolute().right_0().size(px(25.)),
-                "play",
-                c,
-                cx,
-                |s, w, cx| {s.autoplay = !s.autoplay;s.focus.focus(w,cx);},
-            ),
-        ))
+        let mut controls = center().relative().w_full().h(px(24.)).flex_none();
+        if n > 1 {
+            controls = controls.child(self.pager(1, n, self.suggestion, cx));
+            if !reduced {
+                controls = controls.child(explain(button(
+                    square(if self.autoplay { "Pause" } else { "Play" }, c).absolute().right_0().size(px(25.)),
+                    "play", c, cx, |s, w, cx| { s.autoplay = !s.autoplay; s.focus.focus(w, cx); },
+                ), if self.autoplay { "일시정지" } else { "자동 넘김" }, c));
+            }
+        }
+        panel.child(controls)
     }
     fn totals(&self, size: &layout::Totals, stacked: bool, cx: &Context<Self>) -> Div {
         let c = self.c;
@@ -655,10 +674,10 @@ impl Desk {
             .overflow_hidden();
         let mut cells = row().flex_1().w_full();
         for (i, (title, name, color, value, route)) in [
-            ("소장 도서", "LibraryBig", c.accent, self.lib.registered().len(), Route::All),
-            ("최근 추가됨", "Clock3", c.accent, self.lib.added.len(), Route::Added),
-            ("컬렉션", "Layers", c.good, self.lib.collections.len(), Route::Collections),
-            ("읽고 싶은 책", "Bookmark", c.gold, self.lib.wishes(), Route::Want),
+            ("소장 도서", "LibraryBig", c.accent, self.lib.registered().len(), None),
+            ("최근 추가됨", "Clock3", c.accent, self.lib.added.len(), Some(Route::Added)),
+            ("컬렉션", "Layers", c.good, self.lib.collections.len(), Some(Route::Collections)),
+            ("읽고 싶은 책", "Bookmark", c.gold, self.lib.wishes(), Some(Route::Want)),
         ]
         .into_iter()
         .enumerate()
@@ -692,7 +711,10 @@ impl Desk {
                     .child(line(number(value), size.value, 690., c.ink)
                         .line_height(px(interface::size(size.value) * 1.3))))
                 .when(i > 0, |e| e.child(icon("ChevronRight", 14., c.muted)));
-            cells = cells.child(button(cell, ("count", i), c, cx, move |s, w, cx| s.go(route, w, cx)));
+            cells = match route {
+                Some(route) => cells.child(button(cell, ("count", i), c, cx, move |s, w, cx| s.go(route, w, cx))),
+                None => cells.child(cell),
+            };
         }
         strip.child(cells)
     }
@@ -724,34 +746,25 @@ impl Desk {
         ));
         let mut books = row().items_start().gap(px(gap)).w_full().flex_none().mt(px(16.));
         if ids.is_empty() {
-            books = books.child(center().w_full().h(px(116.)).rounded(px(12.)).bg(rgb(c.panel)).child(label(
-                if index==0 { "서재에 추가한 책이 여기에 표시됩니다." } else { "완독한 책이 여기에 표시됩니다." },
-                14.,
-                560.,
-                c.muted,
-            )));
+            books = books.child(col().w_full().min_h(px(135.)).items_center().justify_center()
+                .py(px(22.)).px(px(16.)).gap(px(9.)).border_1().border_color(rgb(c.line))
+                .rounded(c.card_radius()).bg(c.surface(c.card))
+                .child(icon("BookOpen", 22., c.muted))
+                .child(label("다 읽은 책이 이곳에 쌓입니다.", 14., 670., c.ink))
+                .child(label("마지막 페이지까지 읽거나 읽기 상태를 완독으로 표시해 보세요.", 12., 500., c.muted)));
         }
         for (pos, id) in ids.into_iter().enumerate() {
             self.request_cover(id, w, cx);
             let b = &self.lib.books[id];
-            let cover = self.book_cover(id, cw, cw * 1.5, 7.).shadow(shadow(0x05223828, 3., 6.));
-            let hover = center()
-                .absolute()
-                .top(px(cw * 1.5 - 43.))
-                .left_0()
-                .right_0()
-                .opacity(0.)
-                .group_hover("dashboard-book", |e| e.opacity(1.))
-                .child(
-                    center()
-                        .h(px(30.))
-                        .w(px(69.))
-                        .gap(px(5.))
-                        .bg(rgba(0x071328d9))
-                        .rounded_full()
-                        .child(icon("BookOpen", 14., 0xffffff))
-                        .child(label("읽기", 12., 630., 0xffffff)),
-                );
+            let cover = self.dashboard_cover(id, cw);
+            let hover = div().absolute().top(px(-5.)).left(px(-5.))
+                .w(px(cw + 10.)).h(px(cw * 1.5 + 10.))
+                .rounded(px(10.)).border_2().border_color(rgb(c.accent))
+                .opacity(0.).group_hover("dashboard-book", |e| e.opacity(1.))
+                .child(center().absolute().left_0().right_0().bottom(px(15.))
+                    .child(center().gap(px(6.)).px(px(12.)).py(px(6.)).rounded_full().bg(rgba(0x121629d9))
+                        .child(icon("BookOpen", 16., 0xffffff))
+                        .child(label("읽기", 12., 500., 0xffffff))));
             let node = col()
                 .group("dashboard-book")
                 .relative()
@@ -759,15 +772,12 @@ impl Desk {
                 .w(px(cw))
                 .child(cover)
                 .child(hover)
-                .child(line(b.title.clone(), 15., 605., c.ink).mt(px(13.)).line_height(px(interface::size(20.4))))
+                .child(line(b.title.clone(), 15., 605., c.ink).mt(px(13.)).line_height(px(interface::size(20.4)))
+                    .group_hover("dashboard-book", |e| e.text_color(rgb(c.accent))))
                 .child(line(b.credit(), 12.5, 415., c.caption()).mt(px(4.)).line_height(px(interface::size(19.))));
-            books = books.child(
-                click(node, ("shelf", index * 100 + pos), cx, move |s, w, cx| s.read(id, w, cx))
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |s, _, w, cx| s.pop(Menu::Context(id), w, cx)),
-                    ),
-            );
+            let hint = jackets::description(b, (index == 0).then(|| Route::Added.date(&self.lib, id)));
+            books = books.child(explain(click(node, ("shelf", index * 100 + pos), cx,
+                move |s, w, cx| s.read(id, w, cx)), hint, c));
         }
         col().flex_none().w_full().child(heading).child(books)
     }

@@ -72,9 +72,25 @@ impl Editor {
         let mut reduction=0;
         self.logs.clear();
         self.stopped=stopped;
-        for (i,result) in results {
-            let b=&mut self.books[i];
-            let mut log=Log{path:b.path.clone(),summary:String::new(),detail:vec![],good:true,unchanged:false};
+        let mut results = results.into_iter().peekable();
+        for (i, b) in self.books.iter_mut().enumerate().filter(|(_, book)| book.checked) {
+            let mut log = Log { path: b.path.clone(), book: i, sizes: None, backup: None, cancelled: false,
+                summary:String::new(), detail:vec![], good:true, unchanged:false };
+            let Some((_, result)) = results.next_if(|(id, _)| *id == i) else {
+                if b.data.is_none() {
+                    failed += 1;
+                    log.good = false;
+                    log.summary = b.error.clone();
+                } else {
+                    skipped += 1;
+                    log.cancelled = true;
+                    log.unchanged = true;
+                    log.summary = interface::tr("중단됨").into();
+                    b.outcome = Some("중단됨");
+                }
+                self.logs.push(log);
+                continue;
+            };
             let bytes_before=b.size();
             match result {
                 Err(e)=>{
@@ -84,24 +100,31 @@ impl Editor {
                     b.invalidate(log.summary.clone());
                 }
                 Ok(out)=>{
+                    log.sizes = Some((bytes_before, out.size));
+                    log.backup = out.backup.clone();
                     total+=bytes_before;
                     let diff=bytes_before.saturating_sub(out.size);
                     reduction+=diff;
                     if diff==0 {
                         log.unchanged=true;
                         skipped+=1;
-                        log.summary=crate::interface::translated!("원본 유지  ·  {}  ·  줄어든 용량 없음",bytes(out.size));
+                        log.summary = interface::tr("절감 효과 없음").into();
                     } else {
                         saved+=1;
-                        log.summary=crate::interface::translated!("{} → {}  ·  {} 절감 ({})",bytes(bytes_before),bytes(out.size),bytes(diff),percent(bytes_before,diff));
-                        log.detail.push(crate::interface::translated!("다시 저장 {}개  ·  삭제 {}개",number(out.changed),number(out.removed.len())));
-                        log.detail.push(out.backup.map_or_else(||crate::interface::tr("원본 백업 없음").into(),|v|crate::interface::translated!("백업  {}",v.display())));
-                        log.detail.extend(out.removed.into_iter().map(|name|crate::interface::translated!("삭제  {}", name)));
+                        log.summary = format!("{}: {}", interface::tr("원본 용량"), bytes(bytes_before));
+                        log.detail.push(format!("{}: {}", interface::tr("저장 결과"), bytes(out.size)));
+                        log.detail.push(format!("{}: {}", interface::tr("절감량"), bytes(diff)));
+                        log.detail.push(format!("{}: {}", interface::tr("저장 위치"), b.path.display()));
+                        if !out.removed.is_empty() {
+                            let size = b.estimate.bytes.iter().sum();
+                            log.detail.push(interface::translated!("삭제한 자료 {}개 · {}", number(out.removed.len()), bytes(size)));
+                            log.detail.extend(out.removed.into_iter().map(|name| format!("- {name}")));
+                        }
                         if let Some(next)=out.updated {b.load(Ok(next));}
                         else {b.invalidate("저장 완료 · 다음 실행 전 다시 검사하세요.".into());}
                     }
                     log.detail.extend(out.warnings);
-                    b.outcome=log.summary.clone();
+                    b.outcome = Some(if log.unchanged { "절감 효과 없음" } else { "저장됨" });
                 }
             }
             self.logs.push(log);
@@ -154,7 +177,7 @@ impl Desk {
 
     pub(super) fn save_epubs(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let t=&self.work.tools.epub;
-        if t.estimates.2==0 || !t.valid(cx) {
+        if t.estimates.2==0 {
             self.message("설정과 분석이 완료된 EPUB을 체크해 주세요.",cx);
             return;
         }
@@ -185,82 +208,5 @@ impl Desk {
             if changed {s.rescan(w,cx);s.work_sound();}
             s.pop(Menu::EpubLog,w,cx);
         });
-    }
-
-    pub(in crate::work::tools) fn epub_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
-        let k=&event.keystroke;
-        let cmd=k.modifiers.platform || k.modifiers.control;
-        let key=k.key.as_str();
-        let t=&mut self.work.tools.epub;
-        let focus=t.inputs.iter().chain([&t.filters.books,&t.filters.assets]).position(|f|f.focus_handle(cx).is_focused(w));
-        if let Menu::EpubChoices(i)=self.menu {
-            let n=dialogs::CHOICES[i].len();
-            match key {
-                "escape"=>self.dismiss_tool_menu(w,cx),
-                "enter"|"space" if !event.is_held=>{
-                    let value=t.cursor;
-                    self.choose_epub_filter(i,value,w,cx);
-                }
-                "up"=>t.cursor=(t.cursor+n-1)%n,
-                "down"=>t.cursor=(t.cursor+1)%n,
-                "home"=>t.cursor=0,
-                "end"=>t.cursor=n-1,
-                _=>{}
-            }
-        } else if matches!(self.menu,Menu::EpubLog|Menu::EpubReview|Menu::EpubSize(_)) {
-            if !event.is_held {
-                match key {
-                    "escape"=>self.dismiss_tool_menu(w,cx),
-                    "enter"=>if let Menu::EpubSize(i)=self.menu {self.commit_epub_size(i,false,w,cx);}
-                        else {self.dismiss_tool_menu(w,cx);},
-                    "tab"=>if let Menu::EpubSize(_)=self.menu {
-                        let i=usize::from(t.exception[0].focus_handle(cx).is_focused(w));
-                        t.exception[i].focus_handle(cx).focus(w,cx);
-                    },
-                    _=>return true,
-                }
-            }
-        } else if self.menu!=Menu::None {return false;}
-        else if let Some(index)=focus {
-            let field=[&t.inputs[0],&t.inputs[1],&t.filters.books,&t.filters.assets][index];
-            if field.read(cx).marked_range.is_some() {return true;}
-            match key {
-                "escape" if index>1=>{field.update(cx,|v,cx|v.set("",w,cx));self.focus.focus(w,cx);}
-                "enter"|"down" if index==2 && !t.visible.is_empty()=>{t.activate(t.visible[0],w,cx);self.focus.focus(w,cx);}
-                "escape"|"enter"=>{t.sync(w,cx);self.focus.focus(w,cx);}
-                "tab"=>t.inputs[usize::from(t.inputs[0].focus_handle(cx).is_focused(w))].focus_handle(cx).focus(w,cx),
-                _=>return true,
-            }
-        } else {
-            match key {
-                "k" if cmd=>return false,
-                "o" if cmd=>self.choose_work_files(false,w,cx),
-                "escape" if !event.is_held && t.compare=>t.compare=false,
-                "escape" if !event.is_held=>self.tool_back(w,cx),
-                "a" if cmd && !event.is_held=>t.check_all(false,false,cx),
-                "s" if cmd && !event.is_held=>self.save_epubs(w,cx),
-                "f5" if !event.is_held=>self.inspect_epub(w,cx),
-                "f" if cmd && t.count()>4=>t.filters.books.focus_handle(cx).focus(w,cx),
-                "space" if !event.is_held=>if let Some(i)=t.active.filter(|i|t.visible.contains(i)) {t.toggle(i,k.modifiers.shift,cx);},
-                "backspace"|"delete" if !event.is_held=>t.exclude(None,w,cx),
-                "enter" if !event.is_held=>t.compare=false,
-                "up"|"down"|"left"|"right"|"home"|"end"|"pageup"|"pagedown" if !t.visible.is_empty()=>{
-                    let last=t.visible.len()-1;
-                    let pos=t.visible.iter().position(|&b|Some(b)==t.active);
-                    let step=if key.starts_with("page") {((self.height-320.)/ROW).max(1.) as usize} else {1};
-                    let index=match key {
-                        "home"=>0,
-                        "end"=>last,
-                        "up"|"left"|"pageup"=>pos.map_or(last,|i|i.saturating_sub(step)),
-                        _=>pos.map_or(0,|i|(i+step).min(last)),
-                    };
-                    t.activate(t.visible[index],w,cx);
-                }
-                _=>{}
-            }
-        }
-        cx.stop_propagation();
-        cx.notify();
-        true
     }
 }

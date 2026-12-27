@@ -272,12 +272,15 @@ impl Typesetter<'_,'_> {
         if let Some(root)=body.parent().and_then(ElementRef::wrap) {
             style=sheet.compute(root,style,layout,width);
         }
+        // The root paints the page canvas. An explicit body background can
+        // still replace it, and reader tint ignores both author colors.
+        let paper = style.background.unwrap_or(layout.paper);
         let block=Block{id:0,left:layout.pad_x,width,style};
         let numbers=super::lists::numbers(body);
         let mut flow=Flow {
             fixed:sheet.fixed.then_some(Rect{x:0.,y:0.,w:layout.width,h:layout.height}),
-            engine:self,section:n,offset:0,path,sheet,sounds,labels,numbers:&numbers,revealed:false,page:Page::new(n,0,layout.paper),
-            y:layout.pad_y+layout.heading(),margin:0.,paper:layout.paper,pending:vec![path.to_string()],
+            engine:self,section:n,offset:0,path,sheet,sounds,labels,numbers:&numbers,revealed:false,page:Page::new(n,0,paper),
+            y:layout.pad_y+layout.heading(),margin:0.,paper,pending:vec![path.to_string()],
             spoken:spoken::Voice::default(),declared:section.html.contains("data-bm-tts"),
             para:Paragraph::default(),nodes:0,glyphs:vec![],lines:vec![],spacing:vec![],breaks:vec![],
             floats:vec![],rubies:vec![],continued:None,deferred:vec![],fragment:None,measure:0.,

@@ -25,6 +25,7 @@ pub(crate) mod illustration;
 mod structure;
 pub(crate) mod history;
 mod validation;
+pub(crate) use validation::link as valid_link;
 mod media;
 pub(crate) use media::video;
 pub(crate) mod soundtrack;

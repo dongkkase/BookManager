@@ -14,6 +14,7 @@ use std::{
 
 mod folder;
 mod panel;
+pub(crate) use panel::external_link;
 
 pub fn audio_format(ext:&str)->bool {
     crate::audio::EXTENSIONS.contains(&ext) || matches!(ext,"ape"|"mka")
@@ -79,7 +80,7 @@ fn read(entry:Entry,path:&Path,link:Option<&Shared>,copy:Option<&Path>,cancel:&A
         for (key,value) in [("created",seconds(stat.created())),("modified",seconds(stat.modified()))] {
             if value>0 {info::set(&mut info.fields,key,&format_date(value,true));}
         }
-        let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||info::supplement(path,&mut info.fields)));
+        let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||info::read_fields(path, &mut info.fields, true)));
         if !matches!(result,Ok(Ok(()))) {info.notice=Some("파일의 추가 정보를 읽지 못해 서재에 기록된 값을 표시합니다.");}
     } else {info.notice=Some("도서 원본에 연결할 수 없습니다. 서재에 기록된 값을 표시합니다.");}
     info
@@ -91,7 +92,6 @@ pub struct Inspector {
     token: Arc<AtomicBool>,
     data: Information,
     pub loading: bool,
-    pub(super) expanded: bool,
     description: bool,
 }
 
@@ -106,8 +106,13 @@ impl Inspector {
             "folder":data.folder.as_ref().map(|s|[s.files,s.folders,s.missing_pages,s.missing_time]),
             "pdf":data.fields.contains_key("pdf_version"),
             "audio":data.fields.contains_key("album_artist"),
-            "expanded":self.expanded,
+            "identifier":data.fields.contains_key("identifier"),
         })
+    }
+
+    pub(crate) fn directory(&self, entry: Entry) -> Option<&folder::Summary> {
+        if self.target.map(|t| t.0) != Some(entry) { return None; }
+        self.data.folder.as_ref()
     }
 
     pub fn get(&self,entry:Entry,key:&str)->&str {

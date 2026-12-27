@@ -32,6 +32,16 @@ impl Desk {
                 self.prefs.set_section(i);
                 return;
             }
+            "type"|"bad-type"=>{
+                self.enter_credential(Secret::Search(1),if op=="type" {"fixture-google"}else{"not\nvalid"},w,cx);
+                return;
+            }
+            "reveal"|"erase"=>{
+                let key=Secret::Search(1);
+                let action=if op=="reveal" {PrefAction::Reveal(key)}else{PrefAction::Erase(key)};
+                self.preference_action(action,1,w,cx);
+                return;
+            }
             "google"|"token"|"invalid"=>{
                 let (index,key)=match op {
                     "token"=>(6+state.engine(),"fixture-ai"),
@@ -59,7 +69,7 @@ impl Desk {
                 field.update(cx,|input,cx|input.set(value,w,cx));
                 return;
             }
-            "field-tab"|"field-enter"|"field-escape"=>{
+            "field-tab"|"field-enter"|"field-backspace"|"field-escape"=>{
                 assert!(self.service_field_key(&op[6..],false,false,w,cx));
                 return;
             }
@@ -75,15 +85,19 @@ impl Desk {
                 self.scroll_preference(i);
                 return;
             }
+            "naver"=>Action::Help(None),
             "yes24"=>Action::Help(Some(Provider::Yes24)),
             "ridi"=>Action::Switch(Provider::Ridi),
-            "remove"=>Action::Key(1),
-            "pdf"=>Action::Type(3),
-            "txt"=>Action::Type(2),
-            "epub"=>Action::Type(1),
+            "remove"=>{self.stage_service_key(1,None);return;}
+            "pdf"|"txt"|"epub"=>{
+                let index=match op {"pdf"=>3,"txt"=>2,_=>1};
+                self.preference_choose(List::Search(Choice::Media),index);
+                return;
+            }
+            "remove-term"=>Action::Remove(0,0),
             "clear"=>Action::Clear,
             _=>panic!("unknown service test"),
         };
-        self.preference_action(PrefAction::Service(command),if op=="remove"{-1}else{1},w,cx);
+        self.preference_action(PrefAction::Service(command),1,w,cx);
     }
 }

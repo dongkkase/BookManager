@@ -13,7 +13,7 @@ impl Reader {
     }
 
     pub(super) fn interaction_view(&self,cx:&Context<Self>)->Div {
-        let backdrop=at(0.,0.,self.viewport.w,self.viewport.h).occlude().bg(rgba(0x00000094))
+        let backdrop=at(0.,0.,self.viewport.w,self.viewport.h).occlude().child(crate::style::backdrop(rgba(0x00000094), 5.))
             .flex().items_center().justify_center()
             .on_mouse_down(MouseButton::Left,cx.listener(|r,_,w,cx|{
                 cx.stop_propagation();

@@ -10,11 +10,6 @@ impl Desk {
         let reduced=cx.global::<settings::Motion>().reduced(cx);
         let Some(g)=self.preview.gallery.as_mut() else { self.menu=Menu::None; return div() };
         let fraction=g.amount(reduced);
-        if g.closing.is_some() && fraction<=0. {
-            self.end_cover(w,cx);
-            cx.notify();
-            return div();
-        }
         if fraction<1. || g.closing.is_some() {w.request_animation_frame();}
         let (width,height)=(self.width,self.height);
         let ratio=g.image.as_ref().map(|image|{
@@ -55,24 +50,29 @@ impl Desk {
             area=area.child(poster.flex().items_center().justify_center().bg(rgb(0x182330))
                 .child(label(if g.loading {"표지를 불러오는 중…"}else{"표지를 불러올 수 없습니다."},14.,600.,0xd4dfed)));
         }
-        let book=&self.lib.books[g.id()];
-        let filename=book.name();
+        let (title, author, filename) = match &g.source {
+            Origin::Library(_) => {
+                let book = &self.lib.books[g.id()];
+                (book.title.clone(), book.author.clone(), Some(book.name()).filter(|name| *name != book.title))
+            }
+            Origin::Search {title, author} => (title.clone(),author.clone(),None),
+        };
         let mut controls=div().absolute().size_full().opacity(fraction)
             .child(row().absolute().left(px(28.)).top(px(22.)).gap(px(13.))
                 .child(label("표지 크게 보기",14.,650.,0xf4f7fb))
-                .child(label(format!("{}   /   {}",number(g.at+1),number(g.items.len())),13.,510.,0xc5d0dc)))
+                .child(label(format!("{}   /   {}",number(g.at+1),number(g.count())),13.,510.,0xc5d0dc)))
             .child(click(center().absolute().right(px(24.)).top(px(15.)).size(px(39.)).rounded_full().bg(rgba(0xffffff18))
                 .child(icon("X",20.,0xffffff)),"close-preview",cx,Self::close_cover).hover(|n|n.bg(rgba(0xffffff32))))
             .child(col().absolute().left(px(26.)).bottom(px(17.)).max_w(px((width-230.).max(110.))).gap(px(2.))
-                .child(line(book.title.clone(),16.,680.,0xffffff))
-                .when(!book.author.is_empty(),|d|d.child(line(book.author.clone(),12.,510.,0xe2ebf4)))
-                .when(filename!=book.title,|d|d.child(line(filename,11.,500.,0xb8c6d7))))
+                .child(line(title,16.,680.,0xffffff))
+                .when(!author.is_empty(),|d|d.child(line(author,12.,510.,0xe2ebf4)))
+                .when_some(filename,|d,filename|d.child(line(filename,11.,500.,0xb8c6d7))))
             .child(row().absolute().right(px(26.)).bottom(px(24.)).gap(px(14.))
                 .when(g.items.len()>1,|d|d.child(label("←  →   이동",12.,600.,0xcfd9e6)))
                 .child(label("Esc   닫기",12.,600.,0xcfd9e6)));
         if g.items.len()>1 {
             for (i,delta) in [-1isize,1].into_iter().enumerate() {
-                let enabled=g.at.checked_add_signed(delta).is_some_and(|ix|ix<g.items.len()) && g.closing.is_none();
+                let enabled = g.destination(delta).is_some();
                 let pos=((h*ratio)/2.+(width*0.01).clamp(8.,16.)+27.).min(width/2.-38.);
                 let node=center().absolute().left(px(width/2.+delta as f32*pos-27.)).top(px(height/2.-39.))
                     .rounded_full().size(px(54.)).bg(rgba(0x0a122667)).border_1().border_color(rgba(0xffffff38))

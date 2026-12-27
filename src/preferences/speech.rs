@@ -10,8 +10,6 @@ pub(super) enum Action {
     Install,
     Verify,
     Stop,
-    Paste(usize),
-    Clear(usize),
     File,
 }
 
@@ -27,6 +25,10 @@ pub(super) struct State {
 impl State {
     pub fn dirty(&self)->bool {self.editor.as_ref().is_some_and(voice::Draft::dirty)}
 
+    pub fn checking(&self)->bool { self.model.is_none() }
+
+    pub fn can_install(&self)->bool {self.model.as_ref().is_some_and(|m|!m.valid && !m.busy)}
+
     pub fn actions(&self)->Vec<PrefAction> {
         let mut fields=vec![];
         if let Some(model)=&self.model {
@@ -35,11 +37,7 @@ impl State {
         }
         if let Some(draft)=&self.editor {
             for i in 0..2 {
-                fields.push(PrefAction::Speech(Action::Paste(i)));
-                if i==1 {fields.push(PrefAction::Speech(Action::File));}
-                if draft.original.present(i) || draft.staged(i).is_some() {
-                    fields.push(PrefAction::Speech(Action::Clear(i)));
-                }
+                fields.extend(Secret::Voice(i).actions(draft.original.present(i) || draft.staged(i).is_some()));
             }
         }
         fields
@@ -50,37 +48,43 @@ impl Desk {
     pub(super) fn preference_speech_tick(&mut self,cx:&mut Context<Self>) {
         let p=&mut self.prefs;
         if p.page!=5 || !p.ready {p.speech.model=None;return;}
-        if p.speech.model.is_none() || installer::busy() {
-            p.speech.model=Some(installer::status());
-        }
-        if p.speech.watching || !p.speech.model.as_ref().is_some_and(|s|s.busy) {return;}
+        if p.speech.watching || (p.speech.model.as_ref().is_some_and(|m|!m.busy) && !installer::busy()) {return;}
         p.speech.watching=true;
         let revision=p.revision;
         cx.spawn(async move |weak,cx|{
             loop {
-                cx.background_executor().timer(std::time::Duration::from_millis(160)).await;
+                // Checking all 17 files can touch a slow shared profile. Never
+                // stat the files on the UI thread, even for the first check.
+                let status=cx.background_spawn(async {installer::status()}).await;
                 let active=weak.update(cx,|s,cx|{
                     let p=&mut s.prefs;
                     if !p.opened || p.revision!=revision {return false;}
-                    let status=installer::status();
                     p.speech.watching=status.busy && p.page==5;
-                    p.speech.model=Some(status);
-                    cx.notify();
+                    if p.page==5 {
+                        if p.speech.model.is_none() && let Focus::Body(i)=p.focus {
+                            // The model action appears before the two credentials.
+                            p.focus=Focus::Body(i+1);
+                        }
+                        p.speech.model=Some(status);
+                        cx.notify();
+                    }
                     p.speech.watching
                 });
                 if !matches!(active,Ok(true)) {break;}
+                cx.background_executor().timer(std::time::Duration::from_millis(160)).await;
             }
         }).detach();
     }
 
-    fn run_install(&mut self,download:bool,cx:&mut Context<Self>) {
+    pub(super) fn run_install(&mut self,download:bool,cx:&mut Context<Self>) {
         self.prefs.speech.confirm=None;
         if self.automated || installer::busy() {return;}
         if let Err(e)=installer::start(download) {self.prefs.status=Some(e.to_string());}
-        self.prefs.speech.model=None;
+        self.prefs.speech.model=Some(installer::Status{busy:true,..Default::default()});
         self.preference_speech_tick(cx);
     }
 
+    #[cfg(feature="visual-checks")]
     fn stage_speech(&mut self,i:usize,value:&str) {
         let p=&mut self.prefs;
         let Some(editor)=&mut p.speech.editor else {return;};
@@ -89,25 +93,16 @@ impl Desk {
         }
     }
 
-    pub(super) fn speech_action(&mut self,action:Action,cx:&mut Context<Self>) {
+    pub(super) fn speech_action(&mut self,action:Action,w:&mut Window,cx:&mut Context<Self>) {
         let p=&mut self.prefs;
         if p.page!=5 || p.speech.confirm.is_some() || p.speech.choosing {return;}
         match action {
-            Action::Install if !installer::busy()=>p.speech.confirm=Some(false),
+            Action::Install if !installer::busy() && p.speech.can_install()=>{
+                if !self.ask_preference(Question::Install,w,cx) {self.prefs.speech.confirm=Some(false);}
+            }
             Action::Stop if !self.automated=>installer::cancel(),
             Action::Verify=>self.run_install(false,cx),
             _ if p.saving || p.speech.editor.is_none()=>return,
-            Action::Paste(i) if !self.automated=>{
-                let text=cx.read_from_clipboard().and_then(|v|v.text()).unwrap_or_default();
-                self.stage_speech(i,&text);
-            }
-            Action::Clear(i)=>{
-                p.speech.editor.as_mut().unwrap().toggle_delete(i);
-                p.changed();
-                if let Focus::Body(n)=p.focus {
-                    p.focus=Focus::Body(n.min(p.actions().len().saturating_sub(1)));
-                }
-            }
             Action::File if !self.automated=>{
                 let choice=cx.prompt_for_paths(PathPromptOptions{
                     files:true,directories:false,multiple:false,
@@ -115,13 +110,13 @@ impl Desk {
                 });
                 let revision=p.revision;
                 p.speech.choosing=true;
-                cx.spawn(async move|weak,cx|{
+                cx.spawn_in(w,async move|weak,cx|{
                     let result=choice.await;
-                    let _=weak.update(cx,|s,cx|{
+                    let _=weak.update_in(cx,|s,w,cx|{
                         if !s.prefs.opened || s.prefs.revision!=revision {return;}
                         s.prefs.speech.choosing=false;
                         match result {
-                            Ok(Ok(Some(paths))) if !paths.is_empty()=>s.stage_speech(1,&paths[0].to_string_lossy()),
+                            Ok(Ok(Some(paths))) if !paths.is_empty()=>s.enter_credential(Secret::Voice(1),&paths[0].to_string_lossy(),w,cx),
                             Ok(Ok(_))=>{}
                             _=>s.prefs.status=Some(interface::tr("서비스 계정 JSON을 선택할 수 없습니다.").into()),
                         }

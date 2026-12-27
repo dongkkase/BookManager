@@ -2,65 +2,34 @@ use super::*;
 use percent_encoding::{NON_ALPHANUMERIC,utf8_percent_encode};
 
 impl Desk {
-    pub(super) fn organizer_rule_menu(&mut self,group:Option<usize>,w:&mut Window,cx:&mut Context<Self>) {
-        if group.is_none() && self.work.queues[0].checked==0 {
-            self.message("먼저 정리할 파일을 체크하세요.",cx);
-            return;
-        }
+    pub(crate) fn organizer_rule_menu(&mut self,menu:Menu,group:Option<usize>,w:&mut Window,cx:&mut Context<Self>) {
+        if self.menu == menu && self.work.organizer.group == group { return; }
         self.work.organizer.group=group;
-        self.pop(Menu::OrgRules,w,cx);
+        self.pop(menu,w,cx);
     }
 
     pub(super) fn organizer_rule(&mut self,i:usize,cx:&mut Context<Self>) {
         let state=&mut self.work.organizer;
         let q=&mut self.work.queues[0];
-        let count=if i<3 {state.layout.path_rule(q,state.group,i)} else {state.layout.action(q,state.group,i-3)};
+        if i < 3 { state.layout.path_rule(q, state.group, i); }
+        else { state.layout.action(q, state.group, i-3); }
         state.invalidate();
-        self.message(crate::interface::translated!("원본 {}개에 적용했습니다.",number(count)),cx);
+        cx.notify();
     }
 
-    pub(super) fn organizer_dir(&mut self,group:Option<usize>,file:Option<usize>,w:&mut Window,cx:&mut Context<Self>) {
-        let state=&mut self.work.organizer;
-        let q=&self.work.queues[0];
-        state.files=if let Some(i)=file {vec![i]} else {state.layout.targets(q,group)};
-        let Some(&first)=state.files.first() else {self.message("저장 폴더를 바꿀 파일을 체크하세요.",cx);return;};
-        let path=q.files[first].org.target.to_string_lossy();
-        let value=if state.files.iter().all(|&i|q.files[i].org.target==q.files[first].org.target) {&path} else {""};
-        state.input.update(cx,|input,cx|input.set(value,w,cx));
-        self.pop(Menu::OrgPath,w,cx);
-        self.work.organizer.input.focus_handle(cx).focus(w,cx);
-    }
-
-    pub(super) fn organizer_browse(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        let choosing=cx.prompt_for_paths(PathPromptOptions{files:false,directories:true,multiple:false,prompt:Some("저장 폴더 선택".into())});
-        cx.spawn_in(w,async move|desk,cx|{
-            if let Ok(Ok(Some(paths)))=choosing.await && let Some(path)=paths.first() {
-                let _=desk.update_in(cx,|s,w,cx|{
-                    if s.menu!=Menu::OrgPath {return;}
-                    s.work.organizer.input.update(cx,|f,cx|f.set(&path.to_string_lossy(),w,cx));
-                    s.work.organizer.input.focus_handle(cx).focus(w,cx);
-                    cx.notify();
-                });
-            }
-        }).detach();
-    }
-
-    pub(super) fn apply_organizer_dir(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        let state=&mut self.work.organizer;
-        let dir=PathBuf::from(state.input.read(cx).content.trim());
-        if !dir.is_absolute() || dir.components().any(|v|v==std::path::Component::ParentDir) {
-            self.message("저장할 폴더의 전체 경로를 입력하세요.",cx);
-            return;
-        }
-        for i in state.files.drain(..) {
-            if let Some(file)=self.work.queues[0].files.get_mut(i) {
-                file.org.target=dir.clone();
-                file.org.manual=true;
-            }
-        }
-        state.invalidate();
-        self.menu=Menu::None;
-        self.focus.focus(w,cx);
+    pub(crate) fn edit_organizer_path(&mut self, group: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let state = &mut self.work.organizer;
+        let Some(item) = state.layout.groups.get(group) else { return; };
+        let files = &self.work.queues[0].files;
+        let target = &files[item.files[0]].org.target;
+        let mixed = item.files.iter().any(|&i| files[i].org.target != *target);
+        let value = if mixed { String::new() } else { target.to_string_lossy().into_owned() };
+        state.input.update(cx, |input,cx| {
+            input.placeholder = if mixed { interface::tr("저장 경로가 서로 다릅니다") } else { "" }.into();
+            input.replace_selection(&value,w,cx);
+        });
+        state.path_edit = Some((group,value));
+        state.input.focus_handle(cx).focus(w,cx);
         cx.notify();
     }
 
@@ -78,7 +47,7 @@ impl Desk {
             cx.open_url(&format!("es:{}",utf8_percent_encode(&name,NON_ALPHANUMERIC)));
         } else {
             cx.write_to_clipboard(ClipboardItem::new_string(name));
-            self.message("폴더명을 복사했습니다.",cx);
+            self.message("폴더명이 복사되었습니다.",cx);
         }
     }
 
@@ -115,16 +84,6 @@ impl Desk {
         self.message(crate::interface::translated!("{}개 출력 예정 이름을 변경했습니다.",number(count)),cx);
     }
 
-    pub(super) fn confirm_organizer(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        let q=&self.work.queues[0];
-        if q.checked==0 {self.message("압축 평탄화를 실행할 파일을 체크하세요.",cx);return;}
-        if !self.work.organizer.ready() {
-            self.message(self.work.organizer.error.clone().unwrap_or_else(||"출력 경로 확인이 끝난 뒤 실행하세요.".into()),cx);
-            return;
-        }
-        self.pop(Menu::OrgConfirm,w,cx);
-    }
-
     pub(super) fn run_organizer(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let state=&self.work.organizer;
         if !state.ready() || self.work_busy() {return;}
@@ -141,9 +100,13 @@ impl Desk {
         let link=self.lib.shared.clone().unwrap();
         self.work.organizer.result=None;
         self.work.organizer.invalidate();
+        let wait = self.retire_previews(w,cx);
         self.run_job("압축 평탄화",w,cx,
-            move |p|crate::telemetry::Activity::start(crate::telemetry::Feature::Organizer,None)
-                .result(engine::run(items,&opts,&link,&profile::root(),&p),p.stopped()),
+            move |p| {
+                wait(&p)?;
+                crate::telemetry::Activity::start(crate::telemetry::Feature::Organizer,None)
+                    .result(engine::run(items,&opts,&link,&profile::root(),&p),p.stopped())
+            },
             |s,result,w,cx|{
                 let changed=result.skipped<s.work.queues[0].checked;
                 s.work.queues[0].remove(false);
