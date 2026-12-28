@@ -157,17 +157,38 @@ impl Desk {
         Some(slot.min(self.table.editor.active().columns.len()))
     }
 
-    pub(crate) fn drag_layout_column(&mut self, from: usize, point: Point<Pixels>) {
-        let scroll = &self.keys.inner;
-        let bounds = scroll.bounds();
-        if bounds.contains(&point) {
-            let delta = if point.y < bounds.top() + px(22.) { 12. }
-                else if point.y > bounds.bottom() - px(22.) { -12. } else { 0. };
-            let mut offset = scroll.offset();
-            offset.y = (offset.y + px(delta)).clamp(-scroll.max_offset().y, px(0.));
-            scroll.set_offset(offset);
+    pub(crate) fn drag_layout_column(&mut self, position: Point<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(Drag::LayoutColumn { from, start, position: last, scroll }) = self.drag else { return; };
+        if last.is_none() && (position.y - start.y).abs().max((position.x - start.x).abs()) < px(4.) {
+            return;
         }
-        self.drag = Some(Drag::LayoutColumn(from, self.column_drop(point)));
+        self.drag = Some(Drag::LayoutColumn { from, start, position: Some(position), scroll });
+        if scroll.is_none() { self.scroll_layout_columns(Instant::now(), w, cx); }
+    }
+
+    fn scroll_layout_columns(&mut self, previous: Instant, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(Drag::LayoutColumn { from, start, position: Some(at), .. }) = self.drag else { return; };
+        let handle = &self.keys.inner;
+        let bounds = handle.bounds();
+        let offset = handle.offset();
+        let speed = if self.menu == Menu::Columns && bounds.contains(&at) {
+            let distance = f32::from((at.y - bounds.top()).min(bounds.bottom() - at.y));
+            let direction = if at.y < bounds.center().y { 1. } else { -1. };
+            direction * 750. * (1. - distance / 22.).max(0.)
+        } else { 0. };
+        let elapsed = previous.elapsed().as_secs_f32().clamp(0.001, 0.032);
+        let y = (offset.y + px(speed * elapsed)).clamp(-handle.max_offset().y, px(0.));
+        let scroll = (offset.y != y).then(Instant::now);
+        self.drag = Some(Drag::LayoutColumn { from, start, position: Some(at), scroll });
+        if let Some(time) = scroll {
+            handle.set_offset(point(offset.x, y));
+            cx.on_next_frame(w, move |s, w, cx| {
+                if matches!(s.drag, Some(Drag::LayoutColumn { scroll: Some(active), .. }) if active == time) {
+                    s.scroll_layout_columns(time, w, cx);
+                }
+            });
+        }
+        cx.notify();
     }
 
     pub(crate) fn reorder_layout_column(&mut self, from: usize, to: usize) {

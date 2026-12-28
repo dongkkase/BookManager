@@ -2,7 +2,6 @@
 use super::*;
 
 use std::{cell::Cell,rc::Rc};
-use view::paragraph;
 
 mod help;
 mod keys;

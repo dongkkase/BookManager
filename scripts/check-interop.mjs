@@ -396,6 +396,12 @@ async function verify() {
         await step('organize-work-books');
         assert.deepEqual((await step('organize-files-move')).moves, [2, 2, 0]);
         assert.deepEqual((await step('organize-files-move-apply')).moves, [2, 2, 0]);
+        for (const control of ['move-all', 'move-overwrite', 'move-rename', 'move-skip']) {
+            const focus = await step('organize-keys-tab');
+            assert.equal(focus.controls.control, control);
+            assert.equal(Math.abs(focus.controls.moveScroll[0]), 0, '고정된 충돌 처리 버튼 사이에서 초점을 옮겨도 파일명 유지');
+            assert.deepEqual(focus.moves, [2, 2, 0]);
+        }
         assert.deepEqual((await step('organize-key-escape')).moves, [1, 1, 0]);
         assert.equal((await step('organize-key-escape')).work.menu, 'None');
         assert.ok(existsSync(pdf) && existsSync(epub));

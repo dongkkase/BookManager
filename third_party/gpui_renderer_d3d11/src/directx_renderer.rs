@@ -424,7 +424,7 @@ impl D3D11Renderer {
         background_appearance: WindowBackgroundAppearance,
     ) -> Result<()> {
         let mut layers = scene.quads.iter().enumerate()
-            .filter_map(|(i, quad)| crate::backdrop::radius(quad).map(|radius| (i, radius))).peekable();
+            .filter_map(|(i, quad)| crate::backdrop::filter(quad).map(|blur| (i, blur))).peekable();
         let resources = self.resources.as_mut().context("resources missing")?;
         if layers.peek().is_none() {
             resources.targets = None;
@@ -487,12 +487,12 @@ impl D3D11Renderer {
                     // Process the opaque prepass within each layer. The modal
                     // must never occlude content sampled by its own backdrop.
                     let mut cursor = range.start;
-                    while let (true, Some(&(split, radius))) = (filter, layers.peek()) {
+                    while let (true, Some(&(split, blur))) = (filter, layers.peek()) {
                         if split >= range.end { break; }
                         self.draw_quads(cursor, split - cursor)?;
                         layers.next();
                         let next = layers.peek().map(|v| v.0);
-                        self.blur_backdrop(radius, next.is_some())?;
+                        self.blur_backdrop(blur, next.is_some())?;
                         self.draw_opaque_quads(split..next.unwrap_or(scene.quads.len()))?;
                         cursor = split;
                     }
@@ -634,7 +634,7 @@ impl D3D11Renderer {
         Ok(())
     }
 
-    fn blur_backdrop(&self, radius: f32, nested: bool) -> Result<()> {
+    fn blur_backdrop(&self, blur: crate::backdrop::Filter, nested: bool) -> Result<()> {
         let context = &self.devices.as_ref().context("devices missing")?.device_context;
         let resources = self.resources.as_ref().context("resources missing")?;
         let targets = resources.targets.as_ref().context("backdrop targets missing")?;
@@ -655,7 +655,7 @@ impl D3D11Renderer {
                 (&targets.layer.input, &targets.intermediate.output, true),
                 (&targets.intermediate.input, output, false),
             ] {
-                update_buffer(context, params, &[Kernel::new(radius, horizontal)])?;
+                update_buffer(context, params, &[Kernel::new(blur, horizontal)])?;
                 context.OMSetRenderTargets(Some(slice::from_ref(to)), None);
                 context.PSSetShaderResources(0, Some(slice::from_ref(from)));
                 context.Draw(4, 0);

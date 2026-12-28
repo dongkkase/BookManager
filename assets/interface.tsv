@@ -2021,7 +2021,7 @@ Esc   닫기	Esc   Close	Esc   閉じる
 현재 등록한 서재의 내용 색인 {}건을 삭제합니다. 책과 독서 기록은 그대로 남습니다.	Delete {} content index entries for the current library. Books and reading history are preserved.	現在の書庫の本文索引 {} 件を削除します。本と読書記録は残ります。
 색인 삭제	Delete index	索引を削除
 선택 {}개	{} selected	{} 件選択
-더 보기 · {}개 남음	More · {} remaining	さらに表示 · 残り {} 件
+더 보기 · {}개 남음	Show more · {} remaining	さらに表示・残り{}件
 {}권에서 찾기	Search {} books	{} 冊から検索
 내용 색인 {}건 삭제	Delete {} index entries	本文索引 {} 件を削除
 갱신 {} · 유지 {} · 실패 {} · 연결 해제 {}개	{} updated · {} unchanged · {} failed · {} offline	更新 {} · 維持 {} · 失敗 {} · 未接続 {}
@@ -2759,6 +2759,8 @@ WebDAV 지원 앱에서 계정으로 접속해 파일을 읽습니다.	Sign in w
 아이디	Username	ユーザー名
 비밀번호	Password	パスワード
 선택한 주소에서만 연결을 받습니다. 다른 기기는 같은 네트워크에서 연결하세요. 자체 서명 인증서는 접속 기기에서 별도 확인이 필요합니다.	Only the selected address accepts connections. Use the same network. Verify the self-signed certificate on the connecting device.	選択したアドレスでのみ接続を受け付けます。同一ネットワークで接続し、接続側で自己署名証明書を確認してください。
+자체 서명 인증서를 사용합니다. 접속 환경이나 클라이언트 앱에서 인증서를 신뢰하지 않으면 모든 공유 서버를 끄고 HTTPS를 해제한 뒤 HTTP 주소로 접속하세요. 특히 OPDS 앱은 HTTP 접속이 필요할 수 있습니다.	Uses a self-signed certificate. If the client does not trust it, stop all sharing servers, turn off HTTPS, and connect using the HTTP URL. OPDS apps in particular may require HTTP.	自己署名証明書を使用します。接続環境やクライアントアプリが証明書を信頼しない場合は、すべての共有サーバーを停止してHTTPSを無効にし、HTTPのURLで接続してください。特にOPDSアプリではHTTP接続が必要になる場合があります。
+각 서버의 포트는 1024~65535 범위에서 수정할 수 있습니다. 실행 중인 서버의 포트를 변경하려면 먼저 서버를 끄세요.	Each server port can be changed within the 1024–65535 range. Stop a running server before changing its port.	各サーバーのポートは1024～65535の範囲で変更できます。実行中のサーバーのポートを変更する場合は、先にサーバーを停止してください。
 자체 서명 인증서를 사용합니다.	Uses a self-signed certificate.	自己署名証明書を使用します。
 표시할 로그가 없습니다.	No logs to show.	ログはありません。
 서버 로그	Server log	サーバーログ
@@ -4332,6 +4334,9 @@ Shift 범위 선택 · Shift+R 이름 변경	Shift to select a range · Shift+R 
 만화 · 도서 · 오디오북	Comics · Books · Audiobooks	コミック · 書籍 · オーディオブック
 폴더 및 파일을 이 화면으로 드래그 앤 드롭하세요	Drag and drop folders or files to this screen	ここにフォルダ/ファイルをドラッグ＆ドロップ
 {}개 항목	{} items	{} 件
+지원하는 항목 없음	No supported items	対応する項目がありません
+{}개 여기에 놓기	Drop {} here	{} 件をドロップ
+{}개 중 {}개	{} of {} items	{} 件中 {} 件
 실행 시 내부 파일명 변경·메타데이터 목록 초기화	Running clears the renamer and metadata queues	実行時に内部ファイル名変更・メタデータの一覧をリセット
 실행 시 구조 정리·메타데이터 목록 초기화	Running clears the organizer and metadata queues	実行時に構造整理・メタデータの一覧をリセット
 원본 백업 켜짐	Backup on	バックアップあり
@@ -5353,6 +5358,8 @@ DB 전용	DB only	DBのみ
 카테고리 또는 태그 값 검색...	Search categories or tag values...	カテゴリまたはタグの値を検索...
 {}개 조건 선택됨	{} conditions selected	{}件の条件を選択中
 조건 제거	Remove condition	条件を削除
+필터 적용	Apply filter	フィルターを適用
+이 카테고리에서 {}개 선택	{} selected in this category	このカテゴリで{}件選択
 검색어와 일치하는 태그가 없습니다.	No tags match your search.	検索語に一致するタグがありません。
 라이브러리 DB에서 검색할 메타데이터를 찾지 못했습니다.	No searchable metadata was found in the library database.	ライブラリDBに検索可能なメタデータがありません。
 라이브러리 DB에 저장된 메타데이터를 기준으로 태그를 생성합니다.	Tags are generated from metadata stored in the library database.	ライブラリDBに保存されたメタデータからタグを生成します。

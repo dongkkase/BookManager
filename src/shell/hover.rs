@@ -110,6 +110,10 @@ impl BarHover {
         self.changes.retain_mut(|(button, effect, amount)| {
             if !visible(*button) { return false; }
             let hovered = self.command == Some(*button) || self.target == Some(*button) || self.row == Some(*button) || focus.contains(&Some(*button));
+            if matches!(button, BarButton::Context(Menu::Rename, "name-cancel" | "name-apply" | "close", _)) {
+                *amount = effect.frame(hovered, 130., reduced, w);
+                return hovered || effect.running();
+            }
             if matches!(button, BarButton::CommandRow(_) | BarButton::CommandSelected(_) | BarButton::Setup | BarButton::Dashboard(..) | BarButton::Archive(..) | BarButton::ToolAction(..) | BarButton::Update(1 | 2) | BarButton::Release("destination" | "build" | "retry", _) | BarButton::Browse(..) | BarButton::Metadata(..) | BarButton::Context(..) | BarButton::Guide(..) | BarButton::SidebarTool("tree-toggle" | "manage" | "scan-root", _) | BarButton::Palette(..) | BarButton::Preference(..)) {
                 *amount = effect.ease_out(hovered, 300., reduced, w);
                 return hovered || effect.running();
@@ -155,15 +159,19 @@ impl Desk {
                 self.bar_hover.target = None;
             }
         }
-        let focused = if matches!(self.menu, Menu::Root(_)) && w.last_input_was_keyboard() {
-            self.keys.root_option_focus(w).map(|id| BarButton::Context(self.menu, "option", id))
+        let focused = if self.menu == Menu::Search && w.last_input_was_keyboard() {
+            self.query_button_focus(w)
+        } else if matches!(self.menu, Menu::Root(_) | Menu::Scope | Menu::Target) && w.last_input_was_keyboard() {
+            self.keys.focused_option_index(w).map(|id| BarButton::Context(self.menu, "option", id))
         } else if sidebar && self.menu == Menu::None {
             self.keys.sidebar_row_focus(w)
         } else { None };
-        let root = if sidebar && matches!(self.menu, Menu::Root(_) | Menu::RootLists(_) | Menu::RootTools(_)) {
-            self.keys.root_menu_source()
-        } else { None };
-        self.bar_hover.advance(self.menu, parent, self.work.tab, [focused, root], w, cx);
+        let trigger = match self.menu {
+            Menu::Root(_) | Menu::RootLists(_) | Menu::RootTools(_) if sidebar => self.keys.root_menu_source(),
+            Menu::Scope | Menu::Target => Some(BarButton::Browse("search-scope", usize::from(self.menu == Menu::Target))),
+            _ => None,
+        };
+        self.bar_hover.advance(self.menu, parent, self.work.tab, [focused, trigger], w, cx);
     }
 
     pub(crate) fn track_bar_hover(&mut self, button: BarButton, over: bool) {

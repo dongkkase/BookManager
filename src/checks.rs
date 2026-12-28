@@ -91,6 +91,27 @@ fn combined_selection_and_navigation_reset() {
 }
 
 #[test]
+fn bulk_selection_keeps_the_shift_anchor_and_modifier_clicks_follow_click_order() {
+    let lib = demo();
+    let mut b = Browser { entries: (0..10).map(Entry::Book).collect(), ..Default::default() };
+    b.all(lib);
+    assert_eq!((b.selection.active, b.selection.anchor), (Some(9), None));
+    b.selection.choose(4, true, false, &b.entries, lib);
+    assert_eq!(b.selection.indices, [4].into_iter().collect());
+    b.selection.choose(7, false, true, &b.entries, lib);
+    b.selection.choose(1, false, true, &b.entries, lib);
+    b.selection.choose(4, false, true, &b.entries, lib);
+    assert_eq!((b.selection.active, b.selection.anchor), (Some(1), Some(4)));
+    b.invert(lib);
+    assert_eq!((b.selection.active, b.selection.anchor), (Some(9), Some(4)));
+    b.all(lib);
+    assert_eq!((b.selection.active, b.selection.anchor), (Some(9), Some(4)));
+    b.selection.choose(2, true, true, &b.entries, lib);
+    assert_eq!(b.selection.indices, [2, 3, 4].into_iter().collect());
+    assert_eq!(b.selection.active, Some(2));
+}
+
+#[test]
 fn mixed_selection_tracks_only_file_size_and_updates_folder_count_on_toggle_and_invert() {
     let lib = demo();
     let mut b = Browser {

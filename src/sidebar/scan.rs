@@ -1,7 +1,6 @@
 //! Read one level only. Never walk a mounted drive recursively on expansion.
 use std::{collections::{HashMap,VecDeque},fs,io,path::{Path,PathBuf},sync::{Arc,atomic::{AtomicBool,Ordering}},time::Instant};
 use async_channel::Sender;
-use chrono::{DateTime,Local};
 
 const PARALLEL:usize=4;
 
@@ -100,7 +99,7 @@ fn entry(dir:fs::DirEntry,files:bool)->io::Result<Option<Child>> {
         return Ok(None);
     }
     let meta=dir.metadata()?;
-    let modified=meta.modified().map_or(0,|v|DateTime::<Local>::from(v).timestamp());
+    let modified = crate::library::file_millis(meta.modified());
     Ok(Some(Child{path,file:Some((meta.len(),modified))}))
 }
 

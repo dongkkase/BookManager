@@ -2,6 +2,10 @@
 use super::*;
 
 impl Menu {
+    pub(crate) fn shelf_popup(self) -> bool {
+        self.context_parent() || self.flyout() || matches!(self, Self::Collection(_) | Self::DetailActions(_))
+    }
+
     pub(crate) fn context_parent(self) -> bool {
         matches!(self, Self::Context(_) | Self::FolderContext(..) | Self::Root(_))
     }

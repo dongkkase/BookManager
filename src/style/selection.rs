@@ -5,6 +5,24 @@ use gpui::*;
 use std::{cell::{Cell,RefCell},ops::Range,rc::Rc};
 use unicode_segmentation::UnicodeSegmentation;
 
+mod paragraph;
+pub(crate) use paragraph::Paragraph;
+
+#[derive(Clone)]
+enum Layout {
+    Styled(TextLayout),
+    Spaced(Rc<Paragraph>),
+}
+
+impl Layout {
+    fn bounds(&self) -> Bounds<Pixels> {
+        match self {
+            Self::Styled(text) => text.bounds(),
+            Self::Spaced(paragraph) => paragraph.bounds.get(),
+        }
+    }
+}
+
 #[derive(Clone,Copy,PartialEq,Eq)]
 pub(crate) enum Passage {
     Help,
@@ -25,7 +43,7 @@ pub(crate) enum Passage {
 struct Line {
     id:usize,
     text:SharedString,
-    layout:TextLayout,
+    layout:Layout,
 }
 
 type Offset=(usize,usize);
@@ -58,8 +76,11 @@ fn span_at(text:&str,offset:usize,clicks:usize)->Range<usize> {
     offset..offset
 }
 
-fn hit(text:&str,layout:&TextLayout,at:Point<Pixels>)->usize {
-    let mut index=layout.index_for_position(at).unwrap_or_else(|i|i).min(text.len());
+fn hit(text:&str,layout:&Layout,at:Point<Pixels>)->usize {
+    let mut index = match layout {
+        Layout::Styled(layout) => layout.index_for_position(at).unwrap_or_else(|i| i),
+        Layout::Spaced(paragraph) => paragraph.index(at),
+    }.min(text.len());
     while !text.is_char_boundary(index) {index-=1;}
     index
 }
@@ -149,19 +170,27 @@ impl Desk {
         node.child(text)
     }
 
-    pub(crate) fn selectable_rich(&self,mut node:Div,area:Passage,id:usize,text:SharedString,
+    pub(crate) fn selectable_rich(&self,node:Div,area:Passage,id:usize,text:SharedString,
         marks:Vec<(Range<usize>,HighlightStyle)>,cx:&Context<Self>)->(Div,StyledText) {
-        self.passages.mounted.set(true);
-        let active=self.passages.span.as_ref().filter(|s|s.area==area && s.menu==self.menu);
-        let range=active.and_then(|s|selected(s.anchor,s.head,id,&text));
+        let range = self.passage_range(area, id, &text);
         let highlight = HighlightStyle {
             color: Some(rgb(self.c.button).into()), background_color: Some(rgb(self.c.accent).into()), ..Default::default()
         };
         let mut styled=StyledText::new(text.clone());
         if let Some(range)=range {styled=styled.with_highlights(combine_highlights(marks,[(range,highlight)]));}
         else if !marks.is_empty() {styled=styled.with_highlights(marks);}
-        let layout=styled.layout().clone();
-        if let Some(span)=active {
+        let layout = Layout::Styled(styled.layout().clone());
+        (self.bind_passage(node, area, id, text, layout, cx), styled)
+    }
+
+    fn passage_range(&self, area: Passage, id: usize, text: &str) -> Option<Range<usize>> {
+        self.passages.span.as_ref().filter(|s| s.area == area && s.menu == self.menu)
+            .and_then(|s| selected(s.anchor, s.head, id, text))
+    }
+
+    fn bind_passage(&self, mut node: Div, area: Passage, id: usize, text: SharedString, layout: Layout, cx: &Context<Self>) -> Div {
+        self.passages.mounted.set(true);
+        if let Some(span) = self.passages.span.as_ref().filter(|s| s.area == area && s.menu == self.menu) {
             let lines=span.lines.clone();
             let text=text.clone();
             let layout=layout.clone();
@@ -169,7 +198,7 @@ impl Desk {
                 lines.borrow_mut().push(Line{id,text:text.clone(),layout:layout.clone()});
             });
         }
-        let node=node.cursor_text().on_mouse_down(MouseButton::Left,cx.listener(move|s,e:&MouseDownEvent,w,cx|{
+        node.cursor_text().on_mouse_down(MouseButton::Left,cx.listener(move|s,e:&MouseDownEvent,w,cx|{
             let offset=hit(&text,&layout,e.position);
             let range=span_at(&text,offset,e.click_count);
             let anchor=if e.modifiers.shift {
@@ -181,8 +210,7 @@ impl Desk {
             else { s.focus.focus(w,cx); }
             cx.notify();
             cx.stop_propagation();
-        }));
-        (node,styled)
+        }))
     }
 
     pub(crate) fn passage_events(&self,root:Stateful<Div>,cx:&Context<Self>)->Stateful<Div> {

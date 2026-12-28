@@ -61,6 +61,10 @@ pub(crate) fn workspace_shortcuts() -> &'static str {
     ["단축키", "Keyboard shortcuts", "ショートカット"][current()]
 }
 
+pub(crate) fn more_actions() -> &'static str {
+    ["더보기", "More actions", "その他の操作"][current()]
+}
+
 pub(crate) fn clear_searches() -> &'static str {
     ["전체 삭제", "Clear all", "すべて削除"][current()]
 }
@@ -268,6 +272,15 @@ fn resolved(weight:f32,chosen:Option<SharedString>)->Font {
     }else{font(default)};
     font.weight=FontWeight(weight);
     font
+}
+
+// The macOS renderer has separate medium and semibold families. In the
+// legacy file list, 600–700 captions share the regular Noto Sans KR outlines.
+// Keep the requested weight for user-selected faces and DirectWrite.
+pub(crate) fn list_weight(weight: f32) -> f32 {
+    if cfg!(target_os = "macos") && (600.0..=700.0).contains(&weight) && FACE.with_borrow(|pair| pair.1.is_none()) {
+        400.
+    } else { weight }
 }
 
 pub fn ui_font(weight:f32)->Font {

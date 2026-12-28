@@ -44,6 +44,16 @@ pub struct MoveDialog {
     scroll:UniformListScrollHandle,
 }
 
+impl MoveDialog {
+    pub(crate) fn release_previews(&mut self, w: &mut Window, cx: &mut Context<Desk>) {
+        if let Some(pair) = self.faces.take() {
+            for picture in pair.into_iter().filter_map(|face| face.image) {
+                cx.drop_image(picture, Some(w));
+            }
+        }
+    }
+}
+
 impl Drop for MoveDialog {
     fn drop(&mut self) {self.signal.cancel();}
 }
@@ -242,6 +252,7 @@ impl Desk {
     fn choose_move(&mut self, action: Choice, w: &mut Window, cx: &mut Context<Self>) {
         let Some(d) = self.files.movement.as_mut() else { return };
         if !d.reviewing { return; }
+        d.release_previews(w, cx);
         d.draft.choose(action, d.apply_all);
         d.apply_all = false;
         self.confirm_moves(w, cx);

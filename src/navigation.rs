@@ -13,6 +13,7 @@ pub struct Navigation {
     pub(crate) address: address::Entry,
     places: VecDeque<(Location, Visit)>,
     origin: Option<(Location, PathBuf)>,
+    pub(crate) reveal_child: Option<(usize, usize)>,
     pub cursor: Option<usize>,
     pub checking: u64,
     pub outside: Option<(PathBuf, SharedString)>,
@@ -121,7 +122,13 @@ impl Visit {
     }
 
     fn restore_selection(&self, b: &mut Browser, lib: &Library) {
-        if self.selected.is_empty() { return; }
+        let anchor = self.anchor.as_ref().and_then(|key| key.resolve(lib))
+            .and_then(|path| b.entries.iter().position(|&entry| entry == path));
+        if self.selected.is_empty() {
+            // A modifier click can remove the last item while retaining its range anchor.
+            b.selection.anchor = anchor;
+            return;
+        }
         let active = self.active.as_ref().and_then(|key| key.resolve(lib));
         let mut cursor = None;
         let mut indices = BTreeSet::new();
@@ -145,10 +152,7 @@ impl Visit {
             }
         }
         b.selection = Selection::from_indices(indices, cursor, &b.entries, lib);
-        if let Some(anchor)=self.anchor.as_ref().and_then(|key|key.resolve(lib))
-            && let Some(i)=b.entries.iter().position(|entry|*entry==anchor) {
-            b.selection.anchor=Some(i);
-        }
+        b.selection.anchor = anchor;
     }
 }
 
@@ -290,6 +294,54 @@ impl Desk {
             && self.lib.folders[i].path.starts_with(root) {location.resolve(&self.lib)} else {None}
     }
 
+    pub(crate) fn can_go_up(&self) -> bool {
+        let route = self.browser.route;
+        match route {
+            Route::Folder(id) if self.lib.local && self.parent_route(route) == Route::Libraries => {
+                self.lib.folders[id].path.parent().is_some()
+            }
+            Route::Folder(_) | Route::Author(_) | Route::Collection(_) | Route::Finished => true,
+            _ => false,
+        }
+    }
+
+    pub(crate) fn go_up(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_go_up() || self.pending { return; }
+        let route = self.browser.route;
+        let parent = self.parent_route(route);
+        let Route::Folder(child) = route else {
+            self.go(parent, w, cx);
+            return;
+        };
+        if self.lib.local && parent == Route::Libraries {
+            // A registered root can still have a real parent. Browse it
+            // without adding it to the catalog or changing the active roots.
+            if let Some(path) = self.lib.folders[child].path.parent() {
+                self.browse_here(path.to_path_buf(), w, cx);
+            }
+        } else {
+            self.go(parent, w, cx);
+        }
+        // A favorite, wish or collection restores its own saved location.
+        if let Route::Folder(folder) = self.browser.route && folder != child {
+            self.navigation.reveal_child = Some((folder, child));
+            self.reveal_previous_folder(folder);
+        }
+    }
+
+    pub(crate) fn reveal_previous_folder(&mut self, folder: usize) {
+        let Some((parent, child)) = self.navigation.reveal_child else { return; };
+        if parent != folder || self.browser.route != Route::Folder(parent) { return; }
+        if let Some(index) = self.browser.entries.iter().position(|item| *item == Entry::Folder(child)) {
+            self.browser.selection.choose(index, false, false, &self.browser.entries, &self.lib);
+            self.grid = self.measure_grid();
+            self.reveal(index, ScrollStrategy::Nearest);
+        } else if self.directories.busy(parent) {
+            return;
+        }
+        self.navigation.reveal_child = None;
+    }
+
     pub fn parent_route(&self, route: Route) -> Route {
         if let Route::Folder(id) = route
             && let Some((location, root)) = &self.navigation.origin
@@ -361,7 +413,10 @@ impl Desk {
             self.navigation.address = address::Entry::new(&path, self.generation, self.browser.route);
             Menu::Address
         } else { Menu::GoTo };
-        self.address.update(cx, |t, cx| t.replace_selection(&path, w, cx));
+        self.address.update(cx, |t, cx| {
+            t.set_read_only(false);
+            t.replace_selection(&path, w, cx);
+        });
         self.address.focus_handle(cx).focus(w, cx);
         cx.notify();
     }
@@ -496,9 +551,23 @@ mod tests {
         browser.rebuild(&second);
         visit.restore_selection(&mut browser, &second);
         assert_eq!(browser.selection.indices, [1].into_iter().collect());
-        assert_eq!(browser.selection.anchor, Some(1));
+        // Inversion retains c.txt as the anchor. It moved from index 1 to 2,
+        // while b.txt is now the only selected file after d.txt disappeared.
+        assert_eq!(browser.selection.active, Some(1));
+        assert_eq!(browser.selection.anchor, Some(2));
         assert_eq!(browser.selection.bytes, 3);
         browser.invert(&second);
         assert_eq!(browser.selection.indices, [0,2].into_iter().collect());
+        browser.selection.choose(1, true, false, &browser.entries, &second);
+        assert_eq!(browser.selection.indices, [1, 2].into_iter().collect());
+
+        browser.selection = Default::default();
+        browser.all(&second);
+        visit.snapshot(&browser, &second);
+        browser.rebuild(&second);
+        visit.restore_selection(&mut browser, &second);
+        assert_eq!(browser.selection.anchor, None);
+        browser.selection.choose(0, true, false, &browser.entries, &second);
+        assert_eq!(browser.selection.indices, [0].into_iter().collect());
     }
 }

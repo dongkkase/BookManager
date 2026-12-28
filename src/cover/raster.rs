@@ -5,7 +5,7 @@ use gpui::RenderImage;
 use image::{RgbaImage,Rgba,Frame};
 use std::sync::Arc;
 
-fn texture(pixels:RgbaImage)->Picture {
+pub(super) fn texture(pixels:RgbaImage)->Picture {
     Arc::new(RenderImage::new([Frame::new(pixels)]))
 }
 

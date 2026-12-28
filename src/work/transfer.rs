@@ -5,6 +5,9 @@ use std::{cell::Cell,rc::Rc};
 use super::marquee::Area;
 
 mod overlay;
+mod fan;
+#[cfg(any(test, feature = "visual-checks"))]
+use fan::card_rect;
 
 const HOVER:Duration=Duration::from_millis(350);
 type Rect=Rc<Cell<Option<Bounds<Pixels>>>>;
@@ -21,7 +24,9 @@ pub(super) struct Transfer {
     pub(super) deliveries:(usize,Option<&'static str>,bool),
     point:Point<Pixels>,
     start:Option<(Point<Pixels>,usize)>,
-    files:Vec<PathBuf>,
+    selection: Option<fan::Selection>,
+    card: Option<usize>,
+    visual: Option<Box<fan::Renderer>>,
     external:bool,
     cover_images: Option<bool>,
     draft:Option<DraftDrop>,
@@ -37,13 +42,20 @@ pub(super) fn replace(tab:Tab,y:f32,top:f32,height:f32)->bool {
     tab.slot().is_some() && height>0. && y.is_finite() && y>=top && y-top<height*overlay::REPLACE_RATIO
 }
 
-fn card_rect(width:f32,height:f32,i:usize)->(f32,f32,f32,f32) {
-    let length=(width*0.235).clamp(178.,230.);
-    let col=i as f32-1.;
-    ((width-length)*0.5+(length+9.)*col,height-151.+col.abs()*15.,length,88.)
-}
-
 impl Transfer {
+    #[cfg(feature="visual-checks")]
+    pub(super) fn fan_probe(&self) -> serde_json::Value {
+        self.selection.as_ref().map(|s| serde_json::json!({
+            "total": s.total, "counts": s.counts, "active": self.card,
+        })).unwrap_or_default()
+    }
+
+    #[cfg(feature="visual-checks")]
+    pub(super) fn fan_point(&self, index: usize, width: f32, height: f32, titlebar: Pixels) -> Point<Pixels> {
+        let (x, y, w, h) = card_rect(width, height, index);
+        point(px(x + w * 0.5), titlebar + px(y + h * 0.5))
+    }
+
     fn target(&self)->Option<Tab> {
         ORDER.iter().enumerate().find_map(|(i,&tab)|{
             (tab.available() && self.tabs[i].get().is_some_and(|b|b.contains(&self.point))).then_some(tab)
@@ -82,7 +94,8 @@ impl Transfer {
     }
 
     fn reset(&mut self) {
-        self.files.clear();
+        self.selection = None;
+        self.card = None;
         self.start=None;
         self.external=false;
         self.cover_images = None;
@@ -95,10 +108,7 @@ impl Transfer {
 
     fn card_at(&self,width:f32,height:f32,titlebar:Pixels)->Option<Tab> {
         let (x,y)=(f32::from(self.point.x),f32::from(self.point.y-titlebar));
-        TARGETS.iter().enumerate().find_map(|(i,&tab)|{
-            let (a,b,w,h)=card_rect(width,height,i);
-            (x>=a && x<=a+w && y>=b && y<=b+h).then_some(tab)
-        })
+        fan::hit(width, height, x, y, self.card).map(|i| TARGETS[i])
     }
 }
 
@@ -164,13 +174,31 @@ impl Desk {
         }
     }
 
-    pub fn begin_lift(&mut self,i:usize,e:&MouseDownEvent,w:&mut Window,cx:&mut Context<Self>) {
+    pub(crate) fn shelf_draggable(&self, i: usize) -> bool {
+        self.lib.local && matches!(self.browser.entries.get(i), Some(Entry::Book(_) | Entry::Note(_) | Entry::Folder(_)))
+    }
+
+    // Child handles see the press first. Let it bubble to the item so a click
+    // on the same cover or title still selects or opens the file.
+    pub(crate) fn arm_file_handle(&mut self, i: usize, e: &MouseDownEvent) {
+        self.work.transfer.start = Some((e.position, i));
+    }
+
+    pub fn begin_lift(&mut self, i: usize, e: &MouseDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
-        let tr=&mut self.work.transfer;
-        tr.moved=false;
-        if !self.lib.local || !matches!(self.browser.entries.get(i),Some(Entry::Book(_)|Entry::Note(_)|Entry::Folder(_))) {return;}
-        if self.blank_row_area(i,e.position,w) {self.begin_area(e,w,cx);return;}
-        self.work.transfer.start=Some((e.position,i));
+        let draggable = self.shelf_draggable(i);
+        let tr = &mut self.work.transfer;
+        tr.moved = false;
+        let handle = tr.start.take() == Some((e.position, i));
+        let m = e.modifiers;
+        if !(m.control || m.platform || m.shift)
+            && (handle || self.browser.selection.indices.contains(&i))
+            && draggable
+        {
+            tr.start = Some((e.position, i));
+        } else {
+            self.start_area(e, true, w, cx);
+        }
     }
 
     pub fn lifting(&self)->bool {
@@ -233,7 +261,7 @@ impl Desk {
     pub(crate) fn release_outside(&mut self,e:&MouseUpEvent,w:&mut Window,cx:&mut Context<Self>){
         // An occluding popup counts as outside the workspace hitbox. Use the
         // actual rows to decide if a shortcut was dropped on the menu.
-        if matches!(self.drag, Some(Drag::Shortcut { .. })) {
+        if matches!(self.drag, Some(Drag::Shortcut { .. } | Drag::LayoutColumn { .. })) {
             self.end_drag(e, w, cx);
             return;
         }
@@ -337,9 +365,11 @@ impl Desk {
             tr.moved=true;
             let paths=self.selected_work_paths(Some(i));
             if paths.is_empty() {self.cancel_lift(w,cx);return true;}
-            // Defer Unicode folding until we know whether the filename tool is the destination.
-            self.work.transfer.files=intake::unique(paths,true);
+            self.work.transfer.selection = Some(fan::Selection::new(paths, |path| self.lib.directory(path).is_some()));
         }
+        let tr = &mut self.work.transfer;
+        tr.card = tr.card_at(self.width, self.height, self.titlebar).and_then(Tab::slot)
+            .filter(|&i| tr.selection.as_ref().is_some_and(|selection| selection.counts[i] > 0));
         self.schedule_hover(w,cx);
         cx.notify();
         true
@@ -347,19 +377,20 @@ impl Desk {
 
     pub fn end_lift(&mut self,e:&MouseUpEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
         let tr=&mut self.work.transfer;
-        if tr.area.is_some() {return self.end_area(cx);}
+        if tr.area.is_some() {return self.end_area(e.position,cx);}
         if tr.start.take().is_none() {return false;}
         if !tr.moved {return false;}
         tr.point=e.position;
-        let tab=tr.target().or_else(||tr.card_at(self.width,self.height,self.titlebar)).or_else(||{
+        let card = tr.card_at(self.width, self.height, self.titlebar);
+        let paths = tr.selection.take().map(|selection| selection.take(card)).unwrap_or_default();
+        let tab=tr.target().or(card).or_else(||{
             let (x,y)=(f32::from(e.position.x),f32::from(e.position.y-self.titlebar));
             let (top, height) = self.drop_area();
             if x>=0. && x<self.width && (top..top + height).contains(&y) {Some(self.work.tab)} else {None}
         });
-        let paths=std::mem::take(&mut self.work.transfer.files);
         self.work.transfer.reset();
         if self.menu!=Menu::None || self.transfer_locked() {cx.notify();return true;}
-        if let Some(tab)=tab.filter(|t|t.slot().is_some()) {
+        if let Some(tab)=tab.filter(|t|t.slot().is_some() && !paths.is_empty()) {
             self.receive_work(tab,paths,false,w,cx);
         } else {self.return_folder(w,cx);}
         cx.notify();
@@ -370,50 +401,37 @@ impl Desk {
         let tr=&mut self.work.transfer;
         let started=tr.start.is_some();
         let active=started || tr.area.is_some() || tr.external;
-        if let Some(area)=tr.area.take() {self.browser.selection=area.before;}
+        if tr.area.take().is_some() { tr.moved = true; }
         tr.reset();
         if started {self.return_folder(w,cx);}
         if active {cx.notify();}
         active
     }
 
-    pub fn transfer_layer(&mut self,cx:&mut Context<Self>)->Option<Div> {
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn drag_cards_moving(&self) -> bool {
+        self.work.transfer.visual.as_ref().is_some_and(|visual| visual.moving())
+    }
+
+    pub fn transfer_layer(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         if self.menu!=Menu::MetadataScope {self.work.incoming=None;}
         let tr=&mut self.work.transfer;
         if (tr.external || tr.keyboard_drop.is_some() || tr.draft.is_some()) && !cx.has_active_drag() {tr.reset();}
+        if tr.selection.is_none() && let Some(mut visual) = tr.visual.take() {
+            visual.release(w, cx);
+        }
         if tr.area.is_some() {return self.area_layer();}
         if let Some(draft)=tr.draft && self.work.tab==Tab::Tools && self.work.tools.current==tools::Tool::Writer {
             let pos=tr.point;
             return self.draft_drop_guide(draft,pos,cx);
         }
-        let c=self.c;
-        let mut overlay=div().absolute().size_full().left_0().top_0();
         if tr.external {
             let y = f32::from(tr.point.y - self.titlebar);
             return self.external_overlay(y, cx);
         }
-        if tr.files.is_empty() {return None;}
-        let hot=tr.card_at(self.width,self.height,self.titlebar).or(tr.hovering);
-        let len=tr.files.len();
-        let point=tr.point;
-        for (i,tab) in TARGETS.into_iter().enumerate() {
-            let (x,y,width,height)=card_rect(self.width,self.height,i);
-            let active=hot==Some(tab);
-            let ink=if active {c.button} else {c.accent};
-            overlay=overlay.child(col().absolute().left(px(x)).top(px(y-if active {5.} else {0.})).h(px(height))
-                .w(px(width)).rounded(px(13.)).border_1().border_color(rgb(if active {c.accent} else {c.line}))
-                .bg(rgb(if active {c.accent} else {c.card})).shadow(shadow(0x0a193543,7.,20.)).p(px(14.)).gap(px(9.))
-                .child(row().gap(px(8.)).child(icon(tab.icon(),18.,ink)).child(label(tab.name(),14.,650.,ink))
-                    .child(grow()).child(label(format!("F{}",i+1),11.,600.,ink)))
-                .child(label(crate::interface::translated!("선택 항목 {}개 보내기",number(len)),12.,540.,if active {c.button} else {c.muted})));
-        }
-        if hot.is_none() {
-            overlay=overlay.child(row().absolute().left(px((f32::from(point.x)+16.).min(self.width-116.)))
-                .top(px((f32::from(point.y-self.titlebar)+14.).min(self.height-52.))).bg(rgb(c.accent)).px(px(12.)).h(px(33.))
-                .shadow(shadow(0x16244836,3.,9.)).rounded(px(8.)).gap(px(8.)).child(icon("Files",15.,c.button))
-                .child(label(crate::interface::translated!("{}개",number(len)),13.,640.,c.button)));
-        }
-        Some(overlay)
+        let selection = tr.selection.as_ref()?;
+        let visual = tr.visual.get_or_insert_with(Default::default);
+        Some(visual.render(selection, tr.card, self.c, [self.width, self.height], w, cx))
     }
 
     pub(super) fn area_point(&self)->Point<Pixels> {self.work.transfer.point}

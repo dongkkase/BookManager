@@ -75,13 +75,12 @@ impl Tree {
                 let Some(book)=lib.unregistered_book(&entry.path,Some(id)) else {continue;};
                 if !seen.insert(book) {continue;}
                 lib.books[book].size=size;
-                lib.books[book].modified=modified;
+                lib.books[book].modified_ms = modified;
                 let dir=&mut lib.folders[id];
                 dir.direct.push(book);
                 dir.bytes=dir.bytes.saturating_add(size);
-                dir.latest=dir.latest.max(modified);
+                dir.latest = dir.latest.max(modified / 1000);
                 dir.count+=1;
-                if dir.sample.len()<library::COVER_CANDIDATES {dir.sample.push(book);}
             } else if let Some(child)=lib.reference_folder(&entry.path) && child!=id {
                 if lib.folders[child].transient {lib.folders[child].parent=Some(id);}
                 lib.folders[id].children.push(child);
@@ -94,6 +93,7 @@ impl Tree {
         children.sort_unstable_by(|&a,&b|lib.folders[a].name.cmp(&lib.folders[b].name).then(a.cmp(&b)));
         children.dedup();
         lib.folders[id].children=children;
+        lib.folders[id].sample = lib.direct_previews(id);
     }
 }
 
@@ -213,6 +213,7 @@ impl Desk {
                             Err(error)=>{s.directories.errors.insert(job.id,Problem::Failed(error));}
                         }
                     }
+                    if job.files { s.reveal_previous_folder(job.id); }
                     s.start_directories(w,cx);
                 });
             }).detach();

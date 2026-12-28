@@ -287,7 +287,7 @@ fn exercise_catalog(link: &Shared, book: &Path) -> Result<()> {
     assert!(edited.save_shared(link, book, &expected).is_err());
     let paths = [(book.to_owned(),false), (book.parent().unwrap().to_owned(),true)];
     let change = |id, name, previous, remove| link.list(ListEdit {
-        key:id, expected_name:previous, name, paths:&paths, include:true, remove,
+        when: &now(), key:id, expected_name:previous, name, paths:&paths, include:true, remove,
     });
     let key = change("local:1", Some("검사 전용 84"), None, false)?;
     change(&key, Some("이름 변경 84"), Some("검사 전용 84"), false)?;
@@ -330,7 +330,12 @@ fn latest_shelf_keeps_millisecond_order_without_inventing_added_dates() -> Resul
     let b = lib.lookup(&second).unwrap();
     assert_eq!(lib.activity.latest, [b, a, lib.lookup(&fixture.book).unwrap()]);
     assert_eq!(lib.activity.added_at[a], 0);
-    assert_eq!(lib.books[b].modified, 1_700_000_000);
+    assert_eq!(lib.books[b].modified_ms, 1_700_000_000_900);
+    let earlier = crate::Entry::Book(a);
+    let later = crate::Entry::Book(b);
+    assert!(crate::Sort::Date.compare(earlier, later, &lib, false).is_lt());
+    assert!(crate::Sort::Date.compare(earlier, later, &lib, true).is_gt());
+    assert_eq!(crate::columns::table::text(&lib, later, 13, true, crate::Route::All), "2023-11-14T22:13:20.900Z");
     Ok(())
 }
 
@@ -365,6 +370,48 @@ fn dates_are_limited_after_scope_and_shortcuts_do_not_expand_the_catalog() -> Re
 }
 
 #[test]
+fn collection_art_keeps_file_priority_and_added_order_independent_of_display_and_wishes() -> Result<()> {
+    use crate::browser::{Browser, Entry, Route};
+    let fixture = sandbox(None)?;
+    let folder = fixture.book.parent().unwrap().join("Volumes");
+    let [a, b, z, note] = ["1.cbz", "2.cbz", "9.cbz", "notes.txt"].map(|name| folder.join(name));
+    fixture.link.write(|db| {
+        db.execute("INSERT INTO reading_lists VALUES('set','Set','set','collection','2026-01-01')", [])?;
+        for (path, date, direct) in [
+            (&note, "2026-01-01", true), (&z, "2026-01-02", true),
+            (&b, "2026-01-02", true), (&a, "2026-01-03", false),
+        ] {
+            let ext = if path == &note { ".txt" } else { ".cbz" };
+            let path = key(path)?;
+            db.execute("INSERT INTO files(path,ext) VALUES(?1,?2)", params![path, ext])?;
+            if ext != ".txt" {
+                db.execute("INSERT INTO reading_list_members VALUES('want-to-read',?1,?2,0)", params![path, date])?;
+            }
+            if direct {
+                db.execute("INSERT INTO reading_list_members VALUES('set',?1,?2,0)", params![path, date])?;
+            }
+        }
+        db.execute("INSERT INTO reading_list_members VALUES('set',?1,'2025-12-01',1)", [key(&folder)?])?;
+        Ok(())
+    })?;
+    for _ in 0..2 {
+        let lib = fixture.link.load()?;
+        let [first, second, last] = [&a, &b, &z].map(|p| lib.lookup(p).unwrap());
+        let candidates = || Entry::Collection(0).cover_candidates(&lib);
+        assert_eq!(candidates(), [second, last, first]);
+        assert_eq!(lib.wanted, [first, second, last]);
+        let mut shelf = Browser::default();
+        shelf.visit(Route::Collection(0), &lib, true);
+        assert_eq!(shelf.entries.len(), 4);
+        assert_eq!(shelf.entries[0], Entry::Folder(lib.directory(&folder).unwrap()));
+        shelf.descending = !shelf.descending;
+        shelf.rebuild(&lib);
+        assert_eq!(candidates(), [second, last, first]);
+    }
+    Ok(())
+}
+
+#[test]
 fn missing_members_keep_exact_file_and_directory_types_across_reloads() -> Result<()> {
     let fixture = sandbox(None)?;
     let link = &fixture.link;
@@ -381,7 +428,7 @@ fn missing_members_keep_exact_file_and_directory_types_across_reloads() -> Resul
     assert_eq!(lib.folder_wishes,[lib.directory(&folder).unwrap()]);
     assert_eq!(lib.wanted,[lib.recent_file(&file).unwrap()]);
     let update = |path,dir| link.list(ListEdit {
-        key:"wishlist", name:None, expected_name:None, paths:&[(path,dir)], include:false, remove:false
+        when: &now(), key:"wishlist", name:None, expected_name:None, paths:&[(path,dir)], include:false, remove:false
     });
     assert!(update(folder.clone(),false).is_err());
     update(folder,true)?;
@@ -490,7 +537,9 @@ fn latest_books_keep_subsecond_order_with_both_legacy_file_time_units() -> Resul
     let lib = link.load()?;
     let ids = files.iter().map(|p| lib.lookup(p).unwrap()).collect::<Vec<_>>();
     assert_eq!(&lib.activity.latest[..5], &[ids[2], ids[3], ids[1], ids[0], ids[4]]);
-    for id in ids { assert_eq!(lib.books[id].modified, 1_770_000_000); }
+    for (id, millis) in ids.into_iter().zip([0, 4, 4, 4, 8]) {
+        assert_eq!(lib.books[id].modified_ms, 1_770_000_000_000 + millis);
+    }
     Ok(())
 }
 

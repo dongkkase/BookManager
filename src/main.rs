@@ -206,7 +206,7 @@ enum Drag {
     TagThumb(f32, usize),
     NotesThumb(f32),
     HistoryThumb(f32),
-    DialogThumb(f32),
+    DialogThumb(f32, usize),
     EpubQuality(f32, f32),
     WriterStyle(usize, f32, f32),
     SearchResultsThumb(f32, bool),
@@ -222,7 +222,12 @@ enum Drag {
     PreferenceRules(f32, f32),
     MetadataField(&'static str, bool, f32, f32),
     LayoutThumb(f32),
-    LayoutColumn(usize, Option<usize>),
+    LayoutColumn {
+        from: usize,
+        start: Point<Pixels>,
+        position: Option<Point<Pixels>>,
+        scroll: Option<Instant>,
+    },
     ColumnWidth(usize, f32, f32),
     RenameWidth(usize,f32,f32),
     Chapter {
@@ -233,7 +238,12 @@ enum Drag {
         scroll: Option<Instant>,
     },
     ToolHeight(f32,f32),
-    ColumnOrder(usize, f32, Option<usize>),
+    ColumnOrder {
+        slot: usize,
+        start: Point<Pixels>,
+        position: Point<Pixels>,
+        target: Option<usize>,
+    },
     TableScroll(f32, f32),
     Shortcut { from: usize, start: Option<Point<Pixels>>, to: Option<usize> },
     Letters,
@@ -283,7 +293,7 @@ struct Desk {
     history_saves: shared::recents::Saves,
     table: columns::Table,
     layout_name: Entity<TextInput>,
-    letters: UniformListScrollHandle,
+    letters: ScrollHandle,
     letter_focus: FocusHandle,
     letter_at: Option<usize>,
     tree_focus: FocusHandle,
@@ -380,6 +390,7 @@ struct Desk {
     pictures: HashMap<usize, Option<Picture>>,
     loads: HashSet<usize>,
     cover_cache: cover::Cache,
+    thumbnails: cover::Thumbnails,
     portraits: authors::Portraits,
     author_book_search: Entity<TextInput>,
     visible: std::ops::Range<usize>,
@@ -391,7 +402,7 @@ impl Desk {
         focus.focus(window, cx);
         let search = cx.new(|cx| TextInput::search("제목, 파일명, 작가, 출판사 검색", cx));
         cx.observe(&search, |_,_,cx| cx.notify()).detach();
-        let address = cx.new(|cx| TextInput::new("이동할 폴더 경로 입력", cx));
+        let address = cx.new(|cx| TextInput::folder_field("이동할 폴더 경로 입력", cx));
         cx.observe(&address, |s, field, cx| {
             if s.menu == Menu::Address && field.read(cx).marked_range.is_none() {
                 s.address_changed(field.read(cx).content.clone(), cx);
@@ -406,7 +417,7 @@ impl Desk {
                 if s.menu == Menu::SaveLayout { s.form_error = None; cx.notify(); }
             }
         }).detach();
-        let tag_text = cx.new(|cx| TextInput::new("카테고리 또는 태그 값 검색...", cx));
+        let tag_text = cx.new(|cx| TextInput::menu_search("카테고리 또는 태그 값 검색...", cx));
         cx.observe(&tag_text, |s, field,cx| {
             if s.menu == Menu::Genres && field.read(cx).marked_range.is_none() {
                 s.find.tags.update_query(&field.read(cx).content);
@@ -470,7 +481,7 @@ impl Desk {
             history_saves: shared::recents::Saves::default(),
             table: columns::Table::default(),
             layout_name,
-            letters: UniformListScrollHandle::new(),
+            letters: ScrollHandle::new(),
             letter_focus: cx.focus_handle().tab_stop(true),
             letter_at: None,
             tree_focus: cx.focus_handle().tab_stop(true),
@@ -567,6 +578,7 @@ impl Desk {
             pictures: HashMap::new(),
             loads: HashSet::new(),
             cover_cache: cover::Cache::default(),
+            thumbnails: Default::default(),
             portraits: authors::Portraits::default(),
             author_book_search,
             visible: 0..0,
@@ -612,6 +624,7 @@ impl Desk {
                 if !w.is_window_active() {
                     if s.menu == Menu::Palette { s.close_appearance(w, cx); }
                     s.cancel_lift(w,cx);
+                    if s.cancel_table_drag() { cx.notify(); }
                     s.drag=None;
                 }
                 else {s.association_return(cx);s.releases_on_focus(cx);}
@@ -665,6 +678,7 @@ impl Desk {
     }
     fn visit(&mut self, to: Route, push: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.cancel_book_drop();
+        self.navigation.reveal_child = None;
         self.find.restore_selection = false;
         if let Route::Folder(id) = to && self.lib.snapshot.is_some()
             && !self.lib.folders[id].transient && self.lib.folders[id].parent.is_none() && !self.lib.roots.contains(&id) {
@@ -675,6 +689,7 @@ impl Desk {
         self.browser.visit(to, &self.lib, push);
         self.tree_cursor = None;
         self.letter_at = None;
+        self.letters.set_offset(Point::default());
         if to == Route::Missing { self.find_volumes(w, cx); }
         if to == Route::Notes { self.notebook.feed = true; }
         if to == Route::Dashboard && push { self.notebook.passage = None; }
@@ -717,6 +732,7 @@ impl Desk {
     fn refresh(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.browser.rebuild(&self.lib);
         self.letter_at = None;
+        self.letters.set_offset(Point::default());
         self.grid_offset = 0;
         self.menu = Menu::None;
         self.grid_scroll = UniformListScrollHandle::new();
@@ -726,6 +742,7 @@ impl Desk {
         cx.notify();
     }
     fn choose(&mut self, i: usize, shift: bool, cmd: bool, w: &mut Window, cx: &mut Context<Self>) {
+        self.navigation.reveal_child = None;
         self.browser.selection.choose(i, shift, cmd, &self.browser.entries, &self.lib);
         self.focus.focus(w, cx);
         self.menu = Menu::None;
@@ -1021,7 +1038,7 @@ impl Desk {
         let previous=self.menu;
         self.handle_key(event,w,cx);
         if event.keystroke.key=="escape" && previous.common_dialog() && self.menu==Menu::None
-            && !matches!(previous, Menu::MetaRemove(_) | Menu::TxtSymbols(_)) && !self.keys.focused(w) {
+            && !matches!(previous, Menu::MetaRemove(_) | Menu::TxtSymbols(_) | Menu::Rename) && !self.keys.focused(w) {
             self.restore_control(true,w,cx);
         }
     }
@@ -1043,6 +1060,15 @@ impl Desk {
         if self.menu == Menu::None && self.letter_focus.is_focused(w) && !cmd && !mods.alt
             && !matches!(key, "tab" | "escape") {
             self.letter_key(key, w, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if key == "escape" && self.cancel_table_drag() {
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
+        if matches!(self.drag, Some(Drag::LayoutColumn { position: Some(_), .. })) {
             cx.stop_propagation();
             return;
         }
@@ -1255,7 +1281,7 @@ impl Desk {
             "f1"|"f2"|"f3" if !cmd && !mods.shift && !mods.alt=>{
                 self.send_work_key(match key {"f1"=>0,"f2"=>1,_=>2},w,cx);
             }
-            "up" if mods.alt || cmd => self.go(self.parent_route(self.browser.route), w, cx),
+            "up" if mods.alt || cmd => self.go_up(w, cx),
             "1" | "2" | "3" if !cmd && !mods.shift && !mods.alt => {
                 if self.browser.route == Route::Dashboard {
                     self.go(Route::All, w, cx);
@@ -1278,16 +1304,18 @@ impl Desk {
                     self.home_scroll.scroll_to_bottom();
                 }
             }
-            "a" if cmd => self.browser.all(&self.lib),
-            "i" if cmd => self.browser.invert(&self.lib),
+            "a" if cmd => self.select_shelf(false),
+            "i" if cmd => self.select_shelf(true),
             "enter" | "space" if !event.is_held && !cmd && !mods.alt => {
                 if let Some(i) = self.browser.selection.active {
                     let entry=self.browser.entries[i];
                     if key=="enter" {self.enter_result(entry,w,cx);}
                     else {self.show_entry(entry,w,cx);}
+                } else if key == "enter" && self.browser.selection.indices.is_empty() && self.focus.is_focused(w) {
+                    self.reveal_current_folder(w, cx);
                 }
             }
-            "delete" | "backspace" if !cmd && !mods.alt=>self.delete_key(key,w,cx),
+            "delete" | "backspace" if !cmd && !mods.alt=>self.delete_key(w,cx),
             "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown"
                 if !self.browser.entries.is_empty() =>
             {
@@ -1361,7 +1389,9 @@ impl Desk {
         }
         if self.menu!=Menu::Rename {self.files.dismiss();}
         if self.menu!=Menu::DeleteFiles {self.files.deletion=None;}
-        if self.menu!=Menu::MoveFiles {self.files.movement=None;}
+        if self.menu != Menu::MoveFiles && let Some(mut movement) = self.files.movement.take() {
+            movement.release_previews(w, cx);
+        }
         if self.menu != Menu::ImportNotes { self.annotation_batch = None; }
         if self.menu != Menu::ClearHistory { self.history_reset = None; }
         if !matches!(self.menu,Menu::DeleteNote(_)) { self.notebook.clear_deletion(); }
@@ -1369,6 +1399,8 @@ impl Desk {
         if self.menu != Menu::FileCheck { self.file_check.cancel(); }
         self.preference_tick(w,cx);
         self.cover_cache.begin();
+        self.thumbnails.begin(w, cx);
+        self.placeholders.begin(w, cx);
         self.portraits.begin(self.menu);
         self.update_portraits(w,cx);
         self.author_queue_tick(cx);
@@ -1385,7 +1417,7 @@ impl Desk {
         self.width = f32::from(viewport.width);
         self.height = f32::from(viewport.height);
         if size_before != (self.width, self.height) {
-            if self.menu.toolbar_dropdown() || matches!(self.menu, Menu::LibraryDisplay | Menu::Section | Menu::DetailActions(_)) {
+            if self.menu.toolbar_dropdown() || self.menu.dismiss_on_scroll() {
                 self.menu = Menu::None;
                 self.drag = None;
                 self.focus.focus(w, cx);
@@ -1410,6 +1442,12 @@ impl Desk {
             .relative()
             .overflow_hidden()
             .track_focus(&self.focus)
+            .capture_any_mouse_down(cx.listener(|s, _, _, cx| {
+                if s.keys.keyboard_focus.take().is_some() { cx.notify(); }
+            }))
+            .on_modifiers_changed(cx.listener(|s, _, _, cx| {
+                if s.work.folder() && s.browser.route != Route::Dashboard && s.menu == Menu::None { cx.notify(); }
+            }))
             .capture_key_down(cx.listener(|s, _, w, cx| s.keys.hints.dismiss(w, cx)))
             .on_scroll(cx.listener(|s, _, w, cx| s.keys.hints.dismiss(w, cx)))
             .capture_key_down(cx.listener(Self::exit_key))
@@ -1451,9 +1489,10 @@ impl Desk {
         root = root.child(content);
         root = root.child(self.controls(keyboard::Area::Footer, |s| s.footer(w, cx)));
         if let Some(guide) = self.resize_guide() { root = root.child(guide); }
-        if let Some(hint) = self.index_hint() { root = root.child(hint); }
+        if let Some(column) = self.column_preview() { root = root.child(column); }
+        if let Some(hint) = self.index_hint(w) { root = root.child(hint); }
         self.guard_book_drops();
-        if let Some(layer)=self.transfer_layer(cx) {root=root.child(layer);}
+        if let Some(layer)=self.transfer_layer(w, cx) {root=root.child(layer);}
         if self.menu==Menu::ImageEditor {
             if let Some(id) = self.portraits.image_parent() {
                 root = root.child(self.author_dialog(id, w, cx));
@@ -1483,6 +1522,7 @@ impl Desk {
         }
         if let Some(panel)=self.job_overlay(){root=root.child(panel);}
         if self.exit.active(){root=root.child(self.exit_overlay(cx));}
+        self.resize_thumbnails(cx);
         self.passage_events(root,cx)
     }
 }

@@ -111,18 +111,28 @@ impl Desk {
     }
 
     pub(crate) fn toggle_query_history(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.menu == Menu::Search {
-            self.menu = Menu::None;
-            self.focus_query(None, w, cx);
-        } else {
-            self.start_search(w, cx);
+        self.menu = if self.menu == Menu::Search { Menu::None } else { Menu::Search };
+        if let Some(trigger) = self.keys.groups[Area::Toolbar as usize].entries.iter().find(|b| b.name() == "search-history") {
+            trigger.focus.focus(w, cx);
         }
+        cx.notify();
     }
 
     pub(crate) fn query_focused(&self, w: &Window, cx: &Context<Self>) -> bool {
         matches!(self.menu, Menu::Search | Menu::Scope | Menu::Target)
             || self.query_field().focus_handle(cx).is_focused(w)
-            || self.keys.active(w).is_some_and(|b| matches!(b.name(), "search-clear" | "search-scope" | "search-go" | "search-history" | "search-db"))
+            || (0..2).any(|i: usize| buttons::was_focused(("search-scope", i), w))
+            || ["search-clear", "search-go", "search-history", "search-db", "notes-search", "clear-note-query"]
+                .into_iter().any(|id| buttons::was_focused(id, w))
+    }
+
+    pub(crate) fn query_button(&self, name: &'static str, icon_name: &'static str, width: f32,
+        cx: &Context<Self>, action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) -> Stateful<Div> {
+        let key = shell::BarButton::Browse(name, 0);
+        let (ink, background) = self.bar_colors(key, false);
+        let button = center().flex_none().w(px(width)).h(px(footer_hit().max(28.))).rounded(px(6.))
+            .bg(background).child(icon(icon_name, if icon_name == "X" { 15. } else { 16. }, ink));
+        self.bar_button(click(button, name.into(), cx, action), key, cx)
     }
 
     pub(crate) fn query_form(&self, form: Div, cx: &Context<Self>) -> Div {
@@ -154,9 +164,11 @@ impl Desk {
     pub(crate) fn query_history(&mut self, w: &Window, cx: &Context<Self>) -> Div {
         let Some(field) = self.find.query_bounds.get() else { return div(); };
         let c = self.c;
-        let selected = self.keys.options().active(w).map(|b| b.id.clone());
-        let content = self.controls(Area::Options, |s| s.recent_queries(selected, cx));
-        let pane = col().id("query-history").w(field.size.width.min(px(320.))).occlude()
+        let content = self.controls(Area::Options, |s| s.recent_queries(w, cx));
+        let width = if self.browser.route == Route::Notes && self.notebook.feed {
+            px((self.width - self.left() - 40.).clamp(1., 320.))
+        } else { field.size.width.min(px(320.)) };
+        let pane = col().id("query-history").w(width).occlude()
             .rounded(px(10.)).p(px(6.)).bg(rgb(c.card)).border_1().border_color(rgb(c.line))
             .shadow(c.floating_shadow()).child(content)
             .on_mouse_down_out(cx.listener(move |s,e: &MouseDownEvent,w,cx| {
@@ -173,37 +185,65 @@ impl Desk {
             .snap_to_window_with_margin(self.popup_margin(8.)).child(pane))
     }
 
-    fn recent_queries(&self, active: Option<ElementId>, cx: &Context<Self>) -> Div {
+    pub(crate) fn query_button_focus(&self, w: &Window) -> Option<shell::BarButton> {
+        let button = self.keys.options().active(w)?;
+        let (name, index) = match &button.id {
+            ElementId::NamedInteger(name, i) if name == "option" => ("option", *i as usize),
+            ElementId::NamedInteger(name, i) if name == "remove-search" => ("remove-search", *i as usize),
+            _ if button.name() == "clear-searches" => ("clear-searches", 0),
+            _ => return None,
+        };
+        Some(shell::BarButton::Context(Menu::Search, name, index))
+    }
+
+    fn recent_queries(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let count = self.lib.searches.len();
+        let hit = footer_hit().max(28.);
+        let key = |name, index| shell::BarButton::Context(Menu::Search, name, index);
+        let bg = |button, color| rgb(mix(c.card, color, self.bar_hover.amount(button)));
+        let danger = mix(c.card, c.danger, 0.11);
+        let title = Lettering::listing(12., 600., c.muted);
+        let heading = title.shape(interface::tr("최근 검색어"), w);
+        let count_text = Lettering::workspace(11., 450., c.muted).shape(&format!("{count}/20"), w);
+        let height = leading(title.size, 1.44);
         let mut head = row().w_full().flex_none().pl(px(10.)).pr(px(5.)).pt(px(2.)).pb(px(5.)).gap(px(7.))
-            .child(line("최근 검색어", 12., 600., c.muted))
-            .child(label(format!("{count}/20"), 11., 450., c.muted)).child(grow());
+            .child(title.ellipsis(interface::tr("최근 검색어").to_owned(), height).w(heading.width.ceil()))
+            .child(shaped_caption(count_text, height)).child(grow());
         if count > 0 {
-            let clear = center().min_h(px(28.)).px(px(7.)).rounded(px(6.)).child(label(interface::clear_searches(), 12., 500., c.danger));
-            head = head.child(click(clear, "clear-searches".into(), cx, |s,w,cx| s.remove_query(None, w, cx))
-                .hover(move |v| v.bg(rgb(c.hover))));
+            let clear = key("clear-searches", 0);
+            let text = Lettering::workspace(12., 400., c.danger).shape(interface::clear_searches(), w);
+            let node = center().flex_none().min_h(px(hit)).px(px(7.)).rounded(px(6.)).bg(bg(clear, danger))
+                .child(shaped_caption(text, leading(title.size, 1.25)));
+            head = head.child(self.bar_button(click(node, "clear-searches".into(), cx, |s,w,cx| s.remove_query(None, w, cx)), clear, cx));
         }
         let body = col().w_full().flex_none().child(head);
         if count == 0 {
             return body.child(line("최근 검색어가 없습니다.", 13., 500., c.muted).py(px(16.)).px(px(10.)));
         }
         let limit = (self.height * 0.45).min(320.);
-        let row_h = interface::row_height(34.25);
+        let text = Lettering::workspace(13., 400., c.ink);
+        let row_h = (leading(text.size, 1.25) + 18.).max(hit);
         let overflow = row_h * count as f32 > limit;
+        let mut edge = 0.;
         let mut list = col().id("recent-queries").w_full().max_h(px(limit)).overflow_y_scroll()
             .when(overflow, |n| n.pr(px(10.))).track_scroll(&self.keys.scroll)
             .on_scroll(cx.listener(|_,_,_,cx| cx.notify()));
         for (i, query) in self.lib.searches.iter().enumerate() {
-            let id = ElementId::named_usize("option", i);
+            let choose = key("option", i);
+            let remove = key("remove-search", i);
             let value = query.clone();
-            let option = row().flex_1().min_w_0().h(px(row_h)).px(px(10.)).gap(px(10.)).rounded(px(6.))
-                .when(active.as_ref() == Some(&id), |n| n.bg(rgb(c.hover)))
-                .child(icon("History", 16., c.muted)).child(line(query.clone(), 13., 400., c.ink));
-            let remove = center().size(px(28.)).mr(px(5.)).flex_none().rounded(px(6.)).child(icon("X", 15., c.danger));
+            let height = snapped_height(&mut edge, row_h, w.scale_factor());
+            let option = row().flex_1().min_w_0().h(px(height)).px(px(10.)).gap(px(10.)).rounded(px(6.))
+                .bg(bg(choose, c.hover)).child(icon("History", 16., c.muted))
+                .child(text.ellipsis(query.clone(), height).flex_1());
+            let delete = center().w(px(28.)).h(px(hit)).mr(px(5.)).flex_none().rounded(px(6.))
+                .bg(bg(remove, danger)).child(icon("X", 15., c.danger));
+            let choice = click(option, ("option", i).into(), cx, move |s,w,cx| s.submit_query(value.clone(), w, cx));
+            let delete = click(delete, ("remove-search", i).into(), cx, move |s,w,cx| s.remove_query(Some(i), w, cx));
             list = list.child(row().w_full().flex_none().gap(px(2.))
-                .child(button(option, id, c, cx, move |s,w,cx| s.submit_query(value.clone(), w, cx)))
-                .child(button(remove, ("remove-search", i), c, cx, move |s,w,cx| s.remove_query(Some(i), w, cx))));
+                .child(title_hint(self.bar_button(choice, choose, cx), query.clone(), c))
+                .child(title_hint(self.bar_button(delete, remove, cx), "검색 기록 삭제", c)));
         }
         body.child(div().relative().w_full().child(list)
             .when(overflow, |n| n.child(self.scroll_thumb(&self.keys.scroll, limit, 76, cx))))

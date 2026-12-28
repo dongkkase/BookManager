@@ -97,7 +97,6 @@ impl Desk {
         else {return;}
         self.workspace.library_display=Some(settings);
         self.workspace.changed=true;
-        self.libs_scroll.set_offset(point(px(0.),px(0.)));
         cx.notify();
     }
 

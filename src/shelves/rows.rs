@@ -44,7 +44,8 @@ impl Desk {
         let profile = matches!(self.browser.route, Route::Author(_));
         let heading = if profile { self.author_book_top(self.grid.width) }
             else if authors { 38. + (interface::size(16.) * 1.375).round() }
-            else { interface::row_height(if self.browser.view == View::Table { 33. } else { 36. }) };
+            else if self.browser.view == View::Table { interface::row_height(33.) }
+            else { 36. };
         let count=self.browser.entries.len();
         let key=Key{generation:self.generation,revision:self.browser.revision,count,columns,step,heading};
         let mut current=self.row_cache.0.borrow_mut();
@@ -97,7 +98,7 @@ impl Rows {
         run.top+if run.group.is_some(){self.heading}else{0.}
     }
 
-    fn index(&self,i:usize)->(usize,usize) {
+    pub(crate) fn index(&self,i:usize)->(usize,usize) {
         let r=self.for_entry(i);
         let offset=i-r.start;
         (r.row+offset/self.columns,offset%self.columns)
@@ -192,6 +193,33 @@ impl Rows {
         (bottom - f64::from(height.max(1.))).clamp(0., top)
     }
 
+    // Direction keys reveal the item's actual box, excluding the gap below it.
+    // Select all and invert only scroll if the active item is already mounted
+    // in the virtualized view, so a large library stays at its current page.
+    pub(super) fn selection_offset(&self, i: usize, height: f32, view: View, current: f64, mounted: bool) -> Option<f64> {
+        if i >= self.len || height <= 0. { return None; }
+        let top = self.top(i);
+        let bottom = top + self.step - f64::from(row_gap(view));
+        let end = current + f64::from(height);
+        if mounted {
+            if view == View::Table {
+                if self.len > 60 {
+                    let count = (f64::from(height + columns::table::header_height() - 1.) / self.step).ceil() as usize + 24;
+                    let run = self.for_entry(i);
+                    let row = run.row + i - run.start + run.group.map_or(0, |group| group + 1);
+                    let total = self.len + self.runs.len() - usize::from(self.runs[0].group.is_none());
+                    let start = ((current / self.step) as usize).saturating_sub(12).min(total.saturating_sub(count));
+                    if row < start || row >= start + count { return None; }
+                }
+            } else if bottom < current - self.step * 2. || top > end + self.step * 2. {
+                return None;
+            }
+        }
+        if top < current { Some(top) }
+        else if bottom > end { Some((bottom - f64::from(height)).min(top)) }
+        else { None }
+    }
+
     pub(crate) fn reveal(&self,i:usize,how:ScrollStrategy,scroll:&ScrollHandle,view:f32) {
         if self.len==0 {return;}
         let i=i.min(self.len-1);
@@ -230,10 +258,10 @@ impl Desk {
         let key = shell::BarButton::Browse("section-toggle", i);
         let title = interface::translated!("{} ({} 항목)", name, number(*n));
         let color = mix(c.ink, c.accent, self.bar_hover.amount(key));
-        let content = row().w_full().flex_none().h(px(interface::row_height(25.))).gap(px(8.))
-            .px(px(6.)).overflow_hidden()
+        let content = row().w_full().flex_none().h(px(if table { interface::row_height(25.) } else { 25. })).gap(px(8.))
+            .px(px(6.)).min_w_0()
             .child(icon(if closed { "ChevronRight" } else { "ChevronDown" }, 14., c.accent))
-            .child(icon("Layers", 15., c.accent)).child(line(title, 12., 650., color));
+            .child(icon("Layers", 15., c.accent)).child(line(title, 12., interface::list_weight(650.), color));
         let toggle = click(content, ("section-toggle", i), cx, move |s,w,cx| {
             s.fold_groups(Some(i), !closed, w, cx);
         }).on_mouse_down(MouseButton::Left, |_,_,cx| cx.stop_propagation());
@@ -284,13 +312,28 @@ impl Desk {
         }
         self.visible=visible.unwrap_or(0..0);
         col().size_full().id("shelf-groups").track_scroll(scroll).overflow_y_scroll()
-            .on_scroll(cx.listener(|_,_,_,cx|cx.notify())).child(block)
+            .on_scroll(cx.listener(Self::shelf_scrolled)).child(block)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Rows,View,ScrollHandle,ScrollStrategy};
+
+    #[test]
+    fn arrow_keys_stop_at_the_tile_edge_and_select_all_does_not_jump_across_a_large_library() {
+        let mut tiles = Rows::new(10, &[], 2, 174., 36.);
+        tiles.runs[0].top = 18.;
+        assert_eq!(tiles.selection_offset(2, 288., View::Tile, 0., false), Some(66.));
+        assert_eq!(tiles.selection_offset(0, 288., View::Tile, 66., false), Some(18.));
+        assert_eq!(tiles.selection_offset(9, 288., View::Tile, 0., true), None);
+        assert_eq!(tiles.selection_offset(9, 288., View::Tile, 350., true), Some(588.));
+        let list = Rows::new(128_640, &[], 1, 68., 33.);
+        assert_eq!(list.selection_offset(128_639, 268., View::Table, 0., true), None);
+        assert_eq!(list.selection_offset(4, 268., View::Table, 0., true), Some(72.));
+        let short = Rows::new(60, &[], 1, 68., 33.);
+        assert_eq!(short.selection_offset(59, 268., View::Table, 0., true), Some(3812.));
+    }
 
     #[test]
     fn changing_views_preserves_the_first_visible_row_and_skips_the_final_gap() {

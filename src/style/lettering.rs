@@ -41,6 +41,20 @@ impl Lettering {
         Self { size, weight, ink, spacing: -0.018 * interface::size(13.) / size }
     }
 
+    pub(crate) fn listing(points: f32, weight: f32, ink: u32) -> Self {
+        Self::workspace(points, interface::list_weight(weight), ink)
+    }
+
+    // CSS letter spacing suppresses optional ligatures. Otherwise a single
+    // "fi" glyph loses a spacing step and the caret cannot reach its middle.
+    pub(crate) fn spaced_font(mut face: Font) -> Font {
+        static FEATURES: std::sync::LazyLock<FontFeatures> = std::sync::LazyLock::new(|| {
+            FontFeatures(Arc::new(vec![("liga".into(), 0), ("clig".into(), 0)]))
+        });
+        face.features = FEATURES.clone();
+        face
+    }
+
     pub(crate) fn space_input(line: ShapedLine) -> ShapedLine {
         Self::space(line, None, px(-0.018 * interface::size(13.)))
     }
@@ -56,8 +70,9 @@ impl Lettering {
     }
 
     fn shape_with(self, text: &str, face: Font, regular: Option<Font>, w: &Window) -> ShapedLine {
+        let spaced = |face| if self.spacing != 0. { Self::spaced_font(face) } else { face };
         let run = TextRun {
-            len: text.len(), font: face, color: rgb(self.ink).into(),
+            len: text.len(), font: spaced(face), color: rgb(self.ink).into(),
             background_color: None, underline: None, strikethrough: None,
         };
         // The default CSS face has only the regular cut. Chromium emboldens
@@ -65,7 +80,7 @@ impl Lettering {
         // medium face, but use a custom UI family's own metrics.
         let text: SharedString = text.to_owned().into();
         let measure = regular.filter(|f| f.family != run.font.family).map(|regular| {
-            let regular_run = TextRun { font: regular, ..run.clone() };
+            let regular_run = TextRun { font: spaced(regular), ..run.clone() };
             w.text_system().shape_line(text.clone(), px(self.size), &[regular_run], None)
         });
         let line = w.text_system().shape_line(text, px(self.size), &[run], None);
@@ -106,18 +121,23 @@ impl Lettering {
     // The available width of a flex item is known only after its siblings
     // have been laid out. Truncate the shaped text at a grapheme boundary.
     pub(crate) fn ellipsis(self, text: String, height: f32) -> Div {
+        self.aligned(text, height, TextAlign::Left)
+    }
+
+    pub(crate) fn truncate(self, text: &str, width: Pixels, w: &Window) -> ShapedLine {
+        let line = self.shape(text, w);
+        if line.width <= width { return line; }
+        let room = (width - self.shape("…", w).width).max(px(0.));
+        let end = boundary(text, line.index_for_x(room).unwrap_or(text.len()));
+        self.shape(&format!("{}…", text[..end].trim_end()), w)
+    }
+
+    pub(crate) fn aligned(self, text: String, height: f32, align: TextAlign) -> Div {
         div().min_w_0().h(px(height)).overflow_hidden()
             .child(canvas(|_, _, _| (), move |bounds, _, w, cx| {
                 if bounds.size.width <= px(0.) || text.is_empty() { return; }
-                let line = self.shape(&text, w);
-                let line = if line.width <= bounds.size.width {
-                    line
-                } else {
-                    let room = (bounds.size.width - self.shape("…", w).width).max(px(0.));
-                    let end = boundary(&text, line.index_for_x(room).unwrap_or(text.len()));
-                    self.shape(&format!("{}…", text[..end].trim_end()), w)
-                };
-                let _ = line.paint(bounds.origin, bounds.size.height, TextAlign::Left, None, w, cx);
+                let line = self.truncate(&text, bounds.size.width, w);
+                let _ = line.paint(bounds.origin, bounds.size.height, align, Some(bounds.size.width), w, cx);
             }).size_full())
     }
 
@@ -127,6 +147,29 @@ impl Lettering {
 
     pub(crate) fn normal_lines(self, text: &str, width: Pixels, max: Option<usize>, w: &Window) -> Vec<ShapedLine> {
         self.measured_lines(text, width, max, normal_break, w)
+    }
+
+    // A path may wrap inside a long component. Slashes must not force
+    // short lines, and the bottom panel indents only the first line.
+    pub(crate) fn path_lines(self, text: &str, width: Pixels, indent: Pixels, w: &Window) -> Vec<ShapedLine> {
+        let text = text.trim();
+        let mut first = self.shape(text, w);
+        let end = if let Some(fit) = first.index_for_x((width - indent).max(px(1.))) {
+            let end = wrap(text, fit);
+            first = self.shape(text[..end].trim_end(), w);
+            end
+        } else { text.len() };
+        if indent > px(0.) && let Some(layout) = Arc::get_mut(&mut *first) {
+            layout.width += indent;
+            for run in &mut layout.runs {
+                let mut glyphs = std::mem::take(&mut run.glyphs).into_vec();
+                for glyph in &mut glyphs { glyph.position.x += indent; }
+                run.glyphs = glyphs.into_iter().collect();
+            }
+        }
+        let mut lines = vec![first];
+        lines.extend(self.wrap_lines(&text[end..], width, None, w));
+        lines
     }
 
     fn measured_lines(self, text: &str, width: Pixels, max: Option<usize>, split: fn(&str, usize) -> usize, w: &Window) -> Vec<ShapedLine> {
@@ -158,8 +201,14 @@ pub(crate) fn shaped_paragraph(lines: Vec<ShapedLine>, width: f32, leading: f32)
     div().w_full().max_w(px(width.max(1.))).flex_none().h(height)
         .child(canvas(|_, _, _| (), move |bounds, _, w, cx| {
             let mut origin = bounds.origin;
+            let style = w.text_style();
             for line in lines {
                 let _ = line.paint(origin, step, TextAlign::Left, None, w, cx);
+                if let Some(mut underline) = style.underline {
+                    underline.color.get_or_insert(style.color);
+                    let y = underline_y_offset(step, line.ascent, line.descent);
+                    w.paint_underline(origin + point(px(0.), y), line.width, &underline);
+                }
                 origin.y += step;
             }
         }).size_full())
@@ -174,7 +223,7 @@ fn wrap(text: &str, fit: usize) -> usize {
     // Split an unbroken word only when it would overflow an empty line.
     let end = boundary(text, fit);
     if text[end..].starts_with(char::is_whitespace) { return end; }
-    text[..end].rmatch_indices([' ', '-', '‐', '、', '。', '，', '！', '？']).next().map(|(i, ch)| i + ch.len())
+    text[..end].rmatch_indices([' ', '-', '‐', '、', '。', '，', '！', '？', '・']).next().map(|(i, ch)| i + ch.len())
         .unwrap_or_else(|| if end > 0 { end } else { text.graphemes(true).next().map_or(0, str::len) })
 }
 
@@ -207,5 +256,6 @@ mod tests {
         assert_eq!(wrap("うれしいです。新しい機能", "うれしいです。新".len()), "うれしいです。".len());
         assert_eq!(wrap("제목이아주긴소설", "제목이아주긴".len()), "제목이아주긴".len());
         assert_eq!(wrap("e\u{301}té", 1), "e\u{301}".len());
+        assert_eq!(wrap("表紙の追加・差し替え", "表紙の追加・差し替".len()), "表紙の追加・".len());
     }
 }

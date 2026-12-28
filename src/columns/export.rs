@@ -84,6 +84,13 @@ pub(crate) fn write_report(chosen: &Path, ext: &str, data: &[u8]) -> Result<()> 
 }
 
 impl Desk {
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn csv_fixture(&self) -> String {
+        let rows = self.browser.export_rows();
+        assert!(self.automated && rows.len() <= 100);
+        String::from_utf8(chunk(&self.lib, rows, &self.table.saved.columns, true, self.browser.route)).unwrap()
+    }
+
     fn csv_result(&mut self, result: Result<&str>, w: &mut Window, cx: &mut Context<Self>) {
         let (level, title, message) = match result {
             Ok(msg) => (PromptLevel::Info, "소장 목록 CSV 저장", interface::tr(msg).to_owned()),
@@ -162,6 +169,34 @@ mod tests {
         assert_eq!(text, "\"제목\",\"용량\"\r\n\"목록2\",\"6\"\r\n\"목록10\",\"6\"\r\n");
         Ok(())
     }
+    #[test]
+    fn exported_dates_counts_and_collection_paths_keep_their_original_values() -> Result<()> {
+        use crate::{Route, columns::Layouts, library::Collection};
+        let home = tempfile::tempdir()?;
+        std::fs::write(home.path().join("여름.txt"), "본문")?;
+        let mut lib = Library::local(vec![home.path().to_owned()])?;
+        let book = &mut lib.books[0];
+        book.author = "이슬".into();
+        book.created_ms = 1_700_000_000_100;
+        book.modified_ms = 1_700_000_000_900;
+        let mut cols = Layouts::default().columns;
+        for (i, col) in cols.iter_mut().enumerate() {
+            col.visible = matches!(i, 3 | 5 | 6 | 9 | 12 | 13 | 15);
+        }
+        let export = |lib: &Library| chunk(lib, &[Entry::Book(0)], &cols, false, Route::All);
+        assert_eq!(export(&lib), concat!(r#""0","6","2023-11-14T22:13:20.100Z","여름","이슬","#,
+            r#""2023-11-14T22:13:20.900Z","이슬""#, "\r\n").as_bytes());
+        lib.duplicate_counts.insert(0, 1234);
+        assert_eq!(table::text(&lib, Entry::Book(0), 3, true, Route::All), "1234");
+        lib.collections.push(Collection {
+            name: "주말".into(), created_at: "2026-12-28T06:11:51.822Z".into(), ..Default::default()
+        });
+        cols[17].visible = true;
+        let list = chunk(&lib, &[Entry::Collection(0)], &cols, false, Route::Collections);
+        assert_eq!(list, concat!(r#""0","0","2026-12-28T06:11:51.822Z","주말","","","","컬렉션""#, "\r\n").as_bytes());
+        Ok(())
+    }
+
     #[test]
     fn csv_status_cells_follow_the_viewer_and_keep_unread_rows_empty() -> Result<()> {
         let home = tempfile::tempdir()?;

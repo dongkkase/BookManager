@@ -52,7 +52,8 @@ impl Grid {
         let available = (width - PADDING * 2.).max(1.);
         let desired = match view {
             View::Grid => 72. + size * 0.52 + (size - 75.).max(0.),
-            View::Tile => (234. + size * 1.8).max(260.) * (font / 12.).max(1.),
+            // Text scaling affects row height. Only thumbnail zoom changes the column count.
+            View::Tile => (234. + size * 1.8).max(260.),
             View::Table => unreachable!(),
         }.round();
         self.cols = ((available + GAP) / (desired + GAP)).floor().max(1.) as usize;
@@ -196,6 +197,10 @@ mod tests {
         let small = grid(22., 90., 10, true);
         assert_eq!((small.cols, small.cover), (1, 1.));
         let mut large = Grid::default();
+        large.columns(View::Tile, 1010., 75., 19.);
+        assert_eq!((large.cols, large.tile_width, large.step), (2, 479., 174.));
+        large.columns(View::Tile, 1010., 75., 12.);
+        assert_eq!((large.cols, large.tile_width, large.step), (2, 479., 171.));
         large.columns(View::Grid, 748., 75., 18.);
         assert!(large.step - (large.cover * 1.5).round() >= 83.);
     }

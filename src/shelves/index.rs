@@ -4,8 +4,43 @@ use crate::shell::BarButton;
 
 const STEP: f32 = 21.;
 const EDGE: f32 = 12.;
+const LINE: f32 = 17.;
+
+// All initials are one line except the numeric range when it wraps.
+// Keep the list virtual even for directories with thousands of CJK initials.
+#[derive(Clone, Copy)]
+struct IndexRows {
+    numbers: Option<usize>,
+}
+
+impl IndexRows {
+    fn top(self, slot: usize) -> f32 {
+        slot as f32 * STEP + if self.numbers.is_some_and(|i| slot > i) { LINE } else { 0. }
+    }
+
+    fn slot(self, y: f32) -> usize {
+        let Some(i) = self.numbers else { return (y / STEP) as usize; };
+        if y < self.top(i) { (y / STEP) as usize }
+        else if y < self.top(i + 1) { i }
+        else { ((y - LINE) / STEP) as usize }
+    }
+}
 
 impl Desk {
+    fn index_rows(&self, w: &Window) -> IndexRows {
+        let numbers = self.browser.letters.iter().position(|&key| key == '0')
+            .filter(|_| Lettering::listing(11., 700., self.c.muted).shape("0–9", w).width > px(22.));
+        IndexRows { numbers }
+    }
+
+    fn reveal_initial(&self, slot: usize, w: &Window) {
+        let rows = self.index_rows(w);
+        let height = f32::from(self.letters.bounds().size.height);
+        let offset = -f32::from(self.letters.offset().y);
+        let y = offset.max(rows.top(slot + 1) - height).min(rows.top(slot));
+        self.letters.set_offset(point(px(0.), px(-y)));
+    }
+
     pub(super) fn index_width(&self) -> f32 {
         if self.browser.letters.is_empty() { return 0.; }
         if self.right_detail && !self.detail && self.has_detail_panel() { 62. } else { layout::RAIL }
@@ -17,7 +52,7 @@ impl Desk {
         self.letter_at = Some(slot);
         self.reveal(ix, ScrollStrategy::Top);
         self.grid_offset = ix;
-        self.letters.scroll_to_item(slot, ScrollStrategy::Nearest);
+        self.reveal_initial(slot, w);
         self.letter_focus.focus(w, cx);
         cx.notify();
     }
@@ -35,14 +70,14 @@ impl Desk {
             _ => return,
         };
         self.letter_at = Some(next);
-        self.letters.scroll_to_item(next, ScrollStrategy::Nearest);
+        self.reveal_initial(next, w);
         cx.notify();
     }
 
     pub(crate) fn letter_pointer(&mut self, y: f32, w: &mut Window, cx: &mut Context<Self>) {
         let n = self.browser.letters.len();
         if n == 0 { return; }
-        let handle = self.letters.0.borrow().base_handle.clone();
+        let handle = &self.letters;
         let area = handle.bounds();
         let local = y - f32::from(area.top());
         let height = f32::from(area.size.height);
@@ -52,14 +87,15 @@ impl Desk {
             offset = (offset + if local < EDGE { -EDGE } else { EDGE }).clamp(0., f32::from(handle.max_offset().y).max(0.));
             handle.set_offset(point(px(0.), px(-offset)));
         }
-        let at = (((local.clamp(1., height - 1.) + offset) / STEP).floor() as usize).min(n - 1);
+        let at = self.index_rows(w).slot(local.clamp(1., height - 1.) + offset).min(n - 1);
         if self.letter_at != Some(at) { self.letter_jump(at, w, cx); }
     }
 
-    pub(super) fn initial_index(&self, g: Grid, w: &Window, cx: &Context<Self>) -> Div {
+    pub(super) fn initial_index(&self, g: Grid, area: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let n = self.browser.letters.len();
-        let height = (n as f32 * STEP + 10.).min(g.height - 20.);
+        let rows = self.index_rows(w);
+        let height = (rows.top(n) + 10.).min(area - 20.);
         let focus = self.letter_focus.is_focused(w);
         let over = if focus { 1. } else { self.bar_hover.letter_hover() };
         let index = col().id("index-scroll").track_focus(&self.letter_focus)
@@ -67,31 +103,57 @@ impl Desk {
             .opacity(0.85 + 0.15 * over).border_1().border_color(rgb(mix(c.line, c.edge, over)))
             .bg(rgb(mix(c.panel, c.card, over))).occlude()
             .on_scroll(|_, _, cx| cx.stop_propagation());
-        let rail = uniform_list("letters", n, cx.processor(move |s, range: std::ops::Range<usize>, w, cx| {
-            let focused = focus && w.last_input_was_keyboard();
-            range.map(|i| {
-                let key = s.browser.letters[i];
-                let title = library::initial_label(key);
-                let count = s.browser.initials[&key].1;
-                let hint = interface::translated!("{} · {}개 항목 중 첫 항목으로 이동", title, number(count));
-                let button = BarButton::Browse("index", i);
-                let current = s.letter_at.unwrap_or(0).min(n - 1) == i;
-                let t = if current && (focused || matches!(s.drag, Some(Drag::Letters))) { 1. }
-                    else { s.bar_hover.amount(button) };
-                let node = center().id(("index", i)).h(px(STEP)).flex_none().w_full().rounded(px(5.))
-                    .when(t > 0., |n| n.bg(rgba((c.tint << 8) | (255. * t).round() as u32)))
-                    .when(current && focused, |n| n.border_1().border_color(rgb(c.accent)))
-                    .cursor_pointer().child(label(title, 11., 700., mix(c.muted, c.accent, t)).line_height(px(17.)))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {
-                        s.drag = Some(Drag::Letters);
-                        s.letter_jump(i, w, cx);
-                        cx.stop_propagation();
-                    }));
-                s.bar_button(node, button, cx).tooltip(move |_, cx| explanation(hint.clone(), c, cx))
-            }).collect::<Vec<_>>()
-        })).size_full().track_scroll(&self.letters);
+        let focused = focus && (w.last_input_was_keyboard()
+            || self.keys.keyboard_focus.as_ref().is_some_and(|handle| handle == &self.letter_focus));
+        let offset = (-f32::from(self.letters.offset().y)).clamp(0., (rows.top(n) - height + 10.).max(0.));
+        let first = rows.slot(offset).saturating_sub(1);
+        let last = (rows.slot(offset + height) + 2).min(n);
+        let buttons = (first..last).map(|i| {
+            let key = self.browser.letters[i];
+            let title = library::initial_label(key);
+            let count = self.browser.initials[&key].1;
+            let hint = interface::translated!("{} · {}개 항목 중 첫 항목으로 이동", title, number(count));
+            let button = BarButton::Browse("index", i);
+            let current = self.letter_at.unwrap_or(0).min(n - 1) == i;
+            let t = if current && (focused || matches!(self.drag, Some(Drag::Letters))) { 1. }
+                else { self.bar_hover.amount(button) };
+            let face = Lettering::listing(11., 700., mix(c.muted, c.accent, t));
+            let labels = if rows.numbers == Some(i) { vec!["0–", "9"] } else { vec![title.as_str()] };
+            let node = col().items_center().justify_center().id(("index", i)).absolute().top(px(rows.top(i)))
+                .h(px(rows.top(i + 1) - rows.top(i))).w_full().rounded(px(5.))
+                .when(t > 0., |n| n.bg(rgba((c.tint << 8) | (255. * t).round() as u32)))
+                .when(current && focused, |n| n.border_1().border_color(rgb(c.accent)))
+                .cursor_pointer().children(labels.into_iter().map(|text| shaped_caption(face.shape(text, w), LINE)))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {
+                    s.drag = Some(Drag::Letters);
+                    s.letter_jump(i, w, cx);
+                    cx.stop_propagation();
+                }));
+            title_hint(self.bar_button(node, button, cx), hint, c)
+        });
+        let rail = col().id("letters").size_full().overflow_y_scroll().track_scroll(&self.letters)
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+            .child(div().relative().w_full().flex_none().h(px(rows.top(n))).children(buttons));
         let scrollbar = if self.shelf_rows().limit(g.height) > 0. { 10. } else { 0. };
         let right = 6. + scrollbar + self.index_width() - layout::RAIL;
-        div().absolute().right(px(right)).top(px((g.height - height) * 0.5)).child(index.child(rail))
+        div().absolute().right(px(right)).top(px((area - height) * 0.5)).child(index.child(rail))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::IndexRows;
+
+    #[test]
+    fn wrapped_numeric_label_owns_both_lines_during_a_drag() {
+        let rows = IndexRows { numbers: Some(1) };
+        assert_eq!(rows.top(2), 59.);
+        assert_eq!(rows.slot(20.), 0);
+        assert_eq!(rows.slot(21.), 1);
+        assert_eq!(rows.slot(58.), 1);
+        assert_eq!(rows.slot(59.), 2);
+        assert_eq!(rows.slot(79.), 2);
+        assert_eq!(rows.slot(80.), 3);
+        assert_eq!(IndexRows { numbers: None }.slot(42.), 2);
     }
 }

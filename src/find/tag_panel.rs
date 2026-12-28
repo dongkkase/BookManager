@@ -1,5 +1,15 @@
 use super::*;
-use super::tags::{Counts, Panel, LABELS};
+use super::tags::{Counts, Panel, LABELS, category_label};
+use crate::shell::BarButton;
+
+fn caption(text: &str, points: f32, weight: f32, ink: u32, w: &Window) -> Div {
+    let face = Lettering::workspace(points, weight, ink);
+    shaped_caption(face.shape(text, w), leading(face.size, 1.25))
+}
+
+fn tag_button(kind: &'static str, id: usize) -> BarButton {
+    BarButton::Context(Menu::Genres, kind, id)
+}
 
 impl Desk {
     pub fn open_tags(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -44,12 +54,14 @@ impl Desk {
     pub(crate) fn tag_options(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.find.tags;
+        let note = Lettering::workspace(11., 400., c.muted);
         let mut body = self.folder_card("태그 검색", 980., cx).h(px((self.height - 40.).min(760.)))
             .child(self.tag_search_bar(w, cx))
             .child(row().w_full().flex_none().px(px(14.)).py(px(8.)).border_b_1().border_color(rgb(c.line))
-                .child(line("라이브러리 DB에 저장된 메타데이터를 기준으로 태그를 생성합니다.", 11., 400., c.muted)));
+                .child(note.ellipsis(interface::tr("라이브러리 DB에 저장된 메타데이터를 기준으로 태그를 생성합니다.").to_owned(),
+                    leading(note.size, 1.5).round()).flex_1()));
         if p.draft.active() {
-            body = body.child(self.tag_selections(cx));
+            body = body.child(self.tag_selections(w, cx));
         }
         let hits = &p.matches[p.category];
         let area = row().flex_1().min_h_0().w_full();
@@ -59,18 +71,15 @@ impl Desk {
                 else { "라이브러리 DB에서 검색할 메타데이터를 찾지 못했습니다." };
             body = body.child(area.justify_center().child(label(text, 12., 400., c.muted)));
         } else {
-            body = body.child(area.child(self.tag_categories(cx)).child(self.tag_results(cx)));
+            body = body.child(area.child(self.tag_categories(w, cx)).child(self.tag_results(w, cx)));
         }
-        let note = interface::translated!("DB 파일 {}개에서 검색", number(p.catalog.total));
-        let cancel = center().flex_none().bg(rgb(c.soft)).border_1().border_color(rgb(c.line))
-            .min_w(px(80.)).h(px(33.)).px(px(13.)).rounded(px(8.)).child(label("취소", 12., 600., c.ink));
-        let apply = center().flex_none().bg(rgb(c.accent)).rounded(px(8.)).min_w(px(80.)).h(px(33.))
-            .px(px(13.)).child(label("필터 적용", 12., 600., c.button));
+        let status = interface::translated!("DB 파일 {}개에서 검색", number(p.catalog.total));
+        use crate::popup::FolderAction;
         let footer = row().w_full().h(px(63.)).flex_none().rounded_b(px(13.)).px(px(20.)).gap(px(8.)).bg(rgb(c.panel))
-            .border_t_1().border_color(rgb(c.line)).child(line(note, 11., 450., c.muted)).child(grow())
-            .child(button(cancel, "cancel-tags", c, cx, Self::close_folder_dialog));
-        body.child(if p.waiting { footer.child(apply.opacity(0.5)) }
-            else { footer.child(click(apply, "apply-tags", cx, Self::apply_tags).hover(|n| n.opacity(0.9))) })
+            .border_t_1().border_color(rgb(c.line)).child(note.ellipsis(status, leading(note.size, 1.5)).flex_1())
+            .child(self.folder_action(("cancel-tags", "취소"), FolderAction::Normal, true, w, cx, Self::close_folder_dialog))
+            .child(self.folder_action(("apply-tags", "필터 적용"), FolderAction::Primary, !p.waiting, w, cx, Self::apply_tags));
+        body.child(footer)
     }
 
     fn tag_search_bar(&self, w: &Window, cx: &Context<Self>) -> Div {
@@ -78,13 +87,15 @@ impl Desk {
         let p = &self.find.tags;
         let focused = self.tag_text.focus_handle(cx).is_focused(w);
         let field = row().flex_1().min_w_0().rounded(px(4.)).h(px(32.)).px(px(10.)).bg(rgb(c.panel))
-            .border_1().border_color(rgb(if focused && !p.waiting { c.accent } else { c.edge }))
+            .border_1().border_color(rgb(c.line))
+            .when(focused && !p.waiting, |n| n.shadow(vec![style::outline_ring(c.accent, 4.), style::outline_ring(c.panel, 2.)]))
+            .when(p.waiting, |n| n.opacity(0.5))
             .text_size(px(interface::size(12.))).child(div().min_w_0().flex_1().child(self.tag_text.clone()));
         let mut mode = row().flex_none().p(px(2.)).rounded(px(5.)).bg(rgb(c.bg)).border_1().border_color(rgb(c.line));
         for (any, text) in [(false, "모두 일치"), (true, "하나 이상 일치")] {
             let on = p.draft.any == any;
             let node = center().h(px(26.)).rounded(px(3.)).px(px(10.)).when(on, |n| n.bg(rgb(c.tint)))
-                .child(label(text, 12., 500., if on { c.accent } else { c.muted }));
+                .child(caption(interface::tr(text), 11., 400., if on { c.accent } else { c.muted }, w));
             mode = if p.waiting { mode.child(node.opacity(0.5)) } else {
                 mode.child(click(node, ("tag-mode", usize::from(any)), cx, move |s,_,_| s.find.tags.draft.any = any))
             };
@@ -93,25 +104,29 @@ impl Desk {
             .border_b_1().border_color(rgb(c.line)).child(field).child(mode)
     }
 
-    fn tag_selections(&self, cx: &Context<Self>) -> Div {
+    fn tag_selections(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.find.tags;
         let mut list = row().flex_wrap().w_full().flex_none().gap(px(6.));
+        let chip = Lettering::workspace(11., 700., c.ink);
         for (i, v) in p.draft.selected.iter().enumerate() {
-            let node = row().flex_none().max_w_full().h(px(interface::row_height(25.))).px(px(7.)).gap(px(5.))
+            let name = chip.ellipsis(v.name.clone(), leading(chip.size, 1.25)).w(chip.shape(&v.name, w).width.ceil());
+            let node = row().flex_none().max_w_full().min_h(px(25.)).py(px(2.)).px(px(7.)).gap(px(5.))
                 .rounded(px(13.)).bg(rgb(c.tint)).border_1().border_color(rgb(c.accent))
-                .child(label(LABELS[v.category], 11., 600., c.accent))
-                .child(line(v.name.clone(), 12., 650., c.ink)).child(icon("X", 11., c.ink));
+                .child(caption(category_label(v.category), 11., 400., c.accent, w))
+                .child(name).child(caption("×", 11., 400., c.ink, w));
             list = if p.waiting { list.child(node.opacity(0.5)) } else {
-                list.child(click(node, ("unpick-tag", i), cx, move |s,_,_| {
+                let item = click(node, ("unpick-tag", i), cx, move |s,_,_| {
                     let values = &mut s.find.tags.draft.selected;
                     if i < values.len() { values.remove(i); }
-                }))
+                });
+                list.child(explain(item, "조건 제거", c))
             };
         }
         let total = interface::translated!("{}개 조건 선택됨", number(p.draft.selected.len()));
-        let clear = label("전체 해제", 11., 500., c.accent);
-        let header = row().w_full().h(px(24.)).child(label(total, 11., 450., c.muted)).child(grow());
+        let clear = center().min_h(px(interface::size(24.))).child(caption(interface::tr("전체 해제"), 11., 400., c.accent, w));
+        let header = row().w_full().flex_none().min_h(px(leading(interface::size(11.), 1.5)))
+            .child(caption(&total, 11., 700., c.muted, w)).child(grow());
         let scroll = &p.scroll[2];
         col().w_full().flex_none().px(px(14.)).py(px(10.)).gap(px(7.)).bg(rgb(c.tint))
             .border_b_1().border_color(rgb(c.edge))
@@ -124,40 +139,47 @@ impl Desk {
                 .child(self.scroll_thumb(scroll, 64., 75, cx)))
     }
 
-    fn tag_categories(&self, cx: &Context<Self>) -> Div {
+    fn tag_categories(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.find.tags;
         let mut list = col().id("tag-categories").size_full().px(px(12.)).pb(px(12.)).overflow_y_scroll();
         let mut total = 0;
-        for (i, category) in LABELS.iter().enumerate() {
+        for i in 0..LABELS.len() {
             if p.matches[i].is_empty() { continue; }
             total += 1;
             let count = p.draft.selected.iter().filter(|v| v.category == i).count();
             let on = i == p.category;
-            let text = text_style(13., if on { 650. } else { 500. }, if on { c.accent } else { c.ink })
-                .truncate().min_w_0().flex_1().child(interface::tr(category).to_owned())
-                .when(!on, |n| n.group_hover("tag-category", move |n| n.text_color(rgb(c.accent))));
-            let node = row().group("tag-category").w_full().flex_none().h(px(interface::row_height(36.)))
-                .gap(px(7.)).px(px(11.)).rounded(c.round(8.)).when(on, |n| n.bg(rgb(c.tint)))
-                .child(text).child(label(number(p.matches[i].len()), 11., 500., if on { c.accent } else { c.muted }))
-                .when(count > 0, |n| n.child(center().min_w(px(18.)).h(px(18.)).px(px(4.)).rounded(px(9.))
-                    .bg(rgb(c.accent)).child(label(number(count), 10., 650., c.button))));
-            list = list.child(click(node, ("tag-category", i), cx, move |s,_,_| {
-                let panel = &mut s.find.tags;
-                if panel.category != i {
-                    panel.category = i;
-                    panel.sort();
-                }
-            }).when(!on, |n| n.hover(move |n| n.bg(rgb(c.hover)))));
+            let key = tag_button("category", i);
+            let hover = self.bar_hover.amount(key);
+            let ink = if on { c.accent } else { mix(c.ink, c.accent, hover) };
+            let weight = if on { 650. } else { 500. };
+            let face = Lettering::workspace(13., weight, ink);
+            let step = leading(face.size, 1.25);
+            let node = row().w_full().flex_none().h(px(36f32.max(18. + step)))
+                .gap(px(7.)).px(px(11.)).rounded(c.round(8.))
+                .bg(if on { rgb(c.tint) } else { rgba((c.hover << 8) | (255. * hover).round() as u32) })
+                .child(face.ellipsis(category_label(i).to_owned(), step).flex_1())
+                .child(caption(&number(p.matches[i].len()), 11., weight, if on { c.accent } else { c.muted }, w))
+                .when(count > 0, |n| {
+                    let badge = center().min_w(px(18.)).h(px(18.)).px(px(5.)).rounded(px(9.))
+                        .bg(rgb(c.accent)).child(caption(&number(count), 10., 700., c.button, w));
+                    n.child(explain(badge.id(("tag-selected-count", i)),
+                        interface::translated!("이 카테고리에서 {}개 선택", number(count)), c))
+                });
+            let category = click(node, ("tag-category", i), cx, move |s,_,_| {
+                s.find.tags.choose_category(i);
+            });
+            list = list.child(self.bar_button(category, key, cx));
         }
         let width = (self.width - 40.).clamp(0., 700.) * 0.3;
-        col().w(px(width.round())).h_full().flex_none().bg(rgb(c.soft)).border_r_1().border_color(rgb(c.line))
+        col().w(px(width.round())).h_full().flex_none().bg(rgb(if c.dark { c.soft } else { 0xf2f6f7 })).border_r_1().border_color(rgb(c.line))
             .child(row().h(px(44.)).w_full().px(px(22.)).flex_none()
-                .child(label("카테고리", 12., 500., c.muted)).child(grow()).child(label(number(total), 12., 500., c.muted)))
+                .child(caption(interface::tr("카테고리"), 12., 700., c.muted, w)).child(grow())
+                .child(caption(&number(total), 12., 400., c.muted, w)))
             .child(self.scroll_region(list, &p.scroll[0], 73, cx))
     }
 
-    fn tag_results(&self, cx: &Context<Self>) -> Div {
+    fn tag_results(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.find.tags;
         let hits = &p.matches[p.category];
@@ -167,34 +189,44 @@ impl Desk {
             let on = p.order == i;
             let tone = if on { c.accent } else { c.muted };
             let icon_name = if p.desc[i] { "ArrowDown" } else { "ArrowUp" };
-            let node = center().gap(px(5.)).rounded(px(6.)).h(px(28.)).px(px(9.)).when(on, |n| n.bg(rgb(c.tint)))
-                .child(label(name, 12., if on { 650. } else { 500. }, tone)).child(icon(icon_name, 14., tone));
-            sort = sort.child(click(node, ("tag-sort", i), cx, move |s,_,_| s.find.tags.choose_order(i))
-                .when(!on, |n| n.hover(move |n| n.bg(rgb(c.hover)))));
+            let key = tag_button("sort", i);
+            let bg = if on { c.tint } else { mix(c.card, c.hover, self.bar_hover.amount(key)) };
+            let node = center().gap(px(5.)).rounded(px(6.)).h(px(28.)).px(px(9.)).bg(rgb(bg))
+                .child(caption(interface::tr(name), 12., if on { 650. } else { 500. }, tone, w)).child(icon(icon_name, 14., tone));
+            let tip = if on { interface::tr("오름차순/내림차순 전환").to_owned() } else {
+                format!("{} · {}", interface::tr(name), interface::tr(if p.desc[i] { "내림차순" } else { "오름차순" }))
+            };
+            let action = click(node, ("tag-sort", i), cx, move |s,_,_| s.find.tags.choose_order(i));
+            sort = sort.child(explain(self.bar_button(action, key, cx), tip, c));
         }
         let count = interface::translated!("{}개 태그", number(hits.len()));
+        let title = Lettering::workspace(12., 700., c.ink);
+        let text = category_label(p.category);
         let bar = row().w_full().flex_none().px(px(14.)).py(px(7.)).gap(px(8.)).bg(rgb(c.panel))
-            .border_b_1().border_color(rgb(c.line)).child(line(LABELS[p.category], 13., 650., c.ink))
-            .child(label(count, 11., 500., c.muted)).child(grow()).child(sort);
+            .border_b_1().border_color(rgb(c.line)).child(title.ellipsis(text.to_owned(), leading(title.size, 1.5)).w(title.shape(text, w).width.ceil()))
+            .child(caption(&count, 11., 400., c.muted, w)).child(grow()).child(sort);
         let mut values = row().w_full().flex_none().flex_wrap().gap(px(7.)).px(px(14.)).pt(px(12.)).pb(px(16.));
         for (slot, &i) in hits.iter().take(p.shown).enumerate() {
             let (tag, count) = &p.catalog.values[p.category][i];
             let on = p.draft.selected.iter().any(|v| v.category == p.category && v.normalized == tag.normalized);
             let tone = if on { c.accent } else { c.ink };
-            let node = row().flex_none().max_w_full().px(px(7.)).gap(px(5.)).rounded(px(4.))
-                .h(px(interface::row_height(26.))).border_1().border_color(rgb(if on { c.accent } else { c.edge }))
-                .bg(rgb(if on { c.tint } else { c.card })).child(line(tag.name.clone(), 12., 500., tone))
-                .child(label(number(*count), 10., 450., c.muted));
+            let key = tag_button("value", slot);
+            let bg = if on { c.tint } else { mix(c.card, c.hover, self.bar_hover.amount(key)) };
+            let node = row().flex_none().max_w_full().px(px(7.)).py(px(3.)).gap(px(5.)).rounded(px(4.))
+                .min_h(px(26.)).border_1().border_color(rgb(if on { c.accent } else { c.edge })).bg(rgb(bg))
+                .child(line(tag.name.clone(), 11., 400., tone).line_height(px(leading(interface::size(11.), 1.25))))
+                .child(caption(&number(*count), 10., 400., c.muted, w));
             let value = tag.clone();
-            values = values.child(click(node, ("choose-tag", slot), cx, move |s,_,_| s.find.tags.draft.toggle(value.clone()))
-                .when(!on, |n| n.hover(move |n| n.bg(rgb(c.hover)))));
+            let item = click(node, ("choose-tag", slot), cx, move |s,_,_| s.find.tags.draft.toggle(value.clone()));
+            values = values.child(self.bar_button(item, key, cx));
         }
         if hits.len() > p.shown {
             let more = interface::translated!("더 보기 · {}개 남음", number(hits.len() - p.shown));
-            let node = center().w_full().h(px(34.)).mt(px(5.)).bg(rgb(c.soft)).rounded(px(4.))
-                .border_1().border_color(rgb(c.edge)).child(label(more, 12., 500., c.accent));
-            values = values.child(button(node, "tag-more", c, cx, |s,_,_| s.find.tags.shown += 120)
-                .hover(move |n| n.border_color(rgb(c.accent))));
+            let key = tag_button("more", 0);
+            let hover = self.bar_hover.amount(key);
+            let node = center().w_full().h(px(34.)).mt(px(5.)).bg(rgb(mix(c.soft, c.hover, hover))).rounded(px(4.))
+                .border_1().border_color(rgb(mix(c.edge, c.accent, hover))).child(caption(&more, 11., 400., c.accent, w));
+            values = values.child(self.bar_button(click(node, "tag-more", cx, |s,_,_| s.find.tags.shown += 120), key, cx));
         }
         let list = col().id("tag-results").size_full().overflow_y_scroll().child(values);
         col().h_full().flex_1().min_w_0().child(bar).child(self.scroll_region(list, &p.scroll[1], 74, cx))

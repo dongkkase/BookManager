@@ -514,7 +514,7 @@ fn publish_results(snapshot:Option<&Path>)->Result<()> {
     lib.scan(Scope::Library{root:folder.clone(),priority:None,metadata:false,force:true},&Progress::default())?;
     let mut reader=super::Progress::begin(lib,&source)?.unwrap().0;
     reader.save("epub",&json!({"pageCount":10,"pageIndex":2}),5.)?;
-    lib.list(ListEdit{key:"wishlist",expected_name:None,name:None,paths:&[(source.clone(),false)],include:true,remove:false})?;
+    lib.list(ListEdit{when:&now(),key:"wishlist",expected_name:None,name:None,paths:&[(source.clone(),false)],include:true,remove:false})?;
     let prepare=||->Result<Batch>{
         let stamp=identity(&source)?.unwrap();
         let mut batch=Batch::default();

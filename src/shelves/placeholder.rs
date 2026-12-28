@@ -1,15 +1,20 @@
-//! Folder and file artwork for items with no cover. Each window keeps at most
-//! two textures shared by all rows, including the details pane.
+//! Folder and file artwork for items with no cover. All rows and the details
+//! pane share two placeholder textures. Only visible stacks keep rear layers.
 use super::*;
 use std::cell::OnceCell;
 
 #[derive(Default)]
 pub(crate) struct Cache {
+    pub(super) layers: stack::Layers,
     theme: (u32, bool),
     icons: [OnceCell<Option<Picture>>; 2],
 }
 
 impl Cache {
+    pub(crate) fn begin(&mut self, w: &mut Window, cx: &mut Context<Desk>) {
+        self.layers.begin(w, cx);
+    }
+
     pub(crate) fn update(&mut self, c: Colors, w: &mut Window, cx: &mut Context<Desk>) {
         let theme = (c.accent, c.dark);
         if theme != self.theme {

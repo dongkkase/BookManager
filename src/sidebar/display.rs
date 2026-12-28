@@ -107,6 +107,22 @@ impl Desk {
         self.drag = Some(Drag::Shortcut { from, start: None, to: self.link_drop(from, point) });
     }
 
+    pub(crate) fn link_drag_image(&self, w: &Window) -> Option<Div> {
+        let Drag::Shortcut { from, start: None, .. } = self.drag? else { return None; };
+        if self.menu != Menu::Section { return None; }
+        let state = self.links();
+        let id = *state.rows().get(from)?;
+        let (key, route, _) = ENTRIES[id];
+        let on = !state.hidden.contains(key);
+        let pointer = w.mouse_position();
+        // Mirror the original row and its 16px drag-image hotspot.
+        Some(row().absolute().left(pointer.x - px(16.)).top(pointer.y - self.titlebar - px(16.))
+            .w(self.keys.scroll.bounds().size.width - px(12.)).h(px(option_height(32.)))
+            .opacity(0.65).cursor_grabbing()
+            .child(center().w(px(28.)).flex_none().child(icon("HandleDots", 12. * interface::scale(), self.c.ink)))
+            .child(self.field_toggle(route.title(&self.lib), id, on).flex_1().px(px(8.)).gap(px(10.))))
+    }
+
     pub(crate) fn link_options(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let state = self.links();

@@ -270,7 +270,7 @@ impl Desk {
             let mut change = change;
             if let Some(link) = shared {
                 change.key = link.list(crate::shared::ListEdit {
-                    key: &change.key, name: change.name.as_deref(), expected_name: previous.as_deref(),
+                    key: &change.key, when: &change.when, name: change.name.as_deref(), expected_name: previous.as_deref(),
                     paths: &paths, include: change.include, remove: change.clear,
                 })?;
             } else {

@@ -8,7 +8,7 @@ fn image_at(image: Picture, x: f32, y: f32, width: f32, height: f32) -> Div {
         .child(img(image).size_full().object_fit(ObjectFit::Fill))
 }
 
-fn status(g: &Gallery, width: f32) -> Div {
+fn status(g: &Gallery, width: f32, w: &Window) -> Div {
     let small = width <= 600.;
     let narrow = width <= 900.;
     let size = if small { 12. } else { 14. };
@@ -17,9 +17,12 @@ fn status(g: &Gallery, width: f32) -> Div {
     } else {
         ("BookOpen", "표지 확대")
     };
+    let mut face = Lettering::workspace(size, 610., 0xffffff);
+    face.spacing = 0.;
+    let heading = shaped_caption(face.shape(interface::tr(title), w), leading(face.size, 1.45));
     row().absolute().left(px(if small { 14. } else if narrow { 20. } else { 36. }))
         .top(px(if narrow { 25. } else { 34. })).gap(px(if small { 8. } else { 12. }))
-        .child(row().gap(px(8.)).child(icon(symbol, 16., 0xffffff)).child(label(title, size, 610., 0xffffff)))
+        .child(row().gap(px(8.)).child(icon(symbol, 16., 0xffffff)).child(heading))
         .child(row().border_l_1().border_color(rgba(FRAME)).pl(px(if small { 9. } else { 15. })).gap(px(8.))
             .child(label(number(g.at + 1), size, 400., 0xffffff))
             .child(label("/", size, 400., 0xffffff).opacity(0.5))
@@ -42,7 +45,7 @@ fn keys(multiple: bool, width: f32, height: f32) -> Div {
             .child(label("닫기", 12., 400., DIM)))
 }
 
-fn caption(g: &Gallery, lib: &Library, width: f32, height: f32) -> Div {
+fn caption(g: &Gallery, lib: &Library, width: f32, height: f32, w: &Window) -> Div {
     let (title, author, file) = match (&g.source, g.item) {
         (Origin::Search { title, author }, _) => (title.clone(), author.clone(), None),
         (_, Some(Entry::Folder(i))) => (lib.folders[i].name.clone(), String::new(), None),
@@ -62,10 +65,13 @@ fn caption(g: &Gallery, lib: &Library, width: f32, height: f32) -> Div {
     let with_author = !author.is_empty();
     let size = if small { 12. } else { 13. };
     let gap = if small { 8. } else { 12. };
+    let mut face = Lettering::workspace(if small { 16. } else { 18. }, 660., 0xffffff);
+    face.spacing = -0.035;
+    let title_width = face.shape(&title, w).width;
+    let title = face.aligned(title, leading(face.size, 1.45), TextAlign::Center).w(title_width);
     let parts = row().max_w(px(limit)).justify_center().gap_x(px(gap)).gap_y(px(3.))
         .when(small, |n| n.w(px(limit)).flex_wrap())
-        .child(line(title, if small { 16. } else { 18. }, 660., 0xffffff)
-            .when(small, |n| n.w_full().text_center()).occlude())
+        .child(title.when(small, |n| n.w_full()).occlude())
         .when(with_author, |n| n.child(line(author, size, 400., DIM).flex_none()
             .max_w(px(limit * if small { 0.49 } else { 0.32 })).opacity(0.804).occlude()))
         .when_some(file, |n, name| n.child(row().min_w_0().gap(px(gap)).opacity(0.804).occlude()
@@ -74,7 +80,8 @@ fn caption(g: &Gallery, lib: &Library, width: f32, height: f32) -> Div {
     center().absolute().left_0().bottom(px(offset)).w_full().child(parts)
 }
 
-fn navigation(g: &Gallery, width: f32, y: f32, poster: f32, c: Colors, w: &Window, cx: &Context<Desk>) -> Div {
+fn navigation(desk: &Desk, width: f32, y: f32, poster: f32, cx: &Context<Desk>) -> Div {
+    let Some(g) = &desk.preview.gallery else { return div() };
     let narrow = width <= 900.;
     let small = width <= 600.;
     let arrow = arrow_size(width);
@@ -90,8 +97,12 @@ fn navigation(g: &Gallery, width: f32, y: f32, poster: f32, c: Colors, w: &Windo
         if i > 0 && g.count < 2 { break; }
         let step = if i == 1 { -1 } else { 1 };
         let enabled = g.closing.is_none() && (i == 0 || g.destination(step).is_some());
+        let key = crate::shell::BarButton::Context(desk.menu, "preview-control", i);
+        let over = if enabled { desk.bar_hover.amount(key) } else { 0. };
+        let alpha = (87. - 31. * over).round() as u32;
+        let color = mix(0x070b1a, 0xffffff, 56. * over / alpha as f32);
         let base = center().absolute().rounded_full().border_1().border_color(rgba(FRAME))
-            .bg(rgba(0x070b1a57)).shadow(shadow(0x0811261a, 6., 21.))
+            .bg(rgba((color << 8) | alpha)).shadow(shadow(0x0811261a, 6., 21.))
             .child(icon(name, size, 0xffffff)).occlude();
         let node = if i == 0 {
             base.right(px(if small { 12. } else if narrow { 20. } else { 32. }))
@@ -105,16 +116,13 @@ fn navigation(g: &Gallery, width: f32, y: f32, poster: f32, c: Colors, w: &Windo
             continue;
         }
         let control = &g.controls[i];
-        let button = node.id(("preview-control", i)).cursor_pointer().track_focus(control)
-            .when(w.last_input_was_keyboard() && control.is_focused(w), |n| n.child(
-                div().absolute().top(px(-7.)).right(px(-7.)).bottom(px(-7.)).left(px(-7.))
-                    .rounded_full().border_2().border_color(rgba(0xffffffba))))
-            .hover(|n| n.bg(rgba(0xffffff38))).active(|n| n.bg(rgba(0xffffff4d)))
+        let button = keyboard::focusable_with_handle(node, ("preview-control", i), control, cx)
+            .cursor_pointer().active(|n| n.bg(rgba(0xffffff4d)))
             .on_click(cx.listener(move |s, _, w, cx| {
                 cx.stop_propagation();
                 if i == 0 { s.close_cover(w, cx); } else { s.step_cover(step, w, cx); }
             }));
-        group = group.child(explain(button, hint, c));
+        group = group.child(explain(desk.bar_button(button, key, cx), hint, desk.c));
     }
     group
 }
@@ -130,7 +138,7 @@ impl Desk {
         let ratio = g.image.as_ref().map(|image| {
             let (a, b) = raster::dimensions(image);
             a as f32 / b.max(1) as f32
-        }).unwrap_or(2. / 3.);
+        }).unwrap_or(1.);
         let h = display_height(width, height, ratio);
         let offset = if width <= 600. { 24. } else if width <= 900. { 15. } else { 12. };
         let (cx0, cy0) = (width / 2., height / 2. - offset);
@@ -171,7 +179,7 @@ impl Desk {
                     .w(px(bw)).h(px(bh)).rounded_l(px(6.)).rounded_r(px(11.)).occlude()
                     .shadow(layers).child(div().absolute().inset(px(-1.)).rounded_l(px(7.)).rounded_r(px(12.))
                         .border_1().border_color(rgba(0xffffff2e)))
-                    .child(img(image.clone()).size_full().object_fit(ObjectFit::Contain)
+                    .child(img(self.thumbnails.fit(image.clone(), h * ratio, h, true)).size_full().object_fit(ObjectFit::Contain)
                         .rounded_l(px(6.)).rounded_r(px(11.)));
                 area = area.child(poster);
             }
@@ -180,9 +188,10 @@ impl Desk {
                 .child(label("미리볼 수 없는 이미지입니다.", 13., 400., 0xeeeeee).occlude()));
         }
         let controls = div().absolute().size_full().opacity(g.opacity(reduced))
-            .child(status(g, width)).child(keys(g.count > 1, width, height))
-            .child(caption(g, &self.lib, width, height))
-            .child(navigation(g, width, cy0, h * ratio, self.c, w, cx));
+            .child(status(g, width, w)).child(keys(g.count > 1, width, height))
+            .child(caption(g, &self.lib, width, height, w));
+        let buttons = self.controls(keyboard::Area::Options, |s| navigation(s, width, cy0, h * ratio, cx));
+        let controls = controls.child(buttons);
         div().absolute().size_full().child(area.child(controls))
     }
 }

@@ -66,7 +66,7 @@ impl Source {
         let b=&lib.books[id];
         let saved=lib.snapshot.as_ref().and_then(|s|s.cover(id));
         let file=if native_candidate(lib,id) {lib.path(id)} else {None};
-        Self {saved,file,overridden:lib.overridden_covers.contains(&id),size:b.size,mtime:b.modified}
+        Self {saved,file,overridden:lib.overridden_covers.contains(&id),size:b.size,mtime:b.modified_ms / 1000}
     }
 
     fn stamp(&self)->Stamp {

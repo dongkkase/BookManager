@@ -119,6 +119,12 @@ pub struct Draft {
 }
 
 impl Draft {
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn moving(&self) -> bool {
+        self.stars.iter().any(stars::Motion::moving)
+            || self.flash.is_some_and(|start| start.elapsed().as_secs_f32() < 0.56)
+    }
+
     pub fn waiting(&self) -> bool { self.source.is_none() && self.error.is_none() }
 }
 
@@ -189,11 +195,11 @@ impl Desk {
         let book = &mut self.lib.books[id];
         let old = book.size;
         book.size = file.size;
-        book.modified = file.modified_seconds();
+        book.modified_ms = (file.modified_time() * 1000.) as i64;
         let mut next = Some(book.folder);
         while let Some(dir) = next.and_then(|i|self.lib.folders.get_mut(i)) {
             dir.bytes = dir.bytes.saturating_sub(old).saturating_add(file.size);
-            dir.latest = dir.latest.max(book.modified);
+            dir.latest = dir.latest.max(book.modified_ms / 1000);
             dir.disk_size = Default::default();
             next = dir.parent;
         }

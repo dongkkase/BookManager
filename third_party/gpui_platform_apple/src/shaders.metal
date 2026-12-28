@@ -14,13 +14,16 @@ fragment float4 backdrop_fragment(float4 pixel [[position]],
                                   texture2d<float> source [[texture(0)]],
                                   constant float4 *coefficients [[buffer(0)]]) {
   constexpr sampler bilinear(coord::pixel, address::clamp_to_edge, filter::linear);
-  float4 value = source.sample(bilinear, pixel.xy) * coefficients[0].y;
+  float4 original = source.sample(bilinear, pixel.xy);
+  float fade = coefficients[0].w > 0.0 ? saturate((pixel.y - coefficients[0].z) / coefficients[0].w) : 1.0;
+  if (fade <= 0.0) return original;
+  float4 value = original * coefficients[0].y;
   for (uint i = 1; i <= uint(coefficients[0].x); ++i) {
     float4 tap = coefficients[i];
     value += (source.sample(bilinear, pixel.xy - tap.xy)
            +  source.sample(bilinear, pixel.xy + tap.xy)) * tap.z;
   }
-  return value;
+  return mix(original, value, fade);
 }
 
 float4 hsla_to_rgba(Hsla hsla);

@@ -22,11 +22,22 @@ impl Dialog {
     }
 
     pub(crate) fn step(&self, reverse:bool, w:&mut Window,cx:&mut App) {
+        self.advance(reverse, false, w, cx);
+    }
+
+    pub(super) fn advance(&self, reverse: bool, include_root: bool, w: &mut Window, cx: &mut App) {
         let edge=if reverse {&self.end} else {&self.root};
         let advance=|w:&mut Window,cx:&mut App| if reverse {w.focus_prev(cx);} else {w.focus_next(cx);};
-        if !self.contains(w,cx) {edge.focus(w,cx);}
+        let inside = self.contains(w, cx);
+        if !inside { edge.focus(w, cx); }
         advance(w,cx);
         if !self.contains(w,cx) {
+            // Native collection dialogs place the dialog itself between
+            // the final footer action and the first title-bar button.
+            if include_root && inside {
+                self.root.focus(w, cx);
+                return;
+            }
             edge.focus(w,cx);
             advance(w,cx);
             if !self.contains(w,cx) {self.root.focus(w,cx);}
@@ -93,6 +104,10 @@ pub(crate) fn reveal_column(handle: &ScrollHandle, bounds: Bounds<Pixels>) -> Pi
 }
 
 impl Keys {
+    pub(crate) fn dialog_focused(&self, w: &Window) -> bool {
+        self.dialog.as_ref().is_some_and(|dialog| dialog.root.is_focused(w))
+    }
+
     pub(crate) fn focus_dialog_root(&self, w: &mut Window, cx: &mut App) {
         if let Some(dialog) = &self.dialog && !dialog.root.is_focused(w) {
             dialog.root.focus(w, cx);
@@ -106,7 +121,18 @@ impl Keys {
     pub(super) fn reveal_focus(&self,w:&Window) {
         let Some(button)=self.options().active(w) else {return;};
         let Some(mut bounds)=button.bounds.get() else {return;};
-        if matches!(button.name(),"toggle-column"|"column-move"|"pick-list"|"rename-list"|"delete-list"|"author-command"|"css-pick"|"preset-pick"|"voice-remove") {
+        // Fixed command bars are outside the scrollable document. Focusing
+        // Skip must not hide the conflict's filename or jump the comparison.
+        if matches!(button.name(), "move-all" | "move-overwrite" | "move-rename" | "move-skip" | "move-now"
+            | "move-cancel" | "name-cancel" | "name-apply" | "close-list" | "add-members") { return; }
+        if matches!(button.name(), "name-preview" | "name-preset" | "name-case" | "name-regex" | "name-parent"
+            | "name-pad" | "name-sequence" | "name-position") {
+            reveal_navigation(&self.scroll, bounds);
+            return;
+        }
+        if matches!(button.name(), "pick-list" | "rename-list" | "delete-list") {
+            bounds.origin.y += reveal_navigation(&self.inner, bounds);
+        } else if matches!(button.name(),"toggle-column"|"column-move"|"author-command"|"css-pick"|"preset-pick"|"voice-remove") {
             bounds.origin.y+=reveal(&self.inner,bounds);
         }
         if matches!(button.name(), "ink-action" | "ink-picker") {

@@ -2,6 +2,8 @@
 use crate::*;
 use std::{cell::Cell,rc::Rc};
 mod raster;
+mod resample;
+pub(crate) use resample::Thumbnails;
 mod cache;
 pub use cache::Cache;
 pub(crate) use raster::{Halo, journey_art, journey_height, page_ambient};
@@ -30,7 +32,7 @@ struct Gallery {
     count: usize,
     controls: [FocusHandle; 3],
     at:usize,
-    opened:Instant,
+    opened: Option<Instant>,
     closing:Option<(Instant,f32)>,
     last:Instant,
     loading:bool,
@@ -85,7 +87,7 @@ impl Preview {
 
     pub fn pending(&self)->bool {
         self.gallery.as_ref().is_some_and(|g|g.loading || g.closing.is_some()
-            || g.opened.elapsed()<Duration::from_millis(475))
+            || g.opened.is_some_and(|start| start.elapsed() < Duration::from_millis(475)))
     }
 }
 
@@ -134,15 +136,17 @@ impl Gallery {
             if reduced {return 0.;}
             let t=(start.elapsed().as_secs_f32()/0.22).min(1.);
             from * (1. - bezier(t, [0.22, 1., 0.36, 1.]))
-        } else if reduced { 1. } else {
-            bezier((self.opened.elapsed().as_secs_f32() / 0.46).min(1.), [0.22, 1., 0.36, 1.])
-        }
+        } else if !reduced && let Some(start) = self.opened {
+            bezier((start.elapsed().as_secs_f32() / 0.46).min(1.), [0.22, 1., 0.36, 1.])
+        } else { 1. }
     }
 
     fn opacity(&self, reduced: bool) -> f32 {
         if reduced { return 1.; }
-        let entered = self.closing.map_or_else(|| self.opened.elapsed(), |(t, _)| t.duration_since(self.opened));
-        let incoming = (entered.as_secs_f32() / 0.24).min(1.);
+        let incoming = self.opened.map_or(1., |start| {
+            let entered = self.closing.map_or_else(|| start.elapsed(), |(t, _)| t.duration_since(start));
+            (entered.as_secs_f32() / 0.24).min(1.)
+        });
         let outgoing = self.closing.map_or(0., |(t, _)| (t.elapsed().as_secs_f32() / 0.12).min(1.));
         incoming * (1. - outgoing)
     }
@@ -214,7 +218,7 @@ impl Desk {
         let now=Instant::now();
         self.preview.gallery=Some(Gallery {
             source:Origin::Library(source), item:Some(item), picture:Some(id), at, count, controls:Gallery::controls(w, cx),
-            opened:now,closing:None,last:now,loading:true,owned:false,
+            opened:Some(now),closing:None,last:now,loading:true,owned:false,
             image:None,halo:None,tilted:None,busy:false,tilt:Spring::default(),zoom:Spring::default(),frame:[0.,0.],
         });
         self.menu=Menu::Cover;
@@ -228,7 +232,7 @@ impl Desk {
         let now = Instant::now();
         self.preview.gallery = Some(Gallery {
             source: Origin::Search { title, author },
-            item: None, picture: None, controls: Gallery::controls(w, cx), count: 1, at: 0, opened: now, closing: None, last: now, loading: true,
+            item: None, picture: None, controls: Gallery::controls(w, cx), count: 1, at: 0, opened: Some(now), closing: None, last: now, loading: true,
             image: Some(image.clone()), owned: false, halo: None, tilted: None, busy: false,
             tilt: Spring::default(), zoom: Spring::default(), frame: [0.,0.],
         });
@@ -364,7 +368,7 @@ impl Desk {
     pub fn close_cover(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let Some(g)=&mut self.preview.gallery else {return};
         if g.closing.is_some() {return;}
-        if cx.global::<settings::Motion>().reduced(cx) {
+        if cx.global::<settings::Motion>().reduced(cx) || (!g.loading && g.image.is_none()) {
             self.end_cover(w,cx);
         } else {
             g.closing=Some((Instant::now(),g.amount(false)));
@@ -375,11 +379,14 @@ impl Desk {
     // Restore the parent before its controls are built, including on the last
     // frame of an animated close. Focus can then return to the opener.
     pub(crate) fn advance_cover(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(g) = self.preview.gallery.as_mut() else { return };
+        // Resizing invalidates the source and destination rectangles. Finish
+        // the transition without another frame at the old coordinates.
+        let settle = titlebar::viewport(w) != size(px(self.width), px(self.height))
+            || cx.global::<settings::Motion>().reduced(cx) || (!g.loading && g.image.is_none());
+        if settle { g.opened = None; }
         if !matches!(self.menu, Menu::Cover | Menu::MetaCover)
-            || self.preview.gallery.as_ref().is_some_and(|g| {
-                g.closing.is_some() && g.amount(cx.global::<settings::Motion>().reduced(cx)) <= 0.
-            })
-        {
+            || g.closing.is_some() && (settle || g.amount(false) <= 0.) {
             self.end_cover(w,cx);
         }
     }

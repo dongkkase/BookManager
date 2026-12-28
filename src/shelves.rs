@@ -4,6 +4,7 @@ use crate::metadata::Field;
 pub(crate) mod rows;
 pub(crate) mod placeholder;
 mod layout;
+mod stack;
 mod media;
 pub(crate) mod batch;
 mod effects;
@@ -14,6 +15,32 @@ mod index;
 pub(crate) use disclosure::Disclosure;
 pub(crate) use effects::Effects;
 pub(crate) use layout::row_gap;
+
+#[derive(Clone, Copy)]
+struct ShelfItem {
+    ix: usize,
+    entry: Entry,
+    selected: bool,
+    current: bool,
+    preview: Option<bool>,
+    cursor: CursorStyle,
+    handle_cursor: CursorStyle,
+}
+
+impl ShelfItem {
+    fn handle(self, node: Div, cx: &Context<Desk>) -> Div {
+        let ix = self.ix;
+        node.cursor(self.handle_cursor).on_mouse_down(MouseButton::Left, cx.listener(move |s, e, _, _| {
+            s.arm_file_handle(ix, e);
+        }))
+    }
+
+    fn mark(self, node: Div, c: Colors) -> Div {
+        node.when(self.preview == Some(true), |n| n.bg(rgb(c.tint)).shadow(vec![
+            style::outline_ring(c.tint, 3.), style::outline_ring(c.accent, 1.),
+        ]))
+    }
+}
 
 impl Desk {
     pub(crate) fn has_detail_panel(&self) -> bool {
@@ -74,10 +101,14 @@ impl Desk {
         } else if self.extra_bar() { 35. } else { 0. };
         workspace_header_height() + self.path_bar_height() + filters + note
     }
-    pub fn measure_grid(&self) -> Grid {
+    fn has_table_header(&self) -> bool {
+        self.browser.shelf_view() == View::Table && (!self.browser.entries.is_empty() || !self.browser.groups.is_empty())
+    }
+
+    pub fn measure_grid(&mut self) -> Grid {
         let detail = self.detail_span();
         let width = self.width - self.left() - if self.right_detail { detail } else { 0. };
-        let origin = self.shelf_content_top() + if self.browser.shelf_view() == View::Table { columns::table::header_height() } else { 0. };
+        let origin = self.shelf_content_top() + if self.has_table_header() { columns::table::header_height() } else { 0. };
         let height = self.height - origin - self.footer_height() - self.status_bar_height()
             - if self.right_detail { 0. } else { detail };
         let b = &self.browser;
@@ -91,10 +122,37 @@ impl Desk {
             let step = 166. + (interface::size(12.) * 1.5).round();
             return Grid { width, height, origin, cols, cover, step, ..Grid::default() };
         }
-        Grid { width, height, origin, ..Grid::default() }.arrange(b.view, self.scales[b.view as usize],
-            self.index_width(), b.entries.len(), &b.groups)
+        let rail = self.index_width();
+        let mut grid = Grid { width, height, origin, ..Grid::default() }.arrange(b.view, self.scales[b.view as usize],
+            rail, b.entries.len(), &b.groups);
+        if self.has_table_header() {
+            let content = grid.step * b.entries.len() as f32 + interface::row_height(33.) * b.groups.len() as f32;
+            self.table.measure(&mut grid, content, rail);
+        }
+        grid
     }
+    fn scroll_selection(&self, ix: usize, mounted: bool) {
+        let rows = self.shelf_rows();
+        let mut state = self.grid_scroll.0.borrow_mut();
+        let y = rows.offset(&state.base_handle);
+        if let Some(offset) = rows.selection_offset(ix, self.grid.height, self.browser.shelf_view(), y, mounted) {
+            state.deferred_scroll_to_item = None;
+            rows.set_offset(&state.base_handle, offset, self.grid.height);
+        }
+    }
+
+    pub(crate) fn select_shelf(&mut self, invert: bool) {
+        if invert { self.browser.invert(&self.lib); } else { self.browser.all(&self.lib); }
+        if let Some(ix) = self.browser.selection.active && !matches!(self.browser.route, Route::Authors | Route::Author(_)) {
+            self.scroll_selection(ix, true);
+        }
+    }
+
     pub fn reveal(&self, ix: usize, strategy: ScrollStrategy) {
+        if matches!(strategy, ScrollStrategy::Nearest) && !matches!(self.browser.route, Route::Authors | Route::Author(_)) {
+            self.scroll_selection(ix, false);
+            return;
+        }
         let rows=self.shelf_rows();
         if rows.grouped() || matches!(self.browser.route, Route::Author(_)) {
             let handle=&self.grid_scroll.0.borrow().base_handle;
@@ -140,14 +198,13 @@ impl Desk {
                 self.reveal(self.visible.start,ScrollStrategy::Top);
             }
         }
-        self.table.clamp(g.width);
         if last.cols != g.cols || last.height != g.height || last.step != g.step || last.origin != g.origin {
             cx.on_next_frame(w, |_, _, cx| cx.notify());
         }
         let scroll = self.grid_scroll.0.borrow().base_handle.clone();
         let map = self.shelf_rows();
         self.set_profile_focus(self.keys.profile_focused(w));
-        let is_table = self.browser.shelf_view() == View::Table;
+        let is_table = self.has_table_header();
         let focused_control = self.keys.page_focus(w);
         let (mut body, author_detail, empty_panel, header) = self.controls(keyboard::Area::Toolbar, |s| {
             let body = col().relative().h_full().flex_1().child(s.path_bar(w, cx)).child(s.filter_bar(cx));
@@ -161,15 +218,18 @@ impl Desk {
             } else { body };
             let empty = (s.browser.entries.is_empty() && s.browser.groups.is_empty()
                 && !matches!(s.browser.route, Route::Authors | Route::Author(_) | Route::Notes | Route::Missing | Route::Checked(_)))
-                .then(|| s.empty_browse(cx));
-            (body, detail, empty, is_table.then(|| s.table_header(focused_control, cx)))
+                .then(|| s.empty_browse(w, cx));
+            (body, detail, empty, is_table.then(|| s.table_header(focused_control, w, cx)))
         });
-        let mut results = col().h_full().flex_1().children(header);
+        let mut contents = col().relative().flex_1().w_full()
+            .when(is_table, |n| n.border_b_1().border_r_1().border_color(rgb(c.line))
+                .pt(px(columns::table::header_height())));
         let authors = self.browser.route == Route::Authors;
         let n = self.browser.entries.len();
         let rows = n.div_ceil(g.cols);
         let mut list=col().relative().flex_1().w_full().overflow_hidden().id("content-area")
             .when(authors, |n| n.bg(c.surface(c.panel)))
+            .when(n > 0 && !authors && !matches!(self.browser.route, Route::Author(_)), |n| n.cursor_crosshair())
             .when(!matches!(self.browser.route, Route::Authors | Route::Author(_)), |n| n.on_mouse_down(MouseButton::Left,cx.listener(Self::begin_area)));
         if is_table { list = list.on_scroll(cx.listener(Self::table_wheel)); }
         let profile = author_detail.is_some();
@@ -180,7 +240,8 @@ impl Desk {
             list=list.child(notice);
         } else if map.grouped() {
             let items=self.grouped_list(&map,g,&scroll,w,cx);
-            list=list.child(items).child(self.scroll_thumb(&scroll,g.height,1,cx));
+            list = list.child(items);
+            if !is_table { list = list.child(self.scroll_thumb(&scroll, g.height, 1, cx)); }
         } else if let Some(empty) = empty_panel {
             self.visible = 0..0;
             list = list.child(empty);
@@ -248,18 +309,27 @@ impl Desk {
             .size_full()
             .when(!is_table, |items| items.py(px(layout::PADDING)))
             .track_scroll(&self.grid_scroll)
-            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
+            .on_scroll(cx.listener(Self::shelf_scrolled));
             list = list.child(items);
-            list = list.child(self.scroll_thumb(&scroll, g.height, 1, cx));
+            if !is_table { list = list.child(self.scroll_thumb(&scroll, g.height, 1, cx)); }
         }
-        if !profile && !self.browser.letters.is_empty() && g.height > 40. {
-            list = list.child(self.initial_index(g, w, cx));
+        contents = contents.child(list).children(header);
+        let mut area = g.height;
+        if is_table {
+            let track = g.height + columns::table::header_height() - 1.;
+            area = track + 2.;
+            if self.table.max(g.width) > 0. {
+                contents = contents.child(self.table_track(cx));
+                area += 10.;
+            }
+            contents = contents.child(div().absolute().left_0().top_0().bottom_0().w(px(1.)).bg(rgb(c.line)))
+                .child(self.scroll_thumb(&scroll, track, 1, cx).top(px(1.)).h(px(track)));
         }
-        if is_table && self.table.max(g.width) > 0. {
-            list = list.child(self.table_track(cx));
+        if !profile && !self.browser.letters.is_empty() && area > 40. {
+            contents = contents.child(self.initial_index(g, area, w, cx));
         }
         let status = self.controls(keyboard::Area::ShelfStatus, |s| s.status_bar(g.width, w, cx));
-        results = results.child(list).child(status);
+        let results = col().h_full().flex_1().child(contents).child(status);
         let side = self.right_detail;
         let mut panel = if side {
             row().items_stretch().h_full().child(std::mem::replace(&mut body, div()).child(results))
@@ -299,11 +369,31 @@ impl Desk {
                 out = out.child(self.author_card(id, ix, width, g.step - 14., active, cx));
                 continue;
             }
+            let modifier = w.modifiers();
+            let preview = self.marquee_mark(ix, active);
+            let draggable = self.shelf_draggable(ix);
+            let handle_cursor = if preview.is_some() { CursorStyle::Crosshair }
+                else if !draggable { CursorStyle::PointingHand }
+                else if self.lifting() && self.dragged_item() { CursorStyle::ClosedHand }
+                else if modifier.control || modifier.platform || modifier.shift { CursorStyle::Crosshair }
+                else { CursorStyle::OpenHand };
+            let cursor = if !active && handle_cursor == CursorStyle::OpenHand { CursorStyle::Crosshair } else { handle_cursor };
+            let item = ShelfItem {
+                ix, entry, selected: active && preview != Some(false),
+                current: self.browser.selection.active == Some(ix) && preview != Some(false),
+                preview, cursor, handle_cursor,
+            };
             let hover = self.shelf_effects.values(ix, entry);
             let child = match view {
-                View::Grid => self.thumbnail(entry, width, g, active, hover),
-                View::Tile => self.tile(entry, width, g.cover, g.step, active, hover.1),
-                View::Table => self.table_row(entry, cell, g.cover, active, self.browser.selection.active == Some(ix)),
+                View::Grid => self.thumbnail(item, width, g, hover, w, cx),
+                View::Tile => {
+                    let paint = self.shelf_effects.highlight(item, view, hover.1, w, cx);
+                    self.tile(item, width, g, paint, w, cx)
+                }
+                View::Table => {
+                    let paint = self.shelf_effects.highlight(item, view, hover.1, w, cx);
+                    self.table_row(item, self.table.viewport(g.width) + 1., g.cover, paint, cx)
+                }
             };
             let hint = if view == View::Table { None } else {
                 Some(match entry {
@@ -313,13 +403,14 @@ impl Desk {
             };
             let item = child
                 .id(("result", ix))
-                .cursor_pointer()
-                .when_else(view == View::Table, |n| n.hover(move |n| n.bg(rgb(if active { c.tint } else { c.hover }))),
-                    |n| n.on_hover(cx.listener(move |s, over, _, cx| {
-                        s.shelf_effects.hover(ix, entry, *over);
+                .cursor(item.cursor)
+                .on_hover(cx.listener(move |s, over, _, cx| {
+                    if !s.marquee_active() {
+                        s.shelf_effects.hover(ix, entry, view, *over);
                         cx.notify();
-                    })))
-                .when_some(hint, |n, text| n.tooltip(move |_, cx| style::explanation(text.clone(), c, cx)))
+                    }
+                }))
+                .when_some(hint.filter(|_| preview.is_none()), |n, text| n.tooltip(move |_, cx| style::explanation(text.clone(), c, cx)))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |s,e,w,cx|s.begin_lift(ix,e,w,cx)))
                 .on_mouse_down(
                     MouseButton::Right,
@@ -329,17 +420,20 @@ impl Desk {
                     }),
                 )
                 .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
-                    cx.stop_propagation();
+                    // Mouse-up must still reach end_drag, even for a Shift
+                    // click or a short drag released over its original row.
                     if s.dragged_item() {return;}
                     let m = e.modifiers();
                     if e.click_count() >= 2 {
                         s.show_entry(entry, w, cx);
                     } else {
                         s.choose(ix, m.shift, m.platform || m.control, w, cx);
+                        if let Some(active) = s.browser.selection.active { s.scroll_selection(active, true); }
                     }
                 }));
             out = out.child(item);
         }
+        self.resize_thumbnails(cx);
         out
     }
     fn last_read_label(&self, entry: Entry) -> Option<String> {
@@ -348,7 +442,8 @@ impl Desk {
         recent::reading_time(timestamp, chrono::Utc::now().timestamp_millis())
     }
 
-    pub(crate) fn picture(&self, entry: Entry, width: f32, height: f32, selected: bool, show_count: bool) -> Div {
+    pub(crate) fn picture(&self, entry: Entry, width: f32, height: f32, selected: bool, thumbnail: Option<&Window>) -> Div {
+        let show_count = thumbnail.is_some();
         if let Entry::Author(id)=entry {
             return center().w(px(width)).h(px(height)).child(self.author_avatar(id,width.min(height)));
         }
@@ -382,9 +477,9 @@ impl Desk {
                 let pages = if self.show_pages && show_count { self.lib.page_count_label(id) } else { None };
                 let row_height = if pages.is_some() { badge_height } else { 18. };
                 let mut tags = row().absolute().right(px(5.)).top(px(5.)).max_w(px(width - 10.)).gap(px(4.));
-                if let Some(count) = pages {
-                    tags = tags.child(pill().child(line(format!("{count}p"), 11., 650., 0xffffff)
-                        .line_height(px(font))));
+                if let (Some(count), Some(w)) = (pages, thumbnail) {
+                    let face = Lettering::listing(11., 650., 0xffffff);
+                    tags = tags.child(pill().flex_none().child(shaped_caption(face.shape(&format!("{count}p"), w), font)));
                 }
                 if self.show_progress && b.percent > 0 {
                     tags = tags.child(if b.percent == 100 { symbol("DetailBook", 0xacaeb1) }
@@ -401,52 +496,21 @@ impl Desk {
                         .child(line(text, 11., 650., 0xffffff).line_height(px(font))));
                 }
                 if self.show_progress && b.percent > 0 {
-                    let color = if b.percent < 100 { if c.dark { c.gold } else { 0x985307 } } else { c.muted };
+                    let color = if b.percent < 100 { c.gold } else { c.muted };
                     pic = pic.child(div().absolute().bottom(px(1.)).left(px(1.)).w(px(width - 2.)).h(px(4.))
                         .rounded_b(px(4.)).bg(rgb(c.bg)).overflow_hidden()
                         .child(div().h_full().w(relative(f32::from(b.percent) / 100.)).bg(rgb(color))));
                 }
-                if show_count && b.rating > 0 {
+                if let Some(w) = thumbnail && b.rating > 0 {
+                    let face = Lettering::listing(11., 650., 0xffd95a);
+                    let text = format!("★ {}", b.rating_label());
                     pic = pic.child(pill().absolute().left(px(5.))
                         .when_else(selected, |n| n.bottom(px(8.)), |n| n.top(px(5.)))
-                        .gap(px(3.)).child(icon("StarFill", font, 0xffd95a))
-                        .child(label(b.rating_label(), 11., 900., 0xffd95a).line_height(px(font))));
+                        .child(shaped_caption(face.shape(&text, w), font)));
                 }
             }
         } else {
-            let samples = self.loaded_covers(entry);
-            if matches!(entry, Entry::Collection(_)) || self.lib.local && matches!(entry, Entry::Folder(_)) && samples.is_empty() {
-                pic = pic.child(self.file_art(width, height, true));
-            } else if samples.is_empty() {
-                pic = pic.child(center().size_full().bg(rgb(c.tint)).rounded(px(6.)).child(icon(
-                    if matches!(entry, Entry::Author(_)) { "User" } else { "Folder" },
-                    width * 0.47,
-                    c.accent,
-                )));
-            } else {
-                let offset = (width*0.063).clamp(1.,8.);
-                let inset = offset * samples.len().saturating_sub(1) as f32;
-                for (i, id) in samples.into_iter().enumerate().rev() {
-                    pic = pic.child(
-                        self.book_cover(id, width-inset, height-inset, 4.)
-                            .absolute()
-                            .left(px(i as f32 * offset))
-                            .top(px(inset-i as f32 * offset))
-                            .shadow(shadow(0x121f3230,2.,4.))
-                            .border_1()
-                            .border_color(rgb(c.bg)),
-                    );
-                }
-                pic = pic.child(
-                    center().absolute().left(px(3.)).top(px(3.)).size(px(26f32.min(width*0.65))).rounded(px(5.)).bg(rgb(c.card)).child(
-                        icon(
-                            "FolderFill",
-                            19f32.min(width*0.52),
-                            c.accent,
-                        ),
-                    ),
-                );
-            }
+            pic = self.folder_picture(entry, width, height, if show_count { View::Grid } else { View::Tile });
         }
         if selected && show_count {
             pic = pic.child(center().absolute().top(px(6.))
@@ -454,25 +518,15 @@ impl Desk {
                     |n| n.right(px(10.)), |n| n.left(px(6.)))
                 .size(px(20.)).rounded(px(5.)).bg(rgb(c.accent)).shadow(shadow(0x00000044, 1., 4.))
                 .child(icon("Check", 14., c.button)));
-            pic = pic.child(
-                div()
-                    .absolute()
-                    .left(px(-4.))
-                    .top(px(-4.))
-                    .w(px(width + 8.))
-                    .h(px(height + 8.))
-                    .rounded(px(8.))
-                    .border_2()
-                    .border_color(rgb(c.accent)),
-            );
         }
         pic
     }
     fn display_title(&self, entry: Entry) -> String {
         self.gap(entry).map_or_else(|| entry.display(&self.lib,self.browser.route).to_owned(), |g| g.title.clone())
     }
-    fn thumbnail(&self, entry: Entry, cover: f32, grid: Grid, selected: bool, hover: (f32, f32)) -> Div {
+    fn thumbnail(&self, state: ShelfItem, cover: f32, grid: Grid, hover: (f32, f32), w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
+        let ShelfItem { entry, selected, current, .. } = state;
         let step = grid.step;
         let height = (grid.cover * 1.5).round();
         let subtitle = match (self.browser.route, entry) {
@@ -484,79 +538,88 @@ impl Desk {
             .to_owned(),
             _ => self.gap(entry).map_or_else(|| entry.info(&self.lib), |g| g.label()),
         };
-        col()
-            .w(px(cover))
-            .h(px(step - row_gap(View::Grid)))
-            .flex_none()
-            .rounded(px(5.))
-            .relative()
-            .when(selected, |n| n.child(div().absolute().top(px(-5.)).left(px(-5.))
-                .w(px(cover + 10.)).h(px(step - row_gap(View::Grid) + 10.))
-                .rounded(c.round(8.)).bg(rgb(c.tint))))
+        let inset = if current { 4. } else { 3. };
+        let picture = self.picture(entry, cover, height, selected, Some(w)).when(selected, |n| n.child(
+            div().absolute().inset(px(-inset)).rounded(px(5. + inset)).rounded_l(px(3. + inset))
+                .border_2().border_color(rgb(c.accent))));
+        let labels = col().w_full().gap(px(3.)).mt(px(7.))
+            .child(Lettering::listing(12., 650., if selected { c.accent } else { c.ink })
+                .ellipsis(self.display_title(entry), leading(interface::size(12.), 1.36)).w_full())
+            .child(Lettering::listing(11., 450., c.muted)
+                .ellipsis(subtitle, leading(interface::size(11.), 1.36)).w_full());
+        let item = col().w(px(cover)).h(px(step - row_gap(View::Grid))).flex_none().rounded(px(4.)).relative()
+            .when(selected, |n| n.bg(rgb(c.tint)).shadow(vec![style::outline_ring(c.tint, 5.)]))
             .child(col().relative().top(px(hover.0)).w_full()
-                .child(effects::lit(self.picture(entry, cover, height, selected, true), hover.1))
-                .child(line(self.display_title(entry), 12., 650., if selected { c.accent } else { c.ink })
-                    .line_height(px(interface::size(16.32))).mt(px(7.)))
-                .child(line(subtitle, 11., 450., c.caption()).line_height(px(interface::size(14.96))).mt(px(3.))))
+                .child(state.handle(effects::lit(picture, hover.1), cx))
+                .child(state.handle(labels, cx)));
+        state.mark(item, c)
     }
-    fn tile(&self, entry: Entry, cell: f32, cover: f32, step: f32, selected: bool, hover: f32) -> Div {
+
+    fn tile(&self, state: ShelfItem, cell: f32, grid: Grid, paint: effects::RowPaint, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
+        let ShelfItem { entry, selected, .. } = state;
+        let hover = paint.hover;
+        let cover = grid.cover;
         let height = (cover * 1.5).round();
-        let body_height = step - row_gap(View::Tile) - 18.;
-        let mut details = col()
-            .flex_1()
-            .h(px(body_height))
-            .pt(px(3.))
-            .pr(px(2.)).overflow_hidden()
-            .child(line(self.display_title(entry), 13., 670., c.ink).mb(px(7.)).flex_none());
-        if let Some(i) = entry.book(&self.lib) {
+        let body_height = grid.step - row_gap(View::Tile) - 18.;
+        let width = (cell - 18. - cover - 14. - 2.).max(1.);
+        let title = Lettering::listing(13., 670., c.ink);
+        let meta = Lettering::workspace(11., 480., c.muted);
+        let row_height = leading(meta.size, 1.35);
+        let mut edge = 0.;
+        let mut details = col().flex_1().h(px(body_height)).pt(px(3.)).pr(px(2.)).overflow_hidden()
+            .child(state.handle(title.ellipsis(self.display_title(entry), (title.size * 1.45).round())
+                .w_full().mb(px(7.)).flex_none(), cx));
+        let summary = if let Some(i) = entry.book(&self.lib) {
             let book = &self.lib.books[i];
             let desc = if let Some(note) = entry.note(&self.lib) {
                 note.label()
             } else if let Some(gap) = self.gap(entry) {
                 gap.label()
             } else {
-                [book.author.as_str(), &*book.publisher, &*book.genre]
-                    .into_iter().filter(|v| !v.trim().is_empty()).collect::<Vec<_>>().join(" · ")
+                let author = if book.author.trim().is_empty() { self.lib.field(i, Field::Creators) } else { &book.author };
+                [author, &book.publisher, &book.genre].into_iter().map(str::trim)
+                    .filter(|v| !v.is_empty()).collect::<Vec<_>>().join(" · ")
             };
-            let mut counts = self.lib.duration(i).unwrap_or_else(|| {
-                self.lib.page_count_label(i).map_or_else(|| "-".to_owned(), |count| format!("{count}p"))
-            });
-            if book.rating > 0 {
-                counts.push_str(&format!(" · ★  {}", book.rating_label()));
-            }
-            let summary = entry.note(&self.lib).map(|n| n.snippet()).or_else(|| self.lib.summary(i))
-                .filter(|s| !s.trim().is_empty()).unwrap_or_else(|| interface::tr("줄거리 정보가 없습니다.").to_owned());
-            let meta = |value: String| line(value, 11., 480., c.muted).line_height(px(interface::size(14.85))).flex_none();
-            let lines = ((body_height - 70.) / interface::size(15.95)).floor().clamp(1., 6.) as usize;
-            details = details
-                .child(meta(if desc.is_empty() { "-".to_owned() } else { desc }))
-                .child(meta(counts))
-                .child(label(summary, 11., 480., c.muted).whitespace_normal().line_clamp(lines)
-                    .mt(px(11.)).line_height(px(interface::size(15.95))).overflow_hidden());
+            let counts = self.lib.duration(i).or_else(|| self.lib.page_count_label(i).map(|count| format!("{count}p")))
+                .unwrap_or_else(|| "-".to_owned());
+            let desc = if desc.is_empty() { "-".to_owned() } else { desc };
+            let first = snapped_height(&mut edge, row_height, w.scale_factor());
+            let second = snapped_height(&mut edge, row_height, w.scale_factor());
+            let pages = row().h(px(second)).flex_none().overflow_hidden()
+                .child(shaped_caption(meta.shape(&counts, w), second))
+                .when(book.rating > 0, |n| n
+                    .child(shaped_caption(Lettering { ink: c.accent, ..meta }.shape(" · ", w), second))
+                    .child(div().ml(px(1.)).mr(px(2.)).child(icon("StarFill", interface::size(10.), c.muted)))
+                    .child(shaped_caption(meta.shape(&format!(" {}", book.rating_label()), w), second)));
+            details = details.child(meta.ellipsis(desc, first).w_full().flex_none()).child(pages);
+            entry.note(&self.lib).map(|n| n.snippet()).or_else(|| self.lib.summary(i))
+                .filter(|s| !s.trim().is_empty()).unwrap_or_else(|| interface::tr("줄거리 정보가 없습니다.").to_owned())
         } else {
             let (kind, description) = match entry {
                 Entry::Folder(i) => (interface::tr("폴더"), self.lib.folders[i].path.display().to_string()),
                 Entry::Collection(_) => (interface::tr("컬렉션"), entry.info(&self.lib)),
                 _ => (entry.format(&self.lib), entry.size_label(&self.lib)),
             };
-            details = details.child(line(kind.to_owned(), 11., 480., c.muted))
-                .child(label(description, 11., 480., c.muted).mt(px(11.)).whitespace_normal().line_clamp(6));
-        }
-        row()
-            .w(px(cell))
-            .h(px(step - row_gap(View::Tile)))
-            .flex_none()
-            .rounded(c.round(9.))
-            .border_1()
-            .border_color(rgb(c.line))
-            .bg(rgb(mix(c.card, c.panel, hover)))
-            .p(px(8.))
-            .gap(px(14.))
-            .overflow_hidden()
-            .when(selected, |n| n.border_2().border_color(rgb(c.accent)).p(px(7.)).bg(rgb(c.tint)))
-            .child(effects::lit(self.picture(entry, cover, height, selected, false), hover))
-            .child(details)
+            details = details.child(meta.ellipsis(kind.to_owned(), row_height).w_full().flex_none());
+            description
+        };
+        let lines = meta.normal_lines(&summary, px(width), Some(6), w);
+        details = details.child(shaped_paragraph(lines, width, leading(meta.size, 1.45)).mt(px(11.)));
+        let radius = c.round(9.);
+        let tile = row().relative().items_start().w(px(cell)).h(px(body_height + 18.)).flex_none()
+            .rounded(radius).border_1().border_color(rgb(if selected { c.accent } else { c.line }))
+            .bg(rgb(mix(mix(c.card, c.panel, hover), c.tint, paint.fill)))
+            .p(px(8.)).gap(px(14.)).overflow_hidden()
+            .when(hover > 0. && !selected && state.preview.is_none(), |n| n.child(div().absolute().inset_0()
+                .rounded((radius - px(1.)).max(px(0.))).border_1().border_color(rgba(0x31a8ff00 | (hover * 89.) as u32))))
+            .when(paint.selected > 0. && state.preview.is_none(), |n| n.child(div().absolute().inset_0()
+                .rounded((radius - px(1.)).max(px(0.))).border_2().border_color(rgb(c.accent)).opacity(paint.selected)))
+            .when(paint.current > 0. && state.preview.is_none(), |n| n.child(div().absolute().inset(px(2.))
+                .rounded((radius - px(3.)).max(px(0.))).border_1().border_color(rgba(0xffffff8c)).opacity(paint.current)))
+            .child(state.handle(effects::lit(self.picture(entry, cover, height, selected, None), hover), cx))
+            .child(details);
+        state.mark(tile, c)
     }
 }
 
@@ -576,20 +639,37 @@ impl Desk {
         self.browser.sort = sort;
         self.refresh(w, cx);
     }
-    fn table_row(&self, entry: Entry, cell: f32, cover: f32, selected: bool, current: bool) -> Div {
+    fn table_row(&self, state: ShelfItem, cell: f32, cover: f32, paint: effects::RowPaint, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let ink = if selected { c.accent } else { c.ink };
-        let muted = if selected { c.accent } else { c.muted };
-        let mut item = row().relative().ml(px(-self.table.offset)).h(px(self.grid.step)).flex_none().when(selected, |e| {
-            e.bg(rgb(c.tint)).child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(rgb(c.accent)))
-        });
-        if current {
-            item = item.child(div().absolute().inset_0().border_y_1().border_r_1().border_color(rgba(0x3498db8c)));
+        let ShelfItem { entry, preview, .. } = state;
+        let base = if preview == Some(false) { c.panel } else { mix(c.card, c.soft, paint.hover) };
+        let ink = mix(c.ink, c.accent, paint.fill);
+        let muted = mix(if preview == Some(false) { c.ink } else { c.muted }, c.accent, paint.fill);
+        let mut item = row().relative().ml(px(1. - self.table.offset)).h(px(self.grid.step - 1.)).flex_none()
+            .bg(rgb(mix(base, c.tint, paint.fill)))
+            .when(paint.selected > 0., |e| e.child(div().absolute().left_0().top_0().bottom_0()
+                .w(px(3.)).bg(rgb(c.accent)).opacity(paint.selected)));
+        if paint.current > 0. {
+            item = item.child(div().absolute().inset_0().border_y_1().border_r_1()
+                .border_color(rgba(0x3498db8c)).opacity(paint.current));
         }
         let book = entry.book(&self.lib).map(|id| &self.lib.books[id]);
+        let mut left = 1. - self.table.offset;
+        let mut before = 0.;
         for column in self.table.saved.columns.iter().filter(|c| c.visible) {
-            let (i, width) = (column.index(), column.width as f32);
-            let mut field = row().w(px(width)).flex_none().px(px(if i < 2 { 4. } else { 6. })).overflow_hidden();
+            let width = self.table.span(before, column);
+            before += f32::from(column.width);
+            let right = left + width;
+            // Keep the full row background but avoid formatting off-screen metadata.
+            if right <= 0. || left >= cell {
+                item = item.child(div().w(px(width)).flex_none());
+                left = right;
+                continue;
+            }
+            left = right;
+            let i = column.index();
+            let mut hint = None;
+            let mut field = row().w(px(width)).h_full().flex_none().px(px(if i < 2 { 4. } else { 6. })).overflow_hidden();
             match i {
                 0 => {
                     if let Some(b) = book
@@ -598,6 +678,8 @@ impl Desk {
                         let done = b.percent == 100;
                         let color = if done { c.muted } else { c.gold };
                         let track = (width - 8.).clamp(1., 44.);
+                        let status = interface::tr(if done { "모두 읽음" } else { "읽는 중" });
+                        hint = Some(format!("{status} {}%", b.percent));
                         field = field.justify_center().child(col().w(px(track)).gap(px(5.))
                             .child(center().gap(px(3.))
                                 .child(icon(if done { "DetailBook" } else { "ReaderBookOpen" }, interface::size(11.), color))
@@ -606,16 +688,17 @@ impl Desk {
                     }
                 }
                 1 => {
-                    if book.is_some_and(|b| b.marks > 0) {
+                    if let Some(b) = book.filter(|b| b.marks > 0) {
+                        hint = Some(interface::translated!("책갈피 {}개", b.marks));
                         field = field.justify_center().child(center().size(px(24.)).rounded(px(5.)).bg(rgba(0xf5c84b14))
                             .child(icon("ReaderBookmark", interface::size(11.), 0xf5c84b)));
                     }
                 }
                 2 => {
                     let height = cover / 0.7;
-                    let width = cover.min((width - 12.).max(1.));
-                    field = field.justify_center().child(self.picture(entry, width, height, false, false)
-                        .rounded(px(4.)).border_1().border_color(rgba(0xffffff24)).shadow(shadow(0x00000033, 2., 4.)));
+                    let room = (width - 12.).max(1.);
+                    let picture = self.table_picture(entry, room, height);
+                    field = field.justify_center().child(picture);
                 }
                 3 if let Entry::Book(id) = entry => {
                     if let Some(&count) = self.lib.duplicate_counts.get(&id).filter(|&&n| n > 0)
@@ -637,7 +720,11 @@ impl Desk {
                         9 => book.map(|b| b.author.clone()).unwrap_or_default(),
                         _ => String::new(),
                     };
-                    field = field.child(line(text, 12., 560., if i == 8 { ink } else { muted }));
+                    if !text.is_empty() {
+                        let face = Lettering::workspace(12., 560., if i == 8 { ink } else { muted });
+                        hint = Some(text.clone());
+                        field = field.child(face.ellipsis(text, leading(face.size, 1.35)).w_full());
+                    }
                 }
                 _ => {
                     let text = match i {
@@ -645,29 +732,43 @@ impl Desk {
                         7 if self.gap(entry).is_some() => self.display_title(entry),
                         _ => columns::table::text(&self.lib, entry, i, false,self.browser.route),
                     };
-                    let primary = matches!(i, 8 | 9);
-                    let value = line(text, if matches!(i, 6 | 13) { 11. } else { 12. }, if primary { 500. } else { 400. },
-                        if primary { ink } else { muted });
-                    field = field.when(columns::table::numeric(i), |v| v.justify_end())
-                        .when(columns::table::centered(i), |v| v.justify_center());
-                    if i == 8 && let Some(time) = self.last_read_label(entry) {
-                        let primary_line = (interface::size(12.) * 1.44).round();
-                        let secondary_line = interface::size(10.) * 1.2;
-                        let scale = ((self.grid.step - 2.) / (primary_line + secondary_line)).min(1.);
-                        field = field.child(col().gap(px(2.)).child(value.line_height(px(primary_line * scale)))
-                            .child(row().gap(px(4.)).child(icon("DetailClock", 9., c.muted))
-                                .child(line(time, 10., 400., c.muted).line_height(px(secondary_line * scale)))));
-                    } else {
-                        if primary && matches!(entry, Entry::Folder(_) | Entry::Collection(_)) {
-                            field = field.gap(px(5.)).child(icon("FolderFill", interface::size(14.), c.accent));
+                    if !text.is_empty() {
+                        hint = Some(text.clone());
+                        let primary = matches!(i, 8 | 9);
+                        let face = Lettering::workspace(if matches!(i, 6 | 13) { 11. } else { 12. },
+                            if primary { 500. } else { 400. }, if primary { ink } else { muted });
+                        let height = leading(face.size, 1.35);
+                        if matches!(i, 18 | 23) {
+                            let badge = line(text.to_uppercase(), 10., 600., c.ink)
+                                .line_height(px(leading(interface::size(10.), 1.4))).py(px(2.)).px(px(5.))
+                                .border_1().rounded(px(4.)).border_color(rgba(0xffffff1f)).bg(rgb(c.soft));
+                            field = field.justify_center().child(badge);
+                        } else if i == 8 && let Some(time) = self.last_read_label(entry) {
+                            let caption = Lettering::workspace(10., 400., c.muted);
+                            let small = leading(caption.size, 1.2);
+                            let scale = ((self.grid.step - 3.) / (height + small)).min(1.);
+                            let secondary = row().gap(px(4.)).child(icon("DetailClock", interface::size(9.), c.muted))
+                                .child(caption.ellipsis(time.clone(), small * scale).flex_1());
+                            field = field.child(col().w_full().gap(px(2.)).child(face.ellipsis(text, height * scale).w_full())
+                                .child(title_hint(secondary.id("read-time"), time, c)));
+                        } else {
+                            if primary && matches!(entry, Entry::Folder(_) | Entry::Collection(_)) {
+                                field = field.gap(px(8.)).child(icon("FolderFill", interface::size(14.), c.gold));
+                            }
+                            let align = if columns::table::numeric(i) { TextAlign::Right }
+                                else if columns::table::centered(i) { TextAlign::Center } else { TextAlign::Left };
+                            field = field.child(face.aligned(text, height, align).flex_1());
                         }
-                        field = field.child(value);
                     }
                 }
             }
-            item = item.child(field);
+            if matches!(i, 2 | 8 | 9) { field = state.handle(field, cx); }
+            item = if let Some(text) = hint.filter(|_| preview.is_none()) {
+                item.child(title_hint(field.id(("column-value", i)), text, c))
+            } else { item.child(field) };
         }
-        row().w(px(cell)).h(px(self.grid.step)).overflow_hidden().child(item)
+        row().items_start().w(px(cell)).h(px(self.grid.step)).overflow_hidden()
+            .when_some(preview, |n, inside| n.bg(rgb(if inside { c.tint } else { c.panel }))).child(item)
     }
     fn details(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
@@ -682,15 +783,15 @@ impl Desk {
             .overflow_hidden()
             .when(side, |e| e.h_full().w(px(size)))
             .when(!side, |e| e.h(px(size)).w_full());
-        let pane = if side { pane.child(self.side_detail_heading(selected, cx)) } else { pane };
+        let pane = if side { pane.child(self.side_detail_heading(selected, w, cx)) } else { pane };
         let mut layer = col().flex_1().relative().w_full().overflow_hidden();
         if self.browser.selection.indices.len()>1 {
             layer = layer.child(self.selection_information(side, w, cx));
         } else if let Some(entry) = selected {
             self.request_entry_covers(entry,w,cx);
-            layer = layer.child(self.media_panel(entry, size, side, &self.detail_scroll, cx));
+            layer = layer.child(self.media_panel(entry, size, side, &self.detail_scroll, w, cx));
             if let Some(old) = &self.details_motion.outgoing {
-                let contents = keyboard::passive(|| self.media_panel(old.entry, size, side, &old.scroll, cx));
+                let contents = keyboard::passive(|| self.media_panel(old.entry, size, side, &old.scroll, w, cx));
                 layer = layer.child(col().absolute().size_full().top_0().left_0().bg(rgb(surface))
                     .opacity(old.opacity).id("outgoing-details").child(contents));
             }
@@ -700,14 +801,14 @@ impl Desk {
         pane.child(layer)
     }
 
-    fn side_detail_heading(&self, selected: Option<Entry>, cx: &Context<Self>) -> Div {
+    fn side_detail_heading(&self, selected: Option<Entry>, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let batch = self.browser.selection.indices.len() > 1;
         let heading = if batch { "선택한 항목" } else if matches!(selected, Some(Entry::Folder(_))) {
             "폴더 상세"
         } else { "상세 정보" };
         let mut bar = row().w_full().flex_none().h(px(55.)).px(px((self.width * 0.0135).clamp(16., 25.))).gap(px(2.))
-            .child(line(heading, 15., 700., c.ink).flex_1());
+            .child(shaped_caption(Lettering::workspace(15., 700., c.ink).shape(interface::tr(heading), w), 40.)).child(grow());
         if selected.is_some() || batch {
             if !matches!(self.browser.route, Route::Author(_)) {
                 bar = bar.child(explain(self.detail_button("side-actions", "Ellipsis", false, cx,

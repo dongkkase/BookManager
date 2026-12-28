@@ -8,6 +8,8 @@ use chrono::{DateTime, Duration, Local, NaiveDate};
 use serde::Deserialize;
 use unicode_normalization::UnicodeNormalization;
 
+mod previews;
+
 pub const COUNT: usize = 128_640;
 pub const COVER_CANDIDATES: usize = 12;
 pub const INITIALS: &str = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
@@ -66,9 +68,11 @@ struct SeedCollection {
 pub struct Collection {
     pub key: String,
     pub name: String,
+    pub created_at: String,
     pub files: Vec<usize>,
     pub folders: Vec<usize>,
     pub original: Option<Box<Collection>>,
+    pub(crate) preview: std::sync::OnceLock<Vec<usize>>,
 }
 #[derive(Deserialize, Clone)]
 pub struct Note {
@@ -136,8 +140,8 @@ pub struct Book {
     pub format: Arc<str>,
     pub publisher: Arc<str>,
     pub size: u64,
-    pub modified: i64,
-    pub created: i64,
+    pub modified_ms: i64,
+    pub created_ms: i64,
     pub pages: u32,
     pub percent: u8,
     /// Rating in tenths, where 85 is displayed as 8.5 out of 10.
@@ -148,6 +152,10 @@ pub struct Book {
     pub cover: Option<usize>,
     pub file: Option<PathBuf>,
 }
+pub(crate) fn file_millis(time: io::Result<std::time::SystemTime>) -> i64 {
+    time.map_or(0, |t| DateTime::<chrono::Utc>::from(t).timestamp_millis())
+}
+
 impl Book {
     fn jacket_tone(title: &str) -> u8 {
         title.chars().fold(0, |value, ch| (value * 31 + ch as u32) % 6) as u8
@@ -168,7 +176,7 @@ impl Book {
         if self.rating == 0 { "-".into() } else { (f32::from(self.rating) / 10.).to_string() }
     }
     pub fn date(&self) -> String {
-        DateTime::from_timestamp(self.modified, 0)
+        DateTime::from_timestamp_millis(self.modified_ms)
             .unwrap_or_default()
             .with_timezone(&Local)
             .format("%Y.%m.%d")
@@ -213,7 +221,8 @@ pub struct Folder {
     pub bytes: u64,
     pub disk_size: crate::columns::disk::DiskSize,
     pub latest: i64,
-    pub created: i64,
+    pub created_ms: i64,
+    pub modified_ms: i64,
     pub sample: Vec<usize>,
 }
 #[derive(Default)]
@@ -417,9 +426,9 @@ impl Library {
             let dir = &mut self.folders[b.folder];
             dir.direct.push(id);
             dir.bytes = dir.bytes.saturating_add(b.size);
-            dir.latest = dir.latest.max(b.modified);
+            dir.latest = dir.latest.max(b.modified_ms / 1000);
             dir.count += 1;
-            if dir.sample.len() < COVER_CANDIDATES {
+            if !self.local && dir.sample.len() < COVER_CANDIDATES {
                 dir.sample.push(id);
             }
             if b.want {
@@ -440,7 +449,9 @@ impl Library {
                 parent.bytes = parent.bytes.saturating_add(dir.bytes);
                 parent.count += dir.count;
                 parent.latest = parent.latest.max(dir.latest);
-                parent.sample.extend(dir.sample.iter().take(COVER_CANDIDATES - parent.sample.len()));
+                if !self.local {
+                    parent.sample.extend(dir.sample.iter().take(COVER_CANDIDATES - parent.sample.len()));
+                }
             }
         }
     }
@@ -541,9 +552,9 @@ impl Library {
                     genre,
                     format,
                     publisher,
-                    created: 0,
-                    modified: noon(NaiveDate::parse_from_str(&sample.modified, "%Y.%m.%d").unwrap())
-                        - (id % 90) as i64,
+                    created_ms: 0,
+                    modified_ms: (noon(NaiveDate::parse_from_str(&sample.modified, "%Y.%m.%d").unwrap())
+                        - (id % 90) as i64) * 1000,
                     size: (sample.mb * 1048576.).round() as u64,
                     pages: sample.pages,
                     percent: sample.percent,
@@ -596,8 +607,8 @@ impl Library {
                     format,
                     publisher,
                     size: (mb * 1048576.).round() as u64,
-                    modified: dates[day] - (id % 90) as i64,
-                    created: 0,
+                    modified_ms: (dates[day] - (id % 90) as i64) * 1000,
+                    created_ms: 0,
                     pages: 144 + (i * 37 % 145 * 2) as u32,
                     percent,
                     marks: if percent > 0 { 1 + (id % 4) as u32 } else { 0 },
@@ -711,8 +722,10 @@ impl Library {
         while dir < lib.folders.len() {
             crate::startup::Progress::Folders(dir).report();
             let folder = lib.folders[dir].path.clone();
-            lib.folders[dir].created = folder.metadata().and_then(|m| m.created()).ok()
-                .map_or(0, |d| DateTime::<Local>::from(d).timestamp());
+            if let Ok(meta) = folder.metadata() {
+                lib.folders[dir].created_ms = file_millis(meta.created());
+                lib.folders[dir].modified_ms = file_millis(meta.modified());
+            }
             let mut entries = match fs::read_dir(&folder) {
                 Ok(files) => files.filter_map(|f| f.ok()).collect::<Vec<_>>(),
                 Err(_) => {
@@ -748,7 +761,6 @@ impl Library {
                     continue;
                 };
                 let (title, original_tone) = Book::display_title(&file.file_stem().unwrap_or_default().to_string_lossy());
-                let modified = meta.modified().ok().map(|d| DateTime::<Local>::from(d).timestamp()).unwrap_or(0);
                 lib.books.push(Book {
                     title,
                     original_tone,
@@ -758,8 +770,8 @@ impl Library {
                     genre: "".into(),
                     publisher: "".into(),
                     size: meta.len(),
-                    modified,
-                    created: meta.created().map_or(0, |d| DateTime::<Local>::from(d).timestamp()),
+                    modified_ms: file_millis(meta.modified()),
+                    created_ms: file_millis(meta.created()),
                     pages: 0,
                     percent: 0,
                     marks: 0,
@@ -774,6 +786,7 @@ impl Library {
         }
         crate::startup::Progress::Indexing.report();
         lib.index();
+        lib.index_previews();
         lib.directory_ids = lib.folders.iter().enumerate()
             .map(|(i, f)| (crate::snapshot::key(&f.path), i)).collect();
         lib.local_dates();

@@ -113,11 +113,20 @@ impl<'a, 'app> Items<'a, 'app> {
 }
 
 impl Desk {
-    fn open_folder_in_explorer(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn reveal_current_folder(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Route::Folder(id) = self.browser.route {
+            self.folder_in_explorer(id, true, w, cx);
+        }
+    }
+
+    fn folder_in_explorer(&mut self, id: usize, select: bool, w: &mut Window, cx: &mut Context<Self>) {
         let path = self.lib.folders[id].path.clone();
         if self.automated {
             #[cfg(feature = "visual-checks")]
-            { self.keys.folder_requested = Some(id); }
+            {
+                if select { self.keys.revealed_folder = Some(id); }
+                else { self.keys.folder_requested = Some(id); }
+            }
             return;
         }
         let check = cx.background_spawn(async move {
@@ -129,7 +138,7 @@ impl Desk {
             let directory = check.await;
             let _ = view.update(cx, |s, cx| {
                 if let Some(path) = directory {
-                    cx.open_with_system(&path);
+                    if select { cx.reveal_path(&path); } else { cx.open_with_system(&path); }
                 } else {
                     s.notice(notice::Tone::Error, "폴더를 열 수 없습니다.", cx);
                 }
@@ -152,7 +161,7 @@ impl Desk {
         items.submenu(8, "Plus", "추가", Menu::RootLists(id));
         items.submenu(9, "FileText", "파일 도구", Menu::RootTools(id));
         items.add(6, ("FolderOpen", "탐색기에서 열기", ""), self.lib.local, false,
-            move |s, w, cx| s.open_folder_in_explorer(id, w, cx));
+            move |s, w, cx| s.folder_in_explorer(id, false, w, cx));
         items.separator();
         items.add(7, ("Trash2", "라이브러리 제거", ""), self.lib.local, true, move |s, w, cx| {
             if s.lib.shared.is_some() { s.unregister_library(id, w, cx); }
@@ -227,9 +236,13 @@ impl Desk {
                 else { s.toggle_want(id, w, cx); }
             });
         }
-        items.add(1, ("DetailLayers", "컬렉션에 추가", ""), self.lib.local && !self.saving_catalog, false, move |s, w, cx| {
+        let can_collect = self.lib.local && !self.saving_catalog;
+        items.add(1, ("DetailLayers", "컬렉션에 추가", ""), can_collect, false, move |s, w, cx| {
             s.pick_entries(vec![book], w, cx);
         });
+        // The original menu focuses the collection command while it checks
+        // wishlist membership. Keep that initial focus even with a warm index.
+        keyboard::checked(can_collect && !keyboard::is_passive());
         items.separator();
         let path = self.lib.path(id);
         let available = self.lib.local && path.as_ref().is_some_and(|p| reading::supported(p));
@@ -274,7 +287,7 @@ impl Desk {
                     });
                 items.separator();
                 items.add(2, ("ContextFolderOpen", "탐색기에서 열기", ""), local, false,
-                    move |s, w, cx| s.open_folder_in_explorer(id, w, cx));
+                    move |s, w, cx| s.folder_in_explorer(id, false, w, cx));
                 items.add(101_001, ("", "폴더 이름 변경", "Shift+R"), editable, false,
                     move |s, w, cx| s.rename_target(target, false, w, cx));
                 if !self.lib.roots.is_empty() && !self.lib.roots.contains(&id) {
@@ -345,8 +358,8 @@ impl Desk {
                 if !single {
                     items.separator();
                     items.add(101_018, ("", "전체 선택", if cfg!(target_os = "macos") { "Cmd+A" } else { "Ctrl+A" }),
-                        true, false, |s, _, _| s.browser.all(&s.lib));
-                    items.add(101_019, ("", "선택 반전", ""), true, false, |s, _, _| s.browser.invert(&s.lib));
+                        true, false, |s, _, _| s.select_shelf(false));
+                    items.add(101_019, ("", "선택 반전", ""), true, false, |s, _, _| s.select_shelf(true));
                 }
             }
             _ => {}

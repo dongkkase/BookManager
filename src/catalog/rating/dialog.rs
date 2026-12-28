@@ -5,7 +5,7 @@ impl Desk {
     pub(crate) fn rating_window(&mut self, id: usize, w: &mut Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let panel = self.controls(keyboard::Area::Options, |s| s.rating_dialog(id, w, cx));
-        let backdrop = div().absolute().inset_0().occlude().child(crate::style::backdrop(c.scrim(), 6.))
+        let backdrop = div().absolute().inset_0().occlude().child(crate::style::backdrop(c.scrim(), 5.))
             .on_mouse_down(MouseButton::Left, cx.listener(|s,_,w,cx| {
                 if !s.saving_catalog {
                     s.menu = Menu::None;
@@ -29,40 +29,57 @@ impl Desk {
         let cover = if let Some(image) = book.cover.and_then(|i| self.art.covers.get(i)).or_else(|| self.pictures.get(&id)?.as_ref()) {
             cover_photo(image.clone(), 64., 90., 5.)
         } else { self.file_art(64., 90., false).flex_none() };
+        let text_width = (width - 66. - 82.).max(1.);
+        let paragraph = |text: &str, size: f32, weight: f32, color| {
+            let face = Lettering::workspace(size, weight, color);
+            let lines = face.normal_lines(text, px(text_width), None, w);
+            shaped_paragraph(lines, text_width, (face.size * 1.44).round())
+        };
         let header = row().gap(px(18.)).w_full().flex_none().pb(px(24.)).border_b_1().border_color(rgb(c.line))
             .child(cover).child(col().flex_1().gap(px(8.))
-                .child(text_style(12., 500., c.muted).whitespace_normal().child(series.to_owned()))
-                .child(text_style(16., 600., c.ink).whitespace_normal().child(book.title.clone())));
-        let close = || center().absolute().right(px(10.)).top(px(8.)).w(px(24.)).h(px(30.)).child(icon("X", 22., c.ink));
+                .child(paragraph(series, 12., 500., c.muted))
+                .child(paragraph(&book.title, 16., 600., c.ink)));
+        let cross = Lettering::workspace(24., 400., c.ink);
+        let close = || center().absolute().right(px(10.)).top(px(8.))
+            .child(shaped_caption(cross.shape("×", w), leading(cross.size, 1.25)));
+        let question = Lettering::workspace(18., 700., c.ink);
+        let lines = question.normal_lines(interface::tr("어떻게 평가하시겠습니까?"), px(width - 66.), None, w);
         let mut panel = col().relative().w_full().p(px(32.)).flex_none().items_center()
             .when_else(saving, |n| n.child(close().opacity(0.45)), |n| n.child(
-                click(close(), "close", cx, |s,w,cx| {
+                click(close(), "rating-close", cx, |s,w,cx| {
                     s.menu = Menu::None;
                     s.restore_control(true, w, cx);
                 })))
             .child(header)
-            .child(text_style(18., 600., c.ink).line_height(px(interface::size(26.))).whitespace_normal().text_center()
-                .mt(px(26.)).mb(px(24.)).child(interface::tr("어떻게 평가하시겠습니까?").to_owned()));
+            .child(col().items_center().flex_none().w_full().mt(px(26.)).mb(px(24.))
+                .children(lines.into_iter().map(|line| shaped_caption(line, (question.size * 1.44).round()))));
         let side = ((width - 66. - 32.) / 5.).max(12.);
-        let mut stars = row().w_full().h(px(side)).gap(px(8.)).flex_none();
+        let mut stars = row().id("rating-stars").w_full().h(px(side)).gap(px(8.)).flex_none()
+            .on_hover(cx.listener(|s, over: &bool, _, cx| {
+                // Gaps between the stars belong to the same radio group.
+                if !over && s.rating.hover != 0 { s.rating.hover = 0; cx.notify(); }
+            }));
         let state = StarState {
             reduced: cx.global::<Motion>().reduced(cx),
             preview: if draft.hover == 0 { score } else { draft.hover },
             score, hover: draft.hover, pressed: draft.pressed, flash: draft.flash,
         };
+        if state.reduced { self.rating.flash = None; }
         for i in 0u8..5 {
             let mut star = self.rating.stars[i as usize].star(side, i, &state, w);
             for value in (2 * i + 1)..=(2 * i + 2) {
-                let half = div().flex_1().h_full();
-                let half = if !saving && value == score.max(1) {
-                    keyboard::focusable(half, "rating-value", cx)
-                } else { half.id(("rate-book", value as usize)) };
-                let hit = half.when(!saving, |n| n.cursor_pointer()
-                    .on_hover(cx.listener(move |s, over: &bool, _, cx| {
-                        if *over { s.rating.hover = value; }
-                        else if s.rating.hover == value { s.rating.hover = 0; }
-                        cx.notify();
-                    }))
+                // Listen for entry on the label, independently of the input.
+                // A pressed GPUI button can lose hover while the pointer is
+                // still inside it, then re-enter on release after selection.
+                let half = div().id(("rating-half", value as usize)).relative().flex_1().h_full()
+                    .when(!saving, |n| n.on_hover(cx.listener(move |s, over: &bool, _, cx| {
+                        if *over { s.rating.hover = value; cx.notify(); }
+                    })));
+                let input = div().size_full();
+                let input = if !saving && value == score.max(1) {
+                    keyboard::focusable(input, "rating-value", cx)
+                } else { input.id(("rate-book", value as usize)) };
+                let hit = input.when(!saving, |n| n.cursor_pointer()
                     .on_mouse_down(MouseButton::Left, cx.listener(move |s,_,_,cx| {
                         s.rating.pressed = value;
                         cx.notify();
@@ -76,25 +93,29 @@ impl Desk {
                         cx.stop_propagation();
                         cx.notify();
                     })));
-                star = star.child(hit);
+                star = star.child(half.child(hit));
             }
             stars = stars.child(star);
         }
         let label_text = ["평점 없음","매우나쁨","나쁨","보통","좋음","매우좋음"][score.div_ceil(2) as usize];
         let reveal = state.flash.filter(|_| !state.reduced).map_or(1., |start| bezier(start.elapsed().as_secs_f32() / 0.22, [0., 0., 0.58, 1.]));
+        let description = if score > 0 { Lettering::workspace(16., 600., c.gold) } else { Lettering::workspace(16., 500., c.muted) };
+        let points = Lettering::workspace(13., 500., c.muted);
+        // The description uses a fixed 24px line box, even at large UI sizes.
         panel = panel.child(stars)
-            .child(label(label_text, 16., if score > 0 { 600. } else { 500. }, if score > 0 { c.gold } else { c.muted })
-                .mt(px(22.)).line_height(px(interface::size(24.))).relative().top(px((1. - reveal) * 4.)).opacity(0.3 + 0.7 * reveal))
-            .child(label(if score > 0 { format!("{score} / 10") } else { String::new() }, 13., 500., c.muted)
-                .mt(px(6.)).min_h(px(interface::size(20.))).mb(px(20.)));
+            .child(shaped_caption(description.shape(interface::tr(label_text), w), 24.)
+                .mt(px(22.)).relative().top(px((1. - reveal) * 4.)).opacity(0.3 + 0.7 * reveal))
+            .child(center().flex_none().mt(px(6.)).h(px((points.size * 1.44).round().max(20.))).mb(px(20.))
+                .when(score > 0, |n| n.child(shaped_caption(points.shape(&format!("{score} / 10"), w), (points.size * 1.44).round()))));
         let draft = &self.rating;
         if let Some(error) = &draft.error {
             panel = panel.child(text_style(12., 500., c.danger).whitespace_normal().mb(px(16.)).child(error.clone()));
         }
         let retry = draft.source.is_none() && draft.error.is_some();
         let title = if saving { "저장 중…" } else if retry { "다시 확인" } else { "평가하기" };
+        let submit = Lettering::workspace(14., 700., 0x2b210e);
         let save = center().w_full().flex_none().py(px(12.)).rounded(px(9.)).bg(rgb(0xf6bf43))
-            .child(label(title, 14., 700., 0x2b210e).line_height(px(interface::size(14.) * 1.25)));
+            .child(shaped_caption(submit.shape(interface::tr(title), w), leading(submit.size, 1.25)));
         panel = if saving || draft.waiting() || (score == 0 && !retry) {
             panel.child(save.opacity(0.45))
         } else {

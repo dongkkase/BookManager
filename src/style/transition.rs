@@ -44,6 +44,18 @@ impl Visibility {
         value
     }
 
+    pub(crate) fn fan(&mut self, open: bool, reduced: bool, w: &mut gpui::Window) -> f32 {
+        let value = self.interpolate(open, 310., reduced, Instant::now(), |t| bezier(t, [0.19, 0.86, 0.33, 1.08]));
+        if self.running() { w.request_animation_frame(); }
+        value
+    }
+
+    pub(crate) fn rating(&mut self, open: bool, reduced: bool, w: &mut gpui::Window) -> f32 {
+        let value = self.interpolate(open, 240., reduced, Instant::now(), |t| bezier(t, [0.2, 0.8, 0.3, 1.3]));
+        if self.running() { w.request_animation_frame(); }
+        value
+    }
+
     pub(crate) fn sidebar(&mut self, open: bool, reduced: bool, w: &mut gpui::Window) -> f32 {
         let value = self.interpolate(open, 240., reduced, Instant::now(), |t| bezier(t, [0.22, 1., 0.36, 1.]));
         if self.running() { w.request_animation_frame(); }

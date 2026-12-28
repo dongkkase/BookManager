@@ -85,7 +85,7 @@ impl Desk {
         for &i in &dir.direct {
             let book=&self.lib.books[i];
             if let Some(name)=book.file.as_ref().and_then(|f|f.file_name()) {
-                known.push((name.to_owned(),book.size,book.modified));
+                known.push((name.to_owned(),book.size,book.modified_ms / 1000));
             }
         }
         let token=cancel.clone();

@@ -42,10 +42,12 @@ pub fn field(lib: &Library, i: usize, column: usize) -> &str {
 }
 
 impl Entry {
-    pub fn created(self, lib: &Library) -> i64 {
+    pub fn created_ms(self, lib: &Library) -> i64 {
         match self {
-            Self::Folder(i) => lib.folders[i].created,
-            Self::Book(i) => lib.books[i].created,
+            Self::Folder(i) => lib.folders[i].created_ms,
+            Self::Book(i) => lib.books[i].created_ms,
+            Self::Collection(i) => chrono::DateTime::parse_from_rfc3339(&lib.collections[i].created_at)
+                .map_or(0, |t| t.timestamp_millis()),
             _ => 0,
         }
     }
@@ -77,6 +79,11 @@ impl Sort {
 
     pub fn compare(self, left: Entry, right: Entry, lib: &Library, descending: bool) -> Ordering {
         let order = match (left, right) {
+            (Entry::Collection(i), Entry::Collection(j)) if self == Self::Column(6) => {
+                let (a, b) = (left.created_ms(lib), right.created_ms(lib));
+                if (a == 0) != (b == 0) { return (a == 0).cmp(&(b == 0)); }
+                a.cmp(&b).then_with(|| compare_names(&lib.collections[i].name, &lib.collections[j].name))
+            }
             (Entry::Folder(i), Entry::Folder(j)) => {
                 let (a, b) = (&lib.folders[i], &lib.folders[j]);
                 let result = match self {
@@ -86,7 +93,8 @@ impl Sort {
                         u.cmp(&v)
                     }
                     Self::Date | Self::Column(6) => {
-                        let (u, v) = if self == Self::Date { (a.latest, b.latest) } else { (a.created, b.created) };
+                        let (u, v) = if self == Self::Date { (left.modified_ms(lib), right.modified_ms(lib)) }
+                            else { (a.created_ms, b.created_ms) };
                         if (u == 0) != (v == 0) { return (u == 0).cmp(&(v == 0)); }
                         u.cmp(&v)
                     }
@@ -101,9 +109,9 @@ impl Sort {
             (Entry::Book(i), Entry::Book(j)) => {
                 let (a,b) = (&lib.books[i], &lib.books[j]);
                 let missing = |i: usize| match self {
-                    Self::Date => lib.books[i].modified == 0,
+                    Self::Date => lib.books[i].modified_ms == 0,
                     Self::Column(3) => !lib.duplicate_counts.contains_key(&i),
-                    Self::Column(6) => lib.books[i].created == 0,
+                    Self::Column(6) => lib.books[i].created_ms == 0,
                     Self::Column(22) => lib.books[i].pages == 0,
                     Self::Author => author(lib,i).is_empty(),
                     Self::Column(n) => field(lib,i,n).is_empty(),
@@ -113,14 +121,14 @@ impl Sort {
                 if !unknown.is_eq() { return unknown; }
                 match self {
                     Self::Title => compare_names(&a.title, &b.title),
-                    Self::Date | Self::Activity => a.modified.cmp(&b.modified),
+                    Self::Date | Self::Activity => a.modified_ms.cmp(&b.modified_ms),
                     Self::Size => a.size.cmp(&b.size),
                     Self::Format => a.format.cmp(&b.format),
                     Self::Author => compare_names(author(lib, i), author(lib, j)),
                     Self::Rating => a.rating.cmp(&b.rating),
                     Self::Progress => a.percent.cmp(&b.percent),
                     Self::Column(3) => lib.duplicate_counts.get(&i).cmp(&lib.duplicate_counts.get(&j)),
-                    Self::Column(6) => a.created.cmp(&b.created),
+                    Self::Column(6) => a.created_ms.cmp(&b.created_ms),
                     Self::Column(22) => a.pages.cmp(&b.pages),
                     Self::Column(n) => compare_names(field(lib, i, n), field(lib, j, n)),
                 }.then_with(|| compare_names(file_name(lib,i), file_name(lib,j)))

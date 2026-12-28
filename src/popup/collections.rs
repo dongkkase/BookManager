@@ -1,18 +1,49 @@
 use super::*;
-use interface::{row_height, size};
+use interface::size;
+use crate::shell::BarButton;
 
-fn action(c: Colors) -> Div {
-    center().h(px(row_height(30.))).px(px(10.)).rounded(px(4.)).border_1()
-        .border_color(rgb(c.line)).bg(rgb(mix(c.card, c.line, 0.25)))
+fn line_height() -> f32 { leading(size(12.), 1.5) }
+fn action_height() -> f32 { (line_height() + 12.).max(28.) }
+
+fn action(c: Colors, danger: bool, over: f32) -> Div {
+    let highlight = if danger { mix(c.card, c.danger, 0.11) } else { c.hover };
+    center().flex_none().h(px(action_height())).px(px(10.)).rounded(px(4.)).border_1()
+        .border_color(rgb(mix(c.line, c.edge, over))).bg(rgb(mix(c.soft, highlight, over)))
 }
 
-fn action_hover(node: Stateful<Div>, danger: bool, c: Colors) -> Stateful<Div> {
-    let over = if danger { mix(c.card, c.danger, 0.11) } else { c.hover };
-    node.hover(move |n| n.border_color(rgb(c.edge)).bg(rgb(over)))
-        .active(move |n| n.bg(rgb(mix(over, c.ink, 0.05))))
+fn paragraph(value: &str, width: f32, color: u32, ratio: f32, w: &Window) -> Div {
+    let face = Lettering::listing(12., 400., color);
+    shaped_paragraph(face.normal_lines(value, px(width), None, w), width, leading(face.size, ratio))
 }
 
 impl Desk {
+    fn collection_action(&self, id: &'static str, title: &'static str, w: &Window) -> (Div, BarButton) {
+        let key = BarButton::Context(self.menu, id, 0);
+        let amount = self.bar_hover.amount(key);
+        let danger = id == "confirm-delete-list";
+        let color = if danger { mix(self.c.danger, self.c.ink, amount) } else { self.c.ink };
+        let title = if danger && title == "삭제" { ["삭제", "Delete", "削除"][interface::current()] } else { interface::tr(title) };
+        let caption = Lettering::listing(12., 400., color).shape(title, w);
+        (action(self.c, danger, amount).child(shaped_caption(caption, line_height())), key)
+    }
+
+    fn collection_scroll(&self, body: Stateful<Div>, scroll: &ScrollHandle, index: usize, cx: &Context<Self>) -> Div {
+        let metrics = |s: &ScrollHandle| (s.bounds().size.height, s.max_offset().y, s.offset().y);
+        let measured = metrics(scroll);
+        let check = scroll.clone();
+        let entity = cx.entity_id();
+        // Keep the prompt and name field in view. Only the list shrinks
+        // until its viewport is down to one usable row.
+        col().relative().w_full()
+            .when(index == 12, |n| n.min_h(px(action_height() + 26.)))
+            .when(index == 77, |n| n.flex_none())
+            .on_children_prepainted(move |_, w, _| {
+                if measured != metrics(&check) { w.on_next_frame(move |_, cx| cx.notify(entity)); }
+            })
+            .child(body.track_scroll(scroll).overflow_y_scroll().on_scroll(cx.listener(|_, _, _, cx| cx.notify())))
+            .child(self.scroll_thumb(scroll, measured.0.into(), index, cx))
+    }
+
     pub(crate) fn select_collection(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
         if self.menu != Menu::PickCollection || self.saving_catalog || i >= self.lib.collections.len() { return; }
         self.picker.selected = Some(i);
@@ -24,68 +55,78 @@ impl Desk {
         cx.notify();
     }
 
-    fn collection_rows(&self, cx: &Context<Self>) -> Div {
+    fn collection_rows(&self, width: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let adding = self.menu == Menu::PickCollection;
         if self.lib.collections.is_empty() {
-            return div().w_full().flex_none().mb(px(16.))
-                .child(label("등록된 컬렉션이 없습니다. 새 컬렉션을 만들어 보세요.", 12., 400., c.muted)
-                    .line_height(px(size(12.) * 1.6)).whitespace_normal());
+            let empty = interface::tr("등록된 컬렉션이 없습니다. 새 컬렉션을 만들어 보세요.");
+            return paragraph(empty, width, c.muted, 1.6, w).mb(px(16.));
         }
-        let mut list = col().w_full().gap(px(4.)).pb(px(4.)).max_h(px(300.)).id("collection-rows")
-            .track_scroll(&self.keys.inner).overflow_y_scroll();
-        let scrolling = self.lib.collections.len() as f32 * (row_height(30.) + 26.) > 300.
+        let scrolling = self.lib.collections.len() as f32 * (action_height() + 26.) > 300.
             || self.keys.inner.max_offset().y > px(0.);
+        let gutter = if scrolling { 10. } else { 0. };
+        let mut list = col().w_full().gap(px(4.)).pb(px(4.)).pr(px(gutter)).max_h(px(300.)).id("collection-rows");
+        let glyph = 14. * interface::scale();
+        let label_width = width - gutter - 22. - 12. - 2. * (22. + glyph);
+        let mut small = Lettering::listing(10., 400., c.muted);
+        small.size = size(12.) * 5. / 6.;
+        small.spacing = -0.018 * size(13.) / small.size;
         for (i, entry) in self.lib.collections.iter().enumerate() {
             let selected = self.picker.selected == Some(i);
             let imported = entry.imported() && self.lib.shared.is_none();
             let mut node = row().w_full().flex_none().gap(px(6.)).p(px(10.)).rounded(px(4.))
                 .bg(rgb(if selected { c.tint } else { c.panel })).border_1()
                 .border_color(rgb(if selected { c.accent } else { c.line }));
+            let total = number(entry.files.len() + entry.folders.len());
+            let count = if interface::current() == 2 { format!("{total}件") } else { interface::translated!("{}개", total) };
+            let count = small.shape(&count, w);
+            let room = label_width - f32::from(count.width) - glyph - 20. - if adding { 23. } else { 0. };
             let name = row().flex_1().min_w_0().gap(px(10.))
                 .when(adding, |n| n.child(center().size(px(13.)).flex_none().rounded_full().border_1()
                     .bg(rgb(c.card)).border_color(rgb(if selected { c.accent } else { mix(c.ink, c.card, 0.46) }))
                     .when(selected, |n| n.child(dot(8., c.accent)))))
-                .child(icon("ToolLayerGroup", 14., c.ink))
-                .child(label(entry.name.clone(), 12., 400., c.ink).flex_1().min_w_0().whitespace_normal()
-                    .line_height(px(size(18.))))
-                .child(label(interface::translated!("{}개", number(entry.files.len() + entry.folders.len())), 10., 400., c.muted));
+                .child(icon("ToolLayerGroup", glyph, c.ink))
+                .child(div().flex_1().min_w_0().child(paragraph(&entry.name, room.max(1.), c.ink, 1.5, w)))
+                .child(shaped_caption(count, leading(small.size, 1.5)));
             node = if !adding {
                 node.child(name)
-            } else if self.picker.selected.unwrap_or_default() == i {
+            } else if self.picker.selected.is_none_or(|id| id == i) {
+                // Each unselected radio follows the previous row's action
+                // buttons. Once checked, only that radio remains in Tab order.
                 node.child(click(name, ("pick-list", i), cx, move |s, w, cx| s.select_collection(i, w, cx)))
             } else {
                 node.child(name.id(("pick-list", i)).cursor_pointer()
                     .on_click(cx.listener(move |s, _, w, cx| s.select_collection(i, w, cx))))
             };
-            let edit = click(action(c).child(icon("ToolPen", 14., c.ink)), ("rename-list", i), cx,
-                move |s, w, cx| s.edit_collection(Some(i), w, cx));
-            node = node.child(action_hover(edit, false, c));
-            let remove = action(c).child(icon(if imported { "RotateCcw" } else { "ToolTrash" }, 14., c.danger));
+            let rename = BarButton::Context(self.menu, "rename-list", i);
+            let edit = action(c, false, self.bar_hover.amount(rename)).child(icon("ToolPen", glyph, c.ink));
+            let edit = click(edit, ("rename-list", i), cx, move |s, w, cx| s.edit_collection(Some(i), w, cx));
+            node = node.child(self.bar_button(edit, rename, cx));
+            let trash = BarButton::Context(self.menu, "delete-list", i);
+            let amount = self.bar_hover.amount(trash);
+            let glyph_name = if imported { "RotateCcw" } else { "ToolTrash" };
+            let remove = action(c, true, amount).child(icon(glyph_name, glyph, mix(c.danger, c.ink, amount)));
             node = if imported && entry.original.is_none() {
-                node.child(remove.opacity(0.5))
+                node.child(remove.opacity(0.45))
             } else {
                 let delete = click(remove, ("delete-list", i), cx, move |s, w, cx| s.prompt_collection_delete(i, w, cx));
-                node.child(action_hover(delete, true, c))
+                node.child(self.bar_button(delete, trash, cx))
             };
             list = list.child(node);
         }
-        div().relative().w_full().flex_none().mb(px(16.))
-            .child(list.when(scrolling, |n| n.pr(px(10.))))
-            .when(scrolling, |n| n.child(self.scroll_thumb(&self.keys.inner, 300., 12, cx)))
+        self.collection_scroll(list, &self.keys.inner, 12, cx).mb(px(16.))
     }
 
-    fn collection_form(&self, w: &Window, cx: &Context<Self>) -> Div {
+    fn collection_form(&self, width: f32, height: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let editing = self.picker.editing.is_some();
-        let mut body = col().w_full().flex_none().p(px(16.)).gap(px(10.));
+        let mut body = col().w_full().flex_none().max_h(px(height)).p(px(16.)).gap(px(10.));
         if self.menu == Menu::PickCollection {
             let count = interface::translated!("선택한 파일·폴더 {}개", number(self.picker.entries.len()));
-            body = body.child(label(format!("{} · {}", count, interface::tr("선택한 파일과 폴더를 각각 항목으로 등록합니다.")), 12., 400., c.muted)
-                .line_height(px(size(12.) * 1.6)).whitespace_normal().mb(px(12.)));
+            let summary = format!("{} · {}", count, interface::tr("선택한 파일과 폴더를 각각 항목으로 등록합니다."));
+            body = body.child(paragraph(&summary, width, c.muted, 1.6, w).mb(px(12.)));
         }
-        body = body.child(self.collection_rows(cx));
-        let secondary = |text: &'static str| action(c).child(label(text, 12., 400., c.ink));
+        body = body.child(self.collection_rows(width, w, cx));
         if let Some(i) = self.picker.deleting && let Some(entry) = self.lib.collections.get(i) {
             let imported = entry.imported() && self.lib.shared.is_none();
             let message = if imported {
@@ -94,39 +135,41 @@ impl Desk {
                 interface::translated!("“{}” 컬렉션을 삭제할까요? 원본 파일과 폴더는 삭제되지 않습니다.", entry.name)
             };
             let title = if imported { "가져온 상태로 복원" } else { "삭제" };
-            let delete = click(action(c).child(label(title, 12., 400., c.danger)),
-                "confirm-delete-list", cx, move |s, w, cx| s.clear_collection(i, w, cx));
-            let cancel = click(secondary("취소"), "cancel-delete-list", cx, |s, w, cx| {
+            let (remove, trash) = self.collection_action("confirm-delete-list", title, w);
+            let delete = click(remove, "confirm-delete-list", cx, move |s, w, cx| s.clear_collection(i, w, cx));
+            let (node, dismiss) = self.collection_action("cancel-delete-list", "취소", w);
+            let cancel = click(node, "cancel-delete-list", cx, |s, w, cx| {
                 if let Some(i) = s.picker.deleting.take() { s.focus_popup_option(("delete-list", i), w, cx); }
             });
-            body = body.child(col().w_full().p(px(12.)).mb(px(14.)).rounded(px(4.))
+            body = body.child(col().w_full().p(px(12.)).mb(px(14.)).rounded(px(4.)).flex_none()
                 .border_1().border_color(rgb(c.edge)).bg(rgb(mix(c.card, c.danger, 0.11)))
-                .child(label(message, 12., 400., c.danger).line_height(px(size(18.))).whitespace_normal())
-                .child(row().gap(px(8.)).child(action_hover(delete, true, c)).child(action_hover(cancel, false, c))));
+                .child(paragraph(&message, width - 26., c.danger, 1.5, w))
+                .child(row().gap(px(8.)).child(self.bar_button(delete, trash, cx)).child(self.bar_button(cancel, dismiss, cx))));
         }
         let title = if editing { "이름 변경" } else { "컬렉션 등록" };
-        let submit = secondary(if editing { "저장" } else { "컬렉션 등록" });
+        let (submit, save) = self.collection_action("list-save", if editing { "저장" } else { "컬렉션 등록" }, w);
         let focused = self.editor.focus_handle(cx).is_focused(w);
-        let field = row().flex_1().min_w_0().h_full().px(px(10.)).text_size(px(size(12.))).font(interface::ui_font(400.))
-            .rounded(px(4.)).border_1().border_color(rgb(if focused { c.accent } else { c.line })).bg(rgb(c.panel))
-            .when(focused, |n| n.shadow(vec![BoxShadow {
-                color: rgb(c.tint).into(), inset: false, offset: Point::default(),
-                blur_radius: px(0.), spread_radius: px(2.),
-            }]))
+        let input_height = (leading(size(12.), 1.3) + 12.).max(32.);
+        let field = row().flex_1().min_w_0().h(px(input_height)).px(px(10.)).text_size(px(size(12.))).font(interface::ui_font(400.))
+            .rounded(px(4.)).border_1().border_color(rgb(c.line)).bg(rgb(c.panel))
+            .when(focused, |n| n.child(div().absolute().inset(px(-5.)).rounded(px(8.))
+                .border_2().border_color(rgb(c.accent))))
             .child(self.editor.clone());
-        let mut form = row().w_full().h(px(row_height(32.))).gap(px(8.)).child(field);
+        let mut form = row().w_full().gap(px(8.)).child(field);
         form = if self.editor.read(cx).content.trim().is_empty() {
-            form.child(submit.opacity(0.5))
-        } else { form.child(action_hover(click(submit, "list-save", cx, Self::save_collection_name), false, c)) };
+            form.child(submit.opacity(0.45))
+        } else { form.child(self.bar_button(click(submit, "list-save", cx, Self::save_collection_name), save, cx)) };
         if editing {
-            form = form.child(action_hover(click(secondary("취소"), "list-cancel", cx, |s, w, cx| {
+            let (node, key) = self.collection_action("list-cancel", "취소", w);
+            let cancel = click(node, "list-cancel", cx, |s, w, cx| {
                 if let Some(i) = s.picker.editing { s.focus_popup_option(("rename-list", i), w, cx); }
                 s.edit_collection(None, w, cx);
-            }), false, c));
+            });
+            form = form.child(self.bar_button(cancel, key, cx));
         }
-        let caption = label(title, 12., 400., c.ink).line_height(px(size(18.))).id("list-caption")
-            .on_click(cx.listener(|s, _, w, cx| s.editor.focus_handle(cx).focus(w, cx)));
-        body.child(col().w_full().gap(px(8.)).child(caption).child(form))
+        let caption = label(title, 12., 400., c.ink).line_height(px(line_height())).id("list-label").cursor_text()
+            .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| s.editor.focus_handle(cx).focus(w, cx)));
+        body.child(col().w_full().flex_none().gap(px(8.)).child(caption).child(form))
             .when_some(self.form_error.as_ref(), |n, text| n.child(label(interface::tr(text).to_owned(), 12., 400., c.danger).whitespace_normal()))
             .when_some(self.picker.notice.as_ref(), |n, text| n.child(label(text.clone(), 12., 400., c.ink).whitespace_normal()))
     }
@@ -134,29 +177,33 @@ impl Desk {
     pub(super) fn collection_window(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let adding = self.menu == Menu::PickCollection;
-        let close = center().size(px(28.)).rounded(px(4.)).child(label("×", 18., 400., c.muted));
-        let heading = row().w_full().flex_none().h(px(row_height(57.))).px(px(20.)).border_b_1().border_color(rgb(c.line))
-            .child(line(if adding { "컬렉션에 추가" } else { "컬렉션 관리" }, 14., 600., c.ink)).child(grow())
-            .child(button(close, "close", c, cx, Self::close_collections));
-        let form = self.collection_form(w, cx);
-        let control = || center().min_w(px(80.)).h(px(row_height(33.))).px(px(12.)).rounded(px(6.));
-        let close = control().border_1().border_color(rgb(c.line)).bg(rgb(mix(c.card, c.line, 0.25)))
-            .child(label("닫기", 12., 600., c.ink));
-        let mut footer = row().w_full().flex_none().rounded_b(px(13.)).h(px(row_height(63.))).px(px(20.)).gap(px(8.)).border_t_1()
-            .border_color(rgb(c.line)).bg(rgb(c.panel)).child(grow())
-            .child(action_hover(click(close, "close-list", cx, Self::close_collections), false, c));
+        let width = (self.width - 40.).min(590.);
+        let face = Lettering::listing(14., 600., c.ink);
+        let height = leading(face.size, 1.5).max(28.) + 29.;
+        let key = BarButton::Context(self.menu, "collection-close", 0);
+        let over = self.bar_hover.amount(key);
+        let close = center().size(px(28.)).rounded(px(4.)).bg(rgb(mix(c.card, c.hover, over)))
+            .child(label("×", 18., 400., mix(c.muted, c.ink, over)).line_height(px(size(18.))));
+        let title = interface::tr(if adding { "컬렉션에 추가" } else { "컬렉션 관리" });
+        let heading = row().w_full().flex_none().h(px(height)).px(px(20.)).border_b_1().border_color(rgb(c.line))
+            .child(shaped_caption(face.shape(title, w), leading(face.size, 1.5))).child(grow())
+            .child(self.bar_button(click(close, "close", cx, Self::close_collections), key, cx));
+        let gutter = if self.keys.scroll.max_offset().y > px(0.) { 10. } else { 0. };
+        let room = (self.height - height - 63. - 42.).max(60.);
+        let form = self.collection_form(width - 34. - gutter, room, w, cx);
+        let body = col().w_full().pr(px(gutter)).max_h(px(room)).id("collections-form").child(form);
+        let mut footer = row().w_full().flex_none().rounded_b(px(13.)).min_h(px(63.)).px(px(20.)).py(px(14.))
+            .gap(px(8.)).border_t_1().border_color(rgb(c.line)).bg(rgb(c.panel)).child(grow())
+            .child(self.folder_action(("close-list", "닫기"), FolderAction::Normal, true, w, cx, Self::close_collections));
         if adding {
-            let add = control().bg(rgb(c.accent)).child(label("추가", 12., 600., c.button));
-            footer = if self.picker.selected.is_none() {
-                footer.child(add.opacity(0.5))
-            } else { footer.child(click(add, "add-members", cx, Self::add_members)
-                .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.1)))).active(|n| n.opacity(0.8))) };
+            footer = footer.child(self.folder_action(("add-members", "추가"), FolderAction::Primary,
+                self.picker.selected.is_some(), w, cx, Self::add_members));
         }
-        col().relative().w(px(590f32.min(self.width - 36.))).bg(rgb(c.card)).rounded(px(14.)).occlude().overflow_hidden()
+        col().relative().w(px(width)).bg(rgb(c.card)).rounded(px(14.)).occlude().overflow_hidden()
             .border_1().border_color(rgb(c.line)).shadow(c.floating_shadow()).child(heading)
-            .child(col().w_full().max_h(px((self.height - row_height(57.) - row_height(63.) - 38.).max(60.))).id("collections-form")
-                .track_scroll(&self.keys.scroll).overflow_y_scroll().child(form))
+            .child(self.collection_scroll(body, &self.keys.scroll, 77, cx))
             .child(footer)
+            .when(self.keys.dialog_focused(w), |n| n.child(style::native_ring(c, 14., 0.)))
             .when(self.saving_catalog, |n| n.child(div().absolute().inset_0().occlude().bg(rgba((c.card << 8) | 88))))
     }
 }

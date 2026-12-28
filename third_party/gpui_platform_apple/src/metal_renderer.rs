@@ -754,7 +754,7 @@ impl MetalRenderer {
         let depth_texture = self.depth_texture_matching(texture)?;
 
         let mut layers = scene.quads.iter().enumerate()
-            .filter_map(|(i, quad)| crate::backdrop::radius(quad).map(|radius| (i, radius))).peekable();
+            .filter_map(|(i, quad)| crate::backdrop::filter(quad).map(|blur| (i, blur))).peekable();
         if layers.peek().is_none() {
             self.backdrop_targets = None;
         } else if self.backdrop_targets.as_ref().is_none_or(|t|
@@ -804,17 +804,17 @@ impl MetalRenderer {
                 PrimitiveBatch::Quads(range) => {
                     quad_cursor += range.len() as u32;
                     let mut cursor = range.start;
-                    while let (Some(targets), Some(&(split, radius))) = (targets, layers.peek()) {
+                    while let (Some(targets), Some(&(split, blur))) = (targets, layers.peek()) {
                         if split >= range.end { break; }
                         self.draw_quads(cursor..split, instance_bindings, &command_encoder);
                         command_encoder.endEncoding();
                         layers.next();
                         let horizontal = begin(&targets.intermediate)?;
-                        self.blur_backdrop(&targets.layer, &horizontal, radius, true);
+                        self.blur_backdrop(&targets.layer, &horizontal, blur, true);
                         horizontal.endEncoding();
                         let next = layers.peek().map(|v| v.0);
                         command_encoder = begin(if next.is_some() { &targets.layer } else { texture })?;
-                        self.blur_backdrop(&targets.intermediate, &command_encoder, radius, false);
+                        self.blur_backdrop(&targets.intermediate, &command_encoder, blur, false);
                         self.draw_opaque_quads(split..next.unwrap_or(scene.quads.len()), instance_bindings, &command_encoder);
                         command_encoder.setDepthStencilState(Some(&self.depth_test_state));
                         cursor = split;
@@ -911,10 +911,10 @@ impl MetalRenderer {
         &self,
         source: &ProtocolObject<dyn MTLTexture>,
         encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
-        radius: f32,
+        blur: crate::backdrop::Filter,
         horizontal: bool,
     ) {
-        let kernel = crate::backdrop::Kernel::new(radius, horizontal);
+        let kernel = crate::backdrop::Kernel::new(blur, horizontal);
         encoder.setRenderPipelineState(&self.backdrop_pipeline);
         // SAFETY: Metal copies the float4 array, retains the source texture and
         // consumes exactly four generated vertices. Both shader slots are zero.

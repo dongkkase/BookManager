@@ -149,8 +149,7 @@ fn file_mtime_ms(value: f64) -> f64 {
     if value > 100_000_000_000. { value } else { value * 1000. }
 }
 
-// Keep only the dashboard shelf while reading the catalog, before Book.modified
-// loses the millisecond part of the legacy timestamp.
+// Keep only the dashboard shelf while reading the catalog.
 #[derive(Default)]
 pub(crate) struct LatestBooks(Vec<(f64, PathBuf, usize)>);
 
@@ -444,7 +443,6 @@ impl Snapshot {
             let added = chrono::DateTime::parse_from_rfc3339(text(12)).ok().map_or(0,|d| d.timestamp_millis());
             lib.activity.added_at.push(added);
             let millis = file_mtime_ms(row.get::<_, f64>(7).unwrap_or_default());
-            let modified = (millis / 1000.) as i64;
             latest.consider(lib.books.len(), if added > 0 { added as f64 } else { millis }, || Some(path.to_owned()));
             lib.books.push(Book {
                 title,
@@ -455,8 +453,8 @@ impl Snapshot {
                 format: pool(&mut strings, text(5)),
                 folder: dir,
                 size: row.get::<_, i64>(6).unwrap_or(0).max(0) as u64,
-                modified,
-                created: 0,
+                modified_ms: millis as i64,
+                created_ms: 0,
                 pages: row.get(8).unwrap_or_default(),
                 rating: (row.get::<_, f64>(9).unwrap_or_default() * 10.).round().clamp(0., 100.) as u8,
                 incomplete: row.get::<_, i32>(10).unwrap_or_default() == 0,
@@ -492,6 +490,7 @@ impl Snapshot {
         snapshot.load_activity(db, &mut lib)?;
         snapshot.network_folders = cover_sources::network_folders(&lib.folders);
         lib.snapshot = Some(snapshot);
+        lib.index_previews();
         Ok(lib)
     }
 
@@ -583,14 +582,22 @@ impl Snapshot {
                 }
             }
         }
-        let mut query = db.prepare("SELECT id,name,kind FROM reading_lists ORDER BY created_at")?;
-        let mut members = db.prepare(
+        let mut query = db.prepare("SELECT id,name,kind,created_at FROM reading_lists ORDER BY created_at")?;
+        // The wish shelf consumes membership order directly. Collections
+        // sort their displayed rows independently, while their covers use
+        // files first, then folders, each in ascending added_at/path order.
+        let mut collection_members = db.prepare(
+            "SELECT path,is_directory FROM reading_list_members WHERE list_id=?1 ORDER BY added_at, path")?;
+        let mut wishes = db.prepare(
             "SELECT path,is_directory FROM reading_list_members WHERE list_id=?1 ORDER BY added_at DESC, path")?;
         let mut lists = query.query([])?;
         while let Some(list) = lists.next()? {
             let wish = list.get_ref(2)?.as_str()? == "wishlist";
             let key = list.get_ref(0)?.as_str()?;
-            let mut set = Collection { key: format!("legacy:{key}"), name: list.get(1)?, ..Default::default() };
+            let mut set = Collection {
+                key: format!("legacy:{key}"), name: list.get(1)?, created_at: list.get(3)?, ..Default::default()
+            };
+            let members = if wish { &mut wishes } else { &mut collection_members };
             let mut rows = members.query([key])?;
             while let Some(member) = rows.next()? {
                 let path = member.get_ref(0)?.as_str()?;

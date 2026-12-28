@@ -27,14 +27,17 @@ float4 backdrop_vertex(uint id: SV_VertexID): SV_Position {
 
 float4 backdrop_fragment(float4 pixel: SV_Position): SV_Target {
     float2 uv = pixel.xy / global_viewport_size;
-    float4 value = t_sprite.SampleLevel(s_sprite, uv, 0) * backdrop_taps[0].y;
+    float4 original = t_sprite.SampleLevel(s_sprite, uv, 0);
+    float fade = backdrop_taps[0].w > 0.0 ? saturate((pixel.y - backdrop_taps[0].z) / backdrop_taps[0].w) : 1.0;
+    if (fade <= 0.0) return original;
+    float4 value = original * backdrop_taps[0].y;
     [loop]
     for (uint i = 1; i <= uint(backdrop_taps[0].x); ++i) {
         float2 delta = backdrop_taps[i].xy / global_viewport_size;
         value += (t_sprite.SampleLevel(s_sprite, uv - delta, 0)
                 + t_sprite.SampleLevel(s_sprite, uv + delta, 0)) * backdrop_taps[i].z;
     }
-    return value;
+    return lerp(original, value, fade);
 }
 
 struct SubpixelSpriteFragmentOutput {

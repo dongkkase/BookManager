@@ -1,4 +1,4 @@
-//! BookManager's full-window backdrop pass, shared by the two bundled GPUI renderers.
+//! BookManager's backdrop pass, shared by the two bundled GPUI renderers.
 //! The tint remains an ordinary GPUI quad so it preserves paint order and clipping.
 //! A zero-width dashed border has no visible pixels. Its transparent color carries
 //! the physical blur radius without changing GPUI's primitive or shader ABI.
@@ -23,14 +23,37 @@ pub fn paint(bounds: Bounds<Pixels>, tint: Rgba, sigma: f32, window: &mut Window
     window.paint_quad(quad);
 }
 
-pub(crate) fn radius(quad: &Quad) -> Option<f32> {
-    let marker = quad.border_color;
-    (quad.border_style == BorderStyle::Dashed && marker.a == 0. && marker.h == 0.5
-        && marker.s == 1. && marker.l > 0. && quad.border_widths == Default::default())
-        .then(|| (marker.l * MAX_SIGMA).clamp(0.5, MAX_SIGMA))
+/// Fade the blur into the bottom band of a view. The same mask is applied
+/// to the tint by the caller, independently of the Gaussian kernel.
+pub fn bottom(bounds: Bounds<Pixels>, sigma: f32, window: &mut Window) {
+    if sigma <= 0. || bounds.size.height <= Pixels::ZERO { return; }
+    let mut quad = fill(bounds, hsla(0., 0., 0., f32::EPSILON));
+    let radius = (sigma * window.scale_factor()).clamp(0., MAX_SIGMA);
+    quad.border_style = BorderStyle::Dashed;
+    quad.border_color = hsla(0.625, 1., radius / MAX_SIGMA, 0.);
+    window.paint_quad(quad);
 }
 
-// One float4 header (pair count and center weight), followed by paired offsets
+#[derive(Clone, Copy)]
+pub(crate) struct Filter {
+    pub sigma: f32,
+    pub top: f32,
+    pub fade: f32,
+}
+
+pub(crate) fn filter(quad: &Quad) -> Option<Filter> {
+    let marker = quad.border_color;
+    if quad.border_style != BorderStyle::Dashed || marker.a != 0. || marker.s != 1.
+        || marker.l <= 0. || quad.border_widths != Default::default() { return None; }
+    let (top, fade) = match marker.h {
+        0.5 => (0., 0.),
+        0.625 => (quad.bounds.origin.y.0, quad.bounds.size.height.0 * 0.45),
+        _ => return None,
+    };
+    Some(Filter { sigma: (marker.l * MAX_SIGMA).clamp(0.5, MAX_SIGMA), top, fade })
+}
+
+// One float4 header (pair count, center weight, mask top and fade height), followed by paired offsets
 // and weights. A bilinear sample at the weighted midpoint replaces two taps.
 #[repr(C)]
 pub(crate) struct Kernel {
@@ -38,7 +61,7 @@ pub(crate) struct Kernel {
 }
 
 impl Kernel {
-    pub(crate) fn new(sigma: f32, horizontal: bool) -> Self {
+    pub(crate) fn new(Filter { sigma, top, fade }: Filter, horizontal: bool) -> Self {
         let mut coefficients = [[0.; 4]; MAX_PAIRS + 1];
         let pairs = ((1.5 * sigma).ceil() as usize).min(MAX_PAIRS);
         let weight = |x: f32| (-0.5 * (x / sigma).powi(2)).exp();
@@ -51,7 +74,7 @@ impl Kernel {
             pair[usize::from(!horizontal)] = x + right / sum;
             pair[2] = sum;
         }
-        coefficients[0] = [pairs as f32, 1. / total, 0., 0.];
+        coefficients[0] = [pairs as f32, 1. / total, top, fade];
         for pair in &mut coefficients[1..=pairs] { pair[2] /= total; }
         Self { coefficients }
     }

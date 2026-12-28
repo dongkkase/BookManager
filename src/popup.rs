@@ -2,6 +2,7 @@ use super::*;
 
 mod browse;
 mod entry;
+pub(crate) use entry::FolderAction;
 pub(crate) use browse::{heading as menu_heading, list_item_height};
 mod context;
 mod collections;
@@ -81,26 +82,32 @@ impl Desk {
     }
 
     pub(crate) fn close_folder_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let tree = self.menu == Menu::Rename && self.files.return_to_tree && self.sidebar_open && self.sections[2];
         self.menu = Menu::None;
-        self.restore_control(true, w, cx);
+        if tree { self.tree_focus.focus(w, cx); }
+        else { self.restore_control(true, w, cx); }
     }
 
     pub(crate) fn folder_card(&self, title: &'static str, width: f32, cx: &Context<Self>) -> Div {
         let c = self.c;
+        let key = shell::BarButton::Context(self.menu, "folder-close", 0);
+        let hover = self.bar_hover.amount(key);
+        let close = center().size(px(28.)).rounded(px(4.)).flex_none().bg(rgb(mix(c.card, c.hover, hover)))
+            .child(label("×", 18., 400., mix(c.muted, c.ink, hover)).line_height(px(interface::size(18.))));
+        let face = Lettering::listing(17., 700., c.ink);
         col().w(px(width.min(self.width - 40.))).bg(rgb(c.card)).border_1().border_color(rgb(c.line))
             .rounded(px(14.)).shadow(c.floating_shadow()).occlude().overflow_hidden()
-            .child(row().h(px(57.)).flex_none().w_full().gap(px(4.)).px(px(20.))
+            .child(row().py(px(14.)).flex_none().w_full().gap(px(4.)).px(px(20.))
                 .border_b_1().border_color(rgb(c.line))
-                .when(self.menu == Menu::Genres, |n| n.child(label("#", 17., 720., c.accent)))
-                .when(self.menu == Menu::MoveFiles && self.move_destination_visible(), |n| n.gap(px(8.)).child(icon("ToolFolderOpen", 13., c.accent)))
-                .child(line(title, 17., 720., c.ink)).child(grow())
-                .child(button(center().size(px(30.)).rounded(c.round(7.)).child(icon("X", 16., c.muted)),
-                    "close", c, cx, Self::close_folder_dialog)))
+                .when(self.menu == Menu::Genres, |n| n.child(label("#", 17., face.weight, c.accent)))
+                .when(self.menu == Menu::MoveFiles && self.move_destination_visible(), |n| n.gap(px(8.)).child(icon("ToolFolderOpen", 13. * interface::scale(), c.accent)))
+                .child(face.ellipsis(interface::tr(title).to_owned(), leading(face.size, 1.5)).flex_1())
+                .child(self.bar_button(click(close, "close", cx, Self::close_folder_dialog), key, cx)))
     }
 
-    fn folder_dialog(&mut self, build: impl FnOnce(&mut Self) -> Div, cx: &Context<Self>) -> Div {
+    fn folder_dialog(&mut self, window: &Window, build: impl FnOnce(&mut Self) -> Div, cx: &Context<Self>) -> Div {
         let panel = self.controls(keyboard::Area::Options, build);
-        let backdrop = div().absolute().inset_0().occlude().child(crate::style::backdrop(self.c.scrim(), 4.))
+        let backdrop = div().absolute().inset_0().occlude().child(crate::style::backdrop(self.c.scrim(), 5.))
             .on_mouse_down(MouseButton::Left, cx.listener(|s,_,w,cx| {
                 if !s.move_reviewing() { s.close_folder_dialog(w, cx); }
                 cx.stop_propagation();
@@ -108,9 +115,9 @@ impl Desk {
             }));
         let mut layer = center().absolute().inset_0().size_full();
         if self.menu == Menu::SaveLayout && self.keys.opened_by_layout_editor() {
-            let parent = keyboard::passive(|| self.layout_options(cx));
+            let parent = keyboard::passive(|| self.layout_options(window, cx));
             layer = layer.child(center().absolute().inset_0().size_full()
-                .child(crate::style::backdrop(self.c.scrim(), 4.)).child(parent));
+                .child(crate::style::backdrop(self.c.scrim(), 5.)).child(parent));
         }
         layer.child(backdrop).child(self.keys.wrap_dialog(panel))
     }
@@ -122,8 +129,8 @@ impl Desk {
         if self.table.confirming {
             let mut layer = center().absolute().inset_0().size_full().occlude();
             if self.keys.opened_by_layout_editor() {
-                layer = layer.child(crate::style::backdrop(c.scrim(), 4.))
-                    .child(keyboard::passive(|| self.layout_options(cx)));
+                layer = layer.child(crate::style::backdrop(c.scrim(), 5.))
+                    .child(keyboard::passive(|| self.layout_options(window, cx)));
             }
             return layer;
         }
@@ -181,31 +188,32 @@ impl Desk {
                 let content = self.controls(keyboard::Area::Options, |s| s.options(menu, window, cx));
                 return self.context_popup(content, self.toolbar_menu_width(menu, window), window, cx);
             }
-            Menu::Genres => return self.folder_dialog(|s| s.tag_options(window, cx), cx),
-            Menu::Index => return self.folder_dialog(|s| s.index_options(cx), cx),
+            Menu::Genres => return self.folder_dialog(window, |s| s.tag_options(window, cx), cx),
+            Menu::Index => return self.folder_dialog(window, |s| s.index_options(window, cx), cx),
             Menu::RecentOptions(field) => {
                 let (content, width) = self.controls(keyboard::Area::Options, |s| s.recent_options(field, window, cx));
                 return self.context_popup(content, width.min(self.width - 16.), window, cx);
             }
             Menu::SaveLayout => {
                 let title = if self.keys.opened_by_layout_editor() { "레이아웃 추가" } else { "현 레이아웃 저장" };
-                return self.folder_dialog(|s| s.folder_input(title, "저장할 레이아웃 이름을 입력하세요:",
+                return self.folder_dialog(window, |s| s.folder_input(title, "저장할 레이아웃 이름을 입력하세요:",
                     &s.layout_name, s.form_error.as_deref(), window, cx), cx);
             }
             Menu::ReplaceLayout => ("현 레이아웃 저장", 420., true, 214.),
             Menu::RemoveLayout => ("레이아웃 삭제", 420., true, 214.),
-            Menu::MissingVolumes => return self.folder_dialog(|s| s.missing_dialog(cx), cx),
+            Menu::MissingVolumes => return self.folder_dialog(window, |s| s.missing_dialog(cx), cx),
             Menu::Columns | Menu::LayoutChoice(_) => {
                 let picker = matches!(menu, Menu::LayoutChoice(_));
                 let card = self.controls(if picker { keyboard::Area::Parent } else { keyboard::Area::Options },
-                    |s| s.layout_options(cx));
+                    |s| s.layout_options(window, cx)).on_mouse_move(cx.listener(Self::drag_in_panel));
                 let mut area = center().absolute().left_0().top_0().size_full()
                     .child(div().absolute().size_full().occlude().child(crate::style::backdrop(c.scrim(), 4.))
+                        .on_mouse_move(cx.listener(Self::drag_in_panel))
                         .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
-                            s.close_commands(w, cx);
+                            s.close_folder_dialog(w, cx);
                             cx.stop_propagation();
                         })))
-                    .child(self.keys.wrap_dialog(card));
+                    .child(self.keys.wrap_dialog(card)).children(self.layout_column_preview());
                 if let Menu::LayoutChoice(field) = menu {
                     let content = self.controls(keyboard::Area::Options, |s| s.layout_choices(field, cx));
                     let width = self.keys.anchor().map_or(218., |r| f32::from(r.size.width).max(184.));
@@ -223,7 +231,8 @@ impl Desk {
             Menu::Rating(id) => return self.rating_window(id, window, cx),
             Menu::EditBook(_) => ("도서 정보 편집", 486., true, 464.),
             Menu::PickCollection | Menu::NewCollection => {
-                let card = self.controls(keyboard::Area::Options, |s| s.collection_window(window, cx));
+                let card = self.controls(keyboard::Area::Options, |s| s.collection_window(window, cx))
+                    .on_mouse_move(cx.listener(Self::drag_in_panel));
                 return center().absolute().left_0().top_0().size_full()
                     .child(div().absolute().size_full().occlude().child(crate::style::backdrop(rgba(0x00000080), 10.)))
                     .child(self.keys.wrap_dialog(card));
@@ -242,12 +251,13 @@ impl Desk {
             Menu::ClearDuplicates=>("저장한 중복 검사 결과를 비울까요?",431.,true,212.),
             Menu::Duplicates => ("파일명 중복 검사", 614., true, 545.),
             Menu::FileCheck => ("서재 파일 연결 검사", 628., true, 548.),
+            Menu::Address if self.floating_address() => return self.controls(keyboard::Area::Options, |s| s.path_bar(window, cx)),
             Menu::Address => return self.address_history(cx),
             Menu::Rename if self.files.single_name() => {
-                return self.folder_dialog(|s| s.filename_input(window, cx), cx);
+                return self.folder_dialog(window, |s| s.filename_input(window, cx), cx);
             }
-            Menu::Rename => return self.folder_dialog(|s| s.rename_view(window, cx), cx),
-            Menu::MoveFiles => return self.folder_dialog(|s| s.move_view(cx), cx),
+            Menu::Rename => return self.folder_dialog(window, |s| s.rename_view(window, cx), cx),
+            Menu::MoveFiles => return self.folder_dialog(window, |s| s.move_view(window, cx), cx),
             Menu::DeleteFiles => (self.delete_title(),552.,true,564.),
             Menu::GoTo => ("경로 이동", 555., true, 473.),
             Menu::LibraryDisplay=>("라이브러리 표시",self.display_options_width(window),false,340.),
@@ -342,7 +352,7 @@ impl Desk {
             else if workspace || matches!(menu, Menu::Scope | Menu::Target) { 6. } else { 8. };
         let width = width.min(self.width - 16.);
         let closing = self.menu == Menu::None;
-        let shelf = menu.context_parent() || menu.flyout() || matches!(menu, Menu::Collection(_) | Menu::DetailActions(_));
+        let shelf = menu.shelf_popup();
         let toolbar = menu.toolbar_dropdown();
         let scrollbar = shelf || toolbar;
         let library_options = menu == Menu::LibraryDisplay;
@@ -410,16 +420,9 @@ impl Desk {
                 cx.notify();
             }));
         }
-        if matches!(menu, Menu::DetailActions(_)) {
-            dismiss = dismiss.on_scroll(cx.listener(|s, _, w, cx| {
-                s.menu = Menu::None;
-                s.focus.focus(w, cx);
-                cx.notify();
-            }));
-        }
         let mut area = div().absolute().left_0().top_0().size_full();
         let mut pane = self.context_pane(menu, content, width, &self.keys.scroll, cx);
-        if menu.toolbar_dropdown() || menu.archive_dropdown() || matches!(menu, Menu::ToolChoice(_)) || settings {
+        if menu.toolbar_dropdown() || menu.archive_dropdown() || matches!(menu, Menu::ToolChoice(_)) || menu.dismiss_on_scroll() {
             let anchor = self.keys.anchor();
             pane = pane.on_mouse_down_out(cx.listener(move |s, event: &MouseDownEvent, w, cx| {
                 if s.menu != menu || anchor.is_some_and(|b| b.contains(&event.position)) { return; }
@@ -489,6 +492,7 @@ impl Desk {
             anchored().position(self.popup_origin)
         };
         area.child(anchor.snap_to_window_with_margin(self.popup_margin(8.)).child(pane))
+            .children(self.link_drag_image(window))
     }
 
     fn options(&self, menu: Menu, window: &Window, cx: &Context<Self>) -> Div {

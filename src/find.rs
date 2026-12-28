@@ -237,26 +237,38 @@ impl Desk {
         })
     }
 
-    pub(crate) fn index_hint(&self) -> Option<Anchored> {
+    pub(crate) fn index_hint(&self, w: &Window) -> Option<Anchored> {
         if !self.work.folder() || self.menu != Menu::None || !self.search_result()?.hint { return None; }
         let bounds = self.find.query_bounds.get()?;
         let c = self.c;
         let arrow = canvas(|_,_,_| (), move |bubble,_,w,_| {
             let x = bubble.right() - px(14.);
+            let left = point(x - px(6.), bubble.top() + px(1.));
+            let top = point(x, bubble.top() - px(5.));
+            let right = point(x + px(6.), bubble.top() + px(1.));
             let mut path = PathBuilder::fill();
-            path.move_to(point(x - px(6.), bubble.top() + px(1.)));
-            path.line_to(point(x, bubble.top() - px(5.)));
-            path.line_to(point(x + px(6.), bubble.top() + px(1.)));
+            path.move_to(left);
+            path.line_to(top);
+            path.line_to(right);
             path.close();
             if let Ok(path) = path.build() { w.paint_path(path, rgb(c.bg)); }
+            let mut edge = PathBuilder::stroke(px(1.));
+            edge.move_to(left);
+            edge.line_to(top);
+            edge.line_to(right);
+            if let Ok(edge) = edge.build() { w.paint_path(edge, rgb(c.line)); }
         }).absolute().inset_0().size_full();
-        let note = label("내용 검색을 사용하려면 먼저 인덱스 데이터를 수집해 주세요.", 11., 500., c.gold)
-            .relative().whitespace_normal().line_height(px(interface::size(15.95)))
-            .max_w(px((self.width - 24.).min(280.))).px(px(10.)).py(px(8.))
+        let text = interface::tr("내용 검색을 사용하려면 먼저 인덱스 데이터를 수집해 주세요.");
+        let face = Lettering::workspace(11., 500., c.gold);
+        let width = (self.width - 46.).clamp(1., 258.).min(f32::from(face.shape(text, w).width));
+        let note = div().relative().w(px(width + 22.)).px(px(10.)).py(px(8.))
             .bg(rgb(c.bg)).border_1().border_color(rgb(c.line)).rounded(px(5.))
-            .shadow(shadow(0x00000073, 6., 16.)).child(arrow);
+            .shadow(shadow(0x00000073, 6., 8.))
+            .child(shaped_paragraph(face.normal_lines(text, px(width), None, w), width, leading(face.size, 1.45)))
+            .child(arrow);
+        let below = 8. - (f32::from(bounds.size.height) - footer_hit().max(28.)) * 0.5;
         Some(anchored().anchor(Anchor::TopRight).attach(bounds, Anchor::BottomRight)
-            .offset(point(px(-6.), px(2.))).snap_to_window_with_margin(self.popup_margin(12.)).child(note))
+            .offset(point(px(-7.), px(below))).snap_to_window_with_margin(self.popup_margin(12.)).child(note))
     }
 
     pub(crate) fn search_notice(&self, cx: &Context<Self>) -> Stateful<Div> {

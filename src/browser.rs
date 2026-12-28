@@ -81,13 +81,19 @@ impl Entry {
     pub fn size(self, lib: &Library) -> u64 {
         self.known_size(lib).unwrap_or_default()
     }
-    pub fn date(self, lib: &Library) -> i64 {
+    pub(crate) fn modified_ms(self, lib: &Library) -> i64 {
         match self {
-            Self::Book(i) => lib.books[i].modified,
-            Self::Note(i) => lib.books[lib.notes[i].0].modified,
-            Self::Folder(i) => lib.folders[i].latest,
+            Self::Book(i) => lib.books[i].modified_ms,
+            Self::Note(i) => lib.books[lib.notes[i].0].modified_ms,
+            Self::Folder(i) => {
+                let folder = &lib.folders[i];
+                if folder.modified_ms != 0 { folder.modified_ms } else { folder.latest.saturating_mul(1000) }
+            }
             _ => 0,
         }
+    }
+    pub fn date(self, lib: &Library) -> i64 {
+        self.modified_ms(lib) / 1000
     }
     pub fn sample(self, lib: &Library) -> Option<usize> {
         match self {
@@ -100,6 +106,7 @@ impl Entry {
     pub(crate) fn cover_candidates(self,lib:&Library) -> Vec<usize> {
         match self {
             Self::Folder(i) => lib.folders[i].sample.clone(),
+            Self::Collection(i) => lib.collections[i].cover_candidates(lib).to_vec(),
             _ => self.sample(lib).into_iter().collect(),
         }
     }
@@ -111,7 +118,7 @@ impl Entry {
                 let note = &lib.notes[i].1;
                 format!("{} · {}", note.label(), note.snippet())
             }
-            Self::Folder(_) => "폴더".into(),
+            Self::Folder(_) => crate::interface::tr("폴더").to_owned(),
             Self::Collection(i) => {
                 let list = &lib.collections[i];
                 format!("{} · {}", crate::interface::translated!("폴더 {}개", crate::number(list.folders.len())),
@@ -253,6 +260,9 @@ pub struct Selection {
     pub indices: BTreeSet<usize>,
     pub active: Option<usize>,
     pub anchor: Option<usize>,
+    // A modifier click appends to the selection. Keep just these additions
+    // in click order, without copying a large sorted range a second time.
+    toggled: Vec<usize>,
     pub bytes: u64,
     pub directories: usize,
     pub file_bytes: u64,
@@ -295,7 +305,7 @@ impl Selection {
             return;
         }
         let anchor = self.anchor.unwrap_or(index).min(entries.len() - 1);
-        if !toggle {
+        if !toggle || extend {
             *self = Self::default();
         }
         if extend {
@@ -308,13 +318,16 @@ impl Selection {
         } else {
             if !self.indices.insert(index) {
                 self.indices.remove(&index);
+                self.toggled.retain(|&i| i != index);
                 self.count(entries[index], lib, false);
             } else {
+                if toggle { self.toggled.push(index); }
                 self.count(entries[index], lib, true);
             }
             self.anchor = Some(index);
         }
-        self.active = if self.indices.contains(&index) { Some(index) } else { self.indices.last().copied() };
+        self.active = if self.indices.contains(&index) { Some(index) }
+            else { self.toggled.last().or_else(|| self.indices.last()).copied() };
     }
 }
 
@@ -476,15 +489,17 @@ impl Browser {
         let n = self.entries.len();
         self.selection = Selection {
             indices: (0..n).collect(),
-            active: self.selection.active.or((n > 0).then_some(0)),
-            anchor: (n > 0).then_some(0),
+            active: n.checked_sub(1),
+            anchor: self.selection.anchor.filter(|&i| i < n),
             ..Selection::default()
         };
         for &entry in &self.entries { self.selection.count(entry, lib, true); }
     }
     pub fn invert(&mut self, lib: &Library) {
         let indices = (0..self.entries.len()).filter(|i| !self.selection.indices.contains(i)).collect();
+        let anchor = self.selection.anchor.filter(|&i| i < self.entries.len());
         self.selection = Selection::from_indices(indices, None, &self.entries, lib);
+        self.selection.anchor = anchor;
     }
     pub fn filter_on(&self) -> bool {
         self.has_filter_badges() || self.tags.active()
@@ -746,10 +761,8 @@ impl Browser {
             let indices = self.entries.iter().enumerate().filter_map(|(i,v)| selected.contains(v).then_some(i)).collect();
             let index = active.and_then(|e| self.entries.iter().position(|v| *v == e));
             self.selection = Selection::from_indices(indices, index, &self.entries, lib);
-            if let Some(ix)=anchor.and_then(|v|self.entries.iter().position(|e|*e==v)) {
-                self.selection.anchor=Some(ix);
-            }
         }
+        self.selection.anchor = anchor.and_then(|v| self.entries.iter().position(|&e| e == v));
         self.summarize(lib);
     }
 

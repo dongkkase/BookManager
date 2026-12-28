@@ -276,11 +276,11 @@ impl Desk {
             row().w(px(g.cover)).h(px(g.step)).gap(px(16.)).px(px(15.)).border_1().border_color(rgb(c.line))
                 .when(ix == 0, |n| n.rounded_t(c.round(10.)))
                 .when(ix + 1 == self.browser.entries.len(), |n| n.rounded_b(c.round(10.)))
-                .child(self.picture(entry, 56., 78., false, false)).child(description)
+                .child(self.picture(entry, 56., 78., false, None)).child(description)
                 .child(icon("ChevronRight", 12., if selected { c.accent } else { c.muted }))
         } else {
             col().w(px(g.cover)).flex_none().gap(px(7.)).rounded(c.round(7.))
-                .child(self.picture(entry, g.cover, (g.cover * 1.42).round(), selected, false))
+                .child(self.picture(entry, g.cover, (g.cover * 1.42).round(), selected, None))
                 .child(line(title.clone(), 12., 650., c.ink))
         };
         content.when(selected, |n| n.bg(rgb(c.tint)))

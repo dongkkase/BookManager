@@ -21,6 +21,16 @@ impl Index {
     pub fn cancel(&self) {
         if let Some(p) = &self.progress { p.stop.store(true,Relaxed); }
     }
+    #[cfg(feature="visual-checks")]
+    pub(crate) fn inspected(&self) -> serde_json::Value {
+        serde_json::json!({
+            "confirm": self.confirm_clear,
+            "total": self.status.as_ref().map(|v| v.total),
+            "searchable": self.status.as_ref().map(|v| v.searchable),
+            "error": self.error.is_some(),
+        })
+    }
+
     fn owns(&self, p: &Arc<Progress>) -> bool {
         self.progress.as_ref().is_some_and(|job| Arc::ptr_eq(job,p))
     }
@@ -122,7 +132,7 @@ impl Desk {
                 if !s.find.index.owns(&progress) { return; }
                 s.find.index.progress = None;
                 let value = match result {
-                    Ok(()) => format!("{} · {}",if progress.stop.load(Relaxed) { "중지됨" } else { "완료" }, progress.report(action)),
+                    Ok(()) => format!("{} · {}", interface::tr(if progress.stop.load(Relaxed) { "중지됨" } else { "완료" }), progress.report(action)),
                     Err(e) => crate::interface::translated!("색인 작업 실패 · {}", crate::interface::tr(&e.to_string())),
                 };
                 s.message(value, cx);
@@ -154,14 +164,15 @@ impl Desk {
         }).detach();
     }
 
-    fn index_path(&self, cx: &Context<Self>) -> Div {
+    fn index_path(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let panel = &self.find.index;
+        let face = Lettering::workspace(12., 400., c.ink);
         let mut path = row().w_full().flex_none().gap(px(10.))
-            .child(label("저장 경로", 12., 400., c.ink));
+            .child(shaped_caption(face.shape(interface::tr("저장 경로"), w), leading(face.size, 1.5)));
         let location = text_style(12., 400., c.ink).flex_1().min_w_0().truncate()
             .font_family(if cfg!(target_os = "macos") { "Menlo" } else { "Consolas" })
-            .line_height(px(interface::size(18.))).px(px(8.)).py(px(6.)).rounded(px(4.))
+            .line_height(px(leading(face.size, 1.5))).px(px(8.)).py(px(6.)).rounded(px(4.))
             .bg(rgb(c.bg)).border_1().border_color(rgb(c.line));
         let text = if panel.path.is_empty() { "-" } else { &panel.path };
         path = path.child(self.selectable(location, Passage::DataPath, 0, text.to_owned(), cx));
@@ -171,20 +182,25 @@ impl Desk {
             actions = actions.child(if copied { label("복사됨", 11., 400., c.good) }
                 else { label("복사 실패", 11., 400., c.danger) });
         }
-        let glyph = if copied { icon("Check", 16., c.good) } else { icon("Copy", 16., c.muted) };
-        let copy = center().size(px(30.)).rounded(px(6.)).child(glyph);
+        let key = shell::BarButton::Context(Menu::Index, "copy-index-path", 0);
+        let (ink, bg) = self.bar_colors(key, false);
+        let size = interface::size(16.).clamp(15., 22.);
+        let glyph = if copied { icon("Check", size, c.good) } else { icon("Copy", size, ink) };
+        let copy = center().size(px(header_hit())).bg(bg).rounded(c.round(8.)).child(glyph);
         path.child(if panel.path.is_empty() { actions.child(copy.opacity(0.45)) } else {
-            actions.child(explain(button(copy, "copy-index-path", c, cx, Self::copy_index_path), "저장 경로 복사", c))
+            actions.child(title_hint(self.bar_button(click(copy, "copy-index-path", cx, Self::copy_index_path), key, cx), "저장 경로 복사", c))
         })
     }
 
     fn index_summary(&self, status: &database::Status) -> Div {
         let c = self.c;
         let failed = self.find.index.progress.as_ref().map_or(0, |p| p.failed.load(Relaxed));
+        let title = Lettering::workspace(11., 400., c.muted);
+        let value = Lettering::listing(14., 700., c.ink);
         let stat = |name: &'static str, count: String| col().flex_1().gap(px(5.)).px(px(10.)).py(px(9.))
             .bg(rgb(c.panel)).rounded(px(5.)).border_1().border_color(rgb(c.line))
-            .child(line(name, 11., 400., c.muted).line_height(px(interface::size(16.5))))
-            .child(line(count, 14., 700., c.ink).line_height(px(interface::size(21.))));
+            .child(title.ellipsis(interface::tr(name).to_owned(), leading(title.size, 1.5)).w_full())
+            .child(value.ellipsis(count, leading(value.size, 1.5)).w_full());
         col().w_full().flex_none().gap(px(8.))
             .child(row().w_full().gap(px(8.))
                 .child(stat("처리 문서", status.total.to_string()))
@@ -198,20 +214,24 @@ impl Desk {
 }
 
 impl Desk {
-    pub(crate) fn index_options(&self, cx: &Context<Self>) -> Div {
+    pub(crate) fn index_options(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let panel = &self.find.index;
         let empty = database::Status::default();
         let status = panel.status.as_ref().unwrap_or(&empty);
         let dialog = self.folder_card("내용 검색 인덱스", 680., cx).max_h(px(self.height - 40.));
+        let paragraph = |text: &str, face: Lettering, width: f32, ratio| {
+            shaped_paragraph(face.normal_lines(text, px(width), None, w), width, leading(face.size, ratio))
+        };
+        let width = (self.width.min(720.) - 74.).max(1.);
         let mut body = col().id("content-index").w_full().track_scroll(&self.keys.scroll).overflow_y_scroll()
             .p(px(16.)).gap(px(12.))
-            .child(label("등록 라이브러리의 EPUB, PDF, TXT에서 단어를 추출해 파일을 찾기 위한 로컬 인덱스를 만듭니다.",
-                12., 400., c.muted).flex_none().whitespace_normal().line_height(px(interface::size(18.6))))
-            .child(self.index_path(cx)).child(self.index_summary(status));
-        let warning = |text: String| label(text, 12., 400., c.gold).flex_none().whitespace_normal()
-            .line_height(px(interface::size(18.))).px(px(10.)).py(px(8.)).border_1()
-            .bg(rgba(0x996c1229)).border_color(rgba(0xf0c86c59)).rounded(px(4.));
+            .child(paragraph(interface::tr("등록 라이브러리의 EPUB, PDF, TXT에서 단어를 추출해 파일을 찾기 위한 로컬 인덱스를 만듭니다."),
+                Lettering::workspace(12., 400., c.muted), width, 1.55))
+            .child(self.index_path(w, cx)).child(self.index_summary(status));
+        let warning = |text: String| div().w_full().flex_none().px(px(10.)).py(px(8.)).border_1()
+            .bg(rgba(0x996c1229)).border_color(rgba(0xf0c86c59)).rounded(px(4.))
+            .child(paragraph(&text, Lettering::workspace(12., 400., c.gold), (width - 22.).max(1.), 1.5));
         if let Some(error) = &panel.error {
             body = body.child(warning(error.clone()));
         }
@@ -227,7 +247,7 @@ impl Desk {
             let total = p.total.load(Relaxed);
             let pct = ((100. * done as f32 / total.max(1) as f32).round() as u8).min(100);
             let current = p.current.lock().ok().filter(|v| !v.as_os_str().is_empty())
-                .map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "폴더 스캔 준비 중...".into());
+                .map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| interface::tr("폴더 스캔 준비 중...").into());
             let progress = interface::translated!("내용 인덱싱 중 ({}/{})", done, total);
             body = body.child(col().w_full().flex_none().gap(px(6.))
                 .child(row().w_full().gap(px(12.)).child(line(progress, 12., 400., c.ink)).child(grow())
@@ -236,14 +256,14 @@ impl Desk {
                     .child(div().h_full().w(relative(pct as f32 / 100.)).bg(rgb(c.accent))))
                 .child(line(current, 11., 400., c.muted)));
         } else if panel.error.is_none() && status.total == 0 {
-            body = body.child(warning("먼저 등록 라이브러리의 파일 인덱스를 갱신한 뒤 내용 인덱스를 생성하세요.".into()));
+            body = body.child(warning(interface::tr("먼저 등록 라이브러리의 파일 인덱스를 갱신한 뒤 내용 인덱스를 생성하세요.").to_owned()));
         }
-        body = body.child(label("원문, 검색 위치, 출현 횟수는 저장하지 않습니다. 스캔 PDF와 이미지형 EPUB은 OCR을 지원하지 않아 제외됩니다.",
-            11., 400., c.accent).flex_none().whitespace_normal().line_height(px(interface::size(17.05))));
-        dialog.child(body).child(self.index_footer(cx))
+        body = body.child(paragraph(interface::tr("원문, 검색 위치, 출현 횟수는 저장하지 않습니다. 스캔 PDF와 이미지형 EPUB은 OCR을 지원하지 않아 제외됩니다."),
+            Lettering::workspace(11., 400., c.accent), width, 1.55));
+        dialog.child(body).child(self.index_footer(w, cx))
     }
 
-    fn index_footer(&self, cx: &Context<Self>) -> Div {
+    fn index_footer(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let panel = &self.find.index;
         let footer = row().w_full().justify_end().flex_wrap().flex_none().rounded_b(px(13.))
@@ -252,23 +272,20 @@ impl Desk {
         let can_build = available && !self.lib.roots.is_empty();
         let mut items = Vec::new();
         let mut control = |id: &'static str, title: &'static str, enabled: bool, action: fn(&mut Self, &mut Window, &mut Context<Self>)| {
-            let (bg, border, ink) = match id {
-                "update-index" => (c.accent, c.accent, c.button),
-                "clear-index" | "stop-index" => (mix(c.card, c.danger, 0.1), c.edge, c.danger),
-                _ => (c.soft, c.line, c.ink),
+            use crate::popup::FolderAction;
+            let kind = match id {
+                "update-index" => FolderAction::Primary,
+                "clear-index" | "stop-index" => FolderAction::Danger,
+                _ => FolderAction::Normal,
             };
-            let node = center().flex_none().min_w(px(80.)).h(px(interface::row_height(33.))).px(px(14.))
-                .rounded(px(8.)).bg(rgb(bg)).border_1().border_color(rgb(border)).child(label(title, 12., 600., ink));
-            let item = if enabled {
-                click(node, id, cx, action)
-                    .hover(move |n| n.bg(rgb(mix(bg, ink, 0.08))))
-                    .active(move |n| n.bg(rgb(mix(bg, ink, 0.14)))).into_any_element()
-            } else { node.opacity(0.45).into_any_element() };
-            items.push(item);
+            items.push(self.folder_action((id, title), kind, enabled, w, cx, action));
         };
         control("index-refresh", "상태 새로고침", !panel.waiting(), Self::check_index);
         if let Some(p) = &panel.progress {
-            control("stop-index", "중지", !p.stop.load(Relaxed), |s,_,_| s.find.index.cancel());
+            control("stop-index", "중지", !p.stop.load(Relaxed), |s,w,cx| {
+                s.find.index.cancel();
+                s.focus_popup_option("close", w, cx);
+            });
         } else {
             control("update-index", "변경 파일 갱신", can_build, |s,w,cx| s.index_action(Action::Changes, w, cx));
             control("rebuild-index", "전체 재구축", can_build, |s,w,cx| s.index_action(Action::All, w, cx));

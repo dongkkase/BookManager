@@ -54,6 +54,9 @@ impl Desk {
             "tools":self.tool_probe(w,cx),
             "selected":self.browser.selection.indices.len(),
             "dragging":self.lifting(),
+            "fan":self.work.transfer.fan_probe(),
+            "marquee":self.marquee_active().then(|| (0..self.browser.entries.len().min(6)).map(|i|
+                self.marquee_mark(i, self.browser.selection.indices.contains(&i))).collect::<Vec<_>>()),
             "delivery":self.work.transfer.deliveries,
             "dropOverlay":self.drop_overlay_probe(),
             "active":self.browser.selection.active,
@@ -183,7 +186,10 @@ impl Desk {
         let handle=self.grid_scroll.0.borrow().base_handle.clone();
         let area=handle.bounds();
         let p=|x:f32,y:f32|point(area.origin.x+px(x),area.origin.y+px(y));
-        let modifiers=Modifiers {platform:op=="organize-gesture-add",..Default::default()};
+        let modifiers = Modifiers {
+            platform: matches!(op, "organize-gesture-add" | "organize-gesture-sweep-add" | "organize-gesture-sweep-grid"),
+            shift: op == "organize-gesture-sweep-shift", ..Default::default()
+        };
         let end=p(f32::from(area.size.width)-130.,f32::from(area.size.height)-3.);
         let start=p(28.,12.);
         let mut events=vec![];
@@ -192,6 +198,18 @@ impl Desk {
         });
         let movement=|position|PlatformInput::MouseMove(MouseMoveEvent {position,pressed_button:Some(MouseButton::Left),modifiers});
         let up=|position|PlatformInput::MouseUp(MouseUpEvent {position,button:MouseButton::Left,click_count:1,modifiers});
+        if let Some(action) = op.strip_prefix("organize-gesture-fan-") {
+            assert!(self.automated && self.lib.shared.is_none());
+            let (stage, index) = action.split_once('-').unwrap();
+            let index = index.parse::<usize>().unwrap();
+            assert!(index < 3);
+            let at = self.work.transfer.fan_point(index, self.width, self.height, self.titlebar);
+            return match stage {
+                "over" => vec![movement(at)],
+                "drop" => vec![up(at)],
+                _ => panic!("unknown drag target"),
+            };
+        }
         if let Some(gesture) = op.strip_prefix("organize-gesture-chapter-") {
             let [from, to, outside] = self.chapter_drag_points();
             return match gesture {
@@ -260,6 +278,30 @@ impl Desk {
                 let from=p(3.,43.);
                 let to=p(f32::from(area.size.width)-48.,self.grid.step+38.);
                 events.extend([down(from),movement(to),up(to)]);
+            }
+            "organize-gesture-sweep-start" | "organize-gesture-sweep-finish" | "organize-gesture-sweep-selected"
+            | "organize-gesture-sweep-add" | "organize-gesture-sweep-shift" | "organize-gesture-sweep-cover"
+            | "organize-gesture-sweep-click" | "organize-gesture-sweep-tile" | "organize-gesture-sweep-title"
+            | "organize-gesture-sweep-grid" | "organize-gesture-sweep-name" => {
+                assert!(self.automated && self.work.folder());
+                let step = self.grid.step;
+                let first = p(440., step * 0.5);
+                let cover = p(142., step * 0.5);
+                let last = p(322., step * 2.5);
+                let (from, to) = match op {
+                    "organize-gesture-sweep-finish" => { events.push(up(last)); return events; }
+                    "organize-gesture-sweep-click" => { events.extend([down(cover), up(cover)]); return events; }
+                    "organize-gesture-sweep-cover" => (cover, last),
+                    "organize-gesture-sweep-name" => (p(900., step * 0.5), last),
+                    "organize-gesture-sweep-add" => (p(142., step * 1.5), last),
+                    "organize-gesture-sweep-shift" => (last, p(142., step * 1.5)),
+                    "organize-gesture-sweep-tile" => (p(170., 95.), p(575., 114.)),
+                    "organize-gesture-sweep-title" => (p(170., 39.), p(575., 114.)),
+                    "organize-gesture-sweep-grid" => (p(65., 79.), p(362., 148.)),
+                    _ => (first, last),
+                };
+                events.extend([down(from), movement(to)]);
+                if matches!(op, "organize-gesture-sweep-add" | "organize-gesture-sweep-shift") { events.push(up(to)); }
             }
             "organize-gesture-area"=>{events.push(down(start));events.push(movement(end));}
             "organize-gesture-add"=>{

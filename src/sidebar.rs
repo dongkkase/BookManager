@@ -178,10 +178,10 @@ impl Desk {
         let c = self.c;
         let amount = u8::from(on) as f32;
         let (color, position) = self.menu_switches.0[id].map_or((amount, amount), |s| s.values);
-        let (width, height) = if large { (40., 24.) } else { (30., 18.) };
-        row().w(px(width)).h(px(height)).flex_none().px(px(3.)).rounded_full()
+        let (width, height, inset, diameter) = if large { (40., footer_hit(), 4., 16.) } else { (30., 18., 3., 12.) };
+        row().w(px(width)).h(px(height)).flex_none().px(px(inset)).rounded_full()
             .bg(rgb(mix(c.edge, c.accent, color)))
-            .child(dot(height - 6., 0xf2f6fc).ml(px((width - height) * position)))
+            .child(dot(diameter, 0xf2f6fc).ml(px((width - 2. * inset - diameter) * position)))
     }
 
     pub(crate) fn toggle_section(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -219,7 +219,6 @@ impl Desk {
         change(&mut state);
         self.workspace.sidebar_links = Some(state);
         self.workspace.changed |= self.lib.local;
-        self.sidebar_scroll.set_offset(point(px(0.),px(0.)));
         self.link_cursor = slot;
         cx.notify();
     }
@@ -233,6 +232,7 @@ impl Desk {
     pub fn link_key(&mut self, key: &str, reverse: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let i = self.link_cursor;
         match key {
+            "escape" if matches!(self.drag, Some(Drag::Shortcut { .. })) => self.drag = None,
             "tab" => self.leave_display_menu(reverse, w, cx),
             "escape" => {
                 self.menu = Menu::None;

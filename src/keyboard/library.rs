@@ -21,7 +21,7 @@ impl Desk {
         let primary=(m.control || m.platform) && !m.alt;
         if primary && !m.shift && key=="l" {
             if !event.is_held && self.splash.is_none() && !self.pending && !self.lifting() && self.drag.is_none() {
-                self.edit_path(w,cx);
+                self.focus_location(w, cx);
             }
             cx.stop_propagation();
             return true;

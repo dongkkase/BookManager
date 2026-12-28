@@ -164,7 +164,7 @@ impl Desk {
         if !collection {
             add(2, if self.right_detail { "PanelBottom" } else { "PanelRight" }, true, false, |s, _, _| s.toggle_right());
         }
-        add(3, "SquareCheck", !b.entries.is_empty(), false, |s, _, _| s.browser.all(&s.lib));
+        add(3, "SquareCheck", !b.entries.is_empty(), false, |s, _, _| s.select_shelf(false));
         if !collection {
             let enabled = self.matching_enabled();
             add(4, "Files", self.lib.local && !self.pending, enabled, Self::auto_matches);
@@ -337,11 +337,16 @@ impl Desk {
             let title = if scope { interface::search_scope(global) } else { target.label() };
             let selected = if scope { global == self.browser.global_search } else { target == self.browser.target };
             let key = BarButton::Browse(if scope { "scope-option" } else { "target-option" }, i);
-            let (ink, bg) = self.option_colors(key, selected);
+            let focus = self.bar_hover.amount(BarButton::Context(self.menu, "option", i));
+            let hover = self.bar_hover.amount(key);
+            let bg = if selected { rgb(c.tint) } else {
+                rgba((mix(c.hover, c.tint, focus) << 8) | (255. * hover.max(focus)) as u32)
+            };
+            let face = Lettering::listing(13., if selected { 600. } else { 450. }, if selected { c.accent } else { c.ink });
             let cell = row().w_full().h(px(header_hit().max(34.))).px(px(10.)).rounded(px(6.)).gap(px(5.))
                 .bg(bg)
                 .child(center().w(px(14.)).when(selected, |n| n.child(icon("Check", 14., c.accent))))
-                .child(label(title, 13., if selected { 600. } else { 450. }, ink));
+                .child(face.ellipsis(interface::tr(title).to_owned(), leading(face.size, 1.4)).flex_1());
             let toggle = click(cell, ("option", i), cx, move |s, w, cx| {
                 if selected { s.menu = Menu::None; return; }
                 if scope {

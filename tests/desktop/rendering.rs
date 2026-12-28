@@ -533,6 +533,35 @@ fn help_filters_only_the_backdrop_and_returns_focus_to_the_sidebar() {
 
 #[test]
 #[ignore = "requires a desktop session"]
+fn enlarged_help_preserves_spaces_in_selections_across_soft_wraps() {
+    let home = tempfile::tempdir().unwrap();
+    let launch = sample_books_with(home.path(), |cmd| {
+        cmd.env("BM_WIDTH", "1280").env("BM_HEIGHT", "722");
+    });
+    for (language, text) in [
+        ("english", "Add a folder under Library settings, then apply. The list updates while your files stay where they are."),
+        ("japanese", "設定のライブラリで本の入ったフォルダを追加し、適用します。元の場所を変えずに一覧へ登録します。"),
+    ] {
+        let mut app = launch();
+        app.operation("");
+        app.operation("all");
+        app.operation(&format!("appearance-{language}"));
+        let mut guide = |op: &str| app.operation(&format!("organize-keys-{op}"))["work"]["guide"].clone();
+        let open = guide("help-click");
+        assert_eq!(open["height"], 550., "{open}");
+        assert_eq!(open["limit"], 174., "{open}");
+        guide("help-wrapped-start");
+        let selected = guide("help-wrapped-drag");
+        assert_eq!(selected["selectedChars"], text.chars().count(), "{language} {selected}");
+        assert_eq!(guide("ctrl-c")["selectedChars"], selected["selectedChars"]);
+        assert_eq!(guide("escape")["dialog"], false);
+        writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+        app.finished();
+    }
+}
+
+#[test]
+#[ignore = "requires a desktop session"]
 fn help_compact_wraps_focus_and_selects_only_the_visible_reading_area() {
     let home = tempfile::tempdir().unwrap();
     let launch = sample_books_with(home.path(), |cmd| {

@@ -57,9 +57,9 @@ fn disk_size(root: &Path, cancel: &AtomicBool) -> io::Result<u64> {
     Ok(total)
 }
 
-fn created(path: &Path) -> i64 {
-    path.symlink_metadata().and_then(|m| m.created()).ok().and_then(|d| d.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |n| n.as_secs() as i64)
+fn dates(path: &Path) -> (i64, i64) {
+    use crate::library::file_millis;
+    path.symlink_metadata().map_or((0, 0), |meta| (file_millis(meta.created()), file_millis(meta.modified())))
 }
 
 impl Entry {
@@ -121,17 +121,17 @@ impl Desk {
                 folders.push((i,child.path.clone()));
             }
         }
-        let files: Vec<_> = self.lib.folders[dir].direct.iter().filter(|&&i| self.lib.books[i].created == 0)
+        let files: Vec<_> = self.lib.folders[dir].direct.iter().filter(|&&i| self.lib.books[i].created_ms == 0)
             .filter_map(|&i| self.lib.path(i).map(|p| (i,p))).collect();
         if folders.is_empty() && files.is_empty() { return; }
         self.browser.update_stats(&self.lib);
         let cancel = stop.clone();
         let work = cx.background_spawn(async move {
             let files = files.into_iter().take_while(|_| !cancel.load(Ordering::Relaxed))
-                .map(|(i,p)| (i,created(&p))).collect::<Vec<_>>();
+                .map(|(i,p)| (i, dates(&p).0)).collect::<Vec<_>>();
             let dirs = folders.into_iter().take_while(|_| !cancel.load(Ordering::Relaxed)).map(|(i,p)| {
                 let size = disk_size(&p, &cancel).map_or(DiskSize::Failed, DiskSize::Ready);
-                (i, size, created(&p))
+                (i, size, dates(&p))
             }).collect::<Vec<_>>();
             (files, dirs)
         });
@@ -139,11 +139,12 @@ impl Desk {
             let (files, folders) = work.await;
             let _ = desk.update(cx, |s,cx| {
                 if stop.load(Ordering::Relaxed) || s.measurement.key != key || s.generation != generation { return; }
-                for (i,t) in files { s.lib.books[i].created = t; }
-                for (i,size,t) in folders {
+                for (i,t) in files { s.lib.books[i].created_ms = t; }
+                for (i, size, (created, modified)) in folders {
                     let f = &mut s.lib.folders[i];
                     f.disk_size = size;
-                    f.created = t;
+                    f.created_ms = created;
+                    f.modified_ms = modified;
                 }
                 if s.browser.route == Route::Folder(dir) {
                     s.browser.update_stats(&s.lib);

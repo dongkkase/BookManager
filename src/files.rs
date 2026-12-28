@@ -43,11 +43,13 @@ pub struct Dialog {
     preview:Preview,
     widths: Option<[f32;4]>,
     scroll:UniformListScrollHandle,
+    horizontal: ScrollHandle,
+    pub(crate) return_to_tree: bool,
 }
 
 impl Dialog {
     pub fn new(cx:&mut Context<Desk>)->Self {
-        let inputs=["","","","",""].map(|place|cx.new(|cx|TextInput::new(place,cx)));
+        let inputs=["","","","",""].map(|place|cx.new(|cx|TextInput::folder_field(place,cx)));
         for input in &inputs {
             cx.observe(input,|s,_,cx|{
                 if s.menu==Menu::Rename {s.preview_names(cx);}
@@ -56,7 +58,7 @@ impl Dialog {
         Self {inputs,drafts:vec![],sources:Arc::new(vec![]),serial:Arc::default(),mode:Rule::default(),last:None,
             original:None,inferred:None,before_folder:None,position_open:None,show_progress:false,
             completed:None,movement:None,deletion:None,confirming:false,deleted:None,pending:false,submit:None,error:None,preview:Preview::default(),
-            widths:None,scroll:UniformListScrollHandle::new()}
+            widths:None,scroll:UniformListScrollHandle::new(),horizontal:ScrollHandle::new(),return_to_tree:false}
     }
 
     pub fn dismiss(&mut self) {
@@ -67,6 +69,7 @@ impl Dialog {
         self.preview=Preview::default();
         self.last=None;
         self.inferred = None;
+        self.return_to_tree = false;
         self.before_folder = None;
         self.position_open = None;
         self.show_progress = false;
@@ -105,6 +108,26 @@ impl Dialog {
     }
 
     fn multi(&self) -> bool { self.inferred.is_some() }
+
+    pub(crate) fn focused_name_input(&self, w: &Window, cx: &App) -> Option<Bounds<Pixels>> {
+        if !self.multi() { return None; }
+        let field = self.inputs.iter().find(|field| field.focus_handle(cx).is_focused(w))?.read(cx);
+        let bounds = field.rendered_bounds()?;
+        let height = px(interface::size(28.).max(30.));
+        Some(Bounds::new(point(bounds.left(), bounds.center().y - height * 0.5), size(bounds.size.width, height)))
+    }
+
+    pub(crate) fn rename_scroll(&self) -> ScrollHandle {
+        self.scroll.0.borrow().base_handle.clone()
+    }
+
+    pub(crate) fn rename_columns(&self) -> ScrollHandle { self.horizontal.clone() }
+
+    pub(crate) fn scroll_rename_columns(&self, right: bool) {
+        let step = if right { px(-40.) } else { px(40.) };
+        let x = (self.horizontal.offset().x + step).clamp(-self.horizontal.max_offset().x, px(0.));
+        self.horizontal.set_offset(point(x, px(0.)));
+    }
 }
 
 impl Desk {
@@ -118,13 +141,12 @@ impl Desk {
         if let Some(e)=self.browser.selection.active.and_then(|i|self.browser.entries.get(i).copied()) {
             if let Entry::Collection(i)=e {self.edit_collection(Some(i),w,cx);}
             else {self.rename_target(e,true,w,cx);}
-        } else if let Route::Folder(id)=self.browser.route {
-            self.rename_target(Entry::Folder(id),false,w,cx);
         }
     }
 
     pub fn rename_target(&mut self,entry:Entry,multi:bool,w:&mut Window,cx:&mut Context<Self>) {
         if !self.lib.local || self.opening_book || self.tracking_reader {return;}
+        let return_to_tree = self.menu == Menu::None && self.tree_focus.is_focused(w);
         let mut entries = if multi { catalog::Picker::selected(entry, &self.browser, &self.lib) } else { vec![entry] };
         // Folder commands and a file in a mixed selection name only the focused item.
         let patterns = multi && !entries.iter().any(|e| matches!(e, Entry::Folder(_)));
@@ -153,6 +175,7 @@ impl Desk {
             Ok((files,pattern))
         },move |s,(files,pattern),w,cx|{
             s.name_editor(files,pattern,Vec::new(),patterns,w,cx);
+            s.files.return_to_tree = return_to_tree;
         });
     }
 
@@ -172,6 +195,7 @@ impl Desk {
         self.files.sources=Arc::new(files);
         self.files.mode=Rule::default();
         self.files.scroll=UniformListScrollHandle::new();
+        self.files.horizontal = ScrollHandle::new();
         self.files.inferred = patterns.then(|| pattern.clone());
         self.files.inputs[0].update(cx, |t,cx| t.set(if patterns { &pattern } else { "" }, w, cx));
         for (i, value) in [(2,"1"), (3,"3"), (4,"3")] {
@@ -391,6 +415,8 @@ impl Dialog {
         let rule = self.current(cx);
         serde_json::json!({
             "patterns": self.multi(),
+            "scroll": [-f32::from(self.rename_scroll().offset().y), f32::from(self.rename_scroll().max_offset().y)],
+            "horizontal": [-f32::from(self.horizontal.offset().x), f32::from(self.horizontal.max_offset().x)],
             "input": self.inputs.iter().position(|field|field.focus_handle(cx).is_focused(w)),
             "all": self.inputs[1].read(cx).selected_all(),
             "sequence": rule.sequence, "start": rule.start, "width": rule.width,

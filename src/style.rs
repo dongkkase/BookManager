@@ -9,7 +9,7 @@ pub(crate) use chooser::ColorChooser;
 mod lettering;
 pub(crate) use lettering::{Lettering, leading, shaped_caption, shaped_paragraph, snapped_height};
 mod selection;
-pub(crate) use selection::{Passage,Passages};
+pub(crate) use selection::{Paragraph,Passage,Passages};
 mod transition;
 pub(crate) use transition::{MenuFrame, MenuMotion, Visibility, bezier, ease};
 
@@ -119,7 +119,6 @@ impl Colors {
         rgba(if self.dark { 0x020a107d } else { 0x0b1a284f })
     }
 
-    pub fn inactive(self) -> Self { Self { muted: self.disabled, ..self } }
 
     pub fn caption(self) -> u32 {
         if self.backdrop { mix(self.muted, self.ink, 0.48) } else { self.muted }
@@ -262,13 +261,17 @@ fn mac_rgb(color: &objc2_app_kit::NSColor) -> Option<u32> {
 }
 
 pub(crate) fn disclosure_ring(c: Colors) -> impl IntoElement {
-    // The browser draws the native summary outline over the card surface.
+    native_ring(c, 3., 1.)
+}
+
+pub(crate) fn native_ring(c: Colors, radius: f32, outset: f32) -> impl IntoElement {
+    // The browser draws the native summary or dialog outline over its card.
     #[cfg(target_os = "macos")]
     let c = match mac_rgb(&objc2_app_kit::NSColor::keyboardFocusIndicatorColor()) {
         Some(color) => Colors { accent: mix(c.card, color, 0.65), ..c },
         None => c,
     };
-    keyboard_ring(c, 3., 1.)
+    keyboard_ring(c, radius, outset)
 }
 
 pub(crate) fn keyboard_ring(c: Colors, radius: f32, outset: f32) -> impl IntoElement {

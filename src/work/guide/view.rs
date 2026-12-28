@@ -1,17 +1,8 @@
 use super::*;
 use crate::shell::BarButton;
 
-pub(super) fn paragraph(text: String, points: f32, color: u32) -> Div {
-    div().text_size(px(interface::size(points))).line_height(px(interface::size(points) * 1.55))
-        .text_color(rgb(color)).child(text)
-}
-
 pub(super) fn section(c: Colors) -> Div {
     card(c).bg(rgb(c.card)).min_w_0().rounded(px(12.)).px(px(20.)).py(px(18.))
-}
-
-pub(super) fn heading(title: impl interface::Caption, c: Colors) -> Div {
-    label(title, 13., 700., c.ink).line_height(px(interface::size(13.) * 1.55))
 }
 
 impl Desk {
@@ -132,15 +123,17 @@ impl Desk {
         let (name, title) = if g.page == Page::Keys { ("Keyboard", "단축키 안내") } else { ("CircleHelp", "도움말·문의") };
         let bar = row().w_full().flex_none().gap(px(9.)).pl(px(22.)).pr(px(16.)).pt(px(14.)).pb(px(12.))
             .child(icon(name, 18., c.accent))
-            .child(shaped_caption(Lettering::workspace(16., 740., c.ink).shape(interface::tr(title), w), interface::size(16.) * 1.44))
+            .child(shaped_caption(Lettering::workspace(16., 740., c.ink).shape(interface::tr(title), w), interface::size(16.) * 1.44).relative().top(px(1.)))
             .child(grow())
             .child(self.guide_button(g, Action::Close, 9, self.bar_icon("X", BarButton::GuideClose, false), cx));
-        let pane = card(c).w(px(width)).h(px(height)).overflow_hidden().occlude()
+        let left = ((self.width - width) * 0.5 * w.scale_factor()).round() / w.scale_factor();
+        let pane = card(c).absolute().left(px(left)).top(px((self.height * 0.11).clamp(18., 112.)))
+            .w(px(width)).h(px(height)).overflow_hidden().occlude()
             .bg(rgb(c.card)).shadow(c.floating_shadow()).child(bar)
             .child(self.guide_content(g, width - 2., w, cx))
             .when_some(self.status.as_deref(), |n, text| n.child(line(interface::tr(text).to_owned(), 12.5, 620., c.accent)
                 .w_full().px(px(18.)).pb(px(12.))));
-        center().absolute().left_0().top_0().size_full().items_start().pt(px((self.height * 0.11).clamp(18., 112.)))
+        div().absolute().left_0().top_0().size_full()
             .child(div().absolute().left_0().top_0().size_full().occlude().child(crate::style::backdrop(c.scrim(), 4.))
                 .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
                     s.close_guide(w, cx);

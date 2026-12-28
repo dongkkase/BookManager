@@ -5,19 +5,33 @@ impl Desk {
         assert!(self.automated);
         if self.lib.shared.is_some() || self.lib.snapshot.is_some() {
             assert!(crate::runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
-            assert!(matches!(op,"home"|"end"|"down"|"up"|"enter"|"escape"|"menu-back"|"dashboard"|"all"|"ctrl-a"|"detail-epub"|"context-epub"|
+            assert!(matches!(op,"1"|"2"|"3"|"home"|"end"|"down"|"up"|"shift-down"|"enter"|"escape"|"menu-back"|"dashboard"|"notes"|"all"|"empty-collections"|"csv-table"|"ctrl-a"|"ctrl-l"|"bar-path-over"|"detail-epub"|"context-epub"|
                 "refresh-folder"|"refresh-search"|"f5"|"bar-rescan"|"bar-welcome"|"bar-welcome-over"|"bar-active-servers"|"server-status-enter"|
                 "tab"|"shift-tab"|"bar-leave"|"bar-sidebar-home-over"|"bar-sidebar-first-over"|"bar-sidebar-links-over"|
-                "bar-sidebar-heading-over"|"bar-sidebar-root-over"|"bar-sidebar-menu-over"|"bar-sidebar-help-over"));
+                "tree-root-focus"|"bar-sidebar-heading-over"|"bar-sidebar-root-over"|"bar-sidebar-menu-over"|"bar-sidebar-help-over")
+                || self.menu == Menu::PickCollection && matches!(op, "bar-collection-rename-over" | "bar-collection-rename"
+                    | "bar-collection-trash-over" | "bar-collection-trash")
+                || self.menu == Menu::Cover && op == "bar-preview-next-over");
             if op=="enter" {
                 let id=self.keys.options().active(w).map(|b|&b.id);
-                assert!(matches!((self.menu,id),
+                let collection = self.menu == Menu::None && self.browser.route == Route::Collections
+                    && self.focus.is_focused(w) && self.browser.selection.active.and_then(|i| self.browser.entries.get(i))
+                        .is_some_and(|e| matches!(e, Entry::Collection(_)));
+                assert!(collection || matches!((self.menu,id),
                     (Menu::Root(_),Some(ElementId::NamedInteger(_,7..=9))) |
                     (Menu::RootLists(_),Some(ElementId::NamedInteger(_,1))) |
                     (Menu::RootTools(_),Some(ElementId::NamedInteger(_,0..=2))) |
                     (Menu::DetailActions(_),Some(ElementId::NamedInteger(_,1|2|5)))
                 ));
             }
+        }
+        if op == "tree-root-focus" {
+            assert_eq!(self.menu, Menu::None);
+            let Route::Folder(id) = self.browser.route else { panic!("expected root folder"); };
+            assert!(self.lib.roots.contains(&id));
+            self.tree_cursor = Some(Route::Folder(id));
+            self.tree_focus.focus(w, cx);
+            return None;
         }
         if op == "server-status-enter" {
             let status = self.keys.groups[Area::Footer as usize].entries.iter()
@@ -49,7 +63,9 @@ impl Desk {
                 "mini-play" | "mini-close" | "mini-restore" => self.control_center(Area::Footer, SharedString::from(target.to_owned())),
                 "palette"=>self.control_center(Area::Header,("toolbar",1usize)),
                 "group"=>self.control_center(Area::Toolbar,"groups"),
-                "search-go" | "reset-search" | "search-clear" | "search-db" | "search-history" =>
+                "nav-up" => self.control_center(Area::Toolbar, ("nav", 2usize)),
+                "reset-search-over" => self.control_center(Area::Toolbar, "reset-search"),
+                "search-go" | "reset-search" | "empty-parent" | "search-clear" | "search-db" | "search-history" =>
                     self.control_center(Area::Toolbar, SharedString::from(target.to_owned())),
                 "sort"=>self.control_center(Area::Toolbar,"sort"),
                 "filters"|"filters-over"=>self.control_center(Area::Toolbar,"filters"),
@@ -89,10 +105,14 @@ impl Desk {
                 "detail-writer"=>self.control_center(Area::Details,("detail-writer",0usize)),
                 "detail-author"=>self.control_center(Area::Details,("detail-byline",0usize)),
                 "detail-second"=>self.control_center(Area::Details,("detail-byline",1usize)),
+                "detail-open-over"=>self.control_center(Area::Details,"detail-open"),
                 "detail-more"|"detail-more-over"=>self.control_center(Area::Details,"detail-more"),
                 "detail-rating"=>self.control_center(Area::Details,"detail-rating"),
                 "detail-clear"=>self.control_center(Area::Details,"side-clear"),
                 "detail-actions"=>self.control_center(Area::Details,"side-actions"),
+                "preview-next-over" => self.control_center(Area::Options, ("preview-control", 2usize)),
+                "collection-rename-over" | "collection-rename" => self.control_center(Area::Options, ("rename-list", 1usize)),
+                "collection-trash-over" | "collection-trash" => self.control_center(Area::Options, ("delete-list", 0usize)),
                 "batch-cover"=>self.control_center(Area::Details,("batch",4usize)),
                 "batch-rename"=>self.control_center(Area::Details,("batch",5usize)),
                 "batch-metadata"=>self.control_center(Area::Details,("batch",3usize)),
@@ -138,6 +158,9 @@ impl Desk {
                 "meta-apply-over" => self.control_center(Area::Options, "query-apply"),
                 "meta-tag-over" => self.control_center(Area::Options, ("api-tag", 0usize)),
                 "meta-candidate-over" => self.control_center(Area::Options, ("cover-candidate", 1usize)),
+                "tag-value-over" => self.control_center(Area::Options, ("choose-tag", 0usize)),
+                "tag-name-over" => self.control_center(Area::Options, ("tag-sort", 1usize)),
+                "tag-apply-over" => self.control_center(Area::Options, "apply-tags"),
                 "meta-result-cover" => self.control_center(Area::Options, "preview-api-image"),
                 "meta-result-settings" => self.control_center(Area::Options, "meta-preferences"),
                 "meta-result-source" if self.menu == Menu::MetaSources => self.keys.anchor().expect("source").center(),
@@ -166,21 +189,23 @@ impl Desk {
                     self.control_center(area, ("option", index))
                 }
                 "letter-first" | "letter-first-over" => {
-                    let bounds = self.letters.0.borrow().base_handle.bounds();
+                    let bounds = self.letters.bounds();
                     point(bounds.center().x, bounds.top() + px(10.))
                 }
                 "item-scale" | "item-scale-over" => self.control_center(Area::ShelfStatus, "item-scale"),
                 "toggle-side" | "select-all" | "first-item" | "last-item" =>
                     self.control_center(Area::ShelfStatus, SharedString::from(target.to_owned())),
+                "path" | "path-over" => self.control_center(Area::Toolbar, "choose-path"),
+                "section-first" | "section-first-over" => self.control_center(Area::Sections, ("section-toggle", 0usize)),
                 "detail-edge" | "detail-edge-over" => self.control_center(Area::Details, "detail-handle"),
                 "context-child" => self.keys.options().entries[0].bounds.get().unwrap().center(),
                 "leave"=>point(px(4.),px(4.)),
                 _=>panic!("unknown workspace target"),
             };
             let click=(target.starts_with("sidebar-") || target.starts_with("tool-") || target.starts_with("meta-") || target.starts_with("org-") || matches!(target,"archive-skipped"|"archive-info"|"rename-pattern"|"rename-keep"|"archive-start"|"archive-all"|"archive-custom"|"page-name"|"page-delete"|"page-next"|"file-next"|"file-opt")) && !target.ends_with("-over") || matches!(target,"tab-click"|"home"|"active-servers"|"version"|"release-version"|"release-second"|"commands"|"menu-dismiss"|"guide-clear"|"menu-close"|"menu-fourth"|"welcome"|"panel"|"rescan"|"lang"|"filters"|"group"|"sort"|"scope"|"target"|"more"|"layouts"|"initial"|"toggle-format"|"filter-reset"|"filter-results"
-                |"letter-first"|"toggle-side"|"select-all"|"first-item"|"last-item"|"item-scale"|"context-add"|"detail-edge"|"detail-writer"|"detail-author"|"detail-second"|"detail-more"|"detail-rating"|"detail-clear"|"detail-actions"
-                |"batch-cover"|"batch-rename"|"batch-metadata"|"batch-move"
-                |"search-go"|"reset-search"|"search-clear"|"search-db"|"search-history");
+                |"letter-first"|"toggle-side"|"select-all"|"first-item"|"last-item"|"item-scale"|"context-add"|"path"|"section-first"|"detail-edge"|"detail-writer"|"detail-author"|"detail-second"|"detail-more"|"detail-rating"|"detail-clear"|"detail-actions"
+                |"collection-rename"|"collection-trash"|"batch-cover"|"batch-rename"|"batch-metadata"|"batch-move"
+                |"nav-up"|"search-go"|"reset-search"|"empty-parent"|"search-clear"|"search-db"|"search-history");
             cx.set_global(if matches!(target,"tab-reduced" | "meta-tag-reduced") {settings::Motion::Reduced}else{settings::Motion::Full});
             let right = target == "file-menu";
             w.on_next_frame(move|w,cx|{
@@ -208,10 +233,15 @@ impl Desk {
             return None;
         }
         if matches!(op, "cover-hover" | "cover-reduced" | "cover-leave") {
-            assert!(self.browser.shelf_view() == View::Grid && !self.browser.entries.is_empty());
+            assert!(!self.browser.entries.is_empty());
             let bounds = self.grid_scroll.0.borrow().base_handle.bounds();
-            let x = f32::from(bounds.left()) + 18. + self.grid.cover / 2.;
-            let y = f32::from(bounds.top()) + self.shelf_rows().top(0) as f32 + 50.;
+            let view = self.browser.shelf_view();
+            let x = f32::from(bounds.left()) + match view {
+                View::Table => 142.,
+                View::Tile => 27. + self.grid.cover / 2.,
+                View::Grid => 18. + self.grid.cover / 2.,
+            };
+            let y = f32::from(bounds.top()) + self.shelf_rows().top(0) as f32 + (self.grid.step * 0.5).min(50.);
             let position = if op == "cover-leave" { point(px(4.), px(4.)) } else { point(px(x), px(y)) };
             cx.set_global(if op == "cover-reduced" { settings::Motion::Reduced } else { settings::Motion::Full });
             w.on_next_frame(move |w, cx| {
@@ -237,17 +267,20 @@ impl Desk {
             cx.notify();
             return None;
         }
-        if matches!(op, "help-word" | "help-paragraph" | "help-start" | "help-drag") {
+        if matches!(op, "help-word" | "help-paragraph" | "help-start" | "help-drag" | "help-wrapped-start" | "help-wrapped-drag") {
             assert_eq!(self.menu, Menu::About);
             let left = (self.width - 1090.).max(32.) / 2.;
             let top = f32::from(self.titlebar) + (self.height * 0.11).clamp(18., 112.);
-            let y = top + if self.width < 828. { 380. } else { 260. };
-            let x = left + 52.;
+            let (x, y) = match op {
+                "help-wrapped-start" => (left + 45., top + 298.),
+                "help-wrapped-drag" => (left + 615., top + 337.),
+                _ => (left + if op == "help-start" { 154. } else { 52. }, top + if self.width < 828. { 380. } else { 260. }),
+            };
             let count = match op { "help-paragraph" => 3, "help-word" => 2, _ => 1 };
-            let (start, drag) = (op == "help-start", op == "help-drag");
+            let (start, drag) = (op.ends_with("-start"), op.ends_with("-drag"));
             w.on_next_frame(move |w, cx| {
                 if start {
-                    let position = point(px(x + 102.), px(y));
+                    let position = point(px(x), px(y));
                     w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
                         position, button: MouseButton::Left, click_count: 1, ..Default::default()
                     }), cx);
@@ -265,7 +298,7 @@ impl Desk {
             });
             return None;
         }
-        if matches!(op, "help-click" | "help-hover" | "help-outside" | "help-faq" | "help-keys") {
+        if matches!(op, "help-click" | "help-hover" | "help-link-hover" | "help-outside" | "help-faq" | "help-keys") {
             let (x, y) = if op == "help-click" {
                 assert_eq!(self.menu, Menu::None);
                 let p = self.control_center(Area::Sidebar, "help");
@@ -275,13 +308,14 @@ impl Desk {
                 let left = (self.width - 1090.).max(32.) / 2.;
                 let top = f32::from(self.titlebar) + (self.height * 0.11).clamp(18., 112.);
                 match op {
+                    "help-link-hover" => (left + 112., top + 386.),
                     "help-outside" => (6., f32::from(self.titlebar) + 6.),
                     "help-faq" => (left + 90., top + if self.width < 828. { 350. } else { 230. }),
                     "help-keys" => (self.width * 0.5, top + if self.width < 828. { 156. } else { 95. }),
                     _ => (left + 76., top + 95.),
                 }
             };
-            let hover = op == "help-hover";
+            let hover = op.ends_with("-hover");
             w.on_next_frame(move |w, cx| {
                 if hover {
                     let position = point(px(x), px(y));
@@ -382,11 +416,34 @@ impl Desk {
             return None;
         }
 
-        if let Some(i) = op.strip_prefix("rating-preview-") {
-            let score = i.parse::<u8>().unwrap();
-            assert!(matches!(self.menu, Menu::Rating(_)) && score <= 10);
-            self.rating.hover = score;
-            cx.notify();
+        if let Some(action) = op.strip_prefix("rating-") {
+            assert!(matches!(self.menu, Menu::Rating(_)));
+            let bounds = self.keys.options().entries.iter().find(|b| b.name() == "rating-value")
+                .and_then(|b| b.bounds.get()).unwrap();
+            let offset = |score: u8| {
+                let index = f32::from(score.max(1) - 1);
+                bounds.size.width * index + px((index / 2.).floor() * 8.)
+            };
+            let left = bounds.left() - offset(self.rating.score);
+            let (command, value) = action.split_once('-').unwrap();
+            let value = value.parse::<u8>().unwrap();
+            assert!((1..=10).contains(&value));
+            let x = if command == "gap" { px(-4.) } else { bounds.size.width * 0.5 };
+            let position = point(left + offset(value) + x, bounds.center().y);
+            let button = MouseButton::Left;
+            let press = matches!(command, "down");
+            let release = matches!(command, "up");
+            w.on_next_frame(move |w, cx| {
+                w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent {
+                    position, pressed_button: release.then_some(button), ..Default::default()
+                }), cx);
+                if press {
+                    w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { position, button, click_count: 1, ..Default::default() }), cx);
+                }
+                if release {
+                    w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { position, button, click_count: 1, ..Default::default() }), cx);
+                }
+            });
             return None;
         }
         if let Some(query) = op.strip_prefix("tag-search-") {
@@ -412,8 +469,8 @@ impl Desk {
             return None;
         }
         if let Some(name)=op.strip_prefix("focus-") {
-            assert!(matches!(name,"mini-seek"|"mini-play"|"mini-close"|"mini-restore"|"tag-category"|"tag-mode"|"tag-sort"|"choose-tag"|"clear-picks"|"apply-tags"|"unpick-tag"|"tag-more"|"weekly-link"|"weekday"|"quote-link"|"passage-open"|"passage-expand"|"passage-next"|"note-read"|"note-title"|"note-trash"|"note-expand"|"back-notes"|"notes-search"|"compact-notes"|"sort-notes"|"reset-notes"|"note-month"|"welcome-back"|"welcome-open"|"writer-new"|"txt-open"|"txt-home"|"txt-option"|"txt-choice"|"txt-presets"|"txt-pick"|"txt-find"|"txt-review-tab"|"txt-summary"|"txt-backup"|"txt-expand"|"txt-review-nav"|"meta-select-all"|"meta-action"|"meta-save"|"meta-empty"|"meta-all"|"meta-choice"|"filters"|"groups"|"sort"|"initial"|"recent-filter"|"clear-list"|"more"|"actions"|"view"|"column-sort"|"item-scale"|"toggle-side"|"first-item"|"last-item"|"select-all"|"detail"|"detail-handle"|"detail-more"|"detail-info"|"detail-rating"|"detail-writer"|"detail-byline"|"side-clear"|"side-actions"|
-                "release-build"|"version"|"continue-info"|"reading"|"rec-book"|"rec-settings"|"shuffle"|"shelf-link"|"shelf"|"tracking"|"goal"|"prev-month"|"next-month"|"today"|"author-list"|"author-grid"|"author-sort"|"edit-author"|"author-avatar"|"author-result"|"brand-home"|"tool-settings"|"org-folder"|"org-batch"|"org-dir"|"archive-skipped"|"archive-info"|"rename-pattern"|"search-go"|"view-options"|"panel"|"menu"|"genres"|"new-list"|"choose-path"|"fav"|"help"));
+            assert!(matches!(name,"mini-seek"|"mini-play"|"mini-close"|"mini-restore"|"tag-category"|"tag-mode"|"tag-sort"|"choose-tag"|"clear-picks"|"apply-tags"|"unpick-tag"|"tag-more"|"weekly-link"|"weekday"|"quote-link"|"passage-open"|"passage-expand"|"passage-next"|"note-read"|"note-title"|"note-trash"|"note-expand"|"back-notes"|"notes-search"|"compact-notes"|"sort-notes"|"reset-notes"|"note-month"|"welcome-back"|"welcome-open"|"writer-new"|"txt-open"|"txt-home"|"txt-option"|"txt-choice"|"txt-presets"|"txt-pick"|"txt-find"|"txt-review-tab"|"txt-summary"|"txt-backup"|"txt-expand"|"txt-review-nav"|"meta-select-all"|"meta-action"|"meta-save"|"meta-empty"|"meta-all"|"meta-choice"|"filters"|"groups"|"sort"|"initial"|"recent-filter"|"clear-list"|"more"|"actions"|"view"|"column-sort"|"item-scale"|"toggle-side"|"first-item"|"last-item"|"select-all"|"detail"|"detail-handle"|"detail-more"|"detail-pic"|"detail-info"|"detail-rating"|"detail-writer"|"detail-byline"|"side-clear"|"side-actions"|
+                "release-build"|"version"|"continue-info"|"reading"|"rec-book"|"rec-settings"|"shuffle"|"shelf-link"|"shelf"|"tracking"|"goal"|"prev-month"|"next-month"|"today"|"author-list"|"author-grid"|"author-sort"|"edit-author"|"author-avatar"|"author-result"|"brand-home"|"open-folder"|"tool-settings"|"org-folder"|"org-batch"|"org-dir"|"archive-skipped"|"archive-info"|"rename-pattern"|"search-go"|"empty-parent"|"reset-search"|"view-options"|"panel"|"menu"|"genres"|"new-list"|"choose-path"|"fav"|"help"));
             let button=self.keys.groups.iter().flat_map(|g|&g.entries).find(|b|b.name()==name).expect("control");
             button.focus.focus(w,cx);
             if let Some(bounds) = button.bounds.get() {
@@ -427,7 +484,11 @@ impl Desk {
         }
         if op == "draft-path" {
             assert_eq!(self.menu, Menu::Address);
-            self.address.update(cx, |t,cx| t.set("직접 입력", w, cx));
+            self.address.update(cx, |t,cx| {
+                use gpui::EntityInputHandler;
+                t.highlight_all(w, cx);
+                t.replace_text_in_range(None, "직접 입력", w, cx);
+            });
             return None;
         }
         if op=="long-path" {
@@ -441,7 +502,7 @@ impl Desk {
         }
         if op=="collections" && self.lib.collections.is_empty() {
             self.lib.collections.push(crate::library::Collection {
-                key:"test".into(),name:"목록".into(),files:vec![0],folders:vec![],original:None,
+                key:"test".into(),name:"목록".into(),files:(0..self.lib.books.len().min(1)).collect(),..Default::default()
             });
         }
         if matches!(op,"note-mark"|"note-commit") {
@@ -490,6 +551,18 @@ impl Desk {
             self.pop(Menu::LibraryDisplay,w,cx);
             return None;
         }
+        if matches!(op, "library-wheel" | "library-wheel-top" | "detail-wheel" | "detail-wheel-top") {
+            let detail = op.starts_with("detail-");
+            let bounds = if detail { self.detail_scroll.bounds() } else { self.libs_scroll.bounds() };
+            // Keep the pointer clear of the sidebar's 8px splitter and the open menu.
+            let position = point(bounds.left() + px(if detail { 24. } else { 2. }), bounds.center().y);
+            let delta = ScrollDelta::Pixels(point(px(0.), if op.ends_with("-top") { px(160.) } else { px(-160.) }));
+            w.on_next_frame(move |w, cx| {
+                w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, ..Default::default() }), cx);
+                w.dispatch_event(PlatformInput::Scroll(ScrollEvent { position, delta, ..Default::default() }), cx);
+            });
+            return None;
+        }
         if op=="library-end" {
             self.libs_scroll.scroll_to_bottom();
             cx.notify();
@@ -506,9 +579,22 @@ impl Desk {
             cx.notify();
             return None;
         }
+        if op == "csv-table" {
+            assert_eq!(self.menu, Menu::None);
+            return None;
+        }
         if op=="group-files" {
             self.browser.group=crate::browser::Group::Format;
             self.refresh(w,cx);
+            return None;
+        }
+        if matches!(op, "no-matches" | "no-matches-long") {
+            assert!(self.search.focus_handle(cx).is_focused(w));
+            let query = "NoMatchingItem-47".repeat(if op == "no-matches-long" { 9 } else { 1 });
+            self.search.update(cx, |field, cx| {
+                use gpui::EntityInputHandler;
+                field.replace_text_in_range(None, &query, w, cx);
+            });
             return None;
         }
         if op=="queries" {
@@ -522,7 +608,7 @@ impl Desk {
             return None;
         }
         if op == "letter-drag" {
-            let bounds = self.letters.0.borrow().base_handle.bounds();
+            let bounds = self.letters.bounds();
             let start = point(bounds.center().x, bounds.top() + px(10.));
             let position = point(bounds.center().x, bounds.bottom() + px(8.));
             w.on_next_frame(move |w, cx| {
@@ -581,7 +667,57 @@ impl Desk {
             self.jump.update(cx, |input, cx| input.replace_text_in_range(None, text, w, cx));
             return None;
         }
-        if matches!(op, "drag-context-scroll" | "drag-link-row" | "drag-link-outside" | "drag-link-hint") {
+        if let Some(step) = op.strip_prefix("column-drag-") {
+            if step == "release" {
+                let position = w.mouse_position();
+                w.on_next_frame(move |w, cx| {
+                    w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent {
+                        position, button: MouseButton::Left, click_count: 1, ..Default::default()
+                    }), cx);
+                });
+                return None;
+            }
+            let (position, end, hold) = if let Some(step) = step.strip_prefix("layout-") {
+                assert_eq!(self.menu, Menu::Columns);
+                let fields = &self.table.editor.active().columns;
+                let grip = |i: usize| self.control_center(Area::Options, ("column-move", fields[i].index()));
+                let start = grip(0);
+                let bounds = self.keys.inner.bounds();
+                match step {
+                    "click" => (start, start + point(px(1.), px(2.)), false),
+                    "hold" => (start, grip(2) + point(px(0.), px(6.)), true),
+                    "back" => (grip(2), start - point(px(0.), px(5.)), false),
+                    "outside" => (start, point(bounds.right() + px(12.), grip(2).y), false),
+                    "edge" => (start, point(start.x, bounds.bottom() - px(2.)), true),
+                    _ => panic!("unknown layout drag"),
+                }
+            } else {
+                assert_eq!(self.browser.view, View::Table);
+                let column = |slot| self.table.column_bounds(slot).unwrap();
+                let grip = |slot| point(column(slot).left() + px(9.), column(slot).center().y);
+                let resize = point(column(3).right(), grip(3).y);
+                match step {
+                    "right" => (grip(3), grip(5), true),
+                    "left" => (grip(5), grip(3), false),
+                    "outside" => (grip(3), grip(5) + point(px(0.), px(58.)), false),
+                    "resize" => (resize, resize + point(px(35.), px(0.)), true),
+                    "finish" => (resize, resize + point(px(35.), px(0.)), false),
+                    _ => panic!("unknown column interaction"),
+                }
+            };
+            w.on_next_frame(move |w, cx| {
+                let button = MouseButton::Left;
+                w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, ..Default::default() }), cx);
+                w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { position, button, click_count: 1, ..Default::default() }), cx);
+                w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: end, pressed_button: Some(button), ..Default::default() }), cx);
+                if !hold {
+                    w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { position: end, button, click_count: 1, ..Default::default() }), cx);
+                }
+            });
+            cx.notify();
+            return None;
+        }
+        if matches!(op, "drag-context-scroll" | "drag-link-row" | "drag-link-hold" | "drag-link-outside" | "drag-link-hint") {
             let (position, end) = if op == "drag-context-scroll" {
                 assert!(self.menu.context_parent());
                 let rect = self.keys.scroll.bounds();
@@ -594,12 +730,14 @@ impl Desk {
                 (self.link_row_point(0.5), end)
             };
             let button = MouseButton::Left;
+            let hold = op == "drag-link-hold";
             w.on_next_frame(move |w, cx| {
-                for event in [
-                    PlatformInput::MouseDown(MouseDownEvent { position, button, click_count: 1, ..Default::default() }),
-                    PlatformInput::MouseMove(MouseMoveEvent { position: end, pressed_button: Some(button), ..Default::default() }),
-                    PlatformInput::MouseUp(MouseUpEvent { position: end, button, click_count: 1, ..Default::default() }),
-                ] { w.dispatch_event(event, cx); }
+                w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, ..Default::default() }), cx);
+                w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { position, button, click_count: 1, ..Default::default() }), cx);
+                w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: end, pressed_button: Some(button), ..Default::default() }), cx);
+                if !hold {
+                    w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { position: end, button, click_count: 1, ..Default::default() }), cx);
+                }
             });
             cx.notify();
             return None;
@@ -629,9 +767,9 @@ impl Desk {
             self.pop(Menu::Target,w,cx);
             return None;
         }
-        assert!(matches!(op,"tab"|"shift-tab"|"enter"|"space"|"down"|"up"|"left"|"right"|
+        assert!(matches!(op,"tab"|"shift-tab"|"enter"|"space"|"shift-space"|"down"|"up"|"left"|"right"|
             "escape"|"home"|"end"|"pageup"|"pagedown"|"ctrl-c"|"f1"|"f2"|"f3"|"f5"|"backspace"|"delete"|"1"|"2"|"3"|"한"|"글"|
-            "shift-right"|"shift-left"|"shift-down"|"shift-up"|"shift-f10"|"ctrl-l"|"ctrl-f"|"ctrl-i"|"ctrl-a"|"ctrl-z"|"shift-r"));
+            "shift-right"|"shift-left"|"shift-down"|"shift-up"|"alt-up"|"shift-f10"|"ctrl-l"|"ctrl-f"|"ctrl-i"|"ctrl-a"|"ctrl-z"|"shift-r"));
         Some(Keystroke::parse_with_os(op,if cfg!(target_os="macos"){OperatingSystem::Mac}else{OperatingSystem::Windows}).unwrap())
     }
 
@@ -738,6 +876,9 @@ impl Desk {
                 serde_json::json!({
                     "sort":active.sort_key, "order":active.sort_order, "group":active.group_key,
                     "first":active.columns.first().map(|c| &c.key),
+                    "orderKeys":active.columns.iter().map(|c| &c.key).collect::<Vec<_>>(),
+                    "dragging":matches!(self.drag, Some(Drag::LayoutColumn { position: Some(_), .. })),
+                    "scroll":-f32::from(self.keys.inner.offset().y),
                     "hidden":active.columns.iter().filter(|c| !c.visible).count(),
                 })
             }),
@@ -748,6 +889,7 @@ impl Desk {
             "links":self.links().rows(),
             "visibleLinks":self.links().visible().map(|(id, _, _)| id - 1).collect::<Vec<_>>(),
             "linkCursor":self.link_cursor,
+            "dropRow":if let Some(Drag::Shortcut { to, .. }) = self.drag { to } else { None },
             "grip":self.link_grip,
             "menuInset":self.keys.groups[Area::Sidebar as usize].entries.iter()
                 .find(|b| b.name() == "root-menu").and_then(|b| b.bounds.get())
@@ -794,6 +936,14 @@ impl Desk {
             "main":self.focus.is_focused(w), "search":self.search.focus_handle(cx).is_focused(w),
             "selection":self.browser.selection.indices.len(),"tab":self.work.folder(),
         });
+        if matches!(self.menu, Menu::Rating(_)) {
+            controls["ratingHover"] = serde_json::json!(self.rating.hover);
+        }
+        if matches!(self.menu, Menu::Rating(_) | Menu::Cover | Menu::MetaCover) {
+            controls["keyboardFocus"] = serde_json::json!(current.is_some_and(|button| {
+                self.keys.keyboard_focus.as_ref().is_some_and(|f| f == &button.focus)
+            }));
+        }
         if let Some(server) = current.filter(|b| b.name() == "active-servers") {
             controls["serverHint"] = serde_json::json!(server.hint.as_deref());
         }
@@ -810,28 +960,49 @@ impl Desk {
                 b.size.width > px(0.) && b.size.height > px(0.) && self.release_scroll().bounds().contains(&b.center())).into();
         }
         controls["coverFocus"] = self.preview.focused(w).into();
+        controls["revealedFolder"] = self.keys.revealed_folder.is_some_and(|id| self.browser.route == Route::Folder(id)).into();
         controls["openedFolder"] = self.keys.folder_requested.is_some_and(|id| self.browser.selection.active
             .and_then(|i| self.browser.entries.get(i)) == Some(&Entry::Folder(id))).into();
+        if self.menu == Menu::MoveFiles {
+            let scroll = self.move_preview_scroll().unwrap_or_else(|| self.keys.scroll.clone());
+            controls["moveScroll"] = serde_json::json!([
+                -f32::from(scroll.offset().y), f32::from(scroll.max_offset().y), f32::from(scroll.bounds().size.height),
+            ]);
+        }
         if self.menu.collection_dialog() {
             controls["collection"] = serde_json::json!([self.picker.selected, self.picker.editing, self.picker.deleting]);
             controls["collectionField"] = self.editor.focus_handle(cx).is_focused(w).into();
+            controls["collectionRoot"] = self.keys.dialog_focused(w).into();
             controls["collectionNotice"] = self.picker.notice.is_some().into();
+            controls["collectionScroll"] = serde_json::json!([
+                f32::from(self.keys.inner.bounds().size.height), f32::from(self.keys.inner.max_offset().y),
+                -f32::from(self.keys.inner.offset().y), f32::from(self.keys.scroll.max_offset().y),
+            ]);
         }
         if self.menu == Menu::Address {
+            controls["pathSelected"] = self.address.read(cx).selected_all().into();
             controls["pathHistory"] = serde_json::json!(self.navigation.address.showing);
             controls["pathIndex"] = serde_json::json!(self.navigation.cursor);
             controls["pathText"] = serde_json::json!(self.address.read(cx).content.as_ref());
         }
         controls["searchState"] = serde_json::json!({
             "active": !self.browser.query.is_empty(), "here":!self.browser.global_search, "target":self.browser.target,
-            "indexHint": self.index_hint().is_some(), "indexBusy":self.find.index.busy(),
+            "indexHint": self.index_hint(w).is_some(), "indexBusy":self.find.index.busy(),
+            "reset": self.keys.groups[Area::Toolbar as usize].entries.iter().any(|b| b.name() == "reset-search" && b.present()),
+            "columns": self.keys.groups[Area::Toolbar as usize].entries.iter().any(|b| b.name() == "column-sort" && b.present()),
         });
         controls["appliedTags"] = serde_json::json!(self.browser.tags.selected.len());
+        if self.menu == Menu::Index { controls["contentIndex"] = self.find.index.inspected(); }
         if self.menu == Menu::Genres {
             let p = &self.find.tags;
+            let picks = &p.scroll[2];
+            let chip = current.filter(|b| b.name() == "unpick-tag").and_then(|b| b.bounds.get());
             controls["tags"] = serde_json::json!({
+                "pickScroll": f32::from(-picks.offset().y),
+                "pickVisible": chip.map(|r| r.top() >= picks.bounds().top() - px(1.) && r.bottom() <= picks.bounds().bottom() + px(1.)),
                 "total":p.catalog.total, "query":p.query, "input":self.tag_text.focus_handle(cx).is_focused(w),
                 "category":p.category, "values":p.matches[p.category].len(), "any":p.draft.any,
+                "valueHover":self.bar_hover.amount(crate::shell::BarButton::Context(Menu::Genres, "value", 0)),
                 "choices":p.draft.selected.len(), "sort":p.order, "desc":p.desc[p.order], "limit":p.shown,
             });
         }
@@ -847,7 +1018,15 @@ impl Desk {
         if self.menu == Menu::Recommendations {
             controls["preferences"] = self.daily.preference_probe(w, cx);
         }
-        if self.menu == Menu::Rename { controls["rename"] = self.files.rename_probe(w, cx); }
+        if self.menu == Menu::Rename {
+            controls["rename"] = self.files.rename_probe(w, cx);
+            controls["rename"]["body"] = serde_json::json!([
+                f32::from(viewport.size.height), f32::from(self.keys.scroll.max_offset().y)
+            ]);
+            if let Some(bounds) = self.files.focused_name_input(w, cx) {
+                controls["inView"] = (bounds.top() >= viewport.top() - px(1.) && bounds.bottom() <= viewport.bottom() + px(1.)).into();
+            }
+        }
         if self.menu == Menu::Redraw { controls["shuffle"] = self.daily.shuffle_probe(); }
         if self.browser.route == Route::Notes && self.notebook.feed {
             controls["annotation"] = self.notebook.probe(w, cx);
@@ -910,6 +1089,16 @@ impl Desk {
                 "extent": f32::from(self.keys.scroll.max_offset().y),
             });
         }
+        if self.browser.shelf_view() == View::Table {
+            let columns = &self.table.saved.columns;
+            controls["table"] = serde_json::json!({
+                "order": columns.iter().filter(|c| c.visible).map(|c| c.index()).collect::<Vec<_>>(),
+                "widths": columns.iter().map(|c| c.width).collect::<Vec<_>>(),
+                "source": match self.drag { Some(Drag::ColumnOrder { slot, .. }) => Some(slot), _ => None },
+                "target": match self.drag { Some(Drag::ColumnOrder { target, .. }) => target, _ => None },
+                "resizing": matches!(self.drag, Some(Drag::ColumnWidth(..))),
+            });
+        }
         let grid_view = self.grid_scroll.0.borrow().base_handle.bounds();
         if let Some(button) = self.keys.groups[Area::Toolbar as usize].active(w)
             && let ElementId::NamedInteger(name, index) = &button.id
@@ -926,6 +1115,9 @@ impl Desk {
             "scale": self.scales[self.browser.view as usize],
             "letter": self.letter_focus.is_focused(w).then_some(self.letter_at.unwrap_or_default()),
             "letters": self.browser.letters.len(),
+            "lettersOffset": -f32::from(self.letters.offset().y),
+            "lettersMax": f32::from(self.letters.max_offset().y),
+            "lettersHeight": f32::from(self.letters.bounds().size.height),
             "letterTarget": self.browser.letters.get(self.letter_at.unwrap_or_default())
                 .and_then(|key| self.browser.initials.get(key)).map(|(at, _)| *at),
             "jumpFocused": self.jump.focus_handle(cx).is_focused(w),
@@ -948,6 +1140,8 @@ impl Desk {
                 _ => None,
             }).collect::<Vec<_>>(),
             "query": self.browser.query,
+            "openHover": self.detail_entry.and_then(|e| e.book(&self.lib)).map(|id|
+                self.bar_hover.amount(crate::shell::BarButton::Browse("detail-open", id))),
             "moreHover": self.detail_entry.and_then(|e| e.book(&self.lib)).map(|id|
                 self.bar_hover.amount(crate::shell::BarButton::Browse("detail-more", id))),
             "scroll": f32::from(-self.detail_scroll.offset().y),

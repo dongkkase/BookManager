@@ -115,6 +115,7 @@ pub struct Batch {
     pub count:usize,
     pub skipped:usize,
     pub selection:Option<usize>,
+    pub folder_context: bool,
 }
 
 impl Batch {

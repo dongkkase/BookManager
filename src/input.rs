@@ -45,6 +45,7 @@ pub struct TextInput {
     pub(crate) placeholder: SharedString,
     slide: Option<Box<placeholder::Slide>>,
     menu_search: bool,
+    folder_input: bool,
     selected_range: Range<usize>,
     selection_reversed: bool,
     pub marked_range: Option<Range<usize>>,
@@ -679,9 +680,11 @@ impl Element for TextElement {
             (content, style.color)
         };
 
+        let spaced = input.menu_search || input.folder_input;
+        let font = if spaced { crate::style::Lettering::spaced_font(style.font()) } else { style.font() };
         let run = TextRun {
             len: display_text.len(),
-            font: style.font(),
+            font: font.clone(),
             color: text_color,
             background_color: None,
             underline: None,
@@ -718,12 +721,12 @@ impl Element for TextElement {
         let width = (bounds.size.width - px(2.)).max(px(1.));
         let shape = |text, runs: &[TextRun]| {
             let line = window.text_system().shape_line(text, font_size, runs, None);
-            if input.menu_search { crate::style::Lettering::space_input(line) } else { line }
+            if spaced { crate::style::Lettering::space_input(line) } else { line }
         };
         let mut line = shape(display_text, &runs);
         if placeholder && line.width > width && !runs.is_empty() && (input.slide.is_none()
             || cx.try_global::<crate::settings::Motion>().is_some_and(|motion| motion.reduced(cx))) {
-            let mut wrapper = cx.text_system().line_wrapper(style.font(),font_size);
+            let mut wrapper = cx.text_system().line_wrapper(font,font_size);
             let (text,runs) = wrapper.truncate_line(line.text.clone(),width,"…",&runs,gpui::TruncateFrom::End);
             line = shape(text, &runs);
         }
@@ -738,13 +741,18 @@ impl Element for TextElement {
             px(0.)
         };
         let left = bounds.left() - scroll_x;
+        // The browser paints the selection on the text line, inside the larger hit target.
+        let ink_height = if input.folder_input {
+            (font_size * 1.32).round().min(bounds.size.height)
+        } else { bounds.size.height };
+        let ink_top = bounds.top() + (bounds.size.height - ink_height) * 0.5;
         let (selection, cursor) = if selected_range.is_empty() {
             (
                 None,
                 Some(fill(
                     Bounds::new(
-                        point(left + cursor_pos, bounds.top()),
-                        size(px(1.), bounds.bottom() - bounds.top()),
+                        point(left + cursor_pos, ink_top),
+                        size(px(1.), ink_height),
                     ),
                     style.color,
                 )),
@@ -755,11 +763,11 @@ impl Element for TextElement {
                     Bounds::from_corners(
                         point(
                             left + line.x_for_index(selected_range.start),
-                            bounds.top(),
+                            ink_top,
                         ),
                         point(
                             left + line.x_for_index(selected_range.end),
-                            bounds.bottom(),
+                            ink_top + ink_height,
                         ),
                     ),
                     rgba((crate::style::chrome().accent << 8) | if input.marked_range.is_some() { 0x3c } else { 0xff }),
@@ -878,8 +886,12 @@ impl TextInput {
         Self { menu_search: true, ..Self::new(placeholder, cx) }
     }
 
+    pub(crate) fn folder_field(placeholder: &str, cx: &mut Context<Self>) -> Self {
+        Self { folder_input: true, ..Self::new(placeholder, cx) }
+    }
+
     pub(crate) fn search(placeholder: &str, cx: &mut Context<Self>) -> Self {
-        Self { slide: Some(Box::default()), ..Self::new(placeholder, cx) }
+        Self { slide: Some(Box::default()), ..Self::folder_field(placeholder, cx) }
     }
 
     pub fn new(placeholder: &str, cx: &mut Context<Self>) -> Self {
@@ -887,7 +899,7 @@ impl TextInput {
             focus_handle: cx.focus_handle().tab_stop(true), content: "".into(), item_number:false, masked:false, read_only:false, max_length:None,
             history: history::History::default(),
             window_fonts: crate::interface::using_window_fonts(),
-            slide: None, menu_search: false, placeholder: placeholder.to_string().into(), selected_range: 0..0,
+            slide: None, menu_search: false, folder_input: false, placeholder: placeholder.to_string().into(), selected_range: 0..0,
             selection_reversed: false, marked_range: None, last_layout: None,
             last_bounds: None, paragraph:None, scroll_x: px(0.), centered: false, inherit_line_height: false, is_selecting: false,
         }

@@ -126,7 +126,7 @@ impl Desk {
         let b = &self.lib.books[id];
         if let Some(image) = b.cover.and_then(|i| self.art.covers.get(i)).or_else(|| self.pictures.get(&id)?.as_ref())
         {
-            return cover_photo(image.clone(), width, height, radius);
+            return cover_photo(self.thumbnails.fit(image.clone(), width, height, false), width, height, radius);
         }
         if self.lib.local {
             let (paper, ink) = JACKET_COLORS[b.dashboard_tone()];
@@ -309,7 +309,7 @@ impl Desk {
         let top = row().w_full().min_h(px(38.)).flex_wrap().justify_between().gap(px(10.)).mb(px(title_gap)).flex_none()
             .child(c.heading("대시보드", heading, 770.).line_height(px(interface::size(heading) * 1.3)))
             .child(row().gap(px(7.))
-                .child(title_hint(self.bar_button(click(folder, "open-folder", cx, Desk::edit_path), path, cx), "경로 이동", c))
+                .child(title_hint(self.bar_button(click(folder, "open-folder", cx, Desk::focus_location), path, cx), "경로 이동", c))
                 .child(self.library_button(false, cx)));
         let first = if cards.stacked { col() } else { row() };
         let lead = first

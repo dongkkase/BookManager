@@ -153,8 +153,18 @@ impl Action {
     }
 }
 
+#[derive(Clone, Copy)]
+struct CommandLayout {
+    width: f32,
+    side: bool,
+    padding: f32,
+    gap: f32,
+    minimum: f32,
+    short: bool,
+}
+
 impl Desk {
-    fn batch_button(&self, action: Action, entry: Entry, side: bool, dense: bool, cx: &Context<Self>) -> AnyElement {
+    fn batch_button(&self, action: Action, entry: Entry, layout: CommandLayout, w: &Window, cx: &Context<Self>) -> AnyElement {
         let c = self.c;
         let (icon_name, name, shortcut) = action.caption();
         let primary = action == Action::Move;
@@ -167,15 +177,20 @@ impl Desk {
         let color = if primary { c.button } else { mix(c.ink, c.accent, t) };
         let edge = if primary { c.accent } else { mix(c.line, c.accent, t) };
         let fill = if primary { mix(c.accent, 0, t * 0.1) } else { c.card };
-        let title = div().flex_1().min_w_0().text_color(rgb(color))
-            .font(interface::ui_font(800.))
-            .text_size(px(interface::size(12.))).line_height(px(interface::size(17.))).child(interface::tr(name));
-        let node = row().flex_1().min_w_0().min_h(px(interface::row_height(36.)))
-            .py(px(5.)).px(px(if dense { 8. } else { 11. })).gap(px(if dense { 6. } else { 9. }))
+        let hotkey = (layout.side && !shortcut.is_empty()).then(|| Lettering::workspace(10., 800., c.muted)
+            .shape(shortcut, w));
+        let reserve = hotkey.as_ref().map_or(0., |key| f32::from(key.width) + 10. + layout.gap);
+        let room = (layout.width - 2. * layout.padding - 18. - layout.gap - reserve).max(1.);
+        let text = Lettering::workspace(12., 800., color);
+        let lines = text.wrap_lines(interface::tr(name), px(room), None, w);
+        let title = div().flex_1().min_w_0().child(shaped_paragraph(lines, room, leading(text.size, 1.4)));
+        let node = row().flex_1().min_w_0().min_h(px(layout.minimum))
+            .py(px(if layout.short { 3. } else { 5. })).px(px(layout.padding)).gap(px(layout.gap))
             .rounded(px(7.)).border_1().border_color(rgb(edge)).bg(rgb(fill)).child(icon(icon_name, 16., color))
             .child(title)
-            .when(side && !shortcut.is_empty(), |n| n.child(label(shortcut, 10., 800., c.muted).px(px(4.)).py(px(1.))
-                .bg(rgb(c.panel)).rounded(px(4.)).border_1().border_color(rgb(c.line))));
+            .when_some(hotkey, |n, key| n.child(center().flex_none().px(px(4.)).py(px(1.))
+                .bg(rgb(c.panel)).rounded(px(4.)).border_1().border_color(rgb(c.line))
+                .child(shaped_caption(key, leading(interface::size(10.), 1.25)))));
         if !available { return node.opacity(0.5).into_any_element(); }
         let node = click(node, ("batch", action as usize), cx, move |s,w,cx| action.apply(entry, s, w, cx))
             .active(move |n| n.bg(rgb(if primary { mix(c.accent, 0, 0.23) } else { c.tint })));
@@ -198,50 +213,74 @@ impl Desk {
         let width = if side { self.expanded_detail_length() } else { self.grid.width };
         let narrow = !side && width <= 850.;
         let small = !side && width < 510.;
+        let short = !side && (510.0..960.0).contains(&width) && self.expanded_detail_length() < 150.;
         let low = side && self.height <= 800.;
-        let horizontal = !side || self.height <= 740.;
-        let inset = if narrow { 12. } else { (self.width * 0.0135).clamp(16., 25.) };
-        let gap = if low || narrow { 6. } else { 8. };
-        let count = if side { 1 } else if width >= 960. && matches!(actions.len(), 3 | 5..) { 3 } else { 2 };
+        let horizontal = if side { self.height <= 740. } else { !short };
+        let inset = if short { 10. } else if narrow { 12. } else { (self.width * 0.0135).clamp(16., 25.) };
+        let gap = if low || narrow || short { 6. } else { 8. };
+        let columns = if side { 1 } else if width >= 960. && matches!(actions.len(), 3 | 5..) { 3 } else { 2 };
+        let gutter = if self.detail_scroll.max_offset().y > px(0.) { 10. } else { 0. };
+        let inner = width - 2. * inset - gutter;
         let cover_width = if side {
-            (width - inset * 2.).min(if horizontal { 92. } else if low { 196. } else { 297. })
-        } else if small { 68. } else if narrow { 90. } else { 129. };
+            inner.min(if horizontal { 92. } else if low { 196. } else { 297. })
+        } else if small { 68. } else if short { 72. } else if narrow { 90. } else { 129. };
         let covers = self.selection_covers(cover_width, side, index, w, cx);
-        let summary = col().min_w_0().gap(px(5.))
-            .child(label(interface::translated!("{}개 선택", number(total)), if small { 15. } else { 18. }, 700., c.ink)
-                .line_height(px(interface::size(if small { 19.5 } else { 23.4 }))))
-            .child(div().font(interface::ui_font(500.)).text_color(rgb(c.muted)).text_size(px(interface::size(12.)))
-                .line_height(px(interface::size(17.))).child(totals.join(" · ")));
-        let header = if horizontal {
-            row().gap(px(if low || narrow { 12. } else { 18. })).child(covers).child(summary.flex_1())
-        } else {
-            col().pt(px(if low { 12. } else { 30. })).gap(px(if low { 18. } else { 30. }))
-                .child(center().w_full().child(covers)).child(summary)
+
+        // Use the same column widths for measuring text and laying out controls.
+        let summary = if side || small { inner } else if short { inner * 0.25 }
+            else if narrow { 204. } else { (inner * 0.32).max(245.) };
+        let split = if short { 10. } else if narrow { 12. } else { 20. };
+        let actions_width = if side || small { inner } else { inner - summary - split };
+        let control = interface::size(28.);
+        let layout = CommandLayout {
+            width: (actions_width + gap) / columns as f32 - gap, side, short,
+            padding: if short { 6. } else if narrow { 8. } else { 11. },
+            gap: if short { 5. } else if narrow { 6. } else { 9. },
+            minimum: if short { control } else if small { 32. } else { control.max(36.) },
         };
-        let mut buttons = col().gap(px(gap));
-        for group in actions.chunks(count) {
+        let between = if narrow || low { 12. } else { 18. };
+        let room = if horizontal { summary - cover_width - between } else { summary };
+        let heading = Lettering { size: interface::size(if small || short { 16. } else { 18. }),
+            weight: 700., ink: c.ink, spacing: -0.025 };
+        let status = Lettering::workspace(12., 500., c.muted);
+        let block = |face: Lettering, text: &str, step| {
+            let lines = face.wrap_lines(text, px(room.max(1.)), None, w);
+            col().w_full().flex_none().when(short, |n| n.items_center())
+                .children(lines.into_iter().map(|line| shaped_caption(line, step)))
+        };
+        let title = interface::translated!("{}개 선택", number(total));
+        let counts = col().min_w_0().gap(px(if short { 2. } else if small { 3. } else { 5. }))
+            .child(block(heading, &title, leading(heading.size, 1.3)))
+            .child(block(status, &totals.join(" · "), (status.size * 1.44).round()));
+        let header = if horizontal {
+            row().gap(px(between)).child(covers).child(counts.flex_1())
+        } else {
+            let pad = if short { 0. } else if low { 12. } else { 30. };
+            let gap = if short { 7. } else if low { 18. } else { 30. };
+            col().pt(px(pad)).gap(px(gap)).child(center().w_full().child(covers)).child(counts.w_full())
+        };
+        let mut buttons = col().gap(px(if short { 4. } else { gap }));
+        for group in actions.chunks(columns) {
             let mut line = div().flex().flex_row().gap(px(gap)).min_w_0().w_full().flex_none();
-            for &action in group { line = line.child(self.batch_button(action, entry, side, narrow, cx)); }
-            for _ in group.len()..count { line = line.child(grow()); }
+            for &action in group { line = line.child(self.batch_button(action, entry, layout, w, cx)); }
+            for _ in group.len()..columns { line = line.child(grow()); }
             buttons = buttons.child(line);
         }
         let content = if side || small {
             col().w_full().gap(px(if small { 9. } else if low { 13. } else { 20. }))
-                .pt(px(if side && horizontal { 4. } else if side { 0. } else { 8. })).pb(px(16.))
+                .pt(px(if side && horizontal { 4. } else if side { 0. } else { 8. })).pb(px(if side { 16. } else { 8. }))
                 .child(header.flex_none()).child(buttons.flex_none())
         } else {
-            let summary = if narrow { 204. } else { ((width - 2. * inset) * 0.32).max(245.) };
-            row().w_full().gap(px(if narrow { 12. } else { 20. })).py(px(if narrow { 8. } else { 12. }))
+            row().w_full().gap(px(split)).when_else(short, |n| n.pt(px(16.)).pb(px(4.)),
+                |n| n.py(px(if narrow { 8. } else { 12. })))
                 .child(header.w(px(summary)).flex_none()).child(buttons.flex_1())
         };
         let scroll = &self.detail_scroll;
-        let body = col().id("selection-info").px(px(inset)).size_full().overflow_y_scroll().track_scroll(scroll)
-            .on_scroll(cx.listener(|_,_,_,cx| cx.notify()))
+        let body = col().id("selection-info").pl(px(inset)).pr(px(inset + gutter)).size_full().overflow_y_scroll()
             .when(!side, |n| n.child(div().flex_1()))
             .child(content.flex_none())
             .when(!side, |n| n.child(div().flex_1()));
-        col().size_full().relative().child(body)
-            .child(self.scroll_thumb(scroll, f32::from(scroll.bounds().size.height), 8, cx))
+        self.scroll_region(body, scroll, 8, cx)
     }
 }
 

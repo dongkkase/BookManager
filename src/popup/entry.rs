@@ -1,12 +1,49 @@
 use super::*;
 
+pub(crate) enum FolderAction {
+    Normal,
+    Primary,
+    Danger,
+}
+
 impl Desk {
+    pub(crate) fn folder_action(&self, (id, title): (&'static str, &'static str), kind: FolderAction, enabled: bool,
+        w: &Window, cx: &Context<Self>, action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static) -> AnyElement {
+        let c = self.c;
+        let key = shell::BarButton::Context(self.menu, id, 0);
+        let hover = if enabled { self.bar_hover.amount(key) } else { 0. };
+        let (bg, border, ink) = match kind {
+            FolderAction::Normal => (mix(c.soft, c.hover, hover), mix(c.line, c.edge, hover), c.ink),
+            FolderAction::Primary => {
+                let fill = mix(c.accent, c.ink, 0.14 * hover);
+                (fill, fill, mix(c.button, c.ink, hover))
+            }
+            FolderAction::Danger => (mix(c.card, c.danger, 0.11), mix(c.edge, c.danger, hover), c.danger),
+        };
+        // CSS composites the entire disabled button once. GPUI opacity on
+        // individual layers would show the border through the fill and caption.
+        let opacity = |tone| if enabled { tone } else { mix(c.panel, tone, 0.45) };
+        let (bg, border, ink) = (opacity(bg), opacity(border), opacity(ink));
+        let face = Lettering::listing(12., 600., ink);
+        let text = face.shape(interface::tr(title), w);
+        let node = center().flex_none().min_w(px(80.)).min_h(px(33.)).px(px(15.)).rounded(px(7.))
+            .bg(rgb(bg)).border_1().border_color(rgb(border))
+            .child(shaped_caption(text, leading(face.size, 1.4)));
+        if enabled {
+            self.bar_button(click(node, id, cx, action), key, cx).into_any_element()
+        } else {
+            node.into_any_element()
+        }
+    }
+
     pub(crate) fn folder_input(&self, title: &'static str, message: &'static str,
         field: &Entity<TextInput>, error: Option<&str>, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let card = self.folder_card(title, 420., cx);
         let focused = field.focus_handle(cx).is_focused(w);
-        let input = row().w_full().flex_none().h(px(interface::row_height(32.))).px(px(10.))
+        let input_height = (leading(interface::size(12.), 1.3) + 12.).max(32.);
+        let input = row().w_full().flex_none().h(px(input_height)).px(px(10.))
+            .text_size(px(interface::size(12.))).font(interface::ui_font(400.))
             .border_1().border_color(rgb(if error.is_some() { c.danger } else { c.line }))
             .rounded(px(4.)).bg(rgb(c.panel)).child(field.clone())
             .when(focused, |n| n.shadow(vec![
@@ -16,20 +53,19 @@ impl Desk {
                     blur_radius: px(0.), spread_radius: px(2.) },
             ]));
         let body = col().w_full().p(px(16.)).gap(px(10.))
-            .child(label(message, 12., 400., c.ink).whitespace_normal().line_height(px(interface::size(18.))))
+            .child(shaped_paragraph(
+                Lettering::listing(12., 400., c.ink).normal_lines(interface::tr(message), px(386.), None, w),
+                386., leading(interface::size(12.), 1.5)))
             .child(input)
             .when_some(error, |n, value| n.child(label(value.to_owned(), 12., 500., c.danger).whitespace_normal()));
-        let action = || center().flex_none().min_w(px(80.)).h(px(interface::row_height(33.))).px(px(14.)).rounded(px(8.));
-        let cancel = action().bg(rgb(c.soft)).border_1().border_color(rgb(c.line)).child(label("취소", 12., 600., c.ink));
-        let apply = action().bg(rgb(c.accent)).child(label("확인", 12., 600., c.button));
         let footer = row().w_full().min_h(px(63.)).flex_none().rounded_b(px(13.)).px(px(20.)).py(px(14.))
             .gap(px(8.)).bg(rgb(c.panel)).border_t_1().border_color(rgb(c.line)).child(grow())
-            .child(button(cancel, "entry-cancel", c, cx, Self::close_folder_dialog))
-            .child(click(apply, "entry-confirm", cx, |s,w,cx| match s.menu {
+            .child(self.folder_action(("entry-cancel", "취소"), FolderAction::Normal, true, w, cx, Self::close_folder_dialog))
+            .child(self.folder_action(("entry-confirm", "확인"), FolderAction::Primary, true, w, cx, |s,w,cx| match s.menu {
                 Menu::SaveLayout => s.finish_preset(w, cx),
                 Menu::Rename => s.submit_filename(w, cx),
                 _ => {}
-            }).hover(|n| n.opacity(0.9)).active(|n| n.opacity(0.8)));
+            }));
         card.child(body).child(footer)
     }
 }

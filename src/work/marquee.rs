@@ -11,15 +11,36 @@ struct Span {
 }
 
 pub(super) struct Area {
-    pub before:Selection,
-    start:[f64;2],
-    position:[f64;2],
-    add:bool,
-    moved:bool,
-    scheduled:bool,
-    last:Option<Span>,
-    revision:u64,
-    tick:Instant,
+    origin: Point<Pixels>,
+    start: [f64; 2],
+    position: [f64; 2],
+    add: bool,
+    clear_on_click: bool,
+    scheduled: bool,
+    preview: Option<Span>,
+    revision: u64,
+    tick: Option<Instant>,
+}
+
+impl Span {
+    fn contains(self, row: usize, column: usize) -> bool {
+        (self.row0..self.row1).contains(&row) && (self.columns.0..self.columns.1).contains(&column)
+    }
+
+    // Commit once at mouseup. The active path belongs to the swept rows,
+    // even if a modifier kept an earlier selection beyond the rectangle.
+    fn collect(self, rows: &Rows, indices: &mut BTreeSet<usize>, reverse: bool) -> Option<usize> {
+        let mut active = None;
+        for row in self.row0..self.row1 {
+            let bounds = rows.range(row);
+            let first = bounds.start + self.columns.0;
+            let end = (bounds.start + self.columns.1).min(bounds.end);
+            if first >= end { continue; }
+            if reverse { active.get_or_insert(first); } else { active = Some(end - 1); }
+            indices.extend(first..end);
+        }
+        active
+    }
 }
 
 fn span(g:Grid,view:View,start:[f64;2],end:[f64;2],rows:&Rows)->Span {
@@ -38,131 +59,134 @@ fn span(g:Grid,view:View,start:[f64;2],end:[f64;2],rows:&Rows)->Span {
     Span {row0:hits.start,row1:hits.end,columns}
 }
 
-fn auto_speed(x:f32,y:f32,width:f32,height:f32)->f32 {
-    if x<0. || x>=width || height<68. {return 0.;}
-    let edge=(height*0.13).min(56.);
-    if y<edge {-((edge-y)/edge).clamp(0.,1.)*1250.}
-    else if y>height-edge {((y-height+edge)/edge).clamp(0.,1.)*1250.}
-    else {0.}
+fn auto_speed(y: f32, height: f32) -> f32 {
+    if height <= 0. { return 0.; }
+    let band = (height / 3.).min(54.);
+    let distance = y.min(height - y);
+    if distance >= band { return 0.; }
+    let factor = (1. - distance / band).min(1.);
+    let direction = if y < height * 0.5 { -1. } else { 1. };
+    direction * (2. + 27. * factor * factor) / 0.016
+}
+
+fn project(p: Point<Pixels>, bounds: Bounds<Pixels>, offset: f64) -> [f64; 2] {
+    let x = f32::from(p.x - bounds.left()).clamp(0., f32::from(bounds.size.width));
+    let y = f32::from(p.y - bounds.top()).clamp(0., f32::from(bounds.size.height));
+    [f64::from(x), f64::from(y) + offset]
 }
 
 impl Desk {
-    pub(super) fn blank_row_area(&self,i:usize,p:Point<Pixels>,w:&Window)->bool {
-        if self.browser.view!=View::Table {return false;}
-        let handle=self.grid_scroll.0.borrow().base_handle.clone();
-        let rows=self.shelf_rows();
-        let y=f32::from(p.y-handle.bounds().origin.y)+(rows.offset(&handle)-rows.top(i)) as f32-self.grid.step*0.5;
-        let mut x=f32::from(p.x-handle.bounds().origin.x)+self.table.offset;
-        for field in self.table.saved.columns.iter().filter(|f|f.visible) {
-            if x<=field.width as f32 {
-                let k=field.index();
-                let width=field.width as f32;
-                if k==2 {
-                    return (x-width*0.5).abs()>self.grid.cover*0.5+3. || y.abs()>self.grid.cover*0.75+2.;
-                }
-                if y.abs()>11. {return true;}
-                let entry=self.browser.entries[i];
-                if k==0 {return !entry.book(&self.lib).is_some_and(|id|self.lib.books[id].percent>0);}
-                if k==1 {return !entry.book(&self.lib).is_some_and(|id|self.lib.books[id].marks>0);}
-                let text=columns::table::text(&self.lib,entry,k,false,self.browser.route);
-                if text.is_empty() {return true;}
-                let style=w.text_style();
-                let run=TextRun {len:text.len(),font:style.font(),color:style.color,background_color:None,underline:None,strikethrough:None};
-                let shaped=w.text_system().shape_line(text.into(),px(if matches!(k,8|9){12.}else{11.}),&[run],None);
-                let hit=f32::from(shaped.width)+9.;
-                return if self.browser.route == Route::Notes {
-                    x > hit
-                } else if columns::table::numeric(k) {
-                    x < width - hit
-                } else if columns::table::centered(k) {
-                    (x - width * 0.5).abs() > hit * 0.5
-                } else {
-                    x > hit
-                };
-            }
-            x-=field.width as f32;
-        }
-        true
+    pub fn begin_area(&mut self, e: &MouseDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        self.start_area(e, false, w, cx);
     }
 
-    pub fn begin_area(&mut self,e:&MouseDownEvent,w:&mut Window,cx:&mut Context<Self>) {
-        if self.menu!=Menu::None || self.drag.is_some() || self.work_busy() {return;}
-        let scroll=self.grid_scroll.0.borrow().base_handle.clone();
-        let bounds=scroll.bounds();
-        self.focus.focus(w,cx);
-        if self.browser.entries.is_empty() || !bounds.contains(&e.position) {return;}
-        let start=[f64::from(f32::from(e.position.x-bounds.origin.x)),
-            f64::from(f32::from(e.position.y-bounds.origin.y))+self.shelf_rows().offset(&scroll)];
-        let add=e.modifiers.control || e.modifiers.platform || e.modifiers.shift;
-        let area=Area {start,position:start,before:self.browser.selection.clone(),moved:false,scheduled:false,add,
-            revision:self.browser.revision,last:None,tick:Instant::now()};
-        self.set_area_start(area,e.position);
+    pub(super) fn start_area(&mut self, e: &MouseDownEvent, item: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.menu != Menu::None || self.drag.is_some() || self.work_busy() { return; }
+        let scroll = self.grid_scroll.0.borrow().base_handle.clone();
+        let bounds = scroll.bounds();
+        self.focus.focus(w, cx);
+        if self.browser.entries.is_empty() || !bounds.contains(&e.position) { return; }
+        let start = project(e.position, bounds, self.shelf_rows().offset(&scroll));
+        let add = e.modifiers.control || e.modifiers.platform;
+        let area = Area {
+            origin: e.position, start, position: start, add, clear_on_click: !item && !add && !e.modifiers.shift,
+            scheduled: false, preview: None, revision: self.browser.revision, tick: None,
+        };
+        self.set_area_start(area, e.position);
         cx.stop_propagation();
     }
 
-    pub(super) fn move_area(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        let p=self.area_point();
-        let folder=self.work.folder();
-        let rows=self.shelf_rows();
-        let Some(area)=self.work.transfer.area.as_mut() else {return;};
-        if self.browser.revision!=area.revision || !folder {
-            self.work.transfer.area=None;
-            return;
-        }
-        let scroll=self.grid_scroll.0.borrow().base_handle.clone();
-        let rect=scroll.bounds();
-        let (x,y)=(f32::from(p.x-rect.origin.x),f32::from(p.y-rect.origin.y));
-        let (width,height)=(f32::from(rect.size.width),f32::from(rect.size.height));
-        let mut offset=rows.offset(&scroll);
-        if !area.moved && (f64::from(x)-area.start[0]).abs().max((f64::from(y)+offset-area.start[1]).abs())<=3. {return;}
-        area.moved=true;
-        let v=auto_speed(x,y,width,height);
-        let elapsed=area.tick.elapsed().as_secs_f32().clamp(0.001,0.04);
-        area.tick=Instant::now();
-        let next=(offset+f64::from(v*elapsed)).clamp(0.,rows.limit(height));
-        let mut schedule=false;
-        if v!=0. && (next-offset).abs()>0.001 {
-            rows.set_offset(&scroll,next,height);
-            offset=next;
-            if !area.scheduled {area.scheduled=true;schedule=true;}
-        }
-        let to=[f64::from(x.clamp(0.,width)),f64::from(y.clamp(0.,height))+offset];
-        area.position=to;
-        let grid=self.grid;
-        let b=&mut self.browser;
-        let range=span(grid,b.view,area.start,to,&rows);
-        if area.last!=Some(range) {
-            area.last=Some(range);
-            let mut indices=if area.add {area.before.indices.clone()} else {BTreeSet::new()};
-            for row in range.row0..range.row1 {
-                let bounds=rows.range(row);
-                let end=(bounds.start+range.columns.1).min(bounds.end);
-                indices.extend(bounds.start+range.columns.0..end);
-            }
-            let active=if to[1]<area.start[1] {indices.first()} else {indices.last()}.copied();
-            b.selection=Selection::from_indices(indices,active,&b.entries,&self.lib);
-        }
-        self.mark_area_move();
-        if schedule {
-            cx.on_next_frame(w,|s,w,cx|{
-                if let Some(a)=s.work.transfer.area.as_mut() && a.scheduled {
-                    a.scheduled=false;
-                    s.move_area(w,cx);
-                }
-            });
+    pub(crate) fn marquee_mark(&self, ix: usize, selected: bool) -> Option<bool> {
+        let area = self.work.transfer.area.as_ref()?;
+        let preview = area.preview.filter(|_| area.revision == self.browser.revision)?;
+        let (row, column) = self.shelf_rows().index(ix);
+        Some(preview.contains(row, column) || area.add && selected)
+    }
+
+    pub(crate) fn marquee_active(&self) -> bool {
+        self.work.transfer.area.as_ref().is_some_and(|a| a.preview.is_some())
+    }
+
+    pub(crate) fn shelf_scrolled(&mut self, _: &ScrollEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if self.marquee_active() {
+            cx.on_next_frame(w, |s, w, cx| s.move_area(w, cx));
         }
         cx.notify();
     }
 
-    pub(super) fn end_area(&mut self,cx:&mut Context<Self>)->bool {
-        let Some(area)=self.work.transfer.area.take() else {return false;};
-        if !area.moved && !area.add {self.browser.selection=Selection::default();}
+    pub(super) fn move_area(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let p = self.area_point();
+        let folder = self.work.folder();
+        let rows = self.shelf_rows();
+        let Some(area) = self.work.transfer.area.as_mut() else { return; };
+        if self.browser.revision != area.revision || !folder {
+            self.work.transfer.area = None;
+            cx.notify();
+            return;
+        }
+        if area.preview.is_none() && (p.x - area.origin.x).abs().max((p.y - area.origin.y).abs()) <= px(3.) {
+            return;
+        }
+        let scroll = self.grid_scroll.0.borrow().base_handle.clone();
+        let rect = scroll.bounds();
+        let height = f32::from(rect.size.height);
+        let mut offset = rows.offset(&scroll);
+        let v = auto_speed(f32::from(p.y - rect.top()), height);
+        let now = Instant::now();
+        let elapsed = area.tick.replace(now).map_or(0.016, |t| now.duration_since(t).as_secs_f32().min(0.036));
+        let next = (offset + f64::from(v * elapsed)).clamp(0., rows.limit(height));
+        if v != 0. && (next - offset).abs() > 0.001 {
+            rows.set_offset(&scroll, next, height);
+            offset = next;
+            if !area.scheduled {
+                area.scheduled = true;
+                cx.on_next_frame(w, |s, w, cx| {
+                    if let Some(a) = s.work.transfer.area.as_mut() && a.scheduled {
+                        a.scheduled = false;
+                        s.move_area(w, cx);
+                    }
+                });
+            }
+        }
+        area.position = project(p, rect, offset);
+        let view = self.browser.shelf_view();
+        area.preview = Some(span(self.grid, view, area.start, area.position, &rows));
+        // GPUI suppresses the normal hover listener while a click is held.
+        // Recompute the item under the pointer after edge or wheel scrolling.
+        let point = span(self.grid, view, area.position, area.position, &rows);
+        let hovered = if rect.contains(&p) && point.row0 < point.row1 && point.columns.0 < point.columns.1 {
+            let row = rows.range(point.row0);
+            let ix = row.start + point.columns.0;
+            (ix < row.end).then(|| (ix, self.browser.entries[ix]))
+        } else { None };
+        self.shelf_effects.drag_hover(hovered, view);
+        self.mark_area_move();
         cx.notify();
-        area.moved
+    }
+
+    pub(super) fn end_area(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        let Some(area) = self.work.transfer.area.take() else { return false; };
+        let moved = area.preview.is_some();
+        if area.revision == self.browser.revision && self.work.folder() {
+            if moved {
+                let rows = self.shelf_rows();
+                let scroll = self.grid_scroll.0.borrow().base_handle.clone();
+                let end = project(position, scroll.bounds(), rows.offset(&scroll));
+                let b = &mut self.browser;
+                let range = span(self.grid, b.shelf_view(), area.start, end, &rows);
+                let mut indices = if area.add { std::mem::take(&mut b.selection.indices) } else { BTreeSet::new() };
+                let active = range.collect(&rows, &mut indices, end[1] < area.start[1]);
+                b.selection = Selection::from_indices(indices, active, &b.entries, &self.lib);
+            } else if area.clear_on_click {
+                self.browser.selection = Selection::default();
+            }
+        }
+        cx.notify();
+        moved
     }
 
     pub(super) fn area_layer(&self)->Option<Div> {
-        let a=self.work.transfer.area.as_ref().filter(|v|v.moved)?;
+        let a=self.work.transfer.area.as_ref().filter(|v|v.preview.is_some())?;
         let scroll=self.grid_scroll.0.borrow().base_handle.clone();
         let b=scroll.bounds();
         let offset=-self.shelf_rows().offset(&scroll);
@@ -171,7 +195,7 @@ impl Desk {
         let left=a.start[0].min(a.position[0]) as f32;
         Some(div().absolute().left(b.origin.x+px(left)).top(b.origin.y-self.titlebar+px(top))
             .w(px((a.start[0]-a.position[0]).abs().max(1.) as f32)).h(px((bottom-top).max(1.)))
-            .bg(rgba((self.c.accent<<8)|0x19)).border_1().border_color(rgb(self.c.accent)).rounded(px(3.)))
+            .cursor_crosshair().bg(rgba((self.c.accent<<8)|0x24)).border_1().border_color(rgb(self.c.accent)).rounded(px(3.)))
     }
 }
 
@@ -192,6 +216,20 @@ mod tests {
     }
 
     #[test]
+    fn a_reverse_sweep_activates_the_first_hit_and_keeps_additive_items_outside() {
+        let rows = Rows::new(11, &[], 3, 68., 36.);
+        let range = super::Span { row0: 1, row1: 4, columns: (1, 3) };
+        let mut selected = [0, 3].into_iter().collect();
+        assert_eq!(range.collect(&rows, &mut selected, true), Some(4));
+        assert_eq!(selected, [0, 3, 4, 5, 7, 8, 10].into_iter().collect());
+        assert_eq!(range.collect(&rows, &mut selected, false), Some(10));
+        assert_eq!(auto_speed(54., 600.), 0.);
+        assert!((auto_speed(27., 600.) + 8.75 / 0.016).abs() < 0.01);
+        assert!((auto_speed(573., 600.) - 8.75 / 0.016).abs() < 0.01);
+        assert_eq!(auto_speed(19., 52.), 0.);
+    }
+
+    #[test]
     fn logical_range_reaches_unmounted_rows_and_clamps_short_final_rows() {
         let mut g=Grid {width:910.,cols:5,step:224.,cover:111.,tile_width:370.,..Default::default()};
         let range=span(g,View::Grid,[16.,20.],[850.,9050.],&Rows::new(184,&[],g.cols,g.step,40.));
@@ -201,8 +239,8 @@ mod tests {
         g.cols=1;
         let table=span(g,View::Table,[56.,0.],[89.,5190.],&Rows::new(600,&[],g.cols,g.step,40.));
         assert_eq!(table.row1,24);
-        assert_eq!(auto_speed(6.,450.,800.,900.),0.);
-        assert_eq!(auto_speed(820.,920.,800.,900.),0.);
-        assert!(auto_speed(6.,890.,800.,900.)>0. && auto_speed(6.,5.,800.,900.)<0.);
+        assert_eq!(auto_speed(450.,900.),0.);
+        assert_eq!(auto_speed(920., 900.), 29. / 0.016);
+        assert!(auto_speed(890.,900.)>0. && auto_speed(5.,900.)<0.);
     }
 }

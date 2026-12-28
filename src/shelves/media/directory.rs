@@ -40,38 +40,59 @@ impl Panel<'_, '_> {
             ("DetailFolder", "하위 폴더 수", amount(folders)),
             ("ContextFileLines", "페이지수", pages),
             ("ReaderBookOpen", "예상 독서 시간", time),
-            ("DetailCalendarDays", "생성일", date(details.map_or(dir.created, |s| s.created))),
-            ("DetailClock", "수정일", date(details.map_or(dir.latest, |s| s.modified))),
+            ("DetailCalendarDays", "생성일", date(details.map_or(dir.created_ms / 1000, |s| s.created))),
+            ("DetailClock", "수정일", date(details.map_or(entry.date(&desk.lib), |s| s.modified))),
         ];
-        let heading = col().w_full().flex_none().gap(px(3.)).when(self.side, |n| n.text_center().items_center())
-            .child(label("폴더", 11., 500., c.muted))
-            .child(self.text(wrapped(if self.side { 20. } else { 18. }, 740., c.ink), 0, dir.name.clone()));
-        let mut captions = col().w_full().flex_none().gap(px(if self.side { 8. } else { 22. }));
-        for (i, note) in notes.into_iter().enumerate() {
-            captions = captions.child(self.text(wrapped(11., 500., c.muted).line_height(px(interface::size(19.))), 32 + i, note));
+        let stacked = !self.side && width <= 610.;
+        let gap = if stacked { 12. } else { 17. };
+        let text_width = if self.side { inner } else if stacked { (inner - poster_width - gap).max(1.) }
+            else { (inner * 0.2).clamp(165., 215.) };
+        let face = Lettering { size: interface::size(if self.side { 20. } else { 18. }), weight: 740., spacing: -0.025, ink: c.ink };
+        let mut heading = col().w_full().flex_none().gap(px(3.)).pb(px(6.))
+            .when(self.side, |n| n.text_center().items_center())
+            .child(label("폴더", 11., 500., c.muted).line_height(px(leading(interface::size(11.), 1.45))));
+        if self.side {
+            heading = heading.child(self.text(wrapped(20., 740., c.ink).line_height(px(leading(face.size, 1.32))), 0, dir.name.clone()));
+        } else {
+            heading = heading.child(self.directory_text(0, &dir.name, face, text_width, 1.32));
         }
         let cover = desk.loaded_covers(entry).first().copied();
         let height = poster_width * 1.5;
         let poster = if let Some(book) = cover {
-            let frame = desk.book_cover(book, poster_width, height, 4.).relative()
-                .child(center().absolute().left(px(3.)).top(px(3.)).size(px(26.)).rounded(px(5.)).bg(rgb(c.card))
-                    .child(icon("DetailFolder", 18., c.accent)));
+            let frame = desk.book_cover(book, poster_width, height, 5.).relative()
+                .child(stack::folder_badge(c));
             self.preview_button(frame, book)
         } else { desk.file_art(poster_width, height, true).flex_none().into_any_element() };
+
+        let caption = Lettering::workspace(11., 500., c.muted);
+        let mut captions = notes.iter().enumerate().map(|(i, note)| {
+            self.directory_text(32 + i, note, caption, text_width, 1.5)
+        });
         if self.side {
-            let info = self.grid(&rows, inner, false).border_y_1().border_color(rgb(c.line));
-            return col().items_center().w_full().gap(px(16.)).pt(px(8.)).pb(px(16.))
-                .child(poster).child(heading).child(info).child(captions);
+            let info = self.grid(&rows, inner, false);
+            return col().items_center().w_full().gap(px(16.)).pt(px(7.)).pb(px(18.))
+                .child(poster).child(heading).child(info)
+                .children(captions.map(|caption| caption.mt(px(8.))));
         }
-        let stacked = width <= 610.;
-        let gap = if stacked { 12. } else { 17. };
-        let text_width = if stacked { inner - poster_width - gap } else { (inner * 0.2).clamp(165., 215.) };
         let data_width = if stacked { inner } else { inner - poster_width - gap * 2. - text_width };
-        let info = self.grid(&rows, data_width - 1., width >= 1080.).w(px(data_width))
-            .flex_none().border_l_1().border_color(rgb(c.line));
-        let intro = col().w(px(text_width)).flex_none().gap(px(29.)).child(heading).child(captions);
-        let head = row().w_full().flex_none().items_start().gap(px(gap)).child(poster).child(intro);
-        let main = if stacked { col().w_full().gap(px(6.)).child(head).child(info) } else { head.child(info) };
-        main.py(px(16.))
+        let info = self.grid(&rows, data_width, width >= 1080.);
+        let row_gap = if stacked { 6. } else { 7. };
+        let intro = detail_tracks(text_width, row_gap, [
+            heading, captions.next().expect("scope"), captions.next().expect("reading time basis"),
+        ]);
+        let head = row().w_full().items_stretch().flex_none().gap(px(gap)).child(poster).child(intro);
+        let body = if stacked { col().gap(px(row_gap)).w_full().child(head).child(info) } else { head.child(info) };
+        col().w_full().py(px(16.)).gap(px(row_gap)).child(body)
+            .children(captions.map(|caption| caption.ml(px(poster_width + gap))))
+    }
+
+    fn directory_text(self, index: usize, text: &str, face: Lettering, width: f32, ratio: f32) -> Div {
+        let step = leading(face.size, ratio);
+        if keyboard::is_passive() {
+            shaped_paragraph(face.normal_lines(text, px(width), None, self.window), width, step)
+        } else {
+            let paragraph = Paragraph::new(text, face, width, step, self.window);
+            self.desk.selectable_paragraph(Passage::Detail(self.entry), index, paragraph, self.cx).w(px(width))
+        }
     }
 }

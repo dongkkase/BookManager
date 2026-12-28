@@ -1,7 +1,11 @@
 use super::*;
 
 pub(super) fn column_height() -> f32 {
-    interface::row_height(38.)
+    (footer_hit() + 9.).max(38.)
+}
+
+fn picker_height() -> f32 {
+    (leading(interface::size(12.), 1.5).ceil() + 12.).max(34.)
 }
 
 impl LayoutField {
@@ -65,11 +69,12 @@ impl Desk {
             editor.choices(field, &self.table.saved).into_iter().find(|v| v.2)
                 .map_or_else(|| interface::tr(self.browser.sort_label()).to_owned(), |v| v.1)
         };
-        let body = row().min_w_0().h(px(interface::row_height(34.))).gap(px(10.)).pl(px(10.)).pr(px(4.))
-            .when_else(field == LayoutField::Target, |n| n.w_full().flex_none(), |n| n.flex_1())
+        let body = row().min_w_0().h(px(picker_height())).gap(px(8.)).pl(px(10.)).pr(px(2.))
+            .when_else(field == LayoutField::Target, |n| n.w_full().flex_none(), |n| n.flex_1().flex_basis(px(0.)))
             .rounded(px(4.)).border_1().border_color(rgb(c.line)).bg(rgb(c.panel))
-            .child(label(field.title(), 11., 550., c.muted))
-            .child(line(current, 12., 500., c.ink).flex_1()).child(icon("ChevronDown", 14., c.ink));
+            .child(label(field.title(), 11., 400., c.muted).flex_none())
+            .child(Lettering::listing(12., 400., c.ink).ellipsis(current, leading(interface::size(12.), 1.5)).flex_1().min_w_0())
+            .child(icon("ChevronDown", 14., c.ink));
         button(body, field.id(), c, cx, move |s, w, cx| s.pop(Menu::LayoutChoice(field), w, cx))
     }
 
@@ -92,19 +97,42 @@ impl Desk {
         body
     }
 
+    pub(crate) fn layout_column_preview(&self) -> Option<Div> {
+        let Drag::LayoutColumn { from, position: Some(at), .. } = self.drag? else { return None; };
+        let column = self.table.editor.active().columns.get(from)?;
+        let id = column.index();
+        let c = self.c;
+        let height = column_height();
+        let width = self.keys.inner.bounds().size.width - px(10.);
+        let color = if column.visible { c.ink } else { c.muted };
+        // Match the row drag image and its 12px horizontal pointer offset.
+        Some(row().absolute().left(at.x - px(12.)).top(at.y - self.titlebar - px(height * 0.5))
+            .w(width).h(px(height)).pl(px(6.)).pr(px(10.)).gap(px(10.))
+            .bg(rgb(c.panel)).border_b_1().border_color(rgb(c.line)).opacity(0.75).cursor_grabbing()
+            .child(center().w(px(24.)).child(icon("HandleDots", interface::size(12.), c.ink)))
+            .child(line(columns::table::heading(id), 12., 400., color).flex_1())
+            .child(self.menu_switch(id, column.visible, true)))
+    }
+
     fn layout_columns(&self, height: f32, cx: &Context<Self>) -> Div {
         let c = self.c;
         let mut list = col().w_full().id("layout-fields").track_scroll(&self.keys.inner)
             .h_full().pr(px(10.)).overflow_y_scroll();
         let columns = &self.table.editor.active().columns;
-        let drag = match self.drag { Some(Drag::LayoutColumn(from, to)) => Some((from, to)), _ => None };
+        let drag = match self.drag {
+            Some(Drag::LayoutColumn { from, position: Some(at), .. }) => Some((from, self.column_drop(at))),
+            _ => None,
+        };
         for (i, column) in columns.iter().enumerate() {
             let id = column.index();
-            let grip = click(center().w(px(24.)).h(px(28.)).rounded(px(4.))
-                .child(icon("HandleDots", 12., c.muted)), ("column-move", id), cx, |_, _, _| {}).cursor_grab()
+            let key = shell::BarButton::Context(Menu::Columns, "column-move", id);
+            let grip_color = mix(c.muted, c.ink, self.bar_hover.amount(key));
+            let grip = click(center().w(px(24.)).h(px(footer_hit().max(28.))).rounded(px(4.))
+                .child(icon("HandleDots", interface::size(12.), grip_color)), ("column-move", id), cx, |_, _, _| {}).cursor_grab()
                 .hover(|n| n.bg(rgba(0x96b9d21f))).active(|n| n.cursor_grabbing())
-                .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, _, cx| {
-                    s.drag = Some(Drag::LayoutColumn(i, None));
+                .on_mouse_down(MouseButton::Left, cx.listener(move |s, e: &MouseDownEvent, w, cx| {
+                    s.focus_popup_option(("column-move", id), w, cx);
+                    s.drag = Some(Drag::LayoutColumn { from: i, start: e.position, position: None, scroll: None });
                     cx.stop_propagation();
                     cx.notify();
                 }));
@@ -112,7 +140,7 @@ impl Desk {
             let mut field = row().relative().w_full().flex_none().h(px(column_height())).pl(px(6.)).pr(px(10.)).gap(px(10.))
                 .when(i + 1 < columns.len(), |n| n.border_b_1().border_color(rgb(c.line)))
                 .when(drag.is_some_and(|(from, _)| from == i), |n| n.opacity(0.45))
-                .child(explain(grip, "끌어서 순서 변경", c))
+                .child(explain(self.bar_button(grip, key, cx), "끌어서 순서 변경", c))
                 .child(line(columns::table::heading(id), 12., 400., if column.visible { c.ink } else { c.muted }).flex_1())
                 .child(click(toggle, ("toggle-column", id), cx, move |s, _, _| {
                     let col = &mut s.table.editor.active_mut().columns[i];
@@ -130,39 +158,38 @@ impl Desk {
             .child(list).child(self.scroll_thumb(&self.keys.inner, height - 2., 12, cx))
     }
 
-    pub(crate) fn layout_options(&self, cx: &Context<Self>) -> Div {
+    pub(crate) fn layout_options(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let height = self.height - 40.;
         let error = self.form_error.as_ref().filter(|_| self.menu == Menu::Columns);
-        let list_height = (height - 268. - (interface::row_height(34.) - 34.) * 2.
-            - if error.is_some() { 28. } else { 0. }).max(48.);
+        let header = 29. + leading(interface::size(17.), 1.5).max(28.);
+        let hint = Lettering::listing(11., 400., c.ink);
+        let hint_height = leading(hint.size, 1.5);
+        // Body padding, gaps and footer stay fixed as the controls grow.
+        let list_height = (height - 2. - header - 63. - 32. - 30. - 2. * picker_height()
+            - hint_height - if error.is_some() { 28. } else { 0. }).max(48.);
         let card = self.folder_card("레이아웃 편집", 680., cx).h(px(height));
         let options = col().w_full().flex_1().min_h_0().p(px(16.)).gap(px(10.))
             .child(self.layout_picker(LayoutField::Target, cx))
             .child(row().w_full().flex_none().gap(px(8.))
                 .child(self.layout_picker(LayoutField::Group, cx)).child(self.layout_picker(LayoutField::Sort, cx))
                 .child(self.layout_picker(LayoutField::Order, cx)))
-            .child(row().w_full().h(px(17.)).flex_none()
-                .child(line("왼쪽 핸들로 순서를 바꾸고, 오른쪽 스위치로 표시 여부를 설정하세요.", 11., 400., c.ink)))
+            .child(hint.ellipsis(interface::tr("왼쪽 핸들로 순서를 바꾸고, 오른쪽 스위치로 표시 여부를 설정하세요.").to_owned(),
+                hint_height).w_full().flex_none())
             .child(self.layout_columns(list_height, cx))
             .when_some(error, |n, text| n.child(line(text.clone(), 12., 500., c.danger)));
-        let action = |name, ink| center().min_w(px(80.)).px(px(14.)).h(px(33.)).bg(rgb(c.soft))
-            .rounded(px(8.)).border_1().border_color(rgb(c.line)).child(label(name, 12., 600., ink));
+        use crate::popup::FolderAction;
         let mut footer = row().w_full().h(px(63.)).flex_none().rounded_b(px(13.)).bg(rgb(c.panel)).border_t_1().border_color(rgb(c.line)).px(px(20.)).gap(px(8.))
-            .child(grow()).child(button(action("취소", c.ink), "cancel-layout", c, cx, |s, w, cx| {
-                s.menu = Menu::None;
-                s.focus.focus(w, cx);
-            }))
-            .child(button(action("추가", c.ink), "add-preset", c, cx, |s, w, cx| s.begin_preset(None, w, cx)));
+            .child(grow())
+            .child(self.folder_action(("cancel-layout", "취소"), FolderAction::Normal, true, w, cx, Self::close_folder_dialog))
+            .child(self.folder_action(("add-preset", "추가"), FolderAction::Normal, true, w, cx, |s, w, cx| s.begin_preset(None, w, cx)));
         if let Some(name) = self.table.editor.target.clone() {
-            footer = footer.child(button(action("삭제", c.danger).bg(rgb(mix(c.card, c.danger, 0.1))).border_color(rgb(c.edge)), "delete-preset", c, cx, move |s, w, cx| {
+            footer = footer.child(self.folder_action(("delete-preset", "삭제"), FolderAction::Danger, true, w, cx, move |s, w, cx| {
                 s.begin_preset(Some(name.clone()), w, cx);
             }));
         }
-        let apply = action("적용", c.button).bg(rgb(c.accent)).border_color(rgb(c.accent));
-        footer = if self.table.editor.changed(&self.table.saved) {
-            footer.child(click(apply, "apply-layout", cx, Self::apply_layout).hover(|n| n.opacity(0.9)))
-        } else { footer.child(apply.opacity(0.45)) };
+        let changed = self.table.editor.changed(&self.table.saved);
+        footer = footer.child(self.folder_action(("apply-layout", "적용"), FolderAction::Primary, changed, w, cx, Self::apply_layout));
         card.child(options).child(footer)
     }
 }

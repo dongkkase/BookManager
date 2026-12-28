@@ -18,6 +18,7 @@ pub(crate) enum Strip {
     EpubAssets,
     EpubComparison,
     CoverFiles,
+    RenamePreview,
 }
 
 pub(crate) fn tree_row_height() -> f32 {
@@ -581,6 +582,7 @@ impl Desk {
             Strip::EpubAssets => self.tool_scroll(82),
             Strip::EpubComparison => self.tool_scroll(83),
             Strip::CoverFiles => self.tool_scroll(84),
+            Strip::RenamePreview => self.files.rename_columns(),
         }
     }
 
@@ -914,7 +916,7 @@ impl Desk {
                                 72 => Drag::NotesThumb(grab),
                                 73..=75 => Drag::TagThumb(grab, index - 73),
                                 76 => Drag::HistoryThumb(grab),
-                                77 | 87 => Drag::DialogThumb(grab),
+                                77 | 87 => Drag::DialogThumb(grab, index),
                                 _ => Drag::TreeThumb(grab),
                             });
                             cx.stop_propagation();
@@ -927,7 +929,7 @@ impl Desk {
     // An occluding panel owns pointer motion even while the mouse is held.
     // Only forward drags originating in these panels to the window handler.
     pub(crate) fn drag_in_panel(&mut self, e: &MouseMoveEvent, w: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.drag, Some(Drag::Shortcut { .. } | Drag::EpubQuality(..) | Drag::WriterStyle(..) | Drag::HistoryThumb(_) | Drag::DialogThumb(_) | Drag::TagThumb(..) | Drag::NotesThumb(_) | Drag::DailyThumb(..) | Drag::ToolThumb(..) | Drag::CleanerThumb(..) | Drag::SearchResultsThumb(..) | Drag::SearchResultsSize(..) |
+        if matches!(self.drag, Some(Drag::Shortcut { .. } | Drag::LayoutColumn { .. } | Drag::LayoutThumb(_) | Drag::EpubQuality(..) | Drag::WriterStyle(..) | Drag::HistoryThumb(_) | Drag::DialogThumb(..) | Drag::TagThumb(..) | Drag::NotesThumb(_) | Drag::DailyThumb(..) | Drag::ToolThumb(..) | Drag::CleanerThumb(..) | Drag::SearchResultsThumb(..) | Drag::SearchResultsSize(..) |
             Drag::PreferenceSlider(_) | Drag::PreferenceRules(..) | Drag::AppearanceSlider(..) | Drag::AppearanceThumb(_) |
             Drag::Horizontal(Strip::Pages | Strip::Sections, ..) | Drag::PreferenceThumb(_) | Drag::PreferencePagesThumb(_))) {
             self.dragging(e, w, cx);
@@ -941,6 +943,7 @@ impl Desk {
             return;
         };
         if e.pressed_button != Some(MouseButton::Left) {
+            if self.cancel_table_drag() { cx.notify(); }
             self.drag = None;
             return;
         }
@@ -950,17 +953,12 @@ impl Desk {
             Drag::Mini(id,bounds,_)=>self.preview_mini(id,bounds,e.position.x),
             Drag::ToolHeight(start,height)=>self.resize_tool_height(height+y-start),
             Drag::RenameWidth(slot,start,width)=>self.files.resize(slot,width+x-start),
-            Drag::ColumnWidth(slot, start, width) => {
-                if let Some(column) = self.table.saved.columns.get_mut(slot) {
-                    column.width = (width + x - start).round().clamp(40., 600.) as u16;
-                }
-                self.table.clamp(self.grid.width);
-            }
-            Drag::LayoutColumn(from, _) => self.drag_layout_column(from, e.position),
-            Drag::ColumnOrder(slot, start, _) => {
-                if (x-start).abs() > 4. {
-                    let target = self.table.hit(x - self.left());
-                    self.drag = Some(Drag::ColumnOrder(slot, start, Some(target)));
+            Drag::ColumnWidth(slot, start, width) => self.resize_column(slot, width + x - start),
+            Drag::LayoutColumn { .. } => self.drag_layout_column(e.position, w, cx),
+            Drag::ColumnOrder { slot, start, target, .. } => {
+                if (e.position.x - start.x).abs() > px(4.) || (e.position.y - start.y).abs() > px(4.) {
+                    let target = self.table.column_at(e.position).or(target);
+                    self.drag = Some(Drag::ColumnOrder { slot, start, target, position: e.position });
                 }
             }
             Drag::Horizontal(strip, start, ratio) => {
@@ -969,7 +967,7 @@ impl Desk {
                 scroll.set_offset(point(px(-offset), scroll.offset().y));
             }
             Drag::TableScroll(start, base) => {
-                let width = (self.grid.width - 16.).max(1.);
+                let width = self.table.track_width(self.grid.width);
                 let thumb = self.table.thumb(width);
                 self.table.offset = base + (x - start) * self.table.max(self.grid.width) / (width - thumb).max(1.);
                 self.table.clamp(self.grid.width);
@@ -992,9 +990,12 @@ impl Desk {
             Drag::PreferenceRules(start, height) => self.resize_preference_rules(height + y - start, cx),
             Drag::MetadataField(key, bulk, start, height) => self.resize_metadata_field(key, bulk, height + y - start, cx),
             Drag::AppearanceSlider(control, left, width) => self.appearance_slide(control, x, left, width, w, cx),
-            Drag::HistoryThumb(grab) | Drag::DialogThumb(grab) | Drag::TagThumb(grab, _) | Drag::NotesThumb(grab) | Drag::DailyThumb(grab, _) | Drag::ToolThumb(grab, _) | Drag::CleanerThumb(grab, _) | Drag::WelcomeThumb(grab) | Drag::CatalogThumb(grab) | Drag::ArchiveThumb(grab, _) | Drag::SearchResultsThumb(grab, _) | Drag::LayoutThumb(grab) | Drag::SidebarThumb(grab) | Drag::CommandThumb(grab) | Drag::LibraryThumb(grab) | Drag::WriterToolbarThumb(grab) | Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::DetailThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::VersionThumb(grab) | Drag::MetadataThumb(grab, _) | Drag::GuideThumb(grab) | Drag::PreferenceThumb(grab) | Drag::PreferencePagesThumb(grab) | Drag::ResultThumb(grab) => {
+            Drag::HistoryThumb(grab) | Drag::DialogThumb(grab, _) | Drag::TagThumb(grab, _) | Drag::NotesThumb(grab) | Drag::DailyThumb(grab, _) | Drag::ToolThumb(grab, _) | Drag::CleanerThumb(grab, _) | Drag::WelcomeThumb(grab) | Drag::CatalogThumb(grab) | Drag::ArchiveThumb(grab, _) | Drag::SearchResultsThumb(grab, _) | Drag::LayoutThumb(grab) | Drag::SidebarThumb(grab) | Drag::CommandThumb(grab) | Drag::LibraryThumb(grab) | Drag::WriterToolbarThumb(grab) | Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::DetailThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::VersionThumb(grab) | Drag::MetadataThumb(grab, _) | Drag::GuideThumb(grab) | Drag::PreferenceThumb(grab) | Drag::PreferencePagesThumb(grab) | Drag::ResultThumb(grab) => {
                 let scroll = match drag {
-                    Drag::DialogThumb(_) => self.keys.scroll.clone(),
+                    Drag::DialogThumb(_, 77) if self.menu == Menu::Rename => self.files.rename_scroll(),
+                    Drag::DialogThumb(..) if self.menu == Menu::MoveFiles =>
+                        self.move_preview_scroll().unwrap_or_else(|| self.keys.scroll.clone()),
+                    Drag::DialogThumb(..) => self.keys.scroll.clone(),
                     Drag::HomeThumb(_) => self.home_scroll.clone(),
                     Drag::LibraryThumb(_) => self.libs_scroll.clone(),
                     Drag::CommandThumb(_) => self.command_scroll(),
@@ -1024,7 +1025,14 @@ impl Desk {
                     Drag::WriterToolbarThumb(_) => self.writer_toolbar_scroll(),
                     _ => self.tree_scroll.0.borrow().base_handle.clone(),
                 };
-                let height = f32::from(scroll.bounds().size.height);
+                let mut height = f32::from(scroll.bounds().size.height);
+                if matches!(drag, Drag::GridThumb(_)) && self.browser.shelf_view() == View::Table {
+                    height += columns::table::header_height() - 1.;
+                } else if matches!(drag, Drag::DialogThumb(..)) && self.menu == Menu::MoveFiles {
+                    height += self.move_preview_header();
+                } else if matches!(drag, Drag::DialogThumb(_, 77)) && self.menu == Menu::Rename {
+                    height += self.rename_preview_header();
+                }
                 let (_, h) = thumb_metrics(&scroll, height, f32::from(scroll.max_offset().y).max(0.));
                 let pct =
                     ((y - grab - 2. - f32::from(scroll.bounds().origin.y)) / (height - h - 4.).max(1.)).clamp(0., 1.);

@@ -16,25 +16,47 @@ const EXAMPLES:[(&str,&str);2]=[
     ("기능 제안 예시","최근에 자주 쓰는 검색 조건을 한 번에 불러오고 싶습니다. 매번 같은 장르와 형식을 지정하는 시간을 줄일 수 있습니다."),
 ];
 
-impl Desk {
-    fn help_description(&self, area: Passage, i: usize, text: &'static str, cx: &Context<Self>) -> Div {
-        let size = interface::size(12.);
-        let block = div().text_size(px(size)).line_height(px(size * 1.7)).w_full().mb(px(12.))
-            .text_color(rgb(self.c.muted));
-        self.selectable(block, area, i, interface::tr(text).to_owned(), cx)
+struct Column<'a> {
+    inner: f32,
+    edge: f32,
+    w: &'a Window,
+}
+
+impl Column<'_> {
+    fn height(&mut self, logical: f32) -> Pixels {
+        px(snapped_height(&mut self.edge, logical, self.w.scale_factor()))
     }
 
-    fn guide_link(&self, g: &Guide, action: Action, title: String, cx: &Context<Self>) -> Div {
+    fn heading(&mut self, title: &str, ink: u32) -> Div {
+        let face = Lettering::workspace(13., 700., ink);
+        let step = leading(face.size, 1.55);
+        shaped_caption(face.shape(interface::tr(title), self.w), self.height(step).into())
+    }
+}
+
+impl Desk {
+    fn help_description(&self, column: &mut Column, area: Passage, i: usize, text: &str, cx: &Context<Self>) -> Div {
+        let face = Lettering::workspace(12., 400., self.c.muted);
+        let paragraph = Paragraph::new(interface::tr(text), face, column.inner, leading(face.size, 1.7), column.w);
+        let height = column.height(paragraph.height());
+        self.selectable_paragraph(area, i, paragraph, cx).h(height).mb(px(12.))
+    }
+
+    fn guide_link(&self, column: &mut Column, g: &Guide, action: Action, title: &str, cx: &Context<Self>) -> Div {
         let c = self.c;
         let id = match action { Action::Follow(i) => 60 + i, Action::Link(i) => 70 + i, _ => unreachable!() };
-        let node = row().gap(px(6.)).min_h(px(interface::row_height(31.))).py(px(6.)).rounded(px(7.))
-            .text_size(px(interface::size(12.))).line_height(px(interface::size(12.) * 1.45))
-            .font(interface::ui_font(550.)).text_color(rgb(c.accent))
-            .child(div().min_w_0().child(title)).child(icon("ArrowRight", 14., c.accent));
+        let face = Lettering::workspace(12., 550., c.accent);
+        let step = leading(face.size, 1.45);
+        let room = (column.inner - 20.).max(1.);
+        let lines = face.normal_lines(title, px(room), None, column.w);
+        let width = lines.iter().map(|line| f32::from(line.width)).fold(0., f32::max).min(room);
+        let height = column.height(header_hit().max(31.).max(12. + step * lines.len() as f32));
+        let node = row().gap(px(6.)).h(height).rounded(px(7.)).text_color(rgb(c.accent))
+            .child(shaped_paragraph(lines, width, step).w(px(width))).child(icon("ArrowRight", 14., c.accent));
         row().w_full().flex_none().mb(px(9.)).child(self.guide_button(g, action, id, node, cx))
     }
 
-    fn faq(&self, g: &Guide, i: usize, cx: &Context<Self>) -> Div {
+    fn faq(&self, column: &mut Column, g: &Guide, i: usize, cx: &Context<Self>) -> Div {
         let c = self.c;
         let open = g.expanded[i];
         let (title, detail, destination) = if let Some(&(title, text, link)) = FAQ.get(i) {
@@ -44,16 +66,21 @@ impl Desk {
             (title, text, None)
         };
         let ink = if open { c.accent } else { c.ink };
-        let item = row().w_full().py(px(13.)).gap(px(9.))
-            .child(paragraph(interface::tr(title).to_owned(), 12., ink).flex_1().min_w_0().font(interface::ui_font(630.)))
+        let face = Lettering::workspace(12., 630., ink);
+        let room = (column.inner - 23.).max(1.);
+        let lines = face.normal_lines(interface::tr(title), px(room), None, column.w);
+        let step = leading(face.size, 1.55);
+        let height = column.height(26. + step * lines.len() as f32);
+        let item = row().w_full().h(height).gap(px(9.))
+            .child(grow().child(shaped_paragraph(lines, room, step).h(height - px(26.))))
             .child(icon(if open { "ChevronUp" } else { "ChevronDown" }, 14., ink));
         let mut block = col().w_full().flex_none()
             .when(i != 0 && i != FAQ.len(), |n| n.border_t_1().border_color(rgb(c.line)))
             .child(self.guide_button(g, Action::Question(i), 50 + i, item, cx));
         if open {
-            block = block.child(self.help_description(if i < FAQ.len() { Passage::Help } else { Passage::Contact }, i, detail, cx));
+            block = block.child(self.help_description(column, if i < FAQ.len() { Passage::Help } else { Passage::Contact }, i, detail, cx));
             if let Some(title) = destination {
-                block = block.child(self.guide_link(g, Action::Follow(i), interface::tr(title).to_owned(), cx));
+                block = block.child(self.guide_link(column, g, Action::Follow(i), interface::tr(title), cx));
             }
         }
         block
@@ -66,6 +93,8 @@ impl Desk {
         let width = width - scrollbar;
         let small = width < 750.;
         let gap = if small { 10. } else { 18. };
+        let shortcut_room = if small { width - 20. } else { (width - gap * 2.) / 3. - 42. } - 72.;
+        let shortcut_face = Lettering::workspace(12., 660., c.ink);
         let mut shortcuts = if small { col() } else { row().items_stretch() }.w_full().flex_none().gap(px(gap)).mb(px(20.));
         for (i, (name, title, action, ink)) in [
             ("Folders", "서재 시작하기", Action::Manage, c.accent),
@@ -74,35 +103,41 @@ impl Desk {
         ].into_iter().enumerate() {
             let tint = if i == 0 { c.tint } else { mix(c.card, ink, 0.1) };
             let tile = center().size(px(38.)).flex_none().rounded(px(9.)).bg(rgb(tint)).child(icon(name, 19., ink));
+            let lines = shortcut_face.normal_lines(interface::tr(title), px(shortcut_room), None, w);
             let node = view::section(c).flex_row().items_center().gap(px(9.))
                 .when(!small, |n| n.flex_1()).when(small, |n| n.w_full().p(px(9.)))
-                .child(tile).child(paragraph(interface::tr(title).to_owned(), 12., c.ink).font(interface::ui_font(660.)).flex_1().min_w_0())
+                .child(tile).child(grow().relative().top(px(1.)).child(shaped_paragraph(lines, shortcut_room, leading(shortcut_face.size, 1.44))))
                 .child(icon("ChevronRight", 16., c.muted));
             shortcuts = shortcuts.child(self.guide_button(g, action, 10 + i, node, cx));
         }
-        let mut questions = view::section(c).child(view::heading("자주 묻는 질문", c).mb(px(12.)));
+        let left = if small { width } else { (width - gap) * 1.55 / 2.55 };
+        let right = if small { width } else { width - gap - left };
+        let edge = if g.dialog { (self.height * 0.11).clamp(18., 112.).fract() } else { 0. };
+        let mut column = Column { inner: left - 42., edge, w };
+        let mut questions = view::section(c).child(column.heading("자주 묻는 질문", c.ink).mb(px(12.)));
         for i in 0..FAQ.len() {
-            questions = questions.child(self.faq(g, i, cx));
+            questions = questions.child(self.faq(&mut column, g, i, cx));
         }
+        let mut column = Column { inner: right - 42., edge, w };
         let mut contact = view::section(c)
-            .child(row().gap(px(9.)).mb(px(12.)).child(icon("BookOpen", 16., c.accent)).child(view::heading("도움말·문의", c)));
+            .child(row().gap(px(9.)).mb(px(12.)).child(icon("BookOpen", 16., c.accent)).child(column.heading("도움말·문의", c.ink)));
         for (i, (title, site, _)) in LINKS.into_iter().enumerate() {
             let caption = format!("{} · {site}", interface::tr(title));
-            contact = contact.child(self.guide_link(g, Action::Link(i), caption, cx));
+            contact = contact.child(self.guide_link(&mut column, g, Action::Link(i), &caption, cx));
         }
         for (i, text) in ["사용 중인 버전과 재현 순서를 적어 주세요. 공개 채널에 보낼 때는 경로·계정·인증 정보를 지워 주세요.",
             "아래 문구는 작성 예시입니다. 여기서 전송되지 않습니다."].into_iter().enumerate() {
-            contact = contact.child(self.help_description(Passage::Contact, i, text, cx));
+            contact = contact.child(self.help_description(&mut column, Passage::Contact, i, text, cx));
         }
         for i in FAQ.len()..g.expanded.len() {
-            contact = contact.child(self.faq(g, i, cx));
+            contact = contact.child(self.faq(&mut column, g, i, cx));
         }
         let bar = if g.dialog { SupportBar::Dialog } else { SupportBar::Page };
         contact = contact.child(row().w_full().mt(px(12.)).border_t_1().border_color(rgb(c.line)).pt(px(12.))
             .child(self.support_actions(true, bar, w, cx).ml(px(10.)).mb(px(4.))
                 .pl(px(8.)).border_l_1().border_color(rgb(c.line)).flex_wrap().flex_shrink(1.)));
         let grid = if small { col().child(questions.w_full()).child(contact.w_full()) } else {
-            row().items_start().child(questions.w(px((width - gap) * 1.55 / 2.55))).child(contact.flex_1())
+            row().items_start().child(questions.w(px(left))).child(contact.flex_1())
         };
         col().id(if g.dialog { "guide-help-dialog" } else { "guide-help" }).size_full().min_h_0().overflow_y_scroll()
             .pl(px(inset)).pr(px(inset + scrollbar)).pt(px(if g.dialog { 4. } else { 0. }))

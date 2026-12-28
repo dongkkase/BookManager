@@ -198,10 +198,19 @@ impl Media {
 #[derive(Clone, Copy)]
 struct Panel<'a, 'b> {
     desk: &'a Desk,
+    window: &'a Window,
     id: usize,
     entry: Entry,
     side: bool,
     cx: &'a Context<'b, Desk>,
+}
+
+// The cover and metadata span the same three auto tracks in the bottom
+// panel. Share the extra height equally, after accounting for wrapped text.
+fn detail_tracks(width: f32, gap: f32, items: [Div; 3]) -> Div {
+    col().w(px(width)).gap(px(gap)).flex_none().children(
+        items.map(|item| col().w_full().flex_shrink_0().flex_grow_1().child(item))
+    )
 }
 
 fn wrapped(points: f32, weight: f32, ink: u32) -> Div {
@@ -214,6 +223,17 @@ impl Panel<'_, '_> {
     fn text(self, node: Div, index: usize, text: String) -> Div {
         if keyboard::is_passive() { return node.child(text); }
         self.desk.selectable(node, Passage::Detail(self.entry), index, text, self.cx)
+    }
+
+    fn field_name(self, index: usize, name: &str, face: Lettering, width: f32) -> Div {
+        let step = (face.size * 1.44).round();
+        let node = if keyboard::is_passive() {
+            shaped_paragraph(face.normal_lines(name, px(width), None, self.window), width, step)
+        } else {
+            let paragraph = Paragraph::new(name, face, width, step, self.window);
+            self.desk.selectable_paragraph(Passage::Detail(self.entry), index, paragraph, self.cx)
+        };
+        node.w(px(width))
     }
 
     fn hover(self, node: Stateful<Div>, key: BarButton) -> Stateful<Div> {
@@ -241,27 +261,36 @@ impl Panel<'_, '_> {
         names
     }
 
-    fn heading(self, media: &Media) -> Div {
+    fn heading(self, media: &Media, width: f32) -> Div {
         let c = self.desk.c;
         let id = self.id;
         let mut head = col().w_full().flex_none().when(self.side, |n| n.items_center().text_center());
         if !media.series.is_empty() {
             head = head.child(self.text(wrapped(11., 500., c.muted).mb(px(3.)), 0, media.series.clone()));
         }
-        let size = if self.side { 20. } else { 18. };
-        let title = click(wrapped(size, 740., c.ink).line_height(px(interface::size(size) * 1.32))
-            .child(media.title.clone()), "detail-info", self.cx, move |s,w,cx| s.pop(Menu::Book(id), w, cx))
-            .hover(move |n| n.text_color(rgb(c.accent)));
-        let mut byline = row().w_full().mt(px(6.)).gap(px(7.)).flex_wrap()
+        let key = BarButton::Browse("detail-info", id);
+        let ink = mix(c.ink, c.accent, self.desk.bar_hover.amount(key));
+        let face = Lettering { size: interface::size(if self.side { 20. } else { 18. }), weight: 740., spacing: -0.025, ink };
+        let lines = face.normal_lines(&media.title, px(width.max(1.)), None, self.window);
+        let heading = col().flex_none().when(self.side, |n| n.items_center())
+            .children(lines.into_iter().map(|line| shaped_caption(line, leading(face.size, 1.32))));
+        let title = click(heading, "detail-info", self.cx, move |s,w,cx| s.pop(Menu::Book(id), w, cx));
+        let mut byline = row().w_full().mt(px(6.)).gap_x(px(7.)).gap_y(px(4.)).flex_wrap()
             .when(self.side, |n| n.justify_center());
         if !media.byline.is_empty() { byline = byline.child(self.authors(&media.byline, true)); }
-        byline = byline.child(label(self.desk.lib.books[id].format.to_string(), 10., 600., c.accent)
-            .px(px(5.)).py(px(2.)).rounded(px(4.)).bg(rgb(c.tint)));
-        for tag in &media.tags {
-            byline = byline.child(wrapped(10., 530., c.muted).px(px(5.)).py(px(2.))
-                .rounded(px(4.)).bg(rgb(c.hover)).child(tag.clone()));
+        let face = Lettering::workspace(10., 650., c.accent);
+        let format = face.shape(&self.desk.lib.books[id].format, self.window);
+        byline = byline.child(center().px(px(5.)).py(px(2.)).rounded(px(4.)).bg(rgb(c.tint))
+            .child(shaped_caption(format, leading(face.size, 1.45))));
+        if !media.tags.is_empty() {
+            let mut tags = row().min_w_0().gap(px(4.)).flex_wrap().when(self.side, |n| n.justify_center());
+            for tag in &media.tags {
+                tags = tags.child(wrapped(10., 530., c.muted).px(px(7.)).py(px(2.))
+                    .rounded(px(3.)).bg(rgb(c.hover)).child(tag.clone()));
+            }
+            byline = byline.child(tags);
         }
-        head.child(explain(title, "도서 정보", c)).child(byline)
+        head.child(explain(self.hover(title, key), "도서 정보", c)).child(byline)
     }
 
     fn preview_button(self, pic: Div, id: usize) -> AnyElement {
@@ -279,7 +308,10 @@ impl Panel<'_, '_> {
                 w.paint_quad(fill(bounds, fill_color).corner_radii(px(6.)));
             }).absolute().inset_0())
             .child(icon("ZoomIn", 16., 0xffffff));
-        let pic = pic.shadow(shadow(0x0d153931, 6., 14.))
+        let mut shadows = shadow(0x0d153949, 9., 19.);
+        shadows[0].spread_radius = px(-6.);
+        shadows.extend(shadow(0x09102921, 2., 5.));
+        let pic = pic.shadow(shadows)
             .when(!keyboard::is_passive(), |n| n.child(desk.preview.anchor())).child(zoom);
         self.hover(keyboard::click_with_focus(pic, "detail-pic".into(), Some(handle), self.cx,
             move |s, w, cx| s.preview_cover(id, cover::Source::Shelf, w, cx)), key).into_any_element()
@@ -288,7 +320,7 @@ impl Panel<'_, '_> {
     fn poster(self, width: f32, audio: bool) -> AnyElement {
         let id = self.id;
         let height = if audio { width } else { 1.5 * width };
-        let pic = self.desk.picture(Entry::Book(id), width, height, false, false);
+        let pic = self.desk.picture(Entry::Book(id), width, height, false, None);
         if !self.desk.has_picture(id) { return pic.into_any_element(); }
         self.preview_button(pic, id)
     }
@@ -298,22 +330,24 @@ impl Panel<'_, '_> {
         let c = self.desk.c;
         let open = BarButton::Browse("detail-open", id);
         let more = BarButton::Browse("detail-more", id);
-        let h = px(interface::row_height(32.));
-        let fill = mix(c.accent, c.ink, self.desk.bar_hover.amount(open) * 0.17);
+        let h = px(interface::size(28.).max(32.));
+        let fill = mix(c.accent, c.tint, self.desk.bar_hover.amount(open));
         let expanded = self.desk.menu == Menu::DetailActions(id);
         let extra = if expanded { c.card } else { mix(c.card, c.hover, self.desk.bar_hover.amount(more)) };
         let entry = self.entry;
         let gap = self.desk.gap(entry).is_some();
-        let start = center().flex_1().min_w_0().h(h).gap(px(6.)).rounded(px(4.)).bg(rgb(fill))
-            .child(icon(if gap { "ContextFolderOpen" } else if audio { "DetailHeadphones" } else { "ReaderBookOpen" }, 18., c.button))
-            .child(label(if gap { "폴더 열기" } else if audio { "듣기" } else { "읽기" }, 12., 650., c.button));
+        let face = Lettering::workspace(12., 800., c.button);
+        let action = if gap { "폴더 열기" } else if audio { "듣기" } else { "읽기" };
+        let start = center().flex_1().min_w_0().h(h).gap(px(if self.side { 6. } else { 8. })).rounded(px(4.)).bg(rgb(fill))
+            .child(icon(if gap { "ContextFolderOpen" } else if audio { "DetailHeadphones" } else { "ReaderBookOpen" }, interface::size(18.), c.button))
+            .child(shaped_caption(face.shape(interface::tr(action), self.window), leading(face.size, 1.25)));
         let start = click(start, "detail-open", self.cx, move |s,w,cx| s.show_entry(entry, w, cx))
             .active(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.29))));
         let menu = click(center().flex_none().size(h).rounded(px(4.)).bg(rgb(extra))
-            .child(icon("SidebarMore", 16., c.ink)), "detail-more", self.cx,
+            .child(icon("SidebarMore", interface::size(18.), c.ink)), "detail-more", self.cx,
             move |s,w,cx| s.pop(Menu::DetailActions(id), w, cx)).active(move |n| n.bg(rgb(c.tint)));
         row().w_full().gap(px(6.)).flex_none().child(self.hover(start, open))
-            .child(explain(self.hover(menu, more), "더보기", c))
+            .child(explain(self.hover(menu, more), interface::more_actions(), c))
     }
 
     fn captions(self) -> Div {
@@ -325,23 +359,40 @@ impl Panel<'_, '_> {
         };
         let mut captions = col().w_full().flex_none().when(self.side, |n| n.text_center().items_center());
         for (i, caption) in [format!("{} ({})", b.name(), detail_size(b.size)),
-            stamp("created", b.created), stamp("modified", b.modified)].into_iter().enumerate() {
+            stamp("created", b.created_ms / 1000), stamp("modified", b.modified_ms / 1000)].into_iter().enumerate() {
             captions = captions.child(self.text(wrapped(10., 500., self.desk.c.muted)
-                .when(self.side, |n| n.line_height(px(interface::size(16.)))), 128 + i, caption));
+                .line_height(px(leading(interface::size(10.), if self.side { 1.55 } else { 1.4 }))), 128 + i, caption));
         }
         captions
     }
 
-    fn field(self, field: &FieldRow, i: usize, label_width: f32, two: bool) -> Div {
+    fn field(self, field: &FieldRow, i: usize, label_width: f32, field_width: f32, two: bool) -> Div {
         let (symbol, name, value) = field;
         let c = self.desk.c;
         let id = self.id;
-        let label = self.text(wrapped(12., 500., c.muted).flex_1(), i * 2 + 4, interface::tr(name).to_owned());
+        let face = Lettering::workspace(12., 500., c.muted);
+        let symbol_size = face.size;
+        let width = (label_width - symbol_size - 7.).max(1.);
         let title = row().w(px(label_width)).flex_none().gap(px(7.))
-            .child(icon(symbol, 12., c.muted)).child(label);
+            .child(icon(symbol, symbol_size, c.muted))
+            .child(self.field_name(i * 2 + 4, interface::tr(name), face, width));
+        let path = *name == "전체 경로";
         let mut data = row().flex_1().min_w_0().gap(px(5.))
-            .when(!two, |n| n.pl(px(10.))).when(two, |n| n.pr(px(12.)));
-        if matches!(*name, "작가" | "제작진" | "아티스트") {
+            .when(!two && (!path || self.side), |n| n.pl(px(10.))).when(two, |n| n.pr(px(12.)));
+        if path {
+            let room = (field_width - label_width - if two { 20. } else if self.side { 10. } else { 0. }).max(1.);
+            let face = Lettering::workspace(12., 570., c.ink);
+            let step = (face.size * 1.44).round();
+            let indent = if two || self.side { 0. } else { 10. };
+            let lines = face.path_lines(value, px(room), px(indent), self.window);
+            let text = if keyboard::is_passive() {
+                shaped_paragraph(lines, room, step)
+            } else {
+                let paragraph = Paragraph::from_lines(value, face, step, lines);
+                self.desk.selectable_paragraph(Passage::Detail(self.entry), i * 2 + 5, paragraph, self.cx)
+            };
+            data = data.child(text);
+        } else if matches!(*name, "작가" | "제작진" | "아티스트") {
             data = data.child(self.authors(value, false));
         } else if *name == "링크" && let Some(link) = inspect::external_link(value) {
             data = data.child(click(wrapped(12., 570., c.accent).child(value.clone()), "detail-web",
@@ -354,29 +405,35 @@ impl Panel<'_, '_> {
             let a = self.desk.bar_hover.amount(key);
             let edit = center().flex_none().border_1().rounded(px(4.))
                 .border_color(rgb(mix(c.line, c.accent, a))).bg(rgba((c.tint << 8) | (a * 255.) as u32))
-                .h(px(interface::row_height(24.))).px(px(8.)).child(crate::style::label("수정", 11., 560., c.accent));
+                .h(px(interface::size(24.))).px(px(8.)).child(shaped_caption(
+                    Lettering::workspace(11., 400., c.accent).shape(interface::tr("수정"), self.window), leading(interface::size(11.), 1.25)));
             let edit = click(edit, "detail-rating", self.cx, move |s,w,cx| s.rate_book(id, w, cx));
             data = data.child(explain(self.hover(edit, key), "평점 수정", c));
         }
-        row().flex_1().gap(px(if two { 8. } else { 0. })).child(title).child(data)
+        row().flex_1().gap(px(if two { 8. } else { 0. })).when(self.side, |n| n.py(px(5.))).child(title).child(data)
     }
 
     fn grid(self, fields: &[FieldRow], width: f32, two: bool) -> Div {
         let c = self.desk.c;
         let inset = if self.side { 0. } else if two { 18. } else { 12. };
         let space = width - inset * 2.;
-        let label_width = if two { (space * 0.15).max(86.) } else if self.side { 100. } else { (space * 0.3).max(78.) };
+        let label_width = if two { (space * 0.15).max(86.) }
+            else if self.side { (space * 0.4).min(100.) }
+            else if matches!(self.entry, Entry::Folder(_)) { space * 0.5 }
+            else { (space * 0.3).max(78.) };
+        let min_height = if self.side { interface::size(24.) } else if two { 28. } else { 24. };
         let columns = if two { 2 } else { 1 };
+        let field_width = if two { (space - 8.) * 0.5 } else { space };
         let mut grid = col().px(px(inset)).py(px(if self.side { 10. } else { 7. }))
-            .when_else(self.side, |n| n.w_full().flex_none(), |n| n.flex_1());
+            .when_else(self.side, |n| n.w_full().flex_none(), |n| n.w(px(width)).flex_none());
         let count = fields.len();
         for (i, fields) in fields.chunks(columns).enumerate() {
-            let mut line = row().w_full().flex_none().min_h(px(interface::row_height(28.)))
+            let mut line = row().w_full().flex_none().min_h(px(min_height))
                 .gap(px(8.)).when((i + 1) * columns < count, |n| {
                     n.border_b_1().border_color(rgba((c.line << 8) | 0x99))
                 });
             for (j, field) in fields.iter().enumerate() {
-                line = line.child(self.field(field, i * columns + j, label_width, two));
+                line = line.child(self.field(field, i * columns + j, label_width, field_width, two));
             }
             if fields.len() < columns { line = line.child(grow()); }
             grid = grid.child(line);
@@ -387,15 +444,24 @@ impl Panel<'_, '_> {
     fn info(self, media: &Media, width: f32, two: bool) -> Div {
         let c = self.desk.c;
         let grid = self.grid(&media.rows, if self.side { width } else { (width - 1.) * 0.5 }, two);
-        let mut extra = col().gap(px(12.)).py(px(16.)).border_color(rgb(c.line))
-            .when_else(self.side, |n| n.flex_none().w_full().border_t_1(), |n| n.flex_1().px(px(17.)).border_l_1());
+        let mut extra = col().py(px(if self.side { 10. } else { 12. })).border_color(rgb(c.line))
+            .when_else(self.side, |n| n.flex_none().w_full().border_t_1(), |n| n.flex_1().px(px(16.)).border_l_1());
         for (i, (symbol, name, text)) in media.extras.iter().enumerate() {
-            let inline = media.kind == Kind::Audio && *name != "책설명";
-            let mut group = if inline { row().flex_wrap().gap(px(7.)) } else { col().gap(px(4.)) };
-            group = group.w_full().flex_none().child(row().gap(px(7.)).child(icon(symbol, 12., c.gold))
-                .child(self.text(wrapped(11., 650., c.gold), 64 + i * 2, interface::tr(name).to_owned())))
-                .child(self.text(wrapped(12., 510., c.muted), 65 + i * 2, fallback(text, "-")));
-            extra = extra.child(group);
+            let audio = media.kind == Kind::Audio;
+            let inline = (audio && *name != "책설명") || *name == "등장인물";
+            let room = if self.side { width } else { (width - 1.) * 0.5 - 33. };
+            let label_width = if inline { 132f32.min(room * 0.65) } else { room };
+            let icon_size = 12. * interface::scale();
+            let color = if i == 0 { c.gold } else { c.ink };
+            let face = Lettering::workspace(11., 700., color);
+            let heading = row().w(px(label_width)).flex_none().gap(px(7.)).child(icon(symbol, icon_size, color))
+                .child(self.field_name(64 + i * 2, interface::tr(name), face, (label_width - icon_size - 7.).max(1.)));
+            let value = wrapped(11., 400., c.muted).when_else(inline, |n| n.flex_1().truncate(),
+                |n| n.line_height(px(leading(face.size, 1.4))));
+            let group = if inline { row().gap(px(10.)) } else { col().gap(px(5.)).when(audio, |n| n.mt(px(6.))) };
+            extra = extra.child(group.w_full().flex_none().min_h(px(interface::size(24.)))
+                .py(px(if audio { 4. } else { 6. })).child(heading)
+                .child(self.text(value, 65 + i * 2, fallback(text, "-"))));
         }
         let card = if self.side {
             col().flex_none().w_full().border_y_1()
@@ -415,12 +481,12 @@ impl Desk {
             && matches!(self.inspector.get(Entry::Book(id), "title"), title if title.is_empty() || title == b.title)
     }
 
-    pub(super) fn media_panel(&self, entry: Entry, size: f32, side: bool, scroll: &ScrollHandle, cx: &Context<Self>) -> Div {
+    pub(super) fn media_panel(&self, entry: Entry, size: f32, side: bool, scroll: &ScrollHandle, w: &Window, cx: &Context<Self>) -> Div {
         let id = match entry {
             Entry::Folder(id) => id,
             _ => match entry.book(&self.lib) { Some(id) => id, None => return div() },
         };
-        let panel = Panel { desk: self, id, entry, side, cx };
+        let panel = Panel { desk: self, window: w, id, entry, side, cx };
         let pad = if side { (self.width * 0.0135).clamp(16., 25.) } else { f32::from(self.browse_padding()) };
         let gutter = if side || size <= 184. || scroll.max_offset().y > px(0.) { 10. } else { 0. };
         let width = if side { size } else { self.grid.width };
@@ -429,9 +495,9 @@ impl Desk {
             else { (self.height * 0.095).clamp(73., 97.) };
         let mut footer = None;
         let sections = if matches!(entry, Entry::Folder(_)) {
-            panel.directory(inner, poster_width, width)
+            panel.directory(inner, poster_width, if side { width } else { width - gutter })
         } else {
-            panel.document(inner, poster_width, width, pad, &mut footer)
+            panel.document(inner, poster_width, if side { width } else { width - gutter }, pad, &mut footer)
         };
         let mut content = col().id("item-details").w_full().h_full().pl(px(pad))
             .pr(px(pad + if side { 0. } else { gutter })).when_else(keyboard::is_passive(), |n| n.overflow_hidden().relative().top(scroll.offset().y),
@@ -491,20 +557,19 @@ impl Panel<'_, '_> {
             let data = panel.info(&media, inner, false);
             *footer = Some(row().w_full().flex_none().border_t_1().border_color(rgb(self.desk.c.line))
                 .py(px(12.)).px(px(pad)).child(panel.actions(audio)));
-            col().items_center().w_full().gap(px(16.)).pt(px(8.)).pb(px(16.))
-                .child(poster).child(panel.heading(&media)).child(data).child(panel.captions())
+            col().items_center().w_full().gap(px(16.)).pt(px(7.)).pb(px(18.))
+                .child(poster).child(panel.heading(&media, inner)).child(data).child(panel.captions())
         } else {
             let compact = width < 1080.;
             let stacked = width <= 610.;
             let gap = if stacked { 12. } else { 17. };
             let heading_width = if stacked { (inner - poster_width - gap).max(1.) } else { (inner * 0.2).clamp(165., 215.) };
             let side_width = if stacked { inner } else { inner - poster_width - gap * 2. - heading_width };
-            let title = col().w(px(heading_width)).gap(px(7.)).flex_none()
-                .child(panel.heading(&media))
-                .child(panel.actions(audio).when(compact && !stacked, |n| n.mt(px(32.))))
-                .child(panel.captions());
+            let title = detail_tracks(heading_width, if stacked { 6. } else { 7. }, [
+                panel.heading(&media, heading_width), panel.actions(audio), panel.captions(),
+            ]);
             let data = panel.info(&media, side_width, !compact);
-            let head = row().w_full().items_start().flex_none().gap(px(gap)).child(poster).child(title);
+            let head = row().w_full().items_stretch().flex_none().gap(px(gap)).child(poster).child(title);
             let body = if stacked { col().gap(px(6.)).w_full().child(head).child(data) } else { head.child(data) };
             body.py(px(16.))
         }

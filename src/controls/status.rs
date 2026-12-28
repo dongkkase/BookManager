@@ -131,8 +131,14 @@ impl Desk {
         (div().min_w_0().max_w(px(room)).child(info), slider)
     }
 
+    fn show_jump(&self, width: f32) -> bool {
+        self.browser.entries.len() >= 2 && width > 450.
+            && !matches!(self.browser.route, Route::Authors | Route::Author(_))
+    }
+
     pub(crate) fn status_bar_height(&self) -> f32 {
-        (header_hit() + 7.).max(46.)
+        let control = if self.show_jump(self.browse_width()) { header_hit() } else { footer_hit() };
+        (control + 7.).max(46.)
     }
 
     pub(crate) fn status_bar(&self, width: f32, w: &Window, cx: &Context<Self>) -> Div {
@@ -161,7 +167,7 @@ impl Desk {
         // The center of the bottom layout must remain free for the edge button.
         let left = if bottom { inner * 0.5 - 24. } else { inner };
         let available = left - 30. - selection_width - gap * if select { 3. } else { 2. };
-        let jump = b.entries.len() >= 2 && width > 450.;
+        let jump = self.show_jump(width);
         let slider = if compact { 72. } else { (self.width * 0.09).clamp(72., 120.) };
         let jump_width = if !jump { 0. } else {
             58. + interface::size(11.) * if compact { 5. } else { 6. } + gap
@@ -190,7 +196,7 @@ impl Desk {
                 .when(selected > 0, |n| n.child(icon("X", 13., c.accent)));
             let button = click(button, "select-all", cx, move |s, _, _| {
                 if selected > 0 { s.browser.selection = Selection::default(); }
-                else { s.browser.all(&s.lib); }
+                else { s.select_shelf(false); }
             });
             let hint = if selected > 0 { "선택 해제" } else { select_all };
             bar = bar.child(title_hint(self.bar_button(button, key, cx), hint, c));

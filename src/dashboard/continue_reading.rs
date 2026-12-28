@@ -46,7 +46,7 @@ impl Library {
         let mut latest = snapshot::LatestBooks::default();
         for (id,book) in self.registered().iter().enumerate() {
             let stamp = self.activity.added_at.get(id).copied().filter(|&time| time>0)
-                .unwrap_or_else(|| if book.created>0 { book.created } else { book.modified }.saturating_mul(1000));
+                .unwrap_or(if book.created_ms > 0 { book.created_ms } else { book.modified_ms });
             latest.consider(id, stamp as f64, || self.path(id));
         }
         self.activity.latest = latest.into_ids();
@@ -136,7 +136,7 @@ mod tests {
         let folder = lib.add_folder("Books".into(),PathBuf::from("Books"),String::new(),None);
         for (i,name) in ["a","b","c","d","b","e"].into_iter().enumerate() {
             lib.books.push(Book { folder,file:Some(PathBuf::from(name)),percent:if i<2 {100} else {10},
-                modified:11-i as i64, ..Default::default() });
+                modified_ms: (11 - i as i64) * 1000, ..Default::default() });
             lib.recent.push(i);
             lib.activity.dates[0].insert(i,[120,100,95,90,85,93][i]);
         }

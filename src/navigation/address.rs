@@ -7,6 +7,7 @@ pub(crate) struct Entry {
     pub(super) draft: SharedString,
     location: Option<(usize, Route)>,
     pub(crate) showing: bool,
+    read_only: bool,
     field: Rc<Cell<Option<Bounds<Pixels>>>>,
     popup: Rc<Cell<Option<Bounds<Pixels>>>>,
     scroll: ScrollHandle,
@@ -24,6 +25,38 @@ impl Desk {
             Route::Favorites | Route::Collections | Route::Collection(_) | Route::Authors | Route::Author(_))
     }
 
+    pub(crate) fn floating_address(&self) -> bool {
+        self.browser.route == Route::Dashboard || self.browser.route == Route::Notes && self.notebook.feed
+    }
+
+    pub(crate) fn virtual_path(&self) -> Option<String> {
+        let route = self.browser.route;
+        match route {
+            Route::Collection(_) => Some(format!("{} / {}", Route::Collections.title(&self.lib), route.title(&self.lib))),
+            Route::Author(_) => Some(Route::Authors.title(&self.lib).to_owned()),
+            Route::Dashboard | Route::Favorites | Route::Collections | Route::Authors | Route::Notes =>
+                Some(route.title(&self.lib).to_owned()),
+            _ => None,
+        }
+    }
+
+    // The path on a virtual shelf can be selected and copied. Explicit folder
+    // navigation (including drops) still uses the editable path dialog.
+    pub(crate) fn focus_location(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.virtual_path() else { return self.edit_path(w, cx); };
+        self.navigation.cursor = None;
+        self.navigation.outside = None;
+        self.navigation.checking += 1;
+        self.navigation.address = Entry { draft: path.clone().into(), read_only: true, ..Entry::default() };
+        self.menu = Menu::Address;
+        self.address.update(cx, |t, cx| {
+            t.set_read_only(true);
+            t.replace_selection(&path, w, cx);
+        });
+        self.address.focus_handle(cx).focus(w, cx);
+        cx.notify();
+    }
+
     pub(crate) fn focus_folder_address(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let state = &mut self.navigation.address;
         if state.location == Some((self.generation, self.browser.route)) && state.draft == self.address.read(cx).content {
@@ -33,14 +66,14 @@ impl Desk {
             self.address.focus_handle(cx).focus(w, cx);
             cx.notify();
         } else {
-            self.edit_path(w, cx);
+            self.focus_location(w, cx);
             self.address.update(cx, |input, cx| input.move_to(0, w, cx));
         }
     }
 
     pub(crate) fn address_changed(&mut self, text: SharedString, cx: &mut Context<Self>) {
         let state = &mut self.navigation.address;
-        if text != state.draft {
+        if !state.read_only && text != state.draft {
             state.draft = text;
             state.showing = true;
             self.navigation.cursor = None;
@@ -64,7 +97,12 @@ impl Desk {
     pub(crate) fn folder_address_key(&mut self, key: &str, cmd: bool, w: &mut Window, cx: &mut Context<Self>) {
         if self.address.read(cx).marked_range.is_some() { return; }
         match key {
-            "l" if cmd => self.edit_path(w, cx),
+            "l" if cmd => self.focus_location(w, cx),
+            "escape" if self.floating_address() => {
+                self.menu = Menu::None;
+                self.focus.focus(w, cx);
+            }
+            _ if self.navigation.address.read_only => return,
             "up" | "down" => {
                 let len = self.path_history().len();
                 let active = self.navigation.cursor;
@@ -105,20 +143,20 @@ impl Desk {
         row().id("folder-address").size_full().cursor_text().text_size(px(interface::size(12.)))
             .child(center().w(px(29.)).flex_none().child(icon("FolderOpen", 16., c.muted)))
             .child(div().flex_1().min_w_0().px(px(10.)).child(self.address.clone()))
-            .child(center().flex_none().h(px(16.)).px(px(5.)).mr(px(8.)).rounded(px(3.)).border_1()
-                .border_color(rgb(c.line)).child(label("Enter", 10., 500., c.muted)))
+            .when(!self.navigation.address.read_only, |n| n.child(center().flex_none().h(px(16.)).px(px(5.)).mr(px(8.)).rounded(px(3.)).border_1()
+                .border_color(rgb(c.line)).child(label("Enter", 10., 500., c.muted))))
             .child(canvas(move |bounds, w, _| {
                 if field.replace(Some(bounds)) != Some(bounds) {
                     w.on_next_frame(move |_,cx| cx.notify(entity));
                 }
             }, |_,_,_,_| {}).absolute().size_full().top_0().left_0())
             .on_mouse_down(MouseButton::Left, cx.listener(|s,_,w,cx| {
-                s.navigation.address.showing = true;
+                s.navigation.address.showing = !s.navigation.address.read_only;
                 s.address.focus_handle(cx).focus(w, cx);
                 cx.notify();
             }))
             .on_mouse_down_out(cx.listener(|s,e: &MouseDownEvent,w,cx| {
-                if s.menu != Menu::Address { return; }
+                if s.menu != Menu::Address || s.floating_address() { return; }
                 let state = &s.navigation.address;
                 if state.showing && state.popup.get().is_some_and(|b| b.contains(&e.position)) { return; }
                 s.menu = Menu::None;

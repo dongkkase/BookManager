@@ -177,7 +177,10 @@ fn last_visible(visible: &std::ops::Range<usize>, count: usize, gap: Pixels) -> 
 
 #[cfg(feature = "visual-checks")]
 fn capture_moving(s: &Desk) -> bool {
-    s.popup_transition.running() || s.shelf_effects.fading() || s.details_motion.running() || s.sidebar_motion.running()
+    s.drag_cards_moving() || s.popup_transition.running() || s.shelf_effects.fading() || s.details_motion.running() || s.sidebar_motion.running()
+        || matches!(s.menu, Menu::Search | Menu::Scope | Menu::Target
+            | Menu::PickCollection | Menu::NewCollection | Menu::MoveFiles) && s.bar_hover.running()
+        || matches!(s.menu, Menu::Rating(_)) && s.rating.moving()
         || s.browser.route == Route::Dashboard && s.work.folder()
             && (!s.lib.suggestions.is_empty() && s.daily.moving() || s.journey.moving())
 }
@@ -427,10 +430,12 @@ fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
         }
         3 => {
             assert_eq!(b.selection.active, Some(0));
+            assert!(!s.lifting(), "click left the file handle pressed");
             click_at(550., top + 265., 1, Modifiers { shift: true, ..Default::default() }, w, cx);
         }
         4 => {
             assert_eq!(b.selection.indices.len(), 3);
+            assert!(!s.lifting(), "shift click left the marquee pressed");
             key("cmd-a", w, cx);
         }
         5 => {

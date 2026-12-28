@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 pub(crate) struct ListEdit<'a> {
     pub key: &'a str,
+    pub when: &'a str,
     pub expected_name: Option<&'a str>,
     pub name: Option<&'a str>,
     pub paths: &'a [(PathBuf, bool)],
@@ -41,7 +42,7 @@ impl Shared {
                     "삭제할 컬렉션을 찾지 못했습니다.");
                 return Ok(());
             }
-            let when = now();
+            let when = change.when;
             if let Some(name) = change.name {
                 let name: String = name.split_whitespace().collect::<Vec<_>>().join(" ").nfc().collect();
                 ensure!(!name.is_empty() && name.encode_utf16().count() <= 100, "컬렉션 이름을 확인하세요.");

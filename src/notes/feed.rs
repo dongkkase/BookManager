@@ -129,25 +129,30 @@ impl Desk {
             .child(label("주석", 25., 690., c.ink).line_height(px(interface::size(25.) * 1.25)))
             .child(text_style(13., 400., c.muted).line_height(px(interface::size(13.) * 1.6)).whitespace_normal()
                 .child(interface::tr("책을 읽으며 남긴 하이라이트, 밑줄과 취소선을 모았습니다.").to_owned()));
-        let focused = n.search.focus_handle(cx).is_focused(w);
-        let mut field = row().flex_none().h(px(interface::row_height(32.).max(37.))).px(px(6.))
+        let focused = self.query_focused(w, cx);
+        let mut field = row().flex_none().h(px(interface::size(28.).max(37.))).px(px(6.))
             .when_else(small, |v| v.w_full(), |v| v.w(px(if width > 950. { 239. } else { 189_f32.max(interface::size(14.) * 11.) })))
-            .bg(rgb(c.soft)).rounded(c.round(9.)).border_1().border_color(rgb(if focused { c.accent } else { c.line }))
-            .child(click(center().size(px(28.)).child(icon("Search", 16., c.muted)), "notes-search", cx, |s,w,cx| {
-                let query = s.notebook.search.read(cx).content.to_string();
-                if query.is_empty() { s.notebook.search.focus_handle(cx).focus(w, cx); }
-                else { s.apply_search(query, w, cx); }
+            .bg(rgb(if focused { c.card } else { c.soft })).rounded(px(9.)).border_1().border_color(rgb(if focused { c.accent } else { c.line }))
+            .when(focused, |n| n.shadow(vec![BoxShadow {
+                color: rgb(c.accent).opacity(0.18).into(), inset: false, offset: point(px(0.), px(0.)),
+                blur_radius: px(0.), spread_radius: px(3.),
+            }]))
+            .child(self.query_button("notes-search", "Search", 28., cx, |s,w,cx| {
+                s.submit_query(s.notebook.search.read(cx).content.to_string(), w, cx);
             }))
-            .child(div().flex_1().min_w_0().overflow_hidden().on_mouse_down(MouseButton::Left, cx.listener(|s,_,w,cx| {
+            .child(div().flex_1().min_w_0().overflow_hidden().px(px(3.)).font(interface::ui_font(450.))
+                .text_size(px(interface::size(13.))).text_color(rgb(c.ink)).on_mouse_down(MouseButton::Left, cx.listener(|s,_,w,cx| {
                 if s.menu == Menu::None && !s.lib.searches.is_empty() { s.start_search(w,cx); }
             })).child(n.search.clone()));
         field = if n.search.read(cx).content.is_empty() {
-            field.child(click(crate::controls::search_shortcut(c, true), "notes-find", cx,
-                |s,w,cx| s.notebook.search.focus_handle(cx).focus(w,cx)))
+            field.child(crate::controls::search_shortcut(c, true)
+                .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
+                    if s.lib.searches.is_empty() { s.notebook.search.focus_handle(cx).focus(w, cx); }
+                    else { s.start_search(w, cx); }
+                })))
         } else {
-            field.child(button(square("X", c), "clear-note-query", c, cx, |s,w,cx| {
-                s.apply_search(String::new(), w, cx);
-                s.notebook.search.focus_handle(cx).focus(w,cx);
+            field.child(self.query_button("clear-note-query", "X", 28., cx, |s,w,cx| {
+                s.submit_query(String::new(), w, cx);
             }))
         };
         col().w_full().flex_none().items_start()

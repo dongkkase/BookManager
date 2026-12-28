@@ -25,7 +25,7 @@ fn connect(root: &Path) -> Result<Connection> {
          );
          INSERT OR IGNORE INTO catalog_state VALUES(1,0);
          CREATE TABLE IF NOT EXISTS collections (
-             id TEXT PRIMARY KEY, name TEXT
+             id TEXT PRIMARY KEY, name TEXT, created_at TEXT
          );
          CREATE TABLE IF NOT EXISTS book_edits (
              path TEXT PRIMARY KEY, title TEXT, author TEXT, genre TEXT,
@@ -100,7 +100,11 @@ fn apply(lib: &mut Library, root: &Path) -> Result<()> {
     let mut lists: Vec<_> = lib.collections.iter().filter(|list| list.imported())
         .map(|list| list.original.as_deref().unwrap_or(list).clone()).collect();
     let mut wishes = [Vec::new(), Vec::new()];
-    let mut headers = tx.prepare("SELECT id,name FROM collections ORDER BY rowid")?;
+    let mut headers = tx.prepare(if tx.column_exists(None, "collections", "created_at")? {
+        "SELECT id,name,created_at FROM collections ORDER BY rowid"
+    } else {
+        "SELECT id,name,NULL FROM collections ORDER BY rowid"
+    })?;
     let mut members = tx.prepare("SELECT path,folder,included FROM members WHERE list_id=?1 ORDER BY rowid")?;
     let mut rows = headers.query([])?;
     while let Some(row) = rows.next()? {
@@ -122,7 +126,8 @@ fn apply(lib: &mut Library, root: &Path) -> Result<()> {
             continue;
         }
         let list = if key.starts_with("local:") {
-            lists.push(Collection { key: key.clone(), ..Default::default() });
+            let created_at = row.get::<_, Option<String>>(2)?.unwrap_or_default();
+            lists.push(Collection { key: key.clone(), created_at, ..Default::default() });
             lists.last_mut().unwrap()
         } else if let Some(list) = lists.iter_mut().find(|l| l.key == key) {
             list.preserve();
@@ -180,6 +185,7 @@ impl Collection {
 
     fn update_members(&mut self, entries: &[Entry], include: bool) {
         if entries.is_empty() { return; }
+        self.preview.take();
         let edited = entries.iter().copied().collect::<HashSet<_>>();
         self.files.retain(|&i| !edited.contains(&Entry::Book(i)));
         self.folders.retain(|&i| !edited.contains(&Entry::Folder(i)));
@@ -197,6 +203,7 @@ impl Collection {
 
 struct ListChange {
     key: String,
+    when: String,
     name: Option<String>,
     entries: Vec<Entry>,
     include: bool,
@@ -205,7 +212,8 @@ struct ListChange {
 
 impl ListChange {
     fn new(key: String) -> Self {
-        Self { key, name: None, entries: vec![], include: true, clear: false }
+        let when = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        Self { key, when, name: None, entries: vec![], include: true, clear: false }
     }
 
     fn paths(&self, lib: &Library) -> Result<Vec<(PathBuf, bool)>> {
@@ -223,8 +231,13 @@ impl ListChange {
                     "컬렉션이 변경됐습니다. 새로 고침 후 다시 시도하세요.");
                 return Ok(());
             }
-            tx.execute("INSERT INTO collections(id,name) VALUES(?1,?2) ON CONFLICT(id)
-                DO UPDATE SET name=coalesce(excluded.name, collections.name)", params![self.key, self.name])?;
+            // Older local catalogs have no creation dates. Leave those unknown
+            // and record the original time only for new collections.
+            if !tx.column_exists(None, "collections", "created_at")? {
+                tx.execute_batch("ALTER TABLE collections ADD COLUMN created_at TEXT")?;
+            }
+            tx.execute("INSERT INTO collections(id,name,created_at) VALUES(?1,?2,?3) ON CONFLICT(id)
+                DO UPDATE SET name=coalesce(excluded.name, collections.name)", params![self.key, self.name, self.when])?;
             let mut remove = tx.prepare("DELETE FROM members WHERE list_id=?1 AND path=?2 AND folder=?3")?;
             let mut insert = tx.prepare("INSERT INTO members(list_id,path,folder,included) VALUES(?1,?2,?3,?4)
                 ON CONFLICT(list_id,path,folder) DO UPDATE SET included=excluded.included")?;
@@ -264,7 +277,7 @@ impl ListChange {
         let list = match index {
             Some(i) => &mut lists[i],
             None => {
-                lists.push(Collection { key: self.key, ..Default::default() });
+                lists.push(Collection { key: self.key, created_at: self.when, ..Default::default() });
                 lists.last_mut().unwrap()
             }
         };
@@ -365,6 +378,33 @@ mod tests {
     }
 
     #[test]
+    fn legacy_profile_collections_keep_unknown_dates_after_the_first_write() -> Result<()> {
+        let (_dir, books, root) = data();
+        profile::ensure_private(&root)?;
+        let db = Connection::open(root.join("Catalog.sqlite"))?;
+        db.execute_batch("CREATE TABLE collections(id TEXT PRIMARY KEY, name TEXT);
+            INSERT INTO collections VALUES('local:old','원래 이름')")?;
+        drop(db);
+        drop(connect(&root)?);
+        let mut lib = Library::local(vec![books])?;
+        apply(&mut lib, &root)?;
+        assert!(lib.collections[0].created_at.is_empty());
+        assert!(!connect(&root)?.column_exists(None, "collections", "created_at")?);
+        let mut rename = ListChange::new("local:old".into());
+        rename.name = Some("새 이름".into());
+        save(rename, &mut lib, &root);
+        let mut create = ListChange::new("local:new".into());
+        create.name = Some("오늘 만든 컬렉션".into());
+        let when = create.when.clone();
+        save(create, &mut lib, &root);
+        apply(&mut lib, &root)?;
+        assert_eq!(lib.collections[0].name, "새 이름");
+        assert!(lib.collections[0].created_at.is_empty());
+        assert_eq!(lib.collections[1].created_at, when);
+        Ok(())
+    }
+
+    #[test]
     fn lists_use_exact_paths_survive_offline_catalogs_and_delete_only_the_list() {
         let (_dir, books, root) = data();
         let left = books.join("왼쪽/같은 이름");
@@ -375,6 +415,7 @@ mod tests {
         let key = "local:1".to_owned();
         let mut change = ListChange::new(key.clone());
         change.name = Some("볼 책".into());
+        let created_at = change.when.clone();
         change.entries = vec![Entry::Book(book), Entry::Folder(folder)];
         save(change, &mut lib, &root);
         let mut offline = Library::empty();
@@ -390,6 +431,7 @@ mod tests {
         apply(&mut lib, &root).unwrap();
         assert_eq!(lib.collections.len(), 1);
         assert_eq!(lib.collections[0].name, "새 제목");
+        assert_eq!(lib.collections[0].created_at, created_at);
         let mut b = Browser::default();
         b.visit(Route::Collection(0), &lib, true);
         assert_eq!(b.entries.len(), 2);

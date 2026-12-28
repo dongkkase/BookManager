@@ -9,7 +9,7 @@ impl Batch {
         let folders = self.items.iter().filter(|item| item.version.folder).count();
         if self.action == Action::Permanent {
             ("휴지통으로 이동할 수 없음", interface::translated!("휴지통으로 옮기지 못한 {}개 항목을 영구 삭제하시겠습니까?", n))
-        } else if folders == 1 && n == 1 {
+        } else if self.folder_context && folders == 1 && n == 1 {
             ("폴더 삭제", interface::translated!("'{}' 폴더와 내부의 모든 파일을 삭제하시겠습니까?", engine::label(&self.items[0].path)))
         } else if folders != 0 {
             ("경고", interface::translated!("선택한 폴더 {}개와 파일 {}개를 삭제하시겠습니까? 폴더 내부의 모든 항목도 삭제됩니다.", folders, n-folders))
@@ -30,15 +30,12 @@ impl Batch {
 }
 
 impl Desk {
-    pub fn delete_key(&mut self,key:&str,w:&mut Window,cx:&mut Context<Self>) {
+    pub fn delete_key(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         // Tree rows use their context menu for file actions. A shortcut
         // here must not delete the focused folder or the list selection.
         if self.tree_focus.is_focused(w) {return;}
         let b=&self.browser;
-        let Some(&entry)=b.selection.active.and_then(|i|b.entries.get(i)) else {
-            if key=="backspace" {self.history(false,w,cx);}
-            return;
-        };
+        let Some(&entry)=b.selection.active.and_then(|i|b.entries.get(i)) else {return;};
         match self.list_origin().unwrap_or(b.route) {
             Route::Favorites=>self.remove_favorites(cx),
             Route::Recent => self.forget_recent(entry, w, cx),
@@ -89,6 +86,7 @@ impl Desk {
             anyhow::ensure!(target.is_some(),"정리할 삭제 기록이 없습니다.");
             let mut batch=Batch::prepare(paths,&progress)?;
             batch.selection=selection;
+            batch.folder_context = single && matches!(target, Some(Entry::Folder(_)));
             Ok(batch)
         },|s,batch,w,cx|s.present_delete(batch,w,cx));
     }
@@ -241,5 +239,30 @@ impl Desk {
             actions=actions.child(button(outline(c).child(label(action,12.,620.,warning)),"delete-apply",c,cx,Self::apply_deletion));
         }
         panel.child(actions)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Action, Batch, removal};
+
+    #[test]
+    fn folder_deletion_names_the_tree_target_and_counts_list_entries() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().canonicalize().unwrap().join("Series");
+        std::fs::create_dir(&folder).unwrap();
+        let mut batch = Batch {
+            items: vec![removal::Item::capture(folder).unwrap()],
+            ..Batch::default()
+        };
+        let (title, message) = batch.prompt_text();
+        assert_eq!(title, "경고");
+        assert!(message.contains('1') && message.contains('0'));
+        batch.folder_context = true;
+        let (title, message) = batch.prompt_text();
+        assert_eq!(title, "폴더 삭제");
+        assert!(message.contains("Series"));
+        batch.action = Action::Permanent;
+        assert_eq!(batch.prompt_text().0, "휴지통으로 이동할 수 없음");
     }
 }

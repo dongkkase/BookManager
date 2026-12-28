@@ -9,6 +9,15 @@ pub const LABELS: [&str;16] = [
     "표지 작가", "편집자", "연령 등급", "포맷", "등장인물", "연도", "확장자",
 ];
 
+pub(super) fn category_label(category: usize) -> &'static str {
+    // The table header abbreviates Extension. The tag browser searches the full label.
+    match (category, crate::interface::current()) {
+        (13, 2) => "登場人物",
+        (15, 1) => "Extension",
+        _ => crate::interface::tr(LABELS[category]),
+    }
+}
+
 fn key(text:&str) -> String {
     text.trim().nfkc().collect::<String>().to_lowercase()
 }
@@ -131,6 +140,7 @@ pub struct Panel {
     pub catalog: Catalog,
     pub draft: Filter,
     pub category: usize,
+    pub(super) preferred_category: usize,
     pub matches: [Vec<usize>;LABELS.len()],
     pub shown: usize,
     pub order: usize,
@@ -141,7 +151,7 @@ pub struct Panel {
 impl Default for Panel {
     fn default() -> Self {
         Self { ticket:0, scroll:Default::default(), waiting:false, catalog:Catalog::default(), draft:Filter::default(),
-            category:0, matches:Default::default(),shown:120,order:0,desc:[true,false],query:String::new() }
+            category:0, preferred_category:0, matches:Default::default(),shown:120,order:0,desc:[true,false],query:String::new() }
     }
 }
 
@@ -152,15 +162,23 @@ impl Panel {
 
     pub fn filter(&mut self, input:&str) {
         self.query = key(input);
-        for (i,label) in LABELS.iter().enumerate() {
-            let category = self.query.is_empty() || key(crate::interface::tr(label)).contains(&self.query);
+        for i in 0..LABELS.len() {
+            let category = self.query.is_empty() || key(category_label(i)).contains(&self.query);
             self.matches[i] = self.catalog.values[i].iter().enumerate().filter_map(|(idx,(v,_))|
                 (category || v.normalized.contains(&self.query)).then_some(idx)).collect();
         }
-        if self.matches[self.category].is_empty()
-            && let Some(i) = self.matches.iter().position(|v| !v.is_empty()) {
-            self.category = i;
-        }
+        // A search can temporarily hide the user's category. Only choosing
+        // another category changes which one is restored on clearing the query.
+        self.category = if self.matches[self.preferred_category].is_empty() {
+            self.matches.iter().position(|v| !v.is_empty()).unwrap_or(self.preferred_category)
+        } else { self.preferred_category };
+        self.sort();
+    }
+
+    pub(super) fn choose_category(&mut self, category: usize) {
+        if category == self.preferred_category { return; }
+        self.preferred_category = category;
+        self.category = category;
         self.sort();
     }
 
@@ -186,6 +204,44 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn category_search_uses_the_visible_name_in_each_language() {
+        let mut counts = Counts::default();
+        counts.record(0, 13, "Anne");
+        counts.record(0, 15, "EPUB");
+        let mut panel = Panel { catalog: counts.finish(), ..Default::default() };
+        for (lang, category, name) in [("ko", 15, "확장자"), ("en", 15, "Extension"), ("ja", 13, "登場人物")] {
+            crate::interface::with_language(crate::interface::language(lang), || {
+                assert_eq!(category_label(category), name);
+                panel.filter(name);
+                assert_eq!(panel.category, category);
+                assert_eq!(panel.matches[category].len(), 1);
+                panel.filter("Anne");
+                assert_eq!(panel.category, 13);
+            });
+        }
+    }
+
+    #[test]
+    fn clearing_a_query_restores_the_chosen_category_unless_the_user_selected_another() {
+        let mut counts = Counts::default();
+        counts.record(0, 0, "Travel");
+        counts.record(0, 4, "Anne");
+        counts.record(0, 15, "epub");
+        let mut panel = Panel { catalog: counts.finish(), ..Default::default() };
+        panel.filter("");
+        panel.choose_category(4);
+        panel.filter("epub");
+        assert_eq!(panel.category, 15);
+        panel.filter("");
+        assert_eq!(panel.category, 4);
+        panel.filter("epub");
+        panel.choose_category(15);
+        panel.filter("missing");
+        panel.filter("");
+        assert_eq!(panel.category, 15);
+    }
+
     #[test]
     fn categories_normalize_values_count_each_book_once_and_sort_before_limiting() {
         let mut counts = Counts::default();

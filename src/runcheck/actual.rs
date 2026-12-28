@@ -329,7 +329,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             #[cfg(feature = "visual-checks")]
             if stage.starts_with("organize-keys-cover-") && s.shelf_effects.fading()
                 || stage.starts_with("organize-keys-bar-") && (s.bar_hover.running() || s.popup_transition.running())
-                || stage.starts_with("organize-keys-") && matches!(s.menu, Menu::Section | Menu::LibraryDisplay)
+                || stage.starts_with("organize-keys-") && matches!(s.menu, Menu::Section | Menu::LibraryDisplay | Menu::Columns)
                     && (s.menu_switches.running() || s.popup_transition.running())
                 || (stage.starts_with("organize-keys-help-") || stage.starts_with("appearance-") || s.menu == Menu::Commands) && s.bar_hover.running()
                 || (stage.starts_with("organize-keys-sidebar-") || matches!(s.menu, Menu::NoteFilter(_)))
@@ -381,6 +381,11 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             let controls = (stage.starts_with("organize-keys-") || stage.starts_with("organize-tool-writer-key-")
                 || matches!(stage.as_str(), "organize-tool-writer-remove" | "organize-tool-writer-merge" | "organize-tool-writer-remove-chapter")
                 || s.menu.collection_dialog()).then(|| s.control_probe(w, cx));
+            #[cfg(feature = "visual-checks")]
+            let controls = controls.map(|mut state| {
+                if stage == "organize-keys-csv-table" { state["csv"] = s.csv_fixture().into(); }
+                state
+            });
             #[cfg(not(feature="visual-checks"))]
             let controls=serde_json::Value::Null;
             #[cfg(feature="visual-checks")]

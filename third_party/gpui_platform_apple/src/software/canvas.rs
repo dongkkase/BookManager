@@ -128,8 +128,26 @@ impl Canvas {
             match batch {
                 Shadows(range) => for shadow in &scene.shadows[range] { self.shadow(shadow); },
                 Quads(range) => for quad in &scene.quads[range] {
-                    if let Some(radius) = crate::backdrop::radius(quad) {
-                        self.pixels = image::imageops::fast_blur(&self.pixels, radius);
+                    if let Some(blur) = crate::backdrop::filter(quad) {
+                        if blur.fade == 0. {
+                            self.pixels = image::imageops::fast_blur(&self.pixels, blur.sigma);
+                        } else {
+                            // Include the kernel's upper halo when cropping the software pass.
+                            let (width, height) = self.pixels.dimensions();
+                            let y0 = ((blur.top - 3. * blur.sigma).floor() as u32).min(height);
+                            if y0 < height {
+                                let region = image::imageops::crop_imm(&self.pixels, 0, y0, width, height - y0).to_image();
+                                let layer = image::imageops::fast_blur(&region, blur.sigma);
+                                for (y, (dest, row)) in self.pixels.rows_mut().skip(y0 as usize).zip(layer.rows()).enumerate() {
+                                    let y = y0 + y as u32;
+                                    let fade = (y as f32 + 0.5 - blur.top) / blur.fade;
+                                    if fade <= 0. { continue; }
+                                    for (target, source) in dest.zip(row) {
+                                        target.0 = mix(target.0, source.0, fade);
+                                    }
+                                }
+                            }
+                        }
                     }
                     self.quad(quad);
                 },

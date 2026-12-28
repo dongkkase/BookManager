@@ -61,7 +61,7 @@ impl Route {
     pub fn date(self, lib: &Library, id: usize) -> i64 {
         if matches!(self,Self::Author(_)) {
             return lib.activity.added_at.get(id).copied().filter(|t|*t>0)
-                .unwrap_or_else(||lib.books[id].created.max(0).saturating_mul(1000));
+                .unwrap_or_else(||lib.books[id].created_ms.max(0));
         }
         self.recent().and_then(|slot| lib.activity.dates[slot].get(&id)).copied().unwrap_or_default()
     }
@@ -81,7 +81,7 @@ impl Library {
         let cutoff = Utc::now().timestamp_millis() - DAY * 14;
         for slot in [1,2] {
             let mut items: Vec<_> = self.registered().iter().enumerate().filter_map(|(id,b)| {
-                let time = if slot == 1 && b.created > 0 { b.created } else { b.modified }.saturating_mul(1000);
+                let time = if slot == 1 && b.created_ms > 0 { b.created_ms } else { b.modified_ms };
                 (time >= cutoff).then_some((id,time))
             }).collect();
             items.sort_unstable_by_key(|&(id,time)|(std::cmp::Reverse(time),id));
