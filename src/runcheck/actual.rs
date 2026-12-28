@@ -143,13 +143,14 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                             "tab" | "shift-tab" | "up" | "down" | "home" | "end" | "enter" | "escape" | "space" | "pageup" | "pagedown"));
                         if author.is_some() || service.is_some() || matches!(op, "organize-enter" | "organize-tab" | "organize-backtab" |
                             "organize-key-meta-latest"|"organize-key-meta-save"|"organize-key-meta-batch"|"organize-key-meta-down"|"organize-key-meta-up"|"organize-key-meta-select"|"organize-key-meta-cover"|
-                            "organize-key-delete"|"organize-key-backspace"|"organize-key-rename"|"organize-key-undo"|"organize-key-f1"|"organize-key-f2"|"organize-key-f3"|"organize-key-escape"|"organize-key-space") {
+                            "organize-key-left"|"organize-key-right"|"organize-key-delete"|"organize-key-backspace"|"organize-key-rename"|"organize-key-undo"|"organize-key-f1"|"organize-key-f2"|"organize-key-f3"|"organize-key-escape"|"organize-key-space") {
                             let key = match op { "organize-tab" => "tab", "organize-backtab" => "shift-tab", "organize-key-f1"=>"f1","organize-key-f2"=>"f2","organize-key-f3"=>"f3",
                                 "organize-key-meta-latest"=>"d","organize-key-meta-down"=>"down","organize-key-meta-up"=>"up","organize-key-meta-select"=>"c","organize-key-meta-cover"=>"x",
                                 "organize-key-meta-save"=>if cfg!(target_os="macos") {"cmd-s"} else {"ctrl-s"},
                                 "organize-key-meta-batch"=>if cfg!(target_os="macos") {"cmd-shift-s"} else {"ctrl-shift-s"},
                                 "organize-key-delete"=>"delete","organize-key-backspace"=>"backspace",
                                 "organize-key-rename"=>"shift-r","organize-key-undo"=>if cfg!(target_os="macos") {"cmd-z"} else {"ctrl-z"},
+                                "organize-key-left"=>"left","organize-key-right"=>"right",
                                 "organize-key-escape"=>"escape","organize-key-space"=>"space",_=>"enter" };
                             let desk = cx.entity();
                             let stroke=Keystroke::parse_with_os(author.or(service).unwrap_or(key),if cfg!(target_os="macos") {OperatingSystem::Mac} else {OperatingSystem::Windows}).unwrap();
@@ -254,7 +255,7 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
 
 // A folder can already have painted when the probe switches to the dashboard.
 // Today's recommendations start on the first render of that dashboard.
-fn dashboard_pending(s:&Desk)->bool {
+pub(super) fn dashboard_pending(s:&Desk)->bool {
     #[cfg(feature = "visual-checks")]
     if s.daily.shuffle_captured() { return false; }
     s.browser.route==Route::Dashboard && (s.lib.activity.checking || s.daily.loading()
@@ -269,7 +270,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         #[cfg(feature="visual-checks")]
         if stage == "organize-tool-image" { s.capture_art_arrival(w); }
         #[cfg(feature="visual-checks")]
-        if crate::narration::manage::waiting(cx) {ready(stage,w,cx,first);return;}
+        if crate::narration::manage::waiting(cx) || s.preference_layout_pending() {ready(stage,w,cx,first);return;}
         #[cfg(feature="visual-checks")]
         if stage=="fault-viewer" && reader::failed_surface(cx).is_some_and(|s|!s.0){
             ready(stage,w,cx,first);
@@ -307,15 +308,17 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             #[cfg(feature = "visual-checks")]
             if stage.starts_with("organize-keys-cover-") && s.shelf_effects.fading()
                 || stage.starts_with("organize-keys-bar-") && (s.bar_hover.running() || s.popup_transition.running())
-                || stage.starts_with("organize-keys-sidebar-") && s.popup_transition.running() {
+                || (stage.starts_with("organize-keys-help-") || stage.starts_with("appearance-")) && s.bar_hover.running()
+                || stage.starts_with("organize-keys-sidebar-") && s.popup_transition.running()
+                || stage.starts_with("organize-keys-resize-") && (s.details_motion.running() || s.bar_hover.running())
+                || stage == "organize-keys-bar-panel" && s.sidebar_motion.running()
+                || stage.starts_with("organize-keys-bar-detail-edge") && s.details_motion.running() {
                 ready(stage, w, cx, Some(listed));
                 return;
             }
             #[cfg(feature = "visual-checks")]
             if let Some(path) = std::env::var_os("BM_GPUI_PICTURES") {
-                if s.popup_transition.running() || s.shelf_effects.fading() || s.details_motion.running()
-                    || s.browser.route == Route::Dashboard && s.work.folder()
-                        && (!s.lib.suggestions.is_empty() && s.daily.moving() || s.journey.moving()) {
+                if capture_moving(s) {
                     ready(stage, w, cx, Some(listed));
                     return;
                 }
@@ -343,7 +346,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             #[cfg(feature="visual-checks")]
             let work=s.probe_queues(w,cx);
             #[cfg(feature="visual-checks")]
-            let appearance=stage.starts_with("appearance-").then(|| s.appearance_probe());
+            let appearance=stage.starts_with("appearance-").then(|| s.appearance_probe(w));
             #[cfg(not(feature="visual-checks"))]
             let appearance=serde_json::Value::Null;
             #[cfg(not(feature="visual-checks"))]

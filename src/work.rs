@@ -12,6 +12,7 @@ pub(crate) fn cover_format(format: &str) -> bool {
     }
 }
 mod dropped;
+mod exclusions;
 pub(crate) mod limits;
 mod organizer;
 mod metadata;
@@ -101,9 +102,11 @@ struct Queue {
     files:Vec<Source>,
     active:Option<usize>,
     checked:usize,
+    viewport: ScrollHandle,
     scroll:UniformListScrollHandle,
     detail:UniformListScrollHandle,
     omitted:Vec<(PathBuf,String)>,
+    omitted_list: Option<ListState>,
     duplicates:usize,
     revision:u64,
     totals: std::cell::Cell<Option<(u64, panel::ArchiveTotals)>>,
@@ -243,6 +246,8 @@ impl Work {
                 q.detail=UniformListScrollHandle::new();
             }
             q.omitted.retain(|(path,_)|!gone.includes(path));
+            if q.omitted.is_empty() { q.omitted_list = None; }
+            else if let Some(log) = &q.omitted_list { log.reset(q.omitted.len()); }
         }
     }
 
@@ -359,10 +364,9 @@ impl Desk {
                 }
                 if tab==Tab::Metadata && !batch.items.is_empty() {s.work.metadata.changed();}
                 let queue=&mut s.work.queues[slot];
-                let added=queue.receive(batch,replace);
-                let rejected=queue.omitted.len();
-                let duplicates=queue.duplicates;
-                if rejected > 0 || duplicates > 0 {
+                let rejected = !batch.omitted.is_empty();
+                let added = queue.receive_analysis(tab, batch, replace);
+                if rejected || queue.duplicates > 0 || (tab == Tab::Metadata && !queue.omitted.is_empty()) {
                     s.pop(Menu::WorkReport,w,cx);
                 } else if added == 0 {
                     s.message("추가할 파일이 없어 기존 목록을 유지합니다.", cx);
@@ -475,6 +479,8 @@ impl Desk {
         let queue=&mut self.work.queues[slot];
         let n=queue.files.len();
         let active=queue.active.unwrap_or_default();
+        // A bare workspace does not own either archive table's checkboxes or removal keys.
+        if slot < 2 && self.focus.is_focused(w) && !(cmd && key == "o") { return; }
         let page=((self.height-246.)/50.).max(1.) as usize;
         match key {
             "o" if cmd=>self.choose_work_files(false,w,cx),

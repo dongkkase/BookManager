@@ -2,6 +2,17 @@ use super::*;
 use panel::Layout;
 
 impl Desk {
+    pub(super) fn art_candidate_button(&self, card: Div, source: &'static str, i: usize, selected: bool,
+        cx: &Context<Self>, action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static) -> Stateful<Div> {
+        let c = self.c;
+        let key = shell::BarButton::ToolAction(source, i);
+        let amount = if selected { 1. } else { self.bar_hover.amount(key) };
+        let card = card.bg(rgb(mix(c.card, c.tint, amount))).border_color(rgb(mix(c.line, c.accent, amount)));
+        let control = click(card, (source, i), cx, action)
+            .active(move |n| n.bg(rgb(c.tint)).border_color(rgb(c.accent)));
+        self.bar_button(control, key, cx)
+    }
+
     pub(super) fn gallery_panel(&self, l: Layout, cx: &Context<Self>) -> Div {
         let c = self.c;
         let t = &self.work.tools.covers;
@@ -70,8 +81,8 @@ impl Desk {
                 .child(art).child(line(filename(Path::new(&entry.name)), 12., 540., c.ink)).child(line(dimensions, 11., 440., c.muted));
             if disabled { grid_view = grid_view.child(tile.opacity(0.48)); }
             else {
-                let tile = click(tile, ("art-gallery-item", i), cx, move |s, w, cx| s.gallery_choice(i, w, cx))
-                    .hover(move |n| n.bg(rgb(c.tint)).border_color(rgb(c.accent))).active(move |n| n.bg(rgb(c.tint)));
+                let tile = self.art_candidate_button(tile, "art-gallery-item", i, selected, cx,
+                    move |s, w, cx| s.gallery_choice(i, w, cx));
                 grid_view = grid_view.child(explain(tile, tip, c));
             }
         }

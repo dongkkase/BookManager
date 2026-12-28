@@ -254,13 +254,18 @@ pub struct Selection {
     pub bytes: u64,
     pub directories: usize,
     pub file_bytes: u64,
+    pub unknown_sizes: usize,
     pub unsupported_covers: usize,
 }
 impl Selection {
     // Keep the mixed-selection footer constant-time, including during a drag
     // or a hover animation after the user selects the entire library.
     fn count(&mut self, entry: Entry, lib: &Library, added: bool) {
-        let size = entry.size(lib);
+        let known = entry.known_size(lib);
+        if known.is_none() && matches!(entry, Entry::Folder(_)) {
+            if added { self.unknown_sizes += 1; } else { self.unknown_sizes -= 1; }
+        }
+        let size = known.unwrap_or_default();
         let adjust = |total: &mut u64| {
             *total = if added { total.saturating_add(size) } else { total.saturating_sub(size) };
         };
@@ -337,7 +342,8 @@ pub struct Browser {
     pub global_search: bool,
     pub recursive: bool,
     pub files_only: bool,
-    pub initials: BTreeMap<char, usize>,
+    // First item and count from the same pass over the current filtered rows.
+    pub initials: BTreeMap<char, (usize, usize)>,
     pub letters: Vec<char>,
     pub offsets: Vec<usize>,
     pub group: Group,
@@ -701,7 +707,7 @@ impl Browser {
     }
 
     pub fn reveal_letter(&mut self, key: char, lib: &Library) -> Option<usize> {
-        let row = *self.initials.get(&key)?;
+        let &(row, _) = self.initials.get(&key)?;
         let n = self.offsets.partition_point(|&v| v <= row);
         if n == 0 { return Some(row); }
         let i = n - 1;
@@ -739,15 +745,11 @@ impl Browser {
     fn summarize(&mut self, lib: &Library) {
         if self.initials.is_empty() {
             let rows = if self.groups.is_empty() { &self.entries } else { &self.unfolded };
-            let mut counts = BTreeMap::<char, usize>::new();
-            let choices = self.initial_choices.is_empty();
             for (i, entry) in rows.iter().enumerate() {
-                let ch = entry.initial(lib);
-                self.initials.entry(ch).or_insert(i);
-                if choices { *counts.entry(ch).or_default() += 1; }
+                self.initials.entry(entry.initial(lib)).or_insert((i, 0)).1 += 1;
             }
-            if choices {
-                self.initial_choices.extend(counts);
+            if self.initial_choices.is_empty() {
+                self.initial_choices.extend(self.initials.iter().map(|(&ch, &(_, count))| (ch, count)));
                 self.initial_choices.sort_unstable_by_key(|&(key, _)| crate::library::initial_order(key));
             }
             self.letters = self.initials.keys().copied().collect();

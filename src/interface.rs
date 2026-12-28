@@ -58,6 +58,7 @@ pub fn format(key:&str,values:&[&str])->String {
         match key {
             "{}개"=>"{} item","{}건"=>"{} entry","{}대"=>"{} device","{}쪽 삭제 예정"=>"{} page to delete","{}행"=>"{} line",
             "{}권"=>"{} book","{}일"=>"{} day","저자 {}명"=>"{} author","파일 {}개"=>"{} file",
+            "{}개 파일"=>"{} file","{}개 파일 체크"=>"{} file checked","{}개 그룹"=>"{} group","{}개 항목"=>"{} item",
             "폴더 {}개"=>"{} folder","그룹 {}개"=>"{} group","저자 · {}권"=>"Author · {} book",
             "서버 {}개 실행 중"=>"{} server running","소장 {}권"=>"{} book","소장 {}권 · {}"=>"{} book · {}",
             "검색 결과 {}건"=>"{} result","주석 {}개"=>"{} annotation","{}자리"=>"{} digit","{}장"=>"{} page",

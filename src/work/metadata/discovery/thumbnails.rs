@@ -27,7 +27,7 @@ impl Desk {
     pub(super) fn discover_images(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let d=&mut self.work.metadata.explorer;
         let Some(v)=d.session.as_mut() else {return;};
-        if v.auto || v.visible.is_empty() || self.automated && v.source!=Provider::Library {return;}
+        if v.visible.is_empty() || self.automated && v.source!=Provider::Library {return;}
         let top=((-f32::from(v.scroll.offset().y)/116.).max(0.) as usize).saturating_sub(2);
         let visible=v.visible.iter().skip(top).take(13).copied().collect::<HashSet<_>>();
         v.thumbs.images.retain(|index,image|{

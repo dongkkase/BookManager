@@ -1,6 +1,14 @@
 use super::*;
 use percent_encoding::{NON_ALPHANUMERIC,utf8_percent_encode};
 
+// Output paths have already been resolved as .cbr. Consume the container
+// override once, without changing the saved extension or preferences.
+pub(super) fn run_options(opts: &renamer::Options, legacy_cbr: &mut bool) -> renamer::Options {
+    let mut current = opts.clone();
+    if std::mem::take(legacy_cbr) && current.format == "cbr" { current.format = "zip".into(); }
+    current
+}
+
 impl Desk {
     pub(crate) fn organizer_rule_menu(&mut self,menu:Menu,group:Option<usize>,w:&mut Window,cx:&mut Context<Self>) {
         if self.menu == menu && self.work.organizer.group == group { return; }
@@ -88,7 +96,8 @@ impl Desk {
         let state=&self.work.organizer;
         if !state.ready() || self.work_busy() {return;}
         let q=&self.work.queues[0];
-        if q.checked==0 || q.revision!=state.seen || self.work.rename.opts.format!=state.format {return;}
+        if q.checked==0 || q.revision!=state.seen || self.work.rename.opts.format!=state.format
+            || self.work.rename.opts.flatten != state.flatten {return;}
         let mut items=vec![];
         for (i,file) in q.files.iter().enumerate().filter(|(_,file)|file.checked) {
             let Some(paths)=(0..file.org.volumes.len())
@@ -96,7 +105,7 @@ impl Desk {
             items.push(engine::Input{file:file.clone(),paths});
         }
         if !self.work_output_allowed(items.iter().flat_map(|v|std::iter::once(&v.file.path).chain(&v.paths)),cx) {return;}
-        let opts=self.work.rename.opts.clone();
+        let opts = run_options(&self.work.rename.opts, &mut self.work.organizer.legacy_cbr);
         let link=self.lib.shared.clone().unwrap();
         self.work.organizer.result=None;
         self.work.organizer.invalidate();
@@ -108,7 +117,9 @@ impl Desk {
                     .result(engine::run(items,&opts,&link,&profile::root(),&p),p.stopped())
             },
             |s,result,w,cx|{
-                let changed=result.skipped<s.work.queues[0].checked;
+                let sources = s.work.queues[0].files.iter().filter(|f| f.checked)
+                    .map(|f| f.path.clone()).collect::<Vec<_>>();
+                let changed = result.skipped < sources.len();
                 s.work.queues[0].remove(false);
                 s.work.queues[1]=Queue::default();
                 s.work.queues[2]=Queue::default();
@@ -117,7 +128,7 @@ impl Desk {
                     s.files.completed=Some(result.map.clone());
                     s.rescan(w,cx);
                 }
-                s.work.organizer.result=Some(result);
+                s.work.organizer.result = Some((result, sources));
                 s.work_sound();
                 s.pop(Menu::OrgDone,w,cx);
             });

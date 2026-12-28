@@ -128,7 +128,11 @@ impl Colors {
     }
 
     pub fn card_radius(self) -> Pixels {
-        px(match self.radius { 0 => 0., 2 => 20., 3 => 26., _ => 16. })
+        self.card_radius_or(16.)
+    }
+
+    pub fn card_radius_or(self, default: f32) -> Pixels {
+        px(match self.radius { 0 => 0., 2 => 20., 3 => 26., _ => default })
     }
 
     pub fn floating_shadow(self) -> Vec<BoxShadow> {
@@ -178,9 +182,24 @@ pub(crate) fn sync_chrome(c: Colors, index: usize, cx: &mut App) {
 
 pub(crate) fn chrome() -> Colors { CHROME.get() }
 
-pub fn focus_color(c: Colors, focused: bool) -> Rgba {
-    if focused { rgb(c.accent) } else { rgba(0) }
+pub(crate) fn outline_ring(color: u32, radius: f32) -> BoxShadow {
+    BoxShadow {
+        color: rgb(color).into(), offset: Default::default(),
+        blur_radius: px(0.), spread_radius: px(radius), inset: false,
+    }
 }
+
+pub(crate) fn choice_ring(c: Colors, selected: bool, focused: bool) -> Vec<BoxShadow> {
+    if focused {
+        // GPUI draws the last shadow on top, including inside transparent controls.
+        vec![outline_ring(c.accent, 4.), outline_ring(c.card, 2.)]
+    } else if selected {
+        vec![outline_ring(c.accent, 1.)]
+    } else {
+        Vec::new()
+    }
+}
+
 pub fn row() -> Div {
     div().flex().flex_row().items_center().min_w_0()
 }
@@ -241,6 +260,12 @@ pub fn rule(color: u32, h: f32) -> Div {
 pub fn hairline(color: u32) -> Div {
     div().w_full().h(px(1.)).flex_none().bg(rgb(color))
 }
+pub(crate) fn dropdown_shadow() -> Vec<BoxShadow> {
+    let mut layers = shadow(0x060e241c, 12., 32.);
+    layers.extend(shadow(0x12183015, 2., 8.));
+    layers
+}
+
 pub fn shadow(color: u32, y: f32, radius: f32) -> Vec<BoxShadow> {
     vec![BoxShadow {
         color: rgba(color).into(),
@@ -277,12 +302,6 @@ pub fn button(
     click(node, id, cx, action).hover(move |s| s.bg(rgb(c.hover))).active(move |s| s.bg(rgb(c.tint)))
 }
 pub fn header_hit() -> f32 { crate::interface::size(28.).max(30.) }
-
-pub fn header_icon(name: &'static str, active: bool, c: Colors) -> Div {
-    center().size(px(header_hit())).flex_none().rounded(c.round(8.))
-        .when(active, |n| n.bg(rgb(c.tint)))
-        .child(icon(name, crate::interface::size(16.).clamp(15., 22.), if active { c.accent } else { c.muted }))
-}
 
 pub fn square(name: &'static str, c: Colors) -> Div {
     center().size(px(30.)).flex_none().rounded(c.round(8.)).child(icon(name, 16., c.muted))

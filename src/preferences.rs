@@ -31,16 +31,19 @@ pub(crate) const PAGES:[(&str,&str);8]=[
     ("Settings2","일반"),("Archive","파일 처리"),("LibraryBig","라이브러리"),("BookOpen","뷰어 및 파일 연결"),
     ("Search","메타데이터 검색 및 API"),("Headphones","음성 읽기"),("ShieldCheck","개인정보"),("FileText","라이선스"),
 ];
-const API:[&str;6]=["자주 사용하는 검색 API","검색 API 설정","AI 표지 제목 검색","태그 표준화 규칙","검색 결과 및 태그 제외","검색 캐시"];
+const API:[&str;6]=["자주 사용하는 검색 API","검색 API 설정","AI 표지 제목 검색","태그 표준화 규칙","검색 결과 및 태그 제외","검색 캐쉬"];
 
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
 enum Focus {
     #[default]
     Pages,
     Sections,
+    Dialog,
     Dismiss,
     Panel,
     Body(usize),
+    FolderClose,
+    FolderInput(usize),
     Apply,
     Close,
 }
@@ -60,7 +63,7 @@ enum List {
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum PrefAction {
     Credential(Secret),Reveal(Secret),Erase(Secret),
-    Show(List),Play,Data,Native,Library,Folder(library::Action),Viewer(usize),Association(associations::Action),Service(services::Action),Speech(speech::Action),
+    Show(List),Play,Data,Native,Library,Folder(library::Action),ViewerPath(usize),Viewer(usize),ClearViewer(usize),Association(associations::Action),Service(services::Action),Speech(speech::Action),
     Errors,Usage,Notice(usize),Backup,Webp,Flatten,Pass,Acceleration,Log,Detail,Threads,Quality,
 }
 
@@ -76,9 +79,11 @@ pub(crate) struct Panel {
     confirm_reset:Option<bool>,
     question:Option<Question>,
     choosing_viewer:bool,
+    viewer_fields:Option<[Entity<TextInput>;launch::viewer::TYPES.len()]>,
     opening_folder:Option<PrefAction>,
     associations:associations::State,
     folders:Option<library::State>,
+    first_library:bool,
     search:Option<services::State>,
     speech:speech::State,
     secrets:credentials::Fields,
@@ -111,13 +116,15 @@ impl Panel {
         self.draft!=self.saved || self.folders.as_ref().is_some_and(library::State::dirty)
             || self.search.as_ref().is_some_and(services::State::dirty) || self.speech.dirty()
     }
-    fn can_apply(&self)->bool {self.ready && self.question.is_none() && self.dirty() && self.secrets.valid() && !self.saving && !self.choosing_viewer && !self.loading
+    fn can_apply(&self)->bool {self.ready && self.question.is_none() && (!self.guiding_library() || self.has_folders()) && self.dirty() && self.secrets.valid() && !self.saving && !self.choosing_viewer && !self.loading
         && !self.search.as_ref().is_some_and(services::State::active) && self.speech.confirm.is_none() && !self.speech.choosing
         && !self.associations.busy && self.associations.confirm.is_none() && !self.folders.as_ref().is_some_and(library::State::busy)}
-    fn set_page(&mut self,n:usize){
+    fn set_page(&mut self,n:usize,cx:&App){
+        if let Some(state)=&mut self.folders {state.finish_edit(cx);}
+        if self.page!=n%PAGES.len() {self.expanded.clear();}
         self.page=n%PAGES.len();
         self.navigation.scroll_to_item(self.page);
-        if self.page==4 {self.subnavigation.scroll_to_item(self.section);}
+        if self.page==4 {self.section=0;self.subnavigation.scroll_to_item(0);}
         self.focus=Focus::Pages;
         self.reset_body();
     }
@@ -148,13 +155,17 @@ impl Panel {
                 if self.draft.archive.logging {all.push(Detail);}
                 all
             }
+            2 if self.guiding_library() && self.folders.is_some()=>{
+                let mut actions=vec![Folder(library::Action::Add)];
+                if self.has_folders() { actions.push(Folder(library::Action::Browse)); }
+                actions
+            }
             2 if self.folders.is_some()=>{
                 use library::Action::*;
                 [Add,Browse,Refresh,Clear].into_iter().map(Folder).collect()
             }
             2=>vec![Library],
-            3=>(0..launch::viewer::TYPES.len()).map(Viewer)
-                .chain(self.associations.actions().map(Association)).collect(),
+            3=>self.viewer_actions().chain(self.associations.actions().map(Association)).collect(),
             4=>self.search.as_ref().map(|s|s.actions(self.section)).unwrap_or_default(),
             5=>self.speech.actions(),
             6=>vec![Errors,Usage],
@@ -175,7 +186,7 @@ impl Panel {
             List::Scale=>vec!["80%","85%","90%","95%","100%","105%","110%","115%","120%","125%","130%","135%","140%","145%","150%","155%"],
             List::Motion=>vec!["시스템 설정 따르기","애니메이션 켜기","동작 줄이기"],
             List::Sound=>sound::SOUNDS.iter().map(|v|v.0).collect(),
-            List::Format=>vec!["변환 안 함","ZIP","CBZ","CBR","7z"],
+            List::Format=>vec!["변경없음","zip","cbz","cbr","7z"],
             List::Compression=>vec!["자동 (추천)","빠름","최대 압축"],
         }
     }
@@ -219,6 +230,11 @@ impl Desk {
     pub(crate) fn pass_skipped(&self)->bool {self.prefs.saved.pass_skip_meta}
     pub(crate) fn preference_writing(&self)->bool {self.prefs.saving}
 
+    #[cfg(feature="visual-checks")]
+    pub(crate) fn preference_layout_pending(&self)->bool {
+        self.prefs.opened && self.prefs.search.as_ref().is_some_and(|state|state.reveal.is_some())
+    }
+
     pub(crate) fn preference_waiting(&self)->bool {
         let p = &self.prefs;
         // The panel requests the first model check during render. A probe can
@@ -249,14 +265,14 @@ impl Desk {
 
     pub(crate) fn open_preference_page(&mut self, page: usize, w: &mut Window, cx: &mut Context<Self>) {
         self.pop(Menu::Preferences, w, cx);
-        if self.menu == Menu::Preferences { self.prefs.set_page(page); }
+        if self.menu == Menu::Preferences { self.prefs.set_page(page,cx); }
     }
 
     pub(crate) fn begin_preferences(&mut self,w:&mut Window,cx:&mut Context<Self>){
         if self.prefs.saving {return;}
         if !self.prefs.opened{telemetry::menu("settings");}
         let revision=self.prefs.revision.wrapping_add(1);
-        let next=Panel{opened:true,revision,previous_focus:w.focused(cx),focus:Focus::Dismiss,
+        let next=Panel{opened:true,revision,previous_focus:w.focused(cx),focus:Focus::Dialog,
             keyboard_nav:w.last_input_was_keyboard(),saved:self.prefs.saved.clone(),draft:self.prefs.saved.clone(),
             data:profile::root(),..Default::default()};
         #[cfg(feature="visual-checks")]
@@ -340,10 +356,16 @@ impl Desk {
         if !self.prefs.opened {return;}
         self.prefs.prepare_credentials(cx);
         if let Some(state)=&mut self.prefs.folders {state.animation(self.prefs.page==2,w,cx);}
+        self.prefs.prepare_viewer_paths(w,cx);
         self.ensure_associations(cx);
         self.preference_speech_tick(cx);
         if let Some(state)=&mut self.prefs.search && (self.prefs.page==4 || state.bound()) {
             state.prepare(w,cx);
+            let catalog=self.prefs.page==4 && self.prefs.section==1;
+            state.animate_cards(catalog,self.prefs.focus,w,cx);
+            if let Some(section)=state.reveal && !matches!(self.drag,Some(Drag::PreferenceRules(..))) {
+                self.reveal_service_layout(section,w,cx);
+            }
         }
         if self.prefs.waiting_archive && self.menu==Menu::Preferences && !self.archive_preferences_pending() {
             self.read_preferences(cx);
@@ -428,6 +450,7 @@ impl Desk {
         p.status=None;
         p.selected=None;
         let old=p.saved.clone();
+        let starting = p.guiding_library();
         if let Some(link)=self.lib.shared.clone(){
             let task=cx.background_spawn(async move{
                 let edit=folders.as_ref().map(|(before,after)|(before.as_slice(),after.as_slice()));
@@ -454,9 +477,13 @@ impl Desk {
                     });
                     s.preference_result(submitted,saved,w,cx);
                     if let Some((empty,scan))=changed {
-                        s.prefs.returning=true;
-                        s.menu=Menu::None;
-                        if empty {s.go(Route::Dashboard,w,cx);}
+                        if starting && !empty {
+                            s.close_preferences(w,cx);
+                        } else {
+                            s.prefs.returning=true;
+                            s.menu=Menu::None;
+                        }
+                        if empty || starting {s.go(Route::Dashboard,w,cx);}
                         if scan.is_empty() {s.replace_catalog(Vec::new(),true,w,cx);}
                         else {
                             s.return_folder(w,cx);
@@ -533,7 +560,7 @@ impl Desk {
     fn preference_action(&mut self,action:PrefAction,delta:i32,w:&mut Window,cx:&mut Context<Self>){
         let p=&mut self.prefs;
         if !p.ready || p.loading || p.question.is_some() || p.confirm_reset.is_some() || p.associations.confirm.is_some(){return;}
-        if let Some(state)=&mut p.search && !matches!(action,PrefAction::Service(services::Action::Edit(_))) {
+        if let Some(state)=&mut p.search && !matches!(action,PrefAction::Service(services::Action::Edit(_) | services::Action::Remove(..))) {
             state.finish_terms(true,w,cx);
             self.focus.focus(w,cx);
         }
@@ -556,7 +583,14 @@ impl Desk {
             Service(command)=>{self.service_action(command,w,cx);return;}
             Association(command)=>{self.association_action(command,cx);return;}
             Folder(command)=>{self.library_action(command,w,cx);return;}
+            ViewerPath(_)=>return,
+            ClearViewer(index)=>{
+                self.clear_viewer(index);
+                self.focus.focus(w,cx);
+                return;
+            }
             Viewer(index)=>{
+                self.focus.focus(w,cx);
                 if delta<0 {self.clear_viewer(index);}
                 else {self.pick_viewer(index,w,cx);}
                 return;

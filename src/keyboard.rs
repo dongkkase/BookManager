@@ -10,7 +10,7 @@ mod history;
 mod flyout;
 #[cfg(feature="visual-checks")]
 mod probe;
-pub(crate) use buttons::{Controls, checked, click, click_with_focus, describe, focusable, focusable_with_handle, is_passive, passive};
+pub(crate) use buttons::{Controls, checked, click, click_with_focus, describe, focusable, focusable_with_handle, inline_link, is_passive, passive};
 pub(crate) use dialog::{Dialog as FocusLoop, reveal, reveal_column};
 
 use super::*;
@@ -56,7 +56,7 @@ impl Menu {
 }
 
 #[derive(Clone,Copy)]
-pub(crate) enum Area { Header, Sidebar, Toolbar, Sections, Details, Catalog, Footer, Options, Parent, ChapterTools, SharingDialog }
+pub(crate) enum Area { Header, Sidebar, Toolbar, Sections, ShelfStatus, Details, Catalog, Footer, Options, Parent, ChapterTools, SharingDialog }
 
 struct Back {
     id:ElementId,
@@ -68,7 +68,7 @@ struct Back {
 
 #[derive(Default)]
 pub(crate) struct Keys {
-    groups:[Group;11],
+    groups:[Group;12],
     pub(crate) context_bounds:Rc<Cell<Option<Bounds<Pixels>>>>,
     close_flyout:Option<Instant>,
     closed_trigger: Option<Bounds<Pixels>>,
@@ -82,6 +82,8 @@ pub(crate) struct Keys {
     edge:Edge,
     #[cfg(feature="visual-checks")]
     pub(crate) reveal_requested:Option<usize>,
+    #[cfg(feature="visual-checks")]
+    pub(crate) folder_requested: Option<usize>,
     pub scroll:ScrollHandle,
     pub inner:ScrollHandle,
     dialog:Option<dialog::Dialog>,
@@ -107,6 +109,31 @@ impl Keys {
     pub(crate) fn focused(&self, w: &Window) -> bool {
         // A dismissed dialog can still own focus until the next frame.
         self.groups[..Area::Options as usize].iter().any(|group| group.active(w).is_some())
+    }
+
+    pub(crate) fn sidebar_row_focus(&self, w: &Window) -> Option<shell::BarButton> {
+        let button = self.groups[Area::Sidebar as usize].active(w)?;
+        let ElementId::NamedInteger(_, i) = &button.id else { return None; };
+        match button.name() {
+            "shortcut" => Some(shell::BarButton::Reading(*i as usize)),
+            "root" | "scan-root" | "root-menu" => Some(shell::BarButton::Library(*i as usize)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn root_menu_source(&self) -> Option<shell::BarButton> {
+        match &self.history.first()?.id {
+            ElementId::NamedInteger(name, i) if name == "root-menu" => Some(shell::BarButton::Library(*i as usize)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn root_option_focus(&self, w: &Window) -> Option<usize> {
+        let button = self.options().active(w)?;
+        match &button.id {
+            ElementId::NamedInteger(name, i) if name == "option" => Some(*i as usize),
+            _ => None,
+        }
     }
 
     pub(crate) fn support_focus(&self, w: &Window) -> Option<usize> {
@@ -136,6 +163,10 @@ impl Keys {
         Some((author, *slot as usize, b.bounds.get()?.center()))
     }
 
+    pub(crate) fn metadata_settings_focused(&self, w: &Window) -> bool {
+        self.active(w).is_some_and(|button| button.name() == "meta-settings")
+    }
+
     pub(crate) fn author_photo_focused(&self, w: &Window) -> bool {
         self.active(w).is_some_and(|button| button.name() == "author-avatar")
     }
@@ -158,6 +189,27 @@ impl Keys {
 }
 
 impl Desk {
+    pub(crate) fn palette_anchor(&self) -> Option<Bounds<Pixels>> {
+        self.keys.groups[Area::Header as usize].entries.iter()
+            .find(|b| b.id == ElementId::from(("toolbar", 1usize)))?.bounds.get()
+    }
+
+    pub(crate) fn focus_palette_button(&self, w: &mut Window, cx: &mut Context<Self>) {
+        let toolbar = &self.keys.groups[Area::Header as usize];
+        let button = toolbar.entries.iter().find(|b| b.id == ElementId::from(("toolbar", 1usize)));
+        button.map_or(&self.focus, |b| &b.focus).focus(w, cx);
+    }
+
+    pub(crate) fn focus_item_scale(&self, w: &mut Window, cx: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+        let slider = self.keys.groups[Area::ShelfStatus as usize].entries.iter().find(|b| b.name() == "item-scale")?;
+        slider.focus.focus(w, cx);
+        slider.bounds.get()
+    }
+
+    pub(crate) fn item_scale_focused(&self, w: &Window) -> bool {
+        self.keys.groups[Area::ShelfStatus as usize].active(w).is_some_and(|b| b.name() == "item-scale")
+    }
+
     pub(crate) fn control_center(&self, area: Area, id: impl Into<ElementId>) -> Point<Pixels> {
         let id = id.into();
         self.keys.groups[area as usize].entries.iter().find(|b| b.id == id)
@@ -209,6 +261,7 @@ impl Desk {
         if !w.last_input_was_keyboard() || self.work_busy() || self.exit.active() || self.saving_catalog {return None;}
         if matches!(self.menu, Menu::Recommendations | Menu::Redraw) { return None; }
         let button=if self.menu==Menu::None {self.keys.active(w)} else {self.keys.options().active(w)}?;
+        if matches!(button.name(), "tag-remove-value" | "tag-existing" | "tag-example" | "tag-token") { return None; }
         let bounds=button.bounds.get()?;
         let hint=button.explanation()?;
         Some(placed_tooltip(bounds,hint,self.c,w))
@@ -229,9 +282,12 @@ impl Desk {
         }
         action(self,w,cx);
         let mouse=edge.is_none();
-        // Tab changes rebuild the work area. Keep focus on the button that
-        // initiated the change, so Tab continues with the next workspace tab.
-        if button.name()=="tabs" && self.menu==Menu::None && self.focus.is_focused(w) {
+        // Navigating rebuilds the shelf but leaves these controls mounted.
+        // Continue Tab from the originating button, including after a click.
+        let navigation = matches!(button.name(), "tabs" | "panel" | "section" | "shortcut" | "root" | "folders-tools" | "archive-skipped");
+        let dashboard = self.work.folder() && self.browser.route == Route::Dashboard
+            && (button.recommendation() || matches!(button.name(), "shelf-move"));
+        if (navigation || dashboard && self.menu == menu && self.browser.route == route) && self.menu == Menu::None {
             button.focus.focus(w,cx);
         } else if mouse && self.menu==Menu::None && button.focus.is_focused(w) && !button.journey() {
             self.focus.focus(w,cx);
@@ -279,6 +335,27 @@ impl Desk {
         cx.notify();
     }
 
+    fn focused_results(&self, w: &Window) -> Option<(ScrollHandle, Bounds<Pixels>)> {
+        let button = self.keys.options().active(w)?;
+        let preview = match button.name() {
+            "api-hit" => false,
+            "api-tag" | "api-view" | "translate-selection" | "preview-api-image" => true,
+            _ => return None,
+        };
+        Some((self.metadata_results_scroll(preview), button.bounds.get()?))
+    }
+
+    pub(crate) fn result_option_index(&self, name: &str, w: &Window) -> Option<usize> {
+        let button = self.keys.options().active(w)?;
+        if let ElementId::NamedInteger(key, index) = &button.id && key.as_ref() == name {
+            Some(*index as usize)
+        } else { None }
+    }
+
+    pub(crate) fn result_button_focused(&self, name:&str, w:&Window)->bool {
+        self.keys.options().active(w).is_some_and(|v|v.name()==name)
+    }
+
     pub(crate) fn restore_result_focus(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.keys.history.last().is_some_and(|last| last.previous == Menu::MetaSearch) {
             self.restore_control(true,w,cx);
@@ -322,6 +399,7 @@ impl Desk {
                 self.keys.groups[Area::Toolbar as usize]=Group::default();
             }
             self.keys.groups[Area::Details as usize]=Group::default();
+            self.keys.groups[Area::ShelfStatus as usize]=Group::default();
         }
         if !self.work.folder() || !self.sidebar_open {
             self.keys.groups[Area::Sidebar as usize] = Group::default();
@@ -364,10 +442,14 @@ impl Desk {
             cx.on_next_frame(w,move|s,w,cx| {
                 if s.menu==menu && !s.work_busy() && !s.saving_catalog && !s.exit.active()
                     && let Some(dialog)=&s.keys.dialog && !dialog.contains(w,cx) {
-                    if menu == Menu::MoveFiles && s.move_destination_visible() {
+                    if menu == Menu::MetaSearch {
+                        s.keys.focus_dialog_root(w,cx);
+                    } else if menu == Menu::MoveFiles && s.move_destination_visible() {
                         s.focus_popup_option("move-destination", w, cx);
                     } else if matches!(menu, Menu::Rating(_)) {
                         s.focus_popup_option("rating-value", w, cx);
+                    } else if matches!(menu, Menu::Scan(..)) {
+                        s.focus_popup_option(("choose-index", 1usize), w, cx);
                     } else if menu == Menu::ClearHistory {
                         s.focus_popup_option("history-no", w, cx);
                     } else if menu == Menu::DeleteFiles {
@@ -412,6 +494,11 @@ impl Desk {
         let key=e.keystroke.key.as_str();
         let mods=e.keystroke.modifiers;
         let plain=!mods.control && !mods.platform && !mods.alt;
+        if self.menu == Menu::None && plain && self.skipped_key(key, w) {
+            cx.stop_propagation();
+            cx.notify();
+            return true;
+        }
         if self.menu == Menu::None && plain && self.keys.groups[Area::Footer as usize].active(w)
             .is_some_and(|b| b.name() == "mini-seek") && self.mini_key(key) {
             cx.stop_propagation();
@@ -428,6 +515,14 @@ impl Desk {
         if matches!(self.menu, Menu::Rating(_)) && key != "tab" && key != "escape"
             && (!plain || !self.keys.options().active(w).is_some_and(|b| b.name() == "rating-value")) {
             cx.stop_propagation();
+            return true;
+        }
+        if self.menu == Menu::MetaSearch && plain && !mods.shift
+            && matches!(key, "home" | "end" | "pageup" | "pagedown")
+            && let Some((scroll, _)) = self.focused_results(w) {
+            Self::scroll_area_key(&scroll, key);
+            cx.stop_propagation();
+            cx.notify();
             return true;
         }
         if self.menu == Menu::MetaFilters && plain {
@@ -479,11 +574,26 @@ impl Desk {
                     cx.notify();
                     return true;
                 }
+                if self.menu == Menu::MetaSearch && self.step_title_option(mods.shift, w, cx) {
+                    cx.stop_propagation();
+                    cx.notify();
+                    return true;
+                }
                 let Some(dialog) = &self.keys.dialog else { return true; };
                 dialog.step(mods.shift, w, cx);
                 if symbols { self.symbol_tab(mods.shift, true, w); }
                 if self.menu == Menu::Writer { self.reveal_writer_input(w, cx); }
-                if self.menu == Menu::Recommendations {
+                if self.menu == Menu::MetaSearch {
+                    self.select_tabbed_query(w, cx);
+                    if let Some((scroll, bounds)) = self.focused_results(w) {
+                        reveal(&scroll, bounds);
+                    }
+                } else if self.menu == Menu::MetaFilters {
+                    if let Some(button) = self.keys.options().active(w) && button.name() == "meta-filter-type"
+                        && let Some(bounds) = button.bounds.get() {
+                        reveal(&self.keys.scroll, bounds);
+                    }
+                } else if self.menu == Menu::Recommendations {
                     let button = self.keys.options().active(w).and_then(|b| Some((b.name(), b.bounds.get()?)));
                     self.reveal_daily_focus(button, w, cx);
                 } else if self.menu == Menu::Genres {
@@ -540,6 +650,15 @@ impl Desk {
                     if !e.is_held { self.restore_control(true, w, cx); cx.notify(); }
                     return true;
                 }
+                "tab" if matches!(self.menu, Menu::DetailActions(_)) => {
+                    if !e.is_held {
+                        self.menu = Menu::None;
+                        self.restore_control(true, w, cx);
+                        if self.menu == Menu::None { self.workspace_tab(mods.shift, w, cx); }
+                        cx.notify();
+                    }
+                    return true;
+                }
                 "tab" if self.menu == Menu::LibraryDisplay => {
                     if !e.is_held { self.leave_display_menu(mods.shift, w, cx); }
                     return true;
@@ -591,6 +710,7 @@ impl Desk {
             if !self.tool_can_tab(cx) { return true; }
             if !self.epub_queue_tab(mods.shift, false, w) && !self.art_queue_tab(mods.shift, false, w) {
                 if mods.shift { w.focus_prev(cx); } else { w.focus_next(cx); }
+                self.skip_inactive_epub_mode(mods.shift, w, cx);
                 self.epub_queue_tab(mods.shift, true, w);
                 self.art_queue_tab(mods.shift, true, w);
             }
@@ -649,17 +769,17 @@ impl Desk {
             cx.notify();
             return true;
         }
-        if plain && !mods.shift && self.scroll_detail_key(key, w) {
+        if plain && !mods.shift && (self.scale_key(key, w, cx) || self.scroll_detail_key(key, w)) {
             cx.stop_propagation();
             cx.notify();
             return true;
         }
         let button=self.keys.active(w);
-        if self.browser.route == Route::Dashboard && plain && !mods.shift && matches!(key, "left" | "right")
+        if self.work.folder() && self.browser.route == Route::Dashboard && plain && !mods.shift && matches!(key, "left" | "right")
             && let Some(control) = button {
             if control.journey() {
                 self.cycle_journey(key == "left");
-            } else if matches!(control.name(), "rec-book" | "read-rec" | "shuffle" | "rec-settings" | "prev" | "next" | "page-dot") {
+            } else if control.recommendation() && !self.daily.loading() {
                 let count = self.lib.suggestions.len();
                 if count > 1 {
                     let backwards = key == "left";

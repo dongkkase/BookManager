@@ -1,6 +1,27 @@
 use super::*;
 use crate::shell::BarButton;
 
+mod status;
+pub(crate) mod exclusions;
+
+pub(crate) fn textarea_grip(c: Colors, drag: impl Fn(f32) -> Drag + 'static, cx: &Context<Desk>) -> Div {
+    let marks = canvas(|_,_,_|(), move |bounds,_,w,_| {
+        let corner = bounds.bottom_right() - point(px(2.),px(2.));
+        for distance in [4.,7.] {
+            let mut path = PathBuilder::stroke(px(1.));
+            path.move_to(corner - point(px(distance),px(0.)));
+            path.line_to(corner - point(px(0.),px(distance)));
+            if let Ok(path) = path.build() { w.paint_path(path,rgb(c.muted)); }
+        }
+    }).size_full();
+    div().absolute().bottom_0().right_0().size(px(14.)).occlude().cursor(CursorStyle::ResizeUpDown)
+        .child(marks)
+        .on_mouse_down(MouseButton::Left, cx.listener(move |s,e:&MouseDownEvent,_,cx| {
+            cx.stop_propagation();
+            s.drag = Some(drag(e.position.y.into()));
+        }))
+}
+
 #[derive(Debug, PartialEq)]
 enum Crumb {
     Location(Route),
@@ -145,7 +166,10 @@ impl Desk {
             bar = bar.child(button(action("FolderSearch", "검사 결과"), "files-return", c, cx,
                 |s, w, cx| s.pop(Menu::FileCheck, w, cx)));
         } else if matches!(route, Route::Folder(_)) {
-            bar = bar.child(button(square("RefreshCw", c).mx(px(6.)), "rescan", c, cx, Desk::rescan));
+            let hint = self.changed_folder().map_or_else(|| interface::tr("새로고침").to_owned(),
+                |(_, state)| format!("{} · {}", interface::tr(state), interface::tr("새로고침")));
+            let refresh = button(square("RefreshCw", c).mx(px(6.)), "rescan", c, cx, Desk::refresh_listing);
+            bar = bar.child(explain(refresh, hint, c));
         }
         let accessory = if route == Route::Recent { if compact && !wrap { 46. } else { 145. } }
             else if list { 0. } else if small { 45. } else if narrow { 74. } else { 84. };
@@ -403,14 +427,9 @@ impl Desk {
             bar = bar.child(dropdown("more", "Ellipsis", Menu::More, self.matching_enabled()));
         }
         if self.has_detail_panel() {
-            let key = BarButton::Browse("detail", 0);
-            let hover = self.bar_hover.amount(key);
-            let node = center().size(px(30.)).flex_none().rounded(px(6.))
-                .bg(if self.detail { rgb(c.tint) } else { rgba((c.hover << 8) | (255. * hover) as u32) })
-                .child(icon(if self.right_detail { "PanelRight" } else { "PanelBottom" }, 17.,
-                    if self.detail { c.accent } else { mix(c.muted, c.ink, hover) }));
-            let trigger = click(node, "detail", cx, |s, _, _| s.detail = !s.detail);
-            bar = bar.child(explain(self.bar_button(trigger, key, cx),
+            let symbol = if self.right_detail { "PanelRight" } else { "PanelBottom" };
+            let trigger = self.detail_button("detail", symbol, self.detail, cx, |s, _, _| s.detail = !s.detail);
+            bar = bar.child(explain(trigger,
                 if self.detail { "상세 패널 접기" } else { "상세 패널 열기" }, c));
         }
         let enabled = !b.selection.indices.is_empty();
@@ -477,128 +496,16 @@ impl Desk {
         cx.notify();
     }
 
-    pub fn scale_to(&mut self, offset: f32, _: &mut Window, cx: &mut Context<Self>) {
-        let top = self.visible.start;
-        let selected=self.browser.selection.active.filter(|i| self.visible.contains(i));
-        let limit = if self.browser.view == View::Table { 100. } else { 150. };
-        let scale = (10. + (offset.clamp(0., 118.) / 118.) * (limit - 10.)).round();
-        self.scales[self.browser.view as usize] = scale;
-        if self.browser.view == View::Grid {
-            self.thumb_size = (72. + scale * 0.52 + (scale - 75.).max(0.)).round();
-        }
-        self.grid = self.measure_grid();
-        if let Some(i)=selected {self.reveal(i,ScrollStrategy::Nearest);}
-        else {self.reveal(top, ScrollStrategy::Top);}
-        cx.notify();
-    }
-    pub fn status_bar(&self, width: f32, cx: &Context<Self>) -> Div {
+    pub(crate) fn detail_button(&self, name: &'static str, symbol: &'static str, active: bool, cx: &Context<Self>,
+        action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) -> Stateful<Div> {
+        let key = BarButton::Browse(name, 0);
+        let hover = self.bar_hover.amount(key);
         let c = self.c;
-        let b = &self.browser;
-        let selected = b.selection.indices.len();
-        let mut desc = String::new();
-        if b.folders > 0 {
-            desc.push_str(&interface::translated!("폴더 {}개",number(b.folders)));
-            desc.push_str(" · ");
-        }
-        let total = if b.size_unknown { "—".to_string() } else { bytes(b.total) };
-        let authors = matches!(b.route, Route::Authors | Route::Author(_));
-        if authors {
-            desc = format!("{} · {}", interface::translated!("저자 {}명", number(self.lib.authors.len())),
-                interface::translated!("도서 {}권", number(self.lib.authored_books)));
-        } else {
-            desc.push_str(&interface::translated!("파일 {}개",number(b.files)));
-            desc.push_str(&format!(" · {total}"));
-        }
-        if selected > 0 && !authors {
-            let unknown = b.size_unknown && b.selection.indices.iter().any(|&i| b.entries[i].known_size(&self.lib).is_none());
-            desc.push_str(" · ");
-            desc.push_str(&interface::translated!("선택 용량 {}", if unknown { "—".to_owned() } else { bytes(b.selection.bytes) }));
-        }
-        let mut bar = row()
-            .w_full()
-            .h(px(47.))
-            .flex_none()
-            .gap(px(10.))
-            .px(px(19.))
-            .bg(c.surface(c.card))
-            .border_t_1()
-            .border_b_1()
-            .border_color(rgb(c.line))
-            .child(button(square("PanelRight", c), "toggle-side", c, cx, |s, _, _| s.toggle_right()))
-            .child(line(desc, 11., 520., c.muted));
-        let text = if selected == 0 { interface::tr("전체 선택").to_owned() } else { interface::translated!("{}개 선택", number(selected)) };
-        let selection = row()
-            .gap(px(5.))
-            .h(px(24.))
-            .px(px(5.))
-            .flex_none()
-            .rounded(px(5.))
-            .when(selected > 0, |n| n.bg(rgb(c.tint)))
-            .child(label(text, 11., 610., if selected > 0 { c.accent } else { c.muted }))
-            .when(selected > 0, |n| n.child(icon("X", 12., c.accent)));
-        if !b.entries.is_empty() && !authors {
-            bar = bar.child(button(selection, "select-all", c, cx, move |s, _, _| {
-                if selected > 0 {
-                    s.browser.selection = Selection::default();
-                } else {
-                    s.browser.all(&s.lib);
-                }
-            }));
-        }
-        bar = bar.child(grow());
-        if !self.browser.entries.is_empty() && let Some(status)=self.directory_notice(true,cx) {
-            bar=bar.child(status);
-        } else if let Some((id,text))=self.changed_folder() {
-            bar=bar.child(button(chip("RefreshCw",text,c),"disk-delta",c,cx,
-                move|s,w,cx|s.select_scan(id,false,w,cx)));
-        }
-        if authors { return bar; }
-        let jump = !b.entries.is_empty();
-        if width > 735. {
-            let start = self.left() + width - if jump { 340. } else { 146. };
-            let limit = if b.view == View::Table { 100. } else { 150. };
-            let point = (self.scales[b.view as usize] - 10.) / (limit - 10.) * 118.;
-            let slider = row()
-                .w(px(118.))
-                .h(px(26.))
-                .relative()
-                .flex_none()
-                .cursor_pointer()
-                .child(
-                    div()
-                        .w_full()
-                        .h(px(3.))
-                        .rounded_full()
-                        .bg(rgb(c.line))
-                        .child(div().h_full().w(px(point)).bg(rgb(c.accent))),
-                )
-                .child(dot(15., c.accent).absolute().left(px(point - 7.)))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |s, e: &MouseDownEvent, w, cx| {
-                        s.drag = Some(Drag::Zoom(start));
-                        s.scale_to(f32::from(e.position.x) - start, w, cx);
-                    }),
-                );
-            bar = bar.child(slider.mr(px(9.)));
-        }
-        if !jump { return bar; }
-        bar.child(button(square("ChevronUp", c).w(px(23.)), "first-item", c, cx, |s, w, cx| s.jump_to(0, w, cx)))
-            .when(width > 560., |e| e.child(label("항목 이동", 11., 550., c.muted)))
-            .child(
-                row()
-                    .w(px(65.))
-                    .h(px(28.))
-                    .px(px(7.))
-                    .border_1()
-                    .border_color(rgb(c.line))
-                    .rounded(px(5.))
-                    .text_size(px(11.))
-                    .child(self.jump.clone()),
-            )
-            .child(button(square("ChevronDown", c).w(px(23.)), "last-item", c, cx, |s, w, cx| {
-                s.jump_to(s.browser.entries.len().saturating_sub(1), w, cx)
-            }))
+        let bg = if active { rgb(mix(c.tint, c.hover, hover)) } else { rgba((c.hover << 8) | (255. * hover) as u32) };
+        let ink = if active { c.accent } else { mix(c.muted, c.accent, hover) };
+        let node = center().size(px(30.)).flex_none().rounded(px(7.)).bg(bg)
+            .child(icon(symbol, if symbol == "X" { 16. } else { 17. }, ink));
+        self.bar_button(click(node, name, cx, action), key, cx)
     }
 
     pub fn toggle_right(&mut self) {

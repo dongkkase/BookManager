@@ -22,7 +22,8 @@ pub fn audio(path:&Path,dest:&Path,candidate:&Candidate)->Result<()> {
     super::sound::write(path,dest,&empty,&empty,Some(candidate))
 }
 
-pub fn embedded_audio(path:&Path)->Result<Vec<u8>> {super::sound::original(path)}
+pub fn embedded_audio(path:&Path)->Result<Vec<u8>> {super::sound::original(path, LIMIT)}
+pub(crate) fn audio_thumbnail(path: &Path) -> Result<Vec<u8>> {super::sound::original(path, 12 << 20)}
 
 #[derive(Clone)]
 pub struct Candidate(Arc<Asset>);
@@ -96,6 +97,10 @@ impl Candidate {
 
     fn create(bytes:&[u8],entry:Option<String>)->Result<Self> {
         ensure!(!bytes.is_empty() && bytes.len() as u64<=LIMIT,"표지 파일 크기는 최대 32 MiB입니다.");
+        if leaf::comic::extended::recognized(bytes) || image::guess_format(bytes).ok() == Some(ImageFormat::Tiff) {
+            let raster = bitmap::decode(bytes)?;
+            return Self::create(&encode(raster, ImageFormat::Png, 100)?, entry);
+        }
         let format=image::guess_format(bytes)?;
         let ext=extension(format);
         ensure!(!ext.is_empty(),"JPEG, PNG, WebP, GIF, BMP 이미지를 선택하세요.");

@@ -1,10 +1,17 @@
 use super::*;
 
 impl Desk {
-    pub(in crate::work::tools) fn cbz_report(&self, cx: &App)->serde_json::Value {
+    pub(in crate::work::tools) fn cbz_report(&self, w: &Window, cx: &App)->serde_json::Value {
         let t=&self.work.tools.tags;
         let scan=t.scan.as_ref();
         let summary=t.result.as_ref();
+        let body = t.body.bounds();
+        let filters = t.filters.get();
+        let pinned = filters.shift(&t.body) > px(0.);
+        let visible = self.toolbar_target(w).is_some_and(|(id, bounds)| {
+            let inset = if pinned { filters.height } else { px(0.) };
+            id == "tag-remove-value" && bounds.top() >= body.top() + inset && bounds.bottom() <= body.bottom()
+        });
         serde_json::json!({"add":t.add,"checked":t.checked(),"provided":t.provided.len(),"library":t.library,"visible":t.visible.len(),
             "found":scan.map(|v|v.found),"scanned":scan.map(|v|v.count()),"skips":scan.map(|v|v.errors.len()),
             "genres":scan.map(|v|v.labels[0].len()),"tags":scan.map(|v|v.labels[1].len()),"selected":t.selected(),
@@ -12,6 +19,9 @@ impl Desk {
             "saved":summary.map(|v|v.saved),"errors":summary.map(|v|v.errors),"warnings":summary.map(|v|v.warnings),
             "field":t.filter, "committed": t.raw[0], "draft":t.values[0].read(cx).content.as_ref(),
             "journals":summary.map(|r|r.lines.iter().filter(|l|l.journal.as_ref().is_some_and(|p|p.is_file())).count()),
+            "pinned":pinned, "focusedValueVisible":visible,
+            "sampleScrollable":t.samples.max_offset().y > px(0.), "sampleFocused":t.samples_focus.is_focused(w),
+            "sampleEnd":t.samples.max_offset().y > px(0.) && -t.samples.offset().y == t.samples.max_offset().y,
             "pendingVisible":t.pending_visible, "pending":t.recovery.len()})
     }
 
@@ -19,6 +29,11 @@ impl Desk {
         let t=&mut self.work.tools.tags;
         match op {
             "organize-tool-cbz-start"=>self.open_tool(Tool::RemoveTags,vec![folder.join("CBZ")],w,cx),
+            "organize-tool-cbz-first" => self.focus_tool_control(("tag-remove-value", 0usize).into(), w, cx),
+            "organize-tool-cbz-last" => {
+                let i = t.scan.as_ref().unwrap().labels[1].len() - 1;
+                self.focus_tool_control(("tag-remove-value", 2 * i + 1).into(), w, cx);
+            }
             "organize-tool-cbz-registered"=>t.use_libraries(true),
             "organize-tool-cbz-given"=>t.use_libraries(false),
             "organize-tool-cbz-all"=>t.select(None,false),

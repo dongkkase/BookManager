@@ -1,4 +1,5 @@
 use super::*;
+use crate::shell::BarButton;
 
 pub(super) fn pill(name: String, selected: bool, c: Colors) -> Div {
     row().flex_none().min_h(px(interface::row_height(31.))).px(px(11.)).py(px(6.)).rounded(px(7.))
@@ -26,7 +27,20 @@ impl Desk {
         let c = self.c;
         let active = g.highlight == Some(action);
         let card = matches!(action, Action::Manage | Action::Shortcut | Action::History);
-        let item = node.relative().when(active, |n| n.child(keyboard_ring(c, if card { 12. } else { 6. }, 0.)));
+        let key = if action == Action::Close { BarButton::GuideClose } else { BarButton::Guide(g.dialog, id) };
+        let inactive = match action {
+            Action::Topic(i) => g.section != i,
+            Action::Platform(mac) => g.mac != mac,
+            Action::Page(page) => g.page != page,
+            _ => false,
+        };
+        let item = node.relative()
+            .when(card, |n| n.border_color(rgb(mix(c.line, c.accent, self.bar_hover.amount(key)))))
+            .when(inactive, |n| {
+                let (ink, background) = self.bar_colors(key, false);
+                n.bg(background).text_color(rgb(ink))
+            })
+            .when(active, |n| n.child(keyboard_ring(c, if card { 16. } else { 11. }, 4.)));
         let item = if active && g.reveal.get() == Some(action) && !matches!(action, Action::Close | Action::Page(_)) {
             let show = g.reveal.clone();
             let topic = matches!(action, Action::Topic(_));
@@ -55,12 +69,10 @@ impl Desk {
         let id = (if g.dialog { "guide-dialog" } else { "guide" }, id);
         let button = click(item, id, cx, move |s, w, cx| s.activate_guide(action, w, cx));
         match action {
-            Action::Manage | Action::Shortcut | Action::History => button.hover(move |s| s.border_color(rgb(c.accent))),
             Action::Follow(_) | Action::Link(0..=1) => button.hover(|s| s.underline()),
-            Action::Close => button.hover(move |s| s.bg(rgb(c.hover))).active(move |s| s.bg(rgb(c.tint))),
-            Action::Topic(i) if g.section != i => button.hover(move |s| s.bg(rgb(c.hover)).text_color(rgb(c.ink))),
-            Action::Platform(mac) if g.mac != mac => button.hover(move |s| s.bg(rgb(c.hover)).text_color(rgb(c.ink))),
-            Action::Page(page) if g.page != page => button.hover(move |s| s.bg(rgb(c.hover)).text_color(rgb(c.ink))),
+            Action::Close => self.bar_button(button.active(move |n| n.bg(rgb(c.tint))), key, cx),
+            Action::Manage | Action::Shortcut | Action::History
+                | Action::Topic(_) | Action::Platform(_) | Action::Page(_) => self.bar_button(button, key, cx),
             _ => button,
         }
     }
@@ -96,7 +108,9 @@ impl Desk {
                 .when(active, |n| n.bg(rgb(c.tint))).text_color(rgb(if active { c.accent } else { c.muted }))
                 .font(interface::ui_font(if active { 690. } else { 550. }))
                 .text_size(px(interface::size(12.))).line_height(px(interface::size(12.) * 1.45))
-                .whitespace_nowrap().child(icon(name, 15., if active { c.accent } else { c.muted })).child(interface::tr(title));
+                .whitespace_nowrap().child(icon(name, 15., if active { c.accent } else {
+                    self.bar_colors(BarButton::Guide(false, i), false).0
+                })).child(interface::tr(title));
             nav = nav.child(self.guide_button(g, Action::Page(page), i, item, cx));
         }
         let title = match g.page {
@@ -121,7 +135,7 @@ impl Desk {
         let (name, title) = if g.page == Page::Keys { ("Keyboard", "단축키 안내") } else { ("CircleHelp", "도움말·문의") };
         let bar = row().w_full().flex_none().gap(px(9.)).pl(px(22.)).pr(px(16.)).pt(px(14.)).pb(px(12.))
             .child(icon(name, 18., c.accent)).child(label(title, 16., 740., c.ink)).child(grow())
-            .child(explain(self.guide_button(g, Action::Close, 9, header_icon("X", false, c), cx), "닫기", c));
+            .child(explain(self.guide_button(g, Action::Close, 9, self.bar_icon("X", BarButton::GuideClose, false), cx), "닫기", c));
         let pane = card(c).w(px(width)).h(px(height)).overflow_hidden().occlude()
             .bg(rgb(c.card)).shadow(c.floating_shadow()).child(bar)
             .child(self.guide_content(g, width - 2., cx))

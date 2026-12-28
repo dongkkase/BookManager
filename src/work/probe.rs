@@ -35,8 +35,21 @@ impl Desk {
             "forward":self.probe_forward(),
             "metadataOrder":self.work.queues[2].files.iter().take(8).map(|f|self.work.queues[1].files.iter().position(|v|v.path==f.path)).collect::<Vec<_>>(),
             "pages":self.work.queues[1].files.first().map(|f|[f.pages.count(),f.pages.deleted,f.pages.active]),
-            "images":self.work.previews.each_ref().map(|p|p.image.is_some()),
+            "images": ([0, 1].map(|i| self.archive_preview(i).image.is_some())),
+            "samePreview": std::ptr::eq(self.archive_preview(0), self.archive_preview(1)),
             "menu":format!("{:?}",self.menu),
+            "viewportHeight":self.height,
+            "archiveView": self.work.queues.iter().take(2).map(|q| {
+                let view = &q.viewport;
+                [view.bounds().top(), view.bounds().bottom(), -view.offset().y, view.max_offset().y,
+                    q.scroll.0.borrow().base_handle.bounds().size.height,
+                    q.detail.0.borrow().base_handle.bounds().size.height].map(f32::from)
+            }).collect::<Vec<_>>(),
+            "skippedHeight":self.work.queues.iter().take(2).map(|q|
+                q.omitted_list.as_ref().map(|list| f32::from(list.viewport_bounds().size.height))).collect::<Vec<_>>(),
+            "skippedTop":self.work.queues.iter().take(2).map(|q|
+                q.omitted_list.as_ref().map(|list| list.logical_scroll_top().item_ix)).collect::<Vec<_>>(),
+            "skippedOpen":self.work.queues.iter().take(2).map(|q|q.omitted_list.is_some()).collect::<Vec<_>>(),
             "queues":self.work.queues.iter().take(3).map(|q|[q.files.len(),q.checked,q.omitted.len(),q.duplicates]).collect::<Vec<_>>(),
             "tools":self.tool_probe(w,cx),
             "selected":self.browser.selection.indices.len(),
@@ -104,6 +117,13 @@ impl Desk {
             "organize-work-no-command"=>{
                 assert_eq!(self.menu,Menu::Commands);
                 self.work.command.update(cx,|f,cx|f.set("zzz-no-such-entry",w,cx));
+            }
+            "organize-work-skipped" | "organize-work-skipped-many" => {
+                assert!(self.automated && self.lib.shared.is_none() && self.lib.snapshot.is_none());
+                assert!(matches!(self.work.tab, Tab::Organizer | Tab::Renamer));
+                let count = if op.ends_with("-many") { 21 } else { 1 };
+                let paths = (0..count).map(|n| profile::root().join(format!("열리지 않는 압축파일 {:02}.cbz", n + 4))).collect();
+                self.add_work(self.work.tab, paths, false, w, cx);
             }
             "organize-work-org"=>self.select_tab(Tab::Organizer,w,cx),
             "organize-work-ren"=>self.select_tab(Tab::Renamer,w,cx),

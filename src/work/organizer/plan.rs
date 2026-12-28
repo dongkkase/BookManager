@@ -30,6 +30,18 @@ pub struct Plan {
     pub volumes:Vec<Volume>,
     pub wrapper:Option<usize>,
     pub extra:bool,
+    alternate: Option<Vec<Volume>>,
+    flattened: bool,
+}
+
+impl Plan {
+    // Keep each set of manually edited names when the preference changes.
+    pub fn select_flatten(&mut self, flatten: bool) {
+        if self.flattened != flatten && let Some(other) = &mut self.alternate {
+            std::mem::swap(&mut self.volumes, other);
+            self.flattened = flatten;
+        }
+    }
 }
 
 fn comparable(name:&str)->String {
@@ -44,16 +56,16 @@ fn common<'a>(path:&Path,entries:&[&'a Member])->Option<&'a str> {
     entries.iter().all(|e|e.name.split_once(['/','\\']).is_some_and(|pair|pair.0==first)).then_some(first)
 }
 
-fn split(path:&Path,entries:&[Member],series:&str)->Vec<Volume> {
+fn split(path:&Path,entries:&[Member],series:&str,wrapper:Option<&str>)->Vec<Volume> {
     static SEASON:LazyLock<regex::Regex>=LazyLock::new(||regex::Regex::new(
         r"(?i)(?:제\s*)?[0-9]+\s*부(?:[^가-힣]|$)|시즌|season|part").unwrap());
     let targets=entries.iter().filter(|v|v.nested || v.image).collect::<Vec<_>>();
-    let outer=common(path,&targets);
+    let outer=wrapper.map(str::to_owned).or_else(||common(path,&targets).map(|s|format!("{s}/"))).unwrap_or_default();
     let mut volumes:Vec<Volume>=vec![];
     let mut keys=HashMap::<String,usize>::new();
     for item in targets {
         let normalized=item.name.replace('\\',"/");
-        let part=if outer.is_some() {normalized.split_once('/').unwrap().1} else {&normalized};
+        let part=normalized.strip_prefix(&outer).unwrap_or(&normalized);
         let mut components=part.split('/');
         let top=components.next().unwrap();
         let second=components.next();
@@ -67,7 +79,7 @@ fn split(path:&Path,entries:&[Member],series:&str)->Vec<Volume> {
         let key=if item.nested {format!("a{}",item.index)} else {format!("f{name}")};
         let group=*keys.entry(key).or_insert_with(||{
             let prefix=if item.nested {normalized.clone()} else {
-                let mut prefix=outer.map(|s|format!("{s}/")).unwrap_or_default();
+                let mut prefix=outer.clone();
                 if name!="Root_Files" {prefix.push_str(&name);prefix.push('/');}
                 prefix
             };
@@ -83,13 +95,96 @@ fn split(path:&Path,entries:&[Member],series:&str)->Vec<Volume> {
             volume.slots.push(Slot{index:item.index,name});
         }
     }
+    attach_cover(&mut volumes);
     let total=volumes.len();
     for (index,v) in volumes.iter_mut().enumerate() {
         let leaf=if v.original=="Root_Files" {names::stem(path)} else {v.original.rsplit('/').next().unwrap().to_owned()};
-        v.extracted=names::suggested(series,&leaf,index,total);
+        let source = names::stem(path);
+        let title = if total == 1 && !leaf.chars().any(|c| c.is_ascii_digit()) && !series.is_empty() {
+            &source
+        } else { &leaf };
+        v.extracted=names::suggested(series,title,index,total);
         v.name.clone_from(&v.extracted);
     }
     volumes
+}
+
+fn cover(name: &str) -> bool {
+    let stem = name.rsplit_once('.').map_or(name, |(s, _)| s).trim_start_matches('!');
+    matches!(stem.to_ascii_lowercase().as_str(), "cover" | "frontcover" | "front" | "표지" | "앞표지")
+}
+
+fn attach_cover(volumes: &mut Vec<Volume>) {
+    let Some(root) = volumes.iter().position(|v| v.original == "Root_Files" && v.slots.len() == 1
+        && cover(&v.slots[0].name)) else { return; };
+    if !volumes.iter().any(|v| v.nested.is_none() && v.original != "Root_Files") { return; }
+    let mut front = volumes.remove(root).slots.remove(0);
+    let first = volumes.iter_mut().find(|v| v.nested.is_none()).unwrap();
+    // Keep the top-level cover ahead of numeric page names after stripping the folder.
+    if !front.name.starts_with('!') { front.name.insert(0, '!'); }
+    first.slots.insert(0, front);
+    first.pages += 1;
+}
+
+struct Branch {
+    prefix: String,
+    parent_record: bool,
+    separate_books: bool,
+}
+
+fn record(name: &str) -> bool {
+    ["ComicInfo.xml", "ComicBook.xml", "CoMet.xml"].iter().any(|k| name.eq_ignore_ascii_case(k))
+}
+
+// Strip common wrappers down to the first branching level. A parent XML
+// marks one book with sections. Separate child records identify volumes
+// even when the user keeps the internal folders.
+fn flat_root(entries: &[Member]) -> Option<Branch> {
+    if entries.iter().any(|m| m.nested) { return None; }
+    let mut pages = entries.iter().filter(|m| m.image);
+    let first = pages.next()?.name.replace('\\', "/");
+    let mut prefix = first.rsplit_once('/')?.0;
+    for item in pages {
+        let path = item.name.replace('\\', "/");
+        while !path.strip_prefix(prefix).is_some_and(|s| s.starts_with('/')) {
+            prefix = prefix.rsplit_once('/')?.0;
+        }
+    }
+    let prefix = format!("{prefix}/");
+    let mut books = std::collections::HashSet::new();
+    let mut parent_record = false;
+    for item in entries {
+        let path = item.name.replace('\\', "/");
+        if item.image && !path.strip_prefix(&prefix)?.contains('/') { return None; }
+        let (folder, name) = path.rsplit_once('/').unwrap_or(("", &path));
+        if record(name) {
+            if folder.is_empty() || prefix.starts_with(&format!("{folder}/")) { parent_record = true; }
+            if let Some(child) = folder.strip_prefix(&prefix).and_then(|f| f.split('/').next()) {
+                books.insert(child.to_owned());
+            }
+        }
+    }
+    Some(Branch { prefix, parent_record, separate_books: books.len() > 1 })
+}
+
+fn volumes(path: &Path, members: &[Member], series: &str) -> Plan {
+    let branch = flat_root(members);
+    let sections = branch.as_ref().is_some_and(|v| v.parent_record && !v.separate_books);
+    let mut plan = Plan {
+        volumes: split(path, members, series, sections.then_some("")),
+        ..Default::default()
+    };
+    if plan.volumes.len() == 1 && !sections && let Some(branch) = branch {
+        let other = split(path, members, series, Some(&branch.prefix));
+        if other.len() > 1 {
+            if branch.separate_books {
+                plan.volumes = other;
+            } else {
+                plan.alternate = Some(other);
+            }
+        }
+    }
+    plan
 }
 
 fn add_attachments(plan:&mut Plan,archive:&Archive) {
@@ -104,6 +199,10 @@ fn add_attachments(plan:&mut Plan,archive:&Archive) {
             for s in &v.slots {claimed[s.index]=true;}
         }
     }
+    let have_records = groups.len() > 1 && archive.entries.iter().any(|e| {
+        let path = e.name.replace('\\', "/");
+        !e.directory && path.rfind('/').is_some_and(|at| groups.contains_key(&path[..=at]) && record(&path[at+1..]))
+    });
     for (i,e) in archive.entries.iter().enumerate() {
         if claimed[i] || e.directory {continue;}
         let name=e.name.replace('\\',"/");
@@ -115,6 +214,13 @@ fn add_attachments(plan:&mut Plan,archive:&Archive) {
             continue;
         };
         let v=&mut plan.volumes[index];
+        // An outer record cannot replace a volume's own ComicInfo. Preserve
+        // the original container in the backup, even with backups disabled.
+        if have_records && leaf::comic::visible(name.as_bytes()) && !name.starts_with(&v.prefix)
+            && record(name.rsplit('/').next().unwrap()) {
+            plan.extra = true;
+            continue;
+        }
         let leaf=name.strip_prefix(&v.prefix).unwrap_or(&name).to_string();
         v.slots.push(Slot{index:i,name:leaf});
     }
@@ -122,18 +228,20 @@ fn add_attachments(plan:&mut Plan,archive:&Archive) {
 
 pub fn analyze(path:&Path,members:&[Member],p:&Progress)->Result<Plan> {
     let series=names::series(path);
-    let volumes=split(path,members,&series);
-    ensure!(!volumes.is_empty(),"이미지나 내부 압축 파일이 없습니다.");
-    let mut plan=Plan {target:path.parent().context("원본 폴더를 확인하세요.")?.to_owned(),series,volumes,..Default::default()};
+    let mut plan = volumes(path, members, &series);
+    ensure!(!plan.volumes.is_empty(),"이미지나 내부 압축 파일이 없습니다.");
+    plan.target = path.parent().context("원본 폴더를 확인하세요.")?.to_owned();
+    plan.series = series;
     let mut archive=Archive::open(path,p)?;
     if plan.volumes.len()==1 && let Some(i)=plan.volumes[0].nested
         && matches!(intake::ext(path).as_str(),"zip"|"cbz") && matches!(plan.volumes[0].suffix.as_str(),"zip"|"cbz")
         && comparable(&names::stem(Path::new(&plan.volumes[0].prefix)))==comparable(&names::stem(path)) {
         let tmp=archive.extract(i,p)?;
         let children=intake::inspect_archive(tmp.path(),p)?;
-        let inner=split(Path::new(&plan.volumes[0].prefix),&children,&plan.series);
-        if inner.len()>1 {
-            plan.volumes=inner;
+        let inner = volumes(Path::new(&plan.volumes[0].prefix), &children, &plan.series);
+        if inner.volumes.len()>1 || inner.alternate.is_some() {
+            plan.volumes=inner.volumes;
+            plan.alternate=inner.alternate;
             plan.wrapper=Some(i);
             plan.extra=archive.entries.iter().enumerate().any(|(j,e)|j!=i && !e.directory);
             archive=Archive::open(tmp.path(),p)?;
@@ -146,6 +254,13 @@ pub fn analyze(path:&Path,members:&[Member],p:&Progress)->Result<Plan> {
     let outer = intake::ext(path);
     for volume in &mut plan.volumes { volume.suffix.clone_from(&outer); }
     add_attachments(&mut plan,&archive);
+    if let Some(volumes) = plan.alternate.take() {
+        let mut other = Plan { volumes, ..Default::default() };
+        for volume in &mut other.volumes { volume.suffix.clone_from(&outer); }
+        add_attachments(&mut other, &archive);
+        plan.extra |= other.extra;
+        plan.alternate = Some(other.volumes);
+    }
     Ok(plan)
 }
 

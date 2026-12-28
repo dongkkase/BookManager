@@ -9,6 +9,7 @@ mod probe;
 
 #[derive(Default,Clone,PartialEq,Eq)]
 struct Notice {
+    mode: rail::Mode,
     phase:String,
     current:String,
     done:usize,
@@ -56,8 +57,11 @@ impl Progress {
     fn snapshot(&self)->Notice{self.notice.lock().unwrap_or_else(|e|e.into_inner()).clone()}
 
     pub(crate) fn library_stage(&self,metadata:bool){
-        if let Some(feed)=&self.feed{
-            feed.lock().unwrap_or_else(|e|e.into_inner()).begin(if metadata{rail::Mode::Metadata}else{rail::Mode::Index});
+        let mode = if metadata { rail::Mode::Metadata } else { rail::Mode::Index };
+        if let Some(feed) = &self.feed {
+            feed.lock().unwrap_or_else(|e| e.into_inner()).begin(mode);
+        } else {
+            self.notice.lock().unwrap_or_else(|e| e.into_inner()).mode = mode;
         }
     }
 
@@ -139,7 +143,7 @@ impl Desk {
             if state.stopped || state.finishing{return;}
             match key{
                 "tab"=>{panel.focused=true;cx.notify();}
-                "escape"=>panel.cancel(cx),
+                "escape" if panel.preparing_install() => panel.cancel(cx),
                 "space"|"enter" if panel.focused=>panel.cancel(cx),
                 _=>{}
             }
@@ -149,16 +153,23 @@ impl Desk {
     pub(crate) fn run_job<T:Send+'static>(&mut self,title:&'static str,w:&mut Window,cx:&mut Context<Self>,
         operation:impl FnOnce(Progress)->anyhow::Result<T>+Send+'static,
         done:impl FnOnce(&mut Desk,T,&mut Window,&mut Context<Self>)+'static) {
-        self.start_job(title,w,cx,true,operation,done);
+        self.start_job(view::Kind::Files(title),w,cx,true,operation,done);
     }
 
     pub(in crate::work) fn run_atomic<T:Send+'static>(&mut self,title:&'static str,w:&mut Window,cx:&mut Context<Self>,
         operation:impl FnOnce()->anyhow::Result<T>+Send+'static,
         done:impl FnOnce(&mut Desk,T,&mut Window,&mut Context<Self>)+'static) {
-        self.start_job(title,w,cx,false,move |_|operation(),done);
+        self.start_job(view::Kind::Files(title),w,cx,false,move |_|operation(),done);
     }
 
-    fn start_job<T:Send+'static>(&mut self,title:&'static str,w:&mut Window,cx:&mut Context<Self>,cancellable:bool,
+    pub(crate) fn run_update_job<T: Send + 'static>(&mut self, version: String, w: &mut Window, cx: &mut Context<Self>,
+        operation: impl FnOnce(Progress) -> anyhow::Result<T> + Send + 'static,
+        done: impl FnOnce(&mut Desk, T, &mut Window, &mut Context<Self>) + 'static) {
+        let dialog = releases::UpdateDialog { c: self.c, version: Some(version) };
+        self.start_job(view::Kind::Update(dialog), w, cx, true, operation, done);
+    }
+
+    fn start_job<T:Send+'static>(&mut self,kind:view::Kind,w:&mut Window,cx:&mut Context<Self>,cancellable:bool,
         operation:impl FnOnce(Progress)->anyhow::Result<T>+Send+'static,
         done:impl FnOnce(&mut Desk,T,&mut Window,&mut Context<Self>)+'static) {
         if self.exit.draining() || self.work_busy() || self.saving_catalog || self.pending || self.find.index.busy() {
@@ -175,7 +186,7 @@ impl Desk {
         self.status=None;
         let signal=Progress::for_window(cx.global::<settings::Motion>().reduced(cx));
         if !cancellable{signal.finish();}
-        let panel=cx.new(|cx|view::Panel::new(title,signal.clone(),w,cx));
+        let panel=cx.new(|cx|view::Panel::new(kind,signal.clone(),self.c,w,cx));
         self.work.job=Some(Job {panel,accepts_more:false,signal:signal.clone(),previous,tab:self.work.tab});
         let marker=signal.cancelled.clone();
         let language=crate::interface::current();

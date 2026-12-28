@@ -137,6 +137,38 @@ fn epub_restores_the_nearest_quote_in_the_named_chapter_then_keeps_the_newer_rec
 
 #[test]
 #[ignore = "requires a desktop session"]
+fn comic_arrows_follow_the_selected_policy_through_the_last_spread() -> anyhow::Result<()> {
+    let home = tempfile::tempdir()?;
+    let launch = sample_books(home.path());
+    let file = home.path().canonicalize()?.join("books/atlas.cbz");
+    comic(&file);
+    let mut app = launch();
+    app.operation("");
+    // Use the library queue. A standalone file has no adjacent books.
+    app.operation("pdf");
+    assert_eq!(app.operation("prior-file")["stage"], "comic");
+    app.operation("turn-none");
+    app.operation("spread");
+    app.operation("first");
+    let window = app.operation("file-state")["window"].clone();
+    assert_eq!(app.operation("direction")["comic"]["position"]["rtl"], true);
+    let second = app.operation("forward-rtl")["saved"].as_u64().unwrap();
+    assert!(second > 0);
+    app.operation("arrows-fixed");
+    assert_eq!(app.operation("forward-rtl")["saved"], 0);
+    assert_eq!(app.operation("forward-ltr")["saved"], second);
+    app.operation("arrows-natural");
+    app.operation("last");
+    assert_eq!(app.operation("file-state")["canForward"], true);
+    assert_eq!(app.operation("forward-rtl")["stage"], "pdf");
+    assert_eq!(app.operation("file-state")["window"], window);
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit")?;
+    app.finished();
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a desktop session"]
 fn next_file_requires_a_new_input_at_the_boundary_and_keeps_the_reader_window()->anyhow::Result<()> {
     let home=tempfile::tempdir()?;
     let launch=sample_books(home.path());
@@ -176,8 +208,12 @@ fn next_file_requires_a_new_input_at_the_boundary_and_keeps_the_reader_window()-
             assert_eq!(app.operation("file-state")["kind"],"pdf");
         }
         let next=if mode=="spread" {
+            // Even a saved RTL layout must not reverse the arrows for a PDF.
             app.operation("direction");
-            app.operation("forward-rtl")
+            let previous = app.operation("forward-rtl");
+            assert!(previous["saved"].as_u64().unwrap() < last["saved"].as_u64().unwrap());
+            app.operation("last");
+            app.operation("forward-ltr")
         } else {app.operation("forward-burst")};
         assert_eq!(next["stage"],"epub","{mode}");
         let switched=app.operation("file-state");

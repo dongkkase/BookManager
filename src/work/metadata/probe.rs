@@ -4,15 +4,17 @@ impl Desk {
     pub(crate) fn metadata_probe(&self, w: &Window, cx: &App)->serde_json::Value {
         let state=&self.work.metadata;
         let q=&self.work.queues[2];
-        serde_json::json!({
+        let mut result = serde_json::json!({
             "rows":state.tree.rows.len(),"current":q.active,"group":state.tree.selected,
             "source":self.provider_source(self.metadata_active().map_or(Media::Comic, Source::media)).name(),
             "section":state.section,"results":self.visible_results(),"search":self.discovery_status(),
             "coverCount":state.covers.images.len(),
+            "coverLabel":self.metadata_active().map(|f|&f.meta.as_ref().unwrap().cover_label),
             "coverEntry":state.covers.current.as_ref().and_then(|(data,_)|data.entry()),
             "hasCover":state.covers.current.is_some(),
             "artwork":self.metadata_active().is_some_and(|f|f.meta.as_ref().unwrap().change.changed()),
             "draft":self.metadata_active().is_some_and(|f|f.meta.as_ref().unwrap().dirty(&f.fields)),
+            "status":self.metadata_operation_status(),
             "batch":self.metadata_active().map(|v|v.values(true).len()),
             "result":state.result.as_ref().map(|r|[r.saved,r.failed,r.skipped,r.cancelled]),
             "editing":state.editing.as_ref().map(|e|e.key),
@@ -22,10 +24,18 @@ impl Desk {
             "optionCursor":state.picks.cursor,
             "language":self.metadata_active().map(|f|get(&f.fields,"language")),
             "publisher":self.metadata_active().map(|f|get(&f.fields,"publisher")),
+            "treePanel":state.tree_panel.is_focused(w),
             "treeFocused":state.tree_focus.is_focused(w),
             "treeCursor":state.tree.cursor,
+            "fieldSelected":state.field.read(cx).selected_all(),
+            "fieldVisible":state.field.read(cx).rendered_bounds().is_some_and(|r|r.top()>=state.scroll.bounds().top() && r.bottom()<=state.scroll.bounds().bottom()),
+            "fieldCursor":state.field.read(cx).cursor_offset(),
+            "summaryHeight":state.summary.each_ref().map(|s|s.height),
+            "rightsHeight":([false,true].map(|bulk|state.multiline_height("rights",bulk))),
+            "fieldScroll":state.field.read(cx).paragraph_scroll(),
             "fieldFocused":state.field.focus_handle(cx).is_focused(w),
             "queryFocused":state.query.focus_handle(cx).is_focused(w),
+            "querySelected":state.query.read(cx).selected_all(),
             "bulk":state.editing.as_ref().map(|e|e.bulk),
             "scroll":-f32::from(state.scroll.offset().y),
             "tags":self.metadata_active().map(|file|[false, true].map(|bulk| lookup::chips(file,"genre",bulk).len())),
@@ -33,12 +43,28 @@ impl Desk {
             "series":q.active.filter(|i| *i < state.tree.len && !state.tree.invalid).map(|i|
                 state.tree.groups[state.tree.parent(i)].targets(q.files[i].media())),
             "applyEmpty":state.apply_empty,
-        })
+        });
+        let m = tree::Metrics::new();
+        let tree = &state.tree;
+        let offset = m.offset(tree);
+        result["treeScroll"] = serde_json::json!({
+            "top": offset, "height": f32::from(tree.scroll.bounds().size.height), "content": m.height(tree),
+            "cursorTop": tree.rows.get(tree.cursor).map(|_| 10. + m.top(tree, tree.cursor) - offset),
+            "header": m.header, "file": m.file,
+        });
+        result
+    }
+
+    pub(crate) fn metadata_editor_corner(&self, cx: &App) -> Point<Pixels> {
+        self.work.metadata.field.read(cx).rendered_bounds().expect("visible metadata field").bottom_right()
     }
 
     pub(crate) fn metadata_row_center(&self, index: usize) -> Point<Pixels> {
-        self.work.metadata.tree.viewport.as_ref().and_then(|v| v.bounds_for_item(index))
-            .expect("visible task tree row").center()
+        let tree = &self.work.metadata.tree;
+        let m = tree::Metrics::new();
+        let bounds = tree.scroll.bounds();
+        let center = (m.top(tree, index) + m.top(tree, index + 1)) / 2.;
+        point(bounds.center().x, bounds.top() + px(10. + center - m.offset(tree)))
     }
 
     pub(crate) fn exercise_metadata(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
@@ -59,12 +85,20 @@ impl Desk {
                 let i=self.work.queues[2].files.iter().position(|f|f.media()==media).unwrap();
                 self.metadata_select(tree::Row::File(i),false,w,cx);
             }
+            "organize-meta-art-local" => {
+                let image = profile::root().join("qa-cover.png");
+                self.import_artwork(super::super::images::Input::Path(image),w,cx);
+            }
             "organize-meta-art-gallery"=>self.open_epub_images(w,cx),
             "organize-meta-art-choose"=>self.choose_picture(0,w,cx),
             "organize-meta-art-reset"=>self.change_artwork(Change::Keep,w,cx),
-            "organize-meta-filter-compose" | "organize-meta-filter-type" => self.exercise_filter_input(op,w,cx),
+            "organize-meta-filter-compose" | "organize-meta-filter-type" | "organize-meta-filter-many" => self.exercise_filter_input(op,w,cx),
             "organize-meta-type-publisher" => {
                 self.work.metadata.filter.update(cx, |f,cx| f.set("나래출판", w, cx));
+            }
+            "organize-meta-many-tags" => {
+                let text = (1..=103).map(|n|format!("자료{n}")).collect::<Vec<_>>().join(", ");
+                self.work.metadata.field.update(cx,|f,cx|f.set(&text,w,cx));
             }
             "organize-meta-type-tags" => {
                 self.work.metadata.field.update(cx, |f,cx| f.set("밤, 겨울, 밤", w, cx));
@@ -77,6 +111,11 @@ impl Desk {
             "organize-meta-choice"=>self.metadata_pick("소설",w,cx),
             "organize-meta-query"=>self.metadata_lookup(false,w,cx),
             op if op.starts_with("organize-meta-api")=>self.exercise_discovery(op,w,cx),
+            "organize-meta-long" | "organize-meta-short" => {
+                let count = if op.ends_with("long") { 14 } else { 2 };
+                let text = (1..=count).map(|i|format!("바다의 노래 {i}")).collect::<Vec<_>>().join("\n");
+                self.work.metadata.field.update(cx,|f,cx|f.set(&text,w,cx));
+            }
             "organize-meta-edit"=>{
                 self.edit_metadata("summary",true,5,w,cx);
                 self.work.metadata.field.update(cx,|f,cx|f.set("첫 번째 문장 & 설명\n두 번째 줄",w,cx));

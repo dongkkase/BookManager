@@ -4,7 +4,7 @@ impl Desk {
     pub(in crate::work) fn tool_probe(&self,w:&Window,cx:&App)->serde_json::Value {
         let q=&self.work.queues[SLOT];
         serde_json::json!({"tool":format!("{:?}",self.work.tools.current),"count":q.files.len(),"checked":q.checked,
-            "writer":self.writer_report(cx),"cleaner":self.cleaner_report(w,cx),"compact":self.epub_report(),"optimizer":self.optimizer_report(),"tags":self.cbz_report(cx),"art":self.cover_status(cx),"editor":self.image_report(cx)})
+            "writer":self.writer_report(cx),"cleaner":self.cleaner_report(w,cx),"compact":self.epub_report(w),"optimizer":self.optimizer_report(w),"tags":self.cbz_report(w, cx),"art":self.cover_status(cx),"editor":self.image_report(cx)})
     }
 
     pub(crate) fn exercise_card_return(&mut self,w:&mut Window,cx:&mut Context<Self>) {

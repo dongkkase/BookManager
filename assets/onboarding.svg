@@ -1,28 +1,28 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="280" height="250" viewBox="0 0 280 250">
     <defs>
-        <radialGradient id="halo"><stop stop-color="#c9ad7d" stop-opacity=".2"/><stop offset="1" stop-color="#c9ad7d" stop-opacity="0"/></radialGradient>
+        <radialGradient id="halo"><stop stop-color="#175ac5" stop-opacity=".1"/><stop offset=".96" stop-color="#175ac5" stop-opacity="0"/></radialGradient>
         <linearGradient id="spine"><stop stop-opacity=".14"/><stop offset=".68" stop-opacity=".14"/><stop offset=".69" stop-color="white" stop-opacity=".07"/><stop offset="1" stop-color="white" stop-opacity=".07"/></linearGradient>
-        <filter id="shadow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="6"/></filter>
+        <filter id="shadow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="10"/></filter>
     </defs>
-    <ellipse cx="140" cy="125" rx="137" ry="123" fill="url(#halo)" stroke="#c9ad7d" stroke-opacity=".2"/>
-    <ellipse cx="140" cy="226.5" rx="130" ry="3.5" fill="#c9ad7d" fill-opacity=".16"/>
+    <ellipse cx="140" cy="121.5" rx="125" ry="118.5" fill="url(#halo)" stroke="#175ac5" stroke-opacity=".14"/>
+    <ellipse cx="140" cy="226.5" rx="130" ry="3.5" fill="#175ac5" fill-opacity=".16"/>
     <g transform="translate(24,44) rotate(-16 56 82)">
-        <rect x="5" y="8" width="112" height="164" rx="9" fill-opacity=".15" filter="url(#shadow)"/>
+        <rect x="6" y="12" width="112" height="164" rx="9" fill-opacity=".15" filter="url(#shadow)"/>
         <rect width="112" height="164" rx="9" fill="#637f72"/>
         <path d="M9 0H5Q0 0 0 5V154Q0 164 5 164H9Z" fill="url(#spine)"/>
-        <path d="M41 64h38m-38 12h38m-31 12h24" stroke="#e3eadd" stroke-opacity=".78" stroke-linecap="round" stroke-width="2"/>
+        <path d="M37 70h38m-38 12h38m-31 12h24" stroke="#e3eadd" stroke-opacity=".4" stroke-linecap="round" stroke-width="2"/>
     </g>
     <g transform="translate(146,42) rotate(14 56 82)">
-        <rect x="5" y="8" width="112" height="164" rx="9" fill-opacity=".15" filter="url(#shadow)"/>
+        <rect x="6" y="12" width="112" height="164" rx="9" fill-opacity=".15" filter="url(#shadow)"/>
         <rect width="112" height="164" rx="9" fill="#344c62"/>
         <path d="M9 0H5Q0 0 0 5V154Q0 164 5 164H9Z" fill="url(#spine)"/>
-        <path d="M41 64h38m-38 12h38m-31 12h24" stroke="#b7c8d6" stroke-opacity=".78" stroke-linecap="round" stroke-width="2"/>
+        <path d="M37 70h38m-38 12h38m-31 12h24" stroke="#b7c8d6" stroke-opacity=".4" stroke-linecap="round" stroke-width="2"/>
     </g>
     <g transform="translate(85,39) rotate(-3 58 88)">
-        <rect x="5" y="8" width="116" height="176" rx="9" fill-opacity=".15" filter="url(#shadow)"/>
+        <rect x="6" y="12" width="116" height="176" rx="9" fill-opacity=".15" filter="url(#shadow)"/>
         <rect width="116" height="176" rx="9" fill="#c9ad7d"/>
         <path d="M9 0H5Q0 0 0 5V166Q0 176 5 176H9Z" fill="url(#spine)"/>
-        <path d="M59 57Q51 52 42 55V79Q51 76 59 81Q67 76 76 79V55Q67 52 59 57V81" stroke="#514331" fill="none" stroke-linejoin="round" stroke-width="2.7"/>
-        <path d="M41 103h38m-38 12h38m-31 12h24" stroke="#514331" stroke-opacity=".78" stroke-linecap="round" stroke-width="2"/>
+        <path transform="translate(40 56) scale(.0703125)" fill="#514331" d="M256 141.3l0 309.3 .5-.2C311.1 427.7 369.7 416 428.8 416l19.2 0 0-320-19.2 0c-42.2 0-84.1 8.4-123.1 24.6-16.8 7-33.4 13.9-49.7 20.7zM230.9 61.5L256 72 281.1 61.5C327.9 42 378.1 32 428.8 32L464 32c26.5 0 48 21.5 48 48l0 352c0 26.5-21.5 48-48 48l-35.2 0c-50.7 0-100.9 10-147.7 29.5l-12.8 5.3c-7.9 3.3-16.7 3.3-24.6 0l-12.8-5.3C184.1 490 133.9 480 83.2 480L48 480c-26.5 0-48-21.5-48-48L0 80C0 53.5 21.5 32 48 32l35.2 0c50.7 0 100.9 10 147.7 29.5z"/>
+        <path d="M39 116h38m-31 12h24" stroke="#514331" stroke-opacity=".4" stroke-linecap="round" stroke-width="2"/>
     </g>
 </svg>

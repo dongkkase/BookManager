@@ -3,6 +3,8 @@ use anyhow::{Context,Result,ensure};
 use rodio::{Decoder,Source};
 use std::{path::Path,time::Duration};
 
+#[path = "aiff.rs"]
+mod aiff;
 #[path="amr.rs"]
 mod amr;
 #[path="opus.rs"]
@@ -30,7 +32,11 @@ pub fn open(path:&Path,seconds:f64)->Result<Stream> {
     let file=crate::book_file::open(path).context("오디오 파일을 찾을 수 없습니다.")?;
     ensure!(file.metadata()?.is_file(),"오디오 파일을 선택해 주세요.");
     let ext=path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
-    let mut source:Stream=if ext=="amr" {amr::open(file)?}else{
+    let mut source:Stream=if ext=="amr" {amr::open(file)?}
+    else if matches!(ext.as_str(), "aif" | "aiff" | "aifc") {
+        aiff::open(file).context("지원하지 않거나 손상된 오디오입니다.")?
+    }
+    else {
         match Decoder::try_from(file) {
             Ok(decoder)=>Box::new(decoder),
             Err(_) if matches!(ext.as_str(),"opus"|"ogg"|"oga"|"webm")=>

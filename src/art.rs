@@ -105,16 +105,16 @@ pub fn native_cover_format(format:&str) -> bool {
 }
 
 fn sound_cover(path:&Path,large:bool) -> Option<Picture> {
-    use lofty::{prelude::TaggedFileExt, picture::PictureType, probe::Probe, config::ParseOptions};
-    let file = Probe::open(path).ok()?.guess_file_type().ok()?
-        .options(ParseOptions::new().read_properties(false)).read().ok()?;
-    let image = file.tags().iter().flat_map(|tag|tag.pictures()).filter(|p|p.data().len()<=12<<20)
-        .min_by_key(|p|p.pic_type()!=PictureType::CoverFront)?;
-    decode_cover(image.data().to_vec(),large)
+    let bytes = crate::publication::artwork::audio_thumbnail(path).ok()?;
+    decode_cover(bytes,large)
 }
 
-fn cover_candidates(mut names:Vec<(u8,String,usize)>)->Vec<(String,usize)> {
+fn cover_candidates(mut names:Vec<(u8,String,usize)>, comic: bool)->Vec<(String,usize)> {
     names.sort_by(|a,b|a.0.cmp(&b.0).then_with(||leaf::comic::order(&a.1,&b.1)));
+    if comic && !names.is_empty() {
+        let selected = leaf::comic::cover_index(names.iter().map(|v| v.1.as_str()));
+        names[..=selected].rotate_right(1);
+    }
     // A damaged first page should not obscure a named cover farther into the book.
     if names.len()>1 && let Some(i)=names[1..].iter().position(|v|v.1.rsplit('/').next().is_some_and(|s|s.starts_with("cover."))) {
         names[1..=i+1].rotate_right(1);
@@ -123,8 +123,7 @@ fn cover_candidates(mut names:Vec<(u8,String,usize)>)->Vec<(String,usize)> {
 }
 
 fn cover_entry(name:&str)->bool {
-    !name.contains("__macosx") && !name.split('/').any(|part|part.starts_with('.'))
-        && [".png",".jpg",".jpeg",".jpe",".jfif",".webp",".bmp",".gif",".svg"].iter().any(|ext|name.ends_with(ext))
+    leaf::comic::page_name(name)
 }
 
 fn decode_entry(name:&str,data:Vec<u8>,large:bool)->Option<Picture> {
@@ -148,7 +147,7 @@ fn seven_cover(file:File,large:bool) -> Option<Picture> {
             && cover_entry(&name)).then_some((0,name,i))
     }).collect();
     let mut budget=48u64<<20;
-    for (key,index) in cover_candidates(entries) {
+    for (key,index) in cover_candidates(entries, true) {
         let archive=reader.archive();
         let block=archive.stream_map.file_block_index.get(index)?;
         let total=archive.files.iter().take(index+1).enumerate()
@@ -202,7 +201,7 @@ fn preview(path: &Path, large:bool) -> Option<Picture> {
             let name=leaf::comic::order_key(&m.name);
             cover_entry(&name).then_some((0,name,m.index))
         }).collect();
-        for (key,index) in cover_candidates(entries) {
+        for (key,index) in cover_candidates(entries, true) {
             if let Ok(data)=reader.read(index,MAX) && let Some(pic)=decode_entry(&key,data,large) {return Some(pic);}
         }
         return None;
@@ -225,7 +224,7 @@ fn preview(path: &Path, large:bool) -> Option<Picture> {
             else {return None;};
         Some((rank,lower,i))
     }).collect();
-    for (name,index) in cover_candidates(entries) {
+    for (name,index) in cover_candidates(entries, !epub) {
         let Ok(entry)=archive.by_index(index) else {continue;};
         if entry.size()>MAX || !entry.is_file() || entry.encrypted() {continue;}
         let mut data=Vec::new();
@@ -251,13 +250,17 @@ pub fn thumbnail(path: &Path) -> Option<Picture> {
 }
 
 pub(crate) fn decode_cover(data: Vec<u8>,large:bool) -> Option<Picture> {
-    let mut reader = ImageReader::new(Cursor::new(data)).with_guessed_format().ok()?;
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(8192);
-    limits.max_image_height = Some(16384);
-    limits.max_alloc = Some(128 * 1024 * 1024);
-    reader.limits(limits);
-    let raster = reader.decode().ok()?;
+    let raster = if leaf::comic::extended::recognized(&data) {
+        leaf::comic::extended::decode(&data, 8192, 16384, 32 << 20).ok()?
+    } else {
+        let mut reader = ImageReader::new(Cursor::new(data)).with_guessed_format().ok()?;
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(8192);
+        limits.max_image_height = Some(16384);
+        limits.max_alloc = Some(128 * 1024 * 1024);
+        reader.limits(limits);
+        reader.decode().ok()?
+    };
     let (width,height)=if large {(1400,2000)} else {(360,540)};
     let scaled = if raster.width() > width || raster.height() > height { raster.thumbnail(width,height) } else { raster };
     Some(texture(scaled.into_rgba8()))

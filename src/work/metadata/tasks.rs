@@ -1,9 +1,22 @@
 use super::*;
 use super::{layout::{check, Layout}, tree::Row};
-use crate::style::mix;
+use crate::style::{mix, outline_ring};
 
 fn extension_badge(file: &Source) -> String {
     file.path.extension().unwrap_or_default().to_string_lossy().to_ascii_uppercase()
+}
+
+// One focus handle owns this virtual tree. Registering the visible rows as
+// toolbar buttons as well would add a second sequence of Tab stops.
+fn row_action(node: Div, id: (&'static str, usize), cx: &Context<Desk>,
+    action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) -> Stateful<Div> {
+    let node = node.id(id);
+    if keyboard::is_passive() { return node; }
+    node.cursor_pointer().on_click(cx.listener(move |desk, _, w, cx| {
+        cx.stop_propagation();
+        action(desk, w, cx);
+        cx.notify();
+    }))
 }
 
 impl Desk {
@@ -35,7 +48,7 @@ impl Desk {
                 let title = file.path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
                 let date = rules::date(file.media(), &file.fields);
                 let ink = if selected { c.accent } else { c.ink };
-                let height = (interface::size(12.) * 2.8 + 14.).max(54.);
+                let height = tree::Metrics::new().file;
                 let name = col().flex_1().min_w_0().gap(px(4.))
                     .child(line(title, 12., 570., ink))
                     .child(line(date, 11., 460., if selected { c.accent } else { c.muted }));
@@ -47,7 +60,7 @@ impl Desk {
                     color: rgb(c.accent).into(), offset: point(px(0.), px(0.)),
                     blur_radius: px(0.), spread_radius: px(2.), inset: false,
                 }]));
-                let checkbox = click(box_node, ("meta-check", j), cx, move |s, w, cx| {
+                let checkbox = row_action(box_node, ("meta-check", j), cx, move |s, w, cx| {
                     s.work.metadata.tree.focus(i);
                     s.work.queues[2].toggle(j);
                     s.work.metadata.tree_focus.focus(w, cx);
@@ -57,16 +70,13 @@ impl Desk {
                     .pl(px(indent)).pr(px(if slim { 6. } else { ((layout.sidebar - 2.) * 0.06).min(18.) }))
                     .rounded(c.round(7.)).overflow_hidden()
                     .when_else(selected, |n| n.bg(rgb(c.tint)).border_1().border_color(rgb(mix(c.tint, c.accent, 0.22)))
-                        .pl(px(indent - 1.)).shadow(vec![BoxShadow {
-                            color: rgb(c.accent).into(), offset: point(px(-3.), px(0.)),
-                            blur_radius: px(0.), spread_radius: px(0.), inset: false,
-                        }]),
+                        .pl(px(indent - 1.)).child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(rgb(c.accent))),
                         |n| n.child(div().absolute().left(px(12.)).top(px(1.)).bottom(px(1.)).w(px(1.)).bg(rgb(c.line))))
                     .child(checkbox).child(name).child(badge)
             }
         };
         let selected = match entry { Row::Group(g) => tree.selected == Some(g), Row::File(j) => queue.active == Some(j) };
-        let row = click(content, ("meta-file", i), cx, move |s,w,cx| {
+        let row = row_action(content, ("meta-file", i), cx, move |s,w,cx| {
             s.metadata_select(entry, true, w, cx);
             s.work.metadata.tree_focus.focus(w, cx);
         }).when(!selected, |n| n.hover(move |v| v.bg(rgb(c.hover))));
@@ -118,7 +128,11 @@ impl Desk {
             .child(cover.flex_none().rounded(px(6.)).shadow(shadow(0x122a431f, 4., 12.))).child(text)
     }
 
-    pub(super) fn metadata_tree(&self, layout: Layout, cx: &Context<Self>) -> Div {
+    pub(crate) fn metadata_tree_scroll(&self) -> ScrollHandle {
+        self.work.metadata.tree.scroll.clone()
+    }
+
+    pub(super) fn metadata_tree(&self, layout: Layout, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let q = &self.work.queues[2];
         let state = &self.work.metadata;
@@ -132,13 +146,37 @@ impl Desk {
             let q = &mut s.work.queues[2];
             q.check_all(q.checked != q.files.len());
         }).hover(move |n| n.bg(rgb(c.soft)));
-        let mut body = div().id("meta-tasks").min_h_0().flex_1().track_focus(&state.tree_focus);
-        if let Some(view) = &state.tree.viewport {
-            body = body.child(list(view.clone(), cx.processor(|s, i: usize, w, cx| {
-                s.metadata_row(i, w, cx).into_any_element()
-            })).size_full().py(px(10.)).px(px(7.)));
+        let tree = &state.tree;
+        let m = tree::Metrics::new();
+        let height = m.height(tree);
+        let visible = f32::from(tree.scroll.bounds().size.height);
+        let offset = m.offset(tree);
+        let mut rows = div().relative().w_full().flex_none().h(px(height));
+        if !tree.rows.is_empty() {
+            let first = m.at(tree, offset - 10.);
+            let last = m.at(tree, offset + if visible > 0. { visible } else { self.height });
+            let group = match tree.rows[first] {
+                Row::Group(g) => g,
+                Row::File(i) => tree.parent(i),
+            };
+            let root = tree.groups[group].row;
+            let pin = offset > m.top(tree, root) && !tree.closed(group);
+            for i in first..=last {
+                if pin && i == root { continue; }
+                rows = rows.child(self.metadata_row(i, w, cx).absolute().left_0().top(px(10. + m.top(tree, i))));
+            }
+            if pin {
+                let next = tree.groups.get(group + 1).map_or(height - 20., |g| m.top(tree, g.row));
+                let top = 10. + offset.min(next - m.header);
+                rows = rows.child(self.metadata_row(root, w, cx).absolute().left_0().top(px(top)).occlude());
+            }
         }
+        let list = col().size_full().pl(px(7.)).pr(px(if height > visible { 17. } else { 7. }))
+            .id("meta-tasks").track_focus(&state.tree_focus).overflow_y_scroll().child(rows);
+        let body = self.scroll_region(list, &tree.scroll, 82, cx).overflow_hidden();
         card(c).w(px(layout.sidebar)).h_full().min_h_0().overflow_hidden()
-            .child(toggle).child(self.metadata_summary(layout)).child(body)
+            .child(toggle).child(self.metadata_summary(layout))
+            .child(col().flex_1().min_h_0().track_focus(&state.tree_panel)
+                .focus_visible(move|n|n.bg(rgb(c.card)).shadow(vec![outline_ring(c.accent,2.)])).child(body))
     }
 }

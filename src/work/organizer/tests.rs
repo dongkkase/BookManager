@@ -19,6 +19,126 @@ fn source(dir:&Path,name:&str,entries:&[(&str,&[u8])])->Result<Source> {
 }
 
 #[test]
+fn common_wrappers_split_only_at_book_boundaries_and_keep_manual_names() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    let mut series = source(&dir, "SeriesArchive.zip", &[
+        ("Series/01권/001.JFIF", b"one"), ("Series/02권/001.heif", b"two"),
+    ])?;
+    assert_eq!(series.org.volumes.len(), 1);
+    assert_eq!(series.org.volumes[0].name, "SeriesArchive");
+    series.org.volumes[0].name = "합본".into();
+    series.org.select_flatten(true);
+    assert_eq!(series.org.volumes.len(), 2);
+    series.org.volumes[1].name = "둘째".into();
+    series.org.select_flatten(false);
+    assert_eq!(series.org.volumes[0].name, "합본");
+    series.org.select_flatten(true);
+    assert_eq!(series.org.volumes[1].name, "둘째");
+    let mut books = source(&dir, "Collected.zip", &[
+        ("작품/작품 01권/001.jpg", b"one"), ("작품/작품 01권/ComicInfo.xml", b"<ComicInfo><Title>A</Title></ComicInfo>"),
+        ("작품/작품 02권/001.jpg", b"two"), ("작품/작품 02권/ComicInfo.xml", b"<ComicInfo><Title>B</Title></ComicInfo>"),
+    ])?;
+    for flatten in [false, true] {
+        books.org.select_flatten(flatten);
+        assert_eq!(books.org.volumes.len(), 2);
+        for (i, volume) in books.org.volumes.iter().enumerate() {
+            assert_eq!(volume.pages, 1);
+            assert_eq!(volume.slots.len(), 2);
+            assert_eq!(volume.slots[1].name, "ComicInfo.xml");
+            assert_eq!(volume.slots[1].index, 2 * i + 1);
+        }
+    }
+    let mut single = source(&dir, "Single.cbz", &[
+        ("권/상/000.png", b"a"), ("권/하/001.png", b"b"), ("권/ComicInfo.xml", b"<ComicInfo/>"),
+    ])?;
+    single.org.select_flatten(true);
+    assert_eq!(single.org.volumes.len(), 1);
+    let mut matching = source(&dir, "권.zip", &[
+        ("권/상/01.png", b"a"), ("권/하/02.png", b"b"), ("권/ComicInfo.xml", b"<ComicInfo/>"),
+    ])?;
+    matching.org.select_flatten(true);
+    assert_eq!(matching.org.volumes.len(), 1);
+    let archive = zipped(&[("모음/01/01.jpg", b"a"), ("모음/02/01.jpg", b"b")])?;
+    let mut wrapped = source(&dir, "세트.zip", &[("세트.zip", &archive), ("notes.txt", b"keep")])?;
+    assert_eq!(wrapped.org.volumes.len(), 1);
+    wrapped.org.select_flatten(true);
+    assert_eq!(wrapped.org.volumes.len(), 2);
+    assert_eq!(wrapped.org.wrapper, Some(0));
+    assert!(wrapped.org.extra);
+    let indexed = source(&dir, "모음.zip", &[
+        ("ComicInfo.xml", b"<ComicInfo/>"), ("모음/01/01.jpg", b"a"), ("모음/02/01.jpg", b"b"),
+        ("모음/01/ComicInfo.xml", b"<ComicInfo/>"), ("모음/02/ComicInfo.xml", b"<ComicInfo/>"),
+    ])?;
+    assert!(indexed.org.extra);
+    assert_eq!(indexed.org.volumes.len(), 2);
+    assert!(indexed.org.volumes.iter().all(|book| book.slots.len() == 2));
+    Ok(())
+}
+
+#[test]
+fn cbr_zip_compatibility_has_the_same_preview_and_expires_after_one_run() -> Result<()> {
+    use super::{actions::run_options, engine::{Input, build}};
+    use crate::{files::output::Batch as Outputs, work::{container::Kind, renamer::Options}};
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    let root = dir.join("catalog");
+    let opts = Options { format: "cbr".into(), ..Default::default() };
+    let mut legacy = true;
+    for (name, expected) in [("호환.zip", Kind::Zip), ("기본.zip", Kind::Rar)] {
+        let job = Progress::default();
+        let file = source(&dir, name, &[("1.jpg", b"one"), ("2.jpg", b"two")])?;
+        let preview = layout::resolve(layout::desired(std::slice::from_ref(&file), &opts.format), || false)?;
+        let dest = preview[&(0, 0)].path.clone();
+        assert_eq!(dest.extension().unwrap(), "cbr");
+        let item = Input { file, paths: vec![dest.clone()] };
+        let mut batch = Outputs::default();
+        assert!(build(&item, &run_options(&opts, &mut legacy), &mut batch, &job)?);
+        assert!(!legacy);
+        assert_eq!(opts.format, "cbr");
+        batch.replace(&item.file.path, &item.file.stamp, &dest, false)?;
+        batch.check(&[&root])?;
+        assert!(!batch.publish(&root, &job, |_| Ok(()))?);
+        assert_eq!(Kind::detect(&dest)?, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn cover_joins_body_and_hidden_entries_stay_hidden_after_flattening() -> Result<()> {
+    use crate::work::{container::{Archive, Recipe}, renamer::Options};
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    let job = Progress::default();
+    let file = source(&dir, "WithCover.zip", &[
+        ("Cover.jpg", b"front"), ("pages/001.jpe", b"first"), ("pages/002.tif", b"second"),
+        (".old/ComicInfo.xml", b"<ComicInfo><Title>old</Title></ComicInfo>"),
+        ("__MACOSX/Cover.jpg", b"ignored"), (".old/backup.cbz", b"old book"),
+    ])?;
+    assert_eq!(file.org.volumes.len(), 1);
+    assert_eq!(file.org.volumes[0].pages, 3);
+    let slots = super::engine::flatten(file.org.volumes[0].slots.clone())?;
+    let out = dir.join("out.zip");
+    let opts = Options::default();
+    Recipe { slots, compression: &opts.compression, format: "none", policy: Default::default() }
+        .render(&file.path, &out, false, &job)?;
+    let mut archive = Archive::open(&out, &job)?;
+    for name in [".old/ComicInfo.xml", "__MACOSX/Cover.jpg", ".old/backup.cbz"] {
+        assert!(archive.entries.iter().any(|e| e.name == name));
+    }
+    let first = archive.entries.iter().position(|v| v.name == "!Cover.jpg").unwrap();
+    assert_eq!(archive.read(first, 128)?, b"front");
+    let mut fields = crate::publication::info::Fields::new();
+    crate::publication::info::scan(&out, &mut fields)?;
+    assert!(!fields.contains_key("title"));
+    assert_eq!(fields["page_count"], "3");
+    assert_eq!(leaf::comic::Document::open(&out)?.page_names(), ["!Cover.jpg", "001.jpe", "002.tif"]);
+    let renamed = Source::inspect(out, Tab::Renamer, &job)?;
+    assert_eq!(renamed.pages.count(), 3);
+    Ok(())
+}
+
+#[test]
 fn seasons_independent_inner_archives_and_same_name_wrapper_keep_all_attachments()->Result<()> {
     let tmp=tempfile::tempdir()?;
     let dir=tmp.path().canonicalize()?;

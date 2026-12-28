@@ -73,6 +73,15 @@ impl Desk {
         self.welcome_page(header, col().child(intro).child(open).child(list).child(hint), cx)
     }
 
+    fn txt_toolbar_button(&self, node: Div, name: &'static str, cx: &Context<Self>,
+        action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) -> Stateful<Div> {
+        let c = self.c;
+        let key = shell::BarButton::ToolButton(name, 0);
+        let over = self.bar_hover.amount(key);
+        let bg = if name == "txt-save" { mix(c.accent, c.ink, 0.12 * over) } else { mix(c.card, c.tint, over) };
+        self.bar_button(click(node.bg(rgb(bg)), name, cx, action), key, cx)
+    }
+
     fn txt_toolbar(&self, session: &Session, cx: &Context<Self>) -> Div {
         let c = self.c;
         let t = self.txt();
@@ -86,19 +95,18 @@ impl Desk {
             .child(row().w_full().gap(px(11.)).child(label("텍본 정리기", 16., 700., c.ink))
                 .child(line(filename(&session.file.path), 13., 400., c.muted).flex_1()))
             .child(line(details, 11., 400., c.muted).w_full());
-        let start = click(control("도구 목록", "ToolChevronLeft", c.ink), "txt-home", cx,
-            |s, w, cx| s.request_txt(Request::Home, w, cx)).hover(move |n| n.bg(rgb(c.tint)));
+        let start = self.txt_toolbar_button(control("도구 목록", "ToolChevronLeft", c.ink), "txt-home", cx,
+            |s, w, cx| s.request_txt(Request::Home, w, cx));
         let mut actions = row().flex_none().gap(px(7.)).flex_wrap()
-            .child(click(control("다른 파일", "ContextFolderOpen", c.ink), "txt-open-more", cx, Self::choose_txt)
-                .hover(move |n| n.bg(rgb(c.tint))))
-            .child(click(control("다시 분석", "ToolRotateLeft", c.ink), "txt-again", cx,
-                |s, w, cx| s.request_txt(Request::Reanalyze(s.txt().prefs.options), w, cx)).hover(move |n| n.bg(rgb(c.tint))))
+            .child(self.txt_toolbar_button(control("다른 파일", "ContextFolderOpen", c.ink), "txt-open-more", cx, Self::choose_txt))
+            .child(self.txt_toolbar_button(control("다시 분석", "ToolRotateLeft", c.ink), "txt-again", cx,
+                |s, w, cx| s.request_txt(Request::Reanalyze(s.txt().prefs.options), w, cx)))
             .child(click(row().gap(px(6.)).child(check(usize::from(t.backup), 1, c))
                 .child(label("원본 백업", 12., 400., c.ink)), "txt-backup", cx, |s, _, _| s.txt_mut().backup = !s.txt().backup));
         let save = control("저장", "ToolFloppyDisk", c.button).bg(rgb(c.accent)).border_color(rgb(c.accent));
         actions = if dirty {
-            actions.child(click(save, "txt-save", cx, Self::save_txt).hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.12)))))
-        } else { actions.child(save.opacity(0.45)) };
+            actions.child(self.txt_toolbar_button(save, "txt-save", cx, Self::save_txt))
+        } else { actions.child(save.opacity(0.38)) };
         let wrap = self.width / interface::scale().max(1.) <= 760.;
         row().w_full().flex_none().flex_wrap().min_h(px(58.)).px(px(18.)).py(px(9.)).gap(px(14.))
             .bg(rgb(c.card)).border_b_1().border_color(rgb(c.line))
@@ -116,8 +124,7 @@ impl Desk {
         let field = |j| {
             let focused = t.search_focus == Some((i, j));
             row().w_full().h(px(interface::row_height(height))).flex_none().rounded(px(if big { 7. } else { 4. }))
-                .border_1().bg(rgb(c.card)).border_color(rgb(if focused && !big { c.accent } else { c.edge }))
-                .when(focused && big, |n| n.child(div().absolute().inset(px(-4.)).border_2().border_color(rgb(c.accent)).rounded(px(10.))))
+                .border_1().bg(rgb(c.card)).border_color(rgb(if focused { c.accent } else { c.edge }))
         };
         let cell = || center().flex_none().min_w(px(26.))
             .when(big, |n| n.h(px(28.)).rounded(px(5.)))
@@ -142,7 +149,7 @@ impl Desk {
                 .hover(move |n| n.bg(rgb(c.hover))), interface::tr(title).replace("\\n", "\n"), c));
         }
         top = top.child(line(if has_term { f.count() } else { String::new() }, 11., 400., c.muted)
-            .text_center().min_w(px(if big || self.width >= 1100. { 52. } else { 24. })).max_w(px(if big { 135. } else { 78. })));
+            .text_center().min_w(px(if big || self.width >= 1100. { 46. } else { 24. })).max_w(px(if big { 135. } else { 78. })));
         let clear = center().w(px(26.)).h_full().flex_none();
         if has_term {
             top = top.child(explain(click(clear.child(icon("X", 12., c.muted)), ("txt-clear", i), cx, move |s, w, cx| {
@@ -199,20 +206,23 @@ impl Desk {
         let c = self.c;
         let result = i == 1;
         let doc = &session.docs[i];
-        let caption = if !result { "읽기 전용" } else if session.manual { "직접 수정됨" } else { "직접 수정 가능" };
+        let caption = if result { "직접 수정 가능" } else { "읽기 전용" };
         let mut heading = row().w_full().gap(px(8.)).min_h(px(25.)).flex_wrap()
             .child(label(if result { "정리 결과" } else { "원본" }, 13., 700., c.ink))
             .child(label(caption, 11., 400., c.muted));
         if result {
+            if session.manual {
+                heading = heading.child(label("직접 수정됨", 11., 460., c.gold));
+            }
             let find = center().min_h(px(24.)).px(px(6.)).rounded(px(4.)).gap(px(5.))
                 .child(icon("Search", 13., c.accent)).child(label("찾기 및 바꾸기", 12., 400., c.accent));
             heading = heading.child(grow()).child(click(find, "txt-find", cx, Self::txt_find_dialog)
                 .hover(move |n| n.bg(rgb(c.tint))));
         }
-        let mut tools = col().w_full().min_h(px(117.)).flex_none().gap(px(6.)).py(px(10.))
+        let mut tools = col().w_full().min_h(px(117.)).flex_none().gap(px(5.)).py(px(10.))
             .px(px(if self.width <= 1100. { 7. } else { 12. })).child(heading);
         if !result || self.menu != Menu::TxtFind { tools = tools.child(self.txt_search_bar(i, false, cx)); }
-        let paper = div().min_h_0().w_full().flex_1().overflow_hidden().py(px(14.)).text_color(rgb(c.ink))
+        let paper = div().min_h_0().w_full().flex_1().overflow_hidden().text_color(rgb(c.ink))
             .bg(rgb(if result { c.card } else { c.panel })).child(doc.clone());
         let footer = row().w_full().flex_none().min_h(px(29.)).justify_end().px(px(12.)).bg(rgb(c.panel))
             .border_t_1().border_color(rgb(c.line))
@@ -225,8 +235,8 @@ impl Desk {
     fn txt_insert_bar(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
         let mut bar = row().flex_none().gap(px(6.)).flex_wrap().w_full()
-            .child(label("결과에 삽입", 12., 600., c.ink));
-        let chip = |text| center().flex_none().px(px(9.)).py(px(5.)).rounded(c.round(6.).min(px(10.)))
+            .child(label("결과에 삽입", 12., 420., c.ink));
+        let chip = |text| center().flex_none().px(px(8.)).py(px(5.)).rounded(c.round(6.).min(px(10.)))
             .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).text_color(rgb(c.ink))
             .text_size(px(interface::size(12.))).line_height(px(interface::size(17.))).child(text);
         let rollover = move |n: StyleRefinement| n.text_color(rgb(c.accent)).border_color(rgb(c.accent));

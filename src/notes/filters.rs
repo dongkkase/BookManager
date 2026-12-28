@@ -145,7 +145,7 @@ impl Desk {
                     .h(px(interface::row_height(34.))).bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
                     .child(icon("Search", 14., c.muted)).child(div().flex_1().min_w_0().text_size(px(interface::size(13.))).child(n.book_query.clone()))
                     .id("note-book-query").track_focus(&n.book_query.focus_handle(cx))
-                    .in_focus(move |n| n.border_color(rgb(c.accent))));
+                    .focus(move |n| n.border_color(rgb(c.accent))));
         } else {
             pane = pane.child(popup::menu_heading(kind.title(), c));
         }

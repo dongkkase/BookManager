@@ -5,7 +5,14 @@ use chrono::Utc;
 use feed::{Feed,Problem,Request};
 use std::rc::Rc;
 
+fn version_height(small: bool) -> f32 {
+    if small { (interface::size(13.) * 1.3 + 12.).max(32.) }
+    else { interface::size(34.).max(38.) }
+}
+
 mod approval;
+mod dialog;
+pub(super) use dialog::UpdateDialog;
 mod feed;
 mod markup;
 mod pictures;

@@ -22,7 +22,7 @@ pub(super) fn directory(current:&Path)->Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-fn codec(path:&Path)->Option<String> {
+pub(crate) fn codec(path:&Path)->Option<String> {
     use symphonia::{default::{get_codecs,get_probe},core::{io::MediaSourceStream,probe::Hint}};
     if matches!(crate::publication::extension(path).as_str(),"amr"|"3gp")
         && let Some(codec)=leaf::audiobook::amr_codec(path){return Some(codec.into());}
@@ -71,7 +71,7 @@ impl Details {
                 let total = if key == "track_number" { "track_total" } else { "disc_total" };
                 self.fields.get(total).map_or_else(|| raw.to_owned(), |n| format!("{raw}/{n}"))
             }
-            "bitrate" if raw != "-" => format!("{raw} kbps"),
+            "bitrate" if raw != "-" => crate::publication::info::bitrate_label(raw),
             "sample_rate" => rate.map_or_else(|| "-".into(), |hz| format!("{:.1} kHz", f64::from(hz) / 1000.)),
             "codec" if raw == "MP3" && rate.is_some() => {
                 let version = match rate.unwrap_or_default() {
@@ -80,13 +80,10 @@ impl Details {
                 format!("MPEG {version} Layer 3")
             }
             "container" if raw == "Mpeg" => "MPEG".to_owned(),
-            "mime" => match crate::publication::extension(path).as_str() {
-                "3gp" => "audio/3gpp", "aac" => "audio/aac", "aif" | "aiff" => "audio/aiff",
-                "amr" => "audio/amr", "caf" => "audio/x-caf", "flac" => "audio/flac",
-                "m4a" | "m4b" => "audio/mp4", "mp3" => "audio/mpeg", "oga" | "ogg" => "audio/ogg",
-                "opus" => "audio/opus", "wav" | "wave" => "audio/wav", "webm" => "audio/webm",
-                _ => "-",
-            }.to_owned(),
+            "mime" => self.fields.get("mime_type").cloned().unwrap_or_else(|| {
+                let mime = crate::publication::info::audio_mime(&crate::publication::extension(path));
+                if mime.is_empty() { "-".to_owned() } else { mime.to_owned() }
+            }),
             "size" => {
                 if let Some((n, unit)) = raw.split_once(' ') && let Ok(n) = n.parse::<f64>() && n >= 100. {
                     return format!("{n:.0} {unit}");
@@ -108,7 +105,6 @@ impl Details {
         let mut result=Self::fallback(&path);
         let fields=&mut result.fields;
         let _=crate::publication::info::supplement(&path,fields);
-        if let Some(name)=codec(&path) {fields.insert("codec",name);}
         fields.insert("size",bytes(version.size));
         if let Some(name)=fields.get("title") {result.title.clone_from(name);}
         if let Some(artist)=fields.get("writer").or_else(||fields.get("album_artist")) {

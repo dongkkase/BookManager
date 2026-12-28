@@ -32,6 +32,93 @@ fn setup(snapshot:Option<&Path>)->Result<(Fixture,PathBuf)> {
 }
 
 #[test]
+fn rescan_refreshes_audio_measurements_without_overwriting_title_or_rating() -> Result<()> {
+    let (f, folder) = setup(None)?;
+    let path = folder.join("sound.wav");
+    let mut wave = b"RIFF".to_vec();
+    wave.extend(8036u32.to_le_bytes());
+    wave.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    wave.extend(8000u32.to_le_bytes());
+    wave.extend(16000u32.to_le_bytes());
+    wave.extend(b"\x02\0\x10\0data");
+    wave.extend(8000u32.to_le_bytes());
+    wave.resize(8044, 0);
+    let original = folder.parent().unwrap().join("source.wav");
+    fs::write(&original, wave)?;
+    crate::publication::write_rating(&original, &path, 7)?;
+    f.link.write(|db| {
+        db.execute_batch("ALTER TABLE files ADD COLUMN bitrate;
+            ALTER TABLE files ADD COLUMN mime_type;
+            ALTER TABLE files ADD COLUMN codec;")?;
+        Ok(())
+    })?;
+    f.link.scan(Scope::Library { root: folder.clone(), priority: None, metadata: false, force: true }, &Progress::default())?;
+    let scan = || f.link.scan(Scope::Library { root: folder.clone(), priority: None, metadata: true, force: true }, &Progress::default());
+    scan()?;
+    let db = f.link.read()?;
+    let name = key(&path)?;
+    let rating = || db.query_row("SELECT CAST(rating AS TEXT) FROM files WHERE path=?1", [&name], |r| r.get::<_,String>(0));
+    assert_eq!(rating()?, "7");
+    f.link.write(|db| {
+        db.execute("UPDATE files SET title='보존',rating='3',rating_override='3',metadata_override=1,
+            bitrate=128,mime_type='',codec='' WHERE path=?1", [key(&path)?])?;
+        Ok(())
+    })?;
+    scan()?;
+    assert_eq!(rating()?, "3");
+    let row = db.query_row("SELECT title,codec,mime_type,CAST(bitrate AS INTEGER) FROM files WHERE path=?1",
+        [key(&path)?], |r| Ok((r.get::<_,String>(0)?, r.get::<_,String>(1)?, r.get::<_,String>(2)?, r.get::<_,i64>(3)?)))?;
+    assert_eq!(row, ("보존".into(), "PCM".into(), "audio/wav".into(), 128000));
+    Ok(())
+}
+
+#[test]
+fn archive_page_changes_and_reader_bookmarks_commit_and_roll_back_together() -> Result<()> {
+    use crate::{files::output::Batch, publication::artwork::comic::Map};
+    let (f, folder) = setup(None)?;
+    let book = folder.join("Pages.cbz");
+    let root = folder.parent().unwrap().join("native");
+    profile::ensure_private(&root)?;
+    fs::write(&book, b"old")?;
+    f.link.scan(Scope::Library { root: folder, priority: None, metadata: false, force: true }, &Progress::default())?;
+    let mut reader = super::Progress::begin(&f.link, &book)?.unwrap().0;
+    let state = json!({"pageCount":3,"pageIndex":2,"comicScrollPosition":{"pageIndex":2}});
+    reader.save("comic", &state, 5.)?;
+    let local = Connection::open(root.join("Reader.sqlite"))?;
+    local.execute_batch("CREATE TABLE storage(book TEXT,field TEXT,json TEXT,updated INTEGER,PRIMARY KEY(book,field))")?;
+    for (field, data) in [("state", state), ("bookmarks", json!([{"pageIndex":0,"label":"1p - 보존"}]))] {
+        local.execute("INSERT INTO storage VALUES(?1,?2,?3,0)", params![snapshot::key(&book).to_str(), field, data.to_string()])?;
+    }
+    let prepare = || -> Result<Batch> {
+        let mut batch = Batch::default();
+        let stamp = identity(&book)?.unwrap();
+        batch.stage(&book, &stamp, &book, Some(2), |target| Ok(fs::write(target, b"new")?))?;
+        batch.outputs[0].page_map = Some(Map { pages: vec![1, 0, 0], total: 2 });
+        batch.replace(&book, &stamp, &book, false)?;
+        Ok(batch)
+    };
+    let notes = |field: &str| -> Result<Value> {
+        let text: String = local.query_row("SELECT json FROM storage WHERE field=?1", [field], |r| r.get(0))?;
+        Ok(serde_json::from_str(&text)?)
+    };
+    let db = f.link.read()?;
+    let position = || -> Result<(i64, i64)> {
+        Ok(db.query_row("SELECT page_index,page_count FROM reading_states WHERE file_path=?1",
+            [key(&book)?], |r| Ok((r.get(0)?, r.get(1)?)))?)
+    };
+    let p = Progress::default();
+    assert!(f.link.publish(&root, prepare()?, &p, |_| anyhow::bail!("rollback")).is_err());
+    assert_eq!(fs::read(&book)?, b"old");
+    assert_eq!(position()?, (2, 3));
+    assert_eq!(notes("bookmarks")?[0]["pageIndex"], 0);
+    f.link.publish(&root, prepare()?, &p, |_| Ok(()))?;
+    assert_eq!(position()?, (0, 2));
+    assert_eq!(notes("state")?["comicScrollPosition"]["pageIndex"], 0);
+    assert_eq!(notes("bookmarks")?[0]["label"], "2p - 보존");
+    Ok(())
+}
+
+#[test]
 fn search_and_library_edits_share_the_same_commit_and_reject_stale_values()->Result<()> {
     use crate::providers::{Draft,Provider};
     let (f,_root)=setup(None)?;

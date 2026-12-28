@@ -81,7 +81,7 @@ impl Desk {
                 },
                 "track_number" if !value("track_total").is_empty()=>format!("{text} / {}",value("track_total")),
                 "disc_number" if !value("disc_total").is_empty()=>format!("{text} / {}",value("disc_total")),
-                "bitrate"=>format!("{text} kbps"),"sample_rate"=>format!("{text} Hz"),
+                "bitrate"=>crate::publication::info::bitrate_label(text),"sample_rate"=>format!("{text} Hz"),
                 _=>text.to_owned(),
             };
             let field=detail(label,&text,c);

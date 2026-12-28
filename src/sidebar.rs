@@ -85,6 +85,12 @@ impl Arrangement {
     }
 }
 
+// A window resize caps the existing panel at 48vw. Only initial layout and
+// dragging reserve 520px for content, without changing the stored width on resize.
+pub(crate) fn visible_width(requested: f32, window: f32) -> f32 {
+    requested.round().clamp(220., (window * 0.48).round().clamp(220., 520.))
+}
+
 pub(crate) fn width(requested: f32, window: f32) -> f32 {
     requested.round().clamp(220., (window - 520.).clamp(220., 520.))
 }
@@ -300,6 +306,9 @@ mod tests {
     fn sidebar_keeps_space_for_the_file_list_and_restores_large_widths() {
         assert_eq!(super::width(184., 1920.), 220.);
         assert_eq!(super::width(520., 900.), 380.);
+        assert_eq!(super::visible_width(520., 900.), 432.);
+        assert_eq!(super::visible_width(224., 654.), 224.);
+        assert_eq!(super::visible_width(520., 1280.), 520.);
         assert_eq!(super::width(518.6, 1280.), 519.);
         assert_eq!(super::width(900., 1600.), 520.);
     }

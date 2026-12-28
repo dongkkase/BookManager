@@ -1,6 +1,7 @@
 //! The search window edits only exclusions. Provider credentials, region and
 //! tag conversions are managed in the main preferences window.
 use super::*;
+use crate::{controls::exclusions, style::mix};
 use std::{cell::Cell, rc::Rc};
 
 pub(super) struct Form {
@@ -12,6 +13,9 @@ pub(super) struct Form {
     anchor: Rc<Cell<Option<Bounds<Pixels>>>>,
     fields: [Rc<Cell<Option<Bounds<Pixels>>>>; 3],
     focused: Option<usize>,
+    within: Option<(usize, Option<usize>)>,
+    reveal: bool,
+    term_scroll: [ScrollHandle; 3],
 }
 
 impl Form {
@@ -22,7 +26,7 @@ impl Form {
                 cx.new(|cx| TextInput::new(hint, cx))
             }),
             policy, media, choice: None, confirm: false,
-            anchor: Rc::default(), fields: Default::default(), focused: None,
+            anchor: Rc::default(), fields: Default::default(), focused: None, within: None, reveal: false, term_scroll: Default::default(),
         }
     }
 
@@ -37,10 +41,41 @@ impl Form {
         if !input.content.is_empty() {
             let terms = self.terms(group);
             *terms = api::split_tags(&format!("{},{}", terms.join(","), input.content));
+            self.term_scroll[group].scroll_to_bottom();
+            self.reveal = true;
             field.update(cx, |input,cx| input.reset(w,cx));
             cx.notify();
         }
         true
+    }
+
+    #[cfg(feature="visual-checks")]
+    pub(super) fn term_status(&self, outer: &ScrollHandle) -> serde_json::Value {
+        let focused = self.within.map(|(group,_)|group);
+        let bounds = focused.and_then(|i|self.fields[i].get());
+        serde_json::json!({
+            "group":focused,
+            "remove":self.within.and_then(|(_,i)|i),
+            "top":focused.map(|i|-f32::from(self.term_scroll[i].offset().y)),
+            "outer":-f32::from(outer.offset().y),
+            "max":f32::from(outer.max_offset().y),
+            "visible":bounds.is_some_and(|r|r.top() >= outer.bounds().top() && r.bottom()<=outer.bounds().bottom())
+        })
+    }
+
+    pub(super) fn reveal_term(&mut self, remove: Option<usize>, outer: &ScrollHandle, cx: &mut Context<Desk>) {
+        let next = self.focused.map(|group| (group, None)).or_else(||remove.map(|index|(index%3, Some(index/3))));
+        let changed = self.within != next;
+        if !changed && !self.reveal { return; }
+        self.within = next;
+        self.reveal = changed;
+        let Some((group,item)) = next else { return; };
+        if let Some(i) = item { self.term_scroll[group].scroll_to_item(i); }
+        else { self.term_scroll[group].scroll_to_bottom(); }
+        if let Some(bounds) = self.fields[group].get() {
+            keyboard::reveal(outer, bounds);
+        }
+        cx.notify();
     }
 
     pub fn finish_entries(&mut self, all: bool, w: &mut Window, cx: &mut Context<Desk>) -> bool {
@@ -135,7 +170,7 @@ impl Desk {
             self.work.metadata.explorer.form = None;
             self.discover(1,false,w,cx);
         } else {
-            self.message("검색 캐시를 비웠습니다.",cx);
+            self.search_cache_notice(cx);
         }
         cx.notify();
     }
@@ -143,7 +178,7 @@ impl Desk {
     fn ask_filter_cache(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(form) = &mut self.work.metadata.explorer.form else { return; };
         if !self.automated && let Some(reply) = crate::popup::yes_no(w, interface::tr("검색 캐시 비우기"),
-            interface::tr("검색 결과 캐시를 모두 삭제하시겠습니까?"), cx) {
+            interface::tr("검색 결과와 표지 이미지 캐시를 모두 삭제하시겠습니까?"), cx) {
             let source = form.entries[0].entity_id();
             cx.spawn_in(w, async move |weak,cx| {
                 if !reply.await { return; }
@@ -164,33 +199,27 @@ impl Desk {
     fn metadata_rule(&self, form: &Form, group: usize, cx: &Context<Self>) -> Div {
         let c = self.c;
         let field = form.entries[group].clone();
-        let focused = form.focused == Some(group);
-        let (title, hint) = api::FILTER_LABELS[group];
-        let title = explain(label(title, 12., 580., c.ink).pr(px(10.)).whitespace_normal()
-            .w(relative(0.25)).line_height(px(interface::size(17.))).id(("meta-label",group)), hint,c);
+        let focused = form.within.is_some_and(|(g,_)| g == group);
         let bounds = form.fields[group].clone();
-        let mut chips = row().id(("meta-rule",group)).min_h(px(39.)).flex_wrap().gap(px(6.))
-            .px(px(7.)).py(px(6.)).rounded(px(8.)).border_1().cursor_text()
-            .border_color(rgb(if focused { c.accent } else { c.edge })).bg(rgb(c.card))
-            .when(focused, |n| n.shadow(vec![BoxShadow {
-                color: rgb(c.tint).into(), offset: point(px(0.),px(0.)), blur_radius: px(0.),
-                spread_radius: px(2.), inset: false,
-            }]))
-            .child(canvas(move |r,_,_|bounds.set(Some(r)), |_,_,_,_|{}).absolute().size_full());
+        let mut chips = exclusions::field(focused,c).id(("meta-rule",group))
+            .track_scroll(&form.term_scroll[group]).overflow_y_scroll();
         for (i, value) in form.policy.filter(form.media).0[group].iter().enumerate() {
-            let remove = center().size(px(16.)).flex_none().rounded_full().child(icon("X",12.,c.accent));
-            let remove = button(remove, ("meta-unset-term", i*3+group), c,cx,move |s,w,cx| {
+            let hover = shell::BarButton::Context(Menu::MetaFilters, "remove-term", i*3+group);
+            let ink = mix(c.accent,c.danger,self.bar_hover.amount(hover));
+            let remove = center().size(px(16.)).flex_none().rounded_full().child(icon("X",12.,ink));
+            let remove = click(remove, ("meta-unset-term", i*3+group), cx,move |s,w,cx| {
+                let from_button = s.result_button_focused("meta-unset-term",w);
                 if let Some(form) = &mut s.work.metadata.explorer.form {
                     let terms = form.terms(group);
                     if i < terms.len() { terms.remove(i); }
-                    form.entries[group].focus_handle(cx).focus(w,cx);
+                    if from_button { form.entries[group].focus_handle(cx).focus(w,cx); }
                 }
             });
+            let remove = self.bar_button(remove,hover,cx);
             let remove = explain(remove, interface::translated!("{} 삭제",value),c);
-            chips = chips.child(row().max_w_full().gap(px(5.)).px(px(6.)).min_h(px(24.)).rounded(px(5.)).bg(rgb(c.tint))
-                .child(line(value.clone(),12.,560.,c.accent).min_w_0()).child(remove));
+            chips = chips.child(exclusions::chip(value,remove,c));
         }
-        let chips = chips.child(row().min_h(px(24.)).flex_1().min_w(px(96.)).child(field.clone()))
+        let chips = chips.child(row().min_h(px(24.)).flex_1().min_w(px(96.)).px(px(4.)).child(field.clone()))
             .capture_action(cx.listener(move |s, _: &crate::input::Backspace, _, cx| {
                 if let Some(form) = &mut s.work.metadata.explorer.form {
                     let input = form.entries[group].read(cx);
@@ -206,7 +235,10 @@ impl Desk {
                 cx.stop_propagation();
                 cx.notify();
             }));
-        row().flex_none().w_full().child(title).child(div().min_w_0().flex_1().child(chips))
+        let width = (self.width-32.).clamp(288.,680.)-46.;
+        let input = div().relative().w_full().child(chips)
+            .child(canvas(move |r,_,_|bounds.set(Some(r)), |_,_,_,_|{}).absolute().inset_0());
+        exclusions::rule(group,width,input,c)
     }
 
     fn filter_body(&self, form: &Form, cx: &Context<Self>) -> Div {
@@ -216,31 +248,18 @@ impl Desk {
             .border_1().border_color(rgb(c.edge)).rounded(px(8.)).gap(px(10.))
             .child(label(api::type_name(form.media),13.,450.,c.ink)).child(grow())
             .child(icon("ChevronDown",14.,c.ink));
-        select = select.child(canvas(move |r,_,_|anchor.set(Some(r)), |_,_,_,_|{}).absolute().size_full());
+        select = select.child(canvas(move |r,_,_|anchor.set(Some(r)), |_,_,_,_|{}).absolute().inset_0());
         let select = button(select, "meta-filter-type",c,cx,|s,w,cx| {
             if let Some(f) = &mut s.work.metadata.explorer.form {
                 if let Some(i) = f.choice { s.select_filter_type(api::TYPES[i], w, cx); }
                 else { f.choice = api::TYPES.iter().position(|&media| media == f.media); }
             }
         });
-        let hint = |msg| label(msg,12.,450.,c.muted).whitespace_normal().line_height(px(interface::size(18.)));
-        let mut rows = col().flex_none().w_full().p(px(22.))
-            .child(row().w_full().flex_wrap().gap(px(13.)).mb(px(16.))
-                .child(label("책 유형",13.,600.,c.ink)).child(select).child(hint("책 유형별로 따로 적용합니다.")));
-        for (icon_name,title,caption,range) in [
-            ("SearchX","검색 결과 제외","제목에 단어가 포함되거나 장르·태그가 일치하는 책은 목록과 자동 매칭에서 숨깁니다.",0..2),
-            ("Tags","메타데이터 적용 시 태그 제외","검색 결과는 유지하고, 선택하거나 자동 매칭할 때 해당 장르·태그만 뺍니다.",2..3),
-        ] {
-            let mut section = col().flex_none().py(px(18.)).w_full().border_t_1().border_color(rgb(c.line))
-                .child(row().gap(px(8.)).child(icon(icon_name,17.,c.accent))
-                    .child(label(title,15.,650.,c.ink).line_height(px(interface::size(21.)))))
-                .child(hint(caption).mt(px(6.)).mb(px(14.)));
-            for i in range {
-                section = section.child(self.metadata_rule(form,i,cx).when(i==1,|n| n.mt(px(7.))));
-            }
-            rows = rows.child(section);
-        }
-        rows.child(hint("Enter 또는 쉼표로 항목을 추가합니다."))
+        col().flex_none().w_full().p(px(22.))
+            .child(row().w_full().flex_wrap().gap(px(13.)).mb(px(if self.height<=740. {10.} else {16.}))
+                .child(label("책 유형",13.,600.,c.ink)).child(select)
+                .child(exclusions::hint("책 유형별로 따로 적용합니다.",c)))
+            .child(self.search_exclusions(|i|self.metadata_rule(form,i,cx)))
     }
 
     fn filter_dialog(&self, cx: &Context<Self>) -> Div {
@@ -270,16 +289,20 @@ impl Desk {
         if form.confirm {
             let cancel = button(action("아니오","",c.ink,c.card),"meta-cache-no",c,cx,|s,w,cx|s.discovery_back(false,w,cx));
             let yes = button(action("예","Trash2",c.danger,c.card),"meta-cache-yes",c,cx,Self::clear_filter_cache);
-            return panel.child(label("검색 결과 캐시를 모두 삭제하시겠습니까?",13.,540.,c.ink).p(px(22.)))
+            return panel.child(label("검색 결과와 표지 이미지 캐시를 모두 삭제하시겠습니까?",13.,540.,c.ink).p(px(22.)))
                 .child(footer.child(grow()).child(cancel).child(yes));
         }
-        let purge = action("검색 캐시 비우기","Trash2",c.danger,c.card);
+        let hover = shell::BarButton::Context(Menu::MetaFilters, "purge", 0);
+        let over = self.bar_hover.amount(hover);
+        let purge = action("검색 캐시 비우기","Trash2",c.danger,c.card)
+            .bg(rgb(mix(c.card,c.danger,over*0.09)));
         let tip = if d.session.is_some() { "모든 책 종류의 검색 캐시를 비우고 현재 검색을 다시 실행합니다. 제외 설정은 유지됩니다." }
             else { "모든 책 종류의 검색 캐시를 비웁니다. 제외 설정은 유지됩니다." };
         if d.saving || self.work.metadata.lookup.pending {
             footer = footer.child(purge.opacity(0.5));
         } else {
-            footer = footer.child(explain(button(purge,"meta-purge",c,cx,Self::ask_filter_cache),tip,c));
+            let purge = self.bar_button(click(purge,"meta-purge",cx,Self::ask_filter_cache),hover,cx);
+            footer = footer.child(explain(purge,tip,c));
         }
         let cancel = action("취소","",c.ink,c.card);
         let apply = action(if d.saving { "저장 중..." } else { "적용" },"Check",c.button,c.accent).min_w(px(102.));
@@ -290,24 +313,23 @@ impl Desk {
                 .child(click(apply,"meta-filter-apply",cx,Self::save_filter_form)
                     .hover(move |n| n.bg(rgb(crate::style::mix(c.accent,c.ink,0.13)))));
         }
-        let scroll = col().w_full().min_h_0().id("metadata-filter-scroll").overflow_y_scroll()
-            .track_scroll(&self.keys.scroll).child(self.filter_body(form,cx));
-        panel = panel.child(scroll).child(footer);
+        let body = col().w_full().min_h_0().flex_initial().id("metadata-filter-scroll").overflow_y_scroll()
+            .child(self.filter_body(form,cx));
+        let content = self.scroll_region(body,&self.keys.scroll,77,cx).flex().flex_col().flex_initial();
+        panel = panel.child(content).child(footer);
         panel
     }
 
 
-    pub(crate) fn metadata_filter_window(&mut self, w: &Window, cx: &Context<Self>) -> Div {
+    pub(crate) fn metadata_filter_window(&mut self, cx: &Context<Self>) -> Div {
         let c = self.c;
         let panel = self.controls(keyboard::Area::Options, |s| s.filter_dialog(cx));
         let mut window = center().absolute().inset_0().size_full().occlude()
+            .on_mouse_move(cx.listener(Self::drag_in_panel))
+            .on_mouse_up(MouseButton::Left,cx.listener(Self::end_drag))
             .child(div().absolute().inset_0().size_full().child(crate::style::backdrop(rgba(0),6.)))
             .child(self.keys.wrap_dialog(panel));
         let Some(form) = &self.work.metadata.explorer.form else { return window; };
-        if let Some(i) = form.focused && form.entries[i].focus_handle(cx).is_focused(w)
-            && let Some(bounds) = form.fields[i].get() {
-            keyboard::reveal(&self.keys.scroll, bounds);
-        }
         if let Some(index) = form.choice && let Some(anchor) = form.anchor.get() {
             let mut menu = card(c).w(anchor.size.width.max(px(146.))).bg(rgb(c.card)).rounded(c.round(8.).min(px(16.)))
                 .p(px(5.)).shadow(c.floating_shadow()).occlude();

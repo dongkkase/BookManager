@@ -17,19 +17,25 @@ pub(super) struct Layout {
 
 impl Layout {
     pub(super) fn new(s: &Desk) -> Self {
-        let compact = s.width <= 1240. || s.height < 760.;
-        let stacked = s.width <= 870.;
+        let extra = (interface::size(17.) - 17.).max(0.);
+        let stacked = s.width <= 870. + 40. * extra || s.height < 580. + 19. * extra;
+        let compact = stacked || s.width <= 1240. || s.height < 760.;
         let width = s.width - if stacked { 34. } else if compact { 24. } else { 40. };
         let gap = if compact { 9. } else { 12. };
         let preview = if stacked { (width - gap) / 2. } else if compact { (s.width * 0.2).max(204.) }
             else { (s.width * 0.192).clamp(238., 330.) };
         let main = if stacked { width } else { width - preview - gap };
-        let height = if stacked { (s.height * 0.8).max(510.) }
+        let height = if stacked { (s.height * 0.8).max(510. + extra * 16.) }
             else { (s.height - if compact { 215. } else { 235. } - if s.audio.is_some() { 64. } else { 0. }).max(366.) };
-        let preview_height = if stacked { 240. } else { (height - gap) / 2. };
-        let minimum = interface::row_height(if compact { 162. } else { 170. })
-            + if main < interface::size(650.) { interface::row_height(32.) } else { 0. };
-        let maximum = (height - 188.).max(minimum);
+        let preview_height = if stacked { 240. + extra * 6. } else { (height - gap) / 2. };
+        // Reserve room for the wrapped option rows, sticky headings and scrollbar.
+        let (one, two) = [(660., 480.), (820., 560.), (880., 605.)][interface::current()];
+        let wraps = if main < interface::size(two) { 2. } else if main < interface::size(one) { 1. } else { 0. };
+        let wide = main - 2. < interface::size(588.).max(608.);
+        let minimum = (if compact { 162. } else { 170. }) + extra * 5.
+            + wraps * (interface::row_height(30.) + if compact { 6. } else { 10. })
+            + if wide { 10. } else { 0. };
+        let maximum = (height - 188. - 7. * extra).max(minimum);
         let ratio = s.work.tools.height;
         let files = if ratio <= 0. {
             let body = if stacked { 130. } else if compact { (s.height * 0.23).clamp(125., 315.) }
@@ -64,6 +70,7 @@ impl Desk {
             48 => self.work.queues[SLOT].scroll.0.borrow().base_handle.clone(),
             49 => t.sources.clone(),
             50 => t.gallery_scroll.clone(),
+            84 => t.table.clone(),
             _ => t.help_scroll.clone(),
         }
     }

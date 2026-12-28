@@ -136,7 +136,7 @@ fn execute(files:Vec<(usize,Source)>,opts:&Options,legacy_cbr:bool,link:&Shared,
         let mut stats=None;
         p.mark("압축 파일 생성 및 검증",&current,i,files.len());
         let temp=batch.stage(path,&file.stamp,&dest,Some(file.pages.count()),|out|{
-            stats=Some(recipe.render(path,out,p)?);
+            stats=Some(recipe.render(path,out,file.pages.deleted != 0,p)?);
             Ok(())
         }).map_err(|err|anyhow::anyhow!("{current} · {err:#}"))?;
         let stats=stats.unwrap();
@@ -155,6 +155,7 @@ fn execute(files:Vec<(usize,Source)>,opts:&Options,legacy_cbr:bool,link:&Shared,
         results.changed.push((*index,next));
         results.modified+=stats.changed;
         results.webp+=stats.webp;
+        batch.outputs.last_mut().unwrap().page_map = stats.pages;
         batch.replace(path,&file.stamp,&dest,opts.backup)?;
     }
     if batch.outputs.is_empty() {ensure!(p.finish(),"작업 중단");return Ok(results);}

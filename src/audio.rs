@@ -12,6 +12,7 @@ use unicode_normalization::UnicodeNormalization;
 pub(crate) mod state;
 mod transport;
 mod track;
+pub(crate) use track::codec;
 mod window;
 mod controls;
 mod mini;

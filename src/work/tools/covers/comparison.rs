@@ -8,7 +8,8 @@ impl Desk {
         let q = &self.work.queues[SLOT];
         let preview = t.preview(new);
         let title_h = interface::row_height(if l.compact { 36. } else { 42. });
-        let actions_h = interface::row_height(if new { 74. } else { 62. });
+        let actions_h = interface::row_height(if new { 74. } else { 62. })
+            + (interface::size(17.) - 17.).max(0.) * 1.4;
         let mut title = row().px(px(if l.compact { 10. } else { 16. })).gap(px(8.)).w_full()
             .h(px(title_h)).flex_none().border_b_1().border_color(rgb(c.line))
             .child(label(if new { "새 표지" } else { "기존 표지" }, 13., 680., if new { c.accent } else { c.ink })).child(grow());
@@ -29,7 +30,7 @@ impl Desk {
                 .px(px(7.)).py(px(3.)).rounded(px(5.)).bg(rgb(c.tint)));
         }
         let panel = box_panel(c).flex_1().min_h_0().min_w_0().when(l.stacked, |n| n.h_full()).child(title);
-        let backdrop = if new && preview.content.is_none() { mix(c.card, c.tint, 0.55) } else { c.panel };
+        let backdrop = if new { mix(c.card, c.tint, 0.55) } else { c.panel };
         let mut frame = center().relative().w_full().flex_1().min_h_0().overflow_hidden().bg(rgb(backdrop)).p(px(12.));
         if let Some((asset, picture)) = preview.arrival.showing(&preview.content) {
             let (x, y) = asset.dimensions();
@@ -55,7 +56,7 @@ impl Desk {
             }).unwrap_or_else(|| interface::tr("원본 비율로 저장합니다.").to_owned());
             let mut buttons = row().w_full().gap(px(6.));
             for (i, (glyph, name, color)) in [("X", "선택 취소", c.ink), ("Pencil", "표지 편집", c.accent)].into_iter().enumerate() {
-                let action = center().gap(px(5.)).h(px(31.)).flex_1().rounded(px(8.)).min_w_0()
+                let action = center().gap(px(5.)).h(px(interface::row_height(31.))).flex_1().rounded(px(8.)).min_w_0()
                     .when_else(i == 0, |n| n.border_1().border_color(rgb(c.line)), |n| n.bg(rgb(c.tint)))
                     .child(icon(glyph, 14., color)).child(line(name, 12., 580., color));
                 if preview.content.is_none() || t.report.is_some() || i == 1 && preview.busy {
@@ -66,21 +67,27 @@ impl Desk {
                     }));
                 }
             }
-            controls.gap(px(8.)).child(line(summary, 12., 500., c.muted).text_center()).child(buttons)
+            controls.gap(px(8.)).child(line(summary, 12., 500., c.muted).text_center().flex_none()).child(buttons)
         } else {
             let detail = match media {
-                Media::Comic => file.members.first().map(|m| m.name.clone()).unwrap_or_else(|| interface::tr("만화책").to_owned()),
+                Media::Comic => {
+                    let current = leaf::comic::cover_index(file.members.iter().map(|m| m.name.as_str()));
+                    file.members.get(current).map(|m| m.name.clone()).unwrap_or_else(|| interface::tr("만화책").to_owned())
+                }
                 Media::Book => interface::tr("전자책 · EPUB").to_owned(),
                 Media::Audio => interface::tr("오디오북").to_owned(),
                 Media::Text => interface::tr("텍스트 · TXT").to_owned(),
                 Media::Pdf => interface::tr("전자책 · PDF").to_owned(),
             };
+            let tooltip = if media == Media::Comic && !file.members.is_empty() {
+                format!("{}\n{}", file.path.display(), detail)
+            } else { file.path.to_string_lossy().into_owned() };
             let details = row().w_full().gap(px(5.)).child(line(detail, 12., 480., c.muted).flex_1())
                 .child(label(storage(t.policy().method(&file.path)), 11., 470., c.muted));
-            let info = col().min_w_0().flex_1().gap(px(7.)).child(line(filename(&file.path), 12., 660., c.ink))
+            let info = col().min_w_0().flex_1().gap(px(7.)).child(line(filename(&file.path), 12., 550., c.ink))
                 .child(details).id("art-current-file");
             let export = center().size(px(27.)).flex_none().rounded(px(5.)).child(icon("Download", 15., c.muted));
-            let actions = row().w_full().gap(px(7.)).child(explain(info, file.path.to_string_lossy().into_owned(), c));
+            let actions = row().w_full().items_end().gap(px(7.)).child(explain(info, tooltip, c));
             let actions = if preview.content.is_some() {
                 actions.child(explain(button(export, "art-export", c, cx, |s, w, cx| s.export_tool_image(false, w, cx)), "표지 이미지 저장", c))
             } else { actions.child(export.opacity(0.45)) };

@@ -36,7 +36,7 @@ pub(super) struct Animation {
     pub effect:Effect,
     pub turn:Turn,
     from:f32,
-    to:f32,
+    pub(super) to:f32,
     duration:f32,
     started:Option<Instant>,
     pub(super) holding:bool,

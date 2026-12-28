@@ -26,6 +26,15 @@ impl Provider {
         }
     }
 
+    // The legacy config stores "Anilist" and "Vine" even though their labels differ.
+    pub fn display_name(self)->Key {
+        match self {
+            Self::Anilist=>"AniList",
+            Self::Vine=>"Comic Vine",
+            _=>self.name(),
+        }
+    }
+
     pub fn key(self)->Option<Key> {
         match self {
             Self::Yes24=>Some("yes24"),Self::Google=>Some("google"),

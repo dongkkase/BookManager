@@ -1,5 +1,9 @@
 use super::*;
 
+impl Editor {
+    pub(in crate::work) fn tree_focused(&self, w: &Window) -> bool { self.tree_focus.is_focused(w) }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Metrics {
     pub header: f32,
@@ -13,7 +17,8 @@ impl Metrics {
         let compact = width <= 1200. || height <= 810.;
         let font = interface::size(13.);
         Self {
-            header: (interface::size(28.) + 5.).max(34.),
+            header: if width < interface::size(850.) { (interface::size(12.) * 2.36 + 9.).ceil().max(34.) }
+                else { (interface::size(28.) + 5.).max(34.) },
             root: if compact { (font * 3.2).max(43.) } else { (font * 3.8).max(57.) },
             child: if compact { interface::size(23.).max(25.) } else { (interface::size(28.) + 2.).max(32.) },
             narrow: width <= 1100.,
@@ -48,7 +53,7 @@ impl Desk {
         let tree=&mut self.work.organizer.layout;
         let Some(row)=tree.rows.get(index) else {return;};
         let same=tree.rows[tree.active].at.is_some()==row.at.is_some();
-        tree.select(index,shift && same,add && same);
+        tree.select(index, shift && same && row.at.is_some(), add && same);
         self.work.organizer.tree_focus.focus(w,cx);
         cx.notify();
     }
@@ -144,6 +149,7 @@ impl Desk {
     }
 
     pub(super) fn organizer_scroll(&self) {
+        keyboard::reveal(&self.work.queues[0].viewport, self.archive_scroll(19).bounds());
         let tree = &self.work.organizer.layout;
         let scroll = &self.work.queues[0].scroll.0.borrow().base_handle;
         let m = Metrics::new(self.width,self.height);

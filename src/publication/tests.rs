@@ -116,6 +116,42 @@ fn rating_wav_keeps_samples_and_replaces_existing_custom_frame() -> Result<()> {
     let result = fs::read(&next)?;
     assert!(result.windows(8000).any(|s|s.iter().all(|&n|n==0)));
     assert_eq!(result.windows(18).filter(|&s|s == b"BOOKMANAGER_RATING").count(),1);
+    let mut scanned = info::Fields::new();
+    info::scan(&next, &mut scanned)?;
+    for (key, expected) in [("rating", "2"), ("bitrate", "128000"), ("codec", "PCM"),
+        ("sample_rate", "8000"), ("channels", "1"), ("mime_type", "audio/wav")] {
+        assert_eq!(scanned[key], expected, "{key}");
+    }
+    assert_eq!(info::bitrate_label(&scanned["bitrate"]), info::bitrate_label("128"));
+    Ok(())
+}
+
+#[test]
+fn mp3_info_frame_does_not_inflate_cbr_and_xing_keeps_average() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("short.mp3");
+    // MPEG-2 mono, 22,050 Hz. The 56 kbps index precedes 12 audio
+    // frames at 32 kbps, alternating between padded and unpadded.
+    let mut data = vec![0; 182];
+    data[..4].copy_from_slice(&[0xff, 0xf3, 0x70, 0xc0]);
+    data[13..29].copy_from_slice(b"Info\0\0\0\x03\0\0\0\x0c\0\0\x05\x9c");
+    for padding in [0, 1].repeat(6) {
+        data.extend_from_slice(&[0xff, 0xf3, 0x40 | (padding << 1), 0xc0]);
+        data.resize(data.len() + 100 + usize::from(padding), 0);
+    }
+    let bitrate = |bytes: &[u8]| -> Result<String> {
+        fs::write(&path, bytes)?;
+        let mut fields = info::Fields::new();
+        info::scan(&path, &mut fields)?;
+        Ok(fields["bitrate"].clone())
+    };
+    assert_eq!(bitrate(&data)?, "32000");
+    let mut tagged = b"ID3\x04\0\0\0\0\x01\0".to_vec();
+    tagged.resize(138, 0);
+    tagged.extend_from_slice(&data);
+    assert_eq!(bitrate(&tagged)?, "32000");
+    data[13..17].copy_from_slice(b"Xing");
+    assert_eq!(bitrate(&data)?, "36000");
     Ok(())
 }
 
@@ -138,6 +174,7 @@ fn updating_audio_credits_preserves_samples_and_custom_rating()->Result<()> {
     info::supplement(&result,&mut actual)?;
     assert_eq!(actual["genre"],"과학");
     assert_eq!(actual["tags"],"우주");
+    assert_eq!(actual["rating"], "6");
     Ok(())
 }
 

@@ -35,7 +35,7 @@ fn run(files:Vec<Item>,options:&renamer::Options,link:&Shared,p:&Progress)->(Rep
             continue;
         }
         let name=filename(&file.path);
-        p.mark("메타데이터 저장",&name,i,total);
+        p.mark("작업을 진행 중입니다...",&name,i,total);
         if let Some(reason)=tags::supported(&file.path,file.stamp.size) {
             report.skipped+=1;
             report.entries.push(LogEntry::new(&file.path,Outcome::Skipped,reason));
@@ -77,6 +77,7 @@ impl Desk {
         if self.work.metadata.covers.choosing {self.message("표지를 확인한 뒤 저장하세요.",cx);return;}
         if !all && let Some(file) = queue.active.and_then(|i| queue.files.get(i))
             && let Some(reason) = tags::supported(&file.path,file.stamp.size) {
+            self.work.metadata.status = reason.to_string();
             self.message(reason,cx);
             return;
         }
@@ -94,7 +95,8 @@ impl Desk {
         let opts=self.work.rename.opts.clone();
         self.work.metadata.result=None;
         self.clear_previews(w,cx);
-        self.run_job("메타데이터 저장",w,cx,move |p|{
+        let comic = !all && self.metadata_active().is_some_and(|f| f.media() == Media::Comic);
+        self.run_job("작업을 진행 중입니다...",w,cx,move |p|{
             use crate::telemetry::{Activity,Feature,Outcome,Fault};
             let event=Activity::start(Feature::Metadata,None);
             let (report,done)=run(files,&opts,&link,&p);
@@ -102,7 +104,7 @@ impl Desk {
             else if report.failed>0 {event.end(Outcome::Failed,Some(Fault::Operation));}
             else {event.end(Outcome::Completed,None);}
             Ok((report,done))
-        },|s,(report,done),w,cx|{
+        },move |s,(report,done),w,cx|{
             for item in done {
                 if let Some(file)=s.work.queues[2].files.get_mut(item.index).filter(|f|f.path==item.path) {
                     file.stamp=item.stamp;
@@ -118,6 +120,20 @@ impl Desk {
                 s.rescan(w,cx);
                 s.work_sound();
             }
+            s.work.metadata.status.clear();
+            let note = if report.cancelled > 0 {
+                "사용자에 의해 작업이 중단되었습니다.".into()
+            } else if all {
+                interface::translated!("총 {}건 성공, {}건 실패.", report.saved, report.failed)
+            } else if report.saved == 0 {
+                let reason = report.entries.first().map_or("", |f| f.detail.as_str());
+                if reason.is_empty() { "실패".into() } else { format!("{}: {reason}", interface::tr("실패")) }
+            } else if comic {
+                "ComicInfo.xml 저장 성공.".into()
+            } else {
+                "메타데이터를 저장했습니다.".into()
+            };
+            s.message(note, cx);
             s.work.metadata.result=Some(report);
             s.pop(Menu::MetaDone,w,cx);
         });

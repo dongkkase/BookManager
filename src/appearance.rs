@@ -16,13 +16,14 @@ use patterns::Paint;
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 enum Control {
+    Anchor,
     Reset,
     Close,
     Mode,
     #[default]
     Accent,
     Style,
-    Group,
+    Group(usize),
     Background,
     Slide(Slider),
     ResetPattern,
@@ -40,7 +41,6 @@ pub(crate) struct State {
     focus: Control,
     hover: Option<(Control, usize)>,
     keyboard: bool,
-    previous: Option<FocusHandle>,
     pub scroll: ScrollHandle,
     #[cfg(feature = "visual-checks")]
     glow_track: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,

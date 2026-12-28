@@ -51,7 +51,8 @@ prost = { version = "0.14", default-features = false }
 aho-corasick = "1.1"
 regress = "0.10"
 ropey = { version = "1.6", default-features = false, features = ["simd"] }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp", "tiff"] }
+tiff = { version = "0.11", default-features = false }
 webp-lossy = { version = "0.2.0", features = ["vp8l"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
@@ -68,6 +69,7 @@ png = "0.18"
 hayro = "0.10"
 lopdf = { version = "0.48", default-features = false }
 lofty = "0.26"
+ogg_pager = "0.8"
 roxmltree = "0.21"
 cssparser = "0.35"
 ttf-parser = "0.25"
@@ -99,7 +101,7 @@ gpui_renderer_d3d11 = "=0.3.0"
 raw-window-handle = "0.6.2"
 winapi-util = "0.1"
 rusqlite = { version = "0.37", features = ["bundled"] }
-windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_Media_Speech", "Win32_Graphics_Gdi", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_SystemServices"] }
+windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_Media_Speech", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_SystemServices"] }
 windows-core = "0.62"
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Controls_Dialogs", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 

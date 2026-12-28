@@ -86,6 +86,8 @@ impl Element for Area {
         let resizing=matches!(editor.drag,Some(Drag::Column{..}));
         let handles=editor.handles(layout);
         let plain=editor.page.is_none() && !editor.cleaner;
+        let cleaner = editor.cleaner;
+        let scrollbar_active = editor.over_scrollbar || matches!(editor.drag, Some(Drag::Bar(_)));
         let video_controls=editor.navigation.is_some() && !editor.locked;
         let over_video=editor.over_video;
         let matches=editor.matches.clone();
@@ -168,7 +170,14 @@ impl Element for Area {
             let x=w.mouse_position().x;
             w.paint_quad(fill(Bounds::new(point(x,bounds.top()),size(px(2.),bounds.size.height)),rgb(c.good)));
         }
-        if layout.bar.size.height>px(0.) {w.paint_quad(fill(layout.bar,rgba((c.muted<<8)|0x84)));}
+        if layout.bar.size.height>px(0.) {
+            if cleaner {
+                let theme = crate::style::chrome();
+                let ink = if scrollbar_active { theme.disabled } else { theme.edge };
+                let track = Bounds::new(layout.bar.origin + point(px(0.), px(2.)), size(layout.bar.size.width, layout.bar.size.height - px(4.)));
+                w.paint_quad(gpui::quad(track, px(3.), rgb(ink), px(0.), rgba(0), Default::default()));
+            } else { w.paint_quad(fill(layout.bar,rgba((c.muted<<8)|0x84))); }
+        }
         self.editor.update(cx,|s,cx|{
             if s.navigation.is_some() {
                 let edges=|l:&Layout|(l.fraction==0.,l.fraction==1. || l.bar.size.height==px(0.));

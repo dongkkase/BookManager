@@ -264,21 +264,33 @@ impl Panel<'_, '_> {
         head.child(explain(title, "도서 정보", c)).child(byline)
     }
 
+    fn preview_button(self, pic: Div, id: usize) -> AnyElement {
+        let desk = self.desk;
+        let key = BarButton::Browse("detail-pic", id);
+        let hover = desk.bar_hover.amount(key);
+        let accent = desk.c.accent;
+        let handle = desk.preview.trigger.get_or_init(|| self.cx.focus_handle().tab_stop(true));
+        let trigger = handle.clone();
+        let zoom = center().absolute().bottom(px(8.)).right(px(7.)).size(px(24.))
+            .child(canvas(|_, _, _| (), move |bounds, _, w, _| {
+                let t = if trigger.is_focused(w) && w.last_input_was_keyboard() { 1. } else { hover };
+                let alpha = (153. + t * 102.).round() as u32;
+                let fill_color = rgba((mix(0x101627, accent, t) << 8) | alpha);
+                w.paint_quad(fill(bounds, fill_color).corner_radii(px(6.)));
+            }).absolute().inset_0())
+            .child(icon("ZoomIn", 16., 0xffffff));
+        let pic = pic.shadow(shadow(0x0d153931, 6., 14.))
+            .when(!keyboard::is_passive(), |n| n.child(desk.preview.anchor())).child(zoom);
+        self.hover(keyboard::click_with_focus(pic, "detail-pic".into(), Some(handle), self.cx,
+            move |s, w, cx| s.preview_cover(id, cover::Source::Shelf, w, cx)), key).into_any_element()
+    }
+
     fn poster(self, width: f32, audio: bool) -> AnyElement {
         let id = self.id;
         let height = if audio { width } else { 1.5 * width };
         let pic = self.desk.picture(Entry::Book(id), width, height, false, false);
         if !self.desk.has_picture(id) { return pic.into_any_element(); }
-        let key = BarButton::Browse("detail-pic", id);
-        let t = self.desk.bar_hover.amount(key);
-        let pic = pic.shadow(shadow(0x0d153931, 6., 14.))
-            .when(!keyboard::is_passive(), |n| n.child(self.desk.preview.anchor()))
-            .when(t > 0., |n| n.child(center().absolute().bottom(px(7.)).right(px(7.))
-                .size(px(24.)).rounded_full().bg(rgba(0x121c2cd4)).opacity(t)
-                .child(icon("ZoomIn", 16., 0xffffff))));
-        self.hover(click(pic, "detail-pic", self.cx, move |s,w,cx| {
-            s.preview_cover(id, cover::Source::Shelf, w, cx);
-        }), key).into_any_element()
+        self.preview_button(pic, id)
     }
 
     fn actions(self, audio: bool) -> Div {
@@ -289,7 +301,7 @@ impl Panel<'_, '_> {
         let h = px(interface::row_height(32.));
         let fill = mix(c.accent, c.ink, self.desk.bar_hover.amount(open) * 0.17);
         let expanded = self.desk.menu == Menu::DetailActions(id);
-        let extra = if expanded { c.tint } else { mix(c.card, c.hover, self.desk.bar_hover.amount(more)) };
+        let extra = if expanded { c.card } else { mix(c.card, c.hover, self.desk.bar_hover.amount(more)) };
         let entry = self.entry;
         let gap = self.desk.gap(entry).is_some();
         let start = center().flex_1().min_w_0().h(h).gap(px(6.)).rounded(px(4.)).bg(rgb(fill))
@@ -298,7 +310,7 @@ impl Panel<'_, '_> {
         let start = click(start, "detail-open", self.cx, move |s,w,cx| s.show_entry(entry, w, cx))
             .active(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.29))));
         let menu = click(center().flex_none().size(h).rounded(px(4.)).bg(rgb(extra))
-            .child(icon("SidebarMore", 16., if expanded { c.accent } else { c.ink })), "detail-more", self.cx,
+            .child(icon("SidebarMore", 16., c.ink)), "detail-more", self.cx,
             move |s,w,cx| s.pop(Menu::DetailActions(id), w, cx)).active(move |n| n.bg(rgb(c.tint)));
         row().w_full().gap(px(6.)).flex_none().child(self.hover(start, open))
             .child(explain(self.hover(menu, more), "더보기", c))

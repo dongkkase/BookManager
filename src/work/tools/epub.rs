@@ -25,6 +25,32 @@ pub(super) const CHOICES: [&[&str]; 4] = [
     &["추가순", "파일명순", "용량 큰 순", "절감량 큰 순", "절감률 높은 순"],
 ];
 
+pub(super) fn epub_label(key: &'static str) -> &'static str {
+    let [en, ja] = match key {
+        "확인 필요" => ["Needs review", "要確認"],
+        "작업 목록" => ["Work list", "作業リスト"],
+        "이미지 최적화" => ["Optimize images", "画像を最適化"],
+        "삭제 예정" => ["Will be removed", "削除予定"],
+        "이미지" => ["Images", "画像"],
+        "오디오" => ["Audio", "音声"],
+        "분석 완료" => ["Analyzed", "解析済み"],
+        "중단됨" => ["Cancelled", "中止"],
+        "최적화 실행" => ["Run optimization", "最適化を実行"],
+        "다시 검사" => ["Inspect again", "再検査"],
+        "저장 위치" => ["Saved to", "保存先"],
+        _ => return interface::tr(key),
+    };
+    [key, en, ja][interface::current()]
+}
+
+pub(super) fn choice(slot: usize, i: usize) -> &'static str {
+    if (slot, i) == (0, 2) {
+        ["삭제 예정", "Selected for removal", "削除予定"][interface::current()]
+    } else {
+        epub_label(CHOICES[slot][i])
+    }
+}
+
 fn normalized(text:&str)->String {text.trim().nfkc().collect::<String>().to_lowercase()}
 fn percent(size:u64,saved:u64)->String {
     let rate = (1000. * saved as f64 / size.max(1) as f64).round() / 10.;
@@ -48,6 +74,22 @@ fn control(c: Colors) -> Div {
 fn field(c: Colors) -> Div {
     row().h(px(interface::row_height(32.))).min_w_0().px(px(9.)).gap(px(8.))
         .border_1().border_color(rgb(c.line)).rounded(px(8.)).bg(rgb(c.panel))
+}
+
+impl Desk {
+    fn epub_button(&self, node: Div, name: &'static str, index: Option<usize>, selected: bool, cx: &Context<Self>,
+        action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) -> Stateful<Div> {
+        let c = self.c;
+        let key = shell::BarButton::ToolButton(name, index.unwrap_or_default());
+        let id: ElementId = index.map_or_else(|| name.into(), |i| (name, i).into());
+        let amount = self.bar_hover.amount(key);
+        let primary = name == "compact-save";
+        let bg = if primary { mix(c.accent, c.ink, amount * 0.12) }
+            else if selected { c.tint } else { mix(c.card, c.hover, amount) };
+        let pressed = if primary { mix(c.accent, c.ink, 0.2) } else { c.tint };
+        let node = click(node.bg(rgb(bg)), id, cx, action).active(move |n| n.bg(rgb(pressed)).border_color(rgb(pressed)));
+        self.bar_button(node, key, cx)
+    }
 }
 
 type ImageFields = [Entity<TextInput>; 2];
@@ -110,11 +152,14 @@ pub(super) struct Editor {
     scroll:UniformListScrollHandle,
     assets:ScrollHandle,
     table: ScrollHandle,
+    table_focus: FocusHandle,
     body: ScrollHandle,
     settings: ScrollHandle,
     summary: ScrollHandle,
     resource_pane: ScrollHandle,
     cards: ScrollHandle,
+    queue_panel: ScrollHandle,
+    compare_table: ScrollHandle,
     queue_focus: FocusHandle,
     focus_ring: bool,
     queue_button: Option<(usize, bool)>,
@@ -143,7 +188,9 @@ impl Editor {
             resources:vec![],page:0,filters:Filters{books,assets,condition:0,sort:0,kind:0,order:0},warnings:false,compare:false,
             show_resources:false,scroll:UniformListScrollHandle::new(),assets:ScrollHandle::new(), table: ScrollHandle::new(),
             body: ScrollHandle::new(), settings: ScrollHandle::new(), summary: ScrollHandle::new(),
+            queue_panel: ScrollHandle::new(), compare_table: ScrollHandle::new(),
             cards: ScrollHandle::new(), resource_pane: ScrollHandle::new(),
+            table_focus: cx.focus_handle().tab_stop(true),
             queue_focus: cx.focus_handle().tab_stop(true), queue_button: None, focus_ring: false,
             quality: cx.focus_handle().tab_stop(true), quality_bounds: Default::default(), dimension, overrides: HashMap::new(),
             covers:Covers::default(),logs:vec![],message:String::new(),stopped:false}

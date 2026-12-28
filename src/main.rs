@@ -81,7 +81,6 @@ use style::{outline, percentage};
 enum Menu {
     None,
     Libraries,
-    Registry,
     Root(usize),
     RootLists(usize),
     RootTools(usize),
@@ -121,7 +120,6 @@ enum Menu {
     MetaFilters,
     MetaCover,
     MetaPictures,
-    MetaArtwork,
     MetaReset,
     MetaRemove(usize),
     MetaDone,
@@ -188,8 +186,8 @@ enum Drag {
     LibraryThumb(f32),
     CommandThumb(f32),
     SidebarThumb(f32),
-    Detail,
-    Zoom(f32),
+    Detail { side: bool, anchor: f32, pending: f32 },
+    Zoom(f32, f32),
     GridThumb(f32),
     DetailThumb(f32),
     HomeThumb(f32),
@@ -197,7 +195,7 @@ enum Drag {
     Horizontal(shell::Strip, f32, f32),
     ReleaseThumb(f32),
     VersionThumb(f32),
-    MetadataThumb(f32),
+    MetadataThumb(f32, bool),
     ArchiveThumb(f32, usize),
     CatalogThumb(f32),
     WelcomeThumb(f32),
@@ -207,6 +205,7 @@ enum Drag {
     TagThumb(f32, usize),
     NotesThumb(f32),
     HistoryThumb(f32),
+    DialogThumb(f32),
     EpubQuality(f32, f32),
     WriterStyle(usize, f32, f32),
     SearchResultsThumb(f32, bool),
@@ -219,6 +218,8 @@ enum Drag {
     WriterToolbarThumb(f32),
     AppearanceSlider(appearance::Slider, f32, f32),
     PreferenceSlider(preferences::Slider),
+    PreferenceRules(f32, f32),
+    MetadataField(&'static str, bool, f32, f32),
     LayoutThumb(f32),
     LayoutColumn(usize, Option<usize>),
     ColumnWidth(usize, f32, f32),
@@ -228,7 +229,6 @@ enum Drag {
     ColumnOrder(usize, f32, Option<usize>),
     TableScroll(f32, f32),
     Shortcut(usize, f32, usize),
-    Registration(usize,f32,usize,bool),
     Letters,
 }
 #[derive(Clone, Copy, Default)]
@@ -316,6 +316,8 @@ struct Desk {
     height: f32,
     sidebar: f32,
     sidebar_open: bool,
+    sidebar_motion: style::Visibility,
+    sidebar_fraction: f32,
     sections: [bool; 3],
     link_cursor: usize,
     link_grip: bool,
@@ -325,6 +327,7 @@ struct Desk {
     right_detail: bool,
     detail_size: f32,
     manual_detail_height: bool,
+    manual_detail_width: bool,
     detail_sizes: [f32; 2],
     scales: [f32; 3],
     thumb_size: f32,
@@ -343,6 +346,7 @@ struct Desk {
     appearance: appearance::State,
     hero: usize,
     journey: dashboard::Journey,
+    welcome_art: Option<dashboard::WelcomeArt>,
     checking_recent: usize,
     suggestion: usize,
     daily: daily::Daily,
@@ -352,6 +356,7 @@ struct Desk {
     journal_details: bool,
     editing_goal: bool,
     goal_error: Option<String>,
+    journal_focus: FocusHandle,
     calendar_focus: FocusHandle,
     goal_focus: FocusHandle,
     day: usize,
@@ -411,7 +416,7 @@ impl Desk {
                 cx.notify();
             }
         }).detach();
-        let jump = cx.new(|cx| TextInput::new("1", cx));
+        let jump = cx.new(TextInput::item_number);
         let editor = cx.new(|cx| TextInput::new("새 컬렉션 이름", cx));
         cx.observe(&editor, |s, _, cx| {
             if s.menu.collection_dialog() { cx.notify(); }
@@ -427,7 +432,7 @@ impl Desk {
             work: work::Work::new(cx),
             prefs:preferences::Panel::default(),
             files: files::Dialog::new(cx),
-            registry:registry::Registry::new(cx),
+            registry:registry::Registry::default(),
             audio: None,
             automated,
             frozen_snapshot: false,
@@ -457,7 +462,7 @@ impl Desk {
             table: columns::Table::default(),
             layout_name,
             letters: UniformListScrollHandle::new(),
-            letter_focus: cx.focus_handle(),
+            letter_focus: cx.focus_handle().tab_stop(true),
             letter_at: None,
             tree_focus: cx.focus_handle(),
             focus,
@@ -496,6 +501,8 @@ impl Desk {
             height: 960.,
             sidebar: 224.,
             sidebar_open: true,
+            sidebar_motion: style::Visibility::new(true),
+            sidebar_fraction: 1.,
             sections: [true, true, true],
             link_cursor: 0,
             link_grip: false,
@@ -505,6 +512,7 @@ impl Desk {
             right_detail: false,
             detail_size: 184.,
             manual_detail_height: false,
+            manual_detail_width: false,
             detail_sizes: [184., 355.],
             scales: [75.; 3],
             thumb_size,
@@ -523,6 +531,7 @@ impl Desk {
             appearance: appearance::State::default(),
             hero: 0,
             journey: dashboard::Journey::default(),
+            welcome_art: None,
             checking_recent: 0,
             suggestion: 0,
             daily: daily::Daily::new(cx),
@@ -532,6 +541,7 @@ impl Desk {
             journal_details: false,
             editing_goal: false,
             goal_error: None,
+            journal_focus: cx.focus_handle(),
             calendar_focus: cx.focus_handle().tab_stop(true),
             goal_focus: cx.focus_handle().tab_stop(true),
             day: 17,
@@ -601,8 +611,8 @@ impl Desk {
         view
     }
     fn left(&self) -> f32 {
-        if !self.sidebar_open {return 0.;}
-        sidebar::width(self.sidebar, self.width)
+        let fraction = if self.sidebar_motion.running() { self.sidebar_fraction } else { u8::from(self.sidebar_open) as f32 };
+        (sidebar::visible_width(self.sidebar, self.width) * fraction).round()
     }
     fn pop(&mut self, menu: Menu, w: &mut Window, cx: &mut Context<Self>) {
         if self.saving_catalog || self.work_busy() {return;}
@@ -998,7 +1008,7 @@ impl Desk {
         let previous=self.menu;
         self.handle_key(event,w,cx);
         if event.keystroke.key=="escape" && previous.common_dialog() && self.menu==Menu::None
-            && !matches!(previous, Menu::MetaRemove(_)) && !self.keys.focused(w) {
+            && !matches!(previous, Menu::MetaRemove(_) | Menu::TxtSymbols(_)) && !self.keys.focused(w) {
             self.restore_control(true,w,cx);
         }
     }
@@ -1012,7 +1022,17 @@ impl Desk {
             cx.stop_propagation();
             return;
         }
+        if matches!(self.menu, Menu::Cover | Menu::MetaCover) {
+            self.cover_key(event, w, cx);
+            return;
+        }
         if self.goal_key(event, w, cx) { return; }
+        if self.menu == Menu::None && self.letter_focus.is_focused(w) && !cmd && !mods.alt
+            && !matches!(key, "tab" | "escape") {
+            self.letter_key(key, w, cx);
+            cx.stop_propagation();
+            return;
+        }
         if self.library_shortcut(event,w,cx) || self.control_key(event,w,cx) {return;}
         if self.menu==Menu::Update {self.update_key(event,w,cx);return;}
         if self.result_open(){self.result_keys(event,w,cx);return;}
@@ -1036,7 +1056,6 @@ impl Desk {
         if self.metadata_key(event,w,cx) {return;}
         if self.organizer_key(key,cmd,mods.shift,w,cx) {return;}
         if self.archive_key(event,w,cx) {return;}
-        if self.menu==Menu::Registry {self.registration_key(key,mods.alt,mods.shift,cmd,w,cx);return;}
         if self.menu==Menu::Rename {self.rename_key(key,w,cx);return;}
         if self.menu==Menu::Commands {
             if !event.is_held || !matches!(key, "enter" | "k") {self.command_key(key,cmd,w,cx);}
@@ -1049,20 +1068,8 @@ impl Desk {
         }
         if self.menu==Menu::None && !self.work.folder() {
             if self.work.tab==work::Tab::Sharing {self.service_key(key,mods.shift,w,cx);}
-            else if self.work.tab==work::Tab::Releases {self.release_key(event,w,cx);}
+            else if self.work.tab==work::Tab::Releases {self.release_key(event,cx);}
             else if self.focus.is_focused(w) && let Some(slot)=self.work.tab.slot() {self.work_keys(slot,key,cmd,w,cx);}
-            return;
-        }
-        if self.menu==Menu::Cover {
-            if !cmd && !mods.alt && !mods.shift {
-                match key {
-                    "left"|"up"=>self.step_cover(-1,w,cx),
-                    "right"|"down"=>self.step_cover(1,w,cx),
-                    "escape"=>self.close_cover(w,cx),
-                    _=>{}
-                }
-            }
-            cx.stop_propagation();
             return;
         }
         if self.daily_key(key,w,cx) {return;}
@@ -1180,9 +1187,15 @@ impl Desk {
                 let value = field.read(cx).content.to_string();
                 if search {
                     self.submit_query(value, w, cx);
-                } else if let Ok(n) = value.replace(',', "").parse::<usize>() {
-                    self.jump_to(n.saturating_sub(1), w, cx);
+                } else if let Ok(n) = value.parse::<usize>() && (1..=self.browser.entries.len()).contains(&n) {
+                    self.jump_to(n - 1, w, cx);
                 }
+            } else if jump && !cmd && !mods.alt && matches!(key, "up" | "down") {
+                let count = self.browser.entries.len();
+                let n = self.jump.read(cx).content.parse::<usize>().unwrap_or(0);
+                let n = if key == "down" { n.saturating_sub(1) } else { n.saturating_add(1) };
+                self.jump.update(cx, |t, cx| t.set(&n.clamp(1, count.max(1)).to_string(), w, cx));
+                w.prevent_default();
             } else if key == "escape" {
                 if search {
                     self.search.update(cx, |t, cx| t.set(&self.browser.query, w, cx));
@@ -1219,7 +1232,6 @@ impl Desk {
         }
         if self.browser.route == Route::Dashboard && self.calendar_focus.is_focused(w)
             && !cmd && !mods.alt && self.calendar_key(key,cx) { return; }
-        if self.letter_focus.is_focused(w) && !cmd && !mods.alt && self.letter_key(key, w, cx) { return; }
         match key {
             "r" if mods.shift && !cmd && !mods.alt=>self.rename_selection(w,cx),
             "z" if cmd && !mods.shift && !mods.alt=>self.undo_files(w,cx),
@@ -1334,12 +1346,14 @@ impl Desk {
         self.reset_closed_daily(w, cx);
         self.advance_cover(w,cx);
         let c = self.c;
+        let skip_slide = !self.painted || !self.work.folder() || cx.global::<settings::Motion>().reduced(cx);
+        self.sidebar_fraction = self.sidebar_motion.sidebar(self.sidebar_open, skip_slide, w);
         self.painted = true;
         let size_before = (self.width, self.height);
         self.width = f32::from(w.viewport_size().width);
         self.height = f32::from(w.viewport_size().height);
         if size_before != (self.width, self.height) {
-            if self.menu.toolbar_dropdown() || matches!(self.menu, Menu::LibraryDisplay | Menu::Section) {
+            if self.menu.toolbar_dropdown() || matches!(self.menu, Menu::LibraryDisplay | Menu::Section | Menu::DetailActions(_)) {
                 self.menu = Menu::None;
                 self.drag = None;
                 self.focus.focus(w, cx);
@@ -1349,7 +1363,7 @@ impl Desk {
         self.control_frame(w,cx);
         self.advance_popup(w, cx);
         self.advance_support(w, cx);
-        self.bar_hover.advance(w, cx);
+        self.advance_bar_hover(w, cx);
         self.shelf_effects.frame(w, cx);
         self.advance_details(w, cx);
         let wallpaper = self.wallpaper(w, cx);
@@ -1381,12 +1395,15 @@ impl Desk {
             .on_drop(cx.listener(|s, paths: &ExternalPaths, w, cx|s.external_drop(paths.paths(),w,cx)))
             .when_some(wallpaper, |root, pic| root.child(img(pic).absolute().left_0().top_0().size_full().object_fit(ObjectFit::Fill)))
             .child(self.controls(keyboard::Area::Header,|s|s.header(w,cx)));
-        let mut content = row().w_full().flex_1().min_h_0().items_stretch();
-        if self.work.folder() && self.sidebar_open {
-            content = content.child(self.controls(keyboard::Area::Sidebar, |s| s.sidebar_view(w, cx)));
+        let mut content = row().relative().w_full().flex_1().min_h_0().items_stretch();
+        if self.work.folder() && (self.sidebar_open || self.sidebar_motion.running()) {
+            let panel = self.controls(keyboard::Area::Sidebar, |s| {
+                if s.sidebar_open { s.sidebar_view(w, cx) } else { keyboard::passive(|| s.sidebar_view(w, cx)) }
+            });
+            content = content.child(panel);
         }
         if !self.work.folder() {
-            content=content.child(self.work_screen(cx));
+            content=content.child(self.work_screen(w, cx));
         } else if self.browser.route == Route::Dashboard {
             let focused = self.keys.page_focus(w);
             content = content.child(self.controls(keyboard::Area::Toolbar, |s| s.home(focused, w, cx)));
@@ -1395,11 +1412,12 @@ impl Desk {
         } else {
             content = content.child(self.library_view(w, cx));
         }
-        root = root.child(content);
-        if let Some(Drag::Sidebar(_, width)) = self.drag {
-            root = root.child(div().absolute().top(px(56.)).bottom(px(34.)).left(px(width - 1.)).w(px(2.)).bg(rgb(self.c.accent)));
+        if self.work.folder() && self.sidebar_open && !self.sidebar_motion.running() {
+            content = content.child(self.sidebar_resizer(cx));
         }
+        root = root.child(content);
         root = root.child(self.controls(keyboard::Area::Footer, |s| s.footer(cx)));
+        if let Some(guide) = self.resize_guide() { root = root.child(guide); }
         if let Some(hint) = self.index_hint() { root = root.child(hint); }
         self.guard_book_drops();
         if let Some(layer)=self.transfer_layer(cx) {root=root.child(layer);}

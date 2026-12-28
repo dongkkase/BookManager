@@ -157,6 +157,32 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn device_rating_refresh_resorts_books_without_losing_the_selection_or_cover() -> anyhow::Result<()> {
+        let home = tempfile::tempdir()?;
+        let root = home.path().canonicalize()?;
+        for file in ["평점.txt", "다른 책.txt"] { fs::write(root.join(file), "책")?; }
+        let mut lib = Library::local(vec![root.clone()])?;
+        let id = lib.lookup(&root.join("평점.txt")).unwrap();
+        let other = lib.lookup(&root.join("다른 책.txt")).unwrap();
+        lib.books[id].rating = 20;
+        lib.books[id].cover = Some(1);
+        lib.books[other].rating = 40;
+        let mut browser = Browser { route: Route::All, sort: crate::Sort::Rating, descending: true, ..Default::default() };
+        browser.rebuild(&lib);
+        assert_eq!(browser.entries, [Entry::Book(other), Entry::Book(id)]);
+        browser.selection.choose(1, false, false, &browser.entries, &lib);
+        lib.books[id].rating = 90;
+        browser.update_stats(&lib);
+        assert_eq!(browser.entries, [Entry::Book(id), Entry::Book(other)]);
+        assert_eq!(browser.selection.active, Some(0));
+        assert_eq!(browser.selection.anchor, Some(0));
+        assert_eq!(lib.books[id].cover, Some(1));
+        assert_eq!(lib.books[other].rating, 40);
+        Ok(())
+    }
+
     #[test]
     fn complete_totals_include_hidden_and_unsupported_files_and_skip_links() -> io::Result<()> {
         let home = tempfile::tempdir()?;

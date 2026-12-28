@@ -10,7 +10,23 @@ impl Desk {
             .child(label(title,13.,450.,ink).line_height(px(interface::size(18.))).whitespace_normal().min_w_0().flex_1())
     }
 
+    // Free-form selectors edit the in-memory draft as the query changes.
+    // A translated label must not replace its stored value when merely focused.
+    pub(super) fn update_custom_choice(&mut self, cx: &App) {
+        let state = &self.work.metadata;
+        let Some((key,bulk)) = state.picking.filter(|(key,_)|lookup::custom(key)) else { return; };
+        let input = state.filter.read(cx);
+        if input.marked_range.is_some() { return; }
+        let queue = &mut self.work.queues[2];
+        let Some(file) = queue.active.and_then(|i|queue.files.get_mut(i)) else { return; };
+        let current = get(file.values(bulk), key);
+        if input.content.as_ref() != lookup::option_label(key,current) && input.content.trim() != current {
+            file.values_mut(bulk).insert(key,input.content.trim().to_owned());
+        }
+    }
+
     fn finish_metadata_picker(&mut self, accept: bool, advance: Option<bool>, w: &mut Window, cx: &mut Context<Self>) {
+        if accept { self.update_custom_choice(cx); }
         let state = &mut self.work.metadata;
         let Some((key, bulk)) = state.picking.take() else { return; };
         state.lookup.cancel();
@@ -18,13 +34,6 @@ impl Desk {
         let queue = &mut self.work.queues[2];
         let Some(file) = queue.active.and_then(|i| queue.files.get_mut(i)) else { return; };
         let path = file.path.clone();
-        if accept && lookup::custom(key) {
-            let current = get(file.values(bulk),key);
-            let input = state.filter.read(cx);
-            if input.marked_range.is_none() && input.content.as_ref() != lookup::option_label(key,current) {
-                file.values_mut(bulk).insert(key, input.content.trim().to_string());
-            }
-        }
         let target = file.media().sections().iter().enumerate().find_map(|(j,(_,fields))|
             fields.iter().position(|&k| k == key).map(|i| j*200 + i*2 + usize::from(bulk)));
         self.focus.focus(w,cx);
@@ -57,7 +66,7 @@ impl Desk {
             "end" if !editing => self.work.metadata.picks.focus(usize::MAX),
             "pageup" if !editing => self.work.metadata.picks.focus(current.saturating_sub(10)),
             "pagedown" if !editing => self.work.metadata.picks.focus(current + 10),
-            "escape" => self.dismiss_metadata_picker(false,w,cx),
+            "escape" => self.dismiss_metadata_picker(true,w,cx),
             "tab" => self.finish_metadata_picker(true,Some(mods.shift),w,cx),
             "space" if editing => return true,
             "enter" | "space" if !event.is_held => {
@@ -84,7 +93,7 @@ impl Desk {
             let title = if state.lookup.pending { "불러오는 중…" } else if !state.picks.error.is_empty() {
                 state.picks.error.as_str()
             } else { "No Data" };
-            return label(title.to_owned(),13.,450.,c.muted).w_full().px(px(8.)).py(px(7.));
+            return label(title.to_owned(),12.,800.,c.muted).w_full().px(px(8.)).py(px(7.));
         }
         let height = interface::row_height(35.);
         let rows = uniform_list("meta-options", count, cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
@@ -97,8 +106,13 @@ impl Desk {
                 let text = if caption.is_empty() && lookup::searchable(key) { "-" } else { caption };
                 let node = s.metadata_option(text.to_owned(), selected == value, options.cursor == i)
                     .h(px(height)).overflow_hidden();
-                Some(click(node, ("meta-option",i), cx, move |s,w,cx| s.metadata_pick(&value,w,cx))
-                    .hover(move |n|n.bg(rgb(c.hover))))
+                Some(node.id(("meta-option",i)).cursor_pointer()
+                    .when(selected != value, |n|n.hover(move |n|n.bg(rgb(c.hover)).text_color(rgb(c.accent))))
+                    .on_mouse_down(MouseButton::Left,cx.listener(move |s,_,w,cx| {
+                        w.prevent_default();
+                        cx.stop_propagation();
+                        s.metadata_pick(&value,w,cx);
+                    })))
             }).collect::<Vec<_>>()
         })).track_scroll(&state.picks.scroll).w_full().h(px((count as f32 * height).min(max_height)));
         col().w_full().child(rows)
@@ -132,8 +146,8 @@ impl Desk {
                 .track_scroll(&self.keys.scroll).child(content);
             (anchor, width, col().w_full().child(options), max_height)
         };
-        let pane = card(c).w(width).p(px(5.)).rounded(c.round(8.).min(px(16.)))
-            .shadow(c.floating_shadow()).bg(rgb(c.card)).occlude().child(content)
+        let pane = card(c).w(width).p(px(5.)).rounded(c.card_radius().min(px(16.)))
+            .border_color(rgb(c.edge)).shadow(dropdown_shadow()).bg(rgb(c.card)).occlude().child(content)
             .on_mouse_down_out(cx.listener(move |s, e: &MouseDownEvent, w, cx| {
                 if s.menu != menu || !nested && anchor.contains(&e.position) { return; }
                 if menu == Menu::MetaPick { s.dismiss_metadata_picker(true,w,cx); }

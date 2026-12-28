@@ -33,13 +33,13 @@ impl Desk {
         let copyright = lines.find(|line|line.starts_with("Copyright")).unwrap_or_default();
         let badge = row().flex_none().gap(px(6.)).rounded(px(6.)).py(px(5.)).px(px(9.))
             .bg(rgb(c.soft)).border_1().border_color(rgb(c.edge))
-            .child(icon("FileCheck",17.,c.accent)).child(label(name,12.5,620.,c.accent));
+            .child(icon("FileCheck",17.,c.accent)).child(label(name,12.,600.,c.accent));
         let app = self.form_group("BookManager")
             .child(row().flex_wrap().gap(px(10.)).child(badge).child(form::copy(copyright.to_owned(),c)))
-            .child(form::copy("BookManager는 MIT 라이선스로 제공됩니다.",c))
+            .child(form::copy("BookManager는 MIT 라이선스로 제공됩니다.",c).my(px(2.)))
             .child(self.license_notice(0,"라이선스 원문 보기",cx));
         let mut third = self.form_group("서드파티 고지").gap(px(8.))
-            .child(form::copy("사용된 라이브러리와 데이터의 저작권 및 라이선스 고지입니다. 항목을 펼쳐 원문을 확인할 수 있습니다.",c).mb(px(6.)));
+            .child(form::copy("사용된 라이브러리와 데이터의 저작권 및 라이선스 고지입니다. 항목을 펼쳐 원문을 확인할 수 있습니다.",c).mt(px(4.)).mb(px(6.)));
         for (i,(title,_)) in entries.iter().enumerate().skip(1) {
             third=third.child(self.license_notice(i,title,cx));
         }
@@ -50,21 +50,32 @@ impl Desk {
         let c = self.c;
         let open = self.prefs.expanded.contains(&index);
         let action = PrefAction::Notice(index);
-        let trigger = row().w_full().gap(px(8.)).px(px(12.)).py(px(11.))
-            .child(icon(if open {"ChevronDown"}else{"ChevronRight"},14.,c.muted))
-            .child(label(title,12.5,560.,c.ink).min_w_0().whitespace_normal().flex_1());
-        let heading = self.form_button(self.form_field(trigger,action,!open),action,cx);
-        let mut card = col().w_full().flex_none().rounded(px(7.)).border_1()
-            .border_color(if open {rgb(c.line)}else{rgba(0)}).child(heading);
+        let focused = self.prefs.keyboard_nav && self.prefs.focus == Focus::Body(index);
+        let size = interface::size(8.);
+        let marker = canvas(|_,_,_|(), move |bounds,_,w,_| {
+            let mut shape = PathBuilder::fill();
+            let vertices = if open { [(0.,0.1),(1.,0.1),(0.5,1.)] }else{ [(0.,0.),(0.86,0.5),(0.,1.)] };
+            let [a,b,d] = vertices.map(|(x,y)|bounds.origin + point(px(size*x), px(size*y)));
+            shape.move_to(a);
+            shape.line_to(b);
+            shape.line_to(d);
+            shape.close();
+            if let Ok(path) = shape.build() {w.paint_path(path,rgb(c.ink));}
+        }).size(px(size)).flex_none();
+        let trigger = row().relative().w_full().rounded(px(5.)).gap(px(interface::size(5.))).px(px(12.)).py(px(11.))
+            .when(focused,|n|n.child(keyboard_ring(c,9.,4.)))
+            .child(marker).child(label(title,12.,400.,c.ink).min_w_0().whitespace_normal().flex_1()
+                .line_height(px(interface::size(18.))));
+        let heading = self.form_button(self.prefs.form.mark(trigger,index),action,cx);
+        let mut card = col().w_full().flex_none().rounded(px(6.)).border_1()
+            .bg(rgb(c.card)).border_color(rgb(c.line)).child(heading);
         if open {
-            let mut body = col().w_full().flex_none().p(px(14.)).gap(px(12.)).border_t_1()
-                .border_color(rgb(c.line)).child(row().w_full().justify_end()
-                    .child(button(chip("Copy","원문 복사",c),("notice-copy",index),c,cx,
-                        move|s,_,cx|s.copy_notice(index,cx))));
+            let mut body = col().w_full().flex_none().p(px(14.)).gap(px(interface::size(18.15)))
+                .border_t_1().border_color(rgb(c.line));
             for (n,paragraph) in all()[index].1.trim().split("\n\n").enumerate() {
                 let line=div().w_full().flex_none().text_color(rgb(c.ink))
                     .font_family(if cfg!(target_os="macos"){"Menlo"}else{"Consolas"})
-                    .text_size(px(interface::size(11.5))).line_height(px(interface::size(19.)));
+                    .text_size(px(interface::size(11.))).line_height(px(interface::size(18.15)));
                 body=body.child(self.selectable(line,Passage::Notice(index),n,paragraph,cx));
             }
             card=card.child(body);

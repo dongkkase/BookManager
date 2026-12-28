@@ -54,17 +54,27 @@ impl Desk {
         let node = row().w_full().min_w_0().h(px(interface::row_height(30.))).gap(px(6.)).px(px(9.))
             .rounded(px(7.)).border_1().bg(rgb(c.card)).border_color(rgb(c.line));
         if t.editing == Some(i) {
-            return cell(1).child(node.border_color(rgb(c.accent)).child(t.edit.clone()));
+            let edit = node.relative().h(px(interface::row_height(28.))).border_color(rgb(c.accent))
+                .text_size(px(interface::size(12.))).font_weight(FontWeight(530.)).child(t.edit.clone())
+                .child(canvas(|_, _, _| (), move |bounds, _, w, _| {
+                    w.paint_quad(gpui::outline(bounds.inset(px(-2.)), rgb(c.accent), BorderStyle::default())
+                        .border_widths(px(2.)).corner_radii(px(8.)));
+                }).absolute().inset_0());
+            return cell(1).child(edit);
         }
         let mut title = StyledText::new(file.next.clone());
         let change = changed(&file.name, &file.next);
         if !change.is_empty() {
             title = title.with_highlights([(change, HighlightStyle { color: Some(rgb(c.accent).into()), ..Default::default() })]);
         }
-        let node = node.child(text_style(12., 530., c.ink).flex_1().min_w_0().truncate().child(title))
-            .child(icon("ToolPen", 10., c.muted));
-        cell(1).child(explain(click(node, ("opt-name", i), cx, move |s, w, cx| s.rename_one(i, w, cx))
-            .hover(move |n| n.border_color(rgb(c.accent))).active(move |n| n.bg(rgb(c.tint))), file.next.clone(), c))
+        let key = shell::BarButton::ToolAction("opt-name", i);
+        let over = self.bar_hover.amount(key);
+        let node = node.border_color(rgb(mix(c.line, c.accent, over)))
+            .child(text_style(12., 530., c.ink).flex_1().min_w_0().truncate().child(title))
+            .child(icon("ToolPen", 10., mix(c.muted, c.accent, over)));
+        let edit = click(node, ("opt-name", i), cx, move |s, w, cx| s.rename_one(i, w, cx))
+            .focus(move |n| n.border_color(rgb(c.accent)));
+        cell(1).child(explain(self.bar_button(edit, key, cx), file.next.clone(), c))
     }
 
     fn name_entry(&self, i: usize, cx: &Context<Self>) -> Div {
@@ -83,9 +93,9 @@ impl Desk {
             State::Occupied => "같은 이름이 이미 있습니다.",
             State::Invalid => "파일명과 확장자를 확인하세요.",
             State::Stale => "원본이 변경되었습니다. 다시 검사하세요.",
-            _ => file.status(),
+            _ => name_label(file.status()),
         };
-        let badge = line(file.status(), 12., 610., ink).px(px(7.)).py(px(4.)).rounded(px(6.))
+        let badge = line(name_label(file.status()), 12., 610., ink).px(px(7.)).py(px(4.)).rounded(px(6.))
             .bg(rgb(mix(c.card, ink, if c.dark { 0.22 } else { 0.1 })));
         let original = row().w_full().pl(px(15.)).gap(px(9.))
             .child(archive_check(usize::from(file.checked), 1, c).when(!file.valid(), |n| n.opacity(0.36)))
@@ -104,7 +114,7 @@ impl Desk {
         div().w_full().flex_none().child(row().id(("opt-row", i)).w_full().h(px(interface::row_height(39.)))
             .border_b_1().border_color(rgb(c.line)).hover(move |n| n.bg(rgb(c.hover)))
             .child(first).child(self.new_name_cell(i, cx))
-            .child(cell(2).child(explain(line(reason, 12., 530., c.ink).id(("opt-reason", i)), reason, c)))
+            .child(cell(2).child(explain(line(name_label(reason), 12., 530., c.ink).id(("opt-reason", i)), name_label(reason), c)))
             .child(cell(3).child(explain(badge.id(("opt-status", i)), hint, c)))
             .child(cell(4).child(explain(button(remove, ("opt-drop", i), c, cx, move |s, _, cx| {
                 s.commit_name_edit(cx);
@@ -118,13 +128,16 @@ impl Desk {
         let mut head = row().w_full().h(px(interface::row_height(34.))).flex_none().bg(rgb(c.panel))
             .border_b_1().border_color(rgb(c.line));
         for (i, title) in ["이전 파일 이름", "새 파일 이름", "변경 사유", "상태", "제거"].iter().enumerate() {
-            head = head.child(cell(i).px(px(8.)).when(i == 1, |n| n.justify_center()).child(line(*title, 11., 600., c.muted)));
+            head = head.child(cell(i).px(px(8.)).when(i == 0, |n| n.pl(px(16.))).when(i == 1, |n| n.justify_center()).child(line(*title, 11., 600., c.muted)));
         }
         let rows = col().id("name-list").size_full().overflow_y_scroll().children(t.visible().iter().map(|entry| match *entry {
             Line::Folder(i) => self.name_heading(i, cx),
             Line::Item(i) => self.name_entry(i, cx),
         }));
-        let mut body = col().flex_1().min_h_0().child(head).child(self.scroll_region(rows, &t.scroll, 32, cx));
+        let table = col().id("name-table").min_h_0().flex_1().track_focus(&t.table_focus)
+            .focus(move |n| n.border_color(rgb(c.accent)).border_2())
+            .child(head).child(self.scroll_region(rows, &t.scroll, 32, cx));
+        let mut body = col().flex_1().min_h_0().child(table);
         if t.pages() > 1 {
             let mut nav = center().h(px(interface::row_height(30.))).gap(px(14.)).flex_none()
                 .bg(rgb(c.panel)).border_t_1().border_color(rgb(c.line));

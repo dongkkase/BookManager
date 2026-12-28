@@ -52,6 +52,13 @@ impl Manuscript {
     pub(super) fn motion(&mut self,e:&MouseMoveEvent,w:&mut Window,cx:&mut Context<Self>) {
         if !e.dragging() {
             self.drag=None;
+            if self.cleaner {
+                let hovered = self.layout.bar.size.height > px(0.) && self.layout.bar.contains(&e.position);
+                if hovered != self.over_scrollbar {
+                    self.over_scrollbar = hovered;
+                    cx.notify();
+                }
+            }
             let over=self.clip_control(e.position);
             if over!=self.over_video {self.over_video=over;cx.notify();}
             let edge=self.table_edge(e.position).is_some() || self.handle_at(e.position);

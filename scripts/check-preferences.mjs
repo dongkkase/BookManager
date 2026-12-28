@@ -59,10 +59,12 @@ export async function checkPreferences({run,config,source}) {
     assert.ok(initial.open && initial.ready && initial.source && !initial.dirty && !initial.apply);
     assert.equal(initial.page,0);
     assert.equal(initial.choice,0);
-    assert.equal(initial.form.focus,'Dismiss');
+    assert.equal(initial.form.focus,'Dialog');
+    assert.equal((await run('tab')).form.focus,'Dismiss');
     assert.equal((await run('backtab')).form.focus,'Close');
     assert.equal((await run('tab')).form.focus,'Dismiss');
     assert.equal((await run('tab')).form.focus,'Pages');
+    assert.equal((await run('space')).form.focus,'Pages');
     assert.equal((await run('tab')).form.focus,'Panel');
     assert.equal((await run('tab')).form.focus,'Body(0)');
     assert.ok((await run('enter')).list);
@@ -76,8 +78,9 @@ export async function checkPreferences({run,config,source}) {
     assert.ok(licenses.expanded===0 && licenses.licenses>1);
     assert.ok((await run('tab')).form.visible);
     assert.deepEqual((await run('enter')).notices,[0,1]);
-    assert.deepEqual((await run('escape')).notices,[0]);
-    assert.equal((await run('escape')).expanded,null);
+    assert.deepEqual((await run('space')).notices,[0]);
+    assert.ok(!(await run('escape')).open);
+    assert.equal((await run('open')).expanded,null);
     await run('general');
     assert.ok((await run('sounds')).list);
     await run('down');

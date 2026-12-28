@@ -44,6 +44,12 @@ impl Visibility {
         value
     }
 
+    pub(crate) fn sidebar(&mut self, open: bool, reduced: bool, w: &mut gpui::Window) -> f32 {
+        let value = self.interpolate(open, 240., reduced, Instant::now(), |t| bezier(t, [0.22, 1., 0.36, 1.]));
+        if self.running() { w.request_animation_frame(); }
+        value
+    }
+
     pub(crate) fn ease_out(&mut self, open: bool, ms: f32, reduced: bool, w: &mut gpui::Window) -> f32 {
         let value = self.interpolate(open, ms, reduced, Instant::now(), |t| bezier(t, [0., 0., 0.58, 1.]));
         if self.running() { w.request_animation_frame(); }

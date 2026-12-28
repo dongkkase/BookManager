@@ -23,11 +23,16 @@ pub struct Input {
     pub paths:Vec<PathBuf>,
 }
 
-fn flatten(slots:Vec<Slot>)->Result<Vec<Slot>> {
+pub(super) fn flatten(slots:Vec<Slot>)->Result<Vec<Slot>> {
     let mut seen=HashSet::new();
     let mut output=vec![];
     for mut step in slots {
         if step.name.ends_with(['/','\\']) {continue;}
+        if !leaf::comic::visible(step.name.as_bytes()) {
+            ensure!(seen.insert(container::check_name(&step.name)?), "숨김 파일 경로가 중복됩니다.");
+            output.push(step);
+            continue;
+        }
         let base=step.name.rsplit(['/','\\']).next().unwrap();
         let mut value=base.to_string();
         let mut n=0usize;
@@ -42,12 +47,12 @@ fn flatten(slots:Vec<Slot>)->Result<Vec<Slot>> {
     Ok(output)
 }
 
-fn render(input:&Path,to:&Path,format:&str,slots:Vec<Slot>,opts:&Options,p:&Progress)->Result<()> {
+fn render(input:&Path,to:&Path,format:&str,slots:Vec<Slot>,opts:&Options,p:&Progress)
+    -> Result<Option<crate::publication::artwork::comic::Map>> {
     let policy=Policy{webp:opts.webp,quality:opts.quality,..Default::default()};
     let slots=if opts.flatten {flatten(slots)?} else {slots};
     let mut recipe=Recipe{slots,format,policy,compression:"auto"};
-    recipe.render(input,to,p)?;
-    Ok(())
+    Ok(recipe.render(input,to,false,p)?.pages)
 }
 
 fn direct(input:&Path,dest:&Path,p:&Progress)->Result<()> {
@@ -90,23 +95,27 @@ pub(super) fn build(item:&Input,opts:&Options,batch:&mut Batch,p:&Progress)->Res
         if can_copy && separate.is_none() && source==dest {return Ok(false);}
         let (slots,pages)=if separate.is_some() {
             let inner=Archive::open(input,p)?;
-            let count=inner.entries.iter().filter(|f|!f.directory && intake::picture(&intake::ext(Path::new(&f.name)))).count();
+            let count=inner.entries.iter().filter(|f|!f.directory && leaf::comic::page_name(&f.name)).count();
             ensure!(count>0,"내부 압축에 바로 읽을 수 있는 이미지가 없습니다.");
             let entries=inner.entries.iter().enumerate().map(|(index,m)|Slot{index,name:m.name.clone()}).collect();
             (entries,count)
         } else {(v.slots.clone(),v.pages)};
+        let mut page_map = None;
         batch.stage(path,&file.stamp,dest,Some(pages),|out|{
             if can_copy {direct(input,out,p)?;} else {
                 let format = if target == kind { "none" } else if opts.format != "none" { format } else {
                     match target { Kind::Seven => "7z", Kind::Zip => "zip", Kind::Rar => "rar" }
                 };
-                render(input,out,format,slots,opts,p)?;
+                page_map = render(input,out,format,slots,opts,p)?;
             }
             let actual=Archive::open(out,p)?;
-            ensure!(actual.entries.iter().any(|e|!e.directory && intake::picture(&intake::ext(Path::new(&e.name)))),
-                "저장할 결과에 이미지가 없습니다.");
+            ensure!(actual.entries.iter().filter(|e|!e.directory && leaf::comic::page_name(&e.name)).count() == pages,
+                "결과 이미지 수를 확인하세요.");
             Ok(())
         })?;
+        if org.volumes.len() == 1 && separate.is_none() {
+            batch.outputs.last_mut().unwrap().page_map = page_map;
+        }
     }
     Ok(true)
 }

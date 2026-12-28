@@ -2,7 +2,7 @@
 use super::*;
 use crate::files::output::{Batch,Output};
 
-fn record(db:&Connection,books:&[Output],roots:&[PathBuf],plan:&Plan)->Result<()> {
+fn record(db:&Connection,books:&[Output],roots:&[PathBuf],plan:&Plan,local:bool)->Result<()> {
     let index=has(db,"dup_target_index","full_path")?;
     let mut changed=plan.rows.iter().filter(|r|r.from.parent()!=r.to.parent())
         .flat_map(|row|[row.from.as_path(),row.to.as_path()]).collect::<Vec<_>>();
@@ -12,6 +12,11 @@ fn record(db:&Connection,books:&[Output],roots:&[PathBuf],plan:&Plan)->Result<()
         let key_path=snapshot::key(path);
         let registered=normalized.iter().filter(|d|key_path.starts_with(d)).max_by_key(|d|d.components().count());
         let previous=file_key(db,path)?;
+        if let Some(map) = &book.page_map {
+            // A standalone reader may have progress and bookmarks even if
+            // the output is outside every registered library.
+            positions::update(db, local, path, positions::Pages::Comic(map))?;
+        }
         if previous.is_none() && (registered.is_none() || !scan::supported(path)) {continue;}
         if previous.is_none() {changed.push(path);}
         let stamp=identity(path)?.context("결과 파일을 열 수 없습니다.")?;
@@ -56,7 +61,7 @@ impl Shared {
         }
         self.verify_paths()?;
         map.cleanup_warning=batch.publish(root,progress,|books|{
-            record(&tx,books,&registered,&plan)?;
+            record(&tx,books,&registered,&plan,connection.columns.contains(&("reader.storage", "book")))?;
             extra(&tx)?;
             self.verify_paths()?;
             settings.commit(||Ok(tx.commit()?))

@@ -10,13 +10,15 @@ impl Editor {
     pub(super) fn compare_books(&mut self, compare: bool) {
         self.compare = compare && self.count() > 4;
         self.queue_button = None;
+        self.queue_panel.set_offset(Point::default());
+        self.compare_table.set_offset(Point::default());
         if let Some(pos) = self.visible.iter().position(|&i| Some(i) == self.active) {
             self.scroll.scroll_to_item(pos, ScrollStrategy::Nearest);
         }
     }
 
     pub(super) fn queue_row_height(&self) -> f32 {
-        interface::row_height(if self.compare { 40. } else { 48. }) + (interface::size(15.) - 15.).max(0.)
+        if self.compare { 40_f32.max(interface::row_height(40.)) } else { 47_f32.max(interface::size(36.) + 10.) }
     }
 
     fn focus_row(&mut self, pos: usize, w: &mut Window, cx: &mut Context<Desk>) {
@@ -24,6 +26,11 @@ impl Editor {
         self.queue_button = None;
         self.queue_focus.focus(w, cx);
         self.activate(index, w, cx);
+        if self.count() > 4 {
+            keyboard::reveal(&self.queue_panel, self.scroll.0.borrow().base_handle.bounds());
+        } else {
+            self.body.set_offset(Point::default());
+        }
     }
 
     fn queue_key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Desk>) {
@@ -81,6 +88,15 @@ impl Desk {
 
     // The queue only mounts visible rows. Keep its tab position by book, so
     // a row leaving the viewport doesn't drop the keyboard target.
+    pub(crate) fn skip_inactive_epub_mode(&self, reverse: bool, w: &mut Window, cx: &mut App) {
+        if self.work.tools.current != Tool::Epub { return; }
+        if let Some(ElementId::NamedInteger(name, index)) = self.keys.page_focus(w)
+            && name == "epub-set-mode" && let Some(book) = self.work.tools.epub.selected()
+            && (index == 1) != book.settings.general.manual {
+            if reverse { w.focus_prev(cx); } else { w.focus_next(cx); }
+        }
+    }
+
     pub(crate) fn epub_queue_tab(&mut self, reverse: bool, entering: bool, w: &Window) -> bool {
         if self.work.tools.current != Tool::Epub { return false; }
         let t = &mut self.work.tools.epub;
@@ -108,6 +124,16 @@ impl Desk {
         let key = k.key.as_str();
         if cmd && key == "k" { return false; }
         if self.epub_composing(cx) { return true; }
+        if !cmd && matches!(key, "left" | "right" | "up" | "down")
+            && let Some(ElementId::NamedInteger(name, index)) = self.keys.page_focus(w)
+            && name == "epub-set-mode" {
+            let manual = index == 0;
+            self.work.tools.epub.mode(manual, cx);
+            self.focus_tool_control(("epub-set-mode", usize::from(manual)).into(), w, cx);
+            cx.stop_propagation();
+            cx.notify();
+            return true;
+        }
         let t = &mut self.work.tools.epub;
         let number = t.numbers().find(|(f, _)| f.focus_handle(cx).is_focused(w)).map(|(f, q)| (f.clone(), q));
         if let Some((field, quality)) = number {
@@ -142,15 +168,26 @@ impl Desk {
                 _ => return true,
             }.clamp(40, 100);
             t.changed(cx);
-        } else if t.queue_focus.is_focused(w) && !cmd && !matches!(key, "backspace" | "delete") {
-            t.queue_key(event, w, cx);
+        } else if t.table_focus.is_focused(w) && !cmd {
+            if matches!(key, "left" | "right") {
+                let offset = t.table.offset();
+                let dx = if key == "left" { px(36.) } else { px(-36.) };
+                t.table.set_offset(point((offset.x + dx).clamp(-t.table.max_offset().x, px(0.)), offset.y));
+            } else if !layout::scroll_key(&t.assets, key) {
+                return true;
+            }
+        } else if t.queue_focus.is_focused(w) && !cmd {
+            if matches!(key, "backspace" | "delete") && t.queue_button.is_none() && !event.is_held {
+                t.exclude(None, w, cx);
+            } else {
+                t.queue_key(event, w, cx);
+            }
         } else if !event.is_held {
             match key {
                 "o" if cmd => self.choose_work_files(false, w, cx),
                 "a" if cmd => t.check_all(false, false, cx),
                 "f" if cmd && t.count() > 4 => t.filters.books.focus_handle(cx).focus(w, cx),
                 "f5" => self.inspect_epub(w, cx),
-                "backspace" | "delete" => t.exclude(None, w, cx),
                 "escape" if t.compare => t.compare_books(false),
                 "escape" => self.focus.focus(w, cx),
                 _ => return true,

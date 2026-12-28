@@ -245,11 +245,8 @@ impl Desk {
                 .child(button(label("다시 읽기", 12., 560., c.accent), "retry-quotes", c, cx, Self::rescan)));
         }
         let Some(index) = self.notebook.choose_quote(&self.lib, false) else {
-            return content.child(center().flex_grow(1.).flex_col().gap(px(9.)).min_h(px(135.))
-                .child(icon("Quote", 21., c.muted))
-                .child(label("기억하고 싶은 문장을 남겨보세요.", 14., 650., c.ink))
-                .child(text_style(12., 450., c.muted).text_center().whitespace_normal()
-                    .child(interface::tr("텍스트·EPUB 뷰어에서 하이라이트를 남기면 이곳에 표시됩니다.").to_owned())));
+            return content.child(crate::dashboard::empty_section("Quote", 20.,
+                "기억하고 싶은 문장을 남겨보세요.", "텍스트·EPUB 뷰어에서 하이라이트를 남기면 이곳에 표시됩니다.", c).flex_grow(1.));
         };
         let id = self.lib.notes[index].0;
         self.request_cover(id, w, cx);

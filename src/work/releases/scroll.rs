@@ -34,7 +34,7 @@ impl Position {
 
     pub(super) fn nav_height(&self)->f32 {
         let bar=if self.index.max_offset().x>px(0.) {10.}else{0.};
-        18.+interface::size(17.)+6.+interface::row_height(32.)+4.+bar
+        18.+interface::size(17.)+6.+version_height(true)+4.+bar
     }
 
     pub(super) fn nav_top(&self,compact:bool)->f32 {
@@ -132,10 +132,10 @@ impl Desk {
         self.work.releases.scroll.cancel();
     }
 
-    pub(crate) fn release_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>){
+    pub(crate) fn release_key(&mut self,event:&KeyDownEvent,cx:&mut Context<Self>){
         let m=event.keystroke.modifiers;
         let key=event.keystroke.key.as_str();
-        if m.alt || m.shift{return;}
+        if !self.release_news_visible() || m.alt || m.shift {return;}
         if key=="f5" || key=="r" && (m.platform || m.control) {
             if !event.is_held {self.refresh_releases(cx);}
         }else{
@@ -144,23 +144,17 @@ impl Desk {
             let scroll=&mut releases.scroll;
             let pos=-f32::from(scroll.body.offset().y);
             let page=(f32::from(scroll.body.bounds().size.height)-48.).max(64.);
-            let n=releases.feed.notes.len();
-            match key{
-                "left"|"right" if n!=0=>{
-                    let next=if key=="left"{scroll.selected.saturating_sub(1)}else{(scroll.selected+1).min(n-1)};
-                    scroll.jump(next,w,cx);
-                }
-                _=>{
-                    let next=match key{
-                        "home"=>0.,"end"=>f32::from(scroll.body.max_offset().y),
-                        "up"=>pos-44.,"down"=>pos+44.,
-                        "pageup"=>pos-page,"pagedown"|"space"=>pos+page,
-                        _=>return,
-                    };
-                    scroll.cancel();
-                    scroll.put(next);
-                }
-            }
+            let next = match key {
+                "home" => 0.,
+                "end" => f32::from(scroll.body.max_offset().y),
+                "up" => pos - 44.,
+                "down" => pos + 44.,
+                "pageup" => pos - page,
+                "pagedown" | "space" => pos + page,
+                _ => return,
+            };
+            scroll.cancel();
+            scroll.put(next);
         }
         cx.stop_propagation();
         cx.notify();

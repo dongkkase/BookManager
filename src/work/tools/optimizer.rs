@@ -18,6 +18,21 @@ use scan::{Listing,Rules,Scope,State};
 
 const PAGE:usize=150;
 
+fn name_label(key: &'static str) -> &'static str {
+    let [en, ja] = match key {
+        "하위 폴더 포함" => ["Include subfolders", "サブフォルダを含める"],
+        "숨김 항목 포함" => ["Include dotfiles", "隠し項目を含める"],
+        "백업 포함" => ["Include backups", "バックアップを含める"],
+        "변경할 파일명이 없습니다." => ["No filenames to change.", "変更するファイル名はありません。"],
+        "직접 수정" => ["Edited", "手動修正"],
+        "확인 필요" => ["Review", "要確認"],
+        "최적화 실행" => ["Optimize", "最適化を実行"],
+        "최근 결과" => ["Last results", "前回の結果"],
+        _ => return interface::tr(key),
+    };
+    [key, en, ja][interface::current()]
+}
+
 struct Group {
     folder:PathBuf,
     files:std::ops::Range<usize>,
@@ -28,11 +43,7 @@ struct Group {
 #[derive(Clone,Copy)]
 enum Line {Folder(usize),Item(usize)}
 
-struct Report {
-    title:String,
-    logs:Vec<(PathBuf,String,bool)>,
-    stopped:usize,
-}
+use crate::work::results::{LogEntry, Outcome, Report};
 
 pub(super) struct Optimizer {
     pub(super) paths:Vec<PathBuf>,
@@ -51,6 +62,7 @@ pub(super) struct Optimizer {
     revision: u64,
     editing: Option<usize>,
     options: ScrollHandle,
+    table_focus: FocusHandle,
     checked:usize,
     ready:usize,
     page:usize,
@@ -60,6 +72,7 @@ pub(super) struct Optimizer {
     edit:Entity<TextInput>,
     undo:Option<String>,
     report:Option<Report>,
+    undo_notice: Option<Report>,
 }
 
 impl Optimizer {
@@ -73,13 +86,14 @@ impl Optimizer {
         cx.observe(&edit,|_,_,cx|cx.notify()).detach();
         Self{paths:vec![],offer:None,rules:Rules::default(),previous:None,stale:false,list:Default::default(),groups:vec![],
             folded:HashSet::new(),ignored:HashSet::new(),lines:vec![],checked:0,ready:0,page:0,active:None,
-            scroll: ScrollHandle::new(), custom, edit, undo: None, report: None,
+            scroll: ScrollHandle::new(), table_focus: cx.focus_handle().tab_stop(true), custom, edit, undo: None, report: None, undo_notice: None,
             pages: vec![0], conflicts: 0, checking: false, revision: 0, editing: None, options: ScrollHandle::new() }
     }
 
     pub(super) fn clear(&mut self) {
         self.undo = None;
         self.report = None;
+        self.undo_notice = None;
         self.clear_preview();
     }
 

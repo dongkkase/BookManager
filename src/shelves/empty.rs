@@ -1,6 +1,37 @@
 use super::*;
 
 impl Desk {
+    pub(super) fn empty_detail(&self, side: bool, size: f32, w: &Window) -> Stateful<Div> {
+        let c = self.c;
+        let art = col().flex_none().items_center().gap(px(8.))
+            .child(center().w(px(if side { 84. } else { 55. })).h(px(if side { 108. } else { 80. }))
+                .rounded_l(px(4.)).rounded_r(px(10.)).border_1().border_dashed().border_color(rgb(c.line))
+                .bg(rgb(mix(c.card, c.tint, 0.55))).child(icon("BookOpen", 32., c.accent).opacity(0.75)))
+            .child(div().w(px(100.)).h(px(7.)).rounded_full().bg(rgb(c.line)))
+            .child(div().w(px(72.)).h(px(7.)).rounded_full().bg(rgb(c.line)));
+        let title = "선택한 항목이 없습니다";
+        let hint = "폴더나 책을 선택하면 상세 정보와 파일 작업이 표시됩니다.";
+        let width = if side { (size - 40.).min(interface::size(13.) * 16.) }
+            else { (self.grid.width - 162.).min(caption_width(w, hint, 13., 450.) + 1.) };
+        let text = |key, points, weight, height, color| {
+            let font = interface::size(points);
+            let text = interface::tr(key);
+            let block = div().w_full().flex_none().font(interface::ui_font(weight)).text_size(px(font))
+                .line_height(px(font * height)).text_color(rgb(color)).when(side, |n| n.text_center());
+            if !text.contains(' ') { return block.child(text); }
+            // GPUI allows a break between any two Hangul syllables. Keep words together here.
+            block.flex().flex_wrap().gap_x(px(font * 0.22)).when(side, |n| n.justify_center())
+                .children(text.split_whitespace().map(|word| div().min_w_0().child(word)))
+        };
+        let prompt = col().w(px(width.max(1.))).flex_none().gap(px(if side { 7. } else { 4. }))
+            .child(text(title, 15., 680., 1.45, c.ink)).child(text(hint, 13., 450., 1.65, c.muted));
+        let content = if side {
+            col().items_center().justify_center().gap(px(21.)).pb(px((size * 0.18).min(80.)))
+        } else { center().gap(px(22.)) };
+        col().size_full().id("detail-empty").overflow_y_scroll()
+            .child(content.flex_none().min_h_full().w_full().px(px(20.)).child(art).child(prompt))
+    }
+
     pub(super) fn empty_browse(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
         let b = &self.browser;

@@ -133,9 +133,10 @@ impl Desk {
         let hint = if t.by_group { "폴더 그룹을 선택해 표지를 지정하세요. 같은 그룹의 체크한 파일에 적용됩니다." }
             else { "목록에서 파일을 선택해 각각 표지를 지정하세요." };
         let scope = self.tool_select(ToolChoice::Cover(0), self.cover_choice(0), 6, enabled, cx)
-            .w(px(interface::size(if interface::current() == 1 { 141. } else { 107. })));
+            .w(px(interface::size([107., 141., 143.][interface::current()])));
+        let widths = if t.capability.append { [148., 180., 177.] } else { [113., 157., 153.] };
         let method = self.tool_select(ToolChoice::Cover(1), self.cover_choice(1), 7, enabled && t.capability.append, cx)
-            .w(px(interface::size(if t.policy().prepend || interface::current() == 1 { 157. } else { 113. })));
+            .w(px(interface::size(widths[interface::current()])));
         let mode_hint = if !t.capability.append { "선택한 형식에 맞춰 표지를 교체합니다. 첫 페이지에 표지 추가는 모든 적용 대상이 지원할 때만 사용할 수 있습니다." }
             else if t.policy().prepend { "기존 표지와 모든 페이지를 유지합니다." }
             else { "기존 표지 이미지를 새 이미지로 바꿉니다." };

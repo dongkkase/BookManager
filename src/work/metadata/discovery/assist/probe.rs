@@ -1,20 +1,25 @@
 use super::*;
 
 impl Session {
-    pub(in crate::work::metadata::discovery) fn assist_status(&self)->serde_json::Value {
+    pub(in crate::work::metadata::discovery) fn assist_status(&self,titles:&Titles)->serde_json::Value {
         let a=&self.assist;
         serde_json::json!({
             "confirm":a.confirm.as_ref().map(|v|match v.task {Request::Identify=>"cover",Request::Translate(lang)=>lang}),
             "preview":a.preview.is_some(),"translated":a.translated,"cached":a.result.is_some(),
             "source":self.hit().is_some_and(|h|h.link=="https://ridibooks.com/books/123"),
             "translation":self.hit().is_some_and(|h|h.title=="Wave" && get(&h.fields,"writer")=="Pencil"),
-            "error":!a.status.is_empty() && a.candidates.is_empty() && !a.busy,
-            "candidates":a.candidates.len(),"selected":a.selected,
+            "error":!a.status.is_empty() && !a.busy,
+            "candidates":if titles.query.is_some() {titles.items.len()} else {0},"selected":titles.selected,
         })
     }
 }
 
 impl Desk {
+    pub(in crate::work::metadata::discovery) fn fixture_titles()->Vec<ai::Title> {
+        [("원제","海の歌","鉛筆"),("영문명","Song of the Sea","Pencil"),("한글명","바다의 노래","연필")]
+            .map(|(kind,title,author)|ai::Title{kind,title:title.into(),author:author.into()}).into()
+    }
+
     pub(in crate::work::metadata::discovery) fn exercise_assist(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
         assert!(self.automated && self.menu==Menu::MetaSearch);
         match op.trim_start_matches("organize-meta-api-assist-") {
@@ -54,8 +59,7 @@ impl Desk {
                 if pending.approval.task==Request::Identify {
                     let data=ai::thumbnail_data(pending.picture.as_ref().unwrap()).unwrap();
                     assert!(!data.is_empty());
-                    answer.candidates=[("원제","海の歌","鉛筆"),("영문명","Song of the Sea","Pencil"),("한글명","바다의 노래","연필")]
-                        .map(|(kind,title,author)|ai::Title{kind,title:title.into(),author:author.into()}).into();
+                    answer.candidates=Self::fixture_titles();
                     answer.references=2;
                 } else {
                     assert!(pending.picture.is_none());

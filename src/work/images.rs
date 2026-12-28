@@ -50,10 +50,11 @@ impl Book {
             }
             Media::Comic => {
                 let mut archive = container::Archive::open(path, &Progress::default())?;
-                let picked = archive.entries.iter().enumerate()
-                    .filter(|(_, entry)| supported(&entry.name) && !entry.directory)
-                    .min_by(|(_, a), (_, b)| leaf::comic::order(&leaf::comic::order_key(&a.name), &leaf::comic::order_key(&b.name)));
-                if let Some((index, _)) = picked { data = Some(archive.read(index, artwork::LIMIT)?); }
+                if let Some(page) = comic_entries(&archive).into_iter().find(|page| page.current) {
+                    let bytes = archive.read(page.index, artwork::LIMIT)?;
+                    self.check()?;
+                    return candidate(&page.name, &bytes).map(Some);
+                }
             }
             _=>()
         }
@@ -97,10 +98,11 @@ impl Book {
         self.check()?;
         let mut archive=container::Archive::open(&self.path,&Progress::default())?;
         ensure!(archive.entries.get(index).is_some_and(|e|e.name==expected && !e.directory),"내부 이미지 순서가 바뀌었습니다.");
-        ensure!(supported(expected), "지원하지 않는 이미지 형식입니다.");
+        let comic = Media::of(&self.path) == Media::Comic;
+        ensure!(if comic { leaf::comic::page_name(expected) } else { supported(expected) }, "지원하지 않는 이미지 형식입니다.");
         let bytes = archive.read(index, artwork::LIMIT)?;
         self.check()?;
-        if internal { Candidate::from_entry(&bytes, expected) } else { Candidate::new(&bytes) }
+        if internal { Candidate::from_entry(&bytes, expected) } else { candidate(expected, &bytes) }
     }
 
     pub fn slice(&self,at:usize,job:&Progress)->Result<Gallery> {
@@ -109,21 +111,23 @@ impl Book {
         let images = if Media::of(&self.path) == Media::Book {
             self.epub_entries(&archive)
         } else {
-            let mut pages = archive.entries.iter().enumerate()
-                .filter(|(_, entry)| !entry.directory && supported(&entry.name))
-                .map(|(index, entry)| (leaf::comic::order_key(&entry.name), index))
-                .collect::<Vec<_>>();
-            pages.sort_by(|a, b| leaf::comic::order(&a.0, &b.0));
-            pages.into_iter().enumerate().map(|(page, (_, index))| EpubImage {
-                index, name: archive.entries[index].name.clone(), current: page == 0,
-            }).collect()
+            let mut images = comic_entries(&archive);
+            // Only offer vector pages the self-contained SVG renderer can
+            // open. Keep raster decoding limited to the requested page.
+            images.retain(|page| {
+                if intake::ext(Path::new(&page.name)) != "svg" { return true; }
+                !job.stopped() && archive.read(page.index, 4 << 20).ok()
+                    .is_some_and(|bytes| leaf::epub::svg_size(&bytes).is_some())
+            });
+            ensure!(!job.stopped(), "내부 이미지 불러오기를 중단했습니다.");
+            images
         };
         let total = images.len();
         let start = at.min(total.saturating_sub(1) / PAGE) * PAGE;
         let mut items = Vec::new();
         for EpubImage { index, name, current } in images.into_iter().skip(start).take(PAGE) {
             ensure!(!job.stopped(),"내부 이미지 불러오기를 중단했습니다.");
-            let preview=archive.read(index,16 << 20).and_then(|data|bitmap::decode(&data)).ok().map(|img|{
+            let preview=archive.read(index,16 << 20).and_then(|data| decode_page(&name, &data)).ok().map(|img|{
                 let (x,y)=img.dimensions();
                 (Artwork::new(art::texture(img.thumbnail(x.min(204), y.min(280)).into_rgba8())), x, y)
             });
@@ -134,9 +138,36 @@ impl Book {
     }
 }
 
+fn comic_entries(archive: &container::Archive) -> Vec<EpubImage> {
+    let mut pages = archive.entries.iter().enumerate()
+        .filter(|(_, entry)| !entry.directory && leaf::comic::page_name(&entry.name))
+        .map(|(index, entry)| (leaf::comic::order_key(&entry.name), index))
+        .collect::<Vec<_>>();
+    pages.sort_by(|a, b| leaf::comic::order(&a.0, &b.0));
+    let selected = leaf::comic::cover_index(pages.iter().map(|v| v.0.as_str()));
+    pages.into_iter().enumerate().map(|(page, (_, index))| EpubImage {
+        index, name: archive.entries[index].name.clone(), current: page == selected,
+    }).collect()
+}
+
+fn decode_page(name: &str, data: &[u8]) -> Result<image::DynamicImage> {
+    if intake::ext(Path::new(name)) != "svg" { return bitmap::decode(data); }
+    let size = leaf::epub::svg_size(data).context("SVG 이미지를 확인하세요.")?;
+    let scale = (4096. / size.w.max(size.h)).min(1.);
+    let (w, h) = ((size.w * scale).round().max(1.) as u32, (size.h * scale).round().max(1.) as u32);
+    let rgba = leaf::epub::svg_pixels(data, w, h, false).context("SVG 이미지를 그릴 수 없습니다.")?;
+    Ok(image::DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w, h, rgba).context("SVG 이미지 크기를 확인하세요.")?))
+}
+
+fn candidate(name: &str, bytes: &[u8]) -> Result<Candidate> {
+    if intake::ext(Path::new(name)) != "svg" { return Candidate::new(bytes); }
+    Candidate::new(&artwork::encode(decode_page(name, bytes)?, image::ImageFormat::Png, 100)?)
+}
+
 pub(super) fn supported(s:&str)->bool {
-    !s.split(['\\','/']).any(|part|part.starts_with('.') || part=="__MACOSX")
-        && matches!(intake::ext(Path::new(s)).as_str(),"jpg"|"jpeg"|"png"|"webp"|"bmp"|"gif")
+    let ext = intake::ext(Path::new(s));
+    !s.split(['\\','/']).any(|part| part.starts_with('.') || part.eq_ignore_ascii_case("__MACOSX"))
+        && ext != "svg" && leaf::comic::image_extension(&ext)
 }
 
 fn declared(path:&Path)->Option<String> {

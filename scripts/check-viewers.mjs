@@ -32,11 +32,21 @@ export async function checkViewers({run,source,folder,config,db,library}) {
         await run('reader');
         await run('viewer-pdf');
         assert.equal((await run('tab')).form.focus,'Panel');
-        await run('tab');
-        await run('tab');
-        const pdfField=await run('tab');
-        assert.equal(pdfField.form.focus,'Body(2)');
-        assert.ok(pdfField.form.visible && pdfField.viewerDraft[2]);
+        for (let i=0;i<3;i++) {
+            const path = await run('tab');
+            assert.equal(path.form.viewerPath,i);
+            assert.equal(path.form.focus,'Body('+(2*i)+')');
+            assert.ok(path.form.visible && path.viewerDraft[2]);
+            const find = await run('tab');
+            assert.equal(find.form.focus,'Body('+(2*i+1)+')');
+            assert.equal(find.form.viewerPath,null);
+            assert.ok(find.form.visible);
+        }
+        assert.equal((await run('tab')).form.focus,'Body(6)');
+        assert.deepEqual((await run('enter')).viewerDraft,empty);
+        assert.equal((await run('tab')).form.viewerPath,3);
+        assert.equal((await run('backtab')).form.focus,'Body(5)');
+        await run('viewer-pdf');
         assert.deepEqual((await run('backspace')).viewerDraft,empty);
         await run('viewer-pdf');
         await run('cancel');

@@ -59,13 +59,7 @@ fn extract(target:&Target)->Parsed {
     std::panic::catch_unwind(||{
         let path=Path::new(&target.path);
         let mut fields=Fields::new();
-        let failed=info::supplement(path,&mut fields).is_err();
-        let ext=extension(path);
-        if matches!(ext.as_str(),"zip"|"cbz") && !fields.contains_key("page_count")
-            && let Some(zip)=fs::File::open(path).ok().and_then(|f|zip::ZipArchive::new(f).ok()) {
-            let count=zip.file_names().filter(|p|matches!(extension(Path::new(p)).as_str(),"jpg"|"jpeg"|"png"|"webp"|"gif"|"avif"|"bmp")).count();
-            if count>0 {fields.insert("page_count",count.to_string());}
-        }
+        let failed=info::scan(path,&mut fields).is_err();
         let cover=if target.want_cover {cover(path)} else {None};
         Parsed{fields,cover,failed}
     }).unwrap_or_else(|_|Parsed{failed:true,..Default::default()})
@@ -141,7 +135,15 @@ pub(super) fn apply(db:&Connection)->Result<()> {
     for &name in DATA.iter().filter(|c|names.contains(c)) {
         columns.push_str(&format!(",{name}"));
         params.push_str(&format!(",json_extract(?5,'$.{name}')"));
-        assignments.push_str(&format!(",{name}=CASE WHEN coalesce(files.metadata_override,0)=1 THEN files.{name}
+        // Audio metadata overrides protect edits, not old measurements.
+        if name != "format" && crate::publication::metadata::TECH.contains(&name) {
+            assignments.push_str(&format!(",{name}=coalesce(excluded.{name},files.{name})"));
+            continue;
+        }
+        let override_rating = if name == "rating" && names.contains(&"rating_override") {
+            "WHEN coalesce(files.rating_override,'')<>'' THEN files.rating_override"
+        } else { "" };
+        assignments.push_str(&format!(",{name}=CASE {override_rating} WHEN coalesce(files.metadata_override,0)=1 THEN files.{name}
             ELSE coalesce(excluded.{name},files.{name}) END"));
     }
     if names.contains(&"added_at") {

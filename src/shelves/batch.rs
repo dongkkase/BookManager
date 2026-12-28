@@ -94,8 +94,7 @@ impl Desk {
                 let t = self.bar_hover.amount(hover);
                 let frame = frame.child(self.preview.anchor()).when(t > 0., |n| n.child(center().absolute().bottom(px(4.)).right(px(4.))
                     .size(px(19.)).rounded_full().bg(rgba(0x121c2cd4)).opacity(t).child(icon("ZoomIn", 13., 0xffffff))));
-                let source = if matches!(entry, Entry::Folder(_)) { cover::Source::Book } else { cover::Source::Shelf };
-                let frame = click(frame, "batch-preview", cx, move |s,w,cx| s.preview_cover(id, source, w, cx));
+                let frame = click(frame, "batch-preview", cx, move |s,w,cx| s.preview_cover(id, cover::Source::Shelf, w, cx));
                 stack = stack.child(self.bar_button(frame, hover, cx));
             } else {
                 stack = stack.child(frame);
@@ -196,7 +195,7 @@ impl Desk {
         if directories > 0 { totals.push(interface::translated!("폴더 {}개", number(directories))); }
         if files > 0 { totals.push(interface::translated!("파일 {}개 · {}", number(files), bytes(selection.file_bytes))); }
         let actions = commands(self.browser.route.reading_list(), directories > 0, selection.unsupported_covers == 0);
-        let width = if side { self.detail_size } else { self.grid.width };
+        let width = if side { self.expanded_detail_length() } else { self.grid.width };
         let narrow = !side && width <= 850.;
         let small = !side && width < 510.;
         let low = side && self.height <= 800.;

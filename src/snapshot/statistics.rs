@@ -25,6 +25,7 @@ pub struct Statistics {
     pub started: String,
     pub last_sync: String,
     pub sync_error: bool,
+    pub retrying: bool,
 }
 
 fn remote(db: &Connection, today: &str, stats: &mut Statistics) -> Result<()> {
@@ -142,6 +143,25 @@ pub(super) fn load(db: &Connection, lib: &mut Library) -> Result<()> {
 }
 
 impl Activity {
+    // A failed device summary is independent of the local book index. Read only
+    // the synced rows so an in-flight retry cannot overwrite a new local session.
+    pub(crate) fn read_synced(db: &Connection) -> Result<Statistics> {
+        let mut stats = Statistics::default();
+        remote(db, &Local::now().date_naive().to_string(), &mut stats)?;
+        if db.table_exists(None, "library_meta")? {
+            stats.last_sync = db.query_row("SELECT value FROM library_meta WHERE key='readive_reading_activity_synced_at'",
+                [], |r| r.get::<_, String>(0)).optional()?.unwrap_or_default();
+        }
+        Ok(stats)
+    }
+
+    pub(crate) fn apply_synced(&mut self, stats: Statistics) {
+        self.stats.devices = stats.devices;
+        self.stats.synced = stats.synced;
+        self.stats.last_sync = stats.last_sync;
+        self.stats.sync_error = stats.sync_error;
+    }
+
     pub fn active(&self, date: &str) -> bool {
         self.days.contains_key(date) || self.local_days.contains_key(date) || self.stats.synced.contains_key(date)
     }

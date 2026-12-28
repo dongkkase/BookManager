@@ -15,6 +15,12 @@ impl Desk {
             "configured":api::API_FIELDS.map(|(key,_)|v.keys_present.contains(key)),
             "disabled":api::ALL.map(|item|v.disabled.contains(&item)),
             "filters":api::TYPES.map(|t|v.filter(t).0.each_ref().map(Vec::len)),
+            "ruleHeight":state.rule_height,
+            "viewport":[f32::from(p.scroll.bounds().top()),f32::from(p.scroll.bounds().bottom()),f32::from(p.scroll.offset().y),f32::from(p.scroll.max_offset().y)],
+            "termDraft":state.fields[3].read(cx).content.chars().count(),
+            "ruleBounds":if p.section==3 {p.form.bounds(0).map(|b|[f32::from(b.left()),f32::from(b.top()),f32::from(b.right()),f32::from(b.bottom())])}else{None},
+            "labels":v.options.iter().enumerate().map(|(i,code)|region_caption(i,code)).collect::<Vec<_>>(),
+            "ruleScroll":state.fields[2].read(cx).paragraph_scroll(),
             "lines":state.fields[2].read(cx).content.split('\n').count(),
             "options":v.options,
             "sources":MEDIA.map(|m|v.preferences[m.kind()].name()),
@@ -30,6 +36,42 @@ impl Desk {
                 let i=["defaults","catalog","cover","tags","filters","cache"].iter().position(|&v|v==op).unwrap();
                 self.focus.focus(w,cx);
                 self.prefs.set_section(i);
+                return;
+            }
+            "many-terms"=>{
+                assert_eq!(self.prefs.section,4);
+                let field=state.fields[3].clone();
+                self.preference_action(PrefAction::Service(Action::Edit(3)),1,w,cx);
+                let text=(1..=42).map(|i|format!("sample term {i}")).collect::<Vec<_>>().join(", ");
+                field.update(cx,|input,cx|input.set(&text,w,cx));
+                assert!(self.service_field_key("enter",false,false,w,cx));
+                return;
+            }
+            "rules-large"=>{
+                assert_eq!(self.prefs.section,3);
+                let text=(0..60).map(|i|format!("source {i} -> result {i}")).collect::<Vec<_>>().join("\n");
+                state.fields[2].update(cx,|field,cx|field.set(&text,w,cx));
+                return;
+            }
+            "rules-taller"|"rules-shorter"|"rules-wheel"=>{
+                assert_eq!(self.prefs.section,3);
+                let area=self.prefs.form.bounds(0).expect("tag rules editor");
+                let button=MouseButton::Left;
+                let events=if op=="rules-wheel" {
+                    vec![PlatformInput::Scroll(ScrollEvent {
+                        position:area.center(),delta:ScrollDelta::Pixels(point(px(0.),px(72.))),..Default::default()
+                    })]
+                } else {
+                    let position=area.bottom_right()-point(px(6.),px(6.));
+                    let end=position+point(px(0.),px(if op=="rules-taller"{63.}else{-100.}));
+                    vec![
+                        PlatformInput::MouseDown(MouseDownEvent{position,button,click_count:1,..Default::default()}),
+                        PlatformInput::MouseMove(MouseMoveEvent{position:end,pressed_button:Some(button),modifiers:Default::default()}),
+                        PlatformInput::MouseUp(MouseUpEvent{position:end,button,click_count:1,..Default::default()}),
+                    ]
+                };
+                w.on_next_frame(move|w,cx|{for e in events {w.dispatch_event(e,cx);}});
+                cx.notify();
                 return;
             }
             "type"|"bad-type"=>{

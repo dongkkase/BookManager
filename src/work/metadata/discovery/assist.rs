@@ -2,6 +2,8 @@ use super::*;
 use api::ai::{self,Task as Request};
 use anyhow::Context as _;
 
+mod titles;
+pub(super) use titles::Titles;
 #[cfg(feature="visual-checks")]
 mod probe;
 
@@ -51,8 +53,6 @@ pub(super) struct Assist {
     confirm:Option<Approval>,
     pub(super) preview:Option<Picture>,
     language:usize,
-    candidates:Vec<ai::Title>,
-    selected:usize,
     pub(super) status:String,
 }
 
@@ -61,11 +61,10 @@ impl Desk {
         let state=&mut self.work.metadata;
         let Some(v)=state.explorer.session.as_mut() else {return false;};
         let a=&mut v.assist;
-        if a.confirm.is_none() && !a.busy && a.candidates.is_empty() {return false;}
+        if a.confirm.is_none() && !a.busy {return false;}
         if a.busy {state.lookup.cancel();}
         a.busy=false;
         a.confirm=None;
-        a.candidates.clear();
         a.status.clear();
         if let Some(pic)=a.preview.take() {cx.drop_image(pic,Some(w));}
         self.focus.focus(w,cx);
@@ -93,6 +92,7 @@ impl Desk {
             cx.notify();
             return;
         }
+        if request==Request::Identify { d.titles=Titles::default(); }
         if request==Request::Identify && !d.policy.ai_ready {
             a.status=crate::interface::translated!("검색 설정에서 {} 키를 등록하세요.",d.policy.ai);
             cx.notify();
@@ -188,9 +188,7 @@ impl Desk {
         if applies {
             match answer {
                 Ok(answer) if approval.task==Request::Identify=>{
-                    a.status=crate::interface::translated!("웹 검색 대조 · 자료 {}건",answer.references);
-                    a.candidates=answer.candidates;
-                    a.selected=0;
+                    state.explorer.titles=Titles::new(answer.candidates,answer.references);
                     if self.menu==Menu::MetaSearch {state.query.focus_handle(cx).focus(w,cx);}
                 }
                 Ok(answer)=>{
@@ -235,34 +233,6 @@ impl Desk {
         }
     }
 
-    fn set_candidate(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
-        let state=&mut self.work.metadata;
-        let Some(v)=&mut state.explorer.session else {return;};
-        let Some(candidate)=v.assist.candidates.get(i) else {return;};
-        state.query.update(cx,|f,cx|f.set(&candidate.title,w,cx));
-        v.assist.candidates.clear();
-        v.assist.status.clear();
-        self.discover(1,false,w,cx);
-        cx.notify();
-    }
-
-    pub(super) fn assist_key(&mut self,key:&str,w:&mut Window,cx:&mut Context<Self>)->bool {
-        let Some(v)=&mut self.work.metadata.explorer.session else {return false;};
-        let a=&mut v.assist;
-        if a.confirm.is_some() || a.busy {return matches!(key,"up"|"down"|"enter"|"s"|"c"|"x");}
-        if a.candidates.is_empty() {return false;}
-        match key {
-            "up"|"down"=>{
-                let len=a.candidates.len();
-                a.selected=(a.selected+if key=="up" {len-1} else {1})%len;
-                cx.notify();
-            }
-            "enter"=>{let i=a.selected;self.set_candidate(i,w,cx);}
-            _=>return false,
-        }
-        true
-    }
-
     pub(super) fn assistance(&self,v:&Session,cx:&Context<Self>)->(Div,f32) {
         let c=self.c;
         let a=&v.assist;
@@ -288,28 +258,6 @@ impl Desk {
                 .child(label(title,12.,530.,c.muted).whitespace_normal())).child(cancel)
                 .child(button(chip("Check","전송",c),"send-meta",c,cx,Self::request_assist));
             return (node,if a.preview.is_some() {82.} else {54.});
-        }
-        if !a.candidates.is_empty() {
-            let mut items=col().w_full().gap(px(3.));
-            for (i,candidate) in a.candidates.iter().enumerate() {
-                let active=a.selected==i;
-                let node=row().w_full().h(px(28.)).gap(px(10.)).px(px(9.)).rounded(px(5.)).when(active,|e|e.bg(rgb(c.tint)))
-                    .child(line(candidate.kind,11.5,540.,c.muted).w(px(96.)).flex_none())
-                    .child(line(candidate.title.clone(),13.,600.,if active {c.accent} else {c.ink}).min_w_0())
-                    .when(!candidate.author.is_empty(),|n|n.child(line(format!("({})",candidate.author),12.,520.,c.muted).min_w_0()));
-                items=items.child(button(node,("cover-candidate",i),c,cx,move |s,w,cx|s.set_candidate(i,w,cx))
-                    .on_hover(cx.listener(move |s,inside:&bool,_,cx|{
-                        if *inside && let Some(v)=s.work.metadata.explorer.session.as_mut() && i<v.assist.candidates.len() {
-                            v.assist.selected=i;
-                            cx.notify();
-                        }
-                    })));
-            }
-            let size=49.+a.candidates.len() as f32*31.;
-            return (col().w_full().gap(px(6.)).child(controls.child(label("검색어 후보",13.,650.,c.ink))
-                .child(label(a.status.clone(),11.5,540.,c.muted))
-                .child(line(crate::interface::translated!("선택하면 {}에서 바로 검색합니다.",v.source.name()),11.5,540.,c.muted).flex_1())
-                .child(cancel)).child(items),size);
         }
         (div(), 0.)
     }

@@ -79,7 +79,7 @@ impl Desk {
                 if self.lib.shared.is_some() {"이전 Rust 버전에서 고른 화면 효과입니다. 여기서 선택해 적용하면 두 앱이 같은 설정을 사용합니다."}else{"이전 Rust 버전의 화면 효과를 사용 중입니다."},c)));
         let sound=self.form_group("작업 완료 알림")
             .child(self.form_switch(Play,a.play_sound,"작업 완료 알림음 재생","",cx))
-            .child(self.form_select(List::Sound,"완료 알림 소리",cx).mt(px(4.)));
+            .child(self.form_select(List::Sound,"완료 알림 소리",cx).mt(px(6.)));
         let data=self.form_group("데이터 폴더")
             .child(form::copy(if self.lib.shared.is_some() {
                 "설정, 라이브러리 정보, 썸네일과 캐시 등이 저장되는 BookManagerData 폴더입니다."

@@ -73,6 +73,9 @@ fn chunks(data:&[u8],png:bool)->Result<(Vec<u8>,bool)> {
 }
 
 pub fn decode(bytes:&[u8])->Result<DynamicImage> {
+    if leaf::comic::extended::recognized(bytes) {
+        return leaf::comic::extended::decode(bytes, 20_000, 24_000, 40 << 20);
+    }
     let mut reader=ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
     let mut limits=image::Limits::default();
     limits.max_alloc=Some(224<<20);

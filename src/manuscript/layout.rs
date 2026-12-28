@@ -67,7 +67,7 @@ impl Part {
             let scale=editor.chapter_zoom()/100.;
             page.format(start..end,width*(1./scale),run).magnified(scale)
         } else {
-            paper::Format{indent:px(0.),width,align:0.,step:px(STEP),gap:px(0.),before:px(0.),size:style.font_size.to_pixels(w.rem_size()),
+            paper::Format{indent:px(0.),width,align:0.,step:editor.line_step(),gap:px(0.),before:px(0.),size:style.font_size.to_pixels(w.rem_size()),
                 runs:editor.code_runs(start..end,run),marker:String::new(),object:None,metrics:vec![],first:px(0.),justify:false}
         };
         let rich=(!fmt.metrics.is_empty() && fmt.object.is_none()).then(||typeset::Typeset::new(&content,&fmt,w));
@@ -125,24 +125,25 @@ impl Layout {
         anchor.at=doc.clip(anchor.at);
         anchor.dy+=editor.delta;
         let left=bounds.left()+if editor.cleaner {px(18.)} else if editor.page.is_some() {px(13.)} else {px(17.+text.len_lines().to_string().len().max(2) as f32*6.5)};
-        let width=(bounds.right()-left-px(13.)).max(px(16.));
+        let width=(bounds.right()-left-px(if editor.cleaner {28.} else {13.})).max(px(16.));
         let sheet = editor.sheet_metrics(w);
         let mut page_area = bounds;
         page_area.size.width = (bounds.size.width - px(10.)).max(px(16.));
         let (left, width) = sheet.map_or((left, width), |m| m.columns(page_area, w.viewport_size().width));
-        let height=bounds.size.height.max(px(STEP));
+        let step = editor.line_step();
+        let height=bounds.size.height.max(step);
         let mut snap=None;
         match editor.jump {
             Jump::Reveal | Jump::Center if sheet.is_some() && head == 0 && editor.layout.parts.is_empty() => anchor = Anchor::default(),
-            Jump::Fraction(0.) if sheet.is_some() => anchor = Anchor::default(),
+            Jump::Fraction(0.) if sheet.is_some() || editor.cleaner => anchor = Anchor::default(),
             Jump::Reveal|Jump::Center=>{
                 let y=editor.layout.position(head).map(|p|p.y-editor.layout.bounds.top());
                 let current=editor.layout.revision==doc.revision;
-                if matches!(editor.jump,Jump::Center) || y.is_none() || (!current && y.is_some_and(|y|y>height-px(STEP*2.))) {
-                    snap=Some((head,(height-px(STEP))*0.5));
+                if matches!(editor.jump,Jump::Center) || y.is_none() || (!current && y.is_some_and(|y|y>height-step*2.)) {
+                    snap=Some((head,(height-step)*0.5));
                 } else if let Some(y)=y {
                     if y<px(0.) {snap=Some((head,px(0.)));}
-                    if y+px(STEP)>height {snap=Some((head,height-px(STEP)));}
+                    if y+step>height {snap=Some((head,height-step));}
                 }
             }
             Jump::Fraction(f)=>{
@@ -181,7 +182,7 @@ impl Layout {
         loop {
             let last=parts.back().unwrap();
             let y=last.top+last.height;
-            if y>=bottom+px(STEP) {break;}
+            if y>=bottom+step {break;}
             let Some(at)=last.next else {
                 if y<bottom {
                     let dy=bottom-y;
@@ -193,7 +194,7 @@ impl Layout {
             next.top=y;
             parts.push_back(next);
         }
-        while parts[0].top>bounds.top()-px(STEP) {
+        while parts[0].top>bounds.top()-step {
             let Some(at)=parts[0].before(text) else {
                 let dy=(parts[0].top-bounds.top()).max(px(0.));
                 if dy>px(0.) {for part in &mut parts {part.top-=dy;}}
@@ -217,8 +218,9 @@ impl Layout {
         } else {fraction_at(bottom)};
         let h=(height*(last-first) as f32).max(px(25.)).min(height);
         let f=if last>=1. && first>0. {1.} else {first};
-        let bar=Bounds::new(point(bounds.right()-px(7.),bounds.top()+(height-h)*f as f32),
-            size(px(5.),if first==0. && last>=1. {px(0.)} else {h}));
+        let bar_width = if editor.cleaner { px(6.) } else { px(5.) };
+        let bar=Bounds::new(point(bounds.right()-bar_width-px(2.),bounds.top()+(height-h)*f as f32),
+            size(bar_width,if first==0. && last>=1. {px(0.)} else {h}));
         let paper = sheet.map(|m| {
             let first = &parts[0];
             let last = parts.back().unwrap();

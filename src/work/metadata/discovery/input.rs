@@ -19,6 +19,13 @@ impl Desk {
         true
     }
 
+    pub(crate) fn select_tabbed_query(&self,w:&mut Window,cx:&mut Context<Self>) {
+        let query=&self.work.metadata.query;
+        if query.focus_handle(cx).is_focused(w) && query.read(cx).marked_range.is_none() {
+            query.update(cx,|input,cx|input.highlight_all(w,cx));
+        }
+    }
+
     pub(in crate::work::metadata) fn discovery_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
         if !matches!(self.menu,Menu::MetaSources|Menu::MetaSearch|Menu::MetaFilters|Menu::MetaCover) {return false;}
         let state=&self.work.metadata;
@@ -32,25 +39,32 @@ impl Desk {
         }
         let query=state.query.focus_handle(cx).is_focused(w);
         if query && state.query.read(cx).marked_range.is_some() {return true;}
+        if self.menu==Menu::MetaSearch && self.assist_key(key,w,cx) {cx.stop_propagation();return true;}
         if key=="escape" {
             if !event.is_held {self.close_discovery(w,cx);}
             cx.stop_propagation();
             return true;
         }
         if self.menu!=Menu::MetaSearch {return true;}
-        if self.assist_key(key,w,cx) {cx.stop_propagation();return true;}
         let state=&self.work.metadata;
         let d=&state.explorer;
-        if cmd && key=="f" {
-            let value=state.query.read(cx).content.clone();
-            state.query.update(cx,|f,cx|f.replace_selection(&value,w,cx));
+        if cmd && key=="f" && !mods.alt && !mods.shift {
             state.query.focus_handle(cx).focus(w,cx);
+        } else if matches!(key,"up"|"down") && query {
+            state.query.update(cx,|input,cx|input.vertical(key=="down",mods.shift,w,cx));
         } else if !cmd && !mods.alt && !event.is_held && matches!(key,"up"|"down") {
-            if let Some(session)=d.session.as_ref() {
+            if self.result_button_focused("api-source",w) {
+                self.choose_source(w,cx);
+            } else if let Some(session)=d.session.as_ref() {
                 let at=session.selected.saturating_add_signed(if key=="down" {1} else {-1});
-                if at!=session.selected && at<session.visible.len() {
-                    self.focus.focus(w,cx);
+                if at!=session.selected && let Some(&index)=session.visible.get(at) {
+                    let follow=self.result_button_focused("api-hit",w);
                     self.inspect_hit(at,w,cx);
+                    if follow {
+                        cx.on_next_frame(w,move|s,w,cx|{
+                            if s.menu==Menu::MetaSearch {s.focus_popup_option(("api-hit",index),w,cx);}
+                        });
+                    }
                 }
             }
         } else if !cmd && !mods.alt && !event.is_held {
@@ -60,7 +74,6 @@ impl Desk {
                 "s"=>self.discover(1,false,w,cx),
                 "c"=>self.select_hit(w,cx),
                 "x"=>self.pick_image(w,cx),
-                "pageup"|"pagedown"=>self.hit_page(key=="pagedown",w,cx),
                 _=>return true,
             }
         } else {return true;}

@@ -46,7 +46,8 @@ pub struct Saved {
 fn target(db:&Connection,path:&Path)->Result<PathBuf> {
     let stem=path.file_stem().and_then(|s|s.to_str()).context("파일 이름을 확인하세요.")?;
     for i in 0..10000 {
-        let next=if i==0 {path.with_extension("cbz")} else {path.with_file_name(format!("{stem} ({i}).cbz"))};
+        let name = if i == 0 { format!("{stem}_cover.cbz") } else { format!("{stem}_cover ({i}).cbz") };
+        let next = path.with_file_name(name);
         if !next.try_exists()? && !next.is_symlink() && file_key(db,&next)?.is_none()
             && progress::state_path(db,&next)?.is_none() {return Ok(next);}
     }

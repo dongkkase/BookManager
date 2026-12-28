@@ -87,6 +87,24 @@ fn duplicate_and_failed_replacements_leave_the_selection_and_source_intact()->Re
 }
 
 #[test]
+fn archive_omissions_follow_the_current_analysis_or_accumulate_in_the_page_editor() {
+    let analysis = |names: &[&str]| intake::Batch {
+        omitted: names.iter().map(|name| (PathBuf::from(name), "경로를 읽을 수 없음".into())).collect(),
+        ..Default::default()
+    };
+    let mut q = Queue::default();
+    q.receive_analysis(Tab::Organizer, analysis(&["A.cbz"]), false);
+    q.receive_analysis(Tab::Organizer, analysis(&["B.cbz"]), false);
+    assert_eq!(q.omitted.len(), 1);
+    assert_eq!(q.omitted[0].0, PathBuf::from("B.cbz"));
+    q.receive_analysis(Tab::Renamer, analysis(&["B.cbz", "C.cbz"]), false);
+    q.receive_analysis(Tab::Renamer, analysis(&["C.cbz"]), false);
+    assert_eq!(q.omitted.len(), 2);
+    q.receive_analysis(Tab::Renamer, analysis(&[]), true);
+    assert!(q.omitted.is_empty());
+}
+
+#[test]
 fn metadata_collects_actual_books_and_replaces_duplicates_without_checking_them_again()->Result<()> {
     let pdf=Path::new("examples/books/01 Coast.pdf").canonicalize()?;
     let epub=Path::new("examples/books/02 바다를 걷는 시간.epub").canonicalize()?;

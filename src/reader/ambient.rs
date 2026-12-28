@@ -48,8 +48,43 @@ fn light_width(width: f32, inset: bool) -> f32 {
     if inset { (width - 24.).max(1.) } else { width }
 }
 
+// The flipbook fades the two spreads independently of the folded page.
+// Store only their indices so the ordinary tile budget still owns all images.
+#[derive(Default)]
+struct SpreadFade {
+    current: Option<usize>,
+    outgoing: Option<(usize, Instant)>,
+}
+
+impl SpreadFade {
+    fn frame(&mut self, target: usize, now: Instant, reduced: bool) -> Option<(usize, f32)> {
+        let previous = self.current.replace(target);
+        if reduced {
+            self.outgoing = None;
+            return None;
+        }
+        let duration = Duration::from_millis(curl::FLIP_MS as u64);
+        if let Some(old) = previous && old != target {
+            // On a cancelled drag, reverse at the current opacity.
+            let start = if let Some((from, start)) = self.outgoing && from == target {
+                let left = duration.saturating_sub(now.saturating_duration_since(start));
+                now.checked_sub(left).unwrap_or(now)
+            } else { now };
+            self.outgoing = Some((old, start));
+        }
+        let (from, start) = self.outgoing?;
+        let elapsed = now.saturating_duration_since(start);
+        if elapsed >= duration {
+            self.outgoing = None;
+            return None;
+        }
+        Some((from, curl::fade(elapsed.as_secs_f32() / duration.as_secs_f32())))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Backdrop {
+    spread: SpreadFade,
     size: Option<Size>,
     images: [Option<Picture>; WASHES.len()],
 }
@@ -57,6 +92,7 @@ pub(super) struct Backdrop {
 impl Backdrop {
     pub(super) fn clear(&mut self, w: &mut Window, cx: &mut App) {
         self.size = None;
+        self.spread = SpreadFade::default();
         for picture in self.images.iter_mut().filter_map(Option::take) {
             cx.drop_image(picture, Some(w));
         }
@@ -119,7 +155,9 @@ impl Reader {
         let turning = self.animation.as_ref()
             .filter(|a| a.effect != Effect::None && self.ready(a.target))
             .map(|a| (a.target, a.progress.clamp(0., 1.), a.effect, a.left, a.elapsed_fraction));
-        let base = if self.pdf_flipbook() { 0 } else { self.page };
+        let flip = self.pdf_flipbook();
+        if !flip { self.backdrop.spread = SpreadFade::default(); }
+        let base = if flip { 0 } else { self.page };
         let mut book = book.child(self.wash(base, 0.95));
         if let Some((target, _, Effect::Fade | Effect::Slide, _, elapsed)) = turning {
             // The backdrop crossfade is linear even when the pages ease.
@@ -130,6 +168,20 @@ impl Reader {
         let area = self.stage();
         book = book.child(at(0., 0., area.w, area.h).bg(rgba(0x0a0a0a3d)));
         if self.session.reflowable() { return book; }
+        if flip {
+            let to = match turning {
+                Some((target, _, Effect::Page, _, _)) if self.animation.as_ref().is_some_and(|a| a.to > 0.) => target,
+                _ => self.page,
+            };
+            let to = self.first_of(to);
+            let reduced = self.reduce(cx);
+            if let Some((from, amount)) = self.backdrop.spread.frame(to, Instant::now(), reduced) {
+                w.request_animation_frame();
+                return book.child(self.page_glows(from, 0., 1. - amount))
+                    .child(self.page_glows(to, 0., amount));
+            }
+            return book.child(self.page_glows(to, 0., 1.));
+        }
         if let Some((target, t, effect, left, _)) = turning {
             let dx = if effect == Effect::Slide { self.stage().w * if left { -1. } else { 1. } } else { 0. };
             book.child(self.page_glows(self.page, -dx * t, if dx == 0. { 1. - t } else { 1. }))
@@ -143,6 +195,25 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spread_light_crossfades_during_a_paused_drag_and_reverses_without_a_jump() {
+        let mut fade = SpreadFade::default();
+        let start = Instant::now();
+        let at = |millis| start + Duration::from_millis(millis);
+        assert_eq!(fade.frame(0, start, false), None);
+        assert_eq!(fade.frame(2, start, false), Some((0, 0.)));
+        let (_, partial) = fade.frame(2, at(150), false).unwrap();
+        assert!((0.12..0.14).contains(&partial));
+        let (prior, reversed) = fade.frame(0, at(150), false).unwrap();
+        assert_eq!(prior, 2);
+        assert!((partial + reversed - 1.).abs() < 0.001);
+        assert_eq!(fade.frame(0, at(300), false), None);
+        assert_eq!(fade.frame(2, at(310), false), Some((0, 0.)));
+        assert_eq!(fade.frame(2, at(910), false), None);
+        assert_eq!(fade.frame(4, at(920), true), None);
+        assert_eq!(fade.frame(4, at(921), false), None);
+    }
 
     #[test]
     fn a_single_pdf_has_a_narrower_light_source_than_a_spread() {

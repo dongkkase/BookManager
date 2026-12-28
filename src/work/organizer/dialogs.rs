@@ -3,8 +3,9 @@ use super::*;
 impl Desk {
     pub(in crate::work) fn organizer_report(&self)->Option<crate::work::results::Report>{
         use crate::work::results::{LogEntry,Outcome,Report};
-        let r=self.work.organizer.result.as_ref()?;
-        let entries=r.outputs.iter().map(|path|{
+        // Log one outcome per checked source. A single source can hand off several volumes.
+        let (r, sources) = self.work.organizer.result.as_ref()?;
+        let entries = sources.iter().map(|path| {
             if r.unchanged.contains(path){LogEntry::new(path,Outcome::Skipped,interface::tr("원본 유지"))}
             else{LogEntry::new(path,Outcome::Saved,"")}
         }).collect();
@@ -28,15 +29,18 @@ impl Desk {
         } else { (&names::ACTIONS, 3) };
         let mut body = col().w_full();
         for (i, &title) in titles.iter().enumerate() {
+            let key = shell::BarButton::Context(menu, "org-choice", i);
+            let t = self.bar_hover.amount(key);
             let option = row().w_full().h(px(interface::row_height(35.))).flex_none()
-                .px(px(10.)).rounded(px(6.)).text_color(rgb(c.ink)).font(interface::ui_font(450.))
+                .bg(rgb(mix(c.card, c.hover, t)))
+                .px(px(10.)).rounded(px(6.)).text_color(rgb(mix(c.ink, c.accent, t))).font(interface::ui_font(450.))
                 .text_size(px(interface::size(13.))).whitespace_nowrap().child(interface::tr(title));
-            body = body.child(click(option, ("option",i),cx,move |s,w,cx| {
+            let action = click(option, ("option",i),cx,move |s,w,cx| {
                 s.menu = Menu::None;
                 s.focus.focus(w,cx);
                 s.organizer_rule(i+offset,cx);
-            }).hover(move |n| n.bg(rgb(c.hover)).text_color(rgb(c.accent)))
-                .active(move |n|n.bg(rgb(c.tint))));
+            }).active(move |n| n.bg(rgb(c.tint)));
+            body = body.child(self.bar_button(action, key, cx));
         }
         body
     }

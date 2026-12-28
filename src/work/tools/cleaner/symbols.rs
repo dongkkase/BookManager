@@ -99,6 +99,7 @@ impl Catalog {
 }
 
 pub(super) struct Picker {
+    pub(super) return_to: Option<FocusHandle>,
     field: Entity<TextInput>,
     category_button: FocusHandle,
     anchor: Rc<std::cell::Cell<Bounds<Pixels>>>,
@@ -126,7 +127,7 @@ impl Picker {
             }
         }).detach();
         Self {
-            field, category_button: cx.focus_handle().tab_stop(true), anchor: Rc::default(),
+            return_to: None, field, category_button: cx.focus_handle().tab_stop(true), anchor: Rc::default(),
             grid: cx.focus_handle().tab_stop(true), menu: None, emoji: false, category: "", chapter: chapter::Chapter::new(cx),
             query: String::new(), results: Vec::new(), selected: 0, last: String::new(),
         }
@@ -165,8 +166,9 @@ impl Desk {
     }
 
     pub(in crate::work::tools) fn show_symbols(&mut self, emoji: bool, w: &mut Window, cx: &mut Context<Self>) {
-        self.pop(Menu::TxtSymbols(emoji), w, cx);
         let writer = self.work.tools.current == Tool::Writer;
+        self.txt_mut().symbols.return_to = if writer || self.focus.is_focused(w) { None } else { w.focused(cx) };
+        self.pop(Menu::TxtSymbols(emoji), w, cx);
         let p = &mut self.txt_mut().symbols;
         p.chapter.open(writer, emoji);
         p.field.update(cx, |f, cx| {
@@ -359,9 +361,9 @@ impl Desk {
         let c = self.c;
         let p = &self.txt().symbols;
         let height = if p.chapter.active && self.symbol_compact() { 34. } else { 38. };
-        let field = |focused| row().min_h(px(interface::row_height(height))).rounded(px(7.)).bg(rgb(c.card))
-            .border_1().border_color(rgb(c.edge)).px(px(11.)).gap(px(9.))
-            .when(focused, |node| node.child(div().absolute().inset(px(-4.)).border_2()
+        let field = |focused: bool| row().min_h(px(interface::row_height(height))).rounded(px(7.)).bg(rgb(c.card))
+            .border_1().border_color(rgb(if focused && !p.chapter.active { c.accent } else { c.edge })).px(px(11.)).gap(px(9.))
+            .when(focused && p.chapter.active, |node| node.child(div().absolute().inset(px(-4.)).border_2()
                 .border_color(rgb(c.accent)).rounded(px(10.))));
         let search = field(p.field.focus_handle(cx).is_focused(w)).flex_1()
             .child(icon("Search", 15., c.muted)).child(div().flex_1().min_w_0().overflow_hidden().child(p.field.clone()));

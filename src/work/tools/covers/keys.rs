@@ -90,10 +90,21 @@ impl Desk {
                 };
                 self.resize_tool_height(height);
             } else if t.queue_focus.is_focused(w) {
+                if matches!(key, "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown") {
+                    keyboard::reveal(&t.body, t.table.bounds());
+                }
                 match key {
                     "space" | "enter" if !e.is_held && let Some((r, col)) = t.queue_button => self.art_row_command(r, col, false, w, cx),
-                    "up" | "down" | "home" | "end" => {
+                    "up" | "down" | "home" | "end" if t.queue_button.is_none() => {
                         if let Some(i) = t.groups.adjacent(q.active, key) { self.tool_select_file(i, false, w, cx); }
+                    }
+                    "left" | "right" => {
+                        let dx = px(if key == "left" { 40. } else { -40. });
+                        let x = (t.table.offset().x + dx).clamp(-t.table.max_offset().x, px(0.));
+                        t.table.set_offset(point(x, px(0.)));
+                    }
+                    "up" | "down" | "home" | "end" => {
+                        layout::scroll_key(&q.scroll.0.borrow().base_handle, key);
                     }
                     "pageup" | "pagedown" => {
                         let scroll = q.scroll.0.borrow().base_handle.clone();

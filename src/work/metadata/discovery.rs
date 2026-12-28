@@ -27,6 +27,7 @@ pub(super) struct Explorer {
     size:Option<(f32,f32)>,
     pending_page:Option<usize>,
     session:Option<Session>,
+    titles:assist::Titles,
     error:String,
 }
 
@@ -36,7 +37,6 @@ struct Session {
     media:Media,
     source:Provider,
     choice:Provider,
-    auto:bool,
     results:api::Batch,
     visible:Vec<usize>,
     selected:usize,
@@ -52,8 +52,8 @@ struct Session {
 }
 
 impl Session {
-    fn new(media:Media,source:Provider,term:String,page:usize,auto:bool)->Self {
-        Self{media,source,choice:source,term,page,auto,results:Default::default(),visible:vec![],selected:0,detailed:HashSet::new(),
+    fn new(media:Media,source:Provider,term:String,page:usize)->Self {
+        Self{media,source,choice:source,term,page,results:Default::default(),visible:vec![],selected:0,detailed:HashSet::new(),
             scroll:Default::default(),card:Default::default(),image:None,detail_pending:false,image_pending:false,notice:String::new(),assist:Default::default(),thumbs:Default::default()}
     }
 
@@ -77,11 +77,19 @@ impl Session {
 
     fn data(&self,policy:&Policy)->Option<Fields> {
         let hit=self.hit()?;
-        Some(if self.source==Provider::Library {hit.fields.clone()} else {hit.edits(self.media,&self.term,policy,!self.auto)})
+        Some(if self.source==Provider::Library {hit.fields.clone()} else {hit.edits(self.media,&self.term,policy,true)})
     }
 }
 
-fn apply_series(q:&mut Queue,tree:&tree::Tree,values:&Fields)->usize {
+pub(super) fn query_for(file: &Source) -> String {
+    let series = get(&file.fields, "series");
+    let title = get(&file.fields, "title");
+    let stem = file.path.file_stem().and_then(|v| v.to_str()).unwrap_or_default();
+    let text = [series, title, stem].into_iter().find(|v| !v.trim().is_empty()).unwrap_or_default();
+    api::query_title(text)
+}
+
+pub(super) fn apply_series(q:&mut Queue,tree:&tree::Tree,values:&Fields)->usize {
     let Some(i)=q.active else {return 0;};
     let media=q.files[i].media();
     let mut n=0;
@@ -90,7 +98,12 @@ fn apply_series(q:&mut Queue,tree:&tree::Tree,values:&Fields)->usize {
         let other=f.media();
         if media.kind()!=other.kind() {continue;}
         n+=1;
-        rules::apply(f.values_mut(true),values,other.keys(),false);
+        // Batch fields are private to the selected book, even within the same series.
+        if j == i {
+            let batch = f.values_mut(true);
+            batch.clear();
+            rules::apply(batch, values, other.keys(), false);
+        }
         rules::apply(&mut f.fields,values,other.keys().filter(|&k|other!=Media::Text || k!="number"),false);
         rules::complete(f,None,false);
     }
@@ -115,10 +128,14 @@ impl Desk {
     pub(super) fn discovery_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.menu==Menu::MetaFilters {self.configure_if_ready(w,cx);}
         if self.menu==Menu::MetaSearch {self.discover_images(w,cx);}
+        self.sync_title_choices(w,cx);
         let present = self.discovery_present();
         let state=&mut self.work.metadata;
         let d=&mut state.explorer;
-        if !present { d.backdrop = Default::default(); }
+        if !present {
+            d.backdrop = Default::default();
+            if !d.titles.is_empty() {d.titles=Default::default();}
+        }
         if !matches!(self.menu,Menu::MetaSearch|Menu::MetaSources|Menu::MetaFilters|Menu::MetaCover) {
             d.form=None;
             if d.session.is_some() {d.discard(w,cx);state.lookup.cancel();}
@@ -153,12 +170,7 @@ impl Desk {
         // The isolated desktop fixture searches a local catalogue. Only
         // explicit searches from an interactive session use the provider.
         let source = if self.automated { Provider::Library } else { self.provider_source(media) };
-        let mut term=self.work.metadata.query.read(cx).content.trim().to_string();
-        if auto {
-            let inferred=rules::infer(file,true);
-            let title=[get(&inferred,"series"),get(&inferred,"title"),&term].into_iter().find(|s|!s.is_empty()).unwrap_or_default();
-            term=api::query_title(title);
-        }
+        let term = if auto { query_for(file) } else { self.work.metadata.query.read(cx).content.trim().to_string() };
         if term.is_empty() {self.message("검색할 제목을 입력하세요.",cx);return;}
         if !self.automated && self.menu == Menu::MetaSearch && let Some(session) = &d.session
             && session.choice != source {
@@ -169,17 +181,14 @@ impl Desk {
         if auto {self.work.metadata.query.update(cx,|f,cx|f.set(&term,w,cx));}
         let state=&mut self.work.metadata;
         state.editing=None;
-        let (id,cancelled)=state.lookup.begin();
         let page=page.max(1);
         state.explorer.discard(w,cx);
-        state.explorer.session=Some(Session::new(media,source,term.clone(),page,auto));
-        if self.menu!=Menu::MetaSearch {self.pop(Menu::MetaSearch,w,cx);}
-        self.focus.focus(w,cx);
         let guard=path.clone();
         let automated=self.automated;
-        let worker=cx.background_spawn(async move {
+        let query = term.clone();
+        let fetch = move |cancelled: &AtomicBool| {
             if source==Provider::Library {
-                let files=lookup::search(&link,&term,&path,media,false,&cancelled)?;
+                let files=lookup::search(&link,&term,&path,media,false,cancelled)?;
                 let items=files.into_iter().map(|v|{
                     let mut hit=Hit::new(Provider::Library,get(&v,"title"));
                     hit.fields=v;
@@ -189,9 +198,18 @@ impl Desk {
             }
             ensure!(!automated,"자동 검증 중에는 외부 요청이 차단됩니다.");
             let access=link.provider_access()?;
-            let batch=api::search(&access,media,source,&term,page,&cancelled)?;
+            let batch=api::search(&access,media,source,&term,page,cancelled)?;
             Ok((Some(access.policy),batch))
-        });
+        };
+        if auto {
+            self.start_series_match(source, query, move || fetch(&AtomicBool::new(false)), w, cx);
+            return;
+        }
+        let (id,cancelled)=state.lookup.begin();
+        state.explorer.session=Some(Session::new(media,source,query,page));
+        if self.menu!=Menu::MetaSearch {self.pop(Menu::MetaSearch,w,cx);}
+        self.focus.focus(w,cx);
+        let worker=cx.background_spawn(async move { fetch(&cancelled) });
         cx.spawn_in(w,async move |view,cx|{
             let result=worker.await;
             let _=view.update_in(cx,|s,w,cx|{
@@ -215,6 +233,46 @@ impl Desk {
         cx.notify();
     }
 
+    fn start_series_match(&mut self, source: Provider, query: String,
+        fetch: impl FnOnce() -> anyhow::Result<(Option<Policy>, api::Batch)> + Send + 'static,
+        w: &mut Window, cx: &mut Context<Self>) {
+        let Some(file) = self.metadata_active() else { return; };
+        let (guard, media) = (file.path.clone(), file.media());
+        self.work.metadata.lookup.cancel();
+        self.run_atomic("시리즈 자동 매칭 중...", w, cx, move || Ok(fetch()), move |s, result, _, cx| {
+            if s.metadata_active().is_some_and(|f| f.path == guard) {
+                s.complete_series_match(source, media, &query, result, cx);
+            }
+        });
+    }
+
+    fn complete_series_match(&mut self, source: Provider, media: Media, query: &str,
+        result: anyhow::Result<(Option<Policy>, api::Batch)>, cx: &mut Context<Self>) {
+        let state = &mut self.work.metadata;
+        let (policy, results) = match result {
+            Ok(value) => value,
+            Err(error) => {
+                state.status = interface::format("자동 매칭 실패: {}", &[interface::tr(&error.to_string())]);
+                return;
+            }
+        };
+        if let Some(policy) = policy { state.explorer.policy = policy; }
+        if results.received == 0 && let Some((_, error)) = results.errors.first() {
+            state.status = if error.is_empty() { "자동 매칭에 실패했습니다.".into() } else { error.clone() };
+            return;
+        }
+        let policy = &state.explorer.policy;
+        let Some(hit) = results.items.iter().find(|h| source == Provider::Library || policy.filter(media).visible(h)) else {
+            state.status = "자동 매칭 결과가 없습니다.".into();
+            self.message("검색 결과가 없습니다.", cx);
+            return;
+        };
+        let data = if source == Provider::Library { hit.fields.clone() } else { hit.edits(media, query, policy, false) };
+        apply_series(&mut self.work.queues[2], &state.tree, &data);
+        state.status = "시리즈 자동 매칭을 적용했습니다.".into();
+        self.notice(crate::notice::Tone::Success, "시리즈 자동 매칭이 완료되었습니다.", cx);
+    }
+
     fn active_discovery(&self,id:u64,path:&Path)->bool {
         self.discovery_present() && self.work.metadata.lookup.id==id
             && self.metadata_active().is_some_and(|file|file.path==path)
@@ -236,7 +294,7 @@ impl Desk {
         session.scroll.scroll_to_item(position);
         session.card=ScrollHandle::new();
         session.detail_pending=!self.automated && hit.needs_detail() && !session.detailed.contains(&index);
-        session.image_pending = !self.automated && !session.auto && !hit.covers.is_empty();
+        session.image_pending = !self.automated && !hit.covers.is_empty();
         let (id,cancelled)=state.lookup.begin();
         state.lookup.pending=session.detail_pending;
         cx.notify();
@@ -271,7 +329,6 @@ impl Desk {
                             current.filter(&d.policy);
                         }
                         _=>{
-                            if current.auto {current.auto=false;}
                             message=Some("상세 조회에 실패했습니다. 기본 검색 결과를 확인하세요.");
                         }
                     }
@@ -285,8 +342,6 @@ impl Desk {
                     cx.notify();
                 });
             }).detach();
-        } else if session.auto {
-            self.select_hit(w,cx);
         } else if session.image_pending {
             let worker=cx.background_spawn(async move {api::thumbnail(&hit,&cancelled)});
             cx.spawn(async move |view,cx|{
@@ -326,8 +381,7 @@ impl Desk {
         let Some(session)=d.session.as_ref() else {return;};
         if session.detail_pending || d.saving || state.lookup.pending {return;}
         let Some(data)=session.data(&d.policy) else {return;};
-        let auto=session.auto;
-        let image=if blank && !auto {
+        let image=if blank {
             if session.image_pending {
                 self.message("표지를 불러오는 중입니다. 잠시 후 다시 선택하세요.",cx);
                 return;
@@ -338,14 +392,10 @@ impl Desk {
         d.discard(w,cx);
         self.menu=Menu::None;
         self.focus.focus(w,cx);
-        if auto {
-            let n=apply_series(&mut self.work.queues[2],&state.tree,&data);
-            self.message(crate::interface::translated!("같은 시리즈 {}권에 첫 검색 결과를 적용했습니다. 저장 전에 확인하세요.", n),cx);
-        } else {
-            self.metadata_merge(&data);
-            if let Some(input)=image {self.import_artwork(input,w,cx);}
-            self.message("선택한 검색 결과를 일괄 편집란에 불러왔습니다.",cx);
-        }
+        state.status = "검색 결과를 일괄 편집창에 불러왔습니다.".into();
+        self.metadata_merge(&data);
+        if let Some(input)=image {self.import_artwork(input,w,cx);}
+        self.notice(crate::notice::Tone::Success, "입력된 값이 시리즈에 일괄 적용되었습니다.", cx);
         cx.notify();
     }
 
@@ -362,7 +412,7 @@ mod tests {
     #[::core::prelude::v1::test]
     fn excluded_page_keeps_next_and_selected_book_is_removed_if_details_change() {
         let policy=Policy::read(&serde_json::json!({"metadata_search_settings":{"comic":{"excludedResultTags":["종료"]}}}));
-        let mut v=Session::new(Media::Comic,Provider::Unified,"작품".to_owned(),1,false);
+        let mut v=Session::new(Media::Comic,Provider::Unified,"작품".to_owned(),1);
         let mut hit=Hit::new(Provider::Ridi,"작품 1");
         hit.fields.insert("tags","종료".into());
         v.results=api::Batch{items:vec![hit,Hit::new(Provider::Vine,"작품 2")],next:true,received:2,..Default::default()};
@@ -392,14 +442,33 @@ mod tests {
     }
 
     #[::core::prelude::v1::test]
+    fn auto_match_uses_the_books_series_then_title_then_filename() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (mut q, _) = super::super::tests::setup(dir.path())?;
+        let book = &mut q.files[0];
+        book.fields.insert("series", "두 번째 04권".into());
+        book.fields.insert("title", "별의 기록 02권".into());
+        assert_eq!(query_for(book), "두 번째");
+        book.fields.insert("series", "  ".into());
+        assert_eq!(query_for(book), "별의 기록");
+        book.fields.remove("title");
+        assert_eq!(query_for(book), "첫 책");
+        Ok(())
+    }
+
+    #[::core::prelude::v1::test]
     fn batch_match_populates_individual_and_bulk_fields_but_keeps_txt_numbers()->anyhow::Result<()> {
         let dir=tempfile::tempdir()?;
         let (mut q,tree)=super::super::tests::setup(dir.path())?;
         q.toggle(1);
+        q.files[0].values_mut(true).insert("publisher", "이전 일괄 값".into());
+        q.files[1].values_mut(true).insert("writer", "따로 입력한 값".into());
         let values=Fields::from([("writer","테스트".into()),("number","90".into())]);
         assert_eq!(apply_series(&mut q,&tree,&values),2);
+        assert_eq!(get(q.files[0].values(true), "writer"), "테스트");
+        assert_eq!(get(q.files[0].values(true), "publisher"), "");
+        assert_eq!(get(q.files[1].values(true), "writer"), "따로 입력한 값");
         for row in &q.files[..2] {
-            assert_eq!(get(row.values(true),"writer"),"테스트");
             assert_eq!(get(&row.fields,"writer"),"테스트");
             assert_eq!(get(&row.fields,"number"),"7.20");
         }

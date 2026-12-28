@@ -13,7 +13,7 @@ pub(super) struct Report {
 fn checked(q:&Queue,state:&Editor)->Result<Vec<usize>> {
     ensure!(!state.new.busy,"표지 후보를 확인한 뒤 저장하세요.");
     ensure!(q.checked>0,"표지를 바꿀 책을 먼저 체크하세요.");
-    ensure!(state.missing==0,"체크한 책 중 {}권에 표지가 없습니다.",number(state.missing));
+    ensure!(state.missing==0, interface::translated!("체크한 책 중 {}권에 표지가 없습니다.", number(state.missing)));
     let mut unique=HashSet::new();
     let mut identical=HashMap::<&str,&Candidate>::new();
     let mut items=vec![];
@@ -112,7 +112,7 @@ impl Desk {
         let Some(link)=self.lib.shared.clone() else {return;};
         let requests=match collect(&self.work.queues[SLOT],&self.work.tools.covers) {
             Ok(v)=>v,
-            Err(e)=>{self.message(e.to_string(),cx);return;}
+            Err(e)=>{self.message(interface::tr(&e.to_string()).to_owned(),cx);return;}
         };
         if !self.work_output_allowed(requests.iter().map(|(_,v)|&v.path),cx) {return;}
         let root=profile::root();

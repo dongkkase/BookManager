@@ -235,6 +235,15 @@ impl Band {
 
     pub fn new(editor: &Manuscript, at: usize, width: Pixels, w: &mut Window) -> Self {
         let mut band = Self::content(editor, at, width, w);
+        if editor.cleaner {
+            // Keep the padding in the document so it scrolls with its first and last lines.
+            if band.start == 0 {
+                band.height += px(16.);
+                for part in &mut band.parts { part.top += px(16.); }
+            }
+            if band.next.is_none() { band.height += px(16.); }
+            return band;
+        }
         let Some(m) = editor.sheet_metrics(w) else { return band; };
         if band.next.is_none() {
             // Measure only as far back as the first page's minimum writing area.

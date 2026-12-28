@@ -25,7 +25,7 @@ mod common;
 mod tests;
 
 pub use policy::{Provider,Policy,Access,TYPES,type_key,type_name,FILTER_NAMES,FILTER_LABELS,PROVIDER_KEYS,PROVIDER_OPTIONS,ALL};
-pub use service::{Batch,search,detail,clear};
+pub use service::{Batch,search,detail,clear,thumbnail};
 pub use rank::query_title;
 use http::Client;
 use common::*;
@@ -87,15 +87,4 @@ impl Page {
         let next=has_next.unwrap_or(items.len()>=20);
         Self{items,next}
     }
-}
-
-pub fn thumbnail(hit:&Hit,cancel:&AtomicBool)->Option<(crate::art::Picture,Vec<u8>)> {
-    for candidate in &hit.covers {
-        if cancel.load(Ordering::Acquire) {return None;}
-        let Some(url)=trusted(hit.provider,candidate) else {continue;};
-        let parsed=url::Url::parse(&url).ok()?;
-        let Ok(data)=crate::net::get(&url,&[parsed.host_str()?],12<<20) else {continue;};
-        if let Some(image)=crate::art::decode_cover(data.clone(),false) {return Some((image,data));}
-    }
-    None
 }

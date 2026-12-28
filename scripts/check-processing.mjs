@@ -15,6 +15,9 @@ export async function checkProcessingControls(pref, initial) {
     assert.equal(mid.quality,80);
     assert.equal((await pref('shift-left')).quality,75);
     assert.equal((await pref('end')).quality,100);
+    assert.equal((await pref('pagedown')).quality,90);
+    assert.equal((await pref('space')).quality,90);
+    assert.equal((await pref('pageup')).quality,100);
     const drag=await pref('slide-quality-drag');
     assert.equal(drag.quality,100);
     assert.ok(!drag.form.dragging && !drag.form.hints);

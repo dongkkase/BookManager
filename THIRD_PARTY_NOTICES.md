@@ -1,6 +1,7 @@
 # BookManager의 구성 요소
 
 - [기존 BookManager](backup/legacy2/README.md)의 화면과 페이지 넘김 알고리즘을 바탕으로 Rust 앱을 만들었습니다. [원본](assets/BookManager-LICENSE.txt)에는 MIT 라이선스가 적용됩니다.
+- 검색 설정의 국가명과 언어명은 기존 앱의 `Intl.DisplayNames`에서 추출한 [Unicode CLDR 43](assets/UNICODE-LICENSE.txt) 데이터입니다.
 - 편집기의 문자 목록에는 기존 BookManager의 문자 자료와 [Unicode Emoji 17.0 및 CLDR 48](assets/UNICODE-LICENSE.txt)의 한국어 설명을 포함합니다.
 - GPUI의 입력 예제와 Apple·Windows용 그리기 모듈을 수정해 사용했습니다. [GPUI 라이선스](assets/GPUI-LICENSE.txt)와 [원본 패키지 및 수정 내역](third_party/README.md)을 확인할 수 있습니다.
 - 아이콘에 대한 [Lucide 라이선스](assets/Lucide-LICENSE.txt)와 글꼴에 대한 [Noto Sans KR 라이선스](assets/NotoSansKR-OFL.txt)를 포함했습니다. BM Reader는 기존 비교판에서 사용한 Noto Sans KR 한글·라틴 부분 글꼴입니다.

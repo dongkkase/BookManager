@@ -1,6 +1,6 @@
 use super::*;
 use super::render::Geometry;
-use crate::style::{Passage, text_style};
+use crate::style::{Passage, mix, text_style};
 
 fn language(value: &str) -> &str {
     match value {
@@ -13,7 +13,7 @@ fn language(value: &str) -> &str {
 }
 
 impl Desk {
-    fn result_cover(&self, v: &Session, width: f32, cx: &Context<Self>) -> Div {
+    fn result_cover(&self, v: &Session, width: f32, w: &Window, cx: &Context<Self>) -> Div {
         let height = (width * 1.5).min(self.height * 0.43).min(340.);
         let local = v.current().and_then(|i|v.thumbs.images.get(&i)).and_then(Option::as_ref);
         let cover = v.image.as_ref().map(|p|&p.0).or(local);
@@ -21,7 +21,12 @@ impl Desk {
             let image = center().w(px(width)).h(px(height)).overflow_hidden()
                 .child(img(pic.clone()).size_full().object_fit(ObjectFit::Contain));
             if v.image.is_some() && let Some(hit) = v.hit() {
-                let image = image.relative().child(self.preview.anchor());
+                let c = self.c;
+                let focused = w.last_input_was_keyboard() && self.result_button_focused("preview-api-image", w);
+                let zoom = center().absolute().bottom(px(8.)).right(px(7.)).size(px(24.)).rounded(px(6.))
+                    .bg(rgb(c.accent)).child(icon("ZoomIn",16.,c.button))
+                    .when(!focused, |n|n.opacity(0.).group_hover("result-cover", |n|n.opacity(1.)));
+                let image = image.relative().group("result-cover").child(self.preview.anchor()).child(zoom);
                 let pic = pic.clone();
                 let title = hit.title.clone();
                 let author = get(&hit.fields,"writer").to_owned();
@@ -40,7 +45,7 @@ impl Desk {
         let c = self.c;
         let mut origin = row().w_full().gap(px(10.)).flex_none();
         let mut badge = row().px(px(8.)).py(px(4.)).rounded(px(6.)).bg(rgb(c.tint)).gap(px(4.))
-            .child(label(hit.provider.name(),12.,650.,c.accent));
+            .child(label(hit.provider.display_name(),12.,650.,c.accent));
         if !hit.link.is_empty() {
             let link = hit.link.clone();
             badge = badge.child(icon("ArrowUpRight",13.,c.accent));
@@ -48,10 +53,15 @@ impl Desk {
         } else { origin = origin.child(badge); }
         let language = language(get(&hit.fields,"language"));
         if !language.is_empty() { origin = origin.child(line(language.to_owned(),12.,540.,c.muted)); }
+        let color = if v.assist.translated { c.accent } else { c.ink };
         let translate = center().min_w(px(94.)).h(px(interface::row_height(34.))).px(px(11.)).gap(px(6.))
+            .group("result-translate").when(v.assist.translated, |n|n.bg(rgb(c.tint)))
             .rounded(px(8.)).border_1().border_color(rgb(c.line))
-            .child(icon("Languages",15.,c.ink)).child(label(if v.assist.translated { "원문" } else { "번역" },12.,570.,c.ink));
-        origin.child(grow()).child(button(translate,"translate-selection",c,cx,Self::translate_selected))
+            .child(icon("Languages",15.,color).group_hover("result-translate",move |n|n.text_color(rgb(c.accent))))
+            .child(label(if v.assist.translated { "원문" } else { "번역" },12.,560.,color)
+                .group_hover("result-translate",move |n|n.text_color(rgb(c.accent))));
+        origin.child(grow()).child(click(translate,"translate-selection",cx,Self::translate_selected)
+            .hover(move |n|n.bg(rgb(c.tint))))
     }
 
     fn result_title(&self, v: &Session, hit: &Hit, compact: bool, cx: &Context<Self>) -> Div {
@@ -107,7 +117,7 @@ impl Desk {
         facts
     }
 
-    pub(super) fn hit_card(&self, geo: Geometry, v: &Session, hit: &Hit, cx: &Context<Self>) -> Div {
+    pub(super) fn hit_card(&self, geo: Geometry, v: &Session, hit: &Hit, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let d = &self.work.metadata.explorer;
         let padding = if geo.narrow { 16. } else { 32. };
@@ -119,7 +129,7 @@ impl Desk {
         let source = self.result_origin(v,hit,cx);
         let title = self.result_title(v,hit,compact,cx);
         let facts = self.result_facts(v,hit,cx);
-        let cover = self.result_cover(v, (if compact { width * 0.29 } else { width * 0.31 }).min(216.), cx);
+        let cover = self.result_cover(v, (if compact { width * 0.29 } else { width * 0.31 }).min(216.), w, cx);
         if compact {
             detail = detail.child(source);
             if width < 335. { detail = detail.child(cover).child(title); }
@@ -136,14 +146,20 @@ impl Desk {
             let mut group = row().w_full().gap(px(7.)).flex_wrap();
             for (i,tag) in tags.into_iter().enumerate() {
                 let excluded = d.policy.filter(v.media).excluded(2,&tag);
-                let color = if excluded { c.muted } else { c.accent };
-                let node = row().gap(px(4.)).max_w(px(250.)).h(px(interface::row_height(28.))).rounded_full()
-                    .px(px(11.)).border_1().border_color(rgb(if excluded { c.line } else { crate::style::mix(c.card,c.accent,0.28) }))
-                    .when(!excluded,|e|e.bg(rgb(crate::style::mix(c.card,c.accent,0.065))))
+                let color = if excluded { c.ink } else { c.accent };
+                let node = row().gap(px(5.)).max_w_full().min_h(px(interface::row_height(28.))).rounded_full()
+                    .px(px(10.)).py(px(3.)).border_1().border_color(rgb(if excluded { c.line } else { mix(c.tint,c.accent,0.17) }))
+                    .when(!excluded,|e|e.bg(rgb(mix(c.card,c.tint,0.65))))
+                    .when(excluded,|n|n.opacity(0.48))
                     .child(icon(if excluded { "Minus" } else { "Check" },12.,color))
-                    .child(line(tag.clone(),12.,540.,color));
+                    .child(label(tag.clone(),12.5,550.,color).min_w_0().whitespace_normal()
+                        .line_height(px(interface::size(16.))).when(excluded, |n|n.line_through()));
                 if v.source != Provider::Library {
-                    group = group.child(button(node,("api-tag",i),c,cx,move |s,w,cx|s.toggle_tag(&tag,w,cx)));
+                    let tip = if excluded { "클릭하면 메타데이터 적용에 이 태그를 포함합니다." }
+                        else { "클릭하면 메타데이터 적용에서 이 태그를 제외합니다." };
+                    let control = click(node,("api-tag",i),cx,move |s,w,cx|s.toggle_tag(&tag,w,cx))
+                        .hover(move|n|n.border_color(rgb(c.accent)));
+                    group = group.child(explain(control,tip,c));
                 } else { group = group.child(node); }
             }
             let header = row().w_full().gap(px(8.)).child(icon("Tags",15.,c.accent))

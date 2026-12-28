@@ -90,7 +90,7 @@ impl Desk {
     fn txt_presets(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
         let t = self.txt();
-        let summary = row().w_full().gap(px(6.)).child(icon(if t.presets { "ChevronDown" } else { "ChevronRight" }, 12., c.accent))
+        let summary = row().w_full().gap(px(6.)).child(label(if t.presets { "▼" } else { "▶" }, 9., 500., c.accent))
             .child(label("설정 묶음", 13., 650., c.ink));
         let mut panel = col().w_full().flex_none().p(px(13.)).px(px(16.)).gap(px(8.))
             .rounded(c.round(8.).min(px(14.))).border_1().border_color(rgb(c.line)).bg(rgb(c.card))

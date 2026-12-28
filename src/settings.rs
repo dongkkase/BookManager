@@ -42,6 +42,8 @@ struct Display {
     detail_size: f32,
     #[serde(default)]
     manual_detail_height: Option<bool>,
+    #[serde(default)]
+    manual_detail_width: Option<bool>,
     thumb_size: f32,
     #[serde(default)]
     scales: Option<[f32; 3]>,
@@ -345,7 +347,8 @@ impl Desk {
             self.autoplay = ui.autoplay;
             self.detail = ui.detail;
             self.right_detail = ui.right_detail;
-            self.detail_size = ui.detail_size.clamp(120., 1920.);
+            self.detail_size = if self.right_detail { ui.detail_size.clamp(0., 640.) }
+                else { ui.detail_size.clamp(112., 420.) };
             self.thumb_size = ui.thumb_size.clamp(55., 171.);
             self.scales = ui.scales.unwrap_or_else(|| {
                 let s = if self.thumb_size < 111. { (self.thumb_size - 72.) / 0.52 } else { (self.thumb_size + 3.) / 1.52 };
@@ -354,6 +357,7 @@ impl Desk {
             self.detail_sizes = ui.detail_sizes.unwrap_or([184., 355.]);
             self.detail_sizes[usize::from(self.right_detail)] = self.detail_size;
             self.manual_detail_height = ui.manual_detail_height.unwrap_or(self.detail_sizes[0] != 184.);
+            self.manual_detail_width = ui.manual_detail_width.unwrap_or(self.detail_sizes[1] != 355.);
             self.show_pages = ui.show_pages;
             self.show_progress = ui.show_progress;
             self.browser.view = ui.view;
@@ -369,6 +373,7 @@ impl Desk {
             self.sidebar = saved.folder_left_panel_width.unwrap_or(224.).clamp(220., 520.);
             self.right_detail = saved.folder_detail_panel_position == "right";
             self.manual_detail_height = saved.folder_detail_panel_height.is_some_and(|h| h > 0.);
+            self.manual_detail_width = saved.folder_detail_panel_width.is_some_and(|w| w > 0.);
             self.detail_sizes = [
                 saved.folder_detail_panel_height.unwrap_or(184.).clamp(112., 420.),
                 saved.folder_detail_panel_width.unwrap_or(355.).clamp(300., 640.),
@@ -451,6 +456,7 @@ impl Desk {
             dark: self.c.dark, accent: self.accent, sidebar: self.sidebar, sidebar_open: self.sidebar_open,
             sections: self.sections, autoplay: self.autoplay, detail: self.detail, right_detail: self.right_detail,
             manual_detail_height: Some(self.manual_detail_height),
+            manual_detail_width: Some(self.manual_detail_width),
             detail_size: self.detail_size, thumb_size: self.thumb_size,
             scales: Some(self.scales), detail_sizes: Some(self.detail_sizes),
             show_pages: self.show_pages, show_progress: self.show_progress,

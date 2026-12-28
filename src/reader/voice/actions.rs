@@ -150,7 +150,13 @@ impl Reader {
     pub(in crate::reader) fn voice_cmd(&mut self,cmd:Cmd,w:&mut Window,cx:&mut Context<Self>) {
         self.scroller.stop();
         if !matches!(cmd, Cmd::StyleMenu(_)) { self.voice.dropdown = None; }
-        if !self.voice.open || cmd == Cmd::Close { w.focus(&self.focus, cx); }
+        // After closing a speech sheet, keyboard users can still activate
+        // its trigger. A pointer action on the transport returns Space to
+        // playback instead of reopening that previously focused sheet.
+        if !self.voice.open || cmd == Cmd::Close
+            || !w.last_input_was_keyboard() && matches!(cmd, Cmd::Move(_) | Cmd::Auto | Cmd::Play | Cmd::Stop) {
+            w.focus(&self.focus, cx);
+        }
         cx.notify();
         if cmd==Cmd::Close {
             self.stop_reading();

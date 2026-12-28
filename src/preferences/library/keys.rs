@@ -1,6 +1,32 @@
 use super::*;
 use order::Slot;
 
+impl Panel {
+    pub(in crate::preferences) fn folder_tab(&mut self,reverse:bool)->bool {
+        if !self.editing_folders() {return false;}
+        let browse=self.folder_cursor();
+        let setup=self.guiding_library();
+        let after = if !setup { Focus::Body(2) }
+            else if self.folder_inputs().is_some() { Focus::FolderClose }
+            else { Focus::Close };
+        if !browse && self.focus!=if reverse {after}else{Focus::Body(0)} {return false;}
+        let state=self.folders.as_mut().unwrap();
+        let current=browse.then_some((state.cursor,state.part));
+        let Some((index,part))=order::tab(&state.rows,current,reverse,!setup) else {return false;};
+        self.focus=Focus::Body(1);
+        state.cursor=index;
+        state.part=part;
+        state.reveal();
+        true
+    }
+
+    pub(in crate::preferences) fn folder_inputs(&self)->Option<&[Entity<TextInput>;2]> {
+        if self.page!=2 {return None;}
+        let state=self.folders.as_ref()?;
+        state.active.map(|_|&state.fields)
+    }
+}
+
 impl Desk {
     pub(in crate::preferences) fn scroll_folder_action(&self,index:usize) {
         let panel=&self.prefs;
@@ -18,7 +44,7 @@ impl Desk {
         let Some(state)=p.folders.as_ref() else {return;};
         let Some(index)=state.reveal() else {return;};
         let outer=p.scroll.clone();
-        let list=state.list.clone();
+        let list=if state.part==Part::Preview {state.preview.clone()}else{state.list.clone()};
         // Project the selected row into the list viewport before its own
         // scroll is applied. Both scroll regions can then move in one frame.
         if let Some(mut bounds)=list.bounds_for_item(index) {
@@ -75,25 +101,24 @@ impl Desk {
             "escape" if state.active.is_some()=>self.dismiss_folder_editor(w,cx),
             "up"|"down" if alt && (browse || focused.is_some())=>{
                 let down=key=="down";
-                if let Some(slot)=order::adjacent(&state.rows,cursor,shift,down) {
-                    self.move_preference_folder(cursor,shift,slot,down,w,cx);
+                let whole=shift || browse && state.part==Part::Group;
+                if let Some(slot)=order::adjacent(&state.rows,cursor,whole,down) {
+                    self.move_preference_folder(cursor,whole,slot,down,w,cx);
                 }
             }
-            "tab"|"enter" if focused.is_some()=>{
-                let field=focused.unwrap();
-                if key=="enter" && field==1 {self.dismiss_folder_editor(w,cx);}
-                else if shift && field==0 {
-                    p.focus=Focus::Body(1);
-                    self.focus.focus(w,cx);
-                }else if !shift && field==1 {
-                    p.focus=Focus::Body(2);
-                    self.focus.focus(w,cx);
-                    self.scroll_folder_action(2);
-                }else{state.fields[1-field].focus_handle(cx).focus(w,cx);}
+            "tab" if focused.is_some()=>{
+                p.focus=Focus::FolderInput(focused.unwrap());
+                self.focus.focus(w,cx);
+                return false;
+            }
+            "enter" if focused.is_some()=>{
+                if focused==Some(1) {self.dismiss_folder_editor(w,cx);}
+                else{
+                    p.focus=Focus::FolderInput(1);
+                    state.fields[1].focus_handle(cx).focus(w,cx);
+                }
             }
             _ if focused.is_some()=>return false,
-            "tab" if !shift && browse && state.active.is_some()=>state.fields[0].focus_handle(cx).focus(w,cx),
-            "tab" if shift && p.focus==Focus::Body(2) && state.active.is_some()=>state.fields[1].focus_handle(cx).focus(w,cx),
             "backspace"|"delete" if browse && len>0=>self.remove_preference_folder(cursor,w,cx),
             "up"|"down"|"home"|"end" if browse && len>0=>{
                 let slot=match key {
@@ -102,8 +127,11 @@ impl Desk {
                     _=>order::adjacent(&state.rows,cursor,false,key=="down"),
                 };
                 if let Some(Slot::Entry(i))=slot {
+                    let preview=state.part==Part::Preview;
                     if state.active.is_some(){state.select(i,w,cx);}
-                    else{state.cursor=i;state.reveal();}
+                    else{state.cursor=i;}
+                    state.part=if preview {Part::Preview}else{Part::Name};
+                    state.reveal();
                 }
             }
             _=>return false,

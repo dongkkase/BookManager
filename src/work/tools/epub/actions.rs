@@ -34,6 +34,8 @@ fn inspect(paths:Vec<PathBuf>,p:&Progress)->Result<Vec<Book>> {
 impl Editor {
     fn reset_rows(&mut self,selected:Option<PathBuf>,w:&mut Window,cx:&mut Context<Desk>) {
         self.reset_covers(w,cx);
+        self.body.set_offset(Point::default());
+        self.queue_panel.set_offset(Point::default());
         self.anchor=None;
         self.filter(cx);
         self.active=None;
@@ -85,7 +87,7 @@ impl Editor {
                     skipped += 1;
                     log.cancelled = true;
                     log.unchanged = true;
-                    log.summary = interface::tr("중단됨").into();
+                    log.summary = epub_label("중단됨").into();
                     b.outcome = Some("중단됨");
                 }
                 self.logs.push(log);
@@ -114,16 +116,22 @@ impl Editor {
                         log.summary = format!("{}: {}", interface::tr("원본 용량"), bytes(bytes_before));
                         log.detail.push(format!("{}: {}", interface::tr("저장 결과"), bytes(out.size)));
                         log.detail.push(format!("{}: {}", interface::tr("절감량"), bytes(diff)));
-                        log.detail.push(format!("{}: {}", interface::tr("저장 위치"), b.path.display()));
+                        log.detail.push(format!("{}: {}", epub_label("저장 위치"), b.path.display()));
                         if !out.removed.is_empty() {
                             let size = b.estimate.bytes.iter().sum();
                             log.detail.push(interface::translated!("삭제한 자료 {}개 · {}", number(out.removed.len()), bytes(size)));
                             log.detail.extend(out.removed.into_iter().map(|name| format!("- {name}")));
                         }
+                        if let Some(previous) = &b.data {
+                            log.detail.extend(previous.warnings.iter().map(|warning| summary::notice(warning)));
+                        }
                         if let Some(next)=out.updated {b.load(Ok(next));}
                         else {b.invalidate("저장 완료 · 다음 실행 전 다시 검사하세요.".into());}
                     }
-                    log.detail.extend(out.warnings);
+                    for warning in out.warnings {
+                        let message = summary::notice(&warning);
+                        if !log.detail.contains(&message) { log.detail.push(message); }
+                    }
                     b.outcome = Some(if log.unchanged { "절감 효과 없음" } else { "저장됨" });
                 }
             }

@@ -7,6 +7,10 @@ const STEP:f32=20.;
 #[derive(Clone,Default)]
 pub(super) struct Layout {
     pub height:Pixels,
+    step:f32,
+    cursor:usize,
+    max_scroll:Pixels,
+    outer:Option<gpui::ScrollHandle>,
     lines:Rc<Vec<WrappedLine>>,
     text:SharedString,
     bounds:Bounds<Pixels>,
@@ -20,10 +24,10 @@ impl Layout {
         origin.y-=self.scroll;
         for line in self.lines.iter() {
             if index<=start+line.len() {
-                let pos=line.position_for_index(index.saturating_sub(start),px(STEP)).unwrap_or_default();
+                let pos=line.position_for_index(index.saturating_sub(start),px(self.step)).unwrap_or_default();
                 return origin+pos;
             }
-            origin.y+=line.size(px(STEP)).height;
+            origin.y+=line.size(px(self.step)).height;
             start+=line.len()+1;
         }
         origin
@@ -36,9 +40,9 @@ impl Layout {
         if local.y<px(0.) {return 0;}
         let mut start=0;
         for line in self.lines.iter() {
-            let height=line.size(px(STEP)).height;
+            let height=line.size(px(self.step)).height;
             if local.y<height {
-                let index=line.closest_index_for_position(local,px(STEP)).unwrap_or_else(|i|i);
+                let index=line.closest_index_for_position(local,px(self.step)).unwrap_or_else(|i|i);
                 let mut pos=(start+index).min(text.len());
                 while !text.is_char_boundary(pos) {pos-=1;}
                 return pos;
@@ -54,22 +58,22 @@ impl Layout {
         let a=self.position(range.start);
         let b=self.position(range.end);
         let end=if a.y==b.y {b.x.max(a.x+px(1.))} else {self.bounds.right()};
-        Some(Bounds::from_corners(a,point(end,a.y+px(STEP))))
+        Some(Bounds::from_corners(a,point(end,a.y+px(self.step))))
     }
 
     fn color_range(&self,range:&Range<usize>,marked:bool,composing:bool,window:&mut Window) {
         if range.is_empty() {return;}
         let a=self.position(range.start);
         let b=self.position(range.end);
-        let mut y=a.y.max(self.bounds.top()-px(STEP));
-        y=a.y+px(((f32::from(y-a.y)/STEP).floor()*STEP).max(0.));
+        let mut y=a.y.max(self.bounds.top()-px(self.step));
+        y=a.y+px(((f32::from(y-a.y)/self.step).floor()*self.step).max(0.));
         while y<=b.y && y<self.bounds.bottom() {
             let left=if y==a.y {a.x} else {self.bounds.left()};
             let right=if y==b.y {b.x} else {self.bounds.right()};
-            let rect=Bounds::new(point(left,y+px(if marked {STEP-1.} else {0.})),
-                size((right-left).max(px(1.)),px(if marked {1.} else {STEP})));
+            let rect=Bounds::new(point(left,y+px(if marked {self.step-1.} else {0.})),
+                size((right-left).max(px(1.)),px(if marked {1.} else {self.step})));
             window.paint_quad(fill(rect,rgba((crate::style::chrome().accent << 8) | if marked || !composing {0xff} else {0x3c})));
-            y+=px(STEP);
+            y+=px(self.step);
         }
     }
 }
@@ -104,12 +108,26 @@ impl Element for Area {
         let width=(bounds.size.width-px(3.)).max(px(1.));
         let runs = selection_runs(run, &input.selected_range, input.focus_handle.is_focused(window) && input.marked_range.is_none());
         let lines=window.text_system().shape_text(text.clone(),font_size,&runs,Some(width),None).unwrap_or_default().into_vec();
-        let previous=input.paragraph.as_ref().map_or(px(0.),|p|p.scroll);
-        let mut layout=Layout{text,height:bounds.size.height,bounds,lines:Rc::new(lines),scroll:px(0.)};
-        let cursor=layout.position(input.cursor_offset()).y-bounds.top();
-        let total=layout.lines.iter().fold(px(0.),|v,line|v+line.size(px(STEP)).height);
-        layout.scroll=previous.min(cursor).max(cursor+px(STEP)-bounds.size.height)
-            .min(total-bounds.size.height).max(px(0.));
+        let previous=input.paragraph.as_ref().expect("paragraph input");
+        let step=previous.step;
+        let mut layout=Layout{text,height:previous.height,step,cursor:input.cursor_offset(),bounds,
+            lines:Rc::new(lines),scroll:px(0.),max_scroll:px(0.),outer:previous.outer.clone()};
+        let total=layout.lines.iter().fold(px(0.),|v,line|v+line.size(px(step)).height);
+        layout.max_scroll=(total-bounds.size.height).max(px(0.));
+        // Wheel scrolling must not snap back to an unchanged caret on redraw.
+        let reveal=previous.cursor!=layout.cursor || previous.text!=layout.text || previous.bounds.size!=bounds.size;
+        layout.scroll=if reveal {
+            let cursor=layout.position(layout.cursor).y-bounds.top();
+            previous.scroll.min(cursor).max(cursor+px(step)-bounds.size.height)
+        } else {previous.scroll}.clamp(px(0.),layout.max_scroll);
+        if reveal && input.focus_handle.is_focused(window) && let Some(outer) = &layout.outer {
+            let target = if bounds.size.height + px(18.) <= outer.bounds().size.height {
+                bounds.dilate(px(6.))
+            } else {
+                Bounds::new(layout.position(layout.cursor), size(px(1.),px(step))).dilate(px(6.))
+            };
+            if crate::keyboard::reveal(outer, target) != px(0.) { window.request_animation_frame(); }
+        }
         layout
     }
 
@@ -127,16 +145,16 @@ impl Element for Area {
         }
         let mut top=bounds.top()-layout.scroll;
         for line in layout.lines.iter() {
-            let h=line.size(px(STEP)).height;
+            let h=line.size(px(layout.step)).height;
             if top>=bounds.bottom() {break;}
             if top+h>bounds.top() {
-                let _=line.paint(point(bounds.left(),top),px(STEP),TextAlign::Left,None,window,cx);
+                let _=line.paint(point(bounds.left(),top),px(layout.step),TextAlign::Left,None,window,cx);
             }
             top+=h;
         }
         if focused && selection.is_empty() {
             let color=window.text_style().color;
-            window.paint_quad(fill(Bounds::new(cursor,size(px(1.),px(STEP))),color));
+            window.paint_quad(fill(Bounds::new(cursor,size(px(1.),px(layout.step))),color));
         }
         self.input.update(cx,|input,_|{
             input.last_bounds=Some(bounds);
@@ -147,14 +165,52 @@ impl Element for Area {
 
 impl TextInput {
     pub fn lines(&mut self,rows:usize,cx:&mut Context<Self>) {
-        self.paragraph=if rows<2 {None} else {Some(Layout{height:px(STEP*rows as f32),..Default::default()})};
+        self.paragraph=if rows<2 {None} else {Some(Layout{height:px(STEP*rows as f32),step:STEP,..Default::default()})};
         cx.notify();
     }
 
-    pub fn vertical(&mut self,down:bool,extend:bool,window:&mut Window,cx:&mut Context<Self>) {
+    pub(crate) fn follow_paragraph(&mut self, scroll: &gpui::ScrollHandle) {
+        if let Some(layout) = &mut self.paragraph { layout.outer = Some(scroll.clone()); }
+    }
+
+    pub(crate) fn textarea(&mut self,height:f32,step:f32,cx:&mut Context<Self>) {
+        let layout=self.paragraph.get_or_insert_with(Layout::default);
+        if layout.height==px(height) && layout.step==step {return;}
+        layout.height=px(height);
+        layout.step=step;
+        cx.notify();
+    }
+
+    pub(super) fn scroll_paragraph(&mut self,event:&gpui::ScrollEvent,_:&mut Window,cx:&mut Context<Self>) {
+        let Some(layout)=&mut self.paragraph else {return;};
+        let delta=event.delta.pixel_delta(px(layout.step*3.)).y;
+        let next=(layout.scroll-delta).clamp(px(0.),layout.max_scroll);
+        if next!=layout.scroll {
+            layout.scroll=next;
+            cx.stop_propagation();
+            cx.notify();
+        }
+    }
+
+    #[cfg(feature="visual-checks")]
+    pub(crate) fn paragraph_scroll(&self)->Option<f32> {
+        self.paragraph.as_ref().map(|v|v.scroll.into())
+    }
+
+    pub(crate) fn paragraph_page(&mut self,down:bool,extend:bool,window:&mut Window,cx:&mut Context<Self>) {
         let Some(layout)=&self.paragraph else {return;};
         let at=layout.position(self.cursor_offset());
-        let index=layout.hit(point(at.x,at.y+px(if down {STEP*1.5} else {-STEP*0.5})),&self.content);
+        let rows=(f32::from(layout.bounds.size.height)/layout.step).floor().max(2.)-1.;
+        let y=at.y+px(layout.step*(0.5+if down {rows}else{-rows}));
+        let index=layout.hit(point(at.x,y),&self.content);
+        if extend {self.select_to(index,window,cx);} else {self.move_to(index,window,cx);}
+    }
+
+    pub fn vertical(&mut self,down:bool,extend:bool,window:&mut Window,cx:&mut Context<Self>) {
+        let index=if let Some(layout)=&self.paragraph {
+            let at=layout.position(self.cursor_offset());
+            layout.hit(point(at.x,at.y+px(if down {layout.step*1.5} else {-layout.step*0.5})),&self.content)
+        } else if down {self.content.len()} else {0};
         if extend {self.select_to(index,window,cx);} else {self.move_to(index,window,cx);}
     }
 

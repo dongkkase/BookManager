@@ -1,86 +1,202 @@
-//! First visit to a shared catalog. Keep the same three steps and previews
-//! as the original dashboard. A disconnected library has its own recovery UI.
+//! The shared catalog has no registered folders yet. An unavailable drive
+//! uses the separate recovery view so a missing folder can't look like setup.
 use super::*;
 
-fn detail(text:&'static str,size:f32,c:Colors)->Div {
-    label(text,size,490.,c.muted).whitespace_normal()
+pub(crate) struct WelcomeArt {
+    accent: u32,
+    compact: bool,
+    light: Picture,
+    books: Option<Picture>,
 }
 
-fn illustration(compact:bool)->Div {
-    static ART:std::sync::OnceLock<Option<art::Picture>>=std::sync::OnceLock::new();
-    let picture=ART.get_or_init(||{
-        let data=include_bytes!("../../assets/onboarding.svg");
-        let bitmap=leaf::epub::svg_pixels(data,560,500,false)?;
-        Some(art::texture(image::RgbaImage::from_raw(560,500,bitmap)?))
-    });
-    center().flex_none().w(px(if compact{210.}else{280.})).h(px(250.))
-        .when_some(picture.clone(),|n,art|n.child(img(art).size_full().object_fit(ObjectFit::Contain)))
+impl WelcomeArt {
+    fn new(accent: u32, compact: bool) -> Self {
+        let svg = include_str!("../../assets/onboarding.svg").replace("#175ac5", &format!("#{accent:06x}"));
+        // The 210px column keeps the book sizes but narrows the orbit and shelf by 70px.
+        let svg = if compact {
+            svg.replace("rx=\"125\"", "rx=\"90\"").replace("rx=\"130\"", "rx=\"95\"")
+                .replace("translate(24,44)", "translate(25,44)").replace("translate(146,42)", "translate(145,42)")
+        } else { svg };
+        let books = leaf::epub::svg_pixels(svg.as_bytes(), 560, 500, false)
+            .and_then(|bitmap| image::RgbaImage::from_raw(560, 500, bitmap)).map(art::texture);
+        // The hero uses an elliptical radial gradient at the top right.
+        // Stretch a small alpha ramp with the card, including on live resize.
+        let light = art::texture(image::RgbaImage::from_fn(160, 80, |x, y| {
+            let d = (1. - x as f32 / 159.).hypot(y as f32 / 79.);
+            let alpha = (1. - d / (0.65 * std::f32::consts::SQRT_2)).max(0.);
+            image::Rgba([(accent >> 16) as u8, (accent >> 8) as u8, accent as u8, (25.5 * alpha).round() as u8])
+        }));
+        Self { accent, compact, light, books }
+    }
+
+    pub(super) fn release(self, w: &mut Window, cx: &mut Context<Desk>) {
+        cx.drop_image(self.light, Some(w));
+        if let Some(books) = self.books { cx.drop_image(books, Some(w)); }
+    }
+
+    fn illustration(&self) -> Div {
+        let (width, scale) = if self.compact { (210., 0.85) } else { (280., 1.) };
+        center().relative().flex_none().w(px(width)).h(px(250.))
+            .when_some(self.books.clone(), |n, picture| n.child(img(picture).absolute()
+                .w(px(280. * scale)).h(px(250. * scale)).top(px(125. * (1. - scale)))
+                .right(px((width - 280.) * scale * 0.5))))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Layout {
+    container: f32,
+    width: f32,
+    compact: bool,
+    stack: bool,
+}
+
+impl Layout {
+    fn new(available: f32, gutter: f32) -> Self {
+        let container = available.max(1.);
+        let padding = (container * 0.03).clamp(16., 50.);
+        let width = ((container - gutter).min(1236.) - 2. * padding).clamp(1., 1180.);
+        Self { container, width, compact: container <= 850., stack: container <= 650. }
+    }
+
+    fn group(self, compact_gap: f32) -> Div {
+        let group = if self.stack { col() } else { row().items_start() };
+        group.w_full().gap(px(if self.compact { compact_gap } else { 24. }))
+    }
+
+    fn item(self) -> Div {
+        row().items_start().min_w_0().when(!self.stack, |n| n.flex_1()).when(self.stack, |n| n.w_full())
+    }
+}
+
+fn text(value: &'static str, size: f32, weight: f32, color: u32, leading: f32) -> Div {
+    label(value, size, weight, color).whitespace_normal().line_height(px(interface::size(size) * leading))
+}
+
+pub(super) fn prose(value: &'static str, style: Lettering, width: f32, leading: f32, w: &Window) -> Div {
+    let lines = style.wrap_lines(interface::tr(value), px(width.max(1.)), None, w);
+    lettering::paragraph(lines, width, style.size * leading)
+}
+
+fn steps(layout: Layout, c: Colors) -> Div {
+    let mut steps = layout.group(16.).py(px(24.)).border_t_1().border_color(rgb(c.line));
+    for (i, (name, hint)) in [
+        ("폴더 선택", "책을 보관한 폴더를 추가하세요."),
+        ("설정 적용", "저장하면 폴더의 책을 찾아옵니다."),
+        ("독서 시작", "대시보드에서 읽을 책을 만나세요."),
+    ].into_iter().enumerate() {
+        let number = center().size(px(32.)).rounded_full().border_1().flex_none()
+            .border_color(rgb(if i == 0 { mix(c.card, c.accent, 0.4) } else { c.line }))
+            .when(i == 0, |n| n.bg(rgb(mix(c.card, c.accent, 0.12))))
+            .child(label(format!("0{}", i+1), 11., 450., if i == 0 { c.accent } else { c.muted }));
+        steps = steps.child(layout.item().gap(px(if layout.compact { 8. } else { 12. })).child(number)
+            .child(col().min_w_0().flex_1().gap(px(3.)).child(text(name, 13., 600., c.ink, 1.6))
+                .child(text(hint, 11., 450., c.muted, 1.6))));
+    }
+    steps
+}
+
+fn features(layout: Layout, c: Colors, w: &Window) -> Div {
+    let gap = if layout.compact { 18. } else { 24. };
+    let column = if layout.stack { layout.width } else { (layout.width - 2. * gap) / 3. };
+    let style = Lettering { size: interface::size(12.), weight: 450., spacing: -0.02, ink: c.muted };
+    let mut features = layout.group(18.);
+    for (glyph, name, hint) in [
+        ("ToolShuffle", "오늘의 추천", "읽지 않은 첫 권이나 단독권을 매일 최대 8권씩 만나보세요."),
+        ("ToolBookOpen", "이어서 읽기", "읽던 책을 다시 찾고, 마지막 읽은 곳부터 이어가세요."),
+        ("DetailCalendarDays", "나의 독서 기록", "독서 달력과 읽은 시간으로 쌓여가는 일상을 살펴보세요."),
+    ] {
+        features = features.child(layout.item().gap(px(14.)).py(px(4.))
+            .child(center().flex_none().size(px(42.)).rounded(px(12.)).border_1().border_color(rgb(c.line))
+                .bg(rgb(c.soft)).child(icon(glyph, 18., c.good)))
+            .child(col().min_w_0().flex_1().gap(px(5.)).child(text(name, 13., 600., c.ink, 1.6))
+                .child(prose(hint, style, column - 56., 1.7, w))));
+    }
+    features
 }
 
 impl Desk {
-    pub(super) fn welcome(&self,w:&Window,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let width=(self.width-self.left()-57.).clamp(286.,1180.);
-        let stack=width<=650.;
-        let compact=width<=850.;
-        let gap=if compact{16.}else{24.};
-        let pad=if stack{24.}else if compact{28.}else{40.};
-        let gold=if c.dark{0xe2c58e}else{0x785a2b};
-        let glow=div().absolute().size_full().rounded(px(11.)).shadow(shadow(0xc9ad7d80,3.,18.));
-        let highlight=if !self.automated && self.menu==Menu::None && w.is_window_active() && !cx.global::<settings::Motion>().reduced(cx) {
-            glow.with_animation("setup-pulse",Animation::new(Duration::from_millis(3800)).repeat().with_max_fps(24.),
-                |n,t|n.opacity(0.485-0.365*(t*std::f32::consts::TAU).cos())).into_any_element()
-        }else{glow.opacity(0.45).into_any_element()};
-        let setup=click(row().relative().rounded(px(11.)).border_1().border_color(rgb(mix(c.edge,c.gold,0.54)))
-            .bg(rgb(mix(c.card,c.gold,0.13))).child(highlight)
-            .child(row().px(px(20.)).py(px(13.)).gap(px(10.)).child(icon("FolderOpen",16.,gold))
-                .child(label("라이브러리 설정",14.,695.,gold)).child(icon("ChevronRight",12.,gold))),
-            "welcome-action",cx,Self::library_setup).hover(move|n|n.bg(rgb(mix(c.card,c.gold,0.2))));
-        let intro=col().min_w_0().flex_1().items_start().justify_center()
-            .child(label("BookManager 시작하기",12.,660.,gold))
-            .child(label("책이 있는 폴더부터 연결해 보세요",if stack{28.}else{(width*0.03).clamp(24.,34.)},780.,c.ink)
-                .whitespace_normal().max_w(px(520.)).mt(px(11.)))
-            .child(detail("책이 있는 폴더를 라이브러리에 추가하면 도서와 읽기 기록을 이곳에서 살펴볼 수 있습니다.",14.,c)
-                .max_w(px(460.)).line_height(px(interface::size(25.))).mt(px(11.)).mb(px(23.)))
-            .child(setup)
-            .child(detail("원본 파일은 옮기지 않고, 폴더 위치만 등록합니다.",12.,c).mt(px(13.)));
-        let group=||if stack{col().gap(px(17.))}else{row().items_start().gap(px(gap))};
-        let item=||row().items_start().min_w_0().when(!stack,|n|n.flex_1()).when(stack,|n|n.w_full());
-        let mut steps=group().w_full().py(px(24.)).border_t_1().border_color(rgb(c.line));
-        for (i,(name,hint)) in [
-            ("폴더 선택","책을 보관한 폴더를 추가하세요."),("설정 적용","저장하면 폴더의 책을 찾아옵니다."),
-            ("독서 시작","대시보드에서 읽을 책을 만나세요."),
-        ].into_iter().enumerate(){
-            let number=center().size(px(32.)).rounded_full().border_1().flex_none()
-                .border_color(rgb(if i==0{mix(c.edge,c.gold,0.45)}else{c.line}))
-                .when(i==0,|n|n.bg(rgb(mix(c.card,c.gold,0.12))))
-                .child(label(format!("0{}",i+1),12.,670.,if i==0{gold}else{c.muted}));
-            steps=steps.child(item().gap(px(if compact{8.}else{12.})).child(number)
-                .child(col().min_w_0().flex_1().gap(px(4.)).child(label(name,14.,670.,c.ink).whitespace_normal()).child(detail(hint,12.,c))));
-        }
-        let mut features=group().w_full();
-        for (glyph,name,hint) in [
-            ("Shuffle","오늘의 추천","읽지 않은 첫 권이나 단독권을 매일 최대 8권씩 만나보세요."),
-            ("BookOpen","이어서 읽기","읽던 책을 다시 찾고, 마지막 읽은 곳부터 이어가세요."),
-            ("CalendarDays","나의 독서 기록","독서 달력과 읽은 시간으로 쌓여가는 일상을 살펴보세요."),
-        ]{
-            features=features.child(item().gap(px(14.))
-                .child(center().flex_none().size(px(38.)).rounded(px(11.)).bg(rgb(mix(c.card,c.gold,0.13))).child(icon(glyph,18.,gold)))
-                .child(col().min_w_0().flex_1().gap(px(4.)).child(label(name,14.,665.,c.ink).whitespace_normal()).child(detail(hint,13.,c))));
-        }
-        let card=card(c).w_full().px(px(pad)).pt(px(pad+2.)).gap(px(32.))
-            .bg(linear_gradient(48.,linear_color_stop(rgb(c.card),0.4),linear_color_stop(rgb(mix(c.card,c.gold,0.08)),1.)))
-            .child(row().w_full().gap(px(24.)).child(intro).when(!stack,|n|n.child(illustration(compact))))
-            .child(steps);
-        let body=col().w(px(width)).py(px(34.)).flex_none().gap(px(23.)).child(card)
-            .child(label("책장이 준비되면 이곳에서",14.,670.,c.muted).mt(px(9.)).whitespace_normal())
-            .child(features)
-            .child(row().w_full().flex_wrap().gap(px(10.)).mt(px(10.))
-                .child(button(chip("BookOpen","책 열기",c),"first-book",c,cx,Self::pick_book))
-                .child(button(chip("LayoutDashboard","예제 서재 둘러보기",c),"first-demo",c,cx,|s,w,cx|s.load(Vec::new(),w,cx))));
-        col().relative().h_full().flex_1().min_w_0()
-            .child(col().id("onboarding").size_full().items_center().pr(px(11.)).overflow_y_scroll()
-                .track_scroll(&self.home_scroll).on_scroll(cx.listener(|_,_,_,cx|cx.notify())).child(body))
-            .child(self.scroll_thumb(&self.home_scroll,self.height-91.-if self.mini_visible(){19.}else{0.},0,cx))
+    fn setup_action(&self, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
+        let c = self.c;
+        let radius = c.round(11.);
+        let target = shell::BarButton::Setup;
+        let base = mix(c.card, c.soft, self.bar_hover.amount(target));
+        let paint = move |node: Div, strength: f32| {
+            let mut shadows = shadow((c.accent << 8) | (46. * strength) as u32, 0., 18.);
+            shadows.push(BoxShadow::new(px(0.), px(0.), rgba((c.accent << 8) | (89. * strength) as u32).into())
+                .spread_radius(px(1.)));
+            node.bg(rgb(mix(base, c.accent, 0.12 * strength))).shadow(shadows)
+        };
+        let glow = div().absolute().top(px(-1.)).bottom(px(-1.)).left(px(-1.)).right(px(-1.)).rounded(radius)
+            .border_1().border_color(rgb(mix(c.line, c.accent, 0.45)));
+        let pulse = !self.automated && self.menu == Menu::None && w.is_window_active() &&
+            !cx.global::<settings::Motion>().reduced(cx);
+        let highlight = if pulse {
+            glow.with_animation("setup-pulse", Animation::new(Duration::from_millis(3800)).repeat().with_max_fps(24.),
+                move |n,t| paint(n, 0.12 + 0.73 * bezier(1. - (t * 2. - 1.).abs(), [0.42, 0., 0.58, 1.]))).into_any_element()
+        } else { paint(glow, 0.45).into_any_element() };
+        let action = row().relative().flex_none().gap(px(7.)).px(px(20.)).py(px(13.)).min_h(px(46.))
+            .rounded(radius).border_1().border_color(rgb(mix(c.line, c.accent, 0.45))).shadow(c.card_shadow())
+            .child(highlight)
+            .child(icon("ToolFolderOpen", 14., c.accent)).child(label("라이브러리 설정", 12., 600., c.accent)
+                .line_height(px(interface::size(12.) * 1.5))).child(icon("ToolAngleRight", 12., c.accent));
+        self.bar_button(click(action, "welcome-action", cx, Self::library_setup), target, cx)
+    }
+
+    pub(super) fn welcome(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
+        let c = self.c;
+        let gutter = if self.home_scroll.max_offset().y > px(0.) { 10. } else { 0. };
+        let layout = Layout::new(self.width - self.left(), gutter);
+        let (pad, top, gap) = if layout.stack { (24., 28., 28.) }
+            else if layout.compact { (28., 30., 32.) } else { (40., 42., 32.) };
+        let title = if layout.stack { interface::size(28.) } else { (layout.container * 0.03).clamp(24., 34.) };
+        let art_column = if layout.stack { 0. } else if layout.compact { 234. } else { 304. };
+        let copy_width = layout.width - 2. * pad - art_column;
+        let headline = Lettering { size: title, weight: 600., spacing: -0.035, ink: c.ink };
+        let description = Lettering { size: interface::size(13.), weight: 450., spacing: -0.02, ink: c.muted };
+        let intro = col().min_w_0().flex_1().items_start()
+            .child(prose("BookManager 시작하기", Lettering { size: interface::size(11.), spacing: 0.06,
+                weight: 600., ink: c.accent }, copy_width, 1.5, w).mb(px(13.)))
+            .child(prose("책이 있는 폴더부터 연결해 보세요", headline, copy_width.min(520.), 1.4, w))
+            .child(prose("책이 있는 폴더를 라이브러리에 추가하면 도서와 읽기 기록을 이곳에서 살펴볼 수 있습니다.",
+                description, copy_width.min(460.), 1.8, w).mt(px(14.)).mb(px(26.)))
+            .child(self.setup_action(w, cx))
+            .child(text("원본 파일은 옮기지 않고, 폴더 위치만 등록합니다.", 11., 450., c.muted, 1.6).mt(px(12.)));
+        if self.welcome_art.as_ref().is_some_and(|a| a.accent != c.accent || a.compact != layout.compact)
+            && let Some(old) = self.welcome_art.take() { old.release(w, cx); }
+        let art = self.welcome_art.get_or_insert_with(|| WelcomeArt::new(c.accent, layout.compact));
+        let hero = col().relative().w_full().px(px(pad)).pt(px(top)).gap(px(gap)).rounded(c.card_radius()).bg(rgb(c.card))
+            .child(img(art.light.clone()).absolute().inset_0().size_full().object_fit(ObjectFit::Fill).rounded(c.card_radius()))
+            .child(row().w_full().items_start().gap(px(24.)).child(intro)
+                .when(!layout.stack, |n| n.child(art.illustration().self_center())))
+            .child(steps(layout, c));
+        let heading = interface::size(28.);
+        let body = col().w(px(layout.width)).flex_none().pt(px((layout.container * 0.02).clamp(16.,30.))).pb(px(32.))
+            .child(c.heading("대시보드", 28., 770.).line_height(px(heading * 1.3))
+                .mb(px((layout.container * 0.0165).clamp(14.,24.))))
+            .child(hero)
+            .child(text("책장이 준비되면 이곳에서", 13., 500., c.muted, 1.4).mt(px(30.)).mb(px(18.)))
+            .child(features(layout, c, w));
+        let page = col().id("onboarding").size_full().items_center().pr(px(gutter)).overflow_y_scroll().child(body);
+        self.scroll_region(page, &self.home_scroll, 0, cx).h_full()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Layout;
+
+    #[test]
+    fn setup_breakpoints_use_the_scroll_container_before_inner_padding() {
+        let full = Layout::new(1696., 0.);
+        assert_eq!(full.width, 1136.);
+        assert!(!full.compact);
+        assert!(!Layout::new(851., 10.).compact);
+        assert!(Layout::new(850., 10.).compact);
+        assert!(!Layout::new(651., 10.).stack);
+        assert!(Layout::new(650., 10.).stack);
+        let mobile = Layout::new(614., 10.);
+        assert!(mobile.stack);
+        assert!((mobile.width - 567.16).abs() < 0.01);
     }
 }

@@ -141,8 +141,19 @@ impl Desk {
                 cx.notify();
             }
             Some(Drag::AppearanceSlider(..)) => self.flush_appearance(w, cx),
+            Some(Drag::PreferenceRules(start, height)) => {
+                self.resize_preference_rules(height + f32::from(e.position.y) - start, cx);
+            }
             Some(Drag::Sidebar(offset, _)) => {
                 self.sidebar = sidebar::width(f32::from(e.position.x) + offset, self.width);
+                cx.notify();
+            }
+            Some(Drag::Detail { side, anchor, .. }) => {
+                if self.right_detail == side && self.has_detail_panel() && self.detail {
+                    self.detail_size = self.detail_resize(side, anchor, e.position);
+                    self.detail_sizes[usize::from(side)] = self.detail_size;
+                    if side { self.manual_detail_width = true; } else { self.manual_detail_height = true; }
+                }
                 cx.notify();
             }
             Some(Drag::LayoutColumn(from, _)) => {
@@ -153,7 +164,6 @@ impl Desk {
             }
             Some(Drag::Shortcut(from,_,to)) => self.move_link(from,to,cx),
             Some(Drag::Chapter(from,_,to))=>self.drop_chapter(from,to,w,cx),
-            Some(Drag::Registration(from,_,to,group))=>self.move_registration(from,to,group,w,cx),
             Some(Drag::ColumnOrder(slot, start, target)) => {
                 if let Some(target) = target {
                     self.table.reorder(slot, target);

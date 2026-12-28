@@ -116,16 +116,14 @@ impl Directory {
     }
 
     fn metadata(&self)->Result<Option<(usize,bool)>> {
-        let mut first=[None;3];
-        for i in 0..self.entries.len() {
-            let name=self.name(i);
-            let base=name.rsplit(|&b|b==b'/').next().unwrap_or_default();
-            if let Some(k)=["ComicInfo.xml","ComicBook.xml","CoMet.xml"].iter().position(|v|base.eq_ignore_ascii_case(v.as_bytes())) {
-                ensure!(k!=0 || first[0].is_none(),"ComicInfo.xml 항목이 여러 개입니다.");
-                if first[k].is_none() || name==base {first[k]=Some((i,k==0));}
-            }
-        }
-        Ok(first.into_iter().flatten().next())
+        // The append-only path fingerprints one record for crash recovery.
+        // Leave archives with additional records to the full editor.
+        let mut records = (0..self.entries.len()).map(|i| self.name(i)).filter(|name| {
+            leaf::comic::visible(name) && name.rsplit(|&b| b == b'/' || b == b'\\').next()
+                .is_some_and(|base| base.eq_ignore_ascii_case(b"ComicInfo.xml"))
+        });
+        ensure!(records.nth(1).is_none(), "ComicInfo.xml 항목이 여러 개입니다.");
+        Ok(comic::select((0..self.entries.len()).map(|i| self.name(i)))?.map(|(i, _, exists)| (i, exists)))
     }
 
     fn read_entry(&self,i:usize,input:&mut (impl Read+Seek),limit:u64,keep:bool,stop:&impl Fn()->bool)->Result<Vec<u8>> {

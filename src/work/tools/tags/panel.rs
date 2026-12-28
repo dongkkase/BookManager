@@ -11,13 +11,23 @@ pub(super) fn action(c: Colors, primary: bool) -> Div {
         .bg(rgb(if primary { c.accent } else { c.card })).border_1().border_color(rgb(color))
 }
 
-pub(super) fn linked(node: Div, id: impl Into<ElementId>, c: Colors, cx: &Context<Desk>,
-    handler: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) -> Stateful<Div> {
-    click(node, id, cx, handler).hover(move |b| b.bg(rgb(mix(c.accent, c.ink, 0.12))))
-        .active(move |b| b.bg(rgb(mix(c.accent, c.ink, 0.2))))
-}
-
 impl Desk {
+    pub(super) fn tag_button(&self, node: Div, name: &'static str, index: Option<usize>, cx: &Context<Self>,
+        handler: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) -> Stateful<Div> {
+        let c = self.c;
+        let id: ElementId = index.map_or_else(|| name.into(), |i| (name, i).into());
+        let key = shell::BarButton::ToolAction(name, index.unwrap_or(0));
+        let over = self.bar_hover.amount(key);
+        let t = &self.work.tools.tags;
+        let bg = match name {
+            "tag-preview" | "tag-scope-scan" => mix(c.accent, c.ink, 0.13 * over),
+            "tag-scope-tab" if t.library == (index == Some(1)) => mix(c.tint, c.hover, over),
+            "tag-scope-all" if t.rows().iter().all(|item| item.checked) => mix(c.soft, c.hover, over),
+            _ => mix(c.card, c.hover, over),
+        };
+        self.bar_button(click(node.bg(rgb(bg)), id, cx, handler), key, cx)
+    }
+
     pub(in crate::work::tools) fn tag_composing(&self, cx: &App) -> bool {
         let t = &self.work.tools.tags;
         t.values.iter().chain([&t.search, &t.query]).any(|f| f.read(cx).marked_range.is_some())
@@ -48,6 +58,7 @@ impl Desk {
             33 => &t.targets,
             34 => &t.body,
             35 => &t.scope,
+            80 => &t.samples,
             36..=37 => &t.existing[index - 36],
             _ => &t.additions[index - 38],
         }.clone()
@@ -68,12 +79,21 @@ impl Desk {
             match name {
                 "tag-path" | "tag-remove" => reveal(Some(&t.targets), &t.scope, bounds),
                 "tag-existing" => reveal(Some(&t.existing[index % 2]), &t.body, bounds),
+                "tag-remove-value" => {
+                    let mut target = bounds;
+                    let padding = t.filters.get().pinned_height(&t.body);
+                    target.origin.y -= padding;
+                    target.size.height += padding;
+                    reveal(None, &t.body, target);
+                }
                 "tag-token" => reveal(Some(&t.additions[index % 2]), &t.body, bounds),
                 "tag-apply" => {}
                 _ if name.starts_with("tag-scope") => reveal(None, &t.scope, bounds),
                 _ if name.starts_with("tag-") || name == "tool-choice" => reveal(None, &t.body, bounds),
                 _ => {}
             }
+        } else if t.samples_focus.is_focused(w) {
+            reveal(None, &t.body, t.samples.bounds());
         } else if t.search.focus_handle(cx).is_focused(w) {
             if let Some(bounds) = t.search.read(cx).rendered_bounds() { reveal(None, &t.scope, bounds); }
         } else {
@@ -97,16 +117,18 @@ impl Desk {
             .child(center().w(px(29.)).h(px(40.)).flex_none().rounded(px(4.)).bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
                 .child(icon(if file.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cbz")) { "FileArchive" } else { "Folder" }, 16., c.muted)))
             .child(details);
-        let mut entry = row().h(px(interface::row_height(57.))).flex_none().px(px(8.)).gap(px(7.)).border_b_1().border_color(rgb(c.line))
-            .when(file.checked, |n| n.bg(rgb(mix(c.card, c.tint, 0.53))))
-            .child(explain(button(toggle, ("tag-path", i), c, cx,
+        let checked = file.checked;
+        let mut entry = row().id(("tag-entry", i)).h(px(interface::row_height(57.))).flex_none().px(px(8.)).gap(px(7.)).border_b_1().border_color(rgb(c.line))
+            .when(checked, |n| n.bg(rgb(mix(c.card, c.tint, 0.53))))
+            .hover(move |n| n.bg(rgb(if checked { c.tint } else { c.hover })))
+            .child(explain(click(toggle, ("tag-path", i), cx,
                 move |s, _, _| s.work.tools.tags.select(Some(i), false)), path, c));
         if !t.library {
             let remove = center().w(px(22.)).h(px(28.)).child(icon("X", 13., c.muted)).rounded(px(7.));
             entry = entry.child(explain(button(remove, ("tag-remove", i), c, cx,
-                move |s, _, _| s.work.tools.tags.select(Some(i), true)), "목록에서 제외", c));
+                move |s, _, _| s.work.tools.tags.select(Some(i), true)), tag_label("목록에서 제외"), c));
         }
-        entry
+        div().flex_none().child(entry)
     }
 
     pub(super) fn tag_pages(&self, current: usize, pages: usize, scope: bool, cx: &Context<Self>) -> Div {
@@ -114,11 +136,15 @@ impl Desk {
         let mut nav = center().gap(px(6.)).flex_none().pt(px(6.));
         for (i, title) in ["이전", "다음"].into_iter().enumerate() {
             let page = if i == 0 { current.saturating_sub(1) } else { (current + 1).min(pages - 1) };
-            if i == 1 { nav = nav.child(label(interface::translated!("{} / {}쪽", current + 1, pages), 12., 400., c.muted)); }
+            if i == 1 { nav = nav.child(label(match interface::current() {
+                1 => format!("Page {} / {}", current + 1, pages),
+                2 => format!("{} / {}ページ", current + 1, pages),
+                _ => format!("{} / {}쪽", current + 1, pages),
+            }, 12., 400., c.muted)); }
             let child = action(c, false).h(px(28.)).child(label(title, 12., 630., c.ink));
             let id = if scope { "tag-scope-page" } else { "tag-result-page" };
             nav = if page == current { nav.child(child.opacity(0.45)) } else {
-                nav.child(button(child, (id, i), c, cx, move |s, _, _| {
+                nav.child(self.tag_button(child, id, Some(i), cx, move |s, _, _| {
                     let t = &mut s.work.tools.tags;
                     if scope { t.page = page; t.targets.set_offset(Point::default()); }
                     else { t.result_page = page; t.body.set_offset(Point::default()); }
@@ -145,7 +171,7 @@ impl Desk {
         if !t.library {
             let trash = center().size(px(28.)).rounded(px(7.)).child(icon("ContextTrash", 12., c.ink));
             foot = if t.provided.is_empty() { foot.child(trash.opacity(0.43)) }
-                else { foot.child(explain(button(trash, "tag-scope-clear", c, cx,
+                else { foot.child(explain(self.tag_button(trash, "tag-scope-clear", None, cx,
                     |s, _, _| s.work.tools.tags.update_targets(vec![], true)), "추가 목록 비우기", c)) };
         }
         col().flex_1().min_h(px(if self.height <= 760. { 132. } else { 146. })).mt(px(8.))
@@ -164,8 +190,8 @@ impl Desk {
         let fold = center().size(px(28.)).rounded(px(7.))
             .child(icon(if t.folded { "ToolAngleDown" } else { "ToolAngleUp" }, 12., c.muted));
         let top = row().flex_none().gap(px(8.)).child(icon("ToolFolderOpen", 13., c.ink))
-            .child(label("검사 대상", 13., 660., c.ink)).child(grow())
-            .child(explain(button(fold, "tag-scope-fold", c, cx, |s, _, _| {
+            .child(label(tag_label("검사 대상"), 12., 700., c.ink)).child(grow())
+            .child(explain(self.tag_button(fold, "tag-scope-fold", None, cx, |s, _, _| {
                 let t = &mut s.work.tools.tags;
                 t.folded = !t.folded;
             }), if t.folded { "목록 펼치기" } else { "목록 접기" }, c));
@@ -179,7 +205,7 @@ impl Desk {
                 .when(selected, |n| n.bg(rgb(c.tint))).when(i == 1, |n| n.border_l_1().border_color(rgb(c.line)))
                 .child(line(tab, 13., 630., ink))
                 .when(i == 0, |n| n.child(label(number(t.provided.len()), 12., 500., ink)));
-            tabs = tabs.child(button(entry, ("tag-scope-tab", i), c, cx, move |s, w, cx| {
+            tabs = tabs.child(self.tag_button(entry, "tag-scope-tab", Some(i), cx, move |s, w, cx| {
                 let t = &mut s.work.tools.tags;
                 if t.library != (i == 1) {
                     t.use_libraries(i == 1);
@@ -188,7 +214,7 @@ impl Desk {
                 }
             }));
             let add = action(c, false).h(height).flex_1().child(icon(name, 12., c.ink)).child(line(title, 13., 630., c.ink));
-            actions = actions.child(button(add, ("tag-scope-add", i), c, cx, move |s, w, cx| s.choose_work_files(i == 0, w, cx)));
+            actions = actions.child(self.tag_button(add, "tag-scope-add", Some(i), cx, move |s, w, cx| s.choose_work_files(i == 0, w, cx)));
         }
         let checked = t.checked();
         let count = t.rows().len();
@@ -199,20 +225,23 @@ impl Desk {
             .child(grow()).child(label(format!("{}/{}", number(checked), number(count)), 12., 400., c.muted));
         let controls = col().flex_none().gap(px(10.)).child(top).child(tabs).child(actions);
         let controls = if count == 0 { controls.child(toggle.opacity(0.45)) }
-            else { controls.child(button(toggle, "tag-scope-all", c, cx, |s, _, _| s.work.tools.tags.select(None, false))) };
+            else { controls.child(self.tag_button(toggle, "tag-scope-all", None, cx, |s, _, _| s.work.tools.tags.select(None, false))) };
         let scan = action(c, true).h(height).flex_none().child(icon("ToolMagnifyingGlass", 12., c.button))
             .child(line("장르·태그 검사", 13., 630., c.button));
         let bottom = col().flex_none().pt(px(10.)).gap(px(if small { 5. } else { 8. }));
-        let bottom = if checked == 0 { bottom.child(scan.opacity(0.48)) }
-            else { bottom.child(linked(scan, "tag-scope-scan", c, cx, Self::scan_cbz)) };
+        let bottom = if checked == 0 {
+            let bg = rgb(mix(c.card, c.accent, 0.5));
+            bottom.child(scan.bg(bg).border_color(bg))
+        }
+            else { bottom.child(self.tag_button(scan, "tag-scope-scan", None, cx, Self::scan_cbz)) };
         let change = if t.add { Tool::RemoveTags } else { Tool::AddTags };
-        let help = row().gap(px(4.)).min_h(px(18.)).child(icon(if t.details { "ChevronDown" } else { "ChevronRight" }, 11., c.muted))
+        let help = row().gap(px(4.)).min_h(px(18.)).child(icon(if t.details { "ToolCaretDown" } else { "ToolCaretRight" }, 11., c.muted))
             .child(line("검사 안내 · 파일은 변경하지 않습니다", 12., 400., c.muted));
-        let mut bottom = bottom.child(button(action(c, false).h(height).child(icon("ToolClock", 12., c.ink))
-            .child(line("중단된 작업 확인", 13., 630., c.ink)), "tag-scope-recover", c, cx, Self::cbz_pending))
-            .child(button(action(c, false).h(height).child(icon(if t.add { "Minus" } else { "Plus" }, 15., c.accent))
+        let mut bottom = bottom.child(self.tag_button(action(c, false).h(height).child(icon("ToolClock", 12., c.ink))
+            .child(line(tag_label("중단된 작업 확인"), 13., 630., c.ink)), "tag-scope-recover", None, cx, Self::cbz_pending))
+            .child(self.tag_button(action(c, false).h(height).child(icon(if t.add { "Minus" } else { "Plus" }, 15., c.accent))
                 .child(line(if t.add { "일괄 제거로 전환" } else { "일괄 추가로 전환" }, 13., 630., c.accent)),
-                "tag-scope-switch", c, cx, move |s, w, cx| s.open_tool(change, vec![], w, cx)))
+                "tag-scope-switch", None, cx, move |s, w, cx| s.open_tool(change, vec![], w, cx)))
             .child(button(help, "tag-scope-help", c, cx, |s, _, _| {
                 let t = &mut s.work.tools.tags;
                 t.details = !t.details;

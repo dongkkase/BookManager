@@ -32,6 +32,13 @@ struct Cache {
     entries:VecDeque<Cached>,
     revision:u64,
     bytes:usize,
+    covers: VecDeque<Cover>,
+}
+
+struct Cover {
+    url: String,
+    bytes: std::sync::Arc<[u8]>,
+    created: Instant,
 }
 
 impl Hit {
@@ -51,13 +58,14 @@ impl Hit {
 
 const CAP:usize=8<<20;
 const MAX:usize=128;
+const TTL: Duration = Duration::from_secs(3600);
 static CACHE:LazyLock<Mutex<Cache>>=LazyLock::new(||Mutex::new(Cache::default()));
 
 fn cache()->std::sync::MutexGuard<'static,Cache> {CACHE.lock().unwrap_or_else(|e|e.into_inner())}
 
 impl Cache {
     fn lookup(&self,key:&CacheKey)->Option<Page> {
-        self.entries.iter().rev().find(|row|&row.key==key && row.created.elapsed()<Duration::from_secs(3600))
+        self.entries.iter().rev().find(|row|&row.key==key && row.created.elapsed()<TTL)
             .map(|row|row.data.clone())
     }
 
@@ -71,13 +79,59 @@ impl Cache {
         self.bytes+=size;
         self.entries.push_back(Cached{data:value.clone(),created:Instant::now(),key,size});
     }
+
+    fn remember_cover(&mut self, revision: u64, url: String, bytes: &[u8]) {
+        // Keep the encoded source for both the preview and the file editor.
+        // Its budget is separate so a large cover cannot evict search results.
+        let size = bytes.len() + url.len();
+        if self.revision != revision || size > CAP { return; }
+        self.covers.retain(|c| c.url != url && c.created.elapsed() < TTL);
+        let mut used = self.covers.iter().map(|c| c.url.len() + c.bytes.len()).sum::<usize>();
+        while self.covers.len() >= MAX || used + size > CAP {
+            let Some(old) = self.covers.pop_front() else { break; };
+            used -= old.bytes.len() + old.url.len();
+        }
+        self.covers.push_back(Cover { url, bytes: bytes.into(), created: Instant::now() });
+    }
+
+    fn clear(&mut self) {
+        *self = Self { revision: self.revision.wrapping_add(1), ..Default::default() };
+    }
 }
 
 pub fn clear() {
-    let mut cache=cache();
-    cache.entries.clear();
-    cache.bytes=0;
-    cache.revision=cache.revision.wrapping_add(1);
+    cache().clear();
+}
+
+pub fn thumbnail(hit: &Hit, cancel: &AtomicBool) -> Option<(crate::art::Picture, Vec<u8>)> {
+    thumbnail_with(&CACHE, hit, cancel, |url| {
+        let parsed = url::Url::parse(url).ok()?;
+        crate::net::get(url, &[parsed.host_str()?], 12 << 20).ok()
+    })
+}
+
+fn thumbnail_with(pool: &Mutex<Cache>, hit: &Hit, cancel: &AtomicBool, mut fetch: impl FnMut(&str) -> Option<Vec<u8>>)
+    -> Option<(crate::art::Picture, Vec<u8>)> {
+    let lock = || pool.lock().unwrap_or_else(|e| e.into_inner());
+    for candidate in &hit.covers {
+        if cancel.load(Ordering::Acquire) { return None; }
+        let Some(url) = trusted(hit.provider, candidate) else { continue; };
+        let (revision, cached) = {
+            let cache = lock();
+            let found = cache.covers.iter().find(|c| c.url == url && c.created.elapsed() < TTL);
+            (cache.revision, found.map(|c| c.bytes.clone()))
+        };
+        let bytes = match &cached {
+            Some(value) => value.to_vec(),
+            None => match fetch(&url) { Some(data) => data, None => continue },
+        };
+        if cancel.load(Ordering::Acquire) { return None; }
+        let Some(image) = crate::art::decode_cover(bytes.clone(), false) else { continue; };
+        if cancel.load(Ordering::Acquire) { return None; }
+        if cached.is_none() { lock().remember_cover(revision, url, &bytes); }
+        return Some((image, bytes));
+    }
+    None
 }
 
 fn fetch(c:&Client,source:Provider,media:Media,text:&str,n:usize)->Result<Page> {
@@ -158,4 +212,59 @@ pub(super) fn enrich(c:&Client,media:Media,mut hit:Hit)->Result<Hit> {
     c.active()?;
     cache().put(revision,key,&Page::new(vec![hit.clone()],Some(false)));
     Ok(hit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cover_previews_reuse_validated_bytes_and_respect_expiry_cancellation_and_clear() {
+        let pool = Mutex::new(Cache::default());
+        let cancel = AtomicBool::new(false);
+        let mut hit = Hit::new(OpenLibrary, "표지");
+        hit.covers.push("https://example.org/not-a-provider".into());
+        hit.cover("https://covers.openlibrary.org/b/id/42.jpg");
+        let image = include_bytes!("../../assets/app.png");
+        let mut requests = 0;
+        let mut fetch = |url: &str| {
+            assert_eq!(url, hit.covers[1]);
+            requests += 1;
+            Some(image.to_vec())
+        };
+        for _ in 0..2 {
+            let (_, bytes) = thumbnail_with(&pool, &hit, &cancel, &mut fetch).unwrap();
+            assert_eq!(bytes, image);
+        }
+        assert_eq!(requests, 1);
+        pool.lock().unwrap().covers[0].created -= TTL;
+        assert!(thumbnail_with(&pool, &hit, &cancel, |_| Some(vec![0])).is_none());
+        assert!(thumbnail_with(&pool, &hit, &cancel, |_| {
+            pool.lock().unwrap().clear();
+            Some(image.to_vec())
+        }).is_some());
+        assert!(pool.lock().unwrap().covers.is_empty());
+        assert!(thumbnail_with(&pool, &hit, &cancel, |_| {
+            cancel.store(true, Ordering::Release);
+            Some(image.to_vec())
+        }).is_none());
+        assert!(pool.lock().unwrap().covers.is_empty());
+    }
+
+    #[test]
+    fn large_covers_do_not_displace_search_results_or_exceed_the_image_budget() {
+        let mut pool = Cache::default();
+        let key = CacheKey { source: OpenLibrary, media: Media::Book, query: "책".into(), page: 1, options: Default::default() };
+        pool.put(0, key, &Page::default());
+        for i in 0..=MAX { pool.remember_cover(0, i.to_string(), &[1]); }
+        assert_eq!(pool.covers.len(), MAX);
+        assert_eq!(pool.covers[0].url, "1");
+        let large = vec![0; CAP / 2];
+        for url in ["first", "second"] { pool.remember_cover(0, url.into(), &large); }
+        assert_eq!(pool.covers.len(), 1);
+        assert_eq!(pool.covers[0].url, "second");
+        assert_eq!(pool.entries.len(), 1);
+        pool.clear();
+        assert!(pool.covers.is_empty() && pool.entries.is_empty());
+    }
 }

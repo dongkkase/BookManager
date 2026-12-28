@@ -29,10 +29,11 @@ impl Desk{
                 self.external_drop(&[profile::root().join("sample.cbz")],w,cx);
                 assert!(self.menu==Menu::None && self.work.tab==tab && self.transfer_locked());
             }
-            "index"|"metadata"|"card"|"broken"|"wait"|"empty"=>{
+            "index"|"metadata"|"card"|"broken"|"wait"|"empty"|"download"=>{
                 let job=self.work.job.as_ref().unwrap();
                 let p=job.signal.clone();
                 match action{
+                    "download" => p.download(4 * 1048576, 10 * 1048576),
                     "index"=>{
                         p.library_stage(false);
                         p.mark("도서 목록 수집","Sample.pdf",234,0);

@@ -32,22 +32,36 @@ fn badge(text: String, warning: bool, c: Colors) -> Div {
         .child(label(text, 11., 650., ink))
 }
 
-fn heading(c: Colors) -> Div {
-    row().w_full().flex_none().px(px(14.)).gap(px(9.)).min_h(px(47.))
-        .border_b_1().border_color(rgb(c.line)).bg(c.surface(c.card))
+fn format_badge(text: String, webp: bool, c: Colors) -> Div {
+    let ink = if webp { c.accent } else { c.gold };
+    let fill = if webp { c.tint } else { mix(c.card, c.gold, 0.1) };
+    center().flex_none().min_w(px(34.)).h(px((interface::size(10.) + 2.).max(16.)))
+        .px(px(6.)).border_1().border_color(rgb(c.edge)).rounded(px(3.)).bg(rgb(fill))
+        .child(label(text, 10., 900., ink).line_height(px(interface::size(10.))))
 }
 
-fn header(c: Colors) -> Div {
-    row().w_full().h(px((interface::size(28.) + 4.).max(34.))).flex_none()
+fn heading(c: Colors) -> Div {
+    row().w_full().flex_none().px(px(14.)).gap(px(9.)).min_h(px(47.))
+        .border_b_1().border_color(rgb(c.line))
+}
+
+fn header_height(inner: bool) -> f32 {
+    let base = (interface::size(28.) + 4.).max(34.);
+    if interface::size(12.) > 14. && (!inner || interface::current() == 1) {
+        base.max((interface::size(12.) * 2.36 + 9.).ceil())
+    } else { base }
+}
+
+fn header(inner: bool, c: Colors) -> Div {
+    row().w_full().h(px(header_height(inner))).flex_none()
         .bg(rgb(c.soft)).border_b_1().border_color(rgb(c.line))
 }
 
-fn record(selected: bool, compact: bool, c: Colors) -> Div {
+fn record(selected: bool, compact: bool, hover: f32, c: Colors) -> Div {
     let height = if compact { (interface::size(28.) + 4.).max(32.) } else { (interface::size(28.) + 8.).max(40.) };
     row().relative().h(px(height)).w_full().border_b_1().border_color(rgb(c.line))
-        .bg(if selected { rgb(c.tint) } else { c.surface(c.card) })
+        .bg(if selected { rgb(c.tint) } else { c.surface(mix(c.card, c.hover, hover)) })
         .when(selected, |n| n.child(div().absolute().top_0().left_0().w(px(3.)).h_full().bg(rgb(c.accent))))
-        .when(!selected, |n| n.hover(move |v| v.bg(rgb(c.hover))))
 }
 
 pub(super) fn flag(text:&str,on:bool,c:Colors)->Div {
@@ -69,7 +83,7 @@ impl Desk {
         let compact = self.width <= 1200. || self.height <= 810.;
         let mut left = shell(c).h_full().flex_none().w(relative(0.21)).min_w(px(190.)).max_w(px(340.));
         for (i, (symbol, text)) in [("BookOpen", "표지 미리보기"), ("ImageOutline", "내부 파일 미리보기")].into_iter().enumerate() {
-            let preview = &self.work.previews[i];
+            let preview = self.archive_preview(i);
             let mut caption = center().w_full().gap(px(5.)).mt(px(8.)).flex_none();
             let size = if compact { 11. } else { 12. };
             let mut target = String::new();
@@ -86,14 +100,14 @@ impl Desk {
             if i > 0 { left = left.child(div().w_full().h(px(1.)).flex_none().bg(rgb(c.line))); }
             let mut frame = center().flex_1().min_h_0().w_full().overflow_hidden().bg(rgb(c.soft))
                 .rounded(px(9.)).p(px(if compact { 5. } else { 12. }));
-            if let Some(picture) = &preview.image {
-                frame = frame.child(img(picture.clone()).object_fit(ObjectFit::Contain).size_full());
+            if let Some(picture) = preview.picture() {
+                frame = frame.child(picture);
             } else {
                 let hint = if preview.loading { "불러오는 중" } else if file.is_some() { "미리보기 없음" } else { "선택한 항목 없음" };
                 frame = frame.child(col().justify_center().items_center().gap(px(7.))
                     .child(icon(symbol, 36., c.muted)).child(label(hint, 12., 550., c.muted)));
             }
-            let title = center().flex_none().w_full().gap(px(6.)).mb(px(8.))
+            let title = center().flex_none().w_full().gap(px(6.)).mb(px(9.))
                 .child(icon(symbol, 15., c.accent)).child(line(text, 13., 640., c.ink));
             left = left.child(col().flex_1().w_full().p(px(12.)).child(title).child(frame)
                 .child(explain(caption.id(("preview-caption", i)), target, c)));
@@ -113,15 +127,17 @@ impl Desk {
             .child(label("파일명 패턴", 13., 620., c.ink).flex_none());
         let field = || outline(c).h(px(interface::size(28.).max(32.))).justify_start();
         let pattern_width = if compact { (self.width * 0.26).min(280.) } else { interface::size(299.).min(self.width * 0.32).max(224.) };
+        let key = shell::BarButton::Archive("rename-pattern", 0);
+        let hover = if selected { 1. } else if opts.keep { 0. } else { self.bar_hover.amount(key) };
         let pattern = field().w(px(pattern_width.max(170.))).px(px(11.)).gap(px(5.))
             .h(px(interface::size(28.).max(34.)))
-            .when(selected, |v| v.bg(rgb(c.tint)).border_color(rgb(c.accent)))
-            .child(line(PATTERNS[opts.pattern], if compact { 12. } else { 12.5 }, 600., if selected { c.accent } else { c.ink }).flex_1())
-            .child(icon("ChevronDown", 14., if selected { c.accent } else { c.muted }));
+            .bg(rgb(mix(c.card, c.tint, hover))).border_color(rgb(mix(c.line, c.accent, hover)))
+            .child(line(PATTERNS[opts.pattern], if compact { 12. } else { 12.5 }, 600., mix(c.ink, c.accent, hover)).flex_1())
+            .child(icon("ChevronDown", 14., mix(c.muted, c.accent, hover)));
         if opts.keep { bar = bar.child(pattern.opacity(0.5)); }
         else {
-            bar = bar.child(click(pattern, "rename-pattern", cx, |s, w, cx| s.pop(Menu::ArchivePattern, w, cx))
-                .hover(move |n| n.bg(rgb(c.tint)).border_color(rgb(c.accent))));
+            let pattern = click(pattern, "rename-pattern", cx, |s, w, cx| s.pop(Menu::ArchivePattern, w, cx));
+            bar = bar.child(self.bar_button(pattern, key, cx));
         }
         let mut custom = field().min_w(px(94.)).w(px(if compact { 120. } else { 212. })).px(px(9.)).pb(px(2.));
         if !opts.keep && opts.pattern == 4 && matches!(editor.editing, Some(Edit::Custom(_))) {
@@ -138,19 +154,24 @@ impl Desk {
             }
         }
         let step = |name: &'static str, up: bool| {
-            let node = center().size(px(27.)).flex_none().rounded(c.round(6.)).child(icon(name, 15., c.muted));
+            let key = shell::BarButton::Archive("rename-step", usize::from(up));
+            let t = self.bar_hover.amount(key);
+            let node = center().w(px(interface::size(26.).max(27.))).h(px(interface::size(23.).max(27.)))
+                .flex_none().rounded(px(6.))
+                .bg(rgb(mix(c.card, c.tint, t))).child(icon(name, 15., mix(c.muted, c.accent, t)));
             if opts.keep || (if up { opts.start >= 999999 } else { opts.start == 0 }) {
                 return div().child(node.opacity(0.45));
             }
-            div().child(explain(button(node, ("rename-step", usize::from(up)), c, cx, move |s, w, cx| {
+            let step = click(node, ("rename-step", usize::from(up)), cx, move |s, w, cx| {
                 let n = &mut s.work.rename.opts.start;
                 *n = if up { (*n + 1).min(999999) } else { n.saturating_sub(1) };
                 s.work.rename.editing = None;
                 s.focus.focus(w, cx);
-            }), if up { "시작 번호 증가" } else { "시작 번호 감소" }, c))
+            });
+            div().child(explain(self.bar_button(step, key, cx), if up { "시작 번호 증가" } else { "시작 번호 감소" }, c))
         };
         let mut control = field().gap(px(0.)).px(px(1.)).child(step("Minus", false));
-        let cell = center().h_full().w(px(interface::size(51.).max(51.))).px(px(2.));
+        let cell = center().h_full().w(px((interface::size(44.) + 8.).max(51.))).px(px(2.));
         if !opts.keep && matches!(editor.editing, Some(Edit::Start(_))) {
             control = control.child(cell.child(editor.input.clone()));
         } else {
@@ -165,7 +186,7 @@ impl Desk {
         let keep = row().gap(px(6.)).flex_none().ml(px(12.))
             .child(archive_check(usize::from(opts.keep), 1, c))
             .child(label("내부 파일명 유지", 13., 500., c.ink));
-        bar.child(grow()).child(row().flex_none().gap(px(8.))
+        bar.child(row().flex_none().ml_auto().gap(px(8.))
             .child(label("시작 번호", 13., 620., c.ink))
             .child(control.child(step("Plus", true)).when(opts.keep, |n| n.opacity(0.5))))
             .child(click(keep, "rename-keep", cx, |s, w, cx| {
@@ -187,7 +208,7 @@ impl Desk {
         let (height, extent, offset) = geometry(&scroll);
         let check = scroll.clone();
         let entity = cx.entity_id();
-        let width = interface::size(546.).max(714.);
+        let width = interface::size(if self.width <= 1200. || self.height <= 810. { 483. } else { 525. }).max(714.);
         let table = col().w_full().min_w(px(width)).h_full().flex_none()
             .child(head).child(div().w_full().flex_1().min_h_0().child(rows));
         let content = col().size_full().id(("renamer-table", index)).child(table);
@@ -199,7 +220,7 @@ impl Desk {
         if extent > px(0.) {
             let h = f32::from(height);
             frame = frame.pr(px(10.)).child(div().absolute().right_0()
-                .top(px((interface::size(28.) + 4.).max(34.))).h(height).w(px(10.))
+                .top(px(header_height(inner))).h(height).w(px(10.))
                 .child(self.scroll_thumb(&scroll, h, index, cx)));
         }
         let editor = &self.work.rename;
@@ -229,12 +250,21 @@ impl Desk {
         let mut name = cell(0.32).justify_start().gap(px(if compact { 5. } else { 8. }))
             .child(checkbox).child(icon("FileArchive", 15., if selected { c.accent } else { c.muted }))
             .child(title);
-        let format = (opts.target(&f.path) != f.path).then(|| {
-            format!("{} → {}", intake::ext(&f.path).to_ascii_uppercase(), opts.format.to_ascii_uppercase())
-        });
-        if format.is_some() || opts.webp { name = name.child(grow()); }
-        for text in [format, opts.webp.then(|| "WEBP".to_owned())].into_iter().flatten() {
-            name = name.child(badge(text, false, c));
+        let format = opts.target(&f.path) != f.path;
+        if format || opts.webp {
+            let mut badges = row().gap(px(4.)).ml_auto().flex_none();
+            let mut hint = Vec::new();
+            if format {
+                let target = opts.format.to_ascii_uppercase();
+                let text = format!("{} → {target}", intake::ext(&f.path).to_ascii_uppercase());
+                badges = badges.child(format_badge(text, false, c));
+                hint.push(target);
+            }
+            if opts.webp {
+                hint.push("WEBP".to_owned());
+                badges = badges.child(format_badge("WEBP".to_owned(), true, c));
+            }
+            name = name.child(explain(badges.id(("archive-formats", i)), hint.join("+"), c));
         }
         let option = |strip: bool, on: bool| {
             let width = if strip { 0.09 } else { 0.14 };
@@ -247,18 +277,25 @@ impl Desk {
                 }).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
             cell(width).child(input)
         };
-        let remove = center().size(px(interface::size(24.).max(27.))).rounded(px(4.)).child(icon("Trash2", 15., c.danger));
+        let delete = shell::BarButton::Archive("archive-remove", i);
+        let remove = center().size(px(interface::size(24.).max(27.))).rounded(px(4.))
+            .bg(rgba((c.danger << 8) | (26. * self.bar_hover.amount(delete)).round() as u32))
+            .child(icon("Trash2", 15., c.danger));
         let remove = click(focus(remove, Field::Remove), ("archive-remove", i), cx, move |s, w, cx| s.remove_source(i, w, cx))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .hover(move |n| n.bg(rgb(mix(c.card, c.danger, 0.12))));
-        let gaps = cell(0.14).when(!pages.gaps.is_empty(), |n| n.child(explain(
-            line(pages.gaps.clone(), size, 510., c.gold).id(("archive-missing", i)), pages.gaps.clone(), c)));
-        let content = record(selected, compact, c).child(name).child(gaps)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        let gaps = cell(0.14).when(!pages.gaps.is_empty(), |n| {
+            let color = if selected { c.accent } else { c.gold };
+            let warning = row().gap(px(3.)).child(icon("AlertTriangle", 15., color))
+                .child(line(pages.gaps.clone(), size, 510., color));
+            n.child(explain(warning.id(("archive-missing", i)), pages.gaps.clone(), c))
+        });
+        let hover = shell::BarButton::Archive("file-row", i);
+        let content = record(selected, compact, self.bar_hover.amount(hover), c).child(name).child(gaps)
             .child(cell(0.1).child(line(number(pages.rows.len()), size, 510., ink)))
             .child(cell(0.12).child(line(format!("{:.1} MB", f.stamp.size as f64 / 1048576.), size, 510., ink)))
             .child(option(false, pages.optimize)).child(option(true, pages.strip))
-            .child(cell(0.09).child(explain(remove, "삭제", c)));
-        div().child(content.id(("archive-row", i)).cursor_pointer()
+            .child(cell(0.09).child(explain(self.bar_button(remove, delete, cx), "삭제", c)));
+        div().child(self.bar_button(content.id(("archive-row", i)).cursor_pointer(), hover, cx)
             .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {
                 cx.stop_propagation();
                 s.focus_source(i, w, cx);
@@ -280,9 +317,11 @@ impl Desk {
             let on = q.files.iter().all(|f| if strip { f.pages.strip } else { f.pages.optimize });
             let name = if strip { interface::tr("EXIF 제거 일괄").to_owned() }
                 else { format!("{} ({}%)", interface::tr("이미지 압축 일괄"), self.work.rename.opts.quality) };
-            let ink = if on { c.accent } else { c.ink };
+            let key = shell::BarButton::Archive("archive-batch", usize::from(strip));
+            let amount = if on { 1. } else { self.bar_hover.amount(key) };
+            let ink = mix(c.ink, c.accent, amount);
             let control = outline(c).gap(px(6.)).h(px(height)).px(px(11.))
-                .when(on, |n| n.bg(rgb(c.tint)))
+                .bg(rgb(mix(c.card, c.tint, amount)))
                 .child(icon(if on { "SquareCheck" } else { "Square" }, 15., ink))
                 .child(line(name, 12.5, 600., ink));
             let action = click(control, ("archive-batch", usize::from(strip)), cx, move |s, _, _| {
@@ -291,23 +330,25 @@ impl Desk {
                 }
                 let opts = &mut s.work.rename.opts;
                 if strip { opts.strip = !on; } else { opts.optimize = !on; }
-            }).hover(move |n| n.bg(rgb(c.tint))).active(move |n| n.border_color(rgb(c.accent)));
-            explain(action, if strip { "이미지의 메타데이터(촬영 정보, 프로파일 등) 및 시스템 더미 파일을 제거합니다." }
+            }).active(move |n| n.border_color(rgb(c.accent)));
+            explain(self.bar_button(action, key, cx), if strip { "이미지의 메타데이터(촬영 정보, 프로파일 등) 및 시스템 더미 파일을 제거합니다." }
                 else { "이미지 압축" }, c)
         };
         let count = if all && interface::current() == 1 {
             if q.checked == 1 { "1 file".into() } else { interface::translated!("{}개 파일", number(q.checked)) }
         } else if all { interface::translated!("{}개", number(q.checked)) }
             else { interface::translated!("{}개 선택", number(q.checked)) };
-        let title = heading(c).py(px(if self.archive_compact() { 8. } else { 11. }))
-            .child(line("대상 압축파일", 13., 680., c.ink)).child(badge(count, false, c))
-            .child(grow()).child(batch(false)).child(batch(true));
-        let mut head = header(c).child(cell(0.32).justify_start().child(click(row().gap(px(8.)).w_full()
-            .child(archive_check(q.checked, q.files.len(), c)).child(line("파일명", 12., 620., c.muted)),
+        let title = heading(c).py(px(if self.archive_compact() { 8. } else { 11. })).flex_wrap()
+            .child(row().gap(px(9.)).child(line("대상 압축파일", 13., 680., c.ink)).child(badge(count, false, c)))
+            .child(row().ml_auto().min_w_0().gap(px(8.)).flex_wrap().child(batch(false)).child(batch(true)));
+        let name = if interface::current() == 1 { "Name" } else { "파일명" };
+        let mut head = header(false, c).child(cell(0.32).justify_start().child(click(row().gap(px(8.)).w_full()
+            .child(archive_check(q.checked, q.files.len(), c)).child(line(name, 12., 620., c.muted)),
             "archive-all", cx, move |s, _, _| s.work.queues[1].check_all(!all))));
         for (name, width) in [("누락페이지", 0.14), ("페이지수", 0.1), ("용량", 0.12), ("이미지 압축", 0.14),
             ("EXIF 제거", 0.09), ("삭제", 0.09)] {
-            head = head.child(cell(width).px(px(4.)).child(line(name, 12., 620., c.muted)));
+            head = head.child(cell(width).px(px(4.)).child(label(name, 12., 620., c.muted)
+                .min_w_0().whitespace_normal().text_center().line_height(px(interface::size(12.) * 1.18))));
         }
         let rows = uniform_list("renamer-files", q.files.len(), cx.processor(|s, r: std::ops::Range<usize>, _, cx| {
             r.map(|i| s.archive_row(i, cx)).collect::<Vec<_>>()
@@ -348,17 +389,18 @@ impl Desk {
         let mut moves = cell(0.16).px(px(0.)).gap(px(1.));
         for (k, (symbol, hint, to)) in [("ArrowUpToLine", "맨 위로", 0), ("ChevronUp", "위로", i.saturating_sub(1)),
             ("ChevronDown", "아래로", (i+1).min(last)), ("ArrowDownToLine", "맨 아래로", last)].into_iter().enumerate() {
-            let node = center().size(px(interface::size(24.).max(27.))).rounded(px(4.))
-                .group("renamer-order").child(icon(symbol, 15., mix(c.card, c.muted, 0.85))
-                    .when(i != to, |n| n.group_hover("renamer-order", move |v| v.text_color(rgb(c.accent)))));
+            let key = shell::BarButton::Archive("page-move", i * 4 + k);
+            let t = if i == to { 0. } else { self.bar_hover.amount(key) };
+            let node = center().size(px(interface::size(24.).max(27.))).rounded(px(6.))
+                .bg(rgba((c.hover << 8) | (255. * t).round() as u32))
+                .child(icon(symbol, 15., mix(c.muted, c.accent, t)));
             if i == to {
                 moves = moves.child(node.opacity(0.35));
             } else {
                 let node = editor.focused_cell(node, navigation::MOVES[k], selected, c);
                 let action = click(node, ("page-move", i*4+k), cx, move |s, w, cx| s.move_page(i, to, w, cx))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .hover(move |n| n.bg(rgb(c.hover)));
-                moves = moves.child(explain(action, hint, c));
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+                moves = moves.child(explain(self.bar_button(action, key, cx), hint, c));
             }
         }
         let old = pages::base(&member.name).to_owned();
@@ -366,19 +408,19 @@ impl Desk {
         let ink = if selected { c.accent } else { c.ink };
         let mark = editor.focused_cell(archive_check(usize::from(item.deleted), 1, c), Field::Delete, selected, c);
         let mark = click(mark, ("ren-delete", i), cx, move |s, w, cx| {
-            s.work.queues[1].files[file].pages.toggle(i);
-            s.work.queues[1].revision += 1;
-            s.focus_page(i, w, cx);
+            s.toggle_page_checkbox(i, w, cx);
         }).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        let hover = shell::BarButton::Archive("page-row", i);
+        let t = self.bar_hover.amount(hover);
         let original = cell(0.31).justify_start().gap(px(7.)).id(("page-grip", i)).cursor_grab()
-            .child(icon("GripVertical", 14., if selected { c.accent } else { mix(c.card, c.muted, 0.65) }))
+            .child(icon("GripVertical", 14., if selected { c.accent } else { mix(c.card, c.muted, 0.65 + t * 0.35) }))
             .child(line(old, size, 510., if item.deleted { c.danger } else { ink }).when(item.deleted, |n| n.line_through()));
-        let content = record(selected, compact, c).child(cell(0.09).child(mark))
+        let content = record(selected, compact, if item.deleted { 0. } else { t }, c).child(cell(0.09).child(mark))
             .child(explain(original, member.name.clone(), c)).child(name)
             .child(cell(0.13).px(px(4.)).child(line(format!("{:.1} KB", member.size as f64 / 1024.), 12., 510., ink)))
             .child(moves);
         let entity = cx.entity();
-        div().child(content.id(("rename-page", i)).cursor_pointer()
+        div().child(self.bar_button(content.id(("rename-page", i)).cursor_pointer(), hover, cx)
             .on_click(cx.listener(move |s, _, w, cx| s.focus_page(i, w, cx)))
             .on_drag(drag, move |info, _, w, cx| {
                 entity.update(cx, |s, cx| s.focus_page(i, w, cx));
@@ -416,11 +458,12 @@ impl Desk {
             f.path.to_string_lossy().into_owned(), c)).child(grow())
             .child(row().gap(px(5.)).child(icon("GripVertical", 14., c.muted))
                 .child(line("행을 끌어 순서 변경", if self.archive_compact() { 11. } else { 12. }, 510., c.muted)));
-        let mut head = header(c);
+        let mut head = header(true, c);
         for (text, width, left) in [("삭제", 0.09, false), ("이전 파일 이름", 0.31, true),
-            ("새 파일명", 0.31, true), ("용량", 0.13, false), ("순서 변경", 0.16, false)] {
+            ("새 파일 이름", 0.31, true), ("용량", 0.13, false), ("순서 변경", 0.16, false)] {
             head = head.child(cell(width).px(px(4.)).when(left, |n| n.justify_start())
-                .child(line(text, 12., 620., c.muted)));
+                .child(label(text, 12., 620., c.muted).min_w_0().whitespace_normal()
+                    .line_height(px(interface::size(12.) * 1.18)).when(!left, |n| n.text_center())));
         }
         let rows = uniform_list(("rename-pages", file), pages.rows.len(), cx.processor(move |s, r: std::ops::Range<usize>, _, cx| {
             let Some(f) = s.work.queues[1].files.get(file) else { return vec![]; };
@@ -439,15 +482,21 @@ impl Desk {
         let options = self.rename_options(cx);
         let q = &self.work.queues[1];
         let main = if q.files.is_empty() {
-            col().flex_1().min_h_0().w_full().rounded(c.card_radius()).border_1().border_color(rgb(c.line))
+            col().flex_1().flex_basis(px(0.)).min_h(px(136.)).w_full().rounded(c.card_radius()).border_1().border_color(rgb(c.line))
                 .bg(c.surface(c.card)).child(self.archive_empty(cx))
         } else {
             if let Some(file) = q.active.and_then(|i| q.files.get(i)) {
                 let editor = &mut self.work.rename;
                 editor.conflicts.update(file, q.revision, &editor.opts);
             }
-            row().w_full().flex_1().gap(px(if self.width <= 1200. || self.height <= 810. { 9. } else { 12. })).min_h_0().child(self.preview_column())
-                .child(col().flex_1().h_full().gap(px(12.)).child(self.archive_table(cx)).child(self.page_table(cx)))
+            let tight = self.width < interface::size(if interface::current() == 0 { 672. } else { 783. });
+            let min_height = 2. * (header_height(false) + interface::size(28.).max(32.) + 61.) + 14.
+                + if tight { 2. * (interface::size(28.).max(30.) + 13.) } else { 0. };
+            let tables = col().flex_1().h_full().gap(px(12.)).child(self.archive_table(cx)).child(self.page_table(cx));
+            let split = row().absolute().inset_0().gap(px(if self.width <= 1200. || self.height <= 810. { 9. } else { 12. }))
+                .child(self.preview_column()).child(tables);
+            // Intrinsic image dimensions must not push the run bar below a tall window.
+            div().relative().w_full().flex_grow(1.).min_h(px(min_height)).child(split)
         };
         body.child(options).child(main.mt(px(if self.width <= 1200. || self.height <= 810. { 9. } else { 12. })))
             .child(self.archive_run_bar(q.checked > 0, cx, Self::confirm_renamer))

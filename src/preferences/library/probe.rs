@@ -2,19 +2,67 @@ use super::*;
 use serde_json::{Value,json};
 
 impl Desk {
+    pub(crate) fn setup_draft(&self) -> Option<(usize, bool)> {
+        let p=&self.prefs;
+        let folders=p.folders.as_ref()?;
+        (self.menu==Menu::Preferences && p.guiding_library())
+            .then_some((folders.rows.len(), p.error.is_some() || folders.warning.is_some()))
+    }
+
+    pub(crate) fn exercise_first_library(&mut self, op:&str, books:PathBuf, w:&mut Window, cx:&mut Context<Self>) {
+        assert!(self.setup_draft().is_some());
+        match op {
+            "attempt"=>self.preference_command("enter", false, true, w, cx),
+            "cancel"=>self.preference_command("escape", false, false, w, cx),
+            "add"|"duplicate"|"lost"=>{
+                let paths=match op {
+                    "lost"=>vec![books.join("unavailable-setup-test")],
+                    "duplicate"=>vec![books.clone(),books],
+                    _=>vec![books],
+                };
+                let state=self.prefs.folders.as_mut().unwrap();
+                state.add(paths,true,w,cx);
+                self.prefs.focus=Focus::Body(0);
+                self.prefs.changed();
+                cx.notify();
+            }
+            "remove"=>self.remove_preference_folder(0,w,cx),
+            "cycle"=>{
+                assert_eq!(self.prefs.focus,Focus::Body(0));
+                for part in [Part::Group,Part::Grip,Part::Name,Part::Remove] {
+                    self.preference_command("tab",false,false,w,cx);
+                    assert!(self.prefs.folder_cursor());
+                    assert_eq!(self.prefs.folders.as_ref().unwrap().part,part);
+                }
+                self.preference_command("tab",false,false,w,cx);
+                assert_eq!(self.prefs.focus,Focus::Close);
+                self.preference_command("tab",true,false,w,cx);
+                assert_eq!(self.prefs.folders.as_ref().unwrap().part,Part::Remove);
+                for _ in 0..2 {self.preference_command("tab",false,false,w,cx);}
+                assert_eq!(self.prefs.focus,Focus::Apply);
+            }
+            "save"|"fail"=>{
+                if op=="save" { assert_eq!(self.prefs.focus,Focus::Apply); }
+                self.preference_command("enter",false,op=="fail",w,cx);
+            }
+            _=>panic!("unknown setup operation"),
+        }
+    }
+
     pub(in crate::preferences) fn folder_preference_report(&self)->Value {
         let Some(state)=self.prefs.folders.as_ref() else {return Value::Null;};
         let groups=order::groups(&state.rows);
         let tokens:Vec<_>=groups.iter().flat_map(|g|g.rows.iter().copied()).collect();
-        let row=groups.iter().flat_map(|g|std::iter::once(None).chain(g.rows.iter().copied().map(Some)))
-            .position(|i|i==Some(state.cursor));
-        let cursor_visible=row.and_then(|i|state.list.bounds_for_item(i)).is_some_and(|bounds|{
-            let y=state.list.offset().y;
+        let cursor_visible=state.cursor_rows().is_some_and(|(row,preview)|{
+            let (list,i)=if state.part==Part::Preview {(&state.preview,preview)}else{(&state.list,row)};
+            let Some(bounds)=list.bounds_for_item(i) else {return false;};
+            let y=list.offset().y;
             let outer=self.prefs.scroll.bounds();
-            bounds.top()+y>=outer.top() && bounds.bottom()+y<=outer.bottom()
+            bounds.top()+y>=outer.top().max(list.bounds().top()) && bounds.bottom()+y<=outer.bottom().min(list.bounds().bottom())
         });
+        let focus = if self.prefs.folder_cursor() {format!("{:?}", state.part)} else {format!("{:?}",self.prefs.focus)};
         json!({
-            "visible":cursor_visible,
+            "visible":cursor_visible, "focus":focus,
             "count":state.rows.len(),"saved":state.saved.len(),"changed":state.dirty(),
             "order":tokens,"groups":groups.len(),"cursor":state.cursor,"active":state.active,
             "warning":state.warning.is_some(),"clear":self.menu==Menu::ClearDuplicates,
@@ -40,7 +88,7 @@ impl Desk {
         }
         assert!(self.menu==Menu::Preferences && self.prefs.editing_folders());
         if let Some(key)=op.strip_prefix("press-") {
-            let key=["enter","escape","tab","shift-tab","up","down","alt-up","alt-shift-up",
+            let key=["enter","escape","space","tab","shift-tab","up","down","alt-up","alt-shift-up",
                 "alt-down","alt-shift-down","ctrl-s","f5","backspace","end","home"]
                 .into_iter().find(|&name|name==key).expect("allowed preference shortcut");
             let stroke=Keystroke::parse(key).unwrap();
@@ -56,11 +104,25 @@ impl Desk {
             item.origin+list.offset()+point(px(x),item.size.height*y)
         };
         match op {
+            "add-child"=>{
+                assert!(state.rows.len()==1 && state.rows[0].path==books);
+                state.add(vec![books.join("onboard-test")],false,w,cx);
+                self.prefs.changed();
+            }
+            "relabel-parent"=>{
+                assert!(state.rows.len()==2 && state.rows[0].path==books);
+                state.select(0,w,cx);
+                for (field,value) in state.fields.iter().zip(["별칭","그룹"]) {
+                    field.update(cx,|v,cx|v.set(value,w,cx));
+                }
+                state.sync(cx);
+                self.prefs.changed();
+            }
             "add"=>{
                 assert!(state.rows.len()==1 && state.rows[0].path==books);
                 let mut paths=vec![books.clone()];
                 paths.extend(["NAS","Study","Essay"].map(|name|books.join(name)));
-                state.add(paths,w,cx);
+                state.add(paths,false,w,cx);
             }
             "edit"=>{
                 assert_eq!(state.rows.len(),4);
@@ -84,7 +146,7 @@ impl Desk {
             "refresh"=>self.library_action(Action::Refresh,w,cx),
             "clear"=>self.library_action(Action::Clear,w,cx),
             "remove"=>self.remove_preference_folder(last,w,cx),
-            "preview"|"row"|"grip"|"release"|"group-grip"|"group-release"=>{
+            "preview"|"preview-heading"|"row"|"grip"|"release"|"group-grip"|"group-release"=>{
                 let down=|position|PlatformInput::MouseDown(MouseDownEvent{
                     position,button:MouseButton::Left,click_count:1,..Default::default()});
                 let up=|position|PlatformInput::MouseUp(MouseUpEvent{
@@ -92,6 +154,10 @@ impl Desk {
                 let moved=|position|PlatformInput::MouseMove(MouseMoveEvent{
                     position,pressed_button:Some(MouseButton::Left),modifiers:Default::default()});
                 let events=match op {
+                    "preview-heading"=>{
+                        let pt=state.preview.bounds().origin+point(px(34.),px(-14.));
+                        vec![down(pt),up(pt)]
+                    }
                     "preview"|"row"=>{
                         let pt=if op=="preview"{position(&state.preview,3,42.,0.5)}
                             else{position(&state.list,1,88.,0.5)};

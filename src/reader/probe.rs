@@ -278,8 +278,10 @@ impl Reader {
             #[cfg(feature="visual-checks")]
             "file-state"=>None,
             #[cfg(feature="visual-checks")]
-            "forward-key"|"forward-held"|"forward-burst"|"forward-rtl"=>{
-                let key=if op=="forward-rtl" {"left"}else{"pagedown"};
+            "arrows-fixed" | "arrows-natural" => Some(Action::Arrows(op == "arrows-fixed")),
+            #[cfg(feature="visual-checks")]
+            "forward-key"|"forward-held"|"forward-burst"|"forward-rtl"|"forward-ltr"=>{
+                let key=match op {"forward-rtl"=>"left", "forward-ltr"=>"right", _=>"pagedown"};
                 let repeats=if op=="forward-burst" {6}else{1};
                 for i in 0..repeats {
                     self.key(&gpui::KeyDownEvent{keystroke:gpui::Keystroke::parse(key).unwrap(),

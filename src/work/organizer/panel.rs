@@ -6,7 +6,10 @@ const CONFLICT: &str = "중복된 출력은 저장 시 자동으로 번호를 �
 
 fn cell(m: Metrics, index: usize) -> Div {
     let node = row().h_full().min_w_0().overflow_hidden().px(px(if m.narrow { 7. } else { 12. }));
-    let fixed = if m.narrow { [65.,88.,56.] } else { [74.,100.,72.] };
+    let mut fixed: [f32; 3] = if m.narrow { [65.,88.,56.] } else { [74.,100.,72.] };
+    if interface::current() == 1 {
+        fixed[2] = fixed[2].max(interface::size(45.) + if m.narrow { 14. } else { 24. });
+    }
     match index {
         0 => node.flex_basis(px(0.)).flex_grow(1.),
         1 => node.flex_basis(px(0.)).flex_grow(if m.narrow { 1.65 } else { 2. / 1.15 }),
@@ -51,17 +54,21 @@ impl Desk {
             }));
         }
         for (search,name,tip) in [(false,"Copy","저장 경로의 폴더명 복사"),(true,"Search","Everything에서 폴더명 검색")] {
-            let node = action_icon(c,name,c.muted);
+            let idx = 2 * g + usize::from(search);
+            let key = shell::BarButton::Archive("org-dir-op", idx);
+            let t = self.bar_hover.amount(key);
+            let node = action_icon(c, name, mix(c.muted, c.accent, t))
+                .bg(rgba((c.tint << 8) | (255. * t).round() as u32));
             if mixed || names::folder(target).is_empty() { path = path.child(node.opacity(0.4)); }
             else {
-                path = path.child(explain(button(node,("org-dir-op",2*g+usize::from(search)),c,cx,
-                    move |s,_,cx| s.organizer_clip(g,search,cx)),tip,c));
+                let pick = click(node, ("org-dir-op", idx), cx, move |s, _, cx| s.organizer_clip(g, search, cx));
+                path = path.child(explain(self.bar_button(pick, key, cx), tip, c));
             }
         }
         path
     }
 
-    fn organizer_group(&self, g: usize, m: Metrics, cx: &Context<Self>) -> Div {
+    fn organizer_group(&self, g: usize, m: Metrics, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let tree = &self.work.organizer.layout;
         let group = &tree.groups[g];
@@ -72,7 +79,7 @@ impl Desk {
         let i = group.start;
         let selected = tree.selected.contains(&i);
         let title = if group.title.is_empty() { filename(&q.files[group.files[0]].path) } else { group.title.clone() };
-        let toggle = row().gap(px(11.)).flex_1().min_w_0().h_full().child(icon("Folder",17.,c.gold))
+        let toggle = row().gap(px(11.)).ml(px(6.)).flex_1().min_w_0().h_full().child(icon("Folder",17.,c.gold))
             .child(col().gap(px(3.)).flex_1().min_w_0()
                 .child(line(title,13.,690.,c.ink).line_height(px(interface::size(15.))))
                 .child(line(group.originals.clone(),11.,500.,c.muted).line_height(px(interface::size(15.)))));
@@ -81,8 +88,9 @@ impl Desk {
             .child(click(archive_check(checked,group.files.len(),c)
                 .on_mouse_down(MouseButton::Left,|_,_,cx|cx.stop_propagation()),("org-group",g),cx,move|s,_,_|s.organizer_select_group(g)))
             .child(toggle);
-        row().w_full().h(px(m.root)).flex_none().relative().bg(rgb(if selected {c.tint} else {c.card}))
-            .when(!selected,|n|n.hover(move|v|v.bg(rgb(c.hover))))
+        let hover = shell::BarButton::Archive("root-row", g);
+        let bg = if selected { c.tint } else { mix(c.card, c.hover, self.bar_hover.amount(hover)) };
+        let row = row().w_full().h(px(m.root)).flex_none().relative().bg(rgb(bg))
             .border_b_1().border_color(rgb(c.line))
             .on_mouse_down(MouseButton::Left,cx.listener(move|s,e:&MouseDownEvent,w,cx| {
                 let mods = e.modifiers;
@@ -97,11 +105,17 @@ impl Desk {
             .child(self.organizer_path_cell(g,m,cx))
             .child(cell(m,2).child(label(number(group.count),13.,500.,c.ink)))
             .child(cell(m,3).child(line(format!("{size:.1} MB"),13.,500.,c.ink)))
-            .child(cell(m,4).child(button(action_icon(c,"Trash2",c.danger),("org-remove",g),c,cx,move|s,_,cx|s.organizer_remove(Some(g),cx))))
-            .when(selected && tree.active == i, |n| n.child(div().absolute().left_0().top_0().h_full().w(px(3.)).bg(rgb(c.accent))))
+            .child(cell(m,4).child({
+                let key = shell::BarButton::Archive("org-remove", g);
+                let icon = action_icon(c, "Trash2", c.danger)
+                    .bg(rgba((c.danger << 8) | (26. * self.bar_hover.amount(key)).round() as u32));
+                self.bar_button(click(icon, ("org-remove", g), cx, move |s, _, cx| s.organizer_remove(Some(g), cx)), key, cx)
+            }))
+            .when(selected && tree.active == i, |n| n.child(div().absolute().left_0().top_0().h_full().w(px(3.)).bg(rgb(c.accent))));
+        self.bar_button(row.id(("org-root", g)), hover, cx)
     }
 
-    fn organizer_row(&self, index: usize, m: Metrics, cx: &Context<Self>) -> Div {
+    fn organizer_row(&self, index: usize, m: Metrics, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let state = &self.work.organizer;
         let tree = &state.layout;
@@ -117,10 +131,19 @@ impl Desk {
         let indent = div().absolute().left(px(54.)).top_0().w(px(10.)).h_full().border_l_1().border_color(rgb(c.line))
             .when(last,|n|n.h(px(m.child / 2.)).border_b_1().rounded_bl(px(4.)))
             .when(!last,|n|n.child(div().absolute().top(relative(0.5)).w_full().h(px(1.)).bg(rgb(c.line))));
-        let title = line(proposed.clone(),12.,590.,c.ink).max_w(relative(0.7)).ml(px(12.));
-        let tooltip = file.org.target.join(&proposed).display().to_string();
-        row().relative().w_full().h(px(m.child)).flex_none().pl(px(65.)).pr(px(12.)).cursor_pointer()
-            .bg(rgb(if selected {c.tint} else {c.panel})).when(!selected,|d|d.hover(move|n|n.bg(rgb(c.hover))))
+        let title = line(proposed.clone(),12.,590.,c.ink).max_w(relative(0.7)).ml(px(6.));
+        let mut tooltip = state.outputs.get(&(i,j)).map_or_else(|| file.org.target.join(&proposed),
+            |output| output.path.clone()).display().to_string();
+        if volume.nested.is_none() {
+            tooltip.push('\n');
+            tooltip.push_str(&interface::translated!("내부 이미지 {}개", number(volume.pages)));
+            if let Some(front) = volume.slots.first().filter(|s| s.name.starts_with('!')) {
+                tooltip.push_str(&format!(" · {}", front.name));
+            }
+        }
+        let hover = shell::BarButton::Archive("volume-row", index);
+        let bg = if selected { c.tint } else { mix(c.panel, c.hover, self.bar_hover.amount(hover)) };
+        let row = row().relative().w_full().h(px(m.child)).flex_none().pl(px(71.)).pr(px(12.)).cursor_pointer().bg(rgb(bg))
             .on_mouse_down(MouseButton::Left,cx.listener(move|s,e:&MouseDownEvent,w,cx|s.organizer_start(index,e,w,cx)))
             .child(indent).child(icon("FileArchive",14.,c.muted))
             .child(explain(title.id(("org-output",index)),tooltip,c))
@@ -128,7 +151,8 @@ impl Desk {
             .when(warning, |n| n.child(explain(center().size(px(14.)).flex_none().id(("org-warning",index))
                 .child(icon("AlertTriangle",14.,c.gold)),CONFLICT,c)))
             .when(selected && tree.active == index, |n| n.border_b_1().border_color(rgb(c.line))
-                .child(div().absolute().left_0().top_0().h_full().w(px(3.)).bg(rgb(c.accent))))
+                .child(div().absolute().left_0().top_0().h_full().w(px(3.)).bg(rgb(c.accent))));
+        self.bar_button(row.id(("org-volume", index)), hover, cx)
     }
 
     fn show_organizer_conflict(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -179,21 +203,25 @@ impl Desk {
         ].into_iter().enumerate() {
             let current = (i == 1 && self.menu == Menu::OrgFolders && state.group.is_none())
                 || (i == 2 && self.menu == Menu::OrgRules && state.group.is_none());
+            let key = shell::BarButton::Archive("org-action", i);
+            let t = if enabled { self.bar_hover.amount(key) } else { 0. };
             let ink = if current { c.accent } else { c.ink };
             let node = outline(c).h(px(interface::size(28.).max(if compact { 30. } else { 34. })))
-                .px(px(11.)).gap(px(6.)).when(current, |n| n.bg(rgb(c.tint)))
+                .px(px(11.)).gap(px(6.)).bg(rgb(if current { c.tint } else { mix(c.card, c.hover, t) }))
                 .child(icon(symbol, 15., ink))
                 .child(label(title, 12.5, 600., ink))
                 .when(matches!(i, 1 | 2), |n| n.child(icon("ChevronDown", 9., ink)))
                 .when(i == 3 && selected, |n| n.child(label(number(tree.selected.len()), 11., 670., c.accent)
                     .bg(rgb(c.tint)).rounded(px(6.)).px(px(7.)).py(px(2.))));
             if !enabled { bar = bar.child(node.opacity(0.4)); continue; }
-            bar = bar.child(explain(button(node, ("org-action", i), c, cx, move |s, w, cx| match i {
+            let action = click(node, ("org-action", i), cx, move |s, w, cx| match i {
                 0 => s.work.organizer.layout.expand(None, expand),
                 1 => s.organizer_rule_menu(Menu::OrgFolders,None,w,cx),
                 2 => s.organizer_rule_menu(Menu::OrgRules,None,w,cx),
                 _ => s.organizer_names(w, cx),
-            }), title, c));
+            });
+            let action = self.bar_button(action, key, cx);
+            bar = bar.child(if i == 0 { explain(action, "전체 펼치기 / 접기", c) } else { action });
         }
         bar = bar.child(grow());
         if let Some(error) = &state.error {
@@ -201,13 +229,21 @@ impl Desk {
             bar = bar.child(explain(warning.id("org-path-error"), interface::tr(error).to_owned(), c));
         }
         else if state.conflicts > 0 {
-            let warning = row().h(px(30.)).gap(px(5.)).px(px(6.)).rounded(c.round(6.))
+            let key = shell::BarButton::Archive("org-conflicts", 0);
+            let warning = row().min_h(px(interface::size(28.))).gap(px(6.)).px(px(8.)).rounded(px(6.))
+                .bg(rgb(mix(c.card, c.gold, 0.1 * self.bar_hover.amount(key))))
                 .child(icon("AlertTriangle", 14., c.gold))
-                .child(line(interface::translated!("경로 중복 {}", number(state.conflicts)), 12., 610., c.gold));
-            bar = bar.child(explain(button(warning, "org-conflicts", c, cx, Self::show_organizer_conflict),CONFLICT,c));
+                .child(line(interface::translated!("경로 중복 {}", number(state.conflicts)), 13., 630., c.gold));
+            let action = click(warning, "org-conflicts", cx, Self::show_organizer_conflict);
+            bar = bar.child(explain(self.bar_button(action, key, cx), CONFLICT, c));
         }
-        bar.child(line(interface::translated!("총 {}개 그룹 / {}개 파일", number(tree.groups.len()), number(q.files.len())),
-            12., 550., c.muted))
+        let total = if interface::current() == 1 {
+            format!("{} / {}", interface::translated!("{}개 그룹", number(tree.groups.len())),
+                interface::translated!("{}개 파일", number(q.files.len())))
+        } else {
+            interface::translated!("총 {}개 그룹 / {}개 파일", number(tree.groups.len()), number(q.files.len()))
+        };
+        self.organizer_skipped_button(bar, cx).child(line(total, 12., 550., c.muted))
     }
 
     fn organizer_list(&self, cx: &Context<Self>) -> Div {
@@ -218,7 +254,8 @@ impl Desk {
         let mut head = row().w_full().pr(px(10.)).h(px(m.header)).flex_none()
             .bg(rgb(c.soft)).border_b_1().border_color(rgb(c.line));
         for (i,name) in ["작업 대상 및 구조","완료 저장 경로 (직접 수정 가능)","항목수","용량","삭제"].into_iter().enumerate() {
-            head = head.child(cell(m,i).child(line(name,12.,620.,c.muted)));
+            head = head.child(cell(m,i).child(label(name,12.,620.,c.muted).min_w_0().whitespace_normal()
+                .line_height(px(interface::size(12.) * 1.18)).when(i >= 2, |n| n.text_center())));
         }
         let h = m.top(tree,tree.rows.len());
         let view = f32::from(scroll.bounds().size.height);
@@ -240,11 +277,13 @@ impl Desk {
         let list = col().size_full().pr(px(10.)).id("organizer-tree").overflow_y_scroll().child(rows);
         let view = self.scroll_region(list,&scroll,19,cx).overflow_hidden()
             .when_some(self.organizer_area(),|v,area|v.child(area));
-        col().flex_1().min_h_0().w_full().track_focus(&self.work.organizer.tree_focus).child(head).child(view)
+        let table = col().absolute().inset_0().track_focus(&self.work.organizer.tree_focus).child(head).child(view);
+        div().w_full().relative().flex_grow(1.).min_h(px(m.root + 2. * m.child + m.header)).child(table)
     }
 
     pub(crate) fn organizer_screen(&mut self, body: Div, cx: &Context<Self>) -> Div {
         let c = self.c;
+        let m = Metrics::new(self.width, self.height);
         let tools = self.organizer_actions(cx);
         let state = &self.work.organizer;
         let tree = &state.layout;
@@ -256,10 +295,19 @@ impl Desk {
         let status = row().w_full().min_h(px(34.)).flex_none().gap(px(16.)).px(px(16.)).bg(c.surface(c.soft))
             .border_t_1().border_color(rgb(c.line)).child(line(selected, 12., 570., c.muted))
             .child(line("← → 접기·펼치기", 12., 500., c.muted)).child(grow())
-            .child(row().min_w_0().gap(px(6.)).child(icon("Keyboard", 14., c.muted))
-                .child(line("Shift 범위 선택 · Shift+R 이름 변경", 12., 500., c.muted)));
-        body.child(col().flex_1().min_h_0().w_full().rounded(c.card_radius()).overflow_hidden().border_1()
-            .border_color(rgb(c.line)).bg(c.surface(c.card)).child(tools).child(main).child(status))
-            .child(self.archive_run_bar(state.ready(), cx, Self::run_organizer))
+            .when(self.work.rename.opts.format == "cbr", |bar| {
+                let selected = state.legacy_cbr;
+                let toggle = row().gap(px(4.)).child(archive_check(usize::from(selected), 1, c))
+                    .child(line("이번에만 CBR에 ZIP 사용 (기존 앱)", 12., 550., if selected { c.gold } else { c.muted }));
+                bar.child(explain(button(toggle, "org-legacy-cbr", c, cx, |s, _, _| {
+                    s.work.organizer.legacy_cbr = !s.work.organizer.legacy_cbr;
+                }), interface::tr(if selected { "확장자는 .cbr, 내부 형식은 ZIP입니다." } else { "CBR은 RAR로 저장합니다." }).to_owned(), c))
+            })
+            .when(!m.narrow || self.work.rename.opts.format != "cbr", |bar| bar.child(row().min_w_0().gap(px(6.)).child(icon("Keyboard", 14., c.muted))
+                .child(line("Shift 범위 선택 · Shift+R 이름 변경", 12., 500., c.muted))));
+        let body = body.child(col().flex_grow(1.).flex_shrink_0().min_h(px(196.)).w_full()
+            .rounded(c.card_radius()).overflow_hidden().border_1()
+            .border_color(rgb(c.line)).bg(c.surface(c.card)).child(tools).child(main).child(status));
+        self.organizer_skipped(body, cx).child(self.archive_run_bar(state.ready(), cx, Self::run_organizer))
     }
 }

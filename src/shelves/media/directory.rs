@@ -53,18 +53,10 @@ impl Panel<'_, '_> {
         let cover = desk.loaded_covers(entry).first().copied();
         let height = poster_width * 1.5;
         let poster = if let Some(book) = cover {
-            let key = BarButton::Browse("detail-pic", book);
-            let amount = desk.bar_hover.amount(key);
             let frame = desk.book_cover(book, poster_width, height, 4.).relative()
-                .shadow(shadow(0x0d153931, 6., 14.))
-                .when(!keyboard::is_passive(), |n| n.child(desk.preview.anchor()))
                 .child(center().absolute().left(px(3.)).top(px(3.)).size(px(26.)).rounded(px(5.)).bg(rgb(c.card))
-                    .child(icon("DetailFolder", 18., c.accent)))
-                .when(amount > 0., |n| n.child(center().absolute().bottom(px(7.)).right(px(7.))
-                    .size(px(24.)).rounded_full().bg(rgba(0x121c2cd4)).opacity(amount).child(icon("ZoomIn", 16., 0xffffff))));
-            self.hover(click(frame, "detail-pic", self.cx, move |s,w,cx| {
-                s.preview_cover(book, cover::Source::Book, w, cx);
-            }), key).into_any_element()
+                    .child(icon("DetailFolder", 18., c.accent)));
+            self.preview_button(frame, book)
         } else { desk.file_art(poster_width, height, true).flex_none().into_any_element() };
         if self.side {
             let info = self.grid(&rows, inner, false).border_y_1().border_color(rgb(c.line));

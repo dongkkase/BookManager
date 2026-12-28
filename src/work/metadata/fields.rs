@@ -1,17 +1,46 @@
 use super::*;
-use crate::style::mix;
+use crate::style::{mix,outline_ring};
 
 pub(super) fn long(k:Key)->bool {matches!(k,"summary"|"notes"|"review"|"scan_info"|"rights"|"web")}
 
-fn rows(s:&str,width:f32)->usize {
-    // Exclude the field padding, both borders and the text's right inset.
-    let count = ((width - 10. - 3. - 2. - 6.) / interface::size(11.)).max(12.) as usize;
-    s.split('\n').map(|line|line.chars().count().div_ceil(count).max(1)).sum::<usize>().clamp(3,9)
+pub(super) fn input_lines(key:Key) -> usize {
+    if long(key) { 3 } else { 1 }
 }
 
-pub(super) fn input_lines(desk: &Desk, file: &Source, key: Key, bulk: bool) -> usize {
-    if key == "summary" { rows(get(file.values(bulk), key), layout::Layout::new(desk).input_width()) }
-    else if long(key) { 3 } else { 1 }
+impl Editor {
+    pub(super) fn multiline_height(&self, key: Key, bulk: bool) -> f32 {
+        if key == "summary" { return self.summary[usize::from(bulk)].height; }
+        self.field_heights.get(&(key, bulk)).copied().unwrap_or(86.).max(interface::size(28.).max(28.))
+    }
+}
+
+fn text_step() -> f32 { interface::size(13.) * 1.45 }
+
+// The summary expands independently in both columns. Measure it only when
+// the draft, the font or the available column width changes.
+#[derive(Default)]
+pub(super) struct SummaryHeight {
+    text: String,
+    width: f32,
+    step: f32,
+    pub height: f32,
+}
+
+impl SummaryHeight {
+    pub(super) fn measure(&mut self, value:&str, width:f32, cx:&App) {
+        let step = text_step();
+        if self.width == width && self.step == step && self.text == value { return; }
+        self.text.clear();
+        self.text.push_str(value);
+        self.width = width;
+        self.step = step;
+        let available = px((width - 25.).max(1.));
+        let mut wrapper = cx.text_system().line_wrapper(interface::ui_font(400.), px(interface::size(13.)));
+        let lines:usize = value.split('\n').map(|line| {
+            1 + wrapper.wrap_line(&[gpui::LineFragment::text(line)],available,gpui::IndentAdjustment::NoIndent).count()
+        }).sum();
+        self.height = (lines as f32 * step + 12.).round().max(80.);
+    }
 }
 
 impl Desk {
@@ -59,20 +88,30 @@ impl Desk {
         }
     }
 
+    pub(crate) fn resize_metadata_field(&mut self, key: Key, bulk: bool, height: f32, cx: &mut Context<Self>) {
+        if self.work.tab != Tab::Metadata || self.menu != Menu::None { return; }
+        let state = &mut self.work.metadata;
+        state.travel = None;
+        state.field_heights.insert((key, bulk), height.max(28.));
+        cx.notify();
+    }
+
     fn metadata_input(&self, file: &Source, key: Key, id: usize, bulk: bool, cx: &Context<Self>) -> Div {
         let c = self.c;
         let layout = layout::Layout::new(self);
         let state = &self.work.metadata;
         let value = get(file.values(bulk), key);
         let active = state.editing.as_ref().filter(|e| e.bulk == bulk && e.key == key);
-        let lines = active.map_or_else(|| input_lines(self, file, key, bulk), |e| e.rows);
-        let height = if lines > 1 { (lines as f32 * interface::size(20.) + 16.).max(80.) } else { layout.field() };
+        let lines = input_lines(key);
+        let height = if lines > 1 { state.multiline_height(key, bulk) } else { layout.field() };
         let select = lookup::options(file.media(), key);
         let open = select && self.menu == Menu::MetaPick && state.picking == Some((key,bulk));
         let mut field = row().relative().w_full().min_w_0().pl(px(10.)).pr(px(3.)).h(px(height))
             .rounded(c.round(7.)).border_1().bg(rgb(if bulk { mix(c.card, c.accent, 0.035) } else { c.card }))
-            .border_color(rgb(if active.is_some() || open { c.accent } else { c.line }));
-        let input = div().flex_1().min_w_0().overflow_hidden().pr(px(6.));
+            .border_color(rgb(if active.is_some() || open { c.accent } else { c.line }))
+            .when(active.is_some() || open, |n|n.shadow(vec![outline_ring(c.tint,2.)]));
+        let input = div().flex_1().min_w_0().overflow_hidden().pr(px(6.))
+            .font(interface::ui_font(400.)).text_size(px(interface::size(13.)));
         if open && lookup::searchable(key) {
             field = field.child(input.child(state.filter.clone()));
         } else if active.is_some() {
@@ -80,8 +119,8 @@ impl Desk {
         } else {
             let caption = if select { lookup::option_label(key, value) } else { value };
             let text = if lines == 1 { line(caption.to_owned(), 13., 450., c.ink) }
-                else { label(value.to_owned(), 13., 450., c.ink).whitespace_normal().line_height(px(interface::size(20.))) };
-            let text = input.h(px(if lines > 1 { height - 16. } else { interface::size(19.) })).child(text);
+                else { label(value.to_owned(), 13., 400., c.ink).whitespace_normal().line_height(px(text_step())) };
+            let text = input.h(px(if lines > 1 { height - 12. } else { interface::size(19.) })).child(text);
             field = field.child(text);
         }
         if rules::numeric(file.media(), key) {
@@ -113,8 +152,17 @@ impl Desk {
                 else { s.metadata_picker(key,bulk,w,cx); }
             }).when(searchable, |n| n.cursor_text()));
         }
-        if active.is_some() { return field; }
-        div().w_full().child(click(field, ("meta-edit", id), cx, move |s,w,cx| s.edit_metadata(key, bulk, lines, w, cx)))
+        let field = if active.is_some() { field } else {
+            div().w_full().child(click(field, ("meta-edit", id), cx, move |s,w,cx| {
+                s.edit_metadata(key,bulk,lines,w,cx);
+                if !w.last_input_was_keyboard() {
+                    s.work.metadata.field.update(cx,|input,cx|input.activate_at(w.mouse_position(),w,cx));
+                }
+            }).cursor_text())
+        };
+        if lines == 1 || key == "summary" { return field; }
+        let grip = crate::controls::textarea_grip(c, move |y| Drag::MetadataField(key, bulk, y, height), cx);
+        div().relative().w_full().child(field).child(grip)
     }
 
     pub(super) fn metadata_copy_buttons(&self, key: Key, index: usize, title: Key, cx: &Context<Self>) -> Div {
@@ -123,10 +171,11 @@ impl Desk {
         for (j, to_bulk) in [false, true].into_iter().enumerate() {
             let action = if to_bulk { "원본 값을 일괄 편집으로 복사" } else { "일괄 편집 값을 원본으로 복사" };
             let text = format!("{}: {}", interface::tr(title), interface::tr(action));
-            let node = center().size(px(26.)).rounded(px(6.)).bg(rgb(c.panel))
+            let hover = shell::BarButton::Metadata("copy", index * 2 + j);
+            let node = center().size(px(26.)).rounded(px(6.)).bg(rgb(mix(c.panel,c.hover,self.bar_hover.amount(hover))))
                 .child(icon(if to_bulk { "ArrowRight" } else { "ArrowLeft" }, 15., c.accent));
-            let node = button(node, ("meta-copy", index * 2 + j), c, cx, move |s,w,cx| s.metadata_copy(key, to_bulk, w, cx));
-            controls = controls.child(explain(node, text, c));
+            let node = click(node, ("meta-copy", index * 2 + j), cx, move |s,w,cx| s.metadata_copy(key, to_bulk, w, cx));
+            controls = controls.child(explain(self.bar_button(node,hover,cx), text, c));
         }
         controls
     }
@@ -140,7 +189,7 @@ impl Desk {
             .text_right().w(px(layout.label)).flex_none().when(long(key), |n| n.pt(px(7.)));
         let column = |bulk| {
             let id = i * 2 + usize::from(bulk);
-            col().flex_1().min_w_0().child(self.metadata_input(file, key, id, bulk, cx))
+            col().flex_1().min_w_0().when(long(key), |n| n.self_center()).child(self.metadata_input(file, key, id, bulk, cx))
         };
         row().w_full().flex_none().gap(px(6.)).when(long(key), |n| n.items_start().pb(px(3.)))
             .child(title).child(column(false))

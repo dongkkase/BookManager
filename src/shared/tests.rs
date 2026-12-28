@@ -510,9 +510,17 @@ fn dashboard_filters_devices_epochs_and_roots_and_keeps_activity_for_missing_boo
     assert_eq!((synced.seconds,synced.books,synced.turns),(72,2,4));
     assert!(!activity.stats.sync_error);
     db.execute("UPDATE synced_reading_activity_days SET book_keys_json='invalid' WHERE device_id='tablet'",[])?;
-    let activity = link.load()?.activity;
+    let mut activity = link.load()?.activity;
     assert_eq!(activity.seconds(date),87);
     assert!(activity.stats.sync_error);
+    db.execute("UPDATE synced_reading_activity_days SET book_keys_json='[\"2\"]',duration_seconds=90 WHERE device_id='tablet'", [])?;
+    activity.apply_synced(crate::snapshot::Activity::read_synced(&link.read()?)?);
+    assert!(!activity.stats.sync_error);
+    assert_eq!(activity.seconds(date), 117);
+    assert_eq!(activity.entries_for_day(date).len(), 3);
+    assert_eq!(activity.completions[date], 2);
+    assert_eq!(activity.stats.synced[date].books, 2);
+    assert_eq!(activity.stats.last_sync, "2024-03-03T00:00:00Z");
     Ok(())
 }
 

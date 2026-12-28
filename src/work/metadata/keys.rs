@@ -38,6 +38,7 @@ impl Desk {
     pub(crate) fn metadata_tab(&mut self, target: Option<(ElementId, Option<Bounds<Pixels>>)>,
         w: &mut Window, cx: &mut Context<Self>) {
         self.finish_metadata_input(w, cx);
+        self.select_tabbed_query(w, cx);
         let Some((id, bounds)) = target else { return; };
         let (name, index) = match &id {
             ElementId::Name(name) => (name.as_ref(), 0),
@@ -69,8 +70,11 @@ impl Desk {
                 if lookup::searchable(key) { self.metadata_picker(key,bulk,w,cx); }
                 return;
             }
-            let lines = fields::input_lines(self, file, key, bulk);
+            let lines = fields::input_lines(key);
             self.edit_metadata(key, bulk, lines, w, cx);
+            if lines == 1 {
+                self.work.metadata.field.update(cx,|input,cx|input.highlight_all(w,cx));
+            }
         }
     }
 
@@ -95,15 +99,16 @@ impl Desk {
             if event.is_held {return true;}
             if key=="s" {self.metadata_save(mods.shift,w,cx);}
             else if self.metadata_active().is_some() {
-                let query=state.query.clone();
-                let value=query.read(cx).content.clone();
-                query.update(cx,|input,cx|input.replace_selection(&value,w,cx));
-                query.focus_handle(cx).focus(w,cx);
+                state.query.focus_handle(cx).focus(w,cx);
             }
             cx.stop_propagation();
             return true;
         }
         if query {
+            if matches!(key,"up"|"down") {
+                state.query.update(cx,|f,cx|f.vertical(key=="down",mods.shift,w,cx));
+                cx.stop_propagation();
+            }
             if key=="enter" && !mods.shift && !event.is_held {self.metadata_lookup(false,w,cx);}
             if key=="escape" {self.focus.focus(w,cx);}
             return true;
@@ -126,7 +131,8 @@ impl Desk {
             }
             match key {
                 "enter" if edit.rows>1 && !cmd=>state.field.update(cx,|f,cx|f.newline(w,cx)),
-                "up"|"down" if edit.rows>1=>state.field.update(cx,|f,cx|f.vertical(key=="down",mods.shift,w,cx)),
+                "pageup"|"pagedown" if edit.rows>1=>state.field.update(cx,|f,cx|f.paragraph_page(key=="pagedown",mods.shift,w,cx)),
+                "up"|"down"=>state.field.update(cx,|f,cx|f.vertical(key=="down",mods.shift,w,cx)),
                 "escape"|"enter"=>{
                     let q=&mut self.work.queues[2];
                     if key=="escape" {
@@ -170,7 +176,8 @@ impl Desk {
         }
         // Keep the generic work queue from removing checked books with
         // Backspace or moving the selection while the form is active.
-        if mods.shift || !state.tree_focus.is_focused(w) {
+        let container = state.tree_panel.is_focused(w);
+        if mods.shift || !(container || state.tree_focus.is_focused(w)) {
             return matches!(key, "left" | "right" | "up" | "down" | "home" | "end" | "pageup" | "pagedown"
                 | "backspace" | "escape" | "space" | "enter");
         }
@@ -179,17 +186,7 @@ impl Desk {
         let q=&mut self.work.queues[2];
         match key {
             "up" | "down" => state.tree.step(q, if key == "up" { -1 } else { 1 }),
-            "home" | "end" | "pageup" | "pagedown" => {
-                if let Some(list) = &state.tree.viewport {
-                    let page = px((self.height - 350.).max(42.) * 0.875);
-                    match key {
-                        "home" => list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.) }),
-                        "end" => list.scroll_to_end(),
-                        "pageup" => list.scroll_by(-page),
-                        _ => list.scroll_by(page),
-                    }
-                }
-            }
+            "home" | "end" | "pageup" | "pagedown" => state.tree.page(key),
             "left" => {
                 if let Some(g) = state.tree.selected.or_else(|| q.active.map(|i| state.tree.parent(i))) {
                     let expanded = !state.tree.closed(g);
@@ -201,6 +198,8 @@ impl Desk {
                     state.tree.select(q, Row::Group(g), true);
                 }
             }
+            "space" if container => state.tree.page("pagedown"),
+            "enter" if container => (),
             "enter" | "space" => match state.tree.rows.get(state.tree.cursor).copied() {
                 Some(row @ Row::Group(_)) => state.tree.select(q, row, true),
                 Some(Row::File(i)) if key == "space" => q.toggle(i),

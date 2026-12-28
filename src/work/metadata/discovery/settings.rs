@@ -6,8 +6,7 @@ impl Desk {
         let d=&mut self.work.metadata.explorer;
         if d.saving || d.session.as_ref().is_some_and(|v|v.assist.busy) {return;}
         d.back=self.menu==Menu::MetaSearch || d.session.is_some();
-        if let Some(v) = &mut d.session { v.auto = false; }
-        else { self.work.metadata.lookup.cancel(); }
+        if d.session.is_none() { self.work.metadata.lookup.cancel(); }
         d.form=None;
         if !d.back {d.catalog=None;}
         self.pop(Menu::MetaFilters,w,cx);
@@ -20,8 +19,10 @@ impl Desk {
             let media = self.metadata_active().map(Source::media).unwrap_or(Media::Comic);
             self.work.metadata.explorer.form = Some(Form::new(d.policy.clone(), media, cx));
         }
+        let remove = self.result_option_index("meta-unset-term", w);
         if let Some(form) = &mut self.work.metadata.explorer.form {
             form.finish_entries(false, w, cx);
+            form.reveal_term(remove, &self.keys.scroll, cx);
         }
     }
 
@@ -29,8 +30,7 @@ impl Desk {
         let d=&mut self.work.metadata.explorer;
         if d.loading || d.saving || d.session.as_ref().is_some_and(|v|v.assist.busy) {return;}
         d.back=self.menu==Menu::MetaSearch;
-        if let Some(v) = &mut d.session { v.auto = false; }
-        else { self.work.metadata.lookup.cancel(); }
+        if d.session.is_none() { self.work.metadata.lookup.cancel(); }
         self.pop(Menu::MetaSources,w,cx);
     }
 
@@ -77,7 +77,6 @@ impl Desk {
         if back && let Some(session)=d.session.as_mut() {
             let previous = session.current();
             if changed {
-                session.auto = false;
                 session.filter(&d.policy);
             }
             // Only replace the in-flight detail/cover when filtering actually
@@ -160,7 +159,7 @@ impl Desk {
         let mut list = col().w_full().flex_none();
         for (i, provider) in d.policy.list(media).into_iter().enumerate() {
             let selected = current == provider;
-            let node = self.metadata_option(provider.name(), selected, false);
+            let node = self.metadata_option(provider.display_name(), selected, false);
             let option = click(node, ("meta-provider",i), cx, move |s,w,cx| s.source(provider,w,cx));
             keyboard::checked(selected);
             let c = self.c;

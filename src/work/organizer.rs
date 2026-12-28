@@ -23,12 +23,14 @@ pub(super) struct Editor {
     tree_focus: FocusHandle,
     group:Option<usize>,
     format:String,
+    flatten:bool,
+    legacy_cbr: bool,
     seen:u64,
     checking:Option<Arc<AtomicBool>>,
     outputs:HashMap<(usize,usize),Output>,
     conflicts:usize,
     error:Option<String>,
-    result:Option<engine::Completion>,
+    result: Option<(engine::Completion, Vec<PathBuf>)>,
     area:Option<tree::Area>,
 }
 
@@ -37,7 +39,7 @@ impl Editor {
         let input = cx.new(|cx| TextInput::new("",cx));
         cx.observe(&input, |_,_,cx| cx.notify()).detach();
         Self{layout:Default::default(),input, tree_focus: cx.focus_handle().tab_stop(true),
-            path_edit: None,group:None,format:String::new(),seen:0,checking:None,outputs:HashMap::new(),
+            path_edit: None,group:None,format:String::new(),flatten:false,legacy_cbr:false,seen:0,checking:None,outputs:HashMap::new(),
             conflicts:0,error:None,result:None,area:None}
     }
 
@@ -67,7 +69,12 @@ impl Desk {
         let state=&mut self.work.organizer;
         let q=&mut self.work.queues[0];
         let format=&self.work.rename.opts.format;
-        if state.layout.invalid || state.layout.len!=q.files.len() {
+        if format != "cbr" { state.legacy_cbr = false; }
+        let flatten = self.work.rename.opts.flatten;
+        if state.layout.invalid || state.layout.len!=q.files.len() || state.flatten != flatten {
+            for file in &mut q.files { file.org.select_flatten(flatten); }
+            q.totals.set(None);
+            state.flatten = flatten;
             state.layout.rebuild(q,false);
             state.path_edit = None;
             state.area=None;

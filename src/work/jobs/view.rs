@@ -68,14 +68,22 @@ impl FooterProgress {
     }
 }
 
+pub(super) enum Kind {
+    Files(&'static str),
+    Update(releases::UpdateDialog),
+}
+
 pub(super) struct Panel{
-    title:&'static str,
+    kind: Kind,
     signal:Progress,
     status:Notice,
     footer: FooterProgress,
     start:Instant,
     changed:Instant,
     reduced:bool,
+    theme: Colors,
+    stop_hovered: bool,
+    stop_effect: style::Visibility,
     mode:Mode,
     cards:Vec<Tile>,
     animation:Option<Animation>,
@@ -89,7 +97,7 @@ impl Panel{
     #[cfg(feature="visual-checks")]
     pub(super) fn report(&self)->serde_json::Value{
         let n=self.signal.snapshot();
-        serde_json::json!({"mode":format!("{:?}",self.mode),"reduced":self.reduced,
+        serde_json::json!({"mode":format!("{:?}",self.mode),"update":matches!(self.kind,Kind::Update(_)),"reduced":self.reduced,
             "frames":self.animation.as_ref().map_or(0,|a|a.frames.len()),"count":self.cards.len(),
             "images":self.cards.iter().filter(|tile|tile.texture.is_some()).count(),
             "focused":self.focused,"cancelled":n.stopped,"finishing":n.finishing,
@@ -99,10 +107,14 @@ impl Panel{
     #[cfg(feature="visual-checks")]
     pub(super) fn sync_probe(&mut self,w:&mut Window,cx:&mut Context<Self>){self.synchronize(w,cx);}
 
-    pub fn new(title:&'static str,signal:Progress,w:&mut Window,cx:&mut Context<Self>)->Self{
+    pub(super) fn preparing_install(&self) -> bool { matches!(self.kind, Kind::Update(_)) }
+
+    pub fn new(kind:Kind,signal:Progress,theme:Colors,w:&mut Window,cx:&mut Context<Self>)->Self{
         let reduced=cx.global::<settings::Motion>().reduced(cx);
         let start=Instant::now();
+        let files = matches!(kind, Kind::Files(_));
         cx.spawn_in(w,async move|weak,cx|{
+            if !files { return; }
             // Very short tasks finish without allocating a set of GIF frames.
             cx.background_executor().timer(Duration::from_millis(80)).await;
             if weak.upgrade().is_none(){return;}
@@ -121,7 +133,8 @@ impl Panel{
         let status=signal.snapshot();
         let mut footer = FooterProgress::default();
         footer.update(status.fraction(), start, reduced);
-        Self{title,signal,start,changed:start,reduced,mode:Mode::Files,status,footer,cards:vec![],
+        Self{kind,signal,start,changed:start,reduced,mode:Mode::Files,status,footer,cards:vec![],
+            theme, stop_hovered: false, stop_effect: Default::default(),
             animation:None,index:0,decoding:false,closed:false,focused:false}
     }
 
@@ -140,6 +153,7 @@ impl Panel{
         self.signal.cancel();
         self.refresh_status();
         self.focused=false;
+        self.stop_hovered=false;
         cx.notify();
     }
 
@@ -147,13 +161,15 @@ impl Panel{
         let latest = self.signal.snapshot();
         if self.status == latest { return false; }
         self.footer.update(latest.fraction(), Instant::now(), self.reduced);
+        if self.signal.feed.is_none() { self.mode = latest.mode; }
         self.status = latest;
         true
     }
 
     fn message(&self) -> String {
-        let mut text = interface::tr(self.title).to_owned();
-        if !self.status.phase.is_empty() && self.status.phase != self.title {
+        let title = match self.kind { Kind::Files(title) => title, Kind::Update(_) => "업데이트 준비" };
+        let mut text = interface::tr(title).to_owned();
+        if !self.status.phase.is_empty() && self.status.phase != title {
             text.push_str(" · ");
             text.push_str(interface::tr(&self.status.phase));
         }
@@ -242,97 +258,190 @@ impl Panel{
             }else{
                 box_=box_.child(icon("FolderSync",42.,0xd2ecff));
             }
-            return box_;
+            if self.mode == Mode::Files {
+                return box_.flex_none().when(!self.reduced, |n| n.mb(px((-height * 0.04).max(-28.))));
+            }
+            return col().items_center().justify_end().flex_none().h(px(306f32.min(height * 0.43))).child(box_);
         }
         let scan=self.mode==Mode::Metadata;
         let stage=if scan{810f32.min(width*0.9)}else{720f32.min(width-64.)};
-        let h=if scan{297f32.min(height*0.42)}else{220f32.min(height*0.36)};
-        let card=if scan{h*213./297.}else{h*156./220.};
-        let stride=card+12.;
-        let t=self.changed.elapsed().as_secs_f32();
-        let ease=|duration:f32|if self.reduced{0.}else{(1.-t/duration).clamp(0.,1.).powi(3)};
-        if ease(0.48)>0.{w.request_animation_frame();}
-        let mut area=div().relative().overflow_hidden().w(px(stage)).h(px(h+10.)).flex_none();
-        let start=(stage+12.-self.cards.len() as f32*stride)*0.5;
+        let h = if scan { 297f32.min(height * 0.42) } else { 220. };
+        let stage_height = if scan { 306f32.min(height * 0.43) } else { 236. };
+        let card = if scan { 213f32.min(height * 0.3) } else { 156. };
+        let gap = 12.;
+        let stride = card + gap;
+        let t = self.changed.elapsed().as_secs_f32();
+        let ease = |duration: f32| if self.reduced { 0. }
+            else { 1. - style::bezier(t / duration, [0., 0., 0.58, 1.]) };
+        if !self.reduced && (!scan || t < 0.48) { w.request_animation_frame(); }
+        let mut area = div().relative().overflow_hidden().w(px(stage)).h(px(stage_height)).flex_none();
+        let start = if scan { (stage + gap - self.cards.len() as f32 * stride) * 0.5 }
+            else if self.reduced { 0. } else { 42. - 210. * (self.start.elapsed().as_secs_f32() / 5.5).fract() };
         for (i,tile) in self.cards.iter().enumerate(){
             let (offset,opacity)=match tile.shift{
+                _ if !scan => (0., 1.),
                 Some(slots) if slots.abs()<2.0=>(slots*stride*ease(0.48),1.),
                 _=>(96.*ease(0.32),1.-ease(0.32)),
             };
             let x=start+i as f32*stride+offset;
             if x+card<=0. || x>=stage{continue;}
             let name=intake::filename(&tile.item.key);
-            let mut frame=center().absolute().left(px(x)).top(px(4.)).w(px(card)).h(px(h))
-                .opacity(opacity).overflow_hidden().rounded(px(8.)).border_1().border_color(rgba(0x7db1d257))
-                .bg(rgb(0x172736)).shadow(shadow(0x00000063,8.,20.));
+            let mut frame = center().absolute().left(px(x)).top(px((stage_height - h) * 0.5)).w(px(card)).h(px(h))
+                .opacity(opacity).overflow_hidden().rounded(px(8.)).border_1()
+                .border_color(rgba(if scan { 0x7db1d257 } else { 0xffffff38 }))
+                .bg(rgba(if scan { 0x0c1012e0 } else { 0x0808086b }))
+                .shadow(shadow(if scan { 0x0000006b } else { 0x0000005c }, 18., if scan { 40. } else { 48. }));
             if let Some(pic)=&tile.texture{
                 frame=frame.child(img(pic.clone()).size_full().object_fit(ObjectFit::Cover));
             }else{
                 frame=frame.child(center().size(px(55.)).rounded_full().border_1().border_color(rgba(0xffffff35))
                     .child(icon("BookOpen",25.,0xc9e1f6)));
             }
-            area=area.child(frame.child(line(name,11.,560.,0xffffff).absolute().bottom_0().w_full()
-                .bg(rgba(0x050c16c4)).px(px(9.)).py(px(6.)).text_center()));
+            let caption = line(name, 11., 800., 0xffffff).absolute().bottom_0().w_full()
+                .line_height(px(interface::size(11.) * 1.25)).px(px(9.)).pb(px(8.))
+                .pt(px(if scan { 40. } else { 8. }))
+                .bg(linear_gradient(180., linear_color_stop(rgba(0), 0.),
+                    linear_color_stop(rgba(0x000000ee), if scan { 0.77 } else { 0.46 })));
+            area = area.child(frame.child(caption));
         }
         area
     }
 
-    fn meter(&self,width:f32,w:&mut Window)->Div{
-        let n=&self.status;
-        let mut rail=div().relative().w(px(width)).h(px(7.)).bg(rgba(0xffffff42)).rounded_full().overflow_hidden();
-        let bar=div().h_full().rounded_full().bg(rgb(0x72caff));
-        if let Some(fraction)=n.fraction(){
-            rail=rail.child(bar.w(px(fraction*width)));
-        }else{
-            let span=width*0.25;
-            let left=if self.reduced{(width-span)*0.5}else{
+    fn preparing_update(&self, dialog: &releases::UpdateDialog, w: &mut Window, cx: &mut Context<Self>) -> Div {
+        let c = dialog.c;
+        let n = &self.status;
+        let mut body = dialog.body(true, None);
+        if !self.reduced {
+            let mut rail = div().relative().w_full().h(px(7.)).mt(px(14.)).bg(rgb(c.line)).rounded_full().overflow_hidden();
+            let bar = div().h_full().rounded_full().bg(rgb(c.accent));
+            if let Some(fraction) = n.fraction() {
+                rail = rail.child(bar.w(relative(fraction)));
+            } else {
                 w.request_animation_frame();
-                self.start.elapsed().as_secs_f32()*270.%(width+span)-span
-            };
-            rail=rail.child(bar.absolute().left(px(left)).w(px(span)));
+                let t = self.start.elapsed().as_secs_f32() % 1.6 / 1.6;
+                rail = rail.child(bar.absolute().left(relative(t * 1.25 - 0.25)).w(relative(0.25)));
+            }
+            body = body.child(rail);
         }
-        let percent=n.fraction().map(|x|format!("{:.0}%",x*100.)).unwrap_or_default();
-        let side=interface::size(49.);
-        center().gap(px(10.)).child(div().w(px(side))).child(rail)
-            .child(label(percent,12.,650.,0xffffff).w(px(side)))
+        if !n.phase.is_empty() {
+            body = body.child(row().mt(px(10.)).flex_wrap().gap(px(8.)).justify_between()
+                .child(label(interface::tr(&n.phase).to_owned(), 12., 500., c.muted).whitespace_normal())
+                .when(n.bytes, |r| r.child(label(n.current.clone(), 12., 600., c.ink))));
+        }
+        let footer = if n.stopped {
+            Some(dialog.footer().child(label("중단을 기다리고 있습니다…", 12., 600., c.muted)))
+        } else if !n.finishing {
+            let stop = dialog.button("중단", false, 0.).relative()
+                .when(self.focused, |s| s.child(keyboard_ring(c, 7., 4.)))
+                .id("stop-work").cursor_pointer().hover(move |n| n.bg(rgb(c.hover)))
+                .on_click(cx.listener(|s, _, _, cx| s.cancel(cx)));
+            Some(dialog.footer().child(stop))
+        } else { None };
+        dialog.render(dialog.backdrop(), dialog.header(), body, footer)
+    }
+
+    fn meter(&self, width: f32, w: &mut Window) -> Div {
+        let mut rail = div().relative().w(px(width)).h(px(5.)).bg(rgba(0xffffff33)).rounded_full().overflow_hidden();
+        let bar = div().h_full().rounded_full().bg(rgb(style::mix(0xffffff, self.theme.accent, 0.55)));
+        let fraction = self.status.fraction();
+        if let Some(fraction) = fraction {
+            rail = rail.child(bar.w(px(fraction * width)));
+        } else if self.reduced {
+            rail = rail.child(canvas(|_, _, _| (), |r, _, w, _| {
+                let mut stripes = PathBuilder::fill();
+                let mut x = r.left();
+                while x < r.right() + px(2.) {
+                    stripes.move_to(point(x, r.top()));
+                    stripes.line_to(point(x + px(8.5), r.top()));
+                    stripes.line_to(point(x + px(6.7), r.bottom()));
+                    stripes.line_to(point(x - px(1.8), r.bottom()));
+                    stripes.close();
+                    x += px(13.8);
+                }
+                if let Ok(path) = stripes.build() { w.paint_path(path, rgba(0xffffffaf)); }
+            }).size_full().bg(rgba(0xffffff26)));
+        } else {
+            let t = (self.start.elapsed().as_secs_f32() / 1.8).fract();
+            let left = width * (1.4 * t - 0.4);
+            rail = rail.child(bar.absolute().left(px(left)).w(px(width * 0.4)));
+            w.request_animation_frame();
+        }
+        let percent = fraction.map(|x| format!("{}%", (x * 100.).round() as u32)).unwrap_or_default();
+        let side = interface::size(12.) * 2.5;
+        center().gap(px(10.)).h(px(interface::size(12.) * 1.5)).flex_none()
+            .child(div().w(px(side))).child(rail).child(label(percent, 12., 600., 0xffffff).w(px(side)))
+    }
+
+    fn stop_button(&mut self, w: &mut Window, cx: &Context<Self>) -> Div {
+        let pending = self.status.stopped;
+        let focus = self.focused && w.last_input_was_keyboard();
+        let over = !pending && (self.stop_hovered || focus);
+        let t = self.stop_effect.frame(over, 130., self.reduced, w);
+        let fill = rgba((style::mix(0x121820, 0xa32235, t) << 8) | (92. + 163. * t) as u32);
+        let border = rgba((style::mix(0xffffff, 0xffb6bf, t) << 8) | (84. + 171. * t) as u32);
+        let text = if pending { "중단 처리 중..." } else { "작업 중단" };
+        let button = center().relative().gap(px(8.)).px(px(15.)).py(px(6.)).min_h(px(34.))
+            .rounded(self.theme.round(8.)).border_1().border_color(border).bg(fill)
+            .child(div().size(px(10.)).rounded(px(1.5)).bg(rgb(0xffffff)))
+            .child(label(text, 12., 580., 0xffffff).line_height(px(interface::size(12.) * 1.25)))
+            .when(focus, |n| n.child(style::keyboard_ring(self.theme, f32::from(self.theme.round(8.)), 4.)));
+        if pending { return button.opacity(0.5); }
+        div().child(button.id("stop-work").cursor_pointer()
+            .on_hover(cx.listener(|s, &over, _, cx| { s.stop_hovered = over; cx.notify(); }))
+            .on_click(cx.listener(|s, _, _, cx| s.cancel(cx))))
+    }
+
+    fn file_details(&self, width: f32) -> Option<Div> {
+        let n = &self.status;
+        let scanning = self.mode != Mode::Files;
+        let available = (width * 0.8).min(if scanning { 520. } else { 760. });
+        if n.current.is_empty() && !scanning { return None; }
+        let line_height = interface::size(12.) * 1.35;
+        let height = if scanning { (line_height + 14.).max(31.) } else { line_height + 10. };
+        let mut details = center().h(px(height)).flex_none().max_w(px(available));
+        if !n.current.is_empty() {
+            details = details.px(px(if scanning { 12. } else { 10. })).rounded(px(6.)).gap(px(8.))
+                .border_1().border_color(rgba(0xffffff2e)).bg(rgba(if scanning { 0x0000005c } else { 0x00000047 }))
+                .child(line(n.current.clone(), 12., if scanning { 700. } else { 500. }, 0xe8e9eb)
+                    .line_height(px(line_height)));
+            if !n.bytes && n.total > 0 {
+                details = details.child(dot(2., 0xc7d6e6)).child(label(
+                    format!("{} / {}", number(n.done.min(n.total)), number(n.total)), 12., 600., 0xe3effb).flex_none());
+            } else if !n.bytes && n.done > 0 {
+                details = details.child(label(interface::translated!("{}개 확인", number(n.done)), 12., 600., 0xe3effb).flex_none());
+            }
+        }
+        Some(details)
     }
 }
 
 impl Render for Panel {
     fn render(&mut self,w:&mut Window,cx:&mut Context<Self>)->impl IntoElement{
+        if let Kind::Update(dialog) = &self.kind {
+            return self.preparing_update(dialog, w, cx);
+        }
         let size=w.viewport_size();
         let width=f32::from(size.width);
         let height=f32::from(size.height);
-        let n=&self.status;
-        let message = self.message();
-        let count=if n.bytes{n.current.clone()}else if n.total>0{format!("{} / {}",number(n.done.min(n.total)),number(n.total))}
-            else if n.done>0{interface::format("{}개 확인",&[&number(n.done)])}else{String::new()};
-        let details=center().w(px(760f32.min(width*0.8))).gap(px(8.)).min_h(px(interface::size(21.)))
-            .when(!n.bytes && !n.current.is_empty(),|row|row.child(line(n.current.clone(),12.5,530.,0xd0dce9))
-                .when(!count.is_empty(),|r|r.child(dot(2.,0xc7d6e6))))
-            .child(label(count,12.5,620.,0xe3effb).flex_none());
-        let mut body=col().items_center().gap(px(12.)).w_full()
-            .child(self.visual(width,height,w))
-            .child(line(message,15.,650.,0xffffff).w(px(780f32.min(width*0.86))).text_center())
-            .child(details)
-            .child(self.meter(320f32.min(width*0.6).max(12.),w));
-        if n.stopped{
-            body=body.child(label("중단을 기다리고 있습니다…",13.,620.,0xffdcbe).py(px(7.)));
-        }else if !n.finishing{
-            body=body.child(center().gap(px(7.)).px(px(16.)).h(px(interface::row_height(34.))).rounded(px(7.))
-                .border_1().border_color(if self.focused{rgb(0x7ad4ff)}else{rgba(0xffffff54)}).bg(rgba(0x12182060))
-                .child(icon("Square",13.,0xffffff)).child(label("중단",13.,640.,0xffffff))
-                .id("stop-work").cursor_pointer().hover(|n|n.bg(rgba(0xffffff2a)))
-                .on_click(cx.listener(|s,_,_,cx|s.cancel(cx))));
-        }else{
-            body=body.child(div().h(px(interface::row_height(34.))));
+        let scan = self.mode != Mode::Files;
+        let mut main = col().items_center().flex_none()
+            .child(self.visual(width, height, w))
+            .child(line(self.message(), 14., 650., 0xffffff).max_w(px(780f32.min(width * 0.86)))
+                .whitespace_normal().text_center().mt(px(12.)));
+        if let Some(details) = self.file_details(width) {
+            main = main.child(details.mt(px(if scan { 8. } else { 12. })));
         }
         if !self.reduced {
             let t = self.start.elapsed().as_secs_f32() / 0.1;
             if t < 1. {
-                body = body.opacity(style::bezier(t, [0., 0., 0.58, 1.]));
+                main = main.opacity(style::bezier(t, [0., 0., 0.58, 1.]));
                 w.request_animation_frame();
             }
+        }
+        let mut body = col().items_center().w_full().child(main)
+            .child(self.meter(320f32.min(width * 0.6).max(12.), w).mt(px(12.)));
+        if !self.status.finishing || self.status.stopped {
+            body = body.child(self.stop_button(w, cx).mt(px(14.)));
         }
         center().absolute().top_0().left_0().size_full().occlude()
             .child(style::backdrop(rgba(0x060b10ca), 12.)).child(body)

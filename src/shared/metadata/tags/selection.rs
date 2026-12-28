@@ -88,14 +88,14 @@ pub(super) fn summarize<'a>(books:impl Iterator<Item=&'a Fields>)->[Vec<Label>;2
         items.sort_by_cached_key(|v|{
             let first=v.text.chars().next().unwrap_or(' ');
             let group=match first {'ㄱ'..='ㅎ'|'가'..='힣'=>1,'0'..='9'=>0,_=>2};
-            (group,Name(normalized(&v.text)),v.text.clone())
+            (group, Name(normalized(&v.text), v.text.clone()))
         });
         items
     })
 }
 
 #[derive(PartialEq,Eq)]
-struct Name(String);
+struct Name(String, String);
 
 impl PartialOrd for Name {
     fn partial_cmp(&self,other:&Self)->Option<std::cmp::Ordering> {Some(self.cmp(other))}
@@ -103,7 +103,10 @@ impl PartialOrd for Name {
 
 impl Ord for Name {
     fn cmp(&self,other:&Self)->std::cmp::Ordering {
-        leaf::comic::natural(&self.0,&other.0).then_with(||self.0.cmp(&other.0))
+        leaf::comic::natural(&self.0, &other.0)
+            .then_with(|| self.0.cmp(&other.0))
+            .then_with(|| self.1.chars().map(char::is_uppercase).cmp(other.1.chars().map(char::is_uppercase)))
+            .then_with(|| self.1.cmp(&other.1))
     }
 }
 

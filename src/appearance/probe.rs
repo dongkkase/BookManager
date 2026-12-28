@@ -1,11 +1,12 @@
 use super::*;
 
 impl Desk {
-    pub(crate) fn appearance_probe(&self) -> serde_json::Value {
+    pub(crate) fn appearance_probe(&self, w: &Window) -> serde_json::Value {
         let p = &self.appearance;
         serde_json::json!({
             "open": self.menu == Menu::Palette,
             "focus": format!("{:?}", p.focus),
+            "toolbar": self.appearance_toolbar(w),
             "settings": p.current,
             "language": interface::LANGUAGES[interface::current()].0,
             "scale": (interface::scale() * 100.).round() as u16,
@@ -31,8 +32,8 @@ impl Desk {
             "midnight" => self.choose_appearance(Control::Mode, 1, w, cx),
             "system" => self.choose_appearance(Control::Mode, 2, w, cx),
             "classic" => self.choose_appearance(Control::Style, 1, w, cx),
-            "world" => self.choose_appearance(Control::Group, 1, w, cx),
-            "basic" => self.choose_appearance(Control::Group, 0, w, cx),
+            "world" => self.choose_appearance(Control::Group(1), 0, w, cx),
+            "basic" => self.choose_appearance(Control::Group(0), 0, w, cx),
             "motif" => self.choose_appearance(Control::Background, 0, w, cx),
             "prism" => self.choose_appearance(Control::Background, 18, w, cx),
             "pill" => self.choose_appearance(Control::Radius, 3, w, cx),
@@ -47,7 +48,7 @@ impl Desk {
             }
             "glow-drag" => {
                 let track = self.appearance.glow_track.get().expect("glow track");
-                let at = |t: f32| track.origin + point(px(9.) + (track.size.width - px(18.)) * t, track.size.height * 0.5);
+                let at = |t: f32| track.origin + point(px(7.) + (track.size.width - px(14.)) * t, track.size.height * 0.5);
                 return vec![
                     PlatformInput::MouseDown(MouseDownEvent {
                         position: at(0.1), button: MouseButton::Left, click_count: 1, ..Default::default()
@@ -65,6 +66,21 @@ impl Desk {
                     self.choose_appearance(Control::Accent, i, w, cx);
                 }
                 self.choose_appearance(Control::Radius, 2, w, cx);
+            }
+            "switch" | "trigger" => {
+                let id = if op == "switch" { 2usize } else { 1 };
+                let position = self.control_center(keyboard::Area::Header, ("toolbar", id));
+                return vec![
+                    PlatformInput::MouseMove(MouseMoveEvent {
+                        position, pressed_button: None, modifiers: Default::default()
+                    }),
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        position, button: MouseButton::Left, click_count: 1, ..Default::default()
+                    }),
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        position, button: MouseButton::Left, click_count: 1, ..Default::default()
+                    }),
+                ];
             }
             "outside" => return vec![PlatformInput::MouseDown(MouseDownEvent {
                 button: MouseButton::Left, position: point(px(2.), px(132.)), modifiers: Modifiers::default(),

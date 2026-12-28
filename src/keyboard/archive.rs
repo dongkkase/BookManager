@@ -72,9 +72,13 @@ impl Desk {
         if self.work.tab == work::Tab::Renamer {
             let button = self.keys.groups[Area::Toolbar as usize].active(w).cloned();
             let control = button.as_ref().map_or("", |b| b.name());
-            if self.renamer_tab(control, reverse, w, cx) { return true; }
+            if self.renamer_tab(control, reverse, w, cx) {
+                self.reveal_archive_control(w);
+                return true;
+            }
         }
         if reverse { w.focus_prev(cx); } else { w.focus_next(cx); }
+        self.reveal_archive_control(w);
         if self.work.tab == work::Tab::Renamer && let Some(button) = self.keys.groups[Area::Toolbar as usize].active(w).cloned() {
             self.renamer_option_tab(button.name(), w, cx);
         }

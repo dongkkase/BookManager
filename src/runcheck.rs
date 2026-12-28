@@ -175,12 +175,35 @@ fn last_visible(visible: &std::ops::Range<usize>, count: usize, gap: Pixels) -> 
     count > 0 && visible.contains(&(count - 1)) && gap.abs() <= px(1.)
 }
 
+#[cfg(feature = "visual-checks")]
+fn capture_moving(s: &Desk) -> bool {
+    s.popup_transition.running() || s.shelf_effects.fading() || s.details_motion.running() || s.sidebar_motion.running()
+        || s.browser.route == Route::Dashboard && s.work.folder()
+            && (!s.lib.suggestions.is_empty() && s.daily.moving() || s.journey.moving())
+}
+
 struct Probe {
     output: Option<PathBuf>,
     quick: bool,
     stages: Vec<&'static str>,
 }
 impl Probe {
+    // The benchmark records the first painted frame. Renderer comparisons need the
+    // same final image on both devices, including covers loaded after first paint.
+    #[cfg(feature = "visual-checks")]
+    fn capture(self: Arc<Self>, i: usize, since: Instant, s: &mut Desk, w: &mut Window, cx: &mut Context<Desk>) {
+        let name = self.stages[i];
+        if !s.loads.is_empty() || actual::dashboard_pending(s) || capture_moving(s) {
+            assert!(since.elapsed() < Duration::from_secs(10), "waiting for {name} to settle");
+            cx.notify();
+            cx.on_next_frame(w, move |s, w, cx| self.capture(i, since, s, w, cx));
+            return;
+        }
+        let output = self.output.as_ref().unwrap();
+        w.render_to_image().expect("capture surface").save(output.join(format!("{name}.png"))).expect("write capture");
+        self.step(i + 1, s, w, cx);
+    }
+
     fn step(self: Arc<Self>, i: usize, s: &mut Desk, w: &mut Window, cx: &mut Context<Desk>) {
         let Some(&name) = self.stages.get(i) else {
             println!("DONE");
@@ -332,8 +355,9 @@ impl Probe {
                 cx.background_executor().timer(Duration::from_millis(delay)).await;
                 let _=view.update_in(cx,|s,w,cx|{
                     #[cfg(feature="visual-checks")]
-                    if let Some(output)=&self.output {
-                        w.render_to_image().expect("capture surface").save(output.join(format!("{name}.png"))).expect("write capture");
+                    if self.output.is_some() {
+                        self.capture(i, Instant::now(), s, w, cx);
+                        return;
                     }
                     self.step(i+1,s,w,cx);
                 });

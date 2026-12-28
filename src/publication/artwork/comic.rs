@@ -4,6 +4,7 @@ use super::*;
 use crate::{publication::markup,work::{Progress,container::{self,Archive,Entry,Kind,Slot}}};
 use std::collections::{HashMap,HashSet};
 mod xml;
+pub(crate) use xml::remap;
 
 #[derive(Debug,PartialEq)]
 pub struct Map {
@@ -17,11 +18,7 @@ struct Plan {
     cover:usize,
 }
 
-pub(crate) fn page_name(name: &str) -> bool {
-    !name.split(['\\', '/']).any(|v| v.starts_with('.') || v.eq_ignore_ascii_case("__MACOSX"))
-        && matches!(super::super::extension(Path::new(name)).as_str(),
-            "jpg"|"jpeg"|"jpe"|"jfif"|"png"|"webp"|"gif"|"bmp"|"svg")
-}
+pub(crate) use leaf::comic::page_name;
 
 pub(crate) fn numbered(index: usize, total: usize, suffix: &str) -> String {
     let width = 4.max(total.to_string().len());
@@ -40,27 +37,39 @@ fn plan(entries:&[Entry],ext:&str,append:bool,renumber:bool)->Result<Plan> {
             order.push(Slot{index,name:e.name.clone()});
         }
     }
-    ensure!(!pages.is_empty(),"표지를 적용할 만화 이미지가 없습니다.");
+    if pages.is_empty() {
+        // Adding the first picture to a text archive would hide its text
+        // in the reader. Only a bare comic metadata record is eligible.
+        let mut visible = entries.iter().filter(|e| !e.directory && leaf::comic::visible(e.name.as_bytes()));
+        ensure!(visible.next().is_some_and(|e| e.name.eq_ignore_ascii_case("ComicInfo.xml")) && visible.next().is_none(),
+            "표지를 적용할 만화 이미지가 없습니다.");
+        ensure!(append, "교체할 이미지가 없습니다. 표지를 앞에 추가하세요.");
+    }
     let mut keys=pages.iter().map(|&i|(i,leaf::comic::order_key(&entries[i].name))).collect::<Vec<_>>();
     keys.sort_by(|a,b|leaf::comic::order(&a.1,&b.1));
     pages=keys.iter().map(|e|e.0).collect();
-    let cover=if append {entries.len()} else {pages[0]};
+    let selected = if append { 0 } else { leaf::comic::cover_index(keys.iter().map(|v| v.1.as_str())) };
+    let cover = if append { entries.len() } else { pages[selected] };
     let total=pages.len()+usize::from(append);
     let mut arranged=Vec::with_capacity(total);
     for (i,&index) in pages.iter().enumerate() {
         let old=&entries[index].name;
         let (stem,suffix)=old.rsplit_once('.').context("그림 확장자를 확인하세요.")?;
         let suffix=if index==cover {ext} else {suffix};
-        let name=if renumber {numbered(i + usize::from(append), total, suffix)}
-            else {format!("{stem}.{suffix}")};
+        let ordinal = if index == cover { 0 } else { i + usize::from(append || i < selected) };
+        let name = if renumber {
+            numbered(ordinal, total, suffix)
+        } else if index == cover && selected > 0 {
+            let start = stem.rfind(['/', '\\']).map_or(0, |i| i + 1);
+            format!("{}!{}.{suffix}", &stem[..start], &stem[start..])
+        } else { format!("{stem}.{suffix}") };
         ensure!(names.insert(container::check_name(&name)?),"변경할 이미지 이름이 다른 항목과 겹칩니다.");
         arranged.push((leaf::comic::order_key(&name),Slot{index,name}));
     }
     if append {
-        let first=&keys[0].1;
         let name=if renumber {numbered(0, total, ext)} else {
             (0..512).map(|i|format!("!{}0000-cover.{ext}"," ".repeat(i)))
-                .find(|s|!names.contains(s) && leaf::comic::order(s,first).is_lt())
+                .find(|s|!names.contains(s) && keys.first().is_none_or(|first| leaf::comic::order(s,&first.1).is_lt()))
                 .context("첫 쪽에 넣으려면 연속 번호를 켜세요.")?
         };
         ensure!(!names.contains(&name),"표지 파일의 이름이 다른 항목과 겹칩니다.");

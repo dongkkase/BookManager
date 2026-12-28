@@ -20,6 +20,7 @@ struct Original {
 pub struct Output {
     pub path:PathBuf,
     pub pages:Option<usize>,
+    pub page_map: Option<crate::publication::artwork::comic::Map>,
     temp:Option<TempPath>,
     version:Version,
     installed:bool,
@@ -71,18 +72,25 @@ impl Batch {
         let version=Version::read(&temp)?;
         ensure!(!version.folder && version.size()>0,"빈 파일은 저장하지 않습니다.");
         check(source,stamp)?;
-        self.outputs.push(Output{path:dest.to_owned(),pages,temp:Some(temp),version,installed:false});
+        self.outputs.push(Output{path:dest.to_owned(),pages,page_map:None,temp:Some(temp),version,installed:false});
         Ok(self.outputs.last().unwrap().temp.as_deref().unwrap())
     }
 
     /// Record the one-to-one path used by reading lists. Additional volumes get
     /// their own new catalog entries and never inherit an unrelated history.
     pub fn replace(&mut self,source:&Path,stamp:&Identity,first:&Path,backup:bool)->Result<()> {
+        // Staging has finished on the workers. Include the original name
+        // when a lock or a backup fails on the coordinator.
+        self.reserve_original(source, stamp, first, backup)
+            .map_err(|e| anyhow::anyhow!("{} · {e:#}", label(source)))
+    }
+
+    fn reserve_original(&mut self, source: &Path, stamp: &Identity, first: &Path, backup: bool) -> Result<()> {
         check_parent(source)?;
         check(source,stamp)?;
         ensure!(self.sources.insert(folded(source)) && self.names.contains(&folded(first)),
             "입력 파일과 결과 파일의 연결을 확인하세요.");
-        ensure!(!source.symlink_metadata()?.permissions().readonly(),"{} · 읽기 전용 파일입니다.",label(source));
+        ensure!(!source.symlink_metadata()?.permissions().readonly(),"읽기 전용 파일입니다.");
         let version=Version::read(source)?;
         #[cfg(unix)]
         let lock={
@@ -98,8 +106,9 @@ impl Batch {
             let folder=dir.join("bak");
             let name=label(source);
             let mut place=folder.join(&name);
-            self.create_parent(&place)?;
-            if place.try_exists()? || self.names.contains(&folded(&place)) || !valid(&name) {
+            self.create_parent(&place).context("백업 폴더를 준비할 수 없습니다.")?;
+            ensure!(folder.symlink_metadata().context("백업 위치 확인 실패")?.is_dir(), "백업 위치 bak가 폴더가 아닙니다.");
+            if place.try_exists().context("기존 백업 확인 실패")? || self.names.contains(&folded(&place)) || !valid(&name) {
                 let ext=source.extension().unwrap_or_default().to_string_lossy();
                 let stem=source.file_stem().unwrap_or_default().to_string_lossy().chars().take(64).collect::<String>();
                 place=folder.join(format!("{stem}_{id}.{ext}"));
@@ -248,5 +257,52 @@ fn read_only_source_can_be_exported_but_not_replaced()->Result<()> {
     fs::set_permissions(&source,permissions)?;
     assert_eq!(fs::read(&source)?,b"original");
     assert_eq!(fs::read_dir(&dir)?.count(),1);
+    Ok(())
+}
+
+#[test]
+fn failed_backup_names_the_source_and_keeps_the_existing_file() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    let book = dir.join("한글 03권.zip");
+    fs::write(&book, b"original")?;
+    fs::write(dir.join("bak"), b"unrelated")?;
+    let stamp = identity(&book)?.unwrap();
+    let mut batch = Batch::default();
+    batch.stage(&book, &stamp, &book, None, |file| Ok(fs::write(file, b"edited")?))?;
+    let error = batch.replace(&book, &stamp, &book, true).unwrap_err().to_string();
+    assert!(error.contains("한글 03권.zip") && error.contains("백업"), "{error}");
+    drop(batch);
+    assert_eq!(fs::read(&book)?, b"original");
+    assert_eq!(fs::read(dir.join("bak"))?, b"unrelated");
+    assert_eq!(fs::read_dir(&dir)?.count(), 2);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_locked_volume_is_identified_before_any_original_is_moved() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    let mut batch = Batch::default();
+    for n in 1..=3 {
+        let book = dir.join(format!("시리즈／한글 {n}권.zip"));
+        fs::write(&book, [n])?;
+        let stamp = identity(&book)?.unwrap();
+        batch.stage(&book, &stamp, &book, None, |file| Ok(fs::write(file, b"edited")?))?;
+        if n == 3 {
+            let other = fs::File::open(&book)?;
+            other.try_lock()?;
+            let error = batch.replace(&book, &stamp, &book, false).unwrap_err().to_string();
+            assert!(error.contains("시리즈／한글 3권.zip") && error.contains("사용 중"), "{error}");
+        } else {
+            batch.replace(&book, &stamp, &book, false)?;
+        }
+    }
+    drop(batch);
+    for n in 1..=3 {
+        assert_eq!(fs::read(dir.join(format!("시리즈／한글 {n}권.zip")))?, [n]);
+    }
+    assert_eq!(fs::read_dir(&dir)?.count(), 3);
     Ok(())
 }

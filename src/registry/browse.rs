@@ -1,6 +1,7 @@
 //! Check one directory off the UI thread. A read-only visit never turns an
 //! unplugged drive or a failed read into a deletion in either application.
 use super::*;
+use unicode_normalization::UnicodeNormalization;
 use std::{fs,io,path::Path,sync::{Arc,atomic::{AtomicBool,Ordering}}};
 
 const LIMIT:usize=8;

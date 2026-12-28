@@ -7,6 +7,10 @@ use crate::{
 };
 use anyhow::{Context as _,Result,ensure};
 
+fn filename_preview_label() -> &'static str {
+    ["파일명 변경 미리보기", "Filename change preview", "ファイル名の変更プレビュー"][interface::current()]
+}
+
 mod preview;
 use crate::work::arrival;
 mod transfer;

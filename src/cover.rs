@@ -1,10 +1,10 @@
-//! Cover preview has a fixed navigation order independent of the moving viewport.
+//! Cover preview follows the order of the shelf, including items without a cached image.
 use crate::*;
 use std::{cell::Cell,rc::Rc};
 mod raster;
 mod cache;
 pub use cache::Cache;
-pub(crate) use raster::{Halo, journey_art, page_ambient};
+pub(crate) use raster::{Halo, journey_art, journey_height, page_ambient};
 
 #[derive(Clone,Copy,PartialEq,Eq)]
 pub enum Source { Shelf, Daily, Book }
@@ -12,6 +12,7 @@ pub enum Source { Shelf, Daily, Book }
 #[derive(Default)]
 pub struct Preview {
     anchor:Rc<Cell<Option<Bounds<Pixels>>>>,
+    pub(crate) trigger: std::cell::OnceCell<FocusHandle>,
     gallery:Option<Gallery>,
     version:u64,
 }
@@ -24,7 +25,10 @@ enum Origin {
 
 struct Gallery {
     source:Origin,
-    items:Vec<(usize,usize)>,
+    item: Option<Entry>,
+    picture: Option<usize>,
+    count: usize,
+    controls: [FocusHandle; 3],
     at:usize,
     opened:Instant,
     closing:Option<(Instant,f32)>,
@@ -36,6 +40,7 @@ struct Gallery {
     tilted:Option<Picture>,
     busy:bool,
     tilt:Spring,
+    zoom: Spring,
     frame:[f32;2],
 }
 
@@ -70,7 +75,12 @@ impl Preview {
 
     pub fn probe(&self)->Option<[usize;3]> {
         let g=self.gallery.as_ref()?;
-        Some([g.at,g.count(),usize::from(g.image.is_some())])
+        Some([g.at,g.count,usize::from(g.image.is_some())])
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn focused(&self, w: &Window) -> Option<usize> {
+        self.gallery.as_ref()?.controls.iter().position(|handle| handle.is_focused(w))
     }
 
     pub fn pending(&self)->bool {
@@ -79,27 +89,41 @@ impl Preview {
     }
 }
 
-fn display_height(width:f32,height:f32,ratio:f32)->f32 {
-    (height*0.82).min(height-136.).min((width-174.)/ratio).max(1.)
+fn max_height(width: f32, height: f32) -> f32 {
+    let margin = if width <= 600. { 168. } else if width <= 900. { 146. } else { 136. };
+    (height * 0.82).min(height - margin).max(1.)
+}
+
+fn arrow_size(width: f32) -> f32 { if width <= 600. { 40. } else { 54. } }
+
+fn arrow_gap(width: f32) -> f32 { (width * 0.01).clamp(8., 16.) }
+
+fn display_height(width: f32, height: f32, ratio: f32) -> f32 {
+    let available = width - 2. * (arrow_size(width) + 2. * arrow_gap(width));
+    max_height(width, height).min(available / ratio).max(1.)
 }
 
 impl Gallery {
-    fn count(&self) -> usize { self.items.len().max(1) }
-
-    fn destination(&self, delta: isize) -> Option<usize> {
-        if self.closing.is_some() || self.items.len() < 2 { return None; }
-        if self.source == Origin::Library(Source::Daily) {
-            return Some((self.at as isize + delta).rem_euclid(self.items.len() as isize) as usize);
-        }
-        self.at.checked_add_signed(delta).filter(|&i| i < self.items.len())
+    fn controls(w: &mut Window, cx: &mut Context<Desk>) -> [FocusHandle; 3] {
+        let controls: [FocusHandle; 3] = std::array::from_fn(|_| cx.focus_handle());
+        controls[0].focus(w, cx);
+        controls
     }
 
-    fn id(&self)->usize {self.items[self.at].1}
+    fn destination(&self, delta: isize) -> Option<usize> {
+        if self.closing.is_some() || self.count < 2 { return None; }
+        if self.source == Origin::Library(Source::Daily) {
+            return Some((self.at as isize + delta).rem_euclid(self.count as isize) as usize);
+        }
+        self.at.checked_add_signed(delta).filter(|&i| i < self.count)
+    }
+
     fn clear(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
         if let Some(im)=self.image.take() && self.owned {cx.drop_image(im,Some(w));}
         if let Some(glow)=self.halo.take() {cx.drop_image(glow.image,Some(w));}
         if let Some(im)=self.tilted.take() {cx.drop_image(im,Some(w));}
         self.tilt=Spring::default();
+        self.zoom=Spring::default();
         self.owned=false;
         self.busy=false;
         self.frame=[0.,0.];
@@ -109,15 +133,27 @@ impl Gallery {
         if let Some((start,from))=self.closing {
             if reduced {return 0.;}
             let t=(start.elapsed().as_secs_f32()/0.22).min(1.);
-            from*(1.-t*t*(3.-2.*t))
-        } else if reduced {1.} else {1.-(1.-(self.opened.elapsed().as_secs_f32()/0.46).min(1.)).powi(3)}
+            from * (1. - bezier(t, [0.22, 1., 0.36, 1.]))
+        } else if reduced { 1. } else {
+            bezier((self.opened.elapsed().as_secs_f32() / 0.46).min(1.), [0.22, 1., 0.36, 1.])
+        }
     }
 
-    fn pointer(&mut self,point:[f32;2],height:f32,version:u64,w:&mut Window,cx:&mut Context<Desk>) {
+    fn opacity(&self, reduced: bool) -> f32 {
+        if reduced { return 1.; }
+        let entered = self.closing.map_or_else(|| self.opened.elapsed(), |(t, _)| t.duration_since(self.opened));
+        let incoming = (entered.as_secs_f32() / 0.24).min(1.);
+        let outgoing = self.closing.map_or(0., |(t, _)| (t.elapsed().as_secs_f32() / 0.12).min(1.));
+        incoming * (1. - outgoing)
+    }
+
+    fn pointer(&mut self,point:[f32;2],over:bool,height:f32,version:u64,w:&mut Window,cx:&mut Context<Desk>) {
         let now=Instant::now();
-        let animate=self.tilt.step(point,(now-self.last).as_secs_f32());
+        let elapsed = (now - self.last).as_secs_f32();
+        let animate = self.tilt.step(point, elapsed);
+        let scaling = self.zoom.step(if over { [1., 0.] } else { [0., 0.] }, elapsed);
         self.last=now;
-        if animate {w.request_animation_frame();}
+        if animate || scaling {w.request_animation_frame();}
         let current=self.tilt.position;
         if self.busy || current==self.frame {return;}
         if current==[0.,0.] {
@@ -162,23 +198,26 @@ impl Desk {
 
     pub fn preview_cover(&mut self,id:usize,source:Source,w:&mut Window,cx:&mut Context<Self>) {
         if !self.has_picture(id) || self.pending || self.preview.gallery.is_some() {return;}
-        let items:Vec<_>=match source {
-            Source::Daily=>self.lib.suggestions.iter().copied().enumerate().collect(),
-            Source::Shelf=>self.browser.entries.iter().enumerate().filter_map(|(ix,e)|{
-                let book=e.book(&self.lib)?;
-                self.cover_candidate(book).then_some((ix,book))
-            }).collect(),
-            Source::Book=>vec![(0,id)],
+        let (at, count, item) = match source {
+            Source::Daily => {
+                let Some(at) = self.lib.suggestions.iter().position(|&book| book == id) else { return; };
+                (at, self.lib.suggestions.len(), Entry::Book(id))
+            }
+            Source::Shelf => {
+                let Some(at) = self.browser.selection.active else { return; };
+                let Some(&entry) = self.browser.entries.get(at) else { return; };
+                if entry.book(&self.lib) != Some(id) && !matches!(entry, Entry::Folder(_)) { return; }
+                (at, self.browser.entries.len(), entry)
+            }
+            Source::Book => (0, 1, Entry::Book(id)),
         };
-        let Some(at)=items.iter().position(|&(ix,k)| k==id && (source!=Source::Shelf || self.browser.selection.active==Some(ix)))
-            .or_else(||items.iter().position(|&(_,k)|k==id)) else {return};
         let now=Instant::now();
         self.preview.gallery=Some(Gallery {
-            source:Origin::Library(source),items,at,opened:now,closing:None,last:now,loading:true,owned:false,
-            image:None,halo:None,tilted:None,busy:false,tilt:Spring::default(),frame:[0.,0.],
+            source:Origin::Library(source), item:Some(item), picture:Some(id), at, count, controls:Gallery::controls(w, cx),
+            opened:now,closing:None,last:now,loading:true,owned:false,
+            image:None,halo:None,tilted:None,busy:false,tilt:Spring::default(),zoom:Spring::default(),frame:[0.,0.],
         });
         self.menu=Menu::Cover;
-        self.focus.focus(w,cx);
         self.load_poster(w,cx);
     }
 
@@ -189,12 +228,11 @@ impl Desk {
         let now = Instant::now();
         self.preview.gallery = Some(Gallery {
             source: Origin::Search { title, author },
-            items: Vec::new(), at: 0, opened: now, closing: None, last: now, loading: true,
+            item: None, picture: None, controls: Gallery::controls(w, cx), count: 1, at: 0, opened: now, closing: None, last: now, loading: true,
             image: Some(image.clone()), owned: false, halo: None, tilted: None, busy: false,
-            tilt: Spring::default(), frame: [0.,0.],
+            tilt: Spring::default(), zoom: Spring::default(), frame: [0.,0.],
         });
         self.menu = Menu::MetaCover;
-        self.focus.focus(w,cx);
         let (a,b) = raster::dimensions(&image);
         let h = display_height(self.width,self.height,a as f32/b.max(1) as f32);
         let task = cx.background_spawn(async move { raster::ambient(&image,h) });
@@ -212,8 +250,14 @@ impl Desk {
     }
 
     fn load_poster(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        let Some(id)=self.preview.gallery.as_ref().map(Gallery::id) else {return};
+        let Some(g) = self.preview.gallery.as_mut() else { return; };
         self.preview.version+=1;
+        g.clear(w, cx);
+        let Some(id) = g.picture else {
+            g.loading = false;
+            cx.notify();
+            return;
+        };
         let version=self.preview.version;
         let fallback=self.picture_for(id);
         let path=self.lib.path(id);
@@ -221,7 +265,6 @@ impl Desk {
         let overridden=self.lib.overridden_covers.contains(&id);
         let (width,height)=(self.width,self.height);
         let g=self.preview.gallery.as_mut().unwrap();
-        g.clear(w,cx);
         g.loading=true;
         g.image=fallback.clone();
         let task=cx.background_spawn(async move {
@@ -250,17 +293,72 @@ impl Desk {
     }
 
     pub fn step_cover(&mut self,delta:isize,w:&mut Window,cx:&mut Context<Self>) {
-        let Some(g)=&mut self.preview.gallery else {return};
-        let Some(at) = g.destination(delta) else { return; };
-        g.at=at;
-        let (ix,_)=g.items[at];
-        if g.source==Origin::Library(Source::Daily) {
-            self.change_daily(ix, delta < 0, cx);
-        } else if g.source==Origin::Library(Source::Shelf) {
-            self.browser.selection.choose(ix,false,false,&self.browser.entries,&self.lib);
-            self.reveal(ix,ScrollStrategy::Center);
+        let Some(g) = &self.preview.gallery else { return; };
+        let Some(mut at) = g.destination(delta) else { return; };
+        let entry = match g.source {
+            Origin::Library(Source::Daily) => {
+                let Some(&id) = self.lib.suggestions.get(at) else { return; };
+                self.change_daily(at, delta < 0, cx);
+                Entry::Book(id)
+            }
+            Origin::Library(Source::Shelf) => {
+                while matches!(self.browser.entries.get(at), Some(Entry::Collection(_))) {
+                    let Some(next) = at.checked_add_signed(delta) else { return; };
+                    at = next;
+                }
+                let Some(&entry) = self.browser.entries.get(at) else { return; };
+                self.browser.selection.choose(at, false, false, &self.browser.entries, &self.lib);
+                self.reveal(at, ScrollStrategy::Center);
+                entry
+            }
+            _ => return,
+        };
+        let picture = self.loaded_covers(entry).first().copied().or_else(|| entry.sample(&self.lib));
+        let Some(g) = &mut self.preview.gallery else { return; };
+        g.at = at;
+        g.item = Some(entry);
+        g.picture = picture;
+        for (i, step) in [(1, -1), (2, 1)] {
+            if g.controls[i].is_focused(w) && g.destination(step).is_none() {
+                g.controls[0].focus(w, cx);
+            }
         }
         self.load_poster(w,cx);
+    }
+
+    pub(crate) fn cover_key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        let Some(g) = self.preview.gallery.as_ref() else { return; };
+        let mods = event.keystroke.modifiers;
+        if mods.control || mods.alt || mods.platform || event.prefer_character_input || g.closing.is_some() { return; }
+        let current = g.controls.iter().position(|handle| handle.is_focused(w)).unwrap_or(0);
+        match event.keystroke.key.as_str() {
+            "tab" => {
+                w.prevent_default();
+                let direction = if mods.shift { 2 } else { 1 };
+                for i in 1..=3 {
+                    let next = (current + i * direction) % 3;
+                    if next == 0 || g.destination(if next == 1 { -1 } else { 1 }).is_some() {
+                        g.controls[next].focus(w, cx);
+                        break;
+                    }
+                }
+            }
+            _ if mods.shift => {}
+            "left" | "up" => self.step_cover(-1, w, cx),
+            "right" | "down" => self.step_cover(1, w, cx),
+            "escape" => self.close_cover(w, cx),
+            "space" | "enter" => {
+                w.prevent_default();
+                if event.is_held { return; }
+                match current {
+                    0 => self.close_cover(w, cx),
+                    1 => self.step_cover(-1, w, cx),
+                    _ => self.step_cover(1, w, cx),
+                }
+            }
+            _ => {}
+        }
     }
 
     pub fn close_cover(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -295,9 +393,13 @@ impl Desk {
                 self.focus.focus(w,cx);
                 self.restore_result_focus(w,cx);
             } else if self.menu==Menu::Cover {
-                self.menu=if g.source==Origin::Library(Source::Book) {Menu::Book(g.id())} else {Menu::None};
-                if g.source==Origin::Library(Source::Daily) {self.daily.focus.focus(w,cx);}
-                else {self.focus.focus(w,cx);}
+                if let (Origin::Library(Source::Book), Some(Entry::Book(id))) = (g.source, g.item) {
+                    self.menu = Menu::Book(id);
+                    self.focus.focus(w, cx);
+                } else {
+                    self.menu = Menu::None;
+                    self.restore_control(false, w, cx);
+                }
             }
         }
     }
@@ -315,6 +417,9 @@ mod tests {
         assert_eq!(spring.position,[1.,-1.]);
         for _ in 0..65 {spring.step([0.,0.],0.016);}
         assert_eq!(spring.position,[0.,0.]);
-        assert!(display_height(974.,730.,2.1)*2.1<=800.);
+        assert!((display_height(974., 730., 2.1) * 2.1 - 827.04).abs() < 0.01);
+        assert_eq!(display_height(1440., 875., 1.), 717.5);
+        assert_eq!(display_height(818., 581., 1.), 435.);
+        assert_eq!(display_height(580., 610., 1.), 442.);
     }
 }

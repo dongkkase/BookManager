@@ -39,7 +39,11 @@ pub(super) fn apply(q:&mut Queue,tree:&tree::Tree,action:Action,empty:bool)->usi
                 n+=1;
                 if action==Action::Reset {
                     target.fields.clone_from(&target.meta.as_ref().unwrap().original);
-                    if other == Media::Text { target.meta.as_mut().unwrap().change = Change::Keep; }
+                    if other == Media::Text {
+                        let draft = target.meta.as_mut().unwrap();
+                        draft.change = Change::Keep;
+                        draft.cover_label.clear();
+                    }
                     continue;
                 }
                 if tags_only {
@@ -80,7 +84,7 @@ impl Desk {
             Action::Infer("page_count") => "시리즈의 자동 페이지 수가 입력되었습니다.",
             Action::Infer(_) => "시리즈의 자동 제목 및 권/화가 입력되었습니다.",
         };
-        self.message(note, cx);
+        self.notice(crate::notice::Tone::Success, note, cx);
     }
 
     pub(super) fn metadata_copy(&mut self,k:Key,to_bulk:bool,w:&mut Window,cx:&mut Context<Self>) {

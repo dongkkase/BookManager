@@ -310,7 +310,7 @@ impl Desk {
         for (i, entry) in state.results.entries.iter().enumerate() {
             let title = entry.title().to_owned();
             let byline = match entry {
-                Entry::Catalog(item) => [item.provider.name(), item.fields.get("writer").map_or("", String::as_str),
+                Entry::Catalog(item) => [item.provider.display_name(), item.fields.get("writer").map_or("", String::as_str),
                     item.fields.get("publisher").map_or("", String::as_str)]
                     .into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join(" · "),
                 _ => interface::tr("통합검색").to_owned(),
@@ -335,8 +335,8 @@ impl Desk {
                 .child(line(title.clone(), 12., 610., c.ink)).child(line(byline.clone(), 11., 470., c.muted))
                 .child(line(dimensions, 11., 420., c.muted));
             if t.report.is_none() {
-                let button = button(card, ("art-source-card", i), c, cx, move |s, w, cx| s.choose_art_hit(i, w, cx))
-                    .hover(move |n| n.bg(rgb(c.tint)).border_color(rgb(c.accent)));
+                let button = self.art_candidate_button(card, "art-source-card", i, selected, cx,
+                    move |s, w, cx| s.choose_art_hit(i, w, cx));
                 cards = cards.child(explain(button, format!("{title}\n{byline}"), c));
             } else { cards = cards.child(card.opacity(0.5)); }
         }

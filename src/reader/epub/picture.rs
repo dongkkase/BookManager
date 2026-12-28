@@ -184,7 +184,10 @@ impl Pictures {
 }
 
 pub fn svg_size(data:&[u8])->Option<Size> {
-    let size=parse_svg(data)?.size;
+    let asset = parse_svg(data)?;
+    let Image::Vector(tree) = asset.source else { return None; };
+    if tree.root().children().is_empty() { return None; }
+    let size = asset.size;
     (size.w.is_finite() && size.h.is_finite() && size.w>0. && size.h>0.).then_some(size)
 }
 

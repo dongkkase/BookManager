@@ -78,6 +78,7 @@ impl Desk {
         self.run_job("태그 변경 미리보기",w,cx,move|p|scan.preview(input,backup,&p),|s,plan,w,cx|{
             let t=&mut s.work.tools.tags;
             t.plan=Some(plan);
+            t.samples = ScrollHandle::new();
             t.body.scroll_to_top_of_item(1 + usize::from(t.pending_visible));
             t.preview_focus.focus(w, cx);
         });
@@ -124,7 +125,7 @@ impl Desk {
         let q=&mut self.work.queues[2];
         let positions=q.files.iter().enumerate().map(|(i,v)|(snapshot::key(&v.path),i)).collect::<HashMap<_,_>>();
         for update in report.saved {
-            let mut note=if update.appended {crate::interface::tr("저장 완료").to_string()} else {crate::interface::tr("원본 상태 확인").to_string()};
+            let mut note=if update.appended {tag_label("저장 완료").to_string()} else {crate::interface::tr("원본 상태 확인").to_string()};
             if let Some(e)=&update.db_error {
                 note.push_str(&crate::interface::translated!(" · 서재 갱신 실패  {}", crate::interface::tr(&e.to_string())));
                 summary.warnings+=1;
@@ -132,11 +133,15 @@ impl Desk {
             if let Some(&i)=positions.get(&snapshot::key(&update.path)) {
                 let file=&mut q.files[i];
                 if !update.sync(&mut file.stamp,&mut file.fields,file.meta.as_deref_mut()) {
-                    note.push_str(" · 편집 중이던 값이나 기존 파일 상태를 확인하세요.");
+                    note.push(' ');
+                    note.push_str(interface::tr("· 편집 중이던 값이나 기존 파일 상태를 확인하세요."));
                     summary.warnings+=1;
                 }
             }
-            if update.backup.is_none() {note.push_str(" · 원본 백업 없음");}
+            if update.backup.is_none() {
+                note.push_str(" · ");
+                note.push_str(tag_label("원본 백업 없음"));
+            }
             summary.lines.push(Log{path:update.path,journal:Some(update.journal),note,backup:update.backup,ok:update.db_error.is_none()});
         }
         for (path,note) in report.errors {summary.lines.push(Log{path,note,ok:false,journal:None,backup:None});}
@@ -168,6 +173,13 @@ impl Desk {
             if !t.values[i].focus_handle(cx).is_focused(w) && !t.values[i].read(cx).content.is_empty() {
                 t.commit_field(i, w, cx);
             }
+            let placeholder = if t.raw[i].is_empty() { INPUT_HINT } else { "" };
+            if t.values[i].read(cx).placeholder.as_ref() != placeholder {
+                t.values[i].update(cx, |input, cx| {
+                    input.placeholder = placeholder.into();
+                    cx.notify();
+                });
+            }
         }
     }
 
@@ -175,10 +187,18 @@ impl Desk {
         let key = e.keystroke.key.as_str();
         let cmd = e.keystroke.modifiers.platform || e.keystroke.modifiers.control;
         if self.menu != Menu::None || cmd && key == "k" { return false; }
-        let t = &mut self.work.tools.tags;
+        let t = &self.work.tools.tags;
         let focus = [&t.search, &t.query, &t.values[0], &t.values[1]].iter().position(|f| f.focus_handle(cx).is_focused(w));
-        if self.tag_composing(cx) || e.is_held { return true; }
+        if self.tag_composing(cx) || e.is_held && !t.samples_focus.is_focused(w) { return true; }
         let t = &mut self.work.tools.tags;
+        if t.plan.is_some() && t.samples_focus.is_focused(w) {
+            if layout::scroll_key(&t.samples, key) {
+                cx.stop_propagation();
+                cx.notify();
+                return true;
+            }
+            if !matches!(key, "escape" | "f") { return true; }
+        }
         if let Some(i @ 2..=3) = focus {
             let slot = i - 2;
             match key {

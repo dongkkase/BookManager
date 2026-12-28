@@ -6,7 +6,7 @@ impl Desk {
         let Some(state)=&mut p.search else {return;};
         if state.active() || p.page!=4 || p.selected.is_some() || state.composing(cx) {return;}
         state.prepare(w,cx);
-        if !matches!(action,Action::Edit(_)) {self.focus.focus(w,cx);}
+        if !matches!(action,Action::Edit(_) | Action::Remove(..)) {self.focus.focus(w,cx);}
         match action {
             Action::Switch(provider)=>{
                 let disabled=&mut state.draft.current.disabled;
@@ -15,6 +15,7 @@ impl Desk {
             }
             Action::Remove(group,index)=>{
                 state.remove_term(group,index);
+                state.fields[group+3].focus_handle(cx).focus(w,cx);
                 let target=PrefAction::Service(Action::Edit(group+3));
                 p.focus=Focus::Body(p.actions().iter().position(|a|*a==target).unwrap());
                 p.changed();
@@ -55,6 +56,33 @@ impl Desk {
         self.service_editor(w,cx).is_some()
     }
 
+    // A committed term can wrap the chips onto another line, and resizing the
+    // rules editor moves the grip. Wait for their new layout before scrolling.
+    pub(crate) fn reveal_service_field(&mut self) {
+        if let Some(state)=&mut self.prefs.search {
+            state.reveal=Some(self.prefs.section);
+        }
+    }
+
+    pub(in crate::preferences) fn reveal_service_layout(&mut self,section:usize,w:&mut Window,cx:&mut Context<Self>) {
+        cx.on_next_frame(w,move|s,_,cx|{
+            let p=&mut s.prefs;
+            let Some(state)=&mut p.search else {return;};
+            if state.reveal!=Some(section) {return;}
+            state.reveal=None;
+            if s.menu!=Menu::Preferences || p.page!=4 || p.section!=section {return;}
+            let i=if section==3 {0}else if let Focus::Body(i)=p.focus {i}else{return};
+            let Some(mut bounds)=p.form.bounds(i) else {return;};
+            let height=(p.scroll.bounds().size.height-px(6.)).max(px(0.));
+            if height==px(0.) {return;}
+            if bounds.size.height>height {
+                bounds.origin.y=bounds.bottom()-height;
+                bounds.size.height=height;
+            }
+            if crate::keyboard::reveal(&p.scroll,bounds)!=px(0.) {cx.notify();}
+        });
+    }
+
     pub(in crate::preferences) fn service_field_key(&mut self,k:&str,shift:bool,cmd:bool,
         w:&mut Window,cx:&mut Context<Self>)->bool {
         let Some(i)=self.service_editor(w,cx) else {return false;};
@@ -68,8 +96,10 @@ impl Desk {
             let group=i-3;
             if !cmd && matches!(k,"enter"|","|"comma") {
                 state.commit_terms(group,w,cx);
+                p.form.terms[group].scroll_to_bottom();
                 p.focus=Focus::Body(p.actions().iter().position(|a|*a==action).unwrap());
                 p.changed();
+                self.reveal_service_field();
                 return true;
             }
             if k=="backspace" && field.read(cx).content.is_empty() && !cmd {
@@ -89,6 +119,7 @@ impl Desk {
             "tab"=>{
                 self.focus.focus(w,cx);
                 self.preference_command(k,shift,cmd,w,cx);
+                if i>=3 {self.reveal_service_field();}
             }
             "s"|"enter"|"w"|"q" if cmd=>self.preference_command(k,shift,cmd,w,cx),
             "f5" if p.error.is_some()=>{
@@ -96,7 +127,9 @@ impl Desk {
                 self.read_preferences(cx);
             }
             "enter" if i==2=>field.update(cx,|f,cx|f.newline(w,cx)),
+            "pageup"|"pagedown" if i==2 && !cmd=>field.update(cx,|f,cx|f.paragraph_page(k=="pagedown",shift,w,cx)),
             "up"|"down" if i==2 && !cmd=>field.update(cx,|f,cx|f.vertical(k=="down",shift,w,cx)),
+            "escape" if i>=2=>self.close_preferences(w,cx),
             "escape"|"enter"=>{
                 self.focus.focus(w,cx);
                 p.keyboard_nav=true;
@@ -106,16 +139,16 @@ impl Desk {
         true
     }
 
-    pub(in crate::preferences) fn clear_search_cache(&mut self) {
+    pub(in crate::preferences) fn clear_search_cache(&mut self,cx:&mut Context<Self>) {
         api::clear();
-        self.prefs.status=Some(interface::tr("검색 결과 캐시를 비웠습니다.").into());
+        self.search_cache_notice(cx);
     }
 
     pub(super) fn service_dialog_select(&mut self,index:usize,cx:&mut Context<Self>) {
         let Some(state)=&mut self.prefs.search else {return;};
         match state.dialog.take() {
             Some(Dialog::Clear(_)) if index==1=>{
-                self.clear_search_cache();
+                self.clear_search_cache(cx);
             }
             Some(Dialog::Guide(provider,_)) if index>0=>{
                 if let Some((_,url))=links(provider).get(index-1) {

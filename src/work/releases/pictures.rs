@@ -179,7 +179,7 @@ impl Desk {
                     w.on_next_frame(move|_,cx|cx.notify(entity));
                 }
             });
-        explain(button(holder,("release-image",i),c,cx,move|s,_,cx|s.open_help_link(&url,cx)),title,c)
+        explain(click(holder,("release-image",i),cx,move|s,_,cx|s.open_help_link(&url,cx)),title,c)
     }
 }
 

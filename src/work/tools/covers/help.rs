@@ -110,7 +110,10 @@ impl Desk {
                 artwork::comic::numbered(0, total, suffix.unwrap_or_default()), false, 1));
         }
         let pages = file.members.len().min(12);
-        for (index, page) in file.members.iter().take(pages).enumerate() {
+        let current = if prepend { 0 } else { leaf::comic::cover_index(file.members.iter().map(|m| m.name.as_str())) };
+        for index in 0..pages {
+            let source = if index == 0 { current } else if index <= current { index - 1 } else { index };
+            let page = &file.members[source];
             let ext = page.name.rsplit_once('.').map_or("", |(_, ext)| ext);
             let ext = if !prepend && index == 0 { suffix.unwrap_or(ext) } else { ext };
             let next = artwork::comic::numbered(index + usize::from(prepend), total, ext);
@@ -119,7 +122,11 @@ impl Desk {
         body = body.child(table);
         let mut height = 2. + (pages + 1 + usize::from(prepend)) as f32 * row_h + interface::row_height(121.);
         if pages < file.members.len() {
-            let count = interface::translated!("기존 {}페이지 중 처음 {}페이지를 표시합니다.", number(file.members.len()), number(pages));
+            let count = if interface::current() == 1 {
+                format!("Showing the first {} of {} existing pages.", number(pages), number(file.members.len()))
+            } else {
+                interface::translated!("기존 {}페이지 중 처음 {}페이지를 표시합니다.", number(file.members.len()), number(pages))
+            };
             body = body.child(label(count, 12., 460., c.muted).whitespace_normal().w_full());
             height += interface::row_height(31.);
         }
@@ -138,7 +145,7 @@ impl Desk {
         let max = self.height - 40.;
         let (name, body, width, height) = if let Menu::ArtNames(i) = self.menu {
             let (table, size) = self.art_names_body(i);
-            ("파일명 변경 미리보기", table, 620_f32, (size + cap * 2. + 2.).min(max))
+            (filename_preview_label(), table, 620_f32, (size + cap * 2. + 2.).min(max))
         } else { ("표지 변경 안내", self.art_help_body(cx), 760., max) };
         let ring = |n: Div, i| n.when(t.help_focus == Some(i), |v| v.border_2().border_color(rgb(c.accent)));
         let head = row().h(px(cap)).flex_none().w_full().px(px(22.)).gap(px(9.)).border_b_1().border_color(rgb(c.line))

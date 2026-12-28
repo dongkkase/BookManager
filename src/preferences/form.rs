@@ -10,12 +10,28 @@ type Rows=Rc<RefCell<Vec<Option<Bounds<Pixels>>>>>;
 #[derive(Default)]
 pub(super) struct Layout {
     rows:Rows,
+    order:RefCell<Vec<PrefAction>>,
     pub(super) tracks:[Marker;2],
+    pub(super) terms:[ScrollHandle;3],
     switches:RefCell<Vec<(PrefAction,SwitchEffect)>>,
     choices:Rows,
 }
 
 impl Layout {
+    // Providers and license lists contain many controls. Resolve the current
+    // tab order once for the whole render, including newly enabled actions.
+    pub(super) fn prepare(&self,order:Vec<PrefAction>) {
+        *self.order.borrow_mut()=order;
+    }
+
+    pub(super) fn slot(&self,action:PrefAction)->Option<usize> {
+        self.order.borrow().iter().position(|v|*v==action)
+    }
+
+    pub(super) fn at(&self,index:usize)->Option<PrefAction> {
+        self.order.borrow().get(index).copied()
+    }
+
     pub(super) fn bounds(&self,i:usize)->Option<Bounds<Pixels>> {
         self.rows.borrow().get(i).copied().flatten()
     }
@@ -33,7 +49,7 @@ impl Layout {
             let mut slots=rows.borrow_mut();
             if slots.len()<=i {slots.resize(i+1,None);}
             slots[i]=Some(bounds);
-        },|_,_,_,_|{}).absolute().size_full())
+        },|_,_,_,_|{}).absolute().inset_0())
     }
 }
 
@@ -67,7 +83,9 @@ impl Desk {
             switches.push((action,effect.clone()));
             effect
         };
-        effect.render(self.c, on)
+        let p=&self.prefs;
+        let focused=p.keyboard_nav && matches!(p.focus,Focus::Body(i) if p.form.at(i)==Some(action));
+        effect.render(self.c, on).rounded_full().shadow(choice_ring(self.c,false,focused))
     }
 
     pub(super) fn form_page(&self)->Div {
@@ -81,20 +99,25 @@ impl Desk {
 
     pub(super) fn form_field(&self,field:Div,action:PrefAction,border:bool)->Div {
         let p=&self.prefs;
-        let index=p.actions().iter().position(|v|*v==action);
+        let index=p.form.slot(action);
         let focused=p.keyboard_nav && index.is_some_and(|i|p.focus==Focus::Body(i));
         let field=field.flex_none().border_1().rounded(px(8.)).border_color(
-            if focused {rgb(self.c.accent)}else if border {rgb(self.c.line)}else {rgba(0)});
+            if focused {rgb(self.c.accent)}else if border {rgb(self.c.line)}else {rgba(0)})
+            .when(border && focused,|n|n.bg(rgb(self.c.card)).shadow(vec![outline_ring(self.c.tint,2.)]));
         if let Some(i)=index {p.form.mark(field,i)}else{field}
     }
 
     pub(super) fn form_button(&self,node:Div,action:PrefAction,cx:&Context<Self>)->Div {
-        let Some(i)=self.prefs.actions().iter().position(|v|*v==action) else {return node.opacity(0.55);};
-        let c=self.c;
-        let button=button(node,("prefs-row",i),c,cx,move|s,w,cx|{
+        let Some(i)=self.prefs.form.slot(action) else {return node.opacity(0.55);};
+        let button=click(node,("prefs-row",i),cx,move|s,w,cx|{
             s.prefs.keyboard_nav=false;
             s.preference_action(action,1,w,cx);
         });
+        let button=if matches!(action,PrefAction::Library|PrefAction::Notice(_)|PrefAction::Speech(_)
+            |PrefAction::Service(services::Action::Help(_)|services::Action::Clear)) {
+            let c=self.c;
+            button.hover(move|n|n.bg(rgb(c.hover)))
+        }else{button};
         col().flex_none().child(button)
     }
 
@@ -103,17 +126,19 @@ impl Desk {
         let c=self.c;
         let action=PrefAction::Show(list);
         let text=view::choice_name(list,p.titles(list)[p.index(list)]);
-        let title = if matches!(list, List::Language | List::Font | List::Scale | List::Sound) {
+        let title = if matches!(list, List::Language | List::Font | List::Scale | List::Sound | List::Format | List::Compression) {
             format!("{} :", interface::tr(title))
         } else { interface::tr(title).to_owned() };
-        let mut control=row().flex_1().min_w_0().min_h(px(interface::row_height(38.))).pr(px(5.)).gap(px(7.))
-            .child(line(text,12.,400.,c.ink).flex_1().text_right()).child(icon("ChevronDown",13.,c.ink));
-        if let Some(index)=p.actions().iter().position(|a|*a==action) {
+        let mut control=row().flex_1().min_w_0().min_h(px(interface::row_height(38.))).pr(px(2.)).gap(px(7.))
+            .child(line(text,12.,400.,c.ink).flex_1().text_right()).child(icon("ChevronDown",15.,c.ink))
+            .when(list==List::Sound && !p.draft.archive.play_sound,|n|n.opacity(0.55));
+        if let Some(index)=p.form.slot(action) {
             control=Layout::track(control,index,p.form.choices.clone());
         }
         let node=row().min_h(px(interface::row_height(40.))).pl(px(12.)).gap(px(8.))
             .child(label(title,12.,500.,c.ink).whitespace_normal().max_w(relative(0.54))).child(control);
-        self.form_button(self.form_field(node,action,true),action,cx)
+        let field=self.form_field(node,action,true);
+        if list==List::Sound && !p.draft.archive.play_sound {field}else{self.form_button(field,action,cx)}
     }
 
     pub(super) fn form_switch(&self,action:PrefAction,on:bool,title:&'static str,description:impl crate::interface::Caption,cx:&Context<Self>)->Div {
@@ -122,7 +147,8 @@ impl Desk {
         let words=col().flex_1().gap(px(3.)).child(label(title,12.,500.,c.ink).line_height(px(interface::size(18.))).whitespace_normal())
             .when(!description.is_empty(),|n|n.child(copy(description,c)));
         let node=row().gap(px(10.)).min_h(px(24.)).child(words).child(self.preference_toggle(action,on));
-        let button=self.form_button(self.form_field(node,action,false),action,cx);
+        let Some(index)=self.prefs.form.slot(action) else {return node.opacity(0.55);};
+        let button=self.form_button(self.prefs.form.mark(node, index),action,cx);
         if action==PrefAction::Detail {
             col().flex_none().ml(px(16.)).pl(px(16.)).border_l_2().border_color(rgb(c.edge)).child(button)
         }else{button}

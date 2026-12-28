@@ -113,7 +113,7 @@ impl Desk {
                         let text = error.to_string();
                         s.message(interface::tr(&text).to_owned(), cx);
                     }
-                    Err(error)=>editor.preview_mut(new).notice=error.to_string(),
+                    Err(error)=>editor.preview_mut(new).notice=interface::tr(&error.to_string()).to_owned(),
                 }
                 cx.notify();
             });

@@ -225,15 +225,17 @@ impl Desk {
 
     fn credential_button(&self,action:PrefAction,symbol:&'static str,tip:&'static str,on:bool,cx:&Context<Self>)->Div {
         let c=self.c;
-        let control=center().size(px(30.)).flex_none().rounded(px(6.))
-            .when(on,|n|n.bg(rgb(c.tint))).child(icon(symbol,15.,if on {c.accent}else{c.muted}));
-        let control=self.form_field(control,action,false);
-        let Some(index)=self.prefs.actions().iter().position(|v|*v==action) else {return control.opacity(0.5);};
-        let button=button(control,("pref-secret",index),c,cx,move|s,w,cx|{
+        let Some(index)=self.prefs.form.slot(action) else {return div();};
+        let target=shell::BarButton::Preference("secret",index);
+        let highlight=if on {1.}else{self.bar_hover.amount(target)};
+        let control=center().w(px(interface::row_height(36.))).min_h(px(interface::row_height(38.)))
+            .flex_none().self_stretch().rounded_r(px(5.)).bg(rgb(mix(c.card,c.tint,highlight)))
+            .child(icon(symbol,15.,mix(c.muted,c.ink,highlight)));
+        let button=click(self.prefs.form.mark(control,index),("pref-secret",index),cx,move|s,w,cx|{
             s.prefs.keyboard_nav=false;
             s.preference_action(action,1,w,cx);
         });
-        div().flex_none().child(explain(button,tip,c))
+        div().flex_none().child(explain(self.bar_button(button,target,cx),tip,c))
     }
 
     pub(super) fn credential_input(&self,slot:Secret,label_text:&'static str,cx:&Context<Self>)->Div {
@@ -244,7 +246,7 @@ impl Desk {
         let visible=editor.visible;
         let input=editor.input.clone();
         let action=PrefAction::Credential(slot);
-        let value=row().flex_1().min_w(px(42.)).min_h(px(interface::row_height(38.)))
+        let value=row().flex_1().min_w(px(42.)).min_h(px(interface::row_height(38.))).pl(px(18.)).pr(px(10.))
             .text_size(px(interface::size(12.))).font(interface::ui_font(400.)).cursor_text()
             .child(input.clone())
             .on_mouse_down(MouseButton::Left,cx.listener(move|s,_,w,cx|{
@@ -254,7 +256,7 @@ impl Desk {
                 cx.notify();
             }));
         let caption=label(label_text,12.,500.,c.ink).max_w(relative(0.44)).whitespace_normal();
-        let mut row=row().flex_none().w_full().gap(px(7.)).pl(px(12.)).pr(px(4.));
+        let mut row=row().flex_none().w_full().pl(px(12.));
         row=if slot==Secret::Voice(1) {
             let hint=format!("Shift + Enter · {}",interface::tr("서비스 계정 JSON 선택"));
             row.child(explain(click(caption,"google-voice-file",cx,move |s,w,cx|{
@@ -271,18 +273,15 @@ impl Desk {
             row=row.child(self.credential_button(PrefAction::Erase(slot),if staged.is_some() {"RotateCcw"}else{"X"},
                 if staged.is_some() {"되돌리기"}else{"삭제"},false,cx));
         }
-        let field=self.form_field(row,action,true)
-            .when(editor.invalid,|n|n.border_color(rgb(c.danger)))
-            .when(!editor.invalid && p.focused_on(action),|n|n.border_color(rgb(c.accent)));
+        let focused=matches!(p.focus,Focus::Body(i) if matches!(p.form.at(i),
+            Some(PrefAction::Credential(key)|PrefAction::Reveal(key)|PrefAction::Erase(key)) if key==slot));
+        let field=row.rounded(px(8.)).bg(rgb(c.card)).border_1()
+            .border_color(rgb(if editor.invalid {c.danger}else if focused {c.accent}else{c.line}))
+            .when(focused && !editor.invalid,|n|n.shadow(vec![outline_ring(c.tint,2.)]));
+        let field=if let Some(i)=p.form.slot(action) {p.form.mark(field,i)}else{field};
         col().w_full().flex_none().child(field)
             .when(editor.invalid,|n|n.child(form::copy("인증 값의 형식을 확인하세요.",c).text_color(rgb(c.danger))))
             .when(p.saving || p.speech.choosing,|n|n.relative().opacity(0.55).child(div().absolute().inset_0().occlude()))
-    }
-}
-
-impl Panel {
-    fn focused_on(&self,action:PrefAction)->bool {
-        matches!(self.focus,Focus::Body(index) if self.actions().get(index)==Some(&action))
     }
 }
 

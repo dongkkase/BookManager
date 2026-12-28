@@ -7,7 +7,7 @@ impl State {
 
     fn controls(&self) -> Vec<Control> {
         use Control::*;
-        let mut controls = vec![Reset, Close, Mode, Accent, Style, Group, Background];
+        let mut controls = vec![Anchor, Reset, Close, Mode, Accent, Style, Group(0), Group(1), Background];
         if self.pattern_controls() {
             if self.current.tiled() { controls.push(Slide(Slider::Scale)); }
             controls.extend([Slide(Slider::Density), ResetPattern]);
@@ -22,7 +22,6 @@ impl State {
             Control::Mode => (theme.mode, MODES.len(), 1),
             Control::Accent => (PICKS.iter().position(|&p| p == theme.accent).unwrap_or(0), PICKS.len(), 16),
             Control::Style => (theme.style, STYLES.len(), 1),
-            Control::Group => (usize::from(self.world), 2, 1),
             Control::Background => {
                 let count = if self.world { BACKGROUNDS.len() - WORLD } else { WORLD };
                 let offset = if self.world { WORLD } else { 0 };
@@ -51,11 +50,11 @@ impl State {
         self.hover = None;
         self.focus = target;
         let index = match target {
-            Control::Reset | Control::Close => return,
+            Control::Anchor | Control::Reset | Control::Close => return,
             Control::Mode => 0,
             Control::Accent => 1,
             Control::Style => 2,
-            Control::Group => 3,
+            Control::Group(_) => 3,
             Control::Background => 4,
             Control::Slide(Slider::Density | Slider::Scale) | Control::ResetPattern => 5,
             Control::Radius => 5 + usize::from(self.pattern_controls()),
@@ -74,7 +73,6 @@ impl Desk {
         p.hover = None;
         p.scroll = ScrollHandle::new();
         p.world = p.current.background >= WORLD;
-        p.previous = w.focused(cx);
         self.focus.focus(w, cx);
     }
 
@@ -83,7 +81,7 @@ impl Desk {
         self.menu = Menu::None;
         self.drag = None;
         self.flush_appearance(w, cx);
-        self.appearance.previous.take().unwrap_or_else(|| self.focus.clone()).focus(w, cx);
+        self.focus_palette_button(w, cx);
         cx.notify();
     }
 
@@ -99,12 +97,12 @@ impl Desk {
                 p.hover = None;
                 p.scroll.set_offset(point(px(0.), px(0.)));
             }
-            Control::Close => return self.close_appearance(w, cx),
+            Control::Anchor | Control::Close => return self.close_appearance(w, cx),
             Control::Mode => theme.mode = index,
             Control::Accent => theme.accent = PICKS[index],
             Control::Style => theme.style = index,
-            Control::Group => {
-                p.world = index == 1;
+            Control::Group(group) => {
+                p.world = group == 1;
                 p.hover = None;
             }
             Control::Background => theme.background = index + if p.world { WORLD } else { 0 },
@@ -142,14 +140,24 @@ impl Desk {
             "tab" => {
                 let controls = p.controls();
                 let index = controls.iter().position(|&item| item == focus).unwrap_or(0);
-                let offset = if mods.shift { controls.len() - 1 } else { 1 };
-                p.focus(controls[(index + offset) % controls.len()]);
+                if mods.shift && index == 0 || !mods.shift && index + 1 == controls.len() {
+                    self.close_appearance(w, cx);
+                    if mods.shift { w.focus_prev(cx); } else { w.focus_next(cx); }
+                } else {
+                    let target = controls[if mods.shift { index - 1 } else { index + 1 }];
+                    p.focus(target);
+                    if target == Control::Anchor {
+                        self.focus_palette_button(w, cx);
+                    } else if focus == Control::Anchor {
+                        self.focus.focus(w, cx);
+                    }
+                }
             }
             "space" | "enter" if !event.is_held => {
                 let index = p.cursor(focus).0;
                 self.choose_appearance(focus, index, w, cx);
             }
-            "pageup" | "pagedown" => {
+            "pageup" | "pagedown" if !matches!(focus, Control::Slide(_)) => {
                 let step = p.scroll.bounds().size.height * if key == "pageup" { 0.85 } else { -0.85 };
                 let y = (p.scroll.offset().y + step).clamp(-p.scroll.max_offset().y, px(0.));
                 p.scroll.set_offset(point(px(0.), y));
@@ -162,6 +170,11 @@ impl Desk {
                     let raw = match key {
                         "home" => min,
                         "end" => max,
+                        "pageup" | "pagedown" => {
+                            let page = f64::from(max - min) / 10.;
+                            let direction = if key == "pageup" { 1. } else { -1. };
+                            slider.normalize(f64::from(value) + direction * page)
+                        }
                         "up" | "right" => value.saturating_add(step),
                         "down" | "left" => value.saturating_sub(step),
                         _ => return,

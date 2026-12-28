@@ -42,16 +42,37 @@ pub fn from_stars(text:&str)->String {
 }
 
 pub fn member<'a>(names:impl Iterator<Item=&'a str>)->Result<Option<String>> {
-    let mut selected:[Option<String>;3]=[None,None,None];
-    let mut duplicate=false;
-    for name in names {
-        let base=name.rsplit(['/','\\']).next().unwrap_or_default();
-        let Some(i)=["ComicInfo.xml","ComicBook.xml","CoMet.xml"].iter().position(|k|base.eq_ignore_ascii_case(k)) else {continue;};
-        if i==0 && selected[0].is_some() {duplicate=true;}
-        if selected[i].is_none() || name==base {selected[i]=Some(name.to_string());}
+    Ok(select(names)?.map(|(_, name, _)| name.to_owned()))
+}
+
+// A single root record describes the whole book. Nested records belong to
+// their folders and survive edits. Two records at the same priority are
+// ambiguous, even if one name differs only in case.
+pub(crate) fn select<T: AsRef<[u8]>>(names: impl Iterator<Item = T>) -> Result<Option<(usize, T, bool)>> {
+    let mut selected = None;
+    let mut best = usize::MAX;
+    let mut duplicate = None;
+    for (index, name) in names.enumerate() {
+        let path = name.as_ref();
+        if !leaf::comic::visible(path) { continue; }
+        let base = path.rsplit(|&b| b == b'/' || b == b'\\').next().unwrap_or_default();
+        let Some(kind) = ["ComicInfo.xml", "ComicBook.xml", "CoMet.xml"].iter()
+            .position(|k| base.eq_ignore_ascii_case(k.as_bytes())) else { continue; };
+        let priority = kind * 2 + usize::from(path != base);
+        if priority < best {
+            best = priority;
+            duplicate = None;
+            selected = Some((index, name, kind == 0));
+        } else if priority == best && duplicate.is_none() {
+            duplicate = Some(name);
+        }
     }
-    ensure!(!duplicate,"ComicInfo.xml 항목이 여러 개입니다.");
-    Ok(selected.into_iter().flatten().next())
+    if let (Some((_, first, _)), Some(other)) = (&selected, duplicate) {
+        let label = |path: &[u8]| String::from_utf8_lossy(path).chars()
+            .filter(|c| !c.is_control()).take(180).collect::<String>();
+        anyhow::bail!("만화 정보 XML이 여러 개입니다. {} · {}", label(first.as_ref()), label(other.as_ref()));
+    }
+    Ok(selected)
 }
 
 fn known(name:&str)->Option<Key> {
@@ -69,6 +90,16 @@ fn comet(name:&str)->Option<Key> {
 }
 
 pub fn parse(xml:&str)->Result<Fields> {
+    read(xml, false)
+}
+
+// Older writers could leave duplicate credits alongside valid, unrelated
+// fields. Omit ambiguous values on import and keep file editing strict.
+pub(crate) fn catalogue(xml: &str) -> Result<Fields> {
+    read(xml, true)
+}
+
+fn read(xml: &str, catalogue: bool) -> Result<Fields> {
     let doc=Document::parse(xml)?;
     let root=doc.root_element();
     let name=root.tag_name().name().to_ascii_lowercase();
@@ -80,11 +111,16 @@ pub fn parse(xml:&str)->Result<Fields> {
         let tag=node.tag_name().name().to_ascii_lowercase();
         let Some(k)=(if other {comet(&tag)} else if name=="comicbook" && tag=="isbn" {Some("isbn")} else {known(&tag)}) else {continue;};
         let repeated=other && matches!(k,"genre"|"characters"|"writer"|"penciller"|"inker"|"colorist"|"letterer"|"cover_artist"|"editor");
-        ensure!(seen.insert(tag.clone()) || repeated,"중복된 만화 정보 항목입니다. {tag}");
+        if !seen.insert(tag.clone()) && !repeated {
+            ensure!(catalogue && name == "comicinfo", "중복된 만화 정보 항목입니다. {tag}");
+            fields.remove(k);
+            continue;
+        }
         let text=node.descendants().filter(|n|n.is_text()).filter_map(|n|n.text()).collect::<String>();
         let text=text.trim();
         let value=match k {
             "rating"=>{
+                if catalogue && (rating(text).is_none() || node.children().any(|n| n.is_element())) { continue; }
                 if name=="comicbook" && !text.is_empty() {
                     ensure!(rating(text).is_some_and(|n|n<=5.),"ComicBook 평점은 0~5 사이여야 합니다.");
                 }
@@ -205,6 +241,27 @@ pub fn write(path:&Path,dest:&Path,fields:&Fields)->Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_unique_root_wins_but_ambiguous_records_and_duplicate_scores_never_win() -> Result<()> {
+        for names in [["sub/ComicInfo.xml", "ComicInfo.xml"], ["ComicInfo.xml", "sub/ComicInfo.xml"]] {
+            assert_eq!(member(names.into_iter())?.as_deref(), Some("ComicInfo.xml"));
+        }
+        let reason = member(["a/ComicInfo.xml", "b/ComicInfo.xml"].into_iter()).unwrap_err().to_string();
+        assert!(reason.contains("a/ComicInfo.xml") && reason.contains("b/ComicInfo.xml"));
+        assert!(member(["ComicInfo.xml", "COMICINFO.XML"].into_iter()).is_err());
+        assert_eq!(member([".old/ComicInfo.xml", "__macosx/ComicInfo.xml"].into_iter())?, None);
+        let bad = "<ComicInfo><Title>Read</Title><Writer>A</Writer><Writer>B</Writer><CommunityRating>3.5</CommunityRating></ComicInfo>";
+        assert!(parse(bad).is_err());
+        assert!(markup::comic_rating(bad, 7).is_err());
+        let fields = catalogue(bad)?;
+        assert_eq!(fields["title"], "Read");
+        assert_eq!(fields["rating"], "7");
+        assert!(!fields.contains_key("writer"));
+        let two = bad.replace("</ComicInfo>", "<CommunityRating>5</CommunityRating></ComicInfo>");
+        assert!(!catalogue(&two)?.contains_key("rating"));
+        Ok(())
+    }
 
     #[test]
     fn ten_point_ratings_roundtrip_through_the_five_star_xml_scale()->Result<()> {

@@ -72,9 +72,13 @@ pub(super) struct Editor {
     bound:Option<PathBuf>,
     field:Entity<TextInput>,
     query:Entity<TextInput>,
+    search_focus:bool,
+    summary: [fields::SummaryHeight; 2],
+    field_heights: HashMap<(Key, bool), f32>,
     filter:Entity<TextInput>,
     picks:lookup::Options,
     lookup:lookup::Search,
+    status: String,
     explorer:discovery::Explorer,
     covers:covers::Covers,
     picking:Option<(Key,bool)>,
@@ -82,6 +86,7 @@ pub(super) struct Editor {
     apply_empty:bool,
     section:usize,
     scroll:ScrollHandle,
+    tree_panel: FocusHandle,
     tree_focus: FocusHandle,
     action_scroll: ScrollHandle,
     bottom_scroll: ScrollHandle,
@@ -98,17 +103,19 @@ impl Editor {
         cx.observe(&field,|s,_,cx|{s.flush_metadata(cx);}).detach();
         cx.observe(&filter,|s,_,cx|{
             if s.menu==Menu::MetaPick {
+                s.update_custom_choice(cx);
                 s.work.metadata.picks.focus(0);
                 cx.notify();
             }
         }).detach();
-        Self{tree:Default::default(),bound:None,field,query,filter,picks:Default::default(),lookup:Default::default(),explorer:Default::default(),covers:Default::default(),
+        Self{tree:Default::default(),bound:None,field,query,search_focus:false,summary:Default::default(),field_heights:HashMap::new(),filter,picks:Default::default(),lookup:Default::default(),status:String::new(),explorer:Default::default(),covers:Default::default(),
             picking:None,editing:None,apply_empty:false,section:0,scroll:Default::default(),result:None,
-            tree_focus: cx.focus_handle().tab_stop(true), action_scroll: Default::default(),
+            tree_panel: cx.focus_handle().tab_stop(true), tree_focus: cx.focus_handle().tab_stop(true), action_scroll: Default::default(),
             bottom_scroll: Default::default(), tab_scroll: Default::default(), travel: None }
     }
 
     pub(super) fn changed(&mut self) {
+        self.status = "분석 완료".into();
         self.tree.invalid=true;
         self.bound=None;
         self.editing=None;
@@ -131,6 +138,10 @@ impl Source {
 }
 
 impl Desk {
+    pub(crate) fn metadata_operation_status(&self) -> &str {
+        &self.work.metadata.status
+    }
+
     fn metadata_active(&self)->Option<&Source> {
         let q=&self.work.queues[2];
         q.active.and_then(|i|q.files.get(i)).filter(|f|f.meta.is_some())
@@ -144,6 +155,9 @@ impl Desk {
             self.finish_metadata_input(w, cx);
         }
         self.update_metadata_scroll(w, cx);
+        let input_width = layout::Layout::new(self).input_width();
+        self.work.metadata.search_focus = self.menu == Menu::None &&
+            (self.work.metadata.query.focus_handle(cx).is_focused(w) || self.keys.metadata_settings_focused(w));
         let state=&mut self.work.metadata;
         if self.work.tab!=Tab::Metadata {
             state.editing=None;
@@ -162,16 +176,32 @@ impl Desk {
             state.lookup.cancel();
             state.scroll=ScrollHandle::new();
             state.travel = None;
+            state.field_heights.clear();
             state.section=0;
             state.bound=current.map(|f|f.path.clone());
-            let value=current.map(|file|{
-                let series=get(&file.fields,"series");
-                if series.is_empty() {get(&file.fields,"title")} else {series}
-            }).unwrap_or_default();
+            let value = current.map(discovery::query_for).unwrap_or_default();
             // A folder selection clears the document, not the search.
             if let Some(i) = q.active {
-                state.query.update(cx, |f,cx| f.set(value,w,cx));
+                state.query.update(cx, |f,cx| f.set(&value,w,cx));
                 state.tree.show(i);
+            }
+        }
+        if let Some(file) = current {
+            for (i,summary) in state.summary.iter_mut().enumerate() {
+                summary.measure(get(file.values(i==1),"summary"),input_width,cx);
+            }
+            if let Some(edit) = state.editing.as_ref().filter(|edit|keywords::is_tag(edit.key)) {
+                let fields = file.values(edit.bulk);
+                let empty = get(fields,edit.key).trim().is_empty() &&
+                    (!lookup::pairs(file,edit.key) || get(fields,"tags").trim().is_empty());
+                let hint = if empty { "입력 후 Enter..." } else { "" };
+                if state.field.read(cx).placeholder.as_ref() != hint {
+                    state.field.update(cx,|input,cx|{input.placeholder=hint.into();cx.notify();});
+                }
+            }
+            if let Some(edit) = state.editing.as_ref().filter(|edit|edit.rows>1) {
+                let height = state.multiline_height(edit.key, edit.bulk);
+                state.field.update(cx,|field,cx|field.textarea(height-12.,interface::size(13.)*1.45,cx));
             }
         }
     }
@@ -207,7 +237,9 @@ impl Desk {
         let state=&mut self.work.metadata;
         state.editing=Some(edit);
         state.field.update(cx,|input,cx|{
+            input.placeholder = "".into();
             input.lines(rows,cx);
+            if rows > 1 { input.follow_paragraph(&state.scroll); }
             input.set(&start,w,cx);
         });
         state.field.focus_handle(cx).focus(w,cx);

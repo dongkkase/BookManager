@@ -1,86 +1,187 @@
 use super::*;
 
-fn image_at(image:Picture,cx:f32,cy:f32,width:f32,height:f32)->Div {
-    div().absolute().left(px(cx-width/2.)).top(px(cy-height/2.)).w(px(width)).h(px(height))
+const DIM: u32 = 0xeff5fd;
+const FRAME: u32 = 0xffffff38;
+
+fn image_at(image: Picture, x: f32, y: f32, width: f32, height: f32) -> Div {
+    div().absolute().left(px(x - width / 2.)).top(px(y - height / 2.)).w(px(width)).h(px(height))
         .child(img(image).size_full().object_fit(ObjectFit::Fill))
 }
 
-impl Desk {
-    pub fn cover_view(&mut self,w:&mut Window,cx:&mut Context<Self>)->Div {
-        let reduced=cx.global::<settings::Motion>().reduced(cx);
-        let Some(g)=self.preview.gallery.as_mut() else { self.menu=Menu::None; return div() };
-        let fraction=g.amount(reduced);
-        if fraction<1. || g.closing.is_some() {w.request_animation_frame();}
-        let (width,height)=(self.width,self.height);
-        let ratio=g.image.as_ref().map(|image|{
-            let (a,b)=raster::dimensions(image);
-            a as f32/b.max(1) as f32
-        }).unwrap_or(2./3.);
-        let h=display_height(width,height,ratio);
-        let orig=self.preview.anchor.get().map(|r| (f32::from(r.origin.x+r.size.width/2.),
-            f32::from(r.origin.y+r.size.height/2.),f32::from(r.size.height)))
-            .unwrap_or((width/2.,height/2.,h));
-        let interpolate=|a:f32,b:f32|a+(b-a)*fraction;
-        let x=interpolate(orig.0,width/2.);
-        let y=interpolate(orig.1,height/2.-12.);
-        let mouse=w.mouse_position();
-        let tilt=!reduced && fraction>=1. && w.is_window_active() && w.is_window_hovered() && g.closing.is_none();
-        let input=[(f32::from(mouse.x)-x)*2./(h*ratio),(f32::from(mouse.y)-y)*2./h];
-        let over=tilt && input.iter().all(|p|p.abs()<=1.);
-        g.pointer(if over {input}else{[0.,0.]},h,self.preview.version,w,cx);
-        let zoom=if tilt {g.tilt.position.iter().map(|c|c.abs()).fold(0.,f32::max).min(1.)*0.02}else{0.};
-        let bh=interpolate(orig.2,h)*(1.+zoom);
-        let bw=bh*ratio;
-        let mut area=div().id("cover-preview").absolute().size_full().occlude().overflow_hidden()
-            .on_mouse_move(cx.listener(|_,_,_,cx|cx.notify())).on_hover(cx.listener(|_,_,_,cx|cx.notify()))
-            .child(div().absolute().size_full().bg(rgba(0x070d18ea)).opacity(fraction)
-                .on_mouse_down(MouseButton::Left,cx.listener(|s,_,w,cx|s.close_cover(w,cx))));
-        if let Some(halo)=&g.halo {
-            area=area.child(image_at(halo.image.clone(),x,y,bw*1.22*halo.width,bh*1.22*halo.height).opacity(0.78*fraction));
+fn status(g: &Gallery, width: f32) -> Div {
+    let small = width <= 600.;
+    let narrow = width <= 900.;
+    let size = if small { 12. } else { 14. };
+    let (symbol, title) = if g.source == Origin::Library(Source::Daily) {
+        ("Sparkles", "오늘의 추천")
+    } else {
+        ("BookOpen", "표지 확대")
+    };
+    row().absolute().left(px(if small { 14. } else if narrow { 20. } else { 36. }))
+        .top(px(if narrow { 25. } else { 34. })).gap(px(if small { 8. } else { 12. }))
+        .child(row().gap(px(8.)).child(icon(symbol, 16., 0xffffff)).child(label(title, size, 610., 0xffffff)))
+        .child(row().border_l_1().border_color(rgba(FRAME)).pl(px(if small { 9. } else { 15. })).gap(px(8.))
+            .child(label(number(g.at + 1), size, 400., 0xffffff))
+            .child(label("/", size, 400., 0xffffff).opacity(0.5))
+            .child(label(number(g.count), size, 400., 0xffffff)))
+}
+
+fn keys(multiple: bool, width: f32, height: f32) -> Div {
+    let narrow = width <= 900.;
+    let key = || center().min_w(px(23.)).h(px(22.)).px(px(5.)).rounded(px(5.))
+        .border_1().border_color(rgba(FRAME));
+    let next = if interface::current() == 1 { "Navigate" } else { "이동" };
+    row().absolute().right(px(if narrow { 20. } else { 34. }))
+        .bottom(px(if narrow { 12. } else if height <= 730. { 18. } else { 28. }))
+        .gap(px(12.)).opacity(0.804)
+        .when(multiple, |n| n.child(row().gap(px(8.))
+            .child(row().gap(px(5.)).child(key().child(icon("ArrowLeft", 13., DIM)))
+                .child(key().child(icon("ArrowRight", 13., DIM))))
+            .child(label(next, 12., 400., DIM))))
+        .child(row().gap(px(8.)).child(key().child(label("Esc", 12., 400., DIM)))
+            .child(label("닫기", 12., 400., DIM)))
+}
+
+fn caption(g: &Gallery, lib: &Library, width: f32, height: f32) -> Div {
+    let (title, author, file) = match (&g.source, g.item) {
+        (Origin::Search { title, author }, _) => (title.clone(), author.clone(), None),
+        (_, Some(Entry::Folder(i))) => (lib.folders[i].name.clone(), String::new(), None),
+        (_, Some(entry)) => {
+            let Some(id) = entry.book(lib) else { return div(); };
+            let book = &lib.books[id];
+            let title = if book.title.is_empty() { book.name() } else { book.title.clone() };
+            let file = Some(book.name()).filter(|name| name != &title);
+            (title, book.author.clone(), file)
         }
-        let poster=div().absolute().left(px(x-bw/2.)).top(px(y-bh/2.)).w(px(bw)).h(px(bh)).rounded(px(8.)).occlude();
-        if let Some(image)=&g.image {
-            if tilt && let Some(tilted)=&g.tilted {
-                area=area.child(image_at(tilted.clone(),x,y,bw*raster::PAD,bh*raster::PAD).occlude());
-            } else {
-                area=area.child(poster.shadow(shadow(0x03071375,24.,46.)).border_1().border_color(rgba(0xffffff30))
-                    .child(img(image.clone()).size_full().object_fit(ObjectFit::Contain).rounded(px(7.))));
-            }
+        _ => return div(),
+    };
+    let small = width <= 600.;
+    let narrow = width <= 900.;
+    let limit = if small { width - 32. } else if narrow { width - 40. } else { (width * 0.56).min(width - 480.) };
+    let offset = if narrow { 45. } else { ((height - max_height(width, height)) * 0.25 - 20.).max(16.) };
+    let with_author = !author.is_empty();
+    let size = if small { 12. } else { 13. };
+    let gap = if small { 8. } else { 12. };
+    let parts = row().max_w(px(limit)).justify_center().gap_x(px(gap)).gap_y(px(3.))
+        .when(small, |n| n.w(px(limit)).flex_wrap())
+        .child(line(title, if small { 16. } else { 18. }, 660., 0xffffff)
+            .when(small, |n| n.w_full().text_center()).occlude())
+        .when(with_author, |n| n.child(line(author, size, 400., DIM).flex_none()
+            .max_w(px(limit * if small { 0.49 } else { 0.32 })).opacity(0.804).occlude()))
+        .when_some(file, |n, name| n.child(row().min_w_0().gap(px(gap)).opacity(0.804).occlude()
+            .when(with_author, |n| n.child(label("·", size, 400., DIM)))
+            .child(line(name, size, 400., DIM))));
+    center().absolute().left_0().bottom(px(offset)).w_full().child(parts)
+}
+
+fn navigation(g: &Gallery, width: f32, y: f32, poster: f32, c: Colors, w: &Window, cx: &Context<Desk>) -> Div {
+    let narrow = width <= 900.;
+    let small = width <= 600.;
+    let arrow = arrow_size(width);
+    let gap = arrow_gap(width);
+    let space = (width * 0.4).min(poster / 2. + (width * 0.1).clamp(65., 155.))
+        .max(poster / 2. + gap).min(width / 2. - arrow - gap);
+    let mut group = div().absolute().size_full();
+    for (i, (name, size, hint)) in [
+        ("X", 22., "닫기 (Esc)"),
+        ("ChevronLeft", 27., "이전 표지. 키보드 ← 또는 ↑로도 이동할 수 있습니다."),
+        ("ChevronRight", 27., "다음 표지. 키보드 → 또는 ↓로도 이동할 수 있습니다."),
+    ].into_iter().enumerate() {
+        if i > 0 && g.count < 2 { break; }
+        let step = if i == 1 { -1 } else { 1 };
+        let enabled = g.closing.is_none() && (i == 0 || g.destination(step).is_some());
+        let base = center().absolute().rounded_full().border_1().border_color(rgba(FRAME))
+            .bg(rgba(0x070b1a57)).shadow(shadow(0x0811261a, 6., 21.))
+            .child(icon(name, size, 0xffffff)).occlude();
+        let node = if i == 0 {
+            base.right(px(if small { 12. } else if narrow { 20. } else { 32. }))
+                .top(px(if narrow { 14. } else { 24. })).size(px(if small { 38. } else { 42. }))
         } else {
-            area=area.child(poster.flex().items_center().justify_center().bg(rgb(0x182330))
-                .child(label(if g.loading {"표지를 불러오는 중…"}else{"표지를 불러올 수 없습니다."},14.,600.,0xd4dfed)));
-        }
-        let (title, author, filename) = match &g.source {
-            Origin::Library(_) => {
-                let book = &self.lib.books[g.id()];
-                (book.title.clone(), book.author.clone(), Some(book.name()).filter(|name| *name != book.title))
-            }
-            Origin::Search {title, author} => (title.clone(),author.clone(),None),
+            base.left(px(width * 0.5 + if i == 1 { -space - arrow } else { space }))
+                .top(px(y - arrow * 0.5)).size(px(arrow))
         };
-        let mut controls=div().absolute().size_full().opacity(fraction)
-            .child(row().absolute().left(px(28.)).top(px(22.)).gap(px(13.))
-                .child(label("표지 크게 보기",14.,650.,0xf4f7fb))
-                .child(label(format!("{}   /   {}",number(g.at+1),number(g.count())),13.,510.,0xc5d0dc)))
-            .child(click(center().absolute().right(px(24.)).top(px(15.)).size(px(39.)).rounded_full().bg(rgba(0xffffff18))
-                .child(icon("X",20.,0xffffff)),"close-preview",cx,Self::close_cover).hover(|n|n.bg(rgba(0xffffff32))))
-            .child(col().absolute().left(px(26.)).bottom(px(17.)).max_w(px((width-230.).max(110.))).gap(px(2.))
-                .child(line(title,16.,680.,0xffffff))
-                .when(!author.is_empty(),|d|d.child(line(author,12.,510.,0xe2ebf4)))
-                .when_some(filename,|d,filename|d.child(line(filename,11.,500.,0xb8c6d7))))
-            .child(row().absolute().right(px(26.)).bottom(px(24.)).gap(px(14.))
-                .when(g.items.len()>1,|d|d.child(label("←  →   이동",12.,600.,0xcfd9e6)))
-                .child(label("Esc   닫기",12.,600.,0xcfd9e6)));
-        if g.items.len()>1 {
-            for (i,delta) in [-1isize,1].into_iter().enumerate() {
-                let enabled = g.destination(delta).is_some();
-                let pos=((h*ratio)/2.+(width*0.01).clamp(8.,16.)+27.).min(width/2.-38.);
-                let node=center().absolute().left(px(width/2.+delta as f32*pos-27.)).top(px(height/2.-39.))
-                    .rounded_full().size(px(54.)).bg(rgba(0x0a122667)).border_1().border_color(rgba(0xffffff38))
-                    .child(icon(if i==0 {"ChevronLeft"}else{"ChevronRight"},25.,0xffffff));
-                controls=if enabled {controls.child(click(node,("step-preview",i),cx,move|s,w,cx|s.step_cover(delta,w,cx))
-                    .hover(|d|d.bg(rgba(0xffffff33))))} else {controls.child(node.opacity(0.35))};
-            }
+        if !enabled {
+            group = group.child(node.opacity(0.35));
+            continue;
         }
+        let control = &g.controls[i];
+        let button = node.id(("preview-control", i)).cursor_pointer().track_focus(control)
+            .when(w.last_input_was_keyboard() && control.is_focused(w), |n| n.child(
+                div().absolute().top(px(-7.)).right(px(-7.)).bottom(px(-7.)).left(px(-7.))
+                    .rounded_full().border_2().border_color(rgba(0xffffffba))))
+            .hover(|n| n.bg(rgba(0xffffff38))).active(|n| n.bg(rgba(0xffffff4d)))
+            .on_click(cx.listener(move |s, _, w, cx| {
+                cx.stop_propagation();
+                if i == 0 { s.close_cover(w, cx); } else { s.step_cover(step, w, cx); }
+            }));
+        group = group.child(explain(button, hint, c));
+    }
+    group
+}
+
+impl Desk {
+    pub fn cover_view(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
+        let reduced = cx.global::<settings::Motion>().reduced(cx);
+        let Some(g) = self.preview.gallery.as_mut() else { self.menu = Menu::None; return div(); };
+        let progress = g.amount(reduced);
+        if progress < 1. || g.closing.is_some() { w.request_animation_frame(); }
+        let (width, height) = (self.width, self.height);
+        let ratio = g.image.as_ref().map(|image| {
+            let (a, b) = raster::dimensions(image);
+            a as f32 / b.max(1) as f32
+        }).unwrap_or(2. / 3.);
+        let h = display_height(width, height, ratio);
+        let offset = if width <= 600. { 24. } else if width <= 900. { 15. } else { 12. };
+        let (cx0, cy0) = (width / 2., height / 2. - offset);
+        let (ox, oy, oh) = self.preview.anchor.get()
+            .filter(|r| r.right() > px(0.) && r.bottom() > px(0.) && r.left() < px(width) && r.top() < px(height))
+            .map(|r| (f32::from(r.center().x), f32::from(r.center().y),
+                f32::from(r.size.height).min(f32::from(r.size.width) / ratio)))
+            .unwrap_or((cx0, cy0 + 12., h * 0.94));
+        let interpolate = |a: f32, b: f32| a + (b - a) * progress;
+        let x = interpolate(ox, cx0);
+        let y = interpolate(oy, cy0);
+        let mouse = w.mouse_position();
+        let tilt = !reduced && progress >= 1. && w.is_window_active() && w.is_window_hovered()
+            && g.image.is_some() && g.closing.is_none();
+        let input = [(f32::from(mouse.x) - x) * 2. / (h * ratio), (f32::from(mouse.y) - y) * 2. / h];
+        let over = tilt && input.iter().all(|p| p.abs() <= 1.);
+        g.pointer(if over { input } else { [0., 0.] }, over, h, self.preview.version, w, cx);
+        let zoom = if tilt { g.zoom.position[0] * 0.02 } else { 0. };
+        let bh = interpolate(oh, h) * (1. + zoom);
+        let bw = bh * ratio;
+        let mut area = div().id("cover-preview").absolute().size_full().occlude().overflow_hidden()
+            .on_mouse_move(cx.listener(|_, _, _, cx| cx.notify())).on_hover(cx.listener(|_, _, _, cx| cx.notify()))
+            .child(div().absolute().size_full().id("cover-backdrop")
+                .child(style::backdrop(rgba(0x00000080), 10.))
+                .on_click(cx.listener(|s, _, w, cx| s.close_cover(w, cx))));
+        if let Some(halo) = &g.halo {
+            area = area.child(image_at(halo.image.clone(), x, y, bw * 1.22 * halo.width, bh * 1.22 * halo.height).opacity(0.78));
+        }
+        if let Some(image) = &g.image {
+            if tilt && let Some(tilted) = &g.tilted {
+                area = area.child(image_at(tilted.clone(), x, y, bw * raster::PAD, bh * raster::PAD).occlude());
+            } else {
+                let mut layers = shadow(0x03071375, 36., 52.);
+                layers[0].spread_radius = px(-12.);
+                layers.extend(shadow(0x03061550, 7., 20.));
+                layers[1].spread_radius = px(-3.);
+                let poster = div().absolute().left(px(x - bw / 2.)).top(px(y - bh / 2.))
+                    .w(px(bw)).h(px(bh)).rounded_l(px(6.)).rounded_r(px(11.)).occlude()
+                    .shadow(layers).child(div().absolute().inset(px(-1.)).rounded_l(px(7.)).rounded_r(px(12.))
+                        .border_1().border_color(rgba(0xffffff2e)))
+                    .child(img(image.clone()).size_full().object_fit(ObjectFit::Contain)
+                        .rounded_l(px(6.)).rounded_r(px(11.)));
+                area = area.child(poster);
+            }
+        } else if !g.loading {
+            area = area.child(center().absolute().top(px(cy0 - 60.)).w_full().h(px(120.))
+                .child(label("미리볼 수 없는 이미지입니다.", 13., 400., 0xeeeeee).occlude()));
+        }
+        let controls = div().absolute().size_full().opacity(g.opacity(reduced))
+            .child(status(g, width)).child(keys(g.count > 1, width, height))
+            .child(caption(g, &self.lib, width, height))
+            .child(navigation(g, width, cy0, h * ratio, self.c, w, cx));
         div().absolute().size_full().child(area.child(controls))
     }
 }

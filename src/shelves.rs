@@ -9,6 +9,8 @@ pub(crate) mod batch;
 mod effects;
 mod empty;
 mod disclosure;
+mod splitter;
+mod index;
 pub(crate) use disclosure::Disclosure;
 pub(crate) use effects::Effects;
 pub(crate) use layout::row_gap;
@@ -21,7 +23,7 @@ impl Desk {
     }
 
     pub(crate) fn browse_width(&self) -> f32 {
-        self.width - self.left() - if self.right_detail { self.detail_length() } else { 0. }
+        self.width - self.left() - if self.right_detail { self.detail_span() } else { 0. }
     }
 
     fn detail_length(&self) -> f32 {
@@ -29,16 +31,20 @@ impl Desk {
         if ratio <= 0. { 0. } else { ratio * self.expanded_detail_length() }
     }
 
+    fn detail_span(&self) -> f32 {
+        let size = self.detail_length();
+        if size > 0. { size + 1. } else { 0. }
+    }
+
     fn expanded_detail_length(&self) -> f32 {
         if !self.has_detail_panel() {
             0.
         } else if self.right_detail {
-            self.detail_size.clamp(215., ((self.width - self.left()) * 0.50).max(215.))
+            layout::panel_width(self.width - self.left(), self.manual_detail_width.then_some(self.detail_size))
         } else {
             let b = &self.browser;
             let width = self.width - self.left();
-            let area = self.height - self.shelf_content_top() - 35. - 46.
-                - if self.mini_visible() { 19. } else { 0. };
+            let area = self.detail_area_height();
             if self.manual_detail_height {
                 return layout::panel_height(area, Some(self.detail_size), false, 0.);
             }
@@ -52,7 +58,7 @@ impl Desk {
                 return preferred;
             }
             let grid = Grid { width, height: area - preferred - 1., ..Grid::default() }
-                .arrange(b.view, self.scales[b.view as usize], !b.letters.is_empty(), b.entries.len(), &b.groups);
+                .arrange(b.view, self.scales[b.view as usize], self.index_width(), b.entries.len(), &b.groups);
             let heading = if b.groups.is_empty() { 0. } else { interface::row_height(36.) };
             let first = layout::PADDING + heading + grid.step - row_gap(b.view);
             layout::panel_height(area, None, single, first)
@@ -67,10 +73,10 @@ impl Desk {
         107. + filters + self.search_extra() + note
     }
     pub fn measure_grid(&self) -> Grid {
-        let detail = self.detail_length();
+        let detail = self.detail_span();
         let width = self.width - self.left() - if self.right_detail { detail } else { 0. };
         let origin = self.shelf_content_top() + if self.browser.shelf_view() == View::Table { 35. } else { 0. };
-        let height = self.height - origin - 35. - 47. - if self.right_detail { 0. } else { detail }
+        let height = self.height - origin - 35. - 46. - if self.right_detail { 0. } else { detail }
             - if self.mini_visible() { 19. } else { 0. };
         let b = &self.browser;
         if matches!(b.route, Route::Author(_)) {
@@ -84,7 +90,7 @@ impl Desk {
             return Grid { width, height, origin, cols, cover, step, ..Grid::default() };
         }
         Grid { width, height, origin, ..Grid::default() }.arrange(b.view, self.scales[b.view as usize],
-            !b.letters.is_empty(), b.entries.len(), &b.groups)
+            self.index_width(), b.entries.len(), &b.groups)
     }
     pub fn reveal(&self, ix: usize, strategy: ScrollStrategy) {
         let rows=self.shelf_rows();
@@ -103,19 +109,9 @@ impl Desk {
             return;
         }
         let ix = ix.min(self.browser.entries.len() - 1);
-        self.reveal(
-            ix,
-            if ix == 0 {
-                ScrollStrategy::Top
-            } else if ix + 1 == self.browser.entries.len() {
-                ScrollStrategy::Bottom
-            } else {
-                ScrollStrategy::Center
-            },
-        );
+        self.reveal(ix, ScrollStrategy::Top);
         self.jump.update(cx, |t, cx| t.set(&(ix + 1).to_string(), w, cx));
         self.grid_offset = ix;
-        self.focus.focus(w, cx);
         self.menu = Menu::None;
         cx.on_next_frame(w, |_, _, cx| cx.notify());
         cx.notify();
@@ -253,125 +249,37 @@ impl Desk {
             list = list.child(items);
             list = list.child(self.scroll_thumb(&scroll, g.height, 1, cx));
         }
-        if !profile && !self.browser.letters.is_empty() && g.height > 92. {
-            list = list.child(self.initial_index(g, cx));
+        if !profile && !self.browser.letters.is_empty() && g.height > 40. {
+            list = list.child(self.initial_index(g, w, cx));
         }
         if is_table && self.table.max(g.width) > 0. {
             list = list.child(self.table_track(cx));
         }
-        results = results.child(list).child(self.status_bar(g.width, cx));
+        let status = self.controls(keyboard::Area::ShelfStatus, |s| s.status_bar(g.width, w, cx));
+        results = results.child(list).child(status);
         let side = self.right_detail;
         let mut panel = if side {
             row().items_stretch().h_full().child(std::mem::replace(&mut body, div()).child(results))
         } else {
             col().flex_1().min_h_0().child(results)
         }.relative().w_full();
-        if let Some(view) = self.controls(keyboard::Area::Details, |s| {
-            let size = s.detail_length();
-            if size <= 0. { return None; }
+        let (edge, view) = self.controls(keyboard::Area::Details, |s| {
+            if !s.has_detail_panel() { return (None, None); }
+            let edge = Some(s.detail_edge(cx));
+            let size = s.detail_span();
+            if size <= 0. { return (edge, None); }
             let pane = if s.detail { s.details(w, cx) } else { keyboard::passive(|| s.details(w, cx)) };
             let clip = col().relative().flex_none().overflow_hidden().opacity(s.details_motion.amount)
-                .when_else(side, |n| n.w(px(size)).h_full(), |n| n.w_full().h(px(size)));
-            Some(clip.child(pane).when(!s.detail, |n| n.child(div().absolute().size_full().occlude())))
-        }) {
+                .border_color(rgb(c.line))
+                .when_else(side, |n| n.w(px(size)).h_full().border_l_1(), |n| n.w_full().h(px(size)).border_t_1());
+            (edge, Some(clip.child(pane).when(!s.detail, |n| n.child(div().absolute().size_full().occlude()))))
+        });
+        if let Some(view) = view {
             panel = panel.child(view);
+            if self.detail { panel = panel.child(self.detail_resizer(cx)); }
         }
-        if self.has_detail_panel() {
-            let arrow = match (side, self.detail) {
-                (true, true) => "ChevronRight",
-                (true, false) => "ChevronLeft",
-                (false, true) => "ChevronDown",
-                (false, false) => "ChevronUp",
-            };
-            let toggle = center().rounded(px(8.)).bg(rgb(c.card)).border_1().border_color(rgb(c.edge))
-                .shadow(shadow(0x1a29430a, 3., 13.))
-                .when_else(side, |n| n.w(px(16.)).h(px(38.)), |n| n.w(px(38.)).h(px(24.)))
-                .child(icon(arrow, 14., c.muted));
-            let trigger = button(toggle, "detail-handle", c, cx, |s, _, _| s.detail = !s.detail);
-            let title = if self.detail { "상세 패널 접기" } else { "상세 패널 열기" };
-            let edge = px((self.detail_length() - if side { 12. } else { 15. }).max(0.));
-            panel = panel.child(div().absolute().when_else(side,
-                |n| n.top(px((self.height - 56. - if self.mini_visible() { 53. } else { 34. }) / 2. - 19.)).right(edge),
-                |n| n.left(px(g.width * 0.5 - 19.)).bottom(edge)).child(explain(trigger, title, c)));
-        }
+        if let Some(edge) = edge { panel = panel.child(edge); }
         if side { panel } else { body.child(panel) }
-    }
-
-    fn letter_jump(&mut self, slot: usize, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(&key) = self.browser.letters.get(slot) else { return; };
-        let Some(ix) = self.browser.reveal_letter(key, &self.lib) else { return; };
-        self.letter_at = Some(slot);
-        self.jump_to(ix, w, cx);
-        self.letters.scroll_to_item(slot, ScrollStrategy::Nearest);
-        self.letter_focus.focus(w, cx);
-        cx.notify();
-    }
-    pub fn letter_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        let n = self.browser.initials.len();
-        if n == 0 { return false; }
-        let ix = self.letter_at.unwrap_or_default().min(n-1);
-        let next = match key {
-            "up" | "left" => ix.saturating_sub(1),
-            "down" | "right" => (ix + 1).min(n-1),
-            "home" => 0, "end" => n-1,
-            "enter" | "space" => { self.focus.focus(w,cx); return true; }
-            _ => return false,
-        };
-        self.letter_jump(next,w,cx);
-        true
-    }
-    pub fn letter_pointer(&mut self, y: f32, w: &mut Window, cx: &mut Context<Self>) {
-        let n = self.browser.initials.len();
-        if n == 0 { return; }
-        let step = ((self.grid.height - 30.) / n as f32).clamp(13., 21.);
-        let handle = self.letters.0.borrow().base_handle.clone();
-        let area = handle.bounds();
-        let top = f32::from(area.origin.y);
-        let height = f32::from(area.size.height);
-        let mut offset = -f32::from(handle.offset().y);
-        if y < top + 7. || y > top + height - 7. {
-            offset = (offset + if y < top + 7. { -step } else { step })
-                .clamp(0., f32::from(handle.max_offset().y).max(0.));
-            handle.set_offset(point(px(0.), px(-offset)));
-        }
-        let ix = (((y-top).clamp(0.,height.max(0.))+offset)/step).floor() as usize;
-        if self.letter_at != Some(ix.min(n-1)) { self.letter_jump(ix.min(n-1), w,cx); }
-    }
-    fn initial_index(&self, g: Grid, cx: &Context<Self>) -> Div {
-        let c = self.c;
-        let n = self.browser.initials.len();
-        let step = ((g.height - 30.) / n.max(1) as f32).clamp(13., 21.);
-        let height = (n as f32 * step + 12.).min(g.height - 14.);
-        let index = col()
-            .id("index-scroll")
-            .track_focus(&self.letter_focus)
-            .overflow_hidden()
-            .h(px(height))
-            .w(px(28.))
-            .items_center()
-            .py(px(5.))
-            .rounded(px(14.))
-            .border_1()
-            .border_color(rgb(c.line))
-            .bg(rgb(c.panel));
-        let rail = uniform_list("letters", n, cx.processor(move |s, range: std::ops::Range<usize>,_,cx| {
-            range.map(|i| {
-                let key = s.browser.letters[i];
-                center().id(("index", i)).h(px(step)).flex_none().w(px(25.)).rounded(px(6.))
-                    .when(s.letter_at == Some(i),|n| n.bg(rgb(c.tint))).cursor_pointer()
-                    .child(label(library::initial_label(key),10.,680.,c.muted))
-                    .on_mouse_down(MouseButton::Left,cx.listener(move |s,_,w,cx| {
-                        s.drag = Some(Drag::Letters);
-                        s.letter_jump(i, w, cx);
-                        cx.stop_propagation();
-                    }))
-            }).collect::<Vec<_>>()
-        })).size_full().track_scroll(&self.letters);
-        div()
-            .absolute()
-            .right(px(if self.browser.entries.len() <= g.cols { 6. } else { 16. }))
-            .top(px((g.height - height) * 0.5))
-            .child(index.child(rail))
     }
 
     fn result_row(&mut self, entries: std::ops::Range<usize>, g: Grid, w: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -741,26 +649,13 @@ impl Desk {
         let size = self.expanded_detail_length();
         let side = self.right_detail;
         let selected = self.detail_entry;
-        let handle = div()
-            .absolute()
-            .left_0()
-            .top_0()
-            .when(side, |e| e.w(px(5.)).h_full().cursor(CursorStyle::ResizeLeftRight))
-            .when(!side, |e| e.h(px(5.)).w_full().cursor(CursorStyle::ResizeUpDown))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|s, _, _, cx| {
-                    s.drag = Some(Drag::Detail);
-                    cx.stop_propagation();
-                }),
-            );
         let surface = if side { mix(c.panel, c.line, 0.20) } else { c.panel };
         let pane = col()
             .relative()
             .flex_none()
             .bg(c.surface(surface))
             .overflow_hidden()
-            .when(side, |e| e.h_full().w(px(size)).border_l_1().border_color(rgb(c.line)))
+            .when(side, |e| e.h_full().w(px(size)))
             .when(!side, |e| e.h(px(size)).w_full());
         let pane = if side { pane.child(self.side_detail_heading(selected, cx)) } else { pane };
         let mut layer = col().flex_1().relative().w_full().overflow_hidden();
@@ -775,42 +670,9 @@ impl Desk {
                     .opacity(old.opacity).id("outgoing-details").child(contents));
             }
         } else {
-            let art = col()
-                .items_center()
-                .gap(px(8.))
-                .child(
-                    center()
-                        .w(px(55.))
-                        .h(px(80.))
-                        .rounded(px(8.))
-                        .bg(rgb(mix(c.card, c.accent, 0.055)))
-                        .border_1().border_dashed()
-                        .border_color(rgb(c.line))
-                        .child(icon("BookOpen", 31., mix(c.bg, c.accent, 0.76))),
-                )
-                .child(div().w(px(100.)).h(px(7.)).rounded_full().bg(rgb(c.line)))
-                .child(div().w(px(72.)).h(px(7.)).rounded_full().bg(rgb(c.line)));
-            let group = if side { col().items_center().justify_center() } else { center() };
-            layer = layer.child(
-                group.size_full().gap(px(22.)).child(art).child(
-                    col()
-                        .gap(px(5.))
-                        .when(side, |n| n.items_center())
-                        .child(label("선택한 항목이 없습니다", 15., 570., c.ink))
-                        .child(line(
-                            if side {
-                                "폴더나 책을 선택해 주세요."
-                            } else {
-                                "폴더나 책을 선택하면 상세 정보와 파일 작업이 표시됩니다."
-                            },
-                            13.,
-                            520.,
-                            c.muted,
-                        )),
-                ),
-            );
+            layer = layer.child(self.empty_detail(side, size, w));
         }
-        pane.child(layer).child(handle)
+        pane.child(layer)
     }
 
     fn side_detail_heading(&self, selected: Option<Entry>, cx: &Context<Self>) -> Div {
@@ -823,10 +685,10 @@ impl Desk {
             .child(line(heading, 15., 700., c.ink).flex_1());
         if selected.is_some() || batch {
             if !matches!(self.browser.route, Route::Author(_)) {
-                bar = bar.child(explain(button(square("Ellipsis", c), "side-actions", c, cx,
+                bar = bar.child(explain(self.detail_button("side-actions", "Ellipsis", false, cx,
                     |s, w, cx| s.show_context(w, cx)), "파일 작업", c));
             }
-            bar = bar.child(explain(button(square("X", c), "side-clear", c, cx, |s, w, cx| {
+            bar = bar.child(explain(self.detail_button("side-clear", "X", false, cx, |s, w, cx| {
                 s.browser.selection = Selection::default();
                 s.focus.focus(w, cx);
             }), "선택 해제", c));

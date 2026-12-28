@@ -2,6 +2,7 @@ use super::*;
 use crate::work::panel::archive_check;
 use layout::{FileActions, surface};
 
+pub(super) const STACK_AT: f32 = 950.;
 const TITLE: &str = "파일명 변경 미리보기";
 const NOTE: &str = "파일명만 변경합니다. 폴더명과 압축 파일 내부는 그대로 유지합니다.";
 const SCOPES: [Scope; 3] = [Scope::All, Scope::Books, Scope::Custom];
@@ -41,19 +42,30 @@ impl Desk {
 
     pub(in crate::work::tools) fn reveal_name_control(&self, target: Option<(ElementId, Bounds<Pixels>)>, w: &Window, cx: &App) {
         let t = &self.work.tools.optimizer;
-        if let Some((ElementId::NamedInteger(name, _), bounds)) = target {
-            let handle = match name.as_ref() {
-                "name-options" | "tool-choice" => &t.options,
-                "opt-check" | "opt-name" | "opt-drop" | "opt-folder" | "opt-folder-drop" => &t.scroll,
+        let stacked = self.width <= STACK_AT;
+        let reveal = |mut bounds: Bounds<Pixels>| {
+            bounds.origin.y += keyboard::reveal(&t.scroll, bounds);
+            if stacked { keyboard::reveal(&t.options, bounds); }
+        };
+        if let Some((id, bounds)) = target {
+            let name = match &id {
+                ElementId::NamedInteger(name, _) | ElementId::Name(name) => name.as_ref(),
                 _ => return,
             };
-            keyboard::reveal(handle, bounds);
-        } else {
-            for (field, scroll) in [(&t.custom, &t.options), (&t.edit, &t.scroll)] {
-                if field.focus_handle(cx).is_focused(w) && let Some(bounds) = field.read(cx).rendered_bounds() {
-                    keyboard::reveal(scroll, bounds);
+            match name {
+                "opt-check" | "opt-name" | "opt-drop" | "opt-folder" | "opt-folder-drop" => reveal(bounds),
+                "name-options" | "tool-choice" => { keyboard::reveal(&t.options, bounds); }
+                "opt-check-all" | "name-errors" | "name-rescan" | "opt-page" if stacked => {
+                    keyboard::reveal(&t.options, bounds);
                 }
+                _ => {}
             }
+        } else if t.table_focus.is_focused(w) && stacked {
+            keyboard::reveal(&t.options, t.scroll.bounds());
+        } else if t.custom.focus_handle(cx).is_focused(w) && let Some(bounds) = t.custom.read(cx).rendered_bounds() {
+            keyboard::reveal(&t.options, bounds);
+        } else if t.edit.focus_handle(cx).is_focused(w) && let Some(bounds) = t.edit.read(cx).rendered_bounds() {
+            reveal(bounds);
         }
     }
 
@@ -80,9 +92,9 @@ impl Desk {
             ("한글 낱자 조합", r.compat, "ㄴㅏ ㅎㅗㄴㅈㅏ → 나 혼자"),
         ][i];
         let node = row().rounded(px(4.)).gap(px(6.)).min_h(px(interface::row_height(23.)))
-            .child(archive_check(usize::from(value), 1, c)).child(label(text, 13., 400., c.ink).whitespace_normal());
+            .child(archive_check(usize::from(value), 1, c)).child(label(name_label(text), if self.width <= STACK_AT { 12. } else { 13. }, 400., c.ink).whitespace_normal());
         if t.checking || (i == 3 && !r.compat) || (i == 4 && !r.modern) { return node.opacity(0.5); }
-        div().flex_none().child(explain(click(node, ("name-options", i), cx, move |s, _, _| {
+        div().max_w_full().flex_none().child(explain(click(node, ("name-options", i), cx, move |s, _, _| {
             let r = &mut s.work.tools.optimizer.rules;
             match i {
                 0 => r.recursive = !r.recursive,
@@ -97,34 +109,36 @@ impl Desk {
     fn optimizer_options(&self, compact: bool, cx: &Context<Self>) -> Div {
         let t = &self.work.tools.optimizer;
         let c = self.c;
-        let mut sections = if compact { row().items_start().gap(px(10.)) } else { col().gap(px(14.)) };
+        let mut sections = if compact { row().items_stretch().gap(px(10.)).flex_none() } else { col().gap(px(14.)) };
         for (title, range) in [("검사 범위", 0..3), ("교정 규칙", 3..5)] {
             let first = range.start == 0;
             let mut body = if compact {
-                row().flex_wrap().gap_x(px(12.)).gap_y(px(6.)).p(px(9.)).child(label(title, 14., 670., c.ink))
+                row().flex_wrap().gap_x(px(14.)).gap_y(px(6.)).p(px(10.)).child(label(title, 14., 700., c.ink))
             } else { col().px(px(16.)).pt(px(14.)).pb(px(16.)).gap(px(12.)) };
             if first {
                 body = body.child(self.tool_select(ToolChoice::NameScope, self.name_scope(), 0, !t.checking, cx)
-                    .when(compact, |n| n.w(px(167.))).when(!compact, |n| n.w_full()));
+                    .when(compact, |n| n.w(relative(0.48)).flex_grow(1.)).when(!compact, |n| n.w_full()));
                 if t.rules.scope == Scope::Custom {
                     body = body.child(row().h(px(interface::row_height(30.))).w_full().bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
                         .rounded(px(7.)).px(px(6.)).child(t.custom.clone()));
                 }
             }
             for i in range { body = body.child(self.name_rule(i, cx)); }
-            if !first { body = body.child(label("ㄴㅏ ㅎㅗㄴㅈㅏ → 나 혼자", 11., 400., c.muted)); }
+            if !first {
+                body = body.child(label("ㄴㅏ ㅎㅗㄴㅈㅏ → 나 혼자", 11., 400., c.muted).when(compact, |n| n.w_full()));
+            }
             sections = sections.child(surface(c).when(compact, |n| n.flex_1().min_w_0())
                 .when(!compact, |n| n.flex_none().child(heading(title, c))).child(body));
         }
-        if !compact {
-            sections = sections.child(row().items_start().gap(px(10.)).p(px(14.)).rounded(px(10.)).bg(rgb(c.tint))
-                .child(icon("Info", 16., c.accent)).child(label(NOTE, 13., 400., c.accent).min_w_0().flex_1()
-                    .line_height(px(interface::size(20.))).whitespace_normal()));
-        }
-        let pane = div().id("name-options-pane").size_full().overflow_y_scroll().child(sections);
-        self.scroll_region(pane, &t.options, 31, cx).flex_none()
-            .when(compact, |n| n.w_full().h(px(interface::row_height(80.))))
-            .when(!compact, |n| n.h_full().w(px(((self.width - 40.) * 0.23).clamp(232., 360.))))
+        let note = row().items_start().gap(px(10.)).rounded(px(10.)).bg(rgb(c.tint)).flex_none()
+            .when(compact, |n| n.px(px(10.)).py(px(5.))).when(!compact, |n| n.p(px(14.)))
+            .child(icon("Info", 16., c.accent))
+            .child(label(NOTE, if compact { 12. } else { 13. }, 400., c.accent).min_w_0().flex_1()
+                .line_height(px(interface::size(20.))).whitespace_normal());
+        if compact { return col().w_full().flex_none().gap(px(10.)).child(sections).child(note); }
+        let pane = div().id("name-options-pane").size_full().overflow_y_scroll().child(sections.child(note));
+        self.scroll_region(pane, &t.options, 31, cx).flex_none().h_full()
+            .w(px(((self.width - 40.) * 0.23).clamp(232., 360.)))
     }
 
     fn optimizer_overview(&self, cx: &Context<Self>) -> Div {
@@ -171,7 +185,7 @@ impl Desk {
                 else if stale { ("RefreshCw", "변경한 설정으로 다시 검사하세요.") }
                 else { ("Check", "변경할 파일명이 없습니다.") };
             pane = pane.child(col().flex_1().min_h_0().gap(px(12.)).items_center().justify_center().child(icon(name, 28., c.accent))
-                .child(label(message, 14., 600., c.muted)));
+                .child(label(name_label(message), 14., 600., c.muted)));
         } else {
             pane = pane.child(self.name_table(cx));
         }
@@ -187,7 +201,7 @@ impl Desk {
     pub(in crate::work::tools) fn optimizer_workspace(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
         let t = &self.work.tools.optimizer;
-        let narrow = self.width <= 980.;
+        let narrow = self.width <= STACK_AT;
         let compact = self.tool_compact();
         let stale = t.modified();
         let state = FileActions {
@@ -210,19 +224,27 @@ impl Desk {
                 _ => t.clear_preview(),
             }
         });
-        let body = if narrow { col() } else { row().items_stretch() };
-        let body = body.w_full().min_h_0().flex_1().gap(px(if compact { 10. } else { (self.width * 0.015).clamp(14., 24.) }))
-            .child(self.optimizer_options(narrow, cx)).child(self.optimizer_rows(cx));
+        let gap = px((self.width * 0.015).clamp(12., 24.));
+        let options = self.optimizer_options(narrow, cx);
+        let preview = self.optimizer_rows(cx);
+        let body = if narrow {
+            let list = col().id("name-options-pane").size_full().gap(gap).overflow_y_scroll()
+                .when(t.options.max_offset().y > px(0.), |n| n.pr(px(10.)))
+                .child(options).child(preview.min_h(px(interface::row_height(320.))));
+            self.scroll_region(list, &t.options, 31, cx)
+        } else {
+            row().items_stretch().w_full().min_h_0().flex_1().gap(gap).child(options).child(preview)
+        };
         let hint = if !t.list.rows.is_empty() && !stale { "새 파일명을 눌러 수정할 수 있습니다. 확인 필요 항목은 검토 후 직접 선택하세요." }
             else if t.paths.is_empty() { "폴더나 파일을 끌어오거나 상단 도구 모음에서 추가하세요." } else { NOTE };
         let status = label(hint, 11., 400., c.muted).whitespace_normal().min_w_0().flex_1();
         let mut foot = surface(c).flex_row().items_center().gap(px(14.)).px(px(14.)).py(px(if compact { 7. } else { 10. }))
             .flex_none().child(status);
         if t.report.is_some() {
-            foot = foot.child(button(label("최근 결과", 12., 600., c.accent).p(px(5.)).rounded(px(5.)),
+            foot = foot.child(button(label(name_label("최근 결과"), 12., 600., c.accent).p(px(5.)).rounded(px(5.)),
                 "opt-report", c, cx, |s, w, cx| s.pop(Menu::OptimizeLog(false), w, cx)));
         }
-        let mut text = interface::tr("최적화 실행").to_owned();
+        let mut text = name_label("최적화 실행").to_owned();
         if state.checked > 0 { text.push_str(&format!(" ({})", number(state.checked))); }
         let save = center().rounded(px(8.)).h(px(interface::row_height(36.))).flex_none().px(px(16.))
             .bg(rgb(c.accent)).child(label(text, 12., 630., c.button));

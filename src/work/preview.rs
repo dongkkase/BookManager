@@ -12,6 +12,8 @@ pub(super) struct Target {
 pub(super) struct Preview {
     target:Option<Target>,
     pub image:Option<Picture>,
+    shadow: Option<Picture>,
+    shared_cover: bool,
     pub loading:bool,
     task:Option<Task<()>>,
     signal:Progress,
@@ -27,11 +29,57 @@ impl Preview {
         self.target=target;
         self.loading=self.target.is_some();
         if let Some(old)=self.image.take() {cx.drop_image(old,Some(w));}
+        if let Some(old) = self.shadow.take() { cx.drop_image(old, Some(w)); }
         self.loading
     }
 }
 
-fn read(target:&Target,p:&Progress)->anyhow::Result<Picture> {
+const PAD: u32 = 16;
+
+// Only a transparent image needs a shadow texture. Generate it from a small
+// alpha mask on the same worker as the preview, never during resize or paint.
+fn shadow_mask(raster: &image::RgbaImage) -> Option<image::RgbaImage> {
+    let (w, h) = raster.dimensions();
+    if w == 0 || h == 0 || raster.pixels().all(|p| p[3] == 255) { return None; }
+    let scale = 180. / w.max(h) as f32;
+    let (sx, sy) = ((w as f32 * scale).round().max(1.) as u32, (h as f32 * scale).round().max(1.) as u32);
+    let sample = image::imageops::thumbnail(raster, sx, sy);
+    let mut alpha = image::GrayImage::new(sx + PAD * 2, sy + PAD * 2);
+    for (x, y, pixel) in sample.enumerate_pixels() {
+        alpha.put_pixel(x + PAD, y + PAD, image::Luma([pixel[3]]));
+    }
+    let soft = image::imageops::fast_blur(&alpha, 4.5);
+    Some(image::RgbaImage::from_fn(soft.width(), soft.height(), |x, y| {
+        let opacity = (soft.get_pixel(x, y)[0] as u16 * 38 + 127) / 255;
+        image::Rgba([20, 36, 58, opacity as u8])
+    }))
+}
+
+impl Preview {
+    pub(super) fn picture(&self) -> Option<impl IntoElement + use<>> {
+        let image = self.image.clone()?;
+        let mask = self.shadow.clone();
+        Some(canvas(|_, _, _| (), move |bounds, _, w, _| {
+            if bounds.is_empty() { return; }
+            let fit = ObjectFit::Contain.get_bounds(bounds, image.size(0));
+            let corners = Corners::all(px(3.));
+            if let Some(mask) = mask {
+                let padding = fit.size.width.max(fit.size.height) * (PAD as f32 / 180.);
+                let shadow = fit.dilate(padding) + point(px(1.), px(3.));
+                let _ = w.paint_image(shadow, shadow, Default::default(), mask, 0, false);
+            } else {
+                let shadow = BoxShadow {
+                    color: rgba(0x14243a26).into(), offset: point(px(1.), px(3.)),
+                    blur_radius: px(10.), spread_radius: px(0.), inset: false,
+                };
+                w.paint_drop_shadows(fit, corners, &[shadow]);
+            }
+            let _ = w.paint_image(fit, fit, corners, image, 0, false);
+        }).size_full())
+    }
+}
+
+fn read(target:&Target,p:&Progress)->anyhow::Result<(Picture, Option<Picture>)> {
     let check=||crate::publication::replace::check(&target.path,&target.stamp);
     check()?;
     let mut archive=container::Archive::open(&target.path,p)?;
@@ -39,13 +87,23 @@ fn read(target:&Target,p:&Progress)->anyhow::Result<Picture> {
     anyhow::ensure!(!p.stopped());
     let image=bitmap::decode(&data)?;
     check()?;
-    Ok(art::texture(image.thumbnail(600,860).into_rgba8()))
+    anyhow::ensure!(!p.stopped());
+    let raster = image.thumbnail(600,860).into_rgba8();
+    let shadow = shadow_mask(&raster).map(art::texture);
+    Ok((art::texture(raster), shadow))
 }
 
 impl Desk {
+    pub(super) fn archive_preview(&self, slot: usize) -> &Preview {
+        let preview = &self.work.previews[slot];
+        if preview.shared_cover { &self.work.previews[0] } else { preview }
+    }
+
     pub(super) fn work_preview(&mut self,slot:usize,next:Option<Target>,w:&mut Window,cx:&mut Context<Self>) {
-        let preview=&mut self.work.previews[slot];
-        if !preview.assign(next,w,cx) {return;}
+        let shared = slot == 1 && next.is_some() && next == self.work.previews[0].target;
+        let preview = &mut self.work.previews[slot];
+        preview.shared_cover = shared;
+        if !preview.assign(if shared { None } else { next }, w, cx) {return;}
         let target=preview.target.clone().unwrap();
         let progress=preview.signal.clone();
         let reading=preview.reading.clone();
@@ -61,7 +119,10 @@ impl Desk {
             let _=view.update(cx,|s,cx|{
                 let current=&mut s.work.previews[slot];
                 if current.target.as_ref()!=Some(&target) {return;}
-                current.image=image;
+                if let Some((pixels, shadow)) = image {
+                    current.image = Some(pixels);
+                    current.shadow = shadow;
+                }
                 current.loading=false;
                 cx.notify();
             });
@@ -84,6 +145,27 @@ impl Desk {
     }
 
     pub(super) fn clear_previews(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        for v in &mut self.work.previews {v.assign(None,w,cx);}
+        for v in &mut self.work.previews {
+            v.shared_cover = false;
+            v.assign(None,w,cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PAD, shadow_mask};
+
+    #[test]
+    fn cover_shadow_keeps_transparency_and_skips_opaque_textures() {
+        let mut data = image::RgbaImage::from_pixel(360, 180, image::Rgba([255; 4]));
+        assert!(shadow_mask(&data).is_none());
+        for (_, _, pixel) in data.enumerate_pixels_mut().take(90 * 360) { pixel[3] = 0; }
+        let mask = shadow_mask(&data).unwrap();
+        assert_eq!(mask.dimensions(), (180 + PAD * 2, 90 + PAD * 2));
+        assert_eq!(mask[(PAD + 90, PAD + 10)][3], 0);
+        assert_eq!(mask[(PAD + 90, PAD + 67)][3], 38);
+        assert!((1..38).contains(&mask[(PAD + 90, PAD + 45)][3]));
+        assert!(mask[(PAD + 90, PAD + 91)][3] > 0);
     }
 }

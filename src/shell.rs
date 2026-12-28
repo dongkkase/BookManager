@@ -15,6 +15,9 @@ pub(crate) enum Strip {
     MetadataFooter,
     ArchiveFiles,
     ArchivePages,
+    EpubAssets,
+    EpubComparison,
+    CoverFiles,
 }
 
 impl Desk {
@@ -44,7 +47,7 @@ impl Desk {
             self.bar_button(trigger, BarButton::Commands, cx), format!("{} · {shortcut}", interface::tr("화면 찾기")), c));
         for (i, (name, description, active)) in [
             ("RefreshCw", "새로고침", false),
-            ("Palette", "화면 꾸미기", self.menu == Menu::Palette),
+            ("Palette", "화면 꾸미기", false),
             if c.dark { ("Sun", "라이트 모드", false) } else { ("Moon", "다크 모드", false) },
             ("Keyboard", "단축키", false),
             ("Languages", "언어", self.menu == Menu::Language),
@@ -63,6 +66,7 @@ impl Desk {
             };
             let node = click(control, ("toolbar", i), cx, move |s, w, cx| match i {
                 0 => s.refresh_listing(w, cx),
+                1 if s.menu == Menu::Palette => s.close_appearance(w, cx),
                 1 => s.pop(Menu::Palette, w, cx),
                 2 => s.toggle_appearance(w, cx),
                 3 => s.pop(Menu::Help, w, cx),
@@ -70,7 +74,7 @@ impl Desk {
                 _ => s.pop(Menu::Preferences, w, cx),
             }).active(|b| b.bg(rgb(c.tint)));
             let node = self.bar_button(node, BarButton::Utility(i), cx);
-            controls = controls.child(if i == 4 && active { node } else { explain(node, hint, c) });
+            controls = controls.child(if i == 4 && active || i == 1 && self.menu == Menu::Palette { node } else { explain(node, hint, c) });
         }
         row()
             .w_full()
@@ -84,31 +88,46 @@ impl Desk {
             .child(controls)
     }
 
+    fn sidebar_tool(&self, id: (&'static str, usize), node: Div, symbol: &'static str, size: f32,
+        cx: &Context<Self>, action: impl Fn(&mut Desk, &mut Window, &mut Context<Self>) + 'static) -> Stateful<Div> {
+        let c = self.c;
+        let key = BarButton::SidebarTool(id.0, id.1);
+        let amount = self.bar_hover.amount(key);
+        let node = node.flex_none().rounded(px(5.)).bg(self.bar_colors(key, false).1)
+            .child(icon(symbol, size, mix(c.muted, c.accent, amount)));
+        let id = if id.0 == "library-add" { ElementId::from(id.0) } else { id.into() };
+        self.bar_button(click(node, id, cx, action), key, cx)
+    }
+
     fn section_title(&self, i: usize, openness: f32, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let mut bar = row().w_full().h(px(header_hit().max(28.) + 6.)).pt(px(4.)).px(px(3.)).flex_none().child(button(
+        let section = ["모아보기", "라이브러리", "폴더"][i];
+        let title = interface::format(if self.sections[i] { "{} 접기" } else { "{} 펼치기" }, &[interface::tr(section)]);
+        let key = BarButton::SidebarTool("section", i);
+        let ink = if self.sections[i] { mix(c.muted, c.accent, self.bar_hover.amount(key)) } else { c.ink };
+        let toggle = click(
             row()
                 .flex_1()
-                .h(px(28.))
+                .h(px(interface::row_height(24.)))
                 .px(px(if i == 2 { 1. } else { 5. }))
                 .gap(px(if i == 2 { 6. } else { 8. }))
-                .rounded(c.round(6.))
-                .child(center().w(px(16.)).flex_none().child(icon("ChevronRight", 13., c.muted)
+                .rounded(px(5.)).bg(self.bar_colors(key, false).1)
+                .child(center().w(px(16.)).flex_none().child(icon("ChevronRight", 13., ink)
                     .with_transformation(Transformation::rotate(radians(openness * std::f32::consts::FRAC_PI_2)))))
-                .child(line(["모아보기", "라이브러리", "폴더"][i], 11., 690., c.muted)),
-            ("section", i),
-            c,
-            cx,
-            move |s, _, cx| s.toggle_section(i, cx),
-        ));
+                .child(line(section, 11., 650., c.muted)),
+            ("section", i), cx, move |s, _, cx| s.toggle_section(i, cx),
+        );
+        let mut bar = row().w_full().h(px(header_hit().max(28.) + 6.)).pt(px(4.)).px(px(3.)).flex_none()
+            .child(explain(self.bar_button(toggle, key, cx), title, c)).child(div().w(px(8.)).flex_none());
         if i == 2 {
             let loading = self.pending || matches!(self.browser.route, Route::Folder(id) if self.directories.busy(id));
             for (j, (name, title)) in [
                 ("Monitor", "바탕화면"), ("FileText", "문서"), ("Download", "다운로드"), ("House", "홈"), ("SyncTree", "새로고침"),
             ].into_iter().enumerate() {
-                let mut action = center().w(px(22.)).h(px(24.)).rounded(px(5.));
-                let glyph = icon(name, if j == 4 { 12. } else { 15. }, c.muted);
+                let mut action = center().w(px(22.)).h(px(interface::row_height(24.)));
+                let size = if j == 4 { 12. } else { 15. };
                 if j == 4 && (loading || self.saving_catalog || self.work_busy()) {
+                    let glyph = icon(name, size, c.muted);
                     action = action.opacity(0.52);
                     if loading && !cx.global::<settings::Motion>().reduced(cx) {
                         bar = bar.child(action.child(glyph.with_animation("tree-refresh",
@@ -117,8 +136,7 @@ impl Desk {
                     } else { bar = bar.child(action.child(glyph)); }
                     continue;
                 }
-                let action = action.child(glyph);
-                bar = bar.child(explain(button(action, ("folders-tools", j), c, cx, move |s, w, cx| match j {
+                bar = bar.child(explain(self.sidebar_tool(("folders-tools", j), action, name, size, cx, move |s, w, cx| match j {
                     0 => s.quick_path("Desktop", w, cx),
                     1 => s.quick_path("Documents", w, cx),
                     2 => s.quick_path("Downloads", w, cx),
@@ -127,14 +145,14 @@ impl Desk {
                 }), title, c));
             }
         } else {
+            let hit = px(interface::row_height(24.).min(30.));
             if i == 1 {
-                bar = bar.child(explain(button(center().size(px(24.)).rounded(px(5.)).child(icon("SidebarPlus", 12., c.muted)), "library-add", c, cx, Desk::open_library_settings), "라이브러리 관리", c));
+                let add = self.sidebar_tool(("library-add", 0), center().size(hit), "SidebarPlus", 12., cx, Desk::open_library_settings);
+                bar = bar.child(explain(add, "라이브러리 관리", c)).child(div().w(px(4.)).flex_none());
             }
             let menu = if i == 0 { Menu::Section } else { Menu::LibraryDisplay };
-            let trigger = click(
-                center().size(px(24.)).rounded(px(5.)).child(icon("SidebarMore", 12., c.muted)),
-                ("section-more", i), cx, move |s, w, cx| s.pop(menu, w, cx),
-            );
+            let trigger = self.sidebar_tool(("section-more", i), center().size(hit), "SidebarMore", 12., cx,
+                move |s, w, cx| s.pop(menu, w, cx));
             bar = bar.child(if self.menu == menu { trigger } else {
                 explain(trigger, if i == 0 { "모아보기 표시 설정" } else { "라이브러리 표시 설정" }, c)
             });
@@ -154,12 +172,14 @@ impl Desk {
             .child(self.section_title(0, openness, cx));
         let route = Route::Dashboard;
         let selected = self.browser.route == route;
+        let dashboard = BarButton::Reading(0);
         let link_height=interface::size(28.).max(27.);
         let link = row().w_full().h(px(link_height)).flex_none().pl(px(10.)).gap(px(9.)).rounded(c.round(6.))
-            .when(selected,|n|n.bg(rgb(mix(c.panel, c.tint, 0.72))))
+            .bg(if selected { rgb(mix(c.panel, c.tint, 0.72)) } else { self.bar_colors(dashboard, false).1 })
             .child(icon("LayoutDashboard",15.,if selected {c.accent} else {c.muted}))
             .child(label("대시보드",12.,if selected {680.} else {550.},c.ink));
-        let block = block.child(button(link,("shortcut",0usize),c,cx,move |s,w,cx|s.go(route,w,cx)));
+        let link = click(link, ("shortcut", 0usize), cx, move |s, w, cx| s.go(route, w, cx));
+        let block = block.child(self.bar_button(link, dashboard, cx));
         if openness <= 0. {
             return block;
         }
@@ -181,6 +201,7 @@ impl Desk {
             let checking = route == Route::Missing && lib.detecting_gaps;
             let blocked = route == Route::Missing && (checking || self.pending || self.checking_matches());
             let active = self.browser.route == route || route == Route::Collections && matches!(self.browser.route, Route::Collection(_));
+            let key = BarButton::Reading(i);
             let mut node = row()
                 .h(px(link_height))
                 .w_full()
@@ -188,7 +209,7 @@ impl Desk {
                 .gap(px(9.))
                 .pl(px(10.))
                 .pr(px(9.))
-                .when(active, |n| n.bg(rgb(mix(c.panel, c.tint, 0.72))))
+                .bg(if active { rgb(mix(c.panel, c.tint, 0.72)) } else { self.bar_colors(key, false).1 })
                 .child(icon(name, 15., if active { c.accent } else { c.muted }))
                 .child(line(if checking { interface::tr("분석 중...") } else { route.title(lib) }.to_owned(), 12., if active { 680. } else { 500. }, c.ink))
                 .child(grow());
@@ -199,9 +220,10 @@ impl Desk {
             links = if blocked {
                 links.child(node.opacity(0.55))
             } else {
-                links.child(button(node, ("shortcut", i), c, cx, move |s, w, cx| {
+                let button = click(node, ("shortcut", i), cx, move |s, w, cx| {
                     if route == Route::Missing { s.check_missing_volumes(w, cx); } else { s.go(route, w, cx); }
-                }))
+                });
+                links.child(self.bar_button(button, key, cx))
             };
         }
         let full = self.links().visible().count() as f32 * link_height + 2.;
@@ -210,13 +232,17 @@ impl Desk {
 
     pub(crate) fn open_library_root(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
         if !self.lib.roots.contains(&id) { return; }
+        self.remember_library(id);
+        self.browser.expanded.insert(id);
+        self.go(Route::Folder(id), w, cx);
+    }
+
+    pub(crate) fn remember_library(&mut self, id: usize) {
         if self.lib.local {
             let slot = usize::from(self.lib.snapshot.is_some());
             self.workspace.last_library[slot] = Some(self.lib.folders[id].path.clone());
             self.workspace.changed = true;
         }
-        self.browser.expanded.insert(id);
-        self.go(Route::Folder(id), w, cx);
     }
 
     fn libraries(&self, (openness, opacity): (f32, f32), cx: &Context<Self>) -> Div {
@@ -281,45 +307,31 @@ impl Desk {
             let time = state.map_or_else(|| interface::tr("인덱스 없음").to_owned(), |s| s.text(true));
             let metadata = interface::format("폴더: {} · items: {} · {}", &[&number(dir.children.len()), &number(count), &time]);
             let tooltip = format!("{}\n{}", dir.path.display(), metadata);
-            let node = row().relative()
+            let key = BarButton::Library(id);
+            let item = row().flex_1().min_w_0().h_full().pl(px(11.))
+                .child(col().flex_1().min_w_0()
+                    .child(line(dir.name.clone(), 12., if active { 670. } else { 500. }, if active { c.accent } else { c.ink }))
+                    .when(show, |n| n.child(desc)));
+            let main = click(item, ("root", id), cx, move |s, w, cx| s.open_library_root(id, w, cx));
+            let node = row().relative().id(("library-row", id))
                 .on_mouse_down(MouseButton::Right,cx.listener(move|s,_,w,cx|{
                     s.root_actions(id,w,cx);
                     cx.stop_propagation();
                 }))
-                .h(px(settings.height()))
-                .flex_none()
-                .rounded(c.round(6.))
-                .w_full()
-                .child(explain(button(
-                    row()
-                        .flex_1()
-                        .h_full()
-                        .rounded(c.round(6.))
-                        .pl(px(14.))
-                        .gap(px(6.))
-                        .child(dot(5., if active { c.accent } else { mix(c.line, c.accent, 0.35) }).when(show,|n|n.mb(px(15.))))
-                        .child(
-                            col()
-                                .flex_1()
-                                .child(line(dir.name.clone(), 12., if active { 670. } else { 500. }, if active { c.accent } else { c.ink }))
-                                .when(show,|n|n.child(desc)),
-                        ),
-                    ("root", id),
-                    c,
-                    cx,
-                    move |s, w, cx| s.open_library_root(id, w, cx),
-                ), tooltip, c))
-                .when(self.lib.shared.is_some() && state.is_none_or(|v|v.retry), |n| n.child(explain(button(
-                    center().w(px(21.)).h(px(24.)).rounded(px(5.)).child(icon("SyncLibrary", 11., c.muted)),
-                    ("scan-root", id), c, cx, move |s, w, cx| s.select_scan(id, false, w, cx)), "라이브러리 수동 스캔", c)))
-                .child(button(
-                    center().w(px(22.)).h(px(24.)).mx(px(2.)).rounded(px(5.)).child(icon("SidebarMore", 12., c.muted)),
-                    ("root-menu", id),
-                    c,
-                    cx,
-                    move |s, w, cx|s.root_actions(id,w,cx),
-                ));
-            list = list.child(node);
+                .h(px(settings.height())).pl(px(14.)).pr(px(2.)).py(px(3.))
+                .flex_none().rounded(c.round(6.)).w_full().bg(self.bar_colors(key, false).1)
+                .child(dot(5., if active { c.accent } else { mix(c.line, c.accent, 0.35) })
+                    .absolute().left(px(14.)).top(px(if show { 9.5 } else { (settings.height() - 5.) * 0.5 })))
+                .child(explain(main, tooltip, c))
+                .when(self.lib.shared.is_some() && state.is_none_or(|v|v.retry), |n| {
+                    let scan = self.sidebar_tool(("scan-root", id), center().size(px(24.)).ml(px(6.)).mr(px(2.)),
+                        "SyncLibrary", 11., cx, move |s, w, cx| s.select_scan(id, false, w, cx));
+                    n.child(explain(scan, "라이브러리 수동 스캔", c))
+                });
+            let menu = self.sidebar_tool(("root-menu", id), center().w(px(22.)).h(px(24.)), "SidebarMore", 12.,
+                cx, move |s, w, cx| s.root_actions(id, w, cx));
+            let menu = if self.menu == Menu::Root(id) { menu } else { explain(menu, "메뉴 열기", c) };
+            list = list.child(self.bar_button(node.child(menu), key, cx));
         }
         block.child(col().relative().w_full().flex_none().max_h(px(max_h * openness)).opacity(opacity).overflow_hidden()
             .child(list).child(self.scroll_thumb(&self.libs_scroll, max_h, 9, cx)))
@@ -435,7 +447,7 @@ impl Desk {
         let need = nodes.len() as f32 * height > tall && tall > 0.;
         if need { width += 10.; }
         let items = uniform_list("tree-nodes", nodes.len(), cx.processor(move |s,range: std::ops::Range<usize>,w,cx| {
-            let focus = if s.tree_focus.is_focused(w) {
+            let focus = if s.tree_focus.is_focused(w) && w.last_input_was_keyboard() {
                 sidebar::tree::cursor(&nodes, s.tree_cursor, s.browser.route)
             } else { None };
             range.map(|idx| {
@@ -479,6 +491,9 @@ impl Desk {
             Strip::Versions => self.version_scroll(),
             Strip::MetadataTabs | Strip::MetadataActions | Strip::MetadataFooter => self.metadata_strip(strip),
             Strip::ArchiveFiles | Strip::ArchivePages => self.renamer_strip(matches!(strip, Strip::ArchivePages)),
+            Strip::EpubAssets => self.tool_scroll(82),
+            Strip::EpubComparison => self.tool_scroll(83),
+            Strip::CoverFiles => self.tool_scroll(84),
         }
     }
 
@@ -521,9 +536,14 @@ impl Desk {
         let entry = row().h(px(height)).w_full().flex_none().pr(px(if need { 10. } else { 0. }));
         let open = self.browser.expanded.contains(&i);
         let toggle = node.kind == Kind::Folder && (open || self.directories.can_expand(&self.lib, i));
+        let key = BarButton::Folder(i);
+        let hover = if c.dark { c.hover } else { 0xe7eff1 };
         let mut item = row().h_full().relative().flex_1().rounded(c.round(7.))
-            .when(focused, |n| n.child(div().absolute().inset_0().rounded(c.round(7.)).border_1().border_color(rgb(c.accent))))
-            .when(active, |n| n.bg(rgb(mix(c.panel, c.tint, 0.72))));
+            .when(focused, |n| n.child(div().absolute().inset(px(1.)).rounded(c.round(7.)).border_1().border_color(rgb(c.accent))))
+            .when(active, |n| n.bg(rgb(c.tint)))
+            .when(!active && node.kind == Kind::Folder, |n| {
+                n.bg(rgba((hover << 8) | (255. * self.bar_hover.amount(key)).round() as u32))
+            });
         if node.depth > 0 {
             let indent = node.indent();
             let ink = if active { c.accent } else { c.edge };
@@ -538,7 +558,7 @@ impl Desk {
             item = item.child(branch);
         }
         if node.kind != Kind::Folder {
-            item = item.child(label(node.status(), 11., 500., c.muted).ml(px(12.)).flex_none());
+            item = item.child(label(node.status(), 12.5, 510., c.muted).ml(px(18.)).flex_none());
             if node.kind == Kind::Failed {
                 item = item.child(button(center().ml(px(5.)).px(px(4.)).flex_none()
                     .child(line("다시 시도", 11., 600., c.accent)), ("tree-retry", i), c, cx,
@@ -555,18 +575,20 @@ impl Desk {
         let busy = self.directories.busy(i);
         let failed = self.directories.failed(i);
         if toggle {
-            item = item.child(button(
-                center().w(px(button_width)).h(px(24.)).flex_none().rounded(px(3.)).child(icon(
-                    if busy { "RefreshCw" } else if open { "ChevronDown" } else { "ChevronRight" },
-                    14., c.muted,
-                )),
-                ("tree-toggle", i), c, cx,
-                move |s, w, cx| {
+            let action = BarButton::SidebarTool("tree-toggle", i);
+            let t = self.bar_hover.amount(action);
+            let toggle = click(
+                center().w(px(button_width)).h(px(24.)).flex_none().rounded(px(3.))
+                    .bg(rgba(0xd6e6f000 | (31. * t).round() as u32))
+                    .child(icon(if busy { "RefreshCw" } else if open { "ChevronDown" } else { "ChevronRight" },
+                        14., mix(c.muted, c.ink, t))),
+                ("tree-toggle", i), cx, move |s, w, cx| {
                     s.tree_cursor = Some(route);
                     s.tree_focus.focus(w, cx);
                     s.expand_directory(i, !open, w, cx);
                 },
-            ));
+            );
+            item = item.child(self.bar_button(toggle, action, cx));
         } else {
             item = item.child(div().w(px(button_width)).flex_none());
         }
@@ -580,7 +602,6 @@ impl Desk {
             .child(label(dir.name.clone(), 12.5, if active { 650. } else { 510. },
                 if active { c.accent } else { c.ink }).ml(px(7.)).flex_none())
             .id(("tree", i)).cursor_pointer()
-            .when(!active, |n| n.hover(move |s| s.bg(rgb(c.hover)))).active(move |s| s.bg(rgb(c.tint)))
             .tooltip(move |_, cx| style::explanation(hint.clone(), c, cx))
             .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
                 cx.stop_propagation();
@@ -595,7 +616,7 @@ impl Desk {
                     s.pop(Menu::FolderContext(i, true), w, cx);
                 }
             }));
-        entry.child(item)
+        entry.child(self.bar_button(item, key, cx))
     }
     pub fn sidebar_view(&mut self, w: &mut Window, cx: &Context<Self>) -> Div {
         let c = self.c;
@@ -604,34 +625,32 @@ impl Desk {
         let sidebar_scroll = self.sidebar_scroll.clone();
         let previous = sidebar_scroll.max_offset();
         let entity = cx.entity_id();
+        let manage_key = BarButton::SidebarTool("manage", 0);
         let manage = row()
             .w_full()
             .h(px(43.))
             .flex_none()
             .border_t_1()
             .border_color(rgb(c.line))
-            .child(button(
-                row()
-                    .h(px(30.))
-                    .flex_1()
-                    .pl(px(6.))
-                    .rounded(px(7.))
-                    .gap(px(8.))
+            .gap(px(6.))
+            .child(self.bar_button(click(
+                row().h(px(header_hit())).flex_1().px(px(6.)).rounded(px(6.)).gap(px(8.))
+                    .bg(self.bar_colors(manage_key, false).1)
                     .child(icon("FolderPlus", 15., c.ink))
-                    .child(line("라이브러리 관리", 12., 580., c.ink)),
-                "manage",
-                c,
-                cx,
-                Self::open_library_settings,
-            ))
-            .child(explain(button(header_icon("CircleHelp", false, c), "help", c, cx, |s, w, cx| s.pop(Menu::About, w, cx)), "도움말·문의", c));
+                    .child(line("라이브러리 관리", 12., 550., c.ink)),
+                "manage", cx, Self::open_library_settings,
+            ), manage_key, cx))
+            .child(explain(self.bar_button(click(self.bar_icon("CircleHelp", BarButton::SidebarHelp, false), "help", cx,
+                |s, w, cx| s.pop(Menu::About, w, cx)).active(move |n| n.bg(rgb(c.tint))), BarButton::SidebarHelp, cx),
+                "도움말·문의", c));
         col()
             .relative()
             .h_full()
-            .w(px(self.left()))
+            .w(px(sidebar::visible_width(self.sidebar, self.width)))
+            .ml(px(self.left() - sidebar::visible_width(self.sidebar, self.width)))
             .flex_none()
             .bg(c.surface(c.panel))
-            .px(px(10.))
+            .pl(px(10.)).pr(px(9.))
             .border_r_1()
             .border_color(rgb(c.line))
             .child(col().relative().w_full().min_h_0().flex_1()
@@ -645,22 +664,7 @@ impl Desk {
                     if sidebar_scroll.max_offset() != previous { w.on_next_frame(move |_, cx| cx.notify(entity)); }
                 }))
             .child(manage)
-            .child(
-                div()
-                    .absolute()
-                    .right_0()
-                    .top_0()
-                    .bottom_0()
-                    .w(px(4.))
-                    .cursor(CursorStyle::ResizeLeftRight)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|s, e: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            s.drag = Some(Drag::Sidebar(s.left() - f32::from(e.position.x), s.left()));
-                        }),
-                    ),
-            )
+            .when(!self.sidebar_open, |n| n.child(div().absolute().inset_0().occlude()))
     }
     pub fn footer(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
@@ -696,7 +700,7 @@ impl Desk {
             && self.work.tab.slot().is_some_and(|i| self.task_counts()[i] > 0) {
             status = status.child(label("분석 완료", 11., 500., c.muted));
         } else if !busy && self.work.tab == work::Tab::Metadata && self.task_counts()[2] != 0 {
-            status = status.child(label("완료", 11., 500., c.muted));
+            status = status.child(line(interface::tr(self.metadata_operation_status()).to_owned(), 11., 500., c.muted).min_w_0());
         }
         let mut support = row().flex_none().gap(px(4.)).child(self.version_button(true, cx));
         for (kind, id, name, title, url) in [
@@ -787,17 +791,18 @@ impl Desk {
                                 13 => Drag::PreferenceThumb(grab),
                                 14 => Drag::PreferencePagesThumb(grab),
                                 15 => Drag::VersionThumb(grab),
-                                16 => Drag::MetadataThumb(grab),
+                                16 | 82 => Drag::MetadataThumb(grab, index == 82),
                                 17 | 18 => Drag::SearchResultsThumb(grab, index == 18),
-                                19..=21 => Drag::ArchiveThumb(grab, index),
+                                19..=21 | 78 | 79 => Drag::ArchiveThumb(grab, index),
                                 22 => Drag::CatalogThumb(grab),
                                 23 => Drag::WelcomeThumb(grab),
                                 24..=30 => Drag::CleanerThumb(grab, index),
-                                31..=66 => Drag::ToolThumb(grab, index),
+                                31..=66 | 80..=81 => Drag::ToolThumb(grab, index),
                                 67..=71 => Drag::DailyThumb(grab, index),
                                 72 => Drag::NotesThumb(grab),
                                 73..=75 => Drag::TagThumb(grab, index - 73),
                                 76 => Drag::HistoryThumb(grab),
+                                77 => Drag::DialogThumb(grab),
                                 _ => Drag::TreeThumb(grab),
                             });
                             cx.stop_propagation();
@@ -810,8 +815,8 @@ impl Desk {
     // An occluding panel owns pointer motion even while the mouse is held.
     // Only forward drags originating in these panels to the window handler.
     pub(crate) fn drag_in_panel(&mut self, e: &MouseMoveEvent, w: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.drag, Some(Drag::EpubQuality(..) | Drag::WriterStyle(..) | Drag::HistoryThumb(_) | Drag::TagThumb(..) | Drag::NotesThumb(_) | Drag::DailyThumb(..) | Drag::ToolThumb(..) | Drag::CleanerThumb(..) | Drag::SearchResultsThumb(..) | Drag::SearchResultsSize(..) |
-            Drag::PreferenceSlider(_) | Drag::AppearanceSlider(..) | Drag::AppearanceThumb(_) |
+        if matches!(self.drag, Some(Drag::EpubQuality(..) | Drag::WriterStyle(..) | Drag::HistoryThumb(_) | Drag::DialogThumb(_) | Drag::TagThumb(..) | Drag::NotesThumb(_) | Drag::DailyThumb(..) | Drag::ToolThumb(..) | Drag::CleanerThumb(..) | Drag::SearchResultsThumb(..) | Drag::SearchResultsSize(..) |
+            Drag::PreferenceSlider(_) | Drag::PreferenceRules(..) | Drag::AppearanceSlider(..) | Drag::AppearanceThumb(_) |
             Drag::Horizontal(Strip::Pages | Strip::Sections, ..) | Drag::PreferenceThumb(_) | Drag::PreferencePagesThumb(_))) {
             self.dragging(e, w, cx);
         }
@@ -862,25 +867,22 @@ impl Desk {
             }
             Drag::Shortcut(slot, start, _) => self.drag_link(slot,start,y),
             Drag::Chapter(slot,start,_)=>self.drag_chapter(slot,start,y),
-            Drag::Registration(slot,start,_,group)=>self.drag_registration(slot,start,y,group),
             Drag::Letters => self.letter_pointer(y, w, cx),
             Drag::Sidebar(offset, _) => self.drag = Some(Drag::Sidebar(offset, sidebar::width(x + offset, self.width))),
-            Drag::Detail => {
-                self.detail_size = if self.right_detail {
-                    (self.width - x).clamp(230., ((self.width - self.left()) * 0.5).clamp(230., 640.))
-                } else {
-                    self.manual_detail_height = true;
-                    (self.height - 35. - y).clamp(112., (self.height - 300.).clamp(120., 420.))
-                };
-                self.detail_sizes[usize::from(self.right_detail)] = self.detail_size;
+            Drag::Detail { side, anchor, .. } => {
+                let pending = self.detail_resize(side, anchor, e.position);
+                self.drag = Some(Drag::Detail { side, anchor, pending });
             }
-            Drag::Zoom(start) => self.scale_to(x - start, w, cx),
+            Drag::Zoom(start, span) => self.scale_from_pointer(x, start, span, cx),
             Drag::WriterStyle(field, left, width) => self.slide_writer_style(field, (x - left) / width, w, cx),
             Drag::EpubQuality(left, width) => self.epub_quality_slide(x, left, width, cx),
             Drag::PreferenceSlider(slider) => self.slide_preference(slider, x, w, cx),
+            Drag::PreferenceRules(start, height) => self.resize_preference_rules(height + y - start, cx),
+            Drag::MetadataField(key, bulk, start, height) => self.resize_metadata_field(key, bulk, height + y - start, cx),
             Drag::AppearanceSlider(control, left, width) => self.appearance_slide(control, x, left, width, w, cx),
-            Drag::HistoryThumb(grab) | Drag::TagThumb(grab, _) | Drag::NotesThumb(grab) | Drag::DailyThumb(grab, _) | Drag::ToolThumb(grab, _) | Drag::CleanerThumb(grab, _) | Drag::WelcomeThumb(grab) | Drag::CatalogThumb(grab) | Drag::ArchiveThumb(grab, _) | Drag::SearchResultsThumb(grab, _) | Drag::LayoutThumb(grab) | Drag::SidebarThumb(grab) | Drag::CommandThumb(grab) | Drag::LibraryThumb(grab) | Drag::WriterToolbarThumb(grab) | Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::DetailThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::VersionThumb(grab) | Drag::MetadataThumb(grab) | Drag::GuideThumb(grab) | Drag::PreferenceThumb(grab) | Drag::PreferencePagesThumb(grab) | Drag::ResultThumb(grab) => {
+            Drag::HistoryThumb(grab) | Drag::DialogThumb(grab) | Drag::TagThumb(grab, _) | Drag::NotesThumb(grab) | Drag::DailyThumb(grab, _) | Drag::ToolThumb(grab, _) | Drag::CleanerThumb(grab, _) | Drag::WelcomeThumb(grab) | Drag::CatalogThumb(grab) | Drag::ArchiveThumb(grab, _) | Drag::SearchResultsThumb(grab, _) | Drag::LayoutThumb(grab) | Drag::SidebarThumb(grab) | Drag::CommandThumb(grab) | Drag::LibraryThumb(grab) | Drag::WriterToolbarThumb(grab) | Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::DetailThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::VersionThumb(grab) | Drag::MetadataThumb(grab, _) | Drag::GuideThumb(grab) | Drag::PreferenceThumb(grab) | Drag::PreferencePagesThumb(grab) | Drag::ResultThumb(grab) => {
                 let scroll = match drag {
+                    Drag::DialogThumb(_) => self.keys.scroll.clone(),
                     Drag::HomeThumb(_) => self.home_scroll.clone(),
                     Drag::LibraryThumb(_) => self.libs_scroll.clone(),
                     Drag::CommandThumb(_) => self.command_scroll(),
@@ -890,7 +892,8 @@ impl Desk {
                     Drag::DetailThumb(_) => self.detail_scroll.clone(),
                     Drag::ReleaseThumb(_) => self.release_scroll(),
                     Drag::VersionThumb(_) => self.version_scroll(),
-                    Drag::MetadataThumb(_) => self.metadata_scroll(),
+                    Drag::MetadataThumb(_, false) => self.metadata_scroll(),
+                    Drag::MetadataThumb(_, true) => self.metadata_tree_scroll(),
                     Drag::ArchiveThumb(_, index) => self.archive_scroll(index),
                     Drag::CatalogThumb(_) => self.keys.catalog_scroll.clone(),
                     Drag::WelcomeThumb(_) => self.welcome_scroll().clone(),

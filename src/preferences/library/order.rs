@@ -10,6 +10,16 @@ pub(super) enum Slot {
     Ungrouped,
 }
 
+#[derive(Clone,Copy,Debug,Default,Eq,PartialEq)]
+pub(super) enum Part {
+    Group,
+    Grip,
+    #[default]
+    Name,
+    Remove,
+    Preview,
+}
+
 pub(super) struct Group {
     pub name:String,
     pub rows:Vec<usize>,
@@ -26,6 +36,25 @@ pub(super) fn groups(rows:&[Registration])->Vec<Group> {
         result[group].rows.push(i);
     }
     result
+}
+
+// Keep the preview after the full grouped list, including when the two panes stack.
+pub(super) fn tab(rows:&[Registration],current:Option<(usize,Part)>,reverse:bool,show_preview:bool)->Option<(usize,Part)> {
+    let grouped=groups(rows);
+    let list=grouped.iter().flat_map(|group| {
+        std::iter::once((group.rows[0],Part::Group)).chain(group.rows.iter().flat_map(|&index| {
+            [Part::Grip, Part::Name, Part::Remove].map(|part|(index,part))
+        }))
+    });
+    let preview=grouped.iter().flat_map(|group|group.rows.iter().map(|&index|(index,Part::Preview)));
+    let mut order=list.chain(preview.filter(|_|show_preview));
+    if reverse {
+        if let Some(stop)=current {order.rfind(|&item|item==stop)?;}
+        order.next_back()
+    }else{
+        if let Some(stop)=current {order.find(|&item|item==stop)?;}
+        order.next()
+    }
 }
 
 pub(super) fn adjacent(rows:&[Registration],from:usize,whole:bool,down:bool)->Option<Slot>{
@@ -86,6 +115,38 @@ mod tests {
 
     fn order(rows:&[Registration])->String {
         rows.iter().map(|r|r.alias.as_str()).collect()
+    }
+
+    #[test]
+    fn tab_crosses_all_handles_then_the_preview_in_display_order() {
+        let rows=sample();
+        let mut sequence=Vec::new();
+        while let Some(stop)=tab(&rows,sequence.last().copied(),false,true) {sequence.push(stop);}
+        assert_eq!(&sequence[..5],&[(0,Part::Group),(0,Part::Grip),(0,Part::Name),(0,Part::Remove),(2,Part::Grip)]);
+        assert_eq!(sequence.len(),3+4*rows.len());
+        assert_eq!(&sequence[18..],&[0,2,1,4,3].map(|id|(id,Part::Preview)));
+        let mut current=None;
+        for stop in sequence.into_iter().rev(){
+            current=tab(&rows,current,true,true);
+            assert_eq!(current,Some(stop));
+        }
+        assert_eq!(tab(&rows,current,true,true),None);
+        assert_eq!(tab(&[],None,false,true),None);
+        let last=tab(&rows,None,true,false).unwrap();
+        assert_eq!(last.1,Part::Remove);
+        assert_eq!(tab(&rows,Some(last),false,false),None);
+    }
+
+    #[test]
+    fn move_between_groups_then_return_a_single_folder() {
+        let mut rows=sample();
+        assert_eq!(move_to(&mut rows,0,true,Slot::Heading(2),true),None);
+        assert_eq!(move_to(&mut rows,2,true,Slot::Heading(1),true),Some(3));
+        assert_eq!(order(&rows),"14023");
+        assert_eq!(move_to(&mut rows,4,false,Slot::Entry(1),false),Some(1));
+        assert_eq!(order(&rows),"13402");
+        assert_eq!(rows[1].group,"B");
+        assert_eq!(move_to(&mut rows,0,false,Slot::Entry(0),true),None);
     }
 
     #[test]

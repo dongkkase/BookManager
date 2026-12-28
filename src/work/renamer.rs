@@ -204,6 +204,12 @@ impl Desk {
         self.focus_renamer_table(true, w, cx);
     }
 
+    fn toggle_page_checkbox(&mut self, row: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.focus_page(row, w, cx);
+        self.work.rename.field = Some(Field::Delete);
+        self.activate_renamer_field(Field::Delete, w, cx);
+    }
+
     fn move_page(&mut self,from:usize,to:usize,w:&mut Window,cx:&mut Context<Self>) {
         let q=&mut self.work.queues[1];
         if let Some(f)=q.active.and_then(|v|q.files.get_mut(v)) {
@@ -276,12 +282,12 @@ impl Desk {
             if !event.is_held { self.activate_renamer_field(field, w, cx); }
             return true;
         }
+        if !state.tables[usize::from(state.inside)].is_focused(w) { return false; }
         if event.is_held && matches!(key,"backspace"|"delete"|"space") { return true; }
         if !state.inside {
             if matches!(key,"backspace"|"delete") {self.remove_source(index,w,cx);return true;}
             if key=="f2" {self.edit_source(w,cx);return true;}
-            if !state.tables[0].is_focused(w) {return false;}
-            if matches!(key, "up" | "down" | "home" | "end" | "pageup" | "pagedown" | "space") || cmd {
+            if matches!(key, "up" | "down" | "home" | "end" | "pageup" | "pagedown") {
                 state.field = None;
                 self.work_keys(1, key, cmd, w, cx);
                 return true;
@@ -300,10 +306,11 @@ impl Desk {
             "pagedown"=>(active+7).min(last),
             "enter"|"f2"=>{self.edit_page(active,w,cx);return true;}
             "escape"=>{self.focus_source(index,w,cx);return true;}
-            "space"|"delete"|"backspace"=>{pages.toggle(active);queue.revision += 1;active}
+            // Only the per-page checkbox marks a page for deletion. Table navigation never reorders it.
+            "space" | "delete" | "backspace" => return true,
             _=>return false,
         };
-        if cmd {self.move_page(active,next,w,cx);} else {self.focus_page(next,w,cx);}
+        self.focus_page(next, w, cx);
         true
     }
 }
@@ -386,7 +393,7 @@ impl Desk {
                 assert!(active.path.ends_with("Next Volume.cbz") && active.checked);
                 let opts=&self.work.rename.opts;
                 let proposed=active.pages.proposed(0,0,&active.path,&active.members,opts);
-                assert!(proposed.starts_with("Next_Volume_"));
+                assert!(proposed.starts_with("Next Volume_"));
                 self.reload_archive(w,cx);
             }
             "organize-ren-edit"=>{
@@ -402,9 +409,7 @@ impl Desk {
             "organize-ren-delete"=>{
                 let file=&mut self.work.queues[1].files[0];
                 assert_eq!(file.pages.rows[1].manual.as_deref(),Some("Second.png"));
-                file.pages.toggle(2);
-                self.work.queues[1].revision += 1;
-                self.focus_page(2,w,cx);
+                self.toggle_page_checkbox(2, w, cx);
             }
             "organize-ren-cbr"=>{
                 assert!(runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());

@@ -27,10 +27,13 @@ export async function checkProviderPreferences({ run, source, config }) {
         assert.equal(first.count,4);
         assert.equal(first.sources[0],'통합검색');
         assert.equal(first.options[0],'DK');
+        assert.deepEqual(first.labels,['덴마크','고해상도','미국','영어','미국']);
         assert.equal(first.configured[1],true);
         assert.equal(first.configured[6],true);
-        await run('tab');
-        await run('enter');
+        assert.equal((await run('tab')).form.focus,'Sections');
+        assert.equal((await run('enter')).form.focus,'Sections');
+        assert.equal((await run('tab')).form.focus,'Panel');
+        assert.equal((await run('tab')).form.focus,'Body(0)');
         assert.equal((await run('enter')).list,true);
         await run('down');
         assert.equal((await run('enter')).search.sources[0],'리디북스');
@@ -96,7 +99,7 @@ export async function checkProviderPreferences({ run, source, config }) {
         await search('genres');
         await search('field-tab');
         await search('ignore');
-        await search('field-escape');
+        await search('field-tab');
         assert.deepEqual((await search('pdf')).filters[2],[2,1,2]);
         assert.deepEqual((await search('epub')).filters[1],[1,0,0]);
         await search('cache');
@@ -150,6 +153,36 @@ export async function checkProviderPreferences({ run, source, config }) {
         assert.equal((await run('apply')).dirty,false);
         assert.equal(config().api_keys.google,'updated-fixture');
         await run('cancel');
+
+        await open();
+        await search('tags');
+        await run('press-tab');
+        await run('press-tab');
+        assert.equal((await search('rules-taller')).ruleHeight,218);
+        assert.equal((await search('rules-shorter')).ruleHeight,155);
+        const large=await search('rules-large');
+        assert.ok(large.ruleScroll>0);
+        assert.ok((await search('rules-wheel')).ruleScroll<large.ruleScroll);
+        assert.equal((await run('press-escape')).open,false);
+
+        await open();
+        await search('filters');
+        await run('press-tab');
+        await run('press-tab');
+        await run('press-tab');
+        assert.deepEqual((await search('many-terms')).filters[0],[42,0,0]);
+        const last=await run('press-shift-tab');
+        assert.equal(last.form.focus,'Body(42)');
+        assert.equal(last.form.visible,true);
+        assert.equal((await run('press-tab')).form.focus,'Body(43)');
+        const draft=await search('terms');
+        assert.ok(draft.termDraft>0);
+        const removed=await search('remove-term');
+        assert.equal(removed.termDraft,draft.termDraft);
+        assert.deepEqual(removed.filters[0],[41,0,0]);
+        assert.deepEqual((await run('press-enter')).search.filters[0],[43,0,0]);
+        assert.equal((await run('press-escape')).open,false);
+        assert.deepEqual(config().metadata_search_settings,live.metadata_search_settings);
     } finally {
         write(original);
     }

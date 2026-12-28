@@ -1,6 +1,6 @@
 //! Opt-in UTF-8 log shared with the desktop tools. Collect additional archive
 //! facts only when requested and only describe files that actually committed.
-use super::{Progress,bitmap,container::Archive,filename,intake,renamer::Options};
+use super::{Progress,bitmap,container::Archive,filename,renamer::Options};
 use std::{
     collections::{BTreeMap,BTreeSet},fmt::Write as _,fs::{self,File},io::Write as _,
     path::{Path,PathBuf},sync::Mutex,
@@ -79,7 +79,7 @@ impl Snapshot {
             let e=&archive.entries[i];
             if e.directory {continue;}
             value.entries.insert(e.name.clone(),e.size);
-            if strip && !excluded.contains(&i) && tags.is_some() && intake::picture(&intake::ext(Path::new(&e.name))) {
+            if strip && !excluded.contains(&i) && tags.is_some() && leaf::comic::page_name(&e.name) {
                 if p.stopped() || budget<e.size {tags=None;continue;}
                 budget-=e.size;
                 tags=archive.read(i,bitmap::MAX_BYTES).and_then(|b|bitmap::has_tags(&b))

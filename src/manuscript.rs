@@ -79,6 +79,7 @@ pub(crate) struct Manuscript {
     code:Option<crate::writer::css::Code>,
     author:bool,
     cleaner: bool,
+    over_scrollbar: bool,
     escape_tab:bool,
     at_divider:bool,
     over_video:Option<video::Hit>,
@@ -95,8 +96,12 @@ impl Manuscript {
     pub fn new(text:Rope,locked:bool,dirty:bool,cx:&mut Context<Self>)->Self {
         Self{focus:cx.focus_handle(),doc:Document::new(text,dirty),locked,layout:Rc::default(),staged_sheet:Default::default(),
             jump:Jump::None,delta:px(0.),sync:false,drag:None,handle:None,column:None,floating:false,
-            matches:Rc::default(),issues:Rc::default(),dark:false,navigation:None,code:None,author:false,cleaner:false,escape_tab:false,at_divider:false,over_video:None,page:None,sheet:None,paired:None}
+            matches:Rc::default(),issues:Rc::default(),dark:false,navigation:None,code:None,author:false,cleaner:false,over_scrollbar:false,escape_tab:false,at_divider:false,over_video:None,page:None,sheet:None,paired:None}
     }
+    fn line_step(&self) -> Pixels {
+        if self.cleaner { px(crate::interface::size(13.) * 1.75) } else { px(STEP) }
+    }
+
     pub(crate) fn cleaner(text: Rope, locked: bool, dirty: bool, cx: &mut Context<Self>) -> Self {
         Self { cleaner: true, focus: cx.focus_handle().tab_stop(true), ..Self::new(text, locked, dirty, cx) }
     }
@@ -253,7 +258,8 @@ impl Manuscript {
 
 impl Render for Manuscript {
     fn render(&mut self,_:&mut Window,cx:&mut Context<Self>)->impl IntoElement {
-        div().relative().size_full().overflow_hidden().cursor(if self.over_video.is_some() {CursorStyle::PointingHand}
+        div().relative().size_full().overflow_hidden().cursor(if self.over_scrollbar {CursorStyle::Arrow}
+            else if self.over_video.is_some() {CursorStyle::PointingHand}
             else if self.at_divider {CursorStyle::ResizeLeftRight} else {CursorStyle::IBeam})
             .track_focus(&self.focus).key_context("Manuscript")
             .on_key_down(cx.listener(Self::key))
@@ -263,8 +269,14 @@ impl Render for Manuscript {
             .on_mouse_up(MouseButton::Left,cx.listener(Self::release))
             .on_mouse_up_out(MouseButton::Left,cx.listener(Self::release))
             .on_scroll(cx.listener(Self::wheel))
-            .text_size(px(if self.cleaner { crate::interface::size(13.) } else { 14. })).line_height(px(STEP))
-            .when(self.cleaner, |n| n.font_family(if cfg!(windows) { "Consolas" } else { "Menlo" }))
+            .text_size(px(if self.cleaner { crate::interface::size(13.) } else { 14. })).line_height(self.line_step()).id("manuscript")
+            .when(self.cleaner, |n| n.font_family(if cfg!(windows) { "Consolas" } else { "Courier New" })
+                .on_hover(cx.listener(|s, over: &bool, _, cx| {
+                    if !over && s.over_scrollbar {
+                        s.over_scrollbar = false;
+                        cx.notify();
+                    }
+                })))
             .child(paint::Area{editor:cx.entity()}).children(self.popup(cx))
     }
 }

@@ -74,22 +74,22 @@ impl Desk {
                 form.child(group.child(form::copy("선택한 값은 메타데이터 관리의 검색 API 드롭다운 기본값으로 사용됩니다.",c)))
             }
             1=>{
-                let group_title=|title:Key|label(title,13.,650.,c.ink).whitespace_normal().flex_none();
-                let help=PrefAction::Service(Action::Help(None));
+                let group_title=|title:Key|label(title,13.,650.,c.ink).line_height(px(interface::size(19.5))).whitespace_normal().flex_none();
                 let incomplete=[4,5].into_iter().any(|i|{
                     let key=api::API_FIELDS[i].0;
                     !state.draft.staged(key).unwrap_or(state.draft.current.keys_present.contains(key))
                 });
                 let photo_header=row().w_full()
                     .child(self.provider_name("네이버 이미지 검색",incomplete))
-                    .child(self.form_button(self.form_field(square("CircleHelp",c),help,false),help,cx));
+                    .child(self.service_help(None,cx));
                 let mut form=form.child(form::copy("활성화한 소스만 검색 API 목록과 통합검색에 사용됩니다. 변경사항은 ‘적용’을 누르면 반영됩니다.",c))
                     .child(col().flex_none().gap(px(12.)).child(group_title("저자 사진 검색"))
-                        .child(self.service_card().child(photo_header)
+                        .child(self.service_card(state,None,cx).child(photo_header)
                             .child(form::copy("저자 상세 화면에서 검색한 사진을 직접 선택할 때 사용합니다. 저장한 키는 수동 사진 검색에만 사용됩니다.",c))
-                            .child(hairline(c.line))
-                            .child(self.credential_input(Secret::Search(4),"Client ID",cx)).child(self.credential_input(Secret::Search(5),"Client Secret",cx))));
-                let group_for=|title|col().w_full().flex_none().gap(px(10.)).child(group_title(title));
+                            .child(hairline(c.line).mt(px(2.)))
+                            .child(self.credential_input(Secret::Search(4),"Client ID",cx))
+                            .child(self.credential_input(Secret::Search(5),"Client Secret",cx).mt(px(2.)))));
+                let group_for=|title|col().w_full().flex_none().gap(px(10.)).child(group_title(title).mb(px(2.)));
                 let mut group=group_for("도서");
                 for provider in api::ALL {
                     if provider==Provider::Audible {
@@ -107,73 +107,93 @@ impl Desk {
                     .child(select(Choice::Engine)).child(self.credential_input(Secret::Search(6+engine),"API Key:",cx))
                     .child(form::copy("선택한 AI 모델이 표지를 판독하고 웹 검색으로 검증해 원제·영문명·한글명 후보를 찾습니다. Gemini와 OpenAI API Key는 각각 저장됩니다.",c)))
             }
-            3=>form.child(self.form_group("태그 표준화 규칙")
+            3=>form.child(self.form_group("태그 표준화 규칙").mt(px(4.))
                 .child(form::copy("치환할 태그를 '기존태그 -> 새태그' 형식으로 줄바꿈하여 입력하세요. (예: Shounen, 소년만화 -> 소년)",c))
-                .child(self.service_editor_row(state,2,"",cx))),
+                .child(self.service_rules(state,cx).mt(px(-2.)))),
             4=>form.child(self.service_filters(state,cx)),
             _=>{
                 let action=PrefAction::Service(Action::Clear);
-                let node=outline(c).rounded(px(6.)).gap(px(8.)).child(icon("Trash2",15.,c.danger))
-                    .child(label("검색 캐시 비우기",12.,600.,c.danger));
+                let focused=p.keyboard_nav && p.focus==Focus::Body(0);
+                let node=center().relative().w_full().min_h(px(interface::row_height(36.))).rounded(px(6.))
+                    .border_1().border_color(rgb(c.edge)).bg(rgb(c.card)).gap(px(6.))
+                    .when(focused,|n|n.child(keyboard_ring(c,10.,4.)))
+                    .child(icon("Trash2",14.,c.danger)).child(label("검색 캐시 비우기",12.,500.,c.danger));
                 form.child(self.form_group("검색 캐시")
                     .child(form::immediate(c))
-                    .child(form::copy("현재 앱의 메모리에 임시로 저장한 검색 결과만 지웁니다. 서재와 API 키는 그대로 유지됩니다.",c))
-                    .child(row().child(self.form_button(self.form_field(node,action,true),action,cx))))
+                    .child(self.form_button(p.form.mark(node,0),action,cx).mt(px(2.)).mb(px(14.)).mr(px(16.))))
             }
         }
     }
 
-    fn service_editor_row(&self,state:&State,i:usize,title:Key,cx:&Context<Self>)->Div {
+    pub(crate) fn resize_preference_rules(&mut self,height:f32,cx:&mut Context<Self>) {
+        let p=&mut self.prefs;
+        if self.menu!=Menu::Preferences || p.page!=4 || p.section!=3 {return;}
+        if let Some(state)=&mut p.search {
+            state.rule_height=height.max(MIN_RULE_HEIGHT);
+            state.reveal=Some(p.section);
+            cx.notify();
+        }
+    }
+
+    fn service_rules(&self,state:&State,cx:&Context<Self>)->Div {
         let c=self.c;
-        let action=PrefAction::Service(Action::Edit(i));
-        let editor=col().bg(rgb(c.card)).px(px(12.)).py(px(8.)).text_size(px(interface::size(12.))).child(state.fields[i].clone())
-            .on_mouse_down(MouseButton::Left,cx.listener(move |s,_,_,_|{
+        let p=&self.prefs;
+        let height=state.rule_height;
+        let field=state.fields[2].clone();
+        let focused=p.keyboard_nav && p.focus==Focus::Body(0);
+        let editor=col().relative().flex_none().w_full().h(px(height)).rounded(px(6.)).border_1()
+            .border_color(rgb(c.edge)).bg(rgb(c.card)).px(px(10.)).py(px(8.)).text_size(px(interface::size(12.)))
+            .when(focused,|n|n.child(keyboard_ring(c,10.,4.)))
+            .child(field.clone()).cursor_text()
+            .on_mouse_down(MouseButton::Left,cx.listener(move|s,_,w,cx|{
                 s.prefs.keyboard_nav=false;
-                if let Some(index)=s.prefs.actions().iter().position(|&v|v==action) {
-                    s.prefs.focus=Focus::Body(index);
-                }
-            }));
-        col().w_full().flex_none().gap(px(6.))
-            .when(!title.is_empty(),|n|n.child(label(title,12.5,560.,c.ink).whitespace_normal()))
-            .child(self.form_field(editor,action,true))
+                s.prefs.focus=Focus::Body(0);
+                field.focus_handle(cx).focus(w,cx);
+                cx.notify();
+            }))
+            .child(crate::controls::textarea_grip(c, move |y| Drag::PreferenceRules(y,height), cx));
+        p.form.mark(editor,0)
     }
 
     fn provider_name(&self,title:Key,incomplete:bool)->Div {
         let c=self.c;
         col().min_w_0().flex_1().gap(px(3.))
-            .child(label(title,12.,600.,c.ink).whitespace_normal())
+            .child(label(title,12.,600.,c.ink).line_height(px(interface::size(18.))).whitespace_normal())
             .when(incomplete,|n|n.child(label("설정 필요",11.,500.,c.gold)))
     }
 
-    fn service_card(&self)->Div {
-        col().gap(px(8.)).w_full().p(px(15.)).flex_none().rounded(px(9.))
-            .border_1().border_color(rgb(self.c.line)).bg(rgb(self.c.card))
-    }
-
-    fn provider_card(&self,state:&State,provider:Provider,cx:&Context<Self>)->Div {
+    fn provider_card(&self,state:&State,provider:Provider,cx:&Context<Self>)->Stateful<Div> {
         let c=self.c;
-        let mut card=self.service_card();
+        let p=&self.prefs;
+        let mut card=self.service_card(state,Some(provider),cx);
         let toggle=PrefAction::Service(Action::Switch(provider));
-        let guide=PrefAction::Service(Action::Help(Some(provider)));
         let enabled=!state.draft.current.disabled.contains(&provider);
         let key=provider.key().and_then(|key|api::API_FIELDS.iter().position(|v|v.0==key));
         let width=self.width.min(1240.)-self.preference_sidebar()-2.*self.preference_inset()-42.;
-        let stack=width<610.*interface::scale().max(1.);
-        let mut header=row().w_full().flex_none().gap(px(12.))
-            .child(self.provider_name(provider.name(),enabled && !state.draft.configured(provider)));
+        let stack=self.width<=760. || width<480.*interface::scale().max(1.);
+        let mut header=row().w_full().flex_none().gap(px(16.))
+            .child(self.provider_name(provider.display_name(),enabled && !state.draft.configured(provider)));
         if let Some(i)=key && !stack {
-            header=header.child(div().w(relative(0.55)).child(self.credential_input(Secret::Search(i),"API Key",cx)));
+            let key_width=((width-112.)*1.8/2.8).max(100.);
+            header=header.child(div().w(px(key_width)).child(self.credential_input(Secret::Search(i),"API Key",cx)));
         }
-        let switch=self.form_field(self.preference_toggle(toggle,enabled),toggle,false).rounded_full();
-        let control=self.form_field(square("CircleHelp",c),guide,false);
-        header=header.child(self.form_button(switch,toggle,cx)).child(self.form_button(control,guide,cx));
+        let index=p.form.slot(toggle).expect("provider switch action");
+        let switch=p.form.mark(self.preference_toggle(toggle,enabled),index);
+        let tools=row().gap(px(8.)).flex_none().child(self.form_button(switch,toggle,cx))
+            .child(self.service_help(Some(provider),cx));
+        header=header.child(tools);
         card=card.child(header);
         if let Some(i)=key && stack {
             card=card.child(self.credential_input(Secret::Search(i),"API Key",cx));
         }
-        card=card.child(form::copy(description(provider),c));
-        for &i in regions(provider) {
-            card=card.child(self.form_select(List::Search(Choice::Region(i)),REGIONS[i],cx));
+        card=card.child(form::copy(description(provider),c).line_height(px(interface::size(17.6))));
+        if !regions(provider).is_empty() {
+            let mut fields=col().w_full().flex_none().mt(px(2.)).gap(px(12.))
+                .border_t_1().border_color(rgb(c.line)).pt(px(8.));
+            for &i in regions(provider) {
+                fields=fields.child(self.form_select(List::Search(Choice::Region(i)),REGIONS[i],cx));
+            }
+            card=card.child(fields);
         }
         card
     }
@@ -183,38 +203,38 @@ impl Desk {
     fn service_manual(&self,source:Option<Provider>,index:usize,cx:&Context<Self>)->Div {
         let c=self.c;
         let p=&self.prefs;
-        let title=source.map_or("네이버 이미지 검색",Provider::name);
+        let title=source.map_or("네이버 이미지 검색",Provider::display_name);
         let text=source.map_or("NAVER API HUB Application의 인증 정보에서 Client ID·Client Secret을 복사한 뒤 적용하세요. NAVER 검색의 이미지를 선택해야 합니다.",guide);
         let scroll=&p.search.as_ref().unwrap().help_scroll;
-        let focus=|node:Div,slot|node.when(index==slot && p.keyboard_nav,|n|n.border_2().border_color(rgb(c.accent)));
+        let focus=|node:Div,slot|node.when(index==slot && p.keyboard_nav,|n|n.relative().child(keyboard_ring(c,11.,5.)));
         let header=row().w_full().flex_none().px(px(24.)).py(px(20.)).gap(px(16.))
-            .child(col().flex_1().gap(px(4.)).child(label("검색 소스 설정 안내",11.,400.,c.muted))
+            .child(col().flex_1().gap(px(4.)).child(label("검색 소스 설정 안내",11.,400.,c.muted).line_height(px(interface::size(16.5))))
                 .child(label(title,16.,700.,c.ink).line_height(px(interface::size(24.)))))
-            .child(button(focus(square("X",c).size(px(34.)),0),"pref-help-x",c,cx,|s,_,cx|s.service_dialog_select(0,cx)));
+            .child(button(focus(square("X",c).size(px(32.)).rounded(px(6.)),0),"pref-help-x",c,cx,|s,_,cx|s.service_dialog_select(0,cx)));
         let mut body=col().w_full().min_h_0().gap(px(14.)).px(px(24.)).py(px(20.)).child(form::copy(text,c).flex_none());
         if source.is_none() {
-            let mut steps=col().w_full().flex_none().gap(px(8.)).pl(px(8.));
+            let mut steps=col().w_full().flex_none().gap(px(8.)).pl(px(12.));
             for (i,step) in [
                 "네이버 클라우드 콘솔 → Application Services → NAVER API HUB로 이동합니다.",
                 "Subscription → 서비스 이용 신청을 진행합니다.",
                 "Application → 등록에서 NAVER 검색의 이미지를 선택합니다.",
                 "이름을 BookManager로 등록한 뒤 인증 정보에서 Client ID·Client Secret을 확인합니다.",
             ].into_iter().enumerate() {
-                steps=steps.child(row().items_start().gap(px(5.)).child(form::copy(format!("{}.",i+1),c))
+                steps=steps.child(row().items_start().gap(px(3.)).child(form::copy(format!("{}.",i+1),c))
                     .child(form::copy(step,c).flex_1()));
             }
-            body=body.child(label("NAVER API HUB 키 발급 방법",12.,700.,c.ink).flex_none()).child(steps);
+            body=body.child(label("NAVER API HUB 키 발급 방법",12.,700.,c.ink).line_height(px(interface::size(20.4))).flex_none()).child(steps);
         }
         let urls=links(source);
         let last=urls.len()+1;
         for (i,(title,_)) in urls.into_iter().enumerate() {
             let pos=i+1;
             let anchor=row().gap(px(6.)).rounded(px(4.)).child(label(title,12.,500.,c.accent)
-                .whitespace_normal().underline()).child(icon("ArrowUpRight",14.,c.accent));
+                .whitespace_normal().line_height(px(interface::size(20.4))).underline()).child(icon("ArrowUpRight",14.,c.accent));
             body=body.child(row().flex_none().child(click(focus(anchor,pos),("pref-help-link",pos),cx,
                 move|s,_,cx|s.service_dialog_select(pos,cx)).hover(|n|n.opacity(0.82))));
         }
-        let close=outline(c).min_w(px(76.)).h(px(36.)).rounded(px(6.)).bg(rgb(c.tint))
+        let close=outline(c).min_w(px(76.)).h(px(interface::row_height(36.))).rounded(px(6.)).bg(rgb(c.tint)).border_color(rgb(c.accent))
             .child(label("닫기",12.,600.,c.ink));
         let footer=row().w_full().flex_none().justify_end().py(px(14.)).px(px(24.))
             .child(button(focus(close,last),"pref-help-end",c,cx,|s,_,cx|s.service_dialog_select(0,cx)));

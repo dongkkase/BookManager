@@ -63,21 +63,37 @@ fn gaps<'a>(names:impl Iterator<Item=&'a str>)->String {
         if let Some((_,last))=merged.last_mut() && start<=*last+1 {*last=(*last).max(end);}
         else {merged.push((start,end));}
     }
-    let mut out=merged.iter().take(16).map(|(a,b)|if a==b {a.to_string()} else {format!("{a}–{b}")})
-        .collect::<Vec<_>>().join(", ");
-    if merged.len()>16 {out.push_str(" …");}
-    out
+    // Normal runs use the same comma-separated page numbers as the tooltip.
+    // An isolated date or identifier must not allocate millions of page labels.
+    const LIMIT: usize = 128;
+    let mut labels = Vec::new();
+    for (start, end) in merged {
+        if labels.len() == LIMIT {
+            return format!("{} …", labels.join(", "));
+        }
+        if end - start < (LIMIT - labels.len()) as u64 {
+            labels.extend((start..=end).map(|n| n.to_string()));
+        } else {
+            labels.push(format!("{start}–{end}"));
+        }
+    }
+    labels.join(", ")
 }
 
 impl Pages {
     pub fn new(members:&[Member])->Self {
-        let mut rows=members.iter().enumerate().filter(|(_,m)|m.image).map(|(member,_)|
-            Page{member,manual:None,deleted:false}).collect::<Vec<_>>();
-        if let Some(i)=rows.iter().position(|p|base(&members[p.member].name).to_ascii_lowercase().starts_with("cover")) {
-            rows[..=i].rotate_right(1);
+        let mut pages = members.iter().enumerate().filter(|(_, m)| m.image)
+            .map(|(i, m)| (leaf::comic::order_key(&m.name), i)).collect::<Vec<_>>();
+        pages.sort_by(|a, b| leaf::comic::order(&a.0, &b.0).then(members[a.1].index.cmp(&members[b.1].index)));
+        // A promoted cover takes precedence over an older Cover.* attachment.
+        if !pages.first().is_some_and(|(name, _)| base(name).starts_with('!'))
+            && let Some(i) = pages.iter().position(|(name, _)| base(name).starts_with("cover")) {
+            pages[..=i].rotate_right(1);
         }
+        let cover = leaf::comic::cover_index(pages.iter().map(|(name, _)| name.as_str()));
+        let rows = pages.into_iter().map(|(_, member)| Page { member, manual: None, deleted: false }).collect::<Vec<_>>();
         Self {
-            cover:rows.first().map_or(0,|r|r.member),
+            cover:rows.get(cover).map_or(0,|r|r.member),
             gaps:gaps(rows.iter().map(|p|members[p.member].name.as_str())),
             size:rows.iter().map(|p|members[p.member].size).sum(),
             rows,..Self::default()
@@ -127,7 +143,7 @@ impl Pages {
         };
         if matches!(opts.pattern,2|3) {
             let part=path.file_stem().unwrap_or_default().to_string_lossy();
-            let archive=clean(&part,"Archive").split_whitespace().collect::<Vec<_>>().join("_");
+            let archive=clean(&part,"Archive");
             format!("{archive}_{name}.{suffix}")
         } else {format!("{name}.{suffix}")}
     }
@@ -141,7 +157,20 @@ mod tests {
     fn missing_runs_group_by_folder_and_prefix_without_expanding_big_numbers() {
         assert_eq!(gaps(["1/A1.jpg","1/A５ .jpg","1/A٣.jpg","2/A1.jpg","1/B9.jpg"].into_iter()),"2, 4");
         assert_eq!(gaps(["1.png","8000000000.png"].into_iter()),"2–7999999999");
+        assert_eq!(gaps(["2.png", "6.png", "b/4.png", "b/9.png"].into_iter()), "3, 4, 5, 6, 7, 8");
         assert!(gaps(["1.png","1.jpg","P4.jpg","2.jpeg","s/9.png"].into_iter()).is_empty());
+    }
+
+    #[test]
+    fn promoted_covers_and_mixed_scans_keep_the_reader_order() {
+        let entries = ["A10.jpg", "a2.JFIF", "Cover.png", "z/!03.png"]
+            .map(|name| Member { name: name.into(), index: 0, image: true, nested: false, size: 2 });
+        let pages = Pages::new(&entries);
+        assert_eq!(pages.rows.iter().map(|r| r.member).collect::<Vec<_>>(), [3, 1, 0, 2]);
+        assert_eq!(pages.cover, 3);
+        let mixed = Pages::new(&entries[..2]);
+        assert_eq!(mixed.rows[0].member, 1);
+        assert_eq!(mixed.cover, 0);
     }
 
     #[test]
@@ -151,14 +180,14 @@ mod tests {
         let path=Path::new("Book 1.cbz");
         let mut opts=Options{start:7,custom:"a:b".into(),..Default::default()};
         assert_eq!(pages.cover,2);
-        for (i,expected) in ["07.jpeg","Cover.jpeg","Book_1_07.jpeg","Book_1_Cover.jpeg","a_b_07.jpeg"].iter().enumerate() {
+        for (i,expected) in ["07.jpeg","Cover.jpeg","Book 1_07.jpeg","Book 1_Cover.jpeg","a_b_07.jpeg"].iter().enumerate() {
             opts.pattern=i;
             assert_eq!(&pages.proposed(0,0,path,&members,&opts),expected);
         }
         opts.pattern=3;
         pages.toggle(1);
         assert_eq!(pages.proposed(1,1,path,&members,&opts),"");
-        assert_eq!(pages.proposed(2,pages.offset(2),path,&members,&opts),"Book_1_Page_08.JPG");
+        assert_eq!(pages.proposed(2,pages.offset(2),path,&members,&opts),"Book 1_Page_08.JPG");
         pages.rows[2].manual=Some("edited.jpg".into());
         pages.move_to(2,0);
         assert_eq!(pages.proposed(0,0,path,&members,&opts),"edited.jpg");

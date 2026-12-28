@@ -7,7 +7,7 @@ pub enum Row {Group(usize),File(usize)}
 pub struct Group {
     pub name:String,
     pub files:Vec<usize>,
-    row: usize,
+    pub row: usize,
     formats: [usize; 4],
     checked: std::cell::Cell<Option<(u64, usize)>>,
 }
@@ -23,7 +23,60 @@ pub struct Tree {
     groups_by_file:Vec<usize>,
     in_group: Vec<usize>,
     pub cursor: usize,
-    pub viewport: Option<ListState>,
+    pub scroll: ScrollHandle,
+}
+
+// Group headers and files have distinct heights. Keep the same row index for
+// drawing, paging and revealing an item under the pinned group header.
+#[derive(Clone, Copy)]
+pub(super) struct Metrics {
+    pub header: f32,
+    pub file: f32,
+}
+
+impl Metrics {
+    pub fn new() -> Self {
+        Self {
+            header: interface::size(28.).max(36.),
+            file: (interface::size(12.) * 2.8 + 14.).max(54.),
+        }
+    }
+
+    pub fn top(self, tree: &Tree, i: usize) -> f32 {
+        let headers = match tree.rows.get(i) {
+            Some(Row::Group(group)) => *group,
+            Some(Row::File(file)) => tree.parent(*file) + 1,
+            None => tree.groups.len(),
+        };
+        headers as f32 * self.header + (i - headers) as f32 * self.file
+    }
+
+    pub fn at(self, tree: &Tree, y: f32) -> usize {
+        let group = tree.groups.partition_point(|g| self.top(tree, g.row) <= y).saturating_sub(1);
+        let Some(g) = tree.groups.get(group) else { return 0; };
+        let inner = y - self.top(tree, g.row) - self.header;
+        if inner < 0. { return g.row; }
+        (g.row + 1 + (inner / self.file) as usize).min(tree.rows.len() - 1)
+    }
+
+    pub fn height(self, tree: &Tree) -> f32 {
+        self.top(tree, tree.rows.len()) + 20.
+    }
+
+    pub fn offset(self, tree: &Tree) -> f32 {
+        let view = f32::from(tree.scroll.bounds().size.height);
+        (-f32::from(tree.scroll.offset().y)).clamp(0., (self.height(tree) - view).max(0.))
+    }
+
+    fn reveal(self, tree: &Tree, i: usize) {
+        let view = f32::from(tree.scroll.bounds().size.height);
+        if view <= 0. { return; }
+        let margin = if matches!(tree.rows[i], Row::File(_)) { 10. + self.header } else { 0. };
+        let upper = (10. + self.top(tree, i) - margin).max(0.);
+        let lower = (10. + self.top(tree, i + 1) - view).clamp(0., upper);
+        let next = self.offset(tree).clamp(lower, upper);
+        tree.scroll.set_offset(point(px(0.), px(-next)));
+    }
 }
 
 fn format_index(media: Media) -> usize {
@@ -93,12 +146,21 @@ impl Tree {
             if !self.collapsed.contains(&group.name) {self.rows.extend(group.files.iter().copied().map(Row::File));}
         }
         self.cursor = self.cursor.min(self.rows.len().saturating_sub(1));
-        // Group headers and book rows have different heights. Rebuild the
-        // list only on structural changes, never during ordinary navigation.
-        let top = self.viewport.as_ref().map(ListState::logical_scroll_top);
-        let viewport = ListState::new(self.rows.len(), ListAlignment::Top, px(180.));
-        if let Some(top) = top && top.item_ix < self.rows.len() { viewport.scroll_to(top); }
-        self.viewport = Some(viewport);
+        self.scroll.set_offset(point(px(0.), px(-Metrics::new().offset(self))));
+    }
+
+    pub fn page(&self, key: &str) {
+        let m = Metrics::new();
+        let view = f32::from(self.scroll.bounds().size.height);
+        let page = (view * 0.875).max(1.);
+        let max = (m.height(self) - view).max(0.);
+        let y = match key {
+            "home" => 0.,
+            "end" => max,
+            "pageup" => (m.offset(self) - page).max(0.),
+            _ => (m.offset(self) + page).min(max),
+        };
+        self.scroll.set_offset(point(px(0.), px(-y)));
     }
 
     pub fn show(&mut self,i:usize) {
@@ -118,7 +180,7 @@ impl Tree {
     pub fn focus(&mut self, index: usize) {
         if index >= self.rows.len() { return; }
         self.cursor = index;
-        if let Some(viewport) = &self.viewport { viewport.scroll_to_reveal_item(index); }
+        Metrics::new().reveal(self, index);
     }
 
     fn reveal(&mut self, target: Row) {

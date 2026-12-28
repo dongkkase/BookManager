@@ -29,27 +29,25 @@ impl Desk {
         let c = self.c;
         let (name, title, link) = if journal { ("weekly-link", "주간 독서 시간", "독서 기록") }
             else { ("quote-link", "내가 남긴 문장", "주석 보기") };
-        let action = row().gap(px(4.)).rounded(px(7.)).group("keepsake-link").mr(px(-6.))
-            .h(px(interface::row_height(30.))).px(px(7.))
-            .child(label(link, 13., 480., c.muted).group_hover("keepsake-link", move |n| n.text_color(rgb(c.accent))))
-            .child(icon("ChevronRight", 13., c.muted).group_hover("keepsake-link", move |n| n.text_color(rgb(c.accent))));
+        let key = shell::BarButton::Dashboard(name, 0);
+        let action = self.section_link(key, link).mr(px(-6.));
         row().w_full().flex_wrap().gap(px(10.)).mb(px(12.)).justify_between().flex_none()
             .child(c.heading(title, 19., 630.))
-            .child(click(action, name, cx, move |s, w, cx| {
+            .child(self.bar_button(click(action, name, cx, move |s, w, cx| {
                 if journal {
                     s.today();
-                    s.calendar_focus.focus(w, cx);
+                    s.journal_focus.focus(w, cx);
                     s.home_scroll.scroll_to_item(1);
                 } else {
                     s.go(Route::Notes, w, cx);
                 }
-            }).hover(move |v| v.bg(rgb(c.soft))))
+            }), key, cx))
     }
 
     pub(super) fn keepsakes(&mut self, width: f32, gap: f32, focus: Option<&ElementId>, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
         let available = self.width - self.left();
-        let wide = available - 10. > 960.;
+        let wide = !layout::stacked(available, interface::scale());
         let card_w = if wide { (width - gap) * 0.5 } else { width };
         let pad = (available * 0.02).clamp(18., 28.);
         let inner = card_w - 2. * (pad + 1.);
@@ -91,7 +89,7 @@ impl Desk {
                     .h(px(22.)).pt(px(6.))).child(tip);
             chart = chart.child(click(bar, target, cx, move |s, w, cx| {
                 s.calendar_date(date.year(), date.month() as usize, date.day() as usize);
-                s.calendar_focus.focus(w, cx);
+                s.journal_focus.focus(w, cx);
                 s.home_scroll.scroll_to_item(1);
             }));
         }

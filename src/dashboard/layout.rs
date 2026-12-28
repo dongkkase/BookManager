@@ -31,20 +31,23 @@ pub(super) struct Totals {
 
 impl Totals {
     fn measure(available: f32, scale: f32) -> Self {
-        let viewport = available - 10.;
-        let narrow = viewport <= 960.;
+        let narrow = available <= 960.;
         let value = if narrow { 18. } else { 22. };
         let text = (12. * 1.45 + value * 1.3) * scale;
         let row_gap = if narrow { 3. } else { 0. };
         Self {
             inset: if narrow { 12. } else { (available * 0.0225).clamp(12., 32.) },
             gap: if narrow { 8. } else { (available * 0.0125).clamp(8., 18.) },
-            icon: if viewport <= 420. { 0. } else { (available * 0.0365).clamp(34., 50.) },
+            icon: if available <= 420. { 0. } else { (available * 0.0365).clamp(34., 50.) },
             value,
             row_height: (text + row_gap + 14.).ceil().max(64.),
             row_gap,
         }
     }
+}
+
+pub(super) fn stacked(available: f32, scale: f32) -> bool {
+    available <= 790_f32.max(54. * (13. * scale).round())
 }
 
 impl Lead {
@@ -53,11 +56,11 @@ impl Lead {
         let inset = (0.03 * available).clamp(16., 50.);
         let width = (viewport.min(1600.) - 2. * inset).max(1.);
         let gap = (0.0185 * available).clamp(14., 26.);
-        let em = 13. * scale;
-        let stacked = viewport <= 790_f32.max(54. * em);
+        let em = (13. * scale).round();
+        let stacked = stacked(available, scale);
         let card = if stacked {
             width
-        } else if viewport <= 960. {
+        } else if available <= 960. {
             ((width - gap) / 2.4).max(325.)
         } else {
             ((width - gap) / 2.95).max(335.).max(28. * em)
@@ -68,10 +71,10 @@ impl Lead {
         let inner = (card - 2. * (pad + 1.)).max(1.);
         let artwork = inner * 0.35;
         let poster = artwork.min(150.) * 1.5;
-        // Heading, controls, gaps, bottom padding and both borders.
-        let extra = (scale - 1.).max(0.);
-        let recommendation_height = top + 92. + poster.max(144. + 112. * extra);
-        let hero = (available * 0.235).clamp(260., 360.) + 92. * extra;
+        // The two rows of controls share the scaled minimum height.
+        let control = (28. * scale).round().max(30.);
+        let recommendation_height = top + (32. + control * 2.) + poster;
+        let hero = (available * 0.235).clamp(260., 360.);
         let shared = hero.max(recommendation_height);
         Self {
             width,
@@ -146,12 +149,23 @@ mod tests {
             assert!((stats.icon - icon).abs() < 0.1);
             assert_eq!((stats.row_height, stats.value), (64., count_size));
         }
-        assert!(!Lead::measure(801., 1.).stacked);
-        assert!(Lead::measure(800., 1.).stacked);
+        assert!(!Lead::measure(791., 1.).stacked);
+        assert!(Lead::measure(790., 1.).stacked);
         assert!(Lead::measure(860., 1.25).stacked);
         assert!(Lead::measure(860., 1.25).totals.row_height > 64.);
-        assert_eq!(Lead::measure(430., 1.).totals.icon, 0.);
-        assert_eq!(Lead::measure(431., 1.).totals.icon, 34.);
+        assert_eq!(Lead::measure(420., 1.).totals.icon, 0.);
+        assert_eq!(Lead::measure(421., 1.).totals.icon, 34.);
+    }
+
+    #[test]
+    fn large_font_recommendations_use_rounded_css_pixels() {
+        let wide = Lead::measure(1216., 1.55);
+        assert_eq!(wide.recommendation.width, 560.);
+        assert!((wide.journey_height - 361.85).abs() < 0.1);
+        assert!(Lead::measure(1080., 1.55).stacked);
+        assert!(!Lead::measure(1081., 1.55).stacked);
+        let narrow = Lead::measure(584., 1.55);
+        assert_eq!(narrow.recommendation.height, 357.);
     }
 
     #[test]

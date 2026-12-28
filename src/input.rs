@@ -52,6 +52,7 @@ pub struct TextInput {
     last_bounds: Option<Bounds<Pixels>>,
     scroll_x: Pixels,
     centered: bool,
+    item_number: bool,
     pub(crate) inherit_line_height: bool,
     is_selecting: bool,
 }
@@ -187,7 +188,12 @@ impl TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let entering_number = self.item_number && !self.focus_handle.is_focused(window);
         self.focus_handle.focus(window, cx);
+        if entering_number {
+            self.highlight_all(window, cx);
+            return;
+        }
         self.is_selecting = true;
         window.request_virtual_keyboard();
 
@@ -256,7 +262,7 @@ impl TextInput {
         cx.notify()
     }
 
-    fn cursor_offset(&self) -> usize {
+    pub(crate) fn cursor_offset(&self) -> usize {
         if self.selection_reversed {
             self.selected_range.start
         } else {
@@ -285,6 +291,18 @@ impl TextInput {
         if self.masked {
             self.content.char_indices().nth(index/"•".len()).map_or(self.content.len(),|(i,_)|i)
         } else {index}
+    }
+
+    // A display cell mounts its editor only after the click. The old cell's
+    // layout cannot be used to place a caret in newly bound text.
+    pub(crate) fn activate_at(&mut self, position: Point<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(0,w,cx);
+        cx.on_next_frame(w,move|field,w,cx|{
+            if field.focus_handle.is_focused(w) && field.marked_range.is_none() && field.selected_range == (0..0)
+                && !field.is_selecting && field.last_bounds.is_some() {
+                field.move_to(field.index_for_mouse_position(position),w,cx);
+            }
+        });
     }
 
     fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
@@ -467,6 +485,7 @@ impl EntityInputHandler for TextInput {
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
 
+        if self.item_number && !new_text.bytes().all(|b| b.is_ascii_digit()) { return; }
         let new_text = limited_insertion(&self.content, &range, new_text, self.max_length);
         let before = self.value();
         self.content =
@@ -501,6 +520,7 @@ impl EntityInputHandler for TextInput {
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
 
+        if self.item_number && !new_text.bytes().all(|b| b.is_ascii_digit()) { return; }
         let new_text = limited_insertion(&self.content, &range, new_text, self.max_length);
         if self.marked_range.is_none() {self.history.begin_mark(self.value());}
         self.content =
@@ -823,7 +843,8 @@ impl Render for TextInput {
                 .h(self.paragraph.as_ref().map_or(px(crate::interface::size(20.)),|s|s.height))
                 .line_height(px(if self.paragraph.is_some(){20.}else{crate::interface::size(20.)})))
             .overflow_hidden()
-            .when(self.paragraph.is_some(),|d|d.child(paragraph::Area{input:cx.entity()}))
+            .when(self.paragraph.is_some(),|d|d.on_scroll(cx.listener(Self::scroll_paragraph))
+                .child(paragraph::Area{input:cx.entity()}))
             .when(self.paragraph.is_none(),|d|d.child(TextElement { input: cx.entity() }))
     }
 }
@@ -835,6 +856,10 @@ impl Focusable for TextInput {
 }
 
 impl TextInput {
+    pub(crate) fn item_number(cx: &mut Context<Self>) -> Self {
+        Self { item_number: true, ..Self::new("1", cx).centered() }
+    }
+
     pub fn centered(mut self) -> Self {
         self.centered = true;
         self
@@ -846,7 +871,7 @@ impl TextInput {
 
     pub fn new(placeholder: &str, cx: &mut Context<Self>) -> Self {
         Self {
-            focus_handle: cx.focus_handle().tab_stop(true), content: "".into(), masked:false, read_only:false, max_length:None,
+            focus_handle: cx.focus_handle().tab_stop(true), content: "".into(), item_number:false, masked:false, read_only:false, max_length:None,
             history: history::History::default(),
             slide: None, placeholder: placeholder.to_string().into(), selected_range: 0..0,
             selection_reversed: false, marked_range: None, last_layout: None,

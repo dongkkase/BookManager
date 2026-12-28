@@ -3,7 +3,7 @@ use super::*;
 
 pub(super) const PADDING: f32 = 18.;
 const GAP: f32 = 16.;
-const RAIL: f32 = 36.;
+pub(super) const RAIL: f32 = 36.;
 const SCROLLBAR: f32 = 10.;
 
 pub(crate) fn row_gap(view: View) -> f32 {
@@ -12,6 +12,13 @@ pub(crate) fn row_gap(view: View) -> f32 {
         View::Tile => 12.,
         View::Table => 0.,
     }
+}
+
+// The list always retains 260px and a one-pixel separator. On a narrow
+// window that can leave less than the normal 300px minimum for the panel.
+pub(super) fn panel_width(area: f32, manual: Option<f32>) -> f32 {
+    let preferred = manual.unwrap_or_else(|| (area * 0.4).min(355.));
+    preferred.round().clamp(300., 640.).min((area - 261.).max(0.))
 }
 
 // Keep the first row visible in automatic mode. A dragged height is
@@ -77,7 +84,7 @@ impl Grid {
         lines as f32 * self.step > room
     }
 
-    pub(super) fn arrange(mut self, view: View, size: f32, rail: bool, count: usize,
+    pub(super) fn arrange(mut self, view: View, size: f32, rail: f32, count: usize,
         groups: &[(usize, String, usize)]) -> Self {
         if view == View::Table {
             self.cols = 1;
@@ -85,7 +92,7 @@ impl Grid {
             self.step = interface::row_height((36. + size * 0.42).round());
             return self;
         }
-        let width = self.width - if rail && self.height > 92. { RAIL } else { 0. };
+        let width = self.width - if self.height > 40. { rail } else { 0. };
         let font = interface::size(12.);
         // A list starts with a single column until the viewport is measured.
         // At a column breakpoint, keep the gutter if those rows still need it.
@@ -101,10 +108,10 @@ impl Grid {
 
 #[cfg(test)]
 mod tests {
-    use super::{Grid, PADDING, RAIL, View, cell_width, panel_height};
+    use super::{Grid, PADDING, RAIL, View, cell_width, panel_height, panel_width};
 
     fn grid(width: f32, height: f32, count: usize, rail: bool) -> Grid {
-        Grid { width, height, ..Grid::default() }.arrange(View::Grid, 75., rail, count, &[])
+        Grid { width, height, ..Grid::default() }.arrange(View::Grid, 75., if rail { RAIL } else { 0. }, count, &[])
     }
 
     #[test]
@@ -117,6 +124,17 @@ mod tests {
                 assert_eq!(end, (g.cover * (i + 1) as f32).round());
             }
         }
+    }
+
+    #[test]
+    fn right_panel_preserves_list_space_and_manual_width() {
+        assert_eq!(panel_width(1216., None), 355.);
+        assert_eq!(panel_width(815., None), 326.);
+        assert_eq!(panel_width(815., Some(355.)), 355.);
+        assert_eq!(panel_width(584., None), 300.);
+        assert_eq!(panel_width(520., Some(411.)), 259.);
+        assert_eq!(panel_width(1150., Some(722.)), 640.);
+        assert_eq!(panel_width(170., None), 0.);
     }
 
     #[test]
@@ -163,17 +181,17 @@ mod tests {
     #[test]
     fn tiles_keep_their_gaps_and_small_windows_always_have_a_column() {
         let tiles = Grid { width: 1216., height: 538., ..Grid::default() }
-            .arrange(View::Tile, 75., true, 8, &[]);
+            .arrange(View::Tile, 75., RAIL, 8, &[]);
         // The scrollbar leaves room for two full-width tiles.
         assert_eq!(tiles.cols, 2);
         assert_eq!(tiles.cover, 94.);
         assert_eq!(tiles.step, 171.);
         assert_eq!(tiles.tile_width, 559.);
         let selected = Grid { width: 1216., height: 551., ..Grid::default() }
-            .arrange(View::Tile, 75., true, 8, &[]);
+            .arrange(View::Tile, 75., RAIL, 8, &[]);
         assert_eq!((selected.cols, selected.tile_width), (2, 559.));
         let tall = Grid { width: 1216., height: 722., ..Grid::default() }
-            .arrange(View::Tile, 75., true, 8, &[]);
+            .arrange(View::Tile, 75., RAIL, 8, &[]);
         assert_eq!(tall.cols, 3);
         let small = grid(22., 90., 10, true);
         assert_eq!((small.cols, small.cover), (1, 1.));

@@ -1,5 +1,5 @@
-//! App-modal questions use the same negative default as the original desktop
-//! dialog. A cancelled response or a closed window can never mean "Yes".
+//! Destructive questions start on Cancel. The scan mode chooser starts on the
+//! first action. Closing a sheet or pressing Escape always returns zero.
 use crate::interface;
 use gpui::{App,Window};
 
@@ -12,9 +12,17 @@ pub(crate) fn question(w:&mut Window,title:&str,message:&str,detail:Option<&str>
     Some(async move { result.await == 1 })
 }
 
-/// The first entry is always the default and cancel action.
+/// Index zero always means cancel, regardless of the platform's button order.
+pub(crate) fn choice(w:&mut Window,title:&str,message:&str,detail:Option<&str>,buttons:&[&str],cx:&mut App)->Option<impl Future<Output=usize>+use<>> {
+    platform_choice(w,title,message,detail,buttons,false,cx)
+}
+
+pub(crate) fn primary_choice(w:&mut Window,title:&str,message:&str,buttons:&[&str],cx:&mut App)->Option<impl Future<Output=usize>+use<>> {
+    platform_choice(w,title,message,None,buttons,true,cx)
+}
+
 #[cfg(target_os="macos")]
-pub(crate) fn choice(w:&mut Window,_title:&str,message:&str,detail:Option<&str>,buttons:&[&str],_cx:&mut App)->Option<impl Future<Output=usize>+use<>> {
+fn platform_choice(w:&mut Window,_title:&str,message:&str,detail:Option<&str>,buttons:&[&str],primary:bool,_cx:&mut App)->Option<impl Future<Output=usize>+use<>> {
     use objc2::{MainThreadMarker,rc::Retained,runtime::AnyObject};
     use objc2_app_kit::{NSAlert,NSAlertFirstButtonReturn,NSEvent,NSEventMask,NSView};
     use std::ptr::{self,NonNull};
@@ -50,12 +58,11 @@ pub(crate) fn choice(w:&mut Window,_title:&str,message:&str,detail:Option<&str>,
         let actions = choices.iter().map(|s| alert.addButtonWithTitle(s)).collect::<Vec<_>>();
         let count = actions.len();
         let cancel=alert.addButtonWithTitle(&no);
-        // GPUI's stock prompt focuses the last non-cancel button for Space.
-        // Here Space, Return and Escape must all decline on the initial focus.
         let sheet=alert.window();
+        let initial=if primary {actions.first().unwrap_or(&cancel)} else {&cancel};
         for button in &actions { button.setKeyEquivalent(&NSString::from_str("")); }
-        cancel.setKeyEquivalent(&NSString::from_str("\r"));
-        sheet.setInitialFirstResponder(Some(&cancel));
+        initial.setKeyEquivalent(&NSString::from_str("\r"));
+        sheet.setInitialFirstResponder(Some(initial));
         // Changing the default button's key equivalent to Escape would clear
         // Return. Limit the extra handling to this sheet while it is open.
         let keys=block2::RcBlock::new(move|pointer:NonNull<NSEvent>|{
@@ -63,10 +70,12 @@ pub(crate) fn choice(w:&mut Window,_title:&str,message:&str,detail:Option<&str>,
             let event=unsafe {pointer.as_ref()};
             if event.windowNumber()!=sheet.windowNumber() {return pointer.as_ptr();}
             let code=event.keyCode();
-            let active = sheet.firstResponder().and_then(|view| actions.iter().position(|b| ptr::eq(&*view, Retained::as_ptr(b).cast())));
             if code==53 || matches!(code,36|49|76) {
                 if !event.isARepeat() {
-                    let selected = active.filter(|_| code != 53).map_or(&cancel, |i| &actions[i]);
+                    let active=sheet.firstResponder().and_then(|view|actions.iter().chain([&cancel])
+                        .find(|b|ptr::eq(&*view,Retained::as_ptr(b).cast())));
+                    let initial=if primary {actions.first().unwrap_or(&cancel)} else {&cancel};
+                    let selected=if code==53 {&cancel} else {active.unwrap_or(initial)};
                     // SAFETY: The button belongs to the sheet receiving this event on the main thread.
                     unsafe {selected.performClick(None);}
                 }
@@ -88,7 +97,7 @@ pub(crate) fn choice(w:&mut Window,_title:&str,message:&str,detail:Option<&str>,
 }
 
 #[cfg(not(target_os="macos"))]
-pub(crate) fn choice(w:&mut Window,title:&str,message:&str,detail:Option<&str>,buttons:&[&str],cx:&mut App)->Option<impl Future<Output=usize>+use<>> {
+fn platform_choice(w:&mut Window,title:&str,message:&str,detail:Option<&str>,buttons:&[&str],primary:bool,cx:&mut App)->Option<impl Future<Output=usize>+use<>> {
     use gpui::{PromptButton,PromptLevel};
     let (cancel, actions) = buttons.split_first()?;
     let mut answers = vec![PromptButton::cancel(interface::tr(cancel).to_owned())];
@@ -96,8 +105,16 @@ pub(crate) fn choice(w:&mut Window,title:&str,message:&str,detail:Option<&str>,b
         let title = interface::tr(action).to_owned();
         answers.push(if i == 0 { PromptButton::ok(title) } else { PromptButton::new(title) });
     }
+    // TaskDialog focuses its first button. Preserve the cancel role for Esc.
+    if primary { answers.rotate_left(1); }
+    let count=answers.len();
     let expanded = detail.map(|text| format!("{message}\n\n{text}"));
     let level = if detail.is_some() { PromptLevel::Warning } else { PromptLevel::Info };
     let result=w.prompt(level,title,Some(expanded.as_deref().unwrap_or(message)),&answers,cx);
-    Some(async move {result.await.unwrap_or(0)})
+    Some(async move {
+        match result.await {
+            Ok(i) if i<count => if primary { (i+1)%count } else { i },
+            _=>0,
+        }
+    })
 }

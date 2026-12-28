@@ -105,16 +105,23 @@ impl Desk {
         if let Some(error) = &self.goal_error {
             form = form.child(label(error.clone(), 12., 460., c.danger).whitespace_normal().mb(px(10.)));
         }
-        let h = interface::size(18.) + 14.;
-        let cancel = center().h(px(h)).px(px(6.)).rounded(c.round(8.)).child(label("취소", 12., 560., c.muted));
-        let save = center().h(px(h)).px(px(14.)).rounded(c.round(8.)).bg(rgb(c.accent))
-            .child(label(if self.saving_catalog { "저장 중…" } else { "저장" }, 12., 560., c.button));
+        let line = interface::size(12.) * 1.5;
+        let cancel_key = shell::BarButton::Dashboard("goal-cancel", 0);
+        let save_key = shell::BarButton::Dashboard("goal-save", 0);
+        let t = self.bar_hover.amount(cancel_key);
+        let cancel = center().h(px(line + 8.)).px(px(7.)).rounded(c.round(7.))
+            .bg(rgba((c.soft << 8) | (t * 255.) as u32))
+            .child(label("취소", 12., 560., mix(c.muted, c.accent, t)));
+        let t = self.bar_hover.amount(save_key);
+        let save = center().h(px((line + 14.).max(header_hit()))).px(px(14.)).rounded(c.round(9.))
+            .bg(rgb(mix(c.accent, c.soft, t))).shadow(c.card_shadow())
+            .child(label(if self.saving_catalog { "저장 중…" } else { "저장" }, 12., 560., mix(c.button, c.accent, t)));
         let actions = row().w_full().justify_end().gap(px(8.));
         form.child(if self.saving_catalog {
             actions.opacity(0.5).child(cancel).child(save)
         } else {
-            actions.child(button(cancel, "goal-cancel", c, cx, Self::finish_goal))
-                .child(click(save, "goal-save", cx, Self::save_goal).hover(|s| s.opacity(0.88)).active(|s| s.opacity(0.76)))
+            actions.child(self.bar_button(click(cancel, "goal-cancel", cx, Self::finish_goal), cancel_key, cx))
+                .child(self.bar_button(click(save, "goal-save", cx, Self::save_goal), save_key, cx))
         })
     }
 
@@ -127,9 +134,13 @@ impl Desk {
             return panel.child(heading).child(self.goal_form(w, cx));
         }
         let action = if self.goals == [0, 0] { "목표 설정" } else { "목표 수정" };
-        heading = heading.child(grow()).child(keyboard::click_with_focus(row().h(px(26.)).gap(px(5.)).px(px(6.)).mr(px(-6.))
-            .rounded(c.round(8.)).child(icon("Pencil", 14., c.accent)).child(label(action, 12., 560., c.accent)),
-            "goal".into(), Some(&self.goal_focus), cx, Self::edit_goal).hover(move |n| n.bg(rgb(c.hover))));
+        let key = shell::BarButton::Dashboard("goal", 0);
+        let t = self.bar_hover.amount(key);
+        let edit = row().min_h(px(26.)).gap(px(5.)).px(px(7.)).py(px(4.)).mr(px(-6.))
+            .rounded(c.round(7.)).bg(rgba((c.soft << 8) | (t * 255.) as u32))
+            .child(icon("Pencil", 14., c.accent)).child(label(action, 12., 560., c.accent));
+        let edit = keyboard::click_with_focus(edit, "goal".into(), Some(&self.goal_focus), cx, Self::edit_goal);
+        heading = heading.child(grow()).child(self.bar_button(edit, key, cx));
         panel = panel.child(heading);
         let [books, minutes] = self.goals;
         let time = if minutes.is_multiple_of(60) { translated!("{}시간", minutes / 60) } else { duration(minutes) };

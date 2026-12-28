@@ -16,6 +16,8 @@ impl Desk {
             "rows":v.groups.rows.len(),"missing":v.missing,"candidates":v.candidates.len(),
             "source":if v.archive { 2 } else { usize::from(v.search.catalog) }, "queue":v.queue_button,
             "query":v.picker.read(cx).content, "helpFocus":v.help_focus, "group":v.by_group,
+            "tableWide":v.table.max_offset().x > px(0.), "tableHorizontal":v.table.offset().x < px(0.),
+            "tableHeight":f32::from(v.table.bounds().size.height),
             "body":f32::from(v.body.offset().y),"helpScroll":f32::from(v.help_scroll.offset().y),
             "append":v.policy().prepend,"canAppend":v.capability.append,"numbered":v.policy().renumber,
             "range":self.art_search_range(),"hits":v.search.stats(),"size":v.new.content.as_ref().map(|(v,_)|v.dimensions()),"view":[v.old.content.is_some(),v.new.content.is_some()],"gallery":v.gallery.items.len(),

@@ -8,10 +8,14 @@ impl Desk {
             "choice":d.session.as_ref().map(|v|v.choice.name()),
             "resultsTop":d.session.as_ref().map(|v| -f32::from(v.scroll.offset().y)),
             "next":d.session.as_ref().is_some_and(|v|v.results.next),
-            "assist":d.session.as_ref().map(Session::assist_status),
+            "assist":d.session.as_ref().map(|v|v.assist_status(&d.titles)),
             "draft":d.form.is_some(),"type":d.form.as_ref().map(|f| api::type_key(f.media)),"omitted":d.policy.filter(Media::Comic).0[2].len(),
             "openType":d.form.as_ref().and_then(|form| form.choice),
+            "termFocus":d.form.as_ref().map(|form|form.term_status(&self.keys.scroll)),
             "terms":d.form.as_ref().map(|form| form.policy.filter(form.media).0.each_ref().map(Vec::len)),
+            "title":self.metadata_active().map(|f|get(&f.fields,"title")),
+            "batchTitle":self.metadata_active().map(|f|get(f.values(true),"title")),
+            "batchWriter":self.metadata_active().map(|f|get(f.values(true),"writer")),
             "saved":self.metadata_active().is_some_and(|v|get(v.values(true),"writer")=="가온"),
         })
     }
@@ -23,6 +27,9 @@ impl Desk {
             if op.ends_with("compose") {
                 f.set("별",w,cx);
                 f.marked_range = Some(0..f.content.len());
+            } else if op.ends_with("many") {
+                let terms = (1..=42).map(|i|format!("직접추가{i}")).collect::<Vec<_>>().join(", ");
+                f.set(&terms,w,cx);
             } else {
                 f.set("별빛, 새벽, 별빛",w,cx);
             }
@@ -30,6 +37,13 @@ impl Desk {
     }
 
     pub(in crate::work::metadata) fn exercise_discovery(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
+        if self.automated && op == "organize-meta-api-titles" {
+            assert!(self.menu == Menu::MetaSearch);
+            let state=&mut self.work.metadata;
+            state.explorer.titles=assist::Titles::new(Self::fixture_titles(),2);
+            state.query.focus_handle(cx).focus(w,cx);
+            return;
+        }
         if self.automated && op == "organize-meta-api-result-image" {
             assert!(self.menu == Menu::MetaSearch);
             let data = include_bytes!("../../../../assets/app.png").to_vec();
@@ -39,10 +53,11 @@ impl Desk {
             cx.notify();
             return;
         }
-        if self.automated && matches!(op, "organize-meta-api-results" | "organize-meta-api-empty") {
+        if self.automated && matches!(op, "organize-meta-api-results" | "organize-meta-api-empty"
+            | "organize-meta-api-series" | "organize-meta-api-series-empty" | "organize-meta-api-series-failed") {
             let media = self.metadata_active().unwrap().media();
-            let mut session = Session::new(media,Provider::Ridi,"01 Coast".into(),1,false);
-            if op.ends_with("results") {
+            let mut session = Session::new(media,Provider::Ridi,"01 Coast".into(),1);
+            if op.ends_with("results") || op.ends_with("-series") {
                 session.results.received = 1;
                 session.results.next = true;
                 for i in 1..=14 {
@@ -57,6 +72,15 @@ impl Desk {
                 }
             }
             let state = &mut self.work.metadata;
+            state.query.update(cx,|input,cx|input.set(&session.term,w,cx));
+            if op.starts_with("organize-meta-api-series") {
+                let mut results = session.results;
+                if op.ends_with("failed") {
+                    results.errors.push((Provider::Ridi, "검색 응답을 받지 못했습니다.".into()));
+                }
+                self.start_series_match(session.source, session.term, move || Ok((None, results)), w, cx);
+                return;
+            }
             session.filter(&state.explorer.policy);
             state.explorer.session = Some(session);
             self.pop(Menu::MetaSearch,w,cx);
@@ -68,7 +92,7 @@ impl Desk {
             op if op.starts_with("organize-meta-api-assist-")=>self.exercise_assist(op,w,cx),
             "organize-meta-api-art"=>{
                 let media=self.metadata_active().unwrap().media();
-                let mut v=Session::new(media,Provider::Unified,"밤바다".into(),1,false);
+                let mut v=Session::new(media,Provider::Unified,"밤바다".into(),1);
                 let mut hit=Hit::new(Provider::Ridi,"밤바다");
                 hit.fields.insert("writer","초안".to_owned());
                 v.results.received=1;
@@ -86,7 +110,7 @@ impl Desk {
                 self.focus.focus(w,cx);
             }
             "organize-meta-api"=>{
-                let mut v=Session::new(Media::Comic,Provider::Unified,"바다".into(),1,false);
+                let mut v=Session::new(Media::Comic,Provider::Unified,"바다".into(),1);
                 v.results.next=true;
                 v.results.received=3;
                 v.results.errors.push((Provider::Anilist,"검사용 응답 지연".into()));

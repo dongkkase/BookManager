@@ -53,10 +53,17 @@ impl Desk {
             else{interface::format("현재 버전  {}",&[current])};
         let button = {
             let (image, title) = if new.is_some() { ("Download", "업데이트 확인") } else { ("History", "배포 페이지 열기") };
-            let node = center().flex_none().min_h(px(interface::row_height(34.))).px(px(13.)).gap(px(6.)).rounded(px(8.)).bg(rgb(c.accent))
-                .child(icon(image, 15., c.button)).child(label(title, 12., 620., c.button));
-            click(node, "release-build", cx, Self::ask_update)
-                .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.12))))
+            let key = shell::BarButton::Release("build", 0);
+            let inactive = feed.busy && !feed.ready;
+            let t = if inactive { 0. } else { self.bar_hover.amount(key) };
+            let node = center().flex_none().min_h(px(interface::size(34.))).px(px(13.)).gap(px(6.)).rounded(px(8.))
+                .bg(rgb(mix(c.accent, c.hover, t)))
+                .child(icon(image, 15., c.button)).child(label(title, 12., 800., c.button));
+            if inactive {
+                node.id("release-build").opacity(0.5)
+            } else {
+                self.bar_button(click(node, "release-build", cx, Self::ask_update), key, cx)
+            }
         };
         explain(button,tip,c)
     }
@@ -80,9 +87,9 @@ impl Desk {
         let key=e.keystroke.key.as_str();
         let approval=&mut self.work.releases.approval;
         match key {
-            "tab"|"left"|"right"=>{
+            "tab"=>{
                 let order=[Choice::Dismiss,Choice::Later,Choice::Continue];
-                let step=if key=="left" || (key=="tab" && m.shift) {order.len()-1}else{1};
+                let step=if m.shift {order.len()-1}else{1};
                 approval.choice=order[(approval.choice as usize+step)%order.len()];
                 cx.notify();
             }
@@ -95,16 +102,17 @@ impl Desk {
         }
     }
 
-    fn update_error(&mut self,issue:Issue,w:&mut Window,cx:&mut Context<Self>){
+    fn update_error(&mut self,issue:Issue,offer:Offer,previous:Option<FocusHandle>,w:&mut Window,cx:&mut Context<Self>){
         if self.exit.active(){return;}
         if self.menu!=Menu::None || issue==Issue::Cancelled{
             self.message(issue.message(),cx);
             return;
         }
         let approval=&mut self.work.releases.approval;
+        approval.selected=Some(offer);
         approval.issue=Some(issue);
         approval.choice=Choice::Later;
-        approval.previous=w.focused(cx);
+        approval.previous=previous.filter(|source| source.is_rendered(w)).or_else(|| w.focused(cx));
         self.pop(Menu::Update,w,cx);
     }
 
@@ -132,23 +140,24 @@ impl Desk {
             return;
         };
         if self.work.metadata_draft(){
-            self.update_error(Issue::Unsaved,w,cx);
+            self.update_error(Issue::Unsaved,offer,previous,w,cx);
             return;
         }
         if self.work.releases.feed.current_offer()!=Some(&offer){
-            self.update_error(Issue::Stale,w,cx);
+            self.update_error(Issue::Stale,offer,previous,w,cx);
             return;
         }
         #[cfg(feature="visual-checks")]
         {self.work.releases.approval.attempted+=1;}
-        self.run_job("업데이트 준비",w,cx,move|progress|Ok(update::prepare(offer,progress)),
-            |s,result,w,cx|match result {
+        let download = offer.clone();
+        self.run_update_job(offer.version.to_string(),w,cx,move|progress|Ok(update::prepare(download,progress)),
+            move |s,result,w,cx|match result {
                 Ok(pending) if !s.exit.active() && s.menu==Menu::None=>{
                     s.work.releases.approval.pending=Some(pending);
                     s.request_exit(w,cx);
                 }
                 Ok(_)=>s.message(Issue::Cancelled.message(),cx),
-                Err(issue)=>s.update_error(issue,w,cx),
+                Err(issue)=>s.update_error(issue,offer,previous,w,cx),
             });
     }
 
@@ -160,54 +169,34 @@ impl Desk {
         self.work.releases.approval.pending.take().is_none_or(|pending|pending.commit().is_ok())
     }
 
-    pub(crate) fn update_view(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let r=&self.work.releases.approval;
-        let version=r.selected.as_ref().map(|s|s.version.to_string());
-        let (symbol,description,action)=if let Some(issue)=r.issue {
-            let action=match issue {
-                Issue::Missing|Issue::NoKey|Issue::Unsupported|Issue::Development=>"GitHub에서 보기",
-                Issue::Stale|Issue::Signature|Issue::Address=>"목록 새로고침",
-                _=>"다시 시도",
-            };
-            ("AlertCircle",interface::tr(issue.message()).to_owned(),action)
-        }else if let Some(version)=&version {
-            ("Download",interface::translated!("v{} 버전을 다운로드한 뒤 앱을 종료하고 실행 파일을 교체합니다. 계속하시겠습니까?",version),
-                "다운로드 및 설치")
-        }else{
-            ("History",interface::tr("업데이트 페이지로 이동하시겠습니까?").to_owned(),"배포 페이지 열기")
+    pub(crate) fn update_view(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let r = &self.work.releases.approval;
+        let dialog = UpdateDialog { c, version: r.selected.as_ref().map(|s| s.version.to_string()) };
+        let action = match r.issue {
+            Some(Issue::Missing | Issue::NoKey | Issue::Unsupported | Issue::Development) => "GitHub에서 보기",
+            Some(Issue::Stale | Issue::Signature | Issue::Address) => "목록 새로고침",
+            Some(_) => "다시 시도",
+            None if dialog.version.is_some() => "다운로드 및 설치",
+            None => "배포 페이지 열기",
         };
-        let focus=|node:Div,choice|node.relative().when(choice==r.choice,|n|n.child(keyboard_ring(c,8.,4.)));
-        let close=button(focus(header_icon("X",false,c),Choice::Dismiss),"update-dismiss",c,cx,
-            |s,w,cx|s.answer_update(false,w,cx));
-        let header=row().w_full().flex_none().px(px(20.)).py(px(14.)).justify_between().border_b_1().border_color(rgb(c.line))
-            .child(label("업데이트 확인",16.,700.,c.ink)).child(explain(close,"닫기",c));
-        let versions=row().gap(px(10.)).flex_wrap().child(label(env!("CARGO_PKG_VERSION"),13.,400.,c.muted))
-            .when_some(version,|n,v|n.child(icon("ArrowRight",14.,c.muted)).child(label(v,13.,700.,c.ink)));
-        let details=row().w_full().gap(px(14.))
-            .child(center().flex_none().size(px(48.)).bg(rgb(c.tint)).rounded(px(13.)).child(icon(symbol,22.,c.accent)))
-            .child(col().flex_1().gap(px(2.)).child(label("BookManager",13.,700.,c.ink)).child(versions));
-        let text=label(description,12.,400.,c.muted).line_height(px(interface::size(12.)*1.65)).whitespace_normal()
-            .when(r.issue.is_some(),|n|n.rounded(c.round(8.)).bg(rgb(mix(c.card,c.danger,0.1))).text_color(rgb(c.danger))
-                .px(px(12.)).py(px(10.)));
-        let body=col().w_full().flex_none().px(px(20.)).py(px(24.)).gap(px(18.)).child(details).child(text);
-        let mut footer=row().w_full().flex_none().gap(px(10.)).px(px(20.)).py(px(14.)).flex_wrap()
-            .justify_end().border_t_1().border_color(rgb(c.line));
-        for (title,choice) in [(if r.issue.is_some() {"닫기"}else{"나중에"},Choice::Later),(action,Choice::Continue)] {
-            let accept=choice==Choice::Continue;
-            let item=center().min_h(px(interface::row_height(34.))).px(px(13.)).rounded(c.round(4.))
-                .when(accept,|n|n.bg(rgb(c.accent)))
-                .child(label(title,12.,620.,if accept {c.button}else{c.ink}).whitespace_normal());
-            let pick=click(focus(item,choice),("update-choice",choice as usize),cx,move|s,w,cx|s.answer_update(accept,w,cx))
-                .hover(move|n|n.bg(rgb(if accept {mix(c.accent,c.ink,0.12)}else{c.hover})))
-                .active(move|n|n.bg(rgb(if accept {mix(c.accent,c.ink,0.22)}else{c.tint})));
-            footer=footer.child(pick);
+        let focus = |node: Div, choice, radius| node.relative()
+            .when(choice == r.choice, |n| n.child(keyboard_ring(c, radius, if choice == Choice::Dismiss { 4. } else { 2. })));
+        let key = shell::BarButton::Update(Choice::Dismiss as usize);
+        let close = focus(self.bar_icon("X", key, false), Choice::Dismiss, 8.);
+        let dismiss = click(close, "update-dismiss", cx, |s, w, cx| s.answer_update(false, w, cx));
+        let header = dialog.header().child(explain(self.bar_button(dismiss, key, cx), "닫기", c));
+        let mut footer = dialog.footer();
+        for (title, choice) in [("나중에", Choice::Later), (action, Choice::Continue)] {
+            let accept = choice == Choice::Continue;
+            let key = shell::BarButton::Update(choice as usize);
+            let item = dialog.button(title, accept, self.bar_hover.amount(key));
+            let pick = click(focus(item, choice, 7.), ("update-choice", choice as usize), cx,
+                move |s, w, cx| s.answer_update(accept, w, cx));
+            footer = footer.child(self.bar_button(pick, key, cx));
         }
-        let dialog=card(c).bg(rgb(c.card)).shadow(c.floating_shadow()).w(px(438.)).max_w_full().max_h_full().occlude()
-            .id("update-dialog").overflow_y_scroll().child(header).child(body).child(footer);
-        center().absolute().inset_0().p(px(16.)).child(div().absolute().inset_0().occlude()
-            .child(crate::style::backdrop(c.scrim(),6.)).id("update-backdrop")
-            .on_click(cx.listener(|s,_,w,cx|s.answer_update(false,w,cx)))).child(dialog)
+        let backdrop = dialog.backdrop().on_click(cx.listener(|s, _, w, cx| s.answer_update(false, w, cx)));
+        dialog.render(backdrop, header, dialog.body(false, r.issue), Some(footer))
     }
 
     #[cfg(feature="visual-checks")]

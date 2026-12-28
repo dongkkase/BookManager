@@ -21,16 +21,22 @@ pub(in crate::work) struct LogEntry{
     pub path:PathBuf,
     pub kind:Outcome,
     pub detail:String,
+    pub(super) verbatim: bool,
 }
 
 impl LogEntry{
     pub fn new(path:&Path,kind:Outcome,detail:impl Into<String>)->Self{
-        Self{path:path.to_path_buf(),kind,detail:detail.into()}
+        Self{path:path.to_path_buf(),kind,detail:detail.into(),verbatim:false}
+    }
+
+    pub fn line(path: &Path, kind: Outcome, text: String) -> Self {
+        Self { path: path.to_path_buf(), kind, detail: text, verbatim: true }
     }
 
     pub(super) fn name(&self)->String{intake::filename(&self.path)}
 
     pub(super) fn text(&self)->String{
+        if self.verbatim { return self.detail.clone(); }
         let mut text=self.name();
         if !self.detail.is_empty(){
             text.push_str(if self.kind==Outcome::Saved{"\n"}else{" - "});
@@ -80,6 +86,7 @@ impl Selection{
     pub fn size(&self,plain:bool)->usize{if plain{self.lines.len()}else{self.rows.len()}}
 }
 
+#[derive(Clone)]
 pub(in crate::work) struct Report{
     pub title:&'static str,
     pub entries:Arc<Vec<LogEntry>>,
@@ -128,6 +135,18 @@ pub(super) fn existing(paths:Vec<PathBuf>,stop:&AtomicBool)->Vec<PathBuf>{
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn filename_changes_are_searchable_by_both_paths_and_copied_once() {
+        let path = Path::new("/새 경로/한글.txt");
+        let entries = [
+            LogEntry::line(path, Outcome::Saved, "/예전/ㅎㅏㄴㄱㅡㄹ.txt → /새 경로/한글.txt".into()),
+            LogEntry::line(Path::new("/예전/대기.txt"), Outcome::Skipped, "/예전/대기.txt\n작업 중단".into()),
+        ];
+        assert_eq!(Selection::new(&entries, "예전/ㅎ", false).rows, vec![0]);
+        assert_eq!(Selection::new(&entries, "경로/한글", false).rows, vec![0]);
+        assert_eq!(full_text(entries.iter()), "[SUCCESS]\n/예전/ㅎㅏㄴㄱㅡㄹ.txt → /새 경로/한글.txt\n\n[SKIPPED]\n/예전/대기.txt\n작업 중단");
+    }
 
     #[::core::prelude::v1::test]
     fn all_rows_preserve_paths_order_details_and_korean_composition(){

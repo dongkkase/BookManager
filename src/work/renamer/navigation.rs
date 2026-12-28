@@ -92,6 +92,9 @@ impl Desk {
     }
 
     pub(super) fn focus_renamer_table(&mut self, inner: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if w.last_input_was_keyboard() {
+            keyboard::reveal(&self.work.queues[1].viewport, self.archive_scroll(if inner { 21 } else { 20 }).bounds());
+        }
         let editor = &mut self.work.rename;
         editor.inside = inner;
         editor.editing = None;

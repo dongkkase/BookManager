@@ -1,6 +1,18 @@
 use super::*;
 use panel::Layout;
 
+pub(super) fn notice(text: &str) -> String {
+    match text {
+        "저장 시 mimetype을 표준 형식으로 정리합니다." => interface::tr("EPUB 식별 파일의 ZIP 배치·압축 형식이 표준과 다릅니다. 결과를 저장할 때 표준 형식으로 정리합니다.").to_owned(),
+        "난독화된 폰트는 원본을 유지합니다." => interface::tr("난독화된 폰트를 원본 그대로 유지합니다.").to_owned(),
+        _ if let Some(count) = text.strip_prefix("기존에 누락된 보조 자료 ").and_then(|v| v.strip_suffix("개는 그대로 둡니다.")) =>
+            interface::translated!("기존에 누락된 보조 자료 {}개는 그대로 둡니다.", count),
+        _ if let Some(name) = text.strip_prefix("폰트 원본 유지 · ") => interface::translated!("폰트 원본 유지 · {}", name),
+        _ if let Some(name) = text.strip_prefix("이미지 원본 유지 · ") => interface::translated!("이미지 원본 유지 · {}", name),
+        _ => interface::tr(text).to_owned(),
+    }
+}
+
 pub(super) fn comparison(original: u64, lower: u64, upper: u64, estimated: bool, c: Colors) -> Div {
     let range = if bytes(lower) == bytes(upper) { bytes(lower) } else { format!("{} – {}", bytes(lower), bytes(upper)) };
     let portion = if original == 0 { 1. } else { lower as f32 / original as f32 };
@@ -20,8 +32,8 @@ pub(super) fn comparison(original: u64, lower: u64, upper: u64, estimated: bool,
 impl Desk {
     pub(super) fn epub_recheck(&self, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
-        button(control(c).flex_none().child(icon("RefreshCw", 14., c.muted)).child(label("다시 검사", 12., 570., c.ink)),
-            "epub-info-recheck", c, cx, Self::inspect_epub)
+        self.epub_button(control(c).flex_none().child(icon("RefreshCw", 14., c.muted)).child(label(epub_label("다시 검사"), 12., 570., c.ink)),
+            "epub-info-recheck", None, false, cx, Self::inspect_epub)
     }
 
     pub(super) fn epub_summary(&self, l: Layout, item: &Book, data: &Analysis, cx: &Context<Self>) -> Div {
@@ -36,23 +48,31 @@ impl Desk {
             .child(self.epub_recheck(cx))
             .child(line(version, 11., 630., c.accent).rounded(px(5.)).bg(rgb(c.tint)).px(px(7.)).py(px(3.)));
         let mut info = col().flex_none().w_full().child(title);
+        let tone = mix(c.card, c.gold, 0.1);
         if data.fixed {
-            info = info.child(label("고정 레이아웃 EPUB입니다. 공통 설정에서는 원본 이미지 크기를 유지합니다. 자료별 설정에서 크기를 줄이면 확대 시 선명도가 낮아질 수 있습니다.", 12., 480., c.gold).whitespace_normal().px(px(l.inset)).py(px(6.)));
+            info = info.child(label("고정 레이아웃 EPUB입니다. 공통 설정에서는 원본 이미지 크기를 유지합니다. 자료별 설정에서 크기를 줄이면 확대 시 선명도가 낮아질 수 있습니다.", 11., 460., c.gold).whitespace_normal().px(px(l.inset)).py(px(7.)).bg(rgb(tone)));
         }
         if !data.warnings.is_empty() {
-            let warning = row().gap(px(6.)).px(px(l.inset)).py(px(5.)).child(icon("AlertTriangle", 14., c.gold))
-                .child(label(format!("{} ({})", interface::tr("확인 사항"), data.warnings.len()), 12., 580., c.gold))
-                .child(icon(if t.warnings { "ChevronUp" } else { "ChevronDown" }, 14., c.muted));
-            info = info.child(button(warning, "epub-info-warnings", c, cx, |s, _, _| {
+            let warning = row().gap(px(5.)).px(px(l.inset)).min_h(px(interface::row_height(31.))).bg(rgb(tone))
+                .child(label(if t.warnings { "▼" } else { "▶" }, 9., 500., c.gold))
+                .child(icon("AlertTriangle", 14., c.gold))
+                .child(label(format!("{} ({})", interface::tr("확인 사항"), data.warnings.len()), 11., 600., c.gold));
+            info = info.child(click(warning, "epub-info-warnings", cx, |s, _, _| {
                 let t = &mut s.work.tools.epub;
                 t.warnings = !t.warnings;
             }));
             if t.warnings {
-                let mut warnings = col().px(px(l.inset)).pb(px(8.)).gap(px(4.));
-                for text in &data.warnings { warnings = warnings.child(label(text.clone(), 12., 480., c.muted).whitespace_normal()); }
+                let mut warnings = col().px(px(l.inset)).pb(px(12.)).gap(px(4.)).bg(rgb(tone));
+                for text in &data.warnings {
+                    warnings = warnings.child(row().items_start().gap(px(8.)).pl(px(4.))
+                        .child(label("•", 11., 600., c.gold))
+                        .child(label(notice(text), 11., 460., c.gold).flex_1().min_w_0().whitespace_normal()));
+                }
                 if !data.missing.is_empty() {
                     warnings = warnings.child(label(interface::translated!("원본에서 찾을 수 없는 자료 ({}개)", data.missing.len()), 12., 580., c.ink));
-                    for name in data.missing.iter().take(100) { warnings = warnings.child(line(name.clone(), 12., 480., c.muted)); }
+                    for name in data.missing.iter().take(100) {
+                        warnings = warnings.child(label(name.clone(), 11., 460., c.gold).whitespace_normal());
+                    }
                 }
                 info = info.child(warnings);
             }
@@ -70,8 +90,8 @@ impl Desk {
             if size == 0 { continue; }
             let index = offset + 4;
             let selected = t.filters.kind == index;
-            let color = [c.accent, c.gold, c.good, 0x9764c6, c.muted][offset];
-            let name = interface::tr(kind.title());
+            let color = [c.accent, 0x9675c9, 0x4caa90, 0xcf9144, c.muted][offset];
+            let name = epub_label(kind.title());
             let n = row().gap(px(4.)).rounded(px(5.)).p(px(4.)).when(selected, |n| n.bg(rgb(c.tint)))
                 .child(div().size(px(7.)).rounded_full().bg(rgb(color)))
                 .child(label(format!("{name} {}", bytes(size)), 11., 500., if selected { c.accent } else { c.muted }));
@@ -88,7 +108,7 @@ impl Desk {
         let pane = layout::surface(c).w_full().flex_none().overflow_hidden();
         if l.stacked || !data.fixed && data.warnings.is_empty() { return pane.child(info); }
         let height = if l.tabs { (self.height * 0.31).max(180.) } else { (self.height * 0.28).max(176.) };
-        let content = col().size_full().overflow_hidden().id("epub-summary").overflow_y_scroll().child(info);
-        pane.h(px(height)).child(self.scroll_region(content, &t.summary, 42, cx))
+        let content = col().w_full().max_h(px(height - 2.)).id("epub-summary").overflow_y_scroll().child(info);
+        pane.child(self.scroll_region(content, &t.summary, 42, cx).flex_none())
     }
 }

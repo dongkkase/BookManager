@@ -60,6 +60,14 @@ fn parse(text:&str)->Result<Fields> {
 fn split(text:&str)->impl Iterator<Item=&str> {text.split([',',';','\n']).map(str::trim).filter(|v|!v.is_empty())}
 
 pub fn read(path:&Path)->Result<Fields> {
+    load(path, true)
+}
+
+pub(in crate::publication) fn catalogue(path: &Path) -> Result<Fields> {
+    load(path, false)
+}
+
+fn load(path: &Path, editing: bool) -> Result<Fields> {
     let mut fields=Fields::new();
     let file=leaf::book_file::open(path)?;
     if file.metadata()?.len()>leaf::preview_bytes::MAX {return Ok(fields);}
@@ -72,8 +80,15 @@ pub fn read(path:&Path)->Result<Fields> {
         let tags=words.collect::<Vec<_>>().join(", ");
         if !tags.is_empty() {fields.insert("tags",tags);}
     }
-    let document=pdf::structure(bytes.as_ref())?;
-    if let Ok(text)=pdf::xmp(&document) && let Ok(data)=parse(&text) {fields.extend(data);}
+    // Some read-only PDFs have a usable Info dictionary but cannot be
+    // edited incrementally. Keep those fields available to the catalogue.
+    match pdf::structure(bytes.as_ref()) {
+        Ok(document) => {
+            if let Ok(text) = pdf::xmp(&document) && let Ok(data) = parse(&text) { fields.extend(data); }
+        }
+        Err(error) if editing => return Err(error),
+        Err(_) => {}
+    }
     Ok(fields)
 }
 
@@ -251,6 +266,12 @@ mod tests {
         write(source,&next,&fields,&fields)?;
         let values=read(&next)?;
         for key in fields.keys() {assert_eq!(values[key],fields[key],"{key}");}
+        let mut scanned = Fields::new();
+        info::scan(&next, &mut scanned)?;
+        for key in ["rating", "title", "writer", "genre", "tags", "language", "rights"] {
+            assert_eq!(scanned[key], fields[key], "{key}");
+        }
+        assert_eq!(scanned["notes"], fields["rights"]);
         assert!(values.contains_key("pdf_metadata"));
         assert_eq!(Document::load_metadata(&next)?.title.as_deref(),Some(fields["title"].as_str()));
         let clear=[("title","".into()),("rating","".into())].into();

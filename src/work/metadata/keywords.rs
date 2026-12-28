@@ -19,7 +19,7 @@ const TAGS: &[&str] = &[
 ];
 
 use super::*;
-use super::layout::{Layout, Tone, action, check};
+use super::layout::{Layout, Tone, action_at, check};
 use crate::style::mix;
 
 pub(super) fn is_tag(key: Key) -> bool { matches!(key, "genre" | "tags" | "characters") }
@@ -68,7 +68,10 @@ pub(super) fn append(fields: &mut Fields, key: Key, combined: bool, draft: &str)
 
 impl Desk {
     fn toggle_keyword(&mut self, key: Key, bulk: bool, tag: &str, w: &mut Window, cx: &mut Context<Self>) {
-        self.finish_metadata_input(w, cx);
+        let state = &self.work.metadata;
+        let same_input = state.editing.as_ref().is_some_and(|edit| edit.key == key && edit.bulk == bulk)
+            && state.field.focus_handle(cx).is_focused(w);
+        if !same_input { self.finish_metadata_input(w, cx); }
         let queue = &mut self.work.queues[2];
         let Some(file) = queue.active.and_then(|i| queue.files.get_mut(i)) else { return; };
         let combined = lookup::pairs(file, key);
@@ -78,6 +81,18 @@ impl Desk {
         else { list.push(tag.to_owned()); }
         store(fields, key, combined, &list);
         cx.notify();
+    }
+
+    fn reveal_tag_entry(&self, w: &mut Window, cx: &mut Context<Self>) {
+        cx.on_next_frame(w,|s,w,cx| {
+            let state = &s.work.metadata;
+            if state.field.focus_handle(cx).is_focused(w)
+                && state.editing.as_ref().is_some_and(|edit| is_tag(edit.key))
+                && let Some(bounds) = state.field.read(cx).rendered_bounds()
+                && keyboard::reveal(&state.scroll,bounds) != px(0.) {
+                cx.notify();
+            }
+        });
     }
 
     pub(super) fn update_draft(&mut self, remove: bool, w: &mut Window, cx: &mut Context<Self>) {
@@ -100,39 +115,46 @@ impl Desk {
             append(fields, key, combined, &input.content);
             state.field.update(cx, |field,cx| field.set("", w, cx));
         }
+        if state.field.focus_handle(cx).is_focused(w) { self.reveal_tag_entry(w,cx); }
         cx.notify();
     }
 
-    fn keyword_box(&self, file: &Source, key: Key, id: usize, bulk: bool, cx: &Context<Self>) -> Div {
+    fn keyword_box(&self, file: &Source, key: Key, id: usize, bulk: bool, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let state = &self.work.metadata;
         let editing = state.editing.as_ref().is_some_and(|e| e.key == key && e.bulk == bulk);
         let items = values(file.values(bulk), key, lookup::pairs(file, key));
-        let mut node = row().min_h(px(interface::row_height(82.))).w_full().flex_wrap().items_start()
-            .content_start().gap(px(5.)).p(px(8.)).border_1().rounded(c.round(7.))
-            .border_color(rgb(if editing { c.accent } else { c.line }))
-            .bg(rgb(if bulk { mix(c.card, c.accent, 0.035) } else { c.card }));
-        for (index, tag) in items.iter().take(80).enumerate() {
+        let mut node = row().id(("meta-tags",id)).min_h(px(82.)).flex_1().min_w_0().flex_wrap().items_start()
+            .content_start().gap(px(6.)).px(px(10.)).py(px(6.)).border_1().rounded(c.round(7.)).cursor_text()
+            .border_color(rgb(c.line)).bg(rgb(if bulk { mix(c.card, c.accent, 0.035) } else { c.card }));
+        for (index, tag) in items.iter().enumerate() {
             let text = tag.clone();
-            let key_id = ("meta-chip", id * 100 + index);
-            let close = button(center().size(px(16.)).rounded_full().child(icon("X", 12., c.accent)),
-                key_id, c, cx, move |s,w,cx| s.toggle_keyword(key, bulk, &text, w, cx));
-            node = node.child(row().rounded(px(6.)).h(px(interface::row_height(23.))).max_w_full()
-                .bg(rgb(c.tint)).pl(px(7.)).pr(px(3.)).gap(px(5.)).child(line(tag.clone(), 12., 560., c.accent)).child(close));
+            // Reserve the low bits for the column. Long lists must not alias
+            // the next column's delete buttons during keyboard navigation.
+            let key_id = ("meta-chip", (index << 16) | id);
+            let close = click(center().size(px(16.)).flex_none().rounded_full().child(icon("X", 12., c.ink)),
+                key_id, cx, move |s,w,cx| s.toggle_keyword(key, bulk, &text, w, cx))
+                .on_mouse_down(MouseButton::Left, |_,w,cx| { w.prevent_default(); cx.stop_propagation(); });
+            node = node.child(row().rounded(px(5.)).min_h(px(24.)).min_w_0().max_w_full()
+                .bg(rgb(c.tint)).px(px(8.)).py(px(4.)).gap(px(6.))
+                .child(line(tag.clone(), 11., 900., c.ink).line_height(px(interface::size(12.1)))).child(close));
         }
-        if items.len() > 80 { node = node.child(label(format!("+{}", items.len() - 80), 11., 550., c.muted)); }
+        let mut input = row().flex_1().min_w(px(90.)).flex_basis(px(120.)).min_h(px(24.)).cursor_text()
+            .font(interface::ui_font(800.)).text_size(px(interface::size(12.)));
         if editing {
-            return node.child(div().flex_1().min_w(px(74.)).child(state.field.clone()))
+            return node.child(input.child(state.field.clone()))
                 .capture_action(cx.listener(|s, _: &crate::input::Backspace, w, cx| {
                     let input = s.work.metadata.field.read(cx);
                     if input.content.is_empty() && input.marked_range.is_none() {
                         s.update_draft(true, w, cx);
                         cx.stop_propagation();
                     }
-                }));
+                }))
+                .on_click(cx.listener(|s,_,w,cx|s.work.metadata.field.focus_handle(cx).focus(w,cx)));
         }
-        if items.is_empty() { node = node.child(line("입력 후 Enter...", 12., 450., c.muted)); }
-        div().w_full().child(click(node, ("meta-edit", id), cx, move |s,w,cx| s.edit_metadata(key, bulk, 1, w, cx)))
+        if items.is_empty() { input = input.child(line("입력 후 Enter...", 12., 800., c.muted)); }
+        let field = click(input, ("meta-edit", id), cx, move |s,w,cx| s.edit_metadata(key, bulk, 1, w, cx)).cursor_text();
+        node.child(field).on_click(cx.listener(move |s,_,w,cx|s.edit_metadata(key, bulk, 1, w, cx)))
     }
 
     pub(super) fn keyword_fields(&self, file: &Source, key: Key, index: usize, cx: &Context<Self>) -> Div {
@@ -167,13 +189,15 @@ impl Desk {
             grid = grid.child(row);
         }
         let title_box = label(title, 12., 550., c.muted).whitespace_normal().w(px(layout.label)).flex_none();
-        let columns = row().gap(px(6.)).w_full()
-            .child(col().flex_1().min_w_0().child(self.keyword_box(file, key, index * 2, false, cx)))
-            .child(self.metadata_copy_buttons(key, index, title, cx))
-            .child(col().flex_1().min_w_0().child(self.keyword_box(file, key, index * 2 + 1, true, cx)));
-        let apply = action(layout, c, Tone::Neutral, "Layers", "시리즈 전체 일괄 덮어쓰기", "")
+        let columns = row().gap(px(6.)).w_full().flex_none().items_stretch()
+            .child(self.keyword_box(file, key, index * 2, false, cx))
+            .child(self.metadata_copy_buttons(key, index, title, cx).self_center())
+            .child(self.keyword_box(file, key, index * 2 + 1, true, cx));
+        let target = shell::BarButton::Metadata("all",index);
+        let apply = action_at(layout, c, Tone::Neutral, "Layers", "시리즈 전체 일괄 덮어쓰기", "",self.bar_hover.amount(target))
             .w(px(layout.input_width())).overflow_hidden();
-        let apply = button(apply, ("meta-all", index), c, cx, move |s,w,cx| s.metadata_action(Action::Field(key),w,cx));
+        let apply = self.bar_button(click(apply, ("meta-all", index), cx,
+            move |s,w,cx| s.metadata_action(Action::Field(key),w,cx)), target, cx);
         let editor = col().flex_1().min_w_0().gap(px(6.)).child(columns).child(apply);
         let start = row().w_full().items_start().gap(px(6.)).child(title_box);
         let container = col().w_full().gap(px(10.)).flex_none().pb(px(12.));

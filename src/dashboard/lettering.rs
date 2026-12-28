@@ -1,11 +1,10 @@
-//! Letter spacing and keep-all wrapping on the generated book jacket.
-//! The title below the jacket remains an ordinary UI label.
+//! Measured line wrapping and letter spacing for dashboard headings and jackets.
 use super::*;
 use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
 impl Lettering {
-    fn title(self, text: &str, width: Pixels, w: &Window) -> Vec<ShapedLine> {
+    pub(super) fn wrap_lines(self, text: &str, width: Pixels, max: Option<usize>, w: &Window) -> Vec<ShapedLine> {
         let mut result = Vec::new();
         let mut rest = text.trim();
         while !rest.is_empty() {
@@ -14,7 +13,7 @@ impl Lettering {
                 result.push(line);
                 break;
             };
-            if result.len() == 3 {
+            if max == Some(result.len() + 1) {
                 let room = width - self.shape("…", w).width;
                 let end = boundary(rest, line.index_for_x(room).unwrap_or(fit));
                 result.push(self.shape(&format!("{}…", rest[..end].trim_end()), w));
@@ -26,6 +25,19 @@ impl Lettering {
         }
         result
     }
+}
+
+pub(super) fn paragraph(lines: Vec<ShapedLine>, width: f32, leading: f32) -> Div {
+    let step = px(leading);
+    let height = step * lines.len() as f32;
+    div().w_full().max_w(px(width.max(1.))).flex_none().h(height)
+        .child(canvas(|_, _, _| (), move |bounds, _, w, cx| {
+            let mut origin = bounds.origin;
+            for line in lines {
+                let _ = line.paint(origin, step, TextAlign::Left, None, w, cx);
+                origin.y += step;
+            }
+        }).size_full())
 }
 
 fn boundary(text: &str, fit: usize) -> usize {
@@ -49,7 +61,7 @@ pub(super) fn cover(text: String, format: Arc<str>, width: f32, ink: u32) -> imp
     let line_height = px(title.size * 1.35);
     canvas(move |_, w, _| {
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        (badge.shape(&format, w), title.title(&text, px(width), w))
+        (badge.shape(&format, w), title.wrap_lines(&text, px(width), Some(4), w))
     }, move |bounds, (badge, lines), w, cx| {
         let mut origin = bounds.origin;
         let _ = badge.paint(origin, caption_height, TextAlign::Left, None, w, cx);

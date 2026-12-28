@@ -16,7 +16,7 @@ fn usage(r: &Resource) -> (&'static str, &'static str) {
 }
 
 fn name_cell(r: &Resource, i: usize, c: Colors) -> Div {
-    let kind = interface::tr(r.kind.title());
+    let kind = epub_label(r.kind.title());
     let symbol = match r.kind {
         Kind::Image => "ImageOutline", Kind::Font => "Type", Kind::Text => "FileText",
         Kind::Audio => "AudioLines", Kind::Other => "File",
@@ -31,7 +31,7 @@ fn name_cell(r: &Resource, i: usize, c: Colors) -> Div {
         .child(col().flex_1().min_w_0().gap(px(3.)).child(explain(title, r.name.clone(), c))
             .child(row().gap(px(7.)).child(explain(line(metadata.clone(), 11., 480., c.muted)
                 .id(("epub-asset-type", i)), metadata, c))
-                .child(explain(line(usage, 11., 530., if r.removable() { c.good } else { c.muted })
+                .child(explain(line(usage, 11., 480., c.muted).flex_none()
                     .id(("epub-asset-usage", i)), hint, c))))
 }
 
@@ -60,9 +60,9 @@ impl Desk {
                 else if r.name == "mimetype" && data.warnings.iter().any(|w| w.contains("mimetype")) { ("EPUB 형식 정리", c.accent, c.tint) }
                 else if a.repack { ("ZIP 재압축 대상", c.accent, c.tint) }
                 else { ("개별 변환 없음", c.muted, c.soft) };
-            let badge = line(title, 11., 600., ink).bg(rgb(background)).px(px(7.)).py(px(3.)).rounded(px(5.))
+            let badge = line(epub_label(title), 11., 600., ink).bg(rgb(background)).px(px(7.)).py(px(3.)).rounded(px(5.))
                 .id(("epub-plan", i));
-            first = first.child(explain(badge, if title == "EPUB 형식 정리" { "EPUB 식별 파일의 ZIP 순서와 압축 형식을 표준에 맞춥니다." } else { title }, c));
+            first = first.child(explain(badge, if title == "EPUB 형식 정리" { "EPUB 식별 파일의 ZIP 순서와 압축 형식을 표준에 맞춥니다." } else { epub_label(title) }, c));
         }
         let image = r.kind == Kind::Image;
         let specific = item.settings.resources.get(&r.name);
@@ -143,7 +143,7 @@ impl Desk {
             .child(line(if manual { "자료별 설정 초기화" } else { "자료별 설정" }, 12., 580., c.ink));
         let enabled = !manual || !item.settings.resources.is_empty();
         let n = if enabled {
-            button(action, "epub-res-mode", c, cx, move |s, _, cx| {
+            self.epub_button(action, "epub-res-mode", None, false, cx, move |s, _, cx| {
                 let t = &mut s.work.tools.epub;
                 if !manual { t.mode(true, cx); }
                 else if let Some(item) = t.selected_mut() {
@@ -154,7 +154,8 @@ impl Desk {
         } else { action.opacity(0.5).id("epub-reset-off") };
         let action = explain(n, if manual { "이 EPUB의 모든 자료별 변환·삭제 설정을 초기화합니다. 필터로 숨겨진 자료에도 적용합니다." } else { "공통 설정 기준의 처리 대상입니다. 자료별로 변경하려면 ‘자료별 설정’을 선택하세요." }, c);
         let bar = if l.right < interface::size(720.) {
-            col().gap(px(7.)).child(title.child(action)).child(filters.w_full())
+            // Keep the search fields before the mode button in the tab order.
+            col().flex_col_reverse().gap(px(7.)).child(filters.w_full()).child(title.child(action))
         } else {
             row().gap(px(11.)).child(title.flex_1())
                 .child(filters.w(px((l.right * 0.53).min(530.)))).child(action)
@@ -169,7 +170,7 @@ impl Desk {
         let hint = if manual { "이미지·폰트 변환과 미사용 자료 삭제를 각각 선택합니다. ZIP 재압축은 공통 설정을 따릅니다." } else { "변환·재압축은 더 작아질 때 반영합니다. 폰트 변환·자료 삭제에 필요한 참조 정보는 함께 갱신됩니다." };
         let note = row().min_w_0().flex_1().gap(px(5.)).child(icon("Info", 14., c.accent))
             .child(line(hint, 11., 440., c.muted)).id("epub-resource-hint");
-        let range = if total == 0 { interface::translated!("{}개", 0) }
+        let range = if total == 0 { ["0개", "0", "0件"][interface::current()].to_owned() }
             else { interface::translated!("{}–{} / {}개", number(t.page * PAGE + 1), number(((t.page + 1) * PAGE).min(total)), number(total)) };
         let mut nav = row().gap(px(8.)).flex_none().border_t_1().border_color(rgb(c.line))
             .px(px(l.inset)).py(px(if l.short { 5. } else { 9. }))
@@ -182,7 +183,7 @@ impl Desk {
                     .child(label(title, 12., 570., c.ink));
                 let next = if i == 0 { t.page.saturating_sub(1) } else { (t.page + 1).min(pages - 1) };
                 nav = if next == t.page { nav.child(btn.opacity(0.48)) } else {
-                    nav.child(button(btn, ("epub-res-page", i), c, cx, move |s, _, _| {
+                    nav.child(self.epub_button(btn, "epub-res-page", Some(i), false, cx, move |s, _, _| {
                         let t = &mut s.work.tools.epub;
                         t.page = next;
                         t.assets.set_offset(Point::default());
@@ -224,7 +225,11 @@ impl Desk {
         let pane = layout::surface(c).overflow_hidden().w_full().when(l.tabs, |n| n.rounded_t(px(0.)).border_t_0());
         let table = col().min_w(px(interface::size(if manual { 610. } else { 500. }).max(500.))).w_full().flex_1().min_h(px(98.))
             .child(head).child(self.scroll_region(rows, &t.assets, 44, cx));
-        let table = col().w_full().flex_1().min_h(px(98.)).id("epub-wide-table").overflow_x_scroll().track_scroll(&t.table).child(table);
+        let table = col().w_full().flex_1().min_h(px(98.)).id("epub-wide-table")
+            .track_focus(&t.table_focus).focus(move |n| n.border_2().border_color(rgb(c.accent)))
+            .child(table);
+        let table = self.horizontal_strip(shell::Strip::EpubAssets, table, cx)
+            .flex_1().min_h(px(98.)).w_full();
         let toolbar = self.epub_resource_controls(l, item, data, cx);
         let pages = self.epub_resource_pages(l, manual, cx);
         if l.stacked {

@@ -34,7 +34,7 @@ impl Desk {
                 let (status,caption)=if model.corrupt {("복구 필요","다시 설치")}else{("설치되지 않음","모델 다운로드 및 설치")};
                 local=local.child(row().gap(px(16.)).w_full().flex_none()
                     .child(self.speech_button(Action::Install,caption,true,cx).flex_1().min_w_0())
-                    .child(label(status,12.,400.,c.muted).whitespace_normal()));
+                    .child(form::copy(status,c)));
             }
             if !model.busy && !model.message.is_empty() {
                 local=local.child(form::copy(interface::tr(&model.message).to_owned(),c));
@@ -58,15 +58,16 @@ impl Desk {
     fn speech_button(&self,item:Action,title:&'static str,primary:bool,cx:&Context<Self>)->Div {
         let c=self.c;
         let action=PrefAction::Speech(item);
-        let node=outline(c).min_h(px(interface::row_height(36.))).h_auto().py(px(5.))
-            .when(primary,|n|n.bg(rgb(c.accent)).border_color(rgb(c.accent)))
-            .child(label(title,12.,500.,if primary {0xffffff}else{c.ink}).whitespace_normal());
-        let mut node=self.form_field(node,action,true);
-        if primary && let Focus::Body(i)=self.prefs.focus && self.prefs.keyboard_nav && self.prefs.actions().get(i)==Some(&action) {
-            node=node.border_2().border_color(rgb(c.ink));
-        }
+        let p=&self.prefs;
+        let node=outline(c).min_h(px(interface::row_height(36.))).h_auto().py(px(8.)).px(px(12.))
+            .rounded(px(6.)).border_color(rgb(c.edge))
+            .when(primary,|n|n.bg(rgb(c.accent)))
+            .child(label(title,12.,500.,if primary {c.button}else{c.ink}).line_height(px(interface::size(15.))).whitespace_normal());
+        let Some(index)=p.form.slot(action) else {return node.opacity(0.55);};
+        let node=p.form.mark(node,index)
+            .when(p.keyboard_nav && p.focus==Focus::Body(index),|n|n.child(keyboard_ring(c,10.,4.)));
         if !primary {return self.form_button(node,action,cx);}
-        let install=click(node.rounded(px(6.)),"speech-install",cx,move|s,w,cx|{
+        let install=click(node,"speech-install",cx,move|s,w,cx|{
             s.prefs.keyboard_nav=false;
             s.preference_action(action,1,w,cx);
         }).hover(|n|n.bg(rgb(c.accent))).active(|n|n.opacity(0.85));

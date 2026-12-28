@@ -1,6 +1,7 @@
 use super::*;
-use super::layout::{Layout, Tone, action, check};
-use crate::style::mix;
+use super::layout::{Layout, Tone, action_at, check};
+use crate::style::{mix, outline_ring};
+use crate::shell::BarButton::Metadata;
 use tree::Row;
 use crate::shell::Strip;
 
@@ -40,25 +41,31 @@ impl Desk {
         }
         let selector = row().h(px(layout.control.max(32.))).w(px(if layout.narrow { 125. } else { 145. }))
             .flex_none().px(px(10.)).border_1().border_color(rgb(c.line)).rounded(px(8.))
-            .child(line(source.name(), 13., 430., c.ink).flex_1()).child(icon("ChevronDown", 14., c.ink));
+            .child(line(source.display_name(), 13., 430., c.ink).flex_1()).child(icon("ChevronDown", 14., c.ink));
         bar = bar.child(button(selector, "meta-sources", c, cx, Self::choose_source));
         let mut query = row().h(px(height)).pl(px(16.)).pr(px(2.)).gap(px(7.)).flex_1().min_w_0()
-            .border_1().border_color(rgb(c.line)).rounded(c.round(8.)).child(icon("Search", 16., c.muted));
+            .border_1().border_color(rgb(c.line)).rounded(c.round(8.)).bg(rgb(c.card))
+            .when(state.search_focus,|n| n.border_color(rgb(c.accent)).shadow(vec![outline_ring(c.tint, 2.)]))
+            .child(icon("Search", 16., c.muted));
         let text = &state.query.read(cx).content;
         query = if self.discovery_present() {
             query.child(line(text.clone(), 13., 500., c.muted).flex_1())
         } else {
             query.child(div().min_w_0().flex_1().child(state.query.clone()))
         };
-        let settings = center().w(px(30.)).h(px(28.)).flex_none().rounded(px(6.)).child(icon("Settings", 15., c.muted));
-        let settings = button(settings, "meta-settings", c, cx, Self::metadata_preferences);
+        let target = Metadata("settings", 0);
+        let over = self.bar_hover.amount(target);
+        let settings = center().w(px(30.)).h(px(28.)).flex_none().rounded(px(6.))
+            .bg(rgb(mix(c.card, c.hover, over))).child(icon("Settings", 16., mix(c.muted, c.accent, over)));
+        let settings = self.bar_button(click(settings, "meta-settings", cx, Self::metadata_preferences), target, cx);
         bar = bar.child(query.child(if self.menu == Menu::None { explain(settings, "메타데이터 검색 설정", c) } else { settings }));
-        let search = action(layout, c, Tone::Primary, "", if state.lookup.pending { "검색 중" } else { "검색" }, "S");
+        let target = Metadata("search", 0);
+        let search = action_at(layout, c, Tone::Primary, "", if state.lookup.pending { "검색 중" } else { "검색" },
+            "S", self.bar_hover.amount(target));
         if state.lookup.pending || text.trim().is_empty() {
             bar.child(search.opacity(0.48))
         } else {
-            bar.child(click(search, "meta-search", cx, |s,w,cx| s.metadata_lookup(false,w,cx))
-                .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.13)))))
+            bar.child(self.bar_button(click(search, "meta-search", cx, |s,w,cx| s.metadata_lookup(false,w,cx)), target, cx))
         }
     }
 
@@ -69,15 +76,16 @@ impl Desk {
             .gap(px((self.width * 0.02).clamp(14., 29.)));
         for (j, &(name, _)) in media.sections().iter().enumerate() {
             let active = j == state.section;
+            let target = Metadata("tab", j);
             let title = center().relative().h(px(layout.control.max(43.))).flex_none()
-                .text_color(rgb(if active { c.accent } else { c.muted })).text_size(px(interface::size(13.)))
+                .text_color(rgb(if active { c.accent } else { mix(c.muted,c.accent,self.bar_hover.amount(target)) })).text_size(px(interface::size(13.)))
                 .font(interface::ui_font(550.)).whitespace_nowrap().child(interface::tr(name))
                 .when(active, |node| node.child(div().absolute().bottom_0().left_0().w_full().h(px(3.))
                     .rounded_t(px(3.)).bg(rgb(c.accent))));
-            tabs = tabs.child(click(title, ("meta-tab", j), cx, move |s,_,_| {
+            tabs = tabs.child(self.bar_button(click(title, ("meta-tab", j), cx, move |s,_,_| {
                 s.work.metadata.section = j;
                 s.work.metadata.travel = Some((Instant::now(), -f32::from(s.work.metadata.scroll.offset().y), j));
-            }).hover(move |n| n.text_color(rgb(c.accent))));
+            }),target,cx));
         }
         let active = self.work.queues[2].active;
         let group = active.map(|i| state.tree.group(i)).unwrap_or_default();
@@ -116,17 +124,17 @@ impl Desk {
             ("Layers3", "시리즈 일괄 적용", "C", Primary, Some(Action::ApplySeries),
                 "일괄 편집 내용을 적용하고 각 파일에서 확인한 제목·번호·페이지 수를 채웁니다."),
         ].into_iter().enumerate() {
-            if j == 3 { actions = actions.child(grow().min_w_0()); }
-            let node = action(layout, c, tone, name, title, shortcut);
+            let target = Metadata("action",j);
+            let node = action_at(layout, c, tone, name, title, shortcut, if enabled { self.bar_hover.amount(target) } else { 0. })
+                .when(j == 3, |n| n.ml_auto());
             if !enabled { actions = actions.child(node.opacity(0.48)); continue; }
-            let hover = if tone == Primary { mix(c.accent, c.ink, 0.13) } else { c.hover };
             let node = click(node, ("meta-action", j), cx, move |s,w,cx| {
                 if let Some(command) = command { s.metadata_action(command, w, cx); }
                 else if j == 0 { s.ask_metadata(Menu::MetaReset, w, cx); }
                 else { s.metadata_lookup(true, w, cx); }
-            }).hover(move |n| n.bg(rgb(hover)));
+            });
             let text = if j == 0 || j == 4 { series_hint(hint) } else { interface::tr(hint).to_owned() };
-            actions = actions.child(explain(node, text, c));
+            actions = actions.child(explain(self.bar_button(node,target,cx), text, c));
         }
         let actions = self.horizontal_strip(Strip::MetadataActions, actions, cx);
         col().flex_none().border_t_1().border_color(rgb(c.line)).px(px(layout.padding))
@@ -193,13 +201,14 @@ impl Desk {
         }
         for (i, (title, key, hint)) in commands.into_iter().enumerate() {
             let (tone, symbol) = if key.is_none() { (Tone::Tonal, "Sparkles") } else { (Tone::Neutral, "") };
-            let node = action(layout, c, tone, symbol, title, "");
+            let target = Metadata("auto",i);
+            let node = action_at(layout, c, tone, symbol, title, "", self.bar_hover.amount(target));
             if file.is_none() { bar = bar.child(node.opacity(0.48)); continue; }
-            let node = button(node, ("meta-auto", i), c, cx, move |s,w,cx| {
+            let node = click(node, ("meta-auto", i), cx, move |s,w,cx| {
                 if let Some(key) = key { s.metadata_action(Action::Infer(key), w, cx); }
                 else { s.discover(1, true, w, cx); }
             });
-            bar = bar.child(explain(node, series_hint(hint), c));
+            bar = bar.child(explain(self.bar_button(node,target,cx), series_hint(hint), c));
         }
         bar = bar.child(grow().min_w_0());
         for all in [false, true] {
@@ -207,22 +216,22 @@ impl Desk {
             let title = if all { interface::translated!("모두 저장 · {}", number(q.checked)) } else { interface::tr("저장").to_owned() };
             let tone = if all { Tone::Primary } else { Tone::Neutral };
             let key = save_key(all);
-            let node = action(layout, c, tone, "Save", title, key);
+            let target = Metadata("save",usize::from(all));
+            let node = action_at(layout, c, tone, "Save", title, key, if enabled { self.bar_hover.amount(target) } else { 0. });
             if !enabled { bar = bar.child(node.opacity(0.48)); continue; }
-            let node = click(node, ("meta-save", usize::from(all)), cx, move |s,w,cx| s.metadata_save(all, w, cx))
-                .hover(move |n| n.bg(rgb(if all { mix(c.accent, c.ink, 0.13) } else { c.hover })));
+            let node = click(node, ("meta-save", usize::from(all)), cx, move |s,w,cx| s.metadata_save(all, w, cx));
             let hint = if all { key.to_owned() } else { interface::translated!("현재 책 저장 · {}", key) };
-            bar = bar.child(explain(node, hint, c));
+            bar = bar.child(explain(self.bar_button(node,target,cx), hint, c));
         }
         card(c).w_full().px(px(layout.padding)).py(px(if layout.compact { 7. } else { 10. }))
             .child(self.horizontal_strip(Strip::MetadataFooter, bar, cx))
     }
 
-    pub(crate) fn metadata_screen(&self, body: Div, cx: &Context<Self>) -> Div {
+    pub(crate) fn metadata_screen(&self, body: Div, w: &Window, cx: &Context<Self>) -> Div {
         let layout = Layout::new(self);
         let file = self.metadata_active();
         let media = file.map_or(Media::Comic, Source::media);
-        let tree = self.metadata_tree(layout, cx);
+        let tree = self.metadata_tree(layout, w, cx);
         let panel = card(self.c).h_full().flex_1().min_w_0().overflow_hidden()
             .child(self.metadata_bar(layout, media, cx)).child(self.metadata_tabs(layout, media, cx))
             .child(self.metadata_actions(layout, file.is_some(), cx)).child(self.metadata_head(layout, file, cx));

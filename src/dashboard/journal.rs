@@ -115,6 +115,36 @@ impl Desk {
         })
     }
 
+    fn retry_activity(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.lib.activity.stats.retrying { return; }
+        let shared = self.lib.shared.clone();
+        let root = self.lib.snapshot.as_ref().map(|s| s.root.clone());
+        let generation = self.generation;
+        self.lib.activity.stats.retrying = true;
+        let task = cx.background_spawn(async move {
+            let mut db = match (shared, root) {
+                (Some(link), _) => link.read()?,
+                (_, Some(root)) => snapshot::open(&root)?,
+                _ => anyhow::bail!("독서 기록을 불러오지 못했습니다."),
+            };
+            let tx = db.transaction()?;
+            let stats = snapshot::Activity::read_synced(&tx)?;
+            tx.commit()?;
+            Ok::<_, anyhow::Error>(stats)
+        });
+        cx.spawn_in(w, async move |desk, cx| {
+            let result = task.await;
+            let _ = desk.update_in(cx, |s, _, cx| {
+                let activity = &mut s.lib.activity;
+                if generation != s.generation || !activity.stats.retrying { return; }
+                activity.stats.retrying = false;
+                if let Ok(stats) = result { activity.apply_synced(stats); }
+                if activity.stats.sync_error { s.message("독서 기록을 불러오지 못했습니다.", cx); }
+                cx.notify();
+            });
+        }).detach();
+    }
+
     pub fn calendar_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         let delta = match key {
             "left" => -1, "right" => 1, "up" => -7, "down" => 7, _ => return false,
@@ -125,10 +155,10 @@ impl Desk {
         true
     }
 
-    pub(super) fn journal(&self, width: f32, gap: f32, w: &Window, cx: &Context<Self>) -> Div {
+    pub(super) fn journal(&self, width: f32, gap: f32, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let available = self.width - self.left();
-        let wide = available > 790. && available > interface::size(13.) * 54.;
+        let wide = !layout::stacked(available, interface::scale());
         let right = if wide { ((width - gap) / 2.35).max(305.) } else { width };
         let left = if wide { width - gap - right } else { width };
         let pad = (available * 0.02).clamp(18., 28.);
@@ -137,31 +167,45 @@ impl Desk {
         let today = self.local_date();
         let next = first.checked_add_months(chrono::Months::new(1)).unwrap();
         let previous = first.checked_sub_months(chrono::Months::new(1)).unwrap();
-        let nav = |symbol| center().w(px(29.)).h(px(30.)).rounded(c.round(8.)).child(icon(symbol, 16., c.muted));
-        let mut heading = row().w_full().flex_wrap().flex_none().gap(px(8.)).mb(px(16.))
-            .child(label("독서 기록", 18., 640., c.ink)).when(available > 400., |n| n.child(grow()));
-        let mut controls = row().gap(px(if available <= 520. { 3. } else { 8. }))
-            .child(click(center().min_h(px(30.)).px(px(10.)).border_1().border_color(rgb(c.line))
-                .rounded(c.round(8.)).child(label("이번 달", 12., 560., c.ink)), "today", cx, |s, _, _| s.today())
-                .hover(move |n| n.bg(rgb(c.soft))));
+        let today_key = shell::BarButton::Dashboard("today", 0);
+        let prev_key = shell::BarButton::Dashboard("prev-month", 0);
+        let next_key = shell::BarButton::Dashboard("next-month", 0);
+        let nav = |key, symbol, enabled| {
+            let t = if enabled { self.bar_hover.amount(key) } else { 0. };
+            center().w(px(29.)).h(px(30.)).rounded(px(8.))
+                .bg(rgba((c.soft << 8) | (255. * t) as u32))
+                .child(icon(symbol, 16., mix(c.muted, c.accent, t)))
+                .when(!enabled, |n| n.opacity(0.4))
+        };
+        let mut heading = row().w_full().flex_wrap().flex_none().gap(px(10.)).mb(px(16.))
+            .child(c.heading("독서 기록", 19., 630.));
+        let t = self.bar_hover.amount(today_key);
+        let current = center().min_h(px(30.)).px(px(10.)).py(px(3.)).border_1().border_color(rgb(c.line))
+            .rounded(c.round(8.)).bg(rgba((c.soft << 8) | (t * 255.) as u32))
+            .child(label("이번 달", 13., 480., mix(c.ink, c.accent, t)).line_height(px(interface::size(13.) * 1.5)));
+        let mut controls = row().ml_auto().gap(px(if available <= 520. { 3. } else { 8. }))
+            .child(self.bar_button(click(current, "today", cx, |s, _, _| s.today()), today_key, cx));
+        let prev_button = nav(prev_key, "ChevronLeft", previous.year() >= 2000);
         controls = if previous.year() >= 2000 {
-            controls.child(explain(click(nav("ChevronLeft"), "prev-month", cx, move |s, _, _| {
+            controls.child(explain(self.bar_button(click(prev_button, "prev-month", cx, move |s, _, _| {
                 s.calendar_date(previous.year(), previous.month() as usize, 1);
-            }).hover(move |n| n.bg(rgb(c.soft))), "이전 달", c))
-        } else { controls.child(nav("ChevronLeft").opacity(0.4)) };
+            }), prev_key, cx), "이전 달", c))
+        } else { controls.child(prev_button) };
         controls = controls.child(center().min_w(px(95.)).child(label(month_caption(first), 15., 615., c.ink)));
+        let next_button = nav(next_key, "ChevronRight", next <= today);
         controls = if next <= today {
-            controls.child(explain(click(nav("ChevronRight"), "next-month", cx, move |s, _, _| {
+            controls.child(explain(self.bar_button(click(next_button, "next-month", cx, move |s, _, _| {
                 if next.month() == today.month() && next.year() == today.year() { s.today(); }
                 else { s.calendar_date(next.year(), next.month() as usize, 1); }
-            }).hover(move |n| n.bg(rgb(c.soft))), "다음 달", c))
-        } else { controls.child(nav("ChevronRight").opacity(0.4)) };
+            }), next_key, cx), "다음 달", c))
+        } else { controls.child(next_button) };
         heading = heading.child(controls);
-        let mut view = col().w_full().flex_none().child(heading);
+        let mut view = col().id("dashboard-journal").track_focus(&self.journal_focus).w_full().flex_none().child(heading);
         if self.lib.activity.stats.sync_error {
             view = view.child(row().gap(px(10.)).mb(px(12.))
                 .child(line("독서 기록을 불러오지 못했습니다.", 12., 450., c.muted))
-                .child(button(label("다시 시도", 12., 560., c.accent), "retry-activity", c, cx, Self::rescan)));
+                .child(button(label("다시 시도", 12., 560., c.accent), "retry-activity", c, cx, Self::retry_activity)
+                    .when(self.lib.activity.stats.retrying, |n| n.opacity(0.5))));
         }
         let calendar = self.calendar_grid(&month, pad, w, cx).w(px(left));
         let panels = col().w(px(right)).flex_none().gap(px(gap))

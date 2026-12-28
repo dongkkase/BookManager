@@ -1,5 +1,5 @@
 use super::*;
-use panel::{action, linked, text};
+use panel::{action, text};
 use crate::work::panel::archive_check;
 
 fn cloud_tag(name: &str, count: usize, selected: bool, c: Colors) -> Div {
@@ -19,8 +19,8 @@ impl Desk {
         let title = if auto { "권/화/전체 권수 자동 수정" } else { "원본 백업 보관" };
         let checked = if auto { t.auto } else { t.backup };
         let node = row().gap(px(8.)).min_h(px(interface::row_height(19.))).rounded(px(4.))
-            .child(archive_check(usize::from(checked), 1, c)).child(label(title, 13., 500., c.ink).whitespace_normal());
-        row().child(button(node, if auto { "tag-auto" } else { "tag-backup" }, c, cx, move |s, _, _| {
+            .child(archive_check(usize::from(checked), 1, c)).child(label(tag_label(title), 13., 400., c.ink).whitespace_normal());
+        row().child(click(node, if auto { "tag-auto" } else { "tag-backup" }, cx, move |s, _, _| {
             let t = &mut s.work.tools.tags;
             if auto { t.auto = !t.auto; } else { t.backup = !t.backup; }
             t.plan = None;
@@ -40,10 +40,11 @@ impl Desk {
             let clear = action(c, false).child(label("선택 해제", 13., 630., c.ink));
             filters = filters.child(search)
                 .child(self.tool_select(ToolChoice::TagField, t.filter, 1, true, cx)
-                    .w(px(interface::size(if interface::current() == 0 { 96. } else { 143. }))))
-                .child(label(interface::translated!("{}개 선택", number(selected)), 12., 500., c.accent).flex_none());
-            filters = if selected == 0 { filters.child(clear.opacity(0.45)) } else {
-                filters.child(button(clear, "tag-clear", c, cx, |s, _, _| {
+                    .w(px(interface::size(if interface::current() == 0 { 99. } else { 143. }))))
+                .child(label(if interface::current() == 2 { format!("{}件選択", number(selected)) }
+                    else { interface::translated!("{}개 선택", number(selected)) }, 12., 500., c.accent).flex_none());
+            filters = if selected == 0 { filters.child(clear.opacity(0.5)) } else {
+                filters.child(self.tag_button(clear, "tag-clear", None, cx, |s, _, _| {
                     let t = &mut s.work.tools.tags;
                     t.selection = Default::default();
                     t.plan = None;
@@ -52,8 +53,12 @@ impl Desk {
         }
         let preview = action(c, true).flex_none().child(icon("ToolEye", 12., c.button))
             .child(label("변경 내용 미리보기", 13., 630., c.button));
-        if !t.can_preview(cx) { filters.child(preview.opacity(0.47)) }
-        else { filters.child(linked(preview, "tag-preview", c, cx, Self::preview_cbz)) }
+        if !t.can_preview(cx) {
+            let bg = rgb(mix(c.card, c.accent, 0.5));
+            filters.child(preview.bg(bg).border_color(bg))
+        } else {
+            filters.child(self.tag_button(preview, "tag-preview", None, cx, Self::preview_cbz))
+        }
     }
 
     fn tag_cloud(&self, field: usize, scan: &batch::Scan, search: &str, cx: &Context<Self>) -> (Div, usize) {
@@ -68,11 +73,12 @@ impl Desk {
             let node = cloud_tag(&name, item.count, selected, c);
             let id = if t.add { "tag-existing" } else { "tag-remove-value" };
             let hint = if t.add { interface::translated!("{}을(를) 모든 대상에 추가", name) }
-                else { format!("{} · {} ({})", interface::tr(KEYS[field]), name, number(item.count)) };
-            tags = tags.child(explain(click(node, (id, i * 2 + field), cx,
-                move |s, w, cx| s.choose_label(field, &name, w, cx))
-                .hover(move |n| n.bg(rgb(if selected { c.tint } else { c.hover })).border_color(rgb(c.accent)))
-                .active(move |n| n.bg(rgb(c.tint))), hint, c));
+                else { interface::translated!("파일 수: {}", number(item.count)) };
+            let index = i * 2 + field;
+            let pick = move |s: &mut Desk, w: &mut Window, cx: &mut Context<Desk>| s.choose_label(field, &name, w, cx);
+            let chip = if selected { click(node, (id, index), cx, pick) }
+                else { self.tag_button(node, id, Some(index), cx, pick) };
+            tags = tags.child(explain(chip, hint, c));
             shown += 1;
         }
         (tags, shown)
@@ -90,9 +96,9 @@ impl Desk {
             if count == 0 { continue; }
             empty = false;
             groups = groups.child(col().gap(px(12.)).pt(px(4.)).child(row().gap(px(8.))
-                .child(label(*title, 13., 670., c.ink)).child(label(number(count), 12., 400., c.muted))).child(cloud));
+                .child(label(tag_label(title), 13., 670., c.ink)).child(label(number(count), 12., 400., c.muted))).child(cloud));
         }
-        groups.when(empty, |n| n.child(text("표시할 항목이 없습니다.", c).mb(px(8.))))
+        groups.when(empty, |n| n.child(text(tag_label("표시할 항목이 없습니다."), c).mb(px(8.))))
     }
 
     fn tag_input(&self, i: usize, cx: &Context<Self>) -> Div {
@@ -100,19 +106,24 @@ impl Desk {
         let c = self.c;
         let mut tokens = row().flex_wrap().items_start().gap(px(6.)).w_full();
         for (j, name) in t.raw[i].split(", ").filter(|s| !s.is_empty()).enumerate() {
-            let tag = row().gap(px(5.)).max_w_full().min_h(px(25.)).px(px(7.)).bg(rgb(c.tint)).rounded(px(6.))
-                .child(line(name.to_owned(), 12., 600., c.accent)).child(icon("X", 12., c.accent));
             let hint = interface::translated!("{} 제거", name);
-            tokens = tokens.child(explain(button(tag, ("tag-token", j * 2 + i), c, cx, move |s, w, cx| {
+            let close = center().size(px(16.)).flex_none().rounded_full().child(icon("X", 12., c.ink));
+            let remove = click(close, ("tag-token", j * 2 + i), cx, move |s, w, cx| {
                 let t = &mut s.work.tools.tags;
                 t.raw[i] = t.raw[i].split(", ").enumerate().filter_map(|(n, v)| (n != j).then_some(v)).collect::<Vec<_>>().join(", ");
                 t.plan = None;
                 t.values[i].focus_handle(cx).focus(w, cx);
-            }), hint, c));
+            }).on_mouse_down(MouseButton::Left, |_, w, cx| { w.prevent_default(); cx.stop_propagation(); })
+                .hover(move |n| n.bg(rgb(c.hover)));
+            tokens = tokens.child(row().gap(px(6.)).max_w_full().min_w_0().min_h(px(24.)).px(px(8.)).py(px(4.))
+                .bg(rgb(c.tint)).rounded(px(5.))
+                .child(line(name.to_owned(), 11., 900., c.ink).line_height(px(interface::size(12.1))))
+                .child(explain(remove, hint, c)));
         }
-        tokens = tokens.child(row().flex_1().min_w(px(120.)).h(px(interface::row_height(28.))).child(t.values[i].clone()));
+        tokens = tokens.child(row().flex_1().min_w(px(90.)).h(px(interface::row_height(28.)))
+            .text_size(px(interface::size(12.))).font_weight(FontWeight(800.)).child(t.values[i].clone()));
         let field = t.values[i].clone();
-        let list = col().id(("tag-editor", i)).size_full().overflow_y_scroll().p(px(9.)).cursor_text().child(tokens)
+        let list = col().id(("tag-editor", i)).size_full().overflow_y_scroll().p(px(10.)).cursor_text().child(tokens)
             .capture_action(cx.listener(move |s, _: &crate::input::Backspace, _, cx| {
                 let t = &mut s.work.tools.tags;
                 let draft = t.values[i].read(cx);
@@ -125,7 +136,7 @@ impl Desk {
             .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, w, cx| field.focus_handle(cx).focus(w, cx)));
         col().w_full().h(px(interface::row_height(100.))).border_1().border_color(rgb(c.edge)).rounded(px(5.)).bg(rgb(c.panel))
             .child(div().id(("tag-input-focus", i)).size_full().rounded(px(5.))
-                .in_focus(move |n| n.border_color(rgb(c.accent)).border_1())
+                .track_focus(&t.values[i].focus_handle(cx)).focus(move |n| n.border_color(rgb(c.accent)).border_1())
                 .child(self.scroll_region(list, &t.additions[i], 38 + i, cx).size_full()))
     }
 
@@ -133,16 +144,16 @@ impl Desk {
         let c = self.c;
         let t = &self.work.tools.tags;
         let (chips, count) = self.tag_cloud(i, scan, "", cx);
-        let list = col().id(("tag-present", i)).size_full().overflow_y_scroll().p(px(9.)).child(chips)
-            .when(count == 0, |n| n.child(label("표시할 항목이 없습니다.", 12., 400., c.muted)));
+        let list = col().id(("tag-present", i)).size_full().overflow_y_scroll().p(px(8.)).child(chips)
+            .when(count == 0, |n| n.child(label(tag_label("표시할 항목이 없습니다."), 12., 400., c.muted)));
         let existing = col().w_full().h(px(interface::row_height(82.))).rounded(px(5.)).border_1().border_color(rgb(c.line))
             .bg(rgb(c.panel)).child(self.scroll_region(list, &t.existing[i], 36 + i, cx));
         let narrow = self.width <= 800.;
-        let column = |title, content| col().min_w_0().gap(px(9.)).when(!narrow, |n| n.flex_1()).when(narrow, |n| n.w_full())
-            .child(label(title, 13., 640., c.ink).text_center()).child(content);
+        let column = |title, content| col().min_w_0().gap(px(10.)).when(!narrow, |n| n.flex_1()).when(narrow, |n| n.w_full())
+            .child(label(title, 13., 700., c.ink).text_center()).child(content);
         let columns = if narrow { col() } else { row().items_start() };
-        col().flex_none().gap(px(12.)).child(label(KEYS[i], 13., 670., c.ink))
-            .child(columns.gap(px(15.)).child(column("현재 목록의 항목", existing)).child(column("일괄 추가할 항목", self.tag_input(i, cx))))
+        col().flex_none().gap(px(12.)).child(label(tag_label(KEYS[i]), 13., 670., c.ink))
+            .child(columns.gap(px(16.)).child(column("현재 목록의 항목", existing)).child(column("일괄 추가할 항목", self.tag_input(i, cx))))
     }
 
     fn tag_add_groups(&self, scan: &batch::Scan, cx: &Context<Self>) -> Div {
@@ -152,15 +163,15 @@ impl Desk {
             .child(self.tag_toggle(true, cx))
             .child(text("파일명에서 권·화를 읽고, 선택한 대상 중 같은 시리즈의 가장 큰 번호를 전체 권수로 사용합니다. 번호가 모호하거나 권·화가 섞인 그룹의 전체 권수는 유지합니다.", c))
             .when(t.auto, |n| n.child(text("선택한 파일 기준입니다. Kavita는 전체 권수가 있으면 출판 종료로 판단할 수 있으므로 미리보기에서 확인하세요.", c)
-                .p(px(10.)).bg(rgb(mix(c.card, c.gold, 0.12))).text_color(rgb(c.gold))));
-        let mut examples = col().gap(px(10.)).child(label("Kavita · Komga 예시", 13., 670., c.ink))
+                .p(px(10.)).rounded(px(8.)).bg(rgb(mix(c.card, c.gold, 0.12))).text_color(rgb(c.gold))));
+        let mut examples = col().gap(px(10.)).child(label(tag_label("Kavita · Komga 예시"), 13., 670., c.ink))
             .child(text("누르면 입력란에 추가됩니다. 두 서비스의 장르·태그에는 전용 예약값이 없으며, 아래는 검색·필터용 예시입니다.", c));
         for (i, values) in ["액션, 판타지, 로맨스, SF", "완결, 연재 중, 웹툰, 전권 보유"].iter().enumerate() {
-            let mut sample = row().w_full().gap(px(6.)).flex_wrap().child(label(KEYS[i], 13., 640., c.ink).mr(px(7.)));
+            let mut sample = row().w_full().gap(px(6.)).flex_wrap().child(label(tag_label(KEYS[i]), 13., 640., c.ink).mr(px(7.)));
             for (j, name) in interface::tr(values).split(", ").enumerate() {
                 let label = name.to_owned();
                 let tag = cloud_tag(&label, 0, false, c);
-                sample = sample.child(explain(button(tag, ("tag-example", 2 * j + i), c, cx,
+                sample = sample.child(explain(self.tag_button(tag, "tag-example", Some(2 * j + i), cx,
                     move |s, w, cx| s.choose_label(i, &label, w, cx)), interface::translated!("{} 추가", name), c));
             }
             examples = examples.child(sample);
@@ -197,17 +208,35 @@ impl Desk {
                 }
             }
         }
-        let mut panel = layout::surface(c).p(px((self.width * 0.016).clamp(12., 22.))).flex_none().child(intro);
-        if t.add { panel = panel.child(self.tag_add_groups(scan, cx)); }
-        panel = panel.child(self.tag_controls(cx));
-        if !t.add { panel = panel.child(self.tag_remove_groups(scan, cx)); }
-        panel
+        let panel = layout::surface(c).p(px((self.width * 0.016).clamp(12., 22.))).flex_none().child(intro);
+        if t.add { return panel.child(self.tag_add_groups(scan, cx)).child(self.tag_controls(cx)); }
+
+        // Keep the filter row in tab order. Clip only the chips passing under it,
+        // leaving room for their focus rings and for the preview below the group.
+        let body = t.body.clone();
+        let measure = t.filters.clone();
+        let shift = measure.get().shift(&body);
+        let clip = (shift - px(16.)).max(px(0.));
+        panel.child(self.tag_controls(cx).relative().top(shift).occlude())
+            .child(col().flex_none().relative().top(clip).overflow_y_hidden()
+                .child(self.tag_remove_groups(scan, cx).relative().top(-clip)))
+            .on_children_prepainted(move |children, w, _| {
+                let [intro, filters, groups] = children.as_slice() else { return; };
+                let geometry = FilterBar {
+                    top: intro.bottom() + px(12.) - body.bounds().top() - body.offset().y,
+                    height: filters.size.height,
+                    travel: groups.size.height + px(20.),
+                };
+                measure.set(geometry);
+                if (geometry.shift(&body) - shift).abs() >= px(1.) { w.refresh(); }
+            })
     }
 
     pub(super) fn cbz_body(&self, cx: &Context<Self>) -> Div {
         let t = &self.work.tools.tags;
         let c = self.c;
-        let mut list = col().id("tag-data").size_full().px(px(2.)).overflow_y_scroll();
+        let mut list = col().id("tag-data").size_full().pl(px(2.)).overflow_y_scroll()
+            .pr(px(if t.body.max_offset().y > px(0.) { 12. } else { 2. }));
         if t.pending_visible { list = list.child(self.tag_recovery(cx).mb(px(7.))); }
         if let Some(scan) = &t.scan {
             list = list.child(self.tag_selection(scan, cx).mb(px(14.)));
@@ -225,7 +254,7 @@ impl Desk {
                 .child(label(title, 17., 630., c.ink).text_center().whitespace_normal())
                 .child(text(hint, c).w_full().max_w(px(420.)).text_center()));
         }
-        if let Some(plan) = &t.plan { list = list.child(self.tag_preview(plan).mb(px(14.))); }
+        if let Some(plan) = &t.plan { list = list.child(self.tag_preview(plan, cx).mb(px(14.))); }
         let mut main = col().h_full().flex_1().child(self.scroll_region(list, &t.body, 34, cx));
         if let Some(plan) = &t.plan {
             let title = match (t.add, plan.backup) {
@@ -233,10 +262,10 @@ impl Desk {
                 (false, true) => "백업 후 일괄 제거", (false, false) => "백업 없이 일괄 제거",
             };
             let run = action(c, true).h(px(interface::row_height(40.))).child(icon("ToolFloppyDisk", 14., c.button))
-                .child(label(title, 13., 630., c.button));
+                .child(label(title, 13., 900., c.button));
             let bottom = row().flex_none().justify_end().pt(px(8.)).px(px(4.)).border_t_1().border_color(rgb(c.line));
             main = main.child(if plan.len() == 0 { bottom.child(run.opacity(0.45)) }
-                else { bottom.child(linked(run, "tag-apply", c, cx, Self::apply_cbz)) });
+                else { bottom.child(click(run, "tag-apply", cx, Self::apply_cbz)) });
         }
         main
     }

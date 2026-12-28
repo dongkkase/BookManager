@@ -1,7 +1,6 @@
 use super::*;
 use super::super::view::help;
 
-const BEGIN:usize=launch::viewer::TYPES.len();
 const BUTTONS:[Action;4]=[Action::Refresh,Action::All,Action::None,Action::Apply];
 
 struct Hint(String,Colors);
@@ -109,7 +108,7 @@ impl Desk {
         }
         let width=self.width.min(1240.)-self.preference_sidebar()-2.*self.preference_inset()-36.;
         let narrow=self.width<=760. || width<440.*interface::scale().max(1.);
-        let mut index=BEGIN;
+        let mut index=self.prefs.viewer_actions().count();
         for (title,group) in GROUPS {
             let mut section=col().w_full().flex_none().gap(px(7.))
                 .child(label(title,11.,600.,c.muted));

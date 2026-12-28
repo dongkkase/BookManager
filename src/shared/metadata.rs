@@ -102,6 +102,7 @@ pub(crate) struct Draft {
     pub embedded:Fields,
     pub cover:Option<PathBuf>,
     pub change:Change,
+    pub cover_label:String,
     hash:Option<String>,
     state:State,
     loaded:bool,
@@ -135,7 +136,7 @@ impl Draft {
         let cover=state.text.as_ref().map(|r|r.cover.as_str()).or_else(||catalog["cover_override_path"].as_str())
             .filter(|v|!v.is_empty()).map(PathBuf::from);
         check(path,stamp)?;
-        Ok(Self{media,original:fields.clone(),saved:fields,bulk:Fields::new(),embedded,hash,state,cover,change:Change::Keep,loaded:db.is_some()})
+        Ok(Self{media,original:fields.clone(),saved:fields,bulk:Fields::new(),embedded,hash,state,cover,change:Change::Keep,cover_label:String::new(),loaded:db.is_some()})
     }
 
     // The editor also contains suggestions inferred from the filename.
@@ -230,6 +231,7 @@ impl Draft {
         if let Some(stage)=stage {stage.complete();}
         self.cover=cover.commit();
         self.change=Change::Keep;
+        self.cover_label.clear();
         self.embedded=embedded;
         self.state=state;
         self.saved.clone_from(&data);

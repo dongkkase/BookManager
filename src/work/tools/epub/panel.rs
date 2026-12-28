@@ -14,7 +14,7 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    fn new(s: &Desk) -> Self {
+    pub(super) fn new(s: &Desk) -> Self {
         let short = s.height <= 760.;
         let width = s.width - if s.tool_compact() { 24. } else { 40. };
         let inset = (s.width * 0.012).clamp(12., 20.);
@@ -40,6 +40,9 @@ impl Desk {
             42 => t.summary.clone(),
             43 => t.resource_pane.clone(),
             44 => t.assets.clone(),
+            81 => t.queue_panel.clone(),
+            82 => t.table.clone(),
+            83 => t.compare_table.clone(),
             _ => t.scroll.0.borrow().base_handle.clone(),
         }
     }
@@ -60,6 +63,7 @@ impl Desk {
         if let Some((id, bounds)) = target {
             let name = match &id {
                 ElementId::NamedInteger(name, 2 | 3) if name == "tool-choice" => "epub-res-filter",
+                ElementId::NamedInteger(name, 4 | 5) if name == "tool-choice" => "epub-books-filter",
                 ElementId::NamedInteger(name, _) | ElementId::Name(name) => name.as_ref(),
                 _ => return,
             };
@@ -69,8 +73,24 @@ impl Desk {
             else if name.starts_with("epub-res-") { reveal(43, bounds); }
             else if name.starts_with("epub-tab") || name == "compact-copy" { reveal(40, bounds); }
             else if t.count() <= 4 && matches!(name, "compact-backup" | "compact-all") { t.body.set_offset(Point::default()); }
+            else if t.count() > 4 && matches!(name, "compact-backup" | "compact-all" | "epub-help" | "epub-books-filter" |
+                "compact-compare" | "epub-just" | "epub-all-books" | "epub-reset-query" | "epub-reveal-book") {
+                keyboard::reveal(&t.queue_panel, bounds);
+            }
         } else if t.queue_focus.is_focused(w) && t.count() <= 4 {
             t.body.set_offset(Point::default());
+        } else if t.queue_focus.is_focused(w) {
+            keyboard::reveal(&t.queue_panel, t.scroll.0.borrow().base_handle.bounds());
+            if t.compare && let Some((_, remove)) = t.queue_button {
+                let x = if remove { -t.compare_table.max_offset().x } else { px(0.) };
+                t.compare_table.set_offset(point(x, px(0.)));
+            }
+        } else if t.filters.books.focus_handle(cx).is_focused(w) {
+            if let Some(bounds) = t.filters.books.read(cx).rendered_bounds() {
+                keyboard::reveal(&t.queue_panel, bounds);
+            }
+        } else if t.table_focus.is_focused(w) {
+            reveal(43, t.table.bounds());
         } else if t.quality.is_focused(w) {
             if let Some(b) = t.quality_bounds.get() { reveal(41, b); }
         } else {
@@ -136,37 +156,41 @@ impl Desk {
         let t = &self.work.tools.epub;
         let c = self.c;
         let (size, saved, ready) = t.estimates;
-        let mut foot = row().w_full().flex_none().gap(px(10.)).px(px(14.))
-            .h(px(interface::row_height(if l.short { 52. } else { 58. })))
+        let mut foot = row().w_full().flex_none().gap(px(10.)).px(px(14.)).py(px(6.))
+            .min_h(px(interface::row_height(if l.short { 52. } else { 58. })))
             .border_1().border_color(rgb(c.line)).rounded(px(13.)).bg(c.surface(c.card)).shadow(c.card_shadow());
+        let mut totals = row().gap_x(px(10.)).gap_y(px(5.)).flex_wrap().min_w_0();
         if ready > 0 {
-            foot = foot.child(line(interface::translated!("체크한 {}개 예상", number(ready)), 12., 490., c.muted))
-                .child(row().gap(px(5.)).child(line(bytes(size), 12., 620., c.ink)).child(icon("ArrowRight", 14., c.muted))
+            totals = totals.child(label(interface::translated!("체크한 {}개 예상", number(ready)), 12., 490., c.muted))
+                .child(row().gap(px(5.)).flex_none().child(line(bytes(size), 12., 620., c.ink)).child(icon("ArrowRight", 14., c.muted))
                     .child(line(bytes(size.saturating_sub(saved)), 12., 620., c.ink)))
-                .child(line(format!("{} {}", interface::tr("예상 절감량"), bytes(saved)), 11., 610., c.accent)
+                .child(label(format!("{} {}", interface::tr("예상 절감량"), bytes(saved)), 11., 610., c.accent)
                     .px(px(7.)).py(px(3.)).rounded(px(6.)).bg(rgb(c.tint)));
         } else if t.checked == 0 {
-            foot = foot.child(line("실행할 EPUB 파일을 체크하세요.", 12., 550., c.muted));
+            totals = totals.child(line("실행할 EPUB 파일을 체크하세요.", 12., 550., c.muted));
         }
         if t.checked > ready {
-            foot = foot.child(line(interface::translated!("{}개 검사 필요", number(t.checked - ready)), 12., 600., c.gold));
+            totals = totals.child(line(interface::translated!("{}개 검사 필요", number(t.checked - ready)), 12., 600., c.gold));
         }
+        let tight = l.width < interface::size(if interface::current() == 0 { 726. } else { 913. });
+        foot = foot.child(totals.when(tight, |n| n.flex_1()));
         let (hint, glyph, ink) = if t.backup { ("용량이 줄면 원본을 bak 폴더에 백업한 뒤 저장합니다.", "ShieldCheck", c.good) }
             else { ("용량이 줄면 백업 없이 원본 파일에 저장합니다.", "AlertTriangle", c.gold) };
-        let text = row().gap(px(3.)).min_w_0().flex_1().child(icon(glyph, 14., ink))
-            .child(line(hint, 11., 420., if t.backup { c.muted } else { ink }).flex_1());
+        let text = row().gap(px(3.)).min_w_0().child(icon(glyph, 14., ink))
+            .when(!tight, |n| n.flex_1().child(line(hint, 11., 420., if t.backup { c.muted } else { ink }).flex_1()))
+            .when(tight, |n| n.flex_none().px(px(4.)).py(px(5.)))
+            .when(tight && !t.backup, |n| n.child(line("백업 없음", 11., 580., ink)));
         foot = foot.child(explain(text.id("epub-save-info"), hint, c));
         if !t.logs.is_empty() {
             let report = row().gap(px(5.)).child(icon("ClipboardList", 15., c.accent))
-                .when(self.width > 940., |n| n.child(line("작업 결과 보기", 12., 610., c.accent)));
+                .when(!tight && self.width > 940., |n| n.child(line("작업 결과 보기", 12., 610., c.accent)));
             foot = foot.child(explain(button(report, "compact-report", c, cx, |s,w,cx| s.pop(Menu::EpubLog,w,cx)), "작업 결과 보기", c));
         }
-        let title = if ready == 0 { interface::tr("최적화 실행").into() } else { format!("{} ({ready})", interface::tr("최적화 실행")) };
+        let title = if ready == 0 { epub_label("최적화 실행").into() } else { format!("{} ({ready})", epub_label("최적화 실행")) };
         let run = center().flex_none().gap(px(6.)).px(px(18.)).h(px(interface::row_height(if l.short { 36. } else { 40. })))
             .rounded(px(8.)).bg(rgb(c.accent)).child(icon("Play", 16., c.button)).child(label(title, 13., 650., c.button));
         if ready == 0 { foot.child(run.opacity(0.45)) }
-        else { foot.child(click(run, "compact-save", cx, Self::save_epubs)
-            .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.1)))).active(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.2))))) }
+        else { foot.child(self.epub_button(run, "compact-save", None, false, cx, Self::save_epubs)) }
     }
 
     pub(in crate::work::tools) fn epub_workspace(&self,cx:&Context<Self>)->Div {

@@ -14,14 +14,14 @@ impl Desk {
     pub(crate) fn exercise_exit(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>)->Option<Keystroke>{
         assert!(self.automated && cx.try_global::<crate::placement::Positions>().is_some());
         match op {
-            "start"|"commit"=>{
+            "start"|"commit"|"update"=>{
                 assert!(!self.work_busy());
                 self.exit.release=Arc::new(AtomicBool::new(false));
                 self.exit.cancelled=Arc::new(AtomicBool::new(false));
                 let release=self.exit.release.clone();
                 let cancelled=self.exit.cancelled.clone();
                 let commit=op=="commit";
-                self.run_job("라이브러리 갱신",w,cx,move|progress|{
+                let operation = move |progress: crate::work::Progress| {
                     let start=Instant::now();
                     if commit{assert!(progress.finish());}
                     progress.mark("변경된 도서 확인","",1,3);
@@ -30,7 +30,12 @@ impl Desk {
                         std::thread::sleep(Duration::from_millis(5));
                     }
                     Ok(())
-                },|_,_,_,_|{});
+                };
+                if op == "update" {
+                    self.run_update_job("0.10.0".into(), w, cx, operation, |_, _, _, _| {});
+                } else {
+                    self.run_job("라이브러리 갱신", w, cx, operation, |_, _, _, _| {});
+                }
             }
             "release"=>self.exit.release.store(true,Ordering::Release),
             "expire"=>{

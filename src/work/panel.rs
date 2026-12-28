@@ -5,11 +5,17 @@ pub(super) fn check(count:usize,total:usize,c:Colors)->Div {
     center().size(px(22.)).flex_none().child(icon(key,17.,if count>0 {c.accent} else {c.muted}))
 }
 
+pub(super) fn queue_label(text: &'static str) -> &'static str {
+    if text == "전체 해제" {
+        ["전체 해제", "Uncheck all", "全て解除"][interface::current()]
+    } else { interface::tr(text) }
+}
+
 pub(super) fn archive_check(count: usize, total: usize, c: Colors) -> Div {
-    let mut node = center().size(px(15.)).flex_none().rounded(px(2.)).border_1().bg(rgb(c.card)).border_color(rgb(c.muted));
+    let mut node = center().size(px(interface::size(15.))).flex_none().rounded(px(2.)).border_1().bg(rgb(c.card)).border_color(rgb(c.muted));
     if count > 0 {
         node = node.bg(rgb(c.accent)).border_color(rgb(c.accent))
-            .child(icon(if count == total { "Check" } else { "Minus" }, 13., c.button));
+            .child(icon(if count == total { "Check" } else { "Minus" }, interface::size(13.), c.button));
     }
     node
 }
@@ -44,12 +50,28 @@ impl Queue {
 impl Desk {
     pub(crate) fn archive_scroll(&self, index: usize) -> ScrollHandle {
         let handle = match index {
+            78 | 79 => return self.work.queues[index - 78].viewport.clone(),
             19 => &self.work.queues[0].scroll,
             20 => &self.work.queues[1].scroll,
             21 => &self.work.queues[1].detail,
             _ => unreachable!(),
         };
         handle.0.borrow().base_handle.clone()
+    }
+
+    pub(crate) fn reveal_archive_control(&self, w: &Window) {
+        let Some(slot @ 0..=1) = self.work.tab.slot() else { return; };
+        let view = &self.work.queues[slot].viewport;
+        if view.max_offset().y <= px(0.) { return; }
+        if let Some((name, bounds)) = self.toolbar_target(w) {
+            if matches!(name, "work-add-dir" | "work-add-file" | "work-btn") {
+                view.set_offset(Point::default());
+            } else if slot == 0 || name != "archive-skipped" {
+                keyboard::reveal(view, bounds);
+            }
+        } else if slot == 0 && self.work.organizer.tree_focused(w) {
+            keyboard::reveal(view, self.archive_scroll(19).bounds());
+        }
     }
 
     pub(super) fn archive_compact(&self) -> bool {
@@ -64,30 +86,40 @@ impl Desk {
     }
 
     pub(super) fn work_button(&self, name: &'static str, text: &'static str, primary: bool, empty: bool) -> Div {
+        self.queue_button(name, text, primary, empty, None)
+    }
+
+    pub(super) fn queue_button(&self, name: &'static str, text: &'static str, primary: bool, empty: bool, index: Option<usize>) -> Div {
         let c = self.c;
-        let ink = if primary { c.button } else { c.ink };
+        let t = index.map_or(0., |i| self.bar_hover.amount(shell::BarButton::Queue(i)));
+        let danger = matches!(index, Some(3 | 4));
+        let ink = if primary { c.button } else if danger { mix(c.ink, c.danger, t) } else { c.ink };
+        let bg = if primary { mix(c.accent, c.ink, t * 0.13) }
+            else if danger { mix(c.card, c.danger, t * 0.1) } else { mix(c.card, c.hover, t) };
         let archive = matches!(self.work.tab, Tab::Organizer | Tab::Renamer);
         let small = !empty && self.queue_compact();
         let padding = if small { 8. } else if archive { 11. } else { 12. };
         let size = if small { 12. } else if archive { 12.5 } else { 13. };
         let height = if small && archive { 30. } else { 34. };
         outline(c).gap(px(6.)).px(px(padding)).h(px(interface::size(28.).max(height)))
-            .when(primary, |n| n.bg(rgb(c.accent)).border_color(rgb(c.accent)))
+            .bg(rgb(bg)).when(primary, |n| n.border_color(rgb(bg)))
             .when(empty || self.width > 920., |n| n.child(icon(name, 16., ink)))
-            .child(label(text, size, 600., ink))
+            .child(label(queue_label(text), size, if archive { 600. } else { 580. }, ink))
     }
 
     pub(super) fn add_work_buttons(&self, empty: bool, cx: &Context<Self>) -> Div {
         let c = self.c;
         let gap = if empty { 8. } else if self.queue_compact() { 5. } else { 7. };
+        let folder = if empty { 5 } else { 0 };
+        let dir = click(self.queue_button("FolderPlus", "폴더 추가", empty, empty, Some(folder)),
+            if empty { "work-empty-folder" } else { "work-add-dir" }, cx, |s, w, cx| s.choose_work_files(true, w, cx));
+        let file = click(self.queue_button("FilePlus2", "파일 추가", false, empty, Some(folder + 1)),
+            if empty { "work-empty-file" } else { "work-add-file" }, cx, |s, w, cx| s.choose_work_files(false, w, cx));
         row().gap(px(gap)).flex_none()
-            .child(explain(click(self.work_button("FolderPlus", "폴더 추가", empty, empty),
-                if empty { "work-empty-folder" } else { "work-add-dir" }, cx,
-                |s, w, cx| s.choose_work_files(true, w, cx))
-                .hover(move |v| v.bg(rgb(if empty { mix(c.accent, c.ink, 0.13) } else { c.hover }))), "폴더 추가", c))
-            .child(explain(button(self.work_button("FilePlus2", "파일 추가", false, empty),
-                if empty { "work-empty-file" } else { "work-add-file" }, c, cx,
-                |s, w, cx| s.choose_work_files(false, w, cx)), "파일 추가", c))
+            .child(explain(self.bar_button(dir, shell::BarButton::Queue(folder), cx)
+                .when(!empty, |n| n.active(move |v| v.bg(rgb(c.tint)).border_color(rgb(c.tint)))), "폴더 추가", c))
+            .child(explain(self.bar_button(file, shell::BarButton::Queue(folder + 1), cx)
+                .active(move |v| v.bg(rgb(c.tint)).border_color(rgb(c.tint))), "파일 추가", c))
     }
 
     pub(super) fn work_toolbar(&self, slot: usize, cx: &Context<Self>) -> Div {
@@ -111,9 +143,10 @@ impl Desk {
             .child(icon(tab.icon(), 22., c.accent))
             .child(c.heading(tab.caption(), if small { 17. } else { 20. }, 760.).truncate())
             .child(label(count, 11., 670., c.accent).flex_none().rounded(px(6.))
-                .bg(rgb(c.tint)).px(px(interface::size(6.6))).py(px(interface::size(2.42)))));
+                .bg(rgb(c.tint)).line_height(px(interface::size(11.) * 1.35))
+                .px(px(interface::size(11.) * 0.6)).py(px(interface::size(11.) * 0.22))));
         bar = bar.child(grow());
-        if !q.omitted.is_empty() || q.duplicates > 0 {
+        if !archive && (!q.omitted.is_empty() || q.duplicates > 0) {
             bar = bar.child(button(chip("AlertCircle", &interface::translated!("제외 {}", number(q.omitted.len() + q.duplicates)), c),
                 "work-excluded", c, cx, |s, w, cx| s.pop(Menu::WorkReport, w, cx)));
         }
@@ -124,17 +157,18 @@ impl Desk {
             ("Trash2", "체크 삭제", q.checked > 0),
             ("X", "전체 비우기", !q.files.is_empty()),
         ].into_iter().enumerate() {
-            let child = self.work_button(name, title, false, false);
+            let child = self.queue_button(name, title, false, false, enabled.then_some(i + 2));
             if !enabled { bar = bar.child(child.opacity(0.4)); continue; }
-            let hint = if i == 1 { "체크한 파일을 목록에서 제거합니다" } else { title };
-            bar = bar.child(explain(button(child, ("work-btn", i), c, cx, move |s, w, cx| {
+            let hint = match i { 0 => "전체 선택/해제", 1 => "체크한 파일을 목록에서 제거합니다", _ => title };
+            let action = click(child, ("work-btn", i), cx, move |s, w, cx| {
                 let q = &mut s.work.queues[slot];
                 match i {
                     0 => q.check_all(!all),
                     1 => q.remove(false),
                     _ => s.pop(Menu::ClearWork, w, cx),
                 }
-            }).when(i > 0, |b| b.hover(move |v| v.bg(rgb(mix(c.card, c.danger, 0.1))))), hint, c));
+            }).active(move |v| v.bg(rgb(c.tint)).border_color(rgb(c.tint)));
+            bar = bar.child(explain(self.bar_button(action, shell::BarButton::Queue(i + 2), cx), hint, c));
         }
         bar
     }
@@ -193,12 +227,14 @@ impl Desk {
                 format!("{} {}", interface::tr("성공 시 출력 파일로 원본을 대체합니다."),
                     interface::tr("중복된 경로는 저장 시 다시 확인합니다.")), c));
         if ready {
-            bar = bar.child(click(action, "archive-run", cx, run).hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.13)))));
+            let key = shell::BarButton::Queue(7);
+            let face = action.bg(rgb(mix(c.accent, c.ink, 0.13 * self.bar_hover.amount(key))));
+            bar = bar.child(self.bar_button(click(face, "archive-run", cx, run), key, cx));
         } else { bar = bar.child(action.opacity(0.5)); }
         bar
     }
 
-    pub fn work_screen(&mut self, cx: &Context<Self>) -> Div {
+    pub fn work_screen(&mut self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let tab = self.work.tab;
         if tab == Tab::Sharing { return self.controls(keyboard::Area::Toolbar, |s| s.sharing_view(cx)); }
@@ -211,15 +247,19 @@ impl Desk {
             return self.controls(keyboard::Area::Toolbar, |s| {
                 let body = body.child(s.work_toolbar(slot, cx));
                 if s.work.queues[slot].files.is_empty() { return body.child(s.archive_empty(cx)); }
-                s.metadata_screen(body, cx)
+                s.metadata_screen(body, w, cx)
             });
         }
         self.controls(keyboard::Area::Toolbar, |s| {
             let body = body.child(s.work_toolbar(slot, cx));
             let compact = s.archive_compact();
-            let content = col().flex_1().min_h_0().w_full().px(px(if compact { 12. } else { 20. }))
+            let content = col().min_h_full().flex_none().w_full().px(px(if compact { 12. } else { 20. }))
                 .pb(px(if compact { 9. } else { 14. }));
-            body.child(if tab == Tab::Renamer { s.rename_screen(content, cx) } else { s.organizer_screen(content, cx) })
+            let content = if tab == Tab::Renamer { s.rename_screen(content, cx) }
+                else { s.organizer_screen(content, cx) };
+            let viewport = col().size_full().id(("archive-workspace", slot)).overflow_y_scroll().child(content);
+            let body = body.child(s.scroll_region(viewport, &s.work.queues[slot].viewport, 78 + slot, cx));
+            if tab == Tab::Renamer { s.renamer_skipped(body, cx) } else { body }
         })
     }
 

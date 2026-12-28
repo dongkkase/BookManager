@@ -1,6 +1,7 @@
 //! Shelf menus share the same actions as the keyboard, but a tree or library
 //! command always belongs to that node, even when the shelf has a selection.
 use super::*;
+use crate::shell::BarButton;
 
 fn context_item(icon_name: &'static str, title: &'static str, shortcut: &'static str, danger: bool, c: Colors) -> Div {
     let ink = if danger { c.danger } else { c.ink };
@@ -17,12 +18,13 @@ pub(crate) struct Items<'a, 'app> {
     c: Colors,
     cx: &'a Context<'app, Desk>,
     body: Div,
-    root: bool,
+    desk: &'a Desk,
+    menu: Menu,
 }
 
 impl<'a, 'app> Items<'a, 'app> {
-    fn new(c: Colors, cx: &'a Context<'app, Desk>) -> Self {
-        Self { c, cx, body: col().w_full().flex_none(), root: false, window: None, width: 0. }
+    fn new(desk: &'a Desk, menu: Menu, cx: &'a Context<'app, Desk>) -> Self {
+        Self { desk, menu, c: desk.c, cx, body: col().w_full().flex_none(), window: None, width: 0. }
     }
 
     fn separator(&mut self) {
@@ -42,7 +44,11 @@ impl<'a, 'app> Items<'a, 'app> {
         enabled: bool, danger: bool, action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) {
         let c = self.c;
         let (symbol, title, shortcut) = text;
-        let ink = if !enabled { c.disabled } else if danger { c.danger } else { c.ink };
+        let button = BarButton::Context(self.menu, id.0, id.1);
+        let root = matches!(self.menu, Menu::Root(_));
+        let t = if enabled { self.desk.bar_hover.amount(button) } else { 0. };
+        let ink = if !enabled { c.disabled } else if danger { c.danger }
+            else if root { mix(c.ink, c.accent, t) } else { c.ink };
         let more = shortcut == "›";
         if let Some(w) = self.window {
             // 20px padding on each side and a 1px frame. The shortcut includes its 8px gap.
@@ -51,7 +57,7 @@ impl<'a, 'app> Items<'a, 'app> {
                 else { caption_width(w, shortcut, 11., 400.).max(48.) + 8. };
             self.width = self.width.max(42. + icon + caption_width(w, title, 12., 400.) + end);
         }
-        let item = if self.root {
+        let item = if root {
             row().w_full().flex_none().h(px(interface::row_height(32.))).gap(px(11.)).px(px(10.)).rounded(px(6.))
                 .child(icon(symbol, 15., ink)).child(line(title, 13., 415., ink).flex_1())
         } else {
@@ -60,12 +66,14 @@ impl<'a, 'app> Items<'a, 'app> {
             context_item(symbol, title, if more { "" } else { shortcut }, danger, colors)
         }.when(more, |n| n.child(icon("ContextChevronRight", 10., c.muted)));
         if !enabled { self.push(item); return; }
-        let hover = if self.root { c.hover } else { c.tint };
-        self.push(click(item, id, self.cx, move |s, w, cx| {
+        let hover = if root { c.hover } else { c.tint };
+        let item = item.when(t > 0., |n| n.bg(rgba((hover << 8) | (255. * t).round() as u32)));
+        let command = click(item, id, self.cx, move |s, w, cx| {
             s.menu = Menu::None;
             s.focus.focus(w, cx);
             action(s, w, cx);
-        }).hover(move |n| n.bg(rgb(hover))));
+        });
+        self.push(if keyboard::is_passive() { command } else { self.desk.bar_button(command, button, self.cx) });
     }
 
     fn submenu(&mut self, id: usize, symbol: &'static str, title: &'static str, menu: Menu) {
@@ -85,10 +93,33 @@ impl<'a, 'app> Items<'a, 'app> {
 }
 
 impl Desk {
+    fn open_folder_in_explorer(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let path = self.lib.folders[id].path.clone();
+        if self.automated {
+            #[cfg(feature = "visual-checks")]
+            { self.keys.folder_requested = Some(id); }
+            return;
+        }
+        let check = cx.background_spawn(async move {
+            // A stale folder entry must never launch a replacement file or an app bundle.
+            let bundle = cfg!(target_os = "macos") && path.extension().is_some_and(|v| v.eq_ignore_ascii_case("app"));
+            (path.is_absolute() && !bundle && path.symlink_metadata().is_ok_and(|m| m.is_dir())).then_some(path)
+        });
+        cx.spawn_in(w, async move |view, cx| {
+            let directory = check.await;
+            let _ = view.update(cx, |s, cx| {
+                if let Some(path) = directory {
+                    cx.open_with_system(&path);
+                } else {
+                    s.notice(notice::Tone::Error, "폴더를 열 수 없습니다.", cx);
+                }
+            });
+        }).detach();
+    }
+
     pub(super) fn root_options(&self, id: usize, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let mut items = Items::new(c, cx);
-        items.root = true;
+        let mut items = Items::new(self, Menu::Root(id), cx);
         let shared = self.lib.shared.is_some();
         items.push(line(self.lib.folders[id].name.clone(), 12., 650., c.muted).mx(px(11.)).mt(px(8.)).mb(px(5.)));
         items.add(1, ("RefreshCw", "인덱스 색인 갱신", ""), shared, false, move |s, w, cx| s.select_scan(id, false, w, cx));
@@ -99,17 +130,17 @@ impl Desk {
         items.submenu(8, "Plus", "추가", Menu::RootLists(id));
         items.submenu(9, "FileText", "파일 도구", Menu::RootTools(id));
         items.add(6, ("FolderOpen", "탐색기에서 열기", ""), self.lib.local, false,
-            move |s, _, cx| cx.reveal_path(&s.lib.folders[id].path));
+            move |s, w, cx| s.open_folder_in_explorer(id, w, cx));
         items.separator();
         items.add(7, ("Trash2", "라이브러리 제거", ""), self.lib.local, true, move |s, w, cx| {
-            if s.lib.shared.is_some() { s.edit_libraries(Some(id), true, w, cx); }
+            if s.lib.shared.is_some() { s.unregister_library(id, w, cx); }
             else { s.detach_folder(id, w, cx); }
         });
         items.body
     }
 
     pub(super) fn context_rows(&self, menu: Menu, window: Option<&Window>, cx: &Context<Self>) -> (Div, f32) {
-        let mut items = Items::new(self.c, cx);
+        let mut items = Items::new(self, menu, cx);
         items.window = window;
         match menu {
             Menu::Context(id) => self.shelf_context(Entry::Book(id), false, &mut items),
@@ -119,6 +150,7 @@ impl Desk {
             Menu::RootTools(id) => self.root_tool_options(id, &mut items),
             Menu::SendTo(target, single) => self.folder_tools(target, single, &mut items),
             Menu::Collection(id) => self.collection_actions(id, &mut items),
+            Menu::DetailActions(id) => self.detail_actions(id, &mut items),
             _ => unreachable!(),
         }
         (items.body, items.width)
@@ -163,8 +195,7 @@ impl Desk {
             move |s, w, cx| s.prompt_collection_delete(i, w, cx));
     }
 
-    pub(super) fn detail_actions(&self, id: usize, cx: &Context<Self>) -> Div {
-        let mut items = Items::new(self.c, cx);
+    fn detail_actions(&self, id: usize, items: &mut Items<'_, '_>) {
         let book = Entry::Book(id);
         let want = self.lib.books[id].want;
         for (row, symbol, title, add) in [(0, "ReaderBookmark", "읽고 싶은 책 추가", true), (6, "ContextTrash", "읽고 싶은 책 삭제", false)] {
@@ -192,7 +223,6 @@ impl Desk {
         });
         items.add(5, ("ContextImage", "표지 수정", ""), self.can_edit_cover(id), false,
             move |s, w, cx| s.edit_single_cover(id, w, cx));
-        items.body
     }
 
     fn shelf_context(&self, target: Entry, single: bool, items: &mut Items<'_, '_>) {
@@ -221,7 +251,7 @@ impl Desk {
                     });
                 items.separator();
                 items.add(2, ("ContextFolderOpen", "탐색기에서 열기", ""), local, false,
-                    move |s, _, cx| cx.reveal_path(&s.lib.folders[id].path));
+                    move |s, w, cx| s.open_folder_in_explorer(id, w, cx));
                 items.add(101_001, ("", "폴더 이름 변경", "Shift+R"), editable, false,
                     move |s, w, cx| s.rename_target(target, false, w, cx));
                 if !self.lib.roots.is_empty() && !self.lib.roots.contains(&id) {

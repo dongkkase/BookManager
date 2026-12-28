@@ -11,6 +11,11 @@ impl Desk {
             "picker":matches!(self.menu, Menu::TxtSymbols(_)).then(|| t.symbols.report(w)),
             "expanded":if self.menu == Menu::TxtFind { t.dialog_replace } else { t.replace },
             "searchFocus":t.search_focus,"searchIndex":t.searches[1].current,
+            "marked":t.searches[1].term.read(cx).marked_range.is_some(),
+            "manual":data.is_some_and(|d|d.manual),
+            "findButton":self.keys.page_focus(w).is_some_and(|id|id == ElementId::from("txt-find")),
+            "docFocus":t.focused,
+            "symbolButton":self.keys.page_focus(w).is_some_and(|id|id == ElementId::from(("txt-pick", 0usize))),
             "confirm":t.pending.is_some(),"open":data.is_some(),"menu":format!("{:?}",self.menu)})
     }
 
@@ -43,6 +48,19 @@ impl Desk {
                     f.fill.update(cx,|v,cx|v.set("강물",w,cx));
                 }
             }
+            "mark-query" => {
+                let input = self.txt().searches[1].term.clone();
+                input.focus_handle(cx).focus(w, cx);
+                input.update(cx, |field, cx| {
+                    field.highlight_all(w, cx);
+                    for text in ["ㅂ", "바", "바ㄷ", "바다"] {
+                        field.replace_and_mark_text_in_range(None, text, None, w, cx);
+                    }
+                });
+            }
+            "finish-query" => self.txt().searches[1].term.update(cx, |field, cx| {
+                field.replace_text_in_range(None, "바다", w, cx);
+            }),
             "next"=>self.txt_find_move(1,true,w,cx),
             "find"=>self.txt_find_dialog(w,cx),
             "one"=>self.replace_txt(false,w,cx),
@@ -51,6 +69,8 @@ impl Desk {
             "redo"=>self.txt_history(true,w,cx),
             "emoji" => self.show_symbols(true, w, cx),
             "symbols"=>self.show_symbols(false,w,cx),
+            "focus-symbols" => self.focus_tool_control(("txt-pick", 0usize).into(), w, cx),
+            "focus-result" => self.txt().doc(1).unwrap().focus_handle(cx).focus(w, cx),
             "edit"=>{
                 let doc=self.txt().doc(1).unwrap();
                 doc.focus_handle(cx).focus(w,cx);

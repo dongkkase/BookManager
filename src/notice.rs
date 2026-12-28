@@ -46,6 +46,12 @@ fn transition(elapsed:Duration,reduced:bool)->(f32,f32) {
 }
 
 impl Desk {
+    pub(crate) fn search_cache_notice(&mut self,cx:&mut Context<Self>) {
+        let cleared=interface::tr("검색 캐시 및 표지 이미지가 모두 초기화되었습니다.");
+        let next=interface::tr("다음에 검색할 때 서버에서 최신 데이터를 가져옵니다.");
+        self.message(format!("{cleared}\n{next}"),cx);
+    }
+
     pub(crate) fn message(&mut self,text:impl Into<String>,cx:&mut Context<Self>) {
         self.notice(Tone::Info,text,cx);
     }
@@ -98,14 +104,16 @@ impl Desk {
             Tone::Error=>("AlertCircle",c.danger),
         };
         let bottom=if self.mini_visible() {104.} else {92_f32.min(self.height*0.22)};
+        let mut layers = shadow(0x0b1a2821, 4., 16.);
+        layers.extend(shadow(0x0b1a2812, 1., 3.));
         Some(center().absolute().bottom(px(bottom-y)).left_0().right_0().opacity(alpha)
-            .child(row().min_h(px(46.)).max_w(px((self.width-32.).min(640.)))
-                .px(px(15.)).py(px(11.)).gap(px(10.)).bg(rgb(c.ink)).rounded(c.round(12.))
-                .shadow(shadow(0x0b1a2821,4.,16.))
-                .child(center().size(px(24.)).flex_none().rounded_full().bg(rgb(c.card)).child(icon(name,17.,ink)))
+            .child(row().min_h(px(48.)).max_w(px((self.width-32.).min(640.)))
+                .pl(px(13.)).pr(px(17.)).py(px(11.)).gap(px(10.)).bg(rgb(c.ink)).rounded(c.round(8.) + px(4.))
+                .border_1().border_color(rgb(mix(c.ink, c.card, 0.1))).shadow(layers)
+                .child(center().size(px(24.)).flex_none().rounded_full().bg(rgb(mix(c.card, ink, 0.1))).child(icon(name,17.,ink)))
                 .child(col().min_w_0().max_h(px((self.height-bottom-64.).max(80.)))
                     .id(("notice",self.notice.revision)).overflow_y_scroll()
-                    .child(label(interface::tr(text).to_owned(),14.,550.,c.card).whitespace_normal().flex_none()))))
+                    .child(label(interface::tr(text).to_owned(),14.,550.,c.card).line_height(px(interface::size(14.) * 1.5)).whitespace_normal().flex_none()))))
     }
 }
 

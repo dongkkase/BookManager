@@ -34,6 +34,15 @@ fn remove_case_match_and_merge_compatibility_have_separate_rules()->Result<()> {
 }
 
 #[test]
+fn tag_choices_keep_distinct_case_variants_in_korean_numeric_order() {
+    let fields = Fields::from([("tags", "TAG, TaG, 태그10, tag, 태그2, Tag, TaG".into())]);
+    let labels = selection::summarize([&fields].into_iter());
+    let names = labels[1].iter().map(|v| v.text.as_str()).collect::<Vec<_>>();
+    assert_eq!(names, ["태그2", "태그10", "tag", "Tag", "TaG", "TAG"]);
+    assert!(labels[1].iter().all(|v| v.count == 1));
+}
+
+#[test]
 fn grouped_volume_and_chapter_numbers_only_infer_count_when_unambiguous() {
     let names=["one/만화 001권 (완결)","two/만화 Volume 003","two/만화 V.2 Ch 2.5","two/abc 第3巻","one/abc 第7巻",
         "one/다름 01화","one/다름 02권","one/4-6권","one/123","one/005","one/abc chapter 12.5",

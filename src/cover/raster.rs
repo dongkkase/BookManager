@@ -14,6 +14,10 @@ pub fn dimensions(source:&Picture)->(u32,u32) {
     (size.width.into(),size.height.into())
 }
 
+pub(crate) fn journey_height(width: f32, height: f32) -> u32 {
+    (height / width * 128.).round().clamp(1., 128.) as u32
+}
+
 // Center crop before blurring. The 24 px blur only needs a small sample of
 // the cover, even on large displays. Source and destination both use BGRA.
 pub(crate) fn journey_art(source: &Picture, width: f32, height: f32) -> Option<Picture> {
@@ -21,7 +25,7 @@ pub(crate) fn journey_art(source: &Picture, width: f32, height: f32) -> Option<P
     let bytes = source.as_bytes(0)?;
     if sw == 0 || sh == 0 || width <= 0. || height <= 0. { return None; }
     let w = 128;
-    let h = (height / width * w as f32).round().clamp(1., 128.) as u32;
+    let h = journey_height(width, height);
     let scale = (sw as f32 / w as f32).min(sh as f32 / h as f32);
     let sample = |i: u32, extent: u32, src: u32| {
         let pos = (i as f32 + 0.5 - extent as f32 * 0.5) * scale + src as f32 * 0.5;

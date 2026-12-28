@@ -10,7 +10,31 @@ mod dialogs;
 mod probe;
 
 const PAGE:usize=50;
+const INPUT_HINT: &str = "직접 입력 후 Enter 또는 쉼표";
 const KEYS:[&str;2]=["장르","태그"];
+
+pub(super) fn tag_label(key: &'static str) -> &'static str {
+    let [en, ja] = match key {
+        "검사 대상" => ["Inspection scope", "検査対象"],
+        "목록에서 제외" => ["Remove from list", "リストから除外"],
+        "원본 백업 보관" => ["Keep original backups", "元ファイルのバックアップを保存"],
+        "원본 백업 없음" => ["No original backup", "元ファイルのバックアップなし"],
+        "원본 백업" => ["Original backup", "元のバックアップ"],
+        "태그" => ["Tag", "タグ"],
+        "권" => ["Volume", "巻"],
+        "화" => ["Chapter", "話"],
+        "전체 권수" => ["Total count", "総巻数"],
+        "없음" => ["Empty", "なし"],
+        "작업 결과" => ["Results", "処理結果"],
+        "저장 완료" => ["Saved", "保存完了"],
+        "표시할 항목이 없습니다." => ["No items to display.", "表示する項目がありません。"],
+        "중단된 작업 확인" => ["Check interrupted operations", "中断した処理を確認"],
+        "권/화/전체 권수 자동 수정" => ["Automatically update volume/chapter/total count", "巻・話・総巻数を自動修正"],
+        "Kavita · Komga 예시" => ["Kavita · Komga examples", "Kavita・Komgaの例"],
+        _ => return interface::tr(key),
+    };
+    [key, en, ja][interface::current()]
+}
 
 fn key(value:&str)->String {value.trim().nfkc().collect::<String>().to_lowercase()}
 
@@ -47,6 +71,25 @@ struct Summary {
     blocked:bool,
 }
 
+#[derive(Clone, Copy, Default)]
+struct FilterBar {
+    top: Pixels,
+    height: Pixels,
+    travel: Pixels,
+}
+
+impl FilterBar {
+    fn pinned_height(self, body: &ScrollHandle) -> Pixels {
+        if body.bounds().size.height >= self.height + px(interface::row_height(60.)) { self.height }
+        else { px(0.) }
+    }
+
+    fn shift(self, body: &ScrollHandle) -> Pixels {
+        if self.pinned_height(body) == px(0.) { return px(0.); }
+        (-body.offset().y - self.top - px(2.)).clamp(px(0.), self.travel)
+    }
+}
+
 pub(super) struct Editor {
     library:bool,
     add:bool,
@@ -66,6 +109,9 @@ pub(super) struct Editor {
     pending_visible: bool,
     result_page: usize,
     preview_focus: FocusHandle,
+    samples_focus: FocusHandle,
+    samples: ScrollHandle,
+    filters: std::rc::Rc<std::cell::Cell<FilterBar>>,
     scope: ScrollHandle,
     existing: [ScrollHandle; 2],
     additions: [ScrollHandle; 2],
@@ -85,7 +131,7 @@ impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
         let search=cx.new(|cx|TextInput::new("폴더명·파일명 또는 경로 검색",cx));
         let query=cx.new(|cx|TextInput::new("항목 검색",cx));
-        let values=["직접 입력 후 Enter 또는 쉼표"; 2]
+        let values=[INPUT_HINT; 2]
             .map(|label|cx.new(|cx|TextInput::new(label,cx)));
         cx.observe(&search,|s,field,cx|{
             let t=&mut s.work.tools.tags;
@@ -102,7 +148,8 @@ impl Editor {
         }
         Self{library:false,add:false,provided:vec![],libraries:vec![],folded:false,page:0,search,query,
             values,raw:Default::default(),auto:false,backup:true,filter:0,details:false, errors_open: false, pending_visible: false, result_page: 0,
-            preview_focus: cx.focus_handle().tab_stop(false),
+            preview_focus: cx.focus_handle().tab_stop(false), filters: Default::default(),
+            samples_focus: cx.focus_handle().tab_stop(true), samples: ScrollHandle::new(),
             scope: ScrollHandle::new(), existing: Default::default(), additions: Default::default(), selection:Default::default(),
             scan:None,plan:None,result:None,recovery:vec![],recovery_page:0,body:ScrollHandle::new(),targets:ScrollHandle::new(),
             visible:vec![],needle:String::new()}
@@ -122,6 +169,7 @@ impl Editor {
 
     fn invalidate(&mut self) {
         self.scan=None;
+        self.filters.set(FilterBar::default());
         self.errors_open = false;
         self.result_page = 0;
         self.result = None;

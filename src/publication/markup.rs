@@ -19,10 +19,7 @@ pub fn package(zip: &mut ZipArchive<File>) -> Result<String> {
 }
 
 pub fn comic_name<'a>(names: impl Iterator<Item = &'a str>) -> Result<Option<String>> {
-    let mut matches = names.filter(|s| s.rsplit(['/', '\\']).next().is_some_and(|n|n.eq_ignore_ascii_case("ComicInfo.xml")));
-    let name = matches.next();
-    ensure!(matches.next().is_none(), "ComicInfo.xml 항목이 여러 개입니다.");
-    Ok(name.map(str::to_owned))
+    Ok(super::metadata::comic::select(names)?.filter(|v| v.2).map(|(_, name, _)| name.to_owned()))
 }
 
 pub fn insert(xml: &str, target: Node<'_, '_>, mut remove: Vec<Range<usize>>, add: &str) -> Result<String> {
@@ -64,10 +61,12 @@ pub fn epub_rating(xml: &str, score: u8) -> Result<String> {
 }
 
 pub fn comic_rating(xml: &str, score: u8) -> Result<String> {
+    super::metadata::comic::parse(xml)?;
     let doc = Document::parse(xml)?;
     let root = doc.root_element();
     ensure!(root.tag_name().name().eq_ignore_ascii_case("ComicInfo"), "ComicInfo.xml 형식이 아닙니다.");
-    let remove = root.children().filter(|n| n.is_element() && n.tag_name().name().eq_ignore_ascii_case("CommunityRating"))
+    let remove = root.children().filter(|n| n.is_element() && n.tag_name().namespace() == root.tag_name().namespace()
+        && n.tag_name().name().eq_ignore_ascii_case("CommunityRating"))
         .map(|n|n.range()).collect();
     let p = prefix(root);
     let score=super::metadata::comic::to_stars(&score.to_string())?;

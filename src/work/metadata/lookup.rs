@@ -35,12 +35,16 @@ pub struct Options {
     pub visible: Vec<usize>,
     pub anchor: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     query: Option<SharedString>,
+    appended: bool,
 }
 
 impl Options {
     pub fn update(&mut self, key: Key, input: &SharedString, selected: &str) {
         if self.query.as_ref() == Some(input) { return; }
         self.query = Some(input.clone());
+        if self.appended { self.choices.pop(); }
+        self.appended = custom(key) && !self.choices.iter().any(|value| value == selected);
+        if self.appended { self.choices.push(selected.to_owned()); }
         let query = input.nfc().collect::<String>().trim().to_lowercase();
         self.visible = self.choices.iter().enumerate().filter_map(|(i, v)| {
             (query.is_empty() || v.to_lowercase().contains(&query) ||
@@ -283,6 +287,7 @@ impl Desk {
                 if state.lookup.id!=id || state.bound.as_ref()!=Some(&path) {return;}
                 state.lookup.pending=false;
                 state.picks.choices = choices;
+                state.picks.appended = false;
                 state.picks.error = error;
                 state.picks.query = None;
                 cx.notify();
@@ -312,32 +317,46 @@ impl Desk {
         let Some(link)=self.lib.shared.clone() else {self.message("기존 서재에 연결한 뒤 검색하세요.",cx);return;};
         let Some(file)=self.metadata_active() else {return;};
         let (path,media)=(file.path.clone(),file.media());
-        let term=get(&file.fields,"title").to_owned();
-        if term.is_empty() {self.message("검색할 제목을 입력하세요.",cx);return;}
-        self.work.metadata.editing=None;
-        let (id,cancelled)=self.work.metadata.lookup.begin();
-        self.focus.focus(w,cx);
-        let guard=path.clone();
-        let worker=cx.background_spawn(async move {search(&link,&term,&path,media,latest,&cancelled)});
-        cx.spawn(async move |view,cx|{
-            let result=worker.await;
-            let _=view.update(cx,|s,cx|{
-                if s.work.metadata.lookup.id!=id || s.metadata_active().is_none_or(|file|file.path!=guard) {return;}
-                let state=&mut s.work.metadata.lookup;
-                state.pending=false;
-                match result {
-                    Ok(mut files) if !files.is_empty()=>{
-                        let file=files.pop().unwrap();
-                        s.metadata_merge(&file);
-                        s.message("같은 시리즈의 최신권을 일괄 편집란에 불러왔습니다.",cx);
+        let term = get(&file.fields, "title").trim().to_string();
+        if term.is_empty() {
+            self.latest_metadata_empty(cx);
+            return;
+        }
+        self.work.metadata.editing = None;
+        self.work.metadata.lookup.cancel();
+        let guard = path.clone();
+        self.run_atomic("라이브러리에서 최신권 메타데이터를 찾는 중...", w, cx, move || {
+            Ok(search(&link, &term, &path, media, true, &AtomicBool::new(false)))
+        }, move |s, result, _, cx| {
+            if s.metadata_active().is_none_or(|file| file.path != guard) { return; }
+            match result {
+                Ok(mut files) => {
+                    let Some(fields) = files.pop().filter(|v| !v.is_empty()) else {
+                        s.latest_metadata_empty(cx);
+                        return;
+                    };
+                    // Latest-volume fields replace only this book's batch draft.
+                    let q = &mut s.work.queues[2];
+                    if let Some(file) = q.active.and_then(|i| q.files.get_mut(i)) {
+                        *file.values_mut(true) = fields;
                     }
-                    Ok(_)=>s.message("같은 유형과 제목으로 저장된 다른 권을 찾지 못했습니다.",cx),
-                    Err(error)=>s.message(error.to_string(),cx),
+                    let text = "최신권 메타데이터를 일괄 편집창에 불러왔습니다.";
+                    s.work.metadata.status = text.into();
+                    s.notice(crate::notice::Tone::Success, text, cx);
                 }
-                cx.notify();
-            });
-        }).detach();
-        cx.notify();
+                Err(error) => {
+                    let text = interface::format("최신권 메타데이터를 불러오지 못했습니다: {}", &[&error.to_string()]);
+                    s.work.metadata.status = text.clone();
+                    s.message(text, cx);
+                }
+            }
+        });
+    }
+
+    fn latest_metadata_empty(&mut self, cx: &mut Context<Self>) {
+        let text = "불러올 최신권 메타데이터가 없습니다.";
+        self.work.metadata.status = text.into();
+        self.notice(crate::notice::Tone::Warning, text, cx);
     }
 
     pub(super) fn metadata_merge(&mut self,fields:&Fields) {

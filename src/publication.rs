@@ -48,7 +48,12 @@ pub fn write_rating(path: &Path, dest: &Path, score: u8) -> Result<()> {
         "7z"|"cb7" => seven::rate(path,dest,score),
         "pdf" => pdf::rate(path,dest,score),
         _ => sound::rate(path,dest,&ext,score),
-    }
+    }?;
+    let mut verified = info::Fields::new();
+    info::scan(dest, &mut verified)?;
+    ensure!(verified.get("rating").and_then(|value| value.parse::<f64>().ok()) == Some(f64::from(score)),
+        "저장한 파일의 평점을 서재에서 다시 확인하지 못했습니다.");
+    Ok(())
 }
 
 #[cfg(test)]

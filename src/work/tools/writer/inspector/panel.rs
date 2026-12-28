@@ -38,7 +38,8 @@ impl Desk {
             .h(px(interface::row_height(height))).bg(rgb(c.soft)).text_size(px(interface::size(11.)))
             .border_1().border_color(rgb(if f.invalid[i] { c.danger } else { c.line }))
             .child(f.fields[i].clone()).id(("book-property", i))
-            .in_focus(move |n| n.border_color(rgb(c.accent)).bg(rgb(c.card)));
+            .track_focus(&f.fields[i].focus_handle(cx))
+            .focus(move |n| n.border_color(rgb(c.accent)).bg(rgb(c.card)));
         if i == 4 {
             let calendar = center().size(px(21.)).rounded(px(4.)).child(icon("CalendarDays", 14., c.ink));
             input = input.child(explain(button(calendar, "book-published", c, cx, Self::open_book_calendar), "발행일", c));

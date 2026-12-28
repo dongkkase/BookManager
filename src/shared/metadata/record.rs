@@ -37,6 +37,7 @@ fn library_key(media:Media,k:Key)->Key {
 pub(super) fn fill(media:Media,row:&Value,preserve_empty:bool,data:&mut Fields) {
     let tech=if media==Media::Audio {metadata::TECH} else {&[]};
     for k in media.keys().chain(tech.iter().copied()).chain(["publish_date"]) {
+        if tech.contains(&k) && data.get(k).is_some_and(|v| !v.is_empty()) { continue; }
         if let Some(value)=display(&row[library_key(media,k)]) && (preserve_empty || !value.trim().is_empty()) {
             if k=="publish_date" {metadata::split_date(data,&value);}
             data.insert(k,value);

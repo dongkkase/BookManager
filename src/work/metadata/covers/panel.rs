@@ -1,4 +1,5 @@
 use super::*;
+use crate::shell::BarButton::Metadata;
 
 use super::super::layout::{self, Layout, Tone};
 
@@ -19,13 +20,13 @@ impl Desk {
         let caption = if audio { "썸네일" } else { "표지" };
         let mut field = row().w_full().gap(px(6.)).mb(px(4.)).flex_none()
             .child(label(caption, 12., 550., c.muted).w(px(layout.label)).text_right());
-        let mut cover = div().w(px(width)).h(px(height)).flex_none().rounded(px(5.))
-            .shadow(shadow(0x142a4526, 3., 10.));
+        let mut shadows = shadow(0x14273922, 1., 3.);
+        shadows.extend(shadow(0x122a4312, 5., 12.));
+        let mut cover = center().w(px(width)).h(px(height)).flex_none().rounded(px(6.)).shadow(shadows);
         if let Some((_, preview)) = &state.current {
-            let image = center().size_full().child(img(preview.clone()).size_full().object_fit(ObjectFit::Contain));
-            cover = cover.child(click(image, "meta-art-zoom", cx, |s,w,cx| s.pop(Menu::MetaArtwork,w,cx)));
+            cover = cover.child(img(preview.clone()).size_full().rounded(px(6.)).object_fit(ObjectFit::Contain));
         } else {
-            cover = cover.child(self.file_art(width, height, false));
+            cover = cover.child(self.file_art(width, height, false).rounded(px(6.)));
         }
         field = field.child(cover);
         let stacked = layout.form - layout.label - 6. < interface::size(12.) * 34.;
@@ -34,14 +35,12 @@ impl Desk {
         let mut actions = row().gap(px(6.)).flex_wrap().min_w_0();
         let action = |id: &'static str, glyph: &'static str, title: &'static str, hint: &'static str, enabled: bool,
             apply: fn(&mut Desk, &mut Window, &mut Context<Desk>)| {
-            let remove = id == "meta-art-remove";
-            let normal = layout::action(layout, c, Tone::Neutral, glyph, title, "");
-            let node = if remove {
-                center().h(px(layout.action())).flex_none().gap(px(6.)).rounded(px(8.)).border_1()
-                    .px(px(if layout.compact { 8. } else { 11. })).border_color(rgb(c.line)).bg(rgb(c.card))
-                    .child(icon(glyph, 15., c.danger)).child(label(title, 12.5, 560., c.danger))
-            } else { normal };
-            let node = if enabled { button(node, id, c, cx, apply) } else { node.opacity(0.45).id(id) };
+            let target = Metadata(id, 0);
+            let over = if enabled { self.bar_hover.amount(target) } else { 0. };
+            let tone = if id == "meta-art-remove" { Tone::Danger } else { Tone::Neutral };
+            let node = layout::action_at(layout, c, tone, glyph, title, "", over);
+            let node = if enabled { self.bar_button(click(node, id, cx, apply), target, cx) }
+                else { node.opacity(0.48).id(id) };
             if hint.is_empty() { node } else { explain(node, hint, c) }
         };
         match media {
@@ -53,15 +52,17 @@ impl Desk {
                 let title = selected.map(EpubImage::caption).unwrap_or_else(|| {
                     interface::tr(if state.loading && !state.choosing { "EPUB 이미지 로드 중..." } else { "EPUB 내부 이미지 선택" }).to_owned()
                 });
+                let disabled = !writable || state.images.is_empty();
+                let ink = if disabled { c.muted } else { c.ink };
                 let select = row().h(px(layout.action())).min_w_0().px(px(10.)).gap(px(5.))
                     .border_1().border_color(rgb(if self.menu == Menu::MetaPictures { c.accent } else { c.line }))
                     .rounded(c.round(8.)).bg(rgb(c.card))
-                    .child(line(title, 13., 470., c.ink).flex_1().min_w_0())
+                    .child(line(title, 13., 400., ink).flex_1().min_w_0())
                     .child(icon("ChevronDown", 13., c.muted));
-                let select = if !writable || state.images.is_empty() {
-                    select.opacity(0.45).id("meta-art-images")
+                let select = if disabled {
+                    select.opacity(0.7).id("meta-art-images")
                 } else {
-                    button(select, "meta-art-images", c, cx, |s,w,cx| {
+                    click(select, "meta-art-images", cx, |s,w,cx| {
                         if s.menu == Menu::MetaPictures { s.close_epub_images(w,cx); }
                         else { s.open_epub_images(w,cx); }
                     })
@@ -107,35 +108,30 @@ impl Desk {
             (_, Media::Audio) if has => "오디오 파일의 임베디드 표지를 사용합니다.",
             (_, Media::Audio) => "오디오북 표지 없음",
             (_, Media::Book) if has => "저장된 EPUB 표지를 사용합니다.",
-            (_, Media::Text) if has => "저장된 TXT 표지를 사용합니다.",
+            (_, Media::Text) if has || draft.cover.is_some() => "저장된 TXT 표지를 사용합니다.",
             _ => "등록된 표지가 없습니다.",
         };
-        let mut detail = row().w_full().min_w_0().gap(px(12.));
-        if state.notice.is_empty() {
-            let text = if let Change::Set(asset) = &draft.change && let Some(entry) = asset.entry() {
-                format!("{}: {}", interface::tr(status), entry.rsplit('/').next().unwrap_or(entry))
-            } else { interface::tr(status).to_owned() };
-            detail = detail.child(line(text, 11., 460., c.muted).min_w_0().max_w(px(330.)).flex_1());
-        } else {
-            detail = detail.child(line(state.notice.clone(), 11., 460., c.danger).min_w_0().flex_1());
-        }
+        let mut detail = row().w_full().min_w_0().gap(px(if stacked { 5. } else { 12. }));
+        let pending = matches!(draft.change, Change::Set(_)) && !draft.cover_label.is_empty();
+        let (text, ink) = if !state.notice.is_empty() {
+            (state.notice.clone(), c.danger)
+        } else if pending {
+            let separator = if media == Media::Text { " " } else { ": " };
+            (format!("{}{separator}{}", interface::tr(status), draft.cover_label), c.muted)
+        } else { (interface::tr(status).to_owned(), c.muted) };
+        let caption = line(text, 11., 460., ink).min_w_0().flex_1()
+            .when(media == Media::Book && !stacked, |n|n.max_w(px(330.)));
+        let hint = if pending && state.notice.is_empty() { &draft.cover_label } else { &state.notice };
+        detail = if hint.is_empty() { detail.child(caption) }
+            else { detail.child(explain(caption.id("meta-art-name"), hint.clone(), c)) };
         if media == Media::Book && let Some((asset,_)) = &state.current {
             let (x,y) = asset.dimensions();
-            detail = detail.child(label("해상도", 11., 460., c.muted)).child(label(format!("{x} × {y}"), 11., 660., c.ink));
+            let size = row().gap(px(7.)).child(label("해상도", 11., 460., c.muted))
+                .child(label(format!("{x} × {y}"), 11., 660., c.ink));
+            if stacked { return field.child(tools.child(controls.child(actions)).child(detail).child(size)); }
+            detail = detail.child(size);
         }
         field.child(tools.child(controls.child(actions)).child(detail))
-    }
-
-    pub(in crate::work::metadata) fn artwork_dialog(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let state=&self.work.metadata.covers;
-        let mut body=col().w_full().gap(px(9.)).p(px(9.));
-        if let Some((asset,preview))=&state.current {
-            body=body.child(img(preview.clone()).w_full().h(px((self.height-200.).clamp(200.,614.))).object_fit(ObjectFit::Contain))
-                    .child(row().child(label(format!("{} KB", number((asset.size() as usize).div_ceil(1024))), 12., 500., c.muted))
-                        .child(grow()).child(button(chip("Download","표지 이미지 저장",c),"meta-art-export",c,cx,Self::export_current)));
-        }
-        body
     }
 
     pub(in crate::work::metadata) fn epub_picture_options(&self, height: f32, cx: &Context<Self>) -> (Div, usize) {
@@ -158,37 +154,30 @@ impl Desk {
     }
 
     pub(in crate::work::metadata) fn artwork_key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !matches!(self.menu,Menu::MetaPictures | Menu::MetaArtwork) { return false; }
+        if self.menu != Menu::MetaPictures { return false; }
         let key = event.keystroke.key.as_str();
-        if self.menu == Menu::MetaArtwork {
-            if matches!(key, "escape" | "enter") {
-                self.menu = Menu::None;
-                self.restore_control(false, w, cx);
+        let state = &mut self.work.metadata.covers;
+        let index = state.cursor;
+        match key {
+            "escape" | "tab" => {
+                self.close_epub_images(w,cx);
+                if key == "tab" {
+                    if event.keystroke.modifiers.shift { w.focus_prev(cx); } else { w.focus_next(cx); }
+                }
             }
-        } else {
-            let state = &mut self.work.metadata.covers;
-            let index = state.cursor;
-            match key {
-                "escape" | "tab" => {
-                    self.close_epub_images(w,cx);
-                    if key == "tab" {
-                        if event.keystroke.modifiers.shift { w.focus_prev(cx); } else { w.focus_next(cx); }
-                    }
-                }
-                "enter" | "space" if !event.is_held => {
-                    if index == 0 { self.close_epub_images(w,cx); }
-                    else { self.choose_picture(index - 1,w,cx); }
-                }
-                "up" | "down" | "pageup" | "pagedown" | "home" | "end" => {
-                    let step = match key {
-                        "up" => -1, "down" => 1, "pageup" => -10, "pagedown" => 10,
-                        "home" => isize::MIN, _ => isize::MAX,
-                    };
-                    state.cursor = index.saturating_add_signed(step).min(state.images.len());
-                    state.scroll.scroll_to_item(state.cursor, ScrollStrategy::Nearest);
-                }
-                _ => (),
+            "enter" | "space" if !event.is_held => {
+                if index == 0 { self.close_epub_images(w,cx); }
+                else { self.choose_picture(index - 1,w,cx); }
             }
+            "up" | "down" | "pageup" | "pagedown" | "home" | "end" => {
+                let step = match key {
+                    "up" => -1, "down" => 1, "pageup" => -10, "pagedown" => 10,
+                    "home" => isize::MIN, _ => isize::MAX,
+                };
+                state.cursor = index.saturating_add_signed(step).min(state.images.len());
+                state.scroll.scroll_to_item(state.cursor, ScrollStrategy::Nearest);
+            }
+            _ => (),
         }
         w.prevent_default();
         cx.stop_propagation();

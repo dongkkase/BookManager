@@ -1,11 +1,12 @@
-//! Folder editing shares the preferences draft. The guided first run and the
-//! shortcut from the sidebar still have their own apply and cancel actions.
+//! First registration uses the same draft, validation and scan as the Library tab.
+//! The setup hint and simplified list are active only while that tab is selected.
 use super::*;
 use crate::style::Visibility;
 use shared::scan::Registration;
 use unicode_normalization::UnicodeNormalization;
 
 mod order;
+use order::Part;
 mod view;
 mod keys;
 #[cfg(feature="visual-checks")]
@@ -25,6 +26,7 @@ pub(super) struct State {
     editor_transition:Visibility,
     editor_progress:f32,
     cursor:usize,
+    part:Part,
     list:ScrollHandle,
     preview:ScrollHandle,
     warning:Option<String>,
@@ -44,7 +46,7 @@ impl State {
                 }
             }).detach();
         }
-        Self{saved:rows.clone(),rows,fields,active:None,cursor:0,
+        Self{saved:rows.clone(),rows,fields,active:None,cursor:0,part:Part::Name,
             editor_path:None,editor_transition:Visibility::default(),editor_progress:0.,
             list:ScrollHandle::new(),preview:ScrollHandle::new(),warning:None,choosing:false}
     }
@@ -90,16 +92,20 @@ impl State {
         true
     }
 
-    fn reveal(&self)->Option<usize> {
+    pub(super) fn finish_edit(&mut self,cx:&App) {
+        self.sync(cx);
+        self.active=None;
+    }
+
+    fn cursor_rows(&self)->Option<(usize,usize)> {
         let mut index=0;
         let mut preview=0;
         for group in order::groups(&self.rows) {
             index+=1;
             preview+=usize::from(!group.name.is_empty());
             if let Some(i)=group.rows.iter().position(|&i|i==self.cursor) {
-                self.list.scroll_to_item(index+i);
-                self.preview.scroll_to_item(preview+i);
-                return Some(index+i);
+                let row=if self.part==Part::Group {index-1}else{index+i};
+                return Some((row,preview+i));
             }
             index+=group.rows.len();
             preview+=group.rows.len();
@@ -107,11 +113,19 @@ impl State {
         None
     }
 
+    fn reveal(&self)->Option<usize> {
+        let (row,preview)=self.cursor_rows()?;
+        self.list.scroll_to_item(row);
+        self.preview.scroll_to_item(preview);
+        Some(if self.part==Part::Preview {preview}else{row})
+    }
+
     fn select(&mut self,i:usize,w:&mut Window,cx:&mut Context<Desk>){
         if i>=self.rows.len() {return;}
         self.sync(cx);
         self.active=Some(i);
         self.cursor=i;
+        self.part=Part::Name;
         self.warning=None;
         let row=&self.rows[i];
         for (field,value) in self.fields.iter().zip([&row.alias,&row.group]) {
@@ -122,15 +136,15 @@ impl State {
 
     fn remove(&mut self,i:usize,cx:&App) {
         if i>=self.rows.len() {return;}
-        self.sync(cx);
+        self.finish_edit(cx);
         self.rows.remove(i);
-        self.active=self.active.filter(|&n|n!=i).map(|n|n-usize::from(n>i));
-        self.cursor=self.active.unwrap_or_else(||i.min(self.rows.len().saturating_sub(1)));
+        self.part=Part::Name;
+        self.cursor=i.min(self.rows.len().saturating_sub(1));
         self.warning=None;
         self.reveal();
     }
 
-    fn add(&mut self,paths:Vec<PathBuf>,w:&mut Window,cx:&mut Context<Desk>) {
+    fn add(&mut self,paths:Vec<PathBuf>,guided:bool,w:&mut Window,cx:&mut Context<Desk>) {
         self.sync(cx);
         let n=self.rows.len();
         let mut duplicates=0;
@@ -139,7 +153,11 @@ impl State {
             if seen.insert(snapshot::key(&path)) {self.rows.push(Registration::new(path));}
             else {duplicates+=1;}
         }
-        if self.rows.len()>n {self.select(n,w,cx);}
+        if self.rows.len()>n {
+            self.warning=None;
+            if guided { self.active=None; self.cursor=n; self.part=Part::Name; }
+            else { self.select(n,w,cx); }
+        }
         if duplicates>0 {
             self.warning=Some(interface::format("이미 등록된 폴더 {}개를 제외했습니다.",&[&number(duplicates)]));
         }
@@ -147,6 +165,12 @@ impl State {
 }
 
 impl Panel {
+    pub(super) fn guiding_library(&self) -> bool { self.first_library && self.page == 2 }
+
+    pub(super) fn has_folders(&self) -> bool {
+        self.folders.as_ref().is_some_and(|state| !state.rows.is_empty())
+    }
+
     pub(super) fn folder_changes(&mut self,cx:&App)->Option<Change>{
         let state=self.folders.as_mut()?;
         state.sync(cx);
@@ -171,6 +195,14 @@ impl Panel {
 }
 
 impl Desk {
+    pub(crate) fn open_first_library(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.open_preference_page(2, w, cx);
+        if self.menu != Menu::Preferences { return; }
+        self.prefs.first_library = true;
+        self.prefs.focus = Focus::Body(0);
+        cx.notify();
+    }
+
     pub(crate) fn open_library_settings(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.lib.shared.is_none() || self.lib.registrations.is_empty() {self.library_setup(w,cx);return;}
         self.open_preference_page(2, w, cx);
@@ -180,16 +212,13 @@ impl Desk {
         if !self.prefs.editing_folders(){return;}
         let state=self.prefs.folders.as_mut().unwrap();
         state.select(i,w,cx);
-        self.prefs.focus=Focus::Body(1);
+        self.prefs.focus=Focus::FolderInput(0);
         state.fields[0].focus_handle(cx).focus(w,cx);
         cx.notify();
     }
 
-    fn dismiss_folder_editor(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        if let Some(state)=&mut self.prefs.folders {
-            state.sync(cx);
-            state.active=None;
-        }
+    pub(super) fn dismiss_folder_editor(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if let Some(state)=&mut self.prefs.folders {state.finish_edit(cx);}
         self.prefs.focus=Focus::Panel;
         self.focus.focus(w,cx);
         cx.notify();
@@ -212,6 +241,8 @@ impl Desk {
         if let Some(next)=order::move_to(&mut state.rows,from,whole,slot,after) {
             state.active=None;
             state.cursor=next;
+            state.part=if whole {Part::Group}else{Part::Grip};
+            if whole && let Some(i)=state.rows.iter().position(|r|r.group==state.rows[next].group) {state.cursor=i;}
             state.warning=None;
             state.reveal();
             self.prefs.focus=Focus::Body(1);
@@ -226,20 +257,24 @@ impl Desk {
         let revision=self.prefs.revision;
         self.prefs.folders.as_mut().unwrap().choosing=true;
         let dialog=cx.prompt_for_paths(PathPromptOptions {
-            files:false,directories:true,multiple:true,prompt:Some(interface::tr("라이브러리 추가").into()),
+            files:false,directories:true,multiple:!self.prefs.guiding_library(),prompt:Some(interface::tr("라이브러리 폴더 선택").into()),
         });
         cx.spawn_in(w,async move|view,cx|{
             let result=dialog.await;
             let _=view.update_in(cx,|s,w,cx|{
                 let p=&mut s.prefs;
                 if !p.opened || p.revision!=revision {return;}
+                let guided=p.guiding_library();
                 let Some(state)=p.folders.as_mut().filter(|f|f.choosing) else {return;};
                 state.choosing=false;
                 match result {
                     Ok(Ok(Some(paths)))=>{
-                        state.add(paths,w,cx);
-                        p.focus=Focus::Body(1);
-                        if state.active.is_some() {state.fields[0].focus_handle(cx).focus(w,cx);}
+                        state.add(paths,guided,w,cx);
+                        p.focus=Focus::Body(usize::from(!guided));
+                        if state.active.is_some() {
+                            p.focus=Focus::FolderInput(0);
+                            state.fields[0].focus_handle(cx).focus(w,cx);
+                        }
                         p.changed();
                     }
                     Ok(Ok(None))=>{}
@@ -252,13 +287,22 @@ impl Desk {
 
     pub(super) fn library_action(&mut self,action:Action,w:&mut Window,cx:&mut Context<Self>) {
         if !self.prefs.editing_folders() || self.work_busy() || self.pending || self.saving_catalog {return;}
+        if action!=Action::Browse && self.prefs.folder_inputs().is_some() {
+            self.dismiss_folder_editor(w,cx);
+        }
         let state=self.prefs.folders.as_ref().unwrap();
         match action {
             Action::Add=>self.choose_preference_folder(w,cx),
             Action::Browse=>{
                 let i=state.cursor;
                 if state.rows.is_empty() {self.choose_preference_folder(w,cx);}
-                else {self.select_preference_folder(i,w,cx);}
+                else {
+                    match state.part {
+                        Part::Name|Part::Preview=>self.select_preference_folder(i,w,cx),
+                        Part::Remove=>self.remove_preference_folder(i,w,cx),
+                        Part::Group|Part::Grip=>{}
+                    }
+                }
             }
             Action::Refresh=>{
                 let roots=state.saved.iter().map(|r|r.path.clone()).collect::<Vec<_>>();

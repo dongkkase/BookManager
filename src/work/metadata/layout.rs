@@ -43,13 +43,18 @@ impl Layout {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Tone { Neutral, Tonal, Primary }
+pub(super) enum Tone { Neutral, Tonal, Primary, Danger }
 
 pub(super) fn action(layout: Layout, c: Colors, tone: Tone, symbol: &'static str, title: impl interface::Caption, key: &str) -> Div {
+    action_at(layout,c,tone,symbol,title,key,0.)
+}
+
+pub(super) fn action_at(layout: Layout, c: Colors, tone: Tone, symbol: &'static str, title: impl interface::Caption, key: &str, over: f32) -> Div {
     let (ink, bg, edge) = match tone {
-        Tone::Neutral => (c.ink, c.card, c.line),
-        Tone::Tonal => (c.accent, c.tint, c.tint),
-        Tone::Primary => (c.button, c.accent, c.accent),
+        Tone::Danger => (c.danger, mix(c.card,c.danger,over*0.09), c.line),
+        Tone::Neutral => (mix(c.ink,c.accent,over), mix(c.card,c.hover,over), c.line),
+        Tone::Tonal => (c.accent, mix(c.tint,c.hover,over), mix(c.tint,c.hover,over)),
+        Tone::Primary => (c.button, mix(c.accent,c.ink,over*0.14), mix(c.accent,c.ink,over*0.14)),
     };
     center().h(px(layout.action())).flex_none().gap(px(6.)).rounded(px(8.)).border_1()
         .px(px(if layout.compact { 8. } else { 11. })).border_color(rgb(edge)).bg(rgb(bg))

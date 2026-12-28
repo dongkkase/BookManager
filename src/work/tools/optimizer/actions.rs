@@ -88,15 +88,25 @@ impl Desk {
             for path in &mut roots {result.map.update(path);}
             for item in &result.saved {
                 if let Ok(Some(version))=import::identity(&item.to) {versions.insert(snapshot::key(&item.to),version);}
-                logs.push((item.to.clone(),format!("{}  →  {}",filename(&item.from),filename(&item.to)),true));
+                logs.push(LogEntry::line(&item.to, Outcome::Saved, format!("{} → {}", item.from.display(), item.to.display())));
                 ignored.remove(&item.from);
             }
             let saved=result.saved.len();
             let failures=result.errors.len();
-            logs.extend(result.errors.into_iter().map(|(path,message)|(path,message,false)));
-            if result.map.cleanup_warning {logs.push((root.clone(),crate::interface::tr("남은 복구 기록을 확인하세요.").into(),false));}
-            let report=Report{title:crate::interface::translated!("{}  ·  완료 {}개  ·  실패 {}개",crate::interface::tr(title),number(saved),number(failures)),
-                logs,stopped:result.stopped};
+            for (path, message) in result.errors {
+                logs.push(LogEntry::line(&path, Outcome::Error, format!("{}\n{message}", path.display())));
+            }
+            if result.map.cleanup_warning {
+                logs.push(LogEntry::new(&root, Outcome::Error, interface::tr("남은 복구 기록을 확인하세요.")));
+            }
+            for change in plan.rows.iter().skip(plan.rows.len() - result.stopped) {
+                logs.push(LogEntry::line(&change.from, Outcome::Skipped,
+                    format!("{}\n{}", change.from.display(), interface::tr("작업 중단"))));
+            }
+            let mut report = Report::new("파일명 작업 결과", logs);
+            let counts = interface::translated!("{}  ·  완료 {}개  ·  실패 {}개",interface::tr(title),number(saved),number(failures));
+            report.summary = interface::translated!("{}  ·  중단 {}개", counts, number(result.stopped));
+            report.cancelled = result.stopped > 0;
             let next_id=if saved==0 {expected} else {result.id};
             p.mark("검사 목록 갱신","",0,0);
             let fresh=Listing::scan(&roots,&rules,&ignored,previous,&Progress::default());
@@ -104,19 +114,24 @@ impl Desk {
         },move |s,(id,report,map,versions,saved,roots,fresh),w,cx|{
             if saved>0 {
                 s.reconnect_paths(map,&versions,w,cx);
-                s.work_sound();
+                if !undo && !report.cancelled { s.work_sound(); }
             }
             let tool=&mut s.work.tools.optimizer;
             tool.paths=roots;
             tool.undo=id;
-            tool.report=Some(report);
+            let restored = undo && tool.undo.is_none() && report.entries.iter().all(|e| e.kind == Outcome::Saved);
+            if !undo {
+                tool.report = Some(report);
+            } else if !restored {
+                tool.undo_notice = Some(report);
+            }
             if let Ok(list)=fresh {
                 tool.list=list;
                 tool.stale=false;
                 tool.active=None;
                 tool.layout();
             } else {tool.stale=true;}
-            if undo && tool.undo.is_none() && tool.report.as_ref().is_some_and(|r| r.logs.iter().all(|log| log.2)) {
+            if restored {
                 s.message("이름 변경이 취소되었습니다.", cx);
             } else {
                 s.pop(Menu::OptimizeLog(false),w,cx);
@@ -130,6 +145,11 @@ impl Desk {
         let mods=e.keystroke.modifiers;
         let cmd=mods.platform || mods.control;
         if self.menu != Menu::None { return false; }
+        if tool.table_focus.is_focused(w) && !cmd && layout::scroll_key(&tool.scroll, key) {
+            cx.stop_propagation();
+            cx.notify();
+            return true;
+        }
         if let Some(i) = tool.editing && tool.edit.focus_handle(cx).is_focused(w) {
             if tool.edit.read(cx).marked_range.is_some() || !matches!(key, "escape" | "enter") { return true; }
             if !e.is_held {

@@ -34,6 +34,11 @@ impl Button {
         }
     }
 
+    pub fn recommendation(&self) -> bool {
+        !self.journey() && matches!(self.name(), "rec-book" | "read-rec" | "shuffle" | "rec-settings"
+            | "prev" | "next" | "page-dot" | "play")
+    }
+
     pub fn explanation(&self) -> Option<SharedString> {
         if let Some(text)=&self.hint {return Some(text.clone());}
         let index=match &self.id { ElementId::NamedInteger(_,i)=>*i, _=>0 };
@@ -183,7 +188,33 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     let bounds=button.bounds.clone();
     let target=button.focus.clone();
     let library_option = button.name() == "library-option";
-    let tab = button.name() == "tabs";
+    let tab = matches!(button.name(), "tabs" | "meta-tab");
+    let hit = button.name() == "api-hit";
+    let metadata = button.name().starts_with("meta-art-") || matches!(button.name(), "meta-action" | "meta-settings" | "meta-query" | "meta-search" | "meta-prev"
+        | "meta-copy" | "meta-save" | "meta-number" | "meta-auto" | "meta-all" | "meta-sources" | "api-source"
+        | "query-close-top" | "query-image" | "identify-local" | "query-close" | "query-apply" | "meta-preferences"
+        | "api-tag" | "translate-selection" | "api-view" | "api-page" | "cover-candidate" | "meta-filter-apply"
+        | "meta-filter-cancel" | "meta-filter-type" | "meta-purge");
+    let setup = button.name() == "welcome-action";
+    let journey = button.journey();
+    let stat = button.name() == "count";
+    let shelf = button.name() == "shelf";
+    let dashboard = journey || shelf || button.recommendation() || matches!(button.name(), "shelf-link" | "shelf-move"
+        | "weekly-link" | "quote-link" | "weekday" | "open-library" | "empty-library-settings");
+    let tag = matches!(button.name(),"meta-chip"|"meta-unset-term");
+    let epub_checkbox = matches!(button.name(), "compact-all" | "compact-backup" | "epub-set-option"
+        | "epub-item-remove" | "epub-item-convert");
+    let epub_button = (button.name().starts_with("epub-") && !matches!(button.name(), "epub-info-warnings" | "epub-set-mode"))
+        || matches!(button.name(), "compact-save" | "compact-compare" | "compact-report" | "compact-copy");
+    let tag_checkbox = matches!(button.name(), "tag-path" | "tag-auto" | "tag-backup" | "name-options");
+    let filename = matches!(button.name(), "opt-name" | "opt-drop" | "opt-folder" | "opt-folder-drop"
+        | "opt-undo" | "opt-page" | "opt-check-all" | "opt-save" | "opt-report" | "name-rescan" | "name-errors");
+    let opt_checkbox = button.name() == "opt-check";
+    let batch_tag = button.name().starts_with("tag-scope-") || matches!(button.name(), "tag-apply" | "tag-clear" | "tag-existing"
+        | "tag-example" | "tag-history" | "tag-issues" | "tag-journal" | "tag-journal-page" | "tag-preview" | "tag-recover"
+        | "tag-remove" | "tag-remove-value" | "tag-result-page" | "tag-show-backup" | "tag-token");
+    let detail_toggle = matches!(button.name(), "detail" | "detail-handle" | "side-clear" | "side-actions" | "toggle-side");
+    let scale = button.name() == "item-scale";
     let profile_tab = button.name() == "author-tab";
     let journal_outline = matches!(button.name(), "today" | "prev-month" | "next-month" | "goal" | "goal-cancel"
         | "goal-save" | "tracking" | "retry-activity");
@@ -196,21 +227,66 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     let annotation = matches!(button.name(), "note-title" | "note-month" | "note-all-months" | "back-notes" | "notes-filter"
         | "sort-notes" | "compact-notes" | "reset-notes" | "note-copy" | "note-trash" | "note-read" | "note-expand");
     let shuffle = matches!(button.name(), "shuffle-close" | "shuffle-dismiss");
-    let accent = if shuffle { 0xead7b0 } else { accent };
+    let cover = button.name() == "detail-pic";
+    let accent = if journey { 0xffffff } else if cover { 0x4db8ff } else if shuffle { 0xead7b0 } else { accent };
     let catalog = button.name() == "tool-entry";
     let node = node.track_focus(&button.focus)
         .child(canvas(move |r,_,_|bounds.set(Some(r)),move |r,_,w,_|{
             if !catalog && target.is_focused(w) && (destination || w.last_input_was_keyboard()) {
-                let frame = if list_option {
+                let frame = if opt_checkbox {
+                    let side = px(interface::size(15.) + 6.);
+                    Bounds::new(point(r.left() + px(12.), r.center().y - side * 0.5), size(side, side))
+                } else if epub_checkbox {
+                    let side = px(interface::size(15.) + 6.);
+                    Bounds::new(point(r.left() - px(3.), r.center().y - side * 0.5), size(side, side))
+                } else if tag_checkbox {
+                    Bounds::new(point(r.left() - px(3.), r.center().y - px(10.5)), size(px(21.), px(21.)))
+                } else if batch_tag || filename || epub_button { r.inset(px(-3.)) } else if list_option {
                     Bounds::new(point(r.left() - px(3.), r.center().y - px(9.5)), size(px(19.), px(19.)))
-                } else if shuffle { r.inset(px(-7.)) } else if preference_option {
+                } else if scale {
+                    Bounds::new(point(r.left() - px(4.), r.center().y - px(6.)), size(r.size.width + px(8.), px(12.)))
+                } else if detail_toggle { r.inset(px(-3.)) } else if shuffle { r.inset(px(-7.)) } else if preference_option {
                     Bounds::new(point(r.left() + px(6.), r.center().y - px(12.5)), size(px(25.), px(25.)))
-                } else if journal_outline || preference { r.inset(px(-5.)) } else if tab {r.inset(px(1.))} else if radio {r.inset(px(-6.))} else if profile_tab || annotation || destination {r.inset(px(-4.))} else {r};
+                } else if journal_outline || preference || cover { r.inset(px(-5.)) } else if tab || stat {r.inset(px(1.))} else if radio {r.inset(px(-6.))} else if profile_tab || annotation || destination || metadata || hit || tag || setup || dashboard {r.inset(px(-4.))} else {r};
                 w.paint_quad(gpui::outline(frame,rgb(accent),BorderStyle::default())
-                    .border_widths(px(2.)).corner_radii(px(if library_option || tab || profile_tab || preference_option { 0. } else if preference { 14. } else if shuffle { 28. } else { 6. })));
+                    .border_widths(px(2.)).corner_radii(px(if library_option || tab || profile_tab || preference_option || stat { 0. } else if shelf { 10. } else if preference || hit { 14. } else if metadata || tag { 12. } else if batch_tag || filename { 10. } else if shuffle { 28. } else if setup { 26. } else { 6. })));
             }
         }).absolute().size_full().left_0().top_0());
     (node, Some(button))
+}
+
+// Keep mouse selection on the paragraph. A zero-sized keyboard target follows
+// each link and its outline uses the shaped text bounds, including wrapping.
+pub(crate) fn inline_link(layout: TextLayout, range: std::ops::Range<usize>, id: ElementId, cx: &Context<Desk>,
+    action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) -> Div {
+    let node = div().absolute().size_full().left_0().top_0();
+    if is_passive() { return node; }
+    let Some((button, accent)) = register(&id, None, cx) else { return node; };
+    let focus = button.focus.clone();
+    let bounds = button.bounds.clone();
+    let target = div().id(id).absolute().w_0().h_0().track_focus(&focus)
+        .on_key_down(cx.listener(move |desk, event: &KeyDownEvent, w, cx| {
+            if !button.focus.is_focused(w) || event.prefer_character_input || event.keystroke.modifiers.modified()
+                || !matches!(event.keystroke.key.as_str(), "enter" | "space") { return; }
+            w.prevent_default();
+            cx.stop_propagation();
+            if !event.is_held { desk.invoke_control(&button, Some(Edge::Selected), &action, w, cx); }
+        }));
+    node.child(target).child(canvas(move |_, _, _| {
+        let start = layout.position_for_index(range.start)?;
+        let end = layout.position_for_index(range.end)?;
+        let row = layout.bounds();
+        let (left, width) = if start.y == end.y {
+            (start.x.min(end.x), (end.x - start.x).abs())
+        } else { (row.left(), row.size.width) };
+        let span = Bounds::new(point(left, start.y), size(width, end.y - start.y + layout.line_height()));
+        bounds.set(Some(span));
+        Some(span)
+    }, move |_, span, w, _| {
+        if let Some(span) = span && focus.is_focused(w) && w.last_input_was_keyboard() {
+            w.paint_quad(gpui::outline(span, rgb(accent), BorderStyle::default()).border_widths(px(2.)));
+        }
+    }).size_full())
 }
 
 pub(crate) fn focusable_with_handle(node: Div, id: impl Into<ElementId>, handle: &FocusHandle, cx: &Context<Desk>) -> Stateful<Div> {

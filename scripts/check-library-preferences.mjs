@@ -31,6 +31,13 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
     };
     try {
         assert.equal((await open()).count,1);
+        const stops=['Panel','Body(0)','Group','Grip','Name','Remove','Preview','Body(2)','Body(3)','Close'];
+        for (const focus of stops) assert.equal((await key('tab')).focus,focus);
+        for (const focus of stops.slice(0,-1).reverse()) assert.equal((await key('shift-tab')).focus,focus);
+        for (const focus of stops.slice(1,5)) assert.equal((await key('tab')).focus,focus);
+        assert.equal((await key('space')).focus,'FolderInput(0)');
+        assert.equal((await key('shift-tab')).focus,'FolderClose');
+        assert.equal((await key('enter')).active,null);
         const added=await run('folders-add');
         assert.equal(added.form.hints,1);
         const first=added.folders;
@@ -40,6 +47,7 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
         assert.ok(f.width>f.previewWidth && f.previewWidth>200);
         assert.deepEqual(f.order,[0,1,2,3]);
         assert.equal((await state('row')).active,0);
+        assert.equal((await state('preview-heading')).active,null);
         assert.equal((await state('preview')).active,1);
         await state('focus-alias');
         await key('tab');
@@ -125,11 +133,19 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
         assert.ok(narrow.compact && !narrow.sideBySide && narrow.active===0);
         await state('focus-alias');
         assert.equal((await key('end')).active,0);
-        await key('shift-tab');
+        for (const focus of ['FolderClose','Body(3)','Body(2)','Preview']) {
+            const shifted=await key('shift-tab');
+            assert.equal(shifted.focus,focus);
+            if (focus==='Preview') assert.ok(shifted.visible);
+        }
         const last=await key('end');
         assert.ok(last.active===3 && last.visible);
+        assert.equal(last.focus,'Preview');
+        const previous=await key('up');
+        assert.ok(previous.active===2 && previous.visible && previous.focus==='Preview');
         const top=await key('home');
         assert.ok(top.active===0 && top.visible);
+        assert.equal(top.focus,'Preview');
         await state('wide');
         await run('cancel');
         write({...config(),language:'ko',font_scale:100});

@@ -30,8 +30,8 @@ export async function checkFolderRefresh({ step, folder, db, library }) {
     renameSync(renamed, hidden);
     writeFileSync(join(here, 'extra.txt'), 'else');
     writeFileSync(retained, 'updated-contents');
-    for (let i = 0; i < 2; i++) {
-        const direct = await key('f5');
+    for (const command of ['bar-rescan', 'f5']) {
+        const direct = await key(command);
         assert.ok(direct.controls.inFolder);
         assert.equal(direct.count, 3);
         assert.equal(direct.controls.selection, 1);
@@ -53,5 +53,5 @@ export async function checkFolderRefresh({ step, folder, db, library }) {
     assert.equal(listed(renamed), 6);
     assert.equal(saved(deep), 3);
     await key('dashboard');
-    console.log('폴더 갱신 · F5 재입력, 선택과 검색 복원, 사라진 책의 복귀와 하위 경로 범위를 확인했습니다.');
+    console.log('폴더 갱신 · 경로 옆 새로고침과 F5, 선택과 검색 복원, 사라진 책의 복귀와 하위 경로 범위를 확인했습니다.');
 }

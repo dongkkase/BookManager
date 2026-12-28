@@ -51,7 +51,11 @@ impl Desk {
         let b = &t.books[i];
         let selected = t.active == Some(i);
         let ink = if b.data.is_none() { c.gold } else if selected { c.accent } else { c.ink };
-        let note = if b.error.is_empty() { b.outcome.unwrap_or("분석 완료") } else { "실패" };
+        let note = epub_label(if b.error.is_empty() { b.outcome.unwrap_or("분석 완료") } else { "실패" });
+        let sidebar = !cards && !t.compare;
+        let compact = sidebar && panel::Layout::new(self).queue < interface::size(264.) + 2.;
+        let status = b.outcome.is_some() || b.data.is_none();
+        let focused = t.focus_ring && t.queue_button.is_some_and(|(id, _)| id == i);
         let path = b.path.to_string_lossy().nfc().collect::<String>();
         let ring = |n: Div, remove| n.when(t.focus_ring && t.queue_button == Some((i, remove)), |n| {
             n.border_2().border_color(rgb(c.accent)).rounded(px(4.))
@@ -66,39 +70,51 @@ impl Desk {
                 cx.stop_propagation();
                 cx.notify();
             }));
-        let (cw, ch) = if cards { (31., 45.) } else if t.compare { (19., 27.) } else { (22., 32.) };
+        let (cw, ch) = if cards { (31., 46.) } else if t.compare { (21., 30.) } else { (25., 36.) };
         let mut cover = center().w(px(cw)).h(px(ch)).rounded(px(4.)).overflow_hidden().flex_none().bg(rgb(c.panel))
             .border_1().border_color(rgb(c.line));
         if let Some(Some(image)) = t.covers.pictures.get(&i) {
-            cover = cover.child(img(image.clone()).object_fit(ObjectFit::Contain).size_full());
+            cover = cover.child(img(image.clone()).object_fit(ObjectFit::Cover).size_full());
         } else { cover = cover.child(icon("BookOpen", if cards { 16. } else { 14. }, c.muted)); }
-        let title = line(b.name.clone(), 12., 600., ink);
-        let mut node = row().min_w_0().flex_none().px(px(7.)).gap(px(6.)).child(check).child(cover);
+        let title = line(b.name.clone(), 12., if cards { 650. } else if sidebar { 620. } else { 510. }, ink);
+        let mut node = row().min_w_0().flex_none().pl(px(if cards { 7. } else { 9. }))
+            .pr(px(if t.compare { 0. } else { 5. })).gap(px(if sidebar { 8. } else { 6. })).child(check).child(cover);
         if t.compare {
-            node = node.child(title.flex_1()).child(comparison(b, note, c));
+            node = node.child(title.flex_1()).child(comparison(b, note, compare_width(panel::Layout::new(self).width), c));
         } else {
             let mut info = col().min_w_0().flex_1().gap(px(if cards { 2. } else { 0. })).child(title);
-            if b.data.is_some() {
+            let mut sizes = row().gap(px(if cards { 5. } else { 9. })).min_w_0();
+            if b.data.is_some() && !(compact && status) {
                 let amount = b.estimate.likely;
-                let diff = row().min_w_0().gap(px(4.))
-                    .child(line(format!("{} → {}", bytes(b.size()), bytes(b.size().saturating_sub(amount))), 11., 480., c.muted))
-                    .child(line(format!("−{}", bytes(amount)), 11., 550., if cards { c.muted } else { c.good }));
-                info = info.child(diff);
+                sizes = sizes.child(line(format!("{} → {}", bytes(b.size()), bytes(b.size().saturating_sub(amount))), 11., 480., c.muted));
+                if cards || !status && !compact && amount > 0 {
+                    sizes = sizes.child(line(format!("−{}", bytes(amount)), 11., 550., if cards { c.muted } else { c.good }));
+                }
             }
-            if cards || b.data.is_none() { info = info.child(line(note, 11., 460., c.muted)); }
+            let color = if !b.error.is_empty() { c.danger } else if b.outcome == Some("저장됨") { c.good } else { c.muted };
+            if cards {
+                info = info.child(sizes).child(line(note, 11., 460., color));
+            } else {
+                info = info.child(sizes.mt(px(3.)).when(status, |n| n.child(line(note, 11., 590., color))));
+            }
             node = node.child(info);
         }
         let remove = ring(center().size(px(25.)).flex_none().rounded(px(6.)).child(icon("Trash2Outline", 15., c.muted)), true)
-            .id(("compact-remove", i)).cursor_pointer().hover(move |n| n.bg(rgb(c.hover)))
+            .id(("compact-remove", i)).cursor_pointer()
+            .when(sidebar && !focused, |n| n.opacity(0.).group_hover("epub-book-row", |n| n.opacity(1.)))
+            .hover(move |n| n.bg(rgb(c.hover)))
             .active(move |n| n.bg(rgb(c.tint))).on_click(cx.listener(move |s, _: &ClickEvent, w, cx| {
                 s.work.tools.epub.exclude(Some(i), w, cx);
                 cx.stop_propagation();
                 cx.notify();
             }));
-        let node = node.h(px(if cards { interface::row_height(69.) } else { t.queue_row_height() }))
-            .when(cards, |n| n.rounded(px(10.)).flex_1().min_w(px(184.)))
+        let remove = explain(remove, "목록에서 제거", c);
+        let node = node.group("epub-book-row")
+            .h(px(if cards { 68_f32.max(interface::size(50.) + 14.) } else { t.queue_row_height() }))
+            .when(cards, |n| n.rounded(px(9.)).flex_1().min_w_0())
             .when(!cards, |n| n.w_full().border_b_1().border_color(rgb(c.line)))
-            .when(selected, |n| n.bg(rgb(c.tint))).child(explain(remove, "목록에서 제거", c))
+            .when(selected, |n| n.bg(rgb(c.tint)))
+            .child(center().w(px(if t.compare { interface::size(55.) - 6. } else { 26. })).flex_none().child(remove))
             .id(("compact-book", i)).cursor_pointer().when(!selected, |n| n.hover(move |n| n.bg(rgb(c.hover))))
             .active(move |n| n.bg(rgb(c.tint))).on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
                 let t = &mut s.work.tools.epub;
@@ -110,7 +126,7 @@ impl Desk {
                 cx.notify();
             }));
         let hint = if b.error.is_empty() { path } else { format!("{path}\n{}", b.error) };
-        div().min_w_0().when(cards, |n| n.flex_1().min_w(px(184.)).flex().flex_row())
+        div().min_w_0().when(cards, |n| n.flex().flex_row())
             .when(!cards, |n| n.w_full().h(px(t.queue_row_height()))).child(explain(node, hint, c))
     }
 
@@ -132,10 +148,10 @@ impl Desk {
         let checked = t.visible.iter().filter(|&&i| t.books[i].checked).count();
         let filtered = !cards && (t.filters.condition != 0 || !t.filters.books.read(cx).content.trim().is_empty());
         let count = interface::translated!("{}개 체크", number(t.checked));
-        let title = row().flex_none().gap(px(8.)).px(px(if cards { layout.inset } else { 12. }))
-            .h(px(interface::row_height(if cards { if layout.short { 38. } else { 44. } } else { 49. })))
+        let title = row().flex_none().gap(px(if cards { 8. } else { 6. })).px(px(if cards { layout.inset } else { 12. }))
+            .min_h(px(interface::row_height(if cards { if layout.short { 38. } else { 44. } } else { 49. })))
             .border_b_1().border_color(rgb(c.line)).child(icon("ListTree", 16., c.muted))
-            .child(label("작업 목록", 14., 670., c.ink))
+            .child(label(epub_label("작업 목록"), 14., 670., c.ink))
             .child(label(number(t.count()), 11., 600., c.accent).bg(rgb(c.tint)).px(px(6.)).py(px(2.)).rounded(px(6.)));
         let pane = layout::surface(c).overflow_hidden().flex_none();
         let toggle = |cards| {
@@ -144,7 +160,7 @@ impl Desk {
             let label = if filtered {
                 if checked == t.visible.len() { interface::translated!("검색 결과 {}개 해제", number(t.visible.len())) }
                 else { interface::translated!("검색 결과 {}개 체크", number(t.visible.len())) }
-            } else { interface::tr(if t.checked == t.count() { "전체 해제" } else { "전체 체크" }).into() };
+            } else { crate::work::panel::queue_label(if t.checked == t.count() { "전체 해제" } else { "전체 체크" }).into() };
             if t.visible.is_empty() { return div().child(n.opacity(0.5)); }
             div().child(explain(button(n, "compact-all", c, cx, move |s, _, cx| s.work.tools.epub.check_all(filtered, false, cx)), label, c))
         };
@@ -154,17 +170,21 @@ impl Desk {
         if cards {
             let title = title.child(line("책을 선택하면 설정을 볼 수 있습니다. 체크한 책만 최적화합니다.", 11., 400., c.muted).flex_1())
                 .child(self.epub_backup(cx)).child(div().w(px(1.)).h(px(16.)).bg(rgb(c.line)).mx(px(5.))).child(toggle(true));
-            let cards = row().w_full().gap(px(7.)).p(px(7.)).id("epub-cards").overflow_x_scroll().track_scroll(&t.cards)
-                .children((0..t.count()).map(|i| self.epub_book_row(i, true, cx)));
+            let min = if layout.width <= 932. { 310. } else { 224. };
+            let columns = (((layout.width - 10.) / (min + 6.)) as usize).max(1).min(t.count());
+            let card = (layout.width - 10.) / columns as f32 - 6.;
+            let cards = row().w_full().gap(px(6.)).p(px(7.)).flex_wrap().id("epub-cards").track_scroll(&t.cards)
+                .children((0..t.count()).map(|i| self.epub_book_row(i, true, cx).w(px(card))));
             return pane.w_full().child(title).child(focus(div().w_full().child(cards)));
         }
         let switch = if t.compare { "설정 보기" } else { "용량 비교" };
         let compare = control(c).when(t.compare, |n| n.bg(rgb(c.tint)).border_color(rgb(c.tint)))
             .child(icon(if t.compare { "PanelRight" } else { "Columns3" }, 14., if t.compare { c.accent } else { c.muted }))
-            .child(line(switch, 12., 600., if t.compare { c.accent } else { c.ink }));
+            .when(t.compare || layout.queue >= interface::size(228.) + 2.,
+                |n| n.child(line(switch, 12., 600., if t.compare { c.accent } else { c.ink })));
         let hint = "책을 선택하면 설정이 열립니다. Shift를 누르고 체크하면 직전 체크 위치부터 연속으로 바뀝니다. 방향키로 이동하고 Space로 체크하세요.";
-        let title = title.child(explain(center().size(px(16.)).child(icon("CircleHelp", 14., c.muted)).id("epub-help"), hint, c)).child(grow())
-            .child(explain(button(compare, "compact-compare", c, cx, |s, _, _| {
+        let title = title.child(explain(keyboard::focusable(center().size(px(16.)).child(icon("CircleHelp", 14., c.muted)), "epub-help", cx), hint, c)).child(grow())
+            .child(explain(self.epub_button(compare, "compact-compare", None, t.compare, cx, |s, _, _| {
                 let t = &mut s.work.tools.epub;
                 t.compare_books(!t.compare);
             }), if t.compare { "책을 두 번 클릭하거나 Enter를 누르면 해당 책의 설정으로 돌아갑니다." } else { switch }, c));
@@ -172,13 +192,14 @@ impl Desk {
             .child(self.tool_select(ToolChoice::Epub(2), t.filters.condition, 4, true, cx).flex_1())
             .child(self.tool_select(ToolChoice::Epub(3), t.filters.sort, 5, true, cx).flex_1());
         let search = field(c).child(icon("Search", 14., c.muted)).child(t.filters.books.clone());
-        let mut tools = if t.compare { row().gap(px(14.)).child(controls).child(search.flex_1().max_w(px(460.))) }
+        let mut tools = if t.compare { row().gap(px(14.)).flex_wrap().child(controls)
+            .child(search.flex_1().min_w(px(154.)).max_w(px(460.))) }
             else { col().gap(px(8.)).child(search).child(controls) };
         if filtered {
             let only = control(c).child(line("결과만 체크", 12., 600., c.ink));
-            let mut matches = row().gap(px(6.)).child(line(interface::translated!("{}개 표시", t.visible.len()), 11., 500., c.muted));
+            let mut matches = row().gap(px(6.)).flex_wrap().child(line(interface::translated!("{}개 표시", t.visible.len()), 11., 500., c.muted));
             if !t.visible.is_empty() {
-                matches = matches.child(explain(button(only, "epub-just", c, cx, |s, _, cx| s.work.tools.epub.check_all(true, true, cx)),
+                matches = matches.child(explain(self.epub_button(only, "epub-just", None, false, cx, |s, _, cx| s.work.tools.epub.check_all(true, true, cx)),
                     "지금 보이는 결과를 모두 체크하고, 목록에서 숨겨진 책은 체크 해제합니다.", c));
             }
             tools = tools.child(matches.child(explain(button(square("RotateCcw", c), "epub-all-books", c, cx,
@@ -186,7 +207,6 @@ impl Desk {
         }
         let mut panel = pane.w(px(if t.compare { layout.width } else { layout.queue })).h_full().child(title)
             .child(tools.px(px(12.)).py(px(10.)).border_b_1().border_color(rgb(c.line)).flex_none());
-        if t.compare { panel = panel.child(compare_head(c)); }
         let scroll = t.scroll.0.borrow().base_handle.clone();
         let rows = uniform_list("compact-queue", t.visible.len(), cx.processor(|s, range: std::ops::Range<usize>, _, cx| {
             let t = &s.work.tools.epub;
@@ -201,39 +221,62 @@ impl Desk {
         if scroll.max_offset().y > px(0.) {
             body = body.child(self.scroll_thumb(&scroll, f32::from(scroll.bounds().size.height), 45, cx));
         }
+        let minimum = (t.visible.len().clamp(1, 2) as f32 * t.queue_row_height()).max(82.);
+        let body = if t.compare {
+            let wide = col().min_w(px(compare_width(layout.width))).size_full().flex_none()
+                .child(compare_head(c)).child(body);
+            let table = col().id("epub-comparison-table").flex_1().min_h_0().w_full().child(wide);
+            self.horizontal_strip(shell::Strip::EpubComparison, table, cx)
+                .flex_1().min_h(px(minimum + interface::size(59.) + 10.))
+        } else { body.min_h(px(minimum)) };
         panel = panel.child(focus(body));
         let hidden = t.active.is_some_and(|i| !t.visible.contains(&i));
         if filtered && (hidden || t.checked > checked) {
-            let warning = row().px(px(12.)).py(px(5.)).gap(px(5.)).justify_between()
+            let warning = row().px(px(12.)).py(px(8.)).gap(px(6.)).justify_between().flex_wrap().flex_none()
+                .bg(rgb(mix(c.card, c.gold, 0.1)))
                 .when(t.checked > checked, |n| n.child(line(interface::translated!("결과 밖 {}개도 체크됨", t.checked - checked), 11., 600., c.gold)))
                 .when(hidden, |n| n.child(button(control(c).child(line("선택한 책 보기", 11., 630., c.ink)), "epub-reveal-book", c, cx,
                     |s, w, cx| s.work.tools.epub.clear_query(w, cx))));
             panel = panel.child(warning);
         }
-        panel.child(row().flex_none().border_t_1().border_color(rgb(c.line)).px(px(12.)).h(px(interface::row_height(42.)))
-            .child(self.epub_backup(cx)).child(grow()).child(line(count, 12., 600., c.accent)))
+        let panel = panel.child(row().flex_none().flex_wrap().justify_between().gap(px(5.)).border_t_1()
+            .border_color(rgb(c.line)).px(px(12.)).py(px(6.)).min_h(px(interface::row_height(42.)))
+            .child(self.epub_backup(cx)).child(label(count, 12., 600., c.accent)))
+            .id("epub-queue-panel").overflow_y_scroll();
+        self.scroll_region(panel, &t.queue_panel, 81, cx)
+            .flex_none().w(px(if t.compare { layout.width } else { layout.queue })).h_full()
     }
 }
+
+fn compare_width(width: f32) -> f32 {
+    (width - 2.).max(700.).max(interface::size(660.))
+}
+
+const COLUMNS: [f32; 5] = [0.12, 0.13, 0.12, 0.15, 0.13];
 
 fn compare_head(c: Colors) -> Div {
-    let mut head = row().h(px(interface::row_height(33.))).flex_none().bg(rgb(c.panel)).border_b_1().border_color(rgb(c.line))
+    let mut head = row().min_h(px(interface::row_height(33.))).py(px(4.)).flex_none().bg(rgb(c.panel)).border_b_1().border_color(rgb(c.line))
         .child(line("파일명", 11., 540., c.muted).flex_1().pl(px(15.)));
-    for title in ["원본 용량", "예상 결과 용량", "예상 절감량", "예상 절감률", "상태"] {
-        head = head.child(center().w(relative(0.13)).flex_none().child(line(title, 11., 560., c.muted)));
+    for (width, title) in COLUMNS.into_iter().zip(["원본 용량", "예상 결과 용량", "예상 절감량", "예상 절감률", "상태"]) {
+        head = head.child(center().w(relative(width)).flex_none().px(px(4.)).child(label(title, 11., 560., c.muted).min_w_0().text_center().whitespace_normal()));
     }
-    head.child(center().w(px(39.)).child(label("제거", 11., 550., c.muted)))
+    head.child(center().w(px(interface::size(55.))).flex_none().child(label("제거", 11., 550., c.muted)))
 }
 
-fn comparison(book: &Book, note: &'static str, c: Colors) -> Div {
+fn comparison(book: &Book, note: &'static str, width: f32, c: Colors) -> Div {
     let amount = book.estimate.likely;
-    let mut data = row().w(relative(0.65)).flex_none();
-    for n in [book.size(), book.size().saturating_sub(amount), amount] {
+    let mut data = row().flex_none();
+    for (column, n) in COLUMNS.into_iter().zip([book.size(), book.size().saturating_sub(amount), amount]) {
         let value = if book.data.is_none() { "—".to_owned() } else { bytes(n) };
-        data = data.child(center().w(relative(0.2)).child(line(value, 12., 480., c.ink)));
+        data = data.child(center().w(px(width * column)).child(line(value, 12., 480., c.ink)));
     }
-    data.child(center().w(relative(0.2)).gap(px(6.)).px(px(6.))
-        .child(div().flex_1().h(px(5.)).rounded_full().bg(rgb(c.line))
-            .child(div().h_full().w(relative(book.rate() as f32)).rounded_full().bg(rgb(c.accent))))
-        .child(label(percent(book.size(), amount), 11., 500., c.ink)))
-        .child(center().w(relative(0.2)).child(line(note, 12., 550., if book.review() { c.gold } else { c.ink })))
+    let rate = center().w(px(width * COLUMNS[3]));
+    let rate = if book.data.is_some() {
+        rate.gap(px(6.)).px(px(6.))
+            .child(div().flex_1().max_w(px(80.)).h(px(5.)).rounded_full().bg(rgb(c.line))
+                .child(div().h_full().w(relative(book.rate() as f32)).rounded_full().bg(rgb(c.accent))))
+            .child(label(percent(book.size(), amount), 11., 500., c.ink).w(px(interface::size(46.))).text_right())
+    } else { rate.child(label("—", 11., 500., c.muted)) };
+    data.child(rate)
+        .child(center().w(px(width * COLUMNS[4])).child(line(note, 12., 550., if book.review() { c.gold } else { c.ink })))
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::controls::exclusions;
 
 impl State {
     pub(in crate::preferences) fn dirty(&self)->bool {
@@ -52,63 +53,54 @@ impl Desk {
     fn preference_terms(&self,state:&State,group:usize,cx:&Context<Self>)->Div {
         let c=self.c;
         let p=&self.prefs;
-        let (title,hint)=api::FILTER_LABELS[group];
-        let actions=p.actions();
         let edit=PrefAction::Service(Action::Edit(group+3));
-        let slot=actions.iter().position(|v|*v==edit).unwrap();
-        let focused=p.focus==Focus::Body(slot);
-        let mut chips=row().flex_wrap().gap(px(6.)).px(px(10.)).py(px(7.)).min_h(px(40.))
-            .border_1().border_color(rgb(if focused {c.accent}else{c.edge})).rounded(c.round(6.)).min_w_0();
+        let slot=p.form.slot(edit).unwrap();
+        let focused=p.focus==Focus::Body(slot) || matches!(p.focus,Focus::Body(i)
+            if matches!(p.form.at(i),Some(PrefAction::Service(Action::Remove(g,_))) if g==group));
+        let mut chips=exclusions::field(focused,c).id(("preference-terms",group))
+            .overflow_y_scroll().track_scroll(&p.form.terms[group]);
         for (i,value) in state.terms()[group].iter().enumerate() {
             let action=PrefAction::Service(Action::Remove(group,i));
-            let index=actions.iter().position(|a|*a==action).unwrap();
-            let remove=center().size(px(16.)).rounded_full().flex_none().child(icon("X",12.,c.accent))
-                .when(p.keyboard_nav && p.focus==Focus::Body(index),|n|n.border_1().border_color(rgb(c.accent)));
-            let close=explain(button(p.form.mark(remove,index),("pref-term-remove",index),c,cx,move|s,w,cx|{
+            let index=p.form.slot(action).unwrap();
+            let hover=shell::BarButton::Preference("remove-term",index);
+            let tint=mix(c.accent,c.danger,self.bar_hover.amount(hover));
+            let remove=center().relative().size(px(16.)).rounded_full().flex_none().child(icon("X",12.,tint))
+                .when(p.keyboard_nav && p.focus==Focus::Body(index),|n|n.child(keyboard_ring(c,10.,3.)));
+            let close=explain(click(p.form.mark(remove,index),("pref-term-remove",index),cx,move|s,w,cx|{
                 s.prefs.keyboard_nav=false;
                 s.preference_action(action,-1,w,cx);
             }),interface::translated!("{} 삭제",value),c);
-            chips=chips.child(row().max_w_full().gap(px(5.)).px(px(6.)).min_h(px(24.)).rounded(px(5.)).bg(rgb(c.tint))
-                .child(line(value.clone(),12.,560.,c.accent).min_w_0()).child(close));
+            chips=chips.child(exclusions::chip(value,self.bar_button(close,hover,cx),c));
         }
         let field=state.fields[group+3].clone();
-        let input=row().flex_1().min_w(px(96.)).min_h(px(24.)).text_size(px(interface::size(12.)))
+        let input=row().flex_1().min_w(px(96.)).min_h(px(24.)).px(px(4.))
             .cursor_text().child(field.clone())
             .capture_action(cx.listener(|s, _: &crate::input::Backspace, w, cx| {
                 if s.service_field_key("backspace",false,false,w,cx) {
                     cx.stop_propagation();
                     cx.notify();
                 }
-            })).on_mouse_down(MouseButton::Left,cx.listener(move|s,_,w,cx|{
-                s.prefs.keyboard_nav=false;
-                s.prefs.focus=Focus::Body(slot);
-                field.focus_handle(cx).focus(w,cx);
-                cx.notify();
             }));
-        let title=explain(label(title,12.,620.,c.ink).whitespace_normal().id(("pref-term-title",group)),hint,c);
-        let narrow=self.width.min(1240.)-self.preference_sidebar()-2.*self.preference_inset()<555.*interface::scale();
-        let field=p.form.mark(chips.child(input),slot);
-        if narrow {col().flex_none().gap(px(6.)).child(title).child(field)}
-        else {row().flex_none().gap(px(14.)).child(div().w(relative(0.23)).child(title)).child(field.flex_1())}
+        let chips=chips.child(input).on_click(cx.listener(move|s,_,w,cx|{
+            s.prefs.keyboard_nav=false;
+            s.prefs.focus=Focus::Body(slot);
+            field.focus_handle(cx).focus(w,cx);
+            cx.stop_propagation();
+            cx.notify();
+        }));
+        let inset=(self.width*0.015).clamp(14.,22.);
+        let width=self.width.min(1240.)-self.preference_sidebar()-2.*(self.preference_inset()+inset)-12.;
+        exclusions::rule(group,width,p.form.mark(div().w_full().child(chips),slot),c)
     }
 
     pub(super) fn service_filters(&self,state:&State,cx:&Context<Self>)->Div {
         let c=self.c;
-        let heading=|symbol,title|row().gap(px(8.)).mt(px(5.)).child(icon(symbol,17.,c.accent))
-            .child(label(title,13.,700.,c.ink).whitespace_normal());
+        let fields=col().w_full().flex_none().mt(px(2.))
+            .child(self.form_select(List::Search(Choice::Media),"책 유형",cx))
+            .child(exclusions::hint("책 유형별로 따로 적용합니다.",c))
+            .child(self.search_exclusions(|i|self.preference_terms(state,i,cx)));
         self.form_group("검색 결과 및 태그 제외")
             .child(form::copy("메타데이터 검색 창과 같은 설정입니다. 변경한 내용은 아래 적용 버튼을 누르면 저장됩니다.",c))
-            .child(self.form_select(List::Search(Choice::Media),"책 유형",cx))
-            .child(form::copy("책 유형별로 따로 적용합니다.",c).mt(px(-8.)))
-            .child(hairline(c.line))
-            .child(heading("SearchX","검색 결과 제외"))
-            .child(form::copy("제목에 단어가 포함되거나 장르·태그가 일치하는 책은 목록과 자동 매칭에서 숨깁니다.",c).mt(px(-7.)))
-            .child(self.preference_terms(state,0,cx))
-            .child(self.preference_terms(state,1,cx))
-            .child(hairline(c.line).mt(px(5.)))
-            .child(heading("Tags","메타데이터 적용 시 태그 제외"))
-            .child(form::copy("검색 결과는 유지하고, 선택하거나 자동 매칭할 때 해당 장르·태그만 뺍니다.",c).mt(px(-7.)))
-            .child(self.preference_terms(state,2,cx))
-            .child(form::copy("Enter 또는 쉼표로 항목을 추가합니다.",c))
+            .child(fields)
     }
 }

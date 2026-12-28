@@ -3,16 +3,38 @@ use crate::style::Visibility;
 
 /// Workspace.css uses separate durations for tabs, utility buttons and the
 /// three status links. Keep only the buttons entering or leaving hover.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) enum BarButton {
     Tab(usize),
     Panel,
+    DetailEdge,
+    SidebarEdge,
+    Reading(usize),
+    Library(usize),
+    Folder(usize),
+    SidebarTool(&'static str, usize),
+    SidebarHelp,
+    Guide(bool, usize),
+    GuideClose,
     Commands,
+    Setup,
+    Dashboard(&'static str, usize),
+    Release(&'static str, usize),
+    Update(usize),
+    Queue(usize),
+    Archive(&'static str, usize),
+    ToolAction(&'static str, usize),
+    ToolButton(&'static str, usize),
+    Result(Menu, usize),
     Utility(usize),
+    Palette(&'static str, usize),
+    Preference(&'static str, usize),
     Version,
     Support,
     Manual,
     Browse(&'static str, usize),
+    Metadata(&'static str, usize),
+    Context(Menu, &'static str, usize),
     CleanText,
     Template(usize),
     CoverSource(usize),
@@ -22,6 +44,7 @@ pub(crate) enum BarButton {
 #[derive(Default)]
 pub(crate) struct BarHover {
     target: Option<BarButton>,
+    row: Option<BarButton>,
     changes: Vec<(BarButton, Visibility, f32)>,
 }
 
@@ -31,16 +54,44 @@ impl BarHover {
         self.changes.iter().any(|(_, effect, _)| effect.running())
     }
 
-    pub(crate) fn advance(&mut self, w: &mut Window, cx: &App) {
+    fn track(&mut self, button: BarButton) {
+        if !self.changes.iter().any(|v| v.0 == button) {
+            self.changes.push((button, Visibility::default(), 0.));
+        }
+    }
+
+    fn advance(&mut self, menu: Menu, parent: Option<Menu>, tab: work::Tab, focus: [Option<BarButton>; 2], w: &mut Window, cx: &App) {
         let reduced = cx.global::<settings::Motion>().reduced(cx);
+        // A popup can disappear without receiving a mouse leave. Keep its parent live for flyouts.
+        let visible = |button| match button {
+            BarButton::Palette(..) => menu == Menu::Palette,
+            BarButton::Update(_) => menu == Menu::Update,
+            BarButton::ToolAction(..) => tab == work::Tab::Tools && menu == Menu::None,
+            BarButton::ToolButton(..) => tab == work::Tab::Tools && matches!(menu, Menu::None | Menu::TxtFind | Menu::TxtSymbols(_)),
+            BarButton::Queue(_) => matches!(tab, work::Tab::Organizer | work::Tab::Renamer | work::Tab::Metadata | work::Tab::Tools) && menu == Menu::None,
+            BarButton::Archive(..) => matches!(tab, work::Tab::Organizer | work::Tab::Renamer) && menu == Menu::None,
+            BarButton::Preference(..) => menu == Menu::Preferences,
+            BarButton::Metadata(..) => tab == work::Tab::Metadata && menu == Menu::None,
+            BarButton::Context(owner, ..) => owner == menu || Some(owner) == parent,
+            BarButton::Result(owner, _) => owner == menu,
+            BarButton::GuideClose | BarButton::Guide(true, _) => matches!(menu, Menu::Help | Menu::About),
+            BarButton::Guide(false, _) | BarButton::Release(..) => tab == work::Tab::Releases && menu == Menu::None,
+            _ => true,
+        };
+        self.target = self.target.filter(|b| visible(*b));
+        self.row = self.row.filter(|b| visible(*b));
+        for button in focus.into_iter().flatten() { self.track(button); }
         self.changes.retain_mut(|(button, effect, amount)| {
-            let hovered = self.target == Some(*button);
-            if matches!(button, BarButton::Browse(..)) {
+            if !visible(*button) { return false; }
+            let hovered = self.target == Some(*button) || self.row == Some(*button) || focus.contains(&Some(*button));
+            if matches!(button, BarButton::Setup | BarButton::Dashboard(..) | BarButton::Archive(..) | BarButton::ToolAction(..) | BarButton::Update(1 | 2) | BarButton::Release("destination" | "build" | "retry", _) | BarButton::Browse(..) | BarButton::Metadata(..) | BarButton::Context(..) | BarButton::Guide(..) | BarButton::SidebarTool(..) | BarButton::Palette(..) | BarButton::Preference(..)) {
                 *amount = effect.ease_out(hovered, 300., reduced, w);
                 return hovered || effect.running();
             }
             let ms = match button {
-                BarButton::Tab(_) => 120.,
+                BarButton::Release("version", _) => 140.,
+                BarButton::Tab(_) | BarButton::DetailEdge | BarButton::SidebarEdge => 120.,
+                BarButton::Reading(_) | BarButton::Library(_) | BarButton::Folder(_) => 160.,
                 BarButton::CoverSource(_) | BarButton::ImageTab(_) => 300.,
                 BarButton::Template(_) | BarButton::CleanText => 150.,
                 BarButton::Version | BarButton::Support | BarButton::Manual => 200.,
@@ -51,23 +102,63 @@ impl BarHover {
         });
     }
 
+    pub(crate) fn letter_hover(&self) -> f32 {
+        self.changes.iter().filter(|(button, _, _)| matches!(button, BarButton::Browse("index", _)))
+            .map(|(_, _, t)| *t).fold(0., f32::max)
+    }
+
     pub(crate) fn amount(&self, button: BarButton) -> f32 {
         self.changes.iter().find(|(id, _, _)| *id == button).map_or(0., |v| v.2)
     }
 }
 
 impl Desk {
-    pub(crate) fn bar_button(&self, node: Stateful<Div>, button: BarButton, cx: &Context<Self>) -> Stateful<Div> {
-        node.on_hover(cx.listener(move |s, over: &bool, _, cx| {
-            let hover = &mut s.bar_hover;
-            if *over {
-                hover.target = Some(button);
-                if !hover.changes.iter().any(|v| v.0 == button) {
-                    hover.changes.push((button, Visibility::default(), 0.));
-                }
-            } else if hover.target == Some(button) {
-                hover.target = None;
+    pub(crate) fn advance_bar_hover(&mut self, w: &mut Window, cx: &App) {
+        let parent = self.parent_menu().map(|p| p.menu);
+        if !(self.work.folder() && self.browser.route == Route::Dashboard)
+            && matches!(self.bar_hover.target, Some(BarButton::Setup | BarButton::Dashboard(..))) {
+            self.bar_hover.target = None;
+        }
+        let sidebar = self.work.folder() && self.sidebar_open;
+        if !sidebar {
+            if !matches!(self.bar_hover.row, Some(BarButton::Preference(..))) { self.bar_hover.row = None; }
+            if matches!(self.bar_hover.target, Some(BarButton::SidebarTool(..) | BarButton::SidebarHelp | BarButton::SidebarEdge)) {
+                self.bar_hover.target = None;
             }
+        }
+        let focused = if matches!(self.menu, Menu::Root(_)) && w.last_input_was_keyboard() {
+            self.keys.root_option_focus(w).map(|id| BarButton::Context(self.menu, "option", id))
+        } else if sidebar && self.menu == Menu::None {
+            self.keys.sidebar_row_focus(w)
+        } else { None };
+        let root = if sidebar && matches!(self.menu, Menu::Root(_) | Menu::RootLists(_) | Menu::RootTools(_)) {
+            self.keys.root_menu_source()
+        } else { None };
+        self.bar_hover.advance(self.menu, parent, self.work.tab, [focused, root], w, cx);
+    }
+
+    pub(crate) fn track_bar_hover(&mut self, button: BarButton, over: bool) {
+        let hover = &mut self.bar_hover;
+        // Nested buttons tint the entire row, even when moving between its controls.
+        let slot = match button {
+            BarButton::Reading(_) | BarButton::Library(_) | BarButton::Folder(_)
+            | BarButton::Archive("root-row" | "volume-row" | "file-row" | "page-row", _)
+            | BarButton::ToolAction("art-file-row", _)
+            | BarButton::Preference("folder-entry", _) => &mut hover.row,
+            _ => &mut hover.target,
+        };
+        if over {
+            *slot = Some(button);
+            hover.track(button);
+        } else if *slot == Some(button) {
+            *slot = None;
+        }
+    }
+
+    pub(crate) fn bar_button(&self, node: Stateful<Div>, button: BarButton, cx: &Context<Self>) -> Stateful<Div> {
+        if keyboard::is_passive() { return node; }
+        node.on_hover(cx.listener(move |s, over: &bool, _, cx| {
+            s.track_bar_hover(button, *over);
             cx.notify();
         }))
     }
@@ -82,7 +173,7 @@ impl Desk {
         }
     }
 
-    pub(super) fn bar_icon(&self, symbol: &'static str, button: BarButton, active: bool) -> Div {
+    pub(crate) fn bar_icon(&self, symbol: &'static str, button: BarButton, active: bool) -> Div {
         let (ink, bg) = self.bar_colors(button, active);
         center().size(px(header_hit())).flex_none().rounded(self.c.round(8.)).bg(bg)
             .child(icon(symbol, interface::size(16.).clamp(15., 22.), ink))

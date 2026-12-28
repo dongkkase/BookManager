@@ -1,13 +1,21 @@
 use super::*;
 impl Desk {
-    pub(in crate::work::tools) fn epub_report(&self)->serde_json::Value {
+    pub(in crate::work::tools) fn epub_report(&self, w: &Window)->serde_json::Value {
         let t=&self.work.tools.epub;
         serde_json::json!({"count":t.count(),"selected":t.active,"checked":t.checked,
             "ready":t.estimates.2, "savings":t.estimates.1,
             "max":t.books.iter().filter(|b| b.checked).map(|b|b.estimate.maximum).sum::<u64>(),
             "comparing":t.compare,"quality":t.selected().map(|b|b.settings.general.quality),
             "dimension":t.selected().map(|b|b.settings.general.dimension),
-            "queueFocus":t.queue_button, "kind":t.filters.kind, "overrides":t.overrides.len(),
+            "modeFocus":matches!(self.keys.page_focus(w), Some(ElementId::NamedInteger(name, _)) if name == "epub-set-mode"),
+            "tableVisible":t.table.bounds().top() >= t.body.bounds().top() && t.table.bounds().bottom() <= t.body.bounds().bottom(),
+            "tableFocused":t.table_focus.is_focused(w),"tableScrolled":t.assets.offset().y < px(0.),
+            "warnings":t.warnings, "warningCount":t.selected().and_then(|b|b.data.as_ref()).map(|d|d.warnings.len()),
+            "tableHeight":f32::from(t.table.bounds().size.height),
+            "queueHeight":f32::from(t.scroll.0.borrow().base_handle.bounds().size.height),
+            "queueVisible":t.scroll.0.borrow().base_handle.bounds().top() < t.queue_panel.bounds().bottom(),
+            "queueScrolled":t.compare_table.offset().x < px(0.),
+            "tableWide":t.table.max_offset().x > px(0.),"tableHorizontal":t.table.offset().x < px(0.),"queueFocus":t.queue_button, "kind":t.filters.kind, "overrides":t.overrides.len(),
             "showResources":t.show_resources,"matches":t.visible.len(),
             "backup":t.backup,"manual":t.selected().is_some_and(|b|b.settings.general.manual),
             "rows":t.resources.len(),"exception":t.selected().and_then(|b|b.settings.resources.get("inside.png")).and_then(|v|v.dimension),"logs":t.logs.len(),"ok":t.logs.iter().filter(|l|l.good).count()})
@@ -22,12 +30,24 @@ impl Desk {
             "bottom" => { t.body.scroll_to_bottom(); t.assets.scroll_to_bottom(); }
             "settings" => t.settings.scroll_to_bottom(),
             "original" => t.preset(2, w, cx),
-            "queue" => { t.queue_focus.focus(w, cx); t.queue_button = None; }
+            "queue" => {
+                t.queue_focus.focus(w, cx);
+                t.queue_button = None;
+                self.reveal_epub_control(None, w, cx);
+            }
             "slider" => t.quality.focus(w, cx),
             "edge" => {
                 t.dimension.focus_handle(cx).focus(w, cx);
                 t.dimension.update(cx, |v, cx| v.set("75", w, cx));
             }
+            "warning" => self.focus_tool_control("epub-info-warnings".into(), w, cx),
+            "mode-focus" => self.focus_tool_control(("epub-set-mode", 0usize).into(), w, cx),
+            "resource-mode" => self.focus_tool_control("epub-res-mode".into(), w, cx),
+            "table" => {
+                t.table_focus.focus(w, cx);
+                self.reveal_epub_control(None, w, cx);
+            }
+            "sort" => self.focus_tool_control(("tool-choice", 3usize).into(), w, cx),
             "filter-kind" => self.focus_tool_control(("tool-choice", 2usize).into(), w, cx),
             "images" => { t.show_resources = true; t.set_choice(0, 4, cx); }
             "fonts" => { t.show_resources = true; t.set_choice(0, 5, cx); }

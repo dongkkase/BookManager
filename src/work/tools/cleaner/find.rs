@@ -94,23 +94,24 @@ impl Desk {
             .track_scroll(&self.keys.scroll).p(px(padding)).gap(px(if compact { 12. } else { 16. }))
             .child(self.txt_search_bar(1, true, cx))
             .child(col().w_full().flex_none().gap(px(12.)).child(heading).child(self.txt_preview(height, cx)));
-        let action = |text, primary| {
-            let color = if primary { c.button } else { c.ink };
+        let action = |text, primary, available| {
+            let tint = |ink| if available { ink } else { mix(c.card, ink, 0.38) };
+            let color = tint(if primary { c.button } else { c.ink });
             center().min_h(px(36.)).gap(px(7.)).px(px(11.)).rounded(px(9.)).border_1()
-                .border_color(rgb(if primary { c.accent } else { c.line }))
-                .when(primary, |n| n.bg(rgb(c.accent)).child(icon("Check", 15., color)))
-                .child(label(text, 13., 400., color))
+                .border_color(rgb(tint(if primary { c.accent } else { c.line })))
+                .when(primary, |n| n.bg(rgb(tint(c.accent))).child(icon("Check", 15., color)))
+                .child(label(text, 13., if primary { 650. } else { 400. }, color))
         };
         let mut foot = row().flex_none().w_full().flex_wrap().px(px(padding)).py(px(if compact { 9. } else { 14. }))
             .gap(px(8.)).border_t_1().border_color(rgb(c.line)).justify_end()
-            .child(button(action("닫기", false), "txt-dismiss", c, cx, Self::close_txt_dialog));
+            .child(button(action("닫기", false, true), "txt-dismiss", c, cx, Self::close_txt_dialog));
         let actions = [(false, "바꾸기", "txt-replace"), (true, "모두 바꾸기", "txt-all")];
         for (all, name, id) in actions.into_iter().filter(|_| self.txt().dialog_replace) {
-            let control = action(name, all);
+            let control = action(name, all, enabled);
             foot = if enabled {
                 foot.child(click(control, id, cx, move |s, w, cx| s.replace_txt(all, w, cx))
                     .hover(move |n| n.bg(rgb(if all { mix(c.accent, c.ink, 0.12) } else { c.hover }))))
-            } else { foot.child(control.opacity(0.4)) };
+            } else { foot.child(control) };
         }
         col().flex_1().w_full().child(body).child(foot)
     }

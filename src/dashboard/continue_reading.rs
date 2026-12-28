@@ -6,7 +6,7 @@ use std::path::Path;
 pub(crate) struct Journey {
     book: Option<usize>,
     transition: Option<crate::style::Visibility>,
-    backdrop: Option<(ImageId, Picture)>,
+    backdrop: Option<((ImageId, u32), Picture)>,
 }
 
 impl Journey {
@@ -23,9 +23,12 @@ impl Journey {
             self.book = id;
             self.transition = id.map(|_| crate::style::Visibility::new(false));
         }
-        if self.backdrop.as_ref().map(|(key, _)| *key) != cover.as_ref().map(|image| image.id) {
+        // The cropped background is rendered at 128px wide. Reuse it during
+        // resizing until its sampled height changes.
+        let height = cover::journey_height(size.0, size.1);
+        if self.backdrop.as_ref().map(|(key, _)| *key) != cover.as_ref().map(|image| (image.id, height)) {
             if let Some((_, image)) = self.backdrop.take() { cx.drop_image(image, Some(w)); }
-            self.backdrop = cover.and_then(|image| cover::journey_art(&image, size.0, size.1).map(|bg| (image.id, bg)));
+            self.backdrop = cover.and_then(|image| cover::journey_art(&image, size.0, size.1).map(|bg| ((image.id, height), bg)));
         }
         let reduced = cx.global::<settings::Motion>().reduced(cx);
         let opacity = self.transition.as_mut().map_or(1., |motion| motion.ease_out(true, 180., reduced, w));

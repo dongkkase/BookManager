@@ -31,10 +31,10 @@ export async function checkAssociations({run,source,config}) {
         assert.deepEqual(initial.selected,['pdf']);
         assert.deepEqual(initial.defaults,['pdf']);
         assert.equal((await run('tab')).form.focus,'Panel');
-        // Move across every path, four extension groups
+        // Move across every path and picker, four extension groups
         // and the commands at the bottom without invoking an OS operation.
         let last;
-        for (let i=0;i<4+28+4;i++) {
+        for (let i=0;i<8+28+4;i++) {
             last=await run('tab');
             assert.equal(last.form.visible,true,'viewer field '+i);
         }

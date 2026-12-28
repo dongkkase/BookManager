@@ -55,7 +55,6 @@ impl Desk {
     }
 
     pub(crate) fn metadata_dialog(&self,menu:Menu,cx:&Context<Self>)->Div {
-        if menu == Menu::MetaArtwork { return self.artwork_dialog(cx); }
         let c = self.c;
         let yes = outline(c).min_w(px(74.)).justify_center().child(label("예",13.,590.,c.ink));
         let no = outline(c).min_w(px(74.)).justify_center().bg(rgb(c.tint)).child(label("아니오",13.,590.,c.accent));

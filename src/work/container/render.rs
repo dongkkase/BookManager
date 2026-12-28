@@ -1,6 +1,7 @@
 //! A common writer for internal names, multi-volume extraction and conversion.
 use super::*;
-use crate::{publication::packed::rewrite,work::{bitmap::{self,Policy},intake::{ext,picture}}};
+use crate::{publication::packed::rewrite,work::bitmap::{self,Policy}};
+use crate::publication::{artwork::comic, packed::MAX_XML};
 use std::{borrow::Cow,fs};
 
 pub struct Recipe<'a> {
@@ -14,10 +15,103 @@ pub struct Recipe<'a> {
 pub struct Stats {
     pub changed:usize,
     pub webp:usize,
+    pub pages: Option<comic::Map>,
+}
+
+// Page references are in viewer order. Archive offsets, the current editor
+// row order and the final sort order may all be different.
+fn page_order<'a>(names: impl Iterator<Item = (usize, &'a str)>) -> Vec<usize> {
+    let mut pages = names.filter(|(_, name)| leaf::comic::page_name(name))
+        .map(|(id, name)| (id, leaf::comic::order_key(name))).collect::<Vec<_>>();
+    pages.sort_unstable_by(|a, b| leaf::comic::order(&a.1, &b.1).then(a.0.cmp(&b.0)));
+    pages.into_iter().map(|(id, _)| id).collect()
+}
+
+fn positions(before: &[usize], after: &[usize]) -> Vec<Option<usize>> {
+    let index = after.iter().enumerate().map(|(n, &id)| (id, n)).collect::<HashMap<_, _>>();
+    before.iter().map(|id| index.get(id).copied()).collect()
+}
+
+struct XmlPages {
+    id: usize,
+    before: Vec<usize>,
+    after: Vec<usize>,
+}
+
+// When the renamer flattens scans from several books, each nested XML
+// describes its own original folder. A root XML still indexes the whole
+// archive. Never apply a sibling volume's offsets to another book.
+fn metadata_pages(archive: &Archive, slots: &[Slot], before: &[usize], after: &[usize])
+    -> Result<Vec<XmlPages>> {
+    let mut folders = HashMap::new();
+    for slot in slots {
+        let name = &archive.entries[slot.index].name;
+        if !leaf::comic::visible(name.as_bytes()) { continue; }
+        let (dir, leaf) = name.rsplit_once(['/', '\\']).unwrap_or(("", name));
+        if !leaf.eq_ignore_ascii_case("ComicInfo.xml") { continue; }
+        ensure!(folders.insert(leaf::comic::order_key(dir), slot.index).is_none(),
+            "같은 폴더에 ComicInfo.xml 항목이 여러 개입니다.");
+    }
+    let mut records = Vec::new();
+    let root = if folders.len() == 1 { folders.drain().next().map(|(_, id)| id) } else { folders.remove("") };
+    if let Some(id) = root {
+        records.push(XmlPages { id, before: before.to_vec(), after: after.to_vec() });
+    }
+    if !folders.is_empty() {
+        let mut groups = HashMap::<usize, (Vec<usize>, Vec<usize>)>::new();
+        for (old, pages) in [(true, before), (false, after)] {
+            for &page in pages {
+                let name = leaf::comic::order_key(&archive.entries[page].name);
+                if let Some(&id) = name.rmatch_indices('/').find_map(|(at, _)| folders.get(&name[..at])) {
+                    let group = groups.entry(id).or_default();
+                    if old { group.0.push(page); } else { group.1.push(page); }
+                }
+            }
+        }
+        for (id, (was, now)) in groups {
+            if was != now { records.push(XmlPages { id, before: was, after: now }); }
+        }
+    }
+    Ok(records)
+}
+
+fn remap_pages(archive: &mut Archive, slots: &[Slot], ids: &HashSet<usize>, deleted: bool,
+    parts: Option<&Parts>, cache: &Path, edited: &mut HashMap<usize, PathBuf>) -> Result<Option<comic::Map>> {
+    let before = page_order(archive.entries.iter().enumerate()
+        .filter(|(i, entry)| !entry.directory && (deleted || ids.contains(i)))
+        .map(|(i, entry)| (i, entry.name.as_str())));
+    let after = page_order(slots.iter().map(|s| (s.index, s.name.as_str())));
+    if before == after { return Ok(None); }
+    ensure!(!after.is_empty(), "저장할 이미지가 없습니다.");
+    for XmlPages { id, before: was, after: now } in metadata_pages(archive, slots, &before, &after)? {
+        ensure!(archive.entries[id].size <= MAX_XML, "ComicInfo.xml이 너무 큽니다.");
+        let bytes = if let Some(file) = parts.and_then(|parts| parts.path(id)) {
+            fs::read(file)?
+        } else { archive.read(id, MAX_XML)? };
+        let text = std::str::from_utf8(&bytes).context("ComicInfo.xml이 UTF-8이 아닙니다.")?;
+        let data = comic::remap(text, &positions(&was, &now), now.len())?;
+        ensure!(data.len() as u64 <= MAX_XML, "ComicInfo.xml이 너무 큽니다.");
+        if data != bytes {
+            let file = cache.join(id.to_string());
+            fs::write(&file, data)?;
+            edited.insert(id, file);
+        }
+    }
+    // Keep local reading records. If the current image was deleted, resume
+    // at its next surviving neighbour, or at the last survivor at the end.
+    let positions = positions(&before, &after);
+    let mut next = positions.iter().rev().flatten().next().copied().context("저장할 페이지를 확인하세요.")?;
+    let mut pages = Vec::with_capacity(positions.len());
+    for new in positions.into_iter().rev() {
+        next = new.unwrap_or(next);
+        pages.push(next);
+    }
+    pages.reverse();
+    Ok(Some(comic::Map { pages, total: after.len() }))
 }
 
 impl Recipe<'_> {
-    pub fn render(&mut self,source:&Path,dest:&Path,p:&Progress)->Result<Stats> {
+    pub fn render(&mut self,source:&Path,dest:&Path,deleted:bool,p:&Progress)->Result<Stats> {
         let kind=Kind::detect(source)?;
         let target=kind.target(self.format);
         let mut archive=Archive::open(source,p)?;
@@ -35,7 +129,7 @@ impl Recipe<'_> {
             ensure!(ids.insert(id),"중복된 압축 항목입니다.");
             let item=archive.entries.get(id).context("내부 항목이 변경됐습니다.")?;
             let original=item.name.clone();
-            if !item.directory && picture(&ext(Path::new(&original))) && self.policy.enabled() {
+            if !item.directory && leaf::comic::page_name(&original) && self.policy.enabled() {
                 p.mark("이미지 최적화",&original,n,total);
                 ensure!(item.size<=bitmap::MAX_BYTES,"변환할 이미지의 크기 한도를 넘었습니다.");
                 let data=if let Some(path)=parts.as_ref().and_then(|v|v.path(id)) {
@@ -59,13 +153,14 @@ impl Recipe<'_> {
             }
             ensure!(names.insert(check_name(&slot.name)?),"저장할 내부 파일명이 중복됩니다.");
         }
+        stats.pages = remap_pages(&mut archive, &self.slots, &ids, deleted, parts.as_ref(), cache.path(), &mut edited)?;
         if raw {
             let write=|mode:&str,to:&Path|rewrite::reorder(source,to,&self.slots,mode,||p.stopped(),|i,z|{
                 if let Some(path)=edited.get(&i) {return Ok(Some(fs::read(path)?));}
                 if mode!="auto" {
                     let item=z.by_index(i)?;
                     let size=item.size();
-                    if item.is_file() && size<=bitmap::MAX_BYTES && picture(&ext(Path::new(item.name()))) {
+                    if item.is_file() && size<=bitmap::MAX_BYTES && leaf::comic::page_name(item.name()) {
                         let mut bytes=Vec::new();
                         item.take(size+1).read_to_end(&mut bytes)?;
                         ensure!(bytes.len() as u64==size,"원본 이미지 데이터가 손상됐습니다.");

@@ -16,7 +16,10 @@ impl Desk {
         self.dismiss_tool_menu(w,cx);
         self.txt_mut().pending=None;
         if menu==Menu::TxtFind {self.focus_tool_control("txt-find".into(), w, cx);}
-        else if matches!(menu,Menu::TxtSymbols(_)) && let Some(doc)=self.txt().doc(1) {doc.focus_handle(cx).focus(w,cx);}
+        else if matches!(menu, Menu::TxtSymbols(_)) {
+            if let Some(previous) = self.txt_mut().symbols.return_to.take() { previous.focus(w, cx); }
+            else if let Some(doc) = self.txt().doc(1) { doc.focus_handle(cx).focus(w, cx); }
+        }
     }
 
     pub(crate) fn cleaner_window(&mut self, w: &mut Window, cx: &Context<Self>) -> Div {

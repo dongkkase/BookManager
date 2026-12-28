@@ -57,7 +57,9 @@ fn original(book:&Book,external:Option<&Path>,change:&Change, images:&[EpubImage
 pub(super) fn spread(q:&mut Queue,tree:&tree::Tree,chosen:Option<Candidate>)->usize {
     let Some(i)=q.active else {return 0;};
     let Some(file)=q.files.get(i).filter(|v|v.media()==Media::Text) else {return 0;};
-    let change=match &file.meta.as_ref().unwrap().change {
+    let draft = file.meta.as_ref().unwrap();
+    let label = draft.cover_label.clone();
+    let change=match &draft.change {
         Change::Remove=>Change::Remove,
         Change::Set(v)=>Change::Set(v.clone()),
         Change::Keep=>match chosen {Some(v)=>Change::Set(v),None=>return 0},
@@ -66,7 +68,9 @@ pub(super) fn spread(q:&mut Queue,tree:&tree::Tree,chosen:Option<Candidate>)->us
     for &j in tree.group(i) {
         let target=&mut q.files[j];
         if j!=i && target.media()==Media::Text {
-            target.meta.as_mut().unwrap().change=change.clone();
+            let draft = target.meta.as_mut().unwrap();
+            draft.change = change.clone();
+            draft.cover_label.clone_from(&label);
             n+=1;
         }
     }
@@ -85,7 +89,7 @@ impl Desk {
         state.bound=Some(book.clone());
         let draft=self.metadata_active().unwrap().meta.as_ref().unwrap();
         let (external,change)=(draft.cover.clone(),draft.change.clone());
-        self.load_artwork(false,move |images|original(&book,external.as_deref(),&change,images),w,cx);
+        self.load_artwork(None,move |images|original(&book,external.as_deref(),&change,images),w,cx);
     }
 
     pub(super) fn refresh_artwork(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -94,7 +98,7 @@ impl Desk {
         cx.notify();
     }
 
-    fn load_artwork(&mut self,edit:bool,operation:impl FnOnce(&[EpubImage])->Result<Option<Candidate>>+Send+'static,w:&mut Window,cx:&mut Context<Self>) {
+    fn load_artwork(&mut self,pending:Option<String>,operation:impl FnOnce(&[EpubImage])->Result<Option<Candidate>>+Send+'static,w:&mut Window,cx:&mut Context<Self>) {
         let state=&mut self.work.metadata.covers;
         let Some(guard)=state.bound.clone() else {return;};
         state.generation=state.generation.wrapping_add(1);
@@ -103,6 +107,7 @@ impl Desk {
         state.preview_job=Progress::default();
         let job=state.preview_job.clone();
         state.loading=true;
+        let edit = pending.is_some();
         state.choosing=edit;
         state.notice.clear();
         let book=guard.clone();
@@ -138,7 +143,11 @@ impl Desk {
                 let Some(file)=q.active.and_then(|i|q.files.get_mut(i)).filter(|v|v.path==guard.path && v.stamp==guard.version) else {return;};
                 match result {
                     Ok(value)=>{
-                        if edit && let Some((candidate,_))=&value {file.meta.as_mut().unwrap().change=Change::Set(candidate.clone());}
+                        if let (Some(label), Some((candidate, _))) = (pending, &value) {
+                            let draft = file.meta.as_mut().unwrap();
+                            draft.change = Change::Set(candidate.clone());
+                            draft.cover_label = label;
+                        }
                         if let Some((_,old))=state.current.take() {cx.drop_image(old,Some(w));}
                         state.current=value;
                     }
@@ -155,7 +164,11 @@ impl Desk {
         self.focus.focus(w,cx);
         self.menu=Menu::None;
         self.metadata_artwork_tick(w,cx);
-        self.load_artwork(true,move |_|input.load().map(Some),w,cx);
+        let label = match &input {
+            Input::Path(path) => path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            Input::Address(_) | Input::Bytes(_) => String::new(),
+        };
+        self.load_artwork(Some(label),move |_|input.load().map(Some),w,cx);
     }
 
     fn choose_artwork(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -182,7 +195,9 @@ impl Desk {
     pub(super) fn change_artwork(&mut self,change:Change,w:&mut Window,cx:&mut Context<Self>) {
         let q=&mut self.work.queues[2];
         if let Some(f)=q.active.and_then(|i|q.files.get_mut(i)) {
-            f.meta.as_mut().unwrap().change=change;
+            let draft = f.meta.as_mut().unwrap();
+            draft.change = change;
+            draft.cover_label.clear();
             self.refresh_artwork(w,cx);
         }
     }
@@ -194,10 +209,13 @@ impl Desk {
     }
 
     pub(super) fn open_epub_images(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let name = self.metadata_active().and_then(|file| file.meta.as_ref()).and_then(|draft| match &draft.change {
+            Change::Set(asset) => asset.entry().map(str::to_owned),
+            _ => None,
+        });
         let state = &mut self.work.metadata.covers;
         if state.images.is_empty() || state.loading { return; }
-        let name = state.current.as_ref().and_then(|(data, _)| data.entry());
-        state.selected = state.images.iter().position(|item| Some(item.name.as_str()) == name).map_or(0, |i| i + 1);
+        state.selected = state.images.iter().position(|item| Some(item.name.as_str()) == name.as_deref()).map_or(0, |i| i + 1);
         state.cursor = state.selected;
         state.scroll = UniformListScrollHandle::default();
         state.scroll.scroll_to_item(state.cursor, ScrollStrategy::Nearest);
@@ -215,7 +233,8 @@ impl Desk {
         let Some(book) = state.bound.clone() else { return; };
         let Some(image) = state.images.get(i).cloned() else { return; };
         self.close_epub_images(w, cx);
-        self.load_artwork(true, move |_| book.epub_image(&image).map(Some), w, cx);
+        let label = image.name.rsplit('/').next().unwrap_or_default().to_owned();
+        self.load_artwork(Some(label), move |_| book.epub_image(&image).map(Some), w, cx);
     }
 
     fn export_current(&mut self,w:&mut Window,cx:&mut Context<Self>) {

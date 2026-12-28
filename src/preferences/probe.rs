@@ -34,8 +34,8 @@ impl Desk {
         }else{false};
         result["motion"]=json!({"saved":p.saved.motion(),"draft":p.draft.motion(),
             "running":cx.try_global::<settings::Motion>(),"local":p.draft.local_motion.is_some()});
-        result["form"]=json!({"focus":format!("{:?}",p.focus),"selection":p.selected.map(|(_,i)|i),"visible":visible,"limit":Slider::Threads.limit(),"hints":self.apply_notes().len(),
-            "dragging":matches!(self.drag,Some(Drag::PreferenceSlider(_)))});
+        result["form"]=json!({"focus":format!("{:?}",p.focus),"viewerPath":p.active_viewer_path(w,cx),"selection":p.selected.map(|(_,i)|i),"visible":visible,"limit":Slider::Threads.limit(),"hints":self.apply_notes().len(),
+            "dragging":matches!(self.drag,Some(Drag::PreferenceSlider(_) | Drag::PreferenceRules(..)))});
         result["folders"]=self.folder_preference_report();
         result["search"]=self.service_report(cx);
         result["speech"]=self.speech_report();
@@ -125,6 +125,12 @@ impl Desk {
                 w.on_next_frame(move|w,cx|{w.dispatch_keystroke(stroke,cx);});
             }
             "open"=>self.pop(Menu::Preferences,w,cx),
+            op if op.starts_with("press-")=>{
+                let name=["tab","shift-tab","home","end","up","down","enter","space","pageup","pagedown","escape"]
+                    .into_iter().find(|name|*name==&op[6..]).expect("preference key");
+                let stroke=Keystroke::parse(name).unwrap();
+                w.on_next_frame(move|w,cx|{w.dispatch_keystroke(stroke,cx);});
+            }
             "library-shortcut"=>self.open_library_settings(w,cx),
             "read"=>self.read_preferences(cx),
             "cancel"=>self.close_preferences(w,cx),
@@ -136,11 +142,11 @@ impl Desk {
             }
             _ if op.starts_with("search-")=>self.exercise_services(&op[7..],w,cx),
             "privacy"|"processing"|"libraries"|"services"|"general"|"licenses"=>{
-                self.prefs.set_page(match op{"privacy"=>6,"processing"=>1,"libraries"=>2,"services"=>4,"licenses"=>7,_=>0});
+                self.prefs.set_page(match op{"privacy"=>6,"processing"=>1,"libraries"=>2,"services"=>4,"licenses"=>7,_=>0},cx);
             }
             "data"=>self.preference_action(PrefAction::Data,1,w,cx),
             "platform"=>self.preference_action(PrefAction::Native,1,w,cx),
-            "reader"=>{self.prefs.set_page(3);self.ensure_associations(cx);}
+            "reader"=>{self.prefs.set_page(3,cx);self.ensure_associations(cx);}
             op if op.starts_with("assoc-")=>self.exercise_association(&op[6..],w,cx),
             "viewer-comic"|"viewer-epub"|"viewer-pdf"|"viewer-text"=>{
                 let index=launch::viewer::TYPES.iter().position(|&t|t==&op[7..]).unwrap();
@@ -162,7 +168,7 @@ impl Desk {
                 assert!(self.external_viewer(&file).is_some());
                 self.open_file(file,Vec::new(),w,cx);
             }
-            "voice"=>self.prefs.set_page(5),
+            "voice"=>self.prefs.set_page(5,cx),
             _ if op.starts_with("tts-")=>self.exercise_speech(&op[4..],w,cx),
             "sound"=>self.preference_action(PrefAction::Play,1,w,cx),
             "sounds"=>self.preference_action(PrefAction::Show(List::Sound),1,w,cx),
@@ -181,7 +187,7 @@ impl Desk {
             "scroll"=>self.prefs.scroll.set_offset(point(px(0.),px(-5000.))),
             "back"=>self.prefs.scroll.set_offset(point(px(0.),px(0.))),
             "inspect"=>{},
-            "home"|"end"|"up"|"down"|"tab"|"enter"|"escape"|"left"|"right"|"backspace"|"pageup"|"pagedown"|"e"|"n"=>self.preference_command(op,false,false,w,cx),
+            "home"|"end"|"up"|"down"|"tab"|"enter"|"space"|"escape"|"left"|"right"|"backspace"|"pageup"|"pagedown"|"e"|"n"=>self.preference_command(op,false,false,w,cx),
             _=>panic!("unknown preference check"),
         }
     }

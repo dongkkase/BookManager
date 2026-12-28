@@ -6,7 +6,7 @@ pub(crate) use browse::heading as menu_heading;
 mod context;
 mod collections;
 mod question;
-pub(crate) use question::{choice, question, yes_no};
+pub(crate) use question::{choice, primary_choice, question, yes_no};
 mod transition;
 pub(crate) use transition::Transition;
 pub(crate) use context::Items as ContextItems;
@@ -134,15 +134,13 @@ impl Desk {
         if matches!(menu,Menu::Help|Menu::About){return self.guide_window(cx);}
         let (title, width, modal, estimate): (&str, f32, bool, f32) = match menu {
             Menu::Language=>("언어 변경",172.,false,150.),
-            Menu::Registry=>("환경 설정   /   라이브러리",720f32.min(self.width-30.),true,633.),
             Menu::Root(_)=>("라이브러리",interface::size(246.).clamp(246., 330.),false,324.),
             Menu::Context(_) | Menu::FolderContext(..) | Menu::RootLists(_) | Menu::AddTo(..)
-            | Menu::RootTools(_) | Menu::SendTo(..) | Menu::Collection(_) => {
+            | Menu::RootTools(_) | Menu::SendTo(..) | Menu::Collection(_) | Menu::DetailActions(_) => {
                 let (content, width) = self.controls(keyboard::Area::Options, |s| s.context_rows(menu, Some(window), cx));
                 return self.context_popup(content, width.min(self.width - 16.), cx);
             }
-            Menu::DetailActions(_)=>("도서 작업", if interface::current() == 0 { 161. } else { 248. } * interface::scale().max(1.), false, 252.),
-            Menu::Scan(_,metadata)=>(if metadata {"메타데이터 최적화"} else {"라이브러리 갱신"},457.,true,410.),
+            Menu::Scan(_,metadata)=>(if metadata {"메타데이터 최적화"} else {"인덱스 색인 갱신"},510.,true,320.),
             Menu::Libraries => ("라이브러리 열기", 428., true, 516.),
             Menu::Palette => return self.appearance_menu(cx),
             Menu::Update => return self.update_view(cx),
@@ -167,8 +165,7 @@ impl Desk {
             Menu::ArchiveConfirm=>("내부 파일명 변경",480.,true,370.),
             Menu::MetaPick | Menu::MetaSources | Menu::MetaPictures => return self.metadata_select_window(window,cx),
             Menu::MetaSearch | Menu::MetaCover => return self.metadata_results_window(window, cx),
-            Menu::MetaFilters => return self.metadata_filter_window(window, cx),
-            Menu::MetaArtwork=>("현재 표지",574f32.min(self.width-28.),true,765.),
+            Menu::MetaFilters => return self.metadata_filter_window(cx),
             Menu::MetaRemove(_) | Menu::MetaReset => ("경고", 454., true, 184.),
             Menu::OrgFolders => ("일괄 폴더명",interface::size(150.),false,117.),
             Menu::OrgRules => ("일괄 파일명",interface::size(if interface::current() == 0 { 184. } else { 256. }),false,292.),
@@ -337,28 +334,35 @@ impl Desk {
 
     fn context_pane(&self, menu: Menu, content: Div, width: f32, scroll: &ScrollHandle) -> Div {
         let c = self.c;
-        let root = matches!(menu, Menu::Root(_) | Menu::DetailActions(_));
+        let root = matches!(menu, Menu::Root(_));
         let mut shadows = shadow(0x08152c26, 16., 60.);
         shadows.extend(shadow(0x08152c12, 3., 12.));
         let workspace = menu.archive_dropdown() || matches!(menu, Menu::ArchiveSource | Menu::ToolChoice(_));
         if workspace || menu.browse_dropdown() { shadows = c.floating_shadow(); }
-        let padding = if workspace || matches!(menu, Menu::Scope | Menu::Target | Menu::RecentOptions(_)) { 6. } else { 8. };
+        let padding = if menu.organizer_dropdown() { 5. } else if workspace || matches!(menu, Menu::Scope | Menu::Target | Menu::RecentOptions(_)) { 6. } else { 8. };
         let width = width.min(self.width - 16.);
         let closing = self.menu == Menu::None;
         let max_height = if matches!(menu, Menu::NoteFilter(_)) && let Some(button) = self.keys.anchor() {
             let available = button.top().max(px(self.height) - button.bottom());
             (available - px(14. + 2. * (padding + 1.))).max(px(0.))
+        } else if menu.context_parent() || menu.flyout() || matches!(menu, Menu::Collection(_) | Menu::DetailActions(_)) {
+            // Keep 8px clear at each window edge, including the frame and vertical padding.
+            px((self.height - 18. - if matches!(menu, Menu::Root(_)) { 14. } else { 8. }).max(1.))
         } else { px(self.height - 34.) };
         let mut pane = col().relative().w(px(width)).bg(rgb(c.card)).when(!closing, |n| n.occlude())
             .border_1().border_color(rgb(if root { mix(c.card, c.ink, 0.17) } else { c.line }))
-            .when_else(menu.browse_dropdown() || workspace, |n| n.rounded(if workspace { c.round(8.).min(px(10.)) } else if matches!(menu, Menu::NoteFilter(_)) { c.round(10.).min(px(16.)) } else { c.round(10.) }).p(px(padding)), |n|
+            .when_else(menu.browse_dropdown() || workspace, |n| n.rounded(if menu.archive_dropdown() || matches!(menu, Menu::NoteFilter(_)) {
+                    c.round(10.).min(px(16.))
+                } else if menu == Menu::ArchiveSource { px(11.) }
+                else if workspace { c.round(8.).min(px(10.)) } else { c.round(10.) }).p(px(padding)), |n|
                 n.rounded(px(8.)).when_else(root, |n| n.p(px(7.)), |n| n.py(px(4.))))
             .shadow(shadows).child(col().id("context-items").w_full().max_h(max_height)
                 .when_else(closing, |n| n.overflow_hidden(), |n| n.overflow_y_scroll().track_scroll(scroll))
                 .child(content.when(closing, |n| n.relative().top(scroll.offset().y))));
         if !closing && menu.context_parent() {
             let bounds = self.keys.context_bounds.clone();
-            pane = pane.child(canvas(move |r, _, _| bounds.set(Some(r)), |_, _, _, _| {})
+            // The absolute canvas spans the padding box. Anchors and widths use the outer border.
+            pane = pane.child(canvas(move |r, _, _| bounds.set(Some(r.dilate(px(1.)))), |_, _, _, _| {})
                 .absolute().size_full().top_0().left_0());
         }
         self.popup_transition.decorate(menu, pane, width)
@@ -379,6 +383,13 @@ impl Desk {
                 }
                 s.drag = None;
                 cx.stop_propagation();
+                cx.notify();
+            }));
+        }
+        if matches!(menu, Menu::DetailActions(_)) {
+            dismiss = dismiss.on_scroll(cx.listener(|s, _, w, cx| {
+                s.menu = Menu::None;
+                s.focus.focus(w, cx);
                 cx.notify();
             }));
         }
@@ -409,6 +420,13 @@ impl Desk {
             } else { trigger.left() - px(width + 2.) };
             pane = pane.on_mouse_move(cx.listener(|s, _, _, _| s.keep_flyout()));
             anchored().position(point(left, trigger.top() - px(4.)))
+        } else if matches!(menu, Menu::DetailActions(_)) && let Some(button) = self.keys.anchor() {
+            let height = 8. * interface::row_height(28.) + 28.;
+            if f32::from(button.bottom()) + height + 12. > self.height {
+                anchored().anchor(Anchor::BottomRight).attach(button, Anchor::TopRight).offset(point(px(0.), px(-4.)))
+            } else {
+                anchored().anchor(Anchor::TopRight).attach(button, Anchor::BottomRight).offset(point(px(0.), px(4.)))
+            }
         } else if menu == Menu::Language {
             let origin = self.keys.anchor().map_or(point(px(self.width - 51.), px(49.)),
                 |r| point(r.right(), r.bottom() + px(menu.dropdown_gap())));
@@ -452,16 +470,14 @@ impl Desk {
         let mut body = col().flex_none().w_full().gap(px(2.));
         let sep = || hairline(c.line).my(px(5.));
         match menu {
-            Menu::Registry=>return self.registry_screen(cx),
             Menu::Language=>return self.language_options(cx),
             Menu::Root(id)=>return self.root_options(id,cx),
             Menu::Context(_) | Menu::FolderContext(..) | Menu::RootLists(_) | Menu::AddTo(..)
-            | Menu::RootTools(_) | Menu::SendTo(..) | Menu::Collection(_) => return self.context_rows(menu, None, cx).0,
-            Menu::DetailActions(id)=>return self.detail_actions(id,cx),
+            | Menu::RootTools(_) | Menu::SendTo(..) | Menu::Collection(_) | Menu::DetailActions(_) => return self.context_rows(menu, None, cx).0,
             Menu::Scan(id,metadata)=>return self.scan_options(id,metadata,cx),
             Menu::LibraryDisplay=>return self.display_options(cx),
             Menu::Section => return self.link_options(cx),
-            Menu::MetaArtwork|Menu::MetaRemove(_)|Menu::MetaReset=>return self.metadata_dialog(menu,cx),
+            Menu::MetaRemove(_)|Menu::MetaReset=>return self.metadata_dialog(menu,cx),
             Menu::OrgFolders|Menu::OrgRules=>return self.organizer_dialog(menu,cx),
             Menu::ArchivePattern|Menu::ArchiveSource|Menu::ArchiveConfirm=>return self.archive_dialog(menu,cx),
             Menu::ToolChoice(kind) => return self.tool_choices(kind, cx),

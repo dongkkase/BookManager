@@ -12,21 +12,21 @@ struct Columns {
 
 impl Columns {
     fn new(total: f32) -> Self {
-        let em = interface::size(12.);
+        let em = interface::size(11.);
         Self {
             size: (total * 0.1).clamp(7. * em, 12. * em),
             preview: (total * 0.1).clamp(8.5 * em, 12. * em),
             state: (total * 0.09).max(10. * em),
-            remove: (5. * em).max(60.),
+            remove: interface::size(60.).max(60.),
         }
     }
 
     fn header(&self, c: Colors) -> Div {
         let mut head = row().w_full().flex_none().h(px(interface::row_height(34.))).bg(rgb(c.panel))
-            .border_b_1().border_color(rgb(c.line)).child(line("파일명", 12., 570., c.muted).pl(px(16.)).flex_1());
+            .border_b_1().border_color(rgb(c.line)).child(line(if interface::current() == 1 { "Name" } else { "파일명" }, 11., 600., c.muted).pl(px(16.)).flex_1());
         for (key, width) in [("페이지 수", self.size), ("용량", self.size), ("미리보기", self.preview),
             ("상태", self.state), ("제거", self.remove)] {
-            head = head.child(center().w(px(width)).flex_none().child(line(key, 12., 570., c.muted)));
+            head = head.child(center().w(px(width)).flex_none().child(line(key, 11., 600., c.muted)));
         }
         head
     }
@@ -52,15 +52,19 @@ impl Desk {
         let c = self.c;
         let t = &self.work.tools.covers;
         let on = t.queue_ring && t.queue_button == Some((r, column));
-        node.rounded(px(5.)).when(on, |n| n.border_2().border_color(rgb(c.accent)))
-            .id(("art-row-button", r * 3 + column)).cursor_pointer()
-            .hover(move |n| n.bg(rgb(if column == 2 { mix(c.card, c.danger, 0.11) } else { c.hover })))
+        let index = r * 3 + column;
+        let key = shell::BarButton::ToolAction("art-row-button", index);
+        let color = if column == 2 { mix(c.card, c.danger, 0.11) } else { c.hover };
+        let background = rgba((color << 8) | (255. * self.bar_hover.amount(key)).round() as u32);
+        let control = node.rounded(px(6.)).when(on, |n| n.border_2().border_color(rgb(c.accent)))
+            .id(("art-row-button", index)).cursor_pointer().bg(background)
             .active(move |n| n.bg(rgb(c.tint)))
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
             .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
                 s.art_row_command(r, column, e.click_count() == 2, w, cx);
                 cx.stop_propagation();
-            }))
+            }));
+        self.bar_button(control, key, cx)
     }
 
     fn art_row(&self, r: usize, columns: Columns, cx: &Context<Self>) -> Option<Div> {
@@ -68,7 +72,8 @@ impl Desk {
         let q = &self.work.queues[SLOT];
         let t = &self.work.tools.covers;
         let base = row().w_full().h(px(interface::row_height(37.))).border_b_1().border_color(rgb(c.line));
-        let remove = center().size(px(27.)).flex_none().child(icon("X", 15., c.muted));
+        let remove_ink = mix(c.muted, c.danger, self.bar_hover.amount(shell::BarButton::ToolAction("art-row-button", r * 3 + 2)));
+        let remove = center().size(px(27.)).flex_none().child(icon("X", 15., remove_ink));
         let remove = self.art_row_action(r, 2, remove, cx);
         match *t.groups.rows.get(r)? {
             Row::Group(g) => {
@@ -83,7 +88,7 @@ impl Desk {
                     .child(line(filename(&group.path), 13., 590., c.ink).max_w(px(210.)))
                     .child(line(path.clone(), 12., 440., c.muted).flex_1());
                 let mut content = base.bg(rgb(c.panel)).pl(px(8.)).gap(px(4.))
-                    .child(explain(open, if collapsed { "그룹 펼치기" } else { "그룹 접기" }, c))
+                    .child(explain(open, interface::format(if collapsed { "{} 그룹 펼치기" } else { "{} 그룹 접기" }, &[&path]), c))
                     .child(explain(self.art_row_action(r, 1, name, cx), path.clone(), c))
                     .child(label(interface::translated!("{}/{}개 선택", number(group.count), number(group.indexes.len())), 12., 500., c.muted));
                 if t.by_group {
@@ -103,7 +108,7 @@ impl Desk {
                 let color = if active { c.accent } else { c.ink };
                 let cell = |text: String| center().flex_none().w(px(columns.size)).child(line(text, 12., 500., color));
                 let check = center().size(px(23.)).flex_none().child(archive_check(usize::from(file.checked), 1, c));
-                let file_name = line(filename(&file.path), 12., if active { 610. } else { 530. }, color)
+                let file_name = line(filename(&file.path), 12., 530., color)
                     .id(("art-file-name", i));
                 let mut title = row().flex_1().min_w_0().gap(px(5.)).pl(px(15.))
                     .child(self.art_row_action(r, 0, check, cx))
@@ -114,10 +119,13 @@ impl Desk {
                 }
                 let comic = Media::of(&file.path) == Media::Comic;
                 let pages = if comic { number(file.members.len()) } else { "—".to_string() };
-                let preview = center().gap(px(5.)).px(px(6.)).h(px(27.))
-                    .child(icon("Eye", 14., c.muted)).child(line("미리보기", 12., 510., c.muted));
+                let preview_ink = if t.can_preview(file) {
+                    mix(c.accent, c.ink, self.bar_hover.amount(shell::BarButton::ToolAction("art-row-button", r * 3 + 1)))
+                } else { c.muted };
+                let preview = center().gap(px(5.)).px(px(5.)).h(px(27.))
+                    .child(icon("Eye", 14., preview_ink)).child(line("미리보기", 12., 510., preview_ink));
                 let (preview, hint) = if t.can_preview(file) {
-                    (self.art_row_action(r, 1, preview, cx), "파일명 변경 미리보기")
+                    (self.art_row_action(r, 1, preview, cx), filename_preview_label())
                 } else {
                     let hint = if !comic { "이 파일은 페이지 파일명 변경을 지원하지 않습니다." }
                         else { "페이지 파일명 연속 번호로 변경을 켜면 미리보기를 볼 수 있습니다." };
@@ -125,14 +133,16 @@ impl Desk {
                 };
                 let (text, ink) = t.row_status(file, i, c);
                 let status = center().flex_none().gap(px(5.)).w(px(columns.state)).child(dot(5., ink)).child(line(text, 12., 550., ink));
+                let row_key = shell::BarButton::ToolAction("art-file-row", i);
+                let background = if active { c.tint } else { mix(c.card, c.hover, self.bar_hover.amount(row_key)) };
                 let row = base.child(div().w(px(3.)).flex_none().h_full().when(active, |n| n.bg(rgb(c.accent))))
-                    .when(active, |n| n.bg(rgb(c.tint))).child(title).child(cell(pages))
+                    .bg(rgb(background)).child(title).child(cell(pages))
                     .child(cell(format!("{:.1} MB", file.stamp.size as f64 / 1048576.)))
                     .child(center().flex_none().w(px(columns.preview)).child(explain(preview, hint, c)))
                     .child(status).child(center().w(px(columns.remove)).child(explain(remove, "목록에서 제거", c)))
-                    .id(("art-select", i)).cursor_pointer().when(!active, |n| n.hover(move |n| n.bg(rgb(c.hover))))
+                    .id(("art-select", i)).cursor_pointer()
                     .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| s.tool_select_file(i, false, w, cx)));
-                Some(div().w_full().child(row))
+                Some(div().w_full().child(self.bar_button(row, row_key, cx)))
             }
         }
     }
@@ -149,7 +159,7 @@ impl Desk {
             return panel.child(self.tool_empty("표지 추가 및 교체", "상단에서 파일·폴더를 추가하거나 여기에 파일을 놓으세요.",
                 "만화책 · EPUB · TXT · PDF · 오디오북", false, false, cx)).child(count);
         }
-        let width = (l.main - 2.).max(interface::size(588.).max(608.));
+        let width = (l.main - 2.).floor().max(interface::size(588.).max(608.));
         let columns = Columns::new(width);
         let rows = uniform_list("art-file-list", t.groups.rows.len(),
             cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
@@ -157,11 +167,13 @@ impl Desk {
             })).size_full().track_scroll(&q.scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
         let handle = q.scroll.0.borrow().base_handle.clone();
         let table = col().flex_none().w(px(width)).h_full().child(columns.header(c)).child(div().flex_1().min_h_0().child(rows));
-        let scroll = row().id("art-wide").size_full().overflow_x_scroll().track_scroll(&t.table).child(table);
+        let scroll = row().id("art-wide").size_full().child(table);
         let focus = t.queue_ring && t.queue_button.is_none();
         let frame = div().relative().min_h_0().flex_1().track_focus(&t.queue_focus).overflow_hidden()
-            .when(focus, |n| n.border_1().border_color(rgb(c.accent)))
-            .child(scroll).child(self.scroll_thumb(&handle, f32::from(handle.bounds().size.height), 48, cx));
+            .child(self.horizontal_strip(shell::Strip::CoverFiles, scroll, cx).size_full().min_h_0())
+            .child(self.scroll_thumb(&handle, f32::from(handle.bounds().size.height), 48, cx)
+                .top(px(interface::row_height(34.))).h(handle.bounds().size.height))
+            .when(focus, |n| n.child(div().absolute().inset_0().border_1().border_color(rgb(c.accent))));
         panel.child(frame).child(count)
     }
 }

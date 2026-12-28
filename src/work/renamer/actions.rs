@@ -37,6 +37,7 @@ impl Desk {
             s.work.queues[1].revision += 1;
             s.work.queues[1].detail=UniformListScrollHandle::new();
             s.focus_source(i,w,cx);
+            s.message("파일 구조를 다시 불러왔습니다.", cx);
         });
     }
 

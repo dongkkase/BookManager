@@ -18,6 +18,23 @@ pub(super) struct FileActions {
     pub busy: bool,
 }
 
+pub(super) fn scroll_key(scroll: &ScrollHandle, key: &str) -> bool {
+    let top = -scroll.offset().y;
+    let page = scroll.bounds().size.height;
+    let end = scroll.max_offset().y;
+    let next = match key {
+        "up" => top - px(36.),
+        "down" => top + px(36.),
+        "pageup" => top - page,
+        "pagedown" => top + page,
+        "home" => px(0.),
+        "end" => end,
+        _ => return false,
+    };
+    scroll.set_offset(point(scroll.offset().x, -next.clamp(px(0.), end)));
+    true
+}
+
 pub(super) fn surface(c: Colors) -> Div {
     col().bg(c.surface(c.card)).rounded(px(13.)).border_1().border_color(rgb(c.line)).shadow(c.card_shadow())
 }
@@ -29,10 +46,10 @@ impl Desk {
 
     pub(crate) fn tool_scroll(&self, index: usize) -> ScrollHandle {
         match index {
-            33..=39 => self.tag_scroll(index),
-            40..=45 => self.epub_scroll(index),
+            33..=39 | 80 => self.tag_scroll(index),
+            40..=45 | 81..=83 => self.epub_scroll(index),
             46 => self.optimization_results_scroll(),
-            47..=51 => self.art_scroll(index),
+            47..=51 | 84 => self.art_scroll(index),
             52 => self.image_scroll(),
             53..=55 => self.writer_panel_scroll(index),
             56 => self.keys.scroll.clone(),
@@ -83,9 +100,9 @@ impl Desk {
                 1 => ["기존 표지 교체", "첫 페이지에 표지 추가"][i],
                 _ => ["Google", "Bing", "네이버"][i],
             }).to_owned(),
-            ToolChoice::Epub(slot) => interface::tr(epub::CHOICES[slot][i]).to_owned(),
+            ToolChoice::Epub(slot) => epub::choice(slot, i).to_owned(),
             ToolChoice::Text(slot) => self.txt_option_label(slot, i),
-            ToolChoice::TagField => interface::tr(["장르와 태그", "장르", "태그"][i]).to_owned(),
+            ToolChoice::TagField => tags::tag_label(["장르와 태그", "장르", "태그"][i]).to_owned(),
             ToolChoice::NameScope => interface::tr(["모든 파일", "북매니저 지원 파일", "확장자 직접 지정"][i]).to_owned(),
         }
     }
@@ -142,10 +159,12 @@ impl Desk {
         let c = self.c;
         let active = self.menu == Menu::ToolChoice(kind);
         let cover = matches!(kind, ToolChoice::Cover(_));
+        let tags = kind == ToolChoice::TagField;
         let entry = row().w_full().px(px(7.)).gap(px(5.)).rounded(px(7.)).border_1()
-            .when(cover, |n| n.pr(px(3.)).gap(px(2.))).bg(rgb(if cover { c.card } else { c.panel }))
-            .min_h(px(interface::row_height(30.))).border_color(rgb(if active { c.accent } else { c.line }))
-            .child(line(self.tool_option(kind, index), 12., if cover { 510. } else { 600. }, c.ink).flex_1()).child(icon("ChevronDown", 14., c.ink));
+            .when(cover, |n| n.pr(px(3.)).gap(px(2.))).bg(rgb(if cover || tags { c.card } else { c.panel }))
+            .when(tags, |n| n.pl(px(12.)).pr(px(2.)))
+            .min_h(px(interface::row_height(if tags { 35. } else { 30. }))).border_color(rgb(if active { c.accent } else { c.line }))
+            .child(line(self.tool_option(kind, index), 12., if tags { 400. } else if cover { 510. } else { 600. }, c.ink).flex_1()).child(icon("ChevronDown", 14., c.ink));
         if !enabled { return entry.opacity(0.5); }
         div().min_w_0().flex_none().child(click(entry, ("tool-choice", id), cx,
             move |s, w, cx| s.pop(Menu::ToolChoice(kind), w, cx))
@@ -163,11 +182,19 @@ impl Desk {
         let tool = self.work.tools.current;
         let mut bar = row().w_full().flex_none().flex_wrap().py(px(if compact { 8. } else { 14. }))
             .px(px((self.width * 0.015).clamp(12., 24.))).gap(px(if compact { 5. } else { 7. }));
-        let back = center().w(px(37.)).h(px(30.)).rounded(px(7.)).child(icon("ArrowLeft", 17., c.muted));
-        bar = bar.child(row().gap(px(10.)).min_w_0()
-            .child(explain(button(back, "tool-list", c, cx, Self::tool_back), "도구 목록", c))
-            .when(self.width > 920., |n| n.child(icon(tool.icon(), 20., c.accent)))
-            .child(line(tool.title(), if compact { 14. } else { 17. }, 680., c.ink)))
+        let narrow = self.width <= 1160.;
+        let back_key = shell::BarButton::Queue(8);
+        let over = self.bar_hover.amount(back_key);
+        let back = center().size(px(interface::row_height(28.)))
+            .when(!tool.cbz(), |n| n.w(px(37.)).h(px(interface::row_height(30.))))
+            .flex_none().rounded(px(7.))
+            .bg(rgb(mix(c.panel, c.hover, over))).child(icon("ArrowLeft", 17., mix(c.muted, c.accent, over)));
+        let back = self.bar_button(click(back, "tool-list", cx, Self::tool_back), back_key, cx);
+        bar = bar.child(row().gap(px(if narrow { 4. } else { 10. })).min_w_0()
+            .child(explain(back, if tool.cbz() { "파일 도구" } else { "도구 목록" }, c))
+            .child(row().gap(px(8.)).min_w_0()
+                .when(self.width > 880., |n| n.child(icon(tool.icon(), 20., c.accent)))
+                .child(line(tool.title(), if narrow { 14. } else { 18. }, 700., c.ink))))
             .children(extra).child(grow());
         if state.busy {
             for (name, title) in [("FolderPlus", "폴더 추가"), ("FilePlus2", "파일 추가")] {
@@ -183,11 +210,13 @@ impl Desk {
             ("Trash2", "체크 삭제", state.checked > 0),
             ("X", "전체 비우기", state.has_files),
         ].into_iter().enumerate() {
-            let child = self.work_button(name, title, false, false);
-            if state.busy || !enabled { bar = bar.child(child.opacity(0.4)); continue; }
+            let enabled = !state.busy && enabled;
+            let child = self.queue_button(name, title, false, false, enabled.then_some(i + 2));
+            if !enabled { bar = bar.child(child.opacity(0.4)); continue; }
             let hint = if i == 1 { "체크한 파일을 목록에서 제거합니다" } else { title };
-            bar = bar.child(explain(button(child, ("work-btn", i), c, cx, move |s, w, cx| handle(s, i, w, cx))
-                .when(i > 0, |b| b.hover(move |v| v.bg(rgb(mix(c.card, c.danger, 0.1))))), hint, c));
+            let action = click(child, ("work-btn", i), cx, move |s, w, cx| handle(s, i, w, cx))
+                .active(move |v| v.bg(rgb(c.tint)).border_color(rgb(c.tint)));
+            bar = bar.child(explain(self.bar_button(action, shell::BarButton::Queue(i + 2), cx), hint, c));
         }
         bar
     }

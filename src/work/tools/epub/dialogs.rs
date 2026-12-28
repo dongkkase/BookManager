@@ -71,6 +71,6 @@ impl Desk {
             row = row.child(line(bytes(before), 13., 510., c.ink)).child(icon("ArrowRight", 14., c.muted))
                 .child(line(bytes(after), 13., 510., c.ink));
         }
-        Some(row.child(line(status, 11., 600., color).rounded(px(5.)).bg(rgb(mix(c.card, color, 0.11))).px(px(7.)).py(px(4.))))
+        Some(row.child(line(epub_label(status), 11., 600., color).rounded(px(5.)).bg(rgb(mix(c.card, color, 0.11))).px(px(7.)).py(px(4.))))
     }
 }

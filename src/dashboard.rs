@@ -5,7 +5,11 @@ mod journal;
 mod keepsakes;
 mod goal;
 mod layout;
+mod picks;
 mod onboard;
+mod empty;
+pub(crate) use empty::empty_section;
+pub(crate) use onboard::WelcomeArt;
 mod continue_reading;
 pub(crate) use continue_reading::Journey;
 mod jackets;
@@ -245,6 +249,7 @@ impl Desk {
 
     pub fn home(&mut self, focus: Option<ElementId>, w: &mut Window, cx: &mut Context<Self>) -> Div {
         self.prepare_daily(w,cx);
+        if !self.lib.roots.is_empty() && let Some(art) = self.welcome_art.take() { art.release(w, cx); }
         if self.lib.local && self.lib.roots.is_empty() {
             let c = self.c;
             if self.pending {
@@ -298,60 +303,45 @@ impl Desk {
         }
         let c = self.c;
         let available = self.width - self.left();
-        let cards = layout::Lead::measure(available, interface::scale());
+        let mut cards = layout::Lead::measure(available, interface::scale());
+        let pick = self.measure_pick(&mut cards, w);
         let (width, gap) = (cards.width, cards.gap);
         let shelf_gap = (available * 0.0187).clamp(16., 31.);
         let section_gap = (available * 0.0255).clamp(20., 40.);
-        let top = row()
-            .w_full()
-            .h(px(38.))
-            .flex_none()
-            .child(c.heading("대시보드", 28., 770.).truncate())
-            .child(grow())
-            .child(explain(button(square("FolderOpen", c).mr(px(7.)), "open-folder", c, cx, Desk::edit_path), "경로 이동", c))
-            .child(button(
-                outline(c).h(px(38.)).rounded(c.round(9.)).px(px(13.)).child(icon("LibraryBig", 15., c.ink)).child(label(
-                    "라이브러리 열기",
-                    12.,
-                    560.,
-                    c.ink,
-                )),
-                "open-library",
-                c,
-                cx,
-                |s, w, cx| {
-                    if let Some(id) = s.last_library() { s.open_library_root(id, w, cx); }
-                },
-            ));
+        let row_gap = (available * 0.0245).clamp(24., 35.);
+        let latest = !self.lib.activity.latest.is_empty() || !self.lib.local && !self.lib.added.is_empty();
+        let title_gap = (available * 0.0165).clamp(14., 24.);
+        let path = shell::BarButton::Dashboard("open-folder", 0);
+        let over = self.bar_hover.amount(path);
+        let folder = center().flex_none().w(px(30.)).h(px(header_hit())).rounded(c.round(7.))
+            .bg(rgb(mix(c.bg, c.soft, over))).child(icon("FolderOpen", 16., mix(c.muted, c.accent, over)));
+        let heading = if available <= 420. { 23. } else { 28. };
+        let top = row().w_full().min_h(px(38.)).flex_wrap().justify_between().gap(px(10.)).mb(px(title_gap)).flex_none()
+            .child(c.heading("대시보드", heading, 770.).line_height(px(interface::size(heading) * 1.3)))
+            .child(row().gap(px(7.))
+                .child(explain(self.bar_button(click(folder, "open-folder", cx, Desk::edit_path), path, cx), "경로 이동", c))
+                .child(self.library_button(false, cx)));
         let first = if cards.stacked { col() } else { row() };
         let lead = first
             .gap(px(gap))
             .w_full()
             .flex_none()
-            .mt(px((available * 0.0165).clamp(14., 24.)))
-            .child(self.journey(cards.journey_width, cards.journey_height, cards.journey_padding, w, cx))
-            .child(self.recommendations(cards.recommendation, focus == Some("rec-book".into()), w, cx));
+            .child(self.journey(&mut cards, w, cx))
+            .child(self.recommendations(cards.recommendation, pick, focus == Some("rec-book".into()), w, cx));
         let body = col()
             .w(px(width))
             .flex_none()
             .pt(px((available * 0.02).clamp(16., 30.)))
             .child(top)
-            .when(self.lib.local && self.lib.registered().is_empty(), |node| node.child(
-                row().mt(px(gap)).w_full().rounded(c.card_radius()).py(px(14.)).px(px(20.)).gap(px(12.)).bg(rgb(c.panel))
-                    .child(icon("BookOpen", 25., c.accent))
-                    .child(col().flex_1().min_w_0().gap(px(4.))
-                        .child(c.heading("라이브러리를 채워 보세요", 16., 680.))
-                        .child(label("표시할 도서가 없습니다. 라이브러리 설정에서 등록한 폴더와 검색 인덱스를 확인하세요.", 12., 500., c.muted)))
-                    .child(button(outline(c).child(label("라이브러리 설정", 12., 590., c.ink))
-                        .child(icon("ChevronRight", 14., c.muted)), "empty-library-settings", c, cx, Self::open_library_settings))
-            ))
+            .when(self.lib.local && self.lib.registered().is_empty(), |node|
+                node.child(self.registered_empty(width, w, cx).mb(px(gap))))
             .child(lead)
             .child(self.totals(&cards.totals, cards.stacked, cx).mt(px(gap)))
-            .when(!self.lib.activity.latest.is_empty() || !self.lib.local && !self.lib.added.is_empty(),
-                |body| body.child(self.shelf(0, width, shelf_gap, w, cx).mt(px(section_gap))))
-            .child(self.keepsakes(width, gap, focus.as_ref(), w, cx).mt(px(section_gap)))
-            .child(self.shelf(1, width, shelf_gap, w, cx).mt(px(section_gap)));
-        let journal = self.journal(width, gap, w, cx).w(px(width)).mt(px(30.)).pb(px(35.))
+            .when(latest,
+                |body| body.child(self.shelf(0, width, shelf_gap, focus.as_ref(), w, cx).mt(px(section_gap))))
+            .child(self.keepsakes(width, gap, focus.as_ref(), w, cx).mt(px(if latest { row_gap } else { section_gap })))
+            .child(self.shelf(1, width, shelf_gap, focus.as_ref(), w, cx).mt(px(row_gap)));
+        let journal = self.journal(width, gap, w, cx).w(px(width)).mt(px(row_gap)).pb(px(32.))
             .child(row().w_full().items_start().gap(px(8.)).mt(px(26.)).pt(px(16.)).border_t_1().border_color(rgb(c.line))
                 .child(icon("FolderOpen", 16., c.muted))
                 .child(label("소장 도서와 최신 도서는 현재 등록된 라이브러리를 기준으로 표시합니다.", 12., 500., c.muted)));
@@ -359,9 +349,32 @@ impl Desk {
             .child(body).child(journal);
         self.scroll_region(page, &self.home_scroll, 0, cx).h_full()
     }
-    fn journey(&mut self, width: f32, height: f32, pad: f32, w: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn journey(&mut self, cards: &mut layout::Lead, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
+        let width = cards.journey_width;
+        let pad = cards.journey_padding;
         let max = (width - pad * 2.).max(1.);
+        let inset = ((self.width - self.left()) * 0.028).clamp(24., 42.);
+        let compact = max <= 420.;
+        let copy = if compact { max } else { max * 0.67 };
+        let count = self.continuations().len();
+        let current = self.continuations().get(self.hero).copied();
+        let heading = (max * 0.05 * interface::scale()).clamp(interface::size(24.), 40. * interface::scale());
+        let title_style = Lettering { size: heading, weight: 780., spacing: -0.054, ink: 0xffffff };
+        let title_lines = current.map(|id|
+            title_style.wrap_lines(&self.lib.books[id].title, px(copy), Some(2), w)).unwrap_or_default();
+        let deck_space = if compact && count > 1 { 40. } else { 0. };
+        let link_height = interface::size(24.);
+        let action_height = interface::size(34.).max(38.);
+        let mut height = cards.journey_height;
+        if let Some(id) = current {
+            // The text may need two lines even when the recommendation fits on one.
+            let progress = if self.lib.books[id].percent > 0 { 30. + interface::size(13.) * 1.5 } else { 0. };
+            let needed = inset * 2. + link_height + 12. + heading * 1.26 * title_lines.len() as f32
+                + 9. + interface::size(14.) * 1.5 + progress + 19. + action_height + deck_space;
+            height = height.max(needed);
+            if !cards.stacked { cards.recommendation.height = height; }
+        }
         let mut hero = col()
             .relative()
             .flex_none()
@@ -369,211 +382,158 @@ impl Desk {
             .h(px(height))
             .rounded(c.card_radius())
             .overflow_hidden()
-            .bg(rgb(0x040e32))
+            .bg(rgb(0x081535))
             .shadow(shadow(0x10254210, 4., 17.));
-        let current = self.continuations().get(self.hero).copied();
         let artwork = current.filter(|_| self.hero > 0).and_then(|id| self.picture_for(id));
         let (background, frame) = self.journey.update(current, artwork, (width, height), w, cx);
         if let (Some(id), Some(image)) = (current, background) {
             let poster = (width * 0.25).min(145.);
             hero = hero
                 .child(img(image).absolute().size_full().rounded(c.card_radius()).object_fit(ObjectFit::Cover))
-                .child(self.dashboard_cover(id, poster).absolute().right(px(width * 0.09))
-                    .top(px(height * 0.46 - poster * 0.75)).shadow(shadow(0x00000044, 10., 24.)));
+                .when(!compact, |node| node.child(self.dashboard_cover(id, poster).absolute().right(px(width * 0.09))
+                    .top(px(height * 0.46 - poster * 0.75)).shadow(shadow(0x00000044, 10., 24.))));
         } else {
+            let shade = |part: f32, from: u32, to: u32| div().w(px(width * part)).h_full().bg(linear_gradient(
+                90., linear_color_stop(rgba(0x040e3200 | from), 0.), linear_color_stop(rgba(0x040e3200 | to), 1.),
+            ));
             hero = hero
                 .child(img(self.art.sea.clone()).absolute().size_full().rounded(c.card_radius()).object_fit(ObjectFit::Cover))
-                .child(div().absolute().size_full().rounded(c.card_radius()).bg(linear_gradient(
-                    90.,
-                    linear_color_stop(rgba(0x040e32c7), 0.25),
-                    linear_color_stop(rgba(0x040e3200), 0.84),
-                )));
+                .child(row().absolute().size_full().child(shade(0.37, 199, 145).rounded_l(c.card_radius()))
+                    .child(shade(0.23, 145, 102)).child(shade(0.2, 102, 0)));
         }
-        let title = button(
-            row()
-                .gap(px(7.))
-                .h(px(24.))
-                .w(px(112.))
-                .rounded(px(5.))
-                .child(icon("BookOpen", 16., 0xffffff))
+        let title = click(
+            row().gap(px(7.)).h(px(link_height)).flex_none().self_start()
+                .child(icon("BookOpen", 17., 0xf2f5ff))
                 .child(label("이어서 읽기", 13., 570., 0xf2f5ff))
-                .child(icon("ChevronRight", 12., 0xf0f3ff)),
-            "reading",
-            Colors::new(true, self.accent),
-            cx,
-            |s, w, cx| s.go(Route::Recent, w, cx),
-        );
+                .child(icon("ChevronRight", 14., 0xf2f5ff)),
+            "reading", cx, |s, w, cx| s.go(Route::Recent, w, cx),
+        ).hover(|n| n.underline());
         let title = explain(title, "최근 읽은 50개 항목 중 아직 다 읽지 않은 책을 먼저 보여줍니다.", c);
         let Some(id) = current else {
-            return hero.child(
-                col()
-                    .h_full()
-                    .px(px(pad))
-                    .pt(px(35.))
-                    .pb(px(36.))
-                    .child(title)
-                    .child(grow())
-                    .child(line(if self.lib.activity.resume.is_none() { "최근 읽은 책을 확인하고 있습니다" }
-                        else { "아직 읽기 기록이 없습니다" }, 24., 700., 0xffffff))
-                    .child(
-                        line(
-                            "책을 열면 이곳에서 다시 찾고 이어서 읽을 수 있습니다.",
-                            12.,
-                            540.,
-                            0xf1f3ff,
-                        )
-                        .mt(px(9.)),
-                    )
-                    .child(grow()),
-            );
+            return hero.child(col().h_full().px(px(pad)).py(px(inset))
+                .child(title).child(self.empty_history(max, w)));
         };
         let b = &self.lib.books[id];
-        let heading = interface::size((max * 0.05).clamp(24., 40.));
-        let bar = interface::size(234.).min((max * 0.5).max(interface::size(130.))).min(max);
+        let em = interface::size(13.);
+        let bar = (18. * em).min((max * 0.5).max(10. * em)).min(copy);
         let audio = self.lib.path(id).is_some_and(|path| audio::supports(&path));
         let action = match (b.percent, audio) {
             (0, _) => "책 열기",
             (_, true) => "계속 듣기",
             _ => "계속 읽기",
         };
-        let reading = row()
-            .gap(px(7.))
-            .h(px(38.))
-            .flex_none()
-            .child(button(
-                center()
-                    .h(px(38.))
-                    .min_w(px(108.)).px(px(12.))
-                    .gap(px(7.))
-                    .rounded(c.round(9.))
-                    .bg(rgb(0xffffff))
-                    .child(icon("BookOpenText", 16., 0x101e39))
-                    .child(label(action, 13., 580., 0x101e39)),
-                "resume",
-                Colors::new(false, self.accent),
-                cx,
-                move |s, w, cx| s.read(id, w, cx),
-            ))
-            .child(explain(button(
-                center()
-                    .size(px(38.))
-                    .border_1()
-                    .border_color(rgba(0xffffff63))
-                    .rounded(c.round(9.))
-                    .bg(rgba(0x06173677))
+        let resume = shell::BarButton::Dashboard("resume", 0);
+        let info = shell::BarButton::Dashboard("continue-info", 0);
+        let over = self.bar_hover.amount(info);
+        let reading = row().gap(px(7.)).h(px(action_height)).flex_none()
+            .child(self.bar_button(click(
+                center().h_full().px(px(17.)).gap(px(7.)).rounded(c.round(9.))
+                    .bg(rgb(mix(0xffffff, 0xe2ebff, self.bar_hover.amount(resume))))
+                    .child(icon("BookOpenText", 17., 0x111a32))
+                    .child(label(action, 13., 700., 0x111a32)),
+                "resume", cx, move |s, w, cx| s.read(id, w, cx),
+            ), resume, cx))
+            .child(explain(self.bar_button(click(
+                center().size(px(action_height)).flex_none().border_1().border_color(rgba(0xffffff66)).rounded(px(9.))
+                    .bg(rgba((mix(0x112140, 0xffffff, over) << 8) | (115. - 64. * over) as u32))
                     .child(icon("Info", 17., 0xffffff)),
-                "continue-info",
-                Colors::new(true, 0),
-                cx,
-                move |s, w, cx| s.resume_details(id, w, cx),
-            ), "최근 읽은 책 상세 정보", c));
+                "continue-info", cx, move |s, w, cx| s.resume_details(id, w, cx),
+            ), info, cx), "최근 읽은 책 상세 정보", c));
+        let author = b.credit();
         let mut text = col().w_full().relative().left(px(8. * (1. - frame))).opacity(0.6 + 0.4 * frame)
-            .child(
-                div()
-                    .w_full()
-                    .line_clamp(2)
-                    .font(interface::ui_font(780.))
-                    .text_size(px(heading))
-                    .text_color(rgb(0xffffff))
-                    .line_height(px(heading * 1.26))
-                    .max_h(px(heading * 2.52))
-                    .mt(px(12.))
-                    .child(b.title.clone()),
-            )
-            .child(line(b.credit(), 14., 450., 0xeef2ff).mt(px(9.)));
+            .child(explain(lettering::paragraph(title_lines, copy, heading * 1.26)
+                .mt(px(12.)).id("continue-title"), b.title.clone(), c))
+            .child(explain(line(author.clone(), 14., 450., 0xeef2ff).mt(px(9.))
+                .line_height(px(interface::size(14.) * 1.5)).id("continue-credit"), author, c));
         if b.percent > 0 {
             let (position, percent) = self.lib.progress_label(id);
-            text = text.child(row().mt(px(18.)).w(px(bar)).h(px(20.))
-                .child(label(position, 13., 540., 0xf4f6ff))
-                .child(grow())
-                .child(label(format!("{percent}%"), 13., 740., 0xffffff)))
-                .child(percentage(percent, bar, 5., 0xc7c4ff, 0xffffff47).mt(px(7.)));
+            text = text.child(row().mt(px(18.)).w(px(bar)).h(px(interface::size(13.) * 1.5)).gap(px(10.))
+                .child(line(position, 13., 450., 0xebefff).flex_1())
+                .child(label(format!("{percent}%"), 13., 690., 0xebefff).flex_none()))
+                .child(percentage(percent, bar, 5., 0xc1bfff, 0xffffff44).mt(px(7.)));
         }
-        let intro = col()
-            .h_full()
-            .justify_center()
-            .pl(px(pad))
-            .w(px((max * 0.67).max(180.).min(max) + pad))
-            .child(title)
-            .child(text)
-            .child(reading.mt(px(19.)));
+        let intro = col().h_full().justify_center().pl(px(pad)).pb(px(deck_space)).w(px(copy + pad))
+            .child(title).child(text).child(reading.mt(px(19.)));
         hero = hero.child(intro);
-        let count = self.continuations().len();
         if count > 1 {
-            hero = hero.child(
-                self.pager(0, count, self.hero, cx)
-                    .absolute()
-                    .bottom(px(16.))
-                    .right(px(18.))
-                    .bg(rgba(0x01122ec9))
-                    .rounded_full()
-                    .px(px(6.))
-                    .h(px(32.)),
-            );
+            hero = hero.child(self.pager(0, count, self.hero, false, cx).absolute()
+                .bottom(px(if compact { 12. } else { 15. })).right(px(18.))
+                .bg(rgba(0x0a142fcb)).rounded(px(20.)).px(px(4.)).py(px(2.)));
         }
         hero
     }
-    fn pager(&self, which: usize, n: usize, at: usize, cx: &Context<Self>) -> Div {
+    fn pager(&self, which: usize, n: usize, at: usize, tight: bool, cx: &Context<Self>) -> Div {
         let c = self.c;
         let light = which == 0;
-        let color = if light { 0xffffff } else { c.muted };
-        let change = move |s: &mut Desk, index: usize, backwards: bool, w:&mut Window, cx:&mut Context<Self>| match which {
-            0 => s.hero = index,
-            _ => {
+        let height = header_hit();
+        let change = move |s: &mut Desk, index: usize, backwards: bool, cx: &mut Context<Self>| {
+            if light {
+                s.hero = index;
+            } else if !s.daily.loading() {
                 s.change_daily(index, backwards, cx);
-                s.daily.focus.focus(w,cx);
             }
         };
-        let mut line = row().gap(px(if light { 4. } else { 6. })).h(px(26.)).child(click(
-            center().size(px(24.)).child(icon("ChevronLeft", 14., color)),
-            ("prev", which),
-            cx,
-            move |s, w, cx| change(s, (at + n - 1) % n, true, w, cx),
-        ));
+        let cell = |key: shell::BarButton, width: f32, active: bool| {
+            let t = self.bar_hover.amount(key);
+            let (color, bg) = if light {
+                (0xffffff, 0xffffff00 | (36. * t) as u32)
+            } else {
+                (if active { c.accent } else { mix(c.muted, c.accent, t) }, (c.soft << 8) | (255. * t) as u32)
+            };
+            (center().w(px(width)).h(px(height)).flex_none().rounded(px(7.)).bg(rgba(bg)), color)
+        };
+        let arrow = |id: &'static str, glyph, index, backwards| {
+            let key = shell::BarButton::Dashboard(id, which);
+            let (node, color) = cell(key, height, false);
+            let arrow = node.child(icon(glyph, if light { 16. } else { 15. }, color));
+            self.bar_button(click(arrow, (id, which), cx, move |s, _, cx| change(s, index, backwards, cx)), key, cx)
+        };
+        let line = row().h(px(height)).flex_none()
+            .gap(px(if light || tight { 0. } else { 4. }))
+            .child(arrow("prev", "ChevronLeft", (at + n - 1) % n, true));
+        let mut dots = row();
         for i in 0..n {
-            let node = center().h(px(20.)).px(px(1.)).child(
-                dot(
-                    6.,
-                    if light {
-                        0xffffff
-                    } else if i == at {
-                        c.accent
-                    } else {
-                        mix(c.bg, c.muted, 0.5)
-                    },
-                )
-                .when(at == i, |d| d.w(px(17.)))
-                .when(light && i != at, |d| d.opacity(0.46)),
-            );
-            line = line.child(click(node, ("page-dot", which * 100 + i), cx, move |s, w, cx| change(s, i, i < at, w, cx)));
+            let id = ("page-dot", which * 100 + i);
+            let key = shell::BarButton::Dashboard(id.0, id.1);
+            let width = if tight { 12. } else if at == i { 24. } else { 15. };
+            let (node, color) = cell(key, width, at == i);
+            let node = node.child(dot(6., color).flex_none()
+                .when(at == i, |d| d.w(px(17.))).when(at != i, |d| d.opacity(0.5)));
+            let button = self.bar_button(click(node, id, cx, move |s, _, cx| change(s, i, i < at, cx)), key, cx);
+            dots = dots.child(if light {
+                explain(button, self.lib.books[self.continuations()[i]].title.clone(), c)
+            } else { button });
         }
-        line.child(click(
-            center().size(px(24.)).child(icon("ChevronRight", 14., color)),
-            ("next", which),
-            cx,
-            move |s, w, cx| change(s, (at + 1) % n, false, w, cx),
-        ))
+        line.child(dots).child(arrow("next", "ChevronRight", (at + 1) % n, false))
     }
-    fn recommendations(&mut self, layout: layout::Recommendation, focused: bool, w: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn recommendations(&mut self, layout: layout::Recommendation, pick: Option<picks::Pick>, focused: bool, w: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let n = self.lib.suggestions.len();
         let layout::Recommendation {width, height, pad, top, artwork, gap} = layout;
-        let shuffle=if width>=pad*2.+84.+[190.,227.,239.][interface::current()]*interface::scale() {
-            chip("Shuffle","새로운 추천",c)
-        }else{square("Shuffle",c).bg(rgb(c.tint))};
-        let title = row()
-            .w_full()
-            .gap(px(7.))
-            .flex_none()
-            .h(px(30.))
-            .child(icon("Sparkles", 16., c.accent))
-            .child(c.heading("오늘의 추천", 17., 720.).truncate())
-            .child(grow())
-            .child(button(square("SlidersHorizontal", c).w(px(24.)).when(self.daily.filtered(),|n|n.bg(rgb(c.tint))), "rec-settings", c, cx, |s, w, cx| {
-                s.open_preferences(w,cx)
-            }))
-            .child(button(shuffle.when(self.daily.loading(),|d|d.opacity(0.5)),
-                "shuffle", c, cx, Self::shuffle_daily));
+        let tight = width - pad * 2. - 2. <= 285.;
+        let settings = shell::BarButton::Dashboard("rec-settings", 0);
+        let t = self.bar_hover.amount(settings);
+        let preferences = center().size(px(header_hit())).rounded(px(7.)).flex_none()
+            .bg(rgba((c.soft << 8) | (t * 255.) as u32))
+            .child(icon("SlidersHorizontal", 16., mix(c.muted, c.accent, t)));
+        let title = row().w_full().gap(px(4.)).flex_wrap().flex_none().min_h(px(header_hit()))
+            .when(tight, |n| n.gap_x(px(3.)).gap_y(px(6.)))
+            .child(row().gap(px(7.)).mr_auto().max_w_full().flex_none()
+                .child(icon("Sparkles", 17., c.accent))
+                .child(c.heading("오늘의 추천", 17., 720.).truncate().line_height(px(interface::size(17.) * 1.4))))
+            .child(explain(self.bar_button(click(preferences, "rec-settings", cx,
+                |s, w, cx| s.open_preferences(w, cx)), settings, cx), "추천 취향 조절", c))
+            .when(pick.is_some(), |node| {
+                let key = shell::BarButton::Dashboard("shuffle", 0);
+                let fill = mix(c.tint, mix(c.card, c.accent, 0.18), self.bar_hover.amount(key));
+                let shuffle = center().flex_none().gap(px(5.)).min_h(px(header_hit())).px(px(9.)).rounded(px(7.))
+                    .bg(rgb(fill)).child(icon("Shuffle", 14., c.accent))
+                    .child(label("새로운 추천", 12., 620., c.accent));
+                // Keep the original focus handle while the picker closes. shuffle_daily
+                // ignores activation until the current request has finished.
+                let shuffle = shuffle.when(self.daily.loading(), |n| n.opacity(0.5));
+                node.child(self.bar_button(click(shuffle, "shuffle", cx, Self::shuffle_daily), key, cx))
+            });
         let mut panel = card(c).id("today-recommendation").track_focus(&self.daily.focus)
             .on_hover(cx.listener(|s,hover:&bool,_,_|s.daily.hover(*hover)))
             .when(self.daily.focus.is_focused(w),|d|d.border_color(rgb(c.accent)))
@@ -584,11 +544,8 @@ impl Desk {
             .pb(px(12.))
             .bg(linear_gradient(138., linear_color_stop(rgb(c.card), 0.25), linear_color_stop(rgb(mix(c.card,c.accent,0.04)), 1.)))
             .child(title);
-        let Some(&id) = self.lib.suggestions.get(self.suggestion) else {
-            let text=if self.daily.loading() {"미독 도서를 찾고 있습니다…"} else {"추천할 미독 첫 권이나 단독권이 없습니다."};
-            return panel.child(center().flex_1().child(col().items_center().gap(px(12.)).child(label(text,13.,550.,c.muted))
-                .when(!self.daily.loading(),|node|node.child(button(chip("SlidersHorizontal","추천 취향 조절",c),
-                    "edit-empty-recommendations",c,cx,Self::open_preferences)))));
+        let Some(picks::Pick { id, title, description }) = pick else {
+            return panel.child(self.empty_picks(gap));
         };
         let reduced = cx.global::<settings::Motion>().reduced(cx);
         let (offset, alpha, hover) = self.daily.slide(id, focused, reduced, w);
@@ -606,37 +563,14 @@ impl Desk {
             .left(px((cover - width) * 0.5)).top(px((height - tall) * 0.5));
         let poster = div().relative().w(px(cover)).h(px(height))
             .child(jacket).child(self.daily.anchor()).child(self.preview.anchor());
-        let pic = if self.has_picture(id) {
-            click(poster, "rec-book", cx, move |s, w, cx| s.preview_cover(id, cover::Source::Daily, w, cx))
-        } else { poster.id("rec-placeholder") }.on_hover(cx.listener(|s, hover: &bool, _, cx| {
-            s.daily.cover_hover = *hover;
-            cx.notify();
-        }));
-        let summary = self.lib.summary(id).filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| interface::tr("매일, 읽지 않은 첫 권이나 단독권을 최대 8권 추천합니다.").to_owned());
-        let info = col()
-            .flex_1()
-            .min_w_0()
-            .justify_center()
-            .child(div().w_full().line_clamp(2).max_h(px(interface::size(18.) * 2.8))
-                .font(interface::ui_font(720.)).text_color(rgb(c.ink))
-                .text_size(px(interface::size(18.))).line_height(px(interface::size(18.) * 1.4))
-                .child(b.title.clone()))
-            .child(line(b.credit(), 12., 450., c.muted).mt(px(6.)))
-            .child(
-                div()
-                    .mt(px(9.))
-                    .mb(px(6.))
-                    .line_clamp(2)
-                    .max_h(px(interface::size(12.) * 3.4))
-                    .font(interface::ui_font(450.))
-                    .text_size(px(interface::size(12.)))
-                    .line_height(px(interface::size(12.) * 1.7))
-                    .text_color(rgb(c.muted))
-                    .child(summary),
-            )
+        let author = b.credit();
+        let info = col().flex_1().min_w_0().justify_center()
+            .child(explain(title.id("rec-title"), b.title.clone(), c))
+            .child(explain(line(author.clone(), 12., 450., c.muted).mt(px(6.))
+                .line_height(px(interface::size(12.) * 1.5)).id("rec-credit"), author, c))
+            .child(description.mt(px(9.)))
             .child(click(
-                row().gap(px(6.)).min_h(px(header_hit())).self_start().child(label("읽기", 13., 670., c.accent)).child(icon(
+                row().gap(px(7.)).mt(px(6.)).min_h(px(header_hit())).self_start().child(label("읽기", 13., 670., c.accent)).child(icon(
                     "ArrowRight",
                     14.,
                     c.accent,
@@ -644,17 +578,30 @@ impl Desk {
                 "read-rec",
                 cx,
                 move |s, w, cx| s.read(id, w, cx),
-            ));
-        panel = panel.child(row().relative().left(px(offset)).opacity(alpha).flex_1().w_full().gap(px(gap))
-            .child(center().w(px(artwork)).flex_none().child(pic)).child(info));
-        let mut controls = center().relative().w_full().h(px(24.)).flex_none();
+            ).hover(|n| n.underline()));
+        // The text column precedes the jacket in the tab sequence.
+        let pic = if self.has_picture(id) {
+            click(poster, "rec-book", cx, move |s, w, cx| s.preview_cover(id, cover::Source::Daily, w, cx))
+        } else { poster.id("rec-placeholder") }.on_hover(cx.listener(|s, hover: &bool, _, cx| {
+            s.daily.cover_hover = *hover;
+            cx.notify();
+        }));
+        panel = panel.gap(px(12.)).child(row().flex_row_reverse().relative().left(px(offset)).opacity(alpha).flex_1().w_full().gap(px(gap))
+            .child(info).child(center().w(px(artwork)).flex_none().child(pic)));
+        let mut controls = center().relative().w_full().h(px(header_hit() - 6.)).flex_none();
         if n > 1 {
-            controls = controls.child(self.pager(1, n, self.suggestion, cx));
+            controls = controls.child(self.pager(1, n, self.suggestion, tight, cx));
             if !reduced {
-                controls = controls.child(explain(button(
-                    square(if self.autoplay { "Pause" } else { "Play" }, c).absolute().right_0().size(px(25.)),
-                    "play", c, cx, |s, w, cx| { s.autoplay = !s.autoplay; s.focus.focus(w, cx); },
-                ), if self.autoplay { "일시정지" } else { "자동 넘김" }, c));
+                let key = shell::BarButton::Dashboard("play", 0);
+                let t = self.bar_hover.amount(key);
+                let playback = center().size(px(header_hit())).flex_none().rounded(px(7.))
+                    .when(!tight, |n| n.absolute().right_0().top(px(-3.)))
+                    .when(tight, |n| n.ml(px(5.)))
+                    .bg(rgba((c.soft << 8) | (t * 255.) as u32))
+                    .child(icon(if self.autoplay { "Pause" } else { "Play" }, 15., mix(c.muted, c.accent, t)));
+                controls = controls.child(explain(self.bar_button(click(playback, "play", cx,
+                    |s, _, _| { if !s.daily.loading() { s.autoplay = !s.autoplay; } }), key, cx),
+                    if self.autoplay { "일시정지" } else { "자동 넘김" }, c));
             }
         }
         panel.child(controls)
@@ -691,7 +638,6 @@ impl Desk {
                 .relative()
                 .h_full()
                 .flex_1()
-                .rounded(px(12.))
                 .gap(px(size.gap))
                 .px(px(size.inset))
                 .when(i != 0 && !(stacked && i == 2), |e| {
@@ -713,7 +659,12 @@ impl Desk {
                         .line_height(px(interface::size(size.value) * 1.3))))
                 .when(i > 0, |e| e.child(icon("ChevronRight", 14., c.muted)));
             cells = match route {
-                Some(route) => cells.child(button(cell, ("count", i), c, cx, move |s, w, cx| s.go(route, w, cx))),
+                Some(route) => {
+                    let key = shell::BarButton::Dashboard("count", i);
+                    let fill = mix(c.card, c.soft, self.bar_hover.amount(key));
+                    cells.child(self.bar_button(click(cell.bg(rgb(fill)), ("count", i), cx,
+                        move |s, w, cx| s.go(route, w, cx)), key, cx))
+                }
                 None => cells.child(cell),
             };
         }
@@ -722,7 +673,17 @@ impl Desk {
 }
 
 impl Desk {
-    fn shelf(&mut self, index: usize, width: f32, gap: f32, w: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn section_link(&self, key: shell::BarButton, title: &'static str) -> Div {
+        let c = self.c;
+        let t = self.bar_hover.amount(key);
+        let color = mix(c.muted, c.accent, t);
+        row().gap(px(4.)).rounded(c.round(7.)).h(px(header_hit())).px(px(7.)).flex_none()
+            .bg(rgba((c.soft << 8) | (t * 255.) as u32))
+            .child(label(title, 13., 480., color))
+            .child(icon("ChevronRight", 13., color))
+    }
+
+    fn shelf(&mut self, index: usize, width: f32, gap: f32, focus: Option<&ElementId>, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
         let (title, route, list) = if index == 0 {
             ("최근 추가됨", Route::Added, if self.lib.local { &self.lib.activity.latest } else { &self.lib.added })
@@ -732,40 +693,45 @@ impl Desk {
         let count = layout::columns(width, interface::size(13.));
         let cw = (width - gap * (count - 1) as f32) / count as f32;
         let (ids, actions) = layout::shelf(list, self.shelves[index], count);
-        let mut heading = row().w_full().h(px(30.)).flex_none().child(c.heading(title, 19., 630.)).child(grow());
+        let mut heading = row().w_full().min_h(px(header_hit())).flex_none().flex_wrap().gap(px(10.)).justify_between()
+            .child(c.heading(title, 19., 630.));
+        let mut controls = row().gap(px(1.)).ml_auto();
         if let Some(targets) = actions {
-            for (side,name) in ["ChevronLeft","ChevronRight"].into_iter().enumerate() {
+            for (side, name) in ["ChevronLeft", "ChevronRight"].into_iter().enumerate() {
                 let at = targets[side];
-                heading = heading.child(button(square(name,c),("shelf-move",index*2+side),c,cx,move |s,_,_| s.shelves[index]=at));
+                let id = ("shelf-move", index * 2 + side);
+                let key = shell::BarButton::Dashboard(id.0, id.1);
+                let t = self.bar_hover.amount(key);
+                let node = center().size(px(header_hit())).rounded(px(7.))
+                    .bg(rgba((c.soft << 8) | (t * 255.) as u32))
+                    .child(icon(name, 16., mix(c.muted, c.accent, t)));
+                controls = controls.child(self.bar_button(click(node, id, cx, move |s, _, _| s.shelves[index] = at), key, cx));
             }
-            heading = heading.child(rule(c.line,14.).mx(px(11.)));
         }
-        heading = heading.child(button(
-            row().h(px(28.)).gap(px(5.)).rounded(px(5.)).child(label("전체 보기",13.,570.,c.muted))
-                .child(icon("ChevronRight",12.,c.muted)),
-            ("shelf-link",index),c,cx,move |s,w,cx| s.go(route,w,cx),
-        ));
+        let key = shell::BarButton::Dashboard("shelf-link", index);
+        let link = self.section_link(key, "전체 보기").pr_0().when(actions.is_some(), |n|
+            n.relative().ml(px(10.)).pl(px(14.)).child(rule(c.line, header_hit() - 16.).absolute().left_0().top(px(8.))));
+        heading = heading.child(controls.child(self.bar_button(click(link,
+            ("shelf-link", index), cx, move |s, w, cx| s.go(route, w, cx)), key, cx)));
         let mut books = row().items_start().gap(px(gap)).w_full().flex_none().mt(px(16.));
         if ids.is_empty() {
-            books = books.child(col().w_full().min_h(px(135.)).items_center().justify_center()
-                .py(px(22.)).px(px(16.)).gap(px(9.)).border_1().border_color(rgb(c.line))
-                .rounded(c.card_radius()).bg(c.surface(c.card))
-                .child(icon("BookOpen", 22., c.muted))
-                .child(label("다 읽은 책이 이곳에 쌓입니다.", 14., 670., c.ink))
-                .child(label("마지막 페이지까지 읽거나 읽기 상태를 완독으로 표시해 보세요.", 12., 500., c.muted)));
+            books = books.child(empty_section("BookOpen", 16., "다 읽은 책이 이곳에 쌓입니다.",
+                "마지막 페이지까지 읽거나 읽기 상태를 완독으로 표시해 보세요.", c));
         }
         for (pos, id) in ids.into_iter().enumerate() {
             self.request_cover(id, w, cx);
             let b = &self.lib.books[id];
             let cover = self.dashboard_cover(id, cw);
+            let key = ("shelf", index * 100 + pos);
+            let focused = w.last_input_was_keyboard() && focus == Some(&key.into());
             let hover = div().absolute().top(px(-5.)).left(px(-5.))
                 .w(px(cw + 10.)).h(px(cw * 1.5 + 10.))
                 .rounded(px(10.)).border_2().border_color(rgb(c.accent))
-                .opacity(0.).group_hover("dashboard-book", |e| e.opacity(1.))
+                .when(!focused, |n| n.opacity(0.)).group_hover("dashboard-book", |e| e.opacity(1.))
                 .child(center().absolute().left_0().right_0().bottom(px(15.))
                     .child(center().gap(px(6.)).px(px(12.)).py(px(6.)).rounded_full().bg(rgba(0x121629d9))
                         .child(icon("BookOpen", 16., 0xffffff))
-                        .child(label("읽기", 12., 500., 0xffffff))));
+                        .child(label("읽기", 12., 450., 0xffffff).line_height(px(interface::size(18.))))));
             let node = col()
                 .group("dashboard-book")
                 .relative()
@@ -773,11 +739,11 @@ impl Desk {
                 .w(px(cw))
                 .child(cover)
                 .child(hover)
-                .child(line(b.title.clone(), 15., 605., c.ink).mt(px(13.)).line_height(px(interface::size(20.4)))
+                .child(line(b.title.clone(), 15., 605., if focused { c.accent } else { c.ink }).mt(px(13.)).line_height(px(interface::size(20.4)))
                     .group_hover("dashboard-book", |e| e.text_color(rgb(c.accent))))
                 .child(line(b.credit(), 12.5, 415., c.caption()).mt(px(4.)).line_height(px(interface::size(19.))));
             let hint = jackets::description(b, (index == 0).then(|| Route::Added.date(&self.lib, id)));
-            books = books.child(explain(click(node, ("shelf", index * 100 + pos), cx,
+            books = books.child(explain(click(node, key, cx,
                 move |s, w, cx| s.read(id, w, cx)), hint, c));
         }
         col().flex_none().w_full().child(heading).child(books)

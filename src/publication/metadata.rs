@@ -7,7 +7,7 @@ mod schema;
 pub(super) mod comic;
 pub(crate) use comic::{AGES,age as comic_age};
 pub(super) mod epub;
-mod document;
+pub(super) mod document;
 pub(crate) use schema::*;
 
 pub fn get<'a>(fields:&'a Fields,k:&str)->&'a str {

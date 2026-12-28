@@ -60,8 +60,6 @@ pub fn accepts(tab:Tab,e:&str)->bool {
     archive(e) || matches!(tab,Tab::Metadata|Tab::Tools) && (matches!(e,"pdf"|"epub"|"txt"|"caf") || crate::inspect::audio_format(e))
 }
 
-pub fn picture(e:&str)->bool {matches!(e,"jpg"|"jpeg"|"png"|"bmp"|"gif"|"webp"|"avif"|"jxl"|"tiff"|"tif"|"heic")}
-
 #[derive(Debug,Clone)]
 pub struct Member {
     pub name:String,
@@ -74,11 +72,11 @@ pub struct Member {
 fn member(name:&str,index:usize,size:u64)->Result<Option<Member>> {
     ensure!(name.len()<=4096 && !name.contains(['\0',':']) && !name.starts_with(['/','\\'])
         && !name.split(['\\','/']).any(|s|s==".."),"올바르지 않은 내부 경로");
-    if name.split(['\\','/']).any(|s|s.is_empty() || s.starts_with('.') || s.eq_ignore_ascii_case("__MACOSX")) {
+    if !leaf::comic::visible(name.as_bytes()) {
         return Ok(None);
     }
     let e=ext(Path::new(name));
-    Ok(Some(Member {name:name.to_owned(),size,index,image:picture(&e),nested:archive(&e)}))
+    Ok(Some(Member {name:name.to_owned(),size,index,image:leaf::comic::page_name(name),nested:archive(&e)}))
 }
 
 pub(super) fn inspect_archive(path:&Path,signal:&Progress)->Result<Vec<Member>> {
@@ -113,11 +111,15 @@ impl Source {
         if archive(&e) {
             members=inspect_archive(&path,signal)?;
             let nested=members.iter().any(|m|m.nested);
-            ensure!(!nested || matches!(tab,Tab::Organizer|Tab::Tools),"내부에 다른 압축 파일이 있음");
-            ensure!(members.iter().any(|m|m.image || tab==Tab::Tools && m.name.to_lowercase().ends_with(".svg")) || nested || tab==Tab::Metadata,"이미지 없음");
+            if tab == Tab::Renamer {
+                ensure!(!nested && !members.iter().any(|m| matches!(ext(Path::new(&m.name)).as_str(), "alz" | "egg")),
+                    "내부에 다른 압축 파일이 있음");
+            }
+            let record_only = tab == Tab::Tools && members.len() == 1 && members[0].name.eq_ignore_ascii_case("ComicInfo.xml");
+            ensure!(members.iter().any(|m|m.image) || nested || tab==Tab::Metadata || record_only,"이미지 없음");
         }
         if tab==Tab::Metadata {
-            fields=metadata::read(&path).context("서지 정보를 읽을 수 없음")?;
+            fields = metadata::read(&path).map_err(|e| anyhow::anyhow!("서지 정보를 읽을 수 없음 · {e}"))?;
         }
         let pages=if tab==Tab::Renamer {super::renamer::Pages::new(&members)} else {Default::default()};
         let org=if tab==Tab::Organizer {super::organizer::analyze(&path,&members,signal)?} else {Default::default()};

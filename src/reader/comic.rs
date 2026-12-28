@@ -26,6 +26,8 @@ pub use webtoon::detect_webtoon;
 #[path="comic/bands.rs"]
 mod bands;
 pub use bands::BAND;
+#[path = "comic/extended.rs"]
+pub mod extended;
 
 const MAX_FILES: usize = 65_536;
 const MAX_ENTRY: u64 = 192 * 1024 * 1024;
@@ -54,14 +56,35 @@ fn is_text(name: &str) -> bool {
     })
 }
 
+pub fn visible(name: &[u8]) -> bool {
+    name.len() <= 4096 && !name.contains(&b':') && !name.contains(&0)
+        && name.split(|&b| b == b'/' || b == b'\\')
+            .all(|s| !s.is_empty() && !s.starts_with(b".") && !s.eq_ignore_ascii_case(b"__MACOSX"))
+}
+
+pub fn image_extension(ext: &str) -> bool {
+    matches!(ext, "jpg" | "jpeg" | "jpe" | "jfif" | "png" | "webp" | "gif" | "bmp" | "svg"
+        | "avif" | "heic" | "heif" | "tiff" | "tif" | "jxl")
+}
+
+pub fn page_name(name: &str) -> bool {
+    visible(name.as_bytes()) && name.rsplit_once('.').is_some_and(|(_, ext)| image_extension(&ext.to_ascii_lowercase()))
+}
+
+// Page numbering includes every supported image. A legacy mixed archive
+// may start with a scan that was never a replaceable cover. Preserve that
+// scan, while allowing extended formats in books that contain only those.
+pub fn cover_index<'a>(mut ordered: impl Iterator<Item = &'a str>) -> usize {
+    ordered.position(|path| {
+        let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
+        let Some((stem, ext)) = name.rsplit_once('.') else { return false; };
+        stem.starts_with('!') || stem.eq_ignore_ascii_case("cover") || stem == "표지"
+            || matches!(ext.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "png" | "webp" | "bmp" | "gif" | "svg")
+    }).unwrap_or(0)
+}
+
 fn eligible(name: &str) -> bool {
-    if name.len() > 4096 || name.contains([':', '\0']) || name.split(['/', '\\'])
-        .any(|s| s.is_empty() || s.starts_with('.') || s.eq_ignore_ascii_case("__macosx")) {
-        return false;
-    }
-    is_text(name) || name.rsplit_once('.').is_some_and(|(_, ext)| {
-        matches!(ext.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "jpe" | "jfif" | "png" | "webp" | "gif" | "bmp" | "svg")
-    })
+    if is_text(name) { visible(name.as_bytes()) } else { page_name(name) }
 }
 
 pub fn order_key(name:&str)->String {
@@ -113,7 +136,7 @@ pub enum Content {
 fn decoder(data: &[u8]) -> Result<impl ImageDecoder + '_> {
     let mut reader = ImageReader::new(Cursor::new(data)).with_guessed_format()?;
     ensure!(matches!(reader.format(), Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP
-        | ImageFormat::Gif | ImageFormat::Bmp)), "지원하지 않는 만화 이미지입니다.");
+        | ImageFormat::Gif | ImageFormat::Bmp | ImageFormat::Tiff)), "지원하지 않는 만화 이미지입니다.");
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(65_536);
     limits.max_image_height = Some(200_000);
@@ -126,6 +149,10 @@ fn decoder(data: &[u8]) -> Result<impl ImageDecoder + '_> {
 }
 
 fn dimensions(data: &[u8]) -> Result<Size> {
+    if extended::recognized(data) {
+        let (w, h) = extended::dimensions(data)?;
+        return Ok(Size { w: w as f32, h: h as f32 });
+    }
     let mut image = decoder(data)?;
     let (mut w, mut h) = image.dimensions();
     if image.orientation().is_ok_and(|o| o.to_exif() >= 5) {
@@ -339,16 +366,21 @@ impl Source for Document {
             let pix=crate::epub::svg_pixels(&bytes,w,h,true).context("SVG 이미지를 그릴 수 없습니다.")?;
             return Ok(Raster::from_rgba(w,h,pix));
         }
-        let mut decode = decoder(&bytes)?;
-        let orientation = decode.orientation().unwrap_or(Orientation::NoTransforms);
-        let (sw, sh) = decode.dimensions();
-        if orientation == Orientation::NoTransforms && bytes.starts_with(b"\x89PNG\r\n\x1a\n")
-            && (sh > 16_384 || u64::from(sw) * u64::from(sh) > 32_000_000)
-            && let Some(page) = reduced_png(&bytes, w, h)? {
-            return Ok(page);
-        }
-        let mut image = DynamicImage::from_decoder(decode)?;
-        image.apply_orientation(orientation);
+        let image = if extended::recognized(&bytes) {
+            extended::decode(&bytes, 65_536, 200_000, PIXEL_LIMIT)?
+        } else {
+            let mut decode = decoder(&bytes)?;
+            let orientation = decode.orientation().unwrap_or(Orientation::NoTransforms);
+            let (sw, sh) = decode.dimensions();
+            if orientation == Orientation::NoTransforms && bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+                && (sh > 16_384 || u64::from(sw) * u64::from(sh) > 32_000_000)
+                && let Some(page) = reduced_png(&bytes, w, h)? {
+                return Ok(page);
+            }
+            let mut image = DynamicImage::from_decoder(decode)?;
+            image.apply_orientation(orientation);
+            image
+        };
         let scaled = if image.width() == w && image.height() == h {
             image
         } else if w <= 180 || h <= 180 {
