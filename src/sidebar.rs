@@ -1,6 +1,7 @@
 //! The dashboard stays pinned. The other nine entries have independent visibility and order.
 use super::*;
 pub(crate) mod libraries;
+mod display;
 pub(crate) mod directories;
 pub(crate) mod places;
 pub(crate) mod tree;
@@ -49,7 +50,7 @@ impl Arrangement {
         out
     }
 
-    fn rows(&self) -> Vec<usize> {
+    pub(crate) fn rows(&self) -> Vec<usize> {
         let mut rows = Vec::with_capacity(ENTRIES.len());
         for name in &self.order {
             if let Some(id) = ENTRIES.iter().position(|e| e.0 == name) && !rows.contains(&id) {
@@ -122,6 +123,16 @@ struct Switch {
 #[derive(Default)]
 pub(crate) struct Switches([Option<Switch>; columns::FIELDS.len()]);
 
+#[cfg(feature = "visual-checks")]
+impl Switches {
+    pub(crate) fn running(&self) -> bool {
+        self.0.iter().flatten().any(|s| {
+            let amount = u8::from(s.on) as f32;
+            s.values != (amount, amount)
+        })
+    }
+}
+
 impl Desk {
     pub(crate) fn animate_menu_switches(&mut self, w: &mut Window, cx: &Context<Self>) {
         if !matches!(self.menu, Menu::LibraryDisplay | Menu::Section | Menu::Columns) || cx.global::<settings::Motion>().reduced(cx) {
@@ -173,13 +184,6 @@ impl Desk {
             .child(dot(height - 6., 0xf2f6fc).ml(px((width - height) * position)))
     }
 
-    fn field_toggle(&self, title: &str, id: usize, on: bool) -> Div {
-        let c = self.c;
-        let switch = self.menu_switch(id, on, false);
-        row().h(px(interface::row_height(30.))).gap(px(8.))
-            .child(line(title.to_owned(), 12., 400., c.ink).flex_1()).child(switch)
-    }
-
     pub(crate) fn toggle_section(&mut self, index: usize, cx: &mut Context<Self>) {
         let was_open = self.sections[index];
         if let Some(motion) = self.section_motion.get_mut(index) {
@@ -226,11 +230,6 @@ impl Desk {
         }
     }
 
-    pub fn drag_link(&mut self, slot: usize, start: f32, y: f32) {
-        let to = (slot as f32 + ((y - start) / interface::row_height(32.)).round()).clamp(0.,(ENTRIES.len()-1) as f32);
-        self.drag = Some(Drag::Shortcut(slot,start,to as usize));
-    }
-
     pub fn link_key(&mut self, key: &str, reverse: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let i = self.link_cursor;
         match key {
@@ -258,43 +257,6 @@ impl Desk {
         true
     }
 
-    pub fn link_options(&self, cx: &Context<Self>) -> Div {
-        let c = self.c;
-        let state = self.links();
-        let mut panel = col().w_full().flex_none().child(
-            label("끌어서 순서 변경", 11., 400., mix(c.muted, c.card, 0.46)).px(px(14.)).py(px(9.)));
-        let drag = match self.drag { Some(Drag::Shortcut(from, _, to)) => Some((from, to)), _ => None };
-        for (i, id) in state.rows().into_iter().enumerate() {
-            let (key, route, _) = ENTRIES[id];
-            let on = !state.hidden.contains(key);
-            let focused = drag.is_none() && self.link_cursor == i && self.menu == Menu::Section;
-            let outline = |n: Div| n.relative().child(keyboard_ring(c, 4., 0.));
-            let grip = center().h_full().w(px(28.)).flex_none().rounded(px(4.))
-                .when(focused && self.link_grip, outline)
-                .cursor_grab().child(icon("HandleDots", 12., mix(c.muted, c.card, 0.46)))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |s, e: &MouseDownEvent, _, cx| {
-                    if s.menu != Menu::Section { return; }
-                    s.link_cursor = i;
-                    s.link_grip = true;
-                    s.drag = Some(Drag::Shortcut(i, f32::from(e.position.y), i));
-                    cx.stop_propagation();
-                    cx.notify();
-                }));
-            let toggle = self.field_toggle(route.title(&self.lib), id, on).flex_1().h_full().px(px(8.)).rounded(px(4.))
-                .when(focused && !self.link_grip, outline);
-            let entry = row().relative().w_full().px(px(6.)).h(px(interface::row_height(32.))).flex_none()
-                .when(drag.is_some_and(|(from, _)| from == i), |n| n.opacity(0.45))
-                .child(grip).child(button(toggle, ("toggle-shortcut", id), c, cx, move |s, _, cx| {
-                    s.link_grip = false;
-                    s.update_links(i, |state| state.toggle(i), cx);
-                }));
-            panel = panel.child(entry.when_some(drag.filter(|&(from, to)| to == i && from != to), |n, (from, to)| {
-                let bar = div().absolute().left(px(6.)).right(px(6.)).h(px(2.)).bg(rgb(c.accent));
-                n.child(if to > from { bar.bottom_0() } else { bar.top_0() })
-            }));
-        }
-        panel
-    }
 }
 
 #[cfg(test)]

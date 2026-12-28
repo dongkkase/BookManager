@@ -85,8 +85,25 @@ pub(super) struct Place {
     pub key:Key,
 }
 
+// Comic frames use a 12px inset on each side. A PDF has room for a
+// page number and, when paired, a different horizontal gutter.
+fn image_frame(area: Size, comic: bool, pair: bool, flip: bool) -> Size {
+    let slots = if pair { 2. } else { 1. };
+    if comic {
+        return Size { w: ((area.w - 24.) / slots).max(120.), h: (area.h - 24.).max(120.) };
+    }
+    let width = if flip {
+        ((area.w - 28.) * 0.5).floor().max(180.) * 2. / slots
+    } else if pair { ((area.w - 24.) * 0.5).max(220.) }
+    else { (area.w - 64.).max(220.) };
+    Size { w: width, h: (area.h - 80.).max(220.) }
+}
+
 impl Reader {
     pub(super) fn top(&self)->f32 {if self.toolbar {self.tool_layout().height}else{0.}}
+    // Mouse events and GPUI bounds are measured from the window. Page layout
+    // and floating reader panels start inside the workspace.
+    pub(super) fn page_top_in_window(&self) -> f32 { self.titlebar + self.top() }
     pub(super) fn stage(&self)->Size {
         let footer=if self.scrolling() || !self.toolbar {0.}else{42.};
         Size{w:self.viewport.w,h:(self.viewport.h-self.top()-footer-if self.prefs.tray {116.}else{0.}).max(120.)}
@@ -125,6 +142,11 @@ impl Reader {
         }
     }
 
+    pub(super) fn scroll_viewport(&self) -> Size {
+        // The scrollbar takes up 10px. The thumbnail tray overlays the content.
+        Size { w: self.viewport.w - 10., h: self.viewport.h - self.top() }
+    }
+
     pub(super) fn page_size(&self,i:usize)->Size {
         let area=self.stage();
         if self.session.reflowable() {
@@ -137,16 +159,42 @@ impl Reader {
         if let Some((w,_))=self.strip_width() {
             return Size{w,h:(w*intrinsic.h/intrinsic.w).round().clamp(1.,1_000_000.)};
         }
-        let max_w=if self.scrolling() {(area.w-64.).max(220.)}else{(area.w-48.)/if self.spread() && !self.full_sheet(i){2.}else{1.}};
-        let max_h=if self.scrolling() {(self.viewport.h-self.top()-80.).max(220.)}else{(area.h-80.).max(100.)};
-        let scale=match self.prefs.fit {
-            Fit::Width=>max_w/intrinsic.w,
-            Fit::Height=>max_h/intrinsic.h,
-            Fit::Full=>(max_w/intrinsic.w).min(max_h/intrinsic.h),
-            Fit::Actual=>1.,
-        }*(self.prefs.zoom.clamp(10,500) as f32/100.);
-        Size{w:(intrinsic.w*scale+0.001).floor().clamp(2.,12000.),
-            h:(intrinsic.h*scale+0.001).floor().clamp(2.,if self.scrolling() {1_000_000.}else{12000.})}
+        let flip = self.pdf_flipbook();
+        let pair = if flip { !self.full_sheet(i) } else { !self.scrolling() && self.first_of(i) != self.end_of(i) };
+        let view = if self.scrolling() { self.scroll_viewport() } else { area };
+        let Size { w: max_w, h: max_h } = image_frame(view, self.session.kind == "comic", pair, flip);
+        // Match Number / Math.floor in scaledPageSizeForViewMode, including
+        // values a fraction below an integer after the division and product.
+        let width = f64::from(intrinsic.w).max(1.);
+        let height = f64::from(intrinsic.h).max(1.);
+        let fit_width = f64::from(max_w) / width;
+        let fit_height = f64::from(max_h) / height;
+        let fit = match self.prefs.fit {
+            Fit::Width => fit_width,
+            Fit::Height => fit_height,
+            Fit::Full => fit_width.min(fit_height),
+            Fit::Actual => 1.,
+        };
+        let scale = (fit * (f64::from(self.prefs.zoom.clamp(10, 500)) / 100.)).clamp(0.02, 10.);
+        Size {
+            w: (width * scale).floor().clamp(2., 12000.) as f32,
+            h: (height * scale).floor().clamp(2., if self.scrolling() { 1_000_000. } else { 12000. }) as f32,
+        }
+    }
+
+    pub(super) fn page_number_visible(&self) -> bool {
+        self.session.kind == "pdf" && !self.pdf_flipbook() && !self.scrolling()
+    }
+
+    fn align_left(&self) -> bool {
+        !self.scrolling() && !self.session.reflowable() && !self.pdf_flipbook()
+            && (self.session.kind == "comic" || self.spread())
+    }
+
+    fn page_inset(&self) -> f32 {
+        if self.session.reflowable() || self.pdf_flipbook() { 14. }
+        else if self.session.kind == "pdf" && self.spread() { 24. }
+        else { 12. }
     }
 
     fn place(&self,index:usize,x:f32,y:f32,size:Size)->Place {
@@ -168,7 +216,7 @@ impl Reader {
                 if !self.strips(i,Rect{x,y,w:s.w,h:s.h},area.h,&mut result) {
                     result.push(self.place(i,x,y,s));
                 }
-                y+=s.h;
+                y += self.scroll_step(i, s.h);
                 if result.len()>=12 {break;}
             }
             return result;
@@ -179,7 +227,12 @@ impl Reader {
         if self.prefs.rtl {indices.reverse();}
         let sizes:Vec<_>=indices.iter().map(|&i|self.page_size(i)).collect();
         let width=sizes.iter().map(|s|s.w).sum::<f32>();
-        let mut x=(area.w-width)*0.5+self.pan.0;
+        let inset = self.page_inset();
+        let mut x = (area.w - width) * 0.5;
+        if self.align_left() {
+            x = x.max(inset);
+        }
+        x += self.pan.0;
         if sizes.len()==2 && self.prefs.effect==Effect::Page {
             x=area.w*0.5-sizes[0].w+self.pan.0;
         }
@@ -188,9 +241,13 @@ impl Reader {
             x+=width*if on_right {0.5}else{-0.5};
         }
         for (index,s) in indices.into_iter().zip(sizes) {
-            let gutter=if self.session.reflowable() || self.pdf_flipbook() {0.}else{22.};
-            let pad=if self.session.reflowable(){14.}else{24.};
-            let y=((area.h-s.h-gutter)*0.5).max(pad)+self.pan.1;
+            let gutter = if self.page_number_visible() { 22. } else { 0. };
+            let centered = (area.h - s.h - gutter) * 0.5;
+            let y = if self.session.kind == "comic" && self.prefs.fit == Fit::Actual && !self.pdf_flipbook() {
+                inset
+            } else if self.session.kind == "pdf" && !self.spread() {
+                centered
+            } else { centered.max(inset) } + self.pan.1;
             result.push(self.place(index,x,y,s));
             x+=s.w;
         }
@@ -237,16 +294,27 @@ impl Reader {
         cx.notify();
     }
 
-    pub(super) fn pan_by(&mut self,dx:f32,dy:f32) {
-        let area=self.stage();
-        let places=self.places(self.page);
+    pub(super) fn pan_bounds(&self) -> Rect {
+        let area = self.stage();
+        let places = self.places(self.page);
         let width=if self.scrolling() {
             places.iter().map(|p|p.rect.w).fold(0f32, f32::max)
         } else {places.iter().map(|p|p.rect.w).sum::<f32>()};
-        let max_x=((width-area.w)*0.5+24.).max(0.);
-        let max_y=(places.iter().map(|p|p.rect.h).fold(0f32,f32::max)-area.h+48.).max(0.);
-        self.pan.0=(self.pan.0+dx).clamp(-max_x,max_x);
-        self.pan.1=(self.pan.1+dy).clamp(-max_y,0.);
+        let inset = self.page_inset();
+        let width_limit = if self.scrolling() { self.scroll_viewport().w } else { area.w - 2. * inset };
+        let overflow = (width - width_limit).max(0.);
+        let right = if self.align_left() { 0. } else { overflow * 0.5 };
+        let footer = if self.page_number_visible() { 22. } else { 0. };
+        let tall = places.iter().map(|p| p.rect.h).fold(0f32, f32::max);
+        let vertical = (tall + footer - area.h + 2. * inset).max(0.);
+        let down = if self.session.kind == "pdf" && !self.spread() { vertical * 0.5 } else { 0. };
+        Rect { x: right - overflow, y: down - vertical, w: overflow, h: vertical }
+    }
+
+    pub(super) fn pan_by(&mut self, dx: f32, dy: f32) {
+        let limit = self.pan_bounds();
+        self.pan.0 = (self.pan.0 + dx).clamp(limit.x, limit.x + limit.w);
+        self.pan.1 = (self.pan.1 + dy).clamp(limit.y, limit.y + limit.h);
     }
 
     pub(super) fn relayout(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -373,6 +441,17 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comic_and_pdf_fit_their_own_canvas_and_only_halve_paired_pages() {
+        let stage = Size { w: 1280., h: 691. };
+        assert_eq!(image_frame(stage, true, false, false), Size { w: 1256., h: 667. });
+        assert_eq!(image_frame(stage, true, true, false), Size { w: 628., h: 667. });
+        assert_eq!(image_frame(stage, false, false, false), Size { w: 1216., h: 611. });
+        assert_eq!(image_frame(stage, false, true, false), Size { w: 628., h: 611. });
+        assert_eq!(image_frame(stage, false, true, true), Size { w: 626., h: 611. });
+        assert_eq!(image_frame(stage, false, false, true), Size { w: 1252., h: 611. });
+    }
 
     #[test]
     fn auto_only_chooses_a_pair_in_landscape_and_manual_choices_win() {

@@ -48,6 +48,38 @@ fn light_width(width: f32, inset: bool) -> f32 {
     if inset { (width - 24.).max(1.) } else { width }
 }
 
+// A CSS transition blends complete spreads. Draw the fading light on the
+// background, leaving the area behind either set of pages for the image pass.
+fn exposed_regions(view: Size, pages: impl Iterator<Item = Rect>) -> Vec<Rect> {
+    let mut regions = vec![Rect { w: view.w, h: view.h, ..Default::default() }];
+    for page in pages {
+        let mut next = Vec::new();
+        for r in regions {
+            let Some(p) = super::view::page_intersection(r, page) else { next.push(r); continue; };
+            next.extend([
+                Rect { h: p.y - r.y, ..r },
+                Rect { y: p.y + p.h, h: r.y + r.h - p.y - p.h, ..r },
+                Rect { x: r.x, w: p.x - r.x, ..p },
+                Rect { x: p.x + p.w, w: r.x + r.w - p.x - p.w, ..p },
+            ].into_iter().filter(|a| a.w > 0. && a.h > 0.));
+        }
+        regions = next;
+    }
+    regions
+}
+
+fn masked_glow(image: Picture, rect: Rect, clips: Arc<[Rect]>, opacity: f32) -> impl IntoElement {
+    // GPUI applies opacity to a div's descendants, not the canvas paint callback.
+    let glow = gpui::canvas(|_, _, _| (), move |b, _, w, _| {
+        let bounds = |r: Rect| Bounds::new(b.origin + point(px(r.x), px(r.y)), size(px(r.w), px(r.h)));
+        let dest = bounds(rect);
+        for &clip in clips.iter() {
+            let _ = w.paint_image(bounds(clip), dest, Default::default(), image.clone(), 0, false);
+        }
+    });
+    gpui::div().absolute().inset_0().opacity(opacity).child(glow.size_full())
+}
+
 // The flipbook fades the two spreads independently of the folded page.
 // Store only their indices so the ordinary tile budget still owns all images.
 #[derive(Default)]
@@ -124,10 +156,18 @@ impl Reader {
 
     fn page_glows(&mut self, index: usize, offset: f32, opacity: f32) -> Div {
         let area = self.stage();
-        let mut layer = at(offset, 0., area.w, area.h).opacity(opacity * 0.78);
         let inset = self.session.kind == "pdf" && !self.pdf_flipbook()
             && (self.scrolling() || self.first_of(index) == self.end_of(index));
-        for place in self.places(index) {
+        let places = self.places(index);
+        let clips = self.animation.as_ref().filter(|a| a.effect == Effect::Fade).map(|a| {
+            let other = if index == self.page { a.target } else { self.page };
+            let other = self.places(other);
+            let background = exposed_regions(area, places.iter().chain(&other).map(|p| p.rect));
+            let behind = other.iter().map(|p| p.rect).collect::<Arc<[_]>>();
+            (Arc::<[Rect]>::from(background), behind)
+        });
+        let mut layer = at(offset, 0., area.w, area.h).opacity(if clips.is_some() { 0.78 } else { opacity * 0.78 });
+        for place in places {
             let r = place.rect;
             if r.y > area.h + 224. || r.y + r.h < -224. { continue; }
             let Some(tile) = self.cache.get_mut(&place.key) else { continue };
@@ -137,8 +177,17 @@ impl Reader {
             let Some(glow) = tile.ambient.as_ref() else { continue };
             let width = light_width(r.w, inset) * 1.22 * glow.width;
             let height = r.h * 1.22 * glow.height;
-            layer = layer.child(at(r.x + (r.w - width) / 2., r.y + (r.h - height) / 2., width, height)
-                .child(img(glow.image.clone()).size_full().object_fit(ObjectFit::Fill)));
+            let x = r.x + (r.w - width) / 2.;
+            let y = r.y + (r.h - height) / 2.;
+            let image = glow.image.clone();
+            if let Some((background, behind)) = &clips {
+                // Under the other spread, the page itself supplies the fade.
+                let rect = Rect { x, y, w: width, h: height };
+                layer = layer.child(masked_glow(image.clone(), rect, background.clone(), opacity))
+                    .child(masked_glow(image, rect, behind.clone(), 1.));
+            } else {
+                layer = layer.child(at(x, y, width, height).child(img(image).size_full().object_fit(ObjectFit::Fill)));
+            }
         }
         layer
     }
@@ -213,6 +262,23 @@ mod tests {
         assert_eq!(fade.frame(2, at(910), false), None);
         assert_eq!(fade.frame(4, at(920), true), None);
         assert_eq!(fade.frame(4, at(921), false), None);
+    }
+
+    #[test]
+    fn ambient_excludes_both_pages_during_fades_even_when_zoomed_and_panned() {
+        let area = Size { w: 100., h: 80. };
+        let pages = [
+            Rect { x: -12., y: 8., w: 55., h: 76. },
+            Rect { x: 43., y: 0., w: 35., h: 69. },
+        ];
+        let clips = exposed_regions(area, pages.into_iter());
+        for y in 0..80 {
+            for x in 0..100 {
+                let hits = clips.iter().filter(|p| p.contains(x as f32, y as f32)).count();
+                let paper = pages.iter().any(|p| p.contains(x as f32, y as f32));
+                assert_eq!(hits, usize::from(!paper), "{x}, {y}");
+            }
+        }
     }
 
     #[test]

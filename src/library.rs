@@ -73,6 +73,8 @@ pub struct Collection {
 #[derive(Deserialize, Clone)]
 pub struct Note {
     pub text: String,
+    #[serde(default, rename = "snippet")]
+    pub excerpt: Option<Box<str>>,
     pub page: u32,
     pub date: String,
     #[serde(default)]
@@ -126,6 +128,8 @@ pub struct Seed {
 #[derive(Default)]
 pub struct Book {
     pub title: String,
+    /// Only needed when NFC normalization changes the dashboard artwork.
+    pub(crate) original_tone: Option<u8>,
     pub author: String,
     pub folder: usize,
     pub genre: Arc<str>,
@@ -145,6 +149,21 @@ pub struct Book {
     pub file: Option<PathBuf>,
 }
 impl Book {
+    fn jacket_tone(title: &str) -> u8 {
+        title.chars().fold(0, |value, ch| (value * 31 + ch as u32) % 6) as u8
+    }
+
+    // DashboardArtwork uses the source title, which can differ from the
+    // filename even when both normalize to identical text on macOS.
+    pub(crate) fn display_title(raw: &str) -> (String, Option<u8>) {
+        if unicode_normalization::is_nfc(raw) { return (raw.to_owned(), None); }
+        (raw.nfc().collect(), Some(Self::jacket_tone(raw)))
+    }
+
+    pub(crate) fn dashboard_tone(&self) -> usize {
+        self.original_tone.unwrap_or_else(|| Self::jacket_tone(&self.title)) as usize
+    }
+
     pub fn rating_label(&self) -> String {
         if self.rating == 0 { "-".into() } else { (f32::from(self.rating) / 10.).to_string() }
     }
@@ -303,16 +322,6 @@ pub fn initial_label(key: char) -> String {
     if key == '0' { "0–9".to_owned() } else { key.to_string() }
 }
 
-pub fn initial_order(key: char) -> (u8, char) {
-    let weight = match key {
-        '#' => 0, '0' => 1,
-        'ㄱ'..='ㅎ' => 2, 'ぁ'..='ヿ' => 3,
-        'A'..='Z' | '\u{00c0}'..='\u{024f}' => 4,
-        '\u{0370}'..='\u{03ff}' => 5, '\u{0400}'..='\u{052f}' => 6,
-        _ => 7,
-    };
-    (weight, key)
-}
 pub fn number(value: usize) -> String {
     let mut text = value.to_string();
     let mut index = text.len();
@@ -369,7 +378,7 @@ impl Library {
             return Some(id);
         }
         let parent = path.parent()?;
-        let title = path.file_stem()?.to_string_lossy().nfc().collect();
+        let (title, original_tone) = Book::display_title(&path.file_stem()?.to_string_lossy());
         let folder = parent_id.unwrap_or_else(|| {
             let id=self.folders.len();
             self.folders.push(Folder {
@@ -380,7 +389,7 @@ impl Library {
         });
         let id = self.books.len();
         self.books.push(Book {
-            folder, title, file: Some(path.to_owned()), incomplete: true,
+            folder, title, original_tone, file: Some(path.to_owned()), incomplete: true,
             format: path.extension().unwrap_or_default().to_string_lossy().to_uppercase().into(),
             ..Default::default()
         });
@@ -526,6 +535,7 @@ impl Library {
                 let (format, genre, publisher, folder) = fields[ix].clone();
                 Book {
                     title: sample.title.clone(),
+                    original_tone: None,
                     author: sample.author.clone(),
                     folder,
                     genre,
@@ -579,6 +589,7 @@ impl Library {
                 let mb = (sample.mb * (0.6 + (i * 73 % 120) as f64 / 100.) * 10.).round() / 10.;
                 Book {
                     title,
+                    original_tone: None,
                     author,
                     folder,
                     genre,
@@ -736,10 +747,11 @@ impl Library {
                     lib.unavailable += 1;
                     continue;
                 };
-                let title = file.file_stem().unwrap_or_default().to_string_lossy().nfc().collect();
+                let (title, original_tone) = Book::display_title(&file.file_stem().unwrap_or_default().to_string_lossy());
                 let modified = meta.modified().ok().map(|d| DateTime::<Local>::from(d).timestamp()).unwrap_or(0);
                 lib.books.push(Book {
                     title,
+                    original_tone,
                     folder: dir,
                     author: String::new(),
                     format: ext.to_ascii_uppercase().into(),

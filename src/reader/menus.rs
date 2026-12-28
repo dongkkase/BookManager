@@ -66,6 +66,10 @@ impl Menus {
         if parent != Some(Panel::Selection(Lookup::Menu)) { self.submenu = None; }
         advance(&mut self.panel, parent, now, reduced);
         advance(&mut self.submenu, submenu, now, reduced);
+        // Retargeting an open menu moves the same surface without replaying its entrance.
+        if let (Some((shown, motion)), Some(next)) = (&mut self.comic, comic) && !motion.closing {
+            *shown = next;
+        }
         advance(&mut self.comic, comic, now, reduced);
         if panel == Panel::Settings { advance(&mut self.dropdown, dropdown, now, reduced); }
         else { self.dropdown = None; }

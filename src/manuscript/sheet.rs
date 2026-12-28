@@ -50,7 +50,7 @@ impl Manuscript {
         let sheet = self.sheet.as_ref()?;
         let style = &self.page.as_ref()?.style;
         let scale = self.chapter_zoom() / 100.;
-        let top = px(if w.viewport_size().height <= px(790.) { 20. } else { 32. }) * scale;
+        let top = px(if crate::titlebar::viewport(w).height <= px(790.) { 20. } else { 32. }) * scale;
         let size = px(numeric(&style["fontSize"], 18.) * numeric(&style["headingScale"], 1.7) * scale);
         let label = px(crate::interface::size(9.) * numeric(&style["lineHeight"], 1.9) * scale);
         let heading = if sheet.title.is_some() { size * 3.1 + px(1.) } else { px(0.) };

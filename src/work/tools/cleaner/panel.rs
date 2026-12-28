@@ -251,7 +251,8 @@ impl Desk {
             bar = bar.child(explain(click(chip, ("txt-quote", j), cx,
                 move |s, w, cx| s.txt_insert("", Some(pair), w, cx)).hover(rollover), title, c));
         }
-        bar.child(click(chip(interface::tr("줄바꿈").to_owned()), "txt-newline", cx,
+        let newline = ["줄바꿈", "Line break", "改行"][interface::current()];
+        bar.child(click(chip(newline.to_owned()), "txt-newline", cx,
             |s, w, cx| s.txt_insert("\n", None, w, cx)).hover(rollover))
     }
 

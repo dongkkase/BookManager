@@ -477,7 +477,7 @@ impl Desk {
         shell(c).flex_1().child(title).child(self.table_view(true, head, rows, cx))
     }
 
-    pub(crate) fn rename_screen(&mut self, body: Div, cx: &Context<Self>) -> Div {
+    pub(crate) fn rename_screen(&mut self, body: Div, cx: &Context<Self>) -> (Div, Div) {
         let c = self.c;
         let options = self.rename_options(cx);
         let q = &self.work.queues[1];
@@ -498,7 +498,7 @@ impl Desk {
             // Intrinsic image dimensions must not push the run bar below a tall window.
             div().relative().w_full().flex_grow(1.).min_h(px(min_height)).child(split)
         };
-        body.child(options).child(main.mt(px(if self.width <= 1200. || self.height <= 810. { 9. } else { 12. })))
-            .child(self.archive_run_bar(q.checked > 0, cx, Self::confirm_renamer))
+        let body = body.child(options).child(main.mt(px(if self.width <= 1200. || self.height <= 810. { 9. } else { 12. })));
+        (body, self.archive_run_bar(q.checked > 0, cx, Self::confirm_renamer))
     }
 }

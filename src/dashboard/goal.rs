@@ -153,7 +153,7 @@ impl Desk {
             let mut label_row = row().w_full().flex_wrap().gap(px(6.)).when(i == 1, |n| n.mt(px(18.)))
                 .child(row().gap(px(6.)).child(icon(symbol, 14., c.ink)).child(label(caption, 13., 460., c.ink)));
             if ratio == 1. {
-                label_row = label_row.child(explain(center().id(("goal-reached", i)).child(icon("Check", 14., c.good)), "목표 달성", c));
+                label_row = label_row.child(title_hint(center().id(("goal-reached", i)).child(icon("Check", 14., c.good)), "목표 달성", c));
             }
             panel = panel.child(label_row.child(grow())
                 .child(label(current, 14., 620., c.ink).line_height(px(interface::size(18.9))))

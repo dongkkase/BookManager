@@ -1,74 +1,161 @@
 use super::*;
 
+fn hint(text: impl interface::Caption, color: u32) -> Div {
+    label(text, 11., 400., color).w_full().line_height(px(interface::size(18.7))).whitespace_normal()
+}
+
+fn heading(text: impl interface::Caption, c: Colors) -> Div {
+    label(text, 13., 650., c.ink).line_height(px(interface::size(20.))).min_w_0().whitespace_normal()
+}
+
+fn caption(text: impl interface::Caption, c: Colors) -> Div {
+    label(text, 11., 400., c.muted).line_height(px(interface::size(17.))).w_full().whitespace_normal()
+}
+
+fn small(text: &'static str, active: bool, c: Colors) -> Div {
+    center().min_h(px(interface::row_height(32.))).py(px(4.)).px(px(11.)).rounded(px(7.)).flex_none()
+        .border_1().border_color(rgb(if active { c.accent } else { c.line }))
+        .when(active, |n| n.bg(rgb(c.tint)))
+        .child(label(text, 12., 400., if active { c.accent } else { c.ink }))
+}
+
+fn input(field: &Entity<TextInput>, c: Colors, w: &Window, cx: &App) -> Div {
+    row().w_full().h(px(interface::row_height(38.))).px(px(11.)).bg(rgb(c.card))
+        .rounded(px(7.)).border_1().border_color(rgb(c.edge))
+        .when(field.focus_handle(cx).is_focused(w), |n| n.shadow(crate::style::choice_ring(c, false, true)))
+        .child(field.clone())
+}
+
 impl Desk {
-    pub(in crate::work::tools::writer) fn voice_panel(&self,cx:&Context<Self>)->Div {
-        let v=&self.studio().voice;
-        let Some(span)=v.span.as_ref() else {return div();};
-        let c=self.c;
-        let mut list=col().id("voice-words").w_full().h(px(292.)).gap(px(3.)).overflow_y_scroll();
+    fn voice_selection(&self, span: &Span, w: &Window, cx: &Context<Self>) -> Div {
+        let v = &self.studio().voice;
+        let c = self.c;
+        let mut part = col().flex_none().w_full().gap(px(10.)).child(heading("선택 영역 읽기 방식", c));
+        if !span.allowed {
+            let message = if span.range.is_empty() { "본문을 선택하고 이 창을 열면 해당 부분의 읽기 방식을 지정할 수 있습니다." }
+                else { "읽기 방식은 한 문단 안의 텍스트에 지정할 수 있습니다. 여러 문단, 각주 또는 코드가 포함된 선택은 미리보기만 제공합니다." };
+            return part.child(hint(message, c.muted));
+        }
+        let mixed = span.mixed && !v.modified;
+        if span.expanded { part = part.child(hint("기존 읽기 설정을 나누지 않도록 해당 설정의 전체 범위를 선택했습니다.", c.muted)); }
+        if mixed { part = part.child(hint("선택 영역에 여러 읽기 설정이 있습니다. 방식을 선택하면 전체 선택 영역에 적용합니다.", c.muted)); }
+        let mut modes = row().w_full().gap(px(8.)).flex_wrap();
+        for (i, (key, title)) in [("auto", "자동"), ("read", "원문대로 읽기"), ("replace", "대체 문장 읽기"), ("skip", "읽지 않기")].into_iter().enumerate() {
+            let item = small(title, !mixed && key == v.mode, c);
+            modes = modes.child(button(item, ("voice-mode", i), c, cx, move |s, w, cx| s.voice_mode(key, w, cx)));
+        }
+        let message = match v.mode {
+            "read" => "발음 사전과 괄호·기호 정리를 적용하지 않고 원문을 음성에 전달합니다.",
+            "replace" => "선택 영역 대신 입력한 문장을 한 번 읽습니다.",
+            "skip" => "선택 영역은 화면에 남겨두고 낭독에서 생략합니다.",
+            _ => "선택 영역의 별도 설정을 해제합니다. 발음 사전과 기본 괄호·기호 정리를 적용합니다.",
+        };
+        part = part.child(modes).child(hint(message, c.muted));
+        if v.mode == "replace" {
+            part = part.child(col().w_full().gap(px(6.)).child(caption("대체할 낭독 문장", c))
+                .child(input(&v.replacement, c, w, cx).h(px(80.))));
+        }
+        part
+    }
+
+    fn voice_preview(&self, span: &Span, w: &Window, cx: &Context<Self>) -> Div {
+        let v = &self.studio().voice;
+        let c = self.c;
+        let selected = if span.range.is_empty() { "현재 장 본문" } else { "선택 영역" };
+        let title = format!("{} · {}", interface::tr("미리보기 범위"), interface::tr(selected));
+        let height = (self.height * 0.24).clamp(140., 175.);
+        let pane = |text: &'static str, editor: &Entity<Manuscript>, placeholder: bool| {
+            let field = div().relative().w_full().h(px(height)).rounded(px(7.)).bg(rgb(c.card)).overflow_hidden()
+                .border_1().border_color(rgb(c.edge))
+                .when(editor.focus_handle(cx).is_focused(w), |n| n.shadow(crate::style::choice_ring(c, false, true)))
+                .when(placeholder && editor.read(cx).text().len_bytes() == 0, |n| n.child(
+                    div().absolute().left(px(11.)).top(px(4.)).child(label("읽을 내용이 없습니다.", 13., 400., c.muted))))
+                .child(editor.clone());
+            col().min_w_0().flex_1().gap(px(6.)).child(caption(text, c)).child(field)
+        };
+        let fields = row().w_full().items_start().gap(px(12.))
+            .child(pane("원문", &v.original, false)).child(pane("실제 낭독할 내용", &v.spoken, true));
+        let mut part = col().w_full().flex_none().child(heading(title, c)).child(fields);
+        if v.limit {
+            part = part.child(hint(interface::tr("화면에는 처음 {count}자까지 표시합니다.").replace("{count}", "12,000"), c.muted).mt(px(8.)));
+        }
+        let listen = small(if v.speaking { "미리 듣기 정지" } else { "시스템 음성으로 미리 듣기" }, false, c);
+        let mut line = row().w_full().mt(px(11.)).gap(px(8.)).flex_wrap();
+        line = if !v.busy() && v.invalid.is_none() && !v.spoken_text.is_empty() {
+            line.child(button(listen, "voice-listen", c, cx, |s, _, cx| s.listen_voice(cx)))
+        } else { line.child(listen.opacity(0.42)) };
+        if v.speaking { line = line.child(label("시스템 음성으로 읽는 중", 11., 400., c.muted)); }
+        part = part.child(line).child(hint("이 미리 듣기는 시스템 음성을 사용합니다. 다른 TTS 음성은 설정 적용 후 북매니저 뷰어에서 확인하세요.", c.muted).mt(px(12.)));
+        if v.speech_limit {
+            part = part.child(hint(interface::tr("미리 듣기는 처음 {count}자까지 재생합니다.").replace("{count}", "4,000"), c.muted).mt(px(8.)));
+        }
+        if v.speech_error { part = part.child(hint("시스템 음성을 재생하지 못했습니다. 음성 설정을 확인하거나 북매니저 뷰어에서 확인하세요.", c.danger).mt(px(8.))); }
+        part
+    }
+
+    fn voice_dictionary(&self, w: &Window, cx: &Context<Self>) -> Div {
+        let v = &self.studio().voice;
+        let c = self.c;
+        let title = row().w_full().gap(px(4.)).child(heading("이 책의 발음 사전", c))
+            .child(label(format!("{} / 500", v.entries.len()), 10., 400., c.muted)).child(grow());
+        let add = small("발음 추가", false, c);
+        let title = if v.entries.len() < 500 { title.child(button(add, "voice-add", c, cx, Self::add_voice_word)) }
+            else { title.child(add.opacity(0.42)) };
+        let part = col().w_full().flex_none().pt(px(16.)).border_t_1().border_color(rgb(c.line))
+            .child(title).child(hint("일치하는 원문을 낭독할 때만 바꿉니다. 대소문자를 구분하며 긴 항목부터 적용합니다. 선택 영역의 읽기 설정이 사전보다 우선합니다.", c.muted).my(px(12.)));
         if v.entries.is_empty() {
-            list=list.child(col().p(px(10.)).child(muted("이 책에서만 쓰는 고유명사나 기호의 발음을 등록하세요.",c)));
+            return part.child(col().w_full().rounded(px(6.)).p(px(12.)).bg(rgb(c.bg))
+                .child(hint("등록한 발음이 없습니다. 자주 나오는 이름이나 약어를 추가하세요.", c.muted)));
         }
-        for (i,item) in v.entries.iter().enumerate() {
-            let active=v.active==Some(i);
-            let entry=row().w_full().flex_none().h(px(30.)).gap(px(5.)).px(px(6.)).rounded(px(5.))
-                .when(active,|d|d.bg(rgb(c.tint)))
-                .child(line(item.source.clone(),12.,580.,c.ink).flex_1().min_w_0())
-                .child(muted("→",c))
-                .child(line(item.replacement.clone(),12.,550.,if active {c.good} else {c.muted}).flex_1().min_w_0());
-            list=list.child(button(entry,("voice-choose",i),c,cx,move|d,w,cx|d.voice_word(Some(i),false,w,cx)));
+        let mut list = col().id("voice-words").size_full().overflow_y_scroll().pl(px(5.)).pr(px(10.));
+        for (i, entry) in v.entries.iter().enumerate() {
+            let field = |name: &'static str, edit: &Entity<TextInput>| col().flex_1().min_w_0().gap(px(6.))
+                .child(caption(format!("{} {}", interface::tr(name), i + 1), c))
+                .child(input(edit, c, w, cx));
+            let remove = small("발음 삭제", false, c).mb(px(1.));
+            list = list.child(row().w_full().flex_none().items_end().py(px(7.)).gap(px(10.))
+                .child(field("원문 단어·문구", &entry.source))
+                .child(field("읽을 발음", &entry.reading))
+                .child(button(remove, ("voice-remove", i), c, cx, move |s, w, cx| s.remove_voice_word(i, w, cx))));
         }
-        let words=col().gap(px(7.)).w(px(((self.width-100.)*0.35).clamp(214.,308.))).flex_none()
-            .child(row().w_full().child(label("발음 사전",14.,650.,c.ink)).child(grow())
-                .child(muted(format!("{} / 500",v.entries.len()),c)))
-            .child(card(c).p(px(5.)).child(list))
-            .child(outline(c).w_full().child(v.source.clone()))
-            .child(outline(c).w_full().child(v.reading.clone()))
-            .child(row().w_full().gap(px(6.))
-                .child(button(toggle(false,if v.active.is_some() {"삭제"} else {"초기화"},c),"voice-remove",c,cx,|d,w,cx|d.voice_word(None,true,w,cx)))
-                .child(grow())
-                .child(button(toggle(false,if v.active.is_some() {"수정"} else {"등록"},c),"voice-add",c,cx,|d,w,cx|d.voice_word(None,false,w,cx))));
-        let hint=if !span.allowed {"한 문단 안에서 교정할 글을 선택하세요."}
-            else if span.expanded {"기존 교정 범위까지 포함해 선택했습니다."}
-            else if span.mixed {"다른 설정이 섞여 있습니다. 방법을 고르면 선택한 범위에 적용됩니다."}
-            else {"선택한 부분의 설정이 사전보다 우선합니다."};
-        let mut options=row().w_full().gap(px(5.)).flex_wrap();
-        for (mode,title) in [("auto","자동"),("read","그대로 읽기"),("replace","바꿔 읽기"),("skip","건너뛰기")] {
-            let tab=toggle(span.allowed && v.mode==mode && (v.modified || !span.mixed),title,c);
-            if span.allowed {options=options.child(button(tab,mode,c,cx,move|d,w,cx|d.voice_mode(mode,w,cx)));}
-            else {options=options.child(tab.opacity(0.5));}
+        let row_height = interface::size(17.) + interface::row_height(38.) + 20.;
+        let height = (v.entries.len() as f32 * row_height).min(250.);
+        part.child(self.scroll_region(list, &self.keys.inner, 57, cx).flex_none().h(px(height)))
+    }
+
+    pub(in crate::work::tools::writer) fn voice_panel(&self, w: &Window, cx: &Context<Self>) -> Div {
+        let Some(span) = &self.studio().voice.span else { return div(); };
+        col().w_full().p(px(self.writer_insets().0)).pr(px(self.writer_insets().0 + 10.))
+            .child(hint("책의 표시 문장은 유지하고 낭독할 내용을 설정합니다. 이 설정은 북매니저 뷰어에서 적용됩니다.", self.c.muted).mb(px(12.)))
+            .child(self.voice_selection(span, w, cx))
+            .child(self.voice_preview(span, w, cx).mt(px(29.)))
+            .child(self.voice_dictionary(w, cx).mt(px(29.)))
+    }
+
+    pub(in crate::work::tools::writer) fn voice_footer(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let pad = self.writer_insets().0;
+        let v = &self.studio().voice;
+        let dirty = v.dirty(cx);
+        let action = |text: &'static str, primary: bool| center().min_h(px(interface::row_height(36.))).px(px(13.)).py(px(6.))
+            .rounded(px(9.)).border_1().border_color(rgb(if primary { c.accent } else { c.line }))
+            .when(primary, |n| n.bg(rgb(c.accent)))
+            .child(label(text, 13., if primary { 650. } else { 400. }, if primary { c.button } else { c.ink }));
+        let mut bar = row().w_full().flex_wrap().gap(px(8.));
+        let viewer = action("북매니저 뷰어에서 확인", false);
+        bar = if dirty { bar.child(viewer.opacity(0.42)) }
+            else { bar.child(button(viewer, "voice-view", c, cx, Self::view_voice)) };
+        bar = bar.child(grow()).child(button(action("취소", false), "voice-cancel", c, cx, Self::close_writer_prompt));
+        let apply = action("적용", true);
+        bar = if v.invalid.is_some() { bar.child(apply.opacity(0.42)) }
+            else { bar.child(click(apply, "voice-apply", cx, Self::apply_voice).hover(|n| n.opacity(0.9)).active(|n| n.opacity(0.78))) };
+        let mut footer = col().w_full().flex_none().gap(px(10.)).px(px(pad)).py(px(if pad == 22. { 14. } else { 10. }))
+            .border_t_1().border_color(rgb(c.line));
+        if let Some(alert) = v.invalid {
+            footer = footer.child(hint(alert, c.danger));
+        } else if !v.warning.is_empty() {
+            footer = footer.child(hint(v.warning.clone(), c.danger));
         }
-        let mut scope=row().w_full().gap(px(5.)).child(label("미리보기",13.,640.,c.ink)).child(grow());
-        if !span.range.is_empty() {
-            for (key,label,full) in [("voice-sel","선택 영역",false),("voice-all","이 장 전체",true)] {
-                scope=scope.child(button(toggle(v.full==full,label,c),key,c,cx,move|d,_,cx|{
-                    let v=&mut d.studio_mut().voice;
-                    v.full=full;
-                    v.recalculate();
-                    cx.notify();
-                }));
-            }
-        }
-        let listen=if v.speaking {"정지"} else if v.busy() {"준비 중"} else {"미리 듣기"};
-        scope=scope.child(button(toggle(v.speaking,listen,c),"voice-listen",c,cx,|d,_,cx|d.listen_voice(cx)));
-        let right=col().flex_1().min_w_0().gap(px(7.))
-            .child(label("선택 영역 교정",14.,650.,c.ink)).child(options)
-            .when(v.mode=="replace",|d|d.child(outline(c).w_full().child(v.replacement.clone())))
-            .child(muted(hint,c)).child(scope)
-            .child(muted("원문",c)).child(card(c).w_full().h(px(119.)).overflow_hidden().child(v.original.clone()))
-            .child(muted(if v.limit {"낭독문  ·  앞 12,000자 표시 · 4,000자까지 재생"} else {"낭독문"},c))
-            .child(card(c).w_full().h(px(119.)).overflow_hidden().child(v.spoken.clone()));
-        let mut footer=row().w_full().gap(px(7.));
-        if v.confirm {
-            footer=footer.child(label("적용하지 않은 변경을 버릴까요?",13.,600.,c.ink)).child(grow())
-                .child(button(toggle(true,"계속 편집",c),"voice-edit",c,cx,Self::close_writer_prompt))
-                .child(button(toggle(false,"버리기",c),"voice-discard",c,cx,|d,w,cx|d.cancel_voice(true,w,cx)));
-        } else {
-            footer=footer.child(line(v.warning.clone(),12.,590.,0xb3493c).flex_1().min_w_0())
-                .child(button(toggle(false,"취소",c),"voice-cancel",c,cx,Self::close_writer_prompt))
-                .child(button(toggle(true,"적용",c),"voice-apply",c,cx,Self::apply_voice));
-        }
-        col().w_full().gap(px(13.)).p(px(14.))
-            .child(row().items_start().w_full().gap(px(20.)).child(words).child(right)).child(footer)
+        footer.child(bar).when(dirty, |n| n.child(hint("변경한 설정을 적용한 뒤 뷰어에서 확인할 수 있습니다.", c.muted)))
     }
 }

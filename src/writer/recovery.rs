@@ -225,15 +225,24 @@ impl Store {
             saved_revision:head.saved_revision,recorded,cache})
     }
 
-    pub fn duplicate(&self,record:&Record,stop:&impl Fn()->bool)->Result<String> {
+    pub fn duplicate(&self, record: &Record, locale: &str, stop: &impl Fn() -> bool) -> Result<String> {
         let mut book=self.resume(record,stop)?.book;
         let (entries,_)=self.list()?;
-        let base=book.project.meta("title").trim().chars().take(970).collect::<String>();
-        let mut n=1;
-        let title=loop {
-            let next=if n==1 {format!("{base} (복사본)")} else {format!("{base} (복사본 {n})")};
-            if !entries.iter().any(|v|v.title==next) {break next;}
-            n+=1;
+        let (untitled, copy) = match locale {
+            "en" => ("Untitled book", "Copy"),
+            "ja" => ("無題の本", "コピー"),
+            _ => ("제목 없는 책", "복사본"),
+        };
+        let original = book.project.meta("title").trim();
+        let base = if original.is_empty() { untitled } else { original };
+        let names: HashSet<_> = entries.iter().map(|r| r.title.as_str()).collect();
+        let mut n = 1;
+        let title = loop {
+            let suffix = if n == 1 { format!(" ({copy})") } else { format!(" ({copy} {n})") };
+            let prefix = structure::limited(base, 2000 - suffix.encode_utf16().count());
+            let next = format!("{prefix}{suffix}");
+            if !names.contains(next.as_str()) { break next; }
+            n += 1;
         };
         book.project.id=uid("p");
         book.project.metadata["title"]=json!(title);

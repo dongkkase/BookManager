@@ -5,10 +5,12 @@ impl Desk {
     pub(in crate::work::tools::writer) fn press_report(&self,cx:&App)->serde_json::Value {
         let t=self.studio();
         let p=&t.press;
-        let code=p.source.is_some().then(||p.pane.read(cx).text().to_string());
+        let code=(p.source.is_some() && t.writer_css_tab().is_none()).then(||p.pane.read(cx).text().to_string());
         let hash=code.as_ref().map(|v|crate::shared::metadata::hex_digest(&Sha256::digest(v.as_bytes())));
-        json!({"auth":crate::narration::manage::state(cx),"viewer":crate::reader::preview::report(cx),"source":hash,"published":p.published,"warnings":p.report.warnings,"errors":p.report.errors,
-            "ready":t.session.as_ref().is_some_and(|s|p.ready(s)),"position":t.css.read(cx).head()})
+        json!({"auth":crate::narration::manage::state(cx),"viewer":crate::reader::preview::report(cx),"source":hash,"published":p.exported.is_some(), "checks":p.results.visible, "row":p.results.current, "blocked":p.blocked(),
+            "firstIssues": p.report.issues.iter().take(10).map(|row| row.code).collect::<Vec<_>>(),"warnings":p.report.warnings,"errors":p.report.errors,
+            "ready":t.session.as_ref().is_some_and(|s|p.ready(s)),"position":t.css.read(cx).head(),
+            "inlineCss":t.writer_css_tab(), "compare":p.compare, "proof":p.proof.rendered()})
     }
 
     pub(in crate::work::tools::writer) fn exercise_press(&mut self,op:&str,folder:PathBuf,w:&mut Window,cx:&mut Context<Self>) {
@@ -24,10 +26,24 @@ impl Desk {
             op if op.starts_with("press-page-")=>crate::reader::preview::page_probe(&op[11..],cx),
             "press-last"=>crate::reader::preview::last(cx),
             "press-return"=>crate::reader::preview::close(cx),
+            "press-compare" => self.toggle_source_proof(w, cx),
             "press-source"|"press-body"=>self.writer_source(w,cx),
             "press-inspect"=>self.check_publication(false,w,cx),
             "press-dialog"=>self.check_publication(true,w,cx),
-            "press-jump"=>self.visit_issue(0,w,cx),
+            "press-jump" => {
+                let error = self.studio().press.report.issues.iter().position(|n| n.error).unwrap_or_default();
+                self.visit_issue(error, w, cx);
+            }
+            "press-results" => {
+                let r = &self.studio().press.results;
+                assert!(r.visible && r.focus.is_rendered(w));
+                r.focus.focus(w, cx);
+                cx.notify();
+            }
+            "press-css-tab" => {
+                assert!(self.studio().press.proof_focus.is_focused(w));
+                cx.notify();
+            }
             "press-write"=>self.publication_target(folder.join("Writer edition.epub"),w,cx),
             "press-audio"=>self.active_tool_files(vec![folder.join("Soundtrack.bmepub")],true,w,cx),
             "press-picture"=>self.active_tool_files(vec![folder.join("Cover.bmepub")],true,w,cx),

@@ -89,6 +89,33 @@ pub(super) fn query_for(file: &Source) -> String {
     api::query_title(text)
 }
 
+// The provider workers do not have the window's current language.
+fn search_error(error:&str)->String {
+    if let Some(source)=error.strip_suffix("에 필요한 API 키를 설정하세요.") {
+        return interface::format("{}에 필요한 API 키를 설정하세요.",&[interface::tr(source)]);
+    }
+    if let Some((reason,_))=error.split_once(" (HTTP ") {
+        return format!("{}{}",interface::tr(reason),&error[reason.len()..]);
+    }
+    interface::tr(error).to_owned()
+}
+
+// Auto matching does not open a preview, so resolve the same details here.
+// New tags from a detail response can exclude the candidate.
+fn resolve_match(results:&mut api::Batch,media:Media,policy:&Policy,mut detail:impl FnMut(Hit)->anyhow::Result<Hit>) {
+    let filter=policy.filter(media);
+    for hit in &mut results.items {
+        if !filter.visible(hit) {continue;}
+        if hit.needs_detail() {
+            match detail(hit.clone()) {
+                Ok(updated)=>*hit=updated,
+                Err(error)=>results.errors.push((hit.provider,error.to_string())),
+            }
+        }
+        if filter.visible(hit) {break;}
+    }
+}
+
 pub(super) fn apply_series(q:&mut Queue,tree:&tree::Tree,values:&Fields)->usize {
     let Some(i)=q.active else {return 0;};
     let media=q.files[i].media();
@@ -198,7 +225,10 @@ impl Desk {
             }
             ensure!(!automated,"자동 검증 중에는 외부 요청이 차단됩니다.");
             let access=link.provider_access()?;
-            let batch=api::search(&access,media,source,&term,page,cancelled)?;
+            let mut batch=api::search(&access,media,source,&term,page,cancelled)?;
+            if auto {
+                resolve_match(&mut batch,media,&access.policy,|hit|api::detail(&access,media,hit,cancelled));
+            }
             Ok((Some(access.policy),batch))
         };
         if auto {
@@ -252,13 +282,13 @@ impl Desk {
         let (policy, results) = match result {
             Ok(value) => value,
             Err(error) => {
-                state.status = interface::format("자동 매칭 실패: {}", &[interface::tr(&error.to_string())]);
+                state.status = interface::format("자동 매칭 실패: {}", &[&search_error(&error.to_string())]);
                 return;
             }
         };
         if let Some(policy) = policy { state.explorer.policy = policy; }
         if results.received == 0 && let Some((_, error)) = results.errors.first() {
-            state.status = if error.is_empty() { "자동 매칭에 실패했습니다.".into() } else { error.clone() };
+            state.status = if error.is_empty() { "자동 매칭에 실패했습니다.".into() } else { search_error(error) };
             return;
         }
         let policy = &state.explorer.policy;
@@ -269,6 +299,12 @@ impl Desk {
         };
         let data = if source == Provider::Library { hit.fields.clone() } else { hit.edits(media, query, policy, false) };
         apply_series(&mut self.work.queues[2], &state.tree, &data);
+        if results.errors.iter().any(|(provider,_)|*provider==hit.provider) {
+            let text="상세 조회에 실패해 기본 검색 결과로 자동 매칭했습니다.";
+            state.status=text.into();
+            self.notice(crate::notice::Tone::Warning,text,cx);
+            return;
+        }
         state.status = "시리즈 자동 매칭을 적용했습니다.".into();
         self.notice(crate::notice::Tone::Success, "시리즈 자동 매칭이 완료되었습니다.", cx);
     }
@@ -395,7 +431,7 @@ impl Desk {
         state.status = "검색 결과를 일괄 편집창에 불러왔습니다.".into();
         self.metadata_merge(&data);
         if let Some(input)=image {self.import_artwork(input,w,cx);}
-        self.notice(crate::notice::Tone::Success, "입력된 값이 시리즈에 일괄 적용되었습니다.", cx);
+        self.notice(crate::notice::Tone::Success, "검색 결과를 일괄 편집창에 불러왔습니다.", cx);
         cx.notify();
     }
 
@@ -408,6 +444,41 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn provider_errors_keep_the_http_status_and_key_name_in_the_window_language() {
+        let key="Hardcover에 필요한 API 키를 설정하세요.";
+        let server="제공처의 서버 오류입니다. 잠시 뒤 다시 시도하세요. (HTTP 503)";
+        interface::with_language(0,||assert_eq!(search_error(server),server));
+        interface::with_language(1,||{
+            assert_eq!(search_error(key),"Set the API key for Hardcover.");
+            assert_eq!(search_error(server),"The provider reported a server error. Try again later. (HTTP 503)");
+        });
+        interface::with_language(2,||{
+            assert_eq!(search_error(key),"HardcoverのAPIキーを設定してください。");
+            assert_eq!(search_error("사이트가 자동 요청을 허용하지 않았습니다."),"サイトが自動リクエストを拒否しました。");
+        });
+    }
+
+    #[::core::prelude::v1::test]
+    fn matching_resolves_details_until_the_first_visible_result_and_keeps_partial_data() {
+        let policy=Policy::read(&serde_json::json!({"metadata_search_settings":{"comic":{"excludedResultTags":["종료"]}}}));
+        let mut batch=api::Batch{items:vec![Hit::new(Provider::Ridi,"첫 책"),Hit::new(Provider::Vine,"둘째 책"),
+            Hit::new(Provider::Kmas,"셋째 책")],..Default::default()};
+        resolve_match(&mut batch,Media::Comic,&policy,|mut h|{
+            match h.provider {
+                Provider::Ridi=>h.fields.insert("tags","종료".into()),
+                Provider::Vine=>h.fields.insert("writer","작가".into()),
+                _=>panic!("unexpected detail"),
+            };
+            Ok(h)
+        });
+        let first=batch.items.iter().find(|h|policy.filter(Media::Comic).visible(h)).unwrap();
+        assert_eq!(first.fields["writer"],"작가");
+        resolve_match(&mut batch,Media::Comic,&policy,|_|anyhow::bail!("조회 실패"));
+        assert_eq!(batch.errors,[(Provider::Vine,"조회 실패".to_owned())]);
+        assert_eq!(batch.items[1].title,"둘째 책");
+    }
 
     #[::core::prelude::v1::test]
     fn excluded_page_keeps_next_and_selected_book_is_removed_if_details_change() {

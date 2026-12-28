@@ -40,6 +40,23 @@ fn sample()->Result<Book> {
     Ok(book)
 }
 
+#[test]
+fn inspection_keeps_reading_order_and_chapter_targets_beyond_a_thousand_warnings() -> Result<()> {
+    let mut book = Book::new("blank", "ko");
+    let p = &mut book.project;
+    p.metadata["author"] = json!("");
+    p.chapters = (0..1200).map(|i| Arc::new(Chapter::new(&format!("장 {i}")))).collect();
+    Arc::make_mut(&mut p.chapters[1199]).css = "p { color:".into();
+    let report = book.inspect(&Progress::default())?;
+    assert_eq!(report.issues.len(), report.warnings + report.errors);
+    assert_eq!(report.issues.first().unwrap().code, "AUTHOR_MISSING");
+    assert_eq!(report.issues.iter().filter(|issue| issue.code == "CHAPTER_EMPTY").count(), 1200);
+    let tail = &report.issues[report.issues.len() - 2..];
+    assert_eq!([tail[0].code, tail[1].code], ["CSS_INVALID", "CHAPTER_EMPTY"]);
+    assert!(tail.iter().all(|issue| issue.spot.chapter() == Some(1199)));
+    Ok(())
+}
+
 fn target(path:&Path)->Result<Target> {Target::read(path,&||false)}
 
 #[test]

@@ -12,10 +12,33 @@ fn persist<T:Entry>(mut library:Library<T>,change:Change<T>)->Result<Updated<T>>
     Ok((library,saved))
 }
 
+fn limited(value: &str, count: usize) -> String {
+    let mut units = 0;
+    value.chars().take_while(|ch| { units += ch.len_utf16(); units <= count }).collect()
+}
+
+fn copy_name<T: Entry>(name: &str, fallback: &str, source: Option<&Library<T>>) -> String {
+    let base = limited(if name.is_empty() { interface::tr(fallback) } else { name }, 60);
+    let copy = interface::tr("복사");
+    let mut label = format!("{base} ({copy})");
+    if let Some(lib) = source {
+        let mut n = 2;
+        while lib.records.iter().any(|r| r.name().to_lowercase() == label.to_lowercase()) {
+            label = format!("{base} ({copy} {n})");
+            n += 1;
+        }
+    }
+    label
+}
+
 impl Desk {
     pub(in crate::work::tools::writer) fn open_presets(&mut self,page:Page,seed:bool,w:&mut Window,cx:&mut Context<Self>) {
         let Some(s)=self.studio().session.as_ref() else {return;};
         if s.composing {return;}
+        self.load_presets(page, seed, false, w, cx);
+    }
+
+    fn load_presets(&mut self, page: Page, seed: bool, reload: bool, w: &mut Window, cx: &mut Context<Self>) {
         let store=self.writer_store();
         let lang=interface::LANGUAGES[interface::current()].0;
         self.run_job("보관함 열기",w,cx,move|p|{
@@ -29,9 +52,18 @@ impl Desk {
             let t=d.studio_mut();
             let Some(s)=&t.session else {return;};
             let manager=&mut t.presets;
-            manager.style=s.project().style.clone();
-            manager.reset(w,cx);
+            let wanted = if reload {
+                if page == Page::Templates { manager.template.id().to_owned() } else { manager.source.id().to_owned() }
+            } else {
+                let at = t.body.read(cx).range().start;
+                s.flow.row(at).node.attrs["paragraphFormat"]["id"].as_str().unwrap_or_default().to_owned()
+            };
+            if !reload { manager.reset(w, cx); }
             manager.page=page;
+            manager.query.update(cx, |f, cx| {
+                f.placeholder = if page == Page::Templates { "템플릿 검색".into() } else { "문단 형식 검색".into() };
+                cx.notify();
+            });
             manager.templates=items;
             manager.builtins=builtins;
             manager.formats=match fmt {
@@ -39,21 +71,38 @@ impl Desk {
                 Err(e) if page==Page::Formats=>{d.message(e.to_string(),cx);return;}
                 Err(_)=>None,
             };
-            let first=if seed {Action::Capture(false)} else if manager.body_mode() {Action::Show(Choice::BuiltIn(0))}
-                else if manager.formats.as_ref().is_some_and(|l|!l.records.is_empty()) {Action::Show(Choice::User(0))}
-                else {Action::Show(Choice::Fresh)};
+            let first = if seed { Action::Capture(false) }
+            else if manager.body_mode() {
+                let found = manager.templates.as_ref().and_then(|l| l.records.iter().position(|n| n.id() == wanted));
+                Action::Show(found.map_or(Choice::BuiltIn(0), Choice::User))
+            } else if let Some(list) = manager.formats.as_ref().filter(|l| !l.records.is_empty()) {
+                Action::Show(Choice::User(list.records.iter().position(|n| n.id() == wanted).unwrap_or_default()))
+            } else { Action::Show(Choice::Fresh) };
             d.writer_prompt(Dialog::Presets(page),w,cx);
             d.choose_preset(first,w,cx);
+            if !seed {
+                d.studio().presets.query.focus_handle(cx).focus(w, cx);
+            }
         });
     }
 
     pub(in crate::work::tools::writer) fn preset_request(&mut self,action:Action,w:&mut Window,cx:&mut Context<Self>) {
-        let m=&mut self.studio_mut().presets;
-        if action==Action::Close && m.confirm.is_some() {m.confirm=None;cx.notify();return;}
+        let t = self.studio_mut();
+        let m = &mut t.presets;
+        if m.confirm.is_some() {
+            if action == Action::Close {
+                m.confirm = None;
+                if let Some(previous) = m.previous.take() { previous.focus(w, cx); }
+                cx.notify();
+            }
+            return;
+        }
         if m.composing(cx) {return;}
         if matches!(action,Action::Show(pick) if pick!=Choice::Fresh && m.pick==pick) {return;}
         if action==Action::Delete || m.dirty(cx) && action!=Action::Duplicate {
-            m.confirm=Some(action);
+            m.previous = w.focused(cx);
+            m.confirm = Some(action);
+            t.dialog_action.focus(w, cx);
             cx.notify();
         } else {self.choose_preset(action,w,cx);}
     }
@@ -61,7 +110,8 @@ impl Desk {
     pub(in crate::work::tools::writer) fn choose_preset(&mut self,action:Action,w:&mut Window,cx:&mut Context<Self>) {
         let t=self.studio_mut();
         let m=&mut t.presets;
-        m.confirm=None;
+        m.confirm = None;
+        m.previous = None;
         m.error.clear();
         let Some(s)=t.session.as_ref() else {return;};
         match action {
@@ -71,6 +121,7 @@ impl Desk {
                 self.studio().body.focus_handle(cx).focus(w,cx);
             }
             Action::Delete=>self.write_preset(true,w,cx),
+            Action::Reload => { let page = m.page; self.load_presets(page, false, true, w, cx); }
             Action::Show(Choice::Fresh)=>{
                 if m.body_mode() {m.set_body(Choice::Fresh,Template::new(),Resources::new(),w,cx);}
                 else {m.set_format(Choice::Fresh,Format::new(),w,cx);}
@@ -101,7 +152,11 @@ impl Desk {
             }
             Action::Duplicate=>{
                 let (name,description)=m.fields(cx);
-                let name=format!("{} 복사본",name.chars().take(35).collect::<String>());
+                let name = if m.body_mode() {
+                    copy_name(&name, "템플릿", m.templates.as_ref())
+                } else {
+                    copy_name(&name, "문단 형식", m.formats.as_ref())
+                };
                 if m.body_mode() {
                     let Some(s)=&m.session else {return;};
                     let item=Template{id:crate::writer::uid("tpl"),name,description,content:s.current().content.clone(),assets:s.project().assets.clone()};
@@ -121,16 +176,16 @@ impl Desk {
                     let root=&s.current().content;
                     let result=if selection {s.flow.fragment(root,r)} else {Ok(root.clone())};
                     match result.and_then(|root|Template::capture(&s.work.book,s.i,root,None)) {
-                        Ok((item,data,dropped))=>{
+                        Ok((mut item,data,dropped))=>{
+                            item.name = if selection { String::new() } else { limited(&s.current().title, 80) };
                             m.set_body(Choice::Fresh,item,data,w,cx);
                             m.unsaved=true;
-                            if dropped>0 {m.info=crate::interface::translated!("함께 보관하지 않는 위치의 링크 {}개를 일반 글자로 바꿨습니다.", dropped);}
+                            if dropped > 0 { m.info = "함께 저장되지 않는 장·위치로 이동하는 링크는 일반 텍스트로 바꿨습니다. 외부 링크와 템플릿 안의 위치 링크는 유지됩니다.".into(); }
                         }
                         Err(e)=>{m.error=e.to_string();return;}
                     }
                 } else {
                     m.set_format(Choice::Fresh,Format::capture(&s.flow,r.start),w,cx);
-                    m.unsaved=true;
                 }
                 m.name.focus_handle(cx).focus(w,cx);
             }
@@ -140,7 +195,7 @@ impl Desk {
 
     pub(in crate::work::tools::writer) fn write_preset(&mut self,delete:bool,w:&mut Window,cx:&mut Context<Self>) {
         let m=&mut self.studio_mut().presets;
-        if m.locked() || m.composing(cx) || m.confirm.is_some() {return;}
+        if m.locked() || m.composing(cx) || m.confirm.is_some() || !delete && !m.can_save(cx) {return;}
         let remove=if delete {
             let Choice::User(i)=m.pick else {return;};
             Some(i)
@@ -167,13 +222,13 @@ impl Desk {
                     Ok(((lib,saved),removed))=>{
                         if let Some((i,data))=saved {
                             m.set_body(Choice::User(i),lib.records[i].clone(),data,w,cx);
-                            m.info=if removed==0 {"본문 템플릿을 저장했습니다.".into()} else {crate::interface::translated!("링크 {}개를 일반 글자로 바꿔 저장했습니다.", removed)};
+                            m.info=if removed==0 {"템플릿을 저장했습니다.".into()} else {crate::interface::translated!("링크 {}개를 일반 글자로 바꿔 저장했습니다.", removed)};
                         } else {
                             m.set_body(Choice::BuiltIn(0),m.builtins[0].clone(),Resources::new(),w,cx);
                             m.info="템플릿을 삭제했습니다.".into();
                         }
-                        m.filter=0;
                         m.templates=Some(lib);
+                        m.query.focus_handle(cx).focus(w, cx);
                     }
                     Err(e)=>m.error=e.to_string(),
                 }
@@ -197,6 +252,7 @@ impl Desk {
                                 m.info="문단 형식을 삭제했습니다.".into();
                             }
                             m.formats=Some(lib);
+                            m.query.focus_handle(cx).focus(w, cx);
                         }
                         Err(e)=>m.error=e.to_string(),
                     }

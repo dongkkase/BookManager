@@ -85,8 +85,10 @@ impl Element for Area {
         let selection=editor.range();
         let resizing=matches!(editor.drag,Some(Drag::Column{..}));
         let handles=editor.handles(layout);
-        let plain=editor.page.is_none() && !editor.cleaner;
-        let cleaner = editor.cleaner;
+        let plain=editor.page.is_none() && editor.text_style == TextStyle::Numbered;
+        let template = editor.is_template();
+        let code = editor.code.is_some();
+        let rounded_bar = editor.text_style != TextStyle::Numbered || code || template;
         let scrollbar_active = editor.over_scrollbar || matches!(editor.drag, Some(Drag::Bar(_)));
         let video_controls=editor.navigation.is_some() && !editor.locked;
         let over_video=editor.over_video;
@@ -95,10 +97,17 @@ impl Element for Area {
         let marked=editor.doc.marked.clone();
         let style=w.text_style();
         let dark=style.color.l>0.55;
-        let c=Colors::new(dark,5);
+        let c = if code { crate::style::chrome() } else { Colors::new(dark, 5) };
         if !editor.locked {w.handle_input(&editor.focus,ElementInputHandler::new(bounds,self.editor.clone()),cx);}
         let gutter=Bounds::new(bounds.origin,size((layout.left-bounds.left()-px(7.)).max(px(1.)),bounds.size.height));
-        if plain {w.paint_quad(fill(gutter,rgb(c.soft)));}
+        if plain { w.paint_quad(fill(gutter, rgb(if code { c.panel } else { c.soft }))); }
+        if code && let Some(part) = layout.parts.iter().find(|p| p.contains(editor.head())) {
+            let top = part.top.max(bounds.top());
+            let bottom = (part.top + part.content_height).min(bounds.bottom());
+            if bottom > top {
+                w.paint_quad(fill(Bounds::new(point(bounds.left(), top), size(bounds.size.width, bottom - top)), rgb(c.soft)));
+            }
+        }
         let cells = editor.page.as_ref().filter(|page| !layout.frames.is_empty() && page.flow.crosses_cells(&page.root, &selection))
             .and_then(|page| page.flow.table(&page.root, &selection).ok().map(|s| s.cell_starts(&page.flow)));
         for frame in &layout.frames {
@@ -119,7 +128,9 @@ impl Element for Area {
                 if let Some(movie)=&o.movie {
                     let hover=over_video.filter(|h|h.at==part.start).map(|h|h.open);
                     movie.draw(area,c,hover,video_controls,w,cx);
-                } else if let Some(name)=&o.separator {divider(area,name,c.muted,w);}
+                } else if let Some(name)=&o.separator {
+                    divider(area, name, if template { 0xb8bdb7 } else { c.muted }, w);
+                }
                 else if let Some(img)=&o.image {
                     let _=w.paint_image(area,area,Default::default(),img.clone(),0,false);
                 } else {w.paint_quad(fill(area,rgb(c.soft)));}
@@ -146,8 +157,9 @@ impl Element for Area {
                 let number=n.to_string();
                 let run=TextRun{len:number.len(),font:style.font(),color:rgb(c.muted).into(),background_color:None,
                     underline:None,strikethrough:None};
-                let shaped=w.text_system().shape_line(number.into(),px(10.5),&[run],None);
-                let _=shaped.paint(point(gutter.right()-px(5.)-shaped.width,part.top),px(STEP),TextAlign::Left,None,w,cx);
+                let size = if code { crate::interface::size(13.) } else { 10.5 };
+                let shaped=w.text_system().shape_line(number.into(),px(size),&[run],None);
+                let _=shaped.paint(point(gutter.right()-px(5.)-shaped.width,part.top),part.step,TextAlign::Left,None,w,cx);
             }
             if !part.marker.is_empty() {
                 let run=TextRun{len:part.marker.len(),font:style.font(),color:rgb(c.muted).into(),background_color:None,
@@ -171,7 +183,7 @@ impl Element for Area {
             w.paint_quad(fill(Bounds::new(point(x,bounds.top()),size(px(2.),bounds.size.height)),rgb(c.good)));
         }
         if layout.bar.size.height>px(0.) {
-            if cleaner {
+            if rounded_bar {
                 let theme = crate::style::chrome();
                 let ink = if scrollbar_active { theme.disabled } else { theme.edge };
                 let track = Bounds::new(layout.bar.origin + point(px(0.), px(2.)), size(layout.bar.size.width, layout.bar.size.height - px(4.)));

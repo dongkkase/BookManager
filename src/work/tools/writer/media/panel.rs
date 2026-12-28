@@ -10,7 +10,7 @@ fn note(text: impl interface::Caption, color: u32) -> Div {
 }
 
 impl Desk {
-    pub(in crate::work::tools::writer) fn sync_media(&mut self, w: &Window, cx: &mut Context<Self>) {
+    pub(in crate::work::tools::writer) fn sync_media(&mut self, cx: &mut Context<Self>) {
         let m = &mut self.studio_mut().media;
         let placeholder = if matches!(m.mode, Mode::Video(_)) {
             crate::writer::video(&m.url.read(cx).content).as_deref().map_or("미디어 삽입", provider)
@@ -18,11 +18,10 @@ impl Desk {
         if m.title.read(cx).placeholder.as_ref() != placeholder {
             m.title.update(cx, |t, _| t.placeholder = placeholder.into());
         }
-        if !m.options.focused(w) { m.options.cursor = None; }
     }
 
     pub(in crate::work::tools::writer) fn reveal_media_input(&mut self, w: &Window, cx: &App) {
-        self.studio_mut().media.options.cursor = None;
+        self.studio_mut().selects.cursor = None;
         let m = &self.studio().media;
         for field in [&m.title, &m.url] {
             if field.focus_handle(cx).is_focused(w) && let Some(rect) = field.read(cx).rendered_bounds() {
@@ -39,7 +38,7 @@ impl Desk {
         if e.keystroke.modifiers.modified() { return false; }
         if key == "enter" && [&form.title, &form.url].iter().any(|f| f.focus_handle(cx).is_focused(w)) {
             if !e.is_held { self.save_media(false, w, cx); }
-        } else if !self.track_choice_key(key, w, cx) && !self.track_slider_key(key, w, cx) { return false; }
+        } else if !self.writer_select_key(key, w, cx) && !self.track_slider_key(key, w, cx) { return false; }
         cx.stop_propagation();
         cx.notify();
         true
@@ -90,13 +89,13 @@ impl Desk {
         let c = self.c;
         let m = &self.studio().media;
         let mut fields = col().w_full().items_start().gap(px(13.)).when(!enabled, |n| n.opacity(0.53))
-            .child(self.track_select(false, enabled, cx));
+            .child(self.writer_select(false, enabled, cx));
         let add = center().h(px(interface::row_height(32.))).px(px(12.)).border_1().border_color(rgb(c.line)).rounded(px(7.))
             .child(label("오디오 파일 가져오기", 12., 480., c.ink));
         fields = if enabled { fields.child(button(add, "writer-new-audio", c, cx, Self::import_track)) } else { fields.child(add) };
         fields = fields.when(m.source.is_some(), |n| n.child(note("적용하면 기존 플레이어를 제거하고 해당 오디오의 설정을 선택한 텍스트에 연결합니다.", c.muted)))
             .child(self.media_field(&m.title, "오디오 설명", false, enabled, w, cx))
-            .child(self.track_select(true, enabled, cx));
+            .child(self.writer_select(true, enabled, cx));
         for (i, (title, checked)) in [("미리보기·뷰어에서 플레이어 표시", m.controls), ("반복 재생", m.repeat)].into_iter().enumerate() {
             let toggle = row().gap(px(7.)).rounded(px(4.)).child(archive_check(usize::from(checked), 1, c))
                 .child(label(title, 11., 470., c.ink));

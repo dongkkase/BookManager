@@ -5,7 +5,7 @@ impl Panel {
         let c = self.c;
         let mut bar = row().w_full().flex_none().h(px(55.)).px(px((width*0.02).clamp(10., 30.))).gap(px(3.))
             .border_b_1().border_color(rgb(c.line)).child(icon("ReaderHeadphones", 17., c.accent))
-            .child(label("오디오북", 15., 800., c.ink).ml(px(7.))).child(grow());
+            .child(label("오디오북", 15., 700., c.ink).ml(px(7.))).child(grow());
         for (id, image, title, action) in [
             ("playlist", "ReaderList", "재생목록", Action::Sheet(Sheet::List)),
             ("bookmarks", "ReaderBookmark", "북마크", Action::Sheet(Sheet::Bookmarks)),
@@ -20,12 +20,12 @@ impl Panel {
                 .when(id == "settings", |n| n.px(px(12.)).ml(px(7.)).border_color(rgb(c.line)))
                 .when(active, |n| n.bg(rgb(c.tint)).border_color(rgb(mix(c.card, c.accent, 0.26))))
                 .child(icon(image, 16., fg)).when(id == "settings", |n| n.child(label(title, 13., 600., fg)));
-            bar = bar.child(explain(tap(cx, id, action, node).hover(move |n| n.bg(rgb(c.hover))), title, c));
+            bar = bar.child(title_hint(self.button(cx, id, action, node), title, c));
         }
         bar
     }
 
-    fn transport(&self, small: bool, width: f32, cx: &Context<Self>) -> Div {
+    fn transport(&self, small: bool, width: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let s = &self.now.status;
         let side = if small { 42. } else { 52. };
@@ -41,7 +41,7 @@ impl Panel {
             let main = id == "toggle";
             let disabled = self.now.busy || matches!(action, Action::Adjacent(n) if self.now.playlist.adjacent(n).is_none());
             let ink = if main { c.button } else if disabled { c.disabled } else { c.ink };
-            let mut node = center().flex_none().gap(px(7.)).h(px(40.)).min_w(px(34.)).rounded(c.round(8.))
+            let mut node = center().flex_none().gap(px(7.)).h(px(40.)).min_w(px(36.)).rounded(c.round(8.))
                 .when(main, |n| n.size(px(side)).rounded_full().bg(rgb(c.accent)))
                 .child(icon(image, if main { 22. } else { 18. }, ink));
             if let Action::Send(Command::Skip(forward)) = action {
@@ -49,15 +49,13 @@ impl Panel {
                 node = node.px(px(9.)).child(label(skip.to_string(), 13., 600., ink));
             }
             buttons = if disabled { buttons.child(node.opacity(0.64)) } else {
-                let hover = if main { mix(c.accent, c.ink, 0.12) } else { c.hover };
-                buttons.child(explain(tap(cx, id, action, node).hover(move |n| n.bg(rgb(hover))), title, c))
+                buttons.child(title_hint(self.button(cx, id, action, node), title, c))
             };
         }
         let volume = row().gap(px(6.)).flex_none()
-            .child(explain(tap(cx, "mute", Action::Send(Command::Mute), center().size(px(34.)).rounded(c.round(8.))
-                .child(icon(if s.volume() == 0. { "ReaderVolumeXmark" } else { "ReaderVolumeHigh" }, 16., c.muted)))
-                .hover(move |n| n.bg(rgb(c.hover))), if s.muted { "음소거 해제" } else { "음소거" }, c))
-            .child(div().w(px((width*0.06).clamp(68., 120.))).child(self.slider("volume", true, cx)))
+            .child(title_hint(self.button(cx, "mute", Action::Send(Command::Mute), center().size(px(34.)).rounded(c.round(8.))
+                .child(icon(if s.muted || self.value(true) == 0. { "ReaderVolumeXmark" } else { "ReaderVolumeHigh" }, 16., c.muted))), if s.muted { "음소거 해제" } else { "음소거" }, c))
+            .child(div().w(px((width*0.06).clamp(68., 120.))).child(self.slider("volume", true, w, cx)))
             .child(label(format!("{:.0}%", self.value(true)*100.), 12., 400., c.muted).min_w(px(39.6)).text_right());
         let rate = self.select(Choice::Speed, cx);
         let row = row().w_full().justify_between();
@@ -70,20 +68,20 @@ impl Panel {
 }
 
 impl Panel {
-    fn cover(&self, width: f32) -> Div {
-        let cover = self.now.details.cover.as_ref().or(self.placeholder.as_ref());
+    fn cover(&self, width: f32, scale: f32) -> Div {
+        let cover = self.now.details.artwork.as_ref().map(|a| a.picture(width * scale)).or(self.placeholder.as_ref());
         let frame = center().w(px(width)).h(px(width * 1.5)).flex_none();
         let Some(cover) = cover else { return frame.child(icon("BookOpen", width * 0.56, self.c.accent)); };
         let size = cover.size(0);
         let (x,y): (u32,u32) = (size.width.into(), size.height.into());
         let height = (width * y as f32 / x.max(1) as f32).min(width * 1.5);
-        let mut shadows = shadow(0x08142a24, 12., 28.);
-        shadows.extend(shadow(0x08142a1a, 2., 5.));
+        let mut shadows = shadow(0x08142a24, 12., 14.);
+        shadows.extend(shadow(0x08142a1a, 2., 2.5));
         frame.child(div().w_full().h(px(height)).rounded(px(6.)).shadow(shadows).overflow_hidden()
             .child(img(cover.clone()).rounded(px(6.)).size_full().object_fit(ObjectFit::Contain)))
     }
 
-    fn stage(&self, width: f32, height: f32, cx: &Context<Self>) -> Div {
+    fn stage(&self, width: f32, height: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let s = &self.now.status;
         let info = &self.now.details;
@@ -91,23 +89,33 @@ impl Panel {
         let inset = if small { 16. } else { (width*0.06).clamp(22., 100.) };
         let padding = if small { 16. } else { (height*0.04).clamp(24., 52.) };
         let cover_width = if small { (width*0.22).min(170.) } else { (width*0.24).min(height*0.27).clamp(160., 300.) };
-        let title = (width * 0.032).clamp(26., 40.);
+        let title = (width * 0.032).clamp(20., 48.);
+        let caption = |text: String, face: Lettering, height: f32| {
+            div().min_w_0().h(px(height)).overflow_hidden()
+                .child(canvas(move |bounds, w, _| face.wrap_lines(&text, bounds.size.width, Some(1), w),
+                    |bounds, lines, w, cx| {
+                        if let Some(line) = lines.first() {
+                            let _ = line.paint(bounds.origin, bounds.size.height, TextAlign::Left, None, w, cx);
+                        }
+                    }).size_full())
+        };
         let mut identity = col().w_full().min_w_0().flex_none()
             .child(row().gap(px(7.)).child(icon("ReaderHeadphones", 14., c.muted))
-                .child(line(info.artist.clone(), 14., 600., c.muted)))
-            .child(line(info.title.clone(), title, 850., c.ink).my(px(9.)).line_height(px(crate::interface::size(title * 1.25))))
-            .child(line(track::name(self.now.playlist.path()), 13., 400., c.muted));
+                .child(caption(info.artist.clone(), Lettering { size: 14., weight: 600., spacing: -0.195 / 14., ink: c.muted }, 20.).flex_1()))
+            .child(caption(info.title.clone(), Lettering { size: title, weight: 850., spacing: -0.055, ink: c.ink },
+                title * 1.25).my(px(9.)))
+            .child(caption(track::name(self.now.playlist.path()), Lettering { size: 13., weight: 400., spacing: -0.015, ink: c.muted }, 19.));
         if let Some(err) = &self.now.error {
             identity = identity.child(line(err.clone(), 13., 500., c.danger));
         } else if self.now.busy {
             identity = identity.child(line("오디오북을 불러오는 중입니다.", 13., 500., c.muted));
         }
-        let shown = if self.drag.is_some_and(|d| !d.volume) { s.duration * f64::from(self.value(false)) } else { s.position };
+        let shown = self.drag.filter(|d| !d.volume).map_or(s.position, |d| d.value);
         let mut player = col().w_full().flex_none().py(px(if small { 4. } else { (height*0.026).min(28.) }))
-            .child(self.slider("position", false, cx))
+            .child(self.slider("position", false, w, cx))
             .child(row().justify_between().child(label(clock(shown), 12., 550., c.muted))
                 .child(label(clock(s.duration), 12., 550., c.muted)))
-            .child(self.transport(small, width, cx).mt(px(12.)));
+            .child(self.transport(small, width, w, cx).mt(px(12.)));
         if s.sleep != Sleep::Off {
             let text = s.sleep.remaining(Instant::now()).map_or_else(||crate::interface::tr("현재 트랙 끝").to_owned(),
                 |n| crate::interface::translated!("{} 후 재생이 멈춥니다.", clock(n as f64)));
@@ -118,10 +126,9 @@ impl Panel {
             .child(identity).child(player);
         row().relative().w_full().flex_none().overflow_hidden().rounded(c.card_radius()).border_1().border_color(rgb(c.line))
             .bg(linear_gradient(120., linear_color_stop(rgb(c.soft), 0.), linear_color_stop(rgb(mix(c.card,c.accent,0.05)), 1.)))
-            .when_some(info.backdrop.clone(), |node, art| node.child(div().absolute().inset_0().rounded(c.card_radius()).overflow_hidden()
-                .child(img(art).rounded_l(c.card_radius()).h_full().w(relative(0.52)).object_fit(ObjectFit::Fill))))
+            .when_some(info.artwork.as_ref(), |node, art| node.child(self.backdrop.view(art, c.card_radius())))
             .px(px(inset)).py(px(padding)).gap(px(if small { 20. } else { (width*0.055).min(92.) }))
-            .child(self.cover(cover_width)).child(right)
+            .child(self.cover(cover_width, w.scale_factor())).child(right)
     }
 
     fn player(&self, width: f32, height: f32, w: &Window, cx: &Context<Self>) -> Div {
@@ -132,7 +139,7 @@ impl Panel {
         let tracks = col().flex_grow(1.).flex_shrink_0().min_h(px(160.)).rounded(c.card_radius()).border_1().border_color(rgb(c.line))
             .bg(rgb(c.bg)).overflow_hidden().px(px(14.)).pb(px(10.)).shadow(c.card_shadow())
             .child(row().w_full().flex_none().pt(px(16.)).pb(px(10.)).px(px(10.)).justify_between()
-                .child(label("재생목록", 16., 800., c.ink))
+                .child(label("재생목록", 16., 700., c.ink))
                 .when(list.ready && !list.queue.is_empty(), |n| n.child(label(
                     crate::interface::translated!("트랙 {}/{}", list.index+1, list.queue.len()), 13., 400., c.muted))))
             .child(self.playlist(false, w, cx));
@@ -140,7 +147,7 @@ impl Panel {
             .on_scroll(cx.listener(|_,_,_,cx| cx.notify()))
             .child(self.toolbar(width, w.is_fullscreen(), cx))
             .child(col().flex_grow(1.).flex_shrink_0().w_full().py(px(gap)).px(px(inset)).gap(px(gap))
-                .child(self.stage(width, height, cx)).child(tracks));
+                .child(self.stage(width, height, w, cx)).child(tracks));
         self.with_bar(col().size_full().child(content), &self.page, "page-thumb", cx)
     }
 

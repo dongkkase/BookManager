@@ -3,6 +3,73 @@ use super::*;
 use super::input::Action;
 use gpui::{Focusable, KeyDownEvent};
 
+// Only keep transitions for buttons under the pointer or still fading out.
+// A panel can disappear without delivering mouse leave to its last button.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Button {
+    Tool(&'static str),
+    Panel(&'static str, usize),
+    HelpClose,
+}
+
+#[derive(Default)]
+pub(super) struct ButtonMotion {
+    panel: Panel,
+    over: Option<Button>,
+    changes: Vec<(Button, Visibility, f32)>,
+}
+
+impl ButtonMotion {
+    pub(super) fn advance(&mut self, panel: Panel, toolbar: bool, reduced: bool, w: &mut Window) {
+        let visible = |button| match button {
+            Button::Tool(_) => toolbar && !matches!(panel, Panel::Help),
+            Button::Panel(..) | Button::HelpClose => panel == self.panel,
+        };
+        self.over = self.over.filter(|&button| visible(button));
+        self.changes.retain_mut(|(button, effect, amount)| {
+            if !visible(*button) { return false; }
+            let over = self.over == Some(*button);
+            *amount = if *button == Button::HelpClose {
+                effect.frame(over, 140., reduced, w)
+            } else {
+                effect.ease_out(over, 300., reduced, w)
+            };
+            over || effect.running()
+        });
+        self.panel = panel;
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(super) fn running(&self) -> bool {
+        self.changes.iter().any(|(_, effect, _)| effect.running())
+    }
+}
+
+impl Button {
+    pub(super) fn amount(self, reader: &Reader) -> f32 {
+        reader.chrome_motion.buttons.changes.iter()
+            .find_map(|(button, _, amount)| (*button == self).then_some(*amount)).unwrap_or(0.)
+    }
+
+    pub(super) fn watch(self, node: gpui::Stateful<gpui::Div>, cx: &Context<Reader>) -> gpui::Stateful<gpui::Div> {
+        if crate::keyboard::is_passive() { return node; }
+        node.on_hover(cx.listener(move |reader, over: &bool, _, cx| {
+            let state = &mut reader.chrome_motion.buttons;
+            if *over {
+                state.over = Some(self);
+                if !state.changes.iter().any(|v| v.0 == self) {
+                    state.changes.push((self, Visibility::default(), 0.));
+                }
+            } else if state.over == Some(self) {
+                state.over = None;
+            } else {
+                return;
+            }
+            cx.notify();
+        }))
+    }
+}
+
 impl Reader {
     pub(super) fn reveal_control(&self, w: &Window) {
         let Some((name, rect)) = self.controls.current(w) else { return; };
@@ -14,8 +81,9 @@ impl Reader {
         let scrollable = match self.panel {
             Panel::Settings => !matches!(name, "dismiss" | "typeface"),
             Panel::Contents | Panel::Highlights | Panel::Bookmarks | Panel::Find => matches!(name, "nav-entry" | "remove"),
+            Panel::Selection(Lookup::Preview(_)) => name == "lookup-copy",
             Panel::Speech => !name.starts_with("tts-"),
-            Panel::BookmarkMenu => name == "bookmark-menu",
+            Panel::BookmarkMenu => name == "bookmark-menu" && self.controls.index(w).is_some_and(|i| i >= 3),
             Panel::BookmarkEditor => name == "remove-bookmark",
             _ => false,
         };
@@ -65,6 +133,54 @@ impl Reader {
         }
     }
 
+    fn bookmark_key(&self, key: &str, reverse: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let current = self.controls.current(w).map(|b| b.0);
+        let count = self.session.marks.len();
+        let editor = self.panel == Panel::BookmarkEditor;
+        let last = if editor { count } else { count + 2 };
+        let slot = match current {
+            Some("remove-bookmark") if editor => self.controls.index(w).map(|i| i + 1),
+            Some("dismiss") if editor => Some(0),
+            Some("bookmark-menu") if !editor => self.controls.index(w),
+            _ => None,
+        };
+        let next = match key {
+            "tab" if reverse => match slot {
+                Some(i) if i > 0 => i - 1,
+                _ if editor => last,
+                Some(0) => {
+                    self.controls.focus("bookmark", w, cx);
+                    return true;
+                }
+                _ => return false,
+            },
+            "tab" => match slot {
+                Some(i) if i < last => i + 1,
+                Some(_) if !editor => {
+                    self.controls.focus("bookmark", w, cx);
+                    w.focus_next(cx);
+                    return true;
+                }
+                _ => 0,
+            },
+            "home" => 0,
+            "end" => last,
+            "up" => slot.filter(|i| *i > 0).map_or(last, |i| i - 1),
+            "down" => slot.filter(|i| *i < last).map_or(0, |i| i + 1),
+            _ => return false,
+        };
+        if editor && next == 0 {
+            self.controls.focus("dismiss", w, cx);
+        } else if editor {
+            self.controls.focus_index("remove-bookmark", next - 1, w, cx);
+        } else {
+            self.controls.focus_index("bookmark-menu", next, w, cx);
+        }
+        self.reveal_control(w);
+        cx.notify();
+        true
+    }
+
     pub(super) fn control_key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let key = e.keystroke.key.as_str();
         let mods = e.keystroke.modifiers;
@@ -72,18 +188,37 @@ impl Reader {
         let field = [&self.search, &self.page_input, &self.scroll_input].into_iter()
             .find(|field| field.focus_handle(cx).is_focused(w));
         if field.is_some_and(|f| f.read(cx).marked_range.is_some()) { return true; }
-        if key == "f" && cmd && !mods.alt && !matches!(self.panel, Panel::BookmarkEditor | Panel::Help) {
+        if self.facing.menu.is_some() {
+            if !cmd && !mods.alt && matches!(key, "tab" | "up" | "down") {
+                self.controls.focus("comic-single", w, cx);
+            }
+            return key != "escape";
+        }
+        if key == "f" && cmd && !mods.alt && self.session.kind != "comic"
+            && !matches!(self.panel, Panel::BookmarkEditor | Panel::Help) {
             if self.panel != Panel::Find {
                 self.action(Action::Panel(Panel::Find), w, cx);
-            } else {
-                w.focus(&self.search.focus_handle(cx), cx);
             }
+            // Switching tabs preserves tab focus. A search shortcut always targets the field.
+            w.focus(&self.search.focus_handle(cx), cx);
             self.search.update(cx, |input, cx| input.highlight_all(w, cx));
             return true;
         }
         let typing = field.is_some();
+        if !typing && !cmd && !mods.alt && matches!(self.panel, Panel::BookmarkEditor | Panel::BookmarkMenu)
+            && self.bookmark_key(key, mods.shift, w, cx) {
+            return true;
+        }
+        if !typing && !cmd && !mods.alt && self.panel == Panel::Contents && self.chapter_key(key, mods.shift, w, cx) {
+            return true;
+        }
         if !cmd && !mods.alt && self.style_key(key, w, cx) { return true; }
         if !cmd && !mods.alt && self.scrolling() && self.scroll_control_key(key, w, cx) { return true; }
+        if !typing && !cmd && !mods.alt && self.panel == Panel::None
+            && self.controls.current(w).is_some_and(|(id, _)| id == "tray")
+            && self.thumbnail_key(key, mods.shift, w, cx) {
+            return true;
+        }
         let current = self.controls.current(w).map(|(name, _)| name);
         let in_bar = current.is_some_and(|name| matches!(name, "scrubber" | "collapse" | "tray"
             | "tray-first" | "tray-prev" | "tray-next" | "tray-last"));
@@ -108,6 +243,21 @@ impl Reader {
         if key == "tab" {
             if cmd || mods.alt { return true; }
             if self.panel == Panel::Help { return false; }
+            if self.panel == Panel::Zoom {
+                let next = match (current, mods.shift) {
+                    (Some("zoom-menu") | None, false) => Some("zoom-range"),
+                    (Some("zoom-range"), true) => Some("zoom-menu"),
+                    (Some("zoom-range"), false) => Some("reset-zoom"),
+                    (Some("reset-zoom"), true) => Some("zoom-range"),
+                    (Some("reset-zoom"), false) => Some("read_mode_auto_page"),
+                    (Some("read_mode_auto_page"), true) => Some("reset-zoom"),
+                    _ => None,
+                };
+                if let Some(name) = next {
+                    self.controls.focus(name, w, cx);
+                    return true;
+                }
+            }
             if self.panel == Panel::Speech {
                 let target = match (self.voice.sheet, current, mods.shift) {
                     (voice::Sheet::Rate, Some("tts-rate"), false) | (voice::Sheet::Rate, Some("tts-voices"), true) => Some("tts-rate-range"),

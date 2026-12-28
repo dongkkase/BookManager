@@ -1,0 +1,211 @@
+use super::*;
+
+pub(super) struct Results {
+    pub(super) visible: bool,
+    pub(super) blocked: bool,
+    pub(super) current: usize,
+    pub(super) focus: FocusHandle,
+    scroll: UniformListScrollHandle,
+}
+
+impl Results {
+    pub(super) fn new(cx: &Context<Desk>) -> Self {
+        Self {
+            visible: false, blocked: false, current: 0, focus: cx.focus_handle().tab_stop(true),
+            scroll: UniformListScrollHandle::new(),
+        }
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.visible = false;
+        self.blocked = false;
+        self.current = 0;
+        self.scroll = UniformListScrollHandle::new();
+    }
+
+    fn move_to(&mut self, index: usize) {
+        self.current = index;
+        self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+    }
+}
+
+impl Press {
+    pub(in crate::work::tools::writer) fn invalidate_checks(&mut self, session: Option<&Session>) {
+        if self.checked.is_none() || session.is_some_and(|s| self.current(s)) { return; }
+        self.checked = None;
+        self.report = Report::default();
+        self.exported = None;
+        self.results.clear();
+    }
+
+    pub(in crate::work::tools::writer) fn issue_scroll(&self) -> ScrollHandle {
+        self.results.scroll.0.borrow().base_handle.clone()
+    }
+
+    pub(in crate::work::tools::writer) fn blocked(&self) -> bool { self.results.blocked }
+
+    pub(in crate::work::tools::writer) fn dismiss_blocked(&mut self) {
+        self.results.blocked = false;
+    }
+}
+
+fn issue_index(current: usize, count: usize, key: &str, reverse: bool) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    let next = match key {
+        "home" => 0,
+        "end" => last,
+        "up" => current.saturating_sub(1),
+        "down" => current.saturating_add(1).min(last),
+        "tab" if reverse => current.checked_sub(1)?,
+        "tab" if current < last => current + 1,
+        _ => return None,
+    };
+    Some(next.min(last))
+}
+
+impl Desk {
+    pub(super) fn show_writer_checks(&mut self, owner: (String, u64), report: Report, exporting: bool, cx: &mut Context<Self>) -> bool {
+        let t = self.studio_mut();
+        let Some(s) = &t.session else { return false; };
+        if s.work.id != owner.0 || s.project().revision != owner.1 { return false; }
+        t.press.checked = Some(owner);
+        t.press.results.clear();
+        t.press.results.visible = true;
+        t.press.results.blocked = exporting && report.errors > 0;
+        t.press.report = report;
+        cx.notify();
+        true
+    }
+
+    pub(in crate::work::tools::writer) fn writer_issue_key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let t = self.studio();
+        let results = &t.press.results;
+        let mods = e.keystroke.modifiers;
+        if !results.visible || !results.focus.is_focused(w) || mods.control || mods.platform || mods.alt || e.prefer_character_input {
+            return false;
+        }
+        let key = e.keystroke.key.as_str();
+        let i = results.current;
+        if let Some(next) = issue_index(i, t.press.report.issues.len(), key, mods.shift) {
+            self.studio_mut().press.results.move_to(next);
+        } else if matches!(key, "enter" | "space") {
+            if !e.is_held { self.visit_issue(i, w, cx); }
+        } else {
+            return false;
+        }
+        cx.stop_propagation();
+        cx.notify();
+        true
+    }
+
+    pub(in crate::work::tools::writer) fn writer_checks(&self, s: &Session, cx: &Context<Self>) -> Option<Div> {
+        let p = &self.studio().press;
+        if !p.results.visible || !p.current(s) { return None; }
+        let c = self.c;
+        let check = &p.report;
+        let project = s.project();
+        let info = format!("EPUB 3 · {} {} · {} {}", interface::tr("책 구성"), project.chapters.len(),
+            interface::tr("자료"), project.assets.len());
+        let count = check.issues.len();
+        let hint = "기본 구조·참조 검사입니다. EPUBCheck는 실행하지 않았습니다.";
+        let status = if count == 0 {
+            label("기본 검사를 통과했습니다.", 12., 550., c.good)
+        } else {
+            label(format!("{} {} · {} {}", interface::tr("오류"), check.errors,
+                interface::tr("확인"), check.warnings), 12., 650., c.ink)
+        };
+        let title = explain(label("검사", 12., 650., c.ink).id("writer-checks-heading"), hint, c);
+        let mut heading = row().w_full().min_h(px(interface::row_height(30.))).gap(px(12.)).flex_none()
+            .child(title).child(label(info, 12., 400., c.muted)).child(status);
+        if self.width > 920. {
+            heading = heading.child(line(hint, 10., 400., c.muted).min_w_0());
+        }
+        let close = center().size(px(30.)).flex_none().rounded(px(6.)).child(icon("X", 16., c.ink));
+        let close = button(close, "writer-checks-close", c, cx, |d, w, cx| {
+            d.studio_mut().press.results.clear();
+            d.restore_writer_focus(w, cx);
+        });
+        let mut panel = col().w_full().flex_none().px(px(18.)).py(px(6.)).bg(rgb(c.card))
+            .border_t_1().border_color(rgb(c.line)).child(heading.child(grow()).child(explain(close, "닫기", c)));
+        if count == 0 { return Some(panel); }
+        let height = interface::row_height(42.);
+        let limit = (self.height * 0.21 - 49.).clamp(height, height.max(106.));
+        let area = (height * count as f32).min(limit);
+        let list = uniform_list("writer-issues", count, cx.processor(move |d, range: Range<usize>, w, cx| {
+            let t = d.studio();
+            let Some(session) = &t.session else { return vec![]; };
+            let focus = &t.press.results.focus;
+            range.filter_map(|i| t.press.report.issues.get(i).map(|item| {
+                let title = item.spot.chapter().and_then(|k| session.project().chapters.get(k))
+                    .map_or_else(|| interface::tr("책 정보"), |ch| if ch.title.is_empty() { interface::tr("장") } else { &ch.title });
+                let message = interface::tr(match item.code {
+                    "CSS_INVALID" => "CSS 문법을 확인하세요. 오류가 있는 CSS는 적용되지 않습니다.",
+                    "CSS_RESOURCE" => "외부 자원, @import, 지원하지 않는 규칙은 사용할 수 없습니다.",
+                    _ => &item.message,
+                });
+                let focused = t.press.results.current == i && focus.is_focused(w);
+                let entry = row().w_full().h(px(height)).pr(px(10.)).child(row().size_full().px(px(10.))
+                    .border_1().border_color(rgb(if focused { c.accent } else { c.line })).gap(px(18.)).rounded(px(4.))
+                    .child(label(if item.error { "오류" } else { "확인" }, 11., 400., if item.error { c.danger } else { c.gold }))
+                    .child(line(title.to_owned(), 11., 650., c.ink).w(relative(0.19)).min_w_0())
+                    .child(line(message.to_owned(), 11., 400., c.ink).flex_1().min_w_0())
+                    .child(icon("ChevronRight", 10., c.ink))
+                    .id(("writer-check-row", i)).cursor_pointer()
+                    .hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |d, _, w, cx| {
+                        let r = &mut d.studio_mut().press.results;
+                        r.current = i;
+                        r.focus.focus(w, cx);
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(move |d, _, w, cx| d.visit_issue(i, w, cx))));
+                explain(entry.id(("writer-issue", i)), format!("{title} · {message}"), c)
+            })).collect::<Vec<_>>()
+        })).size_full().track_scroll(&p.results.scroll);
+        let scroll = p.issue_scroll();
+        let list = div().relative().h(px(area)).w_full().flex_none().track_focus(&p.results.focus)
+            .child(list).child(self.scroll_thumb(&scroll, area, 85, cx));
+        panel = panel.child(list);
+        Some(panel)
+    }
+
+    pub(in crate::work::tools::writer) fn export_result(&self, s: &Session, cx: &Context<Self>) -> Option<Div> {
+        let p = &self.studio().press;
+        let file = p.exported.as_ref().filter(|_| p.current(s))?;
+        let c = self.c;
+        let open = center().flex_none().px(px(12.)).h(px(interface::row_height(32.))).rounded(px(7.))
+            .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).child(label("뷰어로 열기", 12., 400., c.ink));
+        let close = center().size(px(30.)).flex_none().rounded(px(6.)).child(icon("X", 15., c.ink));
+        let open = button(open, "writer-export-open", c, cx, |d, w, cx| {
+            let t = d.studio();
+            if let Some(path) = t.press.exported.clone() && t.session.as_ref().is_some_and(|s| t.press.current(s)) {
+                d.open_internal_file(path, w, cx);
+            }
+        });
+        let close = button(close, "writer-export-close", c, cx, |d, w, cx| {
+            d.studio_mut().press.exported = None;
+            d.restore_writer_focus(w, cx);
+        });
+        Some(row().w_full().flex_none().gap(px(15.)).bg(rgb(c.tint)).px(px(18.)).py(px(if self.height <= 790. { 4. } else { 8. }))
+            .child(line(file.to_string_lossy().into_owned(), 11., 400., c.ink).min_w_0().flex_1())
+            .child(open).child(explain(close, "닫기", c)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::issue_index;
+
+    #[test]
+    fn inspection_rows_release_tab_at_the_ends_and_keep_arrows_in_the_list() {
+        assert_eq!(issue_index(0, 0, "end", false), None);
+        assert_eq!(issue_index(0, 2, "tab", true), None);
+        assert_eq!(issue_index(0, 2, "tab", false), Some(1));
+        assert_eq!(issue_index(1, 2, "tab", false), None);
+        assert_eq!(issue_index(1, 2, "tab", true), Some(0));
+        assert_eq!(issue_index(0, 2, "up", false), Some(0));
+        assert_eq!(issue_index(1, 2, "down", false), Some(1));
+        assert_eq!(issue_index(0, 1800, "end", false), Some(1799));
+        assert_eq!(issue_index(1799, 1800, "home", false), Some(0));
+    }
+}

@@ -11,6 +11,7 @@ impl Desk {
         if self.work.tools.current!=Tool::Writer || self.work_busy() {return;}
         let compact = self.width < 980.;
         let t = self.studio_mut();
+        t.press.invalidate_checks(t.session.as_ref());
         if let Some(panel) = t.left { t.last_left = panel; }
         if let Some(panel) = t.right { t.last_right = panel; }
         if compact && !t.compact {
@@ -36,7 +37,10 @@ impl Desk {
         }
         self.writer_sync(w,cx);
         if self.menu == Menu::Writer && self.studio().dialog == Dialog::Link { self.sync_link(w, cx); }
-        if self.menu == Menu::Writer && self.studio().dialog == Dialog::Media { self.sync_media(w, cx); }
+        if self.menu == Menu::Writer && self.studio().dialog == Dialog::Media { self.sync_media(cx); }
+        if self.studio().selects.cursor.is_some() && (self.menu != Menu::Writer || !self.studio().selects.focused(w)) {
+            self.studio_mut().selects.cursor = None;
+        }
         self.sync_chapter_tools(w, cx);
         #[cfg(feature="visual-checks")]
         {
@@ -85,6 +89,7 @@ impl Desk {
                             if session.work.pending() && t.due.is_none() {t.due=Some(Instant::now());}
                         }
                         Err(e)=>{
+                            t.error_hidden = false;
                             t.error=crate::interface::translated!("자동 복구 기록 실패 · {}", crate::interface::tr(&e.to_string()));
                             t.leaving=false;
                             t.due=None;
@@ -98,6 +103,7 @@ impl Desk {
     }
 
     pub(super) fn writer_save(&mut self,save_as:bool,w:&mut Window,cx:&mut Context<Self>) {
+        self.commit_source(w, cx);
         if !self.studio().inspector.valid() {self.message("책 정보와 스타일에서 잘못된 입력을 수정하세요.",cx);return;}
         let Some(s)=&self.studio().session else {return;};
         if let Some(path)=&s.work.saved_path && !save_as && s.work.saved_hash.is_some() {

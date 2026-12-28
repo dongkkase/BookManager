@@ -1,6 +1,13 @@
 use super::*;
 
-fn excerpt(text:&str,count:usize)->String {text.chars().take(count).collect()}
+fn excerpt(text: &str, count: usize) -> &str {
+    let mut remaining = count;
+    for (i, c) in text.char_indices() {
+        if c.len_utf16() > remaining { return &text[..i]; }
+        remaining -= c.len_utf16();
+    }
+    text
+}
 
 impl Desk {
     pub(in crate::work::tools::writer) fn writer_voice(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -15,7 +22,7 @@ impl Desk {
             Ok(list)=>list,
             Err(e)=>{self.message(e.to_string(),cx);return;}
         };
-        v.entries=v.initial.clone();
+        v.entries = v.initial.iter().map(|word| Entry::new(word, w, cx)).collect();
         let a=span.current.as_ref();
         v.mode=match a.and_then(|v|v["mode"].as_str()) {
             Some("read")=>"read",Some("replace")=>"replace",Some("skip")=>"skip",_=>"auto",
@@ -23,11 +30,12 @@ impl Desk {
         let text=a.and_then(|v|v["text"].as_str()).unwrap_or_default();
         v.replacement.update(cx,|f,cx|f.set(text,w,cx));
         v.modified=false;
-        v.full=span.range.is_empty();
         v.span=Some(span);
-        v.selected(None,w,cx);
+        v.recalculate();
         for pane in [&v.original,&v.spoken] {pane.update(cx,|m,cx|m.load(Default::default(),0..0,w,cx));}
+        let focus = if v.mode == "replace" { v.replacement.focus_handle(cx) } else { v.original.focus_handle(cx) };
         self.writer_prompt(Dialog::Pronunciation,w,cx);
+        focus.focus(w, cx);
     }
 
     pub(in crate::work::tools::writer) fn voice_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -35,21 +43,20 @@ impl Desk {
         let t=self.studio_mut();
         let v=&mut t.voice;
         let Some(s)=&t.session else {return;};
-        if !v.pending || v.waiting {return;}
+        if !v.pending || v.waiting.is_some() {return;}
         v.pending=false;
-        let draft=match v.prepare(s,cx) {
+        let draft=match v.prepare(s, true, cx) {
             Ok(d)=>d,
             Err(e)=>{v.warning=e.to_string();return;}
         };
         let assets=s.project().assets.clone();
         let range=v.span.as_ref().map(|s|s.range.clone()).unwrap_or_default();
-        let full=v.full;
         let unchanged=Arc::ptr_eq(&s.current().content,&draft.root).then(||s.flow.clone());
         let version=v.version;
         let owner=s.work.id.clone();
-        v.waiting=true;
+        v.waiting = Some(version);
         let work=cx.background_spawn(async move {
-            let body=if full || range.is_empty() {draft.root} else {
+            let body=if range.is_empty() {draft.root} else {
                 let updated=unchanged.unwrap_or_else(||Arc::new(Flow::new(&draft.root)));
                 updated.fragment(&draft.root,range)?
             };
@@ -61,14 +68,16 @@ impl Desk {
                 let t=d.studio_mut();
                 let v=&mut t.voice;
                 if v.span.is_none() || t.session.as_ref().is_none_or(|s|s.work.id!=owner) {return;}
-                v.waiting=false;
+                if v.waiting != Some(version) { return; }
+                v.waiting = None;
                 if version==v.version {
                     match result {
                         Ok(tts::Preview{original,spoken})=>{
-                            v.limit=original.chars().count()>12000 || spoken.chars().count()>12000;
-                            v.spoken_text=excerpt(&spoken,4000);
+                            v.limit = excerpt(&original, 12000).len() != original.len() || excerpt(&spoken, 12000).len() != spoken.len();
+                            v.spoken_text = excerpt(&spoken, 4000).to_owned();
+                            v.speech_limit = v.spoken_text.len() != spoken.len();
                             for (input,text) in [(&v.original,original),(&v.spoken,spoken)] {
-                                input.update(cx,|m,cx|m.load(ropey::Rope::from_str(&excerpt(&text,12000)),0..0,w,cx));
+                                input.update(cx,|m,cx|m.load(ropey::Rope::from_str(excerpt(&text,12000)),0..0,w,cx));
                             }
                         }
                         Err(e)=>v.warning=e.to_string(),
@@ -83,12 +92,12 @@ impl Desk {
         let t=self.studio_mut();
         let Some(s)=&mut t.session else {return;};
         let v=&mut t.voice;
-        if v.composing(cx) || v.confirm {return;}
+        if v.composing(cx) {return;}
         let Some(span)=&v.span else {return;};
         let range=span.range.clone();
         s.select=t.body.read(cx).range();
         let revision=s.project().revision;
-        let result=v.prepare(s,cx).and_then(|draft|s.apply_voice(draft,range));
+        let result=v.prepare(s, false, cx).and_then(|draft|s.apply_voice(draft,range));
         if let Err(e)=result {v.warning=e.to_string();cx.notify();return;}
         v.reset();
         if s.project().revision!=revision {t.changed();}
@@ -97,53 +106,90 @@ impl Desk {
         self.studio().body.focus_handle(cx).focus(w,cx);
     }
 
-    pub(in crate::work::tools::writer) fn cancel_voice(&mut self,discard:bool,w:&mut Window,cx:&mut Context<Self>) {
-        let t=self.studio_mut();
-        let v=&mut t.voice;
-        if !discard && v.dirty(cx) {
-            v.confirm= !v.confirm;
-            v.stop();
-            cx.notify();
-            return;
-        }
-        v.reset();
+    pub(in crate::work::tools::writer) fn cancel_voice(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.studio_mut().voice.reset();
         self.dismiss_tool_menu(w,cx);
         self.studio().body.focus_handle(cx).focus(w,cx);
     }
 
-    pub(super) fn voice_mode(&mut self,mode:&'static str,w:&mut Window,cx:&mut Context<Self>) {
-        let v=&mut self.studio_mut().voice;
-        if v.span.as_ref().is_none_or(|span|!span.allowed) {return;}
-        v.mode=mode;
-        v.modified=true;
+    pub(super) fn view_voice(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let v = &self.studio().voice;
+        if v.dirty(cx) || v.composing(cx) { return; }
+        self.cancel_voice(w, cx);
+        self.proof_reader(w, cx);
+    }
+
+    pub(super) fn voice_mode(&mut self, mode: &'static str, w: &mut Window, cx: &mut Context<Self>) {
+        let v = &mut self.studio_mut().voice;
+        if v.span.as_ref().is_none_or(|span| !span.allowed) || v.composing(cx) { return; }
+        v.mode = mode;
+        v.modified = true;
         v.recalculate();
-        if mode=="replace" {v.replacement.focus_handle(cx).focus(w,cx);}
+        if mode == "replace" { v.replacement.focus_handle(cx).focus(w, cx); }
         cx.notify();
     }
 
-    pub(super) fn voice_word(&mut self,next:Option<usize>,remove:bool,w:&mut Window,cx:&mut Context<Self>) {
-        let v=&mut self.studio_mut().voice;
-        if v.composing(cx) {return;}
-        let mut list=v.edited_words(cx);
-        if remove {
-            if let Some(i)=v.active {list.remove(i);}
-            else {list=v.entries.clone();}
-        }
-        if let Err(e)=tts::settings(&list) {v.warning=e.to_string();cx.notify();return;}
-        v.entries=list;
-        v.selected(next,w,cx);
-        v.source.focus_handle(cx).focus(w,cx);
+    pub(super) fn add_voice_word(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let v = &mut self.studio_mut().voice;
+        if v.composing(cx) || v.entries.len() >= 500 { return; }
+        let empty = Word { id: crate::writer::uid("tts"), source: String::new(), replacement: String::new() };
+        let entry = Entry::new(&empty, w, cx);
+        entry.source.focus_handle(cx).focus(w, cx);
+        v.entries.push(entry);
+        v.recalculate();
+        self.keys.inner.scroll_to_bottom();
+        self.keys.scroll.scroll_to_bottom();
         cx.notify();
+    }
+
+    pub(super) fn remove_voice_word(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let v = &mut self.studio_mut().voice;
+        if v.composing(cx) || index >= v.entries.len() { return; }
+        v.entries.remove(index);
+        v.recalculate();
+        let focus = v.entries.get(index).or(v.entries.last()).map_or_else(
+            || v.spoken.focus_handle(cx), |row| row.source.focus_handle(cx));
+        focus.focus(w, cx);
+        if v.entries.is_empty() {
+            cx.on_next_frame(w, |s, w, cx| s.reveal_voice_input(w, cx));
+        } else {
+            let next = index.min(v.entries.len() - 1);
+            self.keys.inner.scroll_to_item(next);
+        }
+        cx.notify();
+    }
+
+    pub(in crate::work::tools::writer) fn reveal_voice_input(&self, w: &Window, cx: &mut Context<Self>) {
+        if self.menu != Menu::Writer || self.studio().dialog != Dialog::Pronunciation { return; }
+        let v = &self.studio().voice;
+        if let Some(f) = v.fields().find(|f| f.focus_handle(cx).is_focused(w)) {
+            if let Some(bounds) = f.read(cx).rendered_bounds() {
+                let mut rect = bounds.dilate(px(13.));
+                rect.origin.y += keyboard::reveal(&self.keys.inner, rect);
+                keyboard::reveal(&self.keys.scroll, rect);
+                cx.notify();
+            }
+        } else if v.replacement.focus_handle(cx).is_focused(w) {
+            if let Some(rect) = v.replacement.read(cx).rendered_bounds() {
+                keyboard::reveal(&self.keys.scroll, rect.dilate(px(10.)));
+            }
+        } else if let Some(pane) = [&v.original, &v.spoken].into_iter().find(|f| f.focus_handle(cx).is_focused(w)) {
+            keyboard::reveal(&self.keys.scroll, pane.read(cx).viewport().dilate(px(8.)));
+        }
     }
 
     pub(super) fn listen_voice(&mut self,cx:&mut Context<Self>) {
         let automated=self.automated;
+        let lang = self.studio().session.as_ref().map(|s| s.project().meta("language")).unwrap_or_default();
+        let lang = lang.split(['-', '_']).next().filter(|s| !s.is_empty()).unwrap_or("ko").to_owned();
         let v=&mut self.studio_mut().voice;
         let playing=v.speaking;
         v.stop();
-        if playing || automated || v.busy() {cx.notify();return;}
-        if v.spoken_text.trim().is_empty() || !v.player.start(&v.spoken_text,100,"") {
-            v.warning="읽을 문장과 시스템의 낭독 음성을 확인하세요.".into();
+        v.speech_error = false;
+        if playing || automated || v.busy() || v.invalid.is_some() {cx.notify();return;}
+        let voice = crate::reader::speech::voices().into_iter().find(|v| v.supports(&lang));
+        if v.spoken_text.trim().is_empty() || !v.player.start(&v.spoken_text, 100, voice.as_ref().map_or("", |v| &v.id)) {
+            v.speech_error = true;
             cx.notify();
             return;
         }
@@ -161,5 +207,17 @@ impl Desk {
             if !keep {break;}
         }).detach();
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::excerpt;
+
+    #[test]
+    fn preview_limits_do_not_split_astral_characters() {
+        assert_eq!(excerpt("A𠮷B", 2), "A");
+        assert_eq!(excerpt("A𠮷B", 3), "A𠮷");
+        assert_eq!(excerpt("가나다", 3), "가나다");
     }
 }

@@ -82,7 +82,7 @@ impl Desk {
             s.jump_to(if last { s.browser.entries.len().saturating_sub(1) } else { 0 }, w, cx);
         });
         let index = if last { self.browser.entries.len() } else { 1 };
-        explain(self.bar_button(button, key, cx), format!("{} {}", interface::tr("항목 이동"), number(index)), c)
+        title_hint(self.bar_button(button, key, cx), format!("{} {}", interface::tr("항목 이동"), number(index)), c)
     }
 
     fn jump_controls(&self, width: f32, w: &Window, cx: &Context<Self>) -> Div {
@@ -90,7 +90,7 @@ impl Desk {
         let font = interface::size(11.);
         let focused = self.jump.focus_handle(cx).is_focused(w);
         let field = row().relative().flex_none().w(px(font * if width <= 700. { 5. } else { 6. }))
-            .h(px(28.)).px(px(4.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card))
+            .h(px(interface::size(28.).max(28.))).px(px(4.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card))
             .rounded(px(6.)).text_size(px(font)).font(interface::ui_font(550.)).text_color(rgb(c.ink))
             .when(focused, |n| n.child(div().absolute().inset(px(-5.)).rounded(px(10.))
                 .border_2().border_color(rgb(c.accent))))
@@ -104,12 +104,11 @@ impl Desk {
         let c = self.c;
         let b = &self.browser;
         if matches!(b.route, Route::Authors | Route::Author(_)) {
-            let counts = format!("{} · {}", interface::translated!("저자 {}명", number(self.lib.authors.len())),
-                interface::translated!("도서 {}권", number(self.lib.authored_books)));
+            let counts = interface::translated!("저자 {}명 · 도서 {}권", number(self.lib.authors.len()), number(self.lib.authored_books));
             return (line(counts, 11., 500., c.muted).max_w(px(available.max(1.))), 0.);
         }
         let mut totals = if b.folders == 0 { String::new() } else {
-            format!("{} · ", interface::translated!("폴더 {}개", number(b.folders)))
+            format!("{} · ", interface::directory_totals(b.folders))
         };
         let size = if b.size_unknown { "—".to_string() } else { bytes(b.total) };
         totals.push_str(&interface::translated!("파일 {}개 · {}", number(b.files), size));
@@ -128,8 +127,12 @@ impl Desk {
         let node = if natural > room && let Some(chosen) = chosen {
             col().w(px(room)).child(part(totals)).child(part(chosen))
         } else { part(joined.clone()).max_w(px(room)) };
-        let info = explain(node.relative().id("shelf-totals"), joined, c);
+        let info = title_hint(node.relative().id("shelf-totals"), joined, c);
         (div().min_w_0().max_w(px(room)).child(info), slider)
+    }
+
+    pub(crate) fn status_bar_height(&self) -> f32 {
+        (header_hit() + 7.).max(46.)
     }
 
     pub(crate) fn status_bar(&self, width: f32, w: &Window, cx: &Context<Self>) -> Div {
@@ -143,7 +146,8 @@ impl Desk {
         let inner = width - 2. * pad;
         let bottom = !self.right_detail && self.has_detail_panel();
         let select = !authors && !b.entries.is_empty() && (width > 320. || selected > 0);
-        let text = if selected == 0 { interface::tr("전체 선택").to_owned() } else { interface::translated!("{}개 선택", number(selected)) };
+        let select_all = ["전체 선택", "Select all", "すべて選択"][interface::current()];
+        let text = if selected == 0 { select_all.to_owned() } else { interface::translated!("{}개 선택", number(selected)) };
         let weight = if selected > 0 { 660. } else { 540. };
         let selection_width = if select {
             style::plain_width(w, &text, 11., weight) + if selected > 0 { 27. } else { 10. }
@@ -151,7 +155,7 @@ impl Desk {
         let hint = if self.right_detail { "상세 패널을 하단에 표시" } else { "상세 패널을 우측에 표시" };
         let position = self.detail_button("toggle-side", if self.right_detail { "PanelBottom" } else { "PanelRight" },
             false, cx, |s, _, _| s.toggle_right());
-        let mut bar = row().w_full().h(px(46.)).flex_none().gap(px(gap)).px(px(pad))
+        let mut bar = row().w_full().h(px(self.status_bar_height())).flex_none().gap(px(gap)).px(px(pad))
             .bg(c.surface(c.card)).border_t_1().border_color(rgb(c.line))
             .child(explain(position, hint, c));
         // The center of the bottom layout must remain free for the edge button.
@@ -188,8 +192,8 @@ impl Desk {
                 if selected > 0 { s.browser.selection = Selection::default(); }
                 else { s.browser.all(&s.lib); }
             });
-            let hint = if selected > 0 { "선택 해제" } else { "전체 선택" };
-            bar = bar.child(explain(self.bar_button(button, key, cx), hint, c));
+            let hint = if selected > 0 { "선택 해제" } else { select_all };
+            bar = bar.child(title_hint(self.bar_button(button, key, cx), hint, c));
         }
         if authors { return bar; }
         let tools = row().flex_none().gap(px(gap)).child(self.item_size_slider(slider_width, w, cx))

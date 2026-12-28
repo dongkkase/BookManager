@@ -99,7 +99,7 @@ impl Reader {
     pub(super) fn strip_width(&self)->Option<(f32,f32)> {
         if !self.scrolling() || self.facing.decided!=Some(true) {return None;}
         let reference=self.facing.reference.unwrap_or(Size{w:720.,h:1024.});
-        Some(webtoon_scale(reference,self.stage(),&self.prefs,self.facing.manual))
+        Some(webtoon_scale(reference,self.scroll_viewport(),&self.prefs,self.facing.manual))
     }
 
     pub(super) fn zoom_label(&self)->String {

@@ -211,6 +211,8 @@ pub trait Source {
     fn positions(&self)->Positions {Positions::default()}
     fn families(&self)->Vec<String> {vec![]}
     fn meta(&self) -> Meta;
+    /// Viewer navigation can use page labels without replacing the document's structural headings.
+    fn navigation_meta(&self) -> Meta { self.meta() }
     fn prepare_image(&mut self,_index:usize,_priority:comic::Priority,_stop:&dyn Fn()->bool)->Result<bool> {Ok(true)}
     fn release_image(&mut self) {}
     fn measure(&mut self, _index: usize) -> Result<Option<Size>> { Ok(None) }

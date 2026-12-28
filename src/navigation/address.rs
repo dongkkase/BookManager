@@ -131,6 +131,7 @@ impl Desk {
         let c = self.c;
         let state = &self.navigation.address;
         let Some(field) = state.field.get().filter(|_| state.showing) else { return div(); };
+        let field = self.content_bounds(field);
         let history = self.path_history();
         let popup = state.popup.clone();
         let mut items = col().id("address-items").w_full().max_h(px((self.height - 198.).clamp(42., 372.)))

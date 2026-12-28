@@ -51,7 +51,7 @@ impl Button {
             "search-clear"=>"검색어 지우기",
             "search-history"=>"최근 검색어",
             "remove-search"=>"검색 기록 삭제",
-            "clear-searches"=>"전체 삭제",
+            "clear-searches"=>interface::clear_searches(),
             "search-db"=>"내용 검색 인덱스 관리",
             "search-scope" if index==0=>"검색 위치",
             "search-scope"=>"검색 범위",
@@ -95,6 +95,7 @@ struct Drawing {
     buttons: Group,
     previous: HashMap<ElementId,VecDeque<Button>>,
     accent: u32,
+    pointer_hints: bool,
 }
 
 thread_local! {
@@ -121,12 +122,12 @@ impl Drop for Restore {
 }
 
 impl Group {
-    pub fn render<T>(&mut self, accent:u32, draw:impl FnOnce()->T) -> T {
+    pub fn render<T>(&mut self, accent:u32, pointer_hints:bool, draw:impl FnOnce()->T) -> T {
         let mut previous=HashMap::<_,VecDeque<Button>>::new();
         for button in self.entries.drain(..) {
             previous.entry(button.id.clone()).or_default().push_back(button);
         }
-        let _restore=Restore(DRAWING.replace(Some(Drawing {buttons:Group::default(),previous,accent})));
+        let _restore=Restore(DRAWING.replace(Some(Drawing {buttons:Group::default(),previous,accent,pointer_hints})));
         let content=draw();
         *self=DRAWING.take().expect("keyboard scope").buttons;
         content
@@ -154,6 +155,19 @@ pub(crate) fn checked(yes:bool) {
             }
         });
     }
+}
+
+// During a group's render the previous controls are held here until their
+// replacement is drawn. Query before click() consumes the matching handle.
+pub(crate) fn was_focused(id: impl Into<ElementId>, w: &Window) -> bool {
+    DRAWING.with_borrow(|current| {
+        current.as_ref().and_then(|d| d.previous.get(&id.into())).and_then(VecDeque::front)
+            .is_some_and(|b| b.focus.is_focused(w))
+    })
+}
+
+pub(crate) fn pointer_hints_enabled() -> bool {
+    DRAWING.with_borrow(|current| current.as_ref().is_none_or(|d| d.pointer_hints))
 }
 
 pub(crate) fn describe(id:&ElementId,text:&SharedString)->Option<Rc<Cell<Option<Bounds<Pixels>>>>> {
@@ -187,9 +201,8 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     let Some((button, accent)) = button else { return (node, None); };
     let bounds=button.bounds.clone();
     let target=button.focus.clone();
-    let library_option = button.name() == "library-option";
     let tab = matches!(button.name(), "tabs" | "meta-tab");
-    let hit = button.name() == "api-hit";
+    let hit = matches!(button.name(), "api-hit" | "command-close");
     let metadata = button.name().starts_with("meta-art-") || matches!(button.name(), "meta-action" | "meta-settings" | "meta-query" | "meta-search" | "meta-prev"
         | "meta-copy" | "meta-save" | "meta-number" | "meta-auto" | "meta-all" | "meta-sources" | "api-source"
         | "query-close-top" | "query-image" | "identify-local" | "query-close" | "query-apply" | "meta-preferences"
@@ -230,9 +243,44 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     let cover = button.name() == "detail-pic";
     let accent = if journey { 0xffffff } else if cover { 0x4db8ff } else if shuffle { 0xead7b0 } else { accent };
     let catalog = button.name() == "tool-entry";
+    let mini = matches!(button.name(), "mini-play" | "mini-restore" | "mini-close");
+    let seek = button.name() == "mini-seek";
+    let support = button.name() == "support";
+    // ReleaseTab.css draws its focus outline inside each button. The two
+    // workspace bars leave a 2px gap between the control and the outline.
+    let library_main = button.name() == "root";
+    let workspace = match button.name() {
+        "shortcut" => Some((0., 5.)),
+        "section" | "section-more" | "library-add" | "scan-root" | "root-menu" | "folders-tools" => Some((4., 9.)),
+        "manage" => Some((4., 10.)),
+        "root" => Some((1., 0.)),
+        "library-option" => Some((4., 0.)),
+        "toolbar" | "menu" | "panel" | "help" | "command-close" => {
+            let radius = f32::from(style::frame_colors().round(8.));
+            Some((4., if radius > 0. { radius + 4. } else { 0. }))
+        }
+        "brand-home" | "status-manual" | "status-support" | "build-version" => Some((4., 10.)),
+        "release-build" => Some((0., 8.)),
+        "release-destination" | "refresh-releases" => Some((0., f32::from(style::frame_colors().round(8.)))),
+        "guide" | "version" => Some((0., 7.)),
+        "release-image" => Some((0., 6.)),
+        "retry-releases" => Some((0., 4.)),
+        "release-source" => Some((0., 0.)),
+        _ => None,
+    };
     let node = node.track_focus(&button.focus)
         .child(canvas(move |r,_,_|bounds.set(Some(r)),move |r,_,w,_|{
             if !catalog && target.is_focused(w) && (destination || w.last_input_was_keyboard()) {
+                if let Some((distance, radius)) = workspace {
+                    // The library marker and padding are clickable, outside the focused button.
+                    let rect = if library_main {
+                        Bounds::new(point(r.left() + px(14.), r.top() + px(3.)),
+                            size((r.size.width - px(14.)).max(px(0.)), (r.size.height - px(6.)).max(px(0.))))
+                    } else { r };
+                    w.paint_quad(gpui::outline(rect.inset(px(-distance)), rgb(accent), BorderStyle::default())
+                        .border_widths(px(2.)).corner_radii(px(radius)));
+                    return;
+                }
                 let frame = if opt_checkbox {
                     let side = px(interface::size(15.) + 6.);
                     Bounds::new(point(r.left() + px(12.), r.center().y - side * 0.5), size(side, side))
@@ -245,11 +293,12 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
                     Bounds::new(point(r.left() - px(3.), r.center().y - px(9.5)), size(px(19.), px(19.)))
                 } else if scale {
                     Bounds::new(point(r.left() - px(4.), r.center().y - px(6.)), size(r.size.width + px(8.), px(12.)))
-                } else if detail_toggle { r.inset(px(-3.)) } else if shuffle { r.inset(px(-7.)) } else if preference_option {
+                } else if mini { r.inset(px(-3.)) } else if seek { r.inset(px(-2.)) }
+                else if detail_toggle { r.inset(px(-3.)) } else if shuffle { r.inset(px(-7.)) } else if preference_option {
                     Bounds::new(point(r.left() + px(6.), r.center().y - px(12.5)), size(px(25.), px(25.)))
-                } else if journal_outline || preference || cover { r.inset(px(-5.)) } else if tab || stat {r.inset(px(1.))} else if radio {r.inset(px(-6.))} else if profile_tab || annotation || destination || metadata || hit || tag || setup || dashboard {r.inset(px(-4.))} else {r};
+                } else if journal_outline || preference || cover { r.inset(px(-5.)) } else if tab || stat || support {r.inset(px(1.))} else if radio {r.inset(px(-6.))} else if profile_tab || annotation || destination || metadata || hit || tag || setup || dashboard {r.inset(px(-4.))} else {r};
                 w.paint_quad(gpui::outline(frame,rgb(accent),BorderStyle::default())
-                    .border_widths(px(2.)).corner_radii(px(if library_option || tab || profile_tab || preference_option || stat { 0. } else if shelf { 10. } else if preference || hit { 14. } else if metadata || tag { 12. } else if batch_tag || filename { 10. } else if shuffle { 28. } else if setup { 26. } else { 6. })));
+                    .border_widths(px(2.)).corner_radii(px(if tab || profile_tab || preference_option || stat || seek { 0. } else if support { 4. } else if mini { 16. } else if shelf { 10. } else if preference || hit { 14. } else if metadata || tag { 12. } else if batch_tag || filename { 10. } else if shuffle { 28. } else if setup { 26. } else { 6. })));
             }
         }).absolute().size_full().left_0().top_0());
     (node, Some(button))
@@ -360,11 +409,11 @@ pub(crate) fn click_with_focus(
 /// Buttons outside the library window use native Tab order and keyboard clicks.
 /// Retain their focus handles across frames and expose bounds for scrollable lists.
 #[derive(Default)]
-pub(crate) struct Controls(Group);
+pub(crate) struct Controls(Group, Hints);
 
 impl Controls {
     pub(crate) fn render<T>(&mut self, accent: u32, draw: impl FnOnce() -> T) -> T {
-        self.0.render(accent, draw)
+        self.0.render(accent, true, draw)
     }
 
     pub(crate) fn current(&self, w: &Window) -> Option<(&str, Bounds<Pixels>)> {
@@ -372,8 +421,11 @@ impl Controls {
         Some((button.name(), button.bounds.get()?))
     }
 
+    pub(crate) fn hints(&mut self) -> &mut Hints { &mut self.1 }
+
     pub(crate) fn hint(&self, w: &Window) -> Option<(Bounds<Pixels>, SharedString)> {
         let button = self.0.active(w)?;
+        if !self.1.allows(&button.focus) { return None; }
         Some((button.bounds.get()?, button.hint.clone()?))
     }
 
@@ -423,6 +475,23 @@ impl Controls {
     }
 
     pub(crate) fn target(node: Div, id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
+        Self::focus_target(node, id, true, cx)
+    }
+
+    pub(crate) fn focus_target(node: Div, id: impl Into<ElementId>, ring: bool, cx: &App) -> Stateful<Div> {
+        Self::outlined_target(node, id, ring.then_some((3., 8.)), cx)
+    }
+
+    pub(crate) fn inset_target(node: Div, id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
+        // A 2px outline at offset -3px is entirely inside the button.
+        Self::outlined_target(node, id, Some((-1., 0.)), cx)
+    }
+
+    pub(crate) fn rounded_target(node: Div, id: impl Into<ElementId>, radius: f32, cx: &App) -> Stateful<Div> {
+        Self::outlined_target(node, id, Some((3., radius)), cx)
+    }
+
+    fn outlined_target(node: Div, id: impl Into<ElementId>, ring: Option<(f32, f32)>, cx: &App) -> Stateful<Div> {
         let id = id.into();
         if is_passive() { return node.id(id); }
         let Some((button, accent)) = register(&id, None, cx) else { return node.id(id); };
@@ -430,9 +499,9 @@ impl Controls {
         node.id(id).track_focus(&focus).child(canvas(
             move |rect, _, _| button.bounds.set(Some(rect)),
             move |rect, _, w, _| {
-                if focus.is_focused(w) && w.last_input_was_keyboard() {
-                    w.paint_quad(gpui::outline(rect.inset(px(-3.)), rgb(accent), BorderStyle::default())
-                        .border_widths(px(2.)).corner_radii(px(8.)));
+                if let Some((outset, radius)) = ring && focus.is_focused(w) && w.last_input_was_keyboard() {
+                    w.paint_quad(gpui::outline(rect.inset(px(-outset)), rgb(accent), BorderStyle::default())
+                        .border_widths(px(2.)).corner_radii(px(radius)));
                 }
             },
         ).absolute().size_full().left_0().top_0())

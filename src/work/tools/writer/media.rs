@@ -39,7 +39,7 @@ impl Form {
         };
         Self{mode:Mode::Video(false),title:input(""),url:input("https://www.youtube.com/watch?v=…"),volume:100,
             asset:String::new(),source:None,background:false,repeat:false,controls:true,owner:Default::default(),
-            track:None,sample:Sample::default(),sliders:std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),serial:0,warning:String::new(),options:choices::Options::new(cx)}
+            track:None,sample:Sample::default(),sliders:std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),serial:0,warning:String::new(),options:choices::Options::default()}
     }
 
     pub fn stop(&mut self) {
@@ -150,7 +150,9 @@ impl Desk {
         t.media.options.collect(s);
         t.media.load(&value, None, w, cx);
         self.writer_prompt(Dialog::Media, w, cx);
-        self.studio().media.focus_select(w, cx);
+        if matches!(&self.studio().media.mode, Mode::Attach(a) if a.warning.is_none()) {
+            self.studio().selects.controls[0].focus(w, cx);
+        }
     }
 
     pub(super) fn save_media(&mut self,remove:bool,w:&mut Window,cx:&mut Context<Self>) {
@@ -246,7 +248,7 @@ impl Desk {
             }
         });
         json!({"audio":audio,"video":videos,"groups":ids.len(),"parts":pieces,"warning":!t.media.warning.is_empty(),
-            "form": (self.menu == Menu::Writer && t.dialog == Dialog::Media).then(|| json!([t.media.heading(), t.media.enabled(cx), t.media.options.cursor, t.media.source, t.media.volume, t.media.repeat, t.media.controls, t.media.background, t.media.title.read(cx).content.as_ref()])),
+            "form": (self.menu == Menu::Writer && t.dialog == Dialog::Media).then(|| json!([t.media.heading(), t.media.enabled(cx), t.selects.cursor.map(|(k, i)| (k == 1, i)), t.media.source, t.media.volume, t.media.repeat, t.media.controls, t.media.background, t.media.title.read(cx).content.as_ref()])),
             "editing":matches!(t.dialog,Dialog::Media) && matches!(t.media.mode,Mode::Video(true))})
     }
 

@@ -47,7 +47,7 @@ impl Library {
         for (id,book) in self.registered().iter().enumerate() {
             let stamp = self.activity.added_at.get(id).copied().filter(|&time| time>0)
                 .unwrap_or_else(|| if book.created>0 { book.created } else { book.modified }.saturating_mul(1000));
-            latest.consider(id, stamp, || self.path(id));
+            latest.consider(id, stamp as f64, || self.path(id));
         }
         self.activity.latest = latest.into_ids();
     }

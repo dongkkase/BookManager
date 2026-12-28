@@ -59,6 +59,26 @@ pub(crate) fn reveal(handle:&ScrollHandle, bounds:Bounds<Pixels>)->Pixels {
     y-offset.y
 }
 
+// Like sequential focus navigation in Chromium, bring a partly visible
+// control to the nearest edge and center a control outside the viewport.
+pub(crate) fn reveal_navigation(handle: &ScrollHandle, bounds: Bounds<Pixels>) -> Pixels {
+    let viewport = handle.bounds();
+    if viewport.size.height <= px(0.) { return px(0.); }
+    let delta = if bounds.bottom() <= viewport.top() || bounds.top() >= viewport.bottom() {
+        viewport.center().y - bounds.center().y
+    } else if bounds.top() < viewport.top() {
+        viewport.top() - bounds.top()
+    } else if bounds.bottom() > viewport.bottom() {
+        viewport.bottom() - bounds.bottom()
+    } else {
+        return px(0.);
+    };
+    let offset = handle.offset();
+    let y = (offset.y + delta).clamp(-handle.max_offset().y, px(0.));
+    handle.set_offset(point(offset.x, y));
+    y - offset.y
+}
+
 pub(crate) fn reveal_column(handle: &ScrollHandle, bounds: Bounds<Pixels>) -> Pixels {
     let viewport = handle.bounds();
     if viewport.size.width <= px(0.) { return px(0.); }
@@ -86,7 +106,7 @@ impl Keys {
     pub(super) fn reveal_focus(&self,w:&Window) {
         let Some(button)=self.options().active(w) else {return;};
         let Some(mut bounds)=button.bounds.get() else {return;};
-        if matches!(button.name(),"toggle-column"|"column-move"|"pick-list"|"rename-list"|"delete-list"|"author-command") {
+        if matches!(button.name(),"toggle-column"|"column-move"|"pick-list"|"rename-list"|"delete-list"|"author-command"|"css-pick"|"preset-pick"|"voice-remove") {
             bounds.origin.y+=reveal(&self.inner,bounds);
         }
         if matches!(button.name(), "ink-action" | "ink-picker") {

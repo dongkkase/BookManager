@@ -11,6 +11,7 @@ pub(super) enum Command {
     Skip(bool),
     Rate(usize),
     Volume(i32),
+    SetVolume { percent: u8, preview: bool },
     Mute,
     Mark,
     Delete(f64),
@@ -150,6 +151,7 @@ impl Transport {
             Command::Volume(delta)=>{
                 self.status.prefs.volume=i32::from(original.volume).saturating_add(delta).clamp(0,100) as u8;
             }
+            Command::SetVolume { percent, .. } => self.status.prefs.volume = percent.min(100),
             Command::Mute=>self.status.muted= !self.status.muted,
             Command::Rate(speed) if speed<SPEEDS.len() && speed!=original.speed=>{
                 self.status.prefs.speed=speed;
@@ -185,7 +187,7 @@ impl Transport {
             }
             _=>{}
         }
-        if matches!(command,Command::Volume(_)|Command::Mute) && let Some(p)=&self.player {
+        if matches!(command,Command::Volume(_) | Command::SetVolume { .. } | Command::Mute) && let Some(p)=&self.player {
             p.set_volume(self.status.volume());
         }
         self.options|=original!=self.status.prefs;
@@ -211,6 +213,9 @@ impl Transport {
                 commands.recv_timeout(Duration::from_millis(300))
             } else {commands.recv().map_err(|_|RecvTimeoutError::Disconnected)};
             let mut advance=self.update();
+            // The slider sends absolute percentages so queued pointer events cannot
+            // compound. Apply the gain immediately and persist on pointer release.
+            let preview = matches!(received, Ok(Command::SetVolume { preview: true, .. }));
             let error=match received {
                 Ok(Command::Stop)|Err(RecvTimeoutError::Disconnected)=>break,
                 Ok(command)=>{
@@ -218,7 +223,7 @@ impl Transport {
                     let result=self.command(command);
                     #[cfg(feature="visual-checks")]
                     if matches!(command,Command::Advance(_)) {advance|=self.update();}
-                    result.and_then(|_|self.save()).err()
+                    if preview { result.err() } else { result.and_then(|_|self.save()).err() }
                 }
                 Err(RecvTimeoutError::Timeout) if !self.status.playing || self.elapsed>=10.=>self.save().err(),
                 Err(RecvTimeoutError::Timeout)=>None,
@@ -228,7 +233,7 @@ impl Transport {
                 self.status.playing=false;
                 advance=false;
             }
-            let event=Event{status:self.status.clone(),error:error.map(|e|e.to_string()),advance,response:received.is_ok(),
+            let event=Event{status:self.status.clone(),error:error.map(|e|e.to_string()),advance,response:received.is_ok() && !preview,
                 paused:matches!(received,Ok(Command::Pause))};
             if events.try_send(event).is_err() && events.is_closed() {break;}
         }

@@ -1,6 +1,6 @@
 //! Tag categories are independent. A keyword in a PDF is not a generic book tag.
 use crate::{Library,metadata::Field};
-use leaf::comic::natural;
+use crate::interface::collation::KOREAN;
 use std::collections::HashMap;
 use unicode_normalization::UnicodeNormalization;
 
@@ -176,7 +176,7 @@ impl Panel {
         let values = &self.catalog.values[self.category];
         self.matches[self.category].sort_unstable_by(|&l,&r| {
             let ((left,a),(right,b)) = (&values[l],&values[r]);
-            let name = || natural(&left.normalized,&right.normalized);
+            let name = || KOREAN.base.compare(&left.normalized,&right.normalized);
             let order = if self.order == 0 { a.cmp(b) } else { name() };
             (if self.desc[self.order] { order.reverse() } else { order }).then_with(name)
         });

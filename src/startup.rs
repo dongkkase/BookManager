@@ -7,11 +7,11 @@ pub(crate) mod graphics;
 #[cfg(target_os="macos")]
 mod macos;
 #[cfg(target_os="macos")]
-pub(crate) use macos::MainFrame;
+pub(crate) use macos::{MainFrame, native_view};
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub(crate) use windows::MainFrame;
+pub(crate) use windows::{MainFrame, handle as native_handle};
 #[cfg(feature="visual-checks")]
 pub(crate) mod probe;
 pub(crate) use first_frame::{Failure,Launch};

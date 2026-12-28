@@ -10,8 +10,8 @@ mod history;
 mod flyout;
 #[cfg(feature="visual-checks")]
 mod probe;
-pub(crate) use buttons::{Controls, checked, click, click_with_focus, describe, focusable, focusable_with_handle, inline_link, is_passive, passive};
-pub(crate) use dialog::{Dialog as FocusLoop, reveal, reveal_column};
+pub(crate) use buttons::{Controls, checked, click, click_with_focus, describe, focusable, focusable_with_handle, inline_link, is_passive, passive, pointer_hints_enabled, was_focused};
+pub(crate) use dialog::{Dialog as FocusLoop, reveal, reveal_column, reveal_navigation};
 
 use super::*;
 use buttons::{Button,Group};
@@ -66,8 +66,41 @@ struct Back {
     scroll:ScrollHandle,
 }
 
+// Like TooltipLayer, dismiss a hint before a key is processed. A key
+// which moves focus may immediately show the newly focused control's hint.
+#[derive(Default)]
+pub(crate) struct Hints(Option<WeakFocusHandle>);
+
+impl Hints {
+    pub(crate) fn watch<T: 'static>(w: &mut Window, cx: &Context<T>, hints: fn(&mut T) -> &mut Self) {
+        let mut viewport = w.viewport_size();
+        cx.observe_window_bounds(w, move |s, w, cx| {
+            if viewport != w.viewport_size() {
+                viewport = w.viewport_size();
+                hints(s).dismiss(w, cx);
+            }
+        }).detach();
+        cx.observe_window_activation(w, move |s, w, cx| {
+            if !w.is_window_active() { hints(s).dismiss(w, cx); }
+        }).detach();
+    }
+
+    pub(crate) fn dismiss<T: 'static>(&mut self, w: &Window, cx: &mut Context<T>) {
+        let current = w.focused(cx).map(|f| f.downgrade());
+        if self.0 != current {
+            self.0 = current;
+            cx.notify();
+        }
+    }
+
+    fn allows(&self, target: &FocusHandle) -> bool {
+        self.0.as_ref().is_none_or(|focus| focus != target)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Keys {
+    pub(crate) hints: Hints,
     groups:[Group;12],
     pub(crate) context_bounds:Rc<Cell<Option<Bounds<Pixels>>>>,
     close_flyout:Option<Instant>,
@@ -194,10 +227,35 @@ impl Desk {
             .find(|b| b.id == ElementId::from(("toolbar", 1usize)))?.bounds.get()
     }
 
+    // The embedded guide has its own ordered actions, between the two bars.
+    // Only the modal guide wraps at the first and last action.
+    fn guide_neighbor(&self, before: bool) -> Option<&Button> {
+        if before {
+            self.keys.groups[Area::Header as usize].entries.iter().rev().find(|b| b.present())
+        } else {
+            self.keys.groups[Area::Footer as usize].entries.iter().find(|b| b.present())
+        }
+    }
+
+    pub(crate) fn focus_beside_guide(&self, before: bool, w: &mut Window, cx: &mut Context<Self>) {
+        self.guide_neighbor(before).map_or(&self.focus, |b| &b.focus).focus(w, cx);
+    }
+
     pub(crate) fn focus_palette_button(&self, w: &mut Window, cx: &mut Context<Self>) {
         let toolbar = &self.keys.groups[Area::Header as usize];
         let button = toolbar.entries.iter().find(|b| b.id == ElementId::from(("toolbar", 1usize)));
         button.map_or(&self.focus, |b| &b.focus).focus(w, cx);
+    }
+
+    pub(crate) fn close_commands(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        // Cmd/Ctrl+K opens the dialog without invoking the toolbar button.
+        // All dismissal paths return to the same trigger as a pointer click.
+        self.menu = Menu::None;
+        self.keys.history.clear();
+        let toolbar = &self.keys.groups[Area::Header as usize];
+        let button = toolbar.entries.iter().find(|b| b.name() == "menu");
+        button.map_or(&self.focus, |b| &b.focus).focus(w, cx);
+        cx.notify();
     }
 
     pub(crate) fn focus_item_scale(&self, w: &mut Window, cx: &mut Context<Self>) -> Option<Bounds<Pixels>> {
@@ -233,6 +291,11 @@ impl Desk {
         Some((item.name(), item.bounds.get()?))
     }
 
+    pub(crate) fn option_target(&self, w: &Window) -> Option<(&str, Bounds<Pixels>)> {
+        let item = self.keys.options().active(w)?;
+        Some((item.name(), item.bounds.get()?))
+    }
+
     pub(crate) fn toolbar_target(&self, w: &Window) -> Option<(&str, Bounds<Pixels>)> {
         let item = self.keys.groups[Area::Toolbar as usize].active(w)?;
         Some((item.name(), item.bounds.get()?))
@@ -252,7 +315,14 @@ impl Desk {
 
     pub(crate) fn controls<T>(&mut self, area:Area, draw:impl FnOnce(&mut Self)->T) -> T {
         let mut group=std::mem::take(&mut self.keys.groups[area as usize]);
-        let view=group.render(self.c.accent,||draw(self));
+        // GPUI retains the pointer tooltip while the cursor stays inside its
+        // original bounds, even when a popup has covered the trigger.
+        let pointer_hints = if self.service_overlay_visible() {
+            matches!(area, Area::SharingDialog)
+        } else {
+            self.menu == Menu::None || matches!(area, Area::Options | Area::Parent)
+        };
+        let view=group.render(self.c.accent,pointer_hints,||draw(self));
         self.keys.groups[area as usize]=group;
         view
     }
@@ -260,7 +330,11 @@ impl Desk {
     pub(crate) fn control_hint(&self,w:&Window)->Option<Anchored> {
         if !w.last_input_was_keyboard() || self.work_busy() || self.exit.active() || self.saving_catalog {return None;}
         if matches!(self.menu, Menu::Recommendations | Menu::Redraw) { return None; }
+        if self.support_in_guide() && self.focus.is_focused(w) && self.keys.hints.allows(&self.focus) {
+            return self.guide_support_hint(w);
+        }
         let button=if self.menu==Menu::None {self.keys.active(w)} else {self.keys.options().active(w)}?;
+        if !self.keys.hints.allows(&button.focus) { return None; }
         if matches!(button.name(), "tag-remove-value" | "tag-existing" | "tag-example" | "tag-token") { return None; }
         let bounds=button.bounds.get()?;
         let hint=button.explanation()?;
@@ -284,17 +358,18 @@ impl Desk {
         let mouse=edge.is_none();
         // Navigating rebuilds the shelf but leaves these controls mounted.
         // Continue Tab from the originating button, including after a click.
-        let navigation = matches!(button.name(), "tabs" | "panel" | "section" | "shortcut" | "root" | "folders-tools" | "archive-skipped");
+        let navigation = matches!(button.name(), "tabs" | "panel" | "section" | "shortcut" | "root" | "folders-tools" | "column-sort" | "archive-skipped");
         let dashboard = self.work.folder() && self.browser.route == Route::Dashboard
             && (button.recommendation() || matches!(button.name(), "shelf-move"));
-        if (navigation || dashboard && self.menu == menu && self.browser.route == route) && self.menu == Menu::None {
+        let news = matches!(button.name(), "guide" | "version") && self.release_news_visible();
+        if (navigation || news || dashboard && self.menu == menu && self.browser.route == route) && self.menu == Menu::None {
             button.focus.focus(w,cx);
         } else if mouse && self.menu==Menu::None && button.focus.is_focused(w) && !button.journey() {
             self.focus.focus(w,cx);
         }
         if self.menu!=menu {
             if self.menu==Menu::None {
-                if (!mouse || menu.toolbar_dropdown() || button.name()=="close") && self.work.tab==tab && route==self.browser.route && (self.focus.is_focused(w) || button.focus.is_focused(w)) {
+                if (!mouse || menu.toolbar_dropdown() || menu == Menu::LibraryDisplay || button.name()=="close") && self.work.tab==tab && route==self.browser.route && (self.focus.is_focused(w) || button.focus.is_focused(w)) {
                     self.restore_control(matches!(button.name(),"close"|"cancel-details"|"cancel-layout"),w,cx);
                 }
                 if self.menu==Menu::None {self.keys.history.clear();}
@@ -404,6 +479,9 @@ impl Desk {
         if !self.work.folder() || !self.sidebar_open {
             self.keys.groups[Area::Sidebar as usize] = Group::default();
         }
+        if self.menu == Menu::None && self.work.tab == work::Tab::Releases && self.keys.focused(w) {
+            self.clear_guide_highlight();
+        }
         self.catalog_frame(w,cx);
         if self.keys.shown==Some(self.menu) {
             // Excluding an item or fetching a portrait can disable the focused control.
@@ -499,10 +577,17 @@ impl Desk {
             cx.notify();
             return true;
         }
-        if self.menu == Menu::None && plain && self.keys.groups[Area::Footer as usize].active(w)
-            .is_some_and(|b| b.name() == "mini-seek") && self.mini_key(key) {
-            cx.stop_propagation();
-            return true;
+        if self.menu == Menu::None && plain {
+            let handled = match self.keys.groups[Area::Footer as usize].active(w).map(Button::name) {
+                Some("mini-seek") => self.mini_key(key),
+                // This status is focusable for its tooltip. Enter must not submit the current tab.
+                Some("active-servers") => matches!(key, "enter" | "space"),
+                _ => false,
+            };
+            if handled {
+                cx.stop_propagation();
+                return true;
+            }
         }
         if matches!(self.menu, Menu::AuthorEdit(_)) && plain {
             let active = self.keys.options().active(w).map(Button::name);
@@ -691,6 +776,12 @@ impl Desk {
             cx.stop_propagation();
             return true;
         }
+        if self.menu == Menu::None && self.work.tab == work::Tab::Releases && !self.release_news_visible()
+            && plain && key == "tab" && self.guide_neighbor(!mods.shift).is_some_and(|b| b.focus.is_focused(w)) {
+            self.enter_embedded_guide(mods.shift, w, cx);
+            cx.stop_propagation();
+            return true;
+        }
         if self.menu==Menu::None && self.release_news_visible() && plain && key=="tab" {
             if mods.shift {w.focus_prev(cx);} else {w.focus_next(cx);}
             if let Some(target)=self.keys.groups[Area::Toolbar as usize].active(w)
@@ -698,7 +789,8 @@ impl Desk {
                 if target.name()=="version" {
                     if let ElementId::NamedInteger(_,i)=target.id {self.version_scroll().scroll_to_item(i as usize);}
                 } else if target.name()!="guide" {
-                    dialog::reveal(&self.release_scroll(),bounds);
+                    self.interrupt_release_scroll();
+                    dialog::reveal_navigation(&self.release_scroll(), bounds);
                 }
             }
             cx.stop_propagation();

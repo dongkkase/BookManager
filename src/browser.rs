@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use crate::library::{initial, Library};
+use crate::columns::sort::compare_names;
+use rayon::slice::ParallelSliceMut;
 use unicode_normalization::UnicodeNormalization;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -33,10 +35,10 @@ pub enum Entry {
     Author(usize),
 }
 impl Entry {
-    pub fn initial(self, lib: &Library) -> char {
+    fn initial(self, lib: &Library, route: Route) -> char {
         initial(match self {
             Self::Book(i) => crate::columns::sort::file_name(lib, i),
-            _ => self.title(lib),
+            _ => self.display(lib, route),
         })
     }
     pub fn book(self, lib: &Library) -> Option<usize> {
@@ -325,6 +327,7 @@ pub struct Browser {
     pub sort: Sort,
     pub folder_sort: Option<(Sort,bool)>,
     pub period: u8,
+    pub(crate) recent_layout: crate::recent::ToolbarLayout,
     pub descending: bool,
     pub view: View,
     pub author_list: bool,
@@ -369,6 +372,7 @@ impl Default for Browser {
             sort: Sort::Date,
             folder_sort: None,
             period: 0,
+            recent_layout: Default::default(),
             descending: true,
             view: View::Grid,
             author_list: false,
@@ -543,8 +547,11 @@ impl Browser {
             Route::Added => books(&lib.added),
             Route::Updated => books(&lib.updated),
             Route::Want => {
-                books(&lib.wanted);
+                // The library already keeps wishes in newest-first order. As in
+                // FolderTab, directories precede the books and use descending names.
                 entries.extend(lib.folder_wishes.iter().copied().map(Entry::Folder));
+                entries.sort_by(|a, b| compare_names(b.title(lib), a.title(lib)));
+                entries.extend(lib.wanted.iter().copied().map(Entry::Book));
             }
             Route::Finished => books(&lib.finished),
             Route::Reading => books(&lib.reading),
@@ -579,7 +586,7 @@ impl Browser {
         let mut initials = BTreeMap::<char, usize>::new();
         let choosing = !self.formats.is_empty() || self.initial_filter.is_some() || self.filter != Filter::Off;
         entries.retain(|item| {
-            if self.files_only && matches!(item, Entry::Folder(_)) { return false; }
+            if self.files_only && matches!(item, Entry::Folder(_) | Entry::Collection(_)) { return false; }
             if let Some(id) = item.book(lib) {
                 let b = &lib.books[id];
                 if recent && !b.format.is_empty() { *formats.entry(&b.format).or_default() += 1; }
@@ -604,7 +611,7 @@ impl Browser {
                 return false;
             }
             if !choosing { return true; }
-            let key = item.initial(lib);
+            let key = item.initial(lib, source);
             *initials.entry(key).or_default() += 1;
             if self.initial_filter.is_some_and(|c| key != c) { return false; }
             let Some(id) = item.book(lib) else { return self.filter == Filter::Off && self.formats.is_empty() };
@@ -621,7 +628,6 @@ impl Browser {
         if !recent { self.format_choices.sort_by_key(|(_, count)| std::cmp::Reverse(*count)); }
         if choosing {
             self.initial_choices.extend(initials);
-            self.initial_choices.sort_unstable_by_key(|&(key, _)| crate::library::initial_order(key));
         }
         if whole && !indexed { entries.truncate(crate::find::LIMIT); }
         let preserve_order = matches!(
@@ -629,29 +635,34 @@ impl Browser {
             Route::Reading
                 | Route::Finished
                 | Route::Authors
-                | Route::Collections
-                | Route::Collection(_)
                 | Route::Notes
-                | Route::Favorites
                 | Route::Libraries
         );
-        if self.sort == Sort::Activity {
+        if source == Route::Authors {
+            let names = crate::interface::collation::current();
+            entries.par_sort_by(|&a, &b| names.base.compare(a.title(lib), b.title(lib)));
+        } else if self.sort == Sort::Activity {
             self.sort_by_activity(&mut entries,lib);
-        } else if source == Route::Favorites && matches!(self.sort,Sort::Title | Sort::Column(8)) {
+        } else if source == Route::Favorites && self.sort != Sort::Column(17) {
             entries.sort_by(|&a,&b| {
-                let order = leaf::comic::natural(a.display(lib,source),b.display(lib,source));
+                let order = compare_names(a.display(lib,source),b.display(lib,source));
                 if self.descending { order.reverse() } else { order }
             });
-        } else if self.sort != Sort::Date || !self.descending || !preserve_order {
-            entries.sort_by(|&a, &b| self.sort.compare(a.as_item(lib), b.as_item(lib), lib, self.descending));
+        } else if source != Route::Want && (self.sort != Sort::Date || !self.descending || !preserve_order) {
+            let (sort, descending) = (self.sort, self.descending);
+            entries.par_sort_by(|&a, &b| sort.compare(a.as_item(lib), b.as_item(lib), lib, descending));
         }
         if source == Route::Authors && !entries.is_empty() {
             // Keep alphabetical order within each initial, independent of the folder sort.
-            entries.sort_by_cached_key(|entry| crate::library::initial_order(entry.initial(lib)));
+            let order = crate::interface::collation::current();
+            let mut initials = entries.iter().map(|&entry| (entry.initial(lib, source), entry)).collect::<Vec<_>>();
+            initials.sort_by(|a, b| order.initials(a.0, b.0));
+            entries.clear();
+            entries.extend(initials.into_iter().map(|(_, entry)| entry));
             let mut start = 0;
-            for group in entries.chunk_by(|a, b| a.initial(lib) == b.initial(lib)) {
+            for group in entries.chunk_by(|a, b| a.initial(lib, source) == b.initial(lib, source)) {
                 self.offsets.push(start);
-                self.groups.push((start, crate::library::initial_label(group[0].initial(lib)), group.len()));
+                self.groups.push((start, crate::library::initial_label(group[0].initial(lib, source)), group.len()));
                 start += group.len();
             }
             self.folded.clear();
@@ -663,7 +674,7 @@ impl Browser {
             let mut groups = BTreeMap::<std::borrow::Cow<str>, Vec<Entry>>::new();
             let mut directories = Vec::new();
             for item in entries.drain(..) {
-                if matches!(item, Entry::Folder(_)) {
+                if matches!(item, Entry::Folder(_) | Entry::Collection(_)) {
                     directories.push(item);
                 } else {
                     groups.entry(self.group.name(lib, item)).or_default().push(item);
@@ -671,7 +682,7 @@ impl Browser {
             }
             entries.extend(directories);
             let mut groups: Vec<_> = groups.into_iter().collect();
-            groups.sort_by(|a,b| leaf::comic::natural(&a.0, &b.0));
+            groups.sort_by(|a,b| compare_names(&a.0, &b.0));
             for (label, group) in groups {
                 self.offsets.push(entries.len());
                 let label = if self.group == Group::Format { format!(".{}", label.to_ascii_lowercase()) }
@@ -742,35 +753,50 @@ impl Browser {
         self.summarize(lib);
     }
 
+    pub(crate) fn sort_index(&mut self) {
+        let names = crate::interface::collation::current();
+        self.initial_choices.sort_unstable_by(|a, b| names.initials(a.0, b.0));
+        self.letters.sort_unstable_by(|&a, &b| names.initials(a, b));
+    }
+
     fn summarize(&mut self, lib: &Library) {
-        if self.initials.is_empty() {
-            let rows = if self.groups.is_empty() { &self.entries } else { &self.unfolded };
+        let rows = if self.groups.is_empty() { &self.entries } else { &self.unfolded };
+        let new_index = self.initials.is_empty();
+        if new_index {
             for (i, entry) in rows.iter().enumerate() {
-                self.initials.entry(entry.initial(lib)).or_insert((i, 0)).1 += 1;
+                self.initials.entry(entry.initial(lib, self.route)).or_insert((i, 0)).1 += 1;
             }
             if self.initial_choices.is_empty() {
                 self.initial_choices.extend(self.initials.iter().map(|(&ch, &(_, count))| (ch, count)));
-                self.initial_choices.sort_unstable_by_key(|&(key, _)| crate::library::initial_order(key));
             }
             self.letters = self.initials.keys().copied().collect();
-            self.letters.sort_unstable_by_key(|&c| crate::library::initial_order(c));
         }
         self.total = 0;
         self.size_unknown = false;
         self.files = 0;
         self.folders = 0;
-        let direct_only=matches!(self.route,Route::Folder(id) if lib.folders[id].transient);
-        for entry in &self.entries {
-            self.total = self.total.saturating_add(entry.size(lib));
+        // Virtual lists count their visible members. A favorite can point at a whole
+        // library, but its contents are not additional rows in Favorites.
+        let recursive = !self.route.reading_list();
+        let hidden = if let Route::Folder(id) = self.route
+            && self.files_only && !self.recursive && !lib.folders[id].transient
+            && self.query.is_empty() && !self.tags.active() && !self.missing_metadata
+            && self.initial_filter.is_none() && self.formats.is_empty() && self.filter == Filter::Off {
+            lib.folders[id].children.as_slice()
+        } else { &[] };
+        for entry in rows.iter().copied().chain(hidden.iter().copied().map(Entry::Folder)) {
             match entry {
                 Entry::Folder(j) => {
+                    if !self.files_only { self.folders += 1; }
+                    if !recursive { continue; }
                     self.size_unknown |= entry.known_size(lib).is_none();
-                    self.folders += 1;
-                    if !direct_only && !lib.folders[*j].transient {self.files+=lib.folders[*j].count;}
+                    if !lib.folders[j].transient { self.files += lib.folders[j].count; }
                 }
                 Entry::Collection(_) => self.folders += 1,
                 _ => self.files += 1,
             }
+            self.total = self.total.saturating_add(entry.size(lib));
         }
+        if new_index { self.sort_index(); }
     }
 }

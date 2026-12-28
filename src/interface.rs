@@ -3,6 +3,8 @@
 use gpui::{App,Font,FontFallbacks,FontWeight,SharedString,font};
 use std::{cell::{Cell,RefCell},collections::{HashMap,HashSet},sync::OnceLock};
 
+pub(crate) mod collation;
+
 pub const LANGUAGES:[(&str,&str);3]=[("ko","한국어"),("en","English"),("ja","日本語")];
 pub const BUNDLED:[&str;5]=["Default","Noto Sans KR","Jua","Nanum Gothic","Nanum Gothic Coding"];
 const TEXT:&str=include_str!("../assets/interface.tsv");
@@ -10,6 +12,7 @@ const TEXT:&str=include_str!("../assets/interface.tsv");
 thread_local!{
     static LANGUAGE:Cell<usize>=const{Cell::new(0)};
     static SCALE:Cell<u16>=const{Cell::new(100)};
+    static WINDOW_FONTS:Cell<bool>=const{Cell::new(false)};
     static FACE:RefCell<(String,Option<SharedString>)>=const{RefCell::new((String::new(),None))};
 }
 
@@ -44,6 +47,44 @@ fn lookup(key:&str,id:usize)->&str {
 }
 
 pub fn tr(key:&str)->&str {lookup(key,current())}
+
+// The navigation section and a single folder have the same Korean label.
+pub(crate) fn folder_section() -> &'static str {
+    ["폴더", "Folders", "フォルダ"][current()]
+}
+
+pub(crate) fn workspace_settings() -> &'static str {
+    ["환경 설정", "Settings", "環境設定"][current()]
+}
+
+pub(crate) fn workspace_shortcuts() -> &'static str {
+    ["단축키", "Keyboard shortcuts", "ショートカット"][current()]
+}
+
+pub(crate) fn clear_searches() -> &'static str {
+    ["전체 삭제", "Clear all", "すべて削除"][current()]
+}
+
+pub(crate) fn search_scope(global: bool) -> &'static str {
+    if global { ["전체 서재", "All libraries", "全ライブラリ"][current()] }
+    else { ["현재 위치", "This folder", "現在の場所"][current()] }
+}
+
+pub(crate) fn local_timestamp(value: &str) -> Option<String> {
+    let time = chrono::DateTime::parse_from_rfc3339(value).ok()?;
+    Some(local_time(time.with_timezone(&chrono::Local)))
+}
+
+pub(crate) fn local_time(local: chrono::DateTime<chrono::Local>) -> String {
+    use chrono::Timelike;
+    let pattern = match current() {
+        1 => "%-m/%-d/%Y, %-I:%M:%S %p",
+        2 => "%Y/%-m/%-d %-H:%M:%S",
+        _ if local.hour() < 12 => "%Y. %-m. %-d. 오전 %-I:%M:%S",
+        _ => "%Y. %-m. %-d. 오후 %-I:%M:%S",
+    };
+    local.format(pattern).to_string()
+}
 
 /// Weekday abbreviations share Korean characters with volume and date units.
 pub fn weekday(day:usize)->&'static str {
@@ -94,12 +135,17 @@ pub fn line_number(n:usize)->String {
     format("{}행",&[&crate::library::number(n)])
 }
 
-pub fn library_summary(books:usize,libraries:usize)->String {
-    let count=crate::library::number(books);
-    if current()==1 {
-        return format!("{} {} · {} {}",count,if books==1{"book"}else{"books"},libraries,if libraries==1{"library"}else{"libraries"});
+pub fn library_summary(books: usize, libraries: usize) -> String {
+    format("도서 {}권 · 라이브러리 {}개", &[&crate::library::number(books), &crate::library::number(libraries)])
+}
+
+pub(crate) fn directory_totals(count: usize) -> String {
+    let count = crate::library::number(count);
+    match current() {
+        1 => format!("{count} folders"),
+        2 => format!("フォルダー {count} 件"),
+        _ => format!("폴더 {count}개"),
     }
-    format("도서 {}권 · 라이브러리 {}개",&[&count,&libraries.to_string()])
 }
 
 macro_rules! translated {
@@ -170,13 +216,30 @@ pub fn sync(lang:&str,family:&str,scale:u16,cx:&mut App) {
     if language_changed || scale_changed || face_changed {cx.refresh_windows();}
 }
 
-pub fn scale()->f32 {SCALE.get() as f32 / 100.}
+// Legacy's separate viewer and audio windows inherit the language and palette.
+// Their controls use the default UI font even while a workspace preview is open.
+#[must_use]
+pub(crate) struct WindowFonts(bool);
+
+impl Drop for WindowFonts {
+    fn drop(&mut self) { WINDOW_FONTS.set(self.0); }
+}
+
+pub(crate) fn window_fonts() -> WindowFonts {
+    WindowFonts(WINDOW_FONTS.replace(true))
+}
+
+pub(crate) fn using_window_fonts() -> bool { WINDOW_FONTS.get() }
+
+fn font_percent() -> u16 { if using_window_fonts() { 100 } else { SCALE.get() } }
+
+pub fn scale()->f32 {f32::from(font_percent()) / 100.}
 /// Keep hit targets usable when reducing text and reserve vertical space
 /// for enlarged text in both the virtual list and its hit testing geometry.
 pub fn row_height(base:f32)->f32 {base+(size(17.)-17.).max(0.)}
 
 pub fn size(points:f32)->f32 {
-    let percent=SCALE.get();
+    let percent=font_percent();
     if percent==100 {points}else{(points*percent as f32/100.).round().max(8.)}
 }
 
@@ -208,6 +271,7 @@ fn resolved(weight:f32,chosen:Option<SharedString>)->Font {
 }
 
 pub fn ui_font(weight:f32)->Font {
+    if using_window_fonts() { return resolved(weight, None); }
     FACE.with_borrow(|pair|resolved(weight,pair.1.clone()))
 }
 
@@ -261,6 +325,62 @@ mod tests {
         assert_eq!(super::translated!("   ·   실패 {}개",23),"   ·   실패 23개");
         assert_eq!(super::page_count(12),"12쪽");
         assert_eq!(super::format("선택 {} / 전체 {}",&values),"선택 123 / 전체 238");
+    }
+
+    #[test]
+    fn document_controls_keep_the_window_font_across_workspace_previews() {
+        let old = SCALE.replace(155);
+        let face = super::FACE.replace(("Jua".into(), Some("Jua".into())));
+        super::with_language(1, || {
+            let _window = super::window_fonts();
+            assert_eq!(size(13.), 13.);
+            assert_eq!(super::ui_font(400.).family.as_str(), "Noto Sans KR");
+            assert_eq!(super::tr("뷰어 설정"), "Viewer settings");
+            let _ = std::panic::catch_unwind(|| {
+                let _nested = super::window_fonts();
+                panic!("interrupted frame");
+            });
+            assert_eq!(super::scale(), 1.);
+        });
+        assert_eq!(size(13.), 20.);
+        assert_eq!(super::ui_font(400.).family.as_str(), "Jua");
+        super::FACE.set(face);
+        SCALE.set(old);
+    }
+
+    #[test]
+    fn search_history_and_image_masks_name_their_own_delete_actions() {
+        for (id, history, masks) in [(0, "전체 삭제", "전체 삭제"), (1, "Clear all", "Delete all areas"),
+            (2, "すべて削除", "すべて削除")] {
+            super::with_language(id, || {
+                assert_eq!(super::clear_searches().caption().as_str(), history);
+                assert_eq!("전체 삭제".caption().as_str(), masks);
+            });
+        }
+    }
+
+    #[test]
+    fn dashboard_and_directory_totals_follow_their_own_language_patterns() {
+        for (id, books, folders) in [
+            (0, "도서 161,770권 · 라이브러리 10개", "폴더 5,926개"),
+            (1, "Books: 161,770 · Libraries: 10", "5,926 folders"),
+            (2, "書籍 161,770冊 · ライブラリ 10件", "フォルダー 5,926 件"),
+        ] {
+            super::with_language(id, || {
+                assert_eq!(super::library_summary(161_770, 10), books);
+                assert_eq!(super::directory_totals(5_926), folders);
+            });
+        }
+    }
+
+    #[test]
+    fn folder_navigation_keeps_the_entry_kind_singular() {
+        for (id, section, entry) in [(0, "폴더", "폴더"), (1, "Folders", "Folder"), (2, "フォルダ", "フォルダー")] {
+            super::with_language(id, || {
+                assert_eq!(super::folder_section(), section);
+                assert_eq!(super::tr("폴더"), entry);
+            });
+        }
     }
 
     #[test]

@@ -5,7 +5,7 @@ use super::*;
 pub(crate) const COUNT:&str="bookmanager.folderSidebar.libraryVisibleCount";
 pub(crate) const FIELDS:&str="bookmanager.folderSidebar.libraryDisplayFields";
 pub(crate) const COLLAPSED:&str="bookmanager.folderSidebar.collapsedSections";
-const LIMITS:[usize;5]=[5,8,12,20,0];
+pub(super) const LIMITS:[usize;5]=[5,8,12,20,0];
 
 #[derive(Clone,Copy,Serialize,Deserialize,PartialEq,Eq,Debug)]
 #[serde(default)]
@@ -28,13 +28,17 @@ impl Libraries {
         }
     }
 
-    fn limit(&self)->usize {
+    pub(crate) fn limit(&self)->usize {
         if self.count==0 {usize::MAX} else if LIMITS.contains(&self.count) {self.count} else {5}
     }
 
+    pub(crate) fn name_height() -> f32 { leading(interface::size(12.), 1.38) }
+
+    pub(crate) fn status_height() -> f32 { leading(interface::size(10.), 1.4) }
+
     pub(crate) fn height(&self)->f32 {
-        if self.info.contains(&true) {interface::row_height(interface::row_height(39.))}
-        else {interface::row_height(30.)}
+        let status = if self.info.contains(&true) { 2. + Self::status_height() } else { 0. };
+        6. + (Self::name_height() + status).max(interface::size(24.))
     }
 
     pub(crate) fn max_height(&self, rows: &[LibraryRow]) -> f32 {
@@ -45,7 +49,15 @@ impl Libraries {
     }
 }
 
-pub(crate) fn group_height() -> f32 { interface::row_height(22.) }
+pub(crate) fn group_height() -> f32 { (9. + leading(interface::size(11.), 1.15)).max(20.) }
+
+/// The configured limit counts libraries, while the scroller also contains
+/// group headings. Use the rendered rows so wrapped counts do not hide a row.
+pub(crate) fn viewport(scroll: &ScrollHandle, children: usize) -> Option<f32> {
+    let first = scroll.bounds_for_item(0)?;
+    let last = scroll.bounds_for_item(children.checked_sub(1)?)?;
+    Some(f32::from(last.bottom() - first.top()).ceil())
+}
 
 pub(crate) struct LibraryRow {
     pub slot: usize,
@@ -89,40 +101,6 @@ impl Desk {
         cx.notify();
     }
 
-    pub(crate) fn display_options_height(&self) -> Pixels {
-        let rows = LIMITS.len() as f32 * interface::row_height(28.)
-            + self.library_display().info.len() as f32 * interface::row_height(30.);
-        px(rows + 10. + 9.)
-    }
-
-    pub(crate) fn display_options(&self,cx:&Context<Self>)->Div {
-        let settings=self.library_display();
-        let c=self.c;
-        let mut body = col().w_full().flex_none();
-        for (i, &count) in LIMITS.iter().enumerate() {
-            let on = settings.count == count;
-            let text = if count == 0 { interface::tr("모두 표시").to_owned() }
-                else { interface::translated!("{}개 항목 표시", number(count)) };
-            let option = row().w_full().h(px(interface::row_height(28.))).flex_none().px(px(20.)).gap(px(8.))
-                .child(center().w(px(14.)).when(on, |n| n.child(icon("Check", 13., c.accent))))
-                .child(line(text, 12., 400., if on { c.accent } else { c.ink }));
-            body = body.child(click(option, ("library-option", i), cx, move |s, w, cx| {
-                s.update_library_display(i, cx);
-                s.menu = Menu::None;
-                s.focus.focus(w, cx);
-            }).hover(move |n| n.bg(rgb(c.tint))));
-            keyboard::checked(on);
-        }
-        body = body.child(hairline(c.line).my(px(4.)));
-        for (field, title) in ["폴더 수 표시", "파일 수 표시", "업데이트 날짜 표시"].into_iter().enumerate() {
-            let i = field + LIMITS.len();
-            let option = self.field_toggle(interface::tr(title), ENTRIES.len() + field, settings.info[field]).w_full().flex_none().px(px(20.));
-            body = body.child(click(option, ("library-option", i), cx, move |s, _, cx| {
-                s.update_library_display(i, cx);
-            }).hover(move |n| n.bg(rgb(c.tint))));
-        }
-        body
-    }
 }
 
 #[cfg(test)]
@@ -142,7 +120,8 @@ mod tests {
             (0, 0, false), (2, 4, false), (1, 2, true), (4, 8, false), (3, 6, true), (5, 10, false),
         ]);
         let settings = Libraries::default();
-        assert_eq!(settings.max_height(&rows), 5. * settings.height() + 2. * group_height());
+        let expected = 5. * settings.height() + 2. * group_height();
+        assert!((settings.max_height(&rows) - expected).abs() < 0.001);
         assert_eq!(settings.max_height(&[]), interface::row_height(28.));
         assert_eq!(lib.roots, [0, 2, 4, 6, 8, 10]);
     }

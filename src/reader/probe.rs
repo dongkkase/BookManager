@@ -49,17 +49,22 @@ impl Reader {
             _ if op.starts_with("viewer-key-") => {
                 let key = &op["viewer-key-".len()..];
                 let button = self.controls.current(w).is_some_and(|(id, _)| matches!(id,
-                    "dismiss" | "help-tab" | "nav-tab" | "close-panel" | "setting-mode" | "background-kind" | "paper-select"
-                    | "paper" | "font-select" | "typeface" | "reset-zoom" | "settings" | "bookmark" | "zoom-menu" | "collapse"
+                    "dismiss" | "lookup-go" | "help" | "help-tab" | "find" | "nav-tab" | "nav-entry" | "remove" | "close-panel" | "setting-mode" | "background-kind" | "paper-select"
+                    | "paper" | "font-select" | "typeface" | "reset-zoom" | "settings" | "bookmark" | "bookmark-menu" | "remove-bookmark" | "comic-single" | "zoom-menu" | "collapse"
                     | "role-field" | "role-adv" | "role-on" | "style-reset" | "effects" | "fx-soften"
                     | "speech" | "tts-rate" | "tts-voices" | "tts-auto" | "tts-close" | "voice-select" | "tts-styles"
                     | "scroll-method" | "scroll-field" | "toolbar-auto" | "settings-auto"
-                    | "first" | "prev" | "next" | "last" | "tray-first" | "tray-prev" | "tray-next" | "tray-last"));
-                let allowed = ["tab", "shift-tab", "ctrl-f", "right", "left", "up", "down", "2", "l", "end", "home",
+                    | "first" | "prev" | "next" | "last" | "tray" | "tray-first" | "tray-prev" | "tray-next" | "tray-last")
+                    || id == "selection-action" && self.controls.index(w).is_some_and(|i| i >= 2)
+                    || id == "lookup-choice" && self.panel == Panel::Selection(Lookup::Search) && self.controls.index(w) == Some(0));
+                let submit = key == "enter" && self.panel.navigation()
+                    && gpui::Focusable::focus_handle(&self.search, cx).is_focused(w);
+                let allowed = ["tab", "shift-tab", "ctrl-f", "pageup", "pagedown", "right", "left", "up", "down",
+                    "2", "ctrl-2", "alt-s", "7", "8", "9", "0", "l", "end", "home",
                     "escape", "enter", "space"];
                 if let Some(key) = allowed.into_iter().find(|&k| k == key)
-                    && (key != "escape" || self.panel != Panel::None)
-                    && (!matches!(key, "enter" | "space") || button) {
+                    && (key != "escape" || self.panel != Panel::None || self.facing.menu.is_some())
+                    && (!matches!(key, "enter" | "space") || button || submit) {
                     let key = gpui::Keystroke::parse(key).unwrap();
                     w.defer(cx, move |w, cx| {
                         w.dispatch_event(gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
@@ -75,6 +80,48 @@ impl Reader {
                 None
             }
             #[cfg(feature="visual-checks")]
+            "viewer-chapters" => {
+                let pages = self.count().max(1);
+                self.meta.toc = (0..1720).map(|i| leaf::Chapter {
+                    page: i * pages / 1720, title: format!("{}장", i + 1), depth: (i % 3) as u8,
+                }).collect::<Vec<_>>().into();
+                Some(Action::Panel(Panel::Contents))
+            }
+            #[cfg(feature="visual-checks")]
+            "viewer-toc" => Some(Action::Panel(Panel::Contents)),
+            #[cfg(feature="visual-checks")]
+            "viewer-highlight-list" => Some(Action::Panel(Panel::Highlights)),
+            #[cfg(feature="visual-checks")]
+            "viewer-clear-search" => {
+                let close = self.controls.bounds("close-panel").expect("navigation panel").center();
+                let x = f32::from(close.x) - 38.;
+                let y = f32::from(close.y) + 60.;
+                w.on_next_frame(move |w, cx| crate::runcheck::click_at(x, y, 1, Default::default(), w, cx));
+                None
+            }
+            #[cfg(feature="visual-checks")]
+            _ if op.starts_with("viewer-over-") => {
+                let center = match &op["viewer-over-".len()..] {
+                    "none" => point(px(4.), px(self.titlebar + 64.)),
+                    "help-active" => self.controls.indexed_bounds("help-tab", 0).expect("first help topic").center(),
+                    "help-other" => self.controls.indexed_bounds("help-tab", 1).expect("next help topic").center(),
+                    "fit-width" => self.controls.indexed_bounds("fit-mode", 0).expect("fit width option").center(),
+                    "fit-page" => self.controls.indexed_bounds("fit-mode", 2).expect("fit page option").center(),
+                    name => self.controls.bounds(name).expect("visible control").center(),
+                };
+                w.on_next_frame(move |w, cx| {
+                    w.dispatch_event(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                        position: center, ..Default::default()
+                    }), cx);
+                });
+                None
+            }
+            #[cfg(feature="visual-checks")]
+            "viewer-query" => {
+                self.search.update(cx, |s, cx| s.set("이", w, cx));
+                Some(Action::Find)
+            }
+            #[cfg(feature="visual-checks")]
             _ if op.starts_with("viewer-focus-") => {
                 self.controls.focus(&op["viewer-focus-".len()..], w, cx);
                 None
@@ -82,19 +129,19 @@ impl Reader {
             #[cfg(feature="visual-checks")]
             "reader-compact" | "reader-wide" => {
                 let (width, height) = if op == "reader-compact" { (960., 720.) } else { (1750., 1050.) };
-                w.resize(size(px(width), px(height)));
+                crate::runcheck::resize_workspace(w, width, height);
                 None
             }
             #[cfg(feature="visual-checks")]
             "resize-reader" if cx.try_global::<crate::placement::Positions>().is_some()=>{
-                w.resize(size(px(831.),px(545.)));
+                crate::runcheck::resize_workspace(w, 831., 545.);
                 None
             }
             #[cfg(feature="visual-checks")]
             "position-preview"|"position-finish"|"position-left"|"position-end"=>{
                 let (x,width)=self.slider_bounds();
                 let left=op=="position-left" || op=="position-end";
-                let position=point(px(if left {x-4.}else{x+width+12.}),px(self.viewport.h-16.));
+                let position=point(px(if left {x-4.}else{x+width+12.}),px(self.titlebar+self.viewport.h-16.));
                 if op=="position-preview" || op=="position-left" {
                     self.start_seek(x+width*0.5,w,cx);
                     self.mouse_move(&gpui::MouseMoveEvent{position,pressed_button:Some(gpui::MouseButton::Left),
@@ -188,15 +235,31 @@ impl Reader {
             }
             "zoom"=>Some(Action::Zoom(10)),
             #[cfg(feature = "visual-checks")]
-            "left-wheel" | "right-wheel" | "right-click" => {
-                if let Some(place) = self.places(self.page).last() {
+            "viewer-comic-hover" | "viewer-comic-choose" => {
+                if self.facing.menu.is_some() && let Some(bounds) = self.controls.bounds("comic-single") {
+                    let click = op == "viewer-comic-choose";
+                    let pos = bounds.center();
+                    w.on_next_frame(move |w, cx| {
+                        if click {
+                            crate::runcheck::click_at(pos.x.into(), pos.y.into(), 1, Default::default(), w, cx);
+                        } else {
+                            w.simulate_mouse_move(pos, cx);
+                        }
+                    });
+                }
+                None
+            }
+            #[cfg(feature = "visual-checks")]
+            "left-wheel" | "right-wheel" | "right-click" | "viewer-right-click-first" | "viewer-right-click-last" => {
+                let places = self.places(self.page);
+                if let Some(place) = if op == "viewer-right-click-first" { places.first() } else { places.last() } {
                     let rect = place.rect;
                     let (button, dy) = match op {
                         "left-wheel" => (gpui::MouseButton::Left, 24.),
                         "right-wheel" => (gpui::MouseButton::Right, -24.),
                         _ => (gpui::MouseButton::Right, 0.),
                     };
-                    book_gesture(w, rect.x + rect.w * 0.5, self.top() + rect.y + rect.h * 0.5, button, dy);
+                    book_gesture(w, rect.x + rect.w * 0.5, self.page_top_in_window() + rect.y + rect.h * 0.5, button, dy);
                 }
                 None
             }
@@ -340,17 +403,20 @@ impl Reader {
             "mark-underline"=>Some(Action::Highlight(crate::notes::UNDERLINE)),
             "mark-strike"=>Some(Action::Highlight(crate::notes::STRIKE)),
             #[cfg(feature = "visual-checks")]
-            "selection-right" | "selection-search" | "selection-dictionary" | "selection-find" => {
-                let (x, y) = self.selection_point;
+            "selection-right" | "selection-search" | "selection-dictionary" | "selection-find" | "selection-lookup" => {
                 if op == "selection-right" {
-                    book_gesture(w, self.viewport.w * 0.65, self.viewport.h * 0.5, gpui::MouseButton::Right, 0.);
+                    book_gesture(w, self.viewport.w * 0.65, self.titlebar + self.viewport.h * 0.5, gpui::MouseButton::Right, 0.);
                 } else {
-                    let (x, y) = match op {
-                        "selection-find" => (x - 40., y + 2.),
-                        "selection-dictionary" => (x + 58., y - 41.),
-                        _ => (x, y - 41.),
+                    let (name, index) = match op {
+                        "selection-lookup" => ("lookup-go", 1),
+                        "selection-find" => ("lookup-choice", 0),
+                        "selection-dictionary" => ("selection-action", 3),
+                        _ => ("selection-action", 2),
                     };
-                    w.on_next_frame(move |w, cx| crate::runcheck::click_at(x, y, 1, Default::default(), w, cx));
+                    let button = self.controls.indexed_bounds(name, index).expect("selection control").center();
+                    w.on_next_frame(move |w, cx| {
+                        crate::runcheck::click_at(button.x.into(), button.y.into(), 1, Default::default(), w, cx);
+                    });
                 }
                 None
             }
@@ -372,6 +438,18 @@ impl Reader {
                     self.selection_point=(self.viewport.w*0.5,self.viewport.h*0.5);
                     Some(Action::Panel(Panel::Selection(Lookup::Menu)))
                 } else { Some(Action::Highlight(0)) }
+            }
+            #[cfg(feature = "visual-checks")]
+            "hold-fade" => {
+                if !self.scrolling() && self.neighbor(self.page, 1).is_some() {
+                    self.navigate(1, w, cx);
+                    if let Some(turn) = &mut self.animation && turn.effect == Effect::Fade {
+                        turn.holding = true;
+                        turn.progress = 0.5;
+                        turn.elapsed_fraction = 0.5;
+                    }
+                }
+                None
             }
             "hold-lower"|"hold-upper"|"hold-near"|"hold-flat"|"hold-end"=>{
                 let places = self.places(self.page);
@@ -426,20 +504,24 @@ impl Reader {
         if check.waiting || self.facing.pending.is_some() || self.facing.deferred.is_some() {return;}
         let failed=self.fatal || check.since.elapsed().as_secs()>32;
         #[cfg(feature = "visual-checks")]
-        if !failed && (check.stage.starts_with("snapshot-") || check.stage.starts_with("viewer-"))
-            && (self.chrome_motion.side.running() || self.chrome_motion.slide.running() || self.chrome_motion.menus.running()
-                || self.chrome_motion.tray.as_ref().is_some_and(|(s, f)| s.running() || f.running())) {
+        if !failed && (self.chrome_motion.lookup.running()
+            || (check.stage.starts_with("snapshot-") || check.stage.starts_with("viewer-"))
+                && (self.chrome_motion.side.running() || self.chrome_motion.slide.running() || self.chrome_motion.menus.running()
+                    || self.chrome_motion.buttons.running()
+                    || self.chrome_motion.tray.as_ref().is_some_and(|(s, f)| s.running() || f.running()))) {
             w.request_animation_frame();
             return;
         }
         let allow_hold = check.stage.starts_with("hold-") || check.stage.starts_with("snapshot-");
         let pending = self.animation.as_ref().is_some_and(|a| {
-            !allow_hold || !a.holding || !self.ready(a.target) || a.effect!=Effect::Page
+            !allow_hold || !a.holding || !self.ready(a.target) || !matches!(a.effect, Effect::Page | Effect::Fade)
         });
         if !failed && (self.adjacent.loading || self.typefaces.loading || !self.ready(self.page) || pending || !self.pending.is_empty()
             || ((check.stage.starts_with("find") || check.stage=="select-find" || self.panel==Panel::Find) && self.finding)
             || ((check.stage.starts_with("position-") || check.stage.starts_with("snapshot-"))
                 && self.strip.captions.len()!=self.strip.requested.len())
+            || (check.stage.starts_with("snapshot-") && self.desired.iter()
+                .any(|key| key.small && !self.cache.contains_key(key) && !self.invalid.contains(key)))
             || self.follow_hit.is_some() || matches!(self.lookup.state,lookup::State::Pending)
             || (check.stage=="turn-page" && self.neighbor(self.page,1).is_some_and(|i|!self.ready(i)))) {return;}
         self.check.as_mut().unwrap().waiting=true;
@@ -483,6 +565,7 @@ impl Reader {
         let epub=self.session.reflowable();
         let page=pages.first().map(|place|json!({
             "type":self.session.kind,"index":self.page,"width":place.key.w,"height":place.key.h,
+            "rect":place.rect,"area":self.stage(),"numberVisible":self.page_number_visible(),
             "original":self.session.kind=="epub" && !self.prefs.optimized,"originalOnly":self.original_only,"broken":self.invalid.len(),
             "images":self.text_at(place.index).map_or(0,|s|s.images)
         }));
@@ -541,12 +624,13 @@ impl Reader {
         #[cfg(feature = "visual-checks")]
         {
             use gpui::Focusable;
+            report["emptySearch"] = json!(self.search.read(cx).content.is_empty());
             report["activeControl"] = json!(self.controls.current(_w).map(|t| t.0).or_else(|| {
                 if self.search.focus_handle(cx).is_focused(_w) { Some("search") }
                 else if self.page_input.focus_handle(cx).is_focused(_w) { Some("page-input") }
                 else if self.scroll_input.focus_handle(cx).is_focused(_w) { Some("scroll-number") } else { None }
             }));
-            report["controlY"] = json!(self.controls.current(_w).map(|(_, r)| f32::from(r.center().y)));
+            report["controlY"] = json!(self.controls.current(_w).map(|(_, r)| f32::from(r.center().y) - self.titlebar));
             report["panelY"] = json!(f32::from(self.panel_scroll.offset().y));
             report["dropdownY"] = json!(f32::from(if self.paper_open { &self.paper_scroll } else { &self.typefaces.scroll }.offset().y));
             report["controlIndex"] = json!(self.controls.index(_w));

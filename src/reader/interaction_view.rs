@@ -50,7 +50,7 @@ impl Reader {
                         let step=if r.interaction.photo.as_ref().is_some_and(|p|p.zoom>1.) {0}else{3};
                         r.interaction_cmd(Cmd::Zoom(step),w,cx);
                     } else {
-                        r.drag=Some(Drag::Enlarge(e.position.x.into(),f32::from(e.position.y)-r.top()));
+                        r.drag=Some(Drag::Enlarge(e.position.x.into(),f32::from(e.position.y)-r.page_top_in_window()));
                     }
                 })).child(img(pic.clone()).size_full().object_fit(ObjectFit::Contain)));
         } else {

@@ -32,13 +32,14 @@ pub enum Field {
     Editor,
     Characters,
     BookType,
+    PageCount,
 }
 
-const COLUMNS: [&str; 26] = [
+const COLUMNS: [&str; 27] = [
     "series", "volume", "number", "publish_date", "isbn", "language", "resolution",
     "summary", "tags", "duration_seconds", "codec", "album", "volume_count", "age_rating",
     "series_group", "creators", "imprint", "format",
-    "penciller", "inker", "colorist", "letterer", "cover_artist", "editor", "characters", "book_type",
+    "penciller", "inker", "colorist", "letterer", "cover_artist", "editor", "characters", "book_type", "page_count",
 ];
 
 // A record stores only populated columns. Count lower set bits to locate
@@ -134,6 +135,15 @@ impl Library {
             .map_or("", AsRef::as_ref)
     }
 
+    // The file column is text. A viewer can report a different numeric page
+    // count for its current layout without changing this catalog label.
+    pub(crate) fn page_count_label(&self, id: usize) -> Option<String> {
+        let label = self.field(id, Field::PageCount);
+        if !label.is_empty() { return Some(label.to_owned()); }
+        let pages = self.books[id].pages;
+        (pages > 0).then(|| pages.to_string())
+    }
+
     pub fn summary(&self, id: usize) -> Option<String> {
         let description = self.field(id, Field::Description);
         if description.is_empty() { self.summaries.get(&id).cloned() } else { Some(description.to_owned()) }
@@ -179,10 +189,11 @@ mod tests {
                 (false, 7) => " 줄거리 ",
                 (false, 23) => "편집",
                 (false, 25) => "소설",
+                (false, 26) => "100.0",
                 _ => "",
             });
         }
-        assert_eq!(table.narrow.len(), 4);
+        assert_eq!(table.narrow.len(), 5);
         for id in [0, 2, 3, usize::MAX] {
             assert!(table.get(id, Field::Series).is_none());
             assert!(table.get(id, Field::BookType).is_none());
@@ -192,6 +203,7 @@ mod tests {
         assert_eq!(table.get(1, Field::Editor).unwrap().as_ref(), "편집");
         assert!(table.get(1, Field::Characters).is_none());
         assert_eq!(table.get(1, Field::BookType).unwrap().as_ref(), "소설");
+        assert_eq!(table.get(1, Field::PageCount).unwrap().as_ref(), "100.0");
     }
 
     #[test]

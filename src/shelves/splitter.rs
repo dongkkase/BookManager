@@ -4,11 +4,11 @@ use crate::shell::BarButton;
 
 impl Desk {
     fn detail_bottom(&self) -> f32 {
-        self.height - 35. - if self.mini_visible() { 19. } else { 0. }
+        self.height - self.footer_height()
     }
 
     pub(super) fn detail_area_height(&self) -> f32 {
-        self.detail_bottom() - self.shelf_content_top() - 46.
+        self.detail_bottom() - self.shelf_content_top() - self.status_bar_height()
     }
 
     pub(crate) fn detail_resize(&self, side: bool, anchor: f32, at: Point<Pixels>) -> f32 {
@@ -86,17 +86,18 @@ impl Desk {
             (false, false) => "ChevronUp",
         };
         let t = self.bar_hover.amount(BarButton::DetailEdge);
+        let height = footer_hit();
         let toggle = center().flex_none().occlude().rounded(px(8.)).bg(rgb(mix(c.card, c.hover, t)))
             .border_1().border_color(rgb(mix(c.edge, c.accent, t))).shadow(c.card_shadow())
-            .when_else(side, |n| n.w(px(17.)).h(px(38.)), |n| n.w(px(38.)).h(px(24.)))
+            .when_else(side, |n| n.w(px(17.)).h(px(38.)), |n| n.w(px(38.)).h(px(height)))
             .child(icon(arrow, 15., mix(c.muted, c.accent, t)));
         let trigger = click(toggle, "detail-handle", cx, |s, _, _| s.detail = !s.detail);
         let trigger = self.bar_button(trigger, BarButton::DetailEdge, cx);
         let title = if self.detail { "상세 패널 접기" } else { "상세 패널 열기" };
-        let gap = if self.detail { (self.detail_length() - if side { 11.5 } else { 15. }).max(0.) }
+        let gap = if self.detail { (self.detail_length() - if side { 11.5 } else { 3. + height * 0.5 }).max(0.) }
             else if side { 12. } else { 3. };
         center().absolute().when_else(side, |n| n.top_0().bottom_0().right(px(gap)).w(px(17.)),
-            |n| n.left_0().right_0().bottom(px(gap)).h(px(24.)))
+            |n| n.left_0().right_0().bottom(px(gap)).h(px(height)))
             .child(explain(trigger, title, c))
     }
 }

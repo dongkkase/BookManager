@@ -55,6 +55,7 @@ impl Desk {
             "selected":self.browser.selection.indices.len(),
             "dragging":self.lifting(),
             "delivery":self.work.transfer.deliveries,
+            "dropOverlay":self.drop_overlay_probe(),
             "active":self.browser.selection.active,
             "visible":self.visible.clone().last(),
             "cursor":self.work.cursor,
@@ -100,7 +101,7 @@ impl Desk {
             action if action.starts_with("organize-work-guide-")=>self.exercise_guide(&action["organize-work-guide-".len()..],w,cx),
             action if action.starts_with("organize-work-result-")=>self.exercise_log(&action["organize-work-result-".len()..],w,cx),
             action if action.starts_with("organize-work-news-")=>self.exercise_releases(&action["organize-work-news-".len()..],w,cx),
-            "organize-work-sharing"=>self.open_services(w,cx),
+            "organize-work-sharing"=>self.select_tab(Tab::Sharing,w,cx),
             op if op.starts_with("organize-work-service-")=>self.exercise_service(&op[22..],w,cx),
             "organize-work-books"=>{
                 self.go(Route::All,w,cx);
@@ -176,7 +177,7 @@ impl Desk {
         cx.notify();
     }
 
-    pub fn task_gesture(&self,op:&str,cx:&App)->Vec<PlatformInput> {
+    pub fn task_gesture(&self,op:&str,epub:usize,cx:&App)->Vec<PlatformInput> {
         if let Some(mode) = op.strip_prefix("organize-gesture-edit-") { return self.picture_gesture(mode); }
         if let Some(mode)=op.strip_prefix("organize-gesture-asset-") {return self.asset_gesture(mode,cx);}
         let handle=self.grid_scroll.0.borrow().base_handle.clone();
@@ -191,6 +192,17 @@ impl Desk {
         });
         let movement=|position|PlatformInput::MouseMove(MouseMoveEvent {position,pressed_button:Some(MouseButton::Left),modifiers});
         let up=|position|PlatformInput::MouseUp(MouseUpEvent {position,button:MouseButton::Left,click_count:1,modifiers});
+        if let Some(gesture) = op.strip_prefix("organize-gesture-chapter-") {
+            let [from, to, outside] = self.chapter_drag_points();
+            return match gesture {
+                "select" => vec![down(from), up(from)],
+                "hold" => vec![down(from), movement(to)],
+                "release" => vec![up(to)],
+                "down" => vec![down(from), movement(to), up(to)],
+                "outside" => vec![down(from), movement(to), movement(outside), up(outside)],
+                _ => panic!("unknown chapter gesture"),
+            };
+        }
         if matches!(op, "organize-gesture-sheet-note" | "organize-gesture-sheet-inline") {
             let here = self.sheet_note_target(op.ends_with("-inline"), cx);
             return vec![down(here), up(here)];
@@ -200,6 +212,29 @@ impl Desk {
             return vec![down(here), up(here)];
         }
         match op {
+            "organize-gesture-hover-file" | "organize-gesture-hover-replace" | "organize-gesture-hover-append"
+            | "organize-gesture-hover-image" | "organize-gesture-hover-mixed" | "organize-gesture-add-book" => {
+                assert!(self.automated && self.lib.shared.is_none());
+                let (top, height) = self.drop_area();
+                let y = top + 0.3 * height + if op.ends_with("replace") { -1. } else { 1. };
+                let position = point(px(self.width * 0.5), self.titlebar + px(y));
+                if !cx.has_active_drag() {
+                    let mut paths = ExternalPaths(Default::default());
+                    if op.ends_with("image") || op.ends_with("mixed") {
+                        paths.0.push(profile::root().join("sample.png"));
+                    }
+                    if !op.ends_with("image") { paths.0.push(self.lib.path(epub).unwrap()); }
+                    events.push(PlatformInput::FileDrop(FileDropEvent::Entered { position, paths }));
+                }
+                events.push(PlatformInput::FileDrop(FileDropEvent::Pending { position }));
+                if op == "organize-gesture-add-book" {
+                    assert_eq!(self.work.tab, Tab::Tools);
+                    assert_eq!(self.work.tools.current, tools::Tool::Cover);
+                    events.push(up(position));
+                    events.push(PlatformInput::FileDrop(FileDropEvent::Ended));
+                }
+            }
+            "organize-gesture-hover-exit" => events.push(PlatformInput::FileDrop(FileDropEvent::Exited)),
             "organize-gesture-over-renamer"|"organize-gesture-over-sharing"=>{
                 assert!(runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
                 let tab=if op.ends_with("sharing"){Tab::Sharing}else{Tab::Renamer};

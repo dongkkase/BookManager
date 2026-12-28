@@ -389,7 +389,7 @@ impl Desk {
         let p = &self.txt().symbols;
         let current = p.menu?;
         let skin = p.chapter.picking_tone;
-        let anchor = if skin { p.chapter.tone_anchor.get() } else { p.anchor.get() };
+        let anchor = self.content_bounds(if skin { p.chapter.tone_anchor.get() } else { p.anchor.get() });
         let groups = if skin { chapter::TONES } else { p.groups() };
         let c = self.c;
         let height = interface::row_height(29.);

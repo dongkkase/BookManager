@@ -234,6 +234,10 @@ impl Desk {
         cx.notify();
     }
 
+    pub(super) fn preparing_update(&self, cx: &App) -> bool {
+        self.work.job.as_ref().is_some_and(|job| job.panel.read(cx).preparing_install())
+    }
+
     pub(crate) fn job_footer(&self, cx: &App) -> Option<(String, f32)> {
         Some(self.work.job.as_ref()?.panel.read(cx).footer())
     }

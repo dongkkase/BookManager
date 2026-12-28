@@ -218,11 +218,12 @@ pub struct Work {
 
 impl Work {
     pub fn new(cx:&mut Context<Desk>)->Self {
-        let command=cx.new(|cx|TextInput::new("탭, 도구 또는 설정 검색",cx));
+        let command=cx.new(|cx|TextInput::menu_search("탭, 도구 또는 설정 검색",cx));
         cx.observe(&command,|s,input,cx|{
             let text=&input.read(cx).content;
             if s.menu==Menu::Commands && *text!=s.work.command_query {
                 s.work.command_query=text.clone();
+                s.bar_hover.reset_command();
                 s.work.cursor=0;
                 s.work.commands.set_offset(Default::default());
                 cx.notify();

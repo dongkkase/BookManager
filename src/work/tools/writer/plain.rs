@@ -10,6 +10,28 @@ pub(super) struct Import {
     pub sample:Option<Entity<Manuscript>>,
 }
 
+impl Import {
+    pub(super) fn multiple(&self) -> bool {
+        self.file.as_ref().is_some_and(|f| f.preview.as_ref().is_ok_and(|p| p.count() > 1))
+    }
+
+    pub(super) fn option(&self, placement: bool, index: usize) -> String {
+        let text = if !placement { ENCODINGS[index] }
+            else if index == 1 { "현재 커서 위치에 삽입" }
+            else if self.multiple() { "여러 장으로 나누어 가져오기" }
+            else { "새 장으로 가져오기 · 빈 책은 첫 장에" };
+        interface::tr(text).to_owned()
+    }
+}
+
+impl Editor {
+    pub(super) fn can_import_text(&self, cx: &App) -> bool {
+        let field = self.input.read(cx);
+        field.marked_range.is_none() && self.import.file.as_ref().is_some_and(|f| f.preview.as_ref()
+            .is_ok_and(|p| if self.import.cursor { p.count() == 1 } else { p.title_fits(&field.content) }))
+    }
+}
+
 enum Data {
     New(Box<Session>),
     Changed(u64,Box<Project>,usize),
@@ -28,9 +50,13 @@ impl Desk {
     pub(crate) fn drop_writer_text(&mut self,paths:&[PathBuf],w:&mut Window,cx:&mut Context<Self>)->bool {
         if self.menu!=Menu::Writer || self.studio().dialog!=Dialog::Plain {return false;}
         if paths.len()!=1 || intake::ext(&paths[0])!="txt" {
-            self.studio_mut().import.problem=crate::interface::tr("TXT 파일 한 개만 놓아 주세요.").into();
+            self.studio_mut().import.problem = if paths.len() > 1 { "TXT 파일을 한 번에 하나씩 불러오세요." }
+                else { "TXT 파일 한 개를 선택하세요." }.into();
             cx.notify();
-        } else if !self.work_busy() {self.writer_text_read(Some(paths[0].clone()),0,w,cx);}
+        } else if !self.work_busy() {
+            let mode = self.studio().import.file.as_ref().map_or(0, |f| f.encoding);
+            self.writer_text_read(Some(paths[0].clone()), mode, w, cx);
+        }
         true
     }
 
@@ -47,7 +73,7 @@ impl Desk {
         let new_file=path.is_some();
         self.run_job("원고를 해석하고 있습니다",w,cx,move |p|{
             let stop=||p.stopped();
-            let read=if let Some(path)=path {Input::read(path,&stop)} else {
+            let read=if let Some(path)=path {Input::read(path,encoding,&stop)} else {
                 previous.context("먼저 TXT를 선택하세요.")?.decode(encoding,&stop)
             };
             Ok(read)
@@ -58,12 +84,11 @@ impl Desk {
                     if new_file {
                         let title=data.path.file_stem().and_then(|v|v.to_str()).unwrap_or("원고");
                         t.input.update(cx,|f,cx|f.set(title,w,cx));
-                        t.import.cursor=false;
                     }
                     if !data.preview.as_ref().is_ok_and(|v|v.count()==1) {t.import.cursor=false;}
                     t.import.problem.clear();
                     t.import.sample=data.preview.as_ref().ok().map(|text|cx.new(|cx|
-                        Manuscript::new(ropey::Rope::from_str(&text.first),true,false,cx)));
+                        Manuscript::text_preview(ropey::Rope::from_str(&text.first), cx)));
                     t.import.file=Some(data);
                 }
                 Err(e)=>t.import.problem=e.to_string(),
@@ -78,7 +103,8 @@ impl Desk {
             self.message("내용을 확인할 TXT를 선택하세요.",cx);
             return;
         };
-        let title=t.input.read(cx).content.to_string();
+        if !t.can_import_text(cx) { return; }
+        let title=t.input.read(cx).content.trim().to_owned();
         let cursor=t.import.cursor.then_some(t.import.pos);
         let values=t.session.as_ref().map(|s|(s.project().clone(),s.i));
         let store=self.writer_store();
@@ -115,8 +141,10 @@ impl Desk {
                     }
                     s.select=if cursor {pos..pos} else {0..0};
                     t.changed();
+                    t.status = "TXT 파일을 가져왔습니다. 책 구성 되돌리기로 취소할 수 있습니다.".into();
                 }
                 Ok(Data::New(s))=>{
+                    t.status.clear();
                     t.session=Some(*s);
                     t.left=Some(Panel::Chapters);
                     t.right=Some(Panel::Properties);
@@ -136,44 +164,59 @@ impl Desk {
         });
     }
 
-    pub(super) fn writer_text_body(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let t=self.studio();
-        let data=&t.import;
-        let label_text=data.file.as_ref().map_or_else(||crate::interface::tr("TXT 파일 한 개를 여기에 놓으세요").into(),|v|crate::files::engine::label(&v.path));
-        let mut form=col().w_full().gap(px(10.)).child(row().w_full().gap(px(9.)).rounded(px(9.)).p(px(11.)).bg(rgb(c.soft))
-            .child(icon("FileText",18.,c.accent)).child(line(label_text,13.,640.,c.ink).flex_1().min_w_0())
-            .child(button(toggle(false,"파일 선택",c),"writer-import-pick",c,cx,Self::pick_writer_text)));
-        if !data.problem.is_empty() {form=form.child(muted(crate::interface::tr(&data.problem).to_owned(),c).text_color(rgb(0xcf6651)));}
-        let Some(file)=&data.file else {return form.child(muted("최대 50 MiB · 5천만 자 · 100만 문단 · 한 문단 200만 자",c));};
-        let mut modes=row().gap(px(5.)).w_full().flex_wrap().child(muted("인코딩",c));
-        for (n,name) in ENCODINGS.iter().copied().enumerate() {
-            modes=modes.child(button(toggle(file.encoding==n,name,c),("writer-import-mode",n),c,cx,
-                move|s,w,cx|s.writer_text_read(None,n,w,cx)));
+    pub(super) fn writer_text_body(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let t = self.studio();
+        let data = &t.import;
+        let pad = self.writer_insets().0;
+        let hint = |text: &'static str| label(text, 11., 400., c.muted).w_full().whitespace_normal()
+            .line_height(px(interface::size(18.7)));
+        let field = |text: &'static str| col().w_full().gap(px(7.)).flex_none()
+            .child(label(text, 11., 400., c.muted).line_height(px(interface::size(17.))));
+        let error = |text: &str| label(interface::tr(text).to_owned(), 12., 400., c.danger)
+            .w_full().whitespace_normal().mt(px(12.));
+        let pick = center().min_h(px(32.)).rounded(px(7.)).border_1().border_color(rgb(c.line))
+            .px(px(11.)).py(px(6.)).gap(px(7.)).child(icon("ToolFileImport", 14., c.ink))
+            .child(label("TXT 파일 선택", 12., 400., c.ink));
+        let drop = col().w_full().items_center().rounded(px(6.)).border_1().border_dashed().border_color(rgb(c.line))
+            .when(cx.has_active_drag(), |d| d.border_color(rgb(c.accent)).bg(rgb(c.tint)))
+            .gap(px(12.)).py(px(20.)).px(px(12.))
+            .child(label("TXT 파일 하나를 이 창에 끌어다 놓거나 아래 버튼으로 선택하세요.", 12., 400., c.ink)
+                .whitespace_normal().text_center())
+            .child(keyboard::click_with_focus(pick, "writer-import-pick".into(), Some(&t.import_pick), cx, Self::pick_writer_text)
+                .hover(move |d| d.bg(rgb(c.tint))));
+        let mut form = col().w_full().p(px(pad))
+            .child(hint("TXT 파일의 줄바꿈과 빈 줄을 문단으로 가져옵니다. 최대 50MB, 5,000만 자, 100만 문단까지 지원합니다. 큰 파일은 여러 장으로 나누어 가져옵니다. 글자가 깨지면 인코딩을 변경하세요.").mb(px(12.)))
+            .child(drop);
+        if let Some(file) = &data.file {
+            let mut fields = col().w_full().gap(px(13.)).mb(px(13.))
+                .child(label(crate::files::engine::label(&file.path), 13., 400., c.ink).w_full().whitespace_normal())
+                .child(self.writer_select(false, true, cx));
+            match &file.preview {
+                Err(e) => fields = fields.child(error(e)),
+                Ok(text) => {
+                    let summary = format!("{} · {} {} · {} {}", text.charset.to_ascii_lowercase(),
+                        number(text.characters), interface::tr("자"), number(text.paragraphs), interface::tr("문단"));
+                    fields = fields.child(label(summary, 11., 400., c.muted).line_height(px(interface::size(18.7))));
+                    if data.multiple() {
+                        let message = interface::tr("편집 속도를 위해 문단 경계에서 {count}개의 새 장으로 나눕니다. 줄과 빈 줄은 유지하며, 큰 파일은 커서 위치에 직접 삽입하지 않습니다.");
+                        fields = fields.child(label(message.replace("{count}", &number(text.count())), 11., 400., c.muted)
+                            .whitespace_normal().line_height(px(interface::size(18.7))));
+                    }
+                    if let Some(sample) = &data.sample {
+                        fields = fields.child(field("내용 미리보기 · 처음 4,000자")
+                            .child(div().w_full().h(px(interface::size(163.))).rounded(px(7.)).overflow_hidden()
+                                .border_1().border_color(rgb(c.edge)).bg(rgb(c.card)).child(sample.clone())));
+                    }
+                    if t.session.is_some() { fields = fields.child(self.writer_select(true, true, cx)); }
+                    if !data.cursor {
+                        fields = fields.child(field("장 제목").child(outline(c).w_full().h(px(interface::row_height(38.))).rounded(px(7.)).border_color(rgb(c.edge)).child(t.input.clone())));
+                    }
+                }
+            }
+            form = form.child(fields);
         }
-        form=form.child(modes);
-        let preview=match &file.preview {
-            Ok(preview)=>preview,
-            Err(e)=>return form.child(muted(crate::interface::tr(e).to_owned(),c).text_color(rgb(0xcd684d))),
-        };
-        let n=preview.count();
-        let summary=crate::interface::translated!("{}  ·  {}자  ·  {}문단  ·  {}장",preview.charset,number(preview.characters),number(preview.paragraphs),number(n));
-        form=form.child(row().w_full().child(label(summary,13.,630.,c.ink)).child(grow()).child(muted("처음 4,000자",c)));
-        if let Some(sample)=&data.sample {
-            form=form.child(card(c).w_full().h(px((self.height-492.).clamp(90.,238.))).overflow_hidden().child(sample.clone()));
-        }
-        if let Some(s)=&t.session {
-            let fill=s.project().chapters.len()==1 && !s.current().content.has_content();
-            form=form.child(row().w_full().gap(px(6.)).flex_wrap()
-                .child(button(toggle(!data.cursor,if fill {"첫 장 채우기"} else {"현재 장 뒤에 추가"},c),"writer-import-after",c,cx,
-                    |s,_,_|s.studio_mut().import.cursor=false))
-                .child(button(toggle(data.cursor,"현재 커서 위치에 삽입",c).when(n>1,|d|d.opacity(0.46)),"writer-import-cursor",c,cx,
-                    move|s,_,_|if n==1 {s.studio_mut().import.cursor=true;})));
-        }
-        if !data.cursor {
-            form=form.child(row().w_full().gap(px(7.)).child(muted("장 제목",c)).child(outline(c).flex_1().child(t.input.clone())));
-        }
-        form.child(muted(if n>1 {"문단을 유지하며 10만 자 또는 1,000문단마다 장을 나눕니다. 여러 장은 커서에 넣을 수 없습니다."}
-            else {"빈 줄과 문단을 유지합니다. 선택한 기존 내용은 삭제되지 않습니다."},c))
+        if !data.problem.is_empty() { form = form.child(error(&data.problem)); }
+        form
     }
 }

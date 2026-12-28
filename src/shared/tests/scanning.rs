@@ -367,6 +367,40 @@ fn folder_refresh(snapshot:Option<&Path>)->Result<()> {
 }
 
 #[test]
+fn sidebar_and_rescan_use_the_same_two_minute_heartbeat() -> Result<()> {
+    let (fixture, dir) = setup(None)?;
+    let link = &fixture.link;
+    let last = chrono::Utc::now() - chrono::Duration::seconds(96);
+    let stamp = last.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    link.write(|tx| {
+        tx.execute("INSERT INTO library_scan_state(library_path,status,last_checked_at)
+            VALUES (?1,'scanning',?2)", params![key(&dir)?, stamp])?;
+        Ok(())
+    })?;
+    let mut lib = link.load()?;
+    let root = &lib.registrations[0];
+    let row = &mut lib.scan_states[0];
+    assert!(row.running && !row.retry);
+    let run = || link.scan(Scope::Library { root: dir.clone(), metadata: false, priority: None, force: true },
+        &Progress::default());
+    let error = run().unwrap_err();
+    assert!(format!("{error:#}").contains("다른 창에서 이 라이브러리를 갱신 중입니다."));
+    row.refresh(root, last.timestamp_millis() + 120_000);
+    assert!(row.running && !row.retry);
+    row.refresh(root, last.timestamp_millis() + 120_001);
+    assert!(!row.running && row.retry);
+    assert_eq!(row.label, "중단됨");
+    link.write(|tx| {
+        tx.execute("UPDATE library_scan_state SET last_checked_at='2000-01-01T00:00:00.000Z'", [])?;
+        Ok(())
+    })?;
+    assert!(link.load()?.scan_states[0].retry);
+    run()?;
+    assert!(!link.load()?.scan_states[0].retry);
+    Ok(())
+}
+
+#[test]
 fn sidebar_trusts_a_completed_index_with_a_fingerprint_after_the_root_timestamp_changes() -> Result<()> {
     let (fixture, dir) = setup(None)?;
     let lib = &fixture.link;

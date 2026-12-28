@@ -85,7 +85,7 @@ impl Desk {
         };
         let p=&self.prefs;
         let focused=p.keyboard_nav && matches!(p.focus,Focus::Body(i) if p.form.at(i)==Some(action));
-        effect.render(self.c, on).rounded_full().shadow(choice_ring(self.c,false,focused))
+        effect.sized(self.c, on, 40., interface::size(24.).max(24.), false).rounded_full().shadow(choice_ring(self.c,false,focused))
     }
 
     pub(super) fn form_page(&self)->Div {

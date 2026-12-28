@@ -78,10 +78,13 @@ fn hardcover(term:&str,n:usize,c:&Client)->Result<Page> {
     let query=r#"query BookManagerSearch($q:String!, $page:Int!) { search(query:$q, query_type:"Book", page:$page, per_page:20) { error results } }"#;
     let data=c.post(Target::Source(Hardcover),"https://api.hardcover.app/v1/graphql",&[("Authorization",&auth)],
         json!({"query":query,"variables":{"q":term,"page":n}}))?;
-    if !array(&data["errors"]).is_empty() || !data["error"].is_null() || !data["data"]["search"]["error"].is_null() {
-        let reason=data.to_string().to_lowercase();
-        if ["too many","throttl","rate"].iter().any(|v|reason.contains(v)) {anyhow::bail!("호출 한도에 도달했습니다.");}
-        if ["token","auth","denied"].iter().any(|v|reason.contains(v)) {anyhow::bail!("인증에 실패했습니다.");}
+    let errors=array(&data["errors"]).iter().chain([&data["error"],&data["data"]["search"]["error"]])
+        .filter(|v|!matches!(v,Value::Null|Value::Bool(false)) && v.as_str().is_none_or(|s|!s.trim().is_empty()))
+        .map(|v|v.to_string().to_ascii_lowercase()).collect::<Vec<_>>();
+    if !errors.is_empty() {
+        let reason=errors.join(" ");
+        if ["too many","throttl","rate limit","rate_limit"].iter().any(|v|reason.contains(v)) {anyhow::bail!("호출 한도에 도달했습니다.");}
+        if ["token","auth","denied","forbidden","invalid key","scope"].iter().any(|v|reason.contains(v)) {anyhow::bail!("인증에 실패했습니다.");}
         anyhow::bail!("Hardcover 요청에 실패했습니다.");
     }
     let raw=&data["data"]["search"]["results"];
@@ -98,7 +101,7 @@ fn hardcover(term:&str,n:usize,c:&Client)->Result<Page> {
         h.set("series",&b["series_names"][0]);
         if h.fields.contains_key("series") {
             let v=val(&b["featured_series_position"]);
-            if v.parse::<f64>().is_ok_and(|n|n>0. && n.is_finite()) {h.put("volume",&v);}
+            if let Ok(n)=v.parse::<f64>() && n>0. && n.is_finite() {h.put("volume",&n.to_string());}
         }
         h.put("writer",&names(&b["author_names"]));
         h.put("summary",&html(txt(&b["description"])));
@@ -160,6 +163,33 @@ fn google(term:&str,n:usize,c:&Client)->Result<Page> {
         Some(h)
     }).collect();
     Ok(Page::new(items,data["totalItems"].as_u64().map(|v|v>n as u64*20)))
+}
+
+// Some volumes expose a rating only in the public book page. Fetch it on
+// selection, using the volume ID and never the API key or a response URL.
+pub(super) fn google_rating(hit:&mut Hit,c:&Client)->Result<()> {
+    use scraper::{Html,Selector};
+    static STAR:LazyLock<Selector>=LazyLock::new(||Selector::parse(r#"[itemprop~="starRating" i]"#).unwrap());
+    static VALUE:LazyLock<Selector>=LazyLock::new(||Selector::parse(r#"[itemprop~="ratingValue" i]"#).unwrap());
+    static RATING:LazyLock<Regex>=LazyLock::new(||Regex::new(
+        r"(?i)(?:^|\s)([0-5](?:[.,]\d+)?)\s*(?:/\s*5|out\s+of\s+5|stars?\b|점|개|$)").unwrap());
+    if !slug(&hit.id) || !get(&hit.fields,"rating").is_empty() {return Ok(());}
+    let endpoint=url("https://books.google.com/books",&[("id",&hit.id)]);
+    let body=c.get(Google,&endpoint,&[])?;
+    let page=Html::parse_document(&body);
+    for star in page.select(&STAR) {
+        for el in star.select(&VALUE).chain(std::iter::once(star)) {
+            let text=el.text().collect::<Vec<_>>().join(" ");
+            for s in [el.attr("content"),el.attr("value"),el.attr("aria-label"),el.attr("title"),Some(text.as_str())].into_iter().flatten() {
+                let value=s.rsplit("만점에").next().unwrap_or_default().trim();
+                if let Some(m)=RATING.captures(value) {
+                    hit.score(&json!(&m[1]),5.);
+                    if !hit.score.is_empty() {return Ok(());}
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn mangabaka(term:&str,media:Media,n:usize,c:&Client)->Result<Page> {

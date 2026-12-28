@@ -39,7 +39,10 @@ impl Position {
 
     pub(super) fn nav_top(&self,compact:bool)->f32 {
         let lead=self.body.bounds_for_item(0).map(|b|f32::from(b.bottom()-self.body.bounds().top()))
-            .unwrap_or(if compact {74.}else{100.});
+            .unwrap_or_else(|| {
+                let control = interface::size(34.);
+                if compact { 38. + control.max(36.) } else { 56. + control.max(44.) }
+            });
         (lead+f32::from(self.body.offset().y)).max(15.)
     }
 
@@ -143,12 +146,13 @@ impl Desk {
             let releases=&mut self.work.releases;
             let scroll=&mut releases.scroll;
             let pos=-f32::from(scroll.body.offset().y);
-            let page=(f32::from(scroll.body.bounds().size.height)-48.).max(64.);
+            let height = f32::from(scroll.body.bounds().size.height);
+            let page = (height - 40.).max(height * 0.875);
             let next = match key {
                 "home" => 0.,
                 "end" => f32::from(scroll.body.max_offset().y),
-                "up" => pos - 44.,
-                "down" => pos + 44.,
+                "up" => pos - 40.,
+                "down" => pos + 40.,
                 "pageup" => pos - page,
                 "pagedown" | "space" => pos + page,
                 _ => return,

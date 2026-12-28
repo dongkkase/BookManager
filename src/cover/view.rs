@@ -122,6 +122,7 @@ fn navigation(g: &Gallery, width: f32, y: f32, poster: f32, c: Colors, w: &Windo
 impl Desk {
     pub fn cover_view(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let reduced = cx.global::<settings::Motion>().reduced(cx);
+        let anchor = self.preview.anchor.get().map(|r| self.content_bounds(r));
         let Some(g) = self.preview.gallery.as_mut() else { self.menu = Menu::None; return div(); };
         let progress = g.amount(reduced);
         if progress < 1. || g.closing.is_some() { w.request_animation_frame(); }
@@ -133,7 +134,7 @@ impl Desk {
         let h = display_height(width, height, ratio);
         let offset = if width <= 600. { 24. } else if width <= 900. { 15. } else { 12. };
         let (cx0, cy0) = (width / 2., height / 2. - offset);
-        let (ox, oy, oh) = self.preview.anchor.get()
+        let (ox, oy, oh) = anchor
             .filter(|r| r.right() > px(0.) && r.bottom() > px(0.) && r.left() < px(width) && r.top() < px(height))
             .map(|r| (f32::from(r.center().x), f32::from(r.center().y),
                 f32::from(r.size.height).min(f32::from(r.size.width) / ratio)))
@@ -141,7 +142,7 @@ impl Desk {
         let interpolate = |a: f32, b: f32| a + (b - a) * progress;
         let x = interpolate(ox, cx0);
         let y = interpolate(oy, cy0);
-        let mouse = w.mouse_position();
+        let mouse = w.mouse_position() - point(px(0.), self.titlebar);
         let tilt = !reduced && progress >= 1. && w.is_window_active() && w.is_window_hovered()
             && g.image.is_some() && g.closing.is_none();
         let input = [(f32::from(mouse.x) - x) * 2. / (h * ratio), (f32::from(mouse.y) - y) * 2. / h];

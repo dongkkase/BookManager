@@ -39,6 +39,7 @@ pub struct Daily {
     previous_book: Option<usize>,
     backwards: bool,
     reveal: Visibility,
+    pub(crate) jacket: dashboard::JacketCache,
     cover_motion: Visibility,
     pub(crate) cover_hover: bool,
     due:Option<Instant>,
@@ -54,6 +55,7 @@ impl Daily {
             job:None,ticket:0,motion:None,last_column:None,anchor:Rc::default(),focus:cx.focus_handle().tab_stop(true),
             hover:false,due:None,
             previous_book: None, backwards: false, reveal: Visibility::new(false),
+            jacket: dashboard::JacketCache::default(),
             cover_motion: Visibility::new(false), cover_hover: false,
         }
     }
@@ -71,6 +73,12 @@ impl Daily {
 
     #[cfg(feature = "visual-checks")]
     pub(crate) fn moving(&self) -> bool { self.reveal.running() || self.cover_motion.running() }
+
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn jacket_probe(&self) -> serde_json::Value {
+        let b = self.anchor.get().map(|b| [b.left(), b.top(), b.size.width, b.size.height].map(f32::from));
+        serde_json::json!({ "bounds": b, "frame": self.jacket.frame(), "hover": self.cover_hover })
+    }
 
     pub fn filtered(&self)->bool {self.saved.preferences.active()}
 
@@ -220,7 +228,8 @@ impl Desk {
 
     pub fn reset_closed_daily(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.menu != Menu::Redraw { self.clear_shuffle(w, cx); }
-        if self.browser.route!=Route::Dashboard {
+        if self.browser.route != Route::Dashboard || !self.work.folder() {
+            self.daily.jacket.clear(w, cx);
             self.daily.hover=false;
             self.daily.cover_hover = false;
             self.daily.previous_book = None;
@@ -349,6 +358,27 @@ impl Desk {
     pub fn probe_daily(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
         match op {
             "organize-daily"=>self.go(Route::Dashboard,w,cx),
+            #[cfg(feature = "visual-checks")]
+            op if op.starts_with("organize-daily-jacket-") => {
+                assert!(self.automated && self.lib.shared.is_none() && self.browser.route == Route::Dashboard);
+                self.autoplay = false;
+                let action = op.trim_start_matches("organize-daily-jacket-");
+                cx.set_global(if action == "reduced" { settings::Motion::Reduced } else { settings::Motion::Full });
+                if matches!(action, "photo" | "text") {
+                    let id = self.lib.suggestions[self.suggestion];
+                    self.lib.books[id].cover = None;
+                    let image = (action == "photo").then(|| {
+                        art::texture(image::RgbaImage::from_pixel(320, 240, image::Rgba([28, 62, 170, 255])))
+                    });
+                    if let Some(Some(old)) = self.pictures.insert(id, image) { cx.drop_image(old, Some(w)); }
+                }
+                let position = if matches!(action, "hover" | "reduced") {
+                    self.daily.anchor.get().expect("recommendation").center()
+                } else { point(px(4.), px(4.)) };
+                w.on_next_frame(move |w, cx| {
+                    w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, ..Default::default() }), cx);
+                });
+            }
             "organize-daily-settings"=>self.open_preferences(w,cx),
             "organize-daily-filter"=>self.daily.draft.formats=vec!["epub".into()],
             "organize-daily-apply"=>self.start_daily(Request::Apply,w,cx),

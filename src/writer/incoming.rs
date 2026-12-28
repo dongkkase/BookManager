@@ -27,8 +27,11 @@ pub(crate) enum Notice {Style,Structure,Media,Missing,Link}
 impl Notice {
     pub fn label(self)->&'static str {
         match self {
-            Self::Style=>"편집기 기본 서식으로 재구성",Self::Structure=>"구조를 단순화하거나 제외함",
-            Self::Media=>"지원하지 않는 자료",Self::Missing=>"누락된 자료",Self::Link=>"연결을 제거하고 표시 글만 유지",
+            Self::Style => "원본 스타일 대신 에디터 서식을 사용합니다",
+            Self::Structure => "일부 요소를 단순화하거나 제외했습니다",
+            Self::Media => "지원하지 않는 자료가 있습니다. 본문의 해당 위치를 확인하세요",
+            Self::Missing => "EPUB에 누락된 이미지·오디오·글꼴 자료를 제외하고 가져왔습니다",
+            Self::Link => "이동할 수 없는 링크를 일반 텍스트로 가져왔습니다",
         }
     }
 }
@@ -36,11 +39,23 @@ impl Notice {
 #[derive(Default)]
 pub(crate) struct Report {
     pub issues:BTreeMap<Notice,BTreeSet<String>>,
+    pub samples: Vec<(Notice, Vec<String>)>,
 }
 
 impl Report {
     fn warn(&mut self,kind:Notice,item:&str) {
-        self.issues.entry(kind).or_default().insert(limited(item,512));
+        let name = limited(item, 512);
+        let seen = self.issues.entry(kind).or_default();
+        if seen.len() >= 20 {
+            seen.insert(name);
+            return;
+        }
+        if !seen.insert(name.clone()) { return; }
+        if let Some((_, files)) = self.samples.iter_mut().find(|(code, _)| *code == kind) {
+            files.push(name);
+        } else {
+            self.samples.push((kind, vec![name]));
+        }
     }
 }
 

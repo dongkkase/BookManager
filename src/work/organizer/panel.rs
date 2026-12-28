@@ -281,7 +281,7 @@ impl Desk {
         div().w_full().relative().flex_grow(1.).min_h(px(m.root + 2. * m.child + m.header)).child(table)
     }
 
-    pub(crate) fn organizer_screen(&mut self, body: Div, cx: &Context<Self>) -> Div {
+    pub(crate) fn organizer_screen(&mut self, body: Div, cx: &Context<Self>) -> (Div, Div) {
         let c = self.c;
         let m = Metrics::new(self.width, self.height);
         let tools = self.organizer_actions(cx);
@@ -308,6 +308,6 @@ impl Desk {
         let body = body.child(col().flex_grow(1.).flex_shrink_0().min_h(px(196.)).w_full()
             .rounded(c.card_radius()).overflow_hidden().border_1()
             .border_color(rgb(c.line)).bg(c.surface(c.card)).child(tools).child(main).child(status));
-        self.organizer_skipped(body, cx).child(self.archive_run_bar(state.ready(), cx, Self::run_organizer))
+        (self.organizer_skipped(body, cx), self.archive_run_bar(state.ready(), cx, Self::run_organizer))
     }
 }

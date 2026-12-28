@@ -197,7 +197,7 @@ impl Reader {
 
     fn fixed_header(&self) -> f32 {
         if self.panel != Panel::Settings { return 0.; }
-        (f32::from(self.panel_scroll.bounds().top()) - self.top()).max(0.)
+        (f32::from(self.panel_scroll.bounds().top()) - self.page_top_in_window()).max(0.)
     }
 
     pub(super) fn panel_thumb_bounds(&self) -> (f32, f32, f32) {
@@ -223,12 +223,23 @@ impl Reader {
     }
 
     pub(super) fn scroll_padding(&self) -> f32 {
-        if self.session.reflowable() { 0. } else { 18. }
+        if self.session.kind == "comic" { 8. } else if self.session.reflowable() { 0. } else { 18. }
+    }
+
+    // Comic scroll wrappers overlap by one pixel. Painting and the index used
+    // for seeking must advance by the same distance, even across many pages.
+    fn scroll_overlap(&self, page: usize) -> f32 {
+        if self.session.kind == "comic" && page + 1 < self.count() { 1. } else { 0. }
+    }
+
+    pub(super) fn scroll_step(&self, page: usize, height: f32) -> f32 {
+        (height - self.scroll_overlap(page)).max(1.)
     }
 
     pub(super) fn scroll_fraction(&self) -> f32 {
         let Some(span) = self.scroller.offsets.get(self.page..self.page + 2) else { return 0.; };
-        (self.scroll / (span[1] - span[0]).max(1.) as f32).clamp(0., 1.)
+        let height = (span[1] - span[0]) as f32 + self.scroll_overlap(self.page);
+        (self.scroll / height.max(1.)).clamp(0., 1.)
     }
 
     pub(super) fn index_scroll(&mut self) {
@@ -244,7 +255,7 @@ impl Reader {
         let mut top = 0.;
         for i in 0..self.count() {
             self.scroller.offsets.push(top);
-            top += self.page_size(i).h as f64;
+            top += f64::from(self.scroll_step(i, self.page_size(i).h));
         }
         self.scroller.offsets.push(top);
     }
@@ -277,7 +288,9 @@ impl Reader {
 
     pub(super) fn scroll_limit(&self) -> f64 {
         let length = self.scroller.offsets.last().copied().unwrap_or(0.);
-        (length + (2. * self.scroll_padding() - self.stage().h) as f64).max(0.)
+        let bottom = if self.session.kind == "comic" { 24. } else if self.session.reflowable() { 0. } else { 32. };
+        let tray_gap = if self.prefs.tray { 8. } else { 0. };
+        (length + (self.scroll_padding() + bottom + tray_gap - self.stage().h) as f64).max(0.)
     }
 
     pub(super) fn scroll_percent(&self) -> f32 {

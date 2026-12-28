@@ -38,6 +38,8 @@ mod changes;
 mod find;
 mod home;
 mod chapters;
+mod merge;
+mod select;
 mod outline;
 mod dialogs;
 mod keys;
@@ -55,7 +57,6 @@ enum Dialog {
     Table(bool),
     Presets(presets::Page),
     Pronunciation,
-    Export(bool),
     OverwriteEpub,
     Media,
     Asset,
@@ -87,7 +88,7 @@ struct Session {
     last_type:Option<(usize,Instant)>,
 }
 
-fn chapter_height() -> f32 { interface::row_height(58.) + 5. }
+fn chapter_height() -> f32 { interface::row_height(58.) + 4. }
 
 pub(super) struct Editor {
     records:Vec<Record>,
@@ -95,6 +96,9 @@ pub(super) struct Editor {
     loaded:bool,
     active_record:usize,
     recent_heading: FocusHandle,
+    dialog_action: FocusHandle,
+    expanded_warnings: std::collections::BTreeSet<crate::writer::incoming::Notice>,
+    import_pick: FocusHandle,
     session:Option<Session>,
     body:Entity<Manuscript>,
     displayed:Option<String>,
@@ -127,8 +131,8 @@ pub(super) struct Editor {
     quick:Option<crate::manuscript::Quick>,
     blank:Option<crate::writer::blank::Plan>,
     target:Option<Target>,
-    merge_end:usize,
-    headings:bool,
+    merge: merge::Merge,
+    selects: select::Selects,
     panels: panels::Panels,
     compact: bool,
     last_left: Panel,
@@ -142,6 +146,7 @@ pub(super) struct Editor {
     timer:bool,
     due:Option<Instant>,
     error:String,
+    error_hidden: bool,
     status:String,
 }
 
@@ -150,6 +155,7 @@ impl Editor {
         let body=cx.new(Manuscript::chapter);
         let css=cx.new(Manuscript::stylesheet);
         cx.observe(&css,|_,_,cx|cx.notify()).detach();
+        cx.subscribe(&css, |s, _, event, cx| s.css_signal(event, cx)).detach();
         cx.subscribe(&body,|s,_,event,cx|s.writer_signal(event,cx)).detach();
         cx.observe(&body,|s,_,cx|{if s.work.tools.current==Tool::Writer {cx.notify();}}).detach();
         let mut field=|name:&str|{
@@ -162,6 +168,9 @@ impl Editor {
         let paper_title=field("장 제목");
         let toc=field("목차 표시 이름");
         let input=field("제목");
+        for field in [&input, &title, &paper_title, &toc] {
+            field.update(cx, |input, _| input.max_length = Some(2000));
+        }
         paper_title.update(cx, |input, _| input.inherit_line_height = true);
         cx.observe(&filter,|s,_,cx|s.studio_mut().filter(cx)).detach();
         for (is_title,field) in [(true,&title),(true,&paper_title),(false,&toc)] {
@@ -171,14 +180,17 @@ impl Editor {
             }).detach();
         }
         Self{records:vec![],missing:0,loaded:false,active_record:0,recent_heading:cx.focus_handle(),
+            dialog_action: cx.focus_handle().tab_stop(true),
+            expanded_warnings: Default::default(),
+            import_pick: cx.focus_handle().tab_stop(true),
             session:None,displayed:None,toolbar:shortcuts::Toolbar::new(cx),positions:HashMap::new(),body,css,filter,title,paper_title,toc,input,visible:vec![],scroll:UniformListScrollHandle::new(),
             typography:typography::Form::new(cx),matrix:table::Matrix::new(cx),quick:None,
             inline:elements::Inlines::new(cx),presets:presets::Manager::new(cx),inspector:inspector::Inspector::new(cx),
             resources:assets::Library::new(cx),
             illustration:illustration::Form::new(cx),media:media::Form::new(cx),voice:tts::Voice::new(cx),sheets:sheets::Sheets::new(cx),press:press::Press::new(cx),device:device::Device::new(cx),
-            dialog:Dialog::Leave,import:plain::Import::default(),report:None,find:find::Find::new(cx),blank:None,target:None,merge_end:0,headings:false,
+            dialog:Dialog::Leave,import:plain::Import::default(),report:None,find:find::Find::new(cx),blank:None,target:None,merge:merge::Merge::default(),selects:select::Selects::new(cx),
             panels: panels::Panels::new(cx), compact: false, last_left: Panel::Chapters, last_right: Panel::Properties, left:Some(Panel::Chapters),right:Some(Panel::Properties),focus:false,
-            exit:None,leaving:false,writing:false,timer:false,due:None,error:String::new(),status:String::new()}
+            exit:None,leaving:false,writing:false,timer:false,due:None,error:String::new(),error_hidden:false,status:String::new()}
     }
     pub(super) fn active(&self)->bool {self.session.is_some()}
     pub(super) fn draft_for_guide(&self)->bool {
@@ -190,7 +202,7 @@ impl Editor {
     pub(super) fn waiting(&self)->bool {
         // Composition deliberately defers autosave until the next IME input.
         let saving=self.due.is_some() && !self.session.as_ref().is_some_and(|s|s.composing);
-        self.device.waiting() || self.voice.busy() || self.inspector.waiting() || self.writing || self.leaving
+        self.device.waiting() || self.press.proof.waiting() || self.voice.busy() || self.inspector.waiting() || self.writing || self.leaving
             || self.find.pending || saving || self.session.as_ref().is_some_and(|v|v.reload)
     }
     pub(super) fn remap(&mut self,map:&crate::files::engine::Remap) {
@@ -208,6 +220,7 @@ impl Editor {
         self.voice.reset();
         self.sheets.clear();
         self.press.reset(w,cx);
+        self.css.update(cx, |m, cx| m.load(Default::default(), 0..0, w, cx));
         self.device.reset(w,cx);
         self.panels.reset();
         self.displayed=None;
@@ -225,6 +238,7 @@ impl Editor {
         self.find.clear(w, cx);
         self.leaving=false;
         self.error.clear();
+        self.error_hidden = false;
         self.status.clear();
         self.due=None;
     }
@@ -238,6 +252,7 @@ impl Editor {
 
     fn changed(&mut self) {
         self.error.clear();
+        self.error_hidden = false;
         self.status.clear();
         self.due=Some(Instant::now()+Duration::from_millis(640));
     }

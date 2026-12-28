@@ -66,7 +66,7 @@ impl Desk {
         if let Some((name, bounds)) = self.toolbar_target(w) {
             if matches!(name, "work-add-dir" | "work-add-file" | "work-btn") {
                 view.set_offset(Point::default());
-            } else if slot == 0 || name != "archive-skipped" {
+            } else if !matches!(name, "archive-run" | "archive-info") && (slot == 0 || name != "archive-skipped") {
                 keyboard::reveal(view, bounds);
             }
         } else if slot == 0 && self.work.organizer.tree_focused(w) {
@@ -170,7 +170,7 @@ impl Desk {
             }).active(move |v| v.bg(rgb(c.tint)).border_color(rgb(c.tint)));
             bar = bar.child(explain(self.bar_button(action, shell::BarButton::Queue(i + 2), cx), hint, c));
         }
-        bar
+        self.drop_boundary(bar)
     }
 
     pub(super) fn archive_empty(&self, cx: &Context<Self>) -> Div {
@@ -219,7 +219,7 @@ impl Desk {
             .child(icon("Info", 14., c.muted))
             .child(label(backup, 11., 500., c.muted).flex_none().pr(px(10.)).border_r_1().border_color(rgb(c.line)))
             .child(label(note, 11., 500., c.muted).whitespace_normal().min_w_0());
-        let mut bar = row().mt(px(12.)).flex_none().w_full().flex_wrap().gap(px(10.))
+        let mut bar = row().flex_none().w_full().flex_wrap().gap(px(10.))
             .px(px(if compact { 11. } else { 16. })).py(px(if compact { 8. } else { 12. }))
             .bg(c.surface(c.card)).border_1().border_color(rgb(c.line)).rounded(c.round(14.)).shadow(c.card_shadow())
             .child(counts).child(grow())
@@ -238,8 +238,8 @@ impl Desk {
         let c = self.c;
         let tab = self.work.tab;
         if tab == Tab::Sharing { return self.controls(keyboard::Area::Toolbar, |s| s.sharing_view(cx)); }
-        if self.release_news_visible() { return self.controls(keyboard::Area::Toolbar, |s| s.releases_view(cx)); }
-        if tab == Tab::Releases { return self.releases_view(cx); }
+        if self.release_news_visible() { return self.controls(keyboard::Area::Toolbar, |s| s.releases_view(w,cx)); }
+        if tab == Tab::Releases { return self.releases_view(w,cx); }
         if tab == Tab::Tools { return self.tools_screen(cx); }
         let slot = tab.slot().expect("active queue");
         let body = col().relative().size_full().when(!c.backdrop, |n| n.bg(rgb(c.panel)));
@@ -253,13 +253,15 @@ impl Desk {
         self.controls(keyboard::Area::Toolbar, |s| {
             let body = body.child(s.work_toolbar(slot, cx));
             let compact = s.archive_compact();
-            let content = col().min_h_full().flex_none().w_full().px(px(if compact { 12. } else { 20. }))
-                .pb(px(if compact { 9. } else { 14. }));
-            let content = if tab == Tab::Renamer { s.rename_screen(content, cx) }
+            let inset = px(if compact { 12. } else { 20. });
+            let content = col().min_h_full().flex_none().w_full().px(inset).pb(px(12.));
+            let (content, run) = if tab == Tab::Renamer { s.rename_screen(content, cx) }
                 else { s.organizer_screen(content, cx) };
             let viewport = col().size_full().id(("archive-workspace", slot)).overflow_y_scroll().child(content);
-            let body = body.child(s.scroll_region(viewport, &s.work.queues[slot].viewport, 78 + slot, cx));
-            if tab == Tab::Renamer { s.renamer_skipped(body, cx) } else { body }
+            let region = s.scroll_region(viewport, &s.work.queues[slot].viewport, 78 + slot, cx);
+            let region = if tab == Tab::Renamer { s.renamer_skipped(region, cx) } else { region };
+            body.child(region).child(div().w_full().flex_none().px(inset)
+                .pb(px(if compact { 9. } else { 14. })).child(run))
         })
     }
 

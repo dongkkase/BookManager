@@ -17,6 +17,8 @@ pub(crate) enum BarButton {
     Guide(bool, usize),
     GuideClose,
     Commands,
+    CommandRow(usize),
+    CommandSelected(usize),
     Setup,
     Dashboard(&'static str, usize),
     Release(&'static str, usize),
@@ -32,6 +34,7 @@ pub(crate) enum BarButton {
     Version,
     Support,
     Manual,
+    Mini(usize),
     Browse(&'static str, usize),
     Metadata(&'static str, usize),
     Context(Menu, &'static str, usize),
@@ -45,6 +48,7 @@ pub(crate) enum BarButton {
 pub(crate) struct BarHover {
     target: Option<BarButton>,
     row: Option<BarButton>,
+    command: Option<BarButton>,
     changes: Vec<(BarButton, Visibility, f32)>,
 }
 
@@ -58,6 +62,25 @@ impl BarHover {
         if !self.changes.iter().any(|v| v.0 == button) {
             self.changes.push((button, Visibility::default(), 0.));
         }
+    }
+
+    pub(crate) fn reset_command(&mut self) {
+        self.command = None;
+        self.changes.retain(|(button, _, _)| !matches!(button, BarButton::CommandSelected(_)));
+    }
+
+    pub(crate) fn select_command(&mut self, from: usize, to: usize) {
+        if from == to { return; }
+        let previous = BarButton::CommandSelected(from);
+        if self.command.is_none() { self.changes.push((previous, Visibility::new(true), 1.)); }
+        let next = BarButton::CommandSelected(to);
+        self.command = Some(next);
+        self.track(next);
+    }
+
+    pub(crate) fn command_amount(&self, index: usize, active: bool) -> f32 {
+        if self.command.is_none() { return u8::from(active) as f32; }
+        self.amount(BarButton::CommandSelected(index))
     }
 
     fn advance(&mut self, menu: Menu, parent: Option<Menu>, tab: work::Tab, focus: [Option<BarButton>; 2], w: &mut Window, cx: &App) {
@@ -74,24 +97,27 @@ impl BarHover {
             BarButton::Metadata(..) => tab == work::Tab::Metadata && menu == Menu::None,
             BarButton::Context(owner, ..) => owner == menu || Some(owner) == parent,
             BarButton::Result(owner, _) => owner == menu,
+            BarButton::CommandRow(_) | BarButton::CommandSelected(_) => menu == Menu::Commands,
+            BarButton::GuideClose if menu == Menu::Commands => true,
             BarButton::GuideClose | BarButton::Guide(true, _) => matches!(menu, Menu::Help | Menu::About),
             BarButton::Guide(false, _) | BarButton::Release(..) => tab == work::Tab::Releases && menu == Menu::None,
             _ => true,
         };
+        self.command = self.command.filter(|b| visible(*b));
         self.target = self.target.filter(|b| visible(*b));
         self.row = self.row.filter(|b| visible(*b));
         for button in focus.into_iter().flatten() { self.track(button); }
         self.changes.retain_mut(|(button, effect, amount)| {
             if !visible(*button) { return false; }
-            let hovered = self.target == Some(*button) || self.row == Some(*button) || focus.contains(&Some(*button));
-            if matches!(button, BarButton::Setup | BarButton::Dashboard(..) | BarButton::Archive(..) | BarButton::ToolAction(..) | BarButton::Update(1 | 2) | BarButton::Release("destination" | "build" | "retry", _) | BarButton::Browse(..) | BarButton::Metadata(..) | BarButton::Context(..) | BarButton::Guide(..) | BarButton::SidebarTool(..) | BarButton::Palette(..) | BarButton::Preference(..)) {
+            let hovered = self.command == Some(*button) || self.target == Some(*button) || self.row == Some(*button) || focus.contains(&Some(*button));
+            if matches!(button, BarButton::CommandRow(_) | BarButton::CommandSelected(_) | BarButton::Setup | BarButton::Dashboard(..) | BarButton::Archive(..) | BarButton::ToolAction(..) | BarButton::Update(1 | 2) | BarButton::Release("destination" | "build" | "retry", _) | BarButton::Browse(..) | BarButton::Metadata(..) | BarButton::Context(..) | BarButton::Guide(..) | BarButton::SidebarTool("tree-toggle" | "manage" | "scan-root", _) | BarButton::Palette(..) | BarButton::Preference(..)) {
                 *amount = effect.ease_out(hovered, 300., reduced, w);
                 return hovered || effect.running();
             }
             let ms = match button {
                 BarButton::Release("version", _) => 140.,
-                BarButton::Tab(_) | BarButton::DetailEdge | BarButton::SidebarEdge => 120.,
-                BarButton::Reading(_) | BarButton::Library(_) | BarButton::Folder(_) => 160.,
+                BarButton::Tab(_) | BarButton::DetailEdge | BarButton::SidebarEdge | BarButton::Mini(_) => 120.,
+                BarButton::Reading(_) | BarButton::Library(_) | BarButton::Folder(_) | BarButton::SidebarTool("root-menu", _) => 160.,
                 BarButton::CoverSource(_) | BarButton::ImageTab(_) => 300.,
                 BarButton::Template(_) | BarButton::CleanText => 150.,
                 BarButton::Version | BarButton::Support | BarButton::Manual => 200.,
@@ -117,6 +143,9 @@ impl Desk {
         let parent = self.parent_menu().map(|p| p.menu);
         if !(self.work.folder() && self.browser.route == Route::Dashboard)
             && matches!(self.bar_hover.target, Some(BarButton::Setup | BarButton::Dashboard(..))) {
+            self.bar_hover.target = None;
+        }
+        if !self.mini_visible() && matches!(self.bar_hover.target, Some(BarButton::Mini(_))) {
             self.bar_hover.target = None;
         }
         let sidebar = self.work.folder() && self.sidebar_open;

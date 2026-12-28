@@ -187,17 +187,17 @@ impl Desk {
             .child(self.bar_button(click(current, "today", cx, |s, _, _| s.today()), today_key, cx));
         let prev_button = nav(prev_key, "ChevronLeft", previous.year() >= 2000);
         controls = if previous.year() >= 2000 {
-            controls.child(explain(self.bar_button(click(prev_button, "prev-month", cx, move |s, _, _| {
+            controls.child(self.bar_button(click(prev_button, "prev-month", cx, move |s, _, _| {
                 s.calendar_date(previous.year(), previous.month() as usize, 1);
-            }), prev_key, cx), "이전 달", c))
+            }), prev_key, cx))
         } else { controls.child(prev_button) };
         controls = controls.child(center().min_w(px(95.)).child(label(month_caption(first), 15., 615., c.ink)));
         let next_button = nav(next_key, "ChevronRight", next <= today);
         controls = if next <= today {
-            controls.child(explain(self.bar_button(click(next_button, "next-month", cx, move |s, _, _| {
+            controls.child(self.bar_button(click(next_button, "next-month", cx, move |s, _, _| {
                 if next.month() == today.month() && next.year() == today.year() { s.today(); }
                 else { s.calendar_date(next.year(), next.month() as usize, 1); }
-            }), next_key, cx), "다음 달", c))
+            }), next_key, cx))
         } else { controls.child(next_button) };
         heading = heading.child(controls);
         let mut view = col().id("dashboard-journal").track_focus(&self.journal_focus).w_full().flex_none().child(heading);
@@ -288,7 +288,7 @@ impl Desk {
                 }
                 // Only the selected date is in the tab order. Arrow keys move its focus ring.
                 cells = if day > month.limit { cells.child(node.opacity(0.86)) } else {
-                    cells.child(explain(node.id(("day", day)).cursor_pointer()
+                    cells.child(title_hint(node.id(("day", day)).cursor_pointer()
                         .hover(move |s| s.shadow(vec![BoxShadow {
                             color: rgb(c.accent).into(), inset: true, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(1.),
                         }]))
@@ -360,10 +360,10 @@ impl Desk {
                 .child(col().flex_1().gap(px(4.)).child(line(title.clone(), 14., 590., color)
                     .when(item.book.is_some(), |n| n.group_hover("journal-entry", move |n| n.text_color(rgb(c.accent)))))
                     .when(!subtitle.is_empty(), |n| n.child(line(subtitle, 12., 425., c.muted))))
-                .when(item.completed, |n| n.child(explain(center().id(("day-done", i)).child(icon("BookCheck", 15., c.good)), "완독", c)))
+                .when(item.completed, |n| n.child(title_hint(center().id(("day-done", i)).child(icon("BookCheck", 15., c.good)), "완독", c)))
                 .child(label(elapsed(item.seconds), 13., 630., color)).child(icon("ChevronRight", 14., c.muted));
             list = if let Some(id) = item.book {
-                list.child(explain(click(entry.group("journal-entry"), ("day-book", i), cx, move |s, w, cx| s.read(id, w, cx)), title, c))
+                list.child(title_hint(click(entry.group("journal-entry"), ("day-book", i), cx, move |s, w, cx| s.read(id, w, cx)), title, c))
             } else { list.child(entry) };
         }
         if entries.len() > 20 {
@@ -372,7 +372,7 @@ impl Desk {
         panel = panel.child(list);
         if let Some((seconds, books, _)) = sync {
             let title = translated!("리디브 동기화 기록 · {} · {}권", elapsed(seconds), books);
-            panel = panel.child(grow()).child(explain(row().id("journal-sync").w_full().pt(px(13.)).pl(px(3.)).pb(px(1.))
+            panel = panel.child(grow()).child(title_hint(row().id("journal-sync").w_full().pt(px(13.)).pl(px(3.)).pb(px(1.))
                 .gap(px(8.)).flex_wrap().child(icon("Smartphone", 15., c.muted)).child(label("Readive", 13., 555., c.ink))
                 .child(label("동기화한 일별 합계", 11., 490., c.muted)).child(grow())
                 .child(label(elapsed(seconds), 13., 630., c.ink).when(available > 520., |n| n.mr(px(26.)))), title, c));
@@ -389,7 +389,7 @@ impl Desk {
             let bar = col().id(("month-bar", i)).flex_1().h_full().justify_end()
                 .child(div().w_full().rounded_t(px(3.)).h(relative(ratio)).bg(rgb(c.accent))
                     .when(i + 1 != month.selected, |n| n.opacity(0.48)));
-            graph = graph.child(explain(bar, month.label(i + 1), c));
+            graph = graph.child(title_hint(bar, month.label(i + 1), c));
         }
         let avg = month.total.checked_div(month.active).unwrap_or_default();
         let average = if month.total > 0 && avg == 0 { interface::tr("1분 미만").into() } else { elapsed(avg) };

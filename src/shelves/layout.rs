@@ -88,8 +88,8 @@ impl Grid {
         groups: &[(usize, String, usize)]) -> Self {
         if view == View::Table {
             self.cols = 1;
-            self.cover = (32. + size * 0.28).round() / 1.5;
-            self.step = interface::row_height((36. + size * 0.42).round());
+            self.step = (36. + size * 0.42).round();
+            self.cover = (self.step - 2. * (6. * interface::scale()).round() - 3.) * 0.7;
             return self;
         }
         let width = self.width - if self.height > 40. { rail } else { 0. };

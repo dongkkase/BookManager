@@ -71,6 +71,14 @@ fn all_nineteen_providers_parse_publications_without_network_or_user_data()->Res
         assert_eq!(item.title,"바다","{p:?}");
         let h=service::enrich(&c,media,item)?;
         let f=|k:&str|get(&h.fields,k);
+        let edits=h.edits(media,"모의 검색",&access.policy,true);
+        assert_eq!(get(&edits,"title"),"바다","{p:?}");
+        assert!(!get(&edits,"series").is_empty(),"{p:?}");
+        assert!(edits.keys().all(|&key|media.keys().any(|k|k==key)),"{p:?}");
+        for key in ["writer","publisher","isbn","rating","penciller","editor","characters","album"] {
+            if media.keys().any(|k|k==key) {assert_eq!(get(&edits,key),f(key),"{p:?} {key}");}
+        }
+        assert_eq!(edits.contains_key("format"),media==Media::Comic,"{p:?}");
         match p {
             Ridi=>assert_eq!((f("year"),f("day"),f("isbn"),f("rating")),("2024","3","9780306406157","6.8")),
             Munpia=>assert!(h.covers[0].ends_with(".origin.") && f("volume_count")=="2"),
@@ -90,6 +98,95 @@ fn all_nineteen_providers_parse_publications_without_network_or_user_data()->Res
             _=>unreachable!(),
         }
     }
+    Ok(())
+}
+
+#[test]
+fn ridi_recovers_a_changed_response_without_slicing_the_requested_page_twice()->Result<()> {
+    let a=Access::read(&Value::Null);
+    let fetch=Mock(|r:&Request|{
+        if r.url.contains("/apps/search/") {return Ok("invalid json".to_owned());}
+        assert!(r.url.contains("ridibooks.com/search?") && r.url.contains("page=2"));
+        Ok(r#"<script type="application/ld+json">{"@graph":[
+            {"url":"https://ridibooks.com/books/103","name":"별 &amp; 달","author":{"name":"나루"},
+             "publisher":{"name":"강변"},"datePublished":"2024-12-20","isbn":"9780306406157"},
+            {"url":"https://other.test/books/123","name":"무관한 책"}]}</script>
+            <a href="/books/103">다른 제목</a>
+            <a href="/books/104"><img data-src="//img.ridicdn.net/cover/104" alt="마을"></a>
+            <a href="/books/105"><img alt="옆 책" src="https://other.test/cover"></a>"#.to_owned())
+    });
+    let c=Client{access:&a,cancel:&AtomicBool::new(false),transport:&fetch};
+    let page=korea::page(Ridi,"마을",2,&c)?;
+    assert_eq!(page.items.len(),3);
+    assert_eq!(page.items[0].title,"별 & 달");
+    assert_eq!(page.items[0].fields["writer"],"나루");
+    assert!(!page.items[0].needs_detail());
+    assert_eq!(page.items[1].title,"마을");
+    assert_eq!(page.items[1].covers,["https://img.ridicdn.net/cover/104"]);
+    assert!(page.items[2].covers.is_empty());
+    for blocked in [true,false] {
+        let fetch=Mock(|r:&Request|{
+            assert!(r.url.contains("/apps/search/"));
+            if blocked {anyhow::bail!("access denied");}
+            Ok(json!({"book":{"books":[]}}).to_string())
+        });
+        let c=Client{access:&a,cancel:&AtomicBool::new(false),transport:&fetch};
+        let page=korea::page(Ridi,"마을",1,&c);
+        if blocked {assert!(page.is_err());} else {assert!(page?.items.is_empty());}
+    }
+    Ok(())
+}
+
+#[test]
+fn google_uses_the_public_volume_rating_only_when_needed()->Result<()> {
+    let access=Access::read(&json!({"api_keys":{"google":"test-only"}}));
+    let api=Mock(|r:&Request|{
+        assert!(r.url.starts_with("https://www.googleapis.com/books/v1/volumes?"));
+        Ok(json!({"items":[{"id":"example","volumeInfo":{"title":"Example","averageRating":2.25}}]}).to_string())
+    });
+    let c=Client{access:&access,cancel:&AtomicBool::new(false),transport:&api};
+    let mut page=catalog::page(Google,"Example",Media::Book,1,&c)?;
+    let h=service::enrich(&c,Media::Book,page.items.pop().unwrap())?;
+    assert_eq!(get(&h.fields,"rating"),"4.5");
+    for (i,(fragment,rating)) in [
+        (r#"<span itemprop="starRating"><meta content="4.25" itemprop="ratingValue"></span>"#,"8.5"),
+        (r#"<div itemprop="starRating" aria-label="별표 5개 만점에 4.5개"></div>"#,"9"),
+        (r#"<span itemprop="starRating">3,5<i>star</i></span>"#,"7"),
+        (r#"<meta itemprop="ratingValue" content="5"><div itemprop="starRating">15 ratings</div>"#,""),
+    ].into_iter().enumerate() {
+        let fetch=Mock(|r:&Request|{
+            assert_eq!(r.url,format!("https://books.google.com/books?id=mock_{i}"));
+            assert!(r.headers.is_empty() && r.body.is_none());
+            Ok(fragment.to_string())
+        });
+        let c=Client{access:&access,cancel:&AtomicBool::new(false),transport:&fetch};
+        let hit=Hit::identified(Google,format!("mock_{i}"),"바다").unwrap();
+        let h=service::enrich(&c,Media::Book,hit)?;
+        assert_eq!(get(&h.fields,"rating"),rating);
+        assert_eq!(get(&h.edits(Media::Book,"바다",&access.policy,true),"rating"),rating);
+    }
+    let mut hit=Hit::identified(Google,"unsafe&key=value".into(),"바다").unwrap();
+    assert!(!hit.needs_detail());
+    hit.id="mock_5".into();
+    hit.score(&json!(4.6),5.);
+    assert!(!hit.needs_detail());
+    Ok(())
+}
+
+#[test]
+fn manual_search_normalizes_korean_and_classifies_only_hardcover_errors()->Result<()> {
+    use unicode_normalization::UnicodeNormalization;
+    let access=Access::read(&json!({"api_keys":{"hardcover":"book"}}));
+    let fetch=Mock(|r:&Request|{
+        let data:Value=serde_json::from_str(r.body.as_deref().unwrap())?;
+        assert_eq!(data["variables"]["q"],"등대의 불빛");
+        Ok(json!({"errors":[{"message":"access denied"}],
+            "data":{"search":{"results":{"hits":[{"document":{"title":"Pirates"}}]}}}}).to_string())
+    });
+    let c=Client{access:&access,cancel:&AtomicBool::new(false),transport:&fetch};
+    let term="  등대의 불빛 ".nfd().collect::<String>();
+    let batch=service::run(&c,Media::Book,Hardcover,&term,1)?;
+    assert_eq!(batch.errors,[(Hardcover,"인증에 실패했습니다.".into())]);
     Ok(())
 }
 

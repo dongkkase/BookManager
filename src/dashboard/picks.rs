@@ -19,8 +19,8 @@ impl Desk {
             let copy = Lettering { size: interface::size(12.), weight: 450., spacing: -0.02, ink: self.c.muted };
             let summary = self.lib.summary(id).filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| interface::tr("매일, 읽지 않은 첫 권이나 단독권을 최대 8권 추천합니다.").to_owned());
-            let title = heading.wrap_lines(&self.lib.books[id].title, px(width), Some(2), w);
-            let description = copy.wrap_lines(&summary, px(width), Some(2), w);
+            let title = heading.normal_lines(&self.lib.books[id].title, px(width), Some(2), w);
+            let description = copy.normal_lines(&summary, px(width), Some(2), w);
             let content = heading.size * 1.4 * title.len() as f32 + 6. + copy.size * 1.5
                 + 9. + copy.size * 1.7 * description.len() as f32 + 6. + header_hit();
             // CSS wraps the buttons together with the label. Retain their captions

@@ -154,7 +154,7 @@ impl Desk {
             }));
         }
         Some(div().absolute().inset_0().child(dismiss).child(anchored().position(menu.position)
-            .snap_to_window_with_margin(px(8.)).child(list)))
+            .snap_to_window_with_margin(self.popup_margin(8.)).child(list)))
     }
 }
 

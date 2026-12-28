@@ -12,6 +12,13 @@ impl std::fmt::Display for Missing {
 }
 impl std::error::Error for Missing {}
 
+#[derive(Debug)]
+pub(super) struct Unavailable(String);
+impl std::fmt::Display for Unavailable {
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result {f.write_str(&self.0)}
+}
+impl std::error::Error for Unavailable {}
+
 pub(super) fn form(pairs:&[(&str,&str)])->String {
     url::form_urlencoded::Serializer::new(String::new()).extend_pairs(pairs.iter().copied()).finish()
 }
@@ -96,6 +103,42 @@ pub(super) struct Remote {
     kmas_session:Mutex<Option<String>>,
 }
 
+// Provider messages can echo the search text, a URL or an API key. Only
+// classify the response here and expose fixed messages to the UI.
+fn failure(status:u16,google_body:&[u8])->anyhow::Error {
+    if let Ok(data)=serde_json::from_slice::<Value>(google_body) {
+        let err=&data["error"];
+        let reasons=array(&err["details"]).iter().chain(array(&err["errors"])).map(|v|txt(&v["reason"]));
+        if reasons.clone().any(|s|matches!(s,"rateLimitExceeded"|"dailyLimitExceeded"|"userRateLimitExceeded"|"quotaExceeded"|"RATE_LIMIT_EXCEEDED")) {
+            return anyhow::anyhow!("호출 한도에 도달했습니다. 잠시 뒤 다시 시도하세요.");
+        }
+        if reasons.clone().any(|s|matches!(s,"API_KEY_INVALID"|"API_KEY_EXPIRED"|"keyInvalid"|"keyExpired"))
+            || txt(&err["message"]).to_ascii_lowercase().contains("api key expired") {
+            return anyhow::anyhow!("Google Books API 키가 만료되었거나 유효하지 않습니다. 설정에서 키를 갱신하세요.");
+        }
+    }
+    match status {
+        401=>anyhow::anyhow!("인증에 실패했습니다. API 키를 확인하세요."),
+        403=>anyhow::anyhow!("제공처에서 접근을 허용하지 않았습니다."),
+        404=>anyhow::Error::new(Missing),
+        429=>anyhow::anyhow!("호출 한도에 도달했습니다. 잠시 뒤 다시 시도하세요."),
+        500..=599=>Unavailable(format!("제공처의 서버 오류입니다. 잠시 뒤 다시 시도하세요. (HTTP {status})")).into(),
+        _=>anyhow::anyhow!("제공처에서 검색 요청을 처리할 수 없습니다. (HTTP {status})"),
+    }
+}
+
+fn response_text(bytes:Vec<u8>,content_type:&str)->Result<String> {
+    let mime=content_type.split(';').next().unwrap_or_default().trim();
+    match String::from_utf8(bytes) {
+        Ok(s)=>Ok(s),
+        // Truncated characters in unrelated HTML attributes must not discard
+        // the entire book page. Structured API responses stay strict.
+        Err(e) if mime.eq_ignore_ascii_case("text/html") || mime.eq_ignore_ascii_case("application/xhtml+xml")=>
+            Ok(String::from_utf8_lossy(e.as_bytes()).into_owned()),
+        Err(_)=>anyhow::bail!("검색 응답의 문자를 읽을 수 없습니다."),
+    }
+}
+
 impl Fetch for Remote {
     fn fetch(&self,request:&Request,cancel:&AtomicBool)->Result<String> {
         let mut endpoint=Url::parse(&request.url).map_err(|_|anyhow::anyhow!("요청 주소를 확인하세요."))?;
@@ -113,15 +156,12 @@ impl Fetch for Remote {
                 for (k,value) in &request.headers {op=op.header(*k,value);}
                 op.send(body.as_bytes())
             } else {
-                let mut op=agent.get(endpoint.as_str());
+                let mut op=agent.get(endpoint.as_str()).config().http_status_as_error(false).build();
                 for (k,value) in &request.headers {op=op.header(*k,value);}
                 op.call()
             };
             let mut reply=reply.map_err(|e|match e {
-                ureq::Error::StatusCode(401)=>anyhow::anyhow!("인증에 실패했습니다. API 키를 확인하세요."),
-                ureq::Error::StatusCode(403)=>anyhow::anyhow!("제공처에서 접근을 허용하지 않았습니다."),
-                ureq::Error::StatusCode(429)=>anyhow::anyhow!("호출 한도에 도달했습니다. 잠시 뒤 다시 시도하세요."),
-                ureq::Error::StatusCode(404)=>anyhow::Error::new(Missing),
+                ureq::Error::StatusCode(code)=>failure(code,&[]),
                 ureq::Error::Timeout(_)=>anyhow::anyhow!("검색 시간이 초과되었습니다."),
                 _=>anyhow::anyhow!("검색 서비스에 연결하지 못했습니다."),
             })?;
@@ -143,10 +183,18 @@ impl Fetch for Remote {
                 endpoint=next;
                 continue;
             }
-            ensure!(reply.status().is_success(),"제공처에서 검색 요청을 처리할 수 없습니다.");
+            ensure!(!reply.headers().contains_key("x-amzn-waf-action"),"사이트가 자동 요청을 허용하지 않았습니다.");
+            if !reply.status().is_success() {
+                let code=reply.status().as_u16();
+                let body=if matches!(code,400|403) && request.target==Target::Source(Provider::Google) {
+                    reply.body_mut().with_config().limit(16<<10).read_to_vec().unwrap_or_default()
+                } else {Vec::new()};
+                return Err(failure(code,&body));
+            }
             let bytes=reply.body_mut().with_config().limit(LIMIT).read_to_vec()
                 .map_err(|_|anyhow::anyhow!("검색 응답이 너무 크거나 불완전합니다."))?;
-            return String::from_utf8(bytes).map_err(|_|anyhow::anyhow!("검색 응답의 문자를 읽을 수 없습니다."));
+            let mime=reply.headers().get("content-type").and_then(|v|v.to_str().ok()).unwrap_or_default();
+            return response_text(bytes,mime);
         }
         anyhow::bail!("이동 경로가 너무 많습니다.")
     }
@@ -189,7 +237,7 @@ impl Client<'_> {
 }
 
 fn parse(text:&str)->Result<Value> {
-    serde_json::from_str(text).map_err(|_|anyhow::anyhow!("제공처의 응답 형식이 달라졌습니다."))
+    serde_json::from_str(text).map_err(|_|Unavailable("제공처의 응답 형식이 달라졌습니다.".into()).into())
 }
 
 #[cfg(test)]
@@ -198,6 +246,25 @@ pub(super) mod check {
     pub struct Mock<F:Fn(&Request)->Result<String>+Sync>(pub F);
     impl<F:Fn(&Request)->Result<String>+Sync> Fetch for Mock<F> {
         fn fetch(&self,request:&Request,_:&AtomicBool)->Result<String> {(self.0)(request)}
+    }
+
+    #[test]
+    fn broken_html_attribute_does_not_hide_valid_book_metadata() {
+        let bytes=b"<div title=\"Kl\xc4\"></div><span>Wied\xc5\xbamin</span>";
+        let page=response_text(bytes.to_vec(),"text/html; charset=UTF-8").unwrap();
+        assert!(page.contains("<span>Wiedźmin</span>"));
+        assert!(response_text(b"{\"title\":\"Kl\xc4\"}".to_vec(),"application/json").is_err());
+    }
+
+    #[test]
+    fn identifies_expired_keys_and_quota_without_exposing_request_data() {
+        let json=br#"{"error":{"message":"API key expired: private-key","details":[{"reason":"API_KEY_INVALID"}]}}"#;
+        let message=failure(400,json).to_string();
+        assert!(message.contains("Google Books") && !message.contains("private-key"));
+        let quota=br#"{"error":{"errors":[{"reason":"dailyLimitExceeded"}]}}"#;
+        assert_eq!(failure(403,quota).to_string(),failure(429,&[]).to_string());
+        assert!(failure(404,&[]).is::<Missing>());
+        assert!(failure(503,b"untrusted").to_string().contains("503"));
     }
 
     #[test]

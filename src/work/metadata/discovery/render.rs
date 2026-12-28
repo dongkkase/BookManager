@@ -91,10 +91,12 @@ impl Desk {
         let session = d.session.as_ref();
         let pending = state.lookup.pending && session.is_none_or(|v| !v.detail_pending && !v.assist.busy);
         let status = if pending { interface::tr("검색 중...").to_owned() }
-            else if !state.lookup.error.is_empty() { state.lookup.error.clone() }
+            else if !state.lookup.error.is_empty() { search_error(&state.lookup.error) }
             else if let Some(v) = session {
                 if v.results.items.is_empty() && v.results.received == 0 && !v.results.errors.is_empty() {
-                    interface::tr("모든 API 검색에 실패했습니다.").to_owned()
+                    if let [(source,error)] = v.results.errors.as_slice() {
+                        format!("{} · {}",source.display_name(),search_error(error))
+                    } else { interface::tr("모든 API 검색에 실패했습니다.").to_owned() }
                 } else if v.results.items.is_empty() { interface::tr("검색 결과가 없습니다.").to_owned() }
                 else if v.visible.is_empty() { interface::tr("모든 결과가 제외되었습니다.").to_owned() }
                 else { String::new() }
@@ -137,10 +139,12 @@ impl Desk {
             .py(px(if geo.narrow { 8. } else { 15. })).border_b_1().border_color(rgb(c.line))
             .child(label("메타데이터 검색",16.,700.,c.ink).flex_none());
         if let Some(v) = session {
-            let errors = v.results.errors.iter().map(|(source,error)| format!("{} · {error}", source.display_name())).collect::<Vec<_>>().join("\n");
+            let errors = v.results.errors.iter().filter(|_|v.results.received>0 || v.results.errors.len()>1)
+                .map(|(source,error)| format!("{} · {}", source.display_name(),search_error(error))).collect::<Vec<_>>().join("\n");
             let message = if !v.assist.status.is_empty() { &v.assist.status } else { &errors };
             if !message.is_empty() {
-                heading = heading.child(line(message.clone(),12.,500.,c.danger).flex_1().min_w_0());
+                let note=line(message.lines().next().unwrap_or_default().to_owned(),12.,500.,c.danger).flex_1().min_w_0();
+                heading = heading.child(explain(note.id("metadata-search-errors"),message.clone(),c));
             }
         }
         let close = center().size(px(34.)).flex_none().rounded(px(8.)).group("meta-close")
@@ -220,7 +224,15 @@ impl Desk {
                 let score = if hit.score.is_empty() { "-" } else { &hit.score };
                 let top = row().w_full().gap(px(4.)).child(source).child(grow())
                     .child(score_star(12.,c.gold)).child(label(score.to_owned(),12.,570.,c.gold));
-                let sub = ["writer","publisher"].into_iter().map(|k|get(&hit.fields,k))
+                let author=get(&hit.fields,"writer");
+                let artist=get(&hit.fields,"penciller");
+                let creators=match (author,artist) {
+                    ("",_)=>artist.to_owned(),
+                    (_,"")=>author.to_owned(),
+                    _ if artist==author=>author.to_owned(),
+                    _=>format!("{author}, {artist}"),
+                };
+                let sub = [creators.as_str(),get(&hit.fields,"publisher")].into_iter()
                     .map(|value| if value.is_empty() { "-" } else { value }).collect::<Vec<_>>().join("   ·   ");
                 let text = col().flex_1().min_w_0().gap(px(5.)).child(top)
                     .child(line(hit.title.clone(),13.,680.,ink)).child(line(sub,11.5,480.,c.muted));
@@ -243,8 +255,14 @@ impl Desk {
             }
         }
         if !status.is_empty() {
-            let ink = if state.lookup.error.is_empty() { c.muted } else { c.danger };
+            let failed=session.is_some_and(|v|v.results.received==0 && !v.results.errors.is_empty());
+            let ink = if state.lookup.error.is_empty() && !failed { c.muted } else { c.danger };
             list = list.child(label(status,13.,500.,ink).w_full().whitespace_normal().text_center().py(px(26.)));
+            if failed && let Some(v)=session
+                && let Some(url)=api::search_url(v.source,&v.term,v.page,&state.explorer.policy) {
+                let site=action(Layout::new(self),c,Tone::Neutral,"ArrowUpRight","사이트에서 검색","");
+                list=list.child(center().w_full().child(button(site,"api-open-search",c,cx,move |_,_,cx|cx.open_url(&url))));
+            }
         }
         let scroll = self.metadata_results_scroll(false);
         let panel = self.scroll_region(list,&scroll,17,cx);

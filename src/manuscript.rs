@@ -8,6 +8,7 @@ use std::{ops::Range,rc::Rc};
 use crate::style::{Colors,row,center,label};
 mod document;
 mod code;
+pub(crate) use code::CodeState;
 mod chapter;
 pub(crate) use chapter::ChapterPosition;
 mod layout;
@@ -59,6 +60,13 @@ impl EventEmitter<Signal> for Manuscript {}
 #[derive(Clone,Copy)]
 enum Drag {Text(usize),Bar(Pixels),Column{at:usize,col:usize,start:Pixels,width:Pixels},Block(reorder::Move),Image(picture::Grip),Video(video::Hit)}
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TextStyle {
+    Numbered,
+    Cleaner,
+    Preview,
+}
+
 pub(crate) struct Manuscript {
     focus:FocusHandle,
     doc:Document,
@@ -78,7 +86,7 @@ pub(crate) struct Manuscript {
     navigation:Option<chapter::Navigation>,
     code:Option<crate::writer::css::Code>,
     author:bool,
-    cleaner: bool,
+    text_style: TextStyle,
     over_scrollbar: bool,
     escape_tab:bool,
     at_divider:bool,
@@ -96,20 +104,42 @@ impl Manuscript {
     pub fn new(text:Rope,locked:bool,dirty:bool,cx:&mut Context<Self>)->Self {
         Self{focus:cx.focus_handle(),doc:Document::new(text,dirty),locked,layout:Rc::default(),staged_sheet:Default::default(),
             jump:Jump::None,delta:px(0.),sync:false,drag:None,handle:None,column:None,floating:false,
-            matches:Rc::default(),issues:Rc::default(),dark:false,navigation:None,code:None,author:false,cleaner:false,over_scrollbar:false,escape_tab:false,at_divider:false,over_video:None,page:None,sheet:None,paired:None}
+            matches:Rc::default(),issues:Rc::default(),dark:false,navigation:None,code:None,author:false,text_style:TextStyle::Numbered,over_scrollbar:false,escape_tab:false,at_divider:false,over_video:None,page:None,sheet:None,paired:None}
     }
     fn line_step(&self) -> Pixels {
-        if self.cleaner { px(crate::interface::size(13.) * 1.75) } else { px(STEP) }
+        match self.text_style {
+            TextStyle::Cleaner => px(crate::interface::size(13.) * 1.75),
+            TextStyle::Preview => px(crate::interface::size(13.) * 1.55),
+            TextStyle::Numbered if self.code.is_some() => px(crate::interface::size(13.) * 1.7),
+            TextStyle::Numbered => px(STEP),
+        }
     }
 
     pub(crate) fn cleaner(text: Rope, locked: bool, dirty: bool, cx: &mut Context<Self>) -> Self {
-        Self { cleaner: true, focus: cx.focus_handle().tab_stop(true), ..Self::new(text, locked, dirty, cx) }
+        Self { text_style: TextStyle::Cleaner, focus: cx.focus_handle().tab_stop(true), ..Self::new(text, locked, dirty, cx) }
+    }
+
+    pub(crate) fn text_preview(text: Rope, cx: &mut Context<Self>) -> Self {
+        Self { text_style: TextStyle::Preview, focus: cx.focus_handle().tab_stop(true), ..Self::new(text, true, false, cx) }
+    }
+
+    pub(crate) fn viewport(&self) -> Bounds<Pixels> {
+        self.layout.bounds
+    }
+    fn is_template(&self) -> bool {
+        self.page.is_some() && self.sheet.is_none()
+    }
+
+    pub fn template(cx: &mut Context<Self>) -> Self {
+        Self { focus: cx.focus_handle().tab_stop(true), ..Self::author(cx) }
     }
     pub fn author(cx:&mut Context<Self>)->Self {
         Self{author:true,..Self::new(Rope::new(),false,false,cx)}
     }
     pub fn load(&mut self,text:Rope,selection:Range<usize>,w:&mut Window,cx:&mut Context<Self>) {
         self.doc=Document::new(text,false);
+        self.escape_tab = false;
+        if self.code.is_some() { self.doc.max_utf16 = Some(100_000); }
         self.drag=None;
         self.handle=None;
         self.layout=Rc::default();
@@ -196,6 +226,7 @@ impl Manuscript {
     }
     pub fn replace_all(&mut self,text:Rope,w:&mut Window,cx:&mut Context<Self>)->bool {
         if self.locked || self.composing() || text.len_bytes()>crate::cleaner::MAX_OUTPUT {return false;}
+        if self.doc.max_utf16.is_some_and(|max| text.len_utf16_cu() > max) { cx.emit(Signal::Limit); return false; }
         let edit=self.doc.replace_all(text);
         self.changed(edit,w,cx);
         true
@@ -269,9 +300,10 @@ impl Render for Manuscript {
             .on_mouse_up(MouseButton::Left,cx.listener(Self::release))
             .on_mouse_up_out(MouseButton::Left,cx.listener(Self::release))
             .on_scroll(cx.listener(Self::wheel))
-            .text_size(px(if self.cleaner { crate::interface::size(13.) } else { 14. })).line_height(self.line_step()).id("manuscript")
-            .when(self.cleaner, |n| n.font_family(if cfg!(windows) { "Consolas" } else { "Courier New" })
-                .on_hover(cx.listener(|s, over: &bool, _, cx| {
+            .text_size(px(if self.text_style == TextStyle::Numbered && self.code.is_none() { 14. } else { crate::interface::size(13.) })).line_height(self.line_step()).id("manuscript")
+            .when(self.code.is_some(), |n| n.font_family(if cfg!(windows) { "Consolas" } else { "Menlo" }))
+            .when(self.text_style == TextStyle::Cleaner, |n| n.font_family(if cfg!(windows) { "Consolas" } else { "Courier New" }))
+            .when(self.text_style != TextStyle::Numbered || self.code.is_some(), |n| n.on_hover(cx.listener(|s, over: &bool, _, cx| {
                     if !over && s.over_scrollbar {
                         s.over_scrollbar = false;
                         cx.notify();

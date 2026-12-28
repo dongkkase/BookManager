@@ -1,6 +1,12 @@
 use crate::{Entry, Group, Library, Sort, metadata::Field};
-use leaf::comic::natural;
 use std::{borrow::Cow, cmp::Ordering};
+use crate::interface::collation::KOREAN;
+
+// folderViewState uses Intl.Collator("ko", { numeric: true }) in every UI language.
+// Keep page and archive order independent from the library's list order.
+pub(crate) fn compare_names(a: &str, b: &str) -> Ordering {
+    if a == b { Ordering::Equal } else { KOREAN.numeric.compare(a, b) }
+}
 
 pub fn file_name(lib: &Library, i: usize) -> &str {
     let b = &lib.books[i];
@@ -84,10 +90,11 @@ impl Sort {
                         if (u == 0) != (v == 0) { return (u == 0).cmp(&(v == 0)); }
                         u.cmp(&v)
                     }
-                    Self::Column(17) => a.path.parent().cmp(&b.path.parent()),
+                    Self::Column(17) => compare_names(a.path.parent().and_then(|p| p.to_str()).unwrap_or(""),
+                        b.path.parent().and_then(|p| p.to_str()).unwrap_or("")),
                     _ => Ordering::Equal,
                 };
-                result.then_with(|| natural(&a.name, &b.name))
+                result.then_with(|| compare_names(&a.name, &b.name))
             }
             (Entry::Folder(_), _) => return Ordering::Less,
             (_, Entry::Folder(_)) => return Ordering::Greater,
@@ -105,20 +112,20 @@ impl Sort {
                 let unknown = missing(i).cmp(&missing(j));
                 if !unknown.is_eq() { return unknown; }
                 match self {
-                    Self::Title => natural(&a.title, &b.title),
+                    Self::Title => compare_names(&a.title, &b.title),
                     Self::Date | Self::Activity => a.modified.cmp(&b.modified),
                     Self::Size => a.size.cmp(&b.size),
                     Self::Format => a.format.cmp(&b.format),
-                    Self::Author => natural(author(lib, i), author(lib, j)),
+                    Self::Author => compare_names(author(lib, i), author(lib, j)),
                     Self::Rating => a.rating.cmp(&b.rating),
                     Self::Progress => a.percent.cmp(&b.percent),
                     Self::Column(3) => lib.duplicate_counts.get(&i).cmp(&lib.duplicate_counts.get(&j)),
                     Self::Column(6) => a.created.cmp(&b.created),
                     Self::Column(22) => a.pages.cmp(&b.pages),
-                    Self::Column(n) => natural(field(lib, i, n), field(lib, j, n)),
-                }.then_with(|| natural(file_name(lib,i), file_name(lib,j)))
+                    Self::Column(n) => compare_names(field(lib, i, n), field(lib, j, n)),
+                }.then_with(|| compare_names(file_name(lib,i), file_name(lib,j)))
             }
-            _ => natural(left.title(lib), right.title(lib)),
+            _ => compare_names(left.title(lib), right.title(lib)),
         };
         if descending { order.reverse() } else { order }
     }
@@ -158,6 +165,41 @@ impl Group {
 mod tests {
     use super::*;
     use crate::{Browser, Route};
+    #[test]
+    fn library_names_use_the_numeric_korean_collator() {
+        let mut names = ["Saga 10", "あさ", "_sample", "한글10", "Saga 2", "기억", "_만화", "3", "한글2"];
+        names.sort_by(|a, b| compare_names(a, b));
+        assert_eq!(names, ["_만화", "_sample", "3", "기억", "한글2", "한글10", "Saga 2", "Saga 10", "あさ"]);
+        assert_eq!(compare_names("기억 2", "기억 02"), Ordering::Equal);
+    }
+
+    #[test]
+    fn directories_use_aliases_and_virtual_lists_only_count_visible_members() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("books")).unwrap();
+        std::fs::write(dir.path().join("books/story.txt"), "text").unwrap();
+        std::fs::write(dir.path().join("intro.txt"), "intro").unwrap();
+        let mut lib = Library::local(vec![dir.path().to_path_buf()]).unwrap();
+        let root = lib.roots[0];
+        let child = lib.folders[root].children[0];
+        lib.favorites = vec![root, child];
+        lib.favorite_names.insert(root, "Travel".into());
+        lib.favorite_names.insert(child, "문학".into());
+        let mut b = Browser { sort: Sort::Column(8), descending: false, ..Default::default() };
+        b.visit(Route::Favorites, &lib, false);
+        assert_eq!(b.entries, [Entry::Folder(child), Entry::Folder(root)]);
+        assert_eq!((b.folders, b.files, b.total), (2, 0, 0));
+        assert_eq!(b.letters, ['ㅁ', 'T']);
+        b.initial_filter = Some('ㅁ');
+        b.rebuild(&lib);
+        assert_eq!(b.entries, [Entry::Folder(child)]);
+        b.visit(Route::Folder(root), &lib, false);
+        b.files_only = true;
+        b.rebuild(&lib);
+        assert_eq!(b.entries.len(), 1);
+        assert_eq!((b.folders, b.files, b.total), (0, 2, 9));
+    }
+
     #[test]
     fn natural_file_names_are_independent_of_titles_and_folders_stay_first() {
         let temp = tempfile::tempdir().unwrap();

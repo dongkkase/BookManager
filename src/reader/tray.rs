@@ -98,6 +98,39 @@ impl Reader {
         self.clamp_strip();
     }
 
+    pub(super) fn thumbnail_key(&mut self, key: &str, reverse: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.prefs.tray || self.count() == 0 { return false; }
+        let Some(page) = self.controls.index(w) else { return false; };
+        let next = match key {
+            "home" => Some(0),
+            "end" => Some(self.first_of(self.count() - 1)),
+            "left" | "right" => self.neighbor(page, if (key == "right") != self.tray_rtl() { 1 } else { -1 }),
+            "tab" => self.neighbor(page, if reverse { -1 } else { 1 }),
+            _ => return false,
+        };
+        let Some(next) = next else { return key != "tab"; };
+        let width = self.tray_width();
+        let step = self.tray_step(next) - 10.;
+        if let Some(bounds) = self.controls.indexed_bounds("tray", next) {
+            let (left, right) = self.tray_inset();
+            let start = left + 110.;
+            let end = self.viewport.w - right - 110.;
+            let delta = (start - f32::from(bounds.left())).max(0.) + (end - f32::from(bounds.right())).min(0.);
+            self.move_strip(if self.tray_rtl() { -delta } else { delta }, 0.);
+            self.controls.focus_index("tray", next, w, cx);
+        } else {
+            self.strip.first = next;
+            self.strip.offset = 0.;
+            if next > page { self.move_strip(0., (width - step).max(0.)); }
+            else { self.clamp_strip(); }
+            cx.on_next_frame(w, move |s, w, cx| {
+                if s.prefs.tray && s.panel == Panel::None { s.controls.focus_index("tray", next, w, cx); }
+            });
+        }
+        cx.notify();
+        true
+    }
+
     pub(super) fn follow_tray(&mut self) {
         self.strip.width = self.tray_width();
         if !self.prefs.tray || self.count() == 0 {

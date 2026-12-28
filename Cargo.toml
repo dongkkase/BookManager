@@ -38,7 +38,9 @@ ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] 
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 unicode-normalization = "0.1"
+unicode-script = "0.5"
 icu_locale_core = { version = "2", features = ["alloc"] }
+icu_collator = "2"
 unicode-segmentation = "1"
 uuid = { version = "1", features = ["v4"] }
 sha1_smol = "1"
@@ -103,7 +105,7 @@ winapi-util = "0.1"
 rusqlite = { version = "0.37", features = ["bundled"] }
 windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_Media_Speech", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_SystemServices"] }
 windows-core = "0.62"
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Controls_Dialogs", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Controls_Dialogs", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui_platform_apple = "=0.3.0"

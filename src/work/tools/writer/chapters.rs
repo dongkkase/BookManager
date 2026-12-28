@@ -7,19 +7,35 @@ pub(super) enum Change {
     Copy,
     Remove,
     Move(usize,usize),
-    Merge(usize),
+    Merge(usize, usize),
     Split,
     Toc,
 }
 
+fn chapter_boundary(from: usize, count: usize, y: f32, step: f32) -> Option<usize> {
+    if from >= count || !y.is_finite() || step <= 0. { return None; }
+    // Each row includes the 4px space below its button.
+    let boundary = (((y + 2.) / step).round() as usize).min(count);
+    (boundary != from && boundary != from + 1).then_some(boundary)
+}
+
+fn chapter_scroll(y: f32, height: f32) -> f32 {
+    if height <= 0. || !(0.0..=height).contains(&y) { return 0.; }
+    let edge = (height / 3.).min(40.);
+    if y < edge { -14. * (1. - y / edge) }
+    else if y > height - edge { 14. * (1. - (height - y) / edge) }
+    else { 0. }
+}
+
 impl Desk {
     pub(super) fn writer_chapter(&mut self,change:Change,w:&mut Window,cx:&mut Context<Self>) {
+        self.commit_source(w, cx);
         let t=self.studio_mut();
         let Some(s)=&mut t.session else {return;};
         let range=t.body.read(cx).range();
         let title=t.input.read(cx).content.to_string();
-        let headings=t.headings;
-        let content = matches!(change, Change::Merge(_) | Change::Split);
+        let headings = t.merge.headings;
+        let content = matches!(change, Change::Merge(..) | Change::Split);
         let result=s.structure(range.clone(),content,move|p,i,flow|match change {
             Change::Add => p.add_chapter(p.chapters.len(), &format!("{} {}", interface::tr("장"), p.chapters.len() + 1)),
             Change::Copy=>p.duplicate_chapter(i),
@@ -29,7 +45,7 @@ impl Desk {
                 p.relocate(from,to)?;
                 p.chapter(&id).context("이동한 장을 확인하세요.")
             }
-            Change::Merge(last)=>p.merge_chapters(i,last,&title,headings),
+            Change::Merge(first, last) => p.merge_chapters(first, last, &title, headings),
             Change::Split=>{
                 ensure!(range.is_empty(),"나눌 위치에 커서를 놓으세요.");
                 p.split_chapter(i,&flow.position(range.start))
@@ -41,8 +57,18 @@ impl Desk {
             }
         });
         match result {
+            Err(e) if matches!(change, Change::Merge(..)) => {
+                t.merge.error = e.to_string();
+                cx.notify();
+                return;
+            }
             Err(e)=>{self.message(e.to_string(),cx);return;}
             Ok(())=>t.changed(),
+        }
+        match change {
+            Change::Merge(..) => t.status = "장을 합쳤습니다. 책 구성 되돌리기로 취소할 수 있습니다.".into(),
+            Change::Split => t.status = "커서 뒤의 본문을 새 장으로 옮겼습니다. 책 구성 되돌리기로 취소할 수 있습니다.".into(),
+            _ => {}
         }
         if matches!(change,Change::Add|Change::Copy|Change::Split|Change::Merge(..)) {
             t.filter.update(cx,|f,cx|f.set("",w,cx));
@@ -51,24 +77,68 @@ impl Desk {
         self.dismiss_tool_menu(w,cx);
         self.writer_sync(w,cx);
         let t=self.studio();
-        if matches!(change,Change::Add) {
+        if t.mode() != header::View::Edit {
+            self.restore_writer_focus(w, cx);
+        } else if matches!(change,Change::Add) {
             t.paper_title.update(cx, |f, cx| f.highlight_all(w, cx));
             t.paper_title.focus_handle(cx).focus(w, cx);
         } else {t.body.focus_handle(cx).focus(w,cx);}
         cx.notify();
     }
 
-    pub(crate) fn drag_chapter(&mut self,from:usize,at:f32,y:f32) {
-        let t=self.studio();
-        let n=t.visible.len();
-        if n==0 {return;}
-        let next=(from as isize+((y-at)/chapter_height()).round() as isize).clamp(0,n as isize-1) as usize;
-        t.scroll.scroll_to_item(next,ScrollStrategy::Nearest);
-        self.drag=Some(Drag::Chapter(from,at,next));
+    fn chapter_drop_point(&self, from: usize, point: Point<Pixels>, cx: &App) -> (Option<usize>, f32) {
+        if self.work.tools.current != Tool::Writer || self.menu != Menu::None || self.work_busy() {
+            return (None, 0.);
+        }
+        let t = self.studio();
+        if t.left != Some(Panel::Chapters) || t.focus || !t.filter.read(cx).content.trim().is_empty() {
+            return (None, 0.);
+        }
+        let scroll = self.writer_panel_scroll(54);
+        let rect = scroll.bounds();
+        if !rect.contains(&point) { return (None, 0.); }
+        let y = f32::from(point.y - rect.top());
+        let height = f32::from(rect.size.height);
+        let offset = f32::from(-scroll.offset().y);
+        let boundary = chapter_boundary(from, t.visible.len(), y + offset, chapter_height());
+        (boundary, chapter_scroll(y, height))
     }
-    pub(crate) fn drop_chapter(&mut self,from:usize,to:usize,w:&mut Window,cx:&mut Context<Self>) {
-        if from==to || self.work.tools.current!=Tool::Writer || self.menu!=Menu::None || !self.studio().filter.read(cx).content.is_empty() {return;}
-        self.writer_chapter(Change::Move(from,to),w,cx);
+
+    pub(crate) fn drag_chapter(&mut self, point: Point<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(Drag::Chapter { from, start, active, scroll, .. }) = self.drag else { return; };
+        if !active && (point.y - start.y).abs().max((point.x - start.x).abs()) < px(4.) { return; }
+        let (boundary, amount) = self.chapter_drop_point(from, point, cx);
+        self.drag = Some(Drag::Chapter { from, start, active: true, boundary, scroll });
+        if scroll.is_some() || amount == 0. { return; }
+        self.scroll_chapters(Instant::now(), point, w, cx);
+    }
+
+    fn scroll_chapters(&mut self, previous: Instant, point: Point<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(Drag::Chapter { from, start, active: true, .. }) = self.drag else { return; };
+        let (_, amount) = self.chapter_drop_point(from, point, cx);
+        let handle = self.writer_panel_scroll(54);
+        let old = handle.offset();
+        let elapsed = previous.elapsed().as_secs_f32().clamp(0.001, 0.032);
+        let y = (old.y - px(amount * elapsed / 0.016)).clamp(-handle.max_offset().y, px(0.));
+        let again = y != old.y && amount != 0.;
+        if again { handle.set_offset(gpui::point(old.x, y)); }
+        let (boundary, _) = self.chapter_drop_point(from, point, cx);
+        let scroll = again.then(Instant::now);
+        self.drag = Some(Drag::Chapter { from, start, active: true, boundary, scroll });
+        cx.notify();
+        if let Some(at) = scroll {
+            cx.on_next_frame(w, move |d, w, cx| {
+                if matches!(d.drag, Some(Drag::Chapter { scroll: Some(t), .. }) if t == at) {
+                    d.scroll_chapters(at, w.mouse_position(), w, cx);
+                }
+            });
+        }
+    }
+
+    pub(crate) fn drop_chapter(&mut self, from: usize, point: Point<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
+        let (Some(boundary), _) = self.chapter_drop_point(from, point, cx) else { return; };
+        let to = boundary - usize::from(from < boundary);
+        self.writer_chapter(Change::Move(from, to), w, cx);
     }
 
     pub(super) fn chapter_panel(&self, s: &Session, cx: &Context<Self>) -> Div {
@@ -80,14 +150,14 @@ impl Desk {
         let height = interface::row_height(32.);
         let icon_button = |glyph, color| center().size(px(interface::row_height(29.))).rounded(px(6.))
             .flex_none().child(icon(glyph, 14., color));
-        let add = button(icon_button("ToolPlus", c.ink).bg(rgb(c.tint)), "write-add", c, cx, |d, w, cx| d.writer_chapter(Change::Add, w, cx));
+        let add = button(icon_button("ToolPlus", c.ink), "write-add", c, cx, |d, w, cx| d.writer_chapter(Change::Add, w, cx));
         let heading = row().w_full().gap(px(13.)).px(px(5.)).flex_none().child(label("책 구성", 11., 620., c.muted))
             .child(label(number(count), 11., 510., c.muted)).child(grow()).child(explain(add, "장 추가", c));
         let mut actions = col().w_full().gap(px(6.)).flex_none().px(px(5.));
         for (j, (title, glyph, enabled, cmd)) in [
             ("TXT 파일 불러오기", "ToolFileImport", true, shortcuts::Command::ImportText),
             ("커서 위치에서 장 나누기", "ToolScissors", t.mode() == header::View::Edit, shortcuts::Command::SplitChapter),
-            ("장 합치기", "ToolLayerGroup", i + 1 < count, shortcuts::Command::MergeChapters),
+            ("장 합치기", "ToolLayerGroup", count > 1, shortcuts::Command::MergeChapters),
         ].into_iter().enumerate() {
             let node = row().w_full().h(px(height)).rounded(px(6.)).border_1().border_color(rgb(c.line))
                 .px(px(10.)).gap(px(6.)).child(icon(glyph, 14., c.ink)).child(line(title, 12., 500., c.ink).min_w_0());
@@ -122,12 +192,12 @@ impl Desk {
             let measured = self.writer_panel_scroll(54);
             chapters = chapters.child(list).child(self.scroll_thumb(&measured, f32::from(measured.bounds().size.height), 54, cx));
         }
-        let mut shift = center().w_full().gap(px(7.)).flex_none();
-        let mut history = center().w_full().gap(px(7.)).flex_none();
+        let mut shift = center().w_full().gap(px(10.)).flex_none();
+        let mut history = center().w_full().gap(px(10.)).flex_none();
         for (j, (title, glyph, enabled)) in [
             ("장 복제", "ToolCopy", true),
-            ("위로 이동", "ToolArrowUp", !filter && i > 0),
-            ("아래로 이동", "ToolArrowDown", !filter && i + 1 < count),
+            ("위로 이동", "ToolAngleUp", i > 0),
+            ("아래로 이동", "ToolAngleDown", i + 1 < count),
             ("장 삭제", "ToolTrash", count > 1),
             ("책 구성 되돌리기", "ToolRotateLeft", s.history.available(&Scope::Structure, false)),
             ("책 구성 다시 실행", "ToolRotateRight", s.history.available(&Scope::Structure, true)),
@@ -157,25 +227,33 @@ impl Desk {
         let chapter = &s.project().chapters[i];
         let active = i == s.i;
         let filtered = !t.filter.read(cx).content.trim().is_empty();
-        let moving = matches!(self.drag, Some(Drag::Chapter(from, _, to)) if to == i && from != i);
-        let color = if active { c.accent } else { c.ink };
-        let handle = center().w(px(15.)).h_full().flex_none().child(icon("ToolGripVertical", 10., color))
-            .id(("chapter-drag", i)).when(!filtered, |d| d.cursor_grab()
-                .on_mouse_down(MouseButton::Left, cx.listener(move |s, e: &MouseDownEvent, _, cx| {
-                    s.drag = Some(Drag::Chapter(i, e.position.y.into(), i));
-                    cx.stop_propagation();
-                })));
+        let (moving, before, after) = match self.drag {
+            Some(Drag::Chapter { from, active: true, boundary, .. }) => (
+                from == i, boundary == Some(i),
+                boundary == Some(i + 1) && i + 1 == t.visible.len(),
+            ),
+            _ => (false, false, false),
+        };
+        let color = if active { c.accent } else { c.muted };
+        let handle = center().w(px(10.)).h_full().flex_none().child(icon("ToolGripVertical", 10., color));
         let details = col().flex_1().min_w_0().gap(px(4.))
             .child(line(chapter.name().to_owned(), 12., 560., color))
             .child(line(format!("{} {}", number(t.panels.count(chapter)), interface::tr("자")), 10., 450., c.muted));
-        let item = row().w_full().h(px(chapter_height() - 5.)).gap(px(10.)).rounded(px(7.)).px(px(8.))
-            .when(active, |n| n.bg(rgb(c.tint))).when(moving, |n| n.border_t_2().border_color(rgb(c.accent)))
+        let item = row().relative().w_full().h(px(chapter_height() - 4.)).gap(px(10.)).rounded(px(6.)).px(px(8.))
+            .border_1().border_color(if active { rgb(c.edge) } else { rgba(0) })
+            .when(active, |n| n.bg(rgb(c.tint))).when(moving, |n| n.opacity(0.45))
+            .when(before || after, |n| n.child(div().absolute().left(px(3.)).right(px(3.)).h(px(3.))
+                .rounded_full().bg(rgb(c.accent)).when(before, |line| line.top_0()).when(after, |line| line.bottom_0())))
             .child(label(format!("{:02}", i + 1), 10., 500., color)).child(details).child(handle);
-        let item = button(item, ("chapter", i), c, cx, move |d, w, cx| {
+        let item = click(item, ("chapter", i), cx, move |d, w, cx| {
+            if matches!(d.drag, Some(Drag::Chapter { active: true, .. })) { return; }
             if d.studio().device.open { d.device_choose(i, None, w, cx); }
             else { d.writer_choose(i, w, cx); }
             if d.width < 980. { d.studio_mut().left = None; }
-        });
+        }).hover(move |n| n.bg(rgb(c.tint))).when(!filtered, |n| n.cursor_grab()
+            .on_mouse_down(MouseButton::Left, cx.listener(move |d, e: &MouseDownEvent, _, _| {
+                d.drag = Some(Drag::Chapter { from: i, start: e.position, active: false, boundary: None, scroll: None });
+            })));
         div().w_full().pr(px(10.)).h(px(chapter_height())).child(explain(item, chapter.name().to_owned(), c))
     }
 
@@ -195,6 +273,11 @@ impl Desk {
                     .w_full().whitespace_normal().line_height(px(interface::size(20.5))))
                 .child(button(go, "write-to-format", c, cx, |d, w, cx| d.author_command(shortcuts::Command::Toolbar, w, cx)));
             panel = panel.child(guide);
+        } else {
+            panel = panel.child(col().w_full().p(px(12.)).bg(rgb(c.tint)).rounded(px(6.))
+                .border_1().border_color(rgb(c.line))
+                .child(label("편집 화면에서 요소를 선택하면 상세 설정이 표시됩니다.", 12., 400., c.ink)
+                    .w_full().whitespace_normal().line_height(px(interface::size(12.) * 1.7))));
         }
         let field = |name: &'static str, text: &Entity<TextInput>| col().w_full().gap(px(6.)).flex_none()
             .child(label(name, 11., 470., c.muted))
@@ -206,9 +289,45 @@ impl Desk {
             .child(label("현재 장 설정", 11., 610., c.muted))
             .child(field("장 제목", &t.title))
             .child(button(toc, "write-toc", c, cx, |s, w, cx| s.writer_chapter(Change::Toc, w, cx)));
-        if ch.in_toc { panel = panel.child(field("목차 표시 이름", &t.toc)); }
+        if ch.in_toc {
+            panel = panel.child(field("목차 표시 이름", &t.toc));
+        } else {
+            let title = if ch.toc_title.is_empty() { &ch.title } else { &ch.toc_title };
+            panel = panel.child(col().w_full().gap(px(6.)).flex_none().child(label("목차 표시 이름", 11., 470., c.muted))
+                .child(row().w_full().px(px(9.)).h(px(interface::row_height(32.))).bg(rgb(c.soft)).border_1()
+                    .border_color(rgb(c.line)).rounded(px(6.)).opacity(0.6).child(line(title.clone(), 12., 400., c.muted))));
+        }
         panel.child(row().child(button(center().h(px(interface::row_height(32.))).px(px(11.))
             .rounded(px(6.)).border_1().border_color(rgb(c.line)).child(label("현재 장 CSS", 12., 490., c.ink)),
-            "write-local", c, cx, |d, w, cx| d.writer_prompt(Dialog::Css(true), w, cx))))
+            "write-local", c, cx, |d, w, cx| d.source_tab(Some(true), w, cx))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{chapter_boundary, chapter_scroll};
+
+    #[test]
+    fn drop_uses_the_button_midpoint_and_skips_both_sides_of_the_source() {
+        let locate = |y| chapter_boundary(1, 4, y, 62.);
+        assert_eq!(locate(28.), Some(0));
+        assert_eq!(locate(29.), None);
+        assert_eq!(locate(91.), None);
+        assert_eq!(locate(152.), None);
+        assert_eq!(locate(153.), Some(3));
+        assert_eq!(locate(258.), Some(4));
+        assert_eq!(locate(f32::NAN), None);
+        assert_eq!(chapter_boundary(2, 2, 0., 62.), None);
+    }
+
+    #[test]
+    fn chapter_scroll_tapers_at_the_edges_and_stops_outside_the_list() {
+        assert_eq!(chapter_scroll(0., 90.), -14.);
+        assert_eq!(chapter_scroll(15., 90.), -7.);
+        assert_eq!(chapter_scroll(40., 90.), 0.);
+        assert_eq!(chapter_scroll(400., 400.), 14.);
+        assert_eq!(chapter_scroll(380., 400.), 7.);
+        assert_eq!(chapter_scroll(401., 400.), 0.);
+        assert_eq!(chapter_scroll(-2., 400.), 0.);
     }
 }

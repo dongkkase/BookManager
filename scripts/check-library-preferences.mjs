@@ -146,6 +146,22 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
         const top=await key('home');
         assert.ok(top.active===0 && top.visible);
         assert.equal(top.focus,'Preview');
+        await state('minimum');
+        const minimum = (await run('inspect')).folders;
+        assert.deepEqual(minimum.frame,[1280,720]);
+        assert.ok(!minimum.compact && minimum.sideBySide);
+        assert.equal(minimum.listScroll,0);
+        assert.equal(minimum.previewScroll,0);
+        const bottom = await key('end');
+        assert.ok(bottom.active===3 && bottom.focus==='Preview' && bottom.visible);
+        for (const index of [2,3]) {
+            const step = await run('folders-press-tab');
+            assert.equal(step.folders.focus,'Body('+index+')');
+            assert.ok(step.form.visible);
+        }
+        await key('shift-tab');
+        const returned = await key('shift-tab');
+        assert.ok(returned.focus==='Preview' && returned.active===3 && returned.visible);
         await state('wide');
         await run('cancel');
         write({...config(),language:'ko',font_scale:100});

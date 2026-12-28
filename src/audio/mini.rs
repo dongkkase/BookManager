@@ -1,5 +1,5 @@
 use super::*;
-use crate::style::explain;
+use crate::{shell::BarButton, style::title_hint};
 
 fn fraction(x: Pixels, bounds: Bounds<Pixels>) -> f32 {
     (f32::from(x - bounds.left()) / f32::from(bounds.size.width).max(1.)).clamp(0., 1.)
@@ -14,7 +14,7 @@ impl Desk {
         if let Some(a) = self.audio.as_ref().filter(|a| a.now.id == id && a.mini && !a.now.busy) {
             let duration = a.now.status.duration;
             if duration > 0. {
-                let _ = a.now.commands.try_send(Command::Seek(f64::from(fraction(x, bounds)) * duration));
+                let _ = a.now.commands.try_send(Command::Seek((f64::from(fraction(x, bounds)) * duration * 10.).round() / 10.));
             }
         }
     }
@@ -36,50 +36,54 @@ impl Desk {
         let id = now.id;
         let details = &now.details;
         let compact = self.width <= 1260.;
-        let cover = details.cover.clone().or_else(||self.placeholders.picture(false));
+        let cover = details.artwork.as_ref().map(|a| a.picture(64.).clone()).or_else(||self.placeholders.picture(false));
         let art = center().flex_none().size(px(37.)).bg(rgb(c.soft)).rounded(px(5.)).overflow_hidden()
             .border_1().border_color(rgb(c.line))
             .when_some(cover, |n, cover| n.child(img(cover).rounded(px(4.)).size_full().object_fit(ObjectFit::Cover)));
         let area = std::rc::Rc::new(std::cell::Cell::new(None));
         let measure = area.clone();
         let shown = match self.drag {
-            Some(crate::Drag::Mini(track, _, p)) if track == id => f64::from(p) * s.duration,
+            Some(crate::Drag::Mini(track, _, p)) if track == id => (f64::from(p) * s.duration * 10.).round() / 10.,
             _ => s.position,
         };
         let ratio = (shown / s.duration.max(0.001)).clamp(0., 1.) as f32;
-        let timeline = row().flex_1().h(px(12.)).min_w(px(28.)).px(px(4.5))
-            .on_children_prepainted(move |b,_,_| measure.set(b.first().copied()))
+        let timeline = row().flex_1().h(px(12.)).min_w(px(28.))
+            .on_children_prepainted(move |b,_,_| measure.set(b.first().map(|r| Bounds::new(
+                r.origin + point(px(4.5), px(0.)), size(r.size.width - px(9.), r.size.height),
+            ))))
             .child(row().w_full().h(px(3.)).bg(rgb(c.edge)).rounded(px(2.)).relative()
                 .child(div().h_full().w(relative(ratio)).bg(rgb(c.accent)).rounded(px(2.)))
-                .child(div().absolute().left(relative(ratio)).ml(px(-4.5)).size(px(9.)).rounded_full()
-                    .bg(rgb(c.accent)).border_1().border_color(rgb(c.card)).shadow(shadow(0x0000006b,1.,4.))));
+                .child(div().absolute().left(relative(ratio)).ml(px(-9. * ratio)).size(px(9.)).rounded_full()
+                    .bg(rgb(c.accent)).border_1().border_color(rgb(c.card)).shadow(shadow(0x0000006b,1.,2.))));
         let timeline = if s.duration > 0. && !now.busy {
-            explain(crate::keyboard::focusable(timeline, "mini-seek", cx).cursor_pointer()
+            crate::keyboard::focusable(timeline, "mini-seek", cx).cursor_pointer()
                 .on_mouse_down(MouseButton::Left, cx.listener(move |desk, e: &MouseDownEvent, _, cx| {
                     if let Some(bounds) = area.get() {
                         desk.preview_mini(id, bounds, e.position.x);
                         cx.notify();
                     }
                     cx.stop_propagation();
-                })), "재생 위치", c).into_any_element()
+                })).into_any_element()
         } else { timeline.opacity(0.48).into_any_element() };
-        let circle = || center().size(px(26.)).flex_none().rounded_full().bg(rgb(c.bg)).border_1().border_color(rgb(c.line));
-        let play = click(circle().bg(rgb(c.accent)).border_color(rgb(c.accent))
+        let amount = |i| self.bar_hover.amount(BarButton::Mini(i));
+        let circle = |bg, edge| center().size(px(26.)).flex_none().rounded_full().bg(rgb(bg)).border_1().border_color(rgb(edge));
+        let play = click(circle(mix(c.accent, c.ink, 0.14 * amount(0)), c.accent)
             .child(icon(if s.playing { "ReaderPause" } else { "ReaderPlay" }, 13., c.button)),
             "mini-play", cx, move |d,_,_| {
                 if let Some(a) = d.audio.as_ref().filter(|a| a.now.id == id && !a.now.busy) {
                     let _ = a.now.commands.try_send(Command::Toggle);
                 }
-            }).hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.14))));
-        let restore = click(circle().child(icon("ReaderDesktop", 12., c.ink)), "mini-restore", cx, move |d,w,cx| {
+            });
+        let restore = click(circle(mix(c.bg, c.tint, amount(1)), mix(c.line, c.accent, amount(1)))
+            .child(icon("ReaderDesktop", 12., c.ink)), "mini-restore", cx, move |d,w,cx| {
             if d.audio.as_ref().is_some_and(|a| a.now.id == id && a.mini) && let Err(e) = d.show_audio_window(w, cx) {
                 d.message(e.to_string(), cx);
             }
-        }).hover(move |n| n.border_color(rgb(c.accent)).bg(rgb(c.tint)));
-        let close = click(circle().group("mini-close")
+        });
+        let close = click(circle(mix(c.bg, c.soft, amount(2)), mix(c.line, c.danger, amount(2))).group("mini-close")
             .child(icon("ReaderXmark", 13., c.ink).group_hover("mini-close", move |n| n.text_color(rgb(c.danger)))), "mini-close", cx, move |d,w,cx| {
             if d.audio.as_ref().is_some_and(|a| a.now.id == id) { d.stop_audio(w, cx); }
-        }).hover(move |n| n.border_color(rgb(c.danger)).bg(rgb(c.soft)).text_color(rgb(c.danger)));
+        });
         let artist = details.artist.as_str();
         let known = !artist.is_empty() && artist != "아티스트 정보 없음";
         let title = if known { format!("{} · {artist}", details.title) } else { details.title.clone() };
@@ -93,11 +97,11 @@ impl Desk {
             .rounded(px(7.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card)).shadow(c.card_shadow())
             .child(art)
             .child(col().flex_1().min_w_0().gap(px(2.))
-                .child(explain(identity.id("mini-title"), title, c))
+                .child(title_hint(identity.id("mini-title"), title, c))
                 .child(row().w_full().gap(px(5.)).child(timeline).child(time)))
             .child(row().flex_none().gap(px(3.))
-                .child(explain(play, if s.playing { "일시정지" } else { "재생" }, c))
-                .child(explain(restore, "전체 플레이어로 돌아가기", c))
-                .child(explain(close, "재생 중지 및 미니 플레이어 닫기", c)))
+                .child(title_hint(self.bar_button(play, BarButton::Mini(0), cx), if s.playing { "일시정지" } else { "재생" }, c))
+                .child(title_hint(self.bar_button(restore, BarButton::Mini(1), cx), "전체 플레이어로 돌아가기", c))
+                .child(title_hint(self.bar_button(close, BarButton::Mini(2), cx), "재생 중지 및 미니 플레이어 닫기", c)))
     }
 }

@@ -34,38 +34,53 @@ impl Feed {
 }
 
 impl Desk {
-    pub(crate) fn version_button(&self,compact:bool,cx:&Context<Self>)->Stateful<Div>{
-        let c=self.c;
-        let feed=&self.work.releases.feed;
-        let current=env!("CARGO_PKG_VERSION");
-        let new=feed.current_offer().map(|s|s.version.to_string());
-        if compact {
-            let kind=crate::shell::BarButton::Version;
-            let (ink,bg)=self.bar_colors(kind,new.is_some());
-            let title=new.as_ref().map_or_else(||format!("Version {current}"),|v|
-                interface::translated!("업데이트 가능: v{} ➔ v{}",current,v));
-            let node=row().flex_none().h(px(24.)).px(px(7.)).gap(px(5.)).rounded(px(6.)).bg(bg)
-                .when(new.is_some(),|n|n.child(icon("Gift",14.,ink)))
-                .child(label(title,11.,if new.is_none() {500.} else {650.},ink));
-            return self.bar_button(click(node,"build-version",cx,Self::ask_update),kind,cx);
+    pub(in crate::work) fn footer_version_label(&self, cx: &App) -> String {
+        let current = env!("CARGO_PKG_VERSION");
+        if self.preparing_update(cx) {
+            interface::tr("업데이트 다운로드 중...").to_owned()
+        } else if let Some(offer) = self.work.releases.feed.current_offer() {
+            interface::translated!("업데이트 가능: v{} ➔ v{}", current, offer.version)
+        } else {
+            format!("Version {current}")
         }
-        let tip=if let Some(v)=&new {interface::format("업데이트 가능  {} → {}",&[current,v])}
-            else{interface::format("현재 버전  {}",&[current])};
-        let button = {
-            let (image, title) = if new.is_some() { ("Download", "업데이트 확인") } else { ("History", "배포 페이지 열기") };
-            let key = shell::BarButton::Release("build", 0);
-            let inactive = feed.busy && !feed.ready;
-            let t = if inactive { 0. } else { self.bar_hover.amount(key) };
-            let node = center().flex_none().min_h(px(interface::size(34.))).px(px(13.)).gap(px(6.)).rounded(px(8.))
-                .bg(rgb(mix(c.accent, c.hover, t)))
-                .child(icon(image, 15., c.button)).child(label(title, 12., 800., c.button));
-            if inactive {
-                node.id("release-build").opacity(0.5)
-            } else {
-                self.bar_button(click(node, "release-build", cx, Self::ask_update), key, cx)
-            }
-        };
-        explain(button,tip,c)
+    }
+
+    pub(crate) fn footer_version(&self, w: &Window, cx: &Context<Self>) -> (Stateful<Div>, f32) {
+        let kind = crate::shell::BarButton::Version;
+        let offer = self.work.releases.feed.current_offer();
+        let (ink, bg) = self.bar_colors(kind, offer.is_some());
+        let title = self.footer_version_label(cx);
+        let weight = if offer.is_some() { 650. } else { 500. };
+        let face = Lettering::workspace(11., weight, ink);
+        let text = face.shape(&title, w);
+        let width = f32::from(text.width) + 14. + if offer.is_some() { 19. } else { 0. };
+        let node = row().flex_none().h(px(footer_hit())).px(px(7.)).gap(px(5.)).rounded(px(6.)).bg(bg)
+            .when(offer.is_some(), |n| n.child(icon("Gift", 14., ink)))
+            .child(shaped_caption(text, face.size * 1.25));
+        if self.work_busy() {
+            return (node.id("build-version"), width);
+        }
+        (self.bar_button(click(node, "build-version", cx, Self::ask_update), kind, cx), width)
+    }
+
+    pub(crate) fn version_button(&self, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
+        let c = self.c;
+        let feed = &self.work.releases.feed;
+        let (image, title) = if feed.current_offer().is_some() {
+            ("Download", "업데이트 확인")
+        } else { ("History", "배포 페이지 열기") };
+        let key = shell::BarButton::Release("build", 0);
+        let inactive = feed.busy && !feed.ready;
+        let t = if inactive { 0. } else { self.bar_hover.amount(key) };
+        let face = Lettering::workspace(12., 800., c.button);
+        let node = center().flex_none().min_h(px(interface::size(34.))).px(px(13.)).gap(px(6.)).rounded(px(8.))
+            .bg(rgb(mix(c.accent, c.hover, t)))
+            .child(icon(image, 15., c.button)).child(shaped_caption(face.shape(interface::tr(title), w), face.size * 1.25));
+        if inactive {
+            node.id("release-build").opacity(0.5)
+        } else {
+            self.bar_button(click(node, "release-build", cx, Self::ask_update), key, cx)
+        }
     }
 
     pub(crate) fn ask_update(&mut self,w:&mut Window,cx:&mut Context<Self>){
@@ -169,7 +184,7 @@ impl Desk {
         self.work.releases.approval.pending.take().is_none_or(|pending|pending.commit().is_ok())
     }
 
-    pub(crate) fn update_view(&self, cx: &Context<Self>) -> Div {
+    pub(crate) fn update_view(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let r = &self.work.releases.approval;
         let dialog = UpdateDialog { c, version: r.selected.as_ref().map(|s| s.version.to_string()) };
@@ -181,22 +196,23 @@ impl Desk {
             None => "배포 페이지 열기",
         };
         let focus = |node: Div, choice, radius| node.relative()
-            .when(choice == r.choice, |n| n.child(keyboard_ring(c, radius, if choice == Choice::Dismiss { 4. } else { 2. })));
+            .when(choice == r.choice, |n| n.child(keyboard_ring(c, radius, 4.)));
         let key = shell::BarButton::Update(Choice::Dismiss as usize);
-        let close = focus(self.bar_icon("X", key, false), Choice::Dismiss, 8.);
+        let radius = f32::from(c.round(8.));
+        let close = focus(self.bar_icon("X", key, false), Choice::Dismiss, if radius > 0. { radius + 4. } else { 0. });
         let dismiss = click(close, "update-dismiss", cx, |s, w, cx| s.answer_update(false, w, cx));
-        let header = dialog.header().child(explain(self.bar_button(dismiss, key, cx), "닫기", c));
+        let header = dialog.header(w).child(self.bar_button(dismiss, key, cx));
         let mut footer = dialog.footer();
         for (title, choice) in [("나중에", Choice::Later), (action, Choice::Continue)] {
             let accept = choice == Choice::Continue;
             let key = shell::BarButton::Update(choice as usize);
-            let item = dialog.button(title, accept, self.bar_hover.amount(key));
-            let pick = click(focus(item, choice, 7.), ("update-choice", choice as usize), cx,
+            let item = dialog.button(title, accept, self.bar_hover.amount(key), w);
+            let pick = click(focus(item, choice, 8.), ("update-choice", choice as usize), cx,
                 move |s, w, cx| s.answer_update(accept, w, cx));
             footer = footer.child(self.bar_button(pick, key, cx));
         }
         let backdrop = dialog.backdrop().on_click(cx.listener(|s, _, w, cx| s.answer_update(false, w, cx)));
-        dialog.render(backdrop, header, dialog.body(false, r.issue), Some(footer))
+        dialog.render(backdrop, header, dialog.body(false, r.issue, w), Some(footer))
     }
 
     #[cfg(feature="visual-checks")]

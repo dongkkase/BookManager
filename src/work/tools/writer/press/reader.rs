@@ -3,6 +3,7 @@ use crate::reader::preview;
 
 impl Desk {
     pub(in crate::work::tools::writer) fn proof_reader(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        self.commit_source(w, cx);
         let t=self.studio();
         let Some(s)=&t.session else {return;};
         if s.composing || !t.inspector.valid() {
@@ -22,9 +23,7 @@ impl Desk {
             let bytes=match result {
                 Ok(data)=>data,
                 Err(report)=>{
-                    t.press.report=report;
-                    t.press.checked=Some(owner);
-                    d.writer_prompt(Dialog::Export(false),w,cx);
+                    d.show_writer_checks(owner, report, true, cx);
                     return;
                 }
             };

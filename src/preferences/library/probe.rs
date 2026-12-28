@@ -53,8 +53,7 @@ impl Desk {
         let Some(state)=self.prefs.folders.as_ref() else {return Value::Null;};
         let groups=order::groups(&state.rows);
         let tokens:Vec<_>=groups.iter().flat_map(|g|g.rows.iter().copied()).collect();
-        let cursor_visible=state.cursor_rows().is_some_and(|(row,preview)|{
-            let (list,i)=if state.part==Part::Preview {(&state.preview,preview)}else{(&state.list,row)};
+        let cursor_visible=state.cursor_target().is_some_and(|(list,i)|{
             let Some(bounds)=list.bounds_for_item(i) else {return false;};
             let y=list.offset().y;
             let outer=self.prefs.scroll.bounds();
@@ -69,6 +68,8 @@ impl Desk {
             "compact":self.preference_compact(),"frame":[self.width,self.height],
             "rootCount":self.lib.registrations.len(),
             "sideBySide":state.preview.bounds().left()>=state.list.bounds().right(),
+            "listScroll":f32::from(state.list.max_offset().y),
+            "previewScroll":f32::from(state.preview.max_offset().y),
             "previewWidth":f32::from(state.preview.bounds().size.width),
             "width":f32::from(state.list.bounds().size.width),
             "edited":state.rows.iter().position(|r|r.alias=="NAS 만화"),
@@ -139,8 +140,12 @@ impl Desk {
                 assert!(state.active.is_some());
                 state.fields[0].update(cx,|v,cx|v.set("다른 별칭",w,cx));
             }
-            "wide"=>w.resize(size(px(1440.),px(960.))),
-            "narrow"=>w.resize(size(px(802.),px(580.))),
+            "minimum"=>{
+                let [width, height] = crate::placement::MAIN_MINIMUM.map(|v| v as f32);
+                crate::runcheck::resize_workspace(w, width, height);
+            }
+            "wide"=>crate::runcheck::resize_workspace(w, 1440., 960.),
+            "narrow"=>crate::runcheck::resize_workspace(w, 802., 580.),
             "narrow-entry"=>self.select_preference_folder(0,w,cx),
             "first"|"second"=>self.select_preference_folder(usize::from(op=="second"),w,cx),
             "refresh"=>self.library_action(Action::Refresh,w,cx),

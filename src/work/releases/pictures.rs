@@ -167,7 +167,7 @@ impl Desk {
         let content=if let Some(texture)=loaded {
             div().w(px(width)).h(px(height)).child(img(texture.picture.clone()).size_full().object_fit(ObjectFit::Contain))
         } else if !r.enabled || entry.is_none_or(|e|e.failed) {
-            line(title.clone(),14.,400.,c.accent).line_height(px(interface::size(14.)*1.72)).underline()
+            line(title,14.,400.,c.accent).line_height(px(interface::size(14.)*1.72)).underline()
         } else {
             div().w(px(width)).h(px(height)).bg(rgb(c.soft))
         };
@@ -179,7 +179,7 @@ impl Desk {
                     w.on_next_frame(move|_,cx|cx.notify(entity));
                 }
             });
-        explain(click(holder,("release-image",i),cx,move|s,_,cx|s.open_help_link(&url,cx)),title,c)
+        click(holder,("release-image",i),cx,move|s,_,cx|s.open_help_link(&url,cx))
     }
 }
 

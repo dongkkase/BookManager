@@ -3,6 +3,8 @@ use super::*;
 impl Desk {
     pub(super) fn writer_prompt(&mut self,dialog:Dialog,w:&mut Window,cx:&mut Context<Self>) {
         let t=self.studio_mut();
+        t.selects.cursor = None;
+        if dialog == Dialog::Imported { t.expanded_warnings.clear(); }
         if let Some(s)=&t.session {
             match dialog {
                 Dialog::Divider => {
@@ -15,16 +17,12 @@ impl Desk {
                     t.toolbar.tab_help = true;
                     t.toolbar.query.update(cx, |f, cx| f.set("", w, cx));
                 }
-                Dialog::Merge=>{
-                    if s.i+1>=s.project().chapters.len() {return;}
-                    t.merge_end=s.i+1;
-                    t.headings=true;
-                    t.input.update(cx,|v,cx|v.set(s.current().name(),w,cx));
-                }
-                Dialog::Css(local)=>{
-                    t.sheets.clear();
-                    let text=if local {&s.current().css} else {&s.project().common_css};
-                    t.css.update(cx,|m,cx|m.load(ropey::Rope::from_str(text),0..0,w,cx));
+                Dialog::Merge => {
+                    if s.project().chapters.len() < 2 {
+                        self.message("책 순서대로 두 개 이상의 장을 선택하세요.", cx);
+                        return;
+                    }
+                    t.prepare_merge(w, cx);
                 }
                 _=>{}
             }
@@ -34,7 +32,6 @@ impl Desk {
         if self.menu!=Menu::Writer {self.pop(Menu::Writer,w,cx);}
         let t=self.studio();
         match dialog {
-            Dialog::Css(_)=>t.css.focus_handle(cx).focus(w,cx),
             Dialog::Table(_) => t.matrix.fields[0].focus_handle(cx).focus(w, cx),
             Dialog::Shortcuts => t.toolbar.query.focus_handle(cx).focus(w, cx),
             Dialog::Divider => {
@@ -45,7 +42,11 @@ impl Desk {
                     }
                 });
             }
-            Dialog::Merge=>t.input.focus_handle(cx).focus(w,cx),
+            Dialog::Remove(_) | Dialog::Delete | Dialog::Leave | Dialog::Overwrite | Dialog::OverwriteEpub | Dialog::Imported => {
+                t.dialog_action.focus(w, cx);
+            }
+            Dialog::Plain if t.import.file.is_none() => t.import_pick.focus(w, cx),
+            Dialog::Merge | Dialog::Plain | Dialog::Blank => t.selects.controls[0].focus(w, cx),
             _=>self.focus.focus(w,cx),
         }
         cx.notify();
@@ -82,7 +83,7 @@ impl Desk {
             return;
         }
         if self.menu==Menu::Writer && self.studio().dialog==Dialog::Pronunciation {
-            self.cancel_voice(false,w,cx);
+            self.cancel_voice(w, cx);
             return;
         }
         if self.menu==Menu::Writer && matches!(self.studio().dialog,Dialog::Presets(_)) {
@@ -99,41 +100,17 @@ impl Desk {
             if let Some(previous)=t.toolbar.take() {previous.focus(w,cx);}
             else {self.restore_writer_focus(w,cx);}
         }
+        else if let Dialog::Remove(i) = t.dialog {
+            self.focus_tool_control(("writer-remove", i).into(), w, cx);
+        }
         else if !t.records.is_empty() {
             let index = t.active_record;
             self.focus_writer_record(index, w, cx);
         }
     }
 
-    pub(super) fn writer_css(&mut self,local:bool,w:&mut Window,cx:&mut Context<Self>) {
-        if self.studio().sheets.prompt() {return;}
-        if self.studio().sheets.open() {self.use_sheet(false,w,cx);return;}
-        let t=self.studio_mut();
-        let Some(s)=&mut t.session else {return;};
-        let css=t.css.read(cx).text();
-        if css.len_chars()>100000 || css.len_utf16_cu()>100000 {
-            self.message("CSS는 100,000자까지 사용할 수 있습니다.",cx);return;
-        }
-        let css=css.to_string();
-        let prev=if local {&s.current().css} else {&s.project().common_css};
-        if prev!=&css {
-            let range=t.body.read(cx).range();
-            let scope=Scope::Css(local.then(||s.current().id.clone()));
-            let before=SavedPoint::capture(&scope,s.project(),s.i,range.clone());
-            if local {s.update().css=css;} else {s.work.book.project.common_css=css;}
-            s.bump();
-            let after=SavedPoint::capture(&scope,s.project(),s.i,range);
-            s.history.push(scope,before,after,false);
-            s.last_type=None;
-            t.changed();
-        }
-        self.dismiss_tool_menu(w,cx);
-        self.restore_writer_focus(w,cx);
-    }
-
     pub(super) fn apply_writer_prompt(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         match self.studio().dialog {
-            Dialog::Export(_)=>self.pick_publication(w,cx),
             Dialog::OverwriteEpub=>{
                 if let Some(target)=self.studio_mut().target.take() {self.output_publication(target,w,cx);}
             }
@@ -152,8 +129,13 @@ impl Desk {
             Dialog::Leave=>self.accept_writer_exit(w,cx),
             Dialog::Remove(i)=>{self.close_writer_prompt(w,cx);self.manage_writer(i,false,w,cx);}
             Dialog::Delete=>self.writer_chapter(chapters::Change::Remove,w,cx),
-            Dialog::Merge=>self.writer_chapter(chapters::Change::Merge(self.studio().merge_end),w,cx),
-            Dialog::Css(local)=>self.writer_css(local,w,cx),
+            Dialog::Merge => {
+                let t = self.studio();
+                if t.can_merge(cx) {
+                    self.writer_chapter(chapters::Change::Merge(t.merge.first, t.merge.last), w, cx);
+                }
+            }
+            Dialog::Css(_) => self.apply_sheet(w, cx),
             Dialog::Imported|Dialog::Shortcuts=>self.close_writer_prompt(w,cx),
             Dialog::Overwrite=>{
                 let Some(target)=self.studio_mut().target.take() else {return;};
@@ -167,9 +149,8 @@ impl Desk {
         match self.studio().dialog {
             Dialog::Imported => ("EPUB 가져오기 결과", 620.),
             Dialog::Blank => ("빈 줄 삭제", 620.),
-            Dialog::Export(export) => (if export { "EPUB 내보내기" } else { "검사" }, 720.),
             Dialog::OverwriteEpub => ("EPUB 교체", 620.),
-            Dialog::Pronunciation => ("TTS 교정", 900.),
+            Dialog::Pronunciation => ("TTS 읽기 설정", 900.),
             Dialog::Asset => ("자료 미리보기", 620.),
             Dialog::Media => (self.studio().media.heading(), 620.),
             Dialog::Presets(presets::Page::Formats) => ("문단 형식 관리", 940.),
@@ -180,15 +161,15 @@ impl Desk {
             Dialog::Divider => (if self.studio().inline.redesign { "구분선 디자인 변경" } else { "구분선" }, 620.),
             Dialog::Link => ("링크", 620.),
             Dialog::Footnote => ("각주", 620.),
-            Dialog::Plain => ("TXT 파일 불러오기", 710.),
+            Dialog::Plain => ("TXT 파일 불러오기", 620.),
             Dialog::Leave => ("프로젝트 닫기", 620.),
+            Dialog::Remove(i) if self.studio().records.get(i).is_some_and(|item| item.origin == Origin::Legacy) => ("숨기기", 480.),
             Dialog::Remove(_) => ("작업 삭제", 480.),
             Dialog::Delete => ("장 삭제", 480.),
             Dialog::Merge => ("장 합치기", 620.),
             Dialog::Shortcuts => ("단축키·명령", 620.),
             Dialog::Overwrite => ("기존 파일 확인", 620.),
-            Dialog::Css(_) if self.studio().sheets.open() => ("CSS 프리셋", 940.),
-            Dialog::Css(local) => (if local { "현재 장 CSS" } else { "공통 CSS" }, 840.),
+            Dialog::Css(_) => ("CSS 프리셋", 940.),
         }
     }
 
@@ -197,8 +178,26 @@ impl Desk {
     }
 
     pub(crate) fn reveal_writer_input(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.studio().dialog == Dialog::Pronunciation { self.reveal_voice_input(w, cx); }
         if self.studio().dialog == Dialog::Table(false) { self.focus_table_grid(w, cx); }
         if self.studio().dialog == Dialog::Media { self.reveal_media_input(w, cx); }
+        if matches!(self.studio().dialog, Dialog::Presets(_)) {
+            self.studio_mut().selects.cursor = None;
+            self.reveal_preset_input(w, cx);
+        }
+        if matches!(self.studio().dialog, Dialog::Css(_)) {
+            self.studio_mut().selects.cursor = None;
+        }
+        if matches!(self.studio().dialog, Dialog::Merge | Dialog::Plain | Dialog::Blank) {
+            self.studio_mut().selects.cursor = None;
+            if let Some(sample) = &self.studio().import.sample && sample.focus_handle(cx).is_focused(w) {
+                keyboard::reveal(&self.keys.scroll, sample.read(cx).viewport().dilate(px(8.)));
+            }
+            let input = &self.studio().input;
+            if input.focus_handle(cx).is_focused(w) && let Some(rect) = input.read(cx).rendered_bounds() {
+                keyboard::reveal(&self.keys.scroll, rect.dilate(px(8.)));
+            }
+        }
         let field = &self.studio().typography.field;
         if matches!(self.studio().dialog, Dialog::Typography(_)) && field.focus_handle(cx).is_focused(w)
             && let Some(rect) = field.read(cx).rendered_bounds() {
@@ -210,7 +209,7 @@ impl Desk {
     }
 
     pub(crate) fn writer_tab_dialog(&self) -> bool {
-        self.menu == Menu::Writer && !matches!(self.studio().dialog, Dialog::Css(_))
+        self.menu == Menu::Writer
     }
 
     pub(crate) fn writer_window(&mut self, w: &Window, cx: &Context<Self>) -> Div {
@@ -219,9 +218,10 @@ impl Desk {
         }
         let (title, width) = self.writer_modal();
         let (padding, header, _) = self.writer_insets();
+        let header = if matches!(self.studio().dialog, Dialog::Remove(_) | Dialog::Delete) && padding == 22. { 68. } else { header };
         let c = self.c;
         let (bar, body, footer) = self.controls(keyboard::Area::Options, |s| {
-            let close = center().size(px(32.)).flex_none().rounded(px(7.)).child(icon("X", 16., c.muted));
+            let close = center().size(px(32.)).flex_none().rounded(px(7.)).child(icon("X", 19., c.muted));
             let close = button(close, "close", c, cx, Self::close_writer_prompt);
             let bar = row().w_full().h(px(header)).flex_none().px(px(padding)).gap(px(15.))
                 .border_b_1().border_color(rgb(c.line)).child(line(title, 17., 680., c.ink).flex_1())
@@ -233,6 +233,17 @@ impl Desk {
                 Dialog::Table(false) => Some(s.table_picker_footer(w, cx)),
                 Dialog::Table(true) => Some(s.range_footer(cx)),
                 Dialog::Media => Some(s.media_footer(cx)),
+                Dialog::Css(local) => Some(s.sheet_footer(local, cx)),
+                Dialog::Presets(_) => Some(s.preset_footer(cx)),
+                Dialog::Pronunciation => Some(s.voice_footer(cx)),
+                Dialog::Remove(_) | Dialog::Delete => Some(s.writer_remove_footer(cx)),
+                Dialog::Imported => Some(s.writer_form_footer("닫기", None, true, cx)),
+                Dialog::Leave => Some(s.writer_form_footer("기록 후 닫기", None, true, cx)),
+                Dialog::OverwriteEpub => Some(s.writer_form_footer("교체", None, true, cx)),
+                Dialog::Overwrite => Some(s.writer_form_footer("덮어쓰기", None, true, cx)),
+                Dialog::Merge => Some(s.writer_form_footer("선택한 장 합치기", Some("ToolLayerGroup"), s.studio().can_merge(cx), cx)),
+                Dialog::Plain => Some(s.writer_form_footer("본문으로 가져오기", None, s.studio().can_import_text(cx), cx)),
+                Dialog::Blank => Some(s.writer_form_footer("빈 줄 삭제", None, s.studio().blank.as_ref().is_some_and(|p| p.removed > 0), cx)),
                 _ => None,
             };
             (bar, body, footer)
@@ -241,122 +252,149 @@ impl Desk {
         let geometry = |h: &ScrollHandle| (h.bounds().size.height, h.max_offset().y, h.offset().y);
         let measured = geometry(&scroll);
         let entity = cx.entity_id();
+        let management = matches!(self.studio().dialog, Dialog::Css(_) | Dialog::Presets(_));
         let content = col().id("author-dialog-content").w_full().max_h(px((self.height - 34. - header).max(40.)))
             .overflow_y_scroll().track_scroll(&scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
-            .child(body.flex_none());
-        let frame = col().relative().w_full().min_h_0().child(content)
+            .when(management, |n| n.h_full()).child(body.flex_none().when(management, |n| n.h_full()));
+        let frame = col().relative().w_full().min_h_0().when(management, |n| n.flex_1()).child(content)
             .child(self.scroll_thumb(&scroll, f32::from(measured.0), 56, cx))
             .on_children_prepainted(move |_, w, _| {
                 if geometry(&scroll) != measured { w.on_next_frame(move |_, cx| cx.notify(entity)); }
             });
-        let mut shadows = shadow(0x08152c26, 16., 60.);
-        shadows.extend(shadow(0x08152c12, 3., 12.));
+        let shadows = crate::style::dialog_shadow();
         let panel = col().w(px(width.min(self.width - 32.))).max_h(px(self.height - 32.)).overflow_hidden().rounded(px(16.))
+            .when(management, |n| n.h(px((self.height - 48.).min(820.))))
             .bg(rgb(c.card)).border_1().border_color(rgb(c.line)).shadow(shadows).occlude().child(bar).child(frame).children(footer);
         center().absolute().left_0().top_0().size_full().occlude()
             .child(crate::style::backdrop(rgba(0), 3.)).child(self.keys.wrap_dialog(panel))
-            .when(self.studio().dialog == Dialog::Media, |n| n.children(self.media_options(cx)))
+            .when(matches!(self.studio().dialog, Dialog::Media | Dialog::Merge | Dialog::Plain | Dialog::Blank | Dialog::Css(_) | Dialog::Presets(_)), |n| n.children(self.writer_options_menu(cx)))
     }
 
-    fn merge_options(&self,s:&Session,cx:&Context<Self>)->Div {
-        let t=self.studio();
-        let c=self.c;
-        let last=t.merge_end;
-        let max=s.project().chapters.len()-1;
-        let min=s.i+1;
-        let to=&s.project().chapters[last];
-        col().w_full().gap(px(10.))
-            .child(line(crate::interface::translated!("{}장 {}부터 {}개 장을 합칩니다.",s.i+1,s.current().name(),last-s.i+1),13.,630.,c.ink).w_full())
-            .child(row().w_full().gap(px(6.)).child(muted("마지막 장",c))
-                .child(button(toggle(false,"−",c),"merge-prev",c,cx,move|s,_,_|s.studio_mut().merge_end=last.saturating_sub(1).max(min)))
-                .child(line(crate::interface::translated!("{}장  {}",last+1,to.name()),13.,570.,c.ink).flex_1().min_w_0())
-                .child(button(toggle(false,"+",c),"merge-next",c,cx,move|s,_,_|s.studio_mut().merge_end=(last+1).min(max)))
-                .child(button(toggle(false,"끝까지",c),"merge-end",c,cx,move|s,_,_|s.studio_mut().merge_end=max)))
-            .child(muted("합친 장의 제목",c)).child(outline(c).w_full().child(t.input.clone()))
-            .child(row().child(button(toggle(t.headings,"각 장 제목을 본문에 남기기",c),"merge-head",c,cx,|s,_,_|s.studio_mut().headings = !s.studio().headings)))
+    fn writer_form_footer(&self, title: &'static str, glyph: Option<&'static str>, enabled: bool, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let pad = self.writer_insets().0;
+        let action = || center().min_h(px(36.)).px(px(13.)).py(px(6.)).gap(px(7.)).rounded(px(9.))
+            .border_1().border_color(rgb(c.line));
+        let t = self.studio();
+        let mut buttons = row().w_full().flex_none().gap(px(8.)).px(px(pad)).py(px(if pad == 22. { 14. } else { 10. }))
+            .border_t_1().border_color(rgb(c.line)).child(grow());
+        if !matches!(t.dialog, Dialog::Blank | Dialog::Imported) {
+            let focus = matches!(t.dialog, Dialog::Leave | Dialog::Overwrite | Dialog::OverwriteEpub).then_some(&t.dialog_action);
+            let cancel = action().child(label("취소", 13., 400., c.ink));
+            buttons = buttons.child(keyboard::click_with_focus(cancel, "write-dismiss".into(), focus, cx, Self::close_writer_prompt)
+                .hover(move |d| d.bg(rgb(c.tint))));
+        }
+        let submit = action().bg(rgb(c.accent)).border_color(rgb(c.accent))
+            .children(glyph.map(|name| icon(name, 14., c.button))).child(label(title, 13., 650., c.button));
+        if !enabled { return buttons.child(submit.opacity(0.42)); }
+        let focus = (t.dialog == Dialog::Imported && t.report.as_ref().is_none_or(|r| r.issues.is_empty()))
+            .then_some(&t.dialog_action);
+        buttons.child(keyboard::click_with_focus(submit, "write-accept".into(), focus, cx, Self::apply_writer_prompt)
+            .hover(move |d| d.bg(rgb(mix(c.accent, c.ink, 0.12)))))
+    }
+
+    fn writer_remove_footer(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let pad = self.writer_insets().0;
+        let t = self.studio();
+        let legacy = matches!(t.dialog, Dialog::Remove(i) if t.records.get(i).is_some_and(|r| r.origin == Origin::Legacy));
+        let item = |text: &'static str, ink, border| center().min_h(px(36.)).px(px(13.)).py(px(6.))
+            .rounded(px(9.)).border_1().border_color(rgb(border)).child(label(text, 13., 400., ink));
+        row().w_full().flex_none().border_t_1().border_color(rgb(c.line)).gap(px(8.))
+            .px(px(pad)).py(px(if pad == 22. { 14. } else { 10. })).child(grow())
+            .child(keyboard::click_with_focus(item("취소", c.ink, c.line), "write-dismiss".into(),
+                Some(&t.dialog_action), cx, Self::close_writer_prompt).hover(move |d| d.bg(rgb(c.tint))))
+            .child(button(item(if legacy { "숨기기" } else { "삭제" }, c.danger, mix(c.card, c.danger, 0.32)),
+                "write-accept", c, cx, Self::apply_writer_prompt))
+    }
+
+    fn writer_import_result(&self, cx: &Context<Self>) -> Div {
+        let t = self.studio();
+        let c = self.c;
+        let mut body = col().w_full().p(px(self.writer_insets().0));
+        let (Some(s), Some(report)) = (&t.session, &t.report) else { return body; };
+        let project = s.project();
+        let count = interface::tr("{chapters}개 장, 자료 {assets}개를 가져왔습니다.")
+            .replace("{chapters}", &project.chapters.len().to_string())
+            .replace("{assets}", &project.assets.len().to_string());
+        let para = |text: String| label(text, 13., 400., c.ink).min_w_0().w_full().whitespace_normal();
+        body = body.child(para(interface::tr("원본 파일은 유지됩니다. 편집 내용은 프로젝트 저장(.bmepub)으로 보관하고, EPUB 내보내기로 새 책을 저장하세요. 원본 CSS와 고정 배치는 에디터 서식으로 바뀌므로 내보내기 전에 미리보기를 확인하세요.").into()))
+            .child(para(count));
+        for (i, (kind, items)) in report.samples.iter().enumerate() {
+            let issue = *kind;
+            let expanded = t.expanded_warnings.contains(&issue);
+            let summary = row().w_full().gap(px(4.))
+                .child(label(if expanded { "▼" } else { "▶" }, 9., 500., c.ink).flex_none())
+                .child(para(format!("{} ({})", interface::tr(issue.label()), report.issues[kind].len())));
+            let focus = (i == 0).then_some(&t.dialog_action);
+            body = body.child(keyboard::click_with_focus(summary, ("import-issue", i).into(), focus, cx, move |d, _, _| {
+                let open = &mut d.studio_mut().expanded_warnings;
+                if !open.remove(&issue) { open.insert(issue); }
+            }));
+            if expanded {
+                for name in items {
+                    body = body.child(row().relative().w_full().items_start()
+                        .child(label("•", 13., 400., c.ink).absolute().left(px(-16.))).child(para(name.clone())));
+                }
+            }
+        }
+        body
     }
 
     fn writer_dialog(&self,w:&Window,cx:&Context<Self>)->Div {
         let t=self.studio();
         let c=self.c;
-        let mut form=col().w_full().gap(px(12.)).p(px(12.));
-        let mut confirm="확인";
-        let mut cancel=true;
+        let mut form = col().w_full().gap(px(12.)).p(px(self.writer_insets().0));
         match t.dialog {
-            Dialog::Export(_)|Dialog::OverwriteEpub=>return self.publication_dialog(cx),
-            Dialog::Pronunciation=>return self.voice_panel(cx),
+            Dialog::OverwriteEpub => {
+                if let Some(target) = &t.target {
+                    form = form.child(label("같은 이름의 EPUB이 있습니다. 교체할까요?", 14., 630., c.ink))
+                        .child(muted(target.path.to_string_lossy().to_string(), c))
+                        .child(muted("교체하면 원래 파일의 내용이 사라집니다. 편집 중인 프로젝트는 그대로 유지됩니다.", c));
+                }
+            }
+            Dialog::Pronunciation=>return self.voice_panel(w, cx),
             Dialog::Media=>return self.media_dialog(w,cx),
             Dialog::Asset=>return self.writer_asset_preview(cx),
-            Dialog::Presets(_)=>return self.preset_panel(cx),
+            Dialog::Presets(_)=>return self.preset_panel(w, cx),
             Dialog::Typography(tab)=>return self.typeface_dialog(tab,cx),
             Dialog::Table(false) => return self.table_picker(cx),
             Dialog::Table(true) => return self.range_dialog(w, cx),
             Dialog::Link|Dialog::Divider|Dialog::Footnote=>return self.element_dialog(w, cx),
-            Dialog::Imported=>{
-                cancel=false;
-                confirm="편집 시작";
-                if let (Some(s),Some(report))=(&t.session,&t.report) {
-                    let p=s.project();
-                    form=form.child(line(p.meta("title").to_owned(),17.,660.,c.ink).w_full())
-                        .child(label(crate::interface::translated!("{}장   ·   자료 {}개",number(p.chapters.len()),number(p.assets.len())),13.5,590.,c.good))
-                        .child(muted("원본은 유지하고 새 프로젝트로 가져왔습니다. 원본 CSS와 고정 배치는 달라질 수 있습니다.",c));
-                    if report.issues.is_empty() {form=form.child(muted("누락된 자료나 연결이 없습니다.",c));}
-                    let mut list=col().id("write-epub-warnings").w_full().gap(px(9.)).overflow_y_scroll().max_h(px((self.height-368.).clamp(120.,360.)));
-                    for (issue,items) in &report.issues {
-                        let names=items.iter().take(20).cloned().collect::<Vec<_>>().join(", ");
-                        let count=number(items.len());
-                        let detail=card(c).w_full().p(px(11.)).gap(px(4.))
-                            .child(label(crate::interface::translated!("{} · {}건",crate::interface::tr(issue.label()),count),13.,610.,c.ink)).child(muted(names,c));
-                        list=list.child(detail);
-                    }
-                    form=form.child(list);
-                }
-            }
-            Dialog::Blank=>{
-                form=form.child(self.blank_dialog(cx));
-                if t.blank.as_ref().is_some_and(|p|p.removed>0) {confirm="삭제";} else {cancel=false;}
-            }
-            Dialog::Plain=>{
-                form=form.child(self.writer_text_body(cx));
-                confirm="본문으로 가져오기";
-            }
+            Dialog::Imported => return self.writer_import_result(cx),
+            Dialog::Blank => return self.blank_dialog(cx),
+            Dialog::Plain => return self.writer_text_body(cx),
             Dialog::Leave=>{
                 form=form.child(muted("마지막 편집을 자동 복구 기록에 남기고 닫습니다. 저장된 프로젝트 파일은 그대로 유지됩니다.",c));
-                confirm="기록 후 닫기";
             }
-            Dialog::Remove(i)=>{
-                let Some(item)=t.records.get(i) else {return form;};
-                form=form.child(line(item.title.clone(),14.,650.,c.ink).w_full());
-                if item.origin==Origin::Legacy {
-                    form=form.child(muted("이 앱의 목록에서만 숨깁니다. 기존 북매니저에서 계속 열 수 있습니다.",c));
-                    confirm="숨기기";
+            Dialog::Remove(i) => {
+                let Some(item) = t.records.get(i) else { return form; };
+                let hint = if item.origin == Origin::Legacy {
+                    "이 앱의 목록에서만 숨깁니다. 기존 북매니저에서 계속 열 수 있습니다."
                 } else {
-                    form=form.child(muted("자동 복구 기록을 삭제하면 저장하지 않은 내용이 사라집니다. 별도로 저장한 프로젝트 파일은 유지됩니다.",c));
-                    confirm="기록 삭제";
-                }
+                    "이 작업의 복구 기록과 자료를 삭제할까요? 삭제 후에는 되돌릴 수 없습니다. 별도로 저장한 .bmepub 프로젝트와 내보낸 EPUB 파일은 유지됩니다."
+                };
+                return col().w_full().gap(px(24.)).p(px(self.writer_insets().0))
+                    .child(label(item.title.clone(), 13., 600., c.ink).w_full().whitespace_normal().line_height(px(interface::size(13.) * 1.8)))
+                    .child(label(home::when(&item.updated_at), 11., 400., c.muted).line_height(px(interface::size(11.) * 1.7)))
+                    .child(label(hint, 13., 400., c.ink).w_full().whitespace_normal().line_height(px(interface::size(13.) * 1.8)));
             }
-            Dialog::Merge=>{
-                if let Some(s)=&t.session {form=form.child(self.merge_options(s,cx));}
-                confirm="합치기";
-            }
-            Dialog::Delete=>{
-                if let Some(s)=&t.session {form=form.child(line(s.current().name().to_owned(),14.,650.,c.ink).w_full());}
-                form=form.child(muted("이 장과 본문을 삭제합니다. 편집 중에는 책 구성에서 되돌릴 수 있습니다.",c));
-                confirm="삭제";
+            Dialog::Merge => return self.merge_options(cx),
+            Dialog::Delete => {
+                let Some(s) = &t.session else { return form; };
+                return col().w_full().gap(px(24.)).p(px(self.writer_insets().0))
+                    .child(label(s.current().title.clone(), 13., 600., c.ink).w_full().whitespace_normal()
+                        .line_height(px(interface::size(13.) * 1.8)))
+                    .child(label("이 장을 삭제할까요? 책 구성 되돌리기로 복원할 수 있습니다.", 13., 400., c.ink)
+                        .w_full().whitespace_normal().line_height(px(interface::size(13.) * 1.8)));
             }
             Dialog::Overwrite=>{
                 if let Some(target)=&t.target {form=form.child(line(crate::files::engine::label(&target.path),14.,650.,c.ink).w_full());}
                 form=form.child(muted("이 위치의 기존 프로젝트를 현재 원고로 교체합니다.",c));
-                confirm="덮어쓰기";
             }
-            Dialog::Css(local)=>return self.sheet_panel(local,cx),
+            Dialog::Css(_) => return self.sheet_panel(w, cx),
             Dialog::Shortcuts => return self.author_help(w, cx),
         }
-        let mut footer=row().w_full().gap(px(7.)).mt(px(6.)).child(grow());
-        if cancel {
-            footer=footer.child(button(toggle(false,"취소",c),"write-dismiss",c,cx,Self::close_writer_prompt));
-        }
-        form.child(footer.child(click(center().h(px(29.)).px(px(14.)).rounded(px(7.)).bg(rgb(0x19704e))
-            .child(label(confirm,12.5,650.,0xffffff)),"write-accept",cx,Self::apply_writer_prompt).hover(|d|d.bg(rgb(0x12553b)))))
+        form
     }
 }

@@ -21,7 +21,7 @@ impl Desk {
             && tool.covers.report.is_none() && tool.covers.current.is_some() && tool.covers.scope.is_some()
     }
 
-    fn accepts_cover_drop(&self)->bool {
+    pub(in crate::work) fn accepts_cover_drop(&self)->bool {
         self.cover_target() && self.menu==Menu::None && !self.work.tools.covers.search.catalog && !self.work.tools.covers.archive
     }
 

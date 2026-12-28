@@ -12,10 +12,13 @@ mod tests;
 pub(crate) enum Role { Main,Reader,Audio }
 use Role::*;
 
+/// Minimum workspace size in logical pixels, excluding the title bar.
+pub(crate) const MAIN_MINIMUM: [i32; 2] = [1280, 720];
+
 impl Role {
     fn defaults(self)->([i32;2],[i32;2],&'static str){
         match self {
-            Main=>([1200,800],[790,570],""),
+            Main => ([MAIN_MINIMUM[0], 800], MAIN_MINIMUM, ""),
             Reader=>([1280,860],[720,480],"viewer_"),
             Audio=>([1280,860],[820,560],"audio_viewer_"),
         }
@@ -94,16 +97,20 @@ struct Open {
 }
 
 fn decoration()->[i32;2]{
-    if cfg!(target_os="macos"){[0,28]}else{[16,38]}
+    if cfg!(target_os="macos") { [0, crate::titlebar::HEIGHT as i32] }
+    else if cfg!(windows) { [16, crate::titlebar::HEIGHT as i32 + 8] }
+    else { [16,38] }
 }
 
 fn fit(area:&Screen,role:Role,requested:[i32;2],border:[i32;2],offset:Option<[i32;2]>,maximized:bool)->Open{
     let (_,minimum,_)=role.defaults();
     let axis=|i:usize,origin:i32,limit:i32|{
         let space=(limit-border[i].clamp(0,160)).max(1);
-        let min=minimum[i].min(space);
-        let length=requested[i].clamp(min,space);
-        let spare=space-length;
+        // Keep the main window's title bar reachable even if a smaller display
+        // cannot accommodate all of the workspace. Viewers still fit the display.
+        let min = if role == Main { minimum[i] } else { minimum[i].min(space) };
+        let length = requested[i].clamp(min, space.max(min));
+        let spare = (space - length).max(0);
         let p=offset.map_or(spare/2,|v|v[i].clamp(0,spare));
         (origin.saturating_add(p),length,min)
     };
@@ -115,7 +122,13 @@ fn fit(area:&Screen,role:Role,requested:[i32;2],border:[i32;2],offset:Option<[i3
 fn saved(role:Role,old:&Position,screens:&[Screen])->Open{
     let found=screens.iter().find(|s|s.uuid==old.display);
     let rect=old.normal;
-    fit(found.unwrap_or(&screens[0]),role,[rect.width,rect.height],old.border,found.map(|_|[rect.x,rect.y]),old.maximized)
+    // Saved native frames can report a smaller (even zero) title bar. Reserve
+    // the new caption once when fitting the workspace to the visible display.
+    let mut border = old.border;
+    if cfg!(any(target_os = "macos", windows)) {
+        border[1] = border[1].max(crate::titlebar::HEIGHT as i32);
+    }
+    fit(found.unwrap_or(&screens[0]),role,[rect.width,rect.height],border,found.map(|_|[rect.x,rect.y]),old.maximized)
 }
 
 fn legacy(role:Role,settings:&Value,screens:&[Screen])->Open{
@@ -215,7 +228,7 @@ fn capture(role:Role,w:&Window,cx:&mut App){
     let bounds=w.window_bounds();
     if w.is_fullscreen() || matches!(bounds,WindowBounds::Fullscreen(_)){return;}
     let frame=Rect::gpui(w.bounds());
-    let viewport=w.viewport_size();
+    let viewport=crate::titlebar::viewport(w);
     let content=[f32::from(viewport.width).round() as i32,f32::from(viewport.height).round() as i32];
     let maximized=w.is_maximized() || matches!(bounds,WindowBounds::Maximized(_));
     let next=current(role,old,&Screen::read(display.as_ref()),frame,content,maximized);
@@ -239,7 +252,30 @@ impl Desk {
     }
 
     pub(crate) fn track_windows(&self,w:&mut Window,cx:&mut Context<Self>){
-        if cx.try_global::<Positions>().is_none(){return;}
+        let remember = cx.try_global::<Positions>().is_some();
+        if remember || !self.automated {
+            // Native minimums constrain dragging. Programmatic resizes (notably
+            // AppKit setContentSize) can still report an undersized viewport.
+            let [width, height] = MAIN_MINIMUM.map(|n| px(n as f32));
+            let mut requested = None;
+            cx.observe_window_bounds(w, move |_, w, _| {
+                let actual = w.viewport_size();
+                if actual.width <= px(0.) || actual.height <= px(0.) || w.is_fullscreen()
+                    || w.is_maximized() || !matches!(w.window_bounds(), WindowBounds::Windowed(_)) {
+                    requested = None;
+                    return;
+                }
+                let target = size(actual.width.max(width), actual.height.max(height + crate::titlebar::height(w)));
+                if target == actual {
+                    requested = None;
+                } else if requested != Some(target) {
+                    // Do not loop when the window manager enforces its own size.
+                    requested = Some(target);
+                    w.resize(target);
+                }
+            }).detach();
+        }
+        if !remember { return; }
         cx.observe_global::<Positions>(Self::remember_windows).detach();
         track(Main,w,cx);
     }

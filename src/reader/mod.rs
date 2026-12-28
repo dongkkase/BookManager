@@ -31,6 +31,7 @@ mod adjacent;
 mod voice;
 mod scroll;
 mod annotations;
+mod bookmarks;
 pub(crate) mod legacy;
 mod relocate;
 mod input;
@@ -211,14 +212,6 @@ struct Mark {
     extra: serde_json::Map<String,Value>,
 }
 
-impl Mark {
-    fn target(&self)->(usize,f32) {
-        let ratio=self.extra.get("comicScrollPosition").and_then(|p|p["offsetRatio"].as_f64())
-            .unwrap_or_default().clamp(0.,1.) as f32;
-        (self.page_index,ratio)
-    }
-}
-
 pub struct Session {
     paths:Arc<[PathBuf]>,
     proof:bool,
@@ -388,8 +381,8 @@ pub fn show(Opened(session,bytes):Opened,automated:bool,cx:&mut App)->Result<()>
         ..WindowOptions::default()
     };
     let options=if proof{options}else{crate::placement::apply(crate::placement::Role::Reader,options,cx)};
-    let win=cx.open_window(options,move |w,cx|{
-        w.set_window_title(&session.name());
+    let win=cx.open_window(crate::titlebar::options(options),move |w,cx|{
+        crate::titlebar::init(w, &session.name());
         cx.new(move |cx|Reader::new(id,session,bytes,automated,w,cx))
     });
     cx.spawn(async move |cx|{
@@ -466,6 +459,7 @@ struct Reader {
     help_topic:usize,
     lookup:lookup::Sheet,
     viewport:Size,
+    titlebar: f32,
     scale:f32,
     page:usize,
     meta:Meta,
@@ -512,14 +506,22 @@ struct Reader {
 
 impl Reader {
     fn new(id:u64,session:Session,bytes:BookData,automated:bool,w:&mut Window,cx:&mut Context<Self>)->Self {
+        let _fonts = crate::interface::window_fonts();
         if !session.proof {crate::placement::track(crate::placement::Role::Reader,w,cx);}
+        crate::keyboard::Hints::watch(w, cx, |s| s.controls.hints());
         let focus=cx.focus_handle();
         let search=cx.new(|cx|TextInput::new("책에서 찾기",cx));
+        let mut empty = true;
+        cx.observe(&search, move |s, field, cx| {
+            let next = field.read(cx).content.is_empty();
+            if empty != next && s.panel.navigation() { cx.notify(); }
+            empty = next;
+        }).detach();
         let page_input=cx.new(|cx|TextInput::new("1",cx).centered());
         Self::attach_position_bar(&page_input,w,cx);
         let scroll_input = Self::create_scroll_input(w, cx);
         w.focus(&focus,cx);
-        let dims=w.viewport_size();
+        let dims=crate::titlebar::viewport(w);
         let viewport=Size{w:dims.width.into(),h:dims.height.into()};
         let prefs=session.prefs.clone();
         let layout=prefs.layout(viewport,true,session.kind=="epub");
@@ -577,6 +579,7 @@ impl Reader {
             controls: Default::default(),
             panel:Panel::None,paper_open:false,paper_scroll:ScrollHandle::new(),panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,chrome_motion:toolbar::ChromeMotion::default(),author:String::new(),
             navigation_art: None, art_requested: false, help_topic:0,lookup:Default::default(),viewport,scale:w.scale_factor(),
+            titlebar: crate::titlebar::height(w).into(),
             page:0,positions:Default::default(),meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
             layout,generation:0,anchor:None,reflowing:true,cache:HashMap::new(),backdrop:Default::default(),invalid:HashSet::new(),desired:vec![],
             tick:0,fatal:false,empty_epub:false,original_only:false,recovery:Default::default(),scroll:0.,scroller:scroll::State::default(),restore_fraction:None,
@@ -643,11 +646,8 @@ impl Reader {
                 if self.prefs.mode==Flow::Auto && self.facing.decided.is_none() && self.session.kind=="comic" {
                     self.facing.resume=Some((i,fraction));
                 }
-                let requested = self.session.requested_mark.take().and_then(|ix| {
-                    self.session.marks.iter().chain(&self.session.highlights).nth(ix).map(Mark::target)
-                });
-                if let Some((page,offset)) = requested { self.jump_at(page,offset,w,cx); }
-                else if let Some(percent)=global_scroll {
+                if let Some(index) = self.session.requested_mark.take() && self.follow_mark(index, w, cx) { return; }
+                if let Some(percent)=global_scroll {
                     let (page,local)=self.scroll_target(percent);
                     self.jump_at(page,local,w,cx);
                 } else { self.jump_at(i,fraction,w,cx); }

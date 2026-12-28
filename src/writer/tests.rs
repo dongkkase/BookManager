@@ -72,6 +72,29 @@ fn package_save_as_conflicts_and_opened_bytes()->Result<()> {
 }
 
 #[test]
+fn duplicate_titles_follow_the_editor_language_and_utf16_limit() -> Result<()> {
+    let tmp = tempfile::tempdir_in(std::env::temp_dir().canonicalize()?)?;
+    let store = Store::sandbox(tmp.path(), None);
+    let mut book = Book::new("blank", "ko");
+    let title = format!("{}𠮷다", "가".repeat(1995));
+    Arc::make_mut(&mut book.project.chapters[0]).title = title.clone();
+    book.project.duplicate_chapter(0)?;
+    assert_eq!(book.project.chapters[1].title, format!("{} (2)", "가".repeat(1995)));
+    assert_eq!(book.project.chapters[0].title, title);
+    book.project.metadata["title"] = json!(format!("{}𠮷{}", "가".repeat(1993), "다".repeat(5)));
+    let mut work = Recovery::new(book);
+    store.persist(&mut work, &|| false)?;
+    let original = store.list()?.0.remove(0);
+    for (language, expected) in [("ko", " (복사본)"), ("ko", " (복사본 2)"), ("ja", " (コピー)")] {
+        let id = store.duplicate(&original, language, &|| false)?;
+        let record = store.list()?.0.into_iter().find(|r| r.id == id).unwrap();
+        let limit = 2000 - expected.encode_utf16().count();
+        assert_eq!(record.title, format!("{}{expected}", "가".repeat(limit.min(1993))));
+    }
+    Ok(())
+}
+
+#[test]
 fn checkpoints_reuse_unchanged_chapters_and_never_delete_project_files()->Result<()> {
     let tmp=tempfile::tempdir_in(std::env::temp_dir().canonicalize()?)?;
     let store=Store::sandbox(tmp.path(),None);
@@ -97,8 +120,9 @@ fn checkpoints_reuse_unchanged_chapters_and_never_delete_project_files()->Result
     assert_eq!(fs::read_dir(session.join("chapters"))?.count(),3);
     assert!(store.remove(&stale).is_err());
     let current=store.list()?.0.remove(0);
-    let id=store.duplicate(&current,&||false)?;
+    let id = store.duplicate(&current, "en", &|| false)?;
     let second=store.list()?.0.into_iter().find(|v|v.id==id).unwrap();
+    assert_eq!(second.title, format!("{} (Copy)", work.book.project.meta("title")));
     store.remove(&current)?;
     assert_eq!(store.list()?.0.len(),1);
     assert!(file.is_file());
@@ -197,6 +221,7 @@ fn rich_edits_and_structural_links_survive_splitting_and_merging()->Result<()> {
     let target=|n:usize,book:&Project|book.chapters[n].content.at(&[0,0]).unwrap().marks[0].attrs["href"].clone();
     assert_eq!(target(2,&book),format!("epub:{next}#dest"));
     book.duplicate_chapter(1)?;
+    assert_eq!(book.chapters[2].title, format!("{} (2)", book.chapters[1].title));
     assert_ne!(book.chapters[2].content.at(&[0]).unwrap().attr("id"),"dest");
     book.merge_chapters(0,2,"바닷가",true)?;
     assert_eq!(target(1,&book),format!("epub:{first}#dest"));

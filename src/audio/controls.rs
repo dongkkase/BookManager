@@ -1,19 +1,21 @@
 use super::*;
 use super::window::{Action,Panel,Sheet};
 use crate::keyboard::{Controls, is_passive, passive};
-use crate::style::explain;
+use crate::style::title_hint;
 mod sheets;
+mod buttons;
 mod scroll;
 mod navigation;
 mod stage;
 pub(super) use navigation::{Choice, range};
 pub(super) use scroll::Thumb;
+pub(super) use buttons::Buttons;
 
 #[derive(Clone,Copy)]
 pub(super) struct Drag {
     bounds:Bounds<Pixels>,
     volume:bool,
-    value:f32,
+    value:f64,
 }
 
 fn ratio(x:Pixels,bounds:Bounds<Pixels>)->f32 {
@@ -21,8 +23,12 @@ fn ratio(x:Pixels,bounds:Bounds<Pixels>)->f32 {
 }
 
 fn tap(cx:&Context<Panel>,id:impl Into<ElementId>,action:Action,node:Div)->Stateful<Div> {
-    Controls::target(node, id, cx).cursor_pointer()
-        .hover(|n| n.bg(rgba(0x8398b324)))
+    let target = match action {
+        Action::Send(Command::Continuous) => Controls::rounded_target(node, id, 3., cx),
+        Action::Send(Command::Toggle) => Controls::rounded_target(node, id, 29., cx),
+        _ => Controls::target(node, id, cx),
+    };
+    target.cursor_pointer()
         .on_click(cx.listener(move |s, _, w, cx| {
             cx.stop_propagation();
             if let Action::Choose(field) = action && let Some((open, i)) = s.choice && field == open {
@@ -38,65 +44,90 @@ impl Panel {
         if self.scroll_thumb(position.y,end,cx) {return;}
         let x=position.x;
         let Some(drag)=&mut self.drag else {return;};
-        drag.value=ratio(x,drag.bounds);
-        if end {
-            let cmd=if drag.volume {
-                Command::Volume((drag.value*100.).round() as i32-i32::from(self.now.status.prefs.volume))
-            } else {Command::Seek(f64::from(drag.value)*self.now.status.duration)};
-            if !self.now.busy {let _=self.now.commands.try_send(cmd);}
-            self.drag=None;
+        let part = f64::from(ratio(x, drag.bounds));
+        let previous = drag.value;
+        drag.value = if drag.volume { (part * 100.).round() }
+            else { (part * self.now.status.duration * 10.).round() / 10. };
+        if previous == drag.value && !end { return; }
+        let command = if drag.volume {
+            Some(Command::SetVolume { percent: drag.value as u8, preview: !end })
+        } else {
+            end.then_some(Command::Seek(drag.value))
+        };
+        if let Some(command) = command && !self.now.busy && self.now.commands.try_send(command).is_err() && end {
+            self.now.error = Some("재생 작업을 확인하세요.".into());
         }
+        if end { self.drag = None; }
         cx.notify();
     }
 
     fn value(&self,volume:bool)->f32 {
-        if let Some(drag)=self.drag.filter(|d|d.volume==volume) {return drag.value;}
         let s=&self.now.status;
-        if volume {f32::from(s.prefs.volume)/100.}else{(s.position/s.duration.max(0.001)).clamp(0.,1.) as f32}
+        let drag = self.drag.filter(|d| d.volume == volume);
+        if volume { return drag.map_or(s.prefs.volume as f32, |d| d.value as f32) / 100.; }
+        (drag.map_or(s.position, |d| d.value) / s.duration.max(0.001)).clamp(0., 1.) as f32
     }
 
-    fn slider(&self,id:&'static str,volume:bool,cx:&Context<Self>)->Stateful<Div> {
+    fn slider(&self,id:&'static str,volume:bool,w:&Window,cx:&Context<Self>)->Stateful<Div> {
         let c=self.c;
         let value=self.value(volume);
         let s=&self.now.status;
         let area=std::rc::Rc::new(std::cell::Cell::new(None));
         let measure=area.clone();
         let settings = id == "settings-volume";
+        let focused = !settings && !is_passive() && crate::keyboard::was_focused(id, w);
         let thickness = if settings { 8. } else { 5. };
         let mut rail = row().w_full().h(px(thickness)).bg(rgb(c.edge)).rounded_full().relative()
+            .when(focused, |n| n.child(canvas(|_, _, _| (), move |bounds, _, w, _| {
+                w.paint_quad(gpui::outline(bounds.inset(px(-5.)), rgb(c.accent), BorderStyle::default())
+                    .border_widths(px(2.)).corner_radii(px(7.5)));
+            }).absolute().inset_0()))
             .child(div().h_full().rounded_full().w(relative(value)).bg(rgb(c.accent)));
         if !volume {
+            let marks = s.marks.clone();
+            let duration = s.duration;
             let ticks = canvas(|_,_,_| (), move |b,_,w,_| {
                 for i in 0..40 {
                     let at = point(b.left() + b.size.width * (i as f32 / 40.), b.top() - px(11.));
-                    w.paint_quad(gpui::fill(Bounds::new(at, size(px(1.), px(6.))), rgb(c.disabled)));
+                    w.paint_quad(gpui::fill(Bounds::new(at, size(px(1.), px(6.))), rgba((c.disabled << 8) | 0x99)));
+                }
+                if duration <= 0. { return; }
+                // The bookmark flags sit above the rail, independent of the thumb.
+                // Skip only flags that would land on the same pixel in a long book.
+                let bottom = b.bottom() - px(10.);
+                let mut previous = None;
+                for &time in marks.iter() {
+                    let x = b.left() + b.size.width * (time / duration).clamp(0., 1.) as f32;
+                    let pixel = (f32::from(x) * w.scale_factor()).round() as i32;
+                    if previous == Some(pixel) { continue; }
+                    previous = Some(pixel);
+                    let mut flag = PathBuilder::fill();
+                    flag.move_to(point(x - px(4.), bottom - px(12.)));
+                    flag.line_to(point(x + px(4.), bottom - px(12.)));
+                    flag.line_to(point(x + px(4.), bottom));
+                    flag.line_to(point(x, bottom - px(3.24)));
+                    flag.line_to(point(x - px(4.), bottom));
+                    flag.close();
+                    if let Ok(path) = flag.build() { w.paint_path(path, rgb(c.accent)); }
                 }
             }).absolute().inset_0();
             rail = rail.child(ticks);
         }
-        if !volume && s.duration>0. {
-            let mut last=-1.;
-            for time in s.marks.iter() {
-                let pos=(*time/s.duration).clamp(0.,1.) as f32;
-                if pos-last<0.001 {continue;}
-                last=pos;
-                rail=rail.child(div().absolute().left(relative(pos)).top(px(-4.))
-                    .w(px(2.)).h(px(13.)).bg(rgb(c.gold)));
-            }
-        }
-        let thumb = if settings { 15. } else { 18. };
+        let thumb = if settings { 15. } else { 14. };
+        let mut shadows = shadow(0x00000022, 2., 2.);
+        shadows.push(crate::style::outline_ring(c.bg, 2.));
         rail = rail.child(div().absolute().left(relative(value)).ml(px(-thumb / 2.)).size(px(thumb)).rounded_full()
-            .bg(rgb(c.accent)).when(!settings, |n| n.border_2().border_color(rgb(c.bg)).shadow(shadow(0x00000022,2.,4.))));
-        let host = row().w_full().pl(px(if settings { 0. } else { 7. })).pr(px(7.)).min_w(px(50.)).h(px(if volume { 24. } else { 32. })).child(rail)
+            .bg(rgb(c.accent)).when(!settings, |n| n.shadow(shadows)));
+        let host = row().w_full().px(px(thumb / 2.)).min_w(px(50.)).h(px(if settings { 16. } else if volume { 24. } else { 32. })).child(rail)
             .on_children_prepainted(move |b,_,_|measure.set(b.first().copied()));
-        Controls::target(host,id,cx).cursor_pointer()
+        Controls::focus_target(host,id,settings,cx).cursor_pointer()
             .on_mouse_down(MouseButton::Left,cx.listener(move|s,e:&MouseDownEvent,w,cx|{
                 s.controls.focus(id, w, cx);
                 if s.now.busy || (!volume && s.now.status.duration<=0.) {return;}
                 if let Some(bounds)=area.get() {
-                    s.drag=Some(Drag{bounds,volume,value:ratio(e.position.x,bounds)});
+                    s.drag=Some(Drag{bounds,volume,value:-1.});
+                    s.scrub(e.position, false, cx);
                     cx.stop_propagation();
-                    cx.notify();
                 }
             }))
     }

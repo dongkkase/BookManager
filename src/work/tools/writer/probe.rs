@@ -1,6 +1,17 @@
 use super::*;
 
 impl Desk {
+    pub(in crate::work) fn chapter_drag_points(&self) -> [Point<Pixels>; 3] {
+        let scroll = self.writer_panel_scroll(54);
+        let rect = scroll.bounds();
+        let x = rect.left() + px(39.);
+        let first = rect.top() + scroll.offset().y;
+        let start = point(x, (first + px(chapter_height() * 0.4)).max(rect.top() + px(6.)));
+        let end = point(x, (first + px(chapter_height() * 1.75)).min(rect.bottom() - px(5.)));
+        assert!(rect.contains(&start) && rect.contains(&end) && start.y < first + px(chapter_height() - 4.));
+        [start, end, point(rect.right() + px(26.), end.y)]
+    }
+
     pub(in crate::work) fn sheet_note_target(&self, inline: bool, cx: &App) -> Point<Pixels> {
         self.studio().body.read(cx).sheet_note_point(inline)
     }
@@ -59,6 +70,19 @@ impl Desk {
             "voice":self.voice_report(cx),"sheets":self.sheet_report(cx),
             "cells":cells,
             "css":doc.map(|s|s.project().common_css.len()),"chars":t.body.read(cx).text().len_chars()});
+        report["status"] = json!(t.status);
+        report["chapterDrag"] = json!(matches!(self.drag, Some(Drag::Chapter { active: true, .. })));
+        report["firstChapters"] = json!(doc.map(|s| s.project().chapters.iter().take(4).map(|ch| &ch.title).collect::<Vec<_>>()));
+        report["expanded"] = json!(t.expanded_warnings.len());
+        report["whole"] = json!(t.blank.as_ref().map(|p| p.all));
+        if self.menu == Menu::Writer && t.dialog == Dialog::Plain {
+            report["plainOptions"] = json!([t.import.file.as_ref().map(|f| f.encoding), t.import.cursor,
+                t.input.read(cx).content.as_ref(), t.selects.cursor, t.can_import_text(cx)]);
+        }
+        if self.menu == Menu::Writer && t.dialog == Dialog::Merge {
+            report["merge"] = json!([t.merge.first, t.merge.last, t.merge.headings, t.input.read(cx).content.as_ref(),
+                t.selects.cursor, t.can_merge(cx)]);
+        }
         report["resources"]=self.resource_report(cx);
         report["details"] = self.detail_report(cx);
         report["contextTools"] = t.inline.tools.report();
@@ -132,6 +156,8 @@ impl Desk {
             "home"=>self.open_tool(Tool::Writer,vec![],w,cx),
             "epub"=>self.open_tool(Tool::Writer,vec![folder.join("Incoming.epub")],w,cx),
             "plain"=>self.open_tool(Tool::Writer,vec![folder.join("Manuscript.txt")],w,cx),
+            "plain-dialog" => self.begin_writer_text(None, w, cx),
+            "plain-drop" => { assert!(self.drop_writer_text(&[folder.join("Manuscript.txt")], w, cx)); }
             "utf"=>self.writer_text_read(None,1,w,cx),
             "bad"=>{assert!(self.drop_writer_text(&[folder.join("Fourth.epub")],w,cx));}
             "short"=>{assert!(self.drop_writer_text(&[folder.join("First 3.txt")],w,cx));}
@@ -156,6 +182,7 @@ impl Desk {
             "one"=>self.writer_replace(false,w,cx),
             "all"=>self.writer_replace(true,w,cx),
             "sundo"=>self.writer_history(false,true,w,cx),
+            "blank-current" => self.inspect_blank(false, w, cx),
             "blanks"=>self.inspect_blank(true,w,cx),
             "dismiss"=>self.close_writer_prompt(w,cx),
             "new"=>self.writer_new("blank",w,cx),
@@ -237,14 +264,18 @@ impl Desk {
                 self.studio().body.update(cx,|m,cx|m.show(at..at,false,w,cx));
                 self.writer_chapter(chapters::Change::Split,w,cx);
             }
+            "copy-chapter" => self.writer_chapter(chapters::Change::Copy, w, cx),
             "add"=>self.writer_chapter(chapters::Change::Add,w,cx),
             "first"=>self.writer_choose(0,w,cx),
             "last"=>self.writer_choose(self.studio().session.as_ref().unwrap().project().chapters.len()-1,w,cx),
             "merge"=>self.writer_prompt(Dialog::Merge,w,cx),
+            "remove-chapter" => self.writer_prompt(Dialog::Delete, w, cx),
+            "merge-title" => self.studio().input.update(cx, |f, cx| f.set("여행 기록", w, cx)),
+            "merge-empty" => self.studio().input.update(cx, |f, cx| f.set("  ", w, cx)),
             "back"=>self.writer_leave(Exit::Home,w,cx),
             "yes"=>self.apply_writer_prompt(w,cx),
             "css"=>{
-                self.writer_prompt(Dialog::Css(false),w,cx);
+                self.source_tab(Some(false), w, cx);
                 self.studio().css.update(cx,|m,cx|m.insert("p { line-height: 1.9; }",w,cx));
             }
             "assets"=>self.register_writer_assets(vec![folder.join("sample.png"),folder.join("First 3.txt"),folder.join("sample.png")],None,w,cx),

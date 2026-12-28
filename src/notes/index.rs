@@ -81,7 +81,7 @@ impl Catalog {
                 || filter.color.is_some_and(|v| v!=note.marker()) { continue; }
             if !tokens.is_empty() {
                 let b = &lib.books[*book];
-                let text = norm(&format!("{} {} {}",note.text,b.title,b.author));
+                let text = norm(&format!("{} {} {} {}", note.text, note.excerpt.as_deref().unwrap_or_default(), b.title, b.author));
                 if !tokens.iter().all(|q|text.contains(q)) { continue; }
             }
             result.before_month+=1;
@@ -92,7 +92,9 @@ impl Catalog {
             result.indices.push(index);
         }
         result.books = books.into_iter().collect();
-        result.books.sort_by(|a,b| b.1.cmp(&a.1).then_with(|| lib.books[a.0].title.cmp(&lib.books[b.0].title)).then(a.0.cmp(&b.0)));
+        let names = crate::interface::collation::current();
+        result.books.sort_by(|a,b| b.1.cmp(&a.1)
+            .then_with(|| names.numeric.compare(&lib.books[a.0].title, &lib.books[b.0].title)).then(a.0.cmp(&b.0)));
         result.indices.sort_by_cached_key(|&ix| {
             let (id, note) = &lib.notes[ix];
             let time = note.time();
@@ -103,7 +105,7 @@ impl Catalog {
         if filter.by_book {
             result.indices.sort_by(|&a,&b| {
                 let (i,j) = (lib.notes[a].0,lib.notes[b].0);
-                lib.books[i].title.cmp(&lib.books[j].title).then(i.cmp(&j))
+                names.base.compare(&lib.books[i].title, &lib.books[j].title).then(i.cmp(&j))
             });
         }
         let mut previous = None;
@@ -261,5 +263,9 @@ mod tests {
         assert_eq!(Catalog::project(&lib,&filter).indices,[2,0,3]);
         filter.oldest=true;
         assert_eq!(Catalog::project(&lib,&filter).indices,[0,2,3]);
+        lib.notes[2].1.excerpt = Some("문장 주변의 문맥".into());
+        filter.query = "문맥 바닷가".into();
+        assert_eq!(Catalog::project(&lib, &filter).indices, [2]);
+        assert!(!lib.notes[2].1.text.contains("문맥"));
     }
 }

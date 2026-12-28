@@ -13,7 +13,7 @@ impl Desk {
             "dark": self.c.dark,
             "world": p.world,
             "accent": self.c.accent,
-            "previews": p.previews.as_ref().map(|(_, _, images)| images.len()),
+            "previews": p.previews.as_ref().map(|(_, images)| images.len()),
             "painted": p.wallpaper.is_some(),
             "error": p.error,
             "scroll": [f32::from(-p.scroll.offset().y), f32::from(p.scroll.max_offset().y)],
@@ -25,6 +25,7 @@ impl Desk {
         match op {
             "open" => self.pop(Menu::Palette, w, cx),
             "state" => {}
+            "english-default" => self.preview_test_language("en", 100),
             "english" => self.preview_test_language("en", 155),
             "japanese" => self.preview_test_language("ja", 155),
             "korean" => self.preview_test_language("ko", 100),

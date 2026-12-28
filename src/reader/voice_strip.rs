@@ -40,6 +40,8 @@ impl Reader {
                 .bg(rgb(if active { c.tint } else { c.panel }));
             let cell = if id == "tts-rate" {
                 cell.child(label(format!("{:.1}x", o.rate), 11., 700., ink))
+            } else if id == "tts-play" && remote {
+                cell.child(voice_spinner("tts-preparing", c.accent, self.reduce(cx)))
             } else { cell.child(icon(name, 14., ink)) };
             if !ready { return cell.opacity(0.45); }
             let node = tap(cx, id, Voice(cmd), cell)
@@ -72,7 +74,7 @@ impl Reader {
     }
 
     pub(in crate::reader) fn rate_at(&self, y: f32) -> i32 {
-        let bottom = self.strip_layout().top + 38. + 11. + 104.5;
+        let bottom = self.titlebar + self.strip_layout().top + 38. + 11. + 104.5;
         (5. + (bottom - y) * 15. / 97.).round().clamp(5., 20.) as i32 * 10
     }
 

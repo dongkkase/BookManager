@@ -59,8 +59,14 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                     }
                     "home" => s.go(Route::Dashboard, w, cx),
                     #[cfg(feature="visual-checks")]
-                    "resize-main" if cx.try_global::<crate::placement::Positions>().is_some()=>{
-                        w.resize(size(px(862.),px(598.)));
+                    "resize-main" | "resize-main-width" | "resize-main-height"
+                        if cx.try_global::<crate::placement::Positions>().is_some() => {
+                        let (width, height) = match operation.as_str() {
+                            "resize-main-width" => (862., 754.),
+                            "resize-main-height" => (1320., 598.),
+                            _ => (862., 598.),
+                        };
+                        crate::runcheck::resize_workspace(w, width, height);
                     }
                     "root" => s.open_library_root(root, w, cx),
                     "all" => s.go(Route::All, w, cx),
@@ -125,7 +131,7 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                         }
                         #[cfg(feature="visual-checks")]
                         if op.starts_with("organize-gesture-") {
-                            let events=s.task_gesture(op,cx);
+                            let events=s.task_gesture(op,epub,cx);
                             let desk=cx.entity();
                             w.on_next_frame(move |w,cx|{
                                 for input in events {w.dispatch_event(input,cx);}
@@ -135,7 +141,7 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                             return;
                         }
                         let author=op.strip_prefix("organize-tool-writer-key-").filter(|s|matches!(*s,
-                            "ctrl-alt-w"|"ctrl-alt-shift-w"|"ctrl-alt-u"|"alt-f10"|"enter"|"space"|"down"|"up"|"tab"|"shift-tab"|"right"|"left"|"home"|"end"|"escape"|"alt-0"|"ctrl-alt-v"|
+                            "ctrl-s"|"cmd-s"|"ctrl-alt-w"|"ctrl-alt-shift-w"|"ctrl-alt-u"|"alt-f10"|"enter"|"space"|"down"|"up"|"tab"|"shift-tab"|"right"|"left"|"home"|"end"|"escape"|"alt-0"|"ctrl-alt-v"|
                             "shift-enter"|"ctrl-shift-x"|"ctrl-alt-x"|"ctrl-z"|"ctrl-alt-t"|"ctrl-alt-r"|"ctrl-alt-down"|"ctrl-alt-right"|"ctrl-alt-backspace"|
                             "ctrl-alt-delete"|"ctrl-alt-m"|"ctrl-alt-p"|"ctrl-alt-shift-h"|"ctrl-alt-shift-delete"|"ctrl-alt-2"|"ctrl-alt-0"|"ctrl-alt-shift-r"|"ctrl-alt-shift-y"|
                             "ctrl-alt-shift-f"|"ctrl-alt-shift-p"|"ctrl-alt-shift-t"|"ctrl-alt-shift-c"|"ctrl-alt-shift-b"|"ctrl-alt-shift-7"|"ctrl-alt-a"|"ctrl-alt-shift-s"|"ctrl-alt-s"|"ctrl-f"|"ctrl-k"|"cmd-k"|"ctrl-enter"));
@@ -163,7 +169,22 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                         }
                         organize_test(op, s, pdf, epub, w, cx);
                     }
+                    "favorites" => s.go(Route::Favorites, w, cx),
+                    "collections" => s.go(Route::Collections, w, cx),
+                    "wishlist" => s.go(Route::Want, w, cx),
+                    "authors" => s.go(Route::Authors, w, cx),
                     "missing" => s.go(Route::Missing, w, cx),
+                    "recent-added" => s.go(Route::Added, w, cx),
+                    "recent-updated" => s.go(Route::Updated, w, cx),
+                    "recent" | "recent-table" | "recent-tile" => {
+                        if s.browser.route != Route::Recent { s.go(Route::Recent, w, cx); }
+                        let mode = match operation.as_str() {
+                            "recent-table" => View::Table,
+                            "recent-tile" => View::Tile,
+                            _ => View::Grid,
+                        };
+                        s.set_view(mode, w, cx);
+                    }
                     "notes" | "notes-table" | "notes-tile" => {
                         s.go(Route::Notes, w, cx);
                         let mode = match operation.as_str() {
@@ -308,8 +329,11 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             #[cfg(feature = "visual-checks")]
             if stage.starts_with("organize-keys-cover-") && s.shelf_effects.fading()
                 || stage.starts_with("organize-keys-bar-") && (s.bar_hover.running() || s.popup_transition.running())
-                || (stage.starts_with("organize-keys-help-") || stage.starts_with("appearance-")) && s.bar_hover.running()
-                || stage.starts_with("organize-keys-sidebar-") && s.popup_transition.running()
+                || stage.starts_with("organize-keys-") && matches!(s.menu, Menu::Section | Menu::LibraryDisplay)
+                    && (s.menu_switches.running() || s.popup_transition.running())
+                || (stage.starts_with("organize-keys-help-") || stage.starts_with("appearance-") || s.menu == Menu::Commands) && s.bar_hover.running()
+                || (stage.starts_with("organize-keys-sidebar-") || matches!(s.menu, Menu::NoteFilter(_)))
+                    && s.popup_transition.running()
                 || stage.starts_with("organize-keys-resize-") && (s.details_motion.running() || s.bar_hover.running())
                 || stage == "organize-keys-bar-panel" && s.sidebar_motion.running()
                 || stage.starts_with("organize-keys-bar-detail-edge") && s.details_motion.running() {
@@ -354,7 +378,9 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             #[cfg(not(feature="visual-checks"))]
             let profiles=[0;4];
             #[cfg(feature="visual-checks")]
-            let controls=(stage.starts_with("organize-keys-") || s.menu.collection_dialog()).then(||s.control_probe(w,cx));
+            let controls = (stage.starts_with("organize-keys-") || stage.starts_with("organize-tool-writer-key-")
+                || matches!(stage.as_str(), "organize-tool-writer-remove" | "organize-tool-writer-merge" | "organize-tool-writer-remove-chapter")
+                || s.menu.collection_dialog()).then(|| s.control_probe(w, cx));
             #[cfg(not(feature="visual-checks"))]
             let controls=serde_json::Value::Null;
             #[cfg(feature="visual-checks")]
@@ -365,7 +391,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
                 "ime":ime,"controls":controls,"audioMini":s.mini_visible(),
                 "shelfFocus":s.focus.is_focused(w),"renderedFocus":w.focused(cx).is_some_and(|h|h.is_rendered(w)),
                 "stage":stage,"pid":std::process::id(),"authors":profiles,"work":work,"appearance":appearance,
-                "viewport":[f32::from(w.viewport_size().width),f32::from(w.viewport_size().height)],
+                "surface":[f32::from(w.viewport_size().width),f32::from(w.viewport_size().height)],
                 "route":format!("{:?}",s.browser.route),
                 "moves":s.move_probe(),
                 "deletion":s.files.deletion.as_ref().map(|b|[b.items.len(),b.count,b.failures.len(),b.errors.len()]),
@@ -392,6 +418,10 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             });
             if matches!(stage.as_str(), "dashboard" | "home") && let Some(&id) = s.lib.recent.first() {
                 state["latestProgress"] = json!(s.lib.progress_label(id));
+            }
+            #[cfg(feature = "visual-checks")]
+            if stage.starts_with("organize-daily-jacket-") || stage == "organize-keys-focus-rec-book" {
+                state["jacket"] = s.daily.jacket_probe();
             }
             if stage.starts_with("organize-notes") {
                 state["annotationCount"] = s.lib.annotation_count.into();

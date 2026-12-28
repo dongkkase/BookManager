@@ -50,7 +50,7 @@ impl Manuscript {
         let Some(p)=&self.page else {return false;};
         let row=p.flow.row(at);
         let direct=matches!(row.node.kind.as_str(),"image"|"horizontalRule");
-        if self.locked || (!direct && pos.x>=self.layout.left) || p.flow.element(&p.root,at).is_none() {return false;}
+        if self.locked || self.is_template() || (!direct && pos.x>=self.layout.left) || p.flow.element(&p.root,at).is_none() {return false;}
         let at=row.start;
         let end=if row.node.textblock() {at} else {row.end};
         self.doc.select(at,end);
@@ -101,6 +101,7 @@ impl Manuscript {
     }
 
     pub(super) fn handles(&self,layout:&Layout)->(Vec<Pixels>,Option<Target>) {
+        if self.locked || self.is_template() { return (vec![], None); }
         let Some(p)=&self.page else {return (vec![],None);};
         let mut locations=vec![];
         let mut seen=std::collections::HashSet::new();

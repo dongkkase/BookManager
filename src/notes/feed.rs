@@ -2,8 +2,13 @@ use crate::*;
 use super::{Kind, day, index::{Filter, PAGE}};
 
 fn count_label(n: usize) -> String {
-    if interface::current() == interface::language("en") && n == 1 { "1 annotation".into() }
-    else { interface::translated!("{}개", number(n)) }
+    let suffix = match interface::current() {
+        1 if n == 1 => " annotation",
+        1 => " annotations",
+        2 => "件",
+        _ => "개",
+    };
+    format!("{}{suffix}", number(n))
 }
 
 fn date_label(time: Option<i64>) -> String {
@@ -14,6 +19,20 @@ fn date_label(time: Option<i64>) -> String {
 fn preview(text: &str) -> Option<String> {
     let (end, _) = text.char_indices().nth(36)?;
     Some(format!("{}…", &text[..end]))
+}
+
+fn month_period(key: &str) -> String {
+    let year = &key[..4];
+    let month = key[5..].parse::<usize>().unwrap_or(1).clamp(1, 12);
+    match interface::current() {
+        1 => {
+            let name = ["January", "February", "March", "April", "May", "June",
+                "July", "August", "September", "October", "November", "December"][month - 1];
+            format!("{name} {year}")
+        }
+        2 => format!("{year}年{month}月"),
+        _ => format!("{year}년 {month}월"),
+    }
 }
 
 fn month_name(key: &str) -> String {
@@ -53,7 +72,7 @@ impl Desk {
                 .child(div().flex_1().text_color(rgb(c.gold)).child(interface::tr("일부 도서의 주석을 읽지 못했습니다. 저장된 주석은 변경하지 않았습니다.").to_owned()))
                 .child(click(label("다시 읽기", 12., 550., c.accent), "notes-refresh", cx, Self::rescan).hover(|n| n.underline())));
         }
-        page = page.child(self.timeline(width, cx)).child(self.note_filters(width, cx));
+        page = page.child(self.timeline(width, width - 2. * pad, w, cx)).child(self.note_filters(width, cx));
         if results.is_empty() {
             let empty = self.lib.annotation_count == 0;
             page = page.child(center().flex_col().py(px(32.)).w_full()
@@ -72,7 +91,7 @@ impl Desk {
                 .child(label(count_label(group.len()), 12., 450., c.muted).flex_none());
             page = page.child(header);
             for (i, &ix) in results[group.start..group.end.min(end)].iter().enumerate() {
-                page = page.child(self.passage_card(ix, small, tight, cx).when(i > 0, |v| v.mt(px(10.))));
+                page = page.child(self.passage_card(ix, small, tight, w, cx).when(i > 0, |v| v.mt(px(10.))));
             }
         }
         if results.len() > end {
@@ -123,10 +142,8 @@ impl Desk {
                 if s.menu == Menu::None && !s.lib.searches.is_empty() { s.start_search(w,cx); }
             })).child(n.search.clone()));
         field = if n.search.read(cx).content.is_empty() {
-            field.child(click(center().rounded(px(5.)).border_1().border_color(rgb(c.line)).px(px(5.)).h(px(19.))
-                .when_else(cfg!(target_os = "macos"), |v| v.child(icon("Command", 11., c.muted)),
-                    |v| v.child(label("Ctrl", 10., 550., c.muted)))
-                .child(label(" F", 10.5, 550., c.muted)), "notes-find", cx, |s,w,cx| s.notebook.search.focus_handle(cx).focus(w,cx)))
+            field.child(click(crate::controls::search_shortcut(c, true), "notes-find", cx,
+                |s,w,cx| s.notebook.search.focus_handle(cx).focus(w,cx)))
         } else {
             field.child(button(square("X", c), "clear-note-query", c, cx, |s,w,cx| {
                 s.apply_search(String::new(), w, cx);
@@ -141,7 +158,7 @@ impl Desk {
                 .child(head).child(self.query_form(field, cx)))
     }
 
-    fn timeline(&self, width: f32, cx: &Context<Self>) -> Div {
+    fn timeline(&self, width: f32, content: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let catalog = &self.notebook.catalog;
         let months = &catalog.months;
@@ -155,14 +172,18 @@ impl Desk {
         } else if months[11].0.starts_with(year) {
             interface::translated!("{}년 주석", year)
         } else { interface::tr("최근 12개월").to_owned() };
-        let mut legend = if small { row().w_full().gap(px(8.)) }
-            else { col().w(px(112.)).flex_none().items_start().gap(px(6.)) };
-        legend = legend.child(label(title, 12.5, 560., c.muted))
-            .child(label(count_label(catalog.before_month), if small { 16. } else { 21. }, 700., c.ink)
-                .line_height(px(interface::size(if small { 20. } else { 26. }))));
+        let legend_width = ((content - 2. * pad - 2. - 12. * 8.) * 1.6 / 13.6).max(112.);
+        let mut legend = if small { row().w_full().flex_wrap().gap(px(8.)) }
+            else { col().w(px(legend_width)).flex_none().items_start().gap(px(6.)) };
+        let count_size = if small { 16. } else { 21. };
+        let period = format!("{} – {}", month_period(&months[0].0), month_period(&months[11].0));
+        let heading = label(title, 12.5, 560., c.muted).whitespace_normal().id("notes-period");
+        legend = legend.child(explain(heading, period, c))
+            .child(label(count_label(catalog.before_month), count_size, 700., c.ink)
+                .line_height(px(interface::size(count_size) * 1.25)).max_w_full().whitespace_normal());
         if self.notebook.filter.month.is_some() {
             legend = legend.when(small, |n| n.child(grow()))
-                .child(click(label("전체 기간", 12., 550., c.accent), "note-all-months", cx, |s,_,_| {
+                .child(click(label(if interface::current() == 1 { "All months" } else { "전체 기간" }, 12., 550., c.accent), "note-all-months", cx, |s,_,_| {
                     s.notebook.filter.month = None;
                     s.notebook.change();
                 }).hover(|n| n.underline()));
@@ -178,16 +199,17 @@ impl Desk {
             for (i, (month, count)) in slice.iter().enumerate() {
                 let ix = block * 6 + i;
                 let selected = self.notebook.filter.month.as_ref() == Some(month);
-                let color = if selected { c.accent } else if *count == 0 { c.line } else { mix(c.card, c.accent, 0.55) };
+                let active = selected || w.last_input_was_keyboard() && keyboard::was_focused(("note-month", ix), w);
+                let color = if active { c.accent } else if *count == 0 { c.line } else { mix(c.card, c.accent, 0.55) };
                 let bar = div().h(px(((height - text - 18.) * *count as f32 / peak as f32).max(3.)))
                     .rounded_t(px(4.)).w(px(26.)).max_w(relative(0.8)).bg(rgb(color))
                     .group_hover("note-column", move |v| v.bg(rgb(c.accent)));
                 let cell = col().flex_1().min_w_0().h(px(height)).items_center().justify_end().py(px(6.))
                     .px(px(if small { 1. } else { 6. })).gap(px(6.)).rounded(px(7.)).group("note-column")
-                    .when(selected, |v| v.bg(rgb(c.tint))).child(bar)
-                    .child(label(month_name(month), 12., if selected { 700. } else { 500. }, if selected { c.accent } else { c.muted })
+                    .when(active, |v| v.bg(rgb(c.tint))).child(bar)
+                    .child(label(month_name(month), 12., if selected { 700. } else { 500. }, if active { c.accent } else { c.muted })
                         .line_height(px(text)).group_hover("note-column", move |n| n.text_color(rgb(c.accent))));
-                let hint = format!("{} · {}", month.replace('-', "."), count_label(*count));
+                let hint = format!("{} · {}", month_period(month), count_label(*count));
                 let key = month.clone();
                 let hit = click(cell, ("note-month", ix), cx, move |s,_,_| {
                     s.notebook.filter.month = (!selected).then(|| key.clone());
@@ -212,9 +234,12 @@ impl Desk {
     }
 
 
-    fn passage_card(&self, ix: usize, small: bool, tight: bool, cx: &Context<Self>) -> Stateful<Div> {
+    fn passage_card(&self, ix: usize, small: bool, tight: bool, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let n = &self.notebook;
+        let trash_focus = keyboard::was_focused(("note-trash", ix), w);
+        let focused = trash_focus || ["note-title", "note-read", "note-copy", "note-expand"]
+            .into_iter().any(|id| keyboard::was_focused((id, ix), w));
         let (book_id, note) = &self.lib.notes[ix];
         let id = *book_id;
         let book = &self.lib.books[id];
@@ -242,9 +267,11 @@ impl Desk {
             ("note-trash", "Trash2", "주석 삭제"),
         ];
         for (i, (name, glyph, tip)) in items.into_iter().enumerate() {
-            let ink = if i == 1 && copied { c.good } else { c.muted };
+            let danger = i == 2 && trash_focus && w.last_input_was_keyboard();
+            let ink = if danger { c.danger } else if i == 1 && copied { c.good } else { c.muted };
             let hover = if i == 2 { mix(c.card, c.danger, 0.12) } else { c.hover };
             let target = center().size(px(interface::row_height(32.))).rounded(px(7.)).group("note-action")
+                .when(danger, |n| n.bg(rgb(hover)))
                 .child(icon(glyph, 16., ink).group_hover("note-action", move |n| n.text_color(rgb(if i == 2 { c.danger } else { c.ink }))));
             if i == 2 && !self.lib.local {
                 actions = actions.child(target.opacity(0.45));
@@ -261,9 +288,14 @@ impl Desk {
             .child(heading).child(actions);
         let color = [0xe7ac27, 0x449858, 0x4b8fe3, 0xdf78a4, 0x9762d9, 0xeb8631,
             0xdf5454, 0xa8b95f, 0x269c9b, 0x8c95a5].get(note.marker()).copied().unwrap_or(c.muted);
+        let time = note.time();
+        let date = label(date_label(time), 12., 430., c.muted).id(("note-time", ix));
+        let date = if let Some(at) = time.and_then(chrono::DateTime::from_timestamp_millis) {
+            explain(date, interface::local_time(at.with_timezone(&chrono::Local)), c)
+        } else { date };
         let meta = row().gap(px(11.)).h(px(interface::size(12.) * 1.33))
             .child(label(note.kind(), 12., 430., c.muted)).child(label("·", 12., 430., c.muted))
-            .child(label(date_label(note.time()), 12., 430., c.muted));
+            .child(date);
         let expanded = n.expanded.contains(&ix);
         let short = if n.compact { preview(&note.text) } else { None };
         let text = if expanded { &note.text } else { short.as_ref().unwrap_or(&note.text) };
@@ -285,13 +317,30 @@ impl Desk {
             .shadow(if c.dark { shadow(0x080b1314, 2., 5.) } else { shade })
             .px(px(if small { 14. } else { 20. })).py(px(if small { 14. } else { 17. }))
             .gap(px(if small { 12. } else { 16. })).child(top).child(body)
+            .when(focused, |n| n.border_color(rgb(c.edge)))
             .id(("annotation", ix)).hover(move |n| n.border_color(rgb(c.edge)))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::preview;
+    use super::{count_label, interface, month_period, preview};
+
+    #[test]
+    fn annotation_totals_and_periods_use_the_notebook_language() {
+        for (id, title, one, many) in [
+            (0, "2026년 주석", "1개", "10개"),
+            (1, "2026", "1 annotation", "10 annotations"),
+            (2, "2026年の注釈", "1件", "10件"),
+        ] {
+            interface::with_language(id, || {
+                assert_eq!(interface::translated!("{}년 주석", "2026"), title);
+                assert_eq!(month_period("2026-02"), ["2026년 2월", "February 2026", "2026年2月"][id]);
+                assert_eq!(count_label(1), one);
+                assert_eq!(count_label(10), many);
+            });
+        }
+    }
 
     #[test]
     fn compact_quotes_count_characters_across_lines_and_preserve_surrogate_pairs() {

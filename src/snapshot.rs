@@ -142,14 +142,22 @@ pub struct Activity {
     pub local_completed: HashMap<String, usize>,
 }
 
+// Earlier databases use seconds, newer ones milliseconds. Keep SQLite REAL
+// precision through ranking, including changes within the same millisecond.
+fn file_mtime_ms(value: f64) -> f64 {
+    if !value.is_finite() { return 0.; }
+    if value > 100_000_000_000. { value } else { value * 1000. }
+}
+
 // Keep only the dashboard shelf while reading the catalog, before Book.modified
 // loses the millisecond part of the legacy timestamp.
 #[derive(Default)]
-pub(crate) struct LatestBooks(Vec<(i64, PathBuf, usize)>);
+pub(crate) struct LatestBooks(Vec<(f64, PathBuf, usize)>);
 
 impl LatestBooks {
-    pub(crate) fn consider(&mut self, id: usize, stamp: i64, path: impl FnOnce() -> Option<PathBuf>) {
+    pub(crate) fn consider(&mut self, id: usize, stamp: f64, path: impl FnOnce() -> Option<PathBuf>) {
         const LIMIT: usize = 12;
+        let stamp = if (0.0..=8_640_000_000_000_000.).contains(&stamp) { stamp } else { 0. };
         if self.0.len() == LIMIT && self.0[LIMIT - 1].0 > stamp { return; }
         let Some(path) = path() else { return; };
         let at = self.0.partition_point(|(time, name, _)| *time > stamp || (*time == stamp && name < &path));
@@ -394,7 +402,7 @@ impl Snapshot {
         snapshot.metadata.reserve(count)?;
         let mut stmt = db.prepare(&format!(
             "SELECT files.path, coalesce(title, ''), coalesce(writer, ''), coalesce(genre, ''), coalesce(publisher, ''),
-                upper(ltrim(ext, '.')), cast(size AS INTEGER), cast(mtime AS INTEGER),
+                upper(ltrim(ext, '.')), cast(size AS INTEGER), cast(mtime AS REAL),
                 cast(page_count AS INTEGER), cast(coalesce(nullif(rating_override,''),rating) AS REAL),
                 cast(has_metadata AS INTEGER), coalesce(nullif(cover_override_path,''),thumb_path,''),
                 {added_at}, ({declared}), COALESCE(cover_override_path,'')<>'', {columns}
@@ -418,11 +426,11 @@ impl Snapshot {
                 (id, parent == lib.folders[id].path)
             };
             let Some(filename) = path.file_name() else { continue };
-            let title = if text(1).trim().is_empty() {
-                display(path.file_stem().and_then(|s| s.to_str()).unwrap_or(""))
+            let (title, original_tone) = Book::display_title(if text(1).trim().is_empty() {
+                path.file_stem().and_then(|s| s.to_str()).unwrap_or("")
             } else {
-                display(text(1))
-            };
+                text(1)
+            });
             match text(5) {
                 "PDF" => snapshot.counts[0] += 1,
                 "EPUB" => snapshot.counts[1] += 1,
@@ -435,15 +443,12 @@ impl Snapshot {
             snapshot.metadata.push(&mut labels, |i| text(15 + i));
             let added = chrono::DateTime::parse_from_rfc3339(text(12)).ok().map_or(0,|d| d.timestamp_millis());
             lib.activity.added_at.push(added);
-            let mtime = row.get::<_, i64>(7).unwrap_or_default();
-            let (modified, millis) = if mtime >= 100_000_000_000 {
-                (mtime / 1000, mtime)
-            } else {
-                (mtime, mtime.saturating_mul(1000))
-            };
-            latest.consider(lib.books.len(), if added > 0 { added } else { millis }, || Some(path.to_owned()));
+            let millis = file_mtime_ms(row.get::<_, f64>(7).unwrap_or_default());
+            let modified = (millis / 1000.) as i64;
+            latest.consider(lib.books.len(), if added > 0 { added as f64 } else { millis }, || Some(path.to_owned()));
             lib.books.push(Book {
                 title,
+                original_tone,
                 author: display(text(2)),
                 genre: pool(&mut strings, text(3)),
                 publisher: pool(&mut strings, text(4)),
@@ -580,7 +585,7 @@ impl Snapshot {
         }
         let mut query = db.prepare("SELECT id,name,kind FROM reading_lists ORDER BY created_at")?;
         let mut members = db.prepare(
-            "SELECT path,is_directory FROM reading_list_members WHERE list_id=?1 ORDER BY added_at DESC")?;
+            "SELECT path,is_directory FROM reading_list_members WHERE list_id=?1 ORDER BY added_at DESC, path")?;
         let mut lists = query.query([])?;
         while let Some(list) = lists.next()? {
             let wish = list.get_ref(2)?.as_str()? == "wishlist";

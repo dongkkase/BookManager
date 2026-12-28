@@ -44,6 +44,7 @@ pub struct TextInput {
     pub(crate) max_length: Option<usize>,
     pub(crate) placeholder: SharedString,
     slide: Option<Box<placeholder::Slide>>,
+    menu_search: bool,
     selected_range: Range<usize>,
     selection_reversed: bool,
     pub marked_range: Option<Range<usize>>,
@@ -54,6 +55,7 @@ pub struct TextInput {
     centered: bool,
     item_number: bool,
     pub(crate) inherit_line_height: bool,
+    window_fonts: bool,
     is_selecting: bool,
 }
 
@@ -670,7 +672,9 @@ impl Element for TextElement {
 
         let placeholder=content.is_empty();
         let (display_text, text_color) = if placeholder {
-            (crate::interface::tr(&input.placeholder).to_owned().into(), style.color.opacity(0.72))
+            let color = if input.menu_search && !crate::style::chrome().dark { gpui::rgb(0x757575).into() }
+                else { style.color.opacity(0.72) };
+            (crate::interface::tr(&input.placeholder).to_owned().into(), color)
         } else {
             (content, style.color)
         };
@@ -712,12 +716,16 @@ impl Element for TextElement {
 
         let font_size = style.font_size.to_pixels(window.rem_size());
         let width = (bounds.size.width - px(2.)).max(px(1.));
-        let mut line = window.text_system().shape_line(display_text, font_size, &runs, None);
+        let shape = |text, runs: &[TextRun]| {
+            let line = window.text_system().shape_line(text, font_size, runs, None);
+            if input.menu_search { crate::style::Lettering::space_input(line) } else { line }
+        };
+        let mut line = shape(display_text, &runs);
         if placeholder && line.width > width && !runs.is_empty() && (input.slide.is_none()
             || cx.try_global::<crate::settings::Motion>().is_some_and(|motion| motion.reduced(cx))) {
             let mut wrapper = cx.text_system().line_wrapper(style.font(),font_size);
             let (text,runs) = wrapper.truncate_line(line.text.clone(),width,"…",&runs,gpui::TruncateFrom::End);
-            line = window.text_system().shape_line(text,font_size,&runs,None);
+            line = shape(text, &runs);
         }
 
         let cursor_pos = line.x_for_index(cursor);
@@ -814,6 +822,7 @@ impl Element for TextElement {
 
 impl Render for TextInput {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _fonts = self.window_fonts.then(crate::interface::window_fonts);
         div()
             .flex()
             .key_context(if self.marked_range.is_some() {"Composing"} else {"TextInput"})
@@ -865,6 +874,10 @@ impl TextInput {
         self
     }
 
+    pub(crate) fn menu_search(placeholder: &str, cx: &mut Context<Self>) -> Self {
+        Self { menu_search: true, ..Self::new(placeholder, cx) }
+    }
+
     pub(crate) fn search(placeholder: &str, cx: &mut Context<Self>) -> Self {
         Self { slide: Some(Box::default()), ..Self::new(placeholder, cx) }
     }
@@ -873,10 +886,15 @@ impl TextInput {
         Self {
             focus_handle: cx.focus_handle().tab_stop(true), content: "".into(), item_number:false, masked:false, read_only:false, max_length:None,
             history: history::History::default(),
-            slide: None, placeholder: placeholder.to_string().into(), selected_range: 0..0,
+            window_fonts: crate::interface::using_window_fonts(),
+            slide: None, menu_search: false, placeholder: placeholder.to_string().into(), selected_range: 0..0,
             selection_reversed: false, marked_range: None, last_layout: None,
             last_bounds: None, paragraph:None, scroll_x: px(0.), centered: false, inherit_line_height: false, is_selecting: false,
         }
+    }
+
+    pub(crate) fn set_read_only(&mut self, read_only: bool) {
+        self.read_only = read_only;
     }
 
     pub(crate) fn read_only(cx: &mut Context<Self>) -> Self {

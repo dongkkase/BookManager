@@ -84,8 +84,8 @@ impl Desk {
         assert!(self.automated && runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap_or(false));
         match op {
             op if op.starts_with("slide-")=>self.exercise_processing(&op[6..],w,cx),
-            "form-wide"=>w.resize(size(px(1440.),px(960.))),
-            "form-narrow"=>w.resize(size(px(802.),px(580.))),
+            "form-wide"=>crate::runcheck::resize_workspace(w, 1440., 960.),
+            "form-narrow"=>crate::runcheck::resize_workspace(w, 802., 580.),
             "backtab"=>self.preference_command("tab",true,false,w,cx),
             "shift-left"=>self.preference_command("left",true,false,w,cx),
             op if op.starts_with("folders-")=>self.exercise_folder_preferences(&op["folders-".len()..],w,cx),

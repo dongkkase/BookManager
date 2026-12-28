@@ -51,7 +51,7 @@ impl Desk {
             46 => self.optimization_results_scroll(),
             47..=51 | 84 => self.art_scroll(index),
             52 => self.image_scroll(),
-            53..=55 => self.writer_panel_scroll(index),
+            53..=55 | 85..=86 => self.writer_panel_scroll(index),
             56 => self.keys.scroll.clone(),
             57 => self.keys.inner.clone(),
             58..=64 => self.service_scroll(index),
@@ -218,7 +218,7 @@ impl Desk {
                 .active(move |v| v.bg(rgb(c.tint)).border_color(rgb(c.tint)));
             bar = bar.child(explain(self.bar_button(action, shell::BarButton::Queue(i + 2), cx), hint, c));
         }
-        bar
+        self.drop_boundary(bar)
     }
 
     pub(super) fn tool_empty(&self, title: &'static str, prompt: &'static str, note: &'static str,

@@ -61,6 +61,7 @@ pub(super) struct Document {
     pub marked:Option<Range<usize>>,
     pub revision:u64,
     pub saved:u64,
+    pub max_utf16: Option<usize>,
     weight:usize,
 }
 
@@ -128,6 +129,10 @@ impl Document {
         let edit=Edit{at:start,removed:end-start,added:value.len()};
         if self.text().len_bytes()-edit.removed+edit.added>crate::cleaner::MAX_OUTPUT {return None;}
         if start==end && value.is_empty() && self.marked.is_none() {return None;}
+        if let Some(max) = self.max_utf16 {
+            let kept = self.text().len_utf16_cu() - (self.utf16(end) - self.utf16(start));
+            if value.encode_utf16().take(max + 1).count() + kept > max { return None; }
+        }
         let from=self.text().byte_to_char(start);
         let to=self.text().byte_to_char(end);
         self.record(edit);
@@ -162,6 +167,9 @@ impl Document {
             return None;
         }
         if self.text().len_bytes()+l+r>crate::cleaner::MAX_OUTPUT {return None;}
+        if self.max_utf16.is_some_and(|max| self.text().len_utf16_cu() + left.len_utf16() + right.len_utf16() > max) {
+            return None;
+        }
         let edit=Edit{at:a,removed:b-a,added:b-a+l+r};
         // Wrapping only inserts the delimiters. Retain pairs inside the selection.
         let mut pairs=std::mem::take(&mut self.pairs);

@@ -4,7 +4,7 @@ use format::Style;
 use shortcuts::Command::{self, *};
 
 mod choices;
-mod menus;
+pub(super) mod menus;
 pub(crate) use choices::Choice;
 
 impl Command {

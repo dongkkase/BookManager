@@ -5,6 +5,24 @@ fn lexicon()->Vec<Word> {
         .map(|(s,d)|Word{id:uid("word"),source:s.into(),replacement:d.into()}).collect()
 }
 
+#[test]
+fn validate_pronunciations_before_committing_the_dictionary_or_annotation() {
+    let mut words = lexicon();
+    assert_eq!(draft_error(&words, Some("하늘")), None);
+    assert_eq!(draft_error(&words, Some("  ")), Some("대체할 낭독 문장을 입력하세요. 생략하려면 읽지 않기를 선택하세요."));
+    assert_eq!(draft_error(&words, Some(&"𠮷".repeat(1001))), Some("대체할 낭독 문장은 2,000자까지 입력할 수 있습니다."));
+    assert_eq!(draft_error(&words, Some("a\u{001f}b")), Some("지원하지 않는 제어 문자가 있습니다. 입력한 문장을 확인하세요."));
+    words[0].source = "𠮷".repeat(100);
+    words[0].replacement = "𠮷".repeat(1000);
+    assert!(draft_error(&words, None).is_none());
+    words[0].source.push('A');
+    assert_eq!(draft_error(&words, None), Some("사전의 원문은 200자, 읽을 발음은 2,000자까지 입력할 수 있습니다."));
+    words[0].source = words[1].source.clone();
+    assert_eq!(draft_error(&words, None), Some("발음 사전에 같은 원문이 중복되어 있습니다. 하나만 남겨주세요."));
+    words[0].source.clear();
+    assert_eq!(draft_error(&words, None), Some("발음 사전의 원문과 읽을 발음을 모두 입력하거나 빈 항목을 삭제하세요."));
+}
+
 fn fixture()->Arc<Node> {
     let tts=Mark::new("tts",json!({"id":"t1","mode":"replace","text":"[직접]"}));
     Node::doc(vec![

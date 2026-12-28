@@ -46,6 +46,8 @@ const RIGHT: [(Panel, &str); 3] = [(Panel::Properties, "장·요소"), (Panel::S
 
 impl Desk {
     pub(crate) fn writer_panel_scroll(&self, index: usize) -> ScrollHandle {
+        if index == 86 { return self.studio().presets.details.clone(); }
+        if index == 85 { return self.studio().press.issue_scroll(); }
         if index == 54 { return self.studio().scroll.0.borrow().base_handle.clone(); }
         self.studio().panels.scrolls[index - 53].clone()
     }

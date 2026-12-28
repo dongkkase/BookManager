@@ -256,7 +256,7 @@ impl Desk {
             .bg(rgb(c.bg)).border_1().border_color(rgb(c.line)).rounded(px(5.))
             .shadow(shadow(0x00000073, 6., 16.)).child(arrow);
         Some(anchored().anchor(Anchor::TopRight).attach(bounds, Anchor::BottomRight)
-            .offset(point(px(-6.), px(2.))).snap_to_window_with_margin(px(12.)).child(note))
+            .offset(point(px(-6.), px(2.))).snap_to_window_with_margin(self.popup_margin(12.)).child(note))
     }
 
     pub(crate) fn search_notice(&self, cx: &Context<Self>) -> Stateful<Div> {

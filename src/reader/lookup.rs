@@ -53,6 +53,24 @@ impl Provider {
 }
 
 impl Lookup {
+    pub(super) fn tool_index(self) -> Option<usize> {
+        match self {
+            Self::Search => Some(2),
+            Self::Dictionary => Some(3),
+            Self::Translation => Some(4),
+            _ => None,
+        }
+    }
+
+    pub(super) fn choice_index(self) -> Option<usize> {
+        match self {
+            Self::Preview(Provider::Naver | Provider::Translate) => Some(0),
+            Self::Preview(Provider::Google | Provider::Define | Provider::DeepL) => Some(1),
+            Self::Preview(Provider::Wiki) => Some(2),
+            _ => None,
+        }
+    }
+
     pub(super) fn parent(self) -> Option<Self> {
         match self {
             Self::Menu => None,
@@ -124,8 +142,8 @@ pub(super) enum State {
 impl Provider {
     pub(super) fn title(self)->&'static str {
         match self {
-            Self::Google=>"Google 검색",Self::Define=>"Google 사전",Self::Naver=>"네이버 사전",
-            Self::Wiki=>"위키백과",Self::Translate=>"Google 번역",Self::DeepL=>"DeepL 번역",
+            Self::Google=>"구글 검색",Self::Define=>"Google 사전",Self::Naver=>"Naver 사전",
+            Self::Wiki=>"위키피디아",Self::Translate=>"Google 번역",Self::DeepL=>"DeepL 번역",
         }
     }
 }

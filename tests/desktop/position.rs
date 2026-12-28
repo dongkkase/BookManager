@@ -34,6 +34,22 @@ fn position_strip_preserves_independent_drafts_record_and_visible_excerpts()->an
             assert!(away["comic"]["tray"][0].as_u64().unwrap()>0);
             assert_eq!(away["comic"]["position"]["captions"],away["comic"]["position"]["requested"]);
             assert!(away["comic"]["position"]["requested"].as_u64().unwrap()<count);
+            app.operation("viewer-focus-tray");
+            let start = app.operation("viewer-key-home");
+            assert_eq!(start["activeControl"], "tray");
+            assert_eq!(start["controlIndex"], 0);
+            let end = app.operation("viewer-key-end");
+            assert_eq!(end["controlIndex"], count - 1);
+            assert_eq!(end["saved"], 0);
+            assert_eq!(app.operation("viewer-key-left")["controlIndex"], count - 2);
+            assert_eq!(app.operation("viewer-key-tab")["controlIndex"], count - 1);
+            assert_eq!(app.operation("viewer-key-shift-tab")["controlIndex"], count - 2);
+            app.operation("viewer-key-home");
+            let second = app.operation("viewer-key-right");
+            assert_eq!(second["controlIndex"], 1);
+            assert_eq!(second["saved"], 0);
+            assert_eq!(app.operation("viewer-key-enter")["saved"], 1);
+            app.operation("first");
         }
         if kind!="pdf" {
             assert!(pos["captions"].as_u64().unwrap()>0);

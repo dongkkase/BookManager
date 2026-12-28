@@ -89,9 +89,53 @@ impl Desk {
             .child(theme)
     }
 
-    fn proof_stage(&self,cx:&Context<Self>)->Div {
+    pub(in crate::work::tools::writer) fn comparison_stage(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        col().min_w_0().flex_1().h_full().border_1().border_color(rgb(c.line)).bg(rgb(c.card))
+            .rounded(px(8.)).overflow_hidden().track_focus(&self.studio().press.proof_focus)
+            .focus(move |n| n.border_color(rgb(c.accent)))
+            .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
+                s.studio().press.proof_focus.focus(w, cx);
+            }))
+            .on_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
+                if s.menu != Menu::None || !s.studio().press.proof_focus.is_focused(w) { return; }
+                let key = &e.keystroke;
+                if key.modifiers.alt || key.modifiers.platform || key.modifiers.control { return; }
+                let d = &mut s.studio_mut().press.proof;
+                let camera = d.camera();
+                let page = f32::from(d.bounds.get().size.height) / camera.scale;
+                let next = match key.key.as_str() {
+                    "up" => d.position.top - 36. / camera.scale,
+                    "down" => d.position.top + 36. / camera.scale,
+                    "space" if key.modifiers.shift => d.position.top - page,
+                    "pageup" => d.position.top - page,
+                    "pagedown" | "space" => d.position.top + page,
+                    "home" => 0.,
+                    "end" => camera.limit,
+                    _ => return,
+                };
+                d.position.top = next.clamp(0., camera.limit);
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .child(self.proof_stage(true, cx))
+            .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
+                if s.menu != Menu::None { return; }
+                let d = &mut s.studio_mut().press.proof;
+                let before = d.position.top;
+                let dy = f32::from(e.delta.pixel_delta(px(32.)).y);
+                let camera = d.camera();
+                d.position.top = (before - dy / camera.scale).clamp(0., camera.limit);
+                if d.position.top != before {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
+    }
+
+    fn proof_stage(&self, inline: bool, cx: &Context<Self>) -> Div {
         let c=self.c;
-        let d=&self.studio().device;
+        let d = if inline { &self.studio().press.proof } else { &self.studio().device };
         let cell=d.bounds.clone();
         let id=cx.entity_id();
         let mut stage=div().relative().flex_1().min_h_0().min_w_0().overflow_hidden()
@@ -109,7 +153,7 @@ impl Desk {
         let [width,height]=camera.size;
         let paper=if d.dark {0x1e2127} else {0xffffff};
         let mut surface=div().absolute().left(px(left)).top(px(top)).w(px(width)).h(px(height))
-            .overflow_hidden().bg(rgb(paper)).shadow(shadow(0x00000033, 3., 20.));
+            .overflow_hidden().bg(rgb(paper)).when(!inline, |n| n.shadow(shadow(0x00000033, 3., 20.)));
         for i in d.visible(p) {
             if let Some(image)=p.pictures.get(&i) {
                 let dy=(p.offsets[i]-d.position.top)*camera.scale;
@@ -165,7 +209,7 @@ impl Desk {
                 else { line("독서 앱 설정에 따라 글꼴과 줄바꿈이 달라질 수 있습니다.", 11., 450., c.muted) });
         let stage = col().min_h_0().flex_1().w_full().p(px(18.)).bg(rgb(c.soft))
             .on_scroll(cx.listener(Self::device_scroll))
-            .child(col().w_full().flex_1().min_h_0().p(px(12.)).child(self.proof_stage(cx)))
+            .child(col().w_full().flex_1().min_h_0().p(px(12.)).child(self.proof_stage(false, cx)))
             .child(note)
             .child(row().w_full().flex_none().gap(px(12.)).mt(px(12.))
                 .child(self.preview_boundary(s, false, cx)).child(self.preview_boundary(s, true, cx)));

@@ -27,6 +27,33 @@ pub(super) fn title_key(input:&str)->String {
 }
 
 #[derive(Default)]
+pub(super) struct History(HashMap<Key,Vec<String>>);
+
+impl History {
+    pub(super) fn remember(&mut self,key:Key,value:&str) {
+        let value=value.trim();
+        if !custom(key) || value.is_empty() {return;}
+        let values=self.0.entry(key).or_default();
+        let value=value.nfc().collect::<String>();
+        values.retain(|s|!s.eq_ignore_ascii_case(&value));
+        values.insert(0,value);
+        values.truncate(128);
+    }
+
+    fn candidates(&self,key:Key,files:&[Source])->Vec<String> {
+        let mut items=self.0.get(key).cloned().unwrap_or_default();
+        let mut seen=HashSet::new();
+        for file in files {
+            for fields in std::iter::once(&file.fields).chain(file.meta.iter().map(|v|&v.bulk)) {
+                let value=get(fields,key).trim();
+                if !value.is_empty() && seen.insert(value) {items.push(value.to_owned());}
+            }
+        }
+        items
+    }
+}
+
+#[derive(Default)]
 pub struct Options {
     pub choices: Vec<String>,
     pub cursor: usize,
@@ -43,14 +70,15 @@ impl Options {
         if self.query.as_ref() == Some(input) { return; }
         self.query = Some(input.clone());
         if self.appended { self.choices.pop(); }
-        self.appended = custom(key) && !self.choices.iter().any(|value| value == selected);
-        if self.appended { self.choices.push(selected.to_owned()); }
+        let selected=selected.nfc().collect::<String>();
+        self.appended = custom(key) && !self.choices.contains(&selected);
+        if self.appended { self.choices.push(selected.clone()); }
         let query = input.nfc().collect::<String>().trim().to_lowercase();
         self.visible = self.choices.iter().enumerate().filter_map(|(i, v)| {
             (query.is_empty() || v.to_lowercase().contains(&query) ||
                 option_label(key,v).to_lowercase().contains(&query)).then_some(i)
         }).collect();
-        let cursor = if searchable(key) { 0 }
+        let cursor = if searchable(key) && selected.is_empty() { 0 }
             else { self.visible.iter().position(|&i| self.choices[i] == selected).unwrap_or(0) };
         self.focus(cursor);
     }
@@ -146,7 +174,7 @@ pub(super) fn chips(file:&Source,k:Key,bulk:bool)->Vec<String> {
     if pairs(file,k) {rules::tags(&format!("{}, {}",get(fields,"genre"),get(fields,"tags")))} else {rules::tags(get(fields,k))}
 }
 
-fn suggestions(link:Option<Shared>,k:Key,pair:bool,existing:Vec<String>)->(Vec<String>,String) {
+fn suggestions(db:Result<Option<Connection>>,k:Key,pair:bool,existing:Vec<String>)->(Vec<String>,String) {
     let presets:&[&str]=match k {
         "rating"=>&["1","2","3","4","5","6","7","8","9","10"],
         "language"=>&["ko","en","ja","zh","zh-CN","zh-TW","fr","de","es"],
@@ -171,10 +199,9 @@ fn suggestions(link:Option<Shared>,k:Key,pair:bool,existing:Vec<String>)->(Vec<S
     for v in presets {add(v);}
     for v in existing {add(&v);}
     let result=(||->Result<()>{
-        if let Some(link)=link && matches!(k,"publisher"|"series_group"|"genre"|"tags") {
-            let db=link.read()?;
+        if let Some(db)=db? && (custom(k) || matches!(k,"genre"|"tags")) {
             for field in if pair {vec!["genre","tags"]} else {vec![k]} {
-                let mut stmt=db.prepare(&format!("SELECT {field} FROM files WHERE {field}<>'' GROUP BY {field} ORDER BY COUNT(*) DESC,{field} LIMIT 4000"))?;
+                let mut stmt=db.prepare(&format!("SELECT {field} FROM files WHERE TRIM({field})<>'' GROUP BY {field} ORDER BY COUNT(*) DESC,{field} COLLATE NOCASE LIMIT 5000"))?;
                 for value in stmt.query_map([],|r|r.get::<_,String>(0))? {add(&value?);}
             }
         }
@@ -262,13 +289,9 @@ impl Desk {
         let current = get(file.values(bulk), k);
         let caption = if searchable(k) { option_label(k, current).to_owned() } else { String::new() };
         let mut existing=if multi(k) {chips(file,k,bulk)} else {vec![get(file.values(bulk),k).to_owned()]};
-        if matches!(k,"publisher"|"series_group") {
+        if custom(k) {
             existing.push(get(file.values(!bulk),k).to_owned());
-            let mut seen=HashSet::new();
-            for source in &self.work.queues[2].files {
-                let value=get(&source.fields,k).trim();
-                if !value.is_empty() && seen.insert(value) {existing.push(value.to_owned());}
-            }
+            existing.extend(self.work.metadata.history.candidates(k,&self.work.queues[2].files));
         }
         let state=&mut self.work.metadata;
         state.editing=None;
@@ -279,7 +302,10 @@ impl Desk {
         let link=self.lib.shared.clone();
         self.pop(Menu::MetaPick,w,cx);
         if searchable(k) || multi(k) { self.work.metadata.filter.focus_handle(cx).focus(w,cx); }
-        let worker=cx.background_spawn(async move {suggestions(link,k,pair,existing)});
+        let worker=cx.background_spawn(async move {
+            let db=link.as_ref().filter(|_|custom(k) || matches!(k,"genre"|"tags")).map(Shared::read).transpose();
+            suggestions(db,k,pair,existing)
+        });
         cx.spawn(async move |view,cx|{
             let (choices,error)=worker.await;
             let _=view.update(cx,|s,cx|{
@@ -371,6 +397,45 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn custom_choices_collect_saved_and_draft_values_without_crossing_fields()->Result<()> {
+        let dir=tempfile::tempdir()?;
+        let (mut queue,_)=super::super::tests::setup(dir.path())?;
+        let mut history=History::default();
+        for key in ["publisher","series_group","age_rating"] {
+            let db=Connection::open_in_memory()?;
+            db.execute_batch("CREATE TABLE files(publisher TEXT,series_group TEXT,age_rating TEXT);")?;
+            db.execute(&format!("INSERT INTO files({key}) VALUES(?1),(?2),(?3)"),["기존"," 기존 ","새빛"])?;
+            history.remember(key,"직접 입력");
+            history.remember(key,"");
+            history.remember(key,"직접 입력");
+            history.remember("format","다른 항목");
+            queue.files[0].fields.insert(key,"개별".into());
+            queue.files[1].values_mut(true).insert(key,"일괄".into());
+            queue.files[2].fields.insert(key,"새빛".nfd().collect());
+            let choices=history.candidates(key,&queue.files);
+            let (choices,err)=suggestions(Ok(Some(db)),key,false,choices);
+            assert!(err.is_empty());
+            for s in ["직접 입력","기존","새빛","개별","일괄"] {
+                assert_eq!(choices.iter().filter(|&v|v==s).count(),1,"{key} / {s}");
+            }
+            assert!(!choices.iter().any(|v|v=="다른 항목"));
+            assert!(History::default().candidates(key,&[]).is_empty());
+        }
+        let (choices,err)=suggestions(Err(anyhow::anyhow!("offline")),"series_group",false,vec!["일괄".into()]);
+        assert!(!err.is_empty() && choices.iter().any(|v|v=="일괄"));
+        Ok(())
+    }
+
+    #[::core::prelude::v1::test]
+    fn custom_input_prefers_the_exact_draft_over_a_longer_previous_choice() {
+        let mut options=Options{choices:vec!["새빛출판".into()],..Default::default()};
+        options.update("publisher",&"새빛".into(),"새빛");
+        assert_eq!(options.choices[options.visible[options.cursor]],"새빛");
+        options.update("publisher",&"새빛출판".into(),"새빛출판");
+        assert_eq!(options.choices,["새빛출판"]);
+    }
 
     #[::core::prelude::v1::test]
     fn search_matches_korean_and_japanese_volume_markers_but_keeps_bare_numbers() {

@@ -9,17 +9,6 @@ pub(super) enum Style {
     Clean,
 }
 
-pub(super) const TOOLS:&[(Style,&str)]=&[
-    (Style::Heading(0),"본문"),(Style::Heading(1),"H1"),(Style::Heading(2),"H2"),(Style::Heading(3),"H3"),
-    (Style::Mark("bold"),"굵게"),(Style::Mark("italic"),"기울임"),(Style::Mark("underline"),"밑줄"),
-    (Style::Mark("strike"),"취소선"),(Style::Mark("code"),"코드"),
-    (Style::Align("left"),"왼쪽"),(Style::Align("center"),"가운데"),(Style::Align("right"),"오른쪽"),
-    (Style::Align("justify"),"양쪽"),
-    (Style::Paragraph(Block::List(false)),"• 목록"),(Style::Paragraph(Block::List(true)),"1. 목록"),
-    (Style::Paragraph(Block::Quote),"인용"),(Style::Paragraph(Block::Code),"코드 블록"),
-    (Style::Clean,"서식 지우기"),
-];
-
 impl Session {
     pub(super) fn marks(&self,at:usize)->Vec<Mark> {
         if self.select==(at..at) && let Some(m)=&self.styles {return m.clone();}

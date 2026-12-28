@@ -91,7 +91,7 @@ impl Desk {
         let summary = row().gap(px(4.)).child(icon(if open { "ChevronDown" } else { "ChevronRight" }, 11., c.gold))
             .child(label(interface::translated!("분석 제외 {}", number(q.omitted.len())), 12., 400., c.gold));
         let button = click(summary, "archive-skipped", cx, |s, _, _| s.work.queues[1].toggle_omitted());
-        let mut notice = col().absolute().right(px(18.)).bottom(px(if self.archive_compact() { 68. } else { 78. }))
+        let mut notice = col().absolute().right(px(18.)).bottom(px(5.))
             .occlude().px(px(10.)).py(px(4.)).rounded(c.round(8.)).bg(rgb(mix(c.card, c.gold, 0.1))).child(button);
         if let Some(state) = &q.omitted_list {
             notice = notice.w(px(460f32.min(self.width - 36.)))

@@ -14,6 +14,7 @@ mod transport;
 mod track;
 pub(crate) use track::codec;
 mod window;
+mod artwork;
 mod controls;
 mod mini;
 #[cfg(feature="visual-checks")]

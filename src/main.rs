@@ -61,6 +61,7 @@ mod shell;
 mod sidebar;
 mod popup;
 mod style;
+mod titlebar;
 mod runcheck;
 
 use gpui::*;
@@ -224,11 +225,17 @@ enum Drag {
     LayoutColumn(usize, Option<usize>),
     ColumnWidth(usize, f32, f32),
     RenameWidth(usize,f32,f32),
-    Chapter(usize,f32,usize),
+    Chapter {
+        from: usize,
+        start: Point<Pixels>,
+        active: bool,
+        boundary: Option<usize>,
+        scroll: Option<Instant>,
+    },
     ToolHeight(f32,f32),
     ColumnOrder(usize, f32, Option<usize>),
     TableScroll(f32, f32),
-    Shortcut(usize, f32, usize),
+    Shortcut { from: usize, start: Option<Point<Pixels>>, to: Option<usize> },
     Letters,
 }
 #[derive(Clone, Copy, Default)]
@@ -285,6 +292,7 @@ struct Desk {
     tree_cursor: Option<Route>,
     directories: sidebar::directories::Tree,
     tree_scroll: UniformListScrollHandle,
+    shortcut_height: std::rc::Rc<std::cell::Cell<f32>>,
     libs_scroll: ScrollHandle,
     sidebar_scroll: ScrollHandle,
     grid_scroll: UniformListScrollHandle,
@@ -314,6 +322,7 @@ struct Desk {
     inspector: inspect::Inspector,
     width: f32,
     height: f32,
+    titlebar: Pixels,
     sidebar: f32,
     sidebar_open: bool,
     sidebar_motion: style::Visibility,
@@ -464,7 +473,7 @@ impl Desk {
             letters: UniformListScrollHandle::new(),
             letter_focus: cx.focus_handle().tab_stop(true),
             letter_at: None,
-            tree_focus: cx.focus_handle(),
+            tree_focus: cx.focus_handle().tab_stop(true),
             focus,
             search,
             tag_text,
@@ -486,6 +495,7 @@ impl Desk {
             tree_cursor: None,
             directories: sidebar::directories::Tree::default(),
             tree_scroll: UniformListScrollHandle::new(),
+            shortcut_height: Default::default(),
             libs_scroll: ScrollHandle::new(),
             sidebar_scroll: ScrollHandle::new(),
             grid_scroll: UniformListScrollHandle::new(),
@@ -499,6 +509,7 @@ impl Desk {
             grid: Grid::default(),
             width: 1440.,
             height: 960.,
+            titlebar: titlebar::height(window),
             sidebar: 224.,
             sidebar_open: true,
             sidebar_motion: style::Visibility::new(true),
@@ -568,6 +579,7 @@ impl Desk {
         view.schedule_volumes(window,cx);
         view.today();
         view.restore_display(window, cx);
+        keyboard::Hints::watch(window, cx, |s| &mut s.keys.hints);
         cx.observe_window_appearance(window, |s, w, cx| s.system_appearance(w, cx)).detach();
         let initial = view.workspace.resume(&view.lib);
         if initial != Route::Dashboard {
@@ -935,6 +947,7 @@ impl Desk {
         self.cover_cache.reset(&self.lib,same);
         self.hero = 0;
         self.journey.clear(w, cx);
+        self.daily.jacket.clear(w, cx);
         self.suggestion = 0;
         self.clear_shuffle(w, cx);
         self.daily = daily::Daily::new(cx);
@@ -1058,7 +1071,7 @@ impl Desk {
         if self.archive_key(event,w,cx) {return;}
         if self.menu==Menu::Rename {self.rename_key(key,w,cx);return;}
         if self.menu==Menu::Commands {
-            if !event.is_held || !matches!(key, "enter" | "k") {self.command_key(key,cmd,w,cx);}
+            if !event.is_held || key != "enter" {self.command_key(key,w,cx);}
             return;
         }
         if key=="k" && cmd && self.shell_shortcut(event,w) {
@@ -1295,6 +1308,23 @@ impl Desk {
 
 impl Render for Desk {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = self.render_content(w, cx);
+        if self.splash.is_some() && !self.startup_failed() { return view; }
+        sync_chrome(self.c, self.accent, cx);
+        // Keep drag tracking and hover-menu dismissal active over the caption.
+        titlebar::frame(w, view)
+            .when(self.splash.is_none() && !self.recovery.failed, |root| {
+                root.on_mouse_move(cx.listener(|s, e: &MouseMoveEvent, w, cx| {
+                    if e.position.y < s.titlebar { s.leave_flyout(e, w, cx); }
+                    s.dragging(e, w, cx);
+                }))
+            })
+            .into_any_element()
+    }
+}
+
+impl Desk {
+    fn render_content(&mut self, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if !self.recovery.failed{
             if let Some(view)=recovery::attempt(||{
                 #[cfg(feature="visual-checks")]
@@ -1306,11 +1336,12 @@ impl Render for Desk {
         }
         self.failure_view(w,cx)
     }
-}
 
-impl Desk {
     fn render_body(&mut self,w:&mut Window,cx:&mut Context<Self>)->impl IntoElement {
-        if let Some(splash)=&self.splash {return self.startup_view(splash,w.viewport_size(),cx);}
+        if let Some(splash)=&self.splash {
+            let size = if self.startup_failed() { titlebar::viewport(w) } else { w.viewport_size() };
+            return self.startup_view(splash,size,cx);
+        }
         if self.color_chooser.as_ref().is_some_and(|p| !p.active(self)) { self.color_chooser = None; }
         self.measure_children(cx);
         self.passages.begin_frame(self.menu);
@@ -1337,7 +1368,6 @@ impl Desk {
         if self.menu != Menu::Duplicates { self.duplicates = None; }
         if self.menu != Menu::FileCheck { self.file_check.cancel(); }
         self.preference_tick(w,cx);
-        sync_chrome(self.c, self.accent, cx);
         self.cover_cache.begin();
         self.portraits.begin(self.menu);
         self.update_portraits(w,cx);
@@ -1350,8 +1380,10 @@ impl Desk {
         self.sidebar_fraction = self.sidebar_motion.sidebar(self.sidebar_open, skip_slide, w);
         self.painted = true;
         let size_before = (self.width, self.height);
-        self.width = f32::from(w.viewport_size().width);
-        self.height = f32::from(w.viewport_size().height);
+        self.titlebar = titlebar::height(w);
+        let viewport = titlebar::viewport(w);
+        self.width = f32::from(viewport.width);
+        self.height = f32::from(viewport.height);
         if size_before != (self.width, self.height) {
             if self.menu.toolbar_dropdown() || matches!(self.menu, Menu::LibraryDisplay | Menu::Section | Menu::DetailActions(_)) {
                 self.menu = Menu::None;
@@ -1378,6 +1410,8 @@ impl Desk {
             .relative()
             .overflow_hidden()
             .track_focus(&self.focus)
+            .capture_key_down(cx.listener(|s, _, w, cx| s.keys.hints.dismiss(w, cx)))
+            .on_scroll(cx.listener(|s, _, w, cx| s.keys.hints.dismiss(w, cx)))
             .capture_key_down(cx.listener(Self::exit_key))
             .capture_key_down(cx.listener(Self::job_keys))
             .capture_key_down(cx.listener(Self::direct_capture))
@@ -1388,7 +1422,6 @@ impl Desk {
                 cx.listener(|s,_,w,cx| s.navigate_mouse(false, w, cx)))
             .on_mouse_down(MouseButton::Navigate(NavigationDirection::Forward),
                 cx.listener(|s,_,w,cx| s.navigate_mouse(true, w, cx)))
-            .on_mouse_move(cx.listener(Self::dragging))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::end_drag))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::release_outside))
             .on_drag_move::<ExternalPaths>(cx.listener(Self::external_moved))
@@ -1416,7 +1449,7 @@ impl Desk {
             content = content.child(self.sidebar_resizer(cx));
         }
         root = root.child(content);
-        root = root.child(self.controls(keyboard::Area::Footer, |s| s.footer(cx)));
+        root = root.child(self.controls(keyboard::Area::Footer, |s| s.footer(w, cx)));
         if let Some(guide) = self.resize_guide() { root = root.child(guide); }
         if let Some(hint) = self.index_hint() { root = root.child(hint); }
         self.guard_book_drops();
@@ -1435,7 +1468,7 @@ impl Desk {
             root=root.child(self.controls(keyboard::Area::Options, |s| s.recommendation_preferences(w, cx)));
         } else if self.menu != Menu::None {
             root = root.child(self.popup(w, cx));
-        } else if let Some(layer) = self.closing_popup(cx) {
+        } else if let Some(layer) = self.closing_popup(w, cx) {
             root = root.child(layer);
         }
         if let Some(menu) = self.web_picture_menu(cx) { root = root.child(menu); }
@@ -1716,8 +1749,18 @@ fn main() -> anyhow::Result<()> {
                 .filter(|n|n.is_finite() && *n>0.)
                 .unwrap_or_else(|| if automated { max } else { (f32::from(limit) - extra).clamp(1.,max) })
         };
+        let [min_width, min_height] = placement::MAIN_MINIMUM.map(|n| n as f32);
+        let minimum = size(px(min_width), px(min_height));
         let width = dims("BM_WIDTH", 1440., screen.width, 52.);
         let height = dims("BM_HEIGHT", 960., screen.height, 64.);
+        // Only the isolated UI fixture renders deliberately undersized layouts.
+        // Window restoration tests exercise the same minimum as the desktop app.
+        #[cfg(feature = "visual-checks")]
+        let minimum = if automated && !window_check && args.iter().any(|s| s == "--reader-check") {
+            size(px(width.min(min_width)), px(height.min(min_height)))
+        } else { minimum };
+        let width = width.max(f32::from(minimum.width));
+        let height = height.max(f32::from(minimum.height));
         let mut bounds = Bounds::centered(None, size(px(width), px(height)), cx);
         bounds.origin.x = px(f32::from(bounds.origin.x).floor());
         bounds.origin.y = px(f32::from(bounds.origin.y).floor());
@@ -1739,7 +1782,7 @@ fn main() -> anyhow::Result<()> {
         }
         let options = placement::apply(placement::Role::Main,WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(px(790.), px(570.))),
+            window_min_size: Some(minimum),
             focus: focus_main,
             inactive_frame_interval: if automated {
                 None
@@ -1748,6 +1791,7 @@ fn main() -> anyhow::Result<()> {
             },
             ..Default::default()
         },cx);
+        let options = titlebar::options(options);
         #[cfg(any(target_os = "macos", windows))]
         let (options, maximize) = startup::prepare(options, pending);
         let win = cx.open_window(
@@ -1755,7 +1799,7 @@ fn main() -> anyhow::Result<()> {
             move |w, cx| {
                 #[cfg(windows)]
                 if pending { startup::MainFrame::cloak(w); }
-                w.set_window_title("BookManager");
+                titlebar::init(w, titlebar::NAME);
                 cx.new(move |cx| {
                     let mut desk = Desk::new(lib, art, workspace, w, cx, automated);
                     if !cfg!(any(target_os = "macos", windows)) || !pending { desk.track_windows(w,cx); }

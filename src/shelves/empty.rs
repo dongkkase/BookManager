@@ -54,7 +54,7 @@ impl Desk {
                 Route::Collections => "등록된 컬렉션이 없습니다. 새 컬렉션을 만들어 보세요.",
                 _ => "목록에 파일이나 폴더가 없습니다.",
             };
-            let glyph = if b.route == Route::Favorites { "Star" } else { "BookOpen" };
+            let glyph = if b.route == Route::Favorites { "SupportStar" } else { "ReaderBookOpen" };
             return center_box.child(icon(glyph, 22., c.muted)).child(label(title, 12., 500., c.muted));
         }
 

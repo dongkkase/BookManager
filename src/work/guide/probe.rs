@@ -2,6 +2,13 @@ use super::*;
 use serde_json::{Value,json};
 
 impl Desk{
+    pub(crate) fn guide_clear_position(&self, cx: &App) -> Point<Pixels> {
+        let search = self.active_guide().search.read(cx);
+        assert!(!search.content.is_empty());
+        let input = search.rendered_bounds().unwrap();
+        point(input.right() + px(9. + interface::size(12.) * 0.5), input.center().y)
+    }
+
     pub(in crate::work) fn guide_report(&self,cx:&App)->Value{
         let g=self.active_guide();
         json!({
@@ -14,6 +21,7 @@ impl Desk{
             "dialog":matches!(self.menu,Menu::Help|Menu::About),
             "scroll":f32::from(-self.guide_scroll().offset().y),
             "limit":f32::from(self.guide_scroll().max_offset().y),
+            "height":f32::from(self.guide_scroll().bounds().size.height),
             "topics":f32::from(-g.topics.offset().x),
         })
     }

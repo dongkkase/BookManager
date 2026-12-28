@@ -170,7 +170,7 @@ impl Desk {
             }));
         div().absolute().inset_0().size_full().child(anchored().anchor(Anchor::TopRight)
             .attach(field, Anchor::BottomRight).offset(point(px(0.), px(6.)))
-            .snap_to_window_with_margin(px(8.)).child(pane))
+            .snap_to_window_with_margin(self.popup_margin(8.)).child(pane))
     }
 
     fn recent_queries(&self, active: Option<ElementId>, cx: &Context<Self>) -> Div {
@@ -180,7 +180,7 @@ impl Desk {
             .child(line("최근 검색어", 12., 600., c.muted))
             .child(label(format!("{count}/20"), 11., 450., c.muted)).child(grow());
         if count > 0 {
-            let clear = center().min_h(px(28.)).px(px(7.)).rounded(px(6.)).child(label("전체 삭제", 12., 500., c.danger));
+            let clear = center().min_h(px(28.)).px(px(7.)).rounded(px(6.)).child(label(interface::clear_searches(), 12., 500., c.danger));
             head = head.child(click(clear, "clear-searches".into(), cx, |s,w,cx| s.remove_query(None, w, cx))
                 .hover(move |v| v.bg(rgb(c.hover))));
         }

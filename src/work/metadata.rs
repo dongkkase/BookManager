@@ -77,6 +77,7 @@ pub(super) struct Editor {
     field_heights: HashMap<(Key, bool), f32>,
     filter:Entity<TextInput>,
     picks:lookup::Options,
+    history:lookup::History,
     lookup:lookup::Search,
     status: String,
     explorer:discovery::Explorer,
@@ -109,7 +110,7 @@ impl Editor {
             }
         }).detach();
         Self{tree:Default::default(),bound:None,field,query,search_focus:false,summary:Default::default(),field_heights:HashMap::new(),filter,picks:Default::default(),lookup:Default::default(),status:String::new(),explorer:Default::default(),covers:Default::default(),
-            picking:None,editing:None,apply_empty:false,section:0,scroll:Default::default(),result:None,
+            history:Default::default(),picking:None,editing:None,apply_empty:false,section:0,scroll:Default::default(),result:None,
             tree_panel: cx.focus_handle().tab_stop(true), tree_focus: cx.focus_handle().tab_stop(true), action_scroll: Default::default(),
             bottom_scroll: Default::default(), tab_scroll: Default::default(), travel: None }
     }
@@ -167,10 +168,7 @@ impl Desk {
         let q=&mut self.work.queues[2];
         if state.tree.invalid || state.tree.len!=q.files.len() {state.tree.build(q);}
         let current=q.active.and_then(|i|q.files.get(i));
-        if self.menu == Menu::MetaPick && let (Some(file), Some((key,bulk))) = (current,state.picking) {
-            let value = get(file.values(bulk),key);
-            state.picks.update(key, &state.filter.read(cx).content, value);
-        }
+        if self.menu == Menu::MetaPick {state.refresh_choices(current,cx);}
         if state.bound.as_ref()!=current.map(|v|&v.path) {
             state.editing=None;
             state.lookup.cancel();

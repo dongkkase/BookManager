@@ -310,7 +310,7 @@ impl Panel{
     fn preparing_update(&self, dialog: &releases::UpdateDialog, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = dialog.c;
         let n = &self.status;
-        let mut body = dialog.body(true, None);
+        let mut body = dialog.body(true, None, w);
         if !self.reduced {
             let mut rail = div().relative().w_full().h(px(7.)).mt(px(14.)).bg(rgb(c.line)).rounded_full().overflow_hidden();
             let bar = div().h_full().rounded_full().bg(rgb(c.accent));
@@ -331,13 +331,13 @@ impl Panel{
         let footer = if n.stopped {
             Some(dialog.footer().child(label("중단을 기다리고 있습니다…", 12., 600., c.muted)))
         } else if !n.finishing {
-            let stop = dialog.button("중단", false, 0.).relative()
+            let stop = dialog.button("중단", false, 0., w).relative()
                 .when(self.focused, |s| s.child(keyboard_ring(c, 7., 4.)))
                 .id("stop-work").cursor_pointer().hover(move |n| n.bg(rgb(c.hover)))
                 .on_click(cx.listener(|s, _, _, cx| s.cancel(cx)));
             Some(dialog.footer().child(stop))
         } else { None };
-        dialog.render(dialog.backdrop(), dialog.header(), body, footer)
+        dialog.render(dialog.backdrop(), dialog.header(w), body, footer)
     }
 
     fn meter(&self, width: f32, w: &mut Window) -> Div {
@@ -420,7 +420,7 @@ impl Render for Panel {
         if let Kind::Update(dialog) = &self.kind {
             return self.preparing_update(dialog, w, cx);
         }
-        let size=w.viewport_size();
+        let size=crate::titlebar::viewport(w);
         let width=f32::from(size.width);
         let height=f32::from(size.height);
         let scan = self.mode != Mode::Files;

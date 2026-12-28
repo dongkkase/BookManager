@@ -113,7 +113,8 @@ impl Reader {
                         .child(outlined(cx, ("role-import", i), Cmd::Import(i), "FilePlus2", "스타일 가져오기"))
                         .when_some(p.custom_style.as_ref(), |n, style| n
                             .child(line(style.name.clone(), 12., 500., c.ink).flex_1().min_w_0())
-                            .child(outlined(cx, ("role-clear", i), Cmd::Clear(i), "X", "해제"))))
+                            .child(outlined(cx, ("role-clear", i), Cmd::Clear(i), "X",
+                                ["해제", "Remove", "解除"][crate::interface::current()]))))
                     .child(description("별도로 준비한 Supertonic 3 스타일 JSON이 있을 때만 가져오기를 사용하세요.")))
         };
         col().min_w_0().p(px(14.)).rounded(c.round(12.)).border_1().border_color(rgb(c.line))

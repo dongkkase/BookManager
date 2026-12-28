@@ -30,6 +30,13 @@ enum Control {
     Radius,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Preview {
+    theme: Theme,
+    dark: bool,
+    cells: [[u16; 2]; 2],
+}
+
 #[derive(Default)]
 pub(crate) struct State {
     current: Theme,
@@ -42,10 +49,11 @@ pub(crate) struct State {
     hover: Option<(Control, usize)>,
     keyboard: bool,
     pub scroll: ScrollHandle,
+    reveal: std::rc::Rc<std::cell::Cell<bool>>,
     #[cfg(feature = "visual-checks")]
     glow_track: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     wallpaper: Option<(Paint, Picture)>,
-    previews: Option<(Theme, bool, Vec<Picture>)>,
+    previews: Option<(Preview, Vec<Picture>)>,
     drawing: bool,
     drawing_previews: bool,
 }
@@ -145,27 +153,33 @@ impl Desk {
     // Bound the number of in-flight rasters to one of each kind. A new request
     // during a drag replaces the target, never queues dozens of full-size images.
     pub(crate) fn wallpaper(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Option<Picture> {
-        let state = &mut self.appearance;
-        let theme = state.current;
+        let theme = self.appearance.current;
         let dark = self.c.dark;
-        let preview = Theme { accent: theme.accent, style: theme.style, brightness: theme.brightness,
-            ..Theme::default() };
-        if let Some((key, mode, _)) = state.previews.as_ref()
-            && (*key != preview || *mode != dark || self.menu != Menu::Palette)
-            && let Some((_, _, images)) = state.previews.take()
+        let preview = (self.menu == Menu::Palette).then(|| Preview {
+            theme: Theme { accent: theme.accent, style: theme.style, brightness: theme.brightness, ..Theme::default() },
+            dark,
+            cells: self.preview_sizes(w),
+        });
+        let state = &mut self.appearance;
+        if let Some((key, _)) = state.previews.as_ref()
+            && Some(*key) != preview
+            && let Some((_, images)) = state.previews.take()
         {
             for image in images { cx.drop_image(image, Some(w)); }
         }
-        if self.menu == Menu::Palette && state.previews.is_none() && !state.drawing_previews {
+        if let Some(preview) = preview && state.previews.is_none() && !state.drawing_previews {
             state.drawing_previews = true;
             let task = cx.background_spawn(async move {
-                (0..BACKGROUNDS.len()).map(|i| Paint::preview(preview, dark, i).texture()).collect()
+                (0..BACKGROUNDS.len()).map(|i| {
+                    let cell = preview.cells[usize::from(i >= WORLD)];
+                    Paint::preview(preview.theme, preview.dark, i, cell).texture()
+                }).collect()
             });
             cx.spawn_in(w, async move |desk, cx| {
                 let images = task.await;
                 let _ = desk.update_in(cx, |s, _, cx| {
                     s.appearance.drawing_previews = false;
-                    s.appearance.previews = Some((preview, dark, images));
+                    s.appearance.previews = Some((preview, images));
                     cx.notify();
                 });
             }).detach();

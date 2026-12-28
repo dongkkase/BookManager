@@ -143,8 +143,18 @@ fn convert(field: &str, item: &Value, index: usize) -> Option<(String, Mark)> {
     let color = crate::notes::marker(item["color"].as_str().unwrap_or_default());
     let marker_color = item["markerColor"].as_str().map(crate::notes::marker);
     let mut extra=serde_json::Map::new();
-    if field=="bookmarks" && let Some(offset)=item["comicScrollPosition"]["offsetRatio"].as_f64() {
-        extra.insert("comicScrollPosition".into(),serde_json::json!({"pageIndex":page,"offsetRatio":offset.clamp(0.,1.)}));
+    if field == "bookmarks" {
+        if let Some(offset) = item["comicScrollPosition"]["offsetRatio"].as_f64() {
+            extra.insert("comicScrollPosition".into(), serde_json::json!({"pageIndex":page,"offsetRatio":offset.clamp(0.,1.)}));
+        }
+        if let Some(mode) = item["flowMode"].as_str().filter(|s| super::Flow::bookmark_mode(s).is_some()) {
+            extra.insert("flowMode".into(), mode.into());
+        }
+        if let Some(percent) = item["scrollPercent"].as_f64() {
+            extra.insert("scrollPercent".into(), percent.clamp(0., 100.).into());
+        }
+    } else if let Some(snippet) = item["snippet"].as_str().filter(|s| !s.is_empty()) {
+        extra.insert("snippet".into(), snippet.chars().take(120).collect::<String>().into());
     }
     Some((id.clone(), Mark {
         page_index: page, loc: None, start: 0, end: 0, text, color, created_at: date,
@@ -384,10 +394,13 @@ impl Batch {
                 if new == 1 && saved.insert(key.clone()) {
                     marks.push(serde_json::to_value(mark)?);
                 } else if new == 0 {
-                    if let Some(offset)=mark.extra.get("comicScrollPosition")
-                        && let Some(old)=marks.iter_mut().find(|old|old["sourceId"]==key && old["comicScrollPosition"].is_null()) {
-                        old["comicScrollPosition"]=offset.clone();
-                        upgraded=true;
+                    if !mark.extra.is_empty() && let Some(old) = marks.iter_mut().find(|old| old["sourceId"] == key) {
+                        for (name, value) in &mark.extra {
+                            if old[name].is_null() {
+                                old[name] = value.clone();
+                                upgraded = true;
+                            }
+                        }
                     }
                     // Earlier native imports folded all styles into five colors.
                     // Upgrade a single unambiguous match without changing its anchor.
@@ -448,6 +461,49 @@ mod tests {
         let mut out = vec![u8::from(latin)];
         if latin { out.extend(text.bytes()); } else { out.extend(text.encode_utf16().flat_map(u16::to_le_bytes)); }
         out
+    }
+
+    #[test]
+    fn bookmark_import_preserves_valid_view_modes_and_clamps_percentages() {
+        let source = json!({"pageIndex":3,"label":"등대","flowMode":"scroll","scrollPercent":21.5,
+            "comicScrollPosition":{"offsetRatio":0.45},"url":"unrelated"});
+        let (_, mark) = convert("bookmarks", &source, 0).unwrap();
+        assert_eq!(mark.extra.len(), 3);
+        assert_eq!(mark.extra["flowMode"], "scroll");
+        assert_eq!(mark.extra["scrollPercent"], 21.5);
+        assert_eq!(mark.extra["comicScrollPosition"]["offsetRatio"], 0.45);
+        let (_, invalid) = convert("bookmarks", &json!({"flowMode":"other","scrollPercent":150}), 0).unwrap();
+        assert!(!invalid.extra.contains_key("flowMode"));
+        assert_eq!(invalid.extra["scrollPercent"], 100.);
+    }
+
+    #[test]
+    fn bookmark_reimport_fills_missing_position_fields_without_overwriting_or_reviving_deletions() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE storage(book,field,json,updated,PRIMARY KEY(book,field));").unwrap();
+        let source = json!({"id":"original","label":"바다","flowMode":"scroll","scrollPercent":52.});
+        let item = convert("bookmarks", &source, 0).unwrap();
+        let import = |db: &mut Connection| {
+            let mut batch = Batch::default();
+            batch.items.insert(("book".into(), "bookmarks"), vec![item.clone()]);
+            batch.merge(db).unwrap().inserted
+        };
+        let read = |db: &Connection| -> Value {
+            let raw: String = db.query_row("SELECT json FROM storage", [], |r| r.get(0)).unwrap();
+            serde_json::from_str(&raw).unwrap()
+        };
+        assert_eq!(import(&mut db), 1);
+        let mut old = read(&db);
+        old[0].as_object_mut().unwrap().remove("scrollPercent");
+        old[0]["flowMode"] = json!("spread");
+        old[0]["pageIndex"] = json!(7);
+        db.execute("UPDATE storage SET json=?1", [old.to_string()]).unwrap();
+        assert_eq!(import(&mut db), 0);
+        old[0]["scrollPercent"] = json!(52.);
+        assert_eq!(read(&db), old);
+        db.execute("UPDATE storage SET json='[]'", []).unwrap();
+        assert_eq!(import(&mut db), 0);
+        assert_eq!(read(&db), json!([]));
     }
 
     #[test]

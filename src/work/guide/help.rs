@@ -1,4 +1,5 @@
 use super::*;
+use crate::shell::support::SupportBar;
 
 const FAQ:[(&str,&str,&str);7]=[
     ("새 서재는 어디에서 연결하나요?","라이브러리 설정에서 책이 들어 있는 폴더를 추가하고 적용하세요. 파일은 원래 위치에 두고 목록을 갱신합니다.","라이브러리 관리"),
@@ -58,8 +59,11 @@ impl Desk {
         block
     }
 
-    pub(super) fn help_view(&self, g: &Guide, width: f32, cx: &Context<Self>) -> Stateful<Div> {
+    pub(super) fn help_view(&self, g: &Guide, width: f32, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
+        let inset = if g.dialog { 22. } else { 2. };
+        let scrollbar = if g.support.max_offset().y > px(0.) { 10. } else { 0. };
+        let width = width - scrollbar;
         let small = width < 750.;
         let gap = if small { 10. } else { 18. };
         let mut shortcuts = if small { col() } else { row().items_stretch() }.w_full().flex_none().gap(px(gap)).mb(px(20.));
@@ -93,14 +97,15 @@ impl Desk {
         for i in FAQ.len()..g.expanded.len() {
             contact = contact.child(self.faq(g, i, cx));
         }
+        let bar = if g.dialog { SupportBar::Dialog } else { SupportBar::Page };
         contact = contact.child(row().w_full().mt(px(12.)).border_t_1().border_color(rgb(c.line)).pt(px(12.))
-            .child(self.support_actions(true, Some(g.dialog), cx).ml(px(10.)).mb(px(4.))
+            .child(self.support_actions(true, bar, w, cx).ml(px(10.)).mb(px(4.))
                 .pl(px(8.)).border_l_1().border_color(rgb(c.line)).flex_wrap().flex_shrink(1.)));
         let grid = if small { col().child(questions.w_full()).child(contact.w_full()) } else {
             row().items_start().child(questions.w(px((width - gap) * 1.55 / 2.55))).child(contact.flex_1())
         };
         col().id(if g.dialog { "guide-help-dialog" } else { "guide-help" }).size_full().min_h_0().overflow_y_scroll()
-            .px(px(if g.dialog { 22. } else { 2. })).pt(px(if g.dialog { 4. } else { 0. }))
+            .pl(px(inset)).pr(px(inset + scrollbar)).pt(px(if g.dialog { 4. } else { 0. }))
             .pb(px(if g.dialog { 20. } else { 12. })).child(shortcuts).child(grid.w_full().flex_none().gap(px(gap)))
     }
 }

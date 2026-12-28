@@ -10,7 +10,7 @@ pub(crate) fn valid_id(id:&str)->bool {
     id.len()<=80 && id.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
         && id.bytes().all(|b|b.is_ascii_alphanumeric() || b==b'-' || b==b'_')
 }
-fn plain(s:&str,limit:usize)->bool {
+pub(super) fn plain(s:&str,limit:usize)->bool {
     s.encode_utf16().take(limit+1).count()<=limit && !s.chars().any(|c|matches!(c,'\0'..='\x08'|'\x0b'|'\x0c'|'\x0e'..='\x1f'|'\u{fffe}'|'\u{ffff}'))
 }
 fn string(v:&Value,limit:usize)->bool {v.as_str().is_some_and(|s|plain(s,limit))}

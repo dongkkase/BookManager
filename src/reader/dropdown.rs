@@ -91,7 +91,7 @@ impl Reader {
                 let (name, header) = &menu.items[i];
                 if *header {
                     list = list.child(row().w_full().h(px(25.)).pt(px(4.)).px(px(7.)).flex_none()
-                        .child(line(name.clone(), 11., 700., c.muted)));
+                        .child(line(panel_text(name).to_owned(), 11., 700., c.muted)));
                     continue;
                 }
                 let selected = name.eq_ignore_ascii_case(active);

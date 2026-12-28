@@ -41,6 +41,7 @@ pub(super) fn list<'a>(values:impl Iterator<Item=&'a str>)->String {
 
 pub(super) fn names(v:&Value)->String {
     if v.is_string() {return txt(v).into();}
+    if v.is_object() {return txt(&v["name"]).into();}
     list(array(v).iter().map(|x|first(&[txt(x),txt(&x["name"])])))
 }
 
@@ -64,12 +65,13 @@ pub(super) fn isbn(v:&Value)->String {
 }
 
 pub(super) fn language(value:&str)->&str {
-    match value.trim().trim_start_matches("/languages/") {
-        "kor"|"한국어"|"Korean"=>"ko","jpn"|"Japanese"=>"ja","chi"|"zho"|"Chinese"=>"zh",
-        "eng"|"English"=>"en","fre"|"fra"|"French"=>"fr","ger"|"deu"|"German"=>"de",
-        "ita"|"Italian"=>"it","spa"|"Spanish"=>"es","por"|"Portuguese"=>"pt","rus"|"Russian"=>"ru",
-        "pol"|"Polish"=>"pl","dut"|"nld"|"Dutch"=>"nl",
-        v if v.len()==2 && v.bytes().all(|c|c.is_ascii_alphabetic())=>v,_=>"",
+    let code=value.trim().trim_start_matches("/languages/");
+    match code.to_ascii_lowercase().as_str() {
+        "kor"|"한국어"|"korean"=>"ko","jpn"|"japanese"=>"ja","chi"|"zho"|"chinese"=>"zh",
+        "eng"|"english"=>"en","fre"|"fra"|"french"=>"fr","ger"|"deu"|"german"=>"de",
+        "ita"|"italian"=>"it","spa"|"spanish"=>"es","por"|"portuguese"=>"pt","rus"|"russian"=>"ru",
+        "pol"|"polish"|"polski"=>"pl","dut"|"nld"|"dutch"=>"nl",
+        v if (2..=3).contains(&v.len()) && v.bytes().all(|c|c.is_ascii_alphabetic())=>code,_=>"",
     }
 }
 
@@ -131,22 +133,46 @@ impl Hit {
     }
 
     pub(super) fn score(&mut self,v:&Value,max:f64) {
-        if let Ok(n)=val(v).parse::<f64>() && n>0. && n<=max {
-            self.score=format!("{n} / {max}");
-            self.put("rating",&((n*100./max).round()/10.).to_string());
+        use Provider::*;
+        if let Ok(n)=val(v).replace(',',".").parse::<f64>()
+            && (n>0. || n==0. && self.provider==MangaBaka) && n<=max && max.is_finite() && max>0. {
+            let rating=match self.provider {
+                Hardcover|OpenLibrary|Itunes|Google|Audible|AudNexus=>n*(10./max),
+                MangaBaka=>(n*10.).round()/100.,
+                _=>(n*100./max).round()/10.,
+            };
+            let label=if self.provider==MangaBaka {(n*100.).round()/100.} else {n};
+            self.score=format!("{label} / {max}");
+            self.put("rating",&rating.to_string());
         }
     }
 
     pub(super) fn date(&mut self,value:&str) {
+        let value=value.trim();
+        if value.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) {
+            if let Ok(date)=chrono::NaiveDate::parse_from_str(value,"%B %e, %Y") {
+                self.date(&date.to_string());
+            } else if let Ok(date)=chrono::NaiveDate::parse_from_str(&format!("{value} 1"),"%B %Y %e") {
+                self.date(&date.format("%Y-%m").to_string());
+            }
+            return;
+        }
         let mut date=value.split(['T',' ']).next().unwrap_or("").replace(['.','/'],"-");
         if date.len()==8 && date.bytes().all(|c|c.is_ascii_digit()) {
             date=format!("{}-{}-{}",&date[..4],&date[4..6],&date[6..]);
         }
         let mut parts=date.split('-');
         let Some(y)=parts.next().filter(|v|v.len()==4).and_then(|s|s.parse::<i32>().ok()).filter(|y|(1..9999).contains(y)) else {return;};
-        self.put("year",&y.to_string());
+        let year=y.to_string();
+        if get(&self.fields,"year")!=year {
+            self.fields.remove("month");
+            self.fields.remove("day");
+        }
+        self.put("year",&year);
         let Some(m)=parts.next().and_then(|s|s.parse::<u32>().ok()).filter(|n|(1..=12).contains(n)) else {return;};
-        self.put("month",&m.to_string());
+        let month=m.to_string();
+        if get(&self.fields,"month")!=month {self.fields.remove("day");}
+        self.put("month",&month);
         if let Some(d)=parts.next().and_then(|s|s.parse::<u32>().ok()) && chrono::NaiveDate::from_ymd_opt(y,m,d).is_some() {
             self.put("day",&d.to_string());
         }
@@ -162,6 +188,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ratings_keep_catalog_precision_and_distinguish_unrated_books() {
+        use Provider::*;
+        for (provider,value,max,expected) in [(Hardcover,4.3325,5.,"8.665"),(OpenLibrary,4.321,5.,"8.642"),
+            (MangaBaka,89.4,100.,"8.94"),(MangaBaka,0.,100.,"0"),(Ridi,0.,5.,""),(Kobo,4.53,5.,"9.1")] {
+            let mut h=Hit::new(provider,"Book");
+            h.score(&json!(value),max);
+            assert_eq!(get(&h.fields,"rating"),expected,"{provider:?}");
+        }
+    }
+
+    #[test]
     fn provenance_limits_and_dates_are_checked_before_presentation() {
         let mut item=Hit::new(Provider::OpenLibrary,"Test");
         for url in ["https://openlibrary.org.fake.test","https://user@openlibrary.org",
@@ -174,6 +211,16 @@ mod tests {
         item.date("20210229");
         assert_eq!(get(&item.fields,"month"),"2");
         assert!(!item.fields.contains_key("day"));
+        item.date("August 1, 1978");
+        assert_eq!((&*item.fields["year"],&*item.fields["month"],&*item.fields["day"]),("1978","8","1"));
+        item.date("Aug 26, 2003");
+        assert_eq!(&item.fields["day"],"26");
+        item.date("2003");
+        assert_eq!(&item.fields["day"],"26");
+        item.date("2003-02");
+        assert!(!item.fields.contains_key("day"));
+        item.date("2004");
+        assert!(!item.fields.contains_key("month"));
         assert_eq!(html("이야기 &amp; 책<br>Sam"),"이야기 & 책\nSam");
     }
 }

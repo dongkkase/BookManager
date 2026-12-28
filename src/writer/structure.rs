@@ -4,7 +4,7 @@ use crate::writer::flow::inline_range;
 type Nodes=Vec<Arc<Node>>;
 type Halves=(Option<Arc<Node>>,Option<Arc<Node>>);
 
-fn limited(text:&str,max:usize)->String {
+pub(super) fn limited(text:&str,max:usize)->String {
     let mut n=0;
     text.chars().take_while(|c|{n+=c.len_utf16();n<=max}).collect()
 }
@@ -155,17 +155,6 @@ impl Project {
         Ok(to)
     }
 
-    fn next_title(&self,title:&str,copy:bool)->String {
-        let base=limited(title.trim(),1970);
-        let mut n=if copy {1} else {2};
-        loop {
-            let name=match (copy,n) {
-                (true,1)=>format!("{base} (복사본)"),(true,n)=>format!("{base} (복사본 {n})"),(false,n)=>format!("{base} ({n})"),
-            };
-            if !self.chapters.iter().any(|v|v.title==name) {return name;}
-            n+=1;
-        }
-    }
     pub fn duplicate_chapter(&mut self,i:usize)->Result<usize> {
         ensure!(self.chapters.len()<CHAPTERS,"장의 수가 2,000개를 넘습니다.");
         let mut next=self.chapters.get(i).context("장을 선택하세요.")?.as_ref().clone();
@@ -173,7 +162,7 @@ impl Project {
         let mut ids=Ids::default();
         ids.assign(&mut next.content,true)?;
         next.css=css::remap(&next.css,&ids.renamed)?;
-        next.title=self.next_title(&next.title,true);
+        next.title = format!("{} (2)", limited(&next.title, 1996));
         let id=next.id.clone();
         let mut copy=Arc::new(next);
         links(&mut copy,&|dest,anchor|{
@@ -199,9 +188,18 @@ impl Project {
             }
         });
         ids.assign(&mut after,false)?;
-        let first=after.content.first().filter(|n|n.kind=="heading").map(|n|limited(n.flatten().trim(),1970)).unwrap_or_default();
-        let title=if first.is_empty() {self.next_title(&old.title,false)}
-            else if self.chapters.iter().any(|v|v.title==first) {self.next_title(&first,false)} else {first};
+        let heading = after.content.first().filter(|n| n.kind == "heading")
+            .map(|n| limited(n.flatten().trim(), 1980)).unwrap_or_default();
+        let (base, mut title) = if heading.is_empty() {
+            let base = limited(&old.title, 1980);
+            let title = format!("{base} (2)");
+            (base, title)
+        } else { (heading.clone(), heading) };
+        let mut suffix = 3;
+        while self.chapters.iter().any(|v| v.title == title) {
+            title = format!("{base} ({suffix})");
+            suffix += 1;
+        }
         let mut next=Chapter::new(&title);
         next.content=after;
         next.css=css::remap(&old.css,&ids.renamed)?;

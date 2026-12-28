@@ -124,53 +124,75 @@ impl Reader {
         }
     }
 
-    fn shortcut_guide(&self, width: f32, compact: bool) -> Div {
+    fn shortcut_guide(&self, width: f32, compact: bool, w: &Window) -> Div {
         let c = chrome();
         let mut card = col().flex_none().bg(rgb(c.card)).border_1().border_color(rgb(c.line))
             .w_full().rounded(c.round(12.)).py(px(8.)).px(px(20.));
+        let row_width = width - 42.;
+        let key_limit = row_width * if compact { 1. } else { 0.38 };
+        let key_type = chrome_type(11., 720., c.ink);
+        let copy = chrome_type(12., 400., c.ink);
         for &(keys, description) in SHORTCUTS {
+            let mut keys_width = 0.;
             let mut keys_view = row().flex_none().flex_wrap().gap(px(5.)).justify_end()
-                .max_w(px((width - 84.).max(140.) * if compact { 1. } else { 0.38 }));
+                .max_w(px(key_limit));
             for &key in keys {
+                let caption = key_type.shape(crate::interface::tr(key), w);
+                keys_width += f32::from(caption.width) + 16. + if keys_width > 0. { 5. } else { 0. };
                 keys_view = keys_view.child(center().flex_none().px(px(7.)).py(px(3.))
                     .rounded(c.round(5.)).border_1().border_b_2().border_color(rgb(c.line)).bg(rgb(c.soft))
-                    .child(label(key, 11., 600., c.ink)));
+                    .child(shaped_caption(caption, 15.95)));
             }
+            let room = if compact { row_width } else { row_width - 9. - keys_width.min(key_limit) };
+            let lines = copy.wrap_lines(crate::interface::tr(description), px(room), None, w);
             card = card.child(row().w_full().flex_none().gap(px(9.)).py(px(9.))
                 .when(compact, |n| n.flex_col().items_start())
                 .when(keys[0] != "Tab", |n| n.border_t_1().border_color(rgb(c.line)))
-                .child(help_text(description).when(!compact, |n| n.flex_1()))
+                .child(shaped_paragraph(lines, room, 18.6))
                 .child(keys_view));
         }
         card
     }
 
-    pub(super) fn guide(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn guide(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = chrome();
         let width = (self.viewport.w * 0.94).min(820.);
         let height = self.viewport.h * 0.84;
         let compact = self.viewport.w <= 720.;
         let mut tabs = row().w_full().flex_none().gap(px(4.)).flex_wrap().px(px(20.)).pt(px(12.)).pb(px(2.));
         for (i, topic) in TOPICS.into_iter().enumerate() {
+            let topic = if i == 3 && crate::interface::current() == 1 { "Contents and Search" } else { topic };
             let active = i == self.help_topic;
-            tabs = tabs.child(tap(cx, ("help-tab", i), Action::Help(i),
+            let key = Button::Panel("help-tab", i);
+            let t = key.amount(self);
+            let ink = mix(if active { c.accent } else { c.muted }, c.ink, t);
+            tabs = tabs.child(key.watch(tap(cx, ("help-tab", i), Action::Help(i),
                 center().px(px(11.)).min_h(px(31.)).py(px(6.)).rounded(c.round(7.))
-                    .when(active, |n| n.bg(rgb(c.tint)))
-                    .child(label(topic, 12., if active { 690. } else { 550. }, if active { c.accent } else { c.muted })))
-                .hover(move |n| n.bg(rgb(c.hover)).text_color(rgb(c.ink))));
+                    .bg(rgb(mix(if active { c.tint } else { c.card }, c.hover, t)))
+                    .child(shaped_caption(chrome_type(12., if active { 800. } else { 600. }, ink)
+                        .shape(crate::interface::tr(topic), w), 17.4))), cx));
         }
+        let scrollable = self.panel_scroll.max_offset().y > px(0.);
+        let content = width - 34. - if scrollable { 10. } else { 0. };
+        let help_text = |text, room| {
+            let lines = chrome_type(12., 400., c.ink).normal_lines(crate::interface::tr(text), px(room), None, w);
+            shaped_paragraph(lines, room, 18.6)
+        };
         let mut body = col().id("help-rows").w_full().min_h_0().max_h(px((height - 117.).max(32.))).p(px(16.)).gap(px(10.))
-            .when(self.panel_scroll.max_offset().y > px(0.), |n| n.pr(px(26.)))
+            .when(scrollable, |n| n.pr(px(26.)))
             .overflow_y_scroll().track_scroll(&self.panel_scroll);
         if self.help_topic == 0 {
-            body = body.child(self.shortcut_guide(width, self.viewport.w <= 600.));
+            body = body.child(self.shortcut_guide(content, self.viewport.w <= 600., w));
         } else {
             if self.help_topic == 1 {
-                body = body.child(help_text("버튼에 마우스를 올리면 기능과 사용할 수 있는 단축키가 표시됩니다.").mb(px(2.)).flex_none());
+                body = body.child(help_text("버튼에 마우스를 올리면 기능과 사용할 수 있는 단축키가 표시됩니다.", content).mb(px(2.)));
             }
+            let columns = content - 22. - 14.;
+            let first = (columns * (0.38 / 1.38)).max(180.);
+            let room = if compact { content - 22. } else { columns - first };
             for &(symbol, title, explanation) in self.guide_rows() {
                 let caption = row().gap(px(9.)).flex_none()
-                    .when(!compact, |n| n.w(px(((width - 78.) * 0.275).max(180.))))
+                    .when(!compact, |n| n.w(px(first)))
                     .when(!symbol.is_empty(), |n| n.child(center().size(px(32.)).flex_none()
                         .rounded(c.round(5.)).bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
                         .map(|n| {
@@ -180,31 +202,27 @@ impl Reader {
                                 n.child(icon(symbol, if symbol.starts_with("Reader") { 14. } else { 18. }, c.ink))
                             }
                         })))
-                    .child(line(title, 13., 700., c.accent));
+                    .child(line(panels::panel_text(title), 13., 820., c.accent));
                 body = body.child(row().w_full().items_start().gap(px(14.)).p(px(10.)).flex_none()
                     .bg(rgb(c.bg)).border_1().border_color(rgb(c.hover)).rounded(c.round(6.))
                     .when(compact, |n| n.flex_col().gap(px(7.)))
-                    .child(caption).child(help_text(explanation).when(!compact, |n| n.flex_1())));
+                    .child(caption).child(help_text(explanation, room)));
             }
         }
+        let amount = Button::HelpClose.amount(self);
+        let lift = if self.reduce(cx) { 0. } else { amount };
         let close = tap(cx, "dismiss", Action::Dismiss, center().size(px(34.)).rounded_full()
-            .bg(rgb(c.hover)).child(icon("ReaderXmark", 14., c.ink)))
-            .hover(move |n| n.bg(rgb(c.tint)))
-            .map(|n| explain(n, "닫기", c));
+            .relative().top(px(-lift)).bg(rgb(mix(c.hover, c.line, amount)))
+            .child(icon("ReaderXmark", 14., mix(c.ink, c.accent, amount))));
+        let close = title_hint(Button::HelpClose.watch(close, cx), "닫기", c);
         let panel = div().relative().w(px(width)).max_h(px(height))
             .flex().flex_col().bg(rgb(c.card)).rounded(c.round(14.)).border_1().border_color(rgb(c.line))
             .occlude().overflow_hidden().shadow(c.floating_shadow())
             .on_mouse_down_out(cx.listener(|s, _, w, cx| s.action(Action::Dismiss, w, cx)))
             .child(row().w_full().flex_none().pt(px(20.)).px(px(22.)).pb(px(16.))
-                .child(c.heading("뷰어 사용법", 18., 720.)).child(grow()).child(close))
+                .child(c.heading("뷰어 사용법", 18., 830.)).child(grow()).child(close))
             .child(tabs).child(self.scrolling_panel(body, cx).flex_initial().min_h_0());
         at(0., 0., self.viewport.w, self.viewport.h).flex().items_center().justify_center()
             .occlude().child(crate::style::backdrop(c.scrim(), 5.)).child(panel)
     }
-}
-
-fn help_text(text: &'static str) -> Div {
-    div().min_w_0().text_size(px(crate::interface::size(12.))).font(crate::interface::ui_font(400.))
-        .line_height(px(crate::interface::size(18.6))).text_color(rgb(chrome().ink))
-        .child(crate::interface::tr(text))
 }

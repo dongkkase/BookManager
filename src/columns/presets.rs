@@ -3,7 +3,7 @@ use super::*;
 impl Desk {
     pub(crate) fn layout_menu(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let row_item = |title| row().w_full().flex_none().h(px(interface::row_height(33.)))
+        let row_item = |title| row().w_full().flex_none().h(popup::list_item_height())
             .px(px(9.)).rounded(c.round(7.)).child(label(title, 13., 450., c.ink));
         let mut list = col().w_full().flex_none()
             .child(popup::menu_heading("레이아웃 관리", c))
@@ -14,7 +14,7 @@ impl Desk {
         if !self.table.saved.named.is_empty() { list = list.child(hairline(c.line).my(px(6.))); }
         for (i, name) in self.table.saved.named.keys().enumerate() {
             let (apply, edit, remove) = (name.clone(), name.clone(), name.clone());
-            list = list.child(row().w_full().flex_none().h(px(interface::row_height(33.))).gap(px(2.))
+            list = list.child(row().w_full().flex_none().h(popup::list_item_height()).gap(px(2.))
                 .child(button(row().h_full().flex_1().min_w_0().px(px(9.)).rounded(c.round(7.))
                     .child(line(name.clone(), 13., 450., c.ink)), ("apply-preset", i), c, cx, move |s, w, cx| {
                         s.use_preset(&apply, w, cx);

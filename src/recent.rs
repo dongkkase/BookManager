@@ -3,9 +3,28 @@ use super::*;
 use chrono::Utc;
 
 mod toolbar;
-pub(crate) use toolbar::Selector;
+pub(crate) use toolbar::{Selector, ToolbarLayout};
 
 pub const DAY: i64 = 86_400_000;
+
+pub(crate) fn reading_time(timestamp: i64, now: i64) -> Option<String> {
+    if timestamp == 0 { return None; }
+    let seconds = now.saturating_sub(timestamp).max(0) / 1000;
+    Some(match seconds {
+        0..60 => interface::tr("방금 전").to_owned(),
+        60..3600 => interface::translated!("{}분 전", seconds / 60),
+        3600..86400 => interface::translated!("{}시간 전", seconds / 3600),
+        86400..604800 => interface::translated!("{}일 전", seconds / 86400),
+        _ => {
+            let local = chrono::DateTime::from_timestamp_millis(timestamp)?.with_timezone(&chrono::Local);
+            local.format(match interface::current() {
+                1 => "%b %-d, %Y",
+                2 => "%Y年%-m月%-d日",
+                _ => "%Y년 %-m월 %-d일",
+            }).to_string()
+        }
+    })
+}
 
 impl Route {
     pub fn recent(self) -> Option<usize> {
@@ -140,6 +159,25 @@ impl Desk {
 mod tests {
     use super::{Browser,DAY,Entry,Library,Route,Sort,Utc};
     use std::fs;
+
+    #[test]
+    fn recently_read_time_uses_elapsed_days_then_the_local_calendar() {
+        use chrono::TimeZone;
+        let then = chrono::Local.with_ymd_and_hms(2026, 8, 2, 12, 0, 0).unwrap().timestamp_millis();
+        assert_eq!(super::reading_time(0, then), None);
+        for (language, expected) in [
+            (0, ["방금 전", "1분 전", "1시간 전", "6일 전", "2026년 8월 2일"]),
+            (1, ["Just now", "1m ago", "1h ago", "6d ago", "Aug 2, 2026"]),
+            (2, ["たった今", "1分前", "1時間前", "6日前", "2026年8月2日"]),
+        ] {
+            crate::interface::with_language(language, || {
+                for (age, label) in [-1, 60_000, 3_600_000, 7 * DAY - 1, 7 * DAY].into_iter().zip(expected) {
+                    assert_eq!(super::reading_time(then, then + age).as_deref(), Some(label));
+                }
+            });
+        }
+        assert_eq!(super::reading_time(i64::MIN, then), None);
+    }
 
     #[test]
     fn list_date_order_and_filter_do_not_replace_folder_order() -> anyhow::Result<()> {

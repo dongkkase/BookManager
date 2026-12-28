@@ -38,25 +38,12 @@ pub(crate) fn codec(path:&Path)->Option<String> {
     })
 }
 
-fn artwork(path:&Path)->Option<(Picture,Picture)> {
-    let data=crate::publication::artwork::embedded_audio(path).ok()?;
-    let bitmap=crate::work::bitmap::decode(&data).ok()?;
-    let preview=bitmap.thumbnail(bitmap.width().min(800),bitmap.height().min(1000)).into_rgba8();
-    let mut background=bitmap.thumbnail(96,96).blur(9.).into_rgba8();
-    let width=background.width().max(1) as f32;
-    for (x,_,pixel) in background.enumerate_pixels_mut() {
-        pixel[3]=(f32::from(pixel[3])*0.25*(1.-x as f32/width)) as u8;
-    }
-    Some((art::texture(preview),art::texture(background)))
-}
-
 #[derive(Default)]
 pub(super) struct Details {
     pub title:String,
     pub artist:String,
     pub fields:Fields,
-    pub cover:Option<Picture>,
-    pub backdrop:Option<Picture>,
+    pub artwork: Option<artwork::Artwork>,
     pub version:Option<import::Identity>,
 }
 
@@ -110,10 +97,7 @@ impl Details {
         if let Some(artist)=fields.get("writer").or_else(||fields.get("album_artist")) {
             result.artist.clone_from(artist);
         }
-        if let Some((cover,backdrop))=artwork(&path) {
-            result.cover=Some(cover);
-            result.backdrop=Some(backdrop);
-        }
+        result.artwork = artwork::Artwork::read(&path);
         ensure!(import::identity(&path)?.as_ref()==Some(&version),"오디오 파일이 변경되었습니다.");
         result.version=Some(version);
         Ok(result)

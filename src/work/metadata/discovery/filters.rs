@@ -350,7 +350,7 @@ impl Desk {
                     cx.notify();
                 })))
                 .child(anchored().attach(anchor,Anchor::BottomLeft).offset(point(px(0.),px(4.)))
-                    .snap_to_window_with_margin(px(9.)).child(menu));
+                    .snap_to_window_with_margin(self.popup_margin(9.)).child(menu));
         }
         window
     }

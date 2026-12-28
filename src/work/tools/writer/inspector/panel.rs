@@ -122,7 +122,7 @@ impl Desk {
         for i in 16..19 { pane = pane.child(self.inspector_field(p, i, cx)); }
         pane.child(hairline(c.line).mt(px(7.))).child(label("공통 CSS", 11., 600., c.ink))
             .child(label("책 전체에 적용할 CSS와 프리셋을 관리합니다.", 11., 460., c.muted).w_full().whitespace_normal())
-            .child(self.inspector_action("공통 CSS", "book-common", cx, |d, w, cx| d.writer_prompt(Dialog::Css(false), w, cx)))
+            .child(self.inspector_action("공통 CSS", "book-common", cx, |d, w, cx| d.source_tab(Some(false), w, cx)))
     }
 
     pub(in crate::work::tools::writer) fn writer_inspector(&self,s:&Session,cx:&Context<Self>)->Div {

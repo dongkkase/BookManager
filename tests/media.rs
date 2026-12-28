@@ -126,6 +126,24 @@ fn plain_text_supports_korean_encodings_and_treats_markup_literally() {
 }
 
 #[test]
+fn txt_navigation_uses_short_first_lines_of_the_laid_out_pages() {
+    let layout = Layout { width: 512., height: 320., ..Layout::default() };
+    let mut doc = PlainText::new("\n  작은 바다  \n# 같은 쪽의 제목\n".repeat(1400).into_bytes(), layout).unwrap();
+    let meta = doc.navigation_meta();
+    assert!(meta.sizes.len() > 80);
+    assert_eq!(meta.toc.len(), 80);
+    assert_eq!(meta.toc[0].title, "작은 바다");
+    for (page, item) in meta.toc.iter().enumerate() {
+        let text = doc.search_text(page).unwrap();
+        assert_eq!(item.page, page);
+        assert_eq!(item.title, text.value.lines().map(str::trim).find(|s| !s.is_empty()).unwrap());
+    }
+    let long = format!("{}\n제2장 같은 쪽", "𠀀".repeat(41));
+    let wide = Layout { width: 2048., height: 640., ..Layout::default() };
+    assert!(PlainText::new(long.into_bytes(), wide).unwrap().navigation_meta().toc.is_empty());
+}
+
+#[test]
 fn text_pages_and_reflow_preserve_graphemes_and_byte_locators() {
     use unicode_segmentation::UnicodeSegmentation;
     let text = "# 첫 장\n\n여름 바다 a\u{0301} 가 아침이에요. 여러 글자와 줄바꿈.\n".repeat(600);

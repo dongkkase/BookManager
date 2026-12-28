@@ -5,43 +5,50 @@ use super::*;
 
 pub(super) const LIMIT:usize=200;
 
-pub(super) fn hits(page:usize,value:&str,query:&str,room:usize)->Vec<Hit> {
-    let query=query.trim();
-    if query.is_empty() || room==0 {return vec![];}
-    let mut normalized=String::new();
-    let mut skipped=vec![];
-    if query.contains(' ') {
-        let mut blank=false;
-        for (i,c) in value.char_indices() {
-            if c.is_whitespace() {
-                if !blank {normalized.push(' ');}
-                blank=true;
-            }else{
-                if blank && i>normalized.len() && skipped.last().is_none_or(|&(_,n)|n!=i-normalized.len()) {
-                    skipped.push((normalized.len(),i-normalized.len()));
+fn context_bytes(chars: impl Iterator<Item = char>) -> usize {
+    let mut units = 0;
+    chars.take_while(|c| {
+        units += c.len_utf16();
+        units <= 30
+    }).map(char::len_utf8).sum()
+}
+
+pub(super) fn hits(page: usize, value: &str, query: &str, room: usize) -> Vec<Hit> {
+    let query = query.trim();
+    if query.is_empty() || room == 0 || !query.contains(' ') && !value.contains(query) { return vec![]; }
+    let mut normalized = String::with_capacity(value.len());
+    let mut skipped = vec![];
+    let mut blank = true;
+    for (i, c) in value.char_indices() {
+        if c.is_whitespace() {
+            blank = true;
+        } else {
+            if blank {
+                if !normalized.is_empty() { normalized.push(' '); }
+                let delta = i - normalized.len();
+                if delta > 0 && skipped.last().is_none_or(|&(_, n)| n != delta) {
+                    skipped.push((normalized.len(), delta));
                 }
-                normalized.push(c);
-                blank=false;
             }
+            normalized.push(c);
+            blank = false;
         }
     }
-    let source=if normalized.is_empty() {value}else{&normalized};
-    let original=|n:usize|{
-        let count=skipped.partition_point(|&(i,_)|i<=n);
-        n+if count==0 {0}else{skipped[count-1].1}
+    let original = |n: usize| {
+        let count = skipped.partition_point(|&(i, _)| i <= n);
+        n + if count == 0 { 0 } else { skipped[count - 1].1 }
     };
-    source.match_indices(query).take(room.min(LIMIT)).map(|(at,_)|{
-        let start=original(at);
-        let end=original(at+query.len());
-        let left=value[..start].char_indices().rev().nth(29).map_or(0,|x|x.0);
-        let right=value[end..].char_indices().nth(30).map_or(value.len(),|x|end+x.0);
-        let content=value[left..right].split_whitespace().collect::<Vec<_>>().join(" ");
-        let prefix=if left>0 {"…"}else{""};
-        let suffix=if right<value.len() {"…"}else{""};
-        let summary=if content.chars().take(201).count()>200 {
-            format!("{prefix}{}…",content.chars().take(200).collect::<String>())
-        }else{format!("{prefix}{content}{suffix}")};
-        Hit{page,start,end,summary}
+    normalized.match_indices(query).take(room.min(LIMIT)).map(|(at, _)| {
+        let after = at + query.len();
+        let left = at - context_bytes(normalized[..at].chars().rev());
+        let right = after + context_bytes(normalized[after..].chars());
+        let prefix = if left > 0 { "..." } else { "" };
+        let suffix = if right < normalized.len() { "..." } else { "" };
+        let content = &normalized[left..right];
+        let summary = if content.chars().take(201).count() > 200 {
+            format!("{prefix}{}...", content.chars().take(200).collect::<String>())
+        } else { format!("{prefix}{content}{suffix}") };
+        Hit { page, start: original(at), end: original(after), summary }
     }).collect()
 }
 
@@ -98,6 +105,17 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_counts_utf16_units_in_the_normalized_book() {
+        let text = format!("  {}  \n\t바다\r\n풍경  {}  ", "𠀀".repeat(15), "A".repeat(33));
+        let result = hits(3, &text, "바다 풍경", 1).pop().unwrap();
+        assert_eq!(&text[result.start..result.end], "바다\r\n풍경");
+        assert_eq!(result.summary, format!("...{} 바다 풍경 {}...", "𠀀".repeat(14), "A".repeat(29)));
+        let plain = hits(3, &text, "바다", 1).pop().unwrap();
+        assert_eq!(&text[plain.start..plain.end], "바다");
+        assert!(plain.summary.starts_with(&format!("...{} 바다 풍경 ", "𠀀".repeat(14))));
+    }
 
     #[test]
     fn exact_context_and_source_offsets_survive_collapsed_spaces() {

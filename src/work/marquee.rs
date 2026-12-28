@@ -169,7 +169,7 @@ impl Desk {
         let top=(a.start[1].min(a.position[1])+offset).max(0.) as f32;
         let bottom=(a.start[1].max(a.position[1])+offset).min(f64::from(f32::from(b.size.height))) as f32;
         let left=a.start[0].min(a.position[0]) as f32;
-        Some(div().absolute().left(b.origin.x+px(left)).top(b.origin.y+px(top))
+        Some(div().absolute().left(b.origin.x+px(left)).top(b.origin.y-self.titlebar+px(top))
             .w(px((a.start[0]-a.position[0]).abs().max(1.) as f32)).h(px((bottom-top).max(1.)))
             .bg(rgba((self.c.accent<<8)|0x19)).border_1().border_color(rgb(self.c.accent)).rounded(px(3.)))
     }

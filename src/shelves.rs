@@ -69,15 +69,17 @@ impl Desk {
     }
     fn shelf_content_top(&self) -> f32 {
         let filters = self.filter_bar_height();
-        let note = if self.browser.route.recent().is_some() { 32. } else if self.extra_bar() { 35. } else { 0. };
-        107. + filters + self.search_extra() + note
+        let note = if self.browser.route.recent().is_some() {
+            self.browser.recent_layout.hint_height.max(16. + (interface::size(11.) * 1.45).round())
+        } else if self.extra_bar() { 35. } else { 0. };
+        workspace_header_height() + self.path_bar_height() + filters + note
     }
     pub fn measure_grid(&self) -> Grid {
         let detail = self.detail_span();
         let width = self.width - self.left() - if self.right_detail { detail } else { 0. };
-        let origin = self.shelf_content_top() + if self.browser.shelf_view() == View::Table { 35. } else { 0. };
-        let height = self.height - origin - 35. - 46. - if self.right_detail { 0. } else { detail }
-            - if self.mini_visible() { 19. } else { 0. };
+        let origin = self.shelf_content_top() + if self.browser.shelf_view() == View::Table { columns::table::header_height() } else { 0. };
+        let height = self.height - origin - self.footer_height() - self.status_bar_height()
+            - if self.right_detail { 0. } else { detail };
         let b = &self.browser;
         if matches!(b.route, Route::Author(_)) {
             return self.author_grid(width, height, origin);
@@ -119,6 +121,9 @@ impl Desk {
     pub fn library_view(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
         self.placeholders.update(c, w, cx);
+        if self.browser.route.recent().is_some() {
+            self.browser.recent_layout = self.measure_recent_toolbar(w);
+        }
         let last = self.grid;
         let g = self.measure_grid();
         let rows_changed=last.cols!=g.cols || last.step!=g.step;
@@ -142,7 +147,9 @@ impl Desk {
         let scroll = self.grid_scroll.0.borrow().base_handle.clone();
         let map = self.shelf_rows();
         self.set_profile_focus(self.keys.profile_focused(w));
-        let (mut body, author_detail, empty_panel) = self.controls(keyboard::Area::Toolbar, |s| {
+        let is_table = self.browser.shelf_view() == View::Table;
+        let focused_control = self.keys.page_focus(w);
+        let (mut body, author_detail, empty_panel, header) = self.controls(keyboard::Area::Toolbar, |s| {
             let body = col().relative().h_full().flex_1().child(s.path_bar(w, cx)).child(s.filter_bar(cx));
             let detail = if let Route::Author(id) = s.browser.route {
                 Some(s.author_detail(id, g, &map, &scroll, w, cx))
@@ -155,14 +162,10 @@ impl Desk {
             let empty = (s.browser.entries.is_empty() && s.browser.groups.is_empty()
                 && !matches!(s.browser.route, Route::Authors | Route::Author(_) | Route::Notes | Route::Missing | Route::Checked(_)))
                 .then(|| s.empty_browse(cx));
-            (body, detail, empty)
+            (body, detail, empty, is_table.then(|| s.table_header(focused_control, cx)))
         });
-        let mut results = col().h_full().flex_1();
-        let is_table = self.browser.shelf_view() == View::Table;
+        let mut results = col().h_full().flex_1().children(header);
         let authors = self.browser.route == Route::Authors;
-        if is_table {
-            results = results.child(self.table_header(cx));
-        }
         let n = self.browser.entries.len();
         let rows = n.div_ceil(g.cols);
         let mut list=col().relative().flex_1().w_full().overflow_hidden().id("content-area")
@@ -300,7 +303,7 @@ impl Desk {
             let child = match view {
                 View::Grid => self.thumbnail(entry, width, g, active, hover),
                 View::Tile => self.tile(entry, width, g.cover, g.step, active, hover.1),
-                View::Table => self.table_row(entry, cell, g.cover, active),
+                View::Table => self.table_row(entry, cell, g.cover, active, self.browser.selection.active == Some(ix)),
             };
             let hint = if view == View::Table { None } else {
                 Some(match entry {
@@ -339,6 +342,12 @@ impl Desk {
         }
         out
     }
+    fn last_read_label(&self, entry: Entry) -> Option<String> {
+        if self.browser.route != Route::Recent { return None; }
+        let timestamp = Route::Recent.date(&self.lib, entry.book(&self.lib)?);
+        recent::reading_time(timestamp, chrono::Utc::now().timestamp_millis())
+    }
+
     pub(crate) fn picture(&self, entry: Entry, width: f32, height: f32, selected: bool, show_count: bool) -> Div {
         if let Entry::Author(id)=entry {
             return center().w(px(width)).h(px(height)).child(self.author_avatar(id,width.min(height)));
@@ -363,43 +372,45 @@ impl Desk {
             } else {
                 pic = pic.child(self.book_cover(id, width, height, 3.).opacity(self.shelf_effects.opacity(id)));
             }
-            if width > 66. {
-                let mut tags = row().absolute().right(px(5.)).top(px(5.)).gap(px(4.));
-                let pill = || center().px(px(5.)).h(px(18.)).rounded(px(7.)).bg(rgba(0x11181fdc))
+            if width >= 50. && (show_count || self.browser.view == View::Tile || width > 66.) {
+                let font = interface::size(11.);
+                let badge_height = (font + 6.).max(18.);
+                let pill = || center().px(px(5.)).h(px(badge_height)).rounded(px(7.)).bg(rgba(0x11181fdc))
                     .border_1().border_color(rgba(0xffffff29));
-                if self.show_pages && show_count && b.pages > 0 {
-                    tags = tags.child(pill().child(label(format!("{}p", b.pages), 11., 900., 0xffffff)));
+                let symbol = |name, color| pill().w(px(20.)).h(px(18.)).flex_none().px_0()
+                    .child(icon(name, interface::size(10.).min(16.), color));
+                let pages = if self.show_pages && show_count { self.lib.page_count_label(id) } else { None };
+                let row_height = if pages.is_some() { badge_height } else { 18. };
+                let mut tags = row().absolute().right(px(5.)).top(px(5.)).max_w(px(width - 10.)).gap(px(4.));
+                if let Some(count) = pages {
+                    tags = tags.child(pill().child(line(format!("{count}p"), 11., 650., 0xffffff)
+                        .line_height(px(font))));
                 }
-                if self.show_progress && b.percent > 0 && width > 81. {
-                    tags = tags.child(pill().w(px(20.)).px_0().child(icon(
-                        if b.percent == 100 { "BookCheck" } else { "BookOpenFill" },
-                        10.,
-                        if b.percent == 100 { 0xaeb8bc } else { 0xf6a22f },
-                    )));
+                if self.show_progress && b.percent > 0 {
+                    tags = tags.child(if b.percent == 100 { symbol("DetailBook", 0xacaeb1) }
+                        else { symbol("ReaderBookOpen", 0xf39c12) });
                 }
-                if b.marks > 0 && width > 90. {
-                    tags = tags.child(pill().w(px(20.)).px_0().child(icon("BookmarkFill", 10., 0xf5c84b)));
+                if b.marks > 0 {
+                    tags = tags.child(symbol("ReaderBookmark", 0xf5c84b));
                 }
                 pic = pic.child(tags);
+                if let Some(text) = self.last_read_label(entry) {
+                    pic = pic.child(pill().absolute().right(px(5.)).top(px(9. + row_height))
+                        .max_w(px((width - 10.).min(104.))).gap(px(4.))
+                        .child(icon("DetailClock", 9., 0xffffff))
+                        .child(line(text, 11., 650., 0xffffff).line_height(px(font))));
+                }
                 if self.show_progress && b.percent > 0 {
-                    pic = pic.child(
-                        percentage(
-                            b.percent,
-                            width,
-                            4.,
-                            if b.percent < 100 { if c.dark { c.gold } else { 0x985307 } } else { c.muted },
-                            if c.dark { 0x0e161bde } else { 0xf4f7ffde },
-                        )
-                        .absolute()
-                        .bottom_0()
-                        .left_0(),
-                    );
+                    let color = if b.percent < 100 { if c.dark { c.gold } else { 0x985307 } } else { c.muted };
+                    pic = pic.child(div().absolute().bottom(px(1.)).left(px(1.)).w(px(width - 2.)).h(px(4.))
+                        .rounded_b(px(4.)).bg(rgb(c.bg)).overflow_hidden()
+                        .child(div().h_full().w(relative(f32::from(b.percent) / 100.)).bg(rgb(color))));
                 }
                 if show_count && b.rating > 0 {
                     pic = pic.child(pill().absolute().left(px(5.))
                         .when_else(selected, |n| n.bottom(px(8.)), |n| n.top(px(5.)))
-                        .gap(px(3.)).child(icon("StarFill", 11., 0xffd95a))
-                        .child(label(b.rating_label(), 11., 900., 0xffd95a)));
+                        .gap(px(3.)).child(icon("StarFill", font, 0xffd95a))
+                        .child(label(b.rating_label(), 11., 900., 0xffd95a).line_height(px(font))));
                 }
             }
         } else {
@@ -509,7 +520,7 @@ impl Desk {
                     .into_iter().filter(|v| !v.trim().is_empty()).collect::<Vec<_>>().join(" · ")
             };
             let mut counts = self.lib.duration(i).unwrap_or_else(|| {
-                if book.pages > 0 { format!("{}p", book.pages) } else { "-".to_owned() }
+                self.lib.page_count_label(i).map_or_else(|| "-".to_owned(), |count| format!("{count}p"))
             });
             if book.rating > 0 {
                 counts.push_str(&format!(" · ★  {}", book.rating_label()));
@@ -561,50 +572,51 @@ pub(crate) fn format_date(seconds: i64, with_seconds: bool) -> String {
 }
 impl Desk {
     pub fn set_sort(&mut self, sort: Sort, w: &mut Window, cx: &mut Context<Self>) {
-        self.browser.descending = if self.browser.sort == sort {
-            !self.browser.descending
-        } else {
-            matches!(sort, Sort::Activity | Sort::Date | Sort::Size | Sort::Rating | Sort::Progress | Sort::Column(6))
-        };
+        self.browser.descending = self.browser.sort == sort && !self.browser.descending;
         self.browser.sort = sort;
         self.refresh(w, cx);
     }
-    fn table_row(&self, entry: Entry, cell: f32, cover: f32, selected: bool) -> Div {
+    fn table_row(&self, entry: Entry, cell: f32, cover: f32, selected: bool, current: bool) -> Div {
         let c = self.c;
         let ink = if selected { c.accent } else { c.ink };
-        let muted = if selected { c.accent } else { c.caption() };
+        let muted = if selected { c.accent } else { c.muted };
         let mut item = row().relative().ml(px(-self.table.offset)).h(px(self.grid.step)).flex_none().when(selected, |e| {
             e.bg(rgb(c.tint)).child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(rgb(c.accent)))
         });
+        if current {
+            item = item.child(div().absolute().inset_0().border_y_1().border_r_1().border_color(rgba(0x3498db8c)));
+        }
         let book = entry.book(&self.lib).map(|id| &self.lib.books[id]);
         for column in self.table.saved.columns.iter().filter(|c| c.visible) {
             let (i, width) = (column.index(), column.width as f32);
-            let mut field = row().w(px(width)).flex_none().px(px(5.)).overflow_hidden();
+            let mut field = row().w(px(width)).flex_none().px(px(if i < 2 { 4. } else { 6. })).overflow_hidden();
             match i {
                 0 => {
                     if let Some(b) = book
                         && b.percent > 0
                     {
-                        let color = if b.percent == 100 { c.muted } else { c.gold };
-                        field = field.child(
-                            col()
-                                .gap(px(3.))
-                                .child(center().gap(px(1.)).child(icon("BookOpen", 11., color)).child(label(
-                                    format!("{}%", b.percent),
-                                    10.,
-                                    530.,
-                                    color,
-                                )))
-                                .child(percentage(b.percent, width - 12., 3., color, (c.line << 8) | 255)),
-                        );
+                        let done = b.percent == 100;
+                        let color = if done { c.muted } else { c.gold };
+                        let track = (width - 8.).clamp(1., 44.);
+                        field = field.justify_center().child(col().w(px(track)).gap(px(5.))
+                            .child(center().gap(px(3.))
+                                .child(icon(if done { "DetailBook" } else { "ReaderBookOpen" }, interface::size(11.), color))
+                                .child(label(format!("{}%", b.percent), 10., 400., color)))
+                            .child(percentage(b.percent, track, 3., color, (c.soft << 8) | 255)));
                     }
                 }
                 1 => {
                     if book.is_some_and(|b| b.marks > 0) {
-                        field = field.justify_center().child(icon("BookmarkFill", 13., 0xeab639));
+                        field = field.justify_center().child(center().size(px(24.)).rounded(px(5.)).bg(rgba(0xf5c84b14))
+                            .child(icon("ReaderBookmark", interface::size(11.), 0xf5c84b)));
                     }
                 }
-                2 => field = field.justify_center().child(self.picture(entry, cover, cover * 1.5, false, false)),
+                2 => {
+                    let height = cover / 0.7;
+                    let width = cover.min((width - 12.).max(1.));
+                    field = field.justify_center().child(self.picture(entry, width, height, false, false)
+                        .rounded(px(4.)).border_1().border_color(rgba(0xffffff24)).shadow(shadow(0x00000033, 2., 4.)));
+                }
                 3 if let Entry::Book(id) = entry => {
                     if let Some(&count) = self.lib.duplicate_counts.get(&id).filter(|&&n| n > 0)
                         && let Some((score, info)) = self.tracking.summary(id) {
@@ -634,10 +646,23 @@ impl Desk {
                         _ => columns::table::text(&self.lib, entry, i, false,self.browser.route),
                     };
                     let primary = matches!(i, 8 | 9);
+                    let value = line(text, if matches!(i, 6 | 13) { 11. } else { 12. }, if primary { 500. } else { 400. },
+                        if primary { ink } else { muted });
                     field = field.when(columns::table::numeric(i), |v| v.justify_end())
-                        .when(columns::table::centered(i), |v| v.justify_center())
-                        .child(line(text, if primary { 12. } else { 11. }, if primary { 600. } else { 530. },
-                            if primary { ink } else { muted }));
+                        .when(columns::table::centered(i), |v| v.justify_center());
+                    if i == 8 && let Some(time) = self.last_read_label(entry) {
+                        let primary_line = (interface::size(12.) * 1.44).round();
+                        let secondary_line = interface::size(10.) * 1.2;
+                        let scale = ((self.grid.step - 2.) / (primary_line + secondary_line)).min(1.);
+                        field = field.child(col().gap(px(2.)).child(value.line_height(px(primary_line * scale)))
+                            .child(row().gap(px(4.)).child(icon("DetailClock", 9., c.muted))
+                                .child(line(time, 10., 400., c.muted).line_height(px(secondary_line * scale)))));
+                    } else {
+                        if primary && matches!(entry, Entry::Folder(_) | Entry::Collection(_)) {
+                            field = field.gap(px(5.)).child(icon("FolderFill", interface::size(14.), c.accent));
+                        }
+                        field = field.child(value);
+                    }
                 }
             }
             item = item.child(field);

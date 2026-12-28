@@ -65,7 +65,7 @@ impl Part {
             underline:None,strikethrough:None};
         let fmt=if let Some(page)=&editor.page {
             let scale=editor.chapter_zoom()/100.;
-            page.format(start..end,width*(1./scale),run).magnified(scale)
+            page.format(start..end,width*(1./scale),run,editor.is_template()).magnified(scale)
         } else {
             paper::Format{indent:px(0.),width,align:0.,step:editor.line_step(),gap:px(0.),before:px(0.),size:style.font_size.to_pixels(w.rem_size()),
                 runs:editor.code_runs(start..end,run),marker:String::new(),object:None,metrics:vec![],first:px(0.),justify:false}
@@ -124,8 +124,16 @@ impl Layout {
         let mut anchor=editor.layout.anchor;
         anchor.at=doc.clip(anchor.at);
         anchor.dy+=editor.delta;
-        let left=bounds.left()+if editor.cleaner {px(18.)} else if editor.page.is_some() {px(13.)} else {px(17.+text.len_lines().to_string().len().max(2) as f32*6.5)};
-        let width=(bounds.right()-left-px(if editor.cleaner {28.} else {13.})).max(px(16.));
+        let inset = match editor.text_style {
+            TextStyle::Cleaner => 18.,
+            TextStyle::Preview => 11.,
+            TextStyle::Numbered if editor.is_template() => 28.,
+            TextStyle::Numbered if editor.page.is_some() => 13.,
+            TextStyle::Numbered if editor.code.is_some() => 18. + text.len_lines().to_string().len() as f32 * crate::interface::size(13.) * 0.6,
+            TextStyle::Numbered => 17. + text.len_lines().to_string().len().max(2) as f32 * 6.5,
+        };
+        let left = bounds.left() + px(inset);
+        let width = (bounds.right() - left - px(if editor.text_style == TextStyle::Cleaner || editor.is_template() { 28. } else { 13. })).max(px(16.));
         let sheet = editor.sheet_metrics(w);
         let mut page_area = bounds;
         page_area.size.width = (bounds.size.width - px(10.)).max(px(16.));
@@ -135,7 +143,7 @@ impl Layout {
         let mut snap=None;
         match editor.jump {
             Jump::Reveal | Jump::Center if sheet.is_some() && head == 0 && editor.layout.parts.is_empty() => anchor = Anchor::default(),
-            Jump::Fraction(0.) if sheet.is_some() || editor.cleaner => anchor = Anchor::default(),
+            Jump::Fraction(0.) if sheet.is_some() || editor.text_style != TextStyle::Numbered => anchor = Anchor::default(),
             Jump::Reveal|Jump::Center=>{
                 let y=editor.layout.position(head).map(|p|p.y-editor.layout.bounds.top());
                 let current=editor.layout.revision==doc.revision;
@@ -218,7 +226,7 @@ impl Layout {
         } else {fraction_at(bottom)};
         let h=(height*(last-first) as f32).max(px(25.)).min(height);
         let f=if last>=1. && first>0. {1.} else {first};
-        let bar_width = if editor.cleaner { px(6.) } else { px(5.) };
+        let bar_width = if editor.text_style != TextStyle::Numbered || editor.code.is_some() { px(6.) } else { px(5.) };
         let bar=Bounds::new(point(bounds.right()-bar_width-px(2.),bounds.top()+(height-h)*f as f32),
             size(bar_width,if first==0. && last>=1. {px(0.)} else {h}));
         let paper = sheet.map(|m| {

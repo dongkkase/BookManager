@@ -77,6 +77,7 @@ impl Desk {
             text = text.child(row().w_full().items_start().gap(px(7.))
                 .child(label(title,12.,550.,c.muted)).child(self.selectable(node,area,index+1,value.to_owned(),cx)));
         }
+        if hit.credits { text = text.child(label("첫 권 크레딧 기준",12.,530.,c.muted)); }
         if v.detail_pending { text = text.child(label("상세 정보 확인 중…",12.,530.,c.muted)); }
         if !v.notice.is_empty() { text = text.child(label(v.notice.clone(),12.,540.,c.danger).whitespace_normal()); }
         let mut highlights = row().w_full().gap(px(8.)).flex_wrap();
@@ -86,7 +87,7 @@ impl Desk {
             has = true;
             highlights = highlights.child(super::render::score_star(14., c.gold)).child(label(score.to_owned(),13.,650.,c.gold));
         }
-        for (key,name) in [("volume_count","전체권수"), ("age_rating","연령 등급")] {
+        for (key,name) in [("volume_count","전체권수"), ("page_count","페이지 수"), ("age_rating","연령 등급")] {
             let value = get(&hit.fields,key);
             if value.is_empty() { continue; }
             if has { highlights = highlights.child(rule(c.line,14.)); }
@@ -105,7 +106,8 @@ impl Desk {
             .filter(|part| !part.is_empty()).collect::<Vec<_>>().join("-");
         let isbn = get(fields,"isbn");
         let isbn = if isbn.is_empty() && v.media.kind() == "book" { "—" } else { isbn };
-        let items = [("출판사",get(fields,"publisher")),("출간일",date.as_str()),("장르",get(fields,"genre")),("ISBN",isbn)];
+        let items = [("출판사",get(fields,"publisher")),("출간일",date.as_str()),("장르",get(fields,"genre")),
+            ("ISBN",isbn),("낭독자",get(fields,"narrator"))];
         let area = Passage::SearchResult(v.current().unwrap_or_default());
         for (i,(key,value)) in items.into_iter().enumerate() {
             if value.is_empty() { continue; }

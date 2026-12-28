@@ -30,13 +30,14 @@ pub(super) struct Panel {
     pub now:Now,
     pub c:Colors,
     pub placeholder:Option<Picture>,
+    pub(super) backdrop: artwork::Backdrop,
     pub sheet:Sheet,
     pub queue:UniformListScrollHandle,
     pub list:UniformListScrollHandle,
-    pub bookmarks:UniformListScrollHandle,
     pub settings:ScrollHandle,
     pub drag:Option<controls::Drag>,
     pub controls:Controls,
+    pub(super) buttons: controls::Buttons,
     pub choice:Option<(Choice, usize)>,
     pub cursor:usize,
     pub queue_focus:FocusHandle,
@@ -77,10 +78,11 @@ impl Desk {
             ..WindowOptions::default()
         },cx);
         audio.mini=false;
-        let task=cx.open_window(options,move |w,cx|{
-            w.set_window_title(&crate::interface::translated!("{} · 오디오북",now.details.title));
+        let task=cx.open_window(crate::titlebar::options(options),move |w,cx|{
+            crate::titlebar::init(w, &crate::interface::translated!("{} · 오디오북",now.details.title));
             cx.new(move |cx|{
                 crate::placement::track(crate::placement::Role::Audio,w,cx);
+                crate::keyboard::Hints::watch(w, cx, |s: &mut Panel| s.controls.hints());
                 let focus=cx.focus_handle();
                 focus.focus(w,cx);
                 let weak=cx.weak_entity();
@@ -88,10 +90,11 @@ impl Desk {
                     let _=weak.update(cx,|p:&mut Panel,cx|p.ask_close(w,cx));
                     false
                 });
-                Panel{confirming:false,return_focus:None,placeholder,cursor:now.playlist.index,now,c,sheet:Sheet::None,queue:Default::default(),list:Default::default(),
-                    controls:Controls::default(),choice:None,queue_focus:cx.focus_handle().tab_stop(true),
+                Panel{confirming:false,return_focus:None,placeholder,cursor:now.playlist.index,now,c,sheet:Sheet::None,queue:Default::default(),
+                    backdrop: Default::default(),list:Default::default(),
+                    buttons: Default::default(),controls:Controls::default(),choice:None,queue_focus:cx.focus_handle().tab_stop(true),
                     dialog_focus:cx.focus_handle().tab_stop(true),page:ScrollHandle::new(),scrollbar:None,mark_focus:None,
-                    bookmarks:Default::default(),settings:ScrollHandle::new(),drag:None,main,focus}
+                    settings:ScrollHandle::new(),drag:None,main,focus}
             })
         });
         cx.spawn_in(w,async move |desk,cx|{
@@ -131,13 +134,15 @@ impl Desk {
 impl Panel {
     pub(super) fn sync(&mut self,now:Now,c:Colors,w:&mut Window,cx:&mut Context<Self>) {
         if self.now.id!=now.id {
+            self.backdrop.clear(w, cx);
+            self.buttons = Default::default();
             self.sheet=Sheet::None;
             self.return_focus=None;
             self.choice=None;
             self.scrollbar=None;
             self.focus.focus(w,cx);
             self.drag=None;
-            self.bookmarks=UniformListScrollHandle::default();
+            self.settings = ScrollHandle::new();
         }
         if self.now.id!=now.id || !Arc::ptr_eq(&self.now.playlist.queue,&now.playlist.queue) {
             self.cursor=now.playlist.index;
@@ -202,6 +207,7 @@ impl Panel {
         match action {
             Action::Sheet(sheet)=>{
                 let previous = self.sheet;
+                self.buttons = Default::default();
                 self.sheet=if self.sheet==sheet {Sheet::None}else{sheet};
                 self.choice=None;
                 self.scrollbar=None;
@@ -217,7 +223,7 @@ impl Panel {
                     }
                 };
                 self.return_focus = Some(target);
-                self.settings.set_offset(point(px(0.),px(0.)));
+                self.settings = ScrollHandle::new();
                 if self.sheet==Sheet::List {
                     self.list.scroll_to_item(self.now.playlist.index,ScrollStrategy::Center);
                 }
@@ -285,7 +291,9 @@ impl Panel {
 
 impl Render for Panel {
     fn render(&mut self,w:&mut Window,cx:&mut Context<Self>)->impl IntoElement {
-        let size=w.viewport_size();
+        let _fonts = crate::interface::window_fonts();
+        let size=crate::titlebar::viewport(w);
+        self.buttons.advance(w, cx);
         let mut controls = std::mem::take(&mut self.controls);
         let mut body = controls.render(self.c.accent, || self.body(f32::from(size.width),f32::from(size.height),w,cx));
         if w.last_input_was_keyboard() && self.choice.is_none() && let Some((rect, text))=controls.hint(w) {
@@ -298,10 +306,13 @@ impl Render for Panel {
                 if s.sheet == sheet { s.controls.focus(target, w, cx); }
             });
         }
-        body.track_focus(&self.focus)
+        let content = body.track_focus(&self.focus)
+            .capture_key_down(cx.listener(|s, _, w, cx| s.controls.hints().dismiss(w, cx)))
+            .on_scroll(cx.listener(|s, _, w, cx| s.controls.hints().dismiss(w, cx)))
             .on_key_down(cx.listener(Self::key))
             .on_mouse_move(cx.listener(|s,e:&MouseMoveEvent,_,cx|s.scrub(e.position,false,cx)))
             .on_mouse_up(MouseButton::Left,cx.listener(|s,e:&MouseUpEvent,_,cx|s.scrub(e.position,true,cx)))
-            .on_mouse_up_out(MouseButton::Left,cx.listener(|s,e:&MouseUpEvent,_,cx|s.scrub(e.position,true,cx)))
+            .on_mouse_up_out(MouseButton::Left,cx.listener(|s,e:&MouseUpEvent,_,cx|s.scrub(e.position,true,cx)));
+        crate::titlebar::frame(w, content)
     }
 }

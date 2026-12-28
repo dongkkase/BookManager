@@ -37,8 +37,7 @@ impl Desk {
         };
         let height = height - if compact && !writer { 44. } else { 0. };
         let height = height + (interface::size(13.) - 13.).max(0.) * 7.;
-        let mut shadows = style::shadow(0x08152c26, 16., 60.);
-        shadows.extend(style::shadow(0x08152c12, 3., 12.));
+        let shadows = crate::style::dialog_shadow();
         let card = self.controls(keyboard::Area::Options, |s| {
             let close = button(center().size(px(32.)).rounded(px(7.)).child(icon("X", 17., c.muted)),
                 "close", c, cx, Self::close_txt_dialog);

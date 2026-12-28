@@ -4,6 +4,8 @@ use super::*;
 use std::{cell::Cell,rc::Rc};
 use super::marquee::Area;
 
+mod overlay;
+
 const HOVER:Duration=Duration::from_millis(350);
 type Rect=Rc<Cell<Option<Bounds<Pixels>>>>;
 
@@ -13,12 +15,15 @@ pub(super) enum DraftDrop {Registered,Insert,Register,Text,Open}
 #[derive(Default)]
 pub(super) struct Transfer {
     tabs:[Rect;7],
+    metadata_toolbar: Rect,
+    file_toolbar: Rect,
     #[cfg(feature="visual-checks")]
     pub(super) deliveries:(usize,Option<&'static str>,bool),
     point:Point<Pixels>,
     start:Option<(Point<Pixels>,usize)>,
     files:Vec<PathBuf>,
     external:bool,
+    cover_images: Option<bool>,
     draft:Option<DraftDrop>,
     keyboard_drop:Option<ExternalPaths>,
     hovering:Option<Tab>,
@@ -29,7 +34,7 @@ pub(super) struct Transfer {
 }
 
 pub(super) fn replace(tab:Tab,y:f32,top:f32,height:f32)->bool {
-    tab.slot().is_some() && height>0. && y.is_finite() && y>=top && y-top<height*0.3
+    tab.slot().is_some() && height>0. && y.is_finite() && y>=top && y-top<height*overlay::REPLACE_RATIO
 }
 
 fn card_rect(width:f32,height:f32,i:usize)->(f32,f32,f32,f32) {
@@ -54,10 +59,11 @@ impl Transfer {
         self.target().filter(|t|*t==Tab::Folder || t.slot().is_some())
     }
 
-    fn destination(&self,current:Tab)->Option<Tab> {
+    fn destination(&self,current:Tab,titlebar:Pixels)->Option<Tab> {
         // A header gap, shortcut or non-file tab is never an implicit drop
         // onto the queue that happens to be visible underneath it.
-        if self.point.y<px(56.) {self.eligible()} else {Some(current)}
+        if self.point.y < titlebar { return None; }
+        if self.point.y - titlebar < px(workspace_header_height()) { self.eligible() } else { Some(current) }
     }
 
     fn arm(&mut self,current:Tab,now:Instant)->Option<u64> {
@@ -79,6 +85,7 @@ impl Transfer {
         self.files.clear();
         self.start=None;
         self.external=false;
+        self.cover_images = None;
         self.draft=None;
         self.keyboard_drop=None;
         self.hovering=None;
@@ -86,8 +93,8 @@ impl Transfer {
         self.epoch=self.epoch.wrapping_add(1);
     }
 
-    fn card_at(&self,width:f32,height:f32)->Option<Tab> {
-        let (x,y)=(f32::from(self.point.x),f32::from(self.point.y));
+    fn card_at(&self,width:f32,height:f32,titlebar:Pixels)->Option<Tab> {
+        let (x,y)=(f32::from(self.point.x),f32::from(self.point.y-titlebar));
         TARGETS.iter().enumerate().find_map(|(i,&tab)|{
             let (a,b,w,h)=card_rect(width,height,i);
             (x>=a && x<=a+w && y>=b && y<=b+h).then_some(tab)
@@ -210,6 +217,12 @@ impl Desk {
         let tr=&mut self.work.transfer;
         tr.point=e.event.position;
         tr.external=true;
+        if self.work.tab == Tab::Tools && self.work.tools.current == tools::Tool::Cover {
+            tr.cover_images.get_or_insert_with(|| {
+                let paths = e.drag(cx).paths();
+                !paths.is_empty() && paths.iter().all(|p| images::supported(&intake::filename(p)))
+            });
+        }
         tr.draft=if self.work.tab==Tab::Tools && self.work.tools.current==tools::Tool::Writer {
             Some(Self::draft_drop_kind(e.drag(cx).paths()))
         } else {None};
@@ -218,10 +231,16 @@ impl Desk {
     }
 
     pub(crate) fn release_outside(&mut self,e:&MouseUpEvent,w:&mut Window,cx:&mut Context<Self>){
+        // An occluding popup counts as outside the workspace hitbox. Use the
+        // actual rows to decide if a shortcut was dropped on the menu.
+        if matches!(self.drag, Some(Drag::Shortcut { .. })) {
+            self.end_drag(e, w, cx);
+            return;
+        }
         let p=e.position;
         let viewport=w.viewport_size();
         if w.last_input_was_keyboard() && cx.has_active_drag()
-            && p.x>=px(0.) && p.y>=px(0.) && p.x<viewport.width && p.y<viewport.height
+            && p.x>=px(0.) && p.y>=self.titlebar && p.x<viewport.width && p.y<viewport.height
             && let Some(paths)=self.work.transfer.keyboard_drop.take()
         {
             cx.stop_active_drag(w);
@@ -238,17 +257,19 @@ impl Desk {
     pub fn external_drop(&mut self,paths:&[PathBuf],w:&mut Window,cx:&mut Context<Self>) {
         let tr=&mut self.work.transfer;
         tr.point=w.mouse_position();
-        let target=tr.destination(self.work.tab);
-        let y=f32::from(tr.point.y);
+        let target=tr.destination(self.work.tab, self.titlebar);
+        let y=f32::from(tr.point.y - self.titlebar);
         tr.reset();
+        let (top, height) = self.drop_area();
         #[cfg(feature="visual-checks")]
         {
             self.work.transfer.deliveries=(self.work.transfer.deliveries.0+1,target.map(Tab::id),self.transfer_locked());
         }
         cx.notify();
+        if y < 0. { return; }
         if self.menu==Menu::None && self.work.tab==Tab::Tools && target==Some(Tab::Tools)
             && self.work.job.as_ref().is_some_and(|j|j.accepts_more) && !self.exit.active() && !self.direct_overlay_open() {
-            self.active_tool_files(paths.to_vec(),replace(Tab::Tools,y,109.,self.work_height()),w,cx);
+            self.active_tool_files(paths.to_vec(),replace(Tab::Tools, y, top, height),w,cx);
             return;
         }
         if self.transfer_locked() || self.drop_writer_text(paths,w,cx) {return;}
@@ -259,18 +280,46 @@ impl Desk {
                 self.return_folder(w,cx);
                 self.dropped_books(paths.to_vec(),w,cx);
             }
-            Some(Tab::Metadata) if y >= 56. => {
-                self.metadata_drop(paths.to_vec(), replace(Tab::Metadata, y, 109., self.work_height()), w, cx);
+            Some(Tab::Metadata) if y >= workspace_header_height() => {
+                self.metadata_drop(paths.to_vec(), replace(Tab::Metadata, y, top, height), w, cx);
             }
             Some(tab) if tab.slot().is_some()=>{
-                self.receive_work(tab,paths.to_vec(),replace(tab,y,109.,self.work_height()),w,cx);
+                self.receive_work(tab,paths.to_vec(),replace(tab, y, top, height),w,cx);
             }
             _=>{}
         }
     }
 
-    fn work_height(&self)->f32 {
-        (self.height-109.-35.-if self.mini_visible(){19.}else{0.}).max(0.)
+    pub(super) fn drop_boundary(&self, bar: Div) -> Div {
+        let bounds = match self.work.tab {
+            Tab::Metadata => self.work.transfer.metadata_toolbar.clone(),
+            Tab::Tools => self.work.transfer.file_toolbar.clone(),
+            _ => return bar,
+        };
+        bar.relative().child(canvas(move |r, _, _| bounds.set(Some(r)), |_, _, _, _| {})
+            .absolute().top_0().left_0().size_full())
+    }
+
+    // Use the same painted bounds for the preview and the eventual drop.
+    // Archive queues scroll independently between two fixed action bars.
+    pub(super) fn drop_area(&self) -> (f32, f32) {
+        let top = workspace_header_height();
+        let bottom = (self.height - self.footer_height()).max(top);
+        let tr = &self.work.transfer;
+        let toolbar = match self.work.tab {
+            Tab::Organizer | Tab::Renamer => {
+                let slot = usize::from(self.work.tab == Tab::Renamer);
+                let view = self.work.queues[slot].viewport.bounds();
+                let y = f32::from(view.top() - self.titlebar).clamp(top, bottom);
+                let end = f32::from(view.bottom() - self.titlebar).clamp(y, bottom);
+                return (y, end - y);
+            }
+            Tab::Metadata => tr.metadata_toolbar.get(),
+            Tab::Tools if self.work.tools.current != tools::Tool::Cleaner => tr.file_toolbar.get(),
+            _ => None,
+        };
+        let top = toolbar.map(|r| f32::from(r.bottom() - self.titlebar)).unwrap_or(top).clamp(top, bottom);
+        (top, bottom - top)
     }
 
     pub fn pointer_motion(&mut self,e:&MouseMoveEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
@@ -302,9 +351,10 @@ impl Desk {
         if tr.start.take().is_none() {return false;}
         if !tr.moved {return false;}
         tr.point=e.position;
-        let tab=tr.target().or_else(||tr.card_at(self.width,self.height)).or_else(||{
-            let (x,y)=(f32::from(e.position.x),f32::from(e.position.y));
-            if x>=0. && x<self.width && (109.0..109.+self.work_height()).contains(&y) {Some(self.work.tab)} else {None}
+        let tab=tr.target().or_else(||tr.card_at(self.width,self.height,self.titlebar)).or_else(||{
+            let (x,y)=(f32::from(e.position.x),f32::from(e.position.y-self.titlebar));
+            let (top, height) = self.drop_area();
+            if x>=0. && x<self.width && (top..top + height).contains(&y) {Some(self.work.tab)} else {None}
         });
         let paths=std::mem::take(&mut self.work.transfer.files);
         self.work.transfer.reset();
@@ -339,25 +389,11 @@ impl Desk {
         let c=self.c;
         let mut overlay=div().absolute().size_full().left_0().top_0();
         if tr.external {
-            if tr.point.y<px(56.) || self.menu!=Menu::None {return None;}
-            let tab=self.work.tab;
-            if tab==Tab::Tools && !self.work.tools.current.accepts_files() {return None;}
-            tab.slot()?;
-            let y=f32::from(tr.point.y);
-            let height=self.work_height();
-            let replacing=replace(tab,y,109.,height);
-            for (i,(title,h)) in [("목록 교체",height*0.3),("목록에 추가",height*0.7)].into_iter().enumerate() {
-                let active=replacing==(i==0);
-                let ink=if active {c.accent} else {c.muted};
-                overlay=overlay.child(center().absolute().left(px(9.)).right(px(9.)).h(px((h-10.).max(1.)))
-                    .top(px(114.+if i==0 {0.} else {height*0.3})).rounded(px(10.)).border_2().border_color(rgb(ink))
-                    .bg(rgba(((if active {c.tint} else {c.card})<<8)|0xec)).gap(px(10.))
-                    .child(icon(if i==0 {"RefreshCw"} else {"Plus"},22.,ink)).child(label(title,18.,660.,ink)));
-            }
-            return Some(overlay);
+            let y = f32::from(tr.point.y - self.titlebar);
+            return self.external_overlay(y, cx);
         }
         if tr.files.is_empty() {return None;}
-        let hot=tr.card_at(self.width,self.height).or(tr.hovering);
+        let hot=tr.card_at(self.width,self.height,self.titlebar).or(tr.hovering);
         let len=tr.files.len();
         let point=tr.point;
         for (i,tab) in TARGETS.into_iter().enumerate() {
@@ -373,7 +409,7 @@ impl Desk {
         }
         if hot.is_none() {
             overlay=overlay.child(row().absolute().left(px((f32::from(point.x)+16.).min(self.width-116.)))
-                .top(px((f32::from(point.y)+14.).min(self.height-52.))).bg(rgb(c.accent)).px(px(12.)).h(px(33.))
+                .top(px((f32::from(point.y-self.titlebar)+14.).min(self.height-52.))).bg(rgb(c.accent)).px(px(12.)).h(px(33.))
                 .shadow(shadow(0x16244836,3.,9.)).rounded(px(8.)).gap(px(8.)).child(icon("Files",15.,c.button))
                 .child(label(crate::interface::translated!("{}개",number(len)),13.,640.,c.button)));
         }
@@ -393,7 +429,7 @@ impl Desk {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bounds,Duration,Instant,HOVER,ORDER,Tab,Transfer,point,px,replace,size};
+    use super::{Bounds,Duration,Instant,HOVER,ORDER,TARGETS,Tab,Transfer,card_rect,point,px,replace,size};
 
     fn fixture()->Transfer {
         let tr=Transfer::default();
@@ -433,14 +469,29 @@ mod tests {
         for (i,tab) in ORDER.into_iter().enumerate(){
             tr.point=point(px(i as f32*60.+17.),px(30.));
             let expected=(i<=4).then_some(tab);
-            assert_eq!(tr.destination(Tab::Organizer),expected);
+            assert_eq!(tr.destination(Tab::Organizer,px(0.)),expected);
             assert_eq!(tr.arm(Tab::Sharing,Instant::now()).is_some(),expected.is_some());
             tr.point.x+=px(40.);
-            assert!(tr.destination(Tab::Organizer).is_none());
+            assert!(tr.destination(Tab::Organizer,px(0.)).is_none());
             assert!(tr.arm(Tab::Sharing,Instant::now()).is_none());
         }
         tr.point.y=px(109.);
-        assert_eq!(tr.destination(Tab::Organizer),Some(Tab::Organizer));
+        assert_eq!(tr.destination(Tab::Organizer,px(0.)),Some(Tab::Organizer));
+    }
+
+    #[test]
+    fn titlebar_and_shifted_header_gaps_do_not_accept_files() {
+        let mut tr = fixture();
+        let top = px(crate::titlebar::HEIGHT);
+        tr.point = point(px(15.), top - px(1.));
+        assert!(tr.destination(Tab::Organizer, top).is_none());
+        tr.point = point(px(57.), top + px(crate::style::workspace_header_height() - 1.));
+        assert!(tr.destination(Tab::Organizer, top).is_none());
+        tr.point.y += px(1.);
+        assert_eq!(tr.destination(Tab::Organizer, top), Some(Tab::Organizer));
+        let (x, y, w, h) = card_rect(1280., 720., 1);
+        tr.point = point(px(x + w * 0.5), top + px(y + h - 1.));
+        assert_eq!(tr.card_at(1280., 720., top), Some(TARGETS[1]));
     }
 
     #[test]

@@ -122,6 +122,7 @@ impl Details {
         let original = Self::original(lib, id);
         if self == original { lib.original_details.remove(&id); } else { lib.original_details.insert(id, original); }
         let book = &mut lib.books[id];
+        if book.title != self.title { book.original_tone = None; }
         book.title = self.title;
         book.author = self.author;
         if *book.genre != self.genre { book.genre = self.genre.into(); }

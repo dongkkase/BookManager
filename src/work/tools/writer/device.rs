@@ -67,6 +67,11 @@ impl Device {
             turning:Gesture::default(),zooming:Gesture::default(),current:None,pages:None,error:None,sound:Default::default(),serial:0,busy:false}
     }
 
+    #[cfg(feature = "visual-checks")]
+    pub(in crate::work::tools::writer) fn rendered(&self) -> bool {
+        self.open && self.error.is_none() && !self.waiting()
+    }
+
     pub fn waiting(&self)->bool {
         self.open && self.error.is_none() && (self.busy || self.entry.is_some() ||
             self.pages.as_ref().is_none_or(|p|self.visible(p).any(|i|!p.pictures.contains_key(&i))))

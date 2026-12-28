@@ -19,7 +19,7 @@ impl Session {
         match action {
             Edit::Text(style)=>self.format(range,style),
             Edit::History(redo)=>self.history(redo,false).map(|_|()),
-            Edit::Insert=>self.place(range.start,vec![table::create(3,3,true)?]),
+            Edit::Insert=>self.place(range.start,vec![table::create(3,2,true)?]),
             Edit::Change(edit)=>{
                 let mut root=self.current().content.clone();
                 let selection=self.flow.table(&root,&range)?;
@@ -29,7 +29,7 @@ impl Session {
             Edit::Preset(name,preset)=>self.mark_range(range,|marks|{
                 let on=marks.iter().any(|m|m.kind==name && m.attrs["preset"]==preset);
                 marks.retain(|m|m.kind!=name);
-                if !on {marks.push(Mark::new(name,json!({"preset":preset})));}
+                if !on && !preset.is_empty() {marks.push(Mark::new(name,json!({"preset":preset})));}
             }),
             Edit::Tab(back)=>{
                 let mut root=self.current().content.clone();
@@ -110,8 +110,7 @@ impl Desk {
             if m.composing(cx) {return true;}
             match key {
                 "escape"=>self.preset_request(Action::Close,w,cx),
-                "enter" if m.confirm.is_some() && !event.is_held=>self.choose_preset(m.confirm.unwrap_or(Action::Close),w,cx),
-                _ if m.confirm.is_some()=>{cx.stop_propagation();return true;}
+                _ if m.confirm.is_some() => return true,
                 "s" if cmd && !event.is_held=>self.write_preset(false,w,cx),
                 "enter" if cmd && !event.is_held=>self.apply_preset(w,cx),
                 _ if !m.body_mode() || m.locked() || !m.body.focus_handle(cx).is_focused(w)=>return true,

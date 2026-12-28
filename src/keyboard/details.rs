@@ -69,12 +69,16 @@ impl Desk {
         true
     }
 
-    pub(super) fn workspace_tab(&self, back: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn workspace_tab(&mut self, back: bool, w: &mut Window, cx: &mut Context<Self>) {
         if !self.step_detail(back, w, cx) {
             if back { w.focus_prev(cx); } else { w.focus_next(cx); }
         }
         if self.jump.focus_handle(cx).is_focused(w) {
             self.jump.update(cx, |field, cx| field.highlight_all(w, cx));
+        }
+        if let Some(ElementId::NamedInteger(name, index)) = self.keys.page_focus(w)
+            && name == "column-sort" {
+            self.table.reveal(index as usize, self.grid.width);
         }
         if let Some(target) = self.keys.groups[Area::Sections as usize].active(w)
             && let ElementId::NamedInteger(_, index) = &target.id {
@@ -96,12 +100,20 @@ impl Desk {
                 scroll.set_offset(point(px(0.), (scroll.offset().y + delta).clamp(-scroll.max_offset().y, px(0.))));
             }
         }
+        if self.tree_focus.is_focused(w) {
+            self.focus_visible_folder();
+        }
         if let Some(target) = self.keys.groups[Area::Sidebar as usize].active(w)
             && !matches!(target.name(), "help" | "manage") && let Some(mut bounds) = target.bounds.get() {
+            let mut scrolled = false;
             if matches!(target.name(), "root" | "root-menu" | "scan-root") {
-                bounds.origin.y += dialog::reveal(&self.libs_scroll, bounds);
+                let dy = dialog::reveal_navigation(&self.libs_scroll, bounds);
+                bounds.origin.y += dy;
+                scrolled = dy != px(0.);
             }
-            dialog::reveal(&self.sidebar_scroll, bounds);
+            if dialog::reveal_navigation(&self.sidebar_scroll, bounds) != px(0.) || scrolled {
+                self.keys.hints.dismiss(w, cx);
+            }
         }
     }
 }

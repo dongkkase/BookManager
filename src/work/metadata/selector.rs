@@ -1,5 +1,15 @@
 use super::*;
 
+impl Editor {
+    pub(super) fn refresh_choices(&mut self,file:Option<&Source>,cx:&App) {
+        let Some((key,bulk))=self.picking else {return;};
+        let input=self.filter.read(cx);
+        if input.marked_range.is_none() && let Some(file)=file {
+            self.picks.update(key,&input.content,get(file.values(bulk),key));
+        }
+    }
+}
+
 impl Desk {
     pub(super) fn metadata_option(&self, title: impl interface::Caption, selected: bool, active: bool) -> Div {
         let c = self.c;
@@ -33,6 +43,7 @@ impl Desk {
         self.menu = Menu::None;
         let queue = &mut self.work.queues[2];
         let Some(file) = queue.active.and_then(|i| queue.files.get_mut(i)) else { return; };
+        state.history.remember(key,get(file.values(bulk),key));
         let path = file.path.clone();
         let target = file.media().sections().iter().enumerate().find_map(|(j,(_,fields))|
             fields.iter().position(|&k| k == key).map(|i| j*200 + i*2 + usize::from(bulk)));
@@ -56,6 +67,11 @@ impl Desk {
         let state = &self.work.metadata;
         let Some((key,_)) = state.picking else { return true; };
         if state.filter.read(cx).marked_range.is_some() { return true; }
+        // Enter can arrive before the next frame following an IME commit.
+        self.update_custom_choice(cx);
+        let q=&self.work.queues[2];
+        self.work.metadata.refresh_choices(q.active.and_then(|i|q.files.get(i)),cx);
+        let state=&self.work.metadata;
         let mods = event.keystroke.modifiers;
         let current = state.picks.cursor;
         let editing = lookup::searchable(key);
@@ -154,14 +170,14 @@ impl Desk {
                 else if menu == Menu::MetaPictures { s.close_epub_images(w,cx); }
                 else { s.close_discovery(w,cx); }
             }));
-        let above = menu != Menu::MetaSources && anchor.bottom() + px(estimated+8.) > px(self.height)
-            && anchor.top() > px(self.height)-anchor.bottom();
+        let (room, below) = self.room_around(anchor);
+        let above = menu != Menu::MetaSources && px(estimated + 8.) > below && room > below;
         let attach = if above {
             anchored().anchor(Anchor::BottomLeft).attach(anchor, Anchor::TopLeft).offset(point(px(0.),px(-4.)))
         } else {
             anchored().attach(anchor,Anchor::BottomLeft).offset(point(px(0.),px(4.)))
         };
-        layer = layer.child(attach.snap_to_window_with_margin(px(8.)).child(pane));
+        layer = layer.child(attach.snap_to_window_with_margin(self.popup_margin(8.)).child(pane));
         layer
     }
 }

@@ -51,7 +51,7 @@ mod native {
     use super::*;
     use block2::RcBlock;
     use objc2::{MainThreadMarker, rc::Retained, runtime::ProtocolObject};
-    use objc2_app_kit::{NSColor, NSColorPanel, NSColorPanelColorDidChangeNotification, NSColorSpace, NSWindowWillCloseNotification};
+    use objc2_app_kit::{NSColor, NSColorPanel, NSColorPanelColorDidChangeNotification, NSWindowWillCloseNotification};
     use objc2_foundation::{NSNotification, NSNotificationCenter, NSObjectProtocol};
 
     pub(super) struct Panel {
@@ -90,9 +90,7 @@ mod native {
     impl Panel {
         pub(super) async fn changed(&mut self) -> Option<u32> {
             while self.updates.recv().await.is_ok() {
-                let Some(rgb) = self.panel.color().colorUsingColorSpace(&NSColorSpace::sRGBColorSpace()) else { continue; };
-                let byte = |v: f64| (v.clamp(0., 1.) * 255.).round() as u32;
-                let value = byte(rgb.redComponent()) << 16 | byte(rgb.greenComponent()) << 8 | byte(rgb.blueComponent());
+                let Some(value) = mac_rgb(&self.panel.color()) else { continue; };
                 if value != self.last {
                     self.last = value;
                     return Some(value);

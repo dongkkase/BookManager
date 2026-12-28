@@ -212,8 +212,7 @@ impl Desk {
         let body = col().w_full().flex_1().min_h_0().p(px(padding)).gap(px(12.)).child(tabs)
             .child(row().w_full().flex_1().min_h_0().items_stretch().gap(px(16.)).child(panel)
                 .child(pane.preview(available - field_w - 31., remaining)));
-        let mut shadows = shadow(0x08152c26, 16., 60.);
-        shadows.extend(shadow(0x08152c12, 3., 12.));
+        let shadows = crate::style::dialog_shadow();
         let dialog = col().w(px(width)).h(px(height)).rounded(px(16.)).bg(rgb(c.card))
             .border_1().border_color(rgb(c.line)).overflow_hidden().shadow(shadows)
             .child(header).child(body).child(pane.footer(padding, footer));

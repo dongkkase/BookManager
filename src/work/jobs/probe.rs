@@ -5,7 +5,9 @@ use serde_json::Value;
 impl Desk{
     pub(crate) fn job_probe(&self,cx:&App)->Value{
         let Some(job)=&self.work.job else{return Value::Null;};
-        job.panel.read(cx).report()
+        let mut report = job.panel.read(cx).report();
+        report["versionLabel"] = Value::String(self.footer_version_label(cx));
+        report
     }
 
     pub(crate) fn exercise_lock(&mut self,action:&str,w:&mut Window,cx:&mut Context<Self>){

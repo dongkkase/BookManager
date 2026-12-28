@@ -10,9 +10,58 @@ impl Desk {
             let cmd=op.trim_start_matches("audio-");
             let number=cmd.split('-').next_back().and_then(|n|n.parse::<usize>().ok()).unwrap_or(0);
             let action=match cmd {
+                "motion-full" | "motion-reduced" => {
+                    cx.set_global(if cmd == "motion-full" { settings::Motion::Full } else { settings::Motion::Reduced });
+                    None
+                }
+                "click-position" | "click-volume" | "click-settings-volume" | "click-continuous" => {
+                    let at = panel.controls.bounds(&cmd[6..]).expect("visible audio control").center();
+                    w.on_next_frame(move |w, cx| {
+                        crate::runcheck::click_at(at.x.into(), at.y.into(), 1, Default::default(), w, cx);
+                    });
+                    return;
+                }
+                "hold-volume" | "move-volume" | "release-volume" |
+                "hold-position" | "move-position" | "release-position" => {
+                    use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
+                    let (phase, name) = cmd.split_once('-').unwrap();
+                    let bounds = panel.controls.bounds(name).expect("visible slider");
+                    let x = bounds.left() + px(7.) + (bounds.size.width - px(14.)) * match phase {
+                        "hold" => 0.25, "move" => 0.75, _ => 0.4,
+                    };
+                    let position = point(x, bounds.center().y);
+                    let button = MouseButton::Left;
+                    let input = match phase {
+                        "hold" => PlatformInput::MouseDown(MouseDownEvent {
+                            position, button, modifiers: Default::default(), click_count: 1, first_mouse: false,
+                        }),
+                        "move" => PlatformInput::MouseMove(MouseMoveEvent {
+                            position, pressed_button: Some(button), ..Default::default()
+                        }),
+                        _ => PlatformInput::MouseUp(MouseUpEvent {
+                            position, button, modifiers: Default::default(), click_count: 1,
+                        }),
+                    };
+                    w.on_next_frame(move |w, cx| { w.dispatch_event(input, cx); });
+                    if phase == "release" { return; }
+                    None
+                }
+                _ if cmd.starts_with("over-") => {
+                    let position = match &cmd[5..] {
+                        "none" => point(px(4.), crate::titlebar::height(w) + px(64.)),
+                        "minutes" => panel.controls.indexed_bounds("timer", 2).expect("timer option").center(),
+                        name => panel.controls.bounds(name).expect("visible audio control").center(),
+                    };
+                    w.on_next_frame(move |w, cx| {
+                        w.dispatch_event(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                            position, ..Default::default()
+                        }), cx);
+                    });
+                    None
+                }
                 "compact" | "wide" => {
                     let (x, y) = if cmd == "compact" { (820., 580.) } else { (1320., 870.) };
-                    w.resize(size(px(x), px(y)));
+                    crate::runcheck::resize_workspace(w, x, y);
                     None
                 }
                 _ if cmd.starts_with("ui-") => {
@@ -20,7 +69,7 @@ impl Desk {
                     let active = panel.controls.current(w).map(|(name, _)| name).unwrap_or_default();
                     let select = matches!(active, "skip-back" | "skip-front" | "rate");
                     let activation = matches!(key, "enter" | "space");
-                    let movement = matches!(key, "up" | "down" | "left" | "right" | "home" | "end");
+                    let movement = matches!(key, "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown");
                     let queue = panel.queue_focus.is_focused(w) && panel.sheet != Sheet::Bookmarks;
                     let safe = matches!(key, "tab" | "shift-tab")
                         || key == "escape" && (panel.choice.is_some() || panel.sheet != Sheet::None)
@@ -33,7 +82,7 @@ impl Desk {
                         || queue && panel.cursor != panel.now.playlist.index))
                         || movement && panel.choice.is_none() && (select || matches!(active, "position" | "settings-volume" | "volume"))
                         || key.ends_with("tab") && panel.choice.is_some();
-                    let key = ["enter", "space", "escape", "tab", "shift-tab", "up", "down", "left", "right", "home", "end"]
+                    let key = ["enter", "space", "escape", "tab", "shift-tab", "up", "down", "left", "right", "home", "end", "pageup", "pagedown"]
                         .into_iter().find(|&k| k == key).unwrap();
                     let key = gpui::Keystroke::parse(key).unwrap();
                     w.defer(cx, move |w, cx| {
@@ -87,7 +136,8 @@ impl Panel {
         cx.on_next_frame(w,move|s,w,cx|{
             let list=&s.now.playlist;
             let details=&s.now.details;
-            if ((!list.ready || details.version.is_none()) && start.elapsed()<Duration::from_secs(4)) || start.elapsed()<Duration::from_millis(70) {
+            if ((!list.ready || details.version.is_none() || op.starts_with("audio-still") && s.buttons.running())
+                && start.elapsed()<Duration::from_secs(4)) || start.elapsed()<Duration::from_millis(70) {
                 s.after_frame(op,start,w,cx);
                 return;
             }
@@ -100,14 +150,19 @@ impl Panel {
                 }
             }
             let status=&s.now.status;
+            let rect = |name| s.controls.bounds(name).map(|r| [
+                f32::from(r.left()), f32::from(r.top()), f32::from(r.size.width), f32::from(r.size.height),
+            ]);
             println!("BM {}",json!({"stage":op,"tracks":list.queue.len(),"index":list.index,"list":list.ready,
+                "motion":s.buttons.running(), "toggleRect":rect("toggle"), "seekRect":rect("position"), "dragging":s.drag.is_some(),
                 "field":s.controls.current(w).map(|(n,_)|n).or_else(||s.queue_focus.is_focused(w).then_some("queue"))
                     .or_else(||s.dialog_focus.is_focused(w).then_some("dialog")),
+                "scroll":f32::from(-s.settings.offset().y), "maxScroll":f32::from(s.settings.max_offset().y), "markFocus":s.mark_focus,
                 "slot":s.choice.map(|(_,i)|i),"cursor":s.cursor,"timer":s.controls.index(w),
                 "offset":f32::from(s.settings.offset().y),"queueOffset":f32::from(s.list.0.borrow().base_handle.offset().y),
                 "bookmarks":status.marks.as_ref(),"position":status.position,"volume":status.prefs.volume,
                 "duration":status.duration,"paused":!status.playing,"sheet":s.sheet!=Sheet::None,"codec":details.fields.contains_key("codec"),
-                "info":details.version.is_some(),"cover":details.cover.is_some(),"seconds":status.sleep.remaining(Instant::now())}));
+                "info":details.version.is_some(),"cover":details.artwork.is_some(),"seconds":status.sleep.remaining(Instant::now())}));
         });
     }
 }

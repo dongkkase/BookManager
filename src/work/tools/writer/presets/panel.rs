@@ -1,171 +1,135 @@
 use super::*;
-use super::super::format::{self,Style};
-use super::draft::Edit;
-use crate::writer::table::Action as Cell;
+use super::super::rack::menus::PARAGRAPHS;
+
+mod bar;
+mod format;
+
+fn field(input: &Entity<TextInput>, c: Colors, w: &Window, cx: &App) -> Div {
+    row().w_full().min_w_0().flex_none().h(px(interface::row_height(38.))).px(px(11.))
+        .bg(rgb(c.card)).rounded(px(7.)).border_1().border_color(rgb(c.edge))
+        .when(input.focus_handle(cx).is_focused(w), |n| n.shadow(crate::style::choice_ring(c, false, true)))
+        .child(input.clone())
+}
+
+fn named(name: &'static str, control: Div, c: Colors) -> Div {
+    col().flex_1().min_w_0().gap(px(7.))
+        .child(label(name, 11., 400., c.muted).line_height(px(interface::size(17.))).w_full().whitespace_normal())
+        .child(control)
+}
+
+pub(super) fn hint(text: impl interface::Caption, color: u32) -> Div {
+    label(text, 11., 400., color).line_height(px(interface::size(18.7))).min_w_0().whitespace_normal()
+}
+
+pub(super) fn action(title: &'static str, glyph: Option<&'static str>, c: Colors, primary: bool, danger: bool) -> Div {
+    let ink = if primary { c.button } else if danger { c.danger } else { c.ink };
+    center().min_h(px(interface::row_height(36.))).px(px(13.)).py(px(6.)).gap(px(7.)).flex_none()
+        .rounded(px(9.)).border_1().border_color(rgb(if primary { c.accent } else { c.line }))
+        .when(primary, |n| n.bg(rgb(c.accent))).children(glyph.map(|g| icon(g, 14., ink)))
+        .child(label(title, 13., if primary { 650. } else { 400. }, ink))
+}
 
 impl Desk {
-    fn preset_sidebar(&self,cx:&Context<Self>)->Div {
-        let m=&self.studio().presets;
-        let c=self.c;
-        let mut side=col().h_full().flex_none().w(px(if self.width>925. {234.} else {183.}))
-            .border_r_1().border_color(rgb(c.line)).pr(px(12.)).gap(px(8.))
-            .child(outline(c).w_full().child(m.query.clone()));
-        let mut filter=row().w_full().gap(px(4.));
-        if m.body_mode() {
-            for (i,name) in ["전체","기본","사용자"].iter().enumerate() {
-                filter=filter.child(button(toggle(m.filter==i,*name,c),("preset-filter",i),c,cx,move|d,_,_|d.studio_mut().presets.filter=i));
-            }
-            side=side.child(filter);
-        }
-        let mut list=col().id("preset-list").flex_1().min_h_0().overflow_y_scroll().gap(px(4.));
-        let term=m.query.read(cx).content.trim().to_lowercase();
-        let mut items:Vec<(Choice,&str,&str)>=vec![];
-        if m.body_mode() {
-            if m.filter!=2 {for (i,b) in m.builtins.iter().enumerate() {items.push((Choice::BuiltIn(i),b.name(),b.description()));}}
-            if m.filter!=1 && let Some(lib)=&m.templates {
-                for (i,b) in lib.records.iter().enumerate() {items.push((Choice::User(i),b.name(),b.description()));}
-            }
-        } else if let Some(lib)=&m.formats {
-            for (i,b) in lib.records.iter().enumerate() {items.push((Choice::User(i),b.name(),b.description()));}
-        }
-        let mut found=false;
-        let mut group=None;
-        for (i,(pick,title,detail)) in items.into_iter().enumerate() {
-            let built_in=matches!(pick,Choice::BuiltIn(_));
-            if !title.to_lowercase().contains(&term) && !detail.to_lowercase().contains(&term) {continue;}
-            if m.body_mode() && group!=Some(built_in) {
-                list=list.child(label(if built_in {"기본 템플릿"} else {"사용자 템플릿"},12.,640.,c.muted).mt(px(4.)));
-                group=Some(built_in);
-            }
-            found=true;
-            let active=pick==m.pick;
-            let tile=col().w_full().flex_none().rounded(px(7.)).gap(px(3.)).p(px(8.))
-                .when(active,|d|d.bg(rgb(c.tint)))
-                .child(line(title.to_owned(),13.,610.,if active {c.good} else {c.ink}).w_full())
-                .when(!detail.is_empty(),|d|d.child(line(detail.to_owned(),11.5,490.,c.muted).w_full()));
-            list=list.child(button(tile,("preset-pick",i),c,cx,move|s,w,cx|s.preset_request(Action::Show(pick),w,cx)));
-        }
-        if !found {list=list.child(muted(if term.is_empty() {"저장한 항목이 없습니다."} else {"검색 결과가 없습니다."},c));}
-        let mut bar=row().w_full().flex_wrap().gap(px(5.))
-            .child(button(toggle(false,"새로 만들기",c),"preset-new",c,cx,|d,w,cx|d.preset_request(Action::Show(Choice::Fresh),w,cx)))
-            .child(button(toggle(false,"복제",c),"preset-duplicate",c,cx,|d,w,cx|d.preset_request(Action::Duplicate,w,cx)));
-        if m.body_mode() {
-            bar=bar.child(button(toggle(false,"현재 장",c),"preset-chapter",c,cx,|d,w,cx|d.preset_request(Action::Capture(false),w,cx)))
-                .child(button(toggle(false,"선택 영역",c),"preset-selection",c,cx,|d,w,cx|d.preset_request(Action::Capture(true),w,cx)));
-        } else {
-            bar=bar.child(button(toggle(false,"현재 문단에서 만들기",c),"preset-block",c,cx,|d,w,cx|d.preset_request(Action::Capture(false),w,cx)));
-        }
-        side.child(list).child(bar)
-    }
-
-    fn format_options(&self,cx:&Context<Self>)->Div {
-        let m=&self.studio().presets;
-        let c=self.c;
-        let mut form=col().gap(px(10.)).w_full().pt(px(2.));
-        let choices=|key:&'static str,name:&'static str,data:&[(&'static str,&'static str)]|{
-            let mut strip=row().w_full().gap(px(5.)).flex_wrap().child(label(name,12.5,600.,c.ink).w(px(65.)));
-            for (i,&(raw,title)) in data.iter().enumerate() {
-                let value=match raw {"true"=>json!(true),"false"=>json!(false),""=>Value::Null,_=>json!(raw)};
-                let on=m.format.0[key]==value;
-                strip=strip.child(button(toggle(on,title,c),(key,i),c,cx,move|d,_,_|{
-                    d.studio_mut().presets.format.0[key]=value.clone();
-                }));
-            }
-            strip
+    fn preset_sidebar(&self, w: &Window, cx: &Context<Self>) -> Div {
+        let t = self.studio();
+        let m = &t.presets;
+        let c = self.c;
+        let template = m.body_mode();
+        let mut side = col().w(px(210.)).h_full().flex_none().pr(px(16.)).py(px(7.)).gap(px(8.))
+            .border_r_1().border_color(rgb(c.line));
+        let control = |name: &'static str, glyph: Option<&'static str>, id: &'static str, action, enabled| {
+            let item = row().gap(px(7.)).w_full().min_h(px(interface::row_height(32.))).px(px(11.)).py(px(4.))
+                .when(!template, |n| n.justify_center()).border_1().border_color(rgb(c.line)).rounded(px(7.))
+                .children(glyph.map(|g| icon(g, 13., c.ink)))
+                .child(label(name, 12., 400., c.ink).min_w_0().whitespace_normal());
+            let block = div().w_full().flex_none();
+            if enabled && m.confirm.is_none() {
+                block.child(button(item, id, c, cx, move |s, w, cx| s.preset_request(action, w, cx)))
+            } else { block.child(item.opacity(0.42)) }
         };
-        form=form.child(choices("base","기본 문단",&[("paragraph","본문"),("heading1","제목 1"),("heading2","제목 2"),
-            ("heading3","제목 3"),("heading4","제목 4"),("heading5","제목 5"),("heading6","제목 6")]))
-            .child(choices("font","글꼴",&[("inherit","책 스타일"),("serif","명조"),("sans-serif","고딕"),("monospace","고정폭")]))
-            .child(choices("alignment","정렬",&[("","책 스타일"),("left","왼쪽"),("center","가운데"),("right","오른쪽"),("justify","양쪽")]))
-            .child(choices("bold","굵게",&[("","책 스타일"),("true","켜기"),("false","끄기")]))
-            .child(choices("italic","기울임",&[("","책 스타일"),("true","켜기"),("false","끄기")]));
-        let mut fields=row().w_full().gap(px(10.)).flex_wrap();
-        for (i,(_,title,hint)) in INPUTS.iter().enumerate() {
-            fields=fields.child(col().gap(px(3.)).w(px(((self.width.min(1066.)-340.)/4.).clamp(132.,162.)))
-                .child(label(format!("{title} · {hint}"),11.5,560.,c.muted))
-                .child(outline(c).w_full().child(m.inputs[i].clone())));
+        if template {
+            side = side.child(control("새 사용자 템플릿", Some("ToolObjectGroup"), "preset-new", Action::Show(Choice::Fresh), true))
+                .child(control("선택한 본문으로 등록", None, "preset-capture", Action::Capture(true), !t.body.read(cx).range().is_empty()))
+                .child(control("현재 장으로 등록", None, "preset-chapter", Action::Capture(false), true));
         }
-        form.child(fields).child(muted("비워 둔 값은 책 스타일을 따릅니다. 글자에 직접 지정한 서식과 링크는 유지됩니다.",c))
-    }
-
-    fn template_controls(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let m=&self.studio().presets;
-        let Some(s)=m.session.as_ref() else {return div();};
-        let range=m.body.read(cx).range();
-        let mut bar=row().gap(px(4.)).flex_wrap().w_full();
-        let mut index=0;
-        let mut add=|name:&str,on:bool,edit:Edit|{
-            index+=1;
-            button(toggle(on,name.to_owned(),c),("tmpl-tool",index as usize),c,cx,move|s,w,cx|s.draft_edit(edit.clone(),w,cx))
+        side = side.child(field(&m.query, c, w, cx));
+        side = if template { side.child(self.writer_option(0, true, cx)) }
+            else { side.child(control("새 문단 형식", Some("Plus"), "preset-new", Action::Show(Choice::Fresh), true)) };
+        let mut list = col().id("preset-list").size_full().gap(px(5.)).pr(px(10.)).overflow_y_scroll();
+        let mut found = false;
+        let term = m.query.read(cx).content.trim().to_lowercase();
+        let mut i = 0usize;
+        let mut add = |pick: Choice, title: &str, detail: &str, kind: &'static str| {
+            let key = i;
+            i += 1;
+            if !term.is_empty() && !format!("{title} {detail}").to_lowercase().contains(&term) { return None; }
+            found = true;
+            let active = pick == m.pick;
+            let tile = col().w_full().flex_none().p(px(10.)).gap(px(5.)).rounded(px(5.)).border_1()
+                .border_color(if active { rgb(c.edge) } else { rgba(0) }).when(active, |n| n.bg(rgb(c.tint)))
+                .child(label(title.to_owned(), 13., 400., c.ink).w_full().whitespace_normal())
+                .child(label(kind, 10., 400., c.muted).line_height(px(interface::size(15.))));
+            Some(click(tile, ("preset-pick", key), cx, move |s, w, cx| s.preset_request(Action::Show(pick), w, cx))
+                .hover(move |n| n.border_color(rgb(c.edge)).bg(rgb(c.tint))).active(move |n| n.bg(rgb(c.hover))))
         };
-        for (index,redo) in [false,true].into_iter().enumerate() {bar=bar.child(add(["⤴","⤵"][index],false,Edit::History(redo)));}
-        for &(style,name) in format::TOOLS {
-            bar=bar.child(add(name,s.on(style,range.start),Edit::Text(style)));
-        }
-        bar=bar.child(add("부제",false,Edit::Text(Style::Paragraph(Block::Style("subtitle")))))
-            .child(add("강조",false,Edit::Preset("inlineStyle","emphasis")))
-            .child(add("하이라이트",false,Edit::Preset("highlight","yellowMarker")));
-        if s.flow.table(&s.current().content,&range).is_ok() {
-            for (label,op) in [("행 추가",Cell::Insert{column:false,after:true}),("열 추가",Cell::Insert{column:true,after:true}),
-                ("행 삭제",Cell::Delete{column:false}),("열 삭제",Cell::Delete{column:true}),("병합",Cell::Merge),("분할",Cell::Split)] {
-                bar=bar.child(add(label,false,Edit::Change(op)));
+        if template {
+            if m.filter != 2 {
+                for (i, item) in m.builtins.iter().enumerate() {
+                    list = list.children(add(Choice::BuiltIn(i), item.name(), item.description(), "기본 제공"));
+                }
             }
-        } else {bar=bar.child(add("표 삽입",false,Edit::Insert));}
-        if let Some(formats)=&m.formats {
-            for (i,f) in formats.records.iter().enumerate() {bar=bar.child(add(&f.name().chars().take(15).collect::<String>(),false,Edit::Custom(i)));}
+            if m.filter != 1 && let Some(lib) = &m.templates {
+                for (i, item) in lib.records.iter().enumerate() {
+                    list = list.children(add(Choice::User(i), item.name(), item.description(), "내 템플릿"));
+                }
+            }
+        } else if let Some(lib) = &m.formats {
+            for (i, item) in lib.records.iter().enumerate() {
+                let base = item.0["base"].as_str().unwrap_or("").strip_prefix("heading").and_then(|s| s.parse::<usize>().ok())
+                    .filter(|&n| n <= 6).unwrap_or_default();
+                list = list.children(add(Choice::User(i), item.name(), item.description(), PARAGRAPHS[base].1));
+            }
         }
-        bar
+        if !found && (template || m.formats.as_ref().is_none_or(|l| l.records.is_empty())) {
+            let text = if template { "해당하는 템플릿이 없습니다." } else { "저장한 문단 형식이 없습니다." };
+            list = list.child(hint(text, c.muted).w_full().pt(px(12.)));
+        }
+        side.child(self.scroll_region(list, &self.keys.inner, 57, cx).max_h(px(if template { 360. } else { 325. })))
+            .child(control("목록 새로고침", None, "preset-reload", Action::Reload, true))
     }
 
-    pub(in crate::work::tools::writer) fn preset_panel(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let m=&self.studio().presets;
-        let h=(self.height-240.).clamp(345.,528.);
-        let mut content=col().flex_1().min_w_0().h_full().gap(px(10.));
-        if m.locked() {
-            content=content.child(row().w_full().gap(px(10.)).child(label(m.template.name.clone(),17.,660.,c.ink))
-                .child(muted("기본 템플릿 · 복제해서 편집할 수 있습니다.",c)))
-                .child(muted(m.template.description.clone(),c));
-        } else {
-            content=content.child(row().w_full().gap(px(7.)).child(label("이름",12.,600.,c.muted))
-                .child(outline(c).w(px((self.width*0.23).min(250.))).child(m.name.clone()))
-                .child(label("설명",12.,600.,c.muted)).child(outline(c).flex_1().min_w_0().child(m.description.clone())));
-        }
-        if m.body_mode() {
-            if !m.locked() {
-                content=content.child(col().id("template-tools").max_h(px(h*0.37)).overflow_y_scroll().child(self.template_controls(cx)));
-            }
-            let files=m.template.assets.iter().take(5).map(|a|a.name.as_str()).collect::<Vec<_>>().join(", ");
-            let size=m.template.assets.iter().map(|a|a.size).sum::<usize>().div_ceil(1024);
-            content=content.child(card(c).w_full().flex_1().min_h_0().overflow_hidden().child(m.body.clone()))
-                .child(line(crate::interface::translated!("포함 자료 {}개 · {} KiB   {}",m.template.assets.len(),size,files),12.,530.,c.muted).w_full());
-        } else {
-            content=content.child(col().id("format-fields").flex_1().min_h_0().overflow_y_scroll().child(self.format_options(cx)))
-                .child(card(c).h(px((h*0.2).max(80.))).w_full().overflow_hidden().child(m.body.clone()));
-        }
-        let mut footer=row().w_full().gap(px(6.));
-        if let Some(pending)=m.confirm {
-            let removing=pending==Action::Delete;
-            footer=footer.child(label(if removing {"삭제해도 이미 삽입한 책에는 영향이 없습니다. 삭제할까요?"}
-                else {"저장하지 않은 변경을 버릴까요?"},13.,610.,c.ink)).child(grow())
-                .child(button(toggle(false,"취소",c),"preset-cancel",c,cx,|d,_,_|d.studio_mut().presets.confirm=None))
-                .child(button(toggle(true,if removing {"삭제"} else {"변경 버리기"},c),"preset-confirm",c,cx,
-                    move|d,w,cx|d.choose_preset(pending,w,cx)));
-        } else {
-            if matches!(m.pick,Choice::User(_)) {
-                footer=footer.child(button(outline(c).px(px(10.)).child(label("삭제",12.,600.,0xca4242)),"preset-delete",c,cx,
-                    |d,w,cx|d.preset_request(Action::Delete,w,cx)));
-            }
-            let text=if !m.error.is_empty() {&m.error} else if !m.info.is_empty() {&m.info}
-                else if m.dirty(cx) {"저장하지 않은 변경"} else {"보관함의 변경은 이미 작성한 책에 영향을 주지 않습니다."};
-            footer=footer.child(line(text.to_owned(),12.,530.,if m.error.is_empty() {c.muted} else {0xcd4b3c}).flex_1().min_w_0())
-                .child(button(toggle(false,"닫기",c),"preset-close",c,cx,Self::close_writer_prompt));
-            if !m.locked() {
-                footer=footer.child(button(toggle(false,"저장",c),"preset-save",c,cx,|d,w,cx|d.write_preset(false,w,cx)));
-            }
-            footer=footer.child(button(toggle(true,if m.body_mode() {"본문에 삽입"} else {"적용"},c),"preset-apply",c,cx,Self::apply_preset));
-        }
-        col().w_full().p(px(14.)).gap(px(14.)).child(row().h(px(h)).w_full().gap(px(14.)).child(self.preset_sidebar(cx)).child(content)).child(footer)
+    fn template_detail(&self, w: &Window, cx: &Context<Self>) -> Div {
+        let m = &self.studio().presets;
+        let c = self.c;
+        let fields = row().w_full().items_start().gap(px(10.)).flex_none()
+            .child(named("템플릿 이름", field(&m.name, c, w, cx), c))
+            .child(named("설명", field(&m.description, c, w, cx), c));
+        let active = m.body.focus_handle(cx).is_focused(w);
+        let pane = col().w_full().flex_1().min_h(px(160.)).overflow_hidden()
+            .bg(rgb(c.card)).border_1().border_color(rgb(if active { c.accent } else { c.line })).rounded(px(5.))
+            .when(!m.locked(), |n| n.child(self.template_controls(cx)))
+            .child(div().w_full().flex_1().min_h_0().bg(rgb(0xffffff)).text_color(rgb(0x282923)).child(m.body.clone()));
+        let note = if m.locked() { "기본 템플릿은 복제하여 수정할 수 있습니다. 안내 문구는 삽입 후 책에 맞게 바꾸세요." }
+            else { "이름·설명·본문을 편집한 뒤 저장하세요. 수정한 템플릿은 다음 삽입부터 적용됩니다." };
+        let mut message = interface::tr(note).to_owned();
+        if m.dirty(cx) { message.push_str(" · "); message.push_str(interface::tr("저장되지 않은 변경")); }
+        col().w_full().h_full().gap(px(10.)).child(fields).child(pane).child(hint(message, c.muted).w_full().flex_none())
+    }
+
+    pub(in crate::work::tools::writer) fn preset_panel(&self, w: &Window, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let m = &self.studio().presets;
+        let template = m.body_mode();
+        let text = if template { "자주 쓰는 전자책 구성을 커서 위치에 삽입하세요. 내 템플릿은 이 컴퓨터에 저장되어 다른 책에서도 사용할 수 있습니다." }
+            else { "이 컴퓨터에 문단 형식을 저장해 다른 책에서도 사용합니다. 수정한 형식을 본문에 반영하려면 다시 적용하세요." };
+        let pad = self.writer_insets().0;
+        let inner = if template { self.template_detail(w, cx) } else { self.format_options(w, cx) };
+        let detail = col().id("preset-details").size_full().py(px(7.)).px(px(7.)).pr(px(17.)).overflow_y_scroll()
+            .child(inner.flex_none());
+        col().w_full().py(px(pad)).pl(px(pad)).pr(px((pad - 10.).max(6.))).gap(px(12.))
+            .min_h(px(if template { 411. } else { 238. }))
+            .child(hint(text, c.muted).flex_none().w_full())
+            .child(row().w_full().flex_1().min_h_0().gap(px(11.)).items_start()
+                .child(self.preset_sidebar(w, cx)).child(self.scroll_region(detail, &m.details, 86, cx).h_full()))
     }
 }

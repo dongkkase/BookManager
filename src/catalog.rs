@@ -151,6 +151,13 @@ impl Library {
             ..Default::default()
         };
         list.update_members(entries, include);
+        if include {
+            // Local edits are replayed in insertion order. Place the newest file
+            // first, ahead of the members imported in descending added_at order.
+            let added = entries.iter().filter(|item| matches!(item, Entry::Book(_))).count();
+            list.files.rotate_right(added);
+            list.files[..added].reverse();
+        }
         self.wanted = list.files;
         self.folder_wishes = list.folders;
         for &entry in entries {
@@ -222,10 +229,14 @@ impl ListChange {
             let mut insert = tx.prepare("INSERT INTO members(list_id,path,folder,included) VALUES(?1,?2,?3,?4)
                 ON CONFLICT(list_id,path,folder) DO UPDATE SET included=excluded.included")?;
             for (path, folder) in paths {
-                if !self.include && self.key.starts_with("local:") {
-                    remove.execute(params![self.key, path_key(path)?, folder])?;
-                } else {
-                    insert.execute(params![self.key, path_key(path)?, folder, self.include])?;
+                let path = path_key(path)?;
+                let forget = !self.include && self.key.starts_with("local:");
+                if forget || self.include && self.key == "wishlist" {
+                    // A re-added wish gets a new rowid, so reopening keeps its position.
+                    remove.execute(params![self.key, path, folder])?;
+                }
+                if !forget {
+                    insert.execute(params![self.key, path, folder, self.include])?;
                 }
             }
             Ok(())
@@ -286,6 +297,30 @@ mod tests {
         let paths = change.paths(lib).unwrap();
         change.store(root, lib.catalog_revision, &paths).unwrap();
         change.install(lib);
+    }
+
+    #[test]
+    fn wishes_keep_their_addition_order_across_folder_sort_and_reopen() {
+        let (_dir, books, root) = data();
+        let mut lib = Library::local(vec![books.clone()]).unwrap();
+        let first = lib.path(0).unwrap();
+        let second = lib.path(1).unwrap();
+        for (file, include) in [(0, true), (1, true), (0, false), (0, true)] {
+            let mut change = ListChange::new("wishlist".into());
+            change.include = include;
+            change.entries = vec![Entry::Book(file)];
+            save(change, &mut lib, &root);
+        }
+        assert_eq!(lib.wanted, [0, 1]);
+        let mut reopened = Library::local(vec![books]).unwrap();
+        apply(&mut reopened, &root).unwrap();
+        let mut browser = Browser::default();
+        for descending in [false, true] {
+            browser.descending = descending;
+            browser.visit(Route::Want, &reopened, false);
+            let paths = browser.entries.iter().map(|e| reopened.path(e.book(&reopened).unwrap()).unwrap()).collect::<Vec<_>>();
+            assert_eq!(paths, [first.as_path(), second.as_path()]);
+        }
     }
 
     #[test]

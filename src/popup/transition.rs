@@ -6,7 +6,7 @@ use std::{cell::Cell, rc::Rc};
 struct Surface {
     menu: Menu,
     motion: MenuMotion,
-    origin: Rc<Cell<Option<Point<Pixels>>>>,
+    bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     width: f32,
     scroll: ScrollHandle,
     source: (Route, u64, i64),
@@ -44,9 +44,13 @@ impl Transition {
         let frame = surface.motion.frame;
         let pane = pane.w(px(width * frame.scale)).opacity(frame.alpha);
         if surface.motion.closing { return pane; }
-        let recorded = surface.origin.clone();
-        pane.relative().top(px(frame.y)).child(canvas(move |bounds, _, _| {
-            recorded.set(Some(point(bounds.left(), bounds.top() - px(frame.y))));
+        let recorded = surface.bounds.clone();
+        pane.relative().top(px(frame.y)).child(canvas(move |bounds, w, _| {
+            // The canvas covers the padding box. Keep the full frame and scroll viewport
+            // after the trigger loses focus and its anchor is no longer available.
+            let mut outer = bounds.dilate(px(1.));
+            outer.origin.y -= crate::titlebar::height(w) + px(frame.y);
+            recorded.set(Some(outer));
         }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
     }
 }
@@ -74,19 +78,20 @@ impl Desk {
         } else {
             let returning = menu.context_parent() && last.as_ref().is_some_and(|s| s.menu.flyout());
             *last = Some(Surface {
-                menu, source, motion: MenuMotion::new(now, !returning), width: 0., origin: Rc::default(),
+                menu, source, motion: MenuMotion::new(now, !returning), width: 0., bounds: Rc::default(),
                 scroll: self.keys.scroll.clone(),
             });
         }
         if self.popup_transition.running() { w.request_animation_frame(); }
     }
 
-    pub(crate) fn closing_popup(&self, cx: &Context<Self>) -> Option<Div> {
+    pub(crate) fn closing_popup(&self, window: &Window, cx: &Context<Self>) -> Option<Div> {
         let surface = self.popup_transition.0.as_ref().filter(|s| s.motion.closing)?;
-        let pos = surface.origin.get()?;
-        let content = keyboard::passive(|| self.options(surface.menu, cx));
-        let pane = self.context_pane(surface.menu, content, surface.width, &surface.scroll);
-        Some(pane.absolute().left(pos.x).top(pos.y + px(surface.motion.frame.y)))
+        let bounds = surface.bounds.get()?;
+        let content = keyboard::passive(|| self.options(surface.menu, window, cx));
+        let pane = self.context_pane(surface.menu, content, surface.width, &surface.scroll, cx);
+        Some(pane.absolute().left(bounds.left()).top(bounds.top() + px(surface.motion.frame.y))
+            .max_h(bounds.size.height).overflow_hidden())
     }
 }
 

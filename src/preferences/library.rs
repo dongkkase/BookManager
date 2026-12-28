@@ -97,7 +97,7 @@ impl State {
         self.active=None;
     }
 
-    fn cursor_rows(&self)->Option<(usize,usize)> {
+    fn cursor_target(&self)->Option<(&ScrollHandle,usize)> {
         let mut index=0;
         let mut preview=0;
         for group in order::groups(&self.rows) {
@@ -105,19 +105,12 @@ impl State {
             preview+=usize::from(!group.name.is_empty());
             if let Some(i)=group.rows.iter().position(|&i|i==self.cursor) {
                 let row=if self.part==Part::Group {index-1}else{index+i};
-                return Some((row,preview+i));
+                return Some(if self.part==Part::Preview {(&self.preview,preview+i)} else {(&self.list,row)});
             }
             index+=group.rows.len();
             preview+=group.rows.len();
         }
         None
-    }
-
-    fn reveal(&self)->Option<usize> {
-        let (row,preview)=self.cursor_rows()?;
-        self.list.scroll_to_item(row);
-        self.preview.scroll_to_item(preview);
-        Some(if self.part==Part::Preview {preview}else{row})
     }
 
     fn select(&mut self,i:usize,w:&mut Window,cx:&mut Context<Desk>){
@@ -131,7 +124,6 @@ impl State {
         for (field,value) in self.fields.iter().zip([&row.alias,&row.group]) {
             field.update(cx,|input,cx|input.set(value,w,cx));
         }
-        self.reveal();
     }
 
     fn remove(&mut self,i:usize,cx:&App) {
@@ -141,7 +133,6 @@ impl State {
         self.part=Part::Name;
         self.cursor=i.min(self.rows.len().saturating_sub(1));
         self.warning=None;
-        self.reveal();
     }
 
     fn add(&mut self,paths:Vec<PathBuf>,guided:bool,w:&mut Window,cx:&mut Context<Desk>) {
@@ -244,7 +235,6 @@ impl Desk {
             state.part=if whole {Part::Group}else{Part::Grip};
             if whole && let Some(i)=state.rows.iter().position(|r|r.group==state.rows[next].group) {state.cursor=i;}
             state.warning=None;
-            state.reveal();
             self.prefs.focus=Focus::Body(1);
             self.prefs.changed();
             self.focus.focus(w,cx);

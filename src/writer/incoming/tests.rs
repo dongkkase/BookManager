@@ -2,6 +2,21 @@ use super::*;
 use std::{fs,io::{Cursor,Write}};
 use zip::{ZipWriter,CompressionMethod,write::SimpleFileOptions};
 
+#[test]
+fn import_warnings_keep_first_seen_order_and_count_beyond_the_sample() {
+    let mut report = Report::default();
+    report.warn(Notice::Link, "z");
+    for i in (0..23).rev() {
+        report.warn(Notice::Style, &format!("s{i}"));
+        report.warn(Notice::Style, &format!("s{i}"));
+    }
+    assert_eq!(report.issues[&Notice::Style].len(), 23);
+    assert_eq!(report.samples[0], (Notice::Link, vec!["z".to_owned()]));
+    assert_eq!(report.samples[1].1.len(), 20);
+    assert_eq!(report.samples[1].1[0], "s22");
+    assert_eq!(report.samples[1].1[19], "s3");
+}
+
 fn fixture(path:&Path,nav:bool,include_cover_link:bool,encrypted:bool)->Result<()> {
     let mut zip=ZipWriter::new(fs::File::create(path)?);
     let mut add=|name:&str,raw:&[u8]|->Result<()> {

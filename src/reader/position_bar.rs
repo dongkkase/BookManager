@@ -112,7 +112,7 @@ impl Reader {
     pub(super) fn tray_rtl(&self)->bool {self.session.kind=="comic" && self.prefs.rtl}
 
     pub(super) fn position_bar(&self) -> Bar {
-        Bar::measure(self.viewport.w, self.inset(), self.count(), crate::interface::size(12.))
+        Bar::measure(self.viewport.w, self.inset(), self.count(), 12.)
     }
 
     pub(super) fn slider_bounds(&self) -> (f32, f32) {

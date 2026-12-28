@@ -40,9 +40,14 @@ struct Stage<'a> {
     heartbeat:Instant,
 }
 
-fn busy(status:&str,stamp:&str)->bool {
-    status=="scanning" && chrono::DateTime::parse_from_rfc3339(stamp).is_ok_and(|v|
-        chrono::Utc::now().timestamp().abs_diff(v.timestamp())<90)
+fn heartbeat(stamp: &str) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(stamp).ok().map(|v| v.timestamp_millis())
+}
+
+// Use the same two-minute window as legacy2's folderLibraryStatus.js, including
+// the boundary. The sidebar and the write guard must agree about a live scan.
+fn live(checked: Option<i64>, now: i64) -> bool {
+    checked.is_some_and(|last| now.saturating_sub(last) <= 120_000)
 }
 
 impl Stage<'_> {
@@ -50,8 +55,11 @@ impl Stage<'_> {
         let mut q=self.db.prepare("SELECT status,last_checked_at FROM library_scan_state WHERE library_path IN (?1,?2)")?;
         let mut rows=q.query(params![path,path.nfc().collect::<String>()])?;
         while let Some(row)=rows.next()? {
-            ensure!(!busy(row.get_ref(0)?.as_str().unwrap_or(""),row.get_ref(1)?.as_str().unwrap_or("")),
-                "다른 창에서 이 라이브러리를 갱신 중입니다.");
+            if row.get_ref(0)?.as_str().ok() == Some("scanning") {
+                let checked = heartbeat(row.get_ref(1)?.as_str().unwrap_or_default());
+                ensure!(!live(checked, chrono::Utc::now().timestamp_millis()),
+                    "다른 창에서 이 라이브러리를 갱신 중입니다.");
+            }
         }
         Ok(())
     }

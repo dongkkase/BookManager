@@ -10,26 +10,32 @@ pub(crate) struct Action {
     tint: f32,
 }
 
+impl Action {
+    pub(crate) fn hint(&self) -> String {
+        interface::tr(self.tip).replace("\\n", "\n")
+    }
+}
+
 pub(crate) const ACTIONS: [Action; 4] = [
     Action {
         icon: "SupportStar", title: "스타로 응원하기",
-        tip: "책 정리가 편해졌다면 GitHub에 스타를 남겨 주세요. 여러분의 응원이 새 기능을 만드는 힘이 돼요.",
+        tip: r"책 정리가 편해졌다면 GitHub에 스타를 남겨 주세요.\n여러분의 응원이 새 기능을 만드는 힘이 돼요.",
         url: "https://github.com/dongkkase/BookManager", accent: 0xf2cf64, tint: 0.12,
     },
     Action {
         icon: "MugHeart", title: "개발자 후원하기",
-        tip: "BookManager가 마음에 드셨나요? 커피 한 잔으로 개발을 응원해 주세요.",
+        tip: r"BookManager가 마음에 드셨나요?\n커피 한 잔으로 개발을 응원해 주세요.",
         url: "https://buymeacoffee.com/dongkkase", accent: 0xef9a94, tint: 0.11,
     },
     Action {
         icon: "Apple", title: "App Store에서 Readive 다운로드",
-        tip: "좋아하는 책, 어디서든 읽어 볼까요? App Store에서 Readive를 만나 보세요.",
+        tip: r"좋아하는 책, 어디서든 읽어 볼까요?\nApp Store에서 Readive를 만나 보세요.",
         url: "https://apps.apple.com/app/apple-store/id6796676237?pt=822806&ct=bookmanager_app&mt=8",
         accent: 0xeef1f4, tint: 0.08,
     },
     Action {
         icon: "Android", title: "Google Play에서 Readive 다운로드",
-        tip: "좋아하는 책, 어디서든 읽어 볼까요? Google Play에서 Readive를 만나 보세요.",
+        tip: r"좋아하는 책, 어디서든 읽어 볼까요?\nGoogle Play에서 Readive를 만나 보세요.",
         url: "https://play.google.com/store/apps/details?id=com.devmore.readive&referrer=utm_source%3Dbookmanager%26utm_medium%3Dreferral%26utm_campaign%3Dbookmanager_app",
         accent: 0x3ddc84, tint: 0.12,
     },
@@ -37,6 +43,15 @@ pub(crate) const ACTIONS: [Action; 4] = [
 
 #[derive(Default)]
 pub(crate) struct Support {
+    // The embedded guide and the footer can display the same links at once.
+    bars: [Buttons; 3],
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum SupportBar { Footer, Page, Dialog }
+
+#[derive(Default)]
+struct Buttons {
     timer: Option<Task<()>>,
     hover: Option<usize>,
     next: usize,
@@ -44,52 +59,82 @@ pub(crate) struct Support {
     burst: Option<(usize, Instant)>,
     active: Option<usize>,
     colors: [style::Visibility; 4],
+    pointer: [bool; 4],
     amounts: [f32; 4],
-    guide: bool,
+}
+
+pub(super) fn footer_text(title: &'static str, weight: f32, ink: u32, w: &Window) -> Div {
+    let face = Lettering::workspace(11., weight, ink);
+    shaped_caption(face.shape(interface::tr(title), w), face.size * 1.45)
+}
+
+// Account for the mini player and the translated update prompt before hiding labels.
+pub(super) fn footer_labels(w: &Window, width: f32, available: f32, support: bool) -> (bool, bool) {
+    let icons = 2. * (4. + 14.) + 15. + 15. * interface::scale();
+    let actions = if support { 53. + 4. * footer_hit() } else { 0. };
+    let room = available - icons - actions;
+    let help = caption_width(w, "버그 신고 및 건의", 11., 500.) + caption_width(w, "사용방법", 11., 500.) + 10.;
+    let named = width > 1060. && room >= help;
+    let show_actions = support && room - if named { help } else { 0. } >=
+        ACTIONS[..2].iter().map(|item| 14. + caption_width(w, item.title, 11., 550.)).sum::<f32>();
+    (named, show_actions)
 }
 
 impl Desk {
     #[cfg(feature = "visual-checks")]
-    pub(crate) fn support_probe(&self) -> (Option<usize>, bool) {
-        (self.support.active, self.support.burst.is_some())
+    pub(crate) fn support_probe(&self, bar: SupportBar) -> (Option<usize>, bool) {
+        let state = &self.support.bars[bar as usize];
+        (state.active, state.burst.is_some())
     }
 
-    fn support_target(&self, w: &Window) -> Option<usize> {
-        if self.support_in_guide() {
-            self.support.hover.or_else(|| self.guide_support_focus())
-        } else if self.menu == Menu::None {
-            self.support.hover.or_else(|| self.keys.support_focus(w).filter(|_| w.last_input_was_keyboard()))
-        } else { None }
+    fn support_target(&self, bar: SupportBar, w: &Window) -> Option<usize> {
+        let active = match bar {
+            SupportBar::Footer => self.menu == Menu::None,
+            SupportBar::Page => self.menu == Menu::None && self.support_in_guide(),
+            SupportBar::Dialog => self.menu == Menu::About,
+        };
+        if !active { return None; }
+        self.support.bars[bar as usize].hover.or_else(|| {
+            if !w.last_input_was_keyboard() { return None; }
+            if bar == SupportBar::Footer { self.keys.support_focus(w) } else { self.guide_support_focus() }
+        })
     }
 
     pub(crate) fn advance_support(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let reduced = cx.global::<settings::Motion>().reduced(cx);
-        let guide = self.support_in_guide();
-        if guide != self.support.guide {
-            self.support = Support { guide, ..Support::default() };
+        self.advance_support_bar(SupportBar::Footer, reduced, w, cx);
+        if self.support_in_guide() {
+            let bar = if self.menu == Menu::About { SupportBar::Dialog } else { SupportBar::Page };
+            self.advance_support_bar(bar, reduced, w, cx);
         }
+        if self.menu != Menu::About { self.support.bars[SupportBar::Dialog as usize] = Buttons::default(); }
+        if self.menu == Menu::None && !self.support_in_guide() { self.support.bars[SupportBar::Page as usize] = Buttons::default(); }
+    }
+
+    fn advance_support_bar(&mut self, bar: SupportBar, reduced: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let target = self.support_target(bar, w);
+        let state = &mut self.support.bars[bar as usize];
         if reduced {
-            self.support.timer = None;
-            self.support.next = 0;
-        } else if !guide && !self.automated && self.support.timer.is_none() {
-            self.support.timer = Some(cx.spawn_in(w, async move |desk, cx| {
+            state.timer = None;
+            state.next = 0;
+        } else if bar != SupportBar::Dialog && !self.automated && state.timer.is_none() {
+            state.timer = Some(cx.spawn_in(w, async move |desk, cx| {
                 loop {
                     cx.background_executor().timer(Duration::from_secs(10)).await;
                     if desk.update_in(cx, |s, w, cx| {
-                        if !w.is_window_active() || s.menu != Menu::None || s.support_in_guide()
+                        if !w.is_window_active() || s.menu != Menu::None
                             || s.exit.active() || s.drag.is_some() || s.popup_transition.running()
-                            || s.support_target(w).is_some() || cx.global::<settings::Motion>().reduced(cx) {
+                            || s.support_target(bar, w).is_some() || cx.global::<settings::Motion>().reduced(cx) {
                             return;
                         }
-                        s.support.pulse = Some((s.support.next, Instant::now()));
-                        s.support.next ^= 1;
+                        let state = &mut s.support.bars[bar as usize];
+                        state.pulse = Some((state.next, Instant::now()));
+                        state.next ^= 1;
                         cx.notify();
                     }).is_err() { break; }
                 }
             }));
         }
-        let target = self.support_target(w);
-        let state = &mut self.support;
         let now = Instant::now();
         if reduced || self.menu != Menu::None || target.is_some()
             || state.pulse.is_some_and(|(_, start)| now.duration_since(start) >= Duration::from_secs(1)) {
@@ -104,46 +149,59 @@ impl Desk {
             state.burst = None;
         }
         for (i, color) in state.colors.iter_mut().enumerate() {
+            if active == Some(i) {
+                state.pointer[i] = state.hover == Some(i);
+            }
             state.amounts[i] = color.frame(Some(i) == active, 150., reduced, w);
         }
         if state.burst.is_some() || state.pulse.is_some() { w.request_animation_frame(); }
     }
 
-    pub(crate) fn support_actions(&self, named: bool, guide: Option<bool>, cx: &Context<Self>) -> Div {
+    pub(crate) fn support_actions(&self, named: bool, location: SupportBar, w: &Window, cx: &Context<Self>) -> Div {
+        let state = &self.support.bars[location as usize];
         let c = self.c;
-        let mut bar = row().flex_none().gap(px(2.));
+        let hit = footer_hit();
+        let mut bar = row().flex_none().gap(px(5.));
         for (i, action) in ACTIONS.iter().enumerate() {
             if i == 2 { bar = bar.child(rule(c.line, 14.).mx(px(3.))); }
-            let progress = self.support.burst.filter(|&(id, _)| id == i)
+            let progress = state.burst.filter(|&(id, _)| id == i)
                 .map(|(_, start)| (start.elapsed().as_secs_f32() / 0.9).min(1.));
-            let amount = self.support.amounts[i];
-            let color = mix(c.muted, action.accent, amount);
-            let mut visual = center().relative().size(px(20.)).flex_none();
+            let amount = state.amounts[i];
+            // Workspace.css overrides the artwork's own colors only on hover.
+            // Retain the last target while it fades back to the resting state.
+            let (ink, bg, opacity) = if state.pointer[i] {
+                (c.accent, c.tint, 1.)
+            } else {
+                (action.accent, if i == 2 { 0xffffff } else { action.accent }, action.tint)
+            };
+            let color = mix(c.muted, ink, amount);
+            let mut visual = center().relative().size(px(hit)).flex_none();
             if let Some(t) = progress {
                 let accent = action.accent;
                 visual = visual.child(canvas(|_, _, _| (), move |bounds, _, w, _| {
                     burst(bounds.center(), t, accent, w);
                 }).absolute().size_full().left_0().top_0());
             }
-            let size = [13.44, 18.48, 18., 18.][i];
+            let size = [13.44, 18.48, 18., 18.][i] * interface::scale();
             let scale = progress.map_or(1., icon_scale);
-            let item = center().h(px(24.)).min_w(px(24.)).flex_none().gap(px(3.)).rounded(px(5.))
-                .bg(rgba((action.accent << 8) | (amount * action.tint * 255.) as u32))
+            let item = center().h(px(hit)).min_w(px(hit)).flex_none().gap(px(3.)).rounded(px(5.))
+                .bg(rgba((bg << 8) | (amount * opacity * 255.) as u32))
                 .child(visual.when(scale > 0., |n| n.child(icon(action.icon, size, color)
                     .with_transformation(Transformation::scale(gpui::size(scale, scale))))))
                 .when(named && i < 2, |n| n.pl(px(3.)).pr(px(8.))
-                    .child(label(action.title, 11., 550., mix(c.muted, c.ink, amount))));
-            let button = if let Some(dialog) = guide {
-                self.guide_support_button(dialog, i, item, cx)
+                    .child(footer_text(action.title, 550., mix(c.muted, c.ink, amount), w)));
+            let button = if location != SupportBar::Footer {
+                self.guide_support_button(location == SupportBar::Dialog, i, item, cx)
             } else {
                 let url = action.url;
                 click(item, ("support", i), cx, move |s, _, cx| s.open_help_link(url, cx))
             };
             bar = bar.child(explain(button.on_hover(cx.listener(move |s, on: &bool, _, cx| {
-                if *on { s.support.hover = Some(i); }
-                else if s.support.hover == Some(i) { s.support.hover = None; }
+                let state = &mut s.support.bars[location as usize];
+                if *on { state.hover = Some(i); }
+                else if state.hover == Some(i) { state.hover = None; }
                 cx.notify();
-            })), action.tip, c));
+            })), action.hint(), c));
         }
         bar
     }

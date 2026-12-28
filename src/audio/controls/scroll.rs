@@ -18,8 +18,12 @@ impl Panel {
     }
 
     pub(super) fn with_bar(&self, node: Div, scroll: &ScrollHandle, id: &'static str, cx: &Context<Self>) -> Div {
+        self.with_pinned_bar(node, scroll, id, 0., cx)
+    }
+
+    pub(super) fn with_pinned_bar(&self, node: Div, scroll: &ScrollHandle, id: &'static str, pinned: f32, cx: &Context<Self>) -> Div {
         let handle = scroll.clone();
-        let height = f32::from(handle.bounds().size.height);
+        let height = f32::from(handle.bounds().size.height) + pinned;
         let max = f32::from(handle.max_offset().y);
         let prev = (handle.offset(), handle.bounds().size, handle.max_offset());
         let check = handle.clone();

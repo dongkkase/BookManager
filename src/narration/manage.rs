@@ -26,11 +26,11 @@ pub(crate) fn open(link:Option<Shared>,colors:Colors,automatic:bool,cx:&mut App)
     if let Some(window)=LIVE.get() && window.update(cx,|_,w,_|{if !automatic {w.activate_window();}}).is_ok() {return;}
     if OPENING.replace(true) {return;}
     let bounds=Bounds::centered(None,size(px(684.),px(632.)),cx);
-    let window=cx.open_window(WindowOptions{
+    let window=cx.open_window(crate::titlebar::options(WindowOptions{
         window_bounds:Some(WindowBounds::Windowed(bounds)),window_min_size:Some(size(px(576.),px(442.))),
         focus:!automatic,..Default::default()
-    },move|w,cx|{
-        w.set_window_title(crate::interface::tr("BookManager · 음성 읽기"));
+    }),move|w,cx|{
+        crate::titlebar::init(w, crate::interface::tr("BookManager · 음성 읽기"));
         cx.new(|cx|{
             let focus=cx.focus_handle();
             w.focus(&focus,cx);
@@ -227,9 +227,9 @@ fn hint(text:&str,c:Colors)->Div {
 }
 
 impl Render for Manager {
-    fn render(&mut self,_:&mut Window,cx:&mut Context<Self>)->impl IntoElement {
+    fn render(&mut self,w:&mut Window,cx:&mut Context<Self>)->impl IntoElement {
         let c=self.colors;
-        col().size_full().gap(px(12.)).p(px(18.)).bg(rgb(c.bg)).font_family("BM Reader 500")
+        let body = col().size_full().gap(px(12.)).p(px(18.)).bg(rgb(c.bg)).font_family("BM Reader 500")
             .track_focus(&self.focus).on_key_down(cx.listener(|s,e:&KeyDownEvent,w,cx|{
                 if e.keystroke.key=="escape" {s.act(if s.confirm {Command::Back}else{Command::Close},w,cx);}
             }))
@@ -240,7 +240,8 @@ impl Render for Manager {
                 .child(line(crate::interface::tr(if self.pending {"설정 확인 중"}else{&self.info}).to_owned(),12.,550.,c.ink).flex_1())
                 .when(self.link.is_some() && !self.pending,|n|n.child(self.button("tts-refresh","다시 불러오기",Command::Reload,false,cx)))
                 .child(self.button("tts-close","닫기",Command::Close,false,cx))
-                .when(self.edit.iter().any(Option::is_some) && !self.pending,|n|n.child(self.button("tts-save","적용",Command::Save,true,cx))))
+                .when(self.edit.iter().any(Option::is_some) && !self.pending,|n|n.child(self.button("tts-save","적용",Command::Save,true,cx))));
+        crate::titlebar::frame(w, body)
     }
 }
 

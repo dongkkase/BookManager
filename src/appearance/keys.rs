@@ -49,18 +49,7 @@ impl State {
     fn focus(&mut self, target: Control) {
         self.hover = None;
         self.focus = target;
-        let index = match target {
-            Control::Anchor | Control::Reset | Control::Close => return,
-            Control::Mode => 0,
-            Control::Accent => 1,
-            Control::Style => 2,
-            Control::Group(_) => 3,
-            Control::Background => 4,
-            Control::Slide(Slider::Density | Slider::Scale) | Control::ResetPattern => 5,
-            Control::Radius => 5 + usize::from(self.pattern_controls()),
-            Control::Slide(_) => 6 + usize::from(self.pattern_controls()),
-        };
-        self.scroll.scroll_to_item(index);
+        self.reveal.set(!matches!(target, Control::Anchor | Control::Reset | Control::Close));
     }
 }
 
@@ -72,6 +61,7 @@ impl Desk {
         p.error = false;
         p.hover = None;
         p.scroll = ScrollHandle::new();
+        p.reveal.set(false);
         p.world = p.current.background >= WORLD;
         self.focus.focus(w, cx);
     }

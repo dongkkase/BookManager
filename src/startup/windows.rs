@@ -14,7 +14,7 @@ use windows_sys::Win32::{
         SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongW, SetWindowPos, WS_OVERLAPPEDWINDOW, WS_POPUP},
 };
 
-pub(super) fn handle(w: &Window) -> Option<HWND> {
+pub(crate) fn handle(w: &Window) -> Option<HWND> {
     let RawWindowHandle::Win32(handle) = HasWindowHandle::window_handle(w).ok()?.as_raw() else { return None; };
     Some(handle.hwnd.get() as HWND)
 }

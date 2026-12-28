@@ -35,41 +35,59 @@ impl Layout {
 fn show(level: Lookup) -> Action { Action::Panel(Panel::Selection(level)) }
 
 fn choices_for(level: Lookup) -> Option<(usize, Vec<(&'static str, Action)>)> {
-    let preview = |provider| show(Lookup::Preview(provider));
-    match level {
-        Lookup::Search => Some((2, vec![("이 책에서 검색", Action::FindSelected), ("구글 검색", preview(Provider::Google))])),
-        Lookup::Dictionary => Some((3, vec![
-            ("Naver 사전", preview(Provider::Naver)), ("Google 사전", preview(Provider::Define)),
-            ("위키피디아", preview(Provider::Wiki)),
-        ])),
-        Lookup::Translation => Some((4, vec![("Google 번역", preview(Provider::Translate)), ("DeepL 번역", preview(Provider::DeepL))])),
-        _ => None,
-    }
+    let preview = |provider: Provider| (provider.title(), show(Lookup::Preview(provider)));
+    let items = match level {
+        Lookup::Search => vec![("이 책에서 검색", Action::FindSelected), preview(Provider::Google)],
+        Lookup::Dictionary => vec![preview(Provider::Naver), preview(Provider::Define), preview(Provider::Wiki)],
+        Lookup::Translation => vec![preview(Provider::Translate), preview(Provider::DeepL)],
+        _ => return None,
+    };
+    Some((level.tool_index()?, items))
+}
+
+fn tool(cx: &Context<Reader>, id: (&'static str, usize), action: Action, cell: Div) -> Stateful<Div> {
+    let c = chrome();
+    if crate::keyboard::is_passive() { return cell.id(id); }
+    Controls::focus_target(cell, id, false, cx).cursor_pointer()
+        .focus_visible(move |n| n.bg(rgb(c.tint)).text_color(rgb(c.accent)))
+        .hover(move |n| n.bg(rgb(c.tint)).text_color(rgb(c.accent)))
+        .on_click(cx.listener(move |r, _, w, cx| {
+            cx.stop_propagation();
+            r.action(action, w, cx);
+        }))
+}
+
+fn glyph(name: &'static str, size: f32, active: bool) -> gpui::Svg {
+    let c = chrome();
+    icon(name, size, if active { c.accent } else { c.ink })
+        .group_hover("selection-tool", move |n| n.text_color(rgb(c.accent)))
+}
+
+fn title(text: &'static str, size: f32) -> Div {
+    div().text_size(px(crate::interface::size(size))).font_weight(FontWeight::NORMAL)
+        .min_w_0().truncate().child(crate::interface::tr(text))
 }
 
 fn colors(cx: &Context<Reader>) -> Div {
     let c = chrome();
-    let mut palette = col().w_full().pb(px(5.)).border_b_1().border_color(rgba(0x78849266)).mb(px(5.));
-    for r in 0..2 {
-        let mut line = row().w_full().h(px(30.)).flex_none();
-        for column in 0..6 {
-            let id = if column == 5 { crate::notes::UNDERLINE + r } else { r * 5 + column };
-            let mut cell = center().h_full().flex_1().rounded(px(5.)).group("mark-color");
-            let title = if let Some(&color) = MARKS.get(id) {
-                cell = cell.child(div().size(px(15.)).rounded_full().bg(rgb(color))
-                    .border_1().border_color(rgba(0xffffffa3)).shadow(shadow(0x00000026, 1., 2.)));
-                crate::notes::NAMES[id]
-            } else {
-                let (name, title) = if r == 0 { ("ReaderUnderline", "밑줄 긋기") }
-                    else { ("ReaderStrikethrough", "취소선 긋기") };
-                cell = cell.ml(px(4.)).border_l_1().border_color(rgba(0x78849266))
-                    .child(icon(name, 16., c.ink).group_hover("mark-color", |n| n.text_color(rgb(c.accent))));
-                title
-            };
-            line = line.child(tap(cx, ("mark", id), Action::Highlight(id), cell)
-                .hover(|n| n.bg(rgb(c.tint))).map(|n| explain(n, title, c)));
-        }
-        palette = palette.child(line);
+    let mut palette = div().relative().w_full().h(px(66.)).flex_none().border_b_1().border_color(rgba(0x78849266)).mb(px(5.));
+    // Paint the two decorations last so tabbing follows the ten swatches first.
+    for id in 0..=crate::notes::STRIKE {
+        let (row, col) = if id < crate::notes::UNDERLINE { (id / 5, id % 5) } else { (id - crate::notes::UNDERLINE, 5) };
+        let mut cell = center().size_full().rounded(px(5.)).group("selection-tool").text_color(rgb(c.ink));
+        let title = if let Some(&color) = MARKS.get(id) {
+            cell = cell.child(div().size(px(15.)).rounded_full().bg(rgb(color)).border_1().border_color(rgba(0xffffffa3))
+                .shadow(vec![gpui::BoxShadow { color: rgba(0x00000038).into(), ..crate::style::outline_ring(0, 1.) }]));
+            crate::notes::NAMES[id]
+        } else {
+            let (name, title) = if row == 0 { ("ReaderUnderline", "밑줄 긋기") }
+                else { ("ReaderStrikethrough", "취소선 긋기") };
+            cell = cell.border_l_1().border_color(rgba(0x78849266)).child(glyph(name, 16., false));
+            title
+        };
+        let slot = div().absolute().left(gpui::relative(col as f32 / 6.)).top(px(row as f32 * 30.))
+            .w(gpui::relative(1. / 6.)).h(px(30.)).when(col == 5, |n| n.pl(px(4.)));
+        palette = palette.child(slot.child(explain(tool(cx, ("mark", id), Action::Highlight(id), cell), title, c)));
     }
     palette
 }
@@ -79,57 +97,59 @@ impl Reader {
         let layout = Layout::new(self.viewport, self.selection_point);
         let c = chrome();
         let toggle = |next| show(if next == menu { Lookup::Menu } else { next });
-        let mut actions = row().w_full().h(px(44.)).flex_none().gap(px(3.));
+        let open = !crate::keyboard::is_passive();
+        let mut actions = row().relative().w_full().h(px(44.)).flex_none().gap(px(3.));
         let waiting = self.voice.state().2;
-        for (i, (name, title, action, active)) in [
-            (if waiting { "ReaderSpinner" } else { "ReaderVolumeHigh" }, "TTS", Action::Voice(voice::Cmd::Play), waiting),
+        let palette = colors(cx);
+        let mut submenu = self.chrome_motion.menus.submenu().and_then(|(level, frame)| {
+            let (column, items) = choices_for(level)?;
+            Some((column, level, frame, items))
+        });
+        for (i, (name, text, action, active)) in [
+            ("ReaderVolumeHigh", "TTS", Action::Voice(voice::Cmd::Play), waiting),
             ("ReaderCopy", "복사", Action::Copy, false),
             ("ReaderMagnifyingGlass", "검색", toggle(Lookup::Search), menu == Lookup::Search),
             ("ReaderBookOpen", "사전", toggle(Lookup::Dictionary), menu == Lookup::Dictionary),
             ("ReaderLanguage", "번역", toggle(Lookup::Translation), menu == Lookup::Translation),
         ].into_iter().enumerate() {
-            let color = if active { c.accent } else { c.ink };
-            let image = icon(name, 14., color).group_hover("selection-tool", |n| n.text_color(rgb(c.accent)));
+            let image = if i == 0 && waiting { voice_spinner("selection-preparing", c.accent, self.reduce(cx)) }
+                else { glyph(name, 14., active).into_any_element() };
             let button = col().flex_1().h_full().items_center().justify_center().gap(px(6.)).rounded(px(5.))
-                .group("selection-tool").when(active, |n| n.bg(rgb(c.tint)))
+                .group("selection-tool").text_color(rgb(if active { c.accent } else { c.ink })).when(active, |n| n.bg(rgb(c.tint)))
                 .child(div().relative().size(px(14.)).child(image).when(i >= 2, |n|
-                    n.child(at(17., 0., 8., 8.).child(icon("ReaderAngleDown", 8., color)
-                        .group_hover("selection-tool", |n| n.text_color(rgb(c.accent)))))))
-                .child(line(title, 11., 400., color).line_height(px(crate::interface::size(11.)))
-                    .group_hover("selection-tool", |n| n.text_color(rgb(c.accent))));
+                    n.child(at(17., 0., 8., 8.).child(glyph("ReaderAngleDown", 8., active)))))
+                .child(title(text, 11.).line_height(px(crate::interface::size(11.))));
             if i == 0 && waiting {
                 actions = actions.child(button);
             } else {
-                actions = actions.child(tap(cx, ("selection-action", i), action, button)
-                    .hover(|n| n.bg(rgb(c.tint)))
-                    .when(i == 0, |n| explain(n, "선택 영역 TTS 읽기", c)));
+                let button = tool(cx, ("selection-action", i), action, button);
+                let button = match i {
+                    0 => explain(button, "선택 영역 TTS 읽기", c),
+                    3 => explain(button, "사전 검색", c),
+                    4 => explain(button, "번역", c),
+                    _ => button,
+                };
+                actions = actions.child(button);
             }
-        }
-        let frame = self.chrome_motion.menus.frame();
-        let open = !crate::keyboard::is_passive();
-        let mut surface = at(layout.left + layout.width * (1. - frame.scale) * 0.5,
-            layout.top + frame.y, layout.width * frame.scale, HEIGHT)
-            .flex().flex_col().opacity(frame.alpha).when(open, |n| n.occlude())
-            .rounded(px(8.)).bg(rgb(c.card)).border_1().border_color(rgba(0x78849294))
-            .shadow(c.floating_shadow()).p(px(6.)).child(colors(cx)).child(actions);
-        if let Some((level, sub)) = self.chrome_motion.menus.submenu()
-            && let Some((column, items)) = choices_for(level) {
+            if submenu.as_ref().is_none_or(|m| m.0 != i) { continue; }
+            let Some((column, level, sub, items)) = submenu.take() else { continue; };
             let (x, y, w, h) = layout.menu(column, items.len());
             let enabled = open && level == menu;
-            let mut list = at(x - layout.left - 1. + w * (1. - sub.scale), y - layout.top - 1. + sub.y, w * sub.scale, h)
+            let mut list = at(x - layout.left - 7. + w * (1. - sub.scale), y - layout.top - 78. + sub.y, w * sub.scale, h)
                 .flex().flex_col().opacity(sub.alpha).when(enabled, |n| n.occlude())
                 .rounded(px(7.)).bg(rgb(c.card)).border_1().border_color(rgba(0x78849294))
                 .shadow(c.floating_shadow()).p(px(5.)).gap(px(3.));
-            for (index, (title, action)) in items.into_iter().enumerate() {
-                let choice = row().group("lookup-item").w_full().h(px(30.)).px(px(9.)).rounded(px(4.))
-                    .child(line(title, 12., 400., c.ink).group_hover("lookup-item", |n| n.text_color(rgb(c.accent))));
-                list = if enabled {
-                    list.child(tap(cx, ("lookup-choice", index), action, choice).hover(|n| n.bg(rgb(c.tint))))
-                } else { list.child(choice) };
+            for (index, (text, action)) in items.into_iter().enumerate() {
+                let choice = row().w_full().h(px(30.)).px(px(9.)).rounded(px(4.)).text_color(rgb(c.ink)).child(title(text, 12.));
+                list = if enabled { list.child(tool(cx, ("lookup-choice", index), action, choice)) } else { list.child(choice) };
             }
-            surface = surface.child(list);
+            actions = actions.child(list);
         }
-        surface
+        let frame = self.chrome_motion.menus.frame();
+        at(layout.left + layout.width * (1. - frame.scale) * 0.5, layout.top + frame.y, layout.width * frame.scale, HEIGHT)
+            .flex().flex_col().opacity(frame.alpha).when(open, |n| n.occlude())
+            .rounded(px(8.)).bg(rgb(c.card)).border_1().border_color(rgba(0x78849294))
+            .shadow(c.floating_shadow()).p(px(6.)).child(palette).child(actions)
     }
 }
 

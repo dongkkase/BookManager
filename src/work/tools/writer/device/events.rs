@@ -32,13 +32,14 @@ impl Device {
 
 impl Desk {
     pub(in crate::work::tools::writer) fn writer_device(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        self.commit_source(w, cx);
         let t=self.studio_mut();
-        if t.session.as_ref().is_none_or(|s|s.composing) {return;}
+        if t.session.as_ref().is_none_or(|s|s.composing) || t.css.read(cx).composing() {return;}
         if t.device.open {
             t.device.close(w,cx);
             t.body.focus_handle(cx).focus(w,cx);
         } else {
-            if t.press.source.is_some() {t.press.reset(w,cx);}
+            if t.press.source.is_some() {t.press.close(w,cx);}
             t.device.open=true;
             t.device.sync(w,cx);
             self.focus.focus(w,cx);

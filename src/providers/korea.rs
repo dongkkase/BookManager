@@ -73,8 +73,14 @@ fn ridi(term:&str,n:usize,c:&Client)->Result<Page> {
     if n>10 {return Ok(Page::default());}
     let request=url("https://ridibooks.com/apps/search/search",&[("keyword",term),("adult_exclude","n"),("where","book"),
         ("where","author"),("what","instant"),("size","200"),("site","ridi-store")]);
-    let referer=url("https://ridibooks.com/search",&[("q",term),("adult_exclude","n"),("tab","COMIC"),("page",&n.to_string())]);
-    let data=c.json(Ridi,&request,&[("Origin","https://ridibooks.com"),("Referer",&referer),("Accept","application/json")])?;
+    let referer=web::search_url(Ridi,term,n,&c.access.policy).context("검색원을 확인하세요.")?;
+    let result=c.json(Ridi,&request,&[("Origin","https://ridibooks.com"),("Referer",&referer),("Accept","application/json")]);
+    let data=match result {
+        Ok(v) if v["book"]["books"].is_array()=>v,
+        Ok(v) if !v["error"].is_null()=>anyhow::bail!("제공처의 응답 형식이 달라졌습니다."),
+        Err(e) if !e.is::<http::Unavailable>() && !e.is::<http::Missing>()=>return Err(e),
+        _=>return ridi_html(&c.get(Ridi,&referer,&[("Accept","text/html")])?),
+    };
     let books=required(&data["book"]["books"])?;
     let items=books.iter().skip((n-1)*20).take(20).filter_map(|book|{
         let title=txt(&book["title"]);
@@ -96,6 +102,55 @@ fn ridi(term:&str,n:usize,c:&Client)->Result<Page> {
         Some(h)
     }).collect();
     Ok(Page::new(items,Some(n*20<books.len() && n<10)))
+}
+
+fn ridi_html(body:&str)->Result<Page> {
+    fn book(link:&str,title:&str)->Option<Hit> {
+        let link=link.strip_prefix("https://ridibooks.com").unwrap_or(link);
+        let code=link.strip_prefix("/books/")?.split(['?','#']).next()?.trim_end_matches('/');
+        let mut h=Hit::identified(Ridi,numeric_id(&json!(code))?,title)?;
+        h.put("series",title);
+        h.link(&format!("https://ridibooks.com/books/{}",h.id));
+        Some(h)
+    }
+    let doc=web::document(body)?;
+    let mut items=Vec::new();
+    let mut seen=HashSet::new();
+    for script in doc.select(&Selector::parse("script[type='application/ld+json']").unwrap()) {
+        let Ok(data)=serde_json::from_str::<Value>(&script.text().collect::<String>()) else {continue;};
+        let entries=std::iter::once(&data).chain(array(&data)).chain(array(&data["@graph"]));
+        for row in entries.flat_map(|v|std::iter::once(v).chain(array(&v["itemListElement"]))) {
+            let b=if row["item"].is_object() {&row["item"]} else {row};
+            let link=first(&[txt(&b["url"]),txt(&b["@id"])]);
+            let title=html(first(&[txt(&b["name"]),txt(&b["headline"])]));
+            let Some(mut h)=book(link,&title) else {continue;};
+            if !seen.insert(h.id.clone()) {continue;}
+            h.put("writer",&html(&names(&b["author"])));
+            h.put("publisher",&html(&names(&b["publisher"])));
+            h.put("summary",&html(txt(&b["description"])));
+            h.put("isbn",&isbn(&b["isbn"]));
+            h.date(txt(&b["datePublished"]));
+            h.cover(first(&[txt(&b["image"]),txt(&b["image"][0]),txt(&b["image"]["url"])]));
+            items.push(h);
+            if items.len()==20 {return Ok(Page::new(items,None));}
+        }
+    }
+    // Read only the book's own link, never a neighbouring card's image or title.
+    let image=Selector::parse("img").unwrap();
+    for anchor in doc.select(&Selector::parse("a[href^='/books/']").unwrap()) {
+        let img=anchor.select(&image).next();
+        let text=anchor.text().collect::<Vec<_>>().join(" ");
+        let title=first(&[anchor.attr("title").unwrap_or_default(),img.and_then(|el|el.attr("alt")).unwrap_or_default(),
+            anchor.attr("aria-label").unwrap_or_default(),&text]);
+        let Some(mut h)=book(anchor.attr("href").unwrap_or_default(),title) else {continue;};
+        if !seen.insert(h.id.clone()) {continue;}
+        if let Some(img)=img {h.cover(img.attr("data-src").or_else(||img.attr("src")).unwrap_or_default());}
+        items.push(h);
+        if items.len()==20 {break;}
+    }
+    ensure!(!items.is_empty() || body.contains("검색 결과가 없습니다"),"사이트의 검색 결과 형식이 바뀌었거나 페이지를 읽을 수 없습니다.");
+    // The public page already contains only the requested page.
+    Ok(Page::new(items,None))
 }
 
 fn kmas(term:&str,n:usize,c:&Client)->Result<Page> {
@@ -179,7 +234,7 @@ fn kmas_detail(hit:&mut Hit,body:&str) {
             match field(row,"dt").as_str() {
                 "글작가"=>hit.put("writer",&value),"그림작가"=>hit.put("penciller",&value),
                 "연재매체"=>hit.put("publisher",&value),"대표장르"=>hit.put("genre",&value),
-                "연재기간"=>{hit.date(&value);hit.put("notes",&format!("연재기간 {value}"));}
+                "연재기간"=>{hit.date(&value);hit.put("notes",&format!("연재기간: {value}"));}
                 _=>(),
             }
         }

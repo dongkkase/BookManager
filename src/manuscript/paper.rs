@@ -193,7 +193,7 @@ impl Page {
             separator:(node.kind=="horizontalRule").then(||node.attr("dividerStyle").to_owned())}
     }
 
-    pub(super) fn format(&self,span:Range<usize>,width:Pixels,mut run:TextRun)->Format {
+    pub(super) fn format(&self,span:Range<usize>,width:Pixels,mut run:TextRun,template:bool)->Format {
         let row=self.flow.row(span.start);
         let node=&row.node;
         let heading=node.kind=="heading";
@@ -219,13 +219,21 @@ impl Page {
         }
         if heading {
             let level=numeric(&node.attrs["level"],2.);
-            size*=1.+(numeric(&style["headingScale"],1.6)-1.)*((7.-level)/6.);
+            size *= if template {
+                [1.9, 1.4, 1.15, 1.05, 1., 0.9][level.clamp(1., 6.) as usize - 1]
+            } else { 1. + (numeric(&style["headingScale"],1.6) - 1.) * ((7. - level) / 6.) };
             run.font.weight=FontWeight::BOLD;
         }
         if !dark && let Some(v)=color(&style["color"]) {run.color=rgb(v).into();}
         self.family(&mut run,if node.kind=="codeBlock" {"monospace"} else {style["font"].as_str().unwrap_or("")});
         let accent=color(&style["accent"]).unwrap_or(0x247f66);
+        if template && heading { run.color = rgb(accent).into(); }
         match node.attr("blockStyle") {
+            "subtitle" if template => {
+                size *= 1.1;
+                run.color = rgb(0x64748b).into();
+                run.font.style = FontStyle::Italic;
+            }
             "lead"=>size*=1.22,
             "subtitle"=>{size*=1.08;run.color=rgb(if dark {0xb7c3cf} else {0x667579}).into();}
             "note"|"warning"=>{
@@ -281,10 +289,12 @@ impl Page {
             runs=vec![run];
             metrics=vec![typeset::Metrics{size:px(size),shift:px(0.),note:None}];
         }
-        let height=numeric(&preset["lineHeight"],if heading {1.42} else {numeric(&style["lineHeight"],1.7)});
+        let height=numeric(&preset["lineHeight"],if template && heading {1.35} else if heading {1.42} else {numeric(&style["lineHeight"],1.7)});
         let step=px((max_size*height).max(max_size+3.).round());
-        let before=if span.start==row.start {px(numeric(&preset["spaceBefore"],0.)*size)} else {px(0.)};
-        let gap=if span.end==row.end {px(numeric(&preset["spaceAfter"],numeric(&style["paragraphGap"],0.65))*size)} else {px(0.)};
+        let above = if template && heading && span.start != 0 { 1.3 } else { 0. };
+        let below = if template && heading { 0.65 } else { numeric(&style["paragraphGap"], 0.65) };
+        let before=if span.start==row.start {px(numeric(&preset["spaceBefore"],above)*size)} else {px(0.)};
+        let gap=if span.end==row.end {px(numeric(&preset["spaceAfter"],below)*size)} else {px(0.)};
         let default=if node.kind=="paragraph" {numeric(&style["indent"],0.)} else {0.};
         let amount=numeric(&node.attrs["firstLineIndent"],numeric(&preset["firstLineIndent"],default))*size;
         indent+=(-amount).max(0.);

@@ -8,6 +8,11 @@ pub(crate) enum Kind { Style, Color, Book, Group }
 const STYLES: [&str; 3] = ["하이라이트", "밑줄", "취소선"];
 const GROUPS: [&str; 2] = ["날짜별", "도서별"];
 
+fn book_height(author: bool) -> f32 {
+    let lines = interface::size(13.) + if author { interface::size(12.) } else { 0. };
+    (lines * 1.4).max(39.) + 12.
+}
+
 impl Kind {
     pub(crate) fn title(self) -> &'static str {
         match self {
@@ -116,14 +121,21 @@ impl Desk {
             Kind::Color => 11 + self.notebook.catalog.colors[10..].iter().filter(|n| **n > 0).count(),
             Kind::Book => 1,
         };
-        let mut height = interface::row_height(33.) * (count + 1) as f32 + 18.;
+        let option = f32::from(popup::list_item_height());
+        let mut height = 18. + 16. + 1.4 * interface::size(12.) + option * count as f32;
         if kind == Kind::Book {
-            let total = self.notebook.matching_books(&self.lib, &self.notebook.book_query.read(cx).content).len();
-            height += interface::row_height(44.) + total.min(self.notebook.more_books) as f32 * interface::row_height(51.);
-            if total == 0 || total > self.notebook.more_books { height += interface::row_height(33.); }
+            let list = self.notebook.matching_books(&self.lib, &self.notebook.book_query.read(cx).content);
+            height += header_hit().max(32.) + 12.;
+            for &(id, _) in list.iter().take(self.notebook.more_books) {
+                height += book_height(!self.lib.books[id].author.is_empty());
+            }
+            if list.is_empty() || list.len() > self.notebook.more_books { height += option; }
         }
+        let measured = self.keys.scroll.bounds().size.height;
+        if measured > px(0.) { height = f32::from(measured + self.keys.scroll.max_offset().y) + 2.; }
         let right = kind == Kind::Group;
-        let above = f32::from(button.bottom()) + height + 14. > self.height && button.top() > px(self.height) - button.bottom();
+        let (room, below) = self.room_around(button);
+        let above = px(height + 14.) > below && room > below;
         let (target, origin) = match (above, right) {
             (true, true) => (Anchor::TopRight, Anchor::BottomRight),
             (true, false) => (Anchor::TopLeft, Anchor::BottomLeft),
@@ -137,17 +149,17 @@ impl Desk {
         let c = self.c;
         let n = &self.notebook;
         let catalog = &n.catalog;
-        let mut pane = col().w_full().flex_none();
+        let title = if kind == Kind::Book {
+            interface::translated!("주석을 남긴 도서 · {}권", number(catalog.books.len()))
+        } else { interface::tr(kind.title()).to_owned() };
+        let mut pane = col().w_full().flex_none().child(label(title, 12., 650., c.muted)
+            .w_full().flex_none().p(px(8.)).line_height(px(interface::size(12.) * 1.4)).whitespace_normal());
         if kind == Kind::Book {
-            let heading = interface::translated!("주석을 남긴 도서 · {}권", number(catalog.books.len()));
-            pane = pane.child(row().h(px(interface::row_height(33.))).px(px(8.)).child(line(heading, 12., 650., c.muted)))
-                .child(row().gap(px(7.)).mt(px(2.)).mx(px(4.)).mb(px(8.)).px(px(9.)).rounded(c.round(8.))
-                    .h(px(interface::row_height(34.))).bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
-                    .child(icon("Search", 14., c.muted)).child(div().flex_1().min_w_0().text_size(px(interface::size(13.))).child(n.book_query.clone()))
-                    .id("note-book-query").track_focus(&n.book_query.focus_handle(cx))
-                    .focus(move |n| n.border_color(rgb(c.accent))));
-        } else {
-            pane = pane.child(popup::menu_heading(kind.title(), c));
+            pane = pane.child(row().gap(px(7.)).mt(px(2.)).mx(px(4.)).mb(px(8.)).px(px(9.)).rounded(c.round(8.))
+                .h(px(header_hit().max(32.) + 2.)).flex_none().bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
+                .child(icon("Search", 14., c.muted)).child(div().flex_1().min_w_0().text_size(px(interface::size(13.))).child(n.book_query.clone()))
+                .id("note-book-query").track_focus(&n.book_query.focus_handle(cx))
+                .focus(move |n| n.border_color(rgb(c.accent))));
         }
         if kind != Kind::Group {
             let total = if kind == Kind::Book { catalog.books.len() } else { catalog.styles.iter().sum() };
@@ -162,7 +174,7 @@ impl Desk {
                 pane = pane.child(label("검색한 도서가 없습니다.", 13., 450., c.muted).m(px(12.)));
             }
             if list.len() > n.more_books {
-                pane = pane.child(button(center().w_full().h(px(interface::row_height(33.))).rounded(px(7.))
+                pane = pane.child(button(center().w_full().h(popup::list_item_height()).rounded(px(7.))
                     .child(label("도서 더 보기", 13., 500., c.accent)), "notes-more-books", c, cx, |s,_,_| s.notebook.more_books += 20));
             }
         } else {
@@ -196,7 +208,7 @@ impl Desk {
         let bg = if active { rgb(mix(c.tint, c.hover, t)) } else { rgba((c.hover << 8) | (255. * t) as u32) };
         let book = kind == Kind::Book && value.is_some();
         let mut item = row().w_full().flex_none().px(px(9.)).gap(px(9.)).rounded(px(7.)).bg(bg)
-            .h(px(interface::row_height(if book { 51. } else { 33. })));
+            .h(if book { px(book_height(!self.lib.books[id].author.is_empty())) } else { popup::list_item_height() });
         if kind == Kind::Color && value.is_some() {
             item = item.child(if id == super::UNDERLINE { div().w(px(10.)).h(px(2.)).bg(rgb(c.muted)) }
                 else if id == super::STRIKE { center().child(icon("Strikethrough", 11., c.muted)) }
@@ -210,7 +222,7 @@ impl Desk {
         }
         item = item.child(words);
         if kind != Kind::Group { item = item.child(label(number(count), 12., 450., c.muted)); }
-        item = item.child(center().size(px(15.)).flex_none().when(active, |n| n.child(icon("Check", 15., ink))));
+        item = item.child(center().size(px(15.)).ml(px(-2.)).flex_none().when(active, |n| n.child(icon("Check", 15., ink))));
         if count == 0 && !active { return item.opacity(0.45).into_any_element(); }
         let button = click(item, (name, id), cx, move |s,w,cx| {
             match kind {
@@ -224,6 +236,8 @@ impl Desk {
             s.focus.focus(w, cx);
         });
         keyboard::checked(active);
-        self.bar_button(button, key, cx).into_any_element()
+        let button = self.bar_button(button, key, cx);
+        if book { explain(button, self.lib.books[id].title.clone(), c).into_any_element() }
+        else { button.into_any_element() }
     }
 }

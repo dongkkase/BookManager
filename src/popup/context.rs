@@ -3,18 +3,14 @@
 use super::*;
 use crate::shell::BarButton;
 
-fn context_item(icon_name: &'static str, title: &'static str, shortcut: &'static str, danger: bool, c: Colors) -> Div {
-    let ink = if danger { c.danger } else { c.ink };
-    let icon_name = if danger && icon_name.is_empty() { "ContextTrash" } else { icon_name };
-    row().w_full().flex_none().h(px(interface::row_height(28.))).px(px(20.)).gap(px(8.))
-        .when(!icon_name.is_empty(), |n| n.child(center().w(px(16.)).flex_none().child(icon(icon_name, 12., ink))))
-        .child(line(title, 12., 400., ink).flex_1())
-        .when(!shortcut.is_empty(), |n| n.child(label(shortcut, 11., 400., ink).min_w(px(48.)).text_right()))
+pub(super) fn row_height() -> f32 {
+    (12. + interface::size(12.) * 1.25).max(28.)
 }
 
 pub(crate) struct Items<'a, 'app> {
-    window: Option<&'a Window>,
+    window: &'a Window,
     width: f32,
+    height: f32,
     c: Colors,
     cx: &'a Context<'app, Desk>,
     body: Div,
@@ -23,11 +19,12 @@ pub(crate) struct Items<'a, 'app> {
 }
 
 impl<'a, 'app> Items<'a, 'app> {
-    fn new(desk: &'a Desk, menu: Menu, cx: &'a Context<'app, Desk>) -> Self {
-        Self { desk, menu, c: desk.c, cx, body: col().w_full().flex_none(), window: None, width: 0. }
+    fn new(desk: &'a Desk, menu: Menu, window: &'a Window, cx: &'a Context<'app, Desk>) -> Self {
+        Self { desk, menu, c: desk.c, cx, body: col().w_full().flex_none(), window, width: 0., height: 0. }
     }
 
     fn separator(&mut self) {
+        self.height += 9.;
         self.push(hairline(self.c.line).my(px(4.)));
     }
 
@@ -50,23 +47,46 @@ impl<'a, 'app> Items<'a, 'app> {
         let ink = if !enabled { c.disabled } else if danger { c.danger }
             else if root { mix(c.ink, c.accent, t) } else { c.ink };
         let more = shortcut == "›";
-        if let Some(w) = self.window {
-            // 20px padding on each side and a 1px frame. The shortcut includes its 8px gap.
-            let icon = if danger || !symbol.is_empty() { 24. } else { 0. };
-            let end = if more { 18. } else if shortcut.is_empty() { 0. }
-                else { caption_width(w, shortcut, 11., 400.).max(48.) + 8. };
-            self.width = self.width.max(42. + icon + caption_width(w, title, 12., 400.) + end);
-        }
+        let chevron = 10. * interface::scale();
+        let height = if root { (10. + interface::size(13.) * 1.25).max(32.) } else { row_height() };
+        // Round the two edges, so fractional line heights do not add a pixel per row.
+        let top = self.height.round();
+        self.height += height;
+        let height = self.height.round() - top;
+        // The shelf inherits the app's spacing in pixels. Portals mount outside the app.
+        let spacing = if self.menu.flyout() || matches!(self.menu, Menu::DetailActions(_)) {
+            0.
+        } else { -0.018 * interface::size(13.) };
+        let shape = |text, size, weight, ink| {
+            let size = interface::size(size);
+            Lettering { size, weight, spacing: spacing / size, ink }.shape(interface::tr(text), self.window)
+        };
         let item = if root {
-            row().w_full().flex_none().h(px(interface::row_height(32.))).gap(px(11.)).px(px(10.)).rounded(px(6.))
-                .child(icon(symbol, 15., ink)).child(line(title, 13., 415., ink).flex_1())
+            let fixed = 16. + 20. + 16. + 11. + if more { 11. + chevron } else { 0. };
+            let label = shape(title, 13., 415., ink);
+            let text = if f32::from(label.width) + fixed > interface::size(246.).clamp(246., 330.) {
+                line(title, 13., 415., ink).line_height(px(interface::size(13.) * 1.25)).flex_1()
+            } else { row().flex_1().child(shaped_caption(label, interface::size(13.) * 1.25)) };
+            row().w_full().flex_none().h(px(height)).gap(px(11.)).px(px(10.)).rounded(px(6.))
+                .child(center().w(px(16.)).flex_none().child(icon(symbol, 15., ink)))
+                .child(text)
         } else {
-            let mut colors = c;
-            if !enabled { colors.ink = c.disabled; colors.muted = c.disabled; colors.danger = mix(c.card, c.danger, 0.55); }
-            context_item(symbol, title, if more { "" } else { shortcut }, danger, colors)
-        }.when(more, |n| n.child(icon("ContextChevronRight", 10., c.muted)));
+            let symbol = if danger && symbol.is_empty() { "ContextTrash" } else { symbol };
+            let ink = if !enabled && danger { mix(c.card, c.danger, 0.55) } else { ink };
+            let label = shape(title, 12., 400., ink);
+            let key = (!more && !shortcut.is_empty()).then(|| shape(shortcut, 11., 400., ink));
+            // Include both 20px insets, the frame and the gap before each extra cell.
+            let end = if more { 8. + chevron } else { key.as_ref().map_or(0., |k| f32::from(k.width).max(48.) + 8.) };
+            let fixed = 42. + if symbol.is_empty() { 0. } else { 24. } + end;
+            self.width = self.width.max(fixed + f32::from(label.width));
+            row().w_full().flex_none().h(px(height)).px(px(20.)).gap(px(8.))
+                .when(!symbol.is_empty(), |n| n.child(center().w(px(16.)).flex_none().child(icon(symbol, 12. * interface::scale(), ink))))
+                .child(row().flex_1().overflow_hidden().child(shaped_caption(label, interface::size(12.) * 1.25)))
+                .when_some(key, |n, key| n.child(row().min_w(px(48.)).flex_none().justify_end()
+                    .child(shaped_caption(key, interface::size(11.) * 1.25))))
+        }.when(more, |n| n.child(icon("ContextChevronRight", chevron, ink)));
         if !enabled { self.push(item); return; }
-        let hover = if root { c.hover } else { c.tint };
+        let hover = if danger { mix(c.card, c.danger, 0.11) } else if root { c.hover } else { c.tint };
         let item = item.when(t > 0., |n| n.bg(rgba((hover << 8) | (255. * t).round() as u32)));
         let command = click(item, id, self.cx, move |s, w, cx| {
             s.menu = Menu::None;
@@ -117,11 +137,13 @@ impl Desk {
         }).detach();
     }
 
-    pub(super) fn root_options(&self, id: usize, cx: &Context<Self>) -> Div {
+    pub(super) fn root_options(&self, id: usize, window: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let mut items = Items::new(self, Menu::Root(id), cx);
+        let mut items = Items::new(self, Menu::Root(id), window, cx);
         let shared = self.lib.shared.is_some();
-        items.push(line(self.lib.folders[id].name.clone(), 12., 650., c.muted).mx(px(11.)).mt(px(8.)).mb(px(5.)));
+        items.push(line(self.lib.folders[id].name.clone(), 12., 650., c.muted)
+            .mx(px(11.)).mt(px(8.)).mb(px(5.)).line_height(px(interface::size(12.) * 1.4)));
+        items.separator();
         items.add(1, ("RefreshCw", "인덱스 색인 갱신", ""), shared, false, move |s, w, cx| s.select_scan(id, false, w, cx));
         items.add(2, ("Tags", "메타데이터 최적화", ""), shared, false, move |s, w, cx| s.select_scan(id, true, w, cx));
         items.separator();
@@ -139,9 +161,8 @@ impl Desk {
         items.body
     }
 
-    pub(super) fn context_rows(&self, menu: Menu, window: Option<&Window>, cx: &Context<Self>) -> (Div, f32) {
-        let mut items = Items::new(self, menu, cx);
-        items.window = window;
+    pub(super) fn context_rows(&self, menu: Menu, window: &Window, cx: &Context<Self>) -> (Div, f32) {
+        let mut items = Items::new(self, menu, window, cx);
         match menu {
             Menu::Context(id) => self.shelf_context(Entry::Book(id), false, &mut items),
             Menu::FolderContext(id, single) => self.shelf_context(Entry::Folder(id), single, &mut items),
@@ -153,7 +174,9 @@ impl Desk {
             Menu::DetailActions(id) => self.detail_actions(id, &mut items),
             _ => unreachable!(),
         }
-        (items.body, items.width)
+        // Scrollable menus keep a 10px gutter in addition to their content width.
+        let gutter = if items.height.round() > self.height - 26. { 10. } else { 0. };
+        (items.body, items.width + gutter)
     }
 
     fn add_options(&self, target: Entry, single: bool, items: &mut Items<'_, '_>) {

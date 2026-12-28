@@ -25,12 +25,12 @@ impl Paint {
         Self { theme, dark, size: [width as u32, height as u32], raster, swatch: false }
     }
 
-    pub fn preview(mut theme: Theme, dark: bool, index: usize) -> Self {
+    pub fn preview(mut theme: Theme, dark: bool, index: usize, [width, height]: [u16; 2]) -> Self {
         theme.background = index;
         theme.scale = 30;
         theme.glow = 0;
         theme.opacity = 100;
-        let mut paint = Self::new(theme, dark, if theme.background >= super::palette::WORLD { 92. } else { 63. }, 36., 2.);
+        let mut paint = Self::new(theme, dark, f32::from(width), f32::from(height), 2.);
         paint.swatch = true;
         paint
     }
@@ -219,11 +219,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn preview_tiles_keep_their_pitch_when_the_palette_changes_size() {
+        let dots = |w, h| Paint::preview(Theme::default(), false, 1, [w, h]).draw();
+        let compact = dots(59, 26);
+        let large = dots(92, 41);
+        assert_eq!(compact.dimensions(), (118, 52));
+        assert_eq!(large.dimensions(), (184, 82));
+        assert_eq!(compact, image::imageops::crop_imm(&large, 0, 0, 118, 52).to_image());
+        assert_ne!(large.get_pixel(8, 8), large.get_pixel(1, 1));
+        assert_eq!(large.get_pixel(8, 8), large.get_pixel(26, 26));
+    }
+
+    #[test]
     fn both_svg_sets_and_all_native_backdrops_produce_distinct_pixels() {
         for dark in [false, true] {
             let mut unique = std::collections::HashSet::new();
             for index in 0..BACKGROUNDS.len() {
-                let preview = Paint::preview(Theme::default(), dark, index).draw();
+                let preview = Paint::preview(Theme::default(), dark, index, [63, 36]).draw();
                 assert!(unique.insert(preview.into_raw()), "preview {index}");
                 let mut theme = Theme { background: index, ..Theme::default() };
                 let full = Paint::new(theme, dark, 180., 136., 1.).draw();

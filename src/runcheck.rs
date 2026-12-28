@@ -366,6 +366,11 @@ impl Probe {
     }
 }
 
+#[cfg(feature = "visual-checks")]
+pub(crate) fn resize_workspace(w: &mut Window, width: f32, height: f32) {
+    w.resize(size(px(width), px(height) + crate::titlebar::height(w)));
+}
+
 pub(crate) fn click_at(x: f32, y: f32, count: usize, modifiers: Modifiers, w: &mut Window, cx: &mut App) {
     let position = point(px(x), px(y));
     w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, modifiers, ..Default::default() }), cx);
@@ -387,6 +392,7 @@ pub(crate) fn click_at(x: f32, y: f32, count: usize, modifiers: Modifiers, w: &m
 
 fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
     let click = |x, y, w: &mut Window, cx: &mut App| click_at(x, y, 1, Modifiers::default(), w, cx);
+    let top = f32::from(crate::titlebar::height(w));
     let key = |name: &'static str, w: &mut Window, cx: &mut App| {
         w.dispatch_keystroke(Keystroke::parse(name).unwrap(), cx);
     };
@@ -409,19 +415,19 @@ fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
     match i {
         0 => {
             assert_eq!(b.route, Route::Dashboard);
-            click(58., 452., w, cx);
+            click(58., top + 452., w, cx);
         }
         1 => {
             assert_eq!(b.route, Route::Folder(0));
-            click_at(294., 240., 2, Modifiers::default(), w, cx);
+            click_at(294., top + 240., 2, Modifiers::default(), w, cx);
         }
         2 => {
             assert_eq!(b.route, Route::Folder(2));
-            click(293., 277., w, cx);
+            click(293., top + 277., w, cx);
         }
         3 => {
             assert_eq!(b.selection.active, Some(0));
-            click_at(550., 265., 1, Modifiers { shift: true, ..Default::default() }, w, cx);
+            click_at(550., top + 265., 1, Modifiers { shift: true, ..Default::default() }, w, cx);
         }
         4 => {
             assert_eq!(b.selection.indices.len(), 3);
@@ -446,12 +452,12 @@ fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
         }
         9 => {
             assert_eq!(b.view, View::Grid);
-            click(54., 105., w, cx);
+            click(54., top + 105., w, cx);
         }
         10 => {
             assert_eq!(b.route, Route::Dashboard);
             // The owned-book count is a read-only statistic on the dashboard.
-            click(387., 493., w, cx);
+            click(387., top + 493., w, cx);
             assert_eq!(desk.read(cx).browser.route, Route::Dashboard);
             key("cmd-f", w, cx);
         }
@@ -460,7 +466,7 @@ fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
             assert_eq!(b.entries.len(), library::COUNT);
             assert!(s.search.focus_handle(cx).is_focused(w));
             key("escape", w, cx);
-            w.on_next_frame(move |w, cx| click(1409., 717., w, cx));
+            w.on_next_frame(move |w, cx| click(1409., top + 717., w, cx));
         }
         12 => {
             assert!(last_visible(&s.visible, b.entries.len(), bottom_gap(s)));
@@ -524,7 +530,7 @@ fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
         }
         23 => {
             assert!(!s.detail);
-            key("cmd-k", w, cx);
+            key(if cfg!(target_os = "macos") { "cmd-k" } else { "ctrl-k" }, w, cx);
         }
         24 => {
             assert_eq!(s.menu, Menu::Commands);

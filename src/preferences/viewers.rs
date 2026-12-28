@@ -99,6 +99,7 @@ impl Desk {
         let current = self.prefs.draft.viewer_paths.get(TYPES[index]);
         let action = PrefAction::Viewer(index);
         let scale = interface::scale().max(1.);
+        let control_height = interface::size(28.).max(38.);
         let narrow = self.width.min(1240.)-self.preference_sidebar()-2.*self.preference_inset() < 410.*scale;
         let title = match index {0=>interface::tr("코믹:").to_owned(), 3=>"TXT:".into(), _=>format!("{title}:")};
         let name = label(title,12.,500.,c.ink).flex_none().pl(px(12.));
@@ -109,8 +110,8 @@ impl Desk {
         let find_index=slot(action).unwrap();
         let clear_index=slot(PrefAction::ClearViewer(index));
         let action_button = |text:&'static str, at:Option<usize>| {
-            let node=center().flex_none().min_h(px(38.*scale)).px(px(8.))
-                .border_l_1().border_color(rgb(c.edge)).child(label(text,12.,570.,c.ink))
+            let node=center().flex_none().min_h(px(control_height)).px(px(8.))
+                .border_l_1().border_color(rgb(c.edge)).child(label(text,12.,500.,c.ink))
                 .when(at.is_some_and(selected), |n| n.relative().child(keyboard_ring(c, 4., -2.)));
             if let Some(i)=at { p.form.mark(node,i) } else { node }
         };
@@ -123,7 +124,7 @@ impl Desk {
         } else {
             tools.child(clear.opacity(0.45))
         };
-        let path = row().min_w_0().flex_1().px(px(8.)).min_h(px(38.*scale))
+        let path = row().min_w_0().flex_1().ml(px(8.)).px(px(10.)).min_h(px(control_height))
             .font(interface::ui_font(400.)).text_size(px(interface::size(12.))).text_color(rgb(c.ink))
             .when_some(p.viewer_fields.as_ref(),|node,fields|node.child(fields[index].clone()));
         let path = p.form.mark(path,path_index).id(("viewer-path",index))

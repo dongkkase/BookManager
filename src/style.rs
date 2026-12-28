@@ -7,7 +7,7 @@ use crate::appearance::{Theme, palette::TONES};
 mod chooser;
 pub(crate) use chooser::ColorChooser;
 mod lettering;
-pub(crate) use lettering::Lettering;
+pub(crate) use lettering::{Lettering, leading, shaped_caption, shaped_paragraph, snapped_height};
 mod selection;
 pub(crate) use selection::{Passage,Passages};
 mod transition;
@@ -32,9 +32,11 @@ impl SwitchEffect {
             let mut curves = effect.borrow_mut();
             let bg = curves[0].frame(on, 180., reduced, w);
             let amount = curves[1].slide(on, 180., reduced, w);
-            let inset = (height - 16.) * 0.5;
-            let knob = Bounds::new(bounds.origin + point(px(inset + (width - height) * amount), px(inset)), size(px(16.), px(16.)));
-            w.paint_quad(fill(bounds, rgb(mix(c.edge, c.accent, bg))).corner_radii(px(12.)));
+            // A larger minimum button height centers the knob without shortening its travel.
+            let x = (height.min(24.) - 16.) * 0.5;
+            let y = (height - 16.) * 0.5;
+            let knob = Bounds::new(bounds.origin + point(px(x + (width - 16. - 2. * x) * amount), px(y)), size(px(16.), px(16.)));
+            w.paint_quad(fill(bounds, rgb(mix(c.edge, c.accent, bg))).corner_radii(px(height * 0.5)));
             w.paint_quad(fill(knob, rgb(0xf2f6fc)).corner_radii(px(8.)));
         }).absolute().inset_0())
     }
@@ -135,16 +137,17 @@ impl Colors {
         px(match self.radius { 0 => 0., 2 => 20., 3 => 26., _ => default })
     }
 
+    // The renderer uses Gaussian sigma. CSS box-shadow specifies twice that value.
     pub fn floating_shadow(self) -> Vec<BoxShadow> {
-        let mut layers = shadow(if self.dark { 0x00000066 } else { 0x10223222 }, 14., 54.);
-        layers.extend(shadow(if self.dark { 0x00000022 } else { 0x1022320a }, 2., 10.));
+        let mut layers = shadow(if self.dark { 0x00000066 } else { 0x10223222 }, 14., 27.);
+        layers.extend(shadow(if self.dark { 0x00000022 } else { 0x1022320a }, 2., 5.));
         layers
     }
 
     pub(crate) fn card_shadow(self) -> Vec<BoxShadow> {
-        if self.dark { return shadow(0x00000011, 4., 18.); }
-        let mut layers = if self.classic { shadow(0x6758390b, 2., 1.) } else { shadow(0x0e253007, 6., 24.) };
-        layers.extend(if self.classic { shadow(0x6758390a, 6., 16.) } else { shadow(0x0e253005, 1., 4.) });
+        if self.dark { return shadow(0x00000011, 4., 9.); }
+        let mut layers = if self.classic { shadow(0x6758390b, 2., 0.5) } else { shadow(0x0e253007, 6., 12.) };
+        layers.extend(if self.classic { shadow(0x6758390a, 6., 8.) } else { shadow(0x0e253005, 1., 2.) });
         layers
     }
 
@@ -168,19 +171,24 @@ pub(crate) fn classic_family() -> &'static str {
 
 thread_local! {
     static CHROME: std::cell::Cell<Colors> = std::cell::Cell::new(Colors::new(false, 0));
+    static FRAME: std::cell::Cell<Colors> = std::cell::Cell::new(Colors::new(false, 0));
 }
 
 // Match the two settings shared with the original viewer. Never propagate
 // wallpaper, workspace brightness or corner choices to the reading surface.
 pub(crate) fn sync_chrome(c: Colors, index: usize, cx: &mut App) {
+    let frame = FRAME.replace(c);
     let previous = chrome();
     if previous.dark != c.dark || previous.accent != c.accent || previous.tint != c.tint {
         CHROME.set(Colors::new(c.dark, index));
+        cx.refresh_windows();
+    } else if frame.panel != c.panel || frame.line != c.line || frame.ink != c.ink || frame.muted != c.muted {
         cx.refresh_windows();
     }
 }
 
 pub(crate) fn chrome() -> Colors { CHROME.get() }
+pub(crate) fn frame_colors() -> Colors { FRAME.get() }
 
 pub(crate) fn outline_ring(color: u32, radius: f32) -> BoxShadow {
     BoxShadow {
@@ -230,6 +238,10 @@ pub fn line(text: impl crate::interface::Caption, size: f32, weight: f32, color:
 /// Keep the filter before the dialog and after all background content.
 pub(crate) fn backdrop(tint: Rgba, sigma: f32) -> impl IntoElement {
     canvas(|_, _, _| (), move |bounds, _, window, _| {
+        // Only the full workspace qualifies for the renderer's full-window
+        // filter. Its content mask still clips the tint below the caption.
+        let workspace = Bounds::new(point(px(0.), crate::titlebar::height(window)), crate::titlebar::viewport(window));
+        let bounds = if bounds == workspace { Bounds::new(Point::default(), window.viewport_size()) } else { bounds };
         #[cfg(target_os = "macos")]
         gpui_platform_apple::backdrop::paint(bounds, tint, sigma, window);
         #[cfg(target_os = "windows")]
@@ -240,6 +252,23 @@ pub(crate) fn backdrop(tint: Rgba, sigma: f32) -> impl IntoElement {
             window.paint_quad(fill(bounds, tint));
         }
     }).absolute().inset_0()
+}
+
+#[cfg(target_os = "macos")]
+fn mac_rgb(color: &objc2_app_kit::NSColor) -> Option<u32> {
+    let rgb = color.colorUsingColorSpace(&objc2_app_kit::NSColorSpace::sRGBColorSpace())?;
+    let byte = |v: f64| (v.clamp(0., 1.) * 255.).round() as u32;
+    Some(byte(rgb.redComponent()) << 16 | byte(rgb.greenComponent()) << 8 | byte(rgb.blueComponent()))
+}
+
+pub(crate) fn disclosure_ring(c: Colors) -> impl IntoElement {
+    // The browser draws the native summary outline over the card surface.
+    #[cfg(target_os = "macos")]
+    let c = match mac_rgb(&objc2_app_kit::NSColor::keyboardFocusIndicatorColor()) {
+        Some(color) => Colors { accent: mix(c.card, color, 0.65), ..c },
+        None => c,
+    };
+    keyboard_ring(c, 3., 1.)
 }
 
 pub(crate) fn keyboard_ring(c: Colors, radius: f32, outset: f32) -> impl IntoElement {
@@ -263,6 +292,12 @@ pub fn hairline(color: u32) -> Div {
 pub(crate) fn dropdown_shadow() -> Vec<BoxShadow> {
     let mut layers = shadow(0x060e241c, 12., 32.);
     layers.extend(shadow(0x12183015, 2., 8.));
+    layers
+}
+
+pub(crate) fn dialog_shadow() -> Vec<BoxShadow> {
+    let mut layers = shadow(0x08152c26, 16., 30.);
+    layers.extend(shadow(0x08152c12, 3., 6.));
     layers
 }
 
@@ -303,12 +338,16 @@ pub fn button(
 }
 pub fn header_hit() -> f32 { crate::interface::size(28.).max(30.) }
 
+pub(crate) fn workspace_header_height() -> f32 { (crate::interface::size(34.) + 12.).max(56.) }
+
+pub(crate) fn footer_hit() -> f32 { crate::interface::size(24.).max(24.) }
+
 pub fn square(name: &'static str, c: Colors) -> Div {
     center().size(px(30.)).flex_none().rounded(c.round(8.)).child(icon(name, 16., c.muted))
 }
 
 mod tooltip;
-pub(crate) use tooltip::{explain,explanation,placed_tooltip};
+pub(crate) use tooltip::{explain,explanation,placed_tooltip,title_hint};
 
 pub fn caption_width(w:&Window, key:&str, size:f32, weight:f32)->f32 {
     plain_width(w,crate::interface::tr(key),size,weight)

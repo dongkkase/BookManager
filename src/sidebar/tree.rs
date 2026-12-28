@@ -93,6 +93,14 @@ pub(crate) fn cursor(rows: &[Branch], focus: Option<Route>, selected: Route) -> 
     focus.and_then(locate).or_else(|| locate(selected)).or_else(|| (!rows.is_empty()).then_some(0))
 }
 
+// The tree has one Tab stop. On re-entry prefer the cursor, then a folder
+// in the current viewport, so keyboard navigation follows a manual scroll.
+pub(crate) fn tab_stop(rows: &[Branch], focus: Option<Route>, selected: Route, visible: std::ops::Range<usize>) -> Option<usize> {
+    let current = cursor(rows, focus, selected)?;
+    if visible.contains(&current) { return Some(current); }
+    visible.take_while(|&i| i < rows.len()).find(|&i| rows[i].kind == Kind::Folder).or(Some(current))
+}
+
 pub(crate) fn neighbor(rows: &[Branch], index: usize, key: &str) -> Option<Route> {
     let here = rows.get(index)?;
     match key {
@@ -141,6 +149,11 @@ mod tests {
         assert_eq!(rows.iter().filter_map(Branch::route).collect::<Vec<_>>(),
             [Route::Folder(0), Route::Folder(1), Route::Folder(2), Route::Folder(3)]);
         assert_eq!(rows[2].kind, Kind::Empty);
+        assert_eq!(tab_stop(&rows, None, Route::Folder(1), 0..4), Some(1));
+        assert_eq!(tab_stop(&rows, Some(Route::Folder(0)), Route::All, 2..5), Some(3));
+        assert_eq!(tab_stop(&rows, Some(Route::Folder(2)), Route::All, 3..7), Some(3));
+        assert_eq!(tab_stop(&rows, None, Route::All, 2..3), Some(0));
+        assert_eq!(tab_stop(&[], None, Route::All, 0..1), None);
         assert_eq!(rows[2].guides(&rows).collect::<Vec<_>>(), [32.]);
         assert_eq!(rows[2].indent(), 56.);
         assert_eq!(rows[5].guides(&rows).count(), 0);
@@ -192,5 +205,10 @@ mod tests {
         let ids = rows.iter().filter_map(|r| r.route()).collect::<Vec<_>>();
         assert_eq!(ids, [Route::Folder(0), Route::Folder(1), Route::Folder(2)]);
         assert_eq!(rows[2].kind, Kind::Empty);
+        assert_eq!(tab_stop(&rows, None, Route::Folder(1), 0..4), Some(1));
+        assert_eq!(tab_stop(&rows, Some(Route::Folder(0)), Route::All, 2..5), Some(3));
+        assert_eq!(tab_stop(&rows, Some(Route::Folder(2)), Route::All, 3..7), Some(3));
+        assert_eq!(tab_stop(&rows, None, Route::All, 2..3), Some(0));
+        assert_eq!(tab_stop(&[], None, Route::All, 0..1), None);
     }
 }

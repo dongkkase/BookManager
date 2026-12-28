@@ -1,27 +1,27 @@
 use super::*;
 use crate::writer::presets::Entry;
 
-const PARAGRAPHS: [(Command, &str, f32, f32); 9] = [
+pub(in crate::work::tools::writer) const PARAGRAPHS: [(Command, &str, f32, f32); 9] = [
     (Paragraph, "본문", 13., 35.), (Heading1, "제목 1", 24., 47.), (Heading2, "제목 2", 20., 42.),
     (Heading3, "제목 3", 17., 38.), (Heading4, "제목 4", 15., 36.), (Heading5, "제목 5", 14., 35.),
     (Heading6, "제목 6", 13., 35.), (Blockquote, "인용", 13., 35.), (CodeBlock, "코드", 13., 35.),
 ];
-const BLOCKS: [(&str, &str); 7] = [
+pub(in crate::work::tools::writer) const BLOCKS: [(&str, &str); 7] = [
     ("", "문단 스타일 해제"), ("lead", "리드 문단"), ("subtitle", "부제"), ("note", "안내 상자"),
     ("warning", "주의 상자"), ("quotation", "인용 강조"), ("signature", "서명"),
 ];
-const INLINE: [(&str, &str); 5] = [
+pub(in crate::work::tools::writer) const INLINE: [(&str, &str); 5] = [
     ("", "글자 스타일 해제"), ("emphasis", "강조 글자"), ("muted", "보조 글자"),
     ("keyboard", "키보드 입력"), ("small", "작은 글자"),
 ];
-const MARKERS: [(&str, &str, u32, u32); 7] = [
+pub(in crate::work::tools::writer) const MARKERS: [(&str, &str, u32, u32); 7] = [
     ("yellowMarker", "노란 형광펜", 0xfff176, 0x29291f), ("greenMarker", "초록 형광펜", 0xb9f6ca, 0x193b27),
     ("pinkMarker", "분홍 형광펜", 0xf8bbd0, 0x4a2233), ("blueMarker", "파란 형광펜", 0xb3e5fc, 0x173c4e),
     ("redPen", "빨간 펜", 0, 0xc62828), ("greenPen", "초록 펜", 0, 0x237538),
     ("", "하이라이트 제거", 0, 0),
 ];
 
-fn paragraph(s: &Session, at: usize) -> usize {
+pub(in crate::work::tools::writer) fn paragraph(s: &Session, at: usize) -> usize {
     let node = &s.flow.row(at).node;
     if node.kind == "heading" { node.attrs["level"].as_u64().unwrap_or(1).clamp(1, 6) as usize }
     else if node.kind == "codeBlock" { 8 }

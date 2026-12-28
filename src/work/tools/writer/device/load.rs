@@ -1,11 +1,30 @@
 use super::*;
 use leaf::{Size,Source};
 
+impl Editor {
+    fn preview_target(&mut self, inline: bool) -> &mut Device {
+        if inline { &mut self.press.proof } else { &mut self.device }
+    }
+}
+
 impl Desk {
-    pub(in crate::work::tools::writer) fn device_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+    pub(in crate::work::tools::writer) fn comparison_tick(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let d = &mut self.studio_mut().press.proof;
+        let area = d.bounds.get().size;
+        if area.width < px(1.) || area.height < px(1.) { return; }
+        d.size = [area.width, area.height].map(|n| f32::from(n).round().clamp(120., 3840.) as u16);
+        d.open = true;
+        self.preview_tick(true, w, cx);
+    }
+
+    pub(in crate::work::tools::writer) fn device_tick(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.preview_tick(false, w, cx);
+    }
+
+    fn preview_tick(&mut self, inline: bool, w: &mut Window, cx: &mut Context<Self>) {
         let t=self.studio_mut();
         let Some(s)=&t.session else {return;};
-        let d=&mut t.device;
+        let d = if inline { &mut t.press.proof } else { &mut t.device };
         if !d.open || t.leaving {return;}
         let field=d.fields.iter().position(|f|f.focus_handle(cx).is_focused(w));
         if field!=d.typing {
@@ -36,7 +55,7 @@ impl Desk {
             cx.spawn_in(w,async move |view,cx|{
                 let result=prepare.await;
                 let _=view.update_in(cx,|s,_,cx|{
-                    let d=&mut s.studio_mut().device;
+                    let d = s.studio_mut().preview_target(inline);
                     if d.serial!=serial {return;}
                     d.busy=false;
                     match result {
@@ -80,7 +99,7 @@ impl Desk {
         cx.spawn_in(w,async move|view,cx|{
             let result=render.await;
             let _=view.update_in(cx,|s,_,cx|{
-                let d=&mut s.studio_mut().device;
+                let d = s.studio_mut().preview_target(inline);
                 if d.serial!=serial {return;}
                 d.busy=false;
                 let Some(p)=&mut d.pages else {return;};

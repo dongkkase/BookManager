@@ -43,8 +43,19 @@ pub(crate) fn parse(value:&Value)->Result<Vec<Registration>> {
     Ok(rows)
 }
 
+#[derive(Clone, Copy, Default)]
+enum ScanRecord {
+    #[default]
+    Missing,
+    Scanning(Option<i64>),
+    Cancelled,
+    Failed,
+    Ready { untracked_mtime: Option<f64> },
+}
+
 #[derive(Clone,Default)]
 pub(crate) struct Status {
+    record: ScanRecord,
     pub checked:Option<i64>,
     pub label:&'static str,
     pub retry:bool,
@@ -54,6 +65,21 @@ pub(crate) struct Status {
 }
 
 impl Status {
+    pub(crate) fn refresh(&mut self, root: &Registration, now: i64) {
+        let mtime = root.path.symlink_metadata().ok().filter(fs::Metadata::is_dir).and_then(|v| millis(&v).ok());
+        self.running = matches!(self.record, ScanRecord::Scanning(last) if live(last, now));
+        self.label = match self.record {
+            ScanRecord::Scanning(_) if self.running => "진행 중",
+            ScanRecord::Scanning(_) | ScanRecord::Cancelled => "중단됨",
+            ScanRecord::Failed => "오류",
+            ScanRecord::Missing => "인덱스 없음",
+            ScanRecord::Ready { untracked_mtime: Some(previous) } if mtime.is_some_and(|v| v > previous + 2.) => "변경 감지",
+            ScanRecord::Ready { .. } => "",
+        };
+        self.retry = !self.label.is_empty() && !self.running;
+        if mtime.is_none() && !self.running { self.label = "연결 끊김"; }
+    }
+
     pub fn text(&self, include_year: bool) -> String {
         use crate::interface::{tr,format};
         let label = match self.label {
@@ -148,8 +174,7 @@ impl Shared {
         let mut out=Vec::new();
         for reg in roots {
             let path=key(&reg.path)?;
-            let mtime=reg.path.symlink_metadata().ok().filter(fs::Metadata::is_dir).and_then(|v|millis(&v).ok());
-            let mut status=Status{label:"인덱스 없음",retry:true,..Default::default()};
+            let mut status=Status::default();
             let mut rows=q.query(params![path,path.nfc().collect::<String>()])?;
             if let Some(row)=rows.next()? {
                 let field=|i|row.get_ref(i).ok().and_then(|v|v.as_str().ok()).unwrap_or_default();
@@ -157,18 +182,15 @@ impl Shared {
                 status.total=row.get(4)?;
                 status.indexed=row.get(5)?;
                 let previous:f64=row.get(3)?;
-                status.running=busy(field(0),field(2));
-                status.label=match field(0) {
-                    "scanning" if status.running=>"진행 중",
-                    "error"=>"오류",
-                    "cancelled"|"scanning"=>"중단됨",
-                    _ if status.checked.is_none()=>"인덱스 없음",
-                    _ if field(6).is_empty() && mtime.is_some_and(|v|v>previous+2.)=>"변경 감지",
-                    _=>"",
+                status.record = match field(0) {
+                    "scanning" => ScanRecord::Scanning(heartbeat(field(2))),
+                    "error" => ScanRecord::Failed,
+                    "cancelled" => ScanRecord::Cancelled,
+                    _ if status.checked.is_none() => ScanRecord::Missing,
+                    _ => ScanRecord::Ready { untracked_mtime: field(6).is_empty().then_some(previous) },
                 };
-                status.retry=!status.label.is_empty() && !status.running;
             }
-            if mtime.is_none() && !status.running {status.label="연결 끊김";}
+            status.refresh(reg, chrono::Utc::now().timestamp_millis());
             out.push(status);
         }
         Ok(out)

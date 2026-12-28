@@ -3,8 +3,18 @@ use super::*;
 use crate::shell::BarButton;
 
 impl Tab {
+    // The release tab has a shorter visible caption than its menu and tooltip.
+    pub(super) fn full_caption(self) -> &'static str {
+        if self == Self::Releases {
+            ["업데이트 및 릴리즈 노트", "Updates & Release Notes", "アップデート & リリースノート"][interface::current()]
+        } else {
+            self.caption()
+        }
+    }
+
     pub(super) fn caption(self) -> &'static str {
         match self {
+            Self::Folder => interface::folder_section(),
             Self::Organizer => "압축 파일 구조 정리(평탄화)",
             Self::Metadata => "메타데이터 관리",
             _ => self.name(),
@@ -19,22 +29,16 @@ fn entries() -> impl Iterator<Item = (usize, Tab)> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Strip { Full, Labels, Icons }
 
-fn caption(line: ShapedLine, height: f32) -> Div {
-    let width = line.width;
-    let height = px(height);
-    div().flex_none().w(width).h(height).child(canvas(|_, _, _| (), move |bounds, _, w, cx| {
-        let _ = line.paint(bounds.origin, height, TextAlign::Left, None, w, cx);
-    }).size_full())
-}
-
-fn brand_width(width: f32, sidebar: f32, em: f32) -> f32 {
+// The two workspace breakpoints hide the name, then size the brand to its
+// contents. Only wide headers reserve a column aligned with the sidebar.
+fn brand_width(width: f32, sidebar: f32, em: f32) -> Option<f32> {
     let inner = width - 2. * 18.;
     if inner <= 512. + 49. * em {
-        90.
-    } else if inner <= 680. + 51. * em || sidebar == 0. {
-        207.
+        None
+    } else if inner <= 680. + 51. * em {
+        Some(0.)
     } else {
-        26. + (sidebar - 29.).clamp(182., 222.)
+        Some(26. + (sidebar - 29.).clamp(182., 222.))
     }
 }
 
@@ -73,13 +77,16 @@ impl Desk {
         let em = interface::size(13.);
         let hit = header_hit();
         let folder = self.work.folder();
-        let brand = brand_width(self.width, self.left(), em);
-        let named = brand > 90.;
-        let wordmark = named.then(|| Lettering { size: interface::size(17.), weight: 650., spacing: -0.045, ink: c.ink }
-            .system("BookManager", w));
-        let brand = if let Some(mark) = &wordmark {
-            named_brand_width(brand, f32::from(mark.width), folder.then_some(hit))
-        } else if folder { brand + hit - 30. } else { 52. };
+        let brand = brand_width(self.width, crate::sidebar::visible_width(self.sidebar, self.width), em);
+        let named = brand.is_some();
+        let wordmark = brand.map(|_| {
+            let font = Lettering { size: interface::size(17.), weight: 650., spacing: -0.025, ink: c.ink };
+            if self.titlebar > px(0.) { font.shape(interface::tr("내 서재"), w) }
+            else { Lettering { spacing: -0.045, ..font }.system(crate::titlebar::NAME, w) }
+        });
+        let brand = if let (Some(column), Some(mark)) = (brand, &wordmark) {
+            named_brand_width(column, f32::from(mark.width), folder.then_some(hit))
+        } else if folder { 60. + hit } else { 52. };
         let command = 41. + if named { 7. + caption_width(w, "전체 메뉴", 12., 580.) } else { 0. };
         let utilities = (hit + 3.) * if folder { 6. } else { 5. } + 18. + command;
         let room = (self.width - brand - utilities - 8.).max(0.);
@@ -113,7 +120,7 @@ impl Desk {
                     if mode == Strip::Icons && text.width > px(max_active) {
                         n.child(line(tab.caption(), 12., 700., ink).max_w(px(max_active)))
                     } else {
-                        n.child(caption(text, size * 1.4))
+                        n.child(shaped_caption(text, size * 1.4))
                     }
                 })
                 .when(tab == Tab::Releases && unread.is_some(), |n| n.child(dot(6., c.danger)))
@@ -121,11 +128,11 @@ impl Desk {
             let node = self.tab_target(item, tab, i, cx);
             let tip = match (tab, unread) {
                 (Tab::Releases, Some(date)) => interface::translated!("새 업데이트 · {}", date),
-                _ => interface::tr(tab.caption()).to_owned(),
+                _ => interface::tr(tab.full_caption()).to_owned(),
             };
             tabs = tabs.child(explain(self.bar_button(node, BarButton::Tab(i), cx), tip, c));
         }
-        (tabs, brand, wordmark.map(|mark| caption(mark, interface::size(17.) * 1.15)))
+        (tabs, brand, wordmark.map(|mark| shaped_caption(mark, interface::size(17.) * 1.15)))
     }
 }
 
@@ -152,12 +159,13 @@ mod tests {
         }
         assert_eq!(strip_mode(780., 13., true, 480., 7.).0, Strip::Icons);
         assert_eq!(strip_mode(900., 13., false, 720., 7.).0, Strip::Labels);
-        assert_eq!(super::brand_width(1440., 520., 13.), 248.);
-        assert_eq!(super::brand_width(1280., 224., 17.), 90.);
-        assert_eq!(super::brand_width(1920., 0., 13.), 207.);
-        let default_window = super::brand_width(1200., 256., 13.);
+        assert_eq!(super::brand_width(1440., 520., 13.), Some(248.));
+        assert_eq!(super::brand_width(1280., 224., 17.), None);
+        assert_eq!(super::brand_width(1920., 220., 13.), Some(217.));
+        let default_window = super::brand_width(1280., 256., 13.).unwrap();
+        assert_eq!(default_window, 0.);
         assert_eq!(super::named_brand_width(default_window, 116., Some(30.)), 213.);
-        assert_eq!(super::named_brand_width(default_window, 116., None), 207.);
+        assert_eq!(super::named_brand_width(default_window, 116., None), 175.);
         assert_eq!(super::named_brand_width(248., 116., Some(30.)), 248.);
     }
 }

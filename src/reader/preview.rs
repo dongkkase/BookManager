@@ -160,7 +160,7 @@ pub(crate) fn page_probe(op:&str,cx:&mut App) {
                 };
                 let page=r.meta.sizes[place.index];
                 let position=point(px(place.rect.x+(rect.x+rect.w*0.5)*place.rect.w/page.w),
-                    px(r.top()+place.rect.y+(rect.y+rect.h*0.5)*place.rect.h/page.h));
+                    px(r.page_top_in_window()+place.rect.y+(rect.y+rect.h*0.5)*place.rect.h/page.h));
                 r.mouse_down(&gpui::MouseDownEvent{button:gpui::MouseButton::Left,position,click_count:1,..Default::default()},w,cx);
                 r.mouse_up(&gpui::MouseUpEvent{button:gpui::MouseButton::Left,position,click_count:1,..Default::default()},w,cx);
             }

@@ -25,6 +25,52 @@ const PAGE_COPY: [(&str, &str); 8] = [
     ("오픈소스 · 저작권", "BookManager와 포함된 구성요소의 라이선스 정보를 확인합니다."),
 ];
 
+fn lettering(size: f32, weight: f32, ink: u32) -> Lettering {
+    let size = interface::size(size);
+    Lettering { size, weight, spacing: -0.018 * interface::size(13.) / size, ink }
+}
+
+// Match the inherited workspace spacing when measuring and painting a single line.
+pub(super) fn caption_line(text: String, size: f32, weight: f32, ink: u32, height: f32) -> Div {
+    let face = lettering(size, weight, ink);
+    let text = text.replace(['\r', '\n'], " ");
+    div().min_w_0().h(px(height)).overflow_hidden().child(canvas(|_, _, _| (), move |r, _, w, cx| {
+        use unicode_segmentation::UnicodeSegmentation;
+        let mut line = face.shape(&text, w);
+        if line.width > r.size.width {
+            let end = r.size.width - face.shape("…", w).width;
+            let stop = line.index_for_x(end.max(px(0.))).unwrap_or(0);
+            let at = text.grapheme_indices(true).map(|(i, _)| i).take_while(|&i| i <= stop).last().unwrap_or(0);
+            line = face.shape(&format!("{}…", &text[..at]), w);
+        }
+        let _ = line.paint(r.origin, r.size.height, TextAlign::Left, None, w, cx);
+    }).size_full())
+}
+
+pub(super) struct NavigationWidth {
+    key: (usize, u16, SharedString),
+    pages: f32,
+    expanded: f32,
+}
+
+impl Panel {
+    pub(super) fn measure_navigation(&mut self, w: &Window) {
+        let key = (interface::current(), self.saved.font_scale, interface::ui_font(500.).family);
+        if self.nav_measure.as_ref().is_some_and(|cached| cached.key == key) { return; }
+
+        // The sidebar uses the longest unwrapped caption, including the search disclosure.
+        let width = |text: &str, size, weight| f32::from(lettering(size, weight, 0).shape(interface::tr(text), w).width).ceil();
+        let mut pages = 0_f32;
+        for (i, &(_, name)) in PAGES.iter().enumerate() {
+            let copy = width(name, 12., 600.).max(width(PAGE_COPY[i].0, 11., 500.));
+            pages = pages.max(26. + 16. + 11. + copy + if i == 4 { 11. + 14. } else { 0. });
+        }
+        let expanded = API.iter().map(|name| 22. + 9. + 20. + width(name, 11., 500.))
+            .fold(pages, f32::max);
+        self.nav_measure = Some(NavigationWidth { key, pages, expanded });
+    }
+}
+
 impl Desk {
     pub(super) fn preference_inset(&self) -> f32 {
         (self.width * 0.0225).clamp(16., 32.)
@@ -36,8 +82,9 @@ impl Desk {
 
     pub(super) fn preference_sidebar(&self) -> f32 {
         if self.preference_compact() { return 0.; }
-        let base = 232. * interface::scale().max(1.) + if interface::current() > 0 { 26. } else { 0. };
-        (base.min(324.) + self.preference_inset() + 6.).max(280.)
+        let Some(nav) = &self.prefs.nav_measure else { return 280.; };
+        let content = if self.prefs.page == 4 { nav.expanded } else { nav.pages };
+        (content + self.preference_inset() + 16.).max(280.)
     }
 
     fn preference_nav(&self,compact:bool,cx:&Context<Self>)->Div {
@@ -48,9 +95,14 @@ impl Desk {
             let on=p.page==i;
             let ink=if on {c.accent}else{c.ink};
             let hover=BarButton::Preference("page",i);
-            let copy=col().when(compact,|n|n.flex_none()).when(!compact,|n|n.flex_1()).gap(px(4.))
-                .child(line(text,12.,600.,ink).line_height(px(interface::size(16.8))))
-                .when(!compact,|n|n.child(line(PAGE_COPY[i].0,11.,500.,if on {mix(ink,c.muted,0.2)}else{c.muted}).line_height(px(interface::size(14.85)))));
+            let copy=if compact {
+                col().flex_none().child(line(text,12.,600.,ink).line_height(px(interface::size(12.) * 1.4)))
+            } else {
+                let shade=if on {mix(ink,c.muted,0.2)}else{c.muted};
+                col().flex_1().gap(px(4.))
+                    .child(caption_line(interface::tr(text).into(),12.,600.,ink,(interface::size(12.)*1.4).ceil()))
+                    .child(caption_line(interface::tr(PAGE_COPY[i].0).into(),11.,500.,shade,(interface::size(11.)*1.35).ceil()))
+            };
             let n=row().flex_none().px(px(if compact {11.}else{12.})).py(px(if compact {7.}else{10.}))
                 .gap(px(if compact {8.}else{11.})).rounded(px(9.)).border_1().border_color(rgba(0))
                 .shadow(choice_ring(c,false,on && p.keyboard_nav && p.focus==Focus::Pages))
@@ -137,7 +189,7 @@ impl Desk {
         let anchor=p.actions().iter().position(|a|*a==PrefAction::Show(list))
             .and_then(|i|p.form.choice_bounds(i).or_else(||p.form.bounds(i)));
         let viewport=p.scroll.bounds();
-        let bounds=anchor.unwrap_or(viewport);
+        let bounds=self.content_bounds(anchor.unwrap_or(viewport));
         let screen_width=(self.width-16.).max(1.);
         let width=f32::from(bounds.size.width).clamp(184_f32.min(screen_width),screen_width);
         let x=(f32::from(bounds.right())-width).clamp(8.,self.width.max(width+16.)-width-8.);
@@ -288,10 +340,12 @@ impl Desk {
         let short=self.height<=580.;
         let x_button=BarButton::Preference("dismiss",0);
         let progress=self.bar_hover.amount(x_button);
-        let dismiss=center().size(px(32.)).rounded(px(8.)).bg(rgb(mix(c.soft,c.hover,progress)))
+        let close_height = interface::size(24.).max(32.);
+        let action_height = interface::size(28.).max(36.);
+        let dismiss=center().w(px(32.)).h(px(close_height)).rounded(px(8.)).bg(rgb(mix(c.soft,c.hover,progress)))
             .shadow(choice_ring(c,false,p.focus==Focus::Dismiss && p.keyboard_nav))
             .child(icon("X",18.,mix(c.muted,c.ink,progress)));
-        let head=row().gap(px(14.)).h(px(if short {42.}else{52.})).px(px(inset)).flex_none()
+        let head=row().gap(px(14.)).h(px(close_height + if short {10.}else{20.})).px(px(inset)).flex_none()
             .child(label("환경 설정",16.,700.,c.ink).flex_none())
             .when(!narrow && !short,|n|n.child(line("앱 표시와 파일 작업 환경을 설정합니다.",12.,400.,c.muted)))
             .child(grow())
@@ -299,7 +353,7 @@ impl Desk {
         let main=if narrow {col()}else{row().items_start()};
         let side=self.preference_nav(narrow,cx);
         let main=main.w_full().flex_1().min_h_0().overflow_hidden().child(side).child(self.preference_body(cx));
-        let mut bottom=row().flex_none().h(px(if short {48.}else{62.})).px(px(inset)).gap(px(8.));
+        let mut bottom=row().flex_none().h(px(action_height + if short {10.}else{26.})).px(px(inset)).gap(px(8.));
         if !p.secrets.valid() {
             bottom=bottom.child(help("인증 값의 형식을 확인하세요.",c).text_color(rgb(c.danger)).flex_1());
         }else if let Some(e)=&p.error {
@@ -309,11 +363,11 @@ impl Desk {
             bottom=bottom.child(self.preference_message(narrow,short));
         }
         let apply_button=BarButton::Preference("apply",0);
-        let apply=center().min_w(px(76.)).bg(rgb(c.accent)).px(px(14.)).h(px(36.)).rounded(px(6.))
+        let apply=center().min_w(px(76.)).bg(rgb(c.accent)).px(px(14.)).h(px(action_height)).rounded(px(6.))
             .shadow(choice_ring(c,false,p.keyboard_nav && p.focus==Focus::Apply))
             .child(label(if p.saving{"저장 중"}else if p.guiding_library(){"저장하고 시작"}else{"적용"},12.,600.,c.button));
         let cancel_button=BarButton::Preference("cancel",0);
-        let cancel=center().min_w(px(76.)).h(px(36.)).px(px(14.)).rounded(px(6.))
+        let cancel=center().min_w(px(76.)).h(px(action_height)).px(px(14.)).rounded(px(6.))
             .bg(rgb(mix(c.bg,c.hover,self.bar_hover.amount(cancel_button))))
             .shadow(choice_ring(c,false,p.keyboard_nav && p.focus==Focus::Close))
             .child(label("취소",12.,600.,c.ink));
@@ -324,7 +378,7 @@ impl Desk {
         }else{bottom.child(apply.opacity(0.48))};
         let dialog=col().w_full().max_w(px(1240.)).h_full().overflow_hidden()
             .child(head).child(hairline(c.line)).child(main).child(hairline(c.line)).child(bottom);
-        let mut mask=col().absolute().inset_0().occlude().pt(px(56.))
+        let mut mask=col().absolute().inset_0().occlude().pt(px(workspace_header_height()))
             .on_mouse_move(cx.listener(Self::drag_in_panel))
             .on_mouse_up(MouseButton::Left,cx.listener(Self::end_drag))
             .child(center().w_full().flex_1().min_h_0().bg(rgb(c.bg)).child(dialog)

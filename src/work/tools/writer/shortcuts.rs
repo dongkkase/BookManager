@@ -24,14 +24,26 @@ pub(super) fn hint(command: Command, title: &str) -> String {
 impl Desk {
     pub(crate) fn writer_capture(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>) {
         if self.work.tab != Tab::Tools || self.work.tools.current != Tool::Writer || self.work_busy() { return; }
+        if matches!(self.drag, Some(Drag::Chapter { .. })) && e.keystroke.key == "escape" {
+            self.drag = None;
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if self.menu == Menu::Writer && self.studio().dialog == Dialog::Media {
             self.media_key(e, w, cx);
             return;
         }
+        if self.menu == Menu::Writer && matches!(self.studio().dialog, Dialog::Merge | Dialog::Plain | Dialog::Blank | Dialog::Css(_) | Dialog::Presets(_)) && !e.keystroke.modifiers.modified()
+            && self.writer_select_key(&e.keystroke.key, w, cx) {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if self.menu != Menu::None || self.saving_catalog || self.find.index.busy() { return; }
         let t=self.studio();
-        if t.leaving || t.session.is_none() || t.body.read(cx).composing() || e.prefer_character_input {return;}
-        if self.chapter_tools_key(e, w, cx) { return; }
+        if t.leaving || t.session.is_none() || t.body.read(cx).composing() || t.css.read(cx).composing() || e.prefer_character_input {return;}
+        if self.writer_issue_key(e, w, cx) || self.chapter_tools_key(e, w, cx) { return; }
         let t = self.studio();
         if !e.keystroke.modifiers.modified() && t.toolbar.active(w).is_some() {
             if matches!(e.keystroke.key.as_str(),"escape"|"tab") {self.restore_writer_focus(w,cx);}
@@ -90,8 +102,8 @@ impl Desk {
                     Inspect|Export=>self.check_publication(cmd==Export,w,cx),
                     Preview=>self.writer_device(w,cx),
                     PreviewViewer=>self.proof_reader(w,cx),
-                    Source=>self.writer_source(w,cx),
-                    CommonCss|ChapterCss=>self.writer_prompt(Dialog::Css(cmd==ChapterCss),w,cx),
+                    Source=>self.source_tab(None, w, cx),
+                    CommonCss|ChapterCss=>self.source_tab(Some(cmd == ChapterCss), w, cx),
                     FocusMode=>{
                         self.studio_mut().focus = !self.studio().focus;
                         self.restore_writer_focus(w,cx);

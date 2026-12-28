@@ -2,7 +2,7 @@
 use super::*;
 
 use std::{cell::Cell,rc::Rc};
-use view::{pill,paragraph};
+use view::paragraph;
 
 mod help;
 mod keys;
@@ -36,14 +36,17 @@ pub(super) struct Guide {
     expanded:[bool;9],
     highlight:Option<Action>,
     previous:Option<FocusHandle>,
+    news_button: FocusHandle,
     topics:ScrollHandle,
     results:ScrollHandle,
+    layout: std::cell::RefCell<keys::layout::Layout>,
     support:ScrollHandle,
+    link_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
 impl Guide {
     pub(super) fn new(dialog:bool,cx:&mut Context<Desk>)->Self {
-        let search=cx.new(|cx|TextInput::new("기능 이름 또는 키 검색",cx));
+        let search=cx.new(|cx|TextInput::menu_search("기능 이름 또는 키 검색",cx));
         cx.observe(&search,move|s,input,cx|{
             let g=if dialog {&mut s.work.guide_dialog}else{&mut s.work.guide};
             if g.query_changed(&input.read(cx).content){
@@ -54,7 +57,8 @@ impl Guide {
         let mut expanded=[false;9];
         expanded[0]=true;
         Self{page:Page::News,dialog,search,mac:cfg!(target_os="macos"),section:0,highlight:None,
-            expanded,previous:None,topics:ScrollHandle::new(),results:ScrollHandle::new(),support:ScrollHandle::new(),last_query:String::new(),reveal:Default::default()}
+            news_button: cx.focus_handle().tab_stop(true),
+            layout: Default::default(), link_bounds: Default::default(), expanded,previous:None,topics:ScrollHandle::new(),results:ScrollHandle::new(),support:ScrollHandle::new(),last_query:String::new(),reveal:Default::default()}
     }
 
     fn query_changed(&mut self,query:&str)->bool{
@@ -97,9 +101,29 @@ impl Desk {
         } else { None }
     }
 
+    pub(crate) fn guide_support_hint(&self, w: &Window) -> Option<Anchored> {
+        let action = shell::support::ACTIONS.get(self.guide_support_focus()?)?;
+        let g = self.active_guide();
+        let bounds = g.link_bounds.get()?;
+        if !g.support.bounds().contains(&bounds.center()) { return None; }
+        Some(placed_tooltip(bounds, action.hint().into(), self.c, w))
+    }
+
     pub(crate) fn guide_support_button(&self, dialog: bool, i: usize, item: Div, cx: &Context<Self>) -> Stateful<Div> {
         let guide = if dialog { &self.work.guide_dialog } else { &self.work.guide };
-        self.guide_button(guide, Action::Link(i + LINKS.len()), 70 + LINKS.len() + i, item, cx)
+        let action = Action::Link(i + LINKS.len());
+        let item = item.when(guide.highlight == Some(action), |node| {
+            // The guide keeps a single focus handle. Measure the active link
+            // after revealing it, including when the buttons wrap.
+            let anchor = guide.link_bounds.clone();
+            let entity = cx.entity_id();
+            node.child(canvas(move |bounds, w, _| {
+                if anchor.replace(Some(bounds)) != Some(bounds) {
+                    w.on_next_frame(move |_, cx| cx.notify(entity));
+                }
+            }, |_, _, _, _| {}).absolute().inset_0())
+        });
+        self.guide_button(guide, action, 70 + LINKS.len() + i, item, cx)
     }
 
     fn guide_page(&self)->Page{
@@ -147,6 +171,10 @@ impl Desk {
     }
 
     fn focus_guide(&mut self,action:Action,w:&mut Window,cx:&mut Context<Self>){
+        if self.active_guide().highlight != Some(action) {
+            self.keys.hints = Default::default();
+            self.active_guide().link_bounds.set(None);
+        }
         let g=self.active_guide_mut();
         g.highlight=Some(action);
         if action==Action::Search {g.search.focus_handle(cx).focus(w,cx);}
@@ -156,6 +184,7 @@ impl Desk {
 
     pub(crate) fn close_guide(&mut self,w:&mut Window,cx:&mut Context<Self>){
         self.work.guide_dialog.highlight=None;
+        self.work.guide_dialog.layout.take();
         self.menu=Menu::None;
         if let Some(previous)=self.work.guide_dialog.previous.take(){previous.focus(w,cx);}
         else{self.focus.focus(w,cx);}
@@ -199,6 +228,14 @@ impl Desk {
             self.begin_guide(Page::Keys,w,cx);
             return;
         }
+        if !dialog && self.work.tab == Tab::Releases && action == Action::Page(self.work.guide.page) {
+            // Clicking an already selected section preserves its search, topic and scroll.
+            if self.work.guide.page == Page::News {
+                self.work.guide.highlight = None;
+                self.work.guide.news_button.focus(w, cx);
+            }
+            return;
+        }
         if !self.can_follow_guide(cx){return;}
         if dialog{self.close_guide(w,cx);}
         self.work.guide.highlight=None;
@@ -213,7 +250,11 @@ impl Desk {
             Action::Page(next)=>{
                 self.select_tab(Tab::Releases,w,cx);
                 self.work.guide.page=next;
-                if next!=Page::News{self.begin_guide(next,w,cx);}
+                if next == Page::News {
+                    self.work.guide.news_button.focus(w, cx);
+                } else {
+                    self.begin_guide(next, w, cx);
+                }
             }
             _=>{}
         }
@@ -234,6 +275,22 @@ impl Desk {
         cx.notify();
     }
 
+    pub(crate) fn enter_embedded_guide(&mut self, reverse: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let g = &self.work.guide;
+        let target = if reverse {
+            g.order(g.page, false).last().copied().unwrap_or(Action::Page(Page::News))
+        } else { Action::Page(Page::News) };
+        g.reveal.set(Some(target));
+        self.focus_guide(target, w, cx);
+    }
+
+    pub(crate) fn clear_guide_highlight(&mut self) {
+        let g = &mut self.work.guide;
+        g.highlight = None;
+        g.reveal.set(None);
+        g.link_bounds.set(None);
+    }
+
     pub(crate) fn guide_keys(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
         let page=self.guide_page();
         if page==Page::News{return false;}
@@ -245,6 +302,7 @@ impl Desk {
         let dialog=matches!(self.menu,Menu::Help|Menu::About);
         let cmd=mods.control || mods.platform;
         if mods.alt || (cmd && key!="f"){return dialog || in_search;}
+        if !dialog && self.keys.focused(w) && !(cmd && key == "f") { return false; }
         let current=g.highlight;
         match key{
             "escape" if dialog=>self.close_guide(w,cx),
@@ -252,11 +310,18 @@ impl Desk {
                 let input=g.search.clone();
                 input.update(cx,|q,cx|q.reset(w,cx));
             }
-            "escape"=>{self.work.guide.page=Page::News;self.focus.focus(w,cx);}
+            "escape" => return true,
             "f" if cmd && page==Page::Keys=>self.focus_guide(Action::Search,w,cx),
             "tab"=>{
                 let items=g.order(page,dialog);
                 let at=items.iter().position(|a|Some(*a)==current);
+                if !dialog && (mods.shift && at == Some(0) || !mods.shift && at == Some(items.len() - 1)) {
+                    self.clear_guide_highlight();
+                    self.focus_beside_guide(mods.shift, w, cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                    return true;
+                }
                 let next=if mods.shift {at.unwrap_or(0)+items.len()-1}else{at.map_or(0,|n|n+1)};
                 let target=items[next%items.len()];
                 g.reveal.set(Some(target));
@@ -268,9 +333,10 @@ impl Desk {
             "up"|"down"|"pageup"|"pagedown"|"home"|"end"|"space" if !in_search=>{
                 let scroll=self.guide_scroll();
                 let max=f32::from(scroll.max_offset().y).max(0.);
-                let step=(f32::from(scroll.bounds().size.height)-50.).max(60.);
+                let height = f32::from(scroll.bounds().size.height);
+                let step = (height * 0.875).max(height - 40.).max(1.).floor();
                 let pos=-f32::from(scroll.offset().y);
-                let target=match key{"home"=>0.,"end"=>max,"up"=>pos-44.,"down"=>pos+44.,"pageup"=>pos-step,"space" if mods.shift=>pos-step,_=>pos+step};
+                let target=match key{"home"=>0.,"end"=>max,"up"=>pos-40.,"down"=>pos+40.,"pageup"=>pos-step,"space" if mods.shift=>pos-step,_=>pos+step};
                 scroll.set_offset(point(px(0.),px(-target.clamp(0.,max))));
             }
             _=>return true,

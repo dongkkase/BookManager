@@ -21,7 +21,7 @@ fn imported_desktop_points_are_converted_to_display_local_bounds_by_window_kind(
     let main=saved(Main,state.0[0].as_ref().unwrap(),&displays);
     let reader=saved(Reader,state.0[1].as_ref().unwrap(),&displays);
     let audio=saved(Audio,state.0[2].as_ref().unwrap(),&displays);
-    assert_eq!(main.normal,Rect{x:82,y:60,width:930,height:610});
+    assert_eq!(main.normal,Rect{x:82,y:60,width:1280,height:720});
     assert_eq!(main.target,displays[0].id);
     assert_eq!(reader.normal,Rect{x:110,y:200,width:1100,height:815});
     assert_eq!(reader.target,displays[1].id);
@@ -38,18 +38,36 @@ fn display_id_survives_reordering_and_dpi_change_and_missing_display_recenters()
     b.work=Rect{x:1400,y:10,width:1024,height:640};
     let restored=saved(Main,&old,&[b,a.clone()]);
     assert_eq!(restored.target,DisplayId::new(4));
-    assert_eq!(restored.normal,Rect{x:1442,y:12,width:960,height:610});
+    assert_eq!(restored.normal,Rect{x:1400,y:10,width:1280,height:720});
     assert!(restored.maximized);
     let home=saved(Main,&old,&[a]);
-    assert_eq!(home.normal,Rect{x:275,y:161,width:960,height:610});
+    let y = if cfg!(any(target_os = "macos", windows)) { 104 } else { 106 };
+    assert_eq!(home.normal,Rect{x:115,y,width:1280,height:720});
     assert!(home.maximized);
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn old_native_frames_leave_room_for_one_custom_caption_at_the_bottom_edge() {
+    let views = screens();
+    let area = &views[0];
+    let caption = crate::titlebar::HEIGHT as i32;
+    for frame in [0, 28, caption, caption + 8] {
+        let old = Position {
+            display: area.uuid.clone(), normal: Rect { x: 50, y: 180, width: 1280, height: 720 },
+            border: [0, frame], maximized: false,
+        };
+        let restored = saved(Main, &old, &views).normal;
+        assert_eq!(restored.height, 720);
+        assert_eq!(restored.y + restored.height + frame.max(caption), area.work.y + area.work.height);
+    }
 }
 
 #[test]
 fn repeated_open_measure_save_does_not_accumulate_titlebar_pixels_or_replace_unzoomed_bounds(){
     let screens=screens();
     let area=&screens[0];
-    let mut saved_frame=Position{display:area.uuid.clone(),normal:Rect{x:60,y:41,width:995,height:720},
+    let mut saved_frame=Position{display:area.uuid.clone(),normal:Rect{x:60,y:41,width:1335,height:720},
         border:[0,28],maximized:false};
     let before=saved_frame.clone();
     for _ in 0..32{
@@ -65,7 +83,7 @@ fn repeated_open_measure_save_does_not_accumulate_titlebar_pixels_or_replace_unz
 }
 
 #[test]
-fn invalid_or_absent_legacy_values_and_tiny_displays_always_leave_visible_bounds(){
+fn a_tiny_display_keeps_the_workspace_origin_reachable_and_fits_auxiliary_windows(){
     let tiny=Rect{x:-491,y:40,width:480,height:280};
     let screen=Screen{id:DisplayId::new(7),uuid:"small".into(),work:tiny,desktop:tiny};
     for raw in [Value::Null,json!({"x":"NaN","y":99,"width":-100,"height":0}),
@@ -73,8 +91,35 @@ fn invalid_or_absent_legacy_values_and_tiny_displays_always_leave_visible_bounds
         json!({"x":null,"y":null,"width":1400,"height":910})]{
         let open=legacy(Main,&raw,std::slice::from_ref(&screen));
         assert_eq!((open.normal.x,open.normal.y),(tiny.x,tiny.y));
-        assert!(open.minimum[0]<=tiny.width && open.minimum[1]<=tiny.height);
-        assert!(open.normal.width<=tiny.width && open.normal.height<=tiny.height);
+        assert_eq!(open.minimum, [1280, 720]);
+        assert_eq!([open.normal.width, open.normal.height], open.minimum);
+        for role in [Reader, Audio] {
+            let viewer = legacy(role, &raw, std::slice::from_ref(&screen));
+            assert!(viewer.minimum[0] <= tiny.width && viewer.minimum[1] <= tiny.height);
+            assert!(viewer.normal.width <= tiny.width && viewer.normal.height <= tiny.height);
+        }
+    }
+}
+
+#[test]
+fn main_size_limits_apply_per_axis_on_first_launch_import_restore_and_capture() {
+    let views = screens();
+    let area = &views[0];
+    let first = legacy(Main, &Value::Null, &views);
+    assert_eq!([first.normal.width, first.normal.height], [1280, 800]);
+    for (requested, expected) in [
+        ([790, 570], [1280, 720]), ([790, 820], [1280, 820]),
+        ([1390, 570], [1390, 720]), ([1390, 820], [1390, 820]),
+    ] {
+        let [width, height] = requested;
+        let imported = legacy(Main, &json!({"width": width, "height": height}), &views);
+        let rect = Rect { x: 10, y: 30, width, height };
+        let old = Position { display: area.uuid.clone(), normal: rect, border: [0, 28], maximized: false };
+        let captured = current(Main, &old, area, Rect { height: height + 28, ..rect }, requested, false);
+        for frame in [imported, saved(Main, &old, &views), saved(Main, &captured, &views)] {
+            assert_eq!(frame.minimum, [1280, 720]);
+            assert_eq!([frame.normal.width, frame.normal.height], expected);
+        }
     }
 }
 

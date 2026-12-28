@@ -28,7 +28,7 @@ impl Problem {
 }
 
 #[derive(Clone,Copy)]
-pub(crate) enum Color {Name,Property,String,Value,Comment,Rule}
+pub(crate) enum Color {Name,Property,String,Value,Comment,Rule,Punctuation}
 
 #[derive(Default)]
 pub(crate) struct Code {
@@ -83,11 +83,12 @@ impl Code {
                     pair=Some(b')');
                     Color::Rule
                 }
-                T::SquareBracketBlock=>{pair=Some(b']');Color::Value}
-                T::ParenthesisBlock=>{pair=Some(b')');Color::Value}
-                T::CurlyBracketBlock=>{pair=Some(b'}');Color::Value}
+                T::SquareBracketBlock=>{pair=Some(b']');Color::Punctuation}
+                T::ParenthesisBlock=>{pair=Some(b')');Color::Punctuation}
+                T::CurlyBracketBlock=>{pair=Some(b'}');Color::Punctuation}
                 T::Number{..}|T::Dimension{..}|T::Percentage{..}|T::Hash(_)|T::IDHash(_)=>Color::Value,
-                _=>Color::Name,
+                T::Ident(_) => Color::Name,
+                _ => Color::Punctuation,
             };
             let index=self.styles.len();
             self.styles.push((start..end,color));
@@ -103,7 +104,7 @@ impl Code {
                 })?;
                 if source.as_bytes().get(last)!=Some(&want) {return Err(invalid(start));}
                 self.pairs.push((end-1,last));
-                self.styles.push((last..last+1,Color::Value));
+                self.styles.push((last..last+1,Color::Punctuation));
                 nested=inside;
             }
             words.push(Word{token,start,end,nested,index});
@@ -154,8 +155,9 @@ impl Code {
         for token in XML.find_iter(source).take(300_000) {
             let color=match token.as_str().as_bytes()[0] {
                 b'"'=>Color::String,
-                b'<'=>Color::Rule,
-                b'&'=>Color::Value,
+                b'<' => Color::Name,
+                b'&' => Color::Value,
+                b'/' | b'>' => Color::Punctuation,
                 _=>Color::Property,
             };
             styles.push((token.range(),color));

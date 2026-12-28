@@ -192,8 +192,8 @@ impl Desk {
         let input = &t.inline;
         let options = &input.links;
         let body = t.body.read(cx);
-        let stage = body.tool_stage();
-        let anchor = body.tool_anchor(false).unwrap_or(stage);
+        let stage = self.content_bounds(body.tool_stage());
+        let anchor = body.tool_anchor(false).map(|r| self.content_bounds(r)).unwrap_or(stage);
         let h = interface::row_height(34.);
         let compact = stage.size.width < px(interface::size(320.));
         let height = 38. + h * 2. + if compact { h + 6. } else { 0. };

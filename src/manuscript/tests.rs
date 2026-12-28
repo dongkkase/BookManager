@@ -3,6 +3,40 @@ use super::*;
 fn document(text:&str)->Document {Document::new(Rope::from_str(text),false)}
 
 #[test]
+fn stylesheet_tab_preserves_reversed_unicode_selection_and_undo() {
+    let mut d = document("제목\n달\n바다");
+    d.select(11, 3);
+    d.indent_code(false).unwrap().unwrap();
+    assert_eq!(d.text(), "    제목\n    달\n바다");
+    assert_eq!(d.selection(), document::Selection { anchor: 19, head: 7 });
+    d.indent_code(true).unwrap().unwrap();
+    assert_eq!(d.text(), "제목\n달\n바다");
+    assert_eq!(d.selection(), document::Selection { anchor: 11, head: 3 });
+    d.history(false).unwrap();
+    assert_eq!(d.text(), "    제목\n    달\n바다");
+    d.history(false).unwrap();
+    assert_eq!(d.text(), "제목\n달\n바다");
+    d.select(11, 11);
+    assert!(d.indent_code(true).unwrap().is_none());
+    d.indent_code(false).unwrap().unwrap();
+    assert_eq!(d.selection(), document::Selection::caret(15));
+}
+
+#[test]
+fn css_limit_counts_utf16_and_keeps_the_previous_edit_undoable() {
+    let mut d = document("새");
+    d.max_utf16 = Some(4);
+    d.replace(3..3, "𠮷장").unwrap();
+    assert!(d.replace(3..3, "a").is_none());
+    assert!(d.wrap('(', ')', false).is_none());
+    assert_eq!(d.text(), "새𠮷장");
+    d.replace(3..7, "문장").unwrap();
+    assert_eq!(d.text(), "새문장장");
+    d.history(false).unwrap();
+    assert_eq!(d.text(), "새𠮷장");
+}
+
+#[test]
 fn tracked_quotes_follow_edits_and_allow_one_skip() {
     let mut d=document("앞");
     d.select(3,3);

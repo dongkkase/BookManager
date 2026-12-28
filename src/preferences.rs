@@ -99,6 +99,7 @@ pub(crate) struct Panel {
     focus:Focus,
     keyboard_nav:bool,
     navigation:ScrollHandle,
+    nav_measure:Option<view::NavigationWidth>,
     subnavigation:ScrollHandle,
     show_section:std::rc::Rc<std::cell::Cell<Option<usize>>>,
     scroll:ScrollHandle,
@@ -352,8 +353,19 @@ impl Desk {
     pub(crate) fn preference_tick(&mut self,w:&mut Window,cx:&mut Context<Self>){
         let p=&self.prefs;
         let lang=if p.opened && p.preview_language {&p.draft.language}else{&p.saved.language};
+        let previous = interface::current();
         interface::sync(lang,&p.saved.font_family,p.saved.font_scale,cx);
+        if previous != interface::current() {
+            if self.browser.route == crate::Route::Authors {
+                self.browser.update_stats(&self.lib);
+            } else {
+                self.browser.sort_index();
+            }
+            self.letter_at = None;
+            self.notebook.invalidate();
+        }
         if !self.prefs.opened {return;}
+        self.prefs.measure_navigation(w);
         self.prefs.prepare_credentials(cx);
         if let Some(state)=&mut self.prefs.folders {state.animation(self.prefs.page==2,w,cx);}
         self.prefs.prepare_viewer_paths(w,cx);

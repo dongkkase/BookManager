@@ -2,6 +2,7 @@ use super::*;
 use super::http::Remote;
 use std::{collections::VecDeque,sync::{LazyLock,Mutex},time::{Duration,Instant}};
 use Provider::*;
+use unicode_normalization::UnicodeNormalization;
 
 #[derive(Default,Clone)]
 pub struct Batch {
@@ -18,6 +19,14 @@ struct CacheKey {
     query:String,
     page:usize,
     options:[String;5],
+    credential_revision:Option<[u8;32]>,
+}
+
+impl CacheKey {
+    fn new(policy:&Policy,source:Provider,media:Media,query:&str,page:usize)->Self {
+        Self{source,media,query:query.to_owned(),page,options:policy.options.clone(),
+            credential_revision:source.key().map(|_|policy.keys_version)}
+    }
 }
 
 struct Cached {
@@ -50,6 +59,7 @@ impl Hit {
     pub fn needs_detail(&self)->bool {
         match self.provider {
             Ridi=>get(&self.fields,"isbn").is_empty() || get(&self.fields,"year").is_empty(),
+            Google=>slug(&self.id) && get(&self.fields,"rating").is_empty(),
             Vine|Kmas|Goodreads|Lubimy|Kobo|Amazon=>true,
             _=>false,
         }
@@ -67,6 +77,16 @@ impl Cache {
     fn lookup(&self,key:&CacheKey)->Option<Page> {
         self.entries.iter().rev().find(|row|&row.key==key && row.created.elapsed()<TTL)
             .map(|row|row.data.clone())
+    }
+
+    // Rankings can change between requests. Only skip IDs already returned
+    // by this source for the same query, media, options and credentials.
+    fn earlier(&self,policy:&Policy,media:Media,text:&str,page:usize)->HashSet<(Provider,String)> {
+        self.entries.iter().filter(|row|{
+            let k=&row.key;
+            (1..page).contains(&k.page) && k.query==text && row.created.elapsed()<TTL
+                && *k==CacheKey::new(policy,k.source,media,text,k.page)
+        }).flat_map(|row|row.data.items.iter().map(Hit::identity)).collect()
     }
 
     fn put(&mut self,revision:u64,key:CacheKey,value:&Page) {
@@ -137,7 +157,7 @@ fn thumbnail_with(pool: &Mutex<Cache>, hit: &Hit, cancel: &AtomicBool, mut fetch
 fn fetch(c:&Client,source:Provider,media:Media,text:&str,n:usize)->Result<Page> {
     c.active()?;
     c.access.policy.targets(media,source)?;
-    let key=CacheKey{source,media,query:text.to_owned(),page:n,options:c.access.policy.options.clone()};
+    let key=CacheKey::new(&c.access.policy,source,media,text,n);
     let revision={
         let cache=cache();
         if let Some(value)=cache.lookup(&key) {return Ok(value);}
@@ -163,7 +183,8 @@ pub fn search(access:&Access,media:Media,source:Provider,text:&str,n:usize,cance
 
 pub(super) fn run(c:&Client,media:Media,source:Provider,text:&str,n:usize)->Result<Batch> {
     use rayon::prelude::*;
-    let text=text.trim();
+    let query=text.trim().nfc().collect::<String>();
+    let text=query.as_str();
     ensure!(!text.is_empty() && text.chars().count()<=512,"검색어를 1~512자로 입력하세요.");
     ensure!((1..=10000).contains(&n),"조회할 페이지를 확인하세요.");
     c.active()?;
@@ -172,7 +193,7 @@ pub(super) fn run(c:&Client,media:Media,source:Provider,text:&str,n:usize)->Resu
     let pages=pool.install(||providers.par_iter().map(|&p|(p,fetch(c,p,media,text,n))).collect::<Vec<_>>());
     c.active()?;
     let mut output=Batch::default();
-    let mut seen=HashSet::new();
+    let mut seen=if n>1 {cache().earlier(&c.access.policy,media,text,n)} else {HashSet::new()};
     for (p,result) in pages {
         match result {
             Ok(page)=>{
@@ -197,7 +218,7 @@ pub(super) fn enrich(c:&Client,media:Media,mut hit:Hit)->Result<Hit> {
     if !hit.needs_detail() {return Ok(hit);}
     let p=hit.provider;
     c.access.policy.targets(media,p)?;
-    let key=CacheKey{source:p,media,query:hit.id.clone(),page:0,options:c.access.policy.options.clone()};
+    let key=CacheKey::new(&c.access.policy,p,media,&hit.id,0);
     let revision={
         let cache=cache();
         if let Some(v)=cache.lookup(&key).and_then(|mut v|v.items.pop()) {return Ok(v);}
@@ -205,6 +226,7 @@ pub(super) fn enrich(c:&Client,media:Media,mut hit:Hit)->Result<Hit> {
     };
     match p {
         Ridi|Kmas=>korea::detail(&mut hit,c)?,
+        Google=>catalog::google_rating(&mut hit,c)?,
         Vine=>comics::detail(&mut hit,c)?,
         Kobo|Goodreads|Lubimy|Amazon=>web::detail(&mut hit,c)?,
         _=>(),
@@ -254,7 +276,7 @@ mod tests {
     #[test]
     fn large_covers_do_not_displace_search_results_or_exceed_the_image_budget() {
         let mut pool = Cache::default();
-        let key = CacheKey { source: OpenLibrary, media: Media::Book, query: "책".into(), page: 1, options: Default::default() };
+        let key = CacheKey::new(&Policy::default(),OpenLibrary,Media::Book,"책",1);
         pool.put(0, key, &Page::default());
         for i in 0..=MAX { pool.remember_cover(0, i.to_string(), &[1]); }
         assert_eq!(pool.covers.len(), MAX);
@@ -266,5 +288,37 @@ mod tests {
         assert_eq!(pool.entries.len(), 1);
         pool.clear();
         assert!(pool.covers.is_empty() && pool.entries.is_empty());
+    }
+
+    #[test]
+    fn updating_an_api_key_invalidates_authenticated_pages_and_details() {
+        let original=Policy::read(&json!({"api_keys":{"hardcover":"before"}}));
+        let revised=Policy::read(&json!({"api_keys":{"hardcover":"after"}}));
+        for page in [0,1] {
+            let key=|policy,p|CacheKey::new(policy,p,Media::Book,"검색",page);
+            assert!(key(&original,Hardcover)!=key(&revised,Hardcover));
+            assert!(key(&original,OpenLibrary)==key(&revised,OpenLibrary));
+        }
+    }
+
+    #[test]
+    fn repeated_page_ids_do_not_hide_another_edition_or_a_different_search() {
+        let policy=Policy::default();
+        let mut pool=Cache::default();
+        let media=Media::Audio;
+        let key=|page|CacheKey::new(&policy,Libro,media,"Dune",page);
+        let book=|id:&str|Hit::identified(Libro,id.to_owned(),"Dune").unwrap();
+        for (page,id) in [(0,"detail"),(1,"one"),(2,"two")] {
+            pool.put(0,key(page),&Page::new(vec![book(id)],Some(true)));
+        }
+        let mut seen=pool.earlier(&policy,media,"Dune",2);
+        assert_eq!(seen.len(),1);
+        assert!(!seen.insert(book("one").identity()));
+        assert!(seen.insert(book("two").identity()));
+        assert!(seen.insert((Audible,"one".into())));
+        assert!(pool.earlier(&policy,media,"Another",2).is_empty());
+        assert!(pool.earlier(&policy,Media::Book,"Dune",2).is_empty());
+        pool.entries[1].created-=TTL;
+        assert!(pool.earlier(&policy,media,"Dune",2).is_empty());
     }
 }

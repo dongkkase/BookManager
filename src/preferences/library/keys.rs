@@ -16,7 +16,6 @@ impl Panel {
         self.focus=Focus::Body(1);
         state.cursor=index;
         state.part=part;
-        state.reveal();
         true
     }
 
@@ -30,11 +29,8 @@ impl Panel {
 impl Desk {
     pub(in crate::preferences) fn scroll_folder_action(&self,index:usize) {
         let panel=&self.prefs;
-        match index {
-            0=>panel.scroll.scroll_to_top_of_item(0),
-            1=>if let Some(state)=&panel.folders {state.reveal();},
-            2=>panel.scroll.scroll_to_item(2),
-            _=>panel.scroll.scroll_to_bottom(),
+        if index != 1 && let Some(bounds)=panel.form.bounds(index) {
+            crate::keyboard::reveal(&panel.scroll,bounds);
         }
     }
 
@@ -42,25 +38,18 @@ impl Desk {
         let p=&self.prefs;
         if !p.folder_cursor() || !p.keyboard_nav {return;}
         let Some(state)=p.folders.as_ref() else {return;};
-        let Some(index)=state.reveal() else {return;};
+        let Some((list,index))=state.cursor_target() else {return;};
         let outer=p.scroll.clone();
-        let list=if state.part==Part::Preview {state.preview.clone()}else{state.list.clone()};
-        // Project the selected row into the list viewport before its own
-        // scroll is applied. Both scroll regions can then move in one frame.
-        if let Some(mut bounds)=list.bounds_for_item(index) {
-            let view=list.bounds();
-            let bottom=(view.bottom()-bounds.size.height).max(view.top());
-            bounds.origin.y=(bounds.top()+list.offset().y).clamp(view.top(),bottom);
+        let list=list.clone();
+        if let Some(bounds)=list.bounds_for_item(index) {
             crate::keyboard::reveal(&outer,bounds);
         }
         // Opening the editor may shrink the outer viewport on the next layout.
         let entity=cx.entity();
         w.on_next_frame(move|_,cx|{
-            if let Some(mut bounds)=list.bounds_for_item(index) {
-                bounds.origin+=list.offset();
-                if crate::keyboard::reveal(&outer,bounds)!=px(0.) {
-                    entity.update(cx,|_,cx|cx.notify());
-                }
+            if let Some(bounds)=list.bounds_for_item(index)
+                && crate::keyboard::reveal(&outer,bounds)!=px(0.) {
+                entity.update(cx,|_,cx|cx.notify());
             }
         });
     }
@@ -131,7 +120,6 @@ impl Desk {
                     if state.active.is_some(){state.select(i,w,cx);}
                     else{state.cursor=i;}
                     state.part=if preview {Part::Preview}else{Part::Name};
-                    state.reveal();
                 }
             }
             _=>return false,

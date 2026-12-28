@@ -147,7 +147,7 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
     locate(&mut doc,&positions,queries,events)?;
     let families=doc.families();
     if !families.is_empty() && events.send_blocking(Event::Families(families)).is_err() {return Ok(());}
-    if events.send_blocking(Event::Ready(0,doc.meta(),positions)).is_err(){return Ok(());}
+    if events.send_blocking(Event::Ready(0,doc.navigation_meta(),positions)).is_err(){return Ok(());}
     let mut generation=0;
     let mut queue=VecDeque::new();
     let mut captions=VecDeque::new();
@@ -206,7 +206,7 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
         }
         if let Some(s)=layout {
             if reflow(&mut doc,s)? && events.send_blocking(Event::OnlyOriginal(generation)).is_err() {break;}
-            if events.send_blocking(Event::Ready(generation,doc.meta(),doc.positions())).is_err(){break;}
+            if events.send_blocking(Event::Ready(generation,doc.navigation_meta(),doc.positions())).is_err(){break;}
         } else if let Some((key,priority))=queue.pop_front() {
             if key.generation!=generation {continue;}
             let painted=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<Event>{

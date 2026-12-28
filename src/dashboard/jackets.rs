@@ -1,15 +1,5 @@
 use super::*;
 use crate::library::Book;
-use unicode_normalization::UnicodeNormalization;
-
-// The dashboard hashes Unicode code points before display normalization. A filename
-// on macOS can have a different spelling from its visually identical NFC title.
-pub(super) fn tone(book: &Book) -> usize {
-    let title = book.file.as_deref().and_then(|file| file.file_stem()?.to_str())
-        .filter(|stem| *stem != book.title && stem.nfc().eq(book.title.chars()))
-        .unwrap_or(&book.title);
-    title.chars().fold(0, |value, ch| (value * 31 + ch as usize) % 6)
-}
 
 pub(super) fn description(book: &Book, added: Option<i64>) -> String {
     let Some(added) = added else { return book.title.clone() };
@@ -27,15 +17,50 @@ pub(super) fn description(book: &Book, added: Option<i64>) -> String {
     [book.title.clone(), book.credit(), date].into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
+pub(super) fn decoration(radius: f32, shade: u32) -> impl IntoElement {
+    canvas(|_, _, _| (), move |frame, _, w, _| {
+        let width = frame.size.width;
+        let diameter = width * 1.12;
+        let disc = Bounds::new(frame.origin + point(width * 0.23, frame.size.height * 1.32 - diameter),
+            size(diameter, diameter));
+        for extra in [19., 11.] {
+            w.paint_quad(gpui::outline(disc.dilate(px(extra)), rgb(shade), BorderStyle::default())
+                .corner_radii(diameter * 0.5 + px(extra)).border_widths(px(1.)));
+        }
+        // overflow_hidden clips descendants to a rectangle in GPUI. The disc
+        // covers the entire bottom-right corner of a 2:3 cover. Let the jacket
+        // draw that last square with its own radius instead.
+        let r = px(radius).min(width * 0.25);
+        let corner = frame.bottom_right() - point(r, r);
+        for bounds in [
+            Bounds::from_corners(frame.origin, point(frame.right(), corner.y)),
+            Bounds::from_corners(point(frame.left(), corner.y), point(corner.x, frame.bottom())),
+        ] {
+            w.with_content_mask(Some(ContentMask { bounds }), |w| {
+                w.paint_quad(fill(disc, rgb(shade)).corner_radii(diameter * 0.5));
+            });
+        }
+        let bounds = Bounds::from_corners(corner, frame.bottom_right());
+        w.with_content_mask(Some(ContentMask { bounds }), |w| {
+            w.paint_quad(fill(frame, rgb(shade)).corner_radii(r));
+        });
+    }).absolute().inset_0()
+}
+
+pub(super) fn cover_shadows() -> Vec<BoxShadow> {
+    // GPUI takes the Gaussian sigma, half the radius used by CSS box-shadow.
+    let mut shadows = shadow(0x0a1a371a, 4., 5.);
+    shadows.extend(shadow(0x0b172d20, 1., 1.5));
+    shadows
+}
+
 impl Desk {
     pub(crate) fn dashboard_cover(&self, id: usize, width: f32) -> Div {
         self.dashboard_jacket(id, width, width * 1.5)
     }
 
     pub(super) fn dashboard_jacket(&self, id: usize, width: f32, height: f32) -> Div {
-        let mut shadows = shadow(0x0a1a371a, 4., 10.);
-        shadows.extend(shadow(0x0b172d20, 1., 3.));
-        let mut cover = self.book_cover(id, width, height, 7.).relative().rounded_l(px(4.)).shadow(shadows);
+        let mut cover = self.book_cover(id, width, height, 7.).relative().rounded_l(px(4.)).shadow(cover_shadows());
         let stops = [(0., 0x00000022), (0.02, 0x00000000), (0.035, 0xffffff22), (0.05, 0x00000011), (0.07, 0x00000000)];
         for pair in stops.windows(2) {
             let [(x, color), (end, next)] = pair else { continue };
@@ -49,17 +74,21 @@ impl Desk {
 
 #[cfg(test)]
 mod tests {
-    use super::{Book, description, tone};
+    use super::{Book, description};
     use unicode_normalization::UnicodeNormalization;
 
     #[test]
-    fn jacket_uses_original_filename_spelling_only_for_an_unedited_title() {
-        let mut book = Book { title: "데미안 (오디오북) 01".into(), ..Book::default() };
-        assert_eq!(tone(&book), 1);
-        book.file = Some(format!("{}.mp3", book.title.nfd().collect::<String>()).into());
-        assert_eq!(tone(&book), 2);
-        book.title = "A".into();
-        assert_eq!(tone(&book), 5);
+    fn jacket_hash_uses_the_catalog_title_before_normalizing_for_display() {
+        let name = "데미안 (오디오북) 01";
+        let raw = name.nfd().collect::<String>();
+        let mut book = Book { file: Some(format!("{raw}.mp3").into()), ..Book::default() };
+        (book.title, book.original_tone) = Book::display_title(&raw);
+        assert_eq!(book.title, name);
+        assert_eq!(book.dashboard_tone(), 2);
+        (book.title, book.original_tone) = Book::display_title(name);
+        assert_eq!(book.dashboard_tone(), 1);
+        (book.title, book.original_tone) = Book::display_title("A");
+        assert_eq!(book.dashboard_tone(), 5);
         assert_eq!(description(&book, None), "A");
         assert_eq!(description(&book, Some(0)), "A\n날짜 정보 없음");
     }

@@ -11,7 +11,7 @@ const SINGLE_LINE:usize=2_000_000;
 const SECTION:usize=100_000;
 const COUNT:usize=1000;
 
-pub(crate) const ENCODINGS:[&str;6]=["자동","UTF-8","UTF-16LE","UTF-16BE","EUC-KR","Shift-JIS"];
+pub(crate) const ENCODINGS:[&str;6]=["자동 감지","UTF-8","UTF-16LE","UTF-16BE","EUC-KR / CP949","SHIFT_JIS"];
 
 #[derive(Clone)]
 pub(crate) struct Input {
@@ -78,13 +78,13 @@ fn strict(data:&[u8],enc:&'static Encoding,stop:&impl Fn()->bool)->Result<String
 }
 
 impl Input {
-    pub fn read(path:PathBuf,stop:&impl Fn()->bool)->Result<Self> {
+    pub fn read(path: PathBuf, encoding: usize, stop: &impl Fn() -> bool) -> Result<Self> {
         ensure!(path.extension().is_some_and(|s|s.eq_ignore_ascii_case("txt")),"TXT 파일 한 개를 선택하세요.");
         let file=path.symlink_metadata()?;
         ensure!(file.is_file(),"일반 TXT 파일을 선택하세요.");
         ensure!(file.len()<=MAX_BYTES as u64,"TXT 원고는 50 MiB까지 불러올 수 있습니다.");
         let (raw,_)=recovery::read(&path,MAX_BYTES)?;
-        Self{path,encoding:0,raw:raw.into(),preview:Err(String::new())}.decode(0,stop)
+        Self{path,encoding:0,raw:raw.into(),preview:Err(String::new())}.decode(encoding,stop)
     }
 
     pub fn decode(mut self,mode:usize,stop:&impl Fn()->bool)->Result<Self> {
@@ -134,6 +134,12 @@ impl Preview {
 
     pub fn count(&self)->usize {self.ranges.len()}
 
+    pub fn title_fits(&self, title: &str) -> bool {
+        let title = title.trim();
+        let suffix = if self.count() > 1 { format!(" ({})", self.count()).len() } else { 0 };
+        !title.is_empty() && title.encode_utf16().count() + suffix <= 2000
+    }
+
     pub fn apply(&self,p:&mut Project,i:usize,title:&str,cursor:Option<usize>,stop:&impl Fn()->bool)->Result<usize> {
         let current=p.chapters.get(i).context("삽입할 장을 확인하세요.")?;
         ensure!(cursor.is_none() || self.count()==1,"여러 장으로 나눈 원고는 새 장으로 추가하세요.");
@@ -141,7 +147,7 @@ impl Preview {
         let first=if fill {0} else {i+1};
         ensure!(cursor.is_some() || p.chapters.len()-usize::from(fill)+self.count()<=CHAPTERS,"이 책은 2,000장까지 추가할 수 있습니다.");
         let title=title.trim();
-        ensure!(cursor.is_some() || (!title.is_empty() && title.encode_utf16().count()<=1980),"장 제목은 1자부터 1,980자까지 입력하세요.");
+        ensure!(cursor.is_some() || self.title_fits(title), "장 제목을 확인하세요. 장 번호를 포함해 2,000자까지 입력할 수 있습니다.");
         let mut chapters=vec![];
         for (j,range) in self.ranges.iter().enumerate() {
             check(stop)?;
@@ -182,7 +188,7 @@ mod tests {
         let text=format!("{}한글\r\n\u{c}<p>원문</p>","a".repeat(65535));
         let bytes=EUC_KR.encode(&text).0.into_owned();
         std::fs::write(&path,&bytes)?;
-        let input=Input::read(path.clone(),&||false)?;
+        let input=Input::read(path.clone(), 0, &||false)?;
         let a=input.preview.as_ref().unwrap();
         assert_eq!(a.paragraphs,4);
         assert!(a.text.ends_with("한글\n\n\n<p>원문</p>"));
@@ -195,6 +201,19 @@ mod tests {
         assert!(source("").is_err() && source("a\0b").is_err());
         assert!(source(&"가".repeat(SINGLE_LINE+1)).is_err());
         assert!(source(&format!("1{}","\n".repeat(MAX_PARAGRAPHS))).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn title_length_includes_the_number_only_for_split_imports() -> Result<()> {
+        let single = source("시작")?;
+        let split = source(&"내용\n".repeat(COUNT))?;
+        assert_eq!(split.count(), 2);
+        assert!(!single.title_fits("  "));
+        assert!(single.title_fits(&"글".repeat(2000)));
+        assert!(!single.title_fits(&"글".repeat(2001)));
+        assert!(split.title_fits(&"글".repeat(1996)));
+        assert!(!split.title_fits(&"글".repeat(1997)));
         Ok(())
     }
 

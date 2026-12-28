@@ -35,7 +35,7 @@ impl Toolbar {
             cluster(2.), cluster(4.), if fit { cluster(4.) } else { 0. }, 95., cluster(4.),
             if document { 50. } else { 0. }, if comic { lone } else { 0. }, lone,
             if comic { if width <= 720. { 60. } else { 70. } } else { 0. },
-            lone, lone, lone, lone, lone,
+            if comic { 0. } else { lone }, lone, lone, lone, lone,
         ];
         let mut slots = [Slot::default(); 14];
         let mut start = 0;
@@ -62,22 +62,26 @@ impl Toolbar {
 }
 
 pub(super) struct ChromeMotion {
+    pub(super) buttons: controls::ButtonMotion,
     pub(super) menus: menus::Menus,
     pub(super) last_navigation: Panel,
+    pub(super) panel_trigger: Option<&'static str>,
     pub(super) last_side: Panel,
     pub(super) hide_after: Option<Instant>,
     pub(super) slide: Visibility,
     pub(super) opacity: Visibility,
     pub(super) side: Visibility,
+    pub(super) lookup: Visibility,
     pub(super) tray: Option<(Visibility, Visibility)>,
 }
 
 impl Default for ChromeMotion {
     fn default() -> Self {
         Self {
+            buttons: controls::ButtonMotion::default(),
             menus: menus::Menus::default(), tray: None,
-            last_navigation: Panel::Contents, last_side: Panel::None, hide_after: None,
-            slide: Visibility::new(true), opacity: Visibility::new(true), side: Visibility::new(false),
+            last_navigation: Panel::Contents, panel_trigger: None, last_side: Panel::None, hide_after: None,
+            slide: Visibility::new(true), opacity: Visibility::new(true), side: Visibility::new(false), lookup: Visibility::new(false),
         }
     }
 }
@@ -88,9 +92,9 @@ impl Panel {
     }
 }
 
-fn zoom_level(x: f32, comic: bool) -> i32 {
+fn zoom_level(x: f32, span: f32, comic: bool) -> i32 {
     let step = if comic { 5 } else { 10 };
-    let ratio = ((x - 71.) / 186.).clamp(0., 1.);
+    let ratio = (x / span.max(1.)).clamp(0., 1.);
     10 + (ratio * 490. / step as f32).round() as i32 * step
 }
 
@@ -105,7 +109,8 @@ impl Reader {
     }
 
     pub(super) fn set_zoom_at(&mut self, x: f32, w: &mut Window, cx: &mut Context<Self>) {
-        let value = zoom_level(x - self.zoom_origin().0, self.session.kind == "comic");
+        let Some(bounds) = self.controls.bounds("zoom-range") else { return; };
+        let value = zoom_level(x - f32::from(bounds.left()) - 8., f32::from(bounds.size.width) - 16., self.session.kind == "comic");
         if value != self.prefs.zoom || self.strip_width().is_some() && !self.facing.manual {
             self.change_zoom(value, None, w, cx);
         }
@@ -156,18 +161,22 @@ mod tests {
     #[test]
     fn zoom_uses_the_same_steps_as_the_wheel_and_the_full_legacy_range() {
         for comic in [true, false] {
-            assert_eq!(zoom_level(-10., comic), 10);
-            assert_eq!(zoom_level(350., comic), 500);
-            assert_eq!(zoom_level(71. + 186. * 90. / 490., comic), 100);
+            assert_eq!(zoom_level(-10., 186., comic), 10);
+            assert_eq!(zoom_level(350., 186., comic), 500);
+            assert_eq!(zoom_level(186. * 90. / 490., 186., comic), 100);
         }
-        assert_eq!(zoom_level(164., true), 255);
-        assert_eq!(zoom_level(164., false), 260);
+        assert_eq!(zoom_level(93., 186., true), 255);
+        assert_eq!(zoom_level(93., 186., false), 260);
     }
 
     #[test]
     fn widths_wrap_without_removing_actions_or_overlapping_the_title() {
         let wide = Toolbar::new(1280., false, true, false);
         assert_eq!((wide.height, wide.title_start, wide.title_end, wide.slots[0].x), (51., 58., 457., 465.));
+        let comic = Toolbar::new(1280., false, true, true);
+        assert_eq!(comic.slots[9].w, 0.);
+        assert_eq!(comic.slots[0].x, 389.);
+        assert_eq!(comic.slots[super::MARKS].x, wide.slots[super::MARKS].x);
         let narrow = Toolbar::new(960., false, true, false);
         assert_eq!((narrow.height, narrow.slots[0].x, narrow.slots[0].y), (91., 89.5, 49.));
         for (doc, fit, comic) in [(false,true,true), (false,true,false), (true,true,false), (true,false,false)] {

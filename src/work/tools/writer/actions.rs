@@ -85,6 +85,7 @@ impl Desk {
         }, |s, (session, report, formats), w, cx| {
             let narrow=s.width<980.;
             let t=s.studio_mut();
+            t.status.clear();
             t.session=Some(session);
             t.report=report;
             t.presets.formats = formats;
@@ -107,8 +108,10 @@ impl Desk {
         if self.studio().active() || self.work_busy() {return;}
         let store=self.writer_store();
         let title=if duplicate {"복구 작업을 복제하고 있습니다"} else {"복구 작업을 정리하고 있습니다"};
+        let legacy = record.origin == Origin::Legacy;
+        let lang = interface::LANGUAGES[interface::current()].0;
         self.run_job(title,w,cx,move|p|{
-            let id=if duplicate {Some(store.duplicate(&record,&||p.stopped())?)} else {
+            let id=if duplicate {Some(store.duplicate(&record, lang, &||p.stopped())?)} else {
                 ensure!(p.finish(),"중단했습니다.");
                 store.remove(&record)?;
                 None
@@ -119,6 +122,9 @@ impl Desk {
             t.records=records;
             t.missing=missing;
             t.active_record=focus.and_then(|id|t.records.iter().position(|v|v.id==id)).unwrap_or_else(||i.min(t.records.len().saturating_sub(1)));
+            t.status = if duplicate { "복사본을 작업 이어하기에 추가했습니다." }
+                else if legacy { "작업을 목록에서 숨겼습니다." }
+                else { "작업의 복구 기록을 삭제했습니다." }.into();
             let index = t.active_record;
             cx.on_next_frame(w, move |s, w, cx| {
                 if s.work.tools.current == Tool::Writer && s.tool_welcome_open() && s.menu == Menu::None {
@@ -152,12 +158,19 @@ impl Desk {
     }
 
     pub(super) fn writer_leave(&mut self,next:Exit,w:&mut Window,cx:&mut Context<Self>) {
+        self.commit_source(w, cx);
+        let navigating = matches!(&next, Exit::Home | Exit::Transfer(Launch { tool: Tool::Home, .. }));
+        if navigating && !self.studio().inspector.valid() {
+            self.message("책 정보와 스타일에서 잘못된 입력을 수정하세요.", cx);
+            return;
+        }
         let t=self.studio_mut();
         let Some(s)=&mut t.session else {return;};
         if t.leaving {return;}
         if s.composing {t.body.update(cx,|d,cx|d.unmark_text(w,cx));}
         t.exit=Some(next);
-        if s.work.dirty() || !t.error.is_empty() {self.writer_prompt(Dialog::Leave,w,cx);}
+        // Back and Home wait for the recovery checkpoint in writer_tick.
+        if (!navigating && s.work.dirty()) || !t.error.is_empty() {self.writer_prompt(Dialog::Leave,w,cx);}
         else {self.accept_writer_exit(w,cx);}
     }
 
@@ -188,7 +201,7 @@ impl Desk {
             return true;
         }
         if self.menu==Menu::Writer && self.studio().dialog==Dialog::Pronunciation {
-            self.cancel_voice(false,w,cx);
+            self.cancel_voice(w, cx);
             return true;
         }
         if self.menu==Menu::Writer && matches!(self.studio().dialog,Dialog::Presets(_)) {

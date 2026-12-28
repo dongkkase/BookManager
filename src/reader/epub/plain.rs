@@ -232,6 +232,18 @@ impl Source for PlainText {
 
     fn meta(&self) -> Meta { self.meta.clone() }
 
+    fn navigation_meta(&self) -> Meta {
+        let toc = self.page_starts.windows(2).enumerate().filter_map(|(page, rows)| {
+            let start = self.lines[rows[0] as usize] as usize;
+            let end = self.lines[rows[1] as usize] as usize;
+            let title = self.text[start..end].lines().map(str::trim).find(|v| !v.is_empty())?;
+            (title.encode_utf16().take(81).count() <= 80).then(|| Chapter {
+                page, title: title.to_owned(), depth: 0,
+            })
+        }).take(80).collect::<Vec<_>>();
+        Meta { toc: toc.into(), ..self.meta() }
+    }
+
     fn text(&mut self, index: usize) -> Result<Arc<Text>> {
         self.prepare(index)?;
         Ok(Arc::new(self.cached.as_ref().unwrap().1.text()))

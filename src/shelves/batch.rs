@@ -192,7 +192,7 @@ impl Desk {
         let directories = selection.directories;
         let files = total - directories;
         let mut totals = Vec::new();
-        if directories > 0 { totals.push(interface::translated!("폴더 {}개", number(directories))); }
+        if directories > 0 { totals.push(interface::directory_totals(directories)); }
         if files > 0 { totals.push(interface::translated!("파일 {}개 · {}", number(files), bytes(selection.file_bytes))); }
         let actions = commands(self.browser.route.reading_list(), directories > 0, selection.unsupported_covers == 0);
         let width = if side { self.expanded_detail_length() } else { self.grid.width };

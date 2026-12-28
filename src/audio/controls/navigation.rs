@@ -98,7 +98,7 @@ impl Panel {
         if self.sheet == Sheet::Bookmarks && was_list && let Some(i) = self.mark_focus
             && let Some(next) = i.checked_add_signed(if reverse { -1 } else { 1 }).filter(|&j| j < marks) {
             self.mark_focus = Some(next);
-            self.bookmarks.scroll_to_item(next / 2, ScrollStrategy::Nearest);
+            self.reveal_mark(next / 2);
             return;
         }
         if reverse { w.focus_prev(cx); } else { w.focus_next(cx); }
@@ -107,13 +107,14 @@ impl Panel {
                 Sheet::Bookmarks if marks > 0 => {
                     let next = if reverse { marks - 1 } else { 0 };
                     self.mark_focus = Some(next);
-                    self.bookmarks.scroll_to_item(next / 2, ScrollStrategy::Nearest);
+                    self.reveal_mark(next / 2);
                 }
                 Sheet::List => self.list.scroll_to_item(self.cursor, ScrollStrategy::Nearest),
                 _ => self.queue.scroll_to_item(self.cursor, ScrollStrategy::Nearest),
             }
         } else if let Some((name, rect)) = self.controls.current(w) && name != "close-sheet" {
-            crate::keyboard::reveal(&self.settings, rect);
+            if name == "add-mark" { self.settings.set_offset(Point::default()); }
+            else { crate::keyboard::reveal(&self.settings, rect); }
         }
     }
 
@@ -136,6 +137,15 @@ impl Panel {
         if key == "tab" {
             self.move_tab(reverse, w, cx);
             return true;
+        }
+        // Native dialog scrolling still works with its sticky close button,
+        // add button or a bookmark action focused. Leave selects and ranges
+        // in charge of their own arrows, and Space activates focused buttons.
+        if matches!(self.sheet, Sheet::Info | Sheet::Bookmarks | Sheet::Settings) {
+            let active = self.controls.current(w).map(|(id, _)| id);
+            let dialog = self.dialog_focus.is_focused(w);
+            let can_scroll = matches!(active, None | Some("close-sheet" | "add-mark" | "timer" | "continuous"));
+            if can_scroll && self.scroll_dialog(key, dialog, reverse) { return true; }
         }
         if self.queue_focus.is_focused(w) {
             if self.sheet == Sheet::Bookmarks {
@@ -178,22 +188,25 @@ impl Panel {
             }
             return true;
         }
-        if self.sheet != Sheet::None {
-            let visible = f32::from(self.settings.bounds().size.height);
-            let max = f32::from(self.settings.max_offset().y);
-            if max > 0. {
-                let start = f32::from(-self.settings.offset().y);
-                let delta = if key == "space" { if reverse { -visible } else { visible } } else { 0. };
-                let y = match key {
-                    "up" => start - 40., "down" => start + 40.,
-                    "home" => 0., "end" => max,
-                    "pageup" => start - visible, "pagedown" => start + visible,
-                    _ => start + delta,
-                };
-                self.settings.set_offset(point(px(0.), -px(y.clamp(0., max))));
-            }
-            return true;
-        }
-        false
+        self.sheet != Sheet::None
+    }
+
+    fn scroll_dialog(&self, key: &str, dialog: bool, reverse: bool) -> bool {
+        let visible = self.settings.bounds().size.height;
+        let max = self.settings.max_offset().y;
+        if max <= px(0.) { return false; }
+        let start = -self.settings.offset().y;
+        let y = match key {
+            "up" => start - px(40.),
+            "down" => start + px(40.),
+            "home" => px(0.),
+            "end" => max,
+            "pageup" => start - visible,
+            "pagedown" => start + visible,
+            "space" if dialog => start + if reverse { -visible } else { visible },
+            _ => return false,
+        };
+        self.settings.set_offset(point(px(0.), -y.clamp(px(0.), max)));
+        true
     }
 }

@@ -22,6 +22,37 @@ pub(crate) fn words(p:&Project)->Result<Vec<Word>> {
     Ok(serde_json::from_value(p.tts["dictionary"].clone())?)
 }
 
+pub(crate) fn draft_error(words: &[Word], replacement: Option<&str>) -> Option<&'static str> {
+    if words.len() > 500 { return Some("발음 사전은 최대 500개까지 등록할 수 있습니다."); }
+    let mut ids = HashSet::new();
+    let mut sources = HashSet::new();
+    for word in words {
+        if word.source.trim().is_empty() || word.replacement.trim().is_empty() {
+            return Some("발음 사전의 원문과 읽을 발음을 모두 입력하거나 빈 항목을 삭제하세요.");
+        }
+        if word.source.encode_utf16().count() > 200 || word.replacement.encode_utf16().count() > 2000 {
+            return Some("사전의 원문은 200자, 읽을 발음은 2,000자까지 입력할 수 있습니다.");
+        }
+        if !sources.insert(&word.source) || !ids.insert(&word.id) {
+            return Some("발음 사전에 같은 원문이 중복되어 있습니다. 하나만 남겨주세요.");
+        }
+        if !word.valid_text() { return Some("지원하지 않는 제어 문자가 있습니다. 입력한 문장을 확인하세요."); }
+    }
+    if let Some(text) = replacement {
+        if text.trim().is_empty() { return Some("대체할 낭독 문장을 입력하세요. 생략하려면 읽지 않기를 선택하세요."); }
+        if text.encode_utf16().count() > 2000 { return Some("대체할 낭독 문장은 2,000자까지 입력할 수 있습니다."); }
+        if !validation::plain(text, 2000) { return Some("지원하지 않는 제어 문자가 있습니다. 입력한 문장을 확인하세요."); }
+    }
+    None
+}
+
+impl Word {
+    pub(crate) fn valid_text(&self) -> bool {
+        !self.source.trim().is_empty() && !self.replacement.trim().is_empty()
+            && validation::plain(&self.source, 200) && validation::plain(&self.replacement, 2000)
+    }
+}
+
 pub(crate) fn settings(words:&[Word])->Result<Value> {
     let next=json!({"dictionary":words});
     ensure!(words.len()<=500,"한 책에 등록할 수 있는 발음은 최대 500개입니다.");

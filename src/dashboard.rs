@@ -14,6 +14,17 @@ mod continue_reading;
 pub(crate) use continue_reading::Journey;
 mod jackets;
 mod lettering;
+mod perspective;
+pub(crate) use perspective::JacketCache;
+
+const JACKET_COLORS: [(u32, u32); 6] = [
+    (0xd9e6f5, 0x213d66),
+    (0xdce9e3, 0x16504c),
+    (0xf5e5d4, 0x784229),
+    (0x3a4362, 0xfff2dc),
+    (0xe7e1ef, 0x523966),
+    (0x284b56, 0xf8dbaf),
+];
 
 const MINUTES: [usize; 17] = [28, 0, 66, 85, 0, 91, 80, 0, 83, 0, 34, 56, 27, 70, 46, 85, 62];
 fn duration(n: usize) -> String {
@@ -118,17 +129,8 @@ impl Desk {
             return cover_photo(image.clone(), width, height, radius);
         }
         if self.lib.local {
-            let styles = [
-                (0xd9e6f5, 0x213d66),
-                (0xdce9e3, 0x16504c),
-                (0xf5e5d4, 0x784229),
-                (0x3a4362, 0xfff2dc),
-                (0xe7e1ef, 0x523966),
-                (0x284b56, 0xf8dbaf),
-            ];
-            let tone = jackets::tone(b);
-            let (paper, ink) = styles[tone];
-            let mut jacket = col()
+            let (paper, ink) = JACKET_COLORS[b.dashboard_tone()];
+            let jacket = col()
                 .w(px(width))
                 .h(px(height))
                 .relative()
@@ -138,22 +140,10 @@ impl Desk {
                 .bg(rgb(paper))
                 .px(px(width * 0.13))
                 .py(px(width * 0.14));
-            let diameter = width * 1.12;
-            for edge in [19., 11., 0.] {
-                jacket = jacket.child(
-                    div()
-                        .absolute()
-                        .size(px(diameter + 2. * edge))
-                        .rounded_full()
-                        .top(px(height * 1.32 - diameter - edge))
-                        .left(px(width * 0.23 - edge))
-                        .when(edge == 0., |n| n.bg(rgb(mix(paper, ink, 0.16))))
-                        .when(edge > 0., |n| n.border_1().border_color(rgb(mix(paper, ink, 0.16)))),
-                );
-            }
             let content = width * 0.74;
             return jacket
-                .child(lettering::cover(b.title.clone(), b.format.clone(), content, ink))
+                .child(jackets::decoration(radius, mix(paper, ink, 0.16)))
+                .child(lettering::cover(b.title.clone(), b.format.clone(), content, ink, None))
                 .child(grow())
                 .child(icon("BookOpen", content * 0.18, ink));
         }
@@ -319,7 +309,7 @@ impl Desk {
         let top = row().w_full().min_h(px(38.)).flex_wrap().justify_between().gap(px(10.)).mb(px(title_gap)).flex_none()
             .child(c.heading("대시보드", heading, 770.).line_height(px(interface::size(heading) * 1.3)))
             .child(row().gap(px(7.))
-                .child(explain(self.bar_button(click(folder, "open-folder", cx, Desk::edit_path), path, cx), "경로 이동", c))
+                .child(title_hint(self.bar_button(click(folder, "open-folder", cx, Desk::edit_path), path, cx), "경로 이동", c))
                 .child(self.library_button(false, cx)));
         let first = if cards.stacked { col() } else { row() };
         let lead = first
@@ -362,7 +352,7 @@ impl Desk {
         let heading = (max * 0.05 * interface::scale()).clamp(interface::size(24.), 40. * interface::scale());
         let title_style = Lettering { size: heading, weight: 780., spacing: -0.054, ink: 0xffffff };
         let title_lines = current.map(|id|
-            title_style.wrap_lines(&self.lib.books[id].title, px(copy), Some(2), w)).unwrap_or_default();
+            title_style.normal_lines(&self.lib.books[id].title, px(copy), Some(2), w)).unwrap_or_default();
         let deck_space = if compact && count > 1 { 40. } else { 0. };
         let link_height = interface::size(24.);
         let action_height = interface::size(34.).max(38.);
@@ -408,7 +398,7 @@ impl Desk {
                 .child(icon("ChevronRight", 14., 0xf2f5ff)),
             "reading", cx, |s, w, cx| s.go(Route::Recent, w, cx),
         ).hover(|n| n.underline());
-        let title = explain(title, "최근 읽은 50개 항목 중 아직 다 읽지 않은 책을 먼저 보여줍니다.", c);
+        let title = title_hint(title, "최근 읽은 50개 항목 중 아직 다 읽지 않은 책을 먼저 보여줍니다.", c);
         let Some(id) = current else {
             return hero.child(col().h_full().px(px(pad)).py(px(inset))
                 .child(title).child(self.empty_history(max, w)));
@@ -433,7 +423,7 @@ impl Desk {
                     .child(label(action, 13., 700., 0x111a32)),
                 "resume", cx, move |s, w, cx| s.read(id, w, cx),
             ), resume, cx))
-            .child(explain(self.bar_button(click(
+            .child(title_hint(self.bar_button(click(
                 center().size(px(action_height)).flex_none().border_1().border_color(rgba(0xffffff66)).rounded(px(9.))
                     .bg(rgba((mix(0x112140, 0xffffff, over) << 8) | (115. - 64. * over) as u32))
                     .child(icon("Info", 17., 0xffffff)),
@@ -441,9 +431,9 @@ impl Desk {
             ), info, cx), "최근 읽은 책 상세 정보", c));
         let author = b.credit();
         let mut text = col().w_full().relative().left(px(8. * (1. - frame))).opacity(0.6 + 0.4 * frame)
-            .child(explain(lettering::paragraph(title_lines, copy, heading * 1.26)
+            .child(title_hint(lettering::paragraph(title_lines, copy, heading * 1.26)
                 .mt(px(12.)).id("continue-title"), b.title.clone(), c))
-            .child(explain(line(author.clone(), 14., 450., 0xeef2ff).mt(px(9.))
+            .child(title_hint(line(author.clone(), 14., 450., 0xeef2ff).mt(px(9.))
                 .line_height(px(interface::size(14.) * 1.5)).id("continue-credit"), author, c));
         if b.percent > 0 {
             let (position, percent) = self.lib.progress_label(id);
@@ -501,7 +491,7 @@ impl Desk {
                 .when(at == i, |d| d.w(px(17.))).when(at != i, |d| d.opacity(0.5)));
             let button = self.bar_button(click(node, id, cx, move |s, _, cx| change(s, i, i < at, cx)), key, cx);
             dots = dots.child(if light {
-                explain(button, self.lib.books[self.continuations()[i]].title.clone(), c)
+                title_hint(button, self.lib.books[self.continuations()[i]].title.clone(), c)
             } else { button });
         }
         line.child(dots).child(arrow("next", "ChevronRight", (at + 1) % n, false))
@@ -521,7 +511,7 @@ impl Desk {
             .child(row().gap(px(7.)).mr_auto().max_w_full().flex_none()
                 .child(icon("Sparkles", 17., c.accent))
                 .child(c.heading("오늘의 추천", 17., 720.).truncate().line_height(px(interface::size(17.) * 1.4))))
-            .child(explain(self.bar_button(click(preferences, "rec-settings", cx,
+            .child(title_hint(self.bar_button(click(preferences, "rec-settings", cx,
                 |s, w, cx| s.open_preferences(w, cx)), settings, cx), "추천 취향 조절", c))
             .when(pick.is_some(), |node| {
                 let key = shell::BarButton::Dashboard("shuffle", 0);
@@ -545,6 +535,7 @@ impl Desk {
             .bg(linear_gradient(138., linear_color_stop(rgb(c.card), 0.25), linear_color_stop(rgb(mix(c.card,c.accent,0.04)), 1.)))
             .child(title);
         let Some(picks::Pick { id, title, description }) = pick else {
+            self.daily.jacket.clear(w, cx);
             return panel.child(self.empty_picks(gap));
         };
         let reduced = cx.global::<settings::Motion>().reduced(cx);
@@ -553,20 +544,16 @@ impl Desk {
         if !reduced && n > 1 {
             self.request_cover(self.lib.suggestions[(self.suggestion + 1) % n], w, cx);
         }
-        let b = &self.lib.books[id];
         let cover = artwork.min(150.);
         let height = cover * 1.5;
-        let scale = 1. + 0.035 * hover;
-        let angle = if reduced { 0. } else { (1. - hover) * 12f32.to_radians() };
-        let (width, tall) = (cover * scale * angle.cos(), height * scale);
-        let jacket = self.dashboard_jacket(id, width, tall).absolute()
-            .left(px((cover - width) * 0.5)).top(px((height - tall) * 0.5));
+        let jacket = self.recommendation_jacket(id, cover, hover, reduced, w, cx);
+        let b = &self.lib.books[id];
         let poster = div().relative().w(px(cover)).h(px(height))
             .child(jacket).child(self.daily.anchor()).child(self.preview.anchor());
         let author = b.credit();
         let info = col().flex_1().min_w_0().justify_center()
-            .child(explain(title.id("rec-title"), b.title.clone(), c))
-            .child(explain(line(author.clone(), 12., 450., c.muted).mt(px(6.))
+            .child(title_hint(title.id("rec-title"), b.title.clone(), c))
+            .child(title_hint(line(author.clone(), 12., 450., c.muted).mt(px(6.))
                 .line_height(px(interface::size(12.) * 1.5)).id("rec-credit"), author, c))
             .child(description.mt(px(9.)))
             .child(click(
@@ -599,9 +586,8 @@ impl Desk {
                     .when(tight, |n| n.ml(px(5.)))
                     .bg(rgba((c.soft << 8) | (t * 255.) as u32))
                     .child(icon(if self.autoplay { "Pause" } else { "Play" }, 15., mix(c.muted, c.accent, t)));
-                controls = controls.child(explain(self.bar_button(click(playback, "play", cx,
-                    |s, _, _| { if !s.daily.loading() { s.autoplay = !s.autoplay; } }), key, cx),
-                    if self.autoplay { "일시정지" } else { "자동 넘김" }, c));
+                controls = controls.child(self.bar_button(click(playback, "play", cx,
+                    |s, _, _| { if !s.daily.loading() { s.autoplay = !s.autoplay; } }), key, cx));
             }
         }
         panel.child(controls)
@@ -743,7 +729,7 @@ impl Desk {
                     .group_hover("dashboard-book", |e| e.text_color(rgb(c.accent))))
                 .child(line(b.credit(), 12.5, 415., c.caption()).mt(px(4.)).line_height(px(interface::size(19.))));
             let hint = jackets::description(b, (index == 0).then(|| Route::Added.date(&self.lib, id)));
-            books = books.child(explain(click(node, key, cx,
+            books = books.child(title_hint(click(node, key, cx,
                 move |s, w, cx| s.read(id, w, cx)), hint, c));
         }
         col().flex_none().w_full().child(heading).child(books)

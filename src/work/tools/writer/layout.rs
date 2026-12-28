@@ -90,7 +90,7 @@ impl Desk {
         if !t.compact { main = main.children(self.writer_side(s, false, cx)); }
         let content = match mode {
             header::View::Edit => self.writer_body(cx),
-            header::View::Source => self.source_area(s, cx),
+            header::View::Source => self.source_area(cx),
             header::View::Preview => self.device_area(s, cx),
         };
         let center = col().h_full().flex_1().min_h_0().min_w_0().rounded(px(11.)).overflow_hidden()
@@ -99,11 +99,39 @@ impl Desk {
         if t.compact { main = main.children(self.writer_side(s, false, cx)); }
         main = main.children(self.writer_side(s, true, cx));
         let mut layout = col().size_full().relative().bg(rgb(c.panel))
-            .child(self.writer_top(s, cx)).child(self.writer_modes(cx));
+            .child(self.writer_top(s, cx)).children(self.writer_notice(cx)).child(self.writer_modes(cx));
         if mode == header::View::Edit { layout = layout.child(self.writer_rack(s, cx)); }
-        if !t.error.is_empty() {layout=layout.child(muted(crate::interface::tr(&t.error).to_owned(),c).px(px(12.)));}
-        else if !t.status.is_empty() {layout=layout.child(muted(crate::interface::tr(&t.status).to_owned(),c).px(px(12.)));}
-        layout.children(self.rejected_files(cx)).child(main)
+        layout.children(self.rejected_files(cx)).child(main).children(self.writer_checks(s, cx)).children(self.export_result(s, cx))
+    }
+
+    pub(super) fn writer_notice(&self, cx: &Context<Self>) -> Option<Div> {
+        let t = self.studio();
+        let c = self.c;
+        let error = !t.error.is_empty();
+        let (text, ink): (&str, _) = if error {
+            if t.error_hidden { return None; }
+            (&t.error, c.danger)
+        } else if t.press.blocked() {
+            ("검사에 표시된 오류를 먼저 수정하세요.", c.danger)
+        } else if !t.status.is_empty() {
+            (&t.status, c.good)
+        } else {
+            return None;
+        };
+        let close = center().size(px(29.)).flex_none().rounded(px(6.)).child(icon("X", 14., ink));
+        let close = click(close, "writer-notice-close", cx, move |s, w, cx| {
+            let t = s.studio_mut();
+            if error { t.error_hidden = true; }
+            else if t.press.blocked() { t.press.dismiss_blocked(); }
+            else { t.status.clear(); }
+            if t.active() { s.restore_writer_focus(w, cx); }
+            else { s.focus_writer_record(s.studio().active_record, w, cx); }
+            cx.notify();
+        }).hover(move |d| d.bg(rgb(c.tint)));
+        Some(row().w_full().flex_none().px(px(16.)).py(px(5.)).gap(px(10.))
+            .bg(rgb(mix(c.card, ink, 0.09)))
+            .child(label(interface::tr(text).to_owned(), 12., 400., ink).flex_1().whitespace_normal())
+            .child(explain(close, interface::tr("닫기").to_owned(), c)))
     }
 }
 

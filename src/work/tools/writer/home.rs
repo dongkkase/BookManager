@@ -1,9 +1,8 @@
 use super::*;
 use crate::shell::BarButton;
 
-fn when(value: &str) -> String {
-    chrono::DateTime::parse_from_rfc3339(value).map(|t|
-        t.with_timezone(&chrono::Local).format("%Y. %m. %d.  %H:%M").to_string()).unwrap_or_default()
+pub(super) fn when(value: &str) -> String {
+    interface::local_timestamp(value).unwrap_or_default()
 }
 
 fn project_tile(i: usize, compact: bool, horizontal: bool, amount: f32, c: Colors) -> Div {
@@ -23,7 +22,7 @@ fn project_tile(i: usize, compact: bool, horizontal: bool, amount: f32, c: Color
             .whitespace_normal().overflow_hidden())
         .child(div().w(relative(0.8)).h(px(12.)).flex_none().border_t_1().border_b_1().border_color(rgb(mix(paper, ink, 0.5))));
     let art = center().bg(rgb(back)).min_h(px(100.)).py(px(10.)).child(book)
-        .when_else(horizontal, |n| n.w(px(72.)).flex_none(), |n| n.w_full().flex_1());
+        .when_else(horizontal, |n| n.w(px(72.)).flex_none().rounded_l(px(9.)), |n| n.w_full().flex_1().rounded_t(px(9.)));
     let info = col().gap(px(3.)).py(px(if compact { 9. } else { 10. })).px(px(if compact { 9. } else { 12. }))
         .when_else(horizontal, |n| n.flex_1(), |n| n.w_full().flex_none())
         .child(label(title, 13., 700., c.ink).whitespace_normal())
@@ -101,16 +100,18 @@ impl Desk {
             (true, "EPUB 불러와 편집", "기존 EPUB을 편집 프로젝트로 가져옵니다. 본문과 자료를 수정한 뒤 새 EPUB으로 내보낼 수 있습니다."),
             (false, "프로젝트 열기", "저장한 .bmepub 프로젝트를 이어서 편집합니다."),
         ] {
-            let entry = row().w_full().gap(px(14.)).px(px(15.)).py(px(12.)).rounded(px(9.)).border_1().border_color(rgb(c.line))
-                .when_else(stack, |n| n.flex_none(), |n| n.flex_1())
+            let key = BarButton::ToolAction("writer-open", epub as usize);
+            let amount = self.bar_hover.amount(key);
+            let entry = row().w_full().gap(px(14.)).px(px(15.)).py(px(12.)).rounded(px(9.)).border_1()
+                .border_color(rgb(mix(c.line, c.accent, amount))).bg(rgb(mix(c.card, c.tint, amount)))
+                .when_else(stack, |n| n.flex_none(), |n| n.flex_1().min_h_0())
                 .when(!epub, |n| n.mt(px(10.)))
                 .child(icon(if epub { "ReaderBookOpen" } else { "ContextFolderOpen" }, 14., c.accent))
                 .child(col().flex_1().gap(px(5.)).child(label(title, 13., 700., c.ink))
                     .child(label(hint, 11., 400., c.muted).whitespace_normal().line_height(px(interface::size(11.) * 1.6))))
                 .child(icon("ContextChevronRight", 13., c.ink));
-            files = files.child(click(entry, if epub { "writer-epub-home" } else { "writer-open" }, cx,
-                move |s, w, cx| s.choose_writer_file(epub, w, cx))
-                .hover(move |n| n.bg(rgb(c.tint)).border_color(rgb(c.accent))));
+            files = files.child(self.bar_button(click(entry, if epub { "writer-epub-home" } else { "writer-open" }, cx,
+                move |s, w, cx| s.choose_writer_file(epub, w, cx)), key, cx));
         }
         let panels = if stack { col() } else { row().items_stretch() };
         panels.w_full().gap(px(18.)).flex_none().child(create).child(files)
@@ -119,7 +120,8 @@ impl Desk {
     pub(super) fn writer_home(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
         let t = self.studio();
-        let header = self.welcome_header(Self::pick_project, cx);
+        let header = col().flex_none().w_full().child(self.welcome_header(Self::pick_project, cx))
+            .children(self.writer_notice(cx));
         let mut body = col().child(label("EPUB 에디터", 23., 700., c.ink).mb(px(6.)))
             .child(label("목차를 구성하고, 글과 이미지를 배치하고, 나만의 전자책을 완성하세요.", 13., 400., c.muted)
                 .line_height(px(interface::size(13.) * 1.8)).whitespace_normal().mb(px(20.)));
@@ -137,24 +139,28 @@ impl Desk {
             - if self.welcome_scroll().max_offset().y > px(0.) { 10. } else { 0. }).min(1390.);
         let columns = ((width + 9.) / (360. * interface::scale().max(1.) + 9.)).floor().max(1.);
         for (i, record) in t.records.iter().enumerate() {
-            let info = col().gap(px(4.)).flex_1().child(line(record.title.clone(), 12., 700., c.ink).w_full())
+            let open = BarButton::ToolAction("writer-recovery", i);
+            let copy = BarButton::ToolAction("writer-duplicate", i);
+            let delete = BarButton::ToolAction("writer-remove", i);
+            let highlight = |key| rgba((c.tint << 8) | (255. * self.bar_hover.amount(key)).round() as u32);
+            let info = col().gap(px(4.)).flex_1().min_w_0().child(line(record.title.clone(), 12., 700., c.ink).w_full())
                 .child(line(when(&record.updated_at), 10., 400., c.muted).w_full());
-            let entry = row().flex_1().gap(px(15.)).rounded(px(5.)).p(px(12.))
+            let entry = row().flex_1().min_w(px(200.)).gap(px(15.)).rounded(px(5.)).p(px(12.)).bg(highlight(open))
                 .child(icon("DetailBook", 14., c.ink)).child(info).child(icon("ContextChevronRight", 12., c.ink));
             let action = |title: &'static str, symbol, ink| center().min_h(px(32.)).px(px(11.)).gap(px(7.))
                 .border_1().border_color(rgb(c.line)).rounded(px(7.)).child(icon(symbol, 12., ink)).child(label(title, 11., 400., ink));
-            let remove = if record.origin == Origin::Legacy { "숨김" } else { "삭제" };
-            grid = grid.child(row().w(px(((width + 9.) / columns - 9.).floor())).flex_none().gap(px(12.))
+            let remove = if record.origin == Origin::Legacy { "숨기기" } else { "삭제" };
+            grid = grid.child(row().w(px(((width + 9.) / columns - 9.).floor())).flex_wrap().flex_none().gap(px(12.))
                 .px(px(14.)).py(px(7.)).rounded(px(10.)).border_1().border_color(rgb(c.line))
-                .child(click(entry, ("writer-recovery", i), cx, move |s, w, cx| s.writer_resume(i, w, cx))
-                    .hover(move |n| n.bg(rgb(c.tint))))
-                .child(row().gap(px(6.)).pr(px(8.))
-                    .child(click(action("복제", "ReaderCopy", c.ink), ("writer-duplicate", i), cx, move |s, w, cx|
-                        s.manage_writer(i, true, w, cx)).hover(move |n| n.bg(rgb(c.tint))))
-                    .child(click(action(remove, "ContextTrash", c.danger), ("writer-remove", i), cx, move |s, w, cx| {
-                        s.studio_mut().active_record = i;
-                        s.writer_prompt(Dialog::Remove(i), w, cx);
-                    }).hover(move |n| n.bg(rgb(c.tint))))));
+                .child(self.bar_button(click(entry, ("writer-recovery", i), cx, move |s, w, cx| s.writer_resume(i, w, cx)), open, cx))
+                .child(row().gap(px(6.)).pr(px(8.)).flex_none().ml_auto()
+                    .child(self.bar_button(click(action("복제", "ReaderCopy", c.ink).bg(highlight(copy)),
+                        ("writer-duplicate", i), cx, move |s, w, cx| s.manage_writer(i, true, w, cx)), copy, cx))
+                    .child(self.bar_button(click(action(remove, "ContextTrash", c.danger).bg(highlight(delete)),
+                        ("writer-remove", i), cx, move |s, w, cx| {
+                            s.studio_mut().active_record = i;
+                            s.writer_prompt(Dialog::Remove(i), w, cx);
+                        }), delete, cx))));
         }
         let local = center().w_full().pt(px(30.)).pb(px(10.)).gap(px(7.))
             .child(icon("ToolDesktop", 14., c.muted)).child(label("내 컴퓨터에 저장되는 제작 공간", 11., 400., c.muted));

@@ -27,7 +27,7 @@ impl Desk {
     }
 
     pub(in crate::work) fn draft_drop_guide(&self,kind:DraftDrop,pos:Point<Pixels>,cx:&App)->Option<Div> {
-        if self.menu!=Menu::None || pos.y<px(56.) {return None;}
+        if self.menu!=Menu::None || pos.y-self.titlebar<px(crate::style::workspace_header_height()) {return None;}
         let t=self.studio();
         let c=self.c;
         let overlay=div().absolute().size_full().left_0().top_0();

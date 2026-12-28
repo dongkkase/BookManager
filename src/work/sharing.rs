@@ -426,10 +426,6 @@ impl Desk {
         })
     }
 
-    pub(crate) fn open_services(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        self.select_tab(Tab::Sharing,w,cx);
-    }
-
     #[cfg(feature="visual-checks")]
     pub(super) fn sharing_probe(&self, w: &Window)->serde_json::Value {
         let m=&self.work.share;

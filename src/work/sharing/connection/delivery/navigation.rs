@@ -178,7 +178,7 @@ impl Desk {
         let c = self.c;
         let d = &self.work.share.direct;
         let cursor = t.picker.cursor?;
-        let rect: Bounds<Pixels> = t.picker.bounds.get()?;
+        let rect: Bounds<Pixels> = self.content_bounds(t.picker.bounds.get()?);
         let count = d.devices.len() + 1;
         let selected = t.active_peer(&d.devices);
         let h = px(interface::row_height(33.));

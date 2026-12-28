@@ -118,6 +118,10 @@ impl Desk {
         self.open_at(path,queue,None,false,w,cx);
     }
 
+    pub(crate) fn open_internal_file(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+        self.open_at(path, vec![], None, true, w, cx);
+    }
+
     fn open_at(&mut self, path: PathBuf, queue: Vec<PathBuf>, note: Option<library::Note>, internal: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.menu = Menu::None;
         if audio::supports(&path) && self.audio.is_some() {

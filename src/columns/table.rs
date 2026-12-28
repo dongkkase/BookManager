@@ -46,6 +46,19 @@ impl Table {
 
     pub fn clamp(&mut self, width: f32) { self.offset = self.offset.clamp(0., self.max(width)); }
 
+    pub(crate) fn reveal(&mut self, index: usize, width: f32) {
+        let available = (width - 10.).max(1.);
+        let mut left = 0.;
+        for column in self.saved.columns.iter().filter(|c| c.visible) {
+            let right = left + f32::from(column.width);
+            if column.index() == index {
+                self.offset = self.offset.max(right - available).min(left);
+                return;
+            }
+            left = right;
+        }
+    }
+
     pub fn thumb(&self, width: f32) -> f32 { (width * width / self.used().max(1.)).clamp(32., width.max(32.)) }
 
     pub fn hit(&self, x: f32) -> usize {
@@ -74,6 +87,7 @@ pub(crate) fn heading(index: usize) -> &'static str {
         3 => "중복 검사",
         5 => "용량",
         6 => "생성일",
+        8 if crate::interface::current() == 1 => "이름",
         12 => "작가",
         13 => "수정일",
         15 => "제작진",
@@ -85,6 +99,8 @@ pub(crate) fn heading(index: usize) -> &'static str {
         _ => FIELDS.get(index).map_or("파일명", |v| v.1),
     }
 }
+
+pub(crate) fn header_height() -> f32 { (footer_hit() + 2.).max(35.) }
 
 pub(crate) fn numeric(index: usize) -> bool {
     matches!(index, 5 | 10 | 11 | 21 | 22)
@@ -119,6 +135,7 @@ pub fn text(lib: &Library, entry: Entry, i: usize, csv: bool, route: Route) -> S
         17 if let Entry::Folder(id) = entry => return lib.folders[id].path.parent()
             .map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
         18 => return b.map(|b| format!(".{}", b.format.to_lowercase())).unwrap_or_default(),
+        22 if !csv => return id.and_then(|i| lib.page_count_label(i)).unwrap_or_default(),
         22 => return b.filter(|b| b.pages > 0).map(|b| b.pages.to_string()).unwrap_or_default(),
         _ => {}
     }
@@ -162,15 +179,20 @@ impl Desk {
                 }
                 cx.notify();
             }
-            Some(Drag::Shortcut(from,_,to)) => self.move_link(from,to,cx),
-            Some(Drag::Chapter(from,_,to))=>self.drop_chapter(from,to,w,cx),
-            Some(Drag::ColumnOrder(slot, start, target)) => {
+            Some(Drag::Shortcut { from, start, .. }) => {
+                if start.is_none() && let Some(to) = self.link_drop(from, e.position) {
+                    self.move_link(from, to, cx);
+                }
+                cx.notify();
+            }
+            Some(Drag::Chapter { from, active, .. }) => {
+                if active { self.drop_chapter(from, e.position, w, cx); }
+                cx.notify();
+            }
+            Some(Drag::ColumnOrder(slot, _, target)) => {
                 if let Some(target) = target {
                     self.table.reorder(slot, target);
                     self.persist_layout();
-                } else if (f32::from(e.position.x) - start).abs() < 5.
-                    && let Some(sort) = self.table.saved.columns.get(slot).and_then(Column::sort) {
-                    self.set_sort(sort, w, cx);
                 }
                 cx.notify();
             }
@@ -206,7 +228,7 @@ impl Desk {
                 })))
     }
 
-    pub fn table_header(&self, cx: &Context<Self>) -> Div {
+    pub fn table_header(&self, focus: Option<ElementId>, cx: &Context<Self>) -> Div {
         let c = self.c;
         let mut header = row().h_full().flex_none().ml(px(-self.table.offset));
         let target = if let Some(Drag::ColumnOrder(_,_,pos)) = self.drag { pos } else { None };
@@ -215,43 +237,55 @@ impl Desk {
             let width = col.width as f32;
             let sorted = Some(self.browser.sort) == col.sort();
             let ink = if sorted { c.accent } else { c.ink };
-            let mut node = row().id(("column", i)).relative().h_full().w(px(width)).flex_none().gap(px(3.))
-                .pl(px(5.)).pr(px(5.)).overflow_hidden().cursor_pointer()
+            let focused = focus.as_ref() == Some(&ElementId::from(("column-sort", i)));
+            let mut cell = row().relative().h_full().w(px(width)).flex_none().group("table-column")
                 .when(sorted, |n| n.bg(rgb(c.tint)).border_b_1().border_color(rgb(c.accent)))
-                .hover(move |n| n.bg(rgb(c.hover)))
-                .when(target == Some(slot), |n| n.border_l_2().border_color(rgb(c.accent)))
+                .when(target == Some(slot), |n| n.border_l_2().border_color(rgb(c.accent)));
+            let grip = center().w(px(11.)).h(px(24.)).absolute().left(px(4.)).id(("column-grip", i))
+                .cursor_grab().child(center().when(!focused, |n| n.opacity(0.35))
+                    .group_hover("table-column", |n| n.opacity(1.))
+                    .child(icon("ToolGripVertical", interface::size(10.), c.muted)))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |s,e:&MouseDownEvent,_,cx| {
                     s.drag = Some(Drag::ColumnOrder(slot, f32::from(e.position.x), None));
                     cx.stop_propagation();
-                })).child(icon("GripVertical", 11., c.edge));
+                }));
+            let mut node = row().size_full().gap(px(5.)).pl(px(if i < 2 { 16. } else { 18. }))
+                .pr(px(if i < 2 { 12. } else { 10. })).overflow_hidden();
             if i < 2 {
-                node = node.child(icon(if i == 0 { "BookMarked" } else { "Bookmark" }, 13., ink));
+                node = node.justify_center().child(icon(if i == 0 { "DetailBook" } else { "ReaderBookmark" }, interface::size(12.), ink));
             } else {
                 let label = match (self.browser.route, i) {
                     (Route::Notes, 3) => "구분", (Route::Notes, 4) => "위치", (Route::Notes, 6) => "기록일",
                     (Route::Notes, 7) => "제목", (Route::Notes, 8) => "내용", (Route::Notes, 9) => "작가",
                     (Route::Missing, 9) => "누락 권·화", _ => heading(i),
                 };
-                let title = line(label, 11., 570., ink)
-                    .when(centered(i) && self.browser.route != Route::Notes, |n| n.flex_1().text_center())
-                    .when(numeric(i), |n| n.flex_1().text_right().pr(px(5.)));
-                node = node.child(title);
+                node = node.when(centered(i) && self.browser.route != Route::Notes, |n| n.justify_center())
+                    .when(numeric(i), |n| n.justify_end())
+                    .child(line(label, 11., 600., ink));
             }
             if sorted {
-                node = node.child(icon(if self.browser.descending { "ArrowDown" } else { "ArrowUp" }, 12., c.accent));
+                node = node.child(label(if self.browser.descending { "▼" } else { "▲" }, 9., 500., c.accent).flex_none());
             }
-            node = node.child(center().id(("column-resize",i)).absolute().right_0().w(px(7.)).h_full()
-                .cursor(CursorStyle::ResizeLeftRight).child(rule(c.line, 19.))
-                .hover(move |n| n.bg(rgb(c.tint))).on_mouse_down(MouseButton::Left,
+            if let Some(sort) = col.sort() {
+                cell = cell.child(keyboard::click(node, ("column-sort",i).into(), cx, move |s, w, cx| {
+                    s.set_sort(sort, w, cx);
+                }).when(!sorted, |n| n.hover(move |n| n.bg(rgb(c.hover)))));
+            } else {
+                cell = cell.child(explain(node.id(("column-label", i)), heading(i), c));
+            }
+            let edge = center().id(("column-resize",i)).absolute().right(px(-4.)).w(px(9.)).h_full()
+                .cursor(CursorStyle::ResizeLeftRight).group("column-resizer")
+                .child(rule(c.soft, header_height() - 16.).group_hover("column-resizer", move |n| n.bg(rgb(c.tint))))
+                .hover(|n| n.bg(rgba(0x31a8ff2e))).on_mouse_down(MouseButton::Left,
                     cx.listener(move |s,e:&MouseDownEvent,_,cx| {
                         s.drag = Some(Drag::ColumnWidth(slot, f32::from(e.position.x), width));
                         cx.stop_propagation();
-                    })));
-            header = header.child(node);
+                    }));
+            header = header.child(cell.child(explain(grip, "컬럼 순서 변경", c)).child(edge));
         }
         if target == Some(self.table.saved.columns.len()) { header = header.child(rule(c.accent, 29.)); }
-        row().w_full().h(px(35.)).flex_none().overflow_hidden().bg(rgb(c.panel))
-            .border_b_1().border_color(rgb(c.edge)).on_scroll(cx.listener(Self::table_wheel))
+        row().w_full().h(px(header_height())).flex_none().overflow_hidden().bg(rgb(c.panel))
+            .shadow(shadow(0x0000003d, 1., 3.)).border_b_1().border_color(rgb(c.line)).on_scroll(cx.listener(Self::table_wheel))
             .child(header)
     }
 }
@@ -275,6 +309,19 @@ mod tests {
             assert!(!super::heading(i).is_empty());
             assert!(!(super::numeric(i) && super::centered(i)));
         }
+    }
+
+    #[test]
+    fn focused_column_excludes_hidden_neighbours_and_aligns_oversize_headings() {
+        let mut table = Table::default();
+        table.saved.columns[2].visible = false;
+        table.reveal(3, 160.);
+        assert_eq!(table.offset, 56. + 56. + 80. - 150.);
+        table.reveal(8, 160.);
+        let start: f32 = table.saved.columns[..8].iter().filter(|c| c.visible).map(|c| c.width as f32).sum();
+        assert_eq!(table.offset, start);
+        table.reveal(0, 160.);
+        assert_eq!(table.offset, 0.);
     }
 
     #[test]

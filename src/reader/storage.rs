@@ -422,6 +422,7 @@ pub fn apply(lib: &mut Library) -> Result<()> {
                     lib.annotation_count += usize::from(field == "highlights");
                     lib.notes.push((id,Note {
                         text:text.to_owned(),
+                        excerpt: item["snippet"].as_str().filter(|s| !s.is_empty() && *s != text).map(Into::into),
                         page:item["pageIndex"].as_u64().unwrap_or_default().min(999999) as u32 + 1,
                         date:crate::notes::day(timestamp), created_at, timestamp,
                         bookmark:field=="bookmarks", color:color("color").unwrap_or_default(), marker_color:color("markerColor"),

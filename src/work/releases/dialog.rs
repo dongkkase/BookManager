@@ -7,13 +7,14 @@ pub(in crate::work) struct UpdateDialog {
 }
 
 impl UpdateDialog {
-    pub(in crate::work) fn header(&self) -> Div {
+    pub(in crate::work) fn header(&self, w: &Window) -> Div {
         let c = self.c;
+        let title = Lettering::workspace(16., 700., c.ink);
         row().w_full().flex_none().px(px(20.)).py(px(14.)).justify_between()
-            .border_b_1().border_color(rgb(c.line)).child(label("업데이트 확인", 16., 700., c.ink))
+            .border_b_1().border_color(rgb(c.line)).child(shaped_caption(title.shape(interface::tr("업데이트 확인"), w), (title.size * 1.44).round()))
     }
 
-    pub(in crate::work) fn body(&self, busy: bool, error: Option<update::Issue>) -> Div {
+    pub(in crate::work) fn body(&self, busy: bool, error: Option<update::Issue>, w: &Window) -> Div {
         let c = self.c;
         let symbol = if error.is_some() { "AlertCircle" } else if self.version.is_some() { "Download" } else { "History" };
         let description = if busy {
@@ -23,13 +24,25 @@ impl UpdateDialog {
         } else {
             interface::tr("업데이트 페이지로 이동하시겠습니까?").to_owned()
         };
-        let versions = row().gap(px(10.)).flex_wrap().child(label(env!("CARGO_PKG_VERSION"), 13., 400., c.muted))
-            .when_some(self.version.clone(), |n, v| n.child(icon("ArrowRight", 14., c.muted)).child(label(v, 13., 700., c.ink)));
+        let text = Lettering::workspace(13., 400., c.muted);
+        let strong = Lettering::workspace(13., 700., c.ink);
+        let height = (text.size * 1.44).round();
+        // The 48px icon spans two equal rows separated by 2px.
+        let row_height = height.max(23.);
+        let versions = row().gap(px(10.)).flex_wrap().min_h(px(row_height))
+            .child(shaped_caption(text.shape(env!("CARGO_PKG_VERSION"), w), height))
+            .when_some(self.version.as_ref(), |n, v| n.child(icon("ArrowRight", 14., c.muted))
+                .child(shaped_caption(strong.shape(v, w), height)));
         let details = row().w_full().gap(px(14.))
             .child(center().flex_none().size(px(48.)).bg(rgb(c.tint)).rounded(px(13.)).child(icon(symbol, 22., c.accent)))
-            .child(col().flex_1().min_w_0().gap(px(6.)).child(label("BookManager", 13., 700., c.ink)).child(versions));
+            .child(col().flex_1().min_w_0().gap(px(2.))
+                .child(row().min_h(px(row_height)).child(shaped_caption(strong.shape("BookManager", w), height)))
+                .child(versions));
+        let prompt = Lettering::workspace(12., 400., c.muted);
+        let width = (f32::from(w.viewport_size().width) - 32.).min(438.) - 42.;
+        let lines = prompt.normal_lines(&description, px(width.max(1.)), None, w);
         col().w_full().flex_none().px(px(20.)).py(px(24.)).child(details)
-            .child(label(description, 12., 400., c.muted).mt(px(18.)).line_height(px(interface::size(12.) * 1.65)).whitespace_normal())
+            .child(shaped_paragraph(lines, width, prompt.size * 1.65).mt(px(18.)))
             .when_some(error, |n, issue| n.child(label(issue.message(), 12., 400., c.danger).mt(px(18.))
                 .line_height(px(interface::size(12.) * 1.65)).whitespace_normal()
                 .rounded(c.round(8.)).bg(rgb(mix(c.card, c.danger, 0.1))).px(px(12.)).py(px(10.))))
@@ -40,11 +53,12 @@ impl UpdateDialog {
             .justify_end().border_t_1().border_color(rgb(self.c.line))
     }
 
-    pub(in crate::work) fn button(&self, caption: &'static str, primary: bool, hover: f32) -> Div {
+    pub(in crate::work) fn button(&self, caption: &'static str, primary: bool, hover: f32, w: &Window) -> Div {
         let c = self.c;
         let bg = if primary { mix(c.accent, c.hover, hover) } else { mix(c.card, c.hover, hover) };
+        let face = Lettering::workspace(12., 800., if primary { c.button } else { c.ink });
         center().min_h(px(interface::size(34.))).px(px(13.)).py(px(8.)).rounded(px(4.)).bg(rgb(bg))
-            .child(label(caption, 12., 800., if primary { c.button } else { c.ink }).whitespace_normal())
+            .child(shaped_caption(face.shape(interface::tr(caption), w), face.size * 1.25))
     }
 
     pub(in crate::work) fn backdrop(&self) -> Stateful<Div> {

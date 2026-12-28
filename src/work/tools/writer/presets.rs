@@ -7,6 +7,8 @@ use serde_json::Value;
 mod actions;
 mod draft;
 mod panel;
+mod options;
+mod footer;
 
 const INPUTS:[(&str,&str,&str);8]=[
     ("fontSize","글자 크기","10~72px"),("lineHeight","줄 간격","1~3"),
@@ -19,7 +21,7 @@ const INPUTS:[(&str,&str,&str);8]=[
 pub(super) enum Choice {BuiltIn(usize),User(usize),Fresh}
 
 #[derive(Clone,Copy,Debug,PartialEq)]
-pub(super) enum Action {Show(Choice),Capture(bool),Duplicate,Close,Delete}
+pub(super) enum Action {Show(Choice),Capture(bool),Duplicate,Close,Delete,Reload}
 
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub(super) enum Page {Formats,Templates}
@@ -32,12 +34,13 @@ pub(super) struct Manager {
     pick:Choice,
     query:Entity<TextInput>,
     filter:usize,
+    expanded: bool,
+    previous: Option<FocusHandle>,
+    pub(super) details: ScrollHandle,
     name:Entity<TextInput>,
     description:Entity<TextInput>,
     inputs:[Entity<TextInput>;8],
     format:Format,
-    sample:Option<Format>,
-    style:Value,
     source:Format,
     template:Template,
     session:Option<Session>,
@@ -50,7 +53,7 @@ pub(super) struct Manager {
 
 impl Manager {
     pub fn new(cx:&mut Context<Desk>)->Self {
-        let body=cx.new(Manuscript::author);
+        let body=cx.new(Manuscript::template);
         cx.subscribe(&body,|s,_,event,cx|s.draft_signal(event,cx)).detach();
         cx.observe(&body,|s,_,cx|if s.menu==Menu::Writer {cx.notify()}).detach();
         let mut input=|hint:&str|{
@@ -58,11 +61,18 @@ impl Manager {
             cx.observe(&i,|_,_,cx|cx.notify()).detach();
             i
         };
+        let query = input("템플릿 검색");
+        let name = input("");
+        let description = input("");
+        let inputs: [_; 8] = std::array::from_fn(|_| input("기본 설정 따르기"));
+        for color in &inputs[6..] { color.update(cx, |f, _| f.max_length = Some(7)); }
+        name.update(cx, |f, _| f.max_length = Some(80));
+        description.update(cx, |f, _| f.max_length = Some(240));
         let format=Format::new();
         Self{formats:None,templates:None,builtins:vec![],page:Page::Formats,pick:Choice::Fresh,
-            query:input("이름·설명 검색"),filter:0,name:input("이름"),description:input("설명"),
-            inputs:std::array::from_fn(|i|input(INPUTS[i].2)),source:format.clone(),format,
-            sample:None,style:Value::Null,template:Template::new(),session:None,body,confirm:None,info:String::new(),error:String::new(),unsaved:false}
+            query, filter: 0, expanded: false, previous: None, details: ScrollHandle::new(), name, description,
+            inputs, source:format.clone(),format,
+            template:Template::new(),session:None,body,confirm:None,info:String::new(),error:String::new(),unsaved:false}
     }
 
     fn body_mode(&self)->bool {self.page==Page::Templates}
@@ -100,6 +110,13 @@ impl Manager {
         Ok(Format(v))
     }
 
+    fn can_save(&self, cx: &App) -> bool {
+        if self.locked() || self.confirm.is_some() || self.name.read(cx).content.trim().is_empty() { return false; }
+        if self.pick != Choice::Fresh && !self.dirty(cx) { return false; }
+        if self.body_mode() { return self.templates.is_some() && self.session.is_some(); }
+        self.formats.is_some() && self.parsed(cx).is_ok_and(|f| f.validate().is_ok())
+    }
+
     pub fn dirty(&self,cx:&App)->bool {
         if self.locked() {return false;}
         if self.unsaved {return true;}
@@ -115,8 +132,15 @@ impl Manager {
         self.error.clear();
         self.confirm=None;
         self.unsaved=false;
-        self.name.update(cx,|f,cx|f.set(name,w,cx));
-        self.description.update(cx,|f,cx|f.set(description,w,cx));
+        self.previous = None;
+        let locked = self.locked();
+        for (input, value) in [(&self.name, name), (&self.description, description)] {
+            input.update(cx, |f, cx| {
+                f.set(value, w, cx);
+                f.set_read_only(locked);
+            });
+        }
+        self.details.set_offset(Point::default());
     }
 
     fn set_format(&mut self,pick:Choice,item:Format,w:&mut Window,cx:&mut Context<Desk>) {
@@ -133,32 +157,17 @@ impl Manager {
     fn set_body(&mut self,pick:Choice,item:Template,data:Resources,w:&mut Window,cx:&mut Context<Desk>) {
         self.input_values(pick,item.name(),item.description(),w,cx);
         let mut book=item.book(data);
-        book.project.style=self.style.clone();
+        book.project.style = json!({
+            "font":"serif", "fontSize":16, "lineHeight":1.7, "paragraphGap":0.8, "indent":0,
+            "color":"#282923", "accent":"#486452", "background":"#ffffff", "headingScale":1.9
+        });
         self.session=Some(Session::new(Recovery::new(book)));
         self.template=item;
         self.sync(w,cx);
     }
 
     pub fn sync(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
-        if !self.body_mode() {
-            let Ok(mut value)=self.parsed(cx) else {return;};
-            value.0["name"]=json!("미리보기");
-            if self.sample.as_ref()==Some(&value) {return;}
-            let mut book=Book::new("blank","ko");
-            let chapter=Arc::make_mut(&mut book.project.chapters[0]);
-            let mut root=Node::doc(vec![Node::paragraph("창을 열면 새벽이 보였다. 바다 건너에서 희미한 불빛이 떠올랐다.")]);
-            if value.apply(&Flow::new(&root),&mut root,0..0).is_err() {return;}
-            chapter.content=root;
-            let flow=Arc::new(Flow::new(&chapter.content));
-            book.project.style=self.style.clone();
-            self.body.update(cx,|m,cx|{
-                m.read_only(true);
-                m.paper(&book,0,flow.clone(),cx);
-                m.load(flow.text.clone(),0..0,w,cx);
-            });
-            self.sample=Some(value);
-            return;
-        }
+        if !self.body_mode() { return; }
         let locked=self.locked();
         let Some(s)=&mut self.session else {return;};
         if s.painted!=Some(s.project().revision) {
@@ -173,13 +182,14 @@ impl Manager {
 
     pub fn reset(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
         self.session=None;
-        self.sample=None;
         self.body.update(cx,|m,cx|{m.clear_paper(w,cx);m.load(Default::default(),0..0,w,cx);});
         self.template=Template::new();
         self.templates=None;
         self.confirm=None;
         self.unsaved=false;
         self.filter=0;
+        self.previous = None;
+        self.expanded = false;
         self.query.update(cx,|f,cx|f.set("",w,cx));
     }
 }
@@ -189,7 +199,9 @@ impl Manager {
     pub(super) fn probe(&self,cx:&App)->Value {
         json!({"changed":self.dirty(cx),"confirm":self.confirm.is_some(),"error":!self.error.is_empty(),
             "formats":self.formats.as_ref().map(|l|l.records.len()),"templates":self.templates.as_ref().map(|l|l.records.len()),
-            "user":matches!(self.pick,Choice::User(_)),"resources":self.template.assets.len(),"readonly":self.locked()})
+            "name": self.name.read(cx).content.as_ref(), "filter": self.filter, "save": self.can_save(cx),
+            "viewport": if self.body_mode() { f32::from(self.body.read(cx).viewport().size.height) } else { 0. },
+            "base":self.format.0["base"], "user":matches!(self.pick,Choice::User(_)),"resources":self.template.assets.len(),"readonly":self.locked()})
     }
 }
 

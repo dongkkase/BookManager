@@ -1,6 +1,7 @@
 //! Key labels follow the platform chosen for the guide. Changing this choice
 //! never changes the application's shortcuts or saved keyboard settings.
 use super::*;
+pub(super) mod layout;
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
 
@@ -49,36 +50,6 @@ fn matched(language:usize,mac:bool,section:usize,query:&str)->Vec<(&'static Sect
     }).collect()
 }
 
-fn lines(rows: &[&Row], lang: usize, mac: bool, c: Colors) -> Div {
-    let mut body = col().flex_1().min_w_0();
-    for (i, item) in rows.iter().enumerate() {
-        let key = item.key[usize::from(mac)];
-        let code = div().rounded(px(5.)).px(px(7.)).py(px(3.)).max_w(relative(0.58)).flex_none().bg(rgb(c.soft))
-            .border_1().border_b_2().border_color(rgb(c.line)).font(interface::ui_font(600.))
-            .text_size(px(interface::size(11.))).line_height(px(interface::size(11.) * 1.45))
-            .text_color(rgb(c.ink)).text_right().child(key);
-        body = body.child(row().w_full().gap(px(9.)).py(px(9.)).flex_none()
-            .when(i != 0, |n| n.border_t_1().border_color(rgb(c.line)))
-            .child(paragraph(item.title[lang].to_owned(), 12., c.ink).flex_1().min_w_0()).child(code));
-    }
-    body
-}
-
-fn block(topic: &Section, rows: Vec<&Row>, wide: bool, mac: bool, lang: usize, c: Colors) -> Div {
-    let top = row().id(topic.id).gap(px(9.)).mb(px(12.)).child(icon(topic.icon, 16., c.accent))
-        .child(view::heading(topic.title[lang].to_owned(), c))
-        .child(label(number(rows.len()), 11., 500., c.muted));
-    let mut result = view::section(c).child(top);
-    if wide && rows.len() > 24 {
-        let (left, right) = rows.split_at(rows.len().div_ceil(2));
-        result = result.child(row().w_full().items_start().gap(px(32.))
-            .child(lines(left, lang, mac, c)).child(lines(right, lang, mac, c)));
-    } else {
-        result = result.child(lines(&rows, lang, mac, c));
-    }
-    result
-}
-
 impl Desk {
     #[cfg(feature = "visual-checks")]
     pub(super) fn shortcut_count(&self, cx: &App) -> usize {
@@ -86,31 +57,60 @@ impl Desk {
         matched(interface::current(), g.mac, g.section, &g.search.read(cx).content).iter().map(|(_, rows)| rows.len()).sum()
     }
 
-    pub(super) fn shortcuts_view(&self, g: &Guide, width: f32, cx: &Context<Self>) -> Div {
+    pub(super) fn shortcuts_view(&self, g: &Guide, width: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let lang = interface::current();
         let query = g.search.read(cx);
         let wide = width >= 750.;
         let active = g.highlight == Some(Action::Search);
-        let field = row().flex_1().min_w(px(if wide { 0. } else { width.min(214.) })).gap(px(9.))
-            .h(px(interface::row_height(30.))).text_size(px(interface::size(12.))).text_color(rgb(c.ink))
+        let pill = |action, id, title: &str, selected| {
+            let (ink, background) = self.bar_colors(shell::BarButton::Guide(g.dialog, id), selected);
+            let face = Lettering::workspace(12., if selected { 690. } else { 550. }, ink);
+            let button = row().flex_none().min_h(px(header_hit().max(31.))).px(px(11.)).py(px(6.)).rounded(px(7.))
+                .bg(background).child(shaped_caption(face.shape(title, w), face.size * 1.45));
+            self.guide_button(g, action, id, button, cx)
+        };
+        let mut field = row().group("guide-filter").flex_1().min_w(px(if wide { 0. } else { width.min(214.) })).gap(px(9.))
+            .h(px(interface::size(28.) + 2.)).text_size(px(interface::size(12.))).text_color(rgb(c.ink))
             .bg(rgb(c.card)).rounded(px(9.)).px(px(13.)).border_1().border_color(rgb(if active { c.accent } else { c.edge }))
             .when(active, |n| n.shadow(vec![BoxShadow {
                 color: rgb(c.tint).into(), offset: Default::default(), blur_radius: px(0.), spread_radius: px(2.), inset: false,
             }]))
             .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| s.activate_guide(Action::Search, w, cx)))
             .child(icon("Search", 16., c.muted)).child(div().min_w_0().flex_1().child(g.search.clone()));
+        if !query.content.is_empty() {
+            // Chromium's search cancel control is inside the text field, outside the Tab order.
+            let side = interface::size(12.);
+            let clear = center().id("clear-guide-search").size(px(side)).flex_none().cursor_pointer()
+                .when(!active, |n| n.opacity(0.)).group_hover("guide-filter", |n| n.opacity(1.))
+                .child(canvas(|_, _, _| (), move |area, _, w, _| {
+                    let at = area.center();
+                    let r = px(side * 0.26);
+                    let mut path = PathBuilder::stroke(px(side * 0.14));
+                    for dx in [r, -r] {
+                        path.move_to(point(at.x - dx, at.y - r));
+                        path.line_to(point(at.x + dx, at.y + r));
+                    }
+                    if let Ok(path) = path.build() { w.paint_path(path, rgb(mix(c.accent, c.muted, 0.5))); }
+                }).size_full())
+                .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
+                .on_click(cx.listener(|s, _, w, cx| {
+                    s.focus_guide(Action::Search, w, cx);
+                    s.active_guide().search.update(cx, |q, cx| q.reset(w, cx));
+                    cx.stop_propagation();
+                }));
+            field = field.child(clear);
+        }
         let mut platforms = row().flex_none().bg(rgb(c.soft)).p(px(4.)).gap(px(2.)).rounded(px(9.));
         for (i, (mac, title)) in [(true, "macOS"), (false, "Windows")].into_iter().enumerate() {
-            platforms = platforms.child(self.guide_button(g, Action::Platform(mac), 20 + i,
-                pill(title.to_owned(), g.mac == mac, c), cx));
+            platforms = platforms.child(pill(Action::Platform(mac), 20 + i, title, g.mac == mac));
         }
         let header = row().w_full().gap(px(9.)).flex_none().when(!wide, |n| n.flex_wrap()).child(field).child(platforms);
         let mut topics = row().id(if g.dialog { "topics-dialog" } else { "topics" }).w_full().flex_none()
             .when(wide, |n| n.flex_wrap())
             .mt(px(12.)).py(px(3.)).gap(px(4.));
         for (index, name) in std::iter::once(interface::tr("전체")).chain(SECTIONS.iter().map(|s| s.title[lang])).enumerate() {
-            topics = topics.child(self.guide_button(g, Action::Topic(index), 30 + index, pill(name.to_owned(), g.section == index, c), cx));
+            topics = topics.child(pill(Action::Topic(index), 30 + index, name, g.section == index));
         }
         let hint = interface::format("입력 중에는 편집 명령이 우선합니다. EPUB 본문에서 {}+K는 링크 편집입니다.", &[if g.mac { "⌘" } else { "Ctrl" }]);
         let mut entries = col().w_full().gap(px(if wide { 18. } else { 10. })).pb(px(16.));
@@ -119,11 +119,16 @@ impl Desk {
         if visible.is_empty() {
             entries = entries.child(label("일치하는 단축키가 없습니다.", 12., 400., c.ink));
         }
-        let reserved = if g.results.max_offset().y > px(0.) { 10. } else { 0. };
+        let initial = g.section == 0 && query.content.is_empty();
+        let reserved = if initial || g.results.max_offset().y > px(0.) { 10. } else { 0. };
         let two_columns = wide && visible.len() > 1;
+        let inner = width - 7. - reserved;
+        let mut layout = g.layout.borrow_mut();
+        layout.prepare(inner, wide, c);
         for (topic, rows) in visible {
             let long = rows.len() > 24;
-            let card = block(topic, rows, wide, g.mac, lang, c);
+            let space = if two_columns && !long { (inner - 18.) * 0.5 } else { inner };
+            let card = layout.section(topic, &rows, space, g.mac, c, w);
             if two_columns && !long {
                 if let Some(first) = pair.take() {
                     entries = entries.child(row().w_full().items_start().gap(px(18.)).flex_none().child(first).child(card.flex_1()));
@@ -142,9 +147,12 @@ impl Desk {
             .size_full().min_h_0().overflow_y_scroll().pl(px(2.)).pr(px(5. + reserved)).pt(px(3.)).child(entries.flex_none());
         let topics = if wide { topics.into_any_element() }
             else { self.horizontal_strip(shell::Strip::Topics, topics, cx).into_any_element() };
+        let hint_width = (width - 23.).max(1.);
+        let note = Lettering::workspace(11., 400., c.muted);
+        let lines = note.normal_lines(&hint, px(hint_width), None, w);
         col().size_full().min_h_0().child(header).child(topics)
             .child(row().w_full().flex_none().mt(px(8.)).mb(px(14.)).gap(px(9.)).child(icon("Info", 14., c.muted))
-                .child(paragraph(hint, 11., c.muted).line_height(px(interface::size(11.) * 1.5)).flex_1().min_w_0()))
+                .child(shaped_paragraph(lines, hint_width, note.size * 1.5)))
             .child(self.guide_scroller(g, scroll, cx))
     }
 }

@@ -6,7 +6,7 @@ use objc2_app_kit::{NSView, NSWindow, NSWindowStyleMask};
 use objc2_foundation::{NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-pub(super) fn native_view(w: &Window) -> Option<Retained<NSView>> {
+pub(crate) fn native_view(w: &Window) -> Option<Retained<NSView>> {
     let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(w).ok()?.as_raw() else { return None; };
     // SAFETY: Retain GPUI's live NSView on the main thread while the handle is borrowed.
     let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
@@ -58,6 +58,7 @@ impl MainFrame {
         // AppKit can drop both key status and the responder when rebuilding the titlebar.
         let was_key = self.window.isVisible() && self.window.isKeyWindow();
         self.window.setStyleMask(self.style);
+        crate::titlebar::configure_mac(&self.window);
         self.window.setTitle(&self.title);
         self.window.setContentMinSize(self.minimum);
         self.window.setFrame_display(self.frame, false);

@@ -53,10 +53,21 @@ impl Desk {
         let revision = self.lib.catalog_revision;
         let history=self.history_saves.serial;
         let reader_version = reader::version();
+        let roots = self.lib.registrations.clone();
+        let mut scans = self.lib.scan_states.clone();
         let task = cx.background_spawn(async move {
             let mut updated = link.changed(before.as_ref())?;
-            if let Some(lib) = &mut updated { reader::storage::apply(lib)?; }
-            Ok::<_,anyhow::Error>(updated)
+            if let Some(lib) = &mut updated {
+                reader::storage::apply(lib)?;
+            } else {
+                // A lost heartbeat or a changed directory need not touch the DB.
+                // Check only the registered roots, off the UI thread.
+                let now = chrono::Utc::now().timestamp_millis();
+                for (status, root) in scans.iter_mut().zip(&roots) {
+                    status.refresh(root, now);
+                }
+            }
+            Ok::<_,anyhow::Error>((updated, scans, roots))
         });
         cx.spawn_in(w,async move |desk,cx| {
             let result = task.await;
@@ -65,7 +76,7 @@ impl Desk {
                 if s.generation != generation || s.lib.catalog_revision != revision || s.history_saves.serial!=history
                     || reader::version() != reader_version || !s.can_refresh(w,cx) { return; }
                 match result {
-                    Ok(Some(mut lib)) => {
+                    Ok((Some(mut lib), _, _)) => {
                         lib.sidebar_links = s.lib.sidebar_links.clone();
                         lib.library_display=s.lib.library_display;
                         lib.legacy_sections=s.lib.legacy_sections;
@@ -80,7 +91,10 @@ impl Desk {
                             s.calendar_date(year,month,day);
                         }
                     }
-                    Ok(None) => s.expire_periods(cx),
+                    Ok((None, scans, roots)) => {
+                        if roots == s.lib.registrations { s.lib.scan_states = scans; }
+                        s.expire_periods(cx);
+                    }
                     Err(_) => {
                         if !s.change_warning {
                             s.message("공유 서재를 갱신할 수 없어 이전 목록을 유지합니다. F5로 다시 확인하세요.",cx);

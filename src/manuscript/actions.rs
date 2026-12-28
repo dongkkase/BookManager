@@ -38,7 +38,7 @@ impl Manuscript {
         let at=self.doc.clip(self.layout.hit(e.position));
         self.handle=None;
         if self.start_move(e.position,at,w,cx) {return;}
-        let gutter=!self.cleaner && self.sheet.is_none() && e.position.x<self.layout.left-px(5.);
+        let gutter=self.text_style == TextStyle::Numbered && self.sheet.is_none() && e.position.x<self.layout.left-px(5.);
         if e.click_count>=2 || gutter {
             let r=self.doc.span(at,e.click_count>=3 || gutter);
             self.doc.select(r.start,r.end);
@@ -52,7 +52,7 @@ impl Manuscript {
     pub(super) fn motion(&mut self,e:&MouseMoveEvent,w:&mut Window,cx:&mut Context<Self>) {
         if !e.dragging() {
             self.drag=None;
-            if self.cleaner {
+            if self.text_style != TextStyle::Numbered {
                 let hovered = self.layout.bar.size.height > px(0.) && self.layout.bar.contains(&e.position);
                 if hovered != self.over_scrollbar {
                     self.over_scrollbar = hovered;
@@ -145,11 +145,11 @@ impl Manuscript {
             if crate::input::ime_command(e) {cx.stop_propagation();}
             return;
         }
-        if self.author {
-            if self.handle_key(key,m.alt,cx) {cx.stop_propagation();return;}
-            let pass=std::mem::replace(&mut self.escape_tab,key=="escape");
+        if self.author && self.handle_key(key, m.alt, cx) { cx.stop_propagation(); return; }
+        if self.author || self.code.is_some() {
+            let pass = std::mem::replace(&mut self.escape_tab, key == "escape");
             if cmd && m.alt && m.shift {return;}
-            if pass && key=="tab" && !cmd && !m.alt {
+            if (pass || self.code.is_some() && self.locked) && key == "tab" && !cmd && !m.alt {
                 if m.shift {w.focus_prev(cx);} else {w.focus_next(cx);}
                 cx.stop_propagation();
                 return;
@@ -198,7 +198,15 @@ impl Manuscript {
                 } else {range};
                 self.replace(span,"",w,cx);
             }
-            (false,"tab") if self.author || self.cleaner=>return,
+            (false,"tab") if self.author || self.text_style != TextStyle::Numbered => return,
+            (false, "tab") if self.code.is_some() => {
+                if self.locked || m.alt { return; }
+                match self.doc.indent_code(m.shift) {
+                    Ok(Some(edit)) => self.changed(edit, w, cx),
+                    Ok(None) => {}
+                    Err(()) => cx.emit(Signal::Limit),
+                }
+            }
             (false,"enter"|"tab")=>{self.replace(range,if key=="enter" {"\n"} else {"\t"},w,cx);}
             (false,"escape") if self.floating=>{self.floating=false;cx.notify();}
             (false,_) if !m.alt && !self.locked && !range.is_empty()=>{

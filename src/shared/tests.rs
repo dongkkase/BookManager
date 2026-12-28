@@ -470,6 +470,31 @@ fn bidirectional_metadata_list_and_settings_edits_do_not_replace_other_values() 
 }
 
 #[test]
+fn latest_books_keep_subsecond_order_with_both_legacy_file_time_units() -> Result<()> {
+    let Fixture { link, book, _folder } = sandbox(None)?;
+    let db = link.connect(true)?;
+    let parent = book.parent().unwrap();
+    let mut files = Vec::new();
+    for (name, mtime) in [
+        ("a", 1_770_000_000.0),
+        ("b", 1_770_000_000.004_5),
+        ("c", 1_770_000_000_004.75),
+        ("d", 1_770_000_000_004.75),
+        ("e", 1_770_000_000.008),
+    ] {
+        let path = parent.join(format!("{name}.txt"));
+        db.execute("INSERT INTO files(path,title,ext,mtime) VALUES(?1,?2,'.txt',?3)", params![key(&path)?,name,mtime])?;
+        files.push(path);
+    }
+    db.execute("INSERT INTO reading_file_activity(path,added_at) VALUES(?1,'2025-01-01T00:00:00Z')", [key(&files[4])?])?;
+    let lib = link.load()?;
+    let ids = files.iter().map(|p| lib.lookup(p).unwrap()).collect::<Vec<_>>();
+    assert_eq!(&lib.activity.latest[..5], &[ids[2], ids[3], ids[1], ids[0], ids[4]]);
+    for id in ids { assert_eq!(lib.books[id].modified, 1_770_000_000); }
+    Ok(())
+}
+
+#[test]
 fn dashboard_filters_devices_epochs_and_roots_and_keeps_activity_for_missing_books() -> Result<()> {
     let Fixture { link, book, _folder } = sandbox(None)?;
     let path = key(&book)?;
