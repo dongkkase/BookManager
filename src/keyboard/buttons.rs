@@ -34,6 +34,10 @@ impl Button {
         }
     }
 
+    pub(super) fn recommendation_checkbox(&self) -> bool {
+        matches!(self.name(), "daily-library" | "daily-genre" | "daily-format")
+    }
+
     pub fn recommendation(&self) -> bool {
         !self.journey() && matches!(self.name(), "rec-book" | "read-rec" | "shuffle" | "rec-settings"
             | "prev" | "next" | "page-dot" | "play")
@@ -202,6 +206,8 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     let Some((button, accent, outline)) = button else { return (node, None); };
     let bounds=button.bounds.clone();
     let target=button.focus.clone();
+    let writer_focus = matches!(button.name(), "writer-menu" | "writer-manage-format")
+        || handle.is_some() && matches!(button.name(), "write-dismiss" | "write-accept");
     let tab = matches!(button.name(), "tabs" | "meta-tab");
     let hit = matches!(button.name(), "api-hit" | "command-close");
     let metadata = button.name().starts_with("meta-art-") || matches!(button.name(), "meta-action" | "meta-settings" | "meta-query" | "meta-search" | "meta-prev"
@@ -232,9 +238,11 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     let detail_toggle = matches!(button.name(), "detail" | "detail-handle" | "side-clear" | "side-actions" | "toggle-side");
     let scale = button.name() == "item-scale";
     let profile_tab = button.name() == "author-tab";
-    let journal_outline = matches!(button.name(), "today" | "prev-month" | "next-month" | "goal" | "goal-cancel"
-        | "goal-save" | "tracking" | "retry-activity");
-    let preference_option = matches!(button.name(), "daily-library" | "daily-genre" | "daily-format");
+    let preference_option = button.recommendation_checkbox();
+    let preference_radius = if button.name() == "daily-all" { 25. } else {
+        let radius = f32::from(style::frame_colors().round(6.)).min(14.);
+        if radius > 0. { radius + 5. } else { 0. }
+    };
     let preference = matches!(button.name(), "close-daily" | "daily-all" | "daily-reset" | "cancel-daily" | "apply-daily"
         | "exclude-book" | "exclude-series" | "restore-book" | "restore-series");
     let destination = button.name() == "move-destination";
@@ -242,12 +250,14 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     let move_check = matches!(button.name(), "move-parent" | "move-all");
     let rename_check = matches!(button.name(), "name-case" | "name-regex" | "name-parent" | "name-pad" | "name-sequence");
     let rename_position = button.name() == "name-position";
+    let missing_summary = button.name() == "gap-expand";
     let parent_folder = button.name() == "move-parent";
     let annotation = matches!(button.name(), "note-title" | "note-month" | "note-all-months" | "back-notes" | "notes-filter"
         | "sort-notes" | "compact-notes" | "reset-notes" | "note-copy" | "note-trash" | "note-read" | "note-expand");
     let shuffle = matches!(button.name(), "shuffle-close" | "shuffle-dismiss");
     let cover = button.name() == "detail-pic";
-    let accent = if button.name() == "rating-value" { 0xf6bf43 } else if journey { 0xffffff } else if cover { 0x4db8ff } else if shuffle { 0xead7b0 } else { accent };
+    let accent = if missing_summary { style::frame_colors().danger } else if button.name() == "rating-value" { 0xf6bf43 } else if journey { 0xffffff } else if cover { 0x4db8ff } else if shuffle { 0xead7b0 } else { accent };
+    let address_picker = matches!(button.name(), "network-list" | "readive-address");
     let catalog = button.name() == "tool-entry";
     let mini = matches!(button.name(), "mini-play" | "mini-restore" | "mini-close");
     let seek = button.name() == "mini-seek";
@@ -256,14 +266,30 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     // workspace bars leave a 2px gap between the control and the outline.
     let library_main = button.name() == "root";
     let workspace = match button.name() {
+        "rec-settings" | "shuffle" | "prev" | "next" | "page-dot" | "play" => Some((4., 11.)),
+        "read-rec" => Some((4., 0.)),
+        "rec-book" => Some((4., 10.)),
+        "today" | "prev-month" | "next-month" => Some((4., 12.)),
+        "goal" | "goal-cancel" => Some((4., 11.)),
+        "goal-save" | "retry-activity" => Some((4., 13.)),
+        "weekday" => Some((4., 9.)),
+        "day-book" => Some((0., 0.)),
+        "tracking" => Some((5., 0.)),
+        "passage-open" => Some((4., 10.)),
+        "passage-copy" | "passage-next" | "passage-expand" => Some((4., 11.)),
         "shortcut" => Some((0., 5.)),
         "section" | "section-more" | "library-add" | "scan-root" | "root-menu" | "folders-tools" => Some((4., 9.)),
-        "manage" => Some((4., 10.)),
+        "manage" | "recent-filter" | "clear-list" => Some((4., 10.)),
+        "author-avatar" | "author-more" => Some((5., 13.)),
+        "edit-author" | "author-clear" | "author-restore" => Some((5., 11.)),
+        "author-reference" | "photo-reference" => Some((5., 5.)),
+        "author-grid" | "author-list" => Some((5., 9.)),
+        "clear-history" | "new-list" => Some((4., 11.)),
         "root" => Some((1., 0.)),
         "option" => DRAWING.with_borrow(|frame| {
             let menu = frame.as_ref()?.menu;
             if matches!(menu, Menu::Root(_)) { Some((4., 10.)) }
-            else if matches!(menu, Menu::Scope | Menu::Target) { Some((0., 6.)) }
+            else if matches!(menu, Menu::Scope | Menu::Target | Menu::RecentOptions(_)) { Some((0., 6.)) }
             else { menu.shelf_popup().then_some((4., 0.)) }
         }),
         "search-scope" | "search-go" | "search-clear" | "search-db" | "search-history" => Some((0., 6.)),
@@ -280,7 +306,8 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         "pick-list" => Some((4., 0.)),
         "close" => DRAWING.with_borrow(|frame| {
             let menu = frame.as_ref()?.menu;
-            if menu == Menu::Rename { Some((4., 11.)) } else { menu.collection_dialog().then_some((4., 8.)) }
+            if menu == Menu::Rename { Some((4., 11.)) }
+            else { (menu.collection_dialog() || menu == Menu::MissingVolumes).then_some((4., 8.)) }
         }),
         "rename-list" | "delete-list" | "confirm-delete-list" | "cancel-delete-list" | "list-save" | "list-cancel" =>
             Some((4., 8.)),
@@ -289,6 +316,8 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         "rating-close" => Some((4., 0.)),
         "rating-save" => Some((4., 13.)),
         "rating-value" => Some((6., 10.)),
+        "gap-expand" => Some((0., 2.)),
+        "gap-folder" => Some((4., 8.)),
         "tag-mode" => Some((4., 7.)),
         "tag-category" => Some((4., 4. + f32::from(style::frame_colors().round(8.)))),
         "tag-sort" => Some((4., 10.)),
@@ -310,6 +339,17 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
             Some((4., if radius > 0. { radius + 4. } else { 0. }))
         }
         "brand-home" | "status-manual" | "status-support" | "build-version" => Some((4., 10.)),
+        "https" => Some((4., 16.)),
+        "service-log" | "send-history" => Some((4., 0.)),
+        "sharing-switch" | "toggle-service" | "toggle-readive" | "send-picker" => Some((4., 13.)),
+        "send-files" | "send-roots" => Some((5., 0.)),
+        "send-close" | "send-start" | "send-done" | "send-rescan" | "send-include" | "cancel-delivery" |
+        "dest-up" | "dest-refresh" | "dest-more" => Some((5., f32::from(style::frame_colors().round(8.)) + 5.)),
+        "network-help" | "show-password" | "copy-link" | "direct-tip" | "unpair" | "unpair-cancel" | "unpair-ok" =>
+            Some((4., f32::from(style::frame_colors().round(8.)) + 4.)),
+        "writer-menu" => Some((4., 10.)),
+        "write-dismiss" | "write-accept" => Some((4., 13.)),
+        "writer-manage-format" => Some((4., 8.)),
         "release-build" => Some((0., 8.)),
         "release-destination" | "refresh-releases" => Some((0., f32::from(style::frame_colors().round(8.)))),
         "guide" | "version" => Some((0., 7.)),
@@ -320,7 +360,7 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     };
     let node = node.track_focus(&button.focus)
         .child(canvas(move |r,_,_|bounds.set(Some(r)),move |r,_,w,_|{
-            if !catalog && !rename_position && target.is_focused(w) && (destination || outline || w.last_input_was_keyboard()) {
+            if !catalog && !rename_position && !address_picker && target.is_focused(w) && (destination || writer_focus || outline || w.last_input_was_keyboard()) {
                 if let Some((distance, radius)) = workspace {
                     // The library marker and padding are clickable, outside the focused button.
                     let rect = if rename_check {
@@ -340,7 +380,7 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
                             size((r.size.width - px(28.)).max(px(0.)), r.size.height))
                     } else { r };
                     w.paint_quad(gpui::outline(rect.inset(px(-distance)), rgb(accent), BorderStyle::default())
-                        .border_widths(px(if path_icon || move_check { 1. } else { 2. })).corner_radii(px(radius)));
+                        .border_widths(px(if path_icon || move_check || missing_summary { 1. } else { 2. })).corner_radii(px(radius)));
                     return;
                 }
                 let frame = if opt_checkbox {
@@ -355,10 +395,11 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
                     Bounds::new(point(r.left() - px(4.), r.center().y - px(6.)), size(r.size.width + px(8.), px(12.)))
                 } else if mini { r.inset(px(-3.)) } else if seek { r.inset(px(-2.)) }
                 else if detail_toggle { r.inset(px(-3.)) } else if shuffle { r.inset(px(-7.)) } else if preference_option {
-                    Bounds::new(point(r.left() + px(6.), r.center().y - px(12.5)), size(px(25.), px(25.)))
-                } else if journal_outline || preference || cover { r.inset(px(-5.)) } else if tab || stat || support {r.inset(px(1.))} else if profile_tab || annotation || destination || metadata || hit || tag || setup || dashboard {r.inset(px(-4.))} else {r};
+                    let side = px(interface::size(15.) + 10.);
+                    Bounds::new(point(r.left() + px(6.), r.center().y - side * 0.5), size(side, side))
+                } else if preference || cover { r.inset(px(-5.)) } else if tab || stat || support {r.inset(px(1.))} else if profile_tab || annotation || destination || metadata || hit || tag || setup || dashboard {r.inset(px(-4.))} else {r};
                 w.paint_quad(gpui::outline(frame,rgb(accent),BorderStyle::default())
-                    .border_widths(px(2.)).corner_radii(px(if tab || profile_tab || preference_option || stat || seek { 0. } else if support { 4. } else if mini { 16. } else if shelf { 10. } else if preference || hit { 14. } else if metadata || tag { 12. } else if batch_tag || filename { 10. } else if shuffle { 28. } else if setup { 26. } else { 6. })));
+                    .border_widths(px(2.)).corner_radii(px(if tab || profile_tab || preference_option || stat || seek { 0. } else if support { 4. } else if mini { 16. } else if shelf { 10. } else if preference { preference_radius } else if hit { 14. } else if metadata || tag { 12. } else if batch_tag || filename { 10. } else if shuffle { 28. } else if setup { 26. } else { 6. })));
             }
         }).absolute().size_full().left_0().top_0());
     (node, Some(button))
@@ -451,6 +492,8 @@ pub(crate) fn click_with_focus(
                 "up" if keyboard.opens_list()=>Edge::Last,
                 "down" if keyboard.opens_list()=>Edge::First,
                 "right" if keyboard.branch() && desk.menu.context_parent() => Edge::First,
+                // Enter submits this form. Space changes the checkbox.
+                "enter" if keyboard.recommendation_checkbox() => return,
                 "enter"|"space"=>Edge::Selected,
                 _=>return,
             };

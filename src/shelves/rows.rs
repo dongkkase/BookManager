@@ -13,6 +13,9 @@ struct Key {
     columns:usize,
     step:f32,
     heading:f32,
+    author_width:f32,
+    caption_scale:f32,
+    author_list:bool,
 }
 
 #[derive(Default)]
@@ -23,6 +26,7 @@ struct Run {
     end:usize,
     row:usize,
     top:f64,
+    step:f64,
     group:Option<usize>,
 }
 
@@ -37,30 +41,47 @@ pub(crate) struct Rows {
 }
 
 impl Desk {
-    pub(crate) fn shelf_rows(&self)->Rc<Rows> {
+    pub(crate) fn shelf_rows(&self)->Rc<Rows> { self.layout_rows(None) }
+
+    pub(super) fn layout_rows(&self, window:Option<&Window>)->Rc<Rows> {
         let columns=self.grid.cols.max(1);
         let step=self.grid.step.max(1.);
         let authors = self.browser.route == Route::Authors;
         let profile = matches!(self.browser.route, Route::Author(_));
-        let heading = if profile { self.author_book_top(self.grid.width) }
-            else if authors { 38. + (interface::size(16.) * 1.375).round() }
+        let edges = if profile { self.author_book_edges() } else { (0., 0.) };
+        let heading = if profile { edges.0 }
+            else if authors { 36. + 2. * (interface::size(16.) * 0.71).ceil() }
             else if self.browser.view == View::Table { interface::row_height(33.) }
             else { 36. };
         let count=self.browser.entries.len();
-        let key=Key{generation:self.generation,revision:self.browser.revision,count,columns,step,heading};
+        let author_width = if authors || profile { self.grid.cover } else { 0. };
+        let caption_scale = if authors || profile { interface::scale() } else { 0. };
+        let author_list = profile && self.browser.author_list;
+        let key=Key{generation:self.generation,revision:self.browser.revision,count,columns,step,heading,author_width,caption_scale,author_list};
         let mut current=self.row_cache.0.borrow_mut();
         if let Some((saved,rows))=&*current && *saved==key {return rows.clone();}
         let mut rows=Rows::new(count,&self.browser.groups,columns,step,heading);
+        if author_list && let Some(w) = window {
+            rows.expand_rows(|start, _| self.author_list_extra(start, w));
+        } else if (authors || profile) && let Some(w) = window {
+            let face = Lettering::listing(12., if profile { 650. } else { 620. }, self.c.ink);
+            rows.wrap_authors(leading(face.size, if profile { 1.36 } else { 1.5 }), |ix, column| {
+                let name = self.browser.entries[ix].title(&self.lib);
+                let width = if profile { author_width } else { layout::cell_width(author_width, column) - 12. };
+                // Avoid shaping the entire catalog of short names on a resize.
+                name.chars().count() as f32 * face.size * 1.3 > width && face.shape(name, w).width > px(width)
+            });
+        }
         if profile {
             for run in &mut rows.runs { run.top += f64::from(heading); }
-            rows.height += f64::from(heading) + 22.;
+            rows.height += f64::from(heading + edges.1);
         } else if self.browser.shelf_view() != View::Table {
             let inset = if authors { 26. } else { f64::from(layout::PADDING) };
             for run in &mut rows.runs {run.top+=inset;}
             rows.height+=2.*inset;
         }
         let rows=Rc::new(rows);
-        *current=Some((key,rows.clone()));
+        if !(authors || profile) || window.is_some() { *current=Some((key,rows.clone())); }
         rows
     }
 }
@@ -72,7 +93,7 @@ impl Rows {
         let mut height=0.;
         let (step,heading)=(f64::from(step),f64::from(heading));
         let mut append=|start:usize,end:usize,group:Option<usize>| {
-            runs.push(Run{start,end,row:count,top:height,group});
+            runs.push(Run{start,end,row:count,top:height,step,group});
             let rows=(end-start).div_ceil(columns);
             count+=rows;
             height+=(if group.is_some(){heading}else{0.}) + rows as f64*step;
@@ -84,6 +105,34 @@ impl Rows {
             append(*start,end,Some(i));
         }
         Self{runs,count,len,columns,step,heading,height}
+    }
+
+    // CSS grid rows expand together when a name needs a second line.
+    // Split only at a height change and keep the heading on the first run.
+    fn wrap_authors(&mut self, line: f32, wraps: impl Fn(usize, usize) -> bool) {
+        self.expand_rows(|start, end| {
+            if (start..end).any(|ix| wraps(ix, ix - start)) { line } else { 0. }
+        });
+    }
+
+    fn expand_rows(&mut self, extra: impl Fn(usize, usize) -> f32) {
+        let groups = std::mem::take(&mut self.runs);
+        self.height = 0.;
+        self.runs.reserve(groups.len());
+        for run in groups {
+            let mut group = run.group;
+            for (local, start) in (run.start..run.end).step_by(self.columns).enumerate() {
+                let end = (start + self.columns).min(run.end);
+                let step = self.step + f64::from(extra(start, end));
+                if local > 0 && let Some(prev) = self.runs.last_mut() && prev.step == step {
+                    prev.end = end;
+                } else {
+                    self.runs.push(Run { start, end, row: run.row + local, top: self.height, step, group });
+                }
+                if group.take().is_some() { self.height += self.heading; }
+                self.height += step;
+            }
+        }
     }
 
     fn for_entry(&self,i:usize)->&Run {
@@ -110,9 +159,13 @@ impl Rows {
         start..(start+self.columns).min(run.end)
     }
 
+    pub(crate) fn row_step(&self, i: usize) -> f32 {
+        self.for_entry(i).step as f32
+    }
+
     pub(crate) fn top(&self,i:usize)->f64 {
         let r=self.for_entry(i);
-        self.data_top(r)+((i-r.start)/self.columns) as f64*self.step
+        self.data_top(r)+((i-r.start)/self.columns) as f64*r.step
     }
 
     pub(crate) fn target(&self,active:Option<usize>,key:&str,view:View,viewport:f32)->Option<usize> {
@@ -145,7 +198,7 @@ impl Rows {
         let run=self.at(y);
         let local=y-self.data_top(run);
         let n=(run.end-run.start).div_ceil(self.columns);
-        let covered=if local<0. {0} else {(local/self.step).floor() as usize+usize::from(end)};
+        let covered=if local<0. {0} else {(local/run.step).floor() as usize+usize::from(end)};
         run.row+covered.min(n)
     }
 
@@ -160,7 +213,7 @@ impl Rows {
     pub(crate) fn limit(&self,height:f32)->f64 {(self.height-f64::from(height)).max(0.)}
 
     pub(crate) fn grouped(&self)->bool {
-        self.height>self.physical_height() || self.runs.last().is_some_and(|r|r.group.is_some())
+        self.height>self.physical_height() || self.runs.len()>1 || self.runs.first().is_some_and(|r|r.group.is_some())
     }
 
     fn scale(&self,view:f64)->f64 {
@@ -181,7 +234,8 @@ impl Rows {
 
     pub(crate) fn group_top(&self,i:usize)->Option<f64> {
         let first=usize::from(self.runs.first()?.group.is_none());
-        self.runs.get(first+i).map(|run|run.top)
+        self.runs.get(first+i).filter(|run| run.group == Some(i))
+            .or_else(|| self.runs.iter().find(|run| run.group == Some(i))).map(|run|run.top)
     }
 
     // On a view change, move only far enough to show the selected item.
@@ -189,7 +243,7 @@ impl Rows {
     pub(crate) fn initial_offset(&self, i: usize, height: f32, view: View) -> f64 {
         if i >= self.len { return 0.; }
         let top = self.top(i);
-        let bottom = top + self.step - f64::from(row_gap(view));
+        let bottom = top + self.for_entry(i).step - f64::from(row_gap(view));
         (bottom - f64::from(height.max(1.))).clamp(0., top)
     }
 
@@ -199,7 +253,7 @@ impl Rows {
     pub(super) fn selection_offset(&self, i: usize, height: f32, view: View, current: f64, mounted: bool) -> Option<f64> {
         if i >= self.len || height <= 0. { return None; }
         let top = self.top(i);
-        let bottom = top + self.step - f64::from(row_gap(view));
+        let bottom = top + self.for_entry(i).step - f64::from(row_gap(view));
         let end = current + f64::from(height);
         if mounted {
             if view == View::Table {
@@ -226,16 +280,16 @@ impl Rows {
         let r=self.for_entry(i);
         let height=f64::from(view.max(1.));
         let y=self.top(i);
-        let start=if r.start==i && self.step+self.heading<=height {r.top} else {y};
+        let start=if r.start==i && r.step+self.heading<=height {r.top} else {y};
         let current=self.offset(scroll);
         let offset=match how {
             ScrollStrategy::Top if i==0 && r.start==i && r.top<=18.=>0.,
             ScrollStrategy::Top=>start,
-            ScrollStrategy::Bottom if i+1==self.len && self.height-y-self.step<=18.=>self.height-height,
-            ScrollStrategy::Bottom=>y+self.step-height,
-            ScrollStrategy::Center=>y-(height-self.step)*0.5,
+            ScrollStrategy::Bottom if i+1==self.len && self.height-y-r.step<=18.=>self.height-height,
+            ScrollStrategy::Bottom=>y+r.step-height,
+            ScrollStrategy::Center=>y-(height-r.step)*0.5,
             ScrollStrategy::Nearest if start<current=>start,
-            ScrollStrategy::Nearest if y+self.step>current+height=>y+self.step-height,
+            ScrollStrategy::Nearest if y+r.step>current+height=>y+r.step-height,
             ScrollStrategy::Nearest=>return,
         };
         self.set_offset(scroll,offset,view);
@@ -249,8 +303,8 @@ impl Desk {
         let c=self.c;
         if self.browser.route == Route::Authors {
             return row().h(px(rows.heading as f32)).w_full().flex_none().gap(px(14.))
-                .pl(px(28.)).pr(px(74.)).pb(px(16.))
-                .child(label(name.clone(), 16., 700., c.ink))
+                .pl(px(28.)).pr(px(74.)).pt(px(14.)).pb(px(22.))
+                .child(label(name.clone(), 16., interface::list_weight(700.), c.ink))
                 .child(div().flex_1().h(px(1.)).bg(rgb(c.line)).opacity(0.55))
                 .child(label(number(*n), 11., 400., c.muted));
         }
@@ -299,14 +353,15 @@ impl Desk {
         for run in runs {
             if run.top>=bottom {break;}
             let top=rows.data_top(run);
-            let first=((y-top)/rows.step).max(0.) as usize;
-            let end=(((bottom-top)/rows.step).ceil().max(0.) as usize).min((run.end-run.start).div_ceil(rows.columns));
+            let first=((y-top)/run.step).max(0.) as usize;
+            let end=(((bottom-top)/run.step).ceil().max(0.) as usize).min((run.end-run.start).div_ceil(rows.columns));
             for local in first..end {
                 let left=run.start+local*rows.columns;
                 let right=(left+rows.columns).min(run.end);
                 visible.get_or_insert(left..right).end=right;
-                let pos=top+local as f64*rows.step;
-                block=block.child(self.result_row(left..right,g,w,cx).absolute().left_0()
+                let pos=top+local as f64*run.step;
+                let grid=Grid{step:run.step as f32,..g};
+                block=block.child(self.result_row(left..right,grid,w,cx).absolute().left_0()
                     .top(px((pos-y+pixel) as f32)));
             }
         }
@@ -333,6 +388,23 @@ mod tests {
         assert_eq!(list.selection_offset(4, 268., View::Table, 0., true), Some(72.));
         let short = Rows::new(60, &[], 1, 68., 33.);
         assert_eq!(short.selection_offset(59, 268., View::Table, 0., true), Some(3812.));
+    }
+
+    #[test]
+    fn author_grid_expands_only_the_rows_with_wrapped_names() {
+        let mut rows = sections(0, &[7, 2], 2);
+        rows.wrap_authors(18., |i, _| matches!(i, 2 | 5 | 8));
+        assert_eq!(rows.group_top(1), Some(476.));
+        assert_eq!(rows.top(1), 40.);
+        assert_eq!(rows.top(3), 140.);
+        assert_eq!(rows.top(4), 258.);
+        assert_eq!(rows.top(6), 376.);
+        assert_eq!(rows.top(8), 516.);
+        assert_eq!(rows.height, 634.);
+        assert_eq!(rows.overlap(252., 260., 0.), 1..3);
+        assert_eq!(rows.target(Some(2), "down", View::Grid, 160.), Some(4));
+        assert_eq!(rows.target(Some(6), "down", View::Grid, 160.), Some(7));
+        assert_eq!(rows.range(4), 7..9);
     }
 
     #[test]

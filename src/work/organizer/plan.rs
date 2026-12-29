@@ -7,8 +7,11 @@ use unicode_normalization::UnicodeNormalization;
 #[derive(Clone)]
 pub struct Volume {
     pub original:String,
+    // "Root_Files" can also be the name of a real folder or nested archive.
+    pub root: bool,
     pub name:String,
     pub extracted:String,
+    pub spinoff:bool,
     pub suffix:String,
     pub pages:usize,
     pub nested:Option<usize>,
@@ -17,6 +20,10 @@ pub struct Volume {
 }
 
 impl Volume {
+    pub fn member_name(&self) -> Option<&str> {
+        (!self.root).then_some(self.original.as_str())
+    }
+
     pub fn extension<'a>(&'a self,format:&'a str)->&'a str {
         if format=="none" {&self.suffix} else {format}
     }
@@ -56,7 +63,7 @@ fn common<'a>(path:&Path,entries:&[&'a Member])->Option<&'a str> {
     entries.iter().all(|e|e.name.split_once(['/','\\']).is_some_and(|pair|pair.0==first)).then_some(first)
 }
 
-fn split(path:&Path,entries:&[Member],series:&str,wrapper:Option<&str>)->Vec<Volume> {
+fn split(path:&Path,entries:&[Member],wrapper:Option<&str>)->Vec<Volume> {
     static SEASON:LazyLock<regex::Regex>=LazyLock::new(||regex::Regex::new(
         r"(?i)(?:제\s*)?[0-9]+\s*부(?:[^가-힣]|$)|시즌|season|part").unwrap());
     let targets=entries.iter().filter(|v|v.nested || v.image).collect::<Vec<_>>();
@@ -69,6 +76,7 @@ fn split(path:&Path,entries:&[Member],series:&str,wrapper:Option<&str>)->Vec<Vol
         let mut components=part.split('/');
         let top=components.next().unwrap();
         let second=components.next();
+        let root = !item.nested && second.is_none();
         let name=if item.nested {
             part.rsplit_once('.').map_or(part,|v|v.0).to_owned()
         } else if let Some(inner)=second {
@@ -76,16 +84,17 @@ fn split(path:&Path,entries:&[Member],series:&str,wrapper:Option<&str>)->Vec<Vol
             else {top.to_string()}
         } else {"Root_Files".to_owned()};
         let nested=item.nested.then_some(item.index);
-        let key=if item.nested {format!("a{}",item.index)} else {format!("f{name}")};
+        let key = if root { String::new() } else if item.nested { format!("a{}", item.index) } else { format!("f{name}") };
         let group=*keys.entry(key).or_insert_with(||{
             let prefix=if item.nested {normalized.clone()} else {
                 let mut prefix=outer.clone();
-                if name!="Root_Files" {prefix.push_str(&name);prefix.push('/');}
+                if !root {prefix.push_str(&name);prefix.push('/');}
                 prefix
             };
             let suffix=if item.nested {intake::ext(Path::new(part))}
-                else if name=="Root_Files" {intake::ext(path)} else {"zip".to_string()};
-            volumes.push(Volume{original:name,name:String::new(),extracted:String::new(),suffix,pages:0,nested,slots:vec![],prefix});
+                else if root {intake::ext(path)} else {"zip".to_string()};
+            let spinoff = names::spinoff(&name);
+            volumes.push(Volume{original:name,root,name:String::new(),extracted:String::new(),spinoff,suffix,pages:0,nested,slots:vec![],prefix});
             volumes.len()-1
         });
         let volume=&mut volumes[group];
@@ -95,17 +104,9 @@ fn split(path:&Path,entries:&[Member],series:&str,wrapper:Option<&str>)->Vec<Vol
             volume.slots.push(Slot{index:item.index,name});
         }
     }
+    let order = &crate::interface::collation::folder_rail().base;
+    volumes.sort_by(|a, b| order.compare(&a.original, &b.original));
     attach_cover(&mut volumes);
-    let total=volumes.len();
-    for (index,v) in volumes.iter_mut().enumerate() {
-        let leaf=if v.original=="Root_Files" {names::stem(path)} else {v.original.rsplit('/').next().unwrap().to_owned()};
-        let source = names::stem(path);
-        let title = if total == 1 && !leaf.chars().any(|c| c.is_ascii_digit()) && !series.is_empty() {
-            &source
-        } else { &leaf };
-        v.extracted=names::suggested(series,title,index,total);
-        v.name.clone_from(&v.extracted);
-    }
     volumes
 }
 
@@ -115,9 +116,9 @@ fn cover(name: &str) -> bool {
 }
 
 fn attach_cover(volumes: &mut Vec<Volume>) {
-    let Some(root) = volumes.iter().position(|v| v.original == "Root_Files" && v.slots.len() == 1
+    let Some(root) = volumes.iter().position(|v| v.root && v.slots.len() == 1
         && cover(&v.slots[0].name)) else { return; };
-    if !volumes.iter().any(|v| v.nested.is_none() && v.original != "Root_Files") { return; }
+    if !volumes.iter().any(|v| v.nested.is_none() && !v.root) { return; }
     let mut front = volumes.remove(root).slots.remove(0);
     let first = volumes.iter_mut().find(|v| v.nested.is_none()).unwrap();
     // Keep the top-level cover ahead of numeric page names after stripping the folder.
@@ -167,15 +168,15 @@ fn flat_root(entries: &[Member]) -> Option<Branch> {
     Some(Branch { prefix, parent_record, separate_books: books.len() > 1 })
 }
 
-fn volumes(path: &Path, members: &[Member], series: &str) -> Plan {
+fn volumes(path: &Path, members: &[Member]) -> Plan {
     let branch = flat_root(members);
     let sections = branch.as_ref().is_some_and(|v| v.parent_record && !v.separate_books);
     let mut plan = Plan {
-        volumes: split(path, members, series, sections.then_some("")),
+        volumes: split(path, members, sections.then_some("")),
         ..Default::default()
     };
     if plan.volumes.len() == 1 && !sections && let Some(branch) = branch {
-        let other = split(path, members, series, Some(&branch.prefix));
+        let other = split(path, members, Some(&branch.prefix));
         if other.len() > 1 {
             if branch.separate_books {
                 plan.volumes = other;
@@ -226,19 +227,46 @@ fn add_attachments(plan:&mut Plan,archive:&Archive) {
     }
 }
 
+fn name_volumes(path: &Path, plan: &mut Plan) {
+    // Resolve the book once, after opening any same-name wrapper, before adding non-image slots.
+    let first = &plan.volumes[0];
+    let inner = if first.nested.is_some() {
+        Some(first.prefix.as_str())
+    } else {
+        first.slots.iter().map(|s| s.name.as_str()).find(|name| !cover(name))
+    };
+    let title = names::BookTitle::resolve(path, inner);
+    for volumes in std::iter::once(&mut plan.volumes).chain(&mut plan.alternate) {
+        let count = volumes.len();
+        for volume in volumes.iter_mut() {
+            volume.extracted = title.suggested(volume.member_name(), count);
+        }
+        // Keep the series fallback for single books. Distinct unnumbered titles
+        // in a collection would otherwise all be proposed under that same name.
+        let repeated = volumes.iter().filter(|v| v.extracted == title.base).nth(1).is_some();
+        for volume in volumes {
+            if repeated && !volume.root && volume.extracted == title.base
+                && let Some(name) = title.distinct_leaf(&volume.original)
+                && crate::files::engine::valid(&names::safe(&name)) {
+                volume.extracted = name;
+            }
+            volume.name.clone_from(&volume.extracted);
+        }
+    }
+    plan.series = title.series;
+}
+
 pub fn analyze(path:&Path,members:&[Member],p:&Progress)->Result<Plan> {
-    let series=names::series(path);
-    let mut plan = volumes(path, members, &series);
+    let mut plan = volumes(path, members);
     ensure!(!plan.volumes.is_empty(),"이미지나 내부 압축 파일이 없습니다.");
     plan.target = path.parent().context("원본 폴더를 확인하세요.")?.to_owned();
-    plan.series = series;
     let mut archive=Archive::open(path,p)?;
     if plan.volumes.len()==1 && let Some(i)=plan.volumes[0].nested
         && matches!(intake::ext(path).as_str(),"zip"|"cbz") && matches!(plan.volumes[0].suffix.as_str(),"zip"|"cbz")
         && comparable(&names::stem(Path::new(&plan.volumes[0].prefix)))==comparable(&names::stem(path)) {
         let tmp=archive.extract(i,p)?;
         let children=intake::inspect_archive(tmp.path(),p)?;
-        let inner = volumes(Path::new(&plan.volumes[0].prefix), &children, &plan.series);
+        let inner = volumes(Path::new(&plan.volumes[0].prefix), &children);
         if inner.volumes.len()>1 || inner.alternate.is_some() {
             plan.volumes=inner.volumes;
             plan.alternate=inner.alternate;
@@ -249,6 +277,7 @@ pub fn analyze(path:&Path,members:&[Member],p:&Progress)->Result<Plan> {
             plan.volumes[0].pages=children.iter().filter(|m|m.image).count().max(1);
         }
     }
+    name_volumes(path, &mut plan);
     // A child name is used to identify wrappers, but "original format"
     // always refers to the archive the user added to the queue.
     let outer = intake::ext(path);

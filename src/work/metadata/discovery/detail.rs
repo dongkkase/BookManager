@@ -45,7 +45,7 @@ impl Desk {
         let c = self.c;
         let mut origin = row().w_full().gap(px(10.)).flex_none();
         let mut badge = row().px(px(8.)).py(px(4.)).rounded(px(6.)).bg(rgb(c.tint)).gap(px(4.))
-            .child(label(hit.provider.display_name(),12.,650.,c.accent));
+            .child(label(hit.provider.display_name(),12.,interface::list_weight(650.),c.accent));
         if !hit.link.is_empty() {
             let link = hit.link.clone();
             badge = badge.child(icon("ArrowUpRight",13.,c.accent));
@@ -67,7 +67,7 @@ impl Desk {
     fn result_title(&self, v: &Session, hit: &Hit, compact: bool, cx: &Context<Self>) -> Div {
         let c = self.c;
         let mut text = col().min_w_0().w_full().gap(px(9.));
-        let ink = text_style( if compact { 20. } else { 24. },700.,c.ink).whitespace_normal().w_full();
+        let ink = text_style( if compact { 20. } else { 24. },interface::list_weight(700.),c.ink).whitespace_normal().w_full();
         let area = Passage::SearchResult(v.current().unwrap_or_default());
         text = text.child(self.selectable(ink,area,0,hit.title.clone(),cx));
         for (index, (key,title)) in [("writer","작가"),("penciller","그림 작가")].into_iter().enumerate() {
@@ -85,13 +85,13 @@ impl Desk {
         let score = if hit.score.is_empty() { get(&hit.fields,"rating") } else { &hit.score };
         if !score.is_empty() {
             has = true;
-            highlights = highlights.child(super::render::score_star(14., c.gold)).child(label(score.to_owned(),13.,650.,c.gold));
+            highlights = highlights.child(super::render::score_star(14., c.gold)).child(label(score.to_owned(),13.,interface::list_weight(650.),c.gold));
         }
         for (key,name) in [("volume_count","전체권수"), ("page_count","페이지 수"), ("age_rating","연령 등급")] {
             let value = get(&hit.fields,key);
             if value.is_empty() { continue; }
             if has { highlights = highlights.child(rule(c.line,14.)); }
-            highlights = highlights.child(label(name,12.,500.,c.muted)).child(label(value.to_owned(),13.,600.,c.ink));
+            highlights = highlights.child(label(name,12.,500.,c.muted)).child(label(value.to_owned(),13.,interface::list_weight(600.),c.ink));
             has = true;
         }
         if has { text = text.child(highlights.mt(px(5.))); }
@@ -165,7 +165,7 @@ impl Desk {
                 } else { group = group.child(node); }
             }
             let header = row().w_full().gap(px(8.)).child(icon("Tags",15.,c.accent))
-                .child(label("장르 · 태그",14.,650.,c.ink)).child(grow())
+                .child(label("장르 · 태그",14.,interface::list_weight(650.),c.ink)).child(grow())
                 .when(v.source != Provider::Library,|n|n.child(line("클릭하면 적용할 때만 제외됩니다.",11.5,490.,c.muted)));
             body = body.child(col().w_full().flex_none().border_t_1().border_color(rgb(c.line)).pt(px(20.)).gap(px(13.))
                 .child(header).child(group));
@@ -175,7 +175,7 @@ impl Desk {
         let style = text_style(14.,430.,if text.is_empty() { c.muted } else { c.ink }).line_height(px(interface::size(25.)))
             .w_full().whitespace_normal();
         body = body.child(col().w_full().flex_none().border_t_1().border_color(rgb(c.line)).pt(px(20.)).gap(px(10.))
-            .child(row().gap(px(8.)).child(icon("BookOpenText",15.,c.accent)).child(label("줄거리",14.,650.,c.ink)))
+            .child(row().gap(px(8.)).child(icon("BookOpenText",15.,c.accent)).child(label("줄거리",14.,interface::list_weight(650.),c.ink)))
             .child(self.selectable(style,Passage::SearchResult(v.current().unwrap_or_default()),8,summary.to_owned(),cx)));
         self.scroll_region(body,&v.card,18,cx)
     }

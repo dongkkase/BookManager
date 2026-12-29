@@ -9,6 +9,7 @@ mod cache;
 mod tracking;
 pub use tracking::Tracking;
 mod compare;
+pub(crate) use compare::matched as matching_units;
 mod scan;
 
 const PAGE: usize = 3;

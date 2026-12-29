@@ -4,6 +4,15 @@ use anyhow::{Result,ensure};
 pub(super) const INPUTS: [&str; 5] = ["이름", "출생", "사망", "대표작", "소개"];
 
 impl Editor {
+    fn fit_biography(&mut self, height: Option<f32>, cx: &mut Context<Desk>) {
+        let step = leading(crate::interface::size(13.), 1.7);
+        self.biography_height = height.unwrap_or(22. + 5. * step).max(120.);
+        self.inputs[4].update(cx, |field, cx| {
+            field.textarea(self.biography_height - 22., step, cx);
+            field.follow_paragraph(&self.scroll);
+        });
+    }
+
     pub(super) fn current(&self,cx:&App)->Option<&search::Report> {
         self.report.as_ref().filter(|r|self.query.read(cx).content.trim()==r.query)
     }
@@ -103,16 +112,28 @@ impl Editor {
 }
 
 impl Desk {
+    pub(crate) fn resize_biography(&mut self, height: f32, cx: &mut Context<Self>) {
+        if let Some(editor) = self.portraits.editor.as_mut().filter(|e| e.tab == Tab::Edit && !e.busy) {
+            editor.fit_biography(Some(height), cx);
+            cx.notify();
+        }
+    }
+
     pub fn edit_author(&mut self,id:usize,tab:Tab,w:&mut Window,cx:&mut Context<Self>) {
         if self.pending || self.saving_catalog || id>=self.lib.authors.len() {return;}
         self.portraits.queue.interrupt();
         let name=&self.lib.authors[id].0;
         let k=key(name);
         let profile=self.lib.profiles.current(name).cloned().unwrap_or_else(||Profile {name:name.clone(),..Default::default()});
-        let query = cx.new(|cx| TextInput::new("저자 이름 또는 작품명", cx));
+        let query = cx.new(|cx| {
+            let mut field = TextInput::folder_field("저자 이름 또는 작품명", cx);
+            field.max_length = Some(200);
+            field
+        });
         query.update(cx, |q, cx| q.set(name, w, cx));
         let inputs = std::array::from_fn(|i| cx.new(|cx| {
-            let mut field = TextInput::new(if i == 1 || i == 2 { "예: 1970 또는 1970-01-01" } else { "" }, cx);
+            let mut field = TextInput::folder_field(if i == 1 || i == 2 { "예: 1970 또는 1970-01-01" } else { "" }, cx);
+            field.max_length = Some(1000);
             if i == 4 { field.lines(5, cx); }
             field
         }));
@@ -120,7 +141,7 @@ impl Desk {
         cx.observe(&inputs[0], |_, _, cx| cx.notify()).detach();
         let mut editor=Editor {
             author:id,revision:self.lib.profiles.revision(&k),key:k,tab,
-            inputs, original: profile.clone(), selected: None, editing_result: false,
+            inputs, biography_height: 0., original: profile.clone(), selected: None, editing_result: false,
             query, draft: profile, pending_profile: None, photo_edit: None, photo_data: None, photo_source: None,
             source: if tab == Tab::Pictures { "google" } else { "all" },
             source_picker: None, photo_history: VecDeque::new(), profile_provider: "all", photo_provider: "google", searching: false,
@@ -130,6 +151,7 @@ impl Desk {
             notice:self.lib.profiles.error.then(||"저장된 저자 정보를 읽을 수 없습니다. 저장 경로를 확인하세요.".into()),
             report:None,shown:6,busy:false,task:Arc::new(AtomicBool::new(false)),restore:false,hide:false,
         };
+        editor.fit_biography(None, cx);
         editor.fill(w,cx);
         self.portraits.editor=Some(editor);
         self.pop(Menu::AuthorEdit(id),w,cx);
@@ -149,6 +171,7 @@ impl Desk {
         if edit.tab != tab {
             edit.reset_results();
             edit.tab = tab;
+            if tab == Tab::Edit { edit.fit_biography(None, cx); }
             edit.source = if tab == Tab::Pictures { edit.photo_provider } else { edit.profile_provider };
         }
         edit.initial_focus = false;

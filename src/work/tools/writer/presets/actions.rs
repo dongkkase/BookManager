@@ -19,7 +19,7 @@ fn limited(value: &str, count: usize) -> String {
 
 fn copy_name<T: Entry>(name: &str, fallback: &str, source: Option<&Library<T>>) -> String {
     let base = limited(if name.is_empty() { interface::tr(fallback) } else { name }, 60);
-    let copy = interface::tr("복사");
+    let copy = editor_label("복사");
     let mut label = format!("{base} ({copy})");
     if let Some(lib) = source {
         let mut n = 2;

@@ -65,8 +65,13 @@ fn tap(cx:&Context<Reader>,id:impl Into<ElementId>,a:Action,node:Div)->Stateful<
 
 fn activate(node: Stateful<Div>, action: Action, cx: &Context<Reader>) -> Stateful<Div> {
     if crate::keyboard::is_passive() { return node; }
-    node.cursor_pointer().on_click(cx.listener(move |r,_,w,cx|{
+    node.cursor_pointer().on_click(cx.listener(move |r, event: &gpui::ClickEvent, w, cx| {
         cx.stop_propagation();
+        if !matches!(event, gpui::ClickEvent::Keyboard(_)) && r.panel == Panel::None
+            && matches!(action, Action::Adjacent(_) | Action::Move(_) | Action::Boundary(_) | Action::Page(_)
+                | Action::Mode(_) | Action::Fit(_) | Action::Cover | Action::Direction | Action::ToggleTray | Action::FullScreen) {
+            w.focus(&r.focus, cx);
+        }
         r.action(action, w, cx);
     }))
 }
@@ -98,12 +103,9 @@ impl Reader {
         button.watch(tap(cx, id, action, node), cx)
     }
 
-    fn toolbar_view(&self,cx:&Context<Self>)->Div {
-        let epub=self.session.reflowable();
+    fn toolbar_view(&self, layers: voice::Layers, cx: &Context<Self>)->Div {
         let title=self.session.name();
         let count=self.count();
-        let prev=self.can_step(-1);
-        let next=self.can_step(1);
         let layout = self.tool_layout();
         let c = chrome();
         let title_end = if self.voice.open { self.voice_title_end() } else { layout.title_end };
@@ -114,6 +116,36 @@ impl Reader {
         } else {
             format!("{} / {} · {}%", self.page + 1, count, self.percent())
         };
+        let mut bar = div().relative().w_full().flex_none().h(px(layout.height)).bg(rgb(c.bg))
+            .border_b_1().border_color(rgb(c.line))
+            .child(at(15., 8., 34., 34.).child(self.tool_button(cx, "pin", Action::Toolbar,
+                self.toolbar || self.peek, (34., 34.), |ink| center().child(icon("toolbar", 16., ink)))
+                .map(|n| explain(n, if self.toolbar { "툴바 숨기기 (Tab)" } else { "툴바 표시 (Tab)" }, c))))
+            .child(at(layout.title_start, 7., (title_end - layout.title_start).max(0.), 36.)
+                .flex().items_center().overflow_hidden().gap(px(if self.viewport.w <= 900. { 6. } else { 12. }))
+                .child(line(title, 14., 800., c.ink).min_w_0())
+                .when(count > 0, |n| n.child(label(summary, 11., 400., c.muted).flex_none()))
+                .map(|n| explain(n.id("reader-title"), self.session.path().to_string_lossy().into_owned(), c)));
+        // Only the two control groups move. Keep the title and pin stationary.
+        let layer = |x, alpha| at(x, 0., self.viewport.w, layout.height).opacity(alpha);
+        let book = || self.book_controls(layer(-6. * (1. - layers.tools), layers.tools), cx);
+        let speech = || self.voice_toolbar(layer(6. * (1. - layers.speech), layers.speech), cx);
+        if self.voice.open {
+            if layers.tools > 0. { bar = bar.child(crate::keyboard::passive(book)); }
+            bar.child(speech())
+        } else {
+            if layers.speech > 0. { bar = bar.child(crate::keyboard::passive(speech)); }
+            bar.child(book())
+        }
+    }
+
+    fn book_controls(&self, mut bar: Div, cx: &Context<Self>) -> Div {
+        let epub=self.session.reflowable();
+        let count=self.count();
+        let prev=self.can_step(-1);
+        let next=self.can_step(1);
+        let layout=self.tool_layout();
+        let c=chrome();
         let rtl = self.reversed_arrows();
         let dir = if rtl { -1 } else { 1 };
         let button = |id, name, action, active, enabled: bool| {
@@ -125,17 +157,6 @@ impl Reader {
                 .when_some(guide::tooltip(id, action, active), |n, hint| explain(n, hint, c)))
         };
         let group = || cluster().gap(px(layout.gap)).bg(rgb(c.bg));
-        let mut bar = div().relative().w_full().flex_none().h(px(layout.height)).bg(rgb(c.bg))
-            .border_b_1().border_color(rgb(c.line))
-            .child(at(15., 8., 34., 34.).child(self.tool_button(cx, "pin", Action::Toolbar,
-                self.toolbar || self.peek, (34., 34.), |ink| center().child(icon("toolbar", 16., ink)))
-                .map(|n| explain(n, if self.toolbar { "툴바 숨기기 (Tab)" } else { "툴바 표시 (Tab)" }, c))))
-            .child(at(layout.title_start, 7., (title_end - layout.title_start).max(0.), 36.)
-                .flex().items_center().overflow_hidden().gap(px(if self.viewport.w <= 900. { 6. } else { 12. }))
-                .child(line(title, 14., 800., c.ink).min_w_0())
-                .when(count > 0, |n| n.child(label(summary, 11., 400., c.muted).flex_none()))
-                .map(|n| explain(n.id("reader-title"), self.session.path().to_string_lossy().into_owned(), c)));
-        if self.voice.open { return self.voice_toolbar(bar, cx); }
         let place = |i: usize, child: Div| {
             let slot = layout.slots[i];
             at(slot.x, slot.y, slot.w, 34.).flex().items_center().justify_center().child(child)
@@ -165,7 +186,7 @@ impl Reader {
         let zoom = self.tool_button(cx, "zoom-menu", Action::Panel(Panel::Zoom), self.panel == Panel::Zoom, (89., 28.),
             |ink| center().gap(px(12.)).child(icon("ReaderMagnifyingGlassPlus", 14., ink))
                 .child(label(self.zoom_label(), 12., 600., ink)));
-        bar = bar.child(place(toolbar::ZOOM, group().w(px(95.)).on_scroll(cx.listener(Self::zoom_wheel))
+        bar = bar.child(place(toolbar::ZOOM, group().w(px(95.)).when(!crate::keyboard::is_passive(), |n| n.on_scroll(cx.listener(Self::zoom_wheel)))
             .child(explain(zoom, "확대/축소 (+ / -)", c))))
             .child(place(4, mode));
         if epub {
@@ -183,11 +204,11 @@ impl Reader {
         }
         bar.child(place(7, button("tray-toggle", "slide_navigation", Action::ToggleTray, self.prefs.tray, true)))
             .when(self.session.kind != "comic", |n| n.child(place(9,
-                button("find", "list_search", Action::Navigation, self.panel.navigation(), true))))
+                button("find", "list_search", Action::Navigation, self.sides.navigation != Panel::None, true))))
             .child(place(toolbar::MARKS, button("bookmark", "ReaderBookmark", Action::Panel(Panel::BookmarkMenu), self.panel == Panel::BookmarkMenu, count > 0)))
             .child(place(11, button("fullscreen", "full_screen", Action::FullScreen, false, true)))
             .child(place(12, button("help", "help", Action::Panel(Panel::Help), self.panel == Panel::Help, true)))
-            .child(place(13, button("settings", "ReaderGear", Action::Panel(Panel::Settings), self.panel == Panel::Settings, true)))
+            .child(place(13, button("settings", "ReaderGear", Action::Panel(Panel::Settings), self.sides.settings, true)))
     }
 
     fn percent(&self)->usize {
@@ -201,6 +222,18 @@ impl Reader {
         edge
     }
 
+    fn tray_shadow(t: f32) -> Vec<gpui::BoxShadow> {
+        if t >= 1. { return Self::tray_outline(); }
+        let mut shadows = chrome().card_shadow();
+        if t > 0. {
+            for layer in &mut shadows { layer.color = layer.color.opacity(1. - t); }
+            let mut ring = Self::tray_outline();
+            ring[0].color = ring[0].color.opacity(t);
+            shadows.extend(ring);
+        }
+        shadows
+    }
+
     fn tray_cell(&self,i:usize,cx:&Context<Self>)->Div {
         let last=self.end_of(i);
         let selected=i==self.first_of(self.page);
@@ -208,16 +241,19 @@ impl Reader {
         let width=if wide {110.}else{68.};
         let c = chrome();
         let mut pages = row().w_full().h(px(70.)).flex_none().justify_center().overflow_hidden()
-            .when(self.session.reflowable(), |n| n.gap(px(2.)))
+            .when(self.session.reflowable(), |n| n.bg(rgb(0x191919)).gap(px(1.)))
             .when(!self.session.reflowable() && wide, |n| n.bg(rgb(0x101010)).gap(px(1.)).px(px(3.)));
         for n in i..=last {
             let j=if self.tray_rtl() {last-(n-i)}else{n};
             if self.session.reflowable() {
-                pages=pages.child(col().w(px(if wide {52.}else{66.})).h(px(70.)).bg(rgb(0x191919))
-                    .px(px(if wide {4.}else{6.})).pt(px(6.)).gap(px(3.)).overflow_hidden()
-                    .child(label(format!("{}",j+1),if wide {11.}else{13.},700.,0xf2f2f2))
-                    .child(div().w_full().h(px(42.)).overflow_hidden().text_size(px(if wide {9.}else{10.}))
-                        .line_height(px(if wide {10.5}else{12.})).text_color(rgb(0xaaaaaa))
+                let number = if wide { 11. } else { 13. };
+                let preview = crate::interface::size(if wide { 9. } else { 10. });
+                pages = pages.child(col().flex_1().min_w_0().h(px(70.)).overflow_hidden()
+                    .px(px(if wide { 4. } else { 6. })).pt(px(if wide { 6. } else { 7. })).gap(px(if wide { 3. } else { 4. }))
+                    .child(label(format!("{}", j + 1), number, 700., 0xf2f2f2).flex_none()
+                        .line_height(px(crate::interface::size(number))))
+                    .child(div().w_full().max_h(px(42.)).overflow_hidden().text_size(px(preview))
+                        .line_height(px(preview * 1.2)).text_color(rgb(0xaaaaaa))
                         .child(self.tray_caption(j))));
             } else {
                 let key=self.thumbnail(j);
@@ -226,28 +262,29 @@ impl Reader {
             }
         }
         let caption=if wide {format!("{}–{}",i+1,last+1)}else{format!("{}",i+1)};
+        let button = Button::Tray("tray", i);
+        let t = if selected { 1. } else { button.amount(self) };
         let cell = col().w(px(width)).h(px(86.)).flex_none().rounded(px(6.)).overflow_hidden()
-            .group("tray-cell").border_1().border_color(rgb(if selected { c.accent } else { c.line }))
-            .bg(rgb(if selected { c.tint } else { c.bg }))
-            .shadow(if selected { Self::tray_outline() } else { c.card_shadow() }).child(pages)
+            .border_1().border_color(rgb(mix(c.line, c.accent, t)))
+            .bg(rgb(mix(c.bg, c.tint, t))).shadow(Self::tray_shadow(t)).child(pages)
             .child(center().h(px(16.)).flex_none().w_full()
-                .child(label(caption, 10., 400., if selected { c.accent } else { c.ink })
-                    .group_hover("tray-cell", move |n| n.text_color(rgb(c.accent)))));
-        div().flex_none().child(tap(cx, ("tray", i), Action::Page(i), cell)
-            .hover(move |n| n.bg(rgb(c.tint)).border_color(rgb(c.accent)).shadow(Self::tray_outline()))
-            .focus_visible(move |n| n.bg(rgb(c.tint)).border_color(rgb(c.accent)).shadow(Self::tray_outline())))
+                .child(label(caption, 10., 400., mix(c.ink, c.accent, t))));
+        let target = tap(cx, ("tray", i), Action::Page(i), cell)
+            .focus_visible(move |n| n.bg(rgb(c.tint)).border_color(rgb(c.accent)).shadow(Self::tray_outline()));
+        div().flex_none().child(button.watch(target, cx))
     }
 
     fn tray(&self, cx: &Context<Self>) -> Div {
         let c = chrome();
         let btn = |id, name, action, width: f32, enabled| {
-            let node = center().w(px(width)).h(px(44.)).rounded(px(12.)).bg(rgb(c.bg)).shadow(c.card_shadow())
-                .group("tray-step").border_1().border_color(rgb(c.line))
-                .child(icon(name, if width>40. {18.} else {12.}, c.ink)
-                    .when(enabled, |n| n.group_hover("tray-step", move |s| s.text_color(rgb(c.accent)))));
+            let key = Button::Tray(id, 0);
+            let t = if enabled { key.amount(self) } else { 0. };
+            let node = center().w(px(width)).h(px(44.)).rounded(px(12.))
+                .bg(rgb(mix(c.bg, c.tint, t))).shadow(Self::tray_shadow(t))
+                .border_1().border_color(rgb(mix(c.line, c.accent, t)))
+                .child(icon(name, if width > 40. { 18. } else { 12. }, mix(c.ink, c.accent, t)));
             if enabled {
-                div().flex_none().child(tap(cx,id,action,node)
-                    .hover(move |n| n.bg(rgb(c.tint)).border_color(rgb(c.accent)).shadow(Self::tray_outline()))
+                div().flex_none().child(key.watch(tap(cx, id, action, node), cx)
                     .when_some(guide::page_hint(action, self.reversed_arrows()), |n, hint| explain(n, hint, c)))
             } else { node.opacity(0.3) }
         };
@@ -257,7 +294,7 @@ impl Reader {
             let width=self.tray_step(i)-10.;
             let x=if rtl {self.tray_width()-offset-width}else{offset};
             offset+=width+10.;
-            at(x+24.,2.,width,86.).child(self.tray_cell(i,cx))
+            at(x + 24., 2.5, width, 86.).child(self.tray_cell(i, cx))
         });
         let dir=if rtl {-1}else{1};
         let left=self.can_step(-dir);
@@ -289,6 +326,8 @@ impl Reader {
     }
 
     fn footer(&self,cx:&Context<Self>)->Div {
+        let button = Button::Tray("collapse", 0);
+        let t = if self.prefs.tray { 1. } else { button.amount(self) };
         let position_bar::Bar { start: x, width, field, total, gap } = self.position_bar();
         let page=self.indicated_page(cx);
         let progress=self.progress_x(page);
@@ -325,12 +364,12 @@ impl Reader {
                 .child(at(progress - radius, 16. - radius, radius * 2., radius * 2.).bg(rgb(chrome().accent)).rounded_full()))
             .child(label(percent, 12., 700., chrome().accent).ml(px(gap + 10.)).flex_none())
             .child(grow())
-            .child(tap(cx, "collapse", Action::ToggleTray, center().group("tray-toggle").flex_none().w(px(38.)).h(px(32.))
-                .bg(rgb(if self.prefs.tray { chrome().tint } else { chrome().soft })).rounded(px(8.))
+            .child(button.watch(tap(cx, "collapse", Action::ToggleTray, center().flex_none().w(px(38.)).h(px(32.))
+                .bg(rgb(mix(chrome().soft, chrome().tint, t))).rounded(px(8.))
                 .child(icon(if self.prefs.tray { "ReaderAngleDown" } else { "ReaderAngleUp" }, 14.,
-                    if self.prefs.tray { chrome().accent } else { chrome().muted }).group_hover("tray-toggle", |n| n.text_color(rgb(chrome().accent)))))
-                .map(|n| explain(n, if self.prefs.tray { "페이지 네비게이션 닫기" } else { "페이지 네비게이션 열기" }, chrome()))
-                .hover(|s| s.bg(rgb(chrome().tint))))
+                    mix(chrome().muted, chrome().accent, t)))), cx)
+                .focus_visible(|n| n.bg(rgb(chrome().tint)))
+                .map(|n| explain(n, if self.prefs.tray { "페이지 네비게이션 닫기" } else { "페이지 네비게이션 열기" }, chrome())))
             .child(div().w(px(14.+self.inset().1)))
     }
 
@@ -354,6 +393,24 @@ impl Reader {
         for cue in text.cues.iter().filter(|c|c.button).take(64) {
             node=node.child(self.sound_inline(cue,dx,dy));
         }
+        if let Some(key) = self.selection_key(place)
+            && let Some(range) = self.selection_range(page, text) {
+            let image = self.cache.get(&key).map(|tile| tile.image.clone());
+            let clips = text.oriented_boxes(range.start, range.end).into_iter()
+                .map(|(r, direction)| self.selection_box(r, direction)).collect::<Vec<_>>();
+            let tint = rgba(chrome().accent << 8 | 0x70);
+            // One raster per page and theme. Dragging only moves the clips.
+            node = node.child(gpui::canvas(|_, _, _| (), move |bounds, _, w, _| {
+                for r in clips {
+                    let clip = Bounds::new(bounds.origin + point(px(r.x * dx), px(r.y * dy)), size(px(r.w * dx), px(r.h * dy)));
+                    if let Some(layer) = &image {
+                        let _ = w.paint_image(clip, bounds, Default::default(), layer.clone(), 0, false);
+                    } else {
+                        w.paint_quad(gpui::fill(clip, tint));
+                    }
+                }
+            }).absolute().inset_0().size_full());
+        }
         for (rect, color) in self.annotations(page, text) {
             node = node.child(at(rect.x*dx, rect.y*dy, rect.w*dx, rect.h*dy)
                 .bg(rgba(color)).rounded(px(1.5)));
@@ -364,7 +421,7 @@ impl Reader {
     fn sheet(&self,p:Place)->Div {
         let r=p.rect;
         let tile=self.cache.get(&p.key).or_else(||self.cache.iter()
-            .filter(|(k,_)|k.index==p.index && k.band==p.key.band && !k.small).max_by_key(|(_,v)|v.used).map(|(_,t)|t));
+            .filter(|(k,_)|k.index==p.index && k.band==p.key.band && !k.small && k.selection.is_none()).max_by_key(|(_,v)|v.used).map(|(_,t)|t));
         let mut sheet=at(r.x,r.y,r.w,r.h);
         if self.invalid.contains(&p.key) {
             sheet=sheet.child(center().size_full().bg(rgb(0x202020))
@@ -473,6 +530,7 @@ impl Reader {
             }
         } else {
             book=book.child(self.spread_layer(self.page,0.,1.));
+            book = self.picture_targets(book, cx);
         }
         if self.scrolling() && self.scroll_limit()>0. {
             let (top,height)=self.thumb();
@@ -505,8 +563,8 @@ impl Render for Reader {
                 let content = content.into_any_element();
                 self.controls = controls;
                 if self.voice.focus_selected && self.panel == Panel::Speech && self.voice.sheet == voice::Sheet::Voices {
-                    self.voice.focus_selected = false;
                     cx.on_next_frame(w, |s, w, cx| {
+                        s.voice.focus_selected = false;
                         if s.panel == Panel::Speech && s.voice.sheet == voice::Sheet::Voices {
                             let row = s.voice.settings.engine as usize * 10000 + s.voice.voice_index();
                             s.controls.focus_index("voice-select", row, w, cx);
@@ -550,8 +608,9 @@ impl Reader {
         if self.viewport!=viewport || self.scale!=w.scale_factor() {
             self.viewport=viewport;
             self.scale=w.scale_factor();
-            self.relayout(w,cx);
+            self.resize_layout(w,cx);
         }
+        self.restore_side();
         self.sync_position_bar(w,cx);
         if self.strip.width != self.tray_width() { self.follow_tray(); }
         self.detect_strip(w,cx);
@@ -570,25 +629,27 @@ impl Reader {
         let tray_slide = if open { slide.ease_out(true, 180., reduced, w) } else { slide.ease_in(false, 150., reduced, w) };
         let tray_alpha = fade.ease_out(open, if open { 140. } else { 120. }, reduced, w);
         let bar_visible = self.toolbar || self.voice.open || self.peek;
-        self.chrome_motion.buttons.advance(self.panel, bar_visible && !self.voice.open, reduced, w);
+        self.advance_buttons(bar_visible, open, reduced, w);
         let bar_slide = self.chrome_motion.slide.frame(bar_visible, 180., reduced, w);
         let bar_opacity = self.chrome_motion.opacity.frame(bar_visible, 160., reduced, w);
         let height = self.tool_layout().height;
-        if self.panel.navigation() && self.panel != Panel::Bookmarks {
+        let navigation = self.sides.navigation;
+        if navigation != Panel::None && navigation != Panel::Bookmarks {
+            self.navigation_placeholder.update(chrome(), w, cx);
             if !self.art_requested && self.session.kind == "epub" {
                 self.art_requested = true;
                 let _ = self.sender.send(Task::NavigationArt);
             }
-            self.chrome_motion.last_navigation = self.panel;
+            self.chrome_motion.last_navigation = navigation;
         }
-        let side = self.panel.navigation() || self.panel == Panel::Settings;
-        if side { self.chrome_motion.last_side = self.panel; }
-        let side_slide = self.chrome_motion.side.frame(side, 160., reduced, w);
+        let left_open = navigation != Panel::None;
+        if left_open { self.chrome_motion.last_side = navigation; }
+        let side_slide = self.chrome_motion.side.frame(left_open, 160., reduced, w);
+        let settings_slide = self.chrome_motion.settings_slide.frame(self.sides.settings, 160., reduced, w);
         let lookup = matches!(self.panel, Panel::Selection(Lookup::Preview(_)));
         let lookup_slide = self.chrome_motion.lookup.ease_out(lookup, 180., reduced || !lookup, w);
-        let transition=self.voice.changed.filter(|_|!reduced)
-            .map_or(1.,|t|(t.elapsed().as_secs_f32()/0.145).min(1.));
-        if transition<1. {w.request_animation_frame();} else {self.voice.changed=None;}
+        let layers = self.voice.layers(Instant::now(), reduced);
+        if self.voice.changed.is_some() { w.request_animation_frame(); }
         let mut root=col().relative().size_full().overflow_hidden().bg(rgb(chrome().card))
             .font(crate::interface::ui_font(500.)).text_size(px(crate::interface::size(13.))).text_color(rgb(chrome().ink))
             .track_focus(&self.focus)
@@ -601,6 +662,9 @@ impl Reader {
                 .on_mouse_move(cx.listener(Self::mouse_move))
                 .on_mouse_up(MouseButton::Left,cx.listener(Self::mouse_up))
                 .on_mouse_up_out(MouseButton::Left,cx.listener(Self::mouse_up)))
+            .when(self.automated, |r| r.on_mouse_up(MouseButton::Left, cx.listener(|s, e, w, cx| {
+                if s.check.as_ref().is_some_and(probe::Check::pointer_click) { s.mouse_up(e, w, cx); }
+            })))
             .when(self.toolbar, |r| r.child(div().w_full().h(px(height)).flex_none()))
             .child(book)
             .when(open, |r| r.child(div().w_full().h(px(116.)).flex_none()));
@@ -610,17 +674,17 @@ impl Reader {
             let tray = if open { self.tray(cx) } else { crate::keyboard::passive(|| self.tray(cx)) };
             root = root.child(at(0., top + 18. * (1. - tray_slide), self.viewport.w, 116.).opacity(tray_alpha).child(tray));
         }
-        if !self.toolbar && !self.scrolling() { root = self.tray_handle(root, cx); }
+        if !self.toolbar && !self.scrolling() { root = self.tray_handle(root, tray_slide, cx); }
         if position { root = root.child(self.footer(cx)); }
-        if self.scrolling() {root=self.scroll_controls(root,cx);}
+        if self.scrolling() {root=self.scroll_controls(root,tray_slide,cx);}
         if bar_slide > 0. {
             let top = (height + 2.) * (bar_slide - 1.);
             root = root.child(at(0., top, self.viewport.w, height).tab_group().tab_index(1).tab_stop(false).occlude()
-                .opacity(bar_opacity * (0.65 + 0.35 * transition))
+                .opacity(bar_opacity)
                 .when(!self.toolbar, |r| r.shadow(chrome().floating_shadow()))
-                .child(if bar_visible { self.toolbar_view(cx) } else {
-                    crate::keyboard::passive(|| self.toolbar_view(cx))
-                }.relative().left(px(8. * (1. - transition).powi(2)))));
+                .child(if bar_visible { self.toolbar_view(layers, cx) } else {
+                    crate::keyboard::passive(|| self.toolbar_view(layers, cx))
+                }));
         }
         if self.interaction.back() && self.panel==Panel::None && self.animation.is_none() {
             root=root.child(self.return_link(cx));
@@ -628,10 +692,22 @@ impl Reader {
         if self.soundtrack.enabled && self.panel==Panel::None {
             root=self.sound_controls(root,cx);
         }
-        if self.panel != Panel::None {
-            root = root.child(self.panel_view(if lookup { lookup_slide } else { side_slide }, w, cx).tab_group().tab_index(4).tab_stop(false));
-        } else if side_slide > 0. || self.chrome_motion.menus.closing().is_some() {
-            root = root.child(crate::keyboard::passive(|| self.panel_view(side_slide, w, cx)));
+        for (side, progress, tab) in [(self.chrome_motion.last_side, side_slide, 4), (Panel::Settings, settings_slide, 5)] {
+            if progress <= 0. { continue; }
+            let live = self.sides.has(side) && self.panel.side();
+            let side_view = if live {
+                self.panel_view(side, progress, w, cx).tab_group().tab_index(tab).tab_stop(false)
+                    .capture_any_mouse_down(cx.listener(move |s, _, _, _| s.focus_side(side)))
+            } else {
+                crate::keyboard::passive(|| self.panel_view(side, progress, w, cx))
+            };
+            root = root.child(side_view);
+        }
+        if self.panel != Panel::None && !self.panel.side() {
+            root = root.child(self.panel_view(self.panel, if lookup { lookup_slide } else { 1. }, w, cx)
+                .tab_group().tab_index(4).tab_stop(false));
+        } else if let Some(panel) = self.chrome_motion.menus.closing() {
+            root = root.child(crate::keyboard::passive(|| self.panel_view(panel, 1., w, cx)));
         }
         if let Some(((i, x, y), frame)) = self.chrome_motion.menus.comic()
             && let Some(name) = self.facing.names.get(i) {
@@ -668,11 +744,11 @@ impl Reader {
                         .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation()))
                     .border_1().border_color(rgb(c.line)).shadow(c.floating_shadow()).p(px(6.)).child(button)));
         }
-        if let Some(text)=self.writer.notice().or_else(||self.notice.as_ref()
-            .filter(|(_,until)|Instant::now()<*until).map(|(s,_)|s.as_str())) {
-            root=root.child(at(0.,self.top()+self.stage().h-60.,self.viewport.w,36.).flex().justify_center()
-                .child(center().bg(rgba(0x152532e8)).rounded(px(14.)).px(px(20.))
-                    .child(label(crate::interface::tr(text).to_owned(),13.,600.,WHITE))));
+        let storage = self.writer.notice();
+        if let Some(text) = storage.or(self.notice.as_deref()) {
+            let persistent = storage.map(|_| if self.writer.save_status().0 { Tone::Warning } else { Tone::Error });
+            root = root.child(self.notice_state.view(ToastSurface::Viewer, text, persistent,
+                (self.viewport.w, self.viewport.h), self.reduce(cx), w));
         }
         if self.interaction.modal() {root=root.child(self.interaction_view(cx));}
         root

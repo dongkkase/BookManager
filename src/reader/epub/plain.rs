@@ -42,6 +42,73 @@ pub fn decode(bytes: Vec<u8>) -> Result<String> {
     Ok(text)
 }
 
+// The web reader estimates page turns from character counts, but a long
+// unbroken line can be wider than that estimate. Keep the measured rows too,
+// so a page break never cuts off text at the bottom of the paper.
+struct Pagination {
+    columns: usize,
+    budget: f32,
+    available: f32,
+    estimated: f32,
+    measured: f32,
+    starts: Vec<u32>,
+}
+
+impl Pagination {
+    fn new(layout: Layout, width: f32, height: f32) -> Self {
+        let unit = layout.unit();
+        let guard = 28. * unit;
+        let (across, down) = if layout.vertical() {
+            ((width - guard).max(220. * unit), height.max(160. * unit))
+        } else {
+            (width.max(160. * unit), (height - guard).max(220. * unit))
+        };
+        let glyph = if layout.typesetting().is_some_and(|t| t.character_wrap) { 1. } else { 0.62 };
+        let advance = layout.font_size * glyph + layout.typesetting().map_or(0., |t| t.spacing);
+        let line = layout.font_size * layout.leading;
+        Self {
+            columns: (across / advance.max(6. * unit)).floor().max(12.) as usize,
+            budget: ((down / line.max(10. * unit)).floor() * 0.96).floor().max(8.),
+            available: (height / line).max(1.),
+            estimated: 0.,
+            measured: 0.,
+            starts: vec![0],
+        }
+    }
+
+    fn next_page(&mut self, row: usize) -> Result<()> {
+        ensure!(self.starts.len() < 500_000, "텍스트의 쪽수가 너무 많습니다.");
+        self.starts.push(row as u32);
+        self.estimated = 0.;
+        self.measured = 0.;
+        Ok(())
+    }
+
+    fn add(&mut self, rows: Range<usize>, characters: usize, mut gap: f32) -> Result<()> {
+        let cost = characters.div_ceil(self.columns) as f32;
+        let count = rows.len() as f32;
+        if cost <= self.budget && count <= self.available + 0.001 {
+            if self.estimated + gap + cost > self.budget || self.measured + gap + count > self.available + 0.001 {
+                self.next_page(rows.start)?;
+                gap = 0.;
+            }
+            self.estimated += gap + cost;
+            self.measured += gap + count;
+            return Ok(());
+        }
+        for row in rows {
+            if self.estimated + gap + 1. > self.budget || self.measured + gap + 1. > self.available + 0.001 {
+                self.next_page(row)?;
+                gap = 0.;
+            }
+            self.estimated += 1. + gap;
+            self.measured += 1. + gap;
+            gap = 0.;
+        }
+        Ok(())
+    }
+}
+
 impl PlainText {
     pub fn new(bytes: Vec<u8>, layout: Layout) -> Result<Self> {
         let mut doc = Self {
@@ -81,11 +148,19 @@ impl PlainText {
             value
         };
         let mut rows = Vec::new();
+        let mut pagination = Pagination::new(layout, width, height);
+        let gap = layout.typesetting().map_or(0., |t| t.paragraph) / (layout.font_size * layout.leading);
         let mut toc = vec![];
         let mut base = 0;
+        let mut separated = false;
         for paragraph in self.text.split_inclusive('\n') {
-            let body = paragraph.trim_end_matches('\n');
-            let title = body.trim();
+            let body = paragraph.trim();
+            if body.is_empty() {
+                separated = !rows.is_empty();
+                base += paragraph.len();
+                continue;
+            }
+            let title = body;
             if title.len() <= 180 && toc.len() < 4096 && (title.starts_with("# ") ||
                 title.starts_with("## ") || title.starts_with("Chapter ") ||
                 (title.starts_with('제') && title.contains(['장','화']) && title.contains(char::is_numeric))) {
@@ -95,7 +170,11 @@ impl PlainText {
                     depth: u8::from(title.starts_with("## ")),
                 });
             }
-            rows.push(base as u32);
+            let first = rows.len();
+            // Keep the original byte range, including blank lines and indentation,
+            // for search, annotations and the saved UTF-16 reading position.
+            rows.push(if first == 0 { 0 } else { base as u32 });
+            let content = base + paragraph.len() - paragraph.trim_start().len();
             let mut start = 0;
             let mut x = 0.;
             let mut boundary = (0, 0.);
@@ -123,27 +202,17 @@ impl PlainText {
                         start = at;
                         x = 0.;
                     }
-                    rows.push((base + start) as u32);
+                    rows.push((content + start) as u32);
                     boundary = (start, 0.);
                 }
                 x += dx;
             }
             base += paragraph.len();
             ensure!(rows.len() <= 8_000_000, "텍스트의 쪽수가 너무 많습니다.");
+            pagination.add(first..rows.len(), body.chars().count(), if separated { gap } else { 0. })?;
+            separated = false;
         }
-        let dy=layout.font_size*layout.leading;
-        let gap=layout.typesetting().map_or(0.,|t|t.paragraph);
-        let mut pages=vec![0u32];
-        let mut used=0.;
-        for (i,&start) in rows.iter().enumerate() {
-            let new_paragraph=i!=0 && self.text.as_bytes()[start as usize-1]==b'\n';
-            let step=dy+if new_paragraph {gap}else{0.};
-            if i!=0 && used+step>height+0.01 {
-                pages.push(i as u32);
-                ensure!(pages.len()<=500_000,"텍스트의 쪽수가 너무 많습니다.");
-                used=dy;
-            }else{used+=step;}
-        }
+        let mut pages = pagination.starts;
         let count=pages.len();
         for item in &mut toc {
             item.page=pages.partition_point(|&i|i as usize<=item.page).saturating_sub(1);
@@ -176,19 +245,22 @@ impl PlainText {
         let mut shaper = self.fonts.shaper();
         let style = Style::root(layout);
         let dy = layout.font_size * layout.leading;
-        let mut baseline = layout.pad_y + (dy - layout.font_size) * 0.5 + layout.font_size * 0.86;
+        let mut baseline = layout.pad_y + shaper.metrics(style).above;
+        let mut separated = false;
         for i in range {
-            let start = self.lines[i] as usize;
-            if start>page.loc.1 && self.text.as_bytes()[start-1]==b'\n' {
-                baseline+=layout.typesetting().map_or(0.,|t|t.paragraph);
-            }
-            let s = self.text[start..self.lines[i+1] as usize].trim_end_matches('\n');
+            if separated { baseline += layout.typesetting().map_or(0., |t| t.paragraph); }
+            let offset = self.lines[i] as usize;
+            let raw = &self.text[offset..self.lines[i + 1] as usize];
+            let content = raw.trim_start();
+            separated = content.split_once('\n').is_some_and(|(_, rest)| rest.contains('\n'));
+            let start = offset + raw.len() - content.len();
+            let s = content.trim_end();
             let before = page.glyphs.len();
             shaper.shape(s, style, start - page.loc.1, &mut page.glyphs);
             let line=&mut page.glyphs[before..];
             let width=layout.width-2.*layout.pad_x;
             let free=(width-line.iter().map(|g|g.advance).sum::<f32>()).max(0.);
-            let wrapped=start+s.len()==self.lines[i+1] as usize && start+s.len()<self.text.len();
+            let wrapped = !content.contains('\n') && (self.lines[i + 1] as usize) < self.text.len();
             let visible=s.trim_end().len();
             let spaces=s[..visible].matches(' ').count();
             let justify=style.align==super::css::Align::Justify && wrapped;
@@ -211,8 +283,7 @@ impl PlainText {
         let layout=self.layout;
         if layout.vertical() {page.vertical_positions(layout.width);}
         if layout.typesetting().is_some() && layout.folio()>0. {
-            page.furniture=super::typography::label(&mut shaper,layout,&(index+1).to_string(),
-                11.*layout.unit(),layout.height-19.*layout.unit());
+            page.furniture = super::typography::label(&mut shaper, layout, &(index + 1).to_string(), false);
         }
         self.cached = Some((index, page));
         Ok(())
@@ -256,13 +327,24 @@ impl Source for PlainText {
     }
 
     fn render(&mut self, index: usize, bounds: Size) -> Result<Raster> {
+        self.render_marked(index, bounds, &[])
+    }
+
+    fn selection_layer(&mut self, index: usize, bounds: Size, paper: u32, ink: u32) -> Option<Raster> {
+        self.prepare(index).ok()?;
+        let page = &self.cached.as_ref()?.1;
+        page.selection_layer(self.layout, bounds, paper, ink, &mut self.painter, &self.fonts)
+    }
+
+    fn render_marked(&mut self, index: usize, bounds: Size, marks: &[crate::TextMark]) -> Result<Raster> {
         self.prepare(index)?;
         let (w, h) = bounds.raster();
         let scale = (w as f32 / self.layout.width).min(h as f32 / self.layout.height);
         let mut pix = Pixmap::new(w, h).context("텍스트를 그릴 수 없습니다.")?;
         pix.fill(color(self.layout.paper));
         let page=&self.cached.as_ref().unwrap().1;
-        for g in page.glyphs.iter().chain(&page.furniture) {
+        let glyphs = page.marked_glyphs(&mut pix, scale, true, marks);
+        for g in glyphs.iter().chain(&page.furniture) {
             self.painter.paint(&self.fonts, &mut pix, g, scale);
         }
         Ok(Raster::from_rgba(w, h, pix.take()))

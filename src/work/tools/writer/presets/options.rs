@@ -42,7 +42,7 @@ impl Manager {
                 _ => MARKERS[i].1,
             }
         };
-        interface::tr(name).to_owned()
+        editor_label(name).to_owned()
     }
 
     pub(in crate::work::tools::writer) fn option_index(&self, k: usize, cx: &App) -> usize {

@@ -13,8 +13,47 @@ pub(in crate::reader) enum Choice {
 
 impl Choice {
     pub(in crate::reader) fn height(self) -> f32 {
-        if matches!(self, Self::Heading(_)) { 25. } else { 35. }
+        match self {
+            Self::Heading(_) => 8. + 11. * 1.2 + 4.,
+            Self::Notice(_) => 14. + 12. * 1.35,
+            Self::Voice(..) => 35.,
+        }
     }
+}
+
+pub(in crate::reader) fn system_voices(selected: &mut String) -> Vec<Voice> {
+    let mut voices = speech::voices();
+    for voice in &mut voices {
+        let original = voice.name.clone();
+        #[cfg(target_os = "macos")]
+        {
+            use objc2_foundation::{NSLocale, NSString};
+            let locale = NSLocale::currentLocale();
+            if voice.id.starts_with("com.apple.eloquence.") {
+                let name = locale.localizedStringForLocaleIdentifier(&NSString::from_str(&voice.lang));
+                voice.name = format!("{original} ({name})");
+            } else if voice.lang == "ko-KR" && original == "Yuna" && locale.localeIdentifier().to_string().starts_with("ko") {
+                voice.name = "유나".into();
+            }
+        }
+        // Earlier profiles may contain a display name instead of an identifier.
+        if voice.supports(language()) && (*selected == original || *selected == voice.name || *selected == system_label(voice)) {
+            selected.clone_from(&voice.id);
+        }
+    }
+    preferred_voices(voices, selected)
+}
+
+fn preferred_voices(mut voices: Vec<Voice>, selected: &str) -> Vec<Voice> {
+    let locale = crate::interface::collation::folder_rail();
+    // Compact and super-compact packages can expose the same voice twice.
+    // Keep the selected variant first so deduplication does not change it.
+    let priority = |v: &Voice| (v.id != selected, v.id.starts_with("com.apple.voice.super-compact."));
+    voices.sort_by(|a, b| locale.lexical.compare(&a.name, &b.name)
+        .then_with(|| a.lang.cmp(&b.lang)).then_with(|| priority(a).cmp(&priority(b))));
+    voices.dedup_by(|a, b| a.lang == b.lang && a.name == b.name
+        && a.id.starts_with("com.apple.voice.") && b.id.starts_with("com.apple.voice."));
+    voices
 }
 
 fn system_label(voice: &Voice) -> String {
@@ -48,7 +87,7 @@ impl Bar {
     pub(in crate::reader) fn voice_index(&self) -> usize {
         let o = &self.settings;
         match o.engine {
-            Engine::System => self.voices.iter().position(|v| v.id == o.voice_uri).map(|i| i + 1),
+            Engine::System => self.voices.iter().position(|v| v.id == o.voice_uri && v.supports(language())).map(|i| i + 1),
             Engine::Supertonic => VOICES.iter().position(|&id| id == o.supertonic_voice),
             Engine::Openai => OPENAI.iter().position(|&id| id == o.openai_voice),
             Engine::Google => GOOGLE.iter().position(|&id| id == o.google_voice),
@@ -74,7 +113,7 @@ impl Bar {
         }
         choices.push(Choice::Heading("시스템 음성"));
         choices.extend(self.voices.iter().enumerate().rev()
-            .filter(|(_, v)| v.lang.is_empty() || v.supports(lang))
+            .filter(|(_, v)| v.supports(lang))
             .map(|(i, _)| Choice::Voice(Engine::System, i + 1)));
         choices.push(Choice::Voice(Engine::System, 0));
         choices
@@ -102,5 +141,24 @@ impl Reader {
                 }
             });
         }).detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn duplicate_compact_voice_keeps_the_saved_identifier_and_distinct_locales() {
+        let voice = |id: &str, lang: &str| Voice { id: format!("com.apple.voice.{id}"), lang: lang.into(), name: "Reader".into() };
+        let base = voice("compact.en-US.a", "en-US");
+        let light = voice("super-compact.en-US.a", "en-US");
+        let other = voice("compact.en-GB.b", "en-GB");
+        for wanted in ["", light.id.as_str()] {
+            let result = preferred_voices(vec![light.clone(), base.clone(), other.clone()], wanted);
+            assert_eq!(result.len(), 2);
+            assert_eq!(result[0].id, other.id);
+            assert_eq!(result[1].id, if wanted.is_empty() { &base.id } else { wanted });
+        }
     }
 }

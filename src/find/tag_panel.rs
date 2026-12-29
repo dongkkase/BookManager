@@ -1,9 +1,9 @@
 use super::*;
-use super::tags::{Counts, Panel, LABELS, category_label};
+use super::tags::{Counts, LABELS, category_label};
 use crate::shell::BarButton;
 
 fn caption(text: &str, points: f32, weight: f32, ink: u32, w: &Window) -> Div {
-    let face = Lettering::workspace(points, weight, ink);
+    let face = Lettering::listing(points, weight, ink);
     shaped_caption(face.shape(text, w), leading(face.size, 1.25))
 }
 
@@ -13,13 +13,20 @@ fn tag_button(kind: &'static str, id: usize) -> BarButton {
 
 impl Desk {
     pub fn open_tags(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let ticket = self.find.tags.ticket.wrapping_add(1);
-        self.find.tags = Panel { ticket, draft:self.browser.tags.clone(), waiting:true, ..Default::default() };
-        self.menu = Menu::Genres;
-        self.tag_text.update(cx, |t,cx| t.reset(w,cx));
-        self.tag_text.focus_handle(cx).focus(w,cx);
-        let generation = self.generation;
         let length = self.lib.registered().len();
+        let revision = self.lib.catalog_revision;
+        self.find.tags.open(self.browser.tags.clone(), revision, length);
+        self.menu = Menu::Genres;
+        let waiting = self.find.tags.waiting;
+        self.tag_text.update(cx, |t, cx| {
+            t.set_read_only(waiting);
+            t.reset(w, cx);
+        });
+        self.tag_text.focus_handle(cx).focus(w, cx);
+        cx.notify();
+        if !waiting { return; }
+        let ticket = self.find.tags.ticket;
+        let generation = self.generation;
         cx.spawn(async move |desk,cx| {
             let mut counts = Counts::default();
             for start in (0..length).step_by(1536) {
@@ -37,12 +44,13 @@ impl Desk {
             let _ = desk.update(cx, |s,cx| {
                 if s.menu != Menu::Genres || s.generation != generation || s.find.tags.ticket != ticket { return; }
                 s.find.tags.catalog = catalog;
+                s.find.tags.revision = Some(revision);
                 s.find.tags.waiting = false;
+                s.tag_text.update(cx, |field, _| field.set_read_only(false));
                 s.find.tags.filter(&s.tag_text.read(cx).content);
                 cx.notify();
             });
         }).detach();
-        cx.notify();
     }
 
     pub fn apply_tags(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -85,13 +93,18 @@ impl Desk {
     fn tag_search_bar(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.find.tags;
-        let focused = self.tag_text.focus_handle(cx).is_focused(w);
-        let field = row().flex_1().min_w_0().rounded(px(4.)).h(px(32.)).px(px(10.)).bg(rgb(c.panel))
+        let focus = self.tag_text.focus_handle(cx);
+        let focused = focus.is_focused(w);
+        let field = row().relative().flex_1().min_w_0().rounded(px(4.)).h(px(32.)).px(px(10.)).bg(rgb(c.panel))
             .border_1().border_color(rgb(c.line))
-            .when(focused && !p.waiting, |n| n.shadow(vec![style::outline_ring(c.accent, 4.), style::outline_ring(c.panel, 2.)]))
+            .when(!p.waiting, |n| n.cursor_text().on_mouse_down(MouseButton::Left, cx.listener(move |_, _, w, cx| focus.focus(w, cx))))
+            .when(focused && !p.waiting, |n| n.child(div().absolute().inset(px(-5.)).rounded(px(8.))
+                .border_2().border_color(rgb(c.accent))))
             .when(p.waiting, |n| n.opacity(0.5))
-            .text_size(px(interface::size(12.))).child(div().min_w_0().flex_1().child(self.tag_text.clone()));
-        let mut mode = row().flex_none().p(px(2.)).rounded(px(5.)).bg(rgb(c.bg)).border_1().border_color(rgb(c.line));
+            .text_size(px(interface::size(12.))).child(self.inline_search("clear-tag-query", &self.tag_text, 12., w, cx));
+        // Draw the group border behind the keyboard outline of either option.
+        let mut mode = row().relative().flex_none().p(px(3.))
+            .child(div().absolute().inset_0().rounded(px(5.)).bg(rgb(c.bg)).border_1().border_color(rgb(c.line)));
         for (any, text) in [(false, "모두 일치"), (true, "하나 이상 일치")] {
             let on = p.draft.any == any;
             let node = center().h(px(26.)).rounded(px(3.)).px(px(10.)).when(on, |n| n.bg(rgb(c.tint)))
@@ -108,9 +121,9 @@ impl Desk {
         let c = self.c;
         let p = &self.find.tags;
         let mut list = row().flex_wrap().w_full().flex_none().gap(px(6.));
-        let chip = Lettering::workspace(11., 700., c.ink);
+        let chip = Lettering::listing(11., 700., c.ink);
         for (i, v) in p.draft.selected.iter().enumerate() {
-            let name = chip.ellipsis(v.name.clone(), leading(chip.size, 1.25)).w(chip.shape(&v.name, w).width.ceil());
+            let name = chip.ellipsis(v.name.clone(), leading(chip.size, 1.25)).w(chip.shape(&v.name, w).width);
             let node = row().flex_none().max_w_full().min_h(px(25.)).py(px(2.)).px(px(7.)).gap(px(5.))
                 .rounded(px(13.)).bg(rgb(c.tint)).border_1().border_color(rgb(c.accent))
                 .child(caption(category_label(v.category), 11., 400., c.accent, w))
@@ -153,7 +166,7 @@ impl Desk {
             let hover = self.bar_hover.amount(key);
             let ink = if on { c.accent } else { mix(c.ink, c.accent, hover) };
             let weight = if on { 650. } else { 500. };
-            let face = Lettering::workspace(13., weight, ink);
+            let face = Lettering::listing(13., weight, ink);
             let step = leading(face.size, 1.25);
             let node = row().w_full().flex_none().h(px(36f32.max(18. + step)))
                 .gap(px(7.)).px(px(11.)).rounded(c.round(8.))
@@ -200,21 +213,23 @@ impl Desk {
             sort = sort.child(explain(self.bar_button(action, key, cx), tip, c));
         }
         let count = interface::translated!("{}개 태그", number(hits.len()));
-        let title = Lettering::workspace(12., 700., c.ink);
+        let title = Lettering::listing(12., 700., c.ink);
         let text = category_label(p.category);
         let bar = row().w_full().flex_none().px(px(14.)).py(px(7.)).gap(px(8.)).bg(rgb(c.panel))
-            .border_b_1().border_color(rgb(c.line)).child(title.ellipsis(text.to_owned(), leading(title.size, 1.5)).w(title.shape(text, w).width.ceil()))
+            .border_b_1().border_color(rgb(c.line)).child(title.ellipsis(text.to_owned(), leading(title.size, 1.5)).w(title.shape(text, w).width))
             .child(caption(&count, 11., 400., c.muted, w)).child(grow()).child(sort);
         let mut values = row().w_full().flex_none().flex_wrap().gap(px(7.)).px(px(14.)).pt(px(12.)).pb(px(16.));
         for (slot, &i) in hits.iter().take(p.shown).enumerate() {
             let (tag, count) = &p.catalog.values[p.category][i];
             let on = p.draft.selected.iter().any(|v| v.category == p.category && v.normalized == tag.normalized);
             let tone = if on { c.accent } else { c.ink };
+            let face = Lettering::workspace(11., 400., tone);
+            let name = face.ellipsis(tag.name.clone(), leading(face.size, 1.25)).w(face.shape(&tag.name, w).width);
             let key = tag_button("value", slot);
             let bg = if on { c.tint } else { mix(c.card, c.hover, self.bar_hover.amount(key)) };
             let node = row().flex_none().max_w_full().px(px(7.)).py(px(3.)).gap(px(5.)).rounded(px(4.))
                 .min_h(px(26.)).border_1().border_color(rgb(if on { c.accent } else { c.edge })).bg(rgb(bg))
-                .child(line(tag.name.clone(), 11., 400., tone).line_height(px(leading(interface::size(11.), 1.25))))
+                .child(name)
                 .child(caption(&number(*count), 10., 400., c.muted, w));
             let value = tag.clone();
             let item = click(node, ("choose-tag", slot), cx, move |s,_,_| s.find.tags.draft.toggle(value.clone()));

@@ -19,10 +19,28 @@ pub(crate) fn model_dir()->std::path::PathBuf {
 }
 
 pub(crate) fn installed_model()->Option<std::path::PathBuf> {
-    let local=crate::profile::root().join("models/supertonic-3");
-    if leaf::neural::model::installed(&local) {return Some(local);}
-    crate::profile::source().map(|root|root.join("models/supertonic-3"))
-        .filter(|path|leaf::neural::model::installed(path))
+    model_status().ok().flatten()
+}
+
+fn model_status() -> std::io::Result<Option<std::path::PathBuf>> {
+    let roots = std::iter::once(crate::profile::root()).chain(crate::profile::source());
+    locate_model(roots.map(|root| root.join("models/supertonic-3")), leaf::neural::model::installation_status)
+}
+
+fn locate_model(roots: impl IntoIterator<Item = std::path::PathBuf>,
+    check: impl Fn(&std::path::Path) -> std::io::Result<bool>) -> std::io::Result<Option<std::path::PathBuf>> {
+    let mut error = None;
+    for path in roots {
+        match check(&path) {
+            Ok(true) => return Ok(Some(path)),
+            Ok(false) => {}
+            Err(e) => error = Some(e),
+        }
+    }
+    match error {
+        Some(e) => Err(e),
+        None => Ok(None),
+    }
 }
 
 #[derive(Default)]

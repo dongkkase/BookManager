@@ -68,15 +68,21 @@ impl Walk {
     pub fn scan(root:&Path,priority:Option<&Path>,recursive:bool,excluded:&[PathBuf],stage:&mut Stage)->Result<Self> {
         let mut tree=Self::default();
         let mut todo=vec![root.to_owned()];
+        let mut searched = 0usize;
         while let Some(folder)=todo.pop() {
             stage.tick()?;
             let stat=folder.symlink_metadata()?;
             ensure!(stat.is_dir(),"라이브러리 폴더를 연결해 주세요.");
             let mut data=Folder{modified:millis(&stat)?,..Default::default()};
             let first=todo.len();
-            stage.progress.mark("폴더와 도서 확인",&folder.file_name().unwrap_or_default().to_string_lossy(),tree.files.len(),0);
+            stage.progress.searching(&folder, searched, tree.files.len());
             for item in fs::read_dir(&folder)? {
                 let item=item?;
+                if searched > 0 && searched.is_multiple_of(128) {
+                    stage.tick()?;
+                    stage.progress.searching(&folder, searched, tree.files.len());
+                }
+                searched += 1;
                 if item.file_name().as_encoded_bytes().starts_with(b".") {continue;}
                 let ty=item.file_type()?;
                 if ty.is_symlink() {continue;}
@@ -89,9 +95,8 @@ impl Walk {
                     data.children+=1;
                 } else if ty.is_file() && supported(&path) {
                     let entry=Entry::read(&path)?;
-                    if tree.files.len().is_multiple_of(128) {
-                        stage.tick()?;
-                        stage.progress.mark("도서 목록 수집",entry.name(),tree.files.len(),0);
+                    if tree.files.is_empty() {
+                        stage.progress.searching(&path, searched, 1);
                     }
                     tree.files.push(entry);
                     data.direct+=1;
@@ -104,6 +109,7 @@ impl Walk {
             }
             ensure!(tree.folders.insert(folder,data).is_none(),"같은 경로를 가진 폴더가 있습니다.");
         }
+        stage.progress.searching(root, searched, tree.files.len());
         Ok(tree)
     }
 

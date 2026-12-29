@@ -145,12 +145,20 @@ impl Desk {
         }).detach();
     }
 
+    pub(crate) fn reveal_calendar_focus(&self) {
+        let cells = self.calendar_cells.borrow();
+        if let Some(bounds) = self.day.checked_sub(1).and_then(|i| cells.get(i)) && bounds.size.height > px(0.) {
+            keyboard::reveal_navigation(&self.home_scroll, bounds.dilate(px(5.)));
+        }
+    }
+
     pub fn calendar_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         let delta = match key {
             "left" => -1, "right" => 1, "up" => -7, "down" => 7, _ => return false,
         };
         let month = self.month_data();
         self.select_day(month.selected.saturating_add_signed(delta).clamp(1, month.limit));
+        self.reveal_calendar_focus();
         cx.notify();
         true
     }
@@ -178,7 +186,7 @@ impl Desk {
                 .when(!enabled, |n| n.opacity(0.4))
         };
         let mut heading = row().w_full().flex_wrap().flex_none().gap(px(10.)).mb(px(16.))
-            .child(c.heading("독서 기록", 19., 630.));
+            .child(lettering::section("독서 기록", c, w));
         let t = self.bar_hover.amount(today_key);
         let current = center().min_h(px(30.)).px(px(10.)).py(px(3.)).border_1().border_color(rgb(c.line))
             .rounded(c.round(8.)).bg(rgba((c.soft << 8) | (t * 255.) as u32))
@@ -191,7 +199,9 @@ impl Desk {
                 s.calendar_date(previous.year(), previous.month() as usize, 1);
             }), prev_key, cx))
         } else { controls.child(prev_button) };
-        controls = controls.child(center().min_w(px(95.)).child(label(month_caption(first), 15., 615., c.ink)));
+        let face = Lettering::workspace(15., 615., c.ink);
+        controls = controls.child(center().min_w(px(95.))
+            .child(shaped_caption(face.shape(&month_caption(first), w), leading(face.size, 1.5))));
         let next_button = nav(next_key, "ChevronRight", next <= today);
         controls = if next <= today {
             controls.child(self.bar_button(click(next_button, "next-month", cx, move |s, _, _| {
@@ -224,14 +234,14 @@ impl Desk {
         let c = self.c;
         let available = self.width - self.left();
         let compact = available <= 520.;
-        let stat = if compact { 16. } else { (available * 0.0165).clamp(18., 25.) };
+        let stat = if compact { interface::size(16.) } else { (available * 0.0165).clamp(18., 25.) * interface::scale() };
         let inset = if compact { 6. } else if available <= 960. { 10. } else { (available * 0.02).clamp(14., 40.) };
         let ratios = if available <= 960. { [1., 1.5, 1.] } else { [1., 1.3, 1.] };
         let mut summary = row().w_full().items_stretch().mb(px(19.)).flex_none();
         for (i, (symbol, caption, value)) in [
-            ("CalendarCheck", "독서 일수", translated!("{}일", month.active)),
+            ("CalendarCheck", "독서 일수", if interface::current() == 2 { format!("{}日", month.active) } else { translated!("{}일", month.active) }),
             ("Clock3", "독서 시간", elapsed(month.total)),
-            ("BookCheck", "완독", translated!("{}권", month.completed)),
+            ("BookCheck", "완독", book_count(month.completed)),
         ].into_iter().enumerate() {
             summary = summary.child(col().w(relative(ratios[i] / (2. + ratios[1]))).gap(px(8.))
                 .when(i > 0, |n| n.border_l_1().border_color(rgb(c.line)).pl(px(inset)))
@@ -239,8 +249,9 @@ impl Desk {
                 .child(row().gap(px(if compact { 4. } else { 8. }))
                     .when(available > 400., |n| n.child(icon(symbol, 14., c.accent)))
                     .child(label(caption, if compact { 11. } else { 12. }, 455., c.muted).whitespace_normal()
-                        .line_height(px(interface::size(if compact { 16.5 } else { 18. })))))
-                .child(label(value, stat, 625., c.ink).line_height(px(interface::size(stat * 1.25))).whitespace_normal()));
+                        .line_height(px(leading(interface::size(if compact { 11. } else { 12. }), 1.5)))))
+                .child(div().font(interface::ui_font(625.)).text_color(rgb(c.ink)).text_size(px(stat))
+                    .line_height(px(leading(stat, 1.25))).whitespace_normal().child(value)));
         }
         let gap = if compact { 3. } else { 6. };
         let mut weekdays = row().w_full().h(px(27.)).flex_none().gap(px(gap));
@@ -253,7 +264,8 @@ impl Desk {
         let height = (available * 0.047).clamp(49., 66.);
         let today = self.local_date();
         let current_month = month.first == today.with_day(1).unwrap();
-        let focused = self.calendar_focus.is_focused(w) && w.last_input_was_keyboard();
+        let focused = self.calendar_focus.is_focused(w) && (w.last_input_was_keyboard()
+            || self.keys.keyboard_focus.as_ref().is_some_and(|focus| focus == &self.calendar_focus));
         for y in 0..(month.offset + month.days.len()).div_ceil(7) {
             let mut cells = row().w_full().flex_none().items_stretch().gap(px(gap)).mt(px(gap));
             for x in 0..7 {
@@ -274,33 +286,46 @@ impl Desk {
                 let mut node = col().flex_1().relative().items_center().justify_center().gap(px(3.))
                     .min_h(px(height)).rounded(px(radius)).bg(rgb(tint))
                     .child(label(day.to_string(), 13., if current { 770. } else { 585. }, color)
-                        .line_height(px(interface::size(16.25))))
+                        .line_height(px(leading(interface::size(13.), 1.25))))
                     .when(current, |n| n.child(dot(if compact { 4. } else { 5. }, color).absolute()
                         .right(px(if compact { 3. } else { 7. })).top(px(if compact { 4. } else { 7. }))))
                     .when(selected && focused, |n| n.child(div().absolute().inset(px(-5.)).rounded(px(radius + 5.))
                         .border_2().border_color(rgb(c.accent))));
                 if item.active || item.completed > 0 {
-                    let caption = if !item.active { translated!("{}권", item.completed) }
+                    let caption = if !item.active { book_count(item.completed) }
                         else if item.seconds < 60 { elapsed(item.seconds) }
-                        else { translated!("{}분", item.seconds / 60) };
+                        else { minute_count(item.seconds / 60) };
                     node = node.child(label(caption, if compact { 10. } else { 11. }, if selected { 650. } else { 420. }, color)
-                        .line_height(px(interface::size(13.75))).whitespace_normal().text_center());
+                        .line_height(px(leading(interface::size(if compact { 10. } else { 11. }), 1.25))).whitespace_normal().text_center());
                 }
                 // Only the selected date is in the tab order. Arrow keys move its focus ring.
                 cells = if day > month.limit { cells.child(node.opacity(0.86)) } else {
-                    cells.child(title_hint(node.id(("day", day)).cursor_pointer()
-                        .hover(move |s| s.shadow(vec![BoxShadow {
-                            color: rgb(c.accent).into(), inset: true, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(1.),
+                    let key = shell::BarButton::Dashboard("day", day);
+                    let amount = self.bar_hover.amount(key);
+                    let button = node.id(("day", day)).cursor_pointer()
+                        .when(amount > 0., |s| s.shadow(vec![BoxShadow {
+                            color: rgba((c.accent << 8) | (amount * 255.).round() as u32).into(),
+                            inset: true, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(amount),
                         }]))
                         .on_click(cx.listener(move |s, _, w, cx| {
                             s.select_day(day);
                             s.calendar_focus.focus(w, cx);
                             cx.stop_propagation();
                             cx.notify();
-                        })), month.label(day), c))
+                        }));
+                    cells.child(title_hint(self.bar_button(button, key, cx), month.label(day), c))
                 };
             }
-            dates = dates.child(cells);
+            let positions = self.calendar_cells.clone();
+            let offset = month.offset;
+            dates = dates.child(cells.on_children_prepainted(move |row, _, _| {
+                let mut days = positions.borrow_mut();
+                for (x, bounds) in row.iter().enumerate() {
+                    if let Some(i) = (y * 7 + x).checked_sub(offset) && i < days.len() {
+                        days[i] = *bounds;
+                    }
+                }
+            }));
         }
         let mut key = row().justify_end().w_full().mt(px(14.)).gap(px(4.))
             .child(label("짧게", 11., 450., c.muted).line_height(px(interface::size(16.5))));
@@ -321,8 +346,8 @@ impl Desk {
         let mut panel = card(c).p(px(pad)).w_full().when(wide, |n| n.flex_grow(1.))
             .child(row().w_full().gap(px(8.)).mb(px(15.)).flex_wrap().justify_between()
                 .child(row().gap(px(6.)).child(label(date_caption(date), 16., 630., c.ink)
-                    .line_height(px(interface::size(20.8)))).child(label(weekday(date), 13., 425., c.muted)))
-                .child(label(elapsed(day.seconds), 15., 595., c.accent).line_height(px(interface::size(22.5)))));
+                    .line_height(px(leading(interface::size(16.), 1.3)))).child(label(weekday(date), 13., 425., c.muted)))
+                .child(label(elapsed(day.seconds), 15., 595., c.accent).line_height(px(leading(interface::size(15.), 1.5)))));
         let mut entries = self.lib.activity.entries_for_day(&day.date);
         let mut sync = self.lib.activity.stats.synced.get(&day.date).map(|s| (s.seconds,s.books,s.turns));
         if !self.lib.local && day.seconds>0 {
@@ -421,6 +446,21 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::{month_end,elapsed,NaiveDate};
+
+    #[test]
+    fn journal_units_follow_the_dashboard_language() {
+        for (lang, minutes, hours, books) in [
+            (0, "0분", "1시간 3분", "2권"),
+            (1, "0 min", "1 hr 3 min", "2 books"),
+            (2, "0分", "1時間3分", "2冊"),
+        ] {
+            crate::interface::with_language(lang, || {
+                assert_eq!(elapsed(0), minutes);
+                assert_eq!(elapsed(3839), hours);
+                assert_eq!(super::book_count(2), books);
+            });
+        }
+    }
 
     #[test]
     fn month_bounds_include_leap_day_but_exclude_the_future() {

@@ -81,6 +81,9 @@ impl Desk {
                 if entry.title == "제목" {
                     text.extend(s.flow.text.byte_slice(range.clone()).chars().take(180));
                 }
+                if text.is_empty() && entry.title == "제목" {
+                    text = ["제목", "Heading", "見出し"][interface::current()].to_owned();
+                }
                 if text.is_empty() { text = interface::tr(entry.title).to_owned(); }
                 let node = row().w_full().flex_none().h(px(height)).gap(px(8.)).px(px(4.))
                     .border_b_1().border_color(rgb(c.line)).child(icon(entry.icon, 13., c.muted))

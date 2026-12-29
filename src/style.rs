@@ -293,8 +293,8 @@ pub fn hairline(color: u32) -> Div {
     div().w_full().h(px(1.)).flex_none().bg(rgb(color))
 }
 pub(crate) fn dropdown_shadow() -> Vec<BoxShadow> {
-    let mut layers = shadow(0x060e241c, 12., 32.);
-    layers.extend(shadow(0x12183015, 2., 8.));
+    let mut layers = shadow(0x060e241c, 12., 16.);
+    layers.extend(shadow(0x12183015, 2., 4.));
     layers
 }
 

@@ -27,7 +27,7 @@ impl State {
         let key=api::type_key(api::TYPES[self.media]);
         if let Some(filter)=self.draft.current.filters.get_mut(key) {
             let terms=&mut filter.0[group];
-            *terms=api::split_tags(&format!("{},{}",terms.join(","),input.content));
+            api::append_exclusions(terms, &input.content);
         }
         self.pending[group]=false;
         field.update(cx,|f,cx|f.reset(w,cx));
@@ -64,8 +64,8 @@ impl Desk {
             let index=p.form.slot(action).unwrap();
             let hover=shell::BarButton::Preference("remove-term",index);
             let tint=mix(c.accent,c.danger,self.bar_hover.amount(hover));
-            let remove=center().relative().size(px(16.)).rounded_full().flex_none().child(icon("X",12.,tint))
-                .when(p.keyboard_nav && p.focus==Focus::Body(index),|n|n.child(keyboard_ring(c,10.,3.)));
+            let remove=center().relative().size(px(interface::size(11.).max(16.))).rounded_full().flex_none().child(icon("X",12.,tint))
+                .when(p.keyboard_nav && p.focus==Focus::Body(index),|n|n.child(keyboard_ring(c,16.,5.)));
             let close=explain(click(p.form.mark(remove,index),("pref-term-remove",index),cx,move|s,w,cx|{
                 s.prefs.keyboard_nav=false;
                 s.preference_action(action,-1,w,cx);
@@ -73,7 +73,7 @@ impl Desk {
             chips=chips.child(exclusions::chip(value,self.bar_button(close,hover,cx),c));
         }
         let field=state.fields[group+3].clone();
-        let input=row().flex_1().min_w(px(96.)).min_h(px(24.)).px(px(4.))
+        let input=exclusions::entry()
             .cursor_text().child(field.clone())
             .capture_action(cx.listener(|s, _: &crate::input::Backspace, w, cx| {
                 if s.service_field_key("backspace",false,false,w,cx) {

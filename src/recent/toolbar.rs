@@ -1,4 +1,5 @@
 use super::*;
+use crate::shell::BarButton;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Selector {
@@ -11,16 +12,6 @@ pub(crate) enum Selector {
 
 impl Selector {
     const ALL: [Self; 5] = [Self::Period, Self::Format, Self::Status, Self::Sort, Self::Direction];
-
-    pub(crate) fn title(self, route: Route) -> &'static str {
-        match self {
-            Self::Period => route.activity_label(),
-            Self::Format => "파일 형식",
-            Self::Status => "읽기 상태",
-            Self::Sort => "정렬 기준",
-            Self::Direction => "정렬 방향",
-        }
-    }
 
     fn value(self, b: &Browser) -> String {
         match self {
@@ -58,21 +49,24 @@ fn sort_name(route: Route, sort: Sort) -> &'static str {
     }
 }
 
-fn option(
-    id: usize, text: impl interface::Caption, active: bool, c: Colors, cx: &Context<Desk>,
-    action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static,
-) -> (Stateful<Div>, SharedString) {
-    let ink = if active { c.accent } else { c.ink };
-    let caption = text.caption();
-    let item = row().w_full().flex_none().h(px(header_hit().max(35.))).rounded(c.round(6.)).px(px(10.)).gap(px(10.))
-        .group("recent-option").when(active, |n| n.bg(rgb(c.tint)))
-        .child(center().size(px(14.)).flex_none().when(active, |n| n.child(icon("Check", 14., ink))))
-        .child(line(caption.clone(), 13., 450., ink).flex_1()
-            .group_hover("recent-option", move |n| n.text_color(rgb(c.accent))));
-    let node = click(item, ("option", id), cx, action)
-        .when(!active, |n| n.hover(move |n| n.bg(rgb(c.hover))));
-    keyboard::checked(active);
-    (node, caption)
+impl Desk {
+    fn recent_option(
+        &self, id: usize, text: impl interface::Caption, active: bool, cx: &Context<Self>,
+        action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static,
+    ) -> (Stateful<Div>, SharedString) {
+        let c = self.c;
+        let key = BarButton::Context(self.menu, "option", id);
+        let hover = self.bar_hover.amount(key);
+        let ink = if active { c.accent } else { mix(c.ink, c.accent, hover) };
+        let caption = text.caption();
+        let item = row().w_full().flex_none().h(px(header_hit().max(35.))).rounded(px(6.)).px(px(10.)).gap(px(10.))
+            .bg(if active { rgb(c.tint) } else { rgba((c.hover << 8) | (255. * hover) as u32) })
+            .child(center().size(px(14.)).flex_none().when(active, |n| n.child(icon("Check", 14., ink))))
+            .child(line(caption.clone(), 13., 450., ink).flex_1());
+        let node = click(item, ("option", id), cx, action).focus_visible(move |n| n.bg(rgb(c.tint)));
+        keyboard::checked(active);
+        (self.bar_button(node, key, cx), caption)
+    }
 }
 
 // The virtual shelf, pointer hit testing and detail panel share the same top
@@ -85,34 +79,33 @@ pub(crate) struct ToolbarLayout {
     break_before: [bool; 6],
     count_below: bool,
     padding: f32,
+    gap: f32,
+    row_gap: f32,
+    captions: Vec<ShapedLine>,
+    hint: Vec<ShapedLine>,
 }
 
 impl ToolbarLayout {
-    fn fit(inner: f32, fields: [f32; 6], count: f32, views: f32) -> Self {
-        // A font fallback can add a few pixels to each caption. Use the compact
-        // toolbar inset before moving the view switch to a second row.
-        let sides = 2. * fields.len() as f32;
-        let full = fields.iter().sum::<f32>() + 5. * 2. + 10. + count + 7. + views;
-        let trim = if full > inner && full - inner <= sides * 2. {
-            ((full - inner) / sides).ceil()
-        } else { 0. };
-        let mut result = Self {
-            controls_height: footer_hit().max(29.), padding: 6. - trim, ..Self::default()
-        };
+    fn new(width: f32) -> Self {
+        let (padding, gap, row_gap) = if width <= 890. { (5., 2., 2.) }
+            else if width <= 1080. { (6., 2., 4.) }
+            else { (9., 4., 5.) };
+        Self { controls_height: footer_hit().max(29.), padding, gap, row_gap, ..Self::default() }
+    }
+
+    fn fit(&mut self, inner: f32, fields: [f32; 6], count: f32, views: f32) {
         let mut used = 0.;
         for (index, width) in fields.into_iter().enumerate() {
-            let width = width - trim * 2.;
-            if index > 0 && used + 2. + width > inner {
-                result.break_before[index] = true;
-                result.controls_height += 2. + footer_hit().max(29.);
+            if index > 0 && used + self.gap + width > inner {
+                self.break_before[index] = true;
+                self.controls_height += self.row_gap + footer_hit().max(29.);
                 used = 0.;
             }
-            used += if used > 0. { 2. + width } else { width };
+            used += if used > 0. { self.gap + width } else { width };
         }
-        result.count_below = result.break_before.contains(&true) || used + 10. + count > inner;
-        if result.count_below { result.controls_height += 6. + Self::line_height(); }
-        result.views_below = result.count_below || used + 10. + count + 7. + views > inner;
-        result
+        self.count_below = self.break_before.contains(&true) || used + 10. + count > inner;
+        if self.count_below { self.controls_height += 6. + Self::line_height(); }
+        self.views_below = self.count_below || used + 10. + count + 7. + views > inner;
     }
 
     fn line_height() -> f32 { (interface::size(11.) * 1.45).round() }
@@ -120,27 +113,26 @@ impl ToolbarLayout {
 
 impl Desk {
     pub(crate) fn recent_options(&self, field: Selector, w: &Window, cx: &Context<Self>) -> (Div, f32) {
-        let c = self.c;
         let b = &self.browser;
         let mut options = Vec::new();
         match field {
             Selector::Period => {
                 for days in [0, 14, 7, 3, 1] {
                     if days == 0 && b.route != Route::Recent { continue; }
-                    options.push(option(days as usize, period(days), b.period == days, c, cx, move |s, w, cx| {
+                    options.push(self.recent_option(days as usize, period(days), b.period == days, cx, move |s, w, cx| {
                         s.browser.period = days;
                         s.refresh(w, cx);
                     }));
                 }
             }
             Selector::Format => {
-                options.push(option(0, "모든 형식", b.formats.is_empty(), c, cx, |s, w, cx| {
+                options.push(self.recent_option(0, "모든 형식", b.formats.is_empty(), cx, |s, w, cx| {
                     s.browser.formats.clear();
                     s.refresh(w, cx);
                 }));
                 for (i, (format, _)) in b.format_choices.iter().enumerate() {
                     let key = format.clone();
-                    options.push(option(i + 1, format.clone(), b.formats.contains(format), c, cx,
+                    options.push(self.recent_option(i + 1, format.clone(), b.formats.contains(format), cx,
                         move |s, w, cx| {
                             s.browser.formats.clear();
                             s.browser.formats.insert(key.clone());
@@ -150,7 +142,7 @@ impl Desk {
             }
             Selector::Status => {
                 for (i, filter) in [Filter::Off, Filter::Unread, Filter::Reading, Filter::Done].into_iter().enumerate() {
-                    options.push(option(i, status(filter), b.filter == filter, c, cx, move |s, w, cx| {
+                    options.push(self.recent_option(i, status(filter), b.filter == filter, cx, move |s, w, cx| {
                         s.browser.filter = filter;
                         s.refresh(w, cx);
                     }));
@@ -158,7 +150,7 @@ impl Desk {
             }
             Selector::Sort if matches!(b.route, Route::Author(_)) => {
                 for (i, (sort, caption)) in [(Sort::Title, "제목순"), (Sort::Activity, "최근 추가순")].into_iter().enumerate() {
-                    options.push(option(i, caption, b.sort == sort, c, cx, move |s, w, cx| {
+                    options.push(self.recent_option(i, caption, b.sort == sort, cx, move |s, w, cx| {
                         s.browser.sort = sort;
                         s.browser.descending = sort == Sort::Activity;
                         s.refresh(w, cx);
@@ -171,7 +163,7 @@ impl Desk {
                 if b.route == Route::Recent { choices.push(Sort::Progress); }
                 if !choices.contains(&b.sort) { choices.push(b.sort); }
                 for (i, sort) in choices.into_iter().enumerate() {
-                    options.push(option(i, sort_name(b.route, sort), b.sort == sort, c, cx, move |s, w, cx| {
+                    options.push(self.recent_option(i, sort_name(b.route, sort), b.sort == sort, cx, move |s, w, cx| {
                         s.browser.sort = sort;
                         s.browser.descending = matches!(sort, Sort::Activity | Sort::Progress | Sort::Size | Sort::Date);
                         s.refresh(w, cx);
@@ -180,7 +172,7 @@ impl Desk {
             }
             Selector::Direction => {
                 for (i, desc) in [true, false].into_iter().enumerate() {
-                    options.push(option(i, order(desc), b.descending == desc, c, cx, move |s, w, cx| {
+                    options.push(self.recent_option(i, order(desc), b.descending == desc, cx, move |s, w, cx| {
                         s.browser.descending = desc;
                         s.refresh(w, cx);
                     }));
@@ -211,23 +203,26 @@ impl Desk {
     pub(crate) fn measure_recent_toolbar(&self, w: &Window) -> ToolbarLayout {
         let width = self.browse_width();
         let inner = width - 2. * f32::from(self.browse_padding());
+        let mut layout = ToolbarLayout::new(width);
         let mut fields = [0.; 6];
+        let c = self.c;
+        let caret = if width <= 890. { 0. } else { layout.gap + 2. + interface::size(9.) };
+        let normal = Lettering::listing(11., 550., c.ink);
+        let muted = Lettering::listing(11., 500., c.muted);
         for (i, field) in Selector::ALL.into_iter().enumerate() {
-            let weight = if self.menu == Menu::RecentOptions(field) { 650. } else { 550. };
-            fields[i] = plain_width(w, &field.value(&self.browser), 11., weight) + 17. + interface::size(9.);
+            let face = if self.menu == Menu::RecentOptions(field) { Lettering::workspace(11., 650., c.accent) } else { normal };
+            let text = face.shape(&field.value(&self.browser), w);
+            fields[i] = f32::from(text.width) + 2. * layout.padding + caret;
+            layout.captions.push(text);
         }
-        fields[5] = caption_width(w, "초기화", 11., 550.) + 12.;
-        let count = plain_width(w, &self.recent_count(), 11., 500.);
-        let mut layout = ToolbarLayout::fit(inner, fields, count, self.recent_view_width(w, width));
-        let size = px(interface::size(11.));
-        let line = px(ToolbarLayout::line_height());
-        let text: SharedString = interface::tr(self.recent_hint_text()).into();
-        let run = TextRun { len: text.len(), font: interface::ui_font(500.), color: rgb(self.c.muted).into(),
-            background_color: None, underline: None, strikethrough: None };
-        let wrap = px((width - 24.).floor().max(1.));
-        let rows = w.text_system().shape_text(text, size, &[run], Some(wrap), None).unwrap_or_default();
-        let height = rows.iter().fold(px(0.), |h, row| h + row.size(line).height);
-        layout.hint_height = 16. + f32::from(height.max(line));
+        let reset = normal.shape(interface::tr("초기화"), w);
+        fields[5] = f32::from(reset.width) + 2. * layout.padding;
+        layout.captions.push(reset);
+        let count = muted.shape(&self.recent_count(), w);
+        layout.fit(inner, fields, f32::from(count.width), self.recent_view_width(w, width));
+        layout.captions.push(count);
+        layout.hint = muted.normal_lines(interface::tr(self.recent_hint_text()), px((width - 24.).max(1.)), None, w);
+        layout.hint_height = 16. + ToolbarLayout::line_height() * layout.hint.len().max(1) as f32;
         layout
     }
 
@@ -235,34 +230,42 @@ impl Desk {
         let b = &self.browser;
         let c = self.c;
         let layout = &b.recent_layout;
-        let mut bar = col().gap(px(2.)).when_else(layout.views_below, |n| n.w_full().flex_none(), |n| n.flex_1());
-        let mut row_items = row().gap(px(2.)).flex_none();
+        let mut bar = col().gap(px(layout.row_gap)).when_else(layout.views_below, |n| n.w_full().flex_none(), |n| n.flex_1());
+        let mut row_items = row().gap(px(layout.gap)).flex_none();
+        let height = px(footer_hit().max(29.));
+        let button = |i: usize, open, key| {
+            let hover = self.bar_hover.amount(key);
+            let bg = if open { rgb(c.tint) } else { rgba((c.hover << 8) | (255. * hover) as u32) };
+            row().flex_none().h(height).px(px(layout.padding)).gap(px(layout.gap + 2.)).rounded(px(6.)).bg(bg)
+                .child(shaped_caption(layout.captions[i].clone(), interface::size(11.)))
+        };
         for (i, field) in Selector::ALL.into_iter().enumerate() {
             if layout.break_before[i] {
                 bar = bar.child(row_items);
-                row_items = row().gap(px(2.)).flex_none();
+                row_items = row().gap(px(layout.gap)).flex_none();
             }
+            let key = BarButton::Browse("recent-filter", i);
             let open = self.menu == Menu::RecentOptions(field);
-            let ink = if open { c.accent } else { c.ink };
-            let node = row().flex_none().h(px(footer_hit().max(29.))).px(px(layout.padding)).gap(px(5.)).rounded(c.round(3.))
-                .when(open, |n| n.bg(rgb(c.tint)))
-                .max_w_full().child(line(field.value(b), 11., if open { 650. } else { 550. }, ink))
-                .child(icon("ToolCaretDown", interface::size(9.), ink));
-            row_items = row_items.child(explain(button(node, ("recent-filter", i), c, cx, move |s, w, cx| {
+            let node = button(i, open, key).when(self.browse_width() > 890., |n| {
+                n.child(icon("ToolCaretDown", interface::size(9.), if open { c.accent } else { c.ink }))
+            });
+            row_items = row_items.child(self.bar_button(click(node, ("recent-filter", i), cx, move |s, w, cx| {
                 s.pop(Menu::RecentOptions(field), w, cx);
-            }), field.title(b.route), c));
+            }).when(!open, |n| n.focus_visible(move |n| n.bg(rgb(c.hover)))), key, cx));
         }
         if layout.break_before[5] {
             bar = bar.child(row_items);
-            row_items = row().gap(px(2.)).flex_none();
+            row_items = row().gap(px(layout.gap)).flex_none();
         }
-        row_items = row_items.child(button(center().h(px(footer_hit().max(29.))).px(px(layout.padding)).rounded(c.round(3.)).flex_none()
-            .child(label("초기화", 11., 550., c.ink)), "clear-list", c, cx, Self::reset_list));
-        let count = line(self.recent_count(), 11., 500., c.muted).line_height(px(ToolbarLayout::line_height()));
+        let reset = BarButton::Browse("clear-list", 0);
+        let clear = click(button(5, false, reset), "clear-list", cx, Self::reset_list)
+            .focus_visible(move |n| n.bg(rgb(c.hover)));
+        row_items = row_items.child(self.bar_button(clear, reset, cx));
+        let count = shaped_caption(layout.captions[6].clone(), ToolbarLayout::line_height());
         if layout.count_below {
-            bar.child(row_items).child(count.mt(px(4.)))
+            bar.child(row_items).child(count.mt(px(6. - layout.row_gap)))
         } else {
-            bar.child(row_items.child(count.ml(px(8.))))
+            bar.child(row_items.child(count.ml(px(10. - layout.gap))))
         }
     }
 
@@ -275,9 +278,9 @@ impl Desk {
     }
 
     pub(crate) fn recent_hint(&self) -> Div {
-        row().h(px(self.browser.recent_layout.hint_height)).w_full().flex_none().px(px(12.))
-            .child(label(self.recent_hint_text(), 11., 500., self.c.muted).whitespace_normal()
-                .line_height(px(ToolbarLayout::line_height())).w_full())
+        let layout = &self.browser.recent_layout;
+        row().h(px(layout.hint_height)).w_full().flex_none().px(px(12.))
+            .child(shaped_paragraph(layout.hint.clone(), self.browse_width() - 24., ToolbarLayout::line_height()))
     }
 }
 
@@ -287,14 +290,16 @@ mod tests {
 
     #[test]
     fn reader_toolbar_wraps_views_then_count_then_individual_filters() {
-        let fit = |width| ToolbarLayout::fit(width, [100.; 6], 120., 270.);
+        let fit = |width| {
+            let mut layout = ToolbarLayout::new(1056.);
+            layout.fit(width, [100.; 6], 120., 270.);
+            layout
+        };
         let single = fit(1017.);
         assert!(!single.views_below && !single.count_below);
         assert_eq!(single.padding, 6.);
-        let compact = fit(993.);
-        assert_eq!(compact.padding, 4.);
-        assert!(!compact.views_below && !compact.count_below);
-        let stacked = fit(992.);
+        let stacked = fit(1016.);
+        assert_eq!(stacked.padding, single.padding);
         assert!(stacked.views_below && !stacked.count_below);
         assert_eq!(stacked.controls_height, single.controls_height);
         let two_rows = fit(735.);
@@ -302,6 +307,12 @@ mod tests {
         assert!(!two_rows.break_before.contains(&true));
         let narrow = fit(304.);
         assert_eq!(narrow.break_before, [false, false, false, true, false, false]);
-        assert_eq!(narrow.controls_height - two_rows.controls_height, 31.);
+        assert_eq!(narrow.controls_height - two_rows.controls_height, 33.);
+        let mut small = ToolbarLayout::new(890.);
+        small.fit(304., [100.; 6], 120., 270.);
+        assert_eq!((small.padding, small.gap, small.row_gap), (5., 2., 2.));
+        assert_eq!(small.controls_height - two_rows.controls_height, 31.);
+        let wide = ToolbarLayout::new(1081.);
+        assert_eq!((wide.padding, wide.gap, wide.row_gap), (9., 4., 5.));
     }
 }

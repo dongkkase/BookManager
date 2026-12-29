@@ -2,7 +2,7 @@
 //! captions and counts. No filenames, paths or third-party SVG enter this tree.
 use super::*;
 use resvg::usvg;
-use std::{fmt::Write, sync::OnceLock};
+use std::fmt::Write;
 
 const ART: [&str; 3] = [
     include_str!("../../../../backup/legacy2/src/images/drop/organizer.svg"),
@@ -11,37 +11,6 @@ const ART: [&str; 3] = [
 ];
 const TONES: [u32; 3] = [0x2764d0, 0x7346d0, 0x058975];
 const PAD: f32 = 50.;
-
-fn fonts(japanese: bool) -> Arc<fontdb::Database> {
-    static FONTS: [OnceLock<Arc<fontdb::Database>>; 2] = [const { OnceLock::new() }; 2];
-    FONTS[usize::from(japanese)].get_or_init(|| {
-        let mut db = fontdb::Database::new();
-        for bytes in [
-            include_bytes!("../../../../backup/legacy2/src/fonts/NotoSansKR-Regular.ttf").as_slice(),
-            include_bytes!("../../../../assets/Reader500.ttf").as_slice(),
-            include_bytes!("../../../../assets/Reader700.ttf").as_slice(),
-            include_bytes!("../../../../assets/reader-fonts/Jua-Regular.ttf").as_slice(),
-            include_bytes!("../../../../assets/reader-fonts/NanumGothic-Regular.ttf").as_slice(),
-            include_bytes!("../../../../assets/reader-fonts/NanumGothicCoding-Regular.ttf").as_slice(),
-        ] {
-            db.load_font_source(fontdb::Source::Binary(Arc::new(bytes)));
-        }
-        // Noto Sans KR omits several Japanese forms, including 内, 変 and 対.
-        // Resolve just the installed fallback instead of scanning all system fonts.
-        if japanese {
-            #[cfg(target_os = "macos")]
-            let _ = db.load_font_file("/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc");
-            #[cfg(windows)]
-            if let Some(root) = std::env::var_os("SystemRoot") {
-                let directory = PathBuf::from(root).join("Fonts");
-                for file in ["YuGothM.ttc", "meiryo.ttc", "msgothic.ttc", "msyh.ttc"] {
-                    if db.load_font_file(directory.join(file)).is_ok() { break; }
-                }
-            }
-        }
-        Arc::new(db)
-    }).clone()
-}
 
 fn caption(svg: &mut String, family: &str, lines: &[ShapedLine], mut y: f32, font: Lettering, height: f32) {
     let (size, ink, spacing) = (font.size, font.ink, font.spacing * font.size);
@@ -126,7 +95,7 @@ pub(super) fn raster(i: usize, active: bool, status: &str, skin: &Skin, w: &Wind
     let strong = if active && family == "Noto Sans KR" { "BM Reader 500" } else { family };
     caption(&mut svg, strong, &states, top + titles.len() as f32 * line_height + 5., detail, state_height);
     svg.push_str("</g></g></svg>");
-    let options = usvg::Options { font_family: "Noto Sans KR".to_owned(), fontdb: fonts(skin.language == 2), ..Default::default() };
+    let options = usvg::Options { font_family: "Noto Sans KR".to_owned(), fontdb: crate::art::caption_fonts(skin.language == 2), ..Default::default() };
     let tree = usvg::Tree::from_str(&svg, &options).ok()?;
     let density = skin.scale;
     let mut frame = Pixmap::new((sw * density).round() as u32, (sh * density).round() as u32)?;

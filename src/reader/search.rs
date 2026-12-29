@@ -13,7 +13,8 @@ fn context_bytes(chars: impl Iterator<Item = char>) -> usize {
     }).map(char::len_utf8).sum()
 }
 
-pub(super) fn hits(page: usize, value: &str, query: &str, room: usize) -> Vec<Hit> {
+fn collect_matches<T>(value: &str, query: &str, room: usize,
+    mut map: impl FnMut(&str, usize, std::ops::Range<usize>) -> T) -> Vec<T> {
     let query = query.trim();
     if query.is_empty() || room == 0 || !query.contains(' ') && !value.contains(query) { return vec![]; }
     let mut normalized = String::with_capacity(value.len());
@@ -38,7 +39,19 @@ pub(super) fn hits(page: usize, value: &str, query: &str, room: usize) -> Vec<Hi
         let count = skipped.partition_point(|&(i, _)| i <= n);
         n + if count == 0 { 0 } else { skipped[count - 1].1 }
     };
-    normalized.match_indices(query).take(room.min(LIMIT)).map(|(at, _)| {
+    normalized.match_indices(query).take(room).map(|(at, _)| {
+        map(&normalized, at, original(at)..original(at + query.len()))
+    }).collect()
+}
+
+pub(super) fn ranges(value: &str, query: &str) -> Vec<std::ops::Range<usize>> {
+    // The result list is capped for the book, not for the marks on the chosen sheet.
+    collect_matches(value, query, usize::MAX, |_, _, range| range)
+}
+
+pub(super) fn hits(page: usize, value: &str, query: &str, room: usize) -> Vec<Hit> {
+    let query = query.trim();
+    collect_matches(value, query, room.min(LIMIT), |normalized, at, range| {
         let after = at + query.len();
         let left = at - context_bytes(normalized[..at].chars().rev());
         let right = after + context_bytes(normalized[after..].chars());
@@ -48,8 +61,8 @@ pub(super) fn hits(page: usize, value: &str, query: &str, room: usize) -> Vec<Hi
         let summary = if content.chars().take(201).count() > 200 {
             format!("{prefix}{}...", content.chars().take(200).collect::<String>())
         } else { format!("{prefix}{content}{suffix}") };
-        Hit { page, start: original(at), end: original(after), summary }
-    }).collect()
+        Hit { page, start: range.start, end: range.end, summary }
+    })
 }
 
 impl Reader {
@@ -57,7 +70,7 @@ impl Reader {
         self.query_id+=1;
         if !resume {
             self.found=None;
-            self.panel_scroll=ScrollHandle::new();
+            self.sides.left=ScrollHandle::new();
         }
         self.follow_hit=None;
         self.results.clear();
@@ -129,5 +142,9 @@ mod tests {
         assert_eq!(hits(0,v,"바다",1).len(),1);
         assert_eq!(hits(0,"","",LIMIT).len(),0);
         assert_eq!(hits(0,&"A".repeat(500),"A",LIMIT).len(),200);
+        assert_eq!(ranges(&"A".repeat(500), "A").len(), 500);
+        assert_eq!(ranges(v, "바다 풍경"), pair.iter().map(|h| h.start..h.end).collect::<Vec<_>>());
+        assert_eq!(ranges("AAaaa", "aa"), vec![2..4]);
+        assert!(ranges("A B", "  ").is_empty());
     }
 }

@@ -3,6 +3,7 @@ use super::*;
 const JOIN: u8 = 0;
 const INDENT: u8 = 1;
 const PRESET: u8 = 2;
+const JOIN_HINT: &str = "일반 글은 단어 사이를 띄웁니다. 낱말 중간에서 줄이 끊긴 스캔본은 끊긴 낱말 붙이기를 선택하세요. 원래 줄 앞뒤에 공백이 있으면 띄어쓰기를 유지합니다.";
 
 fn control(c: Colors) -> Div {
     row().flex_none().min_h(px(interface::row_height(30.))).px(px(7.)).gap(px(6.))
@@ -78,13 +79,17 @@ impl Desk {
         let title = self.txt_selected_option(kind).map(|i| self.txt_option_label(kind, i))
             .unwrap_or_else(|| interface::tr("저장된 설정 선택").to_owned());
         let active = self.menu == Menu::ToolChoice(ToolChoice::Text(kind));
-        let entry = control(c).w_full().min_h(px(interface::row_height(if kind == PRESET { 30. } else { 33. })))
+        let entry = control(c).w_full().min_h(px(interface::size(28.).max(if kind == PRESET { 30. } else { 33. })))
             .when(active, |n| n.border_color(rgb(c.accent)))
             .child(line(title, 12., 400., c.ink).flex_1()).child(icon("ChevronDown", 14., c.ink));
         let frame = col().w_full().flex_none().when(kind != PRESET, |n| n.pl(px(22.)));
-        if !enabled { return frame.child(entry.opacity(0.5)); }
-        frame.child(click(entry, ("txt-choice", kind as usize), cx, move |s, w, cx| s.pop(Menu::ToolChoice(ToolChoice::Text(kind)), w, cx))
-            .hover(move |n| n.border_color(rgb(c.accent))))
+        let entry = if enabled {
+            click(entry, ("txt-choice", kind as usize), cx, move |s, w, cx| s.pop(Menu::ToolChoice(ToolChoice::Text(kind)), w, cx))
+                .hover(move |n| n.border_color(rgb(c.accent)))
+        } else {
+            entry.opacity(0.5).id(("txt-choice-disabled", kind as usize))
+        };
+        frame.child(if kind == JOIN { explain(entry, JOIN_HINT, c) } else { entry })
     }
 
     fn txt_presets(&self, cx: &Context<Self>) -> Div {
@@ -127,23 +132,33 @@ impl Desk {
         panel
     }
 
-    pub(super) fn txt_rules(&self, session: &Session, cx: &Context<Self>) -> Div {
+    pub(super) fn txt_rules(&self, session: &Session, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let t = self.txt();
         let o = t.prefs.options;
+        let scroll = self.cleaner_scroll(25);
+        let gutter = if scroll.max_offset().y > px(0.) { 10. } else { 0. };
+        let width = (self.width * 0.19).clamp(215., 320.);
+        let available = width - gutter - 34. - 9. - interface::size(15.);
         let mut rules = col().w_full().flex_none().p(px(16.)).gap(px(13.))
             .rounded(c.round(8.).min(px(14.))).border_1().border_color(rgb(c.line)).bg(rgb(c.card))
-            .child(label("자동 정리", 13., 650., c.ink).pb(px(12.)).border_b_1().border_color(rgb(c.line)));
+            .child(label("자동 정리", 13., interface::list_weight(650.), c.ink).pb(px(12.)).border_b_1().border_color(rgb(c.line)));
         for (i, (name, on)) in [
             ("행 앞 공백·탭 제거", o.trim_leading_whitespace), ("연속 공백 정리", o.collapse_repeated_spaces),
             ("문장 중간 개행 연결", o.join_broken_lines), ("빈 줄 삭제", o.remove_blank_lines),
             ("문단 첫 줄 들여쓰기", o.indent_paragraphs), ("따옴표 제외", o.indent_exclude_quotes),
         ].into_iter().enumerate() {
             let enabled = i != 5 || o.indent_paragraphs;
-            let node = row().w_full().gap(px(9.)).child(check(usize::from(on), 1, c))
-                .child(label(name, 12., 400., c.ink).whitespace_normal().flex_1());
-            if enabled {
-                rules = rules.child(click(node, ("txt-option", i), cx, move |s, w, cx| {
+            let caption = if self.width > 910. {
+                let font = style::Lettering::workspace(12., 400., c.ink);
+                let lines = font.normal_lines(interface::tr(name), px(available), None, w);
+                style::shaped_paragraph(lines, available, (font.size * 1.44).round())
+            } else {
+                label(name, 12., 400., c.ink).whitespace_normal().min_w_0().flex_1()
+            };
+            let node = row().w_full().gap(px(9.)).child(check(usize::from(on), 1, c)).child(caption);
+            let option = if enabled {
+                click(node, ("txt-option", i), cx, move |s, w, cx| {
                     let mut options = o;
                     let field = match i {
                         0 => &mut options.trim_leading_whitespace, 1 => &mut options.collapse_repeated_spaces,
@@ -152,18 +167,24 @@ impl Desk {
                     };
                     *field = !*field;
                     s.txt_options(options, w, cx);
-                }));
+                })
             } else {
-                rules = rules.child(node.opacity(0.5));
-            }
+                node.opacity(0.5).id(("txt-option-disabled", i))
+            };
+            rules = rules.child(match i {
+                3 => explain(option, "공백·탭만 있는 줄도 삭제합니다. 문장이 있는 줄의 줄바꿈과 코드 블록 안의 빈 줄은 유지합니다.", c),
+                4 => explain(option, "공백 정리와 개행 연결 후, 줄바꿈으로 구분된 문단의 시작을 지정한 공백 수로 맞춥니다. 빈 줄과 표·구분선·코드 블록은 제외합니다.", c),
+                5 => explain(option, "따옴표로 시작하는 문단에는 들여쓰기를 추가하지 않습니다. 기존 공백 정리 규칙은 그대로 적용합니다.", c),
+                _ => option,
+            });
             if i == 2 { rules = rules.child(self.txt_select(JOIN, on, cx)); }
             if i == 4 { rules = rules.child(self.txt_select(INDENT, on, cx).my(px(-3.))); }
         }
         let quotes = control(c).w_full().min_h(px(27.)).justify_center()
-            .child(label(self.txt_quote_caption(session), 12., 400., c.muted));
+            .child(review::tab_text(self.txt_quote_caption(session), c.muted));
         let rules = rules.child(click(quotes, "txt-summary", cx, |s, _, _| s.txt_review_tab(true))
             .hover(move |n| n.bg(rgb(c.tint))))
-            .child(row().child(label("맞춤법 교정 · 준비 중", 11., 400., c.muted).rounded_full()
+            .child(row().child(label("맞춤법 교정 · 준비 중", 11., 400., c.muted).max_w_full().whitespace_normal().rounded_full()
                 .px(px(8.)).py(px(3.)).border_1().border_color(rgb(c.line))));
         let message = if t.backup {
             interface::translated!("결과를 직접 편집할 수 있습니다. 저장하면 원본을 {}에 보관합니다.", filename(&session.file.path.with_extension("bak.txt")))
@@ -183,11 +204,9 @@ impl Desk {
             };
             return items.flex_none().w_full();
         }
-        let scroll = self.cleaner_scroll(25);
-        let gutter = if scroll.max_offset().y > px(0.) { 10. } else { 0. };
         let list = col().id("txt-options").size_full().overflow_y_scroll().gap(px(14.))
             .pr(px(gutter)).child(rules).child(presets).child(notice);
-        col().h_full().w(px((self.width * 0.19).clamp(215., 320.))).flex_none()
+        col().h_full().w(px(width)).flex_none()
             .child(self.scroll_region(list, scroll, 25, cx))
     }
 }

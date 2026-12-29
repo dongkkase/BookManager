@@ -87,7 +87,7 @@ impl Lettering {
         Self::space(line, measure.as_ref(), px(self.size * self.spacing))
     }
 
-    fn space(mut line: ShapedLine, measure: Option<&ShapedLine>, step: Pixels) -> ShapedLine {
+    pub(crate) fn space(mut line: ShapedLine, measure: Option<&ShapedLine>, step: Pixels) -> ShapedLine {
         if line.text.is_empty() { return line; }
         let metrics = measure.filter(|layout| {
             layout.runs.iter().flat_map(|r| r.glyphs.iter().map(|g| g.index))
@@ -126,7 +126,9 @@ impl Lettering {
 
     pub(crate) fn truncate(self, text: &str, width: Pixels, w: &Window) -> ShapedLine {
         let line = self.shape(text, w);
-        if line.width <= width { return line; }
+        // Layout snaps both edges of an intrinsically sized caption. A
+        // subpixel difference must not replace a fitting word with an ellipsis.
+        if line.width < width + px(1.) { return line; }
         let room = (width - self.shape("…", w).width).max(px(0.));
         let end = boundary(text, line.index_for_x(room).unwrap_or(text.len()));
         self.shape(&format!("{}…", text[..end].trim_end()), w)
@@ -142,11 +144,18 @@ impl Lettering {
     }
 
     pub(crate) fn wrap_lines(self, text: &str, width: Pixels, max: Option<usize>, w: &Window) -> Vec<ShapedLine> {
-        self.measured_lines(text, width, max, wrap, w)
+        Self::measured_lines(text, width, max, wrap, |s| self.shape(s, w))
+    }
+
+    // Standalone viewer text uses the selected weight's own advances.
+    // Its width is independent of the regular-width workspace captions.
+    pub(crate) fn natural_lines(self, text: &str, width: Pixels, w: &Window) -> Vec<ShapedLine> {
+        let face = interface::ui_font(self.weight);
+        Self::measured_lines(text, width, None, wrap, |s| self.shape_with(s, face.clone(), None, w))
     }
 
     pub(crate) fn normal_lines(self, text: &str, width: Pixels, max: Option<usize>, w: &Window) -> Vec<ShapedLine> {
-        self.measured_lines(text, width, max, normal_break, w)
+        Self::measured_lines(text, width, max, normal_break, |s| self.shape(s, w))
     }
 
     // A path may wrap inside a long component. Slashes must not force
@@ -172,23 +181,62 @@ impl Lettering {
         lines
     }
 
-    fn measured_lines(self, text: &str, width: Pixels, max: Option<usize>, split: fn(&str, usize) -> usize, w: &Window) -> Vec<ShapedLine> {
+    // Pre-wrapped notices preserve indentation and hard breaks. Keep indices
+    // in the original UTF-8 string so copying does not add soft line breaks.
+    pub(super) fn preformatted(self, text: &str, family: &'static str, width: Pixels, w: &Window) -> Vec<(usize, ShapedLine)> {
+        let mono = font(family);
+        let shape = |s: &str| self.shape_with(s, mono.clone(), None, w);
+        let mut rows = Vec::new();
+        let mut offset = 0;
+        for raw in text.split('\n') {
+            let content = raw.strip_suffix('\r').unwrap_or(raw);
+            let mut start = 0;
+            loop {
+                let rest = &content[start..];
+                let full = shape(rest);
+                let Some(fit) = full.index_for_x(width) else {
+                    rows.push((offset + start, full));
+                    break;
+                };
+                let end = normal_break(rest, fit);
+                // A space at the wrap point hangs at the end of a CSS pre-wrap line.
+                let end = rest.len() - rest[end..].trim_start_matches(' ').len();
+                if end == 0 || end == rest.len() {
+                    rows.push((offset + start, full));
+                    break;
+                }
+                rows.push((offset + start, shape(&rest[..end])));
+                start += end;
+            }
+            offset += raw.len() + 1;
+        }
+        rows
+    }
+
+    pub(crate) fn code_lines(self, text: &str, width: Pixels, w: &Window) -> Vec<ShapedLine> {
+        let mut mono = font(if cfg!(target_os = "macos") { "Menlo" } else { "Consolas" });
+        mono.weight = FontWeight(self.weight);
+        Self::measured_lines(text, width, None, code_break, |s| self.shape_with(s, mono.clone(), None, w))
+    }
+
+    fn measured_lines(text: &str, width: Pixels, max: Option<usize>, split: fn(&str, usize) -> usize,
+        shape: impl Fn(&str) -> ShapedLine) -> Vec<ShapedLine> {
         let mut result = Vec::new();
         let mut rest = text.trim();
         while !rest.is_empty() {
-            let line = self.shape(rest, w);
+            let line = shape(rest);
             let Some(fit) = line.index_for_x(width) else {
                 result.push(line);
                 break;
             };
             if max == Some(result.len() + 1) {
-                let room = width - self.shape("…", w).width;
+                let room = width - shape("…").width;
                 let end = boundary(rest, line.index_for_x(room).unwrap_or(fit));
-                result.push(self.shape(&format!("{}…", rest[..end].trim_end()), w));
+                result.push(shape(&format!("{}…", rest[..end].trim_end())));
                 break;
             }
             let end = split(rest, fit);
-            result.push(self.shape(rest[..end].trim_end(), w));
+            result.push(shape(rest[..end].trim_end()));
             rest = rest[end..].trim_start();
         }
         result
@@ -227,6 +275,16 @@ fn wrap(text: &str, fit: usize) -> usize {
         .unwrap_or_else(|| if end > 0 { end } else { text.graphemes(true).next().map_or(0, str::len) })
 }
 
+// A long file path may wrap inside a component instead of moving the
+// entire component to the next line at every directory separator.
+fn code_break(text: &str, fit: usize) -> usize {
+    let end = boundary(text, fit);
+    if text[end..].starts_with(char::is_whitespace) { return end; }
+    unicode_linebreak::linebreaks(text).take_while(|(index, _)| *index <= end)
+        .filter(|(index, _)| !text[..*index].ends_with(['/', '\\']))
+        .last().map_or_else(|| wrap(text, fit), |(index, _)| index)
+}
+
 fn normal_break(text: &str, fit: usize) -> usize {
     let end = boundary(text, fit);
     if text[end..].starts_with(char::is_whitespace) { return end; }
@@ -236,7 +294,16 @@ fn normal_break(text: &str, fit: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{normal_break, wrap};
+    use super::{code_break, normal_break, wrap};
+
+    #[test]
+    fn comparison_paths_use_available_space_and_do_not_split_a_grapheme() {
+        let path = "/private/var/folders/jc/mqs_more/files";
+        assert_eq!(&path[..code_break(path, 29)], "/private/var/folders/jc/mqs_m");
+        assert_eq!(code_break("C:\\Books\\author-title.txt", 19), "C:\\Books\\author-".len());
+        let name = "a\u{301}b";
+        assert_eq!(code_break(name, 1), "a\u{301}".len());
+    }
 
     #[test]
     fn viewer_descriptions_wrap_at_cjk_boundaries_and_keep_words_and_punctuation_together() {

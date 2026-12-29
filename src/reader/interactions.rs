@@ -8,6 +8,7 @@ pub(super) struct State {
     token:u64,
     pub site:Option<Arc<str>>,
     pub photo:Option<Photo>,
+    pub return_picture: Option<usize>,
 }
 
 struct Spot {
@@ -19,6 +20,7 @@ struct Spot {
 
 pub(super) struct Photo {
     pub picture:Option<Picture>,
+    natural: Option<Size>,
     pub alt:String,
     pub zoom:f32,
     pub pan:(f32,f32),
@@ -26,18 +28,18 @@ pub(super) struct Photo {
 
 impl Photo {
     pub fn frame(&self,viewport:Size)->(Size,Size) {
-        let panel=Size{w:(viewport.w-56.).clamp(80.,1280.),h:(viewport.h-56.).clamp(80.,920.)};
-        let area=Size{w:panel.w-36.,h:panel.h-if self.alt.is_empty(){36.}else{54.}};
+        let panel = Size {
+            w: (viewport.w - 56.).min(0.96 * viewport.w).clamp(80., 1280.),
+            h: (viewport.h * 0.92).clamp(80., 920.),
+        };
+        let area = Size { w: panel.w - 38., h: panel.h - 38. };
         (panel,area)
     }
 
     pub fn rect(&self,viewport:Size)->Rect {
         let (_,area)=self.frame(viewport);
-        let Some(pic)=&self.picture else {return Rect::default();};
-        let size=pic.size(0);
-        let (width,height):(u32,u32)=(size.width.into(),size.height.into());
-        let natural=Size{w:width as f32,h:height as f32};
-        let fit=natural.fit(area);
+        let Some(natural) = self.natural else { return Rect::default(); };
+        let fit = if natural.w > area.w || natural.h > area.h { natural.fit(area) } else { natural };
         let w=fit.w*self.zoom;
         let h=fit.h*self.zoom;
         let center=|diff:f32,d:f32|diff*0.5+d.clamp(diff.min(0.)*0.5,-diff.min(0.)*0.5);
@@ -91,7 +93,18 @@ impl Reader {
             }
             Cmd::Forget=>self.interaction.history.clear(),
         }
-        w.focus(&self.focus,cx);
+        if matches!(cmd, Cmd::Zoom(_))
+            && let Some((name, _)) = self.controls.current(w)
+            && name.starts_with("epub-photo-") {
+            if self.interaction.photo.as_ref().is_some_and(|p| p.zoom == 1.) {
+                self.controls.focus("epub-photo-close", w, cx);
+            }
+        } else {
+            w.focus(&self.focus, cx);
+            if matches!(cmd, Cmd::Close) && let Some(index) = self.interaction.return_picture.take() {
+                self.controls.focus_index("epub-illustration", index, w, cx);
+            }
+        }
         cx.notify();
     }
 
@@ -137,23 +150,54 @@ impl Reader {
     pub(super) fn enlarge(&mut self,page:usize,asset:usize,cx:&mut Context<Self>) {
         self.interaction.token+=1;
         if self.sender.send(Task::Illustration(self.interaction.token,self.generation,page,asset)).is_err() {
-            self.message("그림을 열 수 없습니다.",cx);
+            self.notify_message(Tone::Error, "그림을 열 수 없습니다.",cx);
             return;
         }
-        self.interaction.photo=Some(Photo{picture:None,alt:String::new(),zoom:1.,pan:(0.,0.)});
+        self.interaction.photo=Some(Photo{picture:None,natural:None,alt:String::new(),zoom:1.,pan:(0.,0.)});
         cx.notify();
     }
 
-    pub(super) fn artwork_ready(&mut self,id:u64,picture:Option<(Picture,String)>,w:&mut Window,cx:&mut Context<Self>) {
+    pub(super) fn artwork_ready(&mut self,id:u64,picture:Option<(Picture,String,Size)>,w:&mut Window,cx:&mut Context<Self>) {
         if self.interaction.token!=id {return;}
         if let Some(photo)=&mut self.interaction.photo {
-            if let Some((pic,alt))=picture {
+            if let Some((pic,alt,size))=picture {
+                photo.natural = Some(size);
                 photo.picture=Some(pic);
                 photo.alt=alt;
             } else {
                 self.interaction_cmd(Cmd::Close,w,cx);
-                self.message("그림을 열 수 없습니다.",cx);
+                self.notify_message(Tone::Error, "그림을 열 수 없습니다.",cx);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn small_illustrations_keep_their_intrinsic_size_and_center_until_zoomed() {
+        let mut photo = Photo {
+            picture: None,
+            natural: Some(Size { w: 720., h: 190. }),
+            alt: "수평선".into(),
+            zoom: 1.,
+            pan: (0., 0.),
+        };
+        let view = Size { w: 1280., h: 900. };
+        assert_eq!(photo.frame(view), (Size { w: 1224., h: 828. }, Size { w: 1186., h: 790. }));
+        let r = photo.rect(view);
+        assert_eq!([r.x, r.y, r.w, r.h], [233., 300., 720., 190.]);
+        photo.alt.clear();
+        let r = photo.rect(view);
+        assert_eq!([r.x, r.y, r.w, r.h], [233., 300., 720., 190.]);
+        photo.zoom = 2.;
+        photo.shift(view, 1000., 300.);
+        let r = photo.rect(view);
+        assert_eq!([r.x, r.y, r.w, r.h], [0., 205., 1440., 380.]);
+        photo.shift(view, -1000., -300.);
+        let r = photo.rect(view);
+        assert_eq!([r.x + r.w, r.y], [1186., 205.]);
     }
 }

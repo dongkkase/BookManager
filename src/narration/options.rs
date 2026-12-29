@@ -92,9 +92,8 @@ impl Options {
         }
     }
 
-    pub fn system_voice<'a>(&'a self,text:&str,voices:&[Voice])->&'a str {
-        let lang=leaf::neural::language(text,"ko");
-        if voices.iter().any(|v|v.id==self.voice_uri && (v.lang.is_empty() || v.supports(lang))) {&self.voice_uri} else {""}
+    pub fn system_voice<'a>(&'a self,lang:&str,voices:&[Voice])->&'a str {
+        if voices.iter().any(|v|v.id==self.voice_uri && v.supports(lang)) {&self.voice_uri} else {""}
     }
 
     pub fn preview(&self,voices:&[Voice])->&'static str {
@@ -122,9 +121,9 @@ mod tests {
     fn unavailable_or_mismatched_voices_fall_back_to_the_language_default() {
         let v=Options::parse(&serde_json::json!({"voiceURI":"sample"}),100);
         let voices=[Voice{id:"sample".into(),name:"A".into(),lang:"en_US".into()}];
-        assert_eq!(v.system_voice("test",&voices),"sample");
-        assert_eq!(v.system_voice("읽기",&voices),"");
-        assert_eq!(v.system_voice("test",&[]),"");
+        assert_eq!(v.system_voice("en",&voices),"sample");
+        assert_eq!(v.system_voice("ko",&voices),"");
+        assert_eq!(v.system_voice("en",&[]),"");
     }
 
     #[test]

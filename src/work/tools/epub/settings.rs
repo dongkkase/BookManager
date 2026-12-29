@@ -142,7 +142,7 @@ impl Desk {
                 }))
         } else { track.id("epub-quality-off") };
         line.child(explain(track, "품질을 낮추면 용량이 줄어들 수 있지만 이미지 선명도도 낮아질 수 있습니다.", c))
-            .child(label(format!("{value}%"), 12., 610., c.accent).w(px(interface::size(36.))).text_right())
+            .child(label(format!("{value}%"), 12., interface::list_weight(610.), c.accent).w(px(interface::size(36.))).text_right())
     }
 
     pub(super) fn epub_reset(&self, cx: &Context<Self>) -> Stateful<Div> {
@@ -157,7 +157,7 @@ impl Desk {
 
     fn epub_modes(&self, item: &Book, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let mut controls = row().items_stretch().min_h(px(interface::row_height(28.))).w_full().flex_none().rounded(px(7.))
+        let mut controls = row().items_stretch().min_h(px(style::header_hit().max(28.))).w_full().flex_none().rounded(px(7.))
             .border_1().border_color(rgb(c.line)).overflow_hidden();
         for (i, (title, hint)) in [("공통 설정", "아래 공통 설정을 선택한 EPUB의 자료에 적용합니다. 자료별 설정은 적용하지 않습니다."),
             ("자료별 설정", "공통 설정을 기본으로, 자료별 최적화 여부와 이미지 품질·크기, 미사용 자료 삭제 여부를 조절합니다.")].into_iter().enumerate() {
@@ -258,11 +258,11 @@ impl Desk {
         if !l.tabs {
             area = area.child(row().px(px(l.inset)).gap(px(8.)).h(px(l.header())).flex_none()
                 .border_b_1().border_color(rgb(c.line)).child(icon("SlidersHorizontal", 16., c.muted))
-                .child(line("최적화 설정", 14., 670., c.ink)).child(grow()).child(self.epub_reset(cx)));
+                .child(line("최적화 설정", 14., interface::list_weight(670.), c.ink)).child(grow()).child(self.epub_reset(cx)));
         }
-        let split = l.stacked && l.left >= 700_f32.max(interface::size(614.));
+        let split = (l.stacked || l.tabs) && l.left >= 700.;
         let gap = px(if l.short { 6. } else { 7. });
-        let buttons = if split { row().gap(gap)
+        let buttons = if split { row().items_start().gap(gap)
             .child(div().flex_1().child(self.epub_modes(item, cx)))
             .child(div().flex_1().child(self.epub_presets(item, cx))) }
             else { col().gap(gap).child(self.epub_modes(item, cx)).child(self.epub_presets(item, cx)) };

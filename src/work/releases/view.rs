@@ -1,7 +1,7 @@
 use super::*;
 use markup::{Block,Rich,Style};
 
-fn inline(content:&Rich,id:(usize,usize),size:f32,weight:f32,desk:&Desk,cx:&Context<Desk>)->Div{
+fn inline(content:&Rich,id:(usize,usize),face:Lettering,height:f32,desk:&Desk,cx:&Context<Desk>)->Div{
     let (i,j)=id;
     let c=desk.c;
     let mut targets=Vec::new();
@@ -11,7 +11,7 @@ fn inline(content:&Rich,id:(usize,usize),size:f32,weight:f32,desk:&Desk,cx:&Cont
         let mut style=HighlightStyle::default();
         match kind {
             Style::Strong => {
-                let bold = interface::ui_font(700.);
+                let bold = interface::ui_font(interface::list_weight(700.));
                 style.font_weight = Some(bold.weight);
                 faces.push((range.clone(), bold.family));
             }
@@ -28,9 +28,8 @@ fn inline(content:&Rich,id:(usize,usize),size:f32,weight:f32,desk:&Desk,cx:&Cont
         }
         (range.clone(),style)
     }).collect::<Vec<_>>();
-    let font=interface::size(size);
-    let node=div().min_w_0().flex_1().font(interface::ui_font(weight))
-        .text_color(rgb(c.ink)).text_size(px(font)).line_height(px(font*1.72));
+    let node=div().min_w_0().flex_1().font(interface::ui_font(face.weight))
+        .text_color(rgb(face.ink)).text_size(px(face.size)).line_height(px(height));
     let (node,text)=desk.selectable_rich(node,Passage::Release(i),j,content.text.clone().into(),runs,cx);
     let text = if faces.is_empty() { text } else { text.with_font_family_overrides(faces) };
     if links.is_empty(){return node.child(text);}
@@ -50,11 +49,25 @@ fn inline(content:&Rich,id:(usize,usize),size:f32,weight:f32,desk:&Desk,cx:&Cont
     paragraph
 }
 
+fn marker(level: usize, number: Option<usize>, face: Lettering, height: f32) -> Div {
+    let holder = row().w(px(20.)).h(px(height)).flex_none().relative();
+    if let Some(number) = number {
+        return holder.child(label(format!("{number}."), 14., 400., face.ink)
+            .absolute().right(px(face.size * 0.25)).line_height(px(height)));
+    }
+    let size = (face.size * 0.4).round();
+    let mark = div().absolute().size(px(size)).right(px((face.size * 0.68 + 5. - size * 0.5).round()))
+        .when(level % 3 == 1, |n| n.border_1().border_color(rgb(face.ink)))
+        .when(level % 3 != 1, |n| n.bg(rgb(face.ink)))
+        .when(level % 3 != 2, |n| n.rounded_full());
+    holder.child(mark)
+}
+
 impl Desk {
     fn release_card(&self,i:usize,note:&feed::Note,max:f32,w:&Window,cx:&Context<Self>)->Div{
         let c=self.c;
         let fresh=note.key().is_some_and(|key|self.work.releases.feed.highlight.contains(&key));
-        let face = Lettering::workspace(18., 700., c.ink);
+        let face = Lettering::listing(18., 700., c.ink);
         let name = face.shape(&note.name, w);
         let title = row().w_full().flex_none().flex_wrap().gap(px(8.)).mb(px(15.))
             .child(icon("History", 18., c.ink))
@@ -70,33 +83,41 @@ impl Desk {
                 let date = Lettering::workspace(13., 400., c.muted);
                 r.child(shaped_caption(date.shape(&format!("({})", note.date), w), (date.size * 1.44).round()))
             });
-        let mut body=card(c).bg(rgb(c.card)).w_full().min_w_0().p(px(self.release_padding()))
+        let mut edge = 0.;
+        let mut snap = |value| snapped_height(&mut edge, value, w.scale_factor());
+        let pad = self.release_padding();
+        let mut body=card(c).bg(rgb(c.card)).w_full().min_w_0().px(px(pad)).pt(px(snap(pad)))
             .rounded(c.card_radius_or(15.)).child(title);
         let blocks=&note.article.blocks;
         if blocks.is_empty(){
             body=body.child(label("등록된 릴리스 내용이 없습니다.",14.,400.,c.muted));
         }
+        let heading = Lettering::listing(16., 700., c.ink);
+        let regular = Lettering::workspace(14., 400., c.ink);
         for (j,block) in blocks.iter().enumerate(){
             let id=(i,j);
+            let face = if matches!(block, Block::Heading(_)) { heading } else { regular };
+            let height = snap(leading(face.size, 1.72));
             let child=match block {
-                Block::Heading(text)=>row().w_full().mt(px(if j==0 {0.}else{6.})).mb(px(10.))
-                    .child(inline(text,id,16.,700.,self,cx)),
-                Block::Text(text)=>row().w_full().mb(px(12.)).child(inline(text,id,14.,400.,self,cx)),
-                Block::Item(level,bullet,text)=>{
-                    let bullet=match (bullet.as_str(),level%3) {("•",1)=>"◦",("•",2)=>"▪",_=>bullet.as_str()};
-                    let next=matches!(blocks.get(j+1),Some(Block::Item(..)));
+                Block::Heading(text)=>row().w_full().mt(px(if j==0 {0.}else if matches!(blocks[j-1],Block::Heading(_)){8.}else{6.})).mb(px(10.))
+                    .child(inline(text,id,face,height,self,cx)),
+                Block::Text(text)=>row().w_full().mb(px(12.)).child(inline(text,id,face,height,self,cx)),
+                Block::Item {level,number,text,..}=>{
+                    let next=matches!(blocks.get(j+1),Some(Block::Item{first:false,..}));
                     row().items_start().w_full().pl(px(*level as f32*20.)).mb(px(if next {5.}else{12.}))
-                        .child(line(bullet.to_owned(),14.,400.,c.ink).min_w(px(20.)).max_w(px(52.))
-                            .line_height(px(interface::size(14.)*1.72)).text_center())
-                        .child(inline(text,id,14.,400.,self,cx))
+                        .child(marker(*level, *number, face, height))
+                        .child(inline(text,id,face,height,self,cx))
                 }
-                Block::Code(text)=>self.selectable(div().w_full().bg(rgb(c.card)).p(px(12.)).mb(px(12.))
-                    .border_1().border_color(rgb(c.line)).rounded(px(6.)).text_color(rgb(c.ink))
-                    .font_family(if cfg!(target_os="macos"){"Monaco"}else{"Consolas"}).text_size(px(interface::size(14.)))
-                    .line_height(px(interface::size(14.)*1.72)),Passage::Release(i),j,text.clone(),cx),
+                Block::Code(text)=>{
+                    let code = self.selectable(div().p(px(12.)).whitespace_nowrap().text_color(rgb(c.ink))
+                        .font_family(if cfg!(target_os="macos"){"Monaco"}else{"Consolas"}).text_size(px(face.size))
+                        .line_height(px(height)),Passage::Release(i),j,text.clone(),cx);
+                    div().w_full().bg(rgb(c.card)).mb(px(12.)).border_1().border_color(rgb(c.line))
+                        .rounded(px(6.)).child(code.id(("release-code",i*1024+j)).overflow_x_scroll())
+                }
                 Block::Image(photo)=>row().w_full().mb(px(12.)).child(self.release_photo(i*1024+j,photo,max,cx)),
             };
-            body=body.child(child.flex_none().overflow_hidden());
+            body=body.child(child.flex_none().when(!matches!(block, Block::Item { .. }), |n| n.overflow_hidden()));
         }
         if note.article.clipped {body=body.child(label("나머지 내용은 원문에서 확인하세요.",12.,520.,c.muted));}
         let mut actions=row().w_full().mt(px(12.)).flex_wrap().gap(px(8.));
@@ -120,7 +141,7 @@ impl Desk {
                 .child(shaped_caption(face.shape("GitHub", w), face.size * 1.25));
             body = body.child(row().child(click(entry, ("release-source", i), cx, move |s, _, cx| s.open_help_link(&url, cx))));
         }
-        body
+        body.pb(px(snap(pad)))
     }
 
     fn release_padding(&self)->f32 {(self.width*0.02).clamp(16.,28.)}
@@ -199,7 +220,7 @@ impl Desk {
             .child(center().flex_none().size(px(if compact {36.}else{44.})).rounded(px(12.)).bg(rgb(0xfcf9f2))
                 .child(self.art.logo(if compact {28.}else{34.},false)))
             .child(row().gap(px(10.))
-                .child(shaped_caption(Lettering::workspace(16., 700., c.ink).shape("BookManager", w), interface::size(16.) * 1.45))
+                .child(shaped_caption(Lettering::listing(16., 700., c.ink).shape("BookManager", w), interface::size(16.) * 1.45))
                 .child(shaped_caption(Lettering::workspace(12., 550., c.muted).shape(env!("CARGO_PKG_VERSION"), w), interface::size(12.) * 1.45)))
             .child(grow()).child(actions);
         col().w_full().flex_none().child(summary)
@@ -236,16 +257,19 @@ impl Desk {
                     Some(_) => "릴리즈 노트를 불러올 수 없습니다.",
                     None => "표시할 릴리즈 노트가 없습니다.",
                 };
+                let face = Lettering::workspace(13., 400., c.muted);
+                let line_height = face.size * 1.55;
                 let mut state = col().w_full().flex_none().py(px((self.height*0.12).clamp(20.,150.))).items_center()
-                    .child(icon(if feed.error.is_some() { "AlertCircle" } else { "History" }, 25., c.muted))
-                    .child(label(text, 13., 400., c.muted).line_height(px(interface::size(13.) * 1.55)));
+                    .child(center().h(px(line_height.max(25.))).child(icon(if feed.error.is_some() { "AlertCircle" } else { "History" }, 25., c.muted)))
+                    .child(shaped_caption(face.shape(interface::tr(text), w), line_height));
                 if !restricted {
                     let key = shell::BarButton::Release("retry", 0);
                     let t = self.bar_hover.amount(key);
-                    let retry = center().border_1().border_color(rgb(c.line)).rounded(px(4.)).px(px(14.)).py(px(7.))
+                    let caption = interface::tr(if feed.busy { "목록을 불러오는 중입니다..." } else { "새 소식 확인" });
+                    let face = Lettering::listing(12., 700., c.ink);
+                    let retry = center().rounded(px(4.)).px(px(13.)).py(px(8.))
                         .bg(rgb(mix(c.card, c.hover, t)))
-                        .child(label(if feed.busy { "목록을 불러오는 중입니다..." } else { "새 소식 확인" },
-                            12., 800., c.ink).line_height(px(interface::size(12.) * 1.25)));
+                        .child(shaped_caption(face.shape(caption, w), face.size * 1.25));
                     if feed.busy || !r.enabled {
                         state = state.child(retry.opacity(0.5));
                     } else {
@@ -259,17 +283,21 @@ impl Desk {
             let aside=if small {width}else{(width*0.20).max(194.)};
             let article=if small {width}else{width-aside-24.};
             let max=(article-self.release_padding()*2.-2.).max(1.);
+            // Keep the status in its own slot so version links always target
+            // the actual article, including while cached notes are visible.
+            let notice = col().flex_none().w(px(article))
+                .when(small, |n| n.pt(px(scroll.nav_height() + 15.)));
+            let notice = if feed.error.is_some() || feed.busy {
+                let status = if feed.busy { "목록을 불러오는 중입니다..." }
+                    else { "새 소식을 확인하지 못했습니다. 마지막으로 불러온 내용을 표시합니다." };
+                let message = center().w_full().px(px(12.)).py(px(10.)).border_1().border_color(rgb(c.line))
+                    .rounded(px(4.)).bg(rgb(c.card)).child(label(status, 13., 400., c.gold).whitespace_normal().text_center());
+                notice.child(message).pb(px(20.))
+            } else { notice };
+            content = content.child(notice);
             for (i,note) in feed.notes.iter().enumerate() {
-                let gap=if i==0 {if small {scroll.nav_height()+15.}else{0.}} else {20.};
-                let mut card = self.release_card(i, note, max, w, cx);
-                if i == 0 && (feed.error.is_some() || feed.busy) {
-                    let status = if feed.busy { "목록을 불러오는 중입니다..." }
-                        else { "새 소식을 확인하지 못했습니다. 마지막으로 불러온 내용을 표시합니다." };
-                    let message = center().w_full().px(px(12.)).py(px(10.)).border_1().border_color(rgb(c.line))
-                        .rounded(px(4.)).bg(rgb(c.card)).child(label(status, 13., 400., c.gold).whitespace_normal());
-                    card = col().w_full().flex_none().child(message).child(card);
-                }
-                content = content.child(card.w(px(article)).mt(px(gap)));
+                let card = self.release_card(i, note, max, w, cx).w(px(article));
+                content = content.child(card.when(i > 0, |n| n.mt(px(20.))));
             }
             let top=scroll.nav_top(self.width<740.);
             navigation=Some(self.release_list(aside,small,cx).absolute().right(px(inset+10.)).top(px(top)));

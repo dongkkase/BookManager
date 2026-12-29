@@ -29,7 +29,7 @@ impl Desk {
         }
     }
 
-    fn metadata_bar(&self, layout: Layout, media: Media, cx: &Context<Self>) -> Div {
+    fn metadata_bar(&self, layout: Layout, media: Media, w: &Window, cx: &Context<Self>) -> Div {
         let state = &self.work.metadata;
         let c = self.c;
         let source = self.provider_source(media);
@@ -37,13 +37,15 @@ impl Desk {
         let mut bar = row().w_full().flex_none().gap(px(10.)).px(px(layout.padding))
             .py(px(if layout.compact { 7. } else { 14. })).border_b_1().border_color(rgb(c.line));
         if !layout.narrow {
-            bar = bar.child(label("메타데이터 검색", 12., 680., c.ink));
+            let name = ["메타데이터 검색", "Metadata search", "メタデータ検索"][interface::current()];
+            bar = bar.child(label(name.to_owned(), 12., interface::list_weight(680.), c.ink));
         }
-        let selector = row().h(px(layout.control.max(32.))).w(px(if layout.narrow { 125. } else { 145. }))
+        let width = self.provider_width(media, w).max(if layout.narrow { 105. } else { 145. });
+        let selector = row().h(px(layout.control.max(32.))).w(px(width))
             .flex_none().px(px(10.)).border_1().border_color(rgb(c.line)).rounded(px(8.))
             .child(line(source.display_name(), 13., 430., c.ink).flex_1()).child(icon("ChevronDown", 14., c.ink));
         bar = bar.child(button(selector, "meta-sources", c, cx, Self::choose_source));
-        let mut query = row().h(px(height)).pl(px(16.)).pr(px(2.)).gap(px(7.)).flex_1().min_w_0()
+        let mut query = row().h(px(height)).pl(px(10.)).pr(px(2.)).gap(px(7.)).flex_1().min_w_0()
             .border_1().border_color(rgb(c.line)).rounded(c.round(8.)).bg(rgb(c.card))
             .when(state.search_focus,|n| n.border_color(rgb(c.accent)).shadow(vec![outline_ring(c.tint, 2.)]))
             .child(icon("Search", 16., c.muted));
@@ -77,7 +79,7 @@ impl Desk {
         for (j, &(name, _)) in media.sections().iter().enumerate() {
             let active = j == state.section;
             let target = Metadata("tab", j);
-            let title = center().relative().h(px(layout.control.max(43.))).flex_none()
+            let title = center().relative().h(px(interface::size(34.).max(43.))).flex_none()
                 .text_color(rgb(if active { c.accent } else { mix(c.muted,c.accent,self.bar_hover.amount(target)) })).text_size(px(interface::size(13.)))
                 .font(interface::ui_font(550.)).whitespace_nowrap().child(interface::tr(name))
                 .when(active, |node| node.child(div().absolute().bottom_0().left_0().w_full().h(px(3.))
@@ -94,7 +96,7 @@ impl Desk {
         let mut bar = row().w_full().flex_none().pr(px(8.)).child(div().min_w_0().flex_1().child(tabs));
         for d in [-1, 1] {
             if d == 1 {
-                bar = bar.child(label(format!("{index} / {}", group.len()), 12., 500., c.muted).px(px(6.)));
+                bar = bar.child(label(format!("{index} / {}", group.len()), 11., 500., c.muted).px(px(6.)));
             }
             let node = center().w(px(30.)).h(px(28.)).rounded(px(6.)).flex_none()
                 .child(icon(if d < 0 { "ChevronLeft" } else { "ChevronRight" }, 15., c.muted));
@@ -136,14 +138,20 @@ impl Desk {
             let text = if j == 0 || j == 4 { series_hint(hint) } else { interface::tr(hint).to_owned() };
             actions = actions.child(explain(self.bar_button(node,target,cx), text, c));
         }
-        let actions = self.horizontal_strip(Strip::MetadataActions, actions, cx);
+        let actions = if self.width <= 940. {
+            self.horizontal_strip(Strip::MetadataActions, actions, cx)
+        } else {
+            div().w_full().child(actions.flex_wrap())
+        };
         col().flex_none().border_t_1().border_color(rgb(c.line)).px(px(layout.padding))
             .py(px(if layout.compact { 7. } else { 11. })).child(actions)
     }
 
-    fn metadata_head(&self, layout: Layout, file: Option<&Source>, cx: &Context<Self>) -> Div {
+    fn metadata_head(&self, layout: Layout, file: Option<&Source>, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let original = if file.is_some_and(|f| f.media() == Media::Text) { "DB 메타데이터" } else { "원본" };
+        let right = caption_width(w, "일괄 편집", 11., interface::list_weight(680.))
+            + caption_width(w, "빈 값도 덮어쓰기", 11., 450.) + interface::size(15.) + 16.;
         let checkbox = row().gap(px(7.)).min_w_0().child(check(self.work.metadata.apply_empty, c))
             .child(line("빈 값도 덮어쓰기", 11., 450., c.muted));
         let checkbox = click(checkbox, "meta-empty", cx, |s,_,_| {
@@ -151,12 +159,12 @@ impl Desk {
         });
         row().w_full().h(px(interface::row_height(38.))).px(px(layout.padding)).flex_none().gap(px(6.))
             .bg(rgb(c.panel)).border_y_1().border_color(rgb(c.line))
-            .child(label("항목", 11., 500., c.muted).w(px(layout.label)).flex_none())
-            .child(row().min_w_0().flex_1().gap(px(9.)).child(label(original, 11., 680., c.ink))
+            .child(label("항목", 11., 500., c.muted).w(px(Layout::label_width(self.width, interface::size(11.)))).flex_none())
+            .child(row().min_w_0().flex_1().gap(px(9.)).child(label(original, 11., interface::list_weight(680.), c.ink).flex_none())
                 .when_some(file, |n,f| n.child(line(filename(&f.path), 11., 480., c.muted))))
             .child(center().w(px(54.)).flex_none().child(icon("ArrowLeftRight", 16., c.muted)))
-            .child(row().min_w_0().flex_1().gap(px(9.)).child(label("일괄 편집", 11., 680., c.accent))
-                .child(grow()).child(checkbox))
+            .child(row().min_w(px(right.min(layout.form * 0.52))).flex_1().gap(px(9.)).child(label("일괄 편집", 11., interface::list_weight(680.), c.accent).flex_none())
+                .child(checkbox.ml_auto()))
     }
 
     fn metadata_status(&self, layout: Layout, file: Option<&Source>) -> Div {
@@ -233,8 +241,8 @@ impl Desk {
         let media = file.map_or(Media::Comic, Source::media);
         let tree = self.metadata_tree(layout, w, cx);
         let panel = card(self.c).h_full().flex_1().min_w_0().overflow_hidden()
-            .child(self.metadata_bar(layout, media, cx)).child(self.metadata_tabs(layout, media, cx))
-            .child(self.metadata_actions(layout, file.is_some(), cx)).child(self.metadata_head(layout, file, cx));
+            .child(self.metadata_bar(layout, media, w, cx)).child(self.metadata_tabs(layout, media, cx))
+            .child(self.metadata_actions(layout, file.is_some(), cx)).child(self.metadata_head(layout, file, w, cx));
         let fields = match file {
             Some(file) => self.metadata_fields(file, cx),
             None => self.metadata_no_file(layout, cx),

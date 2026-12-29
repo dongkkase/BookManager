@@ -9,7 +9,7 @@ impl Desk {
         }
     }
 
-    pub(in crate::work::tools) fn cover_status(&self, cx: &App)->serde_json::Value {
+    pub(in crate::work::tools) fn cover_status(&self, w: &Window, cx: &App)->serde_json::Value {
         let v=&self.work.tools.covers;
         serde_json::json!({"groups":v.groups.items.len(),"active":self.work.queues[SLOT].active,
             "zone":v.transfer.zone.is_some(),"origin":v.transfer.origin(),"catalog":v.search.catalog,
@@ -17,6 +17,8 @@ impl Desk {
             "source":if v.archive { 2 } else { usize::from(v.search.catalog) }, "queue":v.queue_button,
             "query":v.picker.read(cx).content, "helpFocus":v.help_focus, "group":v.by_group,
             "tableWide":v.table.max_offset().x > px(0.), "tableHorizontal":v.table.offset().x < px(0.),
+            "dropFocus":v.drop_focus.is_focused(w), "dropRing":v.drop_ring, "splitFocus":v.split_focus.is_focused(w),
+            "dropOffset":f32::from(v.drop_scroll.offset().y), "tableOffset":f32::from(self.work.queues[SLOT].scroll.0.borrow().base_handle.offset().y),
             "tableHeight":f32::from(v.table.bounds().size.height),
             "body":f32::from(v.body.offset().y),"helpScroll":f32::from(v.help_scroll.offset().y),
             "append":v.policy().prepend,"canAppend":v.capability.append,"numbered":v.policy().renumber,

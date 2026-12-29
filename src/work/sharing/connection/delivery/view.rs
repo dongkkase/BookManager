@@ -1,5 +1,5 @@
 use super::*;
-use super::review::{section_heading, size_text};
+use super::review::{entry_height, section_heading, size_text};
 use crate::work::sharing::panel::hint;
 
 impl Desk {
@@ -16,9 +16,9 @@ impl Desk {
             "failed" => c.danger,
             _ => c.ink,
         };
-        let heading = row().w_full().gap(px(4.)).child(line(name.to_owned(), 13., 650., color).min_w_0())
-            .child(label(format!("· {}", interface::tr(job.status())), 13., 460., c.ink).flex_none());
-        let count = interface::translated!("{}개 중 {}개 저장 완료", number(job.total), number(job.saved));
+        let heading = row().w_full().min_h(px(interface::size(20.8))).gap(px(4.)).child(line(name.to_owned(), 13., 650., color).min_w_0())
+            .child(label(format!("· {}", interface::readive(job.status())), 13., 460., c.ink).flex_none());
+        let count = interface::readive_progress(job.total, job.saved);
         let mut detail = col().flex_1().min_w_0().child(heading)
             .child(line(origin, 12., 440., c.muted).line_height(px(interface::size(19.2))));
         if !job.title.is_empty() {
@@ -33,7 +33,7 @@ impl Desk {
         }
         let mut item = row().w_full().gap(px(10.)).child(detail);
         if !job.done() {
-            let cancel = outline(c).h(px(interface::row_height(34.))).child(label("취소", 13., 580., c.ink));
+            let cancel = outline(c).h(px(interface::row_height(35.))).px(px(10.)).child(label("취소", 13., 580., c.ink));
             item = if d.running() && !d.busy {
                 let target = job.clone();
                 item.child(button(cancel, ("cancel-delivery", index), c, cx,
@@ -42,9 +42,9 @@ impl Desk {
         }
         let fraction = job.saved.min(job.total) as f32 / job.total.max(1) as f32;
         col().gap(px(10.)).w_full().flex_none()
-            .when(in_list, |n| n.py(px(12.)).border_t_1().border_color(rgb(c.line)))
+            .py(px(12.)).border_t_1().border_color(rgb(c.line))
             .child(item)
-            .child(div().w_full().h(px(5.)).rounded_full().bg(rgb(c.line))
+            .child(div().w_full().h(px(7.)).rounded_full().bg(rgb(c.line))
                 .child(div().h_full().rounded_full().bg(rgb(c.accent)).w(relative(fraction))))
     }
 
@@ -60,14 +60,14 @@ impl Desk {
         if ready {
             group = group.child(click(send, "send-picker", cx, Self::choose_delivery)
                 .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.12)))).active(|n| n.opacity(0.85)));
-        } else { group = group.child(send.opacity(0.55)); }
+        } else { group = group.child(send); }
         if d.base.is_none() { return group; }
-        let header = center().gap(px(7.)).min_h(px(22.)).w_full().rounded(px(5.))
+        let header = center().gap(px(7.)).min_h(px(26.)).mb(px(-4.)).w_full()
             .child(icon("History", 15., c.accent)).child(label("전송 작업", 13., 600., c.accent));
         group = group.child(click(header, "send-history", cx, |s, _, _| {
             let panel = &mut s.work.share.direct;
             panel.history_open = !panel.history_open;
-        }).hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint))));
+        }).hover(|n| n.underline()));
         if !d.history_open { return group; }
         if d.jobs.is_empty() { return group.child(hint("전송 작업이 없습니다.", c)); }
         let scroll = &d.history_scroll;
@@ -88,7 +88,7 @@ impl Desk {
 
     pub(super) fn delivery_wait(&self, text: &'static str, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let spinner = icon("ToolSpinner", 14., c.muted);
+        let spinner = icon("ToolSpinner", interface::size(14.), c.muted);
         let status = row().gap(px(8.)).py(px(12.)).w_full().flex_none();
         let status = if self.automated || cx.global::<crate::settings::Motion>().reduced(cx) {
             status.child(spinner)
@@ -105,14 +105,14 @@ impl Desk {
         let Some(t) = &self.work.share.direct.shipment else { return div(); };
         let Some(v) = t.destination.entries.get(index) else { return div(); };
         let folder = v.kind == "directory";
-        let node = row().relative().w_full().gap(px(8.)).h(px(interface::row_height(36.))).px(px(9.))
+        let node = row().relative().w_full().gap(px(9.)).h(px(entry_height(true))).px(px(10.))
             .when(index + 1 < t.destination.entries.len(), |n| n.border_b_1().border_color(rgb(c.line)))
-            .child(icon(if folder { "ToolFolder" } else { "ToolFile" }, 14., c.muted))
+            .child(icon(if folder { "ToolFolder" } else { "ToolFile" }, interface::size(14.), if folder { c.ink } else { c.muted }))
             .child(line(v.name.clone(), 12., 460., if folder { c.ink } else { c.muted }).flex_1().min_w_0());
         if !folder {
             return node.child(label(v.size.map_or_else(|| interface::tr("파일").into(), size_text), 12., 450., c.muted));
         }
-        let node = node.child(icon("ChevronRight", 13., c.muted)).child(t.highlight(true, index, c));
+        let node = node.child(icon("ChevronRight", interface::size(14.), c.muted)).child(t.highlight(true, index, c));
         if !t.selectable(true, index) { return node.opacity(0.55); }
         div().child(explain(node.id(("dest-open", index)).cursor_pointer()
             .hover(move |n| n.bg(rgb(c.soft))).active(move |n| n.bg(rgb(c.tint)))
@@ -128,34 +128,35 @@ impl Desk {
         let dest = &t.destination;
         let mut area = col().min_w_0().w_full().p(px(14.)).child(section_heading("ToolFolderOpen", "저장 위치 선택", c));
         let Some(device) = t.device.as_ref().filter(|_| self.work.share.direct.running()) else {
-            return area.child(center().flex_col().w_full().min_h(px(interface::size(132.))).gap(px(12.))
-                .child(icon("ToolFolderOpen", 26., c.muted))
+            return area.child(center().flex_col().w_full().min_h(px(132.)).gap(px(12.))
+                .child(icon("ToolFolderOpen", interface::size(26.), c.muted))
                 .child(hint("기기를 연결하면 저장 위치가 표시됩니다.", c).text_center())
                 .child(hint("(리디브앱을 실행해주세요)", c).text_center()));
         };
         let locked = t.sending || dest.request.is_some();
         let action = |image, title, id: &'static str, op: &'static str, disabled| {
-            let base = center().size(px(interface::row_height(32.))).rounded(c.round(7.))
-                .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).child(icon(image, 14., c.muted));
+            let base = center().w(px(30.)).h(px((interface::size(14.) + 12.).max(30.))).rounded(c.round(8.))
+                .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).child(icon(image, interface::size(14.), c.ink));
             if disabled { base.opacity(0.45).into_any_element() }
             else { explain(button(base, id, c, cx, move |s, _, _| s.browse_device(op, None)), title, c).into_any_element() }
         };
         let path = if dest.trail.is_empty() { device.name.clone() } else { dest.path() };
-        area = area.child(row().w_full().gap(px(7.)).flex_none()
-            .child(action("ChevronUp", "상위 폴더", "dest-up", "up", locked || dest.trail.len() < 2))
+        area = area.child(row().w_full().gap(px(8.)).mt(px(2.)).flex_none()
+            .child(action("ChevronUp", interface::readive("상위 폴더"), "dest-up", "up", locked || dest.trail.len() < 2))
             .child(line(path, 12., 490., c.ink).min_w_0().flex_1())
             .child(action("ToolRotateRight", "새로고침", "dest-refresh", "refresh", locked)));
         if dest.request.is_some() { area = area.child(self.delivery_wait("보관함을 불러오는 중…", cx)); }
         if dest.failed {
             area = area.child(hint("저장 위치를 불러오지 못했습니다. 같은 LAN에서 리디브를 열고 새로고침하세요.", c).text_color(rgb(c.danger)).mt(px(10.)));
         } else if dest.entries.is_empty() && dest.request.is_none() {
-            area = area.child(hint("빈 폴더입니다. 이 위치에 저장할 수 있습니다.", c).mt(px(10.)));
+            area = area.child(col().w_full().my(px(10.)).py(px(16.)).px(px(10.)).border_1().rounded(px(4.))
+                .border_color(rgb(c.line)).child(hint("빈 폴더입니다. 이 위치에 저장할 수 있습니다.", c)));
         }
         if !dest.entries.is_empty() {
             area = area.child(self.transfer_list(t, true, dest.entries.len(), cx).my(px(10.)));
         }
         if !dest.failed && dest.more.is_some() && !locked {
-            let more = row().h(px(interface::row_height(26.))).px(px(6.)).child(label("더 보기", 13., 520., c.accent));
+            let more = row().h(px(interface::row_height(26.))).px(px(6.)).child(label("더 보기", 12., 520., c.accent));
             area = area.child(button(more, "dest-more", c, cx, |s, _, _| s.browse_device("more", None)));
         }
         area
@@ -166,26 +167,29 @@ impl Desk {
         let d = &self.work.share.direct;
         let job = d.jobs.iter().find(|job| job.id == id);
         let state = job.map_or("queued", |item| item.state.as_str());
-        let (title, image, tone) = match state {
-            "completed" => ("전송을 완료했습니다", "ToolCircleCheck", c.good),
-            "cancelled" => ("전송이 취소되었습니다", "ToolCircleInfo", c.muted),
-            "failed" => ("전송을 완료하지 못했습니다", "ToolCircleInfo", c.danger),
-            "receiving" | "accepted" => ("파일을 전송하고 있습니다", "ToolTowerBroadcast", c.accent),
-            _ => ("리디브에서 수신을 확인해 주세요", "ToolTowerBroadcast", c.accent),
+        let (title, image) = match state {
+            "completed" => ("전송을 완료했습니다", "ToolCircleCheck"),
+            "cancelled" => ("전송이 취소되었습니다", "ToolCircleInfo"),
+            "failed" => ("전송을 완료하지 못했습니다", "ToolCircleInfo"),
+            "receiving" | "accepted" => ("파일을 전송하고 있습니다", "ToolTowerBroadcast"),
+            _ => ("리디브에서 수신을 확인해 주세요", "ToolTowerBroadcast"),
         };
         let sub = if job.is_some_and(|v| v.done()) { "리디브에서 전송 결과를 확인해 주세요." }
             else { "이 창을 닫아도 전송은 계속됩니다." };
         let target = t.device.as_ref().map(|v| v.name.clone()).unwrap_or_default();
-        let mut body = col().w_full().flex_none().gap(px(16.)).child(hint(sub, c))
-            .child(col().w_full().items_center().gap(px(10.)).py(px(18.))
-                .child(center().size(px(56.)).rounded_full().bg(rgb(mix(tone, c.card, 0.90))).child(icon(image, 28., tone)))
-                .child(label(title, 18., 680., c.ink))
+        let tone = if state == "failed" { c.danger } else { c.accent };
+        let mut body = col().w_full().flex_none().pb(px(4.)).child(hint(sub, c))
+            .child(col().w_full().items_center().gap(px(12.)).px(px(12.)).pt(px(30.)).pb(px(24.)).text_center()
+                .child(center().h(px(interface::size(30.))).child(icon(image, interface::size(28.), tone)))
+                .child(label(title, 16., 600., c.ink))
                 .when(state == "queued", |n| n.child(hint("리디브 앱을 열고 수신 요청을 확인하면 다운로드가 시작됩니다.", c))))
-            .child(center().gap(px(7.)).child(icon("ToolFolderOpen", 15., c.muted))
-                .child(line(format!("{} · {}", target, t.destination.path()), 13., 540., c.ink).min_w_0()));
+            .child(row().w_full().gap(px(8.)).mb(px(18.)).child(icon("ToolFolderOpen", interface::size(14.), c.muted))
+                .child(label(format!("{} · {}", target, t.destination.path()), 13., 440., c.muted)
+                    .flex_1().min_w_0().whitespace_normal()));
         if let Some(job) = job {
-            body = body.child(col().w_full().rounded(px(12.)).py(px(14.)).px(px(16.))
-                .border_1().border_color(rgb(c.line)).bg(rgb(c.panel)).child(self.transfer_status(job, d.jobs.len(), cx)));
+            body = body.child(col().w_full().rounded(px(12.)).py(px(14.)).px(px(16.)).gap(px(10.))
+                .border_1().border_color(rgb(c.line)).bg(rgb(c.panel))
+                .child(label("전송 작업", 13., 600., c.ink)).child(self.transfer_status(job, d.jobs.len(), cx)));
         }
         body
     }
@@ -206,7 +210,7 @@ impl Desk {
     fn transfer_footer(&self, t: &Dialog, cx: &Context<Self>) -> Div {
         let c = self.c;
         let action = |text, primary| center().min_w(px(if primary { 116. } else { 76. }))
-            .h(px(interface::row_height(33.))).rounded(c.round(7.)).px(px(11.)).border_1()
+            .h(px(((interface::size(13.) * 1.44).round() + 14.).max(32.))).rounded(c.round(7.)).px(px(11.)).border_1()
             .border_color(rgb(if primary { c.accent } else { c.line })).bg(rgb(if primary { c.accent } else { c.card }))
             .child(label(text, 13., 530., if primary { c.button } else { c.ink }));
         let bar = row().gap(px(8.)).flex_none().justify_end();
@@ -230,12 +234,12 @@ impl Desk {
         footer.child(buttons)
     }
 
-    pub(crate) fn delivery_view(&self, cx: &Context<Self>) -> Option<Div> {
+    pub(crate) fn delivery_view(&self, w: &Window, cx: &Context<Self>) -> Option<Div> {
         let t = self.work.share.direct.shipment.as_ref()?;
         let c = self.c;
-        let close = center().size(px(interface::row_height(30.))).rounded(c.round(6.)).child(icon("ToolXmark", 16., c.ink));
+        let close = center().w(px(30.)).h(px((interface::size(14.) + 12.).max(30.))).rounded(c.round(6.)).child(icon("ToolXmark", interface::size(14.), c.ink));
         let top = row().w_full().flex_none().gap(px(9.)).py(px(14.)).px(px(20.)).bg(rgb(c.bg))
-            .rounded_t((c.card_radius() - px(1.)).max(px(0.))).border_b_1().border_color(rgb(c.line)).child(icon("ToolTowerBroadcast", 15., c.accent))
+            .rounded_t((c.card_radius() - px(1.)).max(px(0.))).border_b_1().border_color(rgb(c.line)).child(icon("ToolTowerBroadcast", interface::size(14.), c.accent))
             .child(label("리디브로 전송", 14., 650., c.ink)).child(grow());
         let top = if t.sending { top.child(close.opacity(0.5)) }
             else { top.child(explain(keyboard::click_with_focus(close, "send-close".into(), Some(&t.close_focus), cx,
@@ -243,7 +247,8 @@ impl Desk {
         let content = if let Some(id) = &t.job { self.transfer_result(t, id, cx) }
             else { self.transfer_form(t, cx) };
         let scroll = &t.body;
-        let body = col().w_full().min_h_0().py(px(16.)).px(px(18.))
+        let body = col().w_full().min_h_0().py(px(16.)).pl(px(18.))
+            .pr(px(if scroll.max_offset().y > px(0.) { 28. } else { 18. }))
             .id("delivery-body").overflow_y_scroll().track_scroll(scroll)
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify())).child(content)
             .when_some(t.error.as_ref(), |n, msg| n.child(hint(msg, c).py(px(12.)).text_color(rgb(c.danger))));
@@ -259,6 +264,8 @@ impl Desk {
             .bg(rgb(c.card)).rounded(c.card_radius()).shadow(c.floating_shadow()).overflow_hidden()
             .border_1().border_color(rgb(c.line)).child(top).child(viewport).child(self.transfer_footer(t, cx));
         Some(center().absolute().inset_0().size_full().occlude().child(style::backdrop(c.scrim(), 6.))
-            .child(self.work.share.gate.wrap(card)).children(self.peer_options(t, cx)))
+            .child(col().relative().max_h_full().min_h_0().child(self.work.share.gate.wrap(card))
+                .when(self.work.share.gate.root().is_focused(w), |n| n.child(keyboard_ring(c, f32::from(c.card_radius()) + 2., 2.))))
+            .children(self.peer_options(t, cx)))
     }
 }

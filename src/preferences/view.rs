@@ -8,6 +8,7 @@ pub(super) fn help(text:impl crate::interface::Caption,c:Colors)->Div {
 pub(super) fn choice_name(list:List,name:&str)->String {
     match list {
         List::Search(services::Choice::Region(i))=>services::region_caption(i,name),
+        List::Search(services::Choice::Media)=>crate::controls::exclusions::type_label(name).to_owned(),
         List::Format|List::Compression|List::Motion|List::Search(_)=>interface::tr(name).to_owned(),
         List::Sound=>name.strip_suffix(".wav").or_else(||name.strip_suffix(".mp3")).unwrap_or(name).to_owned(),
         _=>name.to_owned(),
@@ -105,7 +106,7 @@ impl Desk {
             };
             let n=row().flex_none().px(px(if compact {11.}else{12.})).py(px(if compact {7.}else{10.}))
                 .gap(px(if compact {8.}else{11.})).rounded(px(9.)).border_1().border_color(rgba(0))
-                .shadow(choice_ring(c,false,on && p.keyboard_nav && p.focus==Focus::Pages))
+                .shadow(form::focus_ring(c, on && p.keyboard_nav && p.focus==Focus::Pages))
                 .bg(if on {rgb(c.tint)}else{self.bar_colors(hover,false).1}).child(icon(name,16.,ink)).child(copy)
                 .when(!compact,|n|n.w_full());
             let n=if i==4 {n.child(icon(if on{"ChevronDown"}else{"ChevronRight"},14.,ink))}else{n};
@@ -142,13 +143,13 @@ impl Desk {
             let hover=BarButton::Preference("section",i);
             let (ink,bg)=self.bar_colors(hover,false);
             let focused=on && p.keyboard_nav && p.focus==Focus::Sections;
-            let node=row().min_h(px(interface::size(16.5)+16.)).flex_none().rounded(px(6.)).px(px(9.))
-                .border_1().border_color(if focused {rgb(c.accent)}else{rgba(0)})
-                .when(focused,|n|n.shadow(vec![BoxShadow {inset:true,..outline_ring(c.accent,2.)}]))
+            let height=(interface::size(11.)*1.5+16.).max(interface::size(28.));
+            let node=row().min_h(px(height)).flex_none().rounded(px(6.)).px(px(9.))
+                .border_1().border_color(rgba(0)).shadow(form::focus_ring(c,focused))
                 .bg(if on {rgb(c.tint)}else{bg}).child(line(title,11.,500.,if on {c.accent}else{ink}));
             let item=click(node,("pref-section",i),cx,move|s,w,cx|{
                 s.focus.focus(w,cx);
-                s.prefs.set_section(i);
+                s.prefs.set_section(i,compact);
                 s.prefs.keyboard_nav=false;
             });
             tabs=tabs.child(self.bar_button(item,hover,cx));
@@ -157,12 +158,9 @@ impl Desk {
             return col().flex_none().mt(px(8.)).pt(px(8.)).border_t_1().border_color(rgb(c.line))
                 .child(self.horizontal_strip(shell::Strip::Sections,tabs.id("pref-section-sm"),cx));
         }
-        let reveal=p.show_section.clone();
-        let scroll=p.navigation.clone();
-        tabs.flex_none().on_children_prepainted(move|bounds,w,_|{
-            if let Some(index)=reveal.take() && let Some(&target)=bounds.get(index)
-                && crate::keyboard::reveal(&scroll,target)!=px(0.) {w.refresh();}
-        })
+        // Keep the painted positions so an arrow key can reveal the next
+        // section before laying out its page, including a fully hidden row.
+        col().flex_none().child(tabs.flex_none().id("pref-section-list").track_scroll(&p.subnavigation))
     }
 
     pub(crate) fn preference_sections(&self)->ScrollHandle {self.prefs.subnavigation.clone()}
@@ -229,7 +227,7 @@ impl Desk {
             }))).child(inner.occlude())
     }
 
-    fn preference_body(&self,cx:&Context<Self>)->Div {
+    fn preference_body(&self,w:&Window,cx:&Context<Self>)->Div {
         let p=&self.prefs;
         p.form.prepare(p.actions());
         let c=self.c;
@@ -242,7 +240,6 @@ impl Desk {
             .mb(px(if self.width<=760. {-6.}else{2.}));
         let mut body=col().w_full().h_full().gap(px(18.)).pl(px(inset)).pr(px(inset+10.)).pt(px(18.)).pb(px(24.)).child(header);
         let mut editor=None;
-        let mut covered=0.;
         if p.loading {
             body=body.child(help("설정을 읽고 있습니다.",c));
         }else if !p.ready {
@@ -251,8 +248,8 @@ impl Desk {
             let (registration,maintenance,drawer)=self.preference_library(cx);
             body=body.child(registration).when(!p.guiding_library(), |n|n.child(maintenance));
             if let Some((floating,height))=drawer {
-                // Keep keyboard reveal and the scroll thumb inside the visible viewport.
-                covered=height;
+                // Keep the page behind the editor and reserve the same scroll padding as the drawer.
+                body = body.pb(px(height + 32.));
                 editor=Some(floating.id("prefs-folder-editor").on_click(|_,_,cx|cx.stop_propagation()));
             }
         }else if p.page==3 {
@@ -265,14 +262,13 @@ impl Desk {
                 4=>self.preference_services(cx),
                 5=>self.preference_speech(cx),
                 6=>self.preference_privacy(cx),
-                _=>self.preference_licenses(cx),
+                _=>self.preference_licenses(w,cx),
             });
         }
         let body=body.id("preferences-content").overflow_y_scroll();
-        let viewport=self.scroll_region(body,&p.scroll,13,cx)
-            .when(p.keyboard_nav && p.focus==Focus::Panel,|n|n.child(div().absolute().inset(px(2.)).border_2().border_color(rgb(c.accent))));
+        let viewport=self.scroll_region(body,&p.scroll,13,cx);
         col().relative().overflow_hidden().flex_1().min_w_0().min_h_0().when(!self.preference_compact(),|n|n.h_full())
-            .child(viewport.mb(px(covered))).children(editor)
+            .child(viewport).children(editor)
     }
 
     fn reset_question(&self,apply:bool,cx:&Context<Self>)->Div {
@@ -295,44 +291,40 @@ impl Desk {
         center().absolute().inset_0().occlude().child(crate::style::backdrop(c.scrim(), 5.)).child(body.child(buttons))
     }
 
-    pub(super) fn apply_notes(&self)->Vec<(&'static str,&'static str)> {
-        let p=&self.prefs;
-        let mut notes=Vec::new();
-        if p.draft.requires_reset(&p.saved) && self.task_counts()!=[0;3] {
-            notes.push(("적용하면 압축 정리·파일명 변경·메타데이터 작업 목록이 비워집니다.","작업 목록 초기화"));
+    pub(super) fn apply_notes(&self) -> Vec<&'static str> {
+        let p = &self.prefs;
+        let mut notes = Vec::new();
+        if p.draft.requires_reset(&p.saved) {
+            notes.push("적용하면 압축 정리·파일명 변경·메타데이터 작업 목록이 비워집니다.");
         }
-        if let Some(empty)=p.folders.as_ref().and_then(library::State::roots_changed) {
-            notes.push(if empty {("등록한 폴더를 모두 해제하면 대시보드로 이동합니다.","대시보드로 이동")}else{
-                ("라이브러리 변경 후 폴더 탭에서 인덱스를 갱신합니다.","폴더 인덱스 갱신")
-            });
+        if let Some(empty) = p.folders.as_ref().and_then(library::State::roots_changed) {
+            notes.push(if empty { "등록한 폴더를 모두 해제하면 대시보드로 이동합니다." }
+                else { "라이브러리 변경 후 폴더 탭에서 인덱스를 갱신합니다." });
         }
-        if p.saved.hardware_acceleration!=p.draft.hardware_acceleration && startup::graphics::restart(p.draft.hardware_acceleration) {
-            notes.push(("가속 변경은 재시작 후 반영됩니다.","재시작 필요"));
+        if p.saved.hardware_acceleration != p.draft.hardware_acceleration {
+            notes.push("가속 변경은 재시작 후 반영됩니다.");
         }
         notes
     }
 
-    fn preference_message(&self,narrow:bool,short:bool)->Div {
-        let p=&self.prefs;
-        let c=self.c;
-        let notes=self.apply_notes();
-        let mut text=help(p.status.as_deref().map(interface::tr).unwrap_or_else(||interface::tr(
-            if p.saving {"설정을 저장하고 있습니다."}
-            else if p.dirty() {"적용하지 않은 변경이 있습니다."}
-            else {"적용을 누르면 변경사항이 저장됩니다. 관리 작업은 별도로 실행됩니다."}
-        )).to_owned(),c);
-        if p.guiding_library() && !p.saving {
-            text=help("저장하면 대시보드로 돌아가 책을 찾기 시작합니다.", c);
-        } else if !p.saving && !notes.is_empty() {
-            let brief=narrow || notes.len()>1 || self.width<interface::size(965.);
-            let labels=notes.into_iter().map(|(full,small)|interface::tr(if brief {small}else{full})).collect::<Vec<_>>();
-            let message=if brief {format!("{} · {}",interface::tr("변경 적용 시"),labels.join(" · "))}else{labels.join(" ")};
-            text=form::copy(message,c).font(interface::ui_font(650.)).text_color(rgb(c.gold));
-        }
-        text.text_size(px(interface::size(11.))).line_height(px(interface::size(16.5))).flex_1().max_h(px(if short {42.}else{58.})).overflow_hidden()
+    fn preference_message(&self) -> Stateful<Div> {
+        let p = &self.prefs;
+        let c = self.c;
+        let notes = self.apply_notes();
+        let text = if !p.saving && !p.guiding_library() && !notes.is_empty() {
+            let message = notes.into_iter().map(interface::tr).collect::<Vec<_>>().join(" ");
+            label(message, 12., 600., c.gold).line_height(px(interface::size(12.) * 1.55))
+        } else {
+            let message = if p.saving { "설정을 저장하고 있습니다." }
+                else if p.guiding_library() { "저장하면 대시보드로 돌아가 책을 찾기 시작합니다." }
+                else { p.status.as_deref().unwrap_or("적용을 누르면 변경사항이 저장됩니다. 관리 작업은 별도로 실행됩니다.") };
+            label(interface::tr(message).to_owned(), 11., 400., c.muted).line_height(px(interface::size(11.) * 1.5))
+        };
+        col().flex_1().min_w_0().max_h(px(self.height * 0.15)).id("preference-save-info").overflow_y_scroll()
+            .child(text.whitespace_normal().w_full().flex_none())
     }
 
-    pub(crate) fn preferences_view(&self,cx:&Context<Self>)->Div {
+    pub(crate) fn preferences_view(&self,w:&Window,cx:&Context<Self>)->Div {
         let c=self.c;
         let p=&self.prefs;
         let narrow=self.preference_compact();
@@ -343,7 +335,7 @@ impl Desk {
         let close_height = interface::size(24.).max(32.);
         let action_height = interface::size(28.).max(36.);
         let dismiss=center().w(px(32.)).h(px(close_height)).rounded(px(8.)).bg(rgb(mix(c.soft,c.hover,progress)))
-            .shadow(choice_ring(c,false,p.focus==Focus::Dismiss && p.keyboard_nav))
+            .shadow(form::focus_ring(c, p.focus==Focus::Dismiss && p.keyboard_nav))
             .child(icon("X",18.,mix(c.muted,c.ink,progress)));
         let head=row().gap(px(14.)).h(px(close_height + if short {10.}else{20.})).px(px(inset)).flex_none()
             .child(label("환경 설정",16.,700.,c.ink).flex_none())
@@ -352,24 +344,24 @@ impl Desk {
             .child(self.bar_button(click(dismiss,"pref-dismiss",cx,Self::close_preferences),x_button,cx));
         let main=if narrow {col()}else{row().items_start()};
         let side=self.preference_nav(narrow,cx);
-        let main=main.w_full().flex_1().min_h_0().overflow_hidden().child(side).child(self.preference_body(cx));
-        let mut bottom=row().flex_none().h(px(action_height + if short {10.}else{26.})).px(px(inset)).gap(px(8.));
+        let main=main.w_full().flex_1().min_h_0().overflow_hidden().child(side).child(self.preference_body(w,cx));
+        let mut bottom=row().flex_none().py(px(if short {5.}else{13.})).px(px(inset)).gap(px(8.));
         if !p.secrets.valid() {
             bottom=bottom.child(help("인증 값의 형식을 확인하세요.",c).text_color(rgb(c.danger)).flex_1());
         }else if let Some(e)=&p.error {
             bottom=bottom.child(help(e.clone(),c).text_color(rgb(0xd05045)).flex_1().max_h(px(48.)).overflow_hidden())
                 .child(button(chip("RefreshCw","다시 불러오기",c),"prefs-refresh",c,cx,|s,_,cx|s.read_preferences(cx)));
         }else{
-            bottom=bottom.child(self.preference_message(narrow,short));
+            bottom=bottom.child(self.preference_message());
         }
         let apply_button=BarButton::Preference("apply",0);
         let apply=center().min_w(px(76.)).bg(rgb(c.accent)).px(px(14.)).h(px(action_height)).rounded(px(6.))
-            .shadow(choice_ring(c,false,p.keyboard_nav && p.focus==Focus::Apply))
+            .shadow(form::focus_ring(c, p.keyboard_nav && p.focus==Focus::Apply))
             .child(label(if p.saving{"저장 중"}else if p.guiding_library(){"저장하고 시작"}else{"적용"},12.,600.,c.button));
         let cancel_button=BarButton::Preference("cancel",0);
         let cancel=center().min_w(px(76.)).h(px(action_height)).px(px(14.)).rounded(px(6.))
             .bg(rgb(mix(c.bg,c.hover,self.bar_hover.amount(cancel_button))))
-            .shadow(choice_ring(c,false,p.keyboard_nav && p.focus==Focus::Close))
+            .shadow(form::focus_ring(c, p.keyboard_nav && p.focus==Focus::Close))
             .child(label("취소",12.,600.,c.ink));
         bottom=bottom.child(self.bar_button(click(cancel,"prefs-cancel",cx,Self::close_preferences),cancel_button,cx));
         bottom=if p.can_apply(){

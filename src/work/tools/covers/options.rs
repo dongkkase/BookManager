@@ -110,13 +110,13 @@ impl Desk {
         let n = q.files.len();
         let enabled = t.report.is_none();
         let selected = q.checked == n && n > 0;
-        let all = center().size(px(30.)).rounded(px(8.)).border_1()
+        let all = center().size(px(style::header_hit())).rounded(px(8.)).border_1()
             .border_color(rgb(if selected { c.tint } else { c.line })).bg(rgb(if selected { c.tint } else { c.card }))
             .child(check(q.checked, n, c));
         let folded = !t.groups.closed.is_empty();
         let name = if folded { "전체 펼치기" } else { "전체 접기" };
         let toggle = center().gap(px(6.)).rounded(px(8.)).border_1().border_color(rgb(c.line))
-            .h(px(30.)).px(px(10.)).child(icon(if folded { "ListTree" } else { "ListCollapse" }, 15., c.ink))
+            .h(px(style::header_hit())).px(px(10.)).child(icon(if folded { "ListTree" } else { "ListCollapse" }, 15., c.ink))
             .child(label(name, 12., 590., c.ink));
         let mut left = row().flex_none().gap(px(6.));
         if n == 0 {
@@ -133,15 +133,15 @@ impl Desk {
         let hint = if t.by_group { "폴더 그룹을 선택해 표지를 지정하세요. 같은 그룹의 체크한 파일에 적용됩니다." }
             else { "목록에서 파일을 선택해 각각 표지를 지정하세요." };
         let scope = self.tool_select(ToolChoice::Cover(0), self.cover_choice(0), 6, enabled, cx)
-            .w(px(interface::size([107., 141., 143.][interface::current()])));
-        let widths = if t.capability.append { [148., 180., 177.] } else { [113., 157., 153.] };
+            .w(px(interface::size([107., 119., 138.][interface::current()])));
+        let widths = if t.capability.append { [148., 180., 177.] } else { [113., 148., 153.] };
         let method = self.tool_select(ToolChoice::Cover(1), self.cover_choice(1), 7, enabled && t.capability.append, cx)
             .w(px(interface::size(widths[interface::current()])));
         let mode_hint = if !t.capability.append { "선택한 형식에 맞춰 표지를 교체합니다. 첫 페이지에 표지 추가는 모든 적용 대상이 지원할 때만 사용할 수 있습니다." }
             else if t.policy().prepend { "기존 표지와 모든 페이지를 유지합니다." }
             else { "기존 표지 이미지를 새 이미지로 바꿉니다." };
         let gap = if layout.compact { 6. } else { 10. };
-        let mut options = row().gap(px(gap)).flex_wrap().justify_end()
+        let mut options = row().flex_1().gap(px(gap)).flex_wrap().justify_end()
             .child(explain(row().gap(px(7.)).child(label("표지 설정", 12., 570., c.ink)).child(scope).id("art-scope-hint"), hint, c))
             .child(explain(method.id("art-method-hint"), mode_hint, c));
         for (i, (show, name, selected, hint)) in [
@@ -162,6 +162,6 @@ impl Desk {
         }
         row().flex_none().w_full().gap(px(6.)).px(px(if layout.compact { 6. } else { 12. }))
             .py(px(if layout.compact { 6. } else { 10. })).border_b_1().border_color(rgb(c.line))
-            .child(left).child(grow()).child(options)
+            .child(left).child(options)
     }
 }

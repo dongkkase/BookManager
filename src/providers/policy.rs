@@ -89,9 +89,22 @@ pub fn split_tags(v:&str)->Vec<String> {
 #[derive(Clone,Default,PartialEq)]
 pub struct Filters(pub [Vec<String>;3]);
 
+// Only ASCII commas and newlines separate search terms. Punctuation in a
+// title (including Japanese commas) and terms already stored as an array survive.
+pub fn append_exclusions(terms: &mut Vec<String>, draft: &str) {
+    let mut seen: BTreeSet<_> = terms.iter().map(|term| normalized(term)).collect();
+    terms.extend(draft.split([',', '\n']).map(str::trim)
+        .filter(|term| !term.is_empty() && seen.insert(normalized(term))).map(str::to_owned));
+}
+
 impl Filters {
     pub fn from_json(v:&Value)->Self {
         Self(FILTER_NAMES.map(|key|{
+            if let Some(text) = v[key].as_str() {
+                let mut terms = Vec::new();
+                append_exclusions(&mut terms, text);
+                return terms;
+            }
             let mut seen=BTreeSet::new();
             v[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::trim)
                 .filter(|v|!v.is_empty() && seen.insert(normalized(v))).map(str::to_owned).collect()
@@ -280,6 +293,18 @@ mod tests {
         let a=Access::read(&json!({"api_keys":{"hardcover":"Bearer token"}}));
         assert_eq!(a.get("hardcover"),"token");
         assert_eq!(a.policy.list(Media::Book)[5],Amazon);
+    }
+
+    #[test]
+    fn exclusions_accept_legacy_strings_and_retain_punctuation_in_existing_terms() {
+        let mut f = Filters::from_json(&json!({
+            "excludedTitleTerms": " 完結、続編, SＦ;雑誌\r\nsf;雑誌 , , 完結、続編 ",
+            "excludedResultTags": ["Love, Death", "ＳＦ", "sf", 1, null],
+        }));
+        assert_eq!(f.0[0], ["完結、続編", "SＦ;雑誌"]);
+        append_exclusions(&mut f.0[1], "Ｓf, 외전，완결\n SF \n외전，완결");
+        assert_eq!(f.0[1], ["Love, Death", "ＳＦ", "외전，완결"]);
+        assert!(f.0[2].is_empty());
     }
 
     #[test]

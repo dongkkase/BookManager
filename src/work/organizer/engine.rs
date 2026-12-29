@@ -85,7 +85,7 @@ pub(super) fn build(item:&Input,opts:&Options,batch:&mut Batch,p:&Progress)->Res
         let input=separate.as_ref().map_or(source,|s|s.path());
         let kind=if separate.is_some() {Kind::detect(input)?} else {source_kind};
         let format=v.extension(&opts.format);
-        let full=separate.is_some() || org.volumes.len()==1 && v.original=="Root_Files" && v.prefix.is_empty();
+        let full=separate.is_some() || org.volumes.len()==1 && v.root && v.prefix.is_empty();
         let target = if opts.format == "none" {
             // The enclosing archive can contain a different archive type.
             // Preserve the outer type when extracting a whole nested volume.

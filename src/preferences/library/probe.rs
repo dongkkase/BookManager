@@ -57,7 +57,7 @@ impl Desk {
             let Some(bounds)=list.bounds_for_item(i) else {return false;};
             let y=list.offset().y;
             let outer=self.prefs.scroll.bounds();
-            bounds.top()+y>=outer.top().max(list.bounds().top()) && bounds.bottom()+y<=outer.bottom().min(list.bounds().bottom())
+            bounds.top()+y>=outer.top().max(list.bounds().top()) && bounds.bottom()+y<=(outer.bottom()-self.folder_scroll_padding()).min(list.bounds().bottom())
         });
         let focus = if self.prefs.folder_cursor() {format!("{:?}", state.part)} else {format!("{:?}",self.prefs.focus)};
         json!({

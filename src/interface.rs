@@ -53,6 +53,41 @@ pub(crate) fn folder_section() -> &'static str {
     ["폴더", "Folders", "フォルダ"][current()]
 }
 
+// The transfer dialog uses different labels from the library and file tools.
+pub(crate) fn readive(key: &str) -> &str {
+    match (current(), key) {
+        (1, "등록 해제") => "Unregister",
+        (1, "완료") => "Completed",
+        (2, "상위 폴더") => "上のフォルダー",
+        (1, "파일") => "Files",
+        (1, "폴더") => "Folders",
+        (1, "전체 해제") => "Deselect all",
+        (1, "전체 선택") => "Select all",
+        (1, "다시 검사") => "Inspect again",
+        (2, "다시 검사") => "再確認",
+        _ => tr(key),
+    }
+}
+
+pub(crate) fn readive_progress(total: usize, saved: usize) -> String {
+    let total = crate::library::number(total);
+    let saved = crate::library::number(saved);
+    match current() {
+        1 => format!("{saved} of {total} files saved"),
+        2 => format!("{total}件中{saved}件保存済み"),
+        _ => format!("{total}개 중 {saved}개 저장 완료"),
+    }
+}
+
+pub(crate) fn readive_sources(count: usize) -> String {
+    let count = crate::library::number(count);
+    match current() {
+        1 => format!("{count} selected files and folders"),
+        2 => format!("選択したファイル・フォルダー{count}件"),
+        _ => format!("선택한 파일·폴더 {count}개"),
+    }
+}
+
 pub(crate) fn workspace_settings() -> &'static str {
     ["환경 설정", "Settings", "環境設定"][current()]
 }
@@ -79,9 +114,18 @@ pub(crate) fn local_timestamp(value: &str) -> Option<String> {
     Some(local_time(time.with_timezone(&chrono::Local)))
 }
 
+pub(crate) fn system_timestamp(value: &str) -> Option<String> {
+    let time = chrono::DateTime::parse_from_rfc3339(value).ok()?;
+    Some(local_time_for(time.with_timezone(&chrono::Local), collation::system_language().unwrap_or_else(current)))
+}
+
 pub(crate) fn local_time(local: chrono::DateTime<chrono::Local>) -> String {
+    local_time_for(local, current())
+}
+
+fn local_time_for(local: chrono::DateTime<chrono::Local>, language: usize) -> String {
     use chrono::Timelike;
-    let pattern = match current() {
+    let pattern = match language {
         1 => "%-m/%-d/%Y, %-I:%M:%S %p",
         2 => "%Y/%-m/%-d %-H:%M:%S",
         _ if local.hour() < 12 => "%Y. %-m. %-d. 오전 %-I:%M:%S",
@@ -104,6 +148,7 @@ pub fn format(key:&str,values:&[&str])->String {
             "{}개"=>"{} item","{}건"=>"{} entry","{}대"=>"{} device","{}쪽 삭제 예정"=>"{} page to delete","{}행"=>"{} line",
             "{}권"=>"{} book","{}일"=>"{} day","저자 {}명"=>"{} author","파일 {}개"=>"{} file",
             "{}개 파일"=>"{} file","{}개 파일 체크"=>"{} file checked","{}개 그룹"=>"{} group","{}개 항목"=>"{} item",
+            "{}개 그룹 선택"=>"{} group selected","하위 항목 {}개 선택"=>"{} entry selected",
             "폴더 {}개"=>"{} folder","그룹 {}개"=>"{} group","저자 · {}권"=>"Author · {} book",
             "서버 {}개 실행 중"=>"{} server running","소장 {}권"=>"{} book","소장 {}권 · {}"=>"{} book · {}",
             "검색 결과 {}건"=>"{} result","주석 {}개"=>"{} annotation","{}자리"=>"{} digit","{}장"=>"{} page",
@@ -283,6 +328,10 @@ pub(crate) fn list_weight(weight: f32) -> f32 {
     } else { weight }
 }
 
+pub(crate) fn uses_bundled_face() -> bool {
+    using_window_fonts() || FACE.with_borrow(|pair| pair.1.is_none())
+}
+
 pub fn ui_font(weight:f32)->Font {
     if using_window_fonts() { return resolved(weight, None); }
     FACE.with_borrow(|pair|resolved(weight,pair.1.clone()))
@@ -293,7 +342,26 @@ pub fn preview(family:&str,cx:&App)->Font {resolved(500.,face(family,cx))}
 #[cfg(test)]
 mod tests {
     use super::{BUNDLED,TEXT,Caption,LANGUAGE,LANGUAGES,SCALE,font_list,language,lookup,size};
+    use super::{readive, readive_progress, readive_sources, tr, with_language};
     use std::collections::HashSet;
+
+    #[test]
+    fn transfer_labels_keep_file_counts_and_device_actions_in_context() {
+        for (lang, expected) in ["12개 중 3개 저장 완료", "3 of 12 files saved", "12件中3件保存済み"].iter().enumerate() {
+            with_language(lang, || assert_eq!(readive_progress(12, 3), *expected));
+        }
+        with_language(1, || {
+            assert_eq!(readive("등록 해제"), "Unregister");
+            assert_eq!(tr("등록 해제"), "Remove");
+            assert_eq!(readive("다시 검사"), "Inspect again");
+            assert_eq!(tr("받을 기기를 선택하세요"), "Choose a receiving device");
+            assert_eq!(readive_sources(2), "2 selected files and folders");
+        });
+        with_language(2, || {
+            assert_eq!(readive("상위 폴더"), "上のフォルダー");
+            assert_eq!(tr("전송을 완료했습니다"), "転送が完了しました");
+        });
+    }
 
     #[test]
     fn all_labels_have_three_forms_and_owned_book_names_stay_literal(){
@@ -327,6 +395,9 @@ mod tests {
         assert_eq!(super::translated!("{}쪽",12),"Page 12");
         assert_eq!(super::translated!("파일 {}개",1),"1 file");
         assert_eq!(super::translated!("파일 {}개",2),"2 files");
+        assert_eq!(super::translated!("{}개 그룹 선택",1),"1 group selected");
+        assert_eq!(super::translated!("하위 항목 {}개 선택",1),"1 entry selected");
+        assert_eq!(super::translated!("하위 항목 {}개 선택",2),"2 entries selected");
         assert_eq!(super::translated!("   ·   실패 {}개",23),"   ·   23 failed");
         assert_eq!(super::format("선택 {} / 전체 {}",&values),"123 selected / 238 total");
         assert_eq!(super::translated!("저장 완료 · 원본 백업 {}",path),"Saved · Original backed up to 설정/{} 저장.txt");

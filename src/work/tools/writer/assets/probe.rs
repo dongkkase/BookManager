@@ -42,7 +42,7 @@ impl Desk {
             "time":p.sample.position.as_millis(),"length":p.sample.length.as_millis(),
             "gain":p.gain,"failed":!p.warning.is_empty(),
         }));
-        json!({"rejected":r.rejected.len(),"unsupported":r.rejected.iter().any(|(_,s)|s=="지원하지 않는 이미지, 글꼴 또는 오디오입니다."),
+        json!({"imported":r.imported,"rejected":r.rejected.len(),"unsupported":r.rejected.iter().any(|(_,s)|s=="지원하지 않는 이미지, 글꼴 또는 오디오입니다."),
             "count":r.results(s.project(),cx).len(),"thumbnails":r.thumbs.iter().filter(|(_,pic)|pic.is_some()).count(),
             "blocks":s.current().content.content.iter().take(6).map(|n|n.kind.as_str()).collect::<Vec<_>>(),
             "images":images,"selection":t.body.read(cx).range().start,"preview":preview})
@@ -60,6 +60,7 @@ impl Desk {
                 scroll.set_offset(point(px(0.), -scroll.max_offset().y));
                 cx.notify();
             }
+            "asset-picture" => self.register_writer_files(vec![folder.join("sample.png")], None, AssetUse::Images, w, cx),
             "asset-files"=>self.register_writer_assets(["sample.png","Type.ttf","Voice.mp3"].map(|n|folder.join(n)).into(),None,w,cx),
             "asset-search"=>query("  SAMple. ",cx,w,self),
             "asset-clear"=>query("",cx,w,self),

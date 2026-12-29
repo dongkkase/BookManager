@@ -16,7 +16,7 @@ impl Desk {
         let limit = scroll.max_offset().y;
         if limit <= px(0.) { return false; }
         let y = scroll.offset().y;
-        let page = scroll.bounds().size.height * 0.875;
+        let page = page_step(scroll.bounds().size.height);
         let next = match key {
             "home" => px(0.),
             "end" => -limit,
@@ -70,8 +70,11 @@ impl Desk {
     }
 
     pub(super) fn workspace_tab(&mut self, back: bool, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.step_detail(back, w, cx) {
-            if back { w.focus_prev(cx); } else { w.focus_next(cx); }
+        if !self.step_author(back, w, cx) {
+            if !self.step_detail(back, w, cx) {
+                if back { w.focus_prev(cx); } else { w.focus_next(cx); }
+            }
+            self.enter_author_tab(back, w, cx);
         }
         if self.jump.focus_handle(cx).is_focused(w) {
             self.jump.update(cx, |field, cx| field.highlight_all(w, cx));

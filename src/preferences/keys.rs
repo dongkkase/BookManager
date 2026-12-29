@@ -33,7 +33,7 @@ impl Panel {
     fn page_scroll(&self,k:&str,shift:bool)->bool {
         let mut pos=self.scroll.offset();
         let range=self.scroll.max_offset().y.max(px(0.));
-        let page=self.scroll.bounds().size.height*0.875;
+        let page=crate::keyboard::page_step(self.scroll.bounds().size.height);
         pos.y=match k {
             "home"=>px(0.),
             "end"=>-range,
@@ -48,13 +48,15 @@ impl Panel {
         true
     }
 
-    fn reveal_navigation(&self,compact:bool) {
+    pub(super) fn reveal_navigation(&self,compact:bool) {
         match self.focus {
             Focus::Pages=>self.navigation.scroll_to_item(self.page),
             Focus::Sections=>{
                 // The compact layout uses a second horizontal scroll region.
                 if compact {self.subnavigation.scroll_to_item(self.section);}
-                else {self.show_section.set(Some(self.section));}
+                else if let Some(target)=self.subnavigation.bounds_for_item(self.section) {
+                    crate::keyboard::reveal_navigation(&self.navigation,target);
+                }
             }
             _=>{}
         }
@@ -188,7 +190,17 @@ impl Desk {
             let mut order=vec![Focus::Dismiss,Focus::Pages];
             if p.page==4 {order.push(Focus::Sections);}
             order.push(Focus::Panel);
-            if p.ready {order.extend((0..actions.len()).map(Focus::Body));}
+            if p.ready {
+                order.extend(actions.iter().enumerate()
+                    .filter_map(|(i, action)| {
+                        let enabled = match *action {
+                            PrefAction::Association(action) => p.associations.enabled(action) && !p.choosing_viewer && !p.saving,
+                            _ => p.folder_stop(*action),
+                        };
+                        // Keep a disabled current control as the starting point for the next Tab.
+                        (enabled || p.focus == Focus::Body(i)).then_some(Focus::Body(i))
+                    }));
+            }
             if p.folder_inputs().is_some() {
                 order.extend([Focus::FolderClose,Focus::FolderInput(0),Focus::FolderInput(1)]);
             }
@@ -240,7 +252,7 @@ impl Desk {
                 Focus::FolderClose=>self.dismiss_folder_editor(w,cx),
                 Focus::Apply=>self.save_preferences(w,cx),
                 Focus::Close|Focus::Dismiss=>self.close_preferences(w,cx),
-                Focus::Sections=>p.set_section(p.section),
+                Focus::Sections=>p.set_section(p.section,compact),
                 Focus::Pages=>p.set_page(p.page,cx),
                 _=>{}
             }
@@ -256,6 +268,6 @@ impl Desk {
             "down"|"right"=>(i+1)%count,
             _=>return,
         };
-        if sub {p.set_section(next);p.reveal_navigation(compact);}else{p.set_page(next,cx);}
+        if sub {p.set_section(next,compact);}else{p.set_page(next,cx);}
     }
 }

@@ -80,10 +80,18 @@ impl Desk {
 
     pub(crate) fn metadata_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
         if self.discovery_key(event,w,cx) || self.artwork_key(event,w,cx) {return true;}
-        if self.work.tab!=Tab::Metadata || self.work.queues[2].files.is_empty() {return false;}
+        if self.work.tab!=Tab::Metadata {return false;}
         let key=event.keystroke.key.as_str();
         let mods=event.keystroke.modifiers;
         let cmd=mods.platform || mods.control;
+        if self.work.queues[2].files.is_empty() {
+            // Only the drop target is mounted until the first book is added.
+            if cmd && !mods.alt && matches!(key, "f" | "s") {
+                cx.stop_propagation();
+                return true;
+            }
+            return false;
+        }
         let state=&self.work.metadata;
         if self.menu == Menu::MetaPick { return self.metadata_option_key(event, w, cx); }
         if matches!(self.menu,Menu::MetaReset|Menu::MetaRemove(_)) {
@@ -97,9 +105,10 @@ impl Desk {
         if query && state.query.read(cx).marked_range.is_some() || editing && state.field.read(cx).marked_range.is_some() {return true;}
         if cmd && !mods.alt && matches!(key,"f"|"s") {
             if event.is_held {return true;}
-            if key=="s" {self.metadata_save(mods.shift,w,cx);}
-            else if self.metadata_active().is_some() {
+            if key == "f" {
                 state.query.focus_handle(cx).focus(w,cx);
+            } else if (mods.shift && self.work.queues[2].checked > 0) || (!mods.shift && self.metadata_active().is_some()) {
+                self.metadata_save(mods.shift,w,cx);
             }
             cx.stop_propagation();
             return true;
@@ -109,7 +118,9 @@ impl Desk {
                 state.query.update(cx,|f,cx|f.vertical(key=="down",mods.shift,w,cx));
                 cx.stop_propagation();
             }
-            if key=="enter" && !mods.shift && !event.is_held {self.metadata_lookup(false,w,cx);}
+            if key=="enter" && !mods.shift && !event.is_held && !state.query.read(cx).content.trim().is_empty() {
+                self.metadata_lookup(false,w,cx);
+            }
             if key=="escape" {self.focus.focus(w,cx);}
             return true;
         }
@@ -156,6 +167,8 @@ impl Desk {
         }
         if cmd || mods.alt {return false;}
         if !mods.shift && matches!(key,"s"|"d"|"x"|"c") {
+            if key == "s" && state.query.read(cx).content.trim().is_empty() {return false;}
+            if key != "s" && self.metadata_active().is_none() {return false;}
             if !event.is_held {
                 match key {
                     "s"|"d"=>self.metadata_lookup(key=="d",w,cx),

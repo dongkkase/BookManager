@@ -93,25 +93,41 @@ pub(crate) struct Interface {
     pub name:String,
 }
 
+fn address_order(ip: Ipv4Addr) -> (bool, bool, Ipv4Addr) {
+    (ip.is_link_local(), ip.is_loopback(), ip)
+}
+
 pub(crate) fn interfaces()->Vec<Interface> {
-    let mut interfaces=vec![Interface{ip:Ipv4Addr::LOCALHOST,name:"이 컴퓨터만".into()}];
+    let mut interfaces=vec![Interface{ip:Ipv4Addr::LOCALHOST,name:"Loopback".into()}];
     let Ok(available)=if_addrs::get_if_addrs() else {return interfaces;};
     for device in available {
         let std::net::IpAddr::V4(ip)=device.ip() else {continue;};
         if ip.is_loopback() || ip.is_multicast() || ip.is_unspecified() || ip.is_broadcast()
-            || ip.is_link_local() || interfaces.iter().any(|other|other.ip==ip) {continue;}
+            || interfaces.iter().any(|other|other.ip==ip) {continue;}
         let mut name=device.name;
         if ip.octets()[0]==100 && (64..=127).contains(&ip.octets()[1]) && !name.to_lowercase().contains("tailscale") {
             name.push_str(" (Tailscale)");
         }
         interfaces.push(Interface{ip,name});
     }
+    interfaces.sort_by_key(|device| address_order(device.ip));
     interfaces
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sharing_choices_sort_numeric_lan_then_loopback_then_link_local() {
+        let lan = Ipv4Addr::new(192, 168, 0, 2);
+        let next = Ipv4Addr::new(192, 168, 0, 10);
+        let link = Ipv4Addr::new(169, 254, 1, 2);
+        let mut addresses = [link, Ipv4Addr::LOCALHOST, next, lan];
+        addresses.sort_by_key(|ip| address_order(*ip));
+        assert_eq!(addresses, [lan, next, Ipv4Addr::LOCALHOST, link]);
+        assert_eq!(Options::read(&json!({})).address, Ipv4Addr::LOCALHOST);
+    }
 
     #[test]
     fn ports_urls_and_credential_changes_never_overwrite_an_unrelated_setting() {

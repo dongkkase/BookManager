@@ -16,7 +16,8 @@ impl Document {
         let mut styles = Vec::new();
         let mut missing = 0;
         for (i, page) in self.pages[start..end].iter().enumerate() {
-            for (_, r) in &page.pictures {
+            for picture in &page.pictures {
+                let r = picture.rect;
                 images.push(json!([i,r.x,r.y,r.w,r.h]));
             }
             let mut k = 0;

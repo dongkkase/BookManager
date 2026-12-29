@@ -109,11 +109,18 @@ impl Pages {
         }
     }
 
-    pub fn move_to(&mut self,from:usize,to:usize) {
+    pub fn move_to(&mut self,from:usize,to:usize,members:&[Member]) {
         if from>=self.rows.len() || to>=self.rows.len() {return;}
         if from!=to {
             let item=self.rows.remove(from);
             self.rows.insert(to,item);
+            let name = base(&members[self.cover].name);
+            let pinned = name.starts_with('!') || name.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("cover"))
+                || name.rsplit_once('.').is_some_and(|(stem, _)| stem == "표지");
+            if !pinned {
+                let index = leaf::comic::cover_index(self.rows.iter().map(|r| members[r.member].name.as_str()));
+                self.cover = self.rows[index].member;
+            }
         }
         self.active=to;
     }
@@ -143,7 +150,9 @@ impl Pages {
         };
         if matches!(opts.pattern,2|3) {
             let part=path.file_stem().unwrap_or_default().to_string_lossy();
-            let archive=clean(&part,"Archive");
+            // The pattern applies to the archive prefix only. Custom text and
+            // manually entered names retain their spaces.
+            let archive = clean(&part, "Archive").split_whitespace().collect::<Vec<_>>().join("_");
             format!("{archive}_{name}.{suffix}")
         } else {format!("{name}.{suffix}")}
     }
@@ -165,12 +174,27 @@ mod tests {
     fn promoted_covers_and_mixed_scans_keep_the_reader_order() {
         let entries = ["A10.jpg", "a2.JFIF", "Cover.png", "z/!03.png"]
             .map(|name| Member { name: name.into(), index: 0, image: true, nested: false, size: 2 });
-        let pages = Pages::new(&entries);
+        let mut pages = Pages::new(&entries);
         assert_eq!(pages.rows.iter().map(|r| r.member).collect::<Vec<_>>(), [3, 1, 0, 2]);
+        assert_eq!(pages.cover, 3);
+        pages.move_to(0, 3, &entries);
         assert_eq!(pages.cover, 3);
         let mixed = Pages::new(&entries[..2]);
         assert_eq!(mixed.rows[0].member, 1);
         assert_eq!(mixed.cover, 0);
+    }
+
+    #[test]
+    fn unpinned_preview_follows_the_top_page_after_reordering() {
+        let members = ["01.jpg", "02.png", "03.jpg"]
+            .map(|name| Member { name: name.into(), index: 0, image: true, nested: false, size: 2 });
+        let mut pages = Pages::new(&members);
+        pages.move_to(0, 1, &members);
+        assert_eq!(pages.cover, 1);
+        pages.toggle(0);
+        assert_eq!(pages.cover, 1);
+        pages.move_to(2, 0, &members);
+        assert_eq!(pages.cover, 2);
     }
 
     #[test]
@@ -180,16 +204,22 @@ mod tests {
         let path=Path::new("Book 1.cbz");
         let mut opts=Options{start:7,custom:"a:b".into(),..Default::default()};
         assert_eq!(pages.cover,2);
-        for (i,expected) in ["07.jpeg","Cover.jpeg","Book 1_07.jpeg","Book 1_Cover.jpeg","a_b_07.jpeg"].iter().enumerate() {
+        for (i,expected) in ["07.jpeg","Cover.jpeg","Book_1_07.jpeg","Book_1_Cover.jpeg","a_b_07.jpeg"].iter().enumerate() {
             opts.pattern=i;
             assert_eq!(&pages.proposed(0,0,path,&members,&opts),expected);
         }
+        opts.custom = "두 칸  유지".into();
+        assert_eq!(pages.proposed(0, 0, path, &members, &opts), "두 칸  유지_07.jpeg");
         opts.pattern=3;
+        let spaced = Path::new("00  씨앗　여행 01권.cbz");
+        assert_eq!(pages.proposed(0, 0, spaced, &members, &opts), "00_씨앗_여행_01권_Cover.jpeg");
+        assert_eq!(pages.proposed(1, 1, spaced, &members, &opts), "00_씨앗_여행_01권_Page_08.JPG");
         pages.toggle(1);
         assert_eq!(pages.proposed(1,1,path,&members,&opts),"");
-        assert_eq!(pages.proposed(2,pages.offset(2),path,&members,&opts),"Book 1_Page_08.JPG");
+        assert_eq!(pages.proposed(2,pages.offset(2),path,&members,&opts),"Book_1_Page_08.JPG");
         pages.rows[2].manual=Some("edited.jpg".into());
-        pages.move_to(2,0);
+        pages.move_to(2,0,&members);
+        assert_eq!(pages.cover, 2);
         assert_eq!(pages.proposed(0,0,path,&members,&opts),"edited.jpg");
         opts.keep=true;
         opts.webp=true;

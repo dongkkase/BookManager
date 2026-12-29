@@ -1,40 +1,54 @@
 use super::*;
 use crate::interface;
+use crate::shell::BarButton;
 use navigation::TABS;
 
 mod results;
 mod fields;
 mod pictures;
 
-fn control(c: Colors, id: &'static str, title: &'static str, glyph: &'static str, enabled: bool,
+fn glyph_size(points: f32) -> f32 {
+    points * interface::scale()
+}
+
+fn button_line() -> f32 {
+    leading(interface::size(12.), 1.42).round()
+}
+
+fn control(desk: &Desk, id: &'static str, title: &'static str, glyph: &'static str, enabled: bool,
     cx: &Context<Desk>, run: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) -> Div {
+    let c = desk.c;
+    let key = BarButton::Context(desk.menu, id, 0);
     let primary = id == "author-use";
     let search = matches!(id, "author-search" | "author-web");
     let color = if primary { c.button } else { c.ink };
-    let height = (if search { 26. } else { 20. }) + interface::size(17.);
+    let height = (if search { 26. } else { 20. }) + button_line();
     let node = center().flex_none().h(px(height)).px(px(13.)).gap(px(7.)).rounded(px(7.))
         .border_1().border_color(rgb(if primary { c.accent } else { c.line }))
         .bg(rgb(if primary { c.accent } else { c.card }))
-        .when(!glyph.is_empty(), |n| n.child(icon(glyph, 14., color)))
+        .when(!glyph.is_empty(), |n| n.child(icon(glyph, glyph_size(14.), color)))
         .child(label(title, 12., 400., color));
     if !enabled {
         let dim = mix(c.panel, c.accent, 0.55);
         return if primary { node.bg(rgb(dim)).border_color(rgb(dim)) } else { node.opacity(0.55) };
     }
     let hover = if primary { mix(c.accent, 0, 0.15) } else { mix(c.card, c.accent, 0.09) };
-    div().flex_none().child(click(node, id, cx, run).hover(move |n| n.bg(rgb(hover)).border_color(rgb(c.accent))))
+    let amount = desk.bar_hover.amount(key);
+    let node = node.bg(rgb(mix(if primary { c.accent } else { c.card }, hover, amount)))
+        .when(!primary, |n| n.border_color(rgb(mix(c.line, c.accent, amount))));
+    div().flex_none().child(desk.bar_button(click(node, id, cx, run), key, cx))
 }
 
 fn empty(c: Colors, glyph: &'static str, title: &'static str) -> Div {
     center().flex_col().flex_1().w_full().min_h(px(100.)).gap(px(10.)).px(px(16.)).py(px(28.))
-        .when(!glyph.is_empty(), |n| n.child(icon(glyph, 32., c.muted)))
+        .when(!glyph.is_empty(), |n| n.child(icon(glyph, glyph_size(32.), c.muted)))
         .child(label(title, 13., 400., c.muted).whitespace_normal().text_center()
             .max_w(px(interface::size(232.))).line_height(px(interface::size(22.1))))
 }
 
 fn link(c: Colors, id: &'static str, title: &'static str, url: String, cx: &Context<Desk>) -> Stateful<Div> {
     click(row().gap(px(5.)).child(label(title, 12., 400., c.accent))
-        .child(icon("ToolArrowUpRightFromSquare", 11., c.accent)), id, cx, move |_, _, cx| cx.open_url(&url))
+        .child(icon("ToolArrowUpRightFromSquare", glyph_size(10.), c.accent)), id, cx, move |_, _, cx| cx.open_url(&url))
         .hover(|n| n.underline())
 }
 
@@ -59,15 +73,20 @@ impl Editor {
         }
     }
 
-    fn tabs(&self, pad: f32, c: Colors, cx: &Context<Desk>) -> Div {
+    fn tabs(&self, pad: f32, desk: &Desk, w: &Window, cx: &Context<Desk>) -> Div {
+        let c = desk.c;
         let mut tabs = row().h_full().gap(px(6.)).px(px(pad)).py(px(4.));
         for (i, (tab, title, key)) in TABS.into_iter().enumerate() {
             let active = self.tab == tab;
+            let hover = BarButton::Context(desk.menu, "author-tab", i);
+            let amount = if self.busy { 0. } else { desk.bar_hover.amount(hover) };
             let color = if active { c.accent } else { c.muted };
+            let face = Lettering::workspace(12., if active { 600. } else { 400. }, color);
             let cell = center().h_full().flex_none().gap(px(7.)).px(px(if pad < 20. { 10. } else { 16. }))
-                .border_b_2().border_color(if active { rgb(c.accent) } else { rgba(0) })
-                .child(icon(key, 14., color))
-                .child(label(title, 12., if active { 600. } else { 400. }, color));
+                .bg(rgb(mix(c.panel, mix(c.card, c.accent, 0.09), amount)))
+                .border_b_2().border_color(rgb(if active { c.accent } else { mix(c.panel, c.accent, amount) }))
+                .child(icon(key, glyph_size(14.), color))
+                .child(shaped_caption(face.shape(interface::tr(title), w), button_line()));
             if self.busy {
                 tabs = tabs.child(cell.opacity(0.55));
                 continue;
@@ -80,10 +99,10 @@ impl Editor {
                     s.author_tab(tab, w, cx);
                 }))
             };
-            tabs = tabs.child(cell.hover(move |n| n.bg(rgb(mix(c.card, c.accent, 0.09))).border_color(rgb(c.accent))));
+            tabs = tabs.child(desk.bar_button(cell, hover, cx));
         }
-        div().flex_none().w_full().h(px(29. + interface::size(17.))).border_b_1().border_color(rgb(c.line))
-            .child(tabs.h(px(36. + interface::size(17.))).mt(px(-4.)).flex_none().id("author-tabs")
+        div().flex_none().w_full().h(px(29. + button_line())).border_b_1().border_color(rgb(c.line))
+            .child(tabs.h(px(36. + button_line())).mt(px(-4.)).flex_none().id("author-tabs")
                 .overflow_x_scroll().track_scroll(&self.tab_scroll))
     }
 }
@@ -101,13 +120,13 @@ impl Desk {
         };
         row().w_full().flex_none().px(px(pad)).py(px(if pad < 20. { 12. } else { 16. }))
             .border_t_1().border_color(rgb(c.line)).gap(px(8.))
-            .when(photo && current, |n| n.child(control(c, "author-current", "현재 사진 편집", "ToolPen", !edit.busy,
+            .when(photo && current, |n| n.child(control(self, "author-current", "현재 사진 편집", "ToolPen", !edit.busy,
                 cx, |s, _, cx| s.edit_current_portrait(cx))))
             .child(grow())
-            .child(control(c, "cancel-author", "닫기", "", !self.saving_catalog, cx, Self::close_author))
-            .when(edit.tab == Tab::Find, |n| n.child(control(c, "author-edit-result", "이 프로필 편집", "ToolPen",
+            .child(control(self, "cancel-author", "닫기", "", !self.saving_catalog, cx, Self::close_author))
+            .when(edit.tab == Tab::Find, |n| n.child(control(self, "author-edit-result", "이 프로필 편집", "ToolPen",
                 enabled, cx, Self::edit_selected_profile)))
-            .child(control(c, "author-use", if self.saving_catalog { "저장 중…" } else { caption }, "ToolCheck",
+            .child(control(self, "author-use", if self.saving_catalog { "저장 중…" } else { caption }, "ToolCheck",
                 enabled, cx, Self::author_save))
     }
 
@@ -118,31 +137,37 @@ impl Desk {
         let inset = if small { 20. } else { 48. };
         let width = (self.width - inset).min(1100.);
         let height = (self.height - inset).min(760.);
+        let close_key = BarButton::Context(self.menu, "close", 0);
+        let hover = self.bar_hover.amount(close_key);
+        let close = center().size(px(18. + glyph_size(14.))).rounded(px(7.)).border_1()
+            .bg(rgb(mix(c.panel, mix(c.card, c.accent, 0.09), hover)))
+            .border_color(rgb(mix(c.panel, c.accent, hover)))
+            .child(icon("ToolXmark", glyph_size(14.), c.ink));
+        let title = Lettering::workspace(18., 650., c.ink);
         let header = row().w_full().flex_none().gap(px(12.)).px(px(pad)).pt(px(if small { 16. } else { 20. }))
-            .pb(px(if small { 16. } else { 18. })).child(label("프로필 수정", 18., 650., c.ink))
+            .pb(px(if small { 16. } else { 18. }))
+            .child(shaped_caption(title.shape(interface::tr("프로필 수정"), w), leading(title.size, 1.42)))
             .child(line(name.to_owned(), 13., 400., c.muted).flex_1().pt(px(4.)))
-            .child(click(center().size(px(32.)).rounded(px(7.)).border_1().border_color(rgba(0))
-                .child(icon("ToolXmark", 14., c.ink)), "close", cx, Self::close_author)
-                .hover(move |n| n.bg(rgb(mix(c.card, c.accent, 0.09))).border_color(rgb(c.accent))));
+            .child(self.bar_button(click(close, "close", cx, Self::close_author), close_key, cx));
         let mut card = col().relative().w(px(width)).h(px(height)).rounded(px(14.)).border_1().border_color(rgb(c.line))
-            .bg(rgb(c.panel)).text_color(rgb(c.ink)).shadow(shadow(0x00000066, 24., 80.)).overflow_hidden()
+            .bg(rgb(c.panel)).text_color(rgb(c.ink)).shadow(shadow(0x00000066, 24., 40.)).overflow_hidden()
             .child(arrival::measure(&edit.anchors.panel))
-            .child(header).child(edit.tabs(pad, c, cx));
+            .child(header).child(edit.tabs(pad, self, w, cx));
         if matches!(edit.tab, Tab::Find | Tab::Pictures) {
             card = card.child(self.author_search_bar(edit, pad, w, cx));
         }
         card = card.child(div().w_full().flex_none().px(px(pad)).pt(px(if small { 10. } else { 11. }))
             .pb(px(if small { 10. } else { 15. })).child(label(edit.hint(), 12., 400., c.muted)
-                .whitespace_normal().line_height(px(interface::size(18.)))));
+                .whitespace_normal().line_height(px(interface::size(12.) * 1.5))));
         if let Some(notice) = &edit.notice {
             card = card.child(div().mx(px(pad)).mb(px(12.)).px(px(12.)).py(px(10.)).rounded(px(7.))
                 .bg(rgb(mix(c.card, c.accent, 0.08))).child(label(interface::tr(notice).to_owned(), 12., 400., c.ink)
-                    .whitespace_normal().line_height(px(interface::size(18.)))));
+                    .whitespace_normal().line_height(px(interface::size(12.) * 1.5))));
         }
         let body = match edit.tab {
             Tab::Edit => self.author_form(edit, pad, w, cx),
             Tab::Find => self.author_results(edit, width - 2., cx),
-            Tab::Pictures | Tab::Upload => self.author_pictures(edit, width - 2., cx),
+            Tab::Pictures | Tab::Upload => self.author_pictures(edit, width - 2., w, cx),
         };
         card = card.child(body.flex_1().w_full().min_h_0().border_t_1().border_color(rgb(c.line)))
             .child(self.author_footer(edit, pad, cx));
@@ -161,10 +186,11 @@ impl Desk {
         let card = if active { self.keys.wrap_dialog(surface()) } else { crate::keyboard::passive(surface) };
         let mut layer = center().absolute().left_0().top_0().size_full()
             .child(div().absolute().inset_0().occlude().bg(rgba(0x00000099))
+                .on_mouse_move(cx.listener(Self::drag_in_panel))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {
                     if active { s.close_author(w, cx); }
                     cx.stop_propagation();
-                }))).child(card.occlude());
+                }))).child(card.occlude().on_mouse_move(cx.listener(Self::drag_in_panel)));
         if let Some(next) = &edit.pending_profile {
             let c = self.c;
             let message = if next.photo_url.is_empty() && next.photo.is_empty() {
@@ -177,9 +203,9 @@ impl Desk {
                 .child(label("프로필 사진 변경", 16., 650., c.ink))
                 .child(label(message, 13., 450., c.ink).whitespace_normal())
                 .child(row().w_full().gap(px(8.)).child(grow())
-                    .child(control(c, "author-choice-cancel", "취소", "", true, cx, Self::cancel_author_choice))
-                    .child(control(c, "author-keep-photo", "아니오", "", true, cx, |s, w, cx| s.resolve_candidate(true, w, cx)))
-                    .child(control(c, "author-new-photo", "예", "", true, cx, |s, w, cx| s.resolve_candidate(false, w, cx))));
+                    .child(control(self, "author-choice-cancel", "취소", "", true, cx, Self::cancel_author_choice))
+                    .child(control(self, "author-keep-photo", "아니오", "", true, cx, |s, w, cx| s.resolve_candidate(true, w, cx)))
+                    .child(control(self, "author-new-photo", "예", "", true, cx, |s, w, cx| s.resolve_candidate(false, w, cx))));
             layer = layer.child(center().absolute().inset_0().occlude().bg(rgba(0x00000055))
                 .child(self.keys.wrap_dialog(ask)));
         }

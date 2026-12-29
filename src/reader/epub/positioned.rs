@@ -68,7 +68,7 @@ impl Flow<'_,'_,'_> {
         self.flush(parent)?;
         let (x,y)=if pos.absolute {
             let actual_width=if matches!(el.value().name(),"img"|"svg"|"image") {
-                self.page.pictures.get(pictures).map_or(width,|(_,rect)|rect.w)
+                self.page.pictures.get(pictures).map_or(width,|p|p.rect.w)
             }else{width};
             let x=if left.is_none() {right.map_or(0.,|r|frame.w-actual_width-r-style.margin[1]-style.margin[3])}else{0.};
             let y=if top.is_none() {bottom.map_or(0.,|b|frame.h-(self.y+self.margin-origin)-b)}else{0.};
@@ -81,7 +81,7 @@ impl Flow<'_,'_,'_> {
         };
         self.fixed=previous;
         if x!=0. || y!=0. {
-            for (_,r) in &mut self.page.pictures[pictures..] {r.x+=x;r.y+=y;}
+            for p in &mut self.page.pictures[pictures..] {p.rect.x+=x;p.rect.y+=y;}
             for (r,_) in &mut self.page.decor[decor..] {r.x+=x;r.y+=y;}
             for (r,_) in &mut self.page.links[links..] {r.x+=x;r.y+=y;}
             for g in self.page.glyphs[glyphs..].iter_mut().chain(&mut self.page.furniture[furniture..]) {

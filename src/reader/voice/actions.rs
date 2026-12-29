@@ -28,11 +28,7 @@ impl Reader {
                 s.voice.loading=false;
                 match options {
                     Ok(mut options)=>{
-                        let mut voices=speech::voices();
-                        voices.sort_by_key(|v|(!v.lang.starts_with("ko"),v.lang.clone(),v.name.clone()));
-                        if !options.voice_uri.is_empty() && let Some(v)=voices.iter().find(|v|v.name==options.voice_uri) {
-                            options.voice_uri=v.id.clone();
-                        }
+                        let voices = system_voices(&mut options.voice_uri);
                         s.voice.voices=voices;
                         s.voice.settings=Arc::new(options);
                         s.voice.ready=true;
@@ -40,7 +36,7 @@ impl Reader {
                             s.voice_cmd(then,w,cx);
                         }
                     }
-                    Err(_)=>s.message("낭독 설정을 읽지 못했습니다. 기존 설정 파일을 확인하세요.",cx),
+                    Err(_)=>s.notify_message(Tone::Error, "낭독 설정을 읽지 못했습니다. 기존 설정 파일을 확인하세요.",cx),
                 }
                 cx.notify();
             });
@@ -58,16 +54,16 @@ impl Reader {
                     if o.save().is_err() {let _=error.try_send(());}
                 }
             });
-            if result.is_err() {self.message("낭독 설정을 저장할 수 없습니다.",cx);return;}
+            if result.is_err() {self.notify_message(Tone::Error, "낭독 설정을 저장할 수 없습니다.",cx);return;}
             self.voice.saves=Some(tx);
             cx.spawn(async move|weak,cx|{
                 while alerts.recv().await.is_ok() {
-                    if weak.update(cx,|s,cx|s.message("낭독 설정을 저장할 수 없습니다.",cx)).is_err() {break;}
+                    if weak.update(cx,|s,cx|s.notify_message(Tone::Error, "낭독 설정을 저장할 수 없습니다.",cx)).is_err() {break;}
                 }
             }).detach();
         }
         if self.voice.saves.as_ref().unwrap().send(self.voice.settings.clone()).is_err() {
-            self.message("낭독 설정을 저장할 수 없습니다.",cx);
+            self.notify_message(Tone::Error, "낭독 설정을 저장할 수 없습니다.",cx);
         }
     }
 
@@ -89,9 +85,9 @@ impl Reader {
                         s.stop_reading();
                         role(&mut Arc::make_mut(&mut s.voice.settings).supertonic_reading,i).custom_style=Some(v);
                         s.save_voice(cx);
-                        s.message("사용자 음성 스타일을 불러왔습니다.",cx);
+                        s.notify_message(Tone::Success, "사용자 음성 스타일을 불러왔습니다.",cx);
                     }
-                    Err(e)=>s.message(e.to_string(),cx),
+                    Err(e)=>s.notify_message(Tone::Error, e.to_string(),cx),
                 }
                 cx.notify();
             });
@@ -160,26 +156,34 @@ impl Reader {
         cx.notify();
         if cmd==Cmd::Close {
             self.stop_reading();
-            self.voice.open=false;
+            self.voice.show(false, Instant::now());
             self.voice.history=Default::default();
             self.voice.import+=1;
             self.panel=Panel::None;
-            self.voice.changed=Some(Instant::now());
             return;
         }
         if cmd==Cmd::Stop {self.stop_reading();return;}
         if !self.voice.open {
-            self.voice.open=true;
-            self.voice.changed=Some(Instant::now());
+            self.voice.show(true, Instant::now());
             if !matches!(self.panel,Panel::Selection(_)) {self.panel=Panel::None;}
         }
         if !self.voice.ready {self.load_voice(cmd,w,cx);return;}
         match cmd {
             Cmd::Open|Cmd::Close|Cmd::Stop=>{}
             Cmd::Manage=>{
-                self.stop_reading();
+                if self.voice.preview.is_some() {self.stop_reading();}
                 self.panel=Panel::None;
-                crate::narration::manage::open(self.session.shared.clone(),chrome(),self.automated,cx);
+                self.controls.focus("tts-voices",w,cx);
+                let link=self.session.shared.clone();
+                let automatic=self.automated;
+                let keyboard=w.last_input_was_keyboard();
+                cx.defer(move |cx|{
+                    if let Some(main)=cx.windows().into_iter().find_map(|win|win.downcast::<crate::Desk>())
+                        && main.update(cx,|s,w,cx|s.show_speech_preferences(keyboard,w,cx)).is_ok() {
+                        return;
+                    }
+                    crate::narration::manage::open(link,chrome(),automatic,cx);
+                });
             }
             Cmd::Play|Cmd::Move(_)|Cmd::Preview(_)|Cmd::Listen(..)=>{
                 if cmd==Cmd::Play && matches!(self.panel,Panel::Selection(_)) &&
@@ -188,7 +192,7 @@ impl Reader {
                     self.message("재생을 누르면 선택한 문장이 클라우드 음성 서비스로 전송됩니다.",cx);
                     return;
                 }
-                if let Err(e)=self.voice_start(cmd,w,cx) {self.message(e.to_string(),cx);}
+                if let Err(e)=self.voice_start(cmd,w,cx) {self.notify_message(Tone::Error, e.to_string(),cx);}
             }
             Cmd::Sheet(sheet)=>{
                 self.panel=if self.voice.sheet==sheet && self.panel==Panel::Speech {Panel::None} else {Panel::Speech};
@@ -246,7 +250,16 @@ impl Reader {
                     }
                     Cmd::Adjust(option, value) => option.apply(s, value),
                     Cmd::Clear(i)=>role(s,i).custom_style=None,
-                    Cmd::Effects(i)=>s.effects_mode=["original","shorten","skip"][i].into(),
+                    Cmd::Effects(i) => {
+                        s.effects_mode = ["original", "shorten", "skip"][i].into();
+                        cx.on_next_frame(w, |r, w, cx| {
+                            if r.panel == Panel::Speech && r.voice.sheet == Sheet::Style {
+                                r.controls.focus("effects", w, cx);
+                                r.reveal_control(w);
+                                cx.notify();
+                            }
+                        });
+                    }
                     Cmd::Soften=>s.effects_soften = !s.effects_soften,
                     _=>return,
                 }
@@ -255,7 +268,7 @@ impl Reader {
                     if let Some(p)=self.voice.current.as_ref().and_then(|p|p.player.as_ref()) {p.set_speed(o.rate as f32);}
                 }
                 self.save_voice(cx);
-                if resume && let Err(e)=self.voice_start(Cmd::Play,w,cx) {self.message(e.to_string(),cx);}
+                if resume && let Err(e)=self.voice_start(Cmd::Play,w,cx) {self.notify_message(Tone::Error, e.to_string(),cx);}
             }
         }
     }

@@ -90,6 +90,14 @@ export async function checkReadive({source,port,config,run,folder,library,root})
     assert.equal((await key('down')).direct.picker, 0);
     assert.ok(!(await key('enter')).direct.manual);
     assert.equal((await key('tab')).focus, 6);
+    assert.equal((await key('shift-tab')).control, 'readive-address');
+    assert.equal((await key('shift-tab')).control, 'toggle-readive');
+    assert.equal((await key('shift-tab')).control, 'sharing-switch');
+    const sharing = await key('enter');
+    assert.ok(!sharing.direct.open && sharing.control === 'sharing-switch');
+    const direct = await key('space');
+    assert.ok(direct.direct.open && direct.control === 'sharing-switch');
+    assert.equal((await key('tab')).control, 'toggle-readive');
     assert.ok(!(await control('manual')).running);
     assert.ok(!(await control('on')).running);
     await control('local');

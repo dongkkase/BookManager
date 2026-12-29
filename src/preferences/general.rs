@@ -54,7 +54,7 @@ impl Desk {
         let text=div().flex_1().min_w_0().whitespace_normal().text_color(rgb(c.ink))
             .font(interface::ui_font(400.)).text_size(px(interface::size(12.))).line_height(px(interface::size(19.2)));
         let text=self.selectable(text,Passage::DataPath,0,path,cx);
-        let open=center().flex_none().size(px(36.)).child(icon("FolderOpen",16.,c.ink));
+        let open=center().flex_none().size(px(interface::size(28.).max(36.))).child(icon("FolderOpen",16.,c.ink));
         let open=self.form_field(open,PrefAction::Data,true);
         let line=row().flex_none().gap(px(12.)).child(text);
         if p.opening_folder.is_some() {return line.child(open.opacity(0.55));}

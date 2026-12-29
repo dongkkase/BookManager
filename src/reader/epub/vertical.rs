@@ -42,7 +42,7 @@ impl Page {
         for glyph in self.glyphs.iter_mut().chain(&mut self.furniture) {
             (glyph.x,glyph.y)=(width-glyph.y,glyph.x);
         }
-        for (_,rect) in &mut self.pictures {place(rect);}
+        for p in &mut self.pictures {place(&mut p.rect);}
         for (rect,_) in &mut self.decor {place(rect);}
         for (rect,_) in &mut self.links {place(rect);}
     }

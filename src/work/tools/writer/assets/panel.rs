@@ -38,62 +38,81 @@ fn sound(p:&preview::Preview,c:Colors,cx:&Context<Desk>)->Div {
 }
 
 impl Desk {
+    pub(in crate::work::tools::writer) fn preview_is_font(&self) -> bool {
+        let t = self.studio();
+        t.resources.preview.as_ref().and_then(|p| t.session.as_ref()?.project().asset(&p.id))
+            .is_some_and(|a| a.kind == "font")
+    }
+
     pub(in crate::work::tools::writer) fn writer_asset_preview(&self,cx:&Context<Self>)->Div {
         let t=self.studio();
         let c=self.c;
         let Some(s)=&t.session else {return div();};
         let Some(p)=&t.resources.preview else {return div();};
         let Some(a)=s.project().asset(&p.id) else {return div();};
-        let mut content=center().w_full().h(px((self.height-320.).clamp(145.,265.))).bg(rgb(c.soft))
-            .overflow_hidden().rounded(px(9.)).border_1().border_color(rgb(c.edge));
+        let pad = self.writer_insets().0;
+        let mut content = center().w_full().flex_none().min_h(px(180.)).p(px(18.))
+            .bg(rgb(c.panel)).overflow_hidden().mb(px(16.));
         if p.loading {
             content=content.child(muted("불러오는 중",c));
         } else if let Some(pic)=&p.picture {
-            content=content.child(img(pic.clone()).object_fit(ObjectFit::Contain).size_full());
+            let (width, height) = p.size.unwrap_or((1, 1));
+            let width = width.max(1) as f32;
+            let height = height.max(1) as f32;
+            let available = (620_f32.min(self.width - 32.) - 38. - 2. * pad).max(1.);
+            let scale = (self.height * 0.52 / height).min(available / width).min(1.);
+            content = content.child(img(pic.clone()).object_fit(ObjectFit::Contain)
+                .w(px(width * scale)).h(px(height * scale)));
         } else if let Some(font)=&p.font {
-            let sample=s.project().meta("title");
-            content=content.child(div().font_family(font.clone()).w_full().px(px(20.)).text_center().text_size(px(24.))
-                .line_height(px(38.)).text_color(rgb(c.ink)).child(div().truncate().child(sample.to_string()))
+            let size = interface::size(20.);
+            let title = s.project().meta("title");
+            let title = if title.is_empty() { interface::tr("새 책") } else { title };
+            content = content.child(div().font_family(font.clone()).w_full().text_center()
+                .text_size(px(size)).line_height(px((size * 1.44).round())).text_color(rgb(c.ink))
+                .whitespace_normal().child(div().child(title.to_string()))
                 .child(div().child("Aa · 가나다 · 123")));
         } else if p.sample.ready {
             content=content.child(sound(p,c,cx));
         } else {content=content.child(icon("File",27.,c.muted));}
-        let mut detail=format!("{}   ·   {} B",a.mime,number(a.size));
-        if let Some((width,height))=p.size {detail.push_str(&format!("   ·   {width} × {height} px"));}
-        if let Some(name)=&p.font {detail.push_str(&format!("   ·   {name}"));}
-        let primary = if a.kind == "font" { "책에 적용" } else { "본문에 삽입" };
-        let mut form=col().p(px(15.)).w_full().gap(px(9.)).child(content)
-            .child(line(a.name.clone(),14.,630.,c.ink).w_full()).child(line(detail,12.,540.,c.muted).w_full());
-        if !p.warning.is_empty() {form=form.child(muted(crate::interface::tr(&p.warning).to_string(),c));}
-        let id = a.id.clone();
-        let remove = center().h(px(32.)).px(px(10.)).rounded(px(6.)).child(label("제거", 12., 500., c.danger));
-        let close = center().h(px(32.)).px(px(12.)).rounded(px(6.)).border_1().border_color(rgb(c.line))
-            .child(label("닫기", 12., 500., c.ink));
-        let apply = center().h(px(32.)).px(px(12.)).rounded(px(6.)).bg(rgb(c.accent)).child(label(primary, 12., 540., 0xffffff));
-        form.child(row().w_full().gap(px(8.)).mt(px(8.))
-            .child(button(remove, "writer-remove-file", c, cx, move |d, w, cx| {
-                d.close_writer_prompt(w, cx);
-                d.discard_writer_asset(&id, w, cx);
-            }))
-            .child(grow()).child(button(close, "asset-close", c, cx, Self::close_writer_prompt))
-            .child(click(apply, "asset-use", cx, Self::insert_writer_preview)
-                .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.13))))))
+        let detail = format!("{} · {} B", a.mime, number(a.size));
+        let mut form = col().w_full().p(px(pad)).child(content)
+            .child(label(a.name.clone(), 13., 700., c.ink).w_full().whitespace_normal())
+            .child(label(detail, 11., 400., c.muted).mt(px(12.)).w_full().whitespace_normal()
+                .line_height(px(interface::size(11.) * 1.7)));
+        if !p.warning.is_empty() {
+            form = form.child(label(interface::tr(&p.warning).to_string(), 12., 400., c.danger).w_full().whitespace_normal());
+        }
+        form
     }
 
-    pub(in crate::work::tools::writer) fn rejected_files(&self,cx:&Context<Self>)->Option<Div> {
-        let errors=&self.studio().resources.rejected;
-        if errors.is_empty() {return None;}
-        let c=self.c;
-        let mut list=col().w_full().gap(px(3.)).max_h(px(72.)).id("asset-rejected-files").overflow_y_scroll();
-        for (name,msg) in errors {
-            list=list.child(muted(format!("{name}  ·  {}",crate::interface::tr(msg)),c).w_full().flex_none());
+    pub(in crate::work::tools::writer) fn asset_import_result(&self, cx: &Context<Self>) -> Option<Div> {
+        let lib = &self.studio().resources;
+        let count = lib.imported?;
+        let c = self.c;
+        let title = format!("{count} {}", editor_label("개 자료를 등록했습니다."));
+        let close = center().flex_none().w(px(29.)).h(px(interface::size(24.).max(29.)))
+            .rounded(px(6.)).child(icon("X", interface::size(14.), c.ink));
+        let close = button(close, "asset-import-close", c, cx, |d, w, cx| {
+            let lib = &mut d.studio_mut().resources;
+            lib.imported = None;
+            lib.rejected.clear();
+            d.restore_writer_focus(w, cx);
+            cx.notify();
+        });
+        let head = row().w_full().flex_none().gap(px(8.)).mb(px(10.))
+            .child(label(title, 12., 400., c.ink).flex_1().whitespace_normal())
+            .child(explain(close, "닫기", c));
+        let mut body = col().w_full().flex_none().px(px(18.)).py(px(8.)).child(head);
+        if !lib.rejected.is_empty() {
+            body = body.child(label(editor_label("추가하지 못한 파일"), 12., 400., c.ink));
+            for (name, detail) in &lib.rejected {
+                let message = format!("•  {name} — {}", interface::tr(detail));
+                body = body.child(label(message, 12., 400., c.danger).pl(px(12.)).py(px(3.))
+                    .w_full().flex_none().whitespace_normal());
+            }
         }
-        let heading=row().w_full().child(label(crate::interface::translated!("자료 {}개 제외",errors.len()),12.,630.,c.ink))
-            .child(grow()).child(button(toggle(false,"닫기",c),"asset-errors-close",c,cx,|d,_,cx|{
-                d.studio_mut().resources.rejected.clear();
-                cx.notify();
-            }));
-        Some(col().w_full().flex_none().px(px(12.)).py(px(5.)).bg(rgb(c.soft)).gap(px(3.)).child(heading).child(list))
+        Some(div().w_full().flex_none().max_h(px(150.)).bg(rgb(c.tint)).border_b_1().border_color(rgb(c.line))
+            .child(div().id("asset-import-result").w_full().max_h(px(149.)).overflow_y_scroll().child(body)))
     }
 
     fn writer_file(&self, i: usize, a: &Asset, cx: &Context<Self>) -> Div {
@@ -134,8 +153,9 @@ impl Desk {
         let mut actions = col().w_full().gap(px(7.)).flex_none();
         for (i, (glyph, title)) in [("ToolImage", "이미지 가져오기"), ("ToolFile", "폰트 가져오기"), ("ToolMusic", "오디오 삽입")].into_iter().enumerate() {
             let node = center().w_full().h(px(interface::row_height(32.))).flex_none().gap(px(8.))
-                .rounded(px(6.)).border_1().border_color(rgb(c.line)).child(icon(glyph, 12., c.ink))
-                .child(line(title, 12., 490., c.ink));
+                .rounded(px(6.)).border_1().border_color(rgb(c.line))
+                .child(icon(glyph, if i == 2 { 14. } else { interface::size(12.) }, c.ink))
+                .child(line(title, 12., 400., c.ink));
             let trigger = button(node, ("writer-import-assets", i), c, cx, move |s, w, cx| match i {
                 0 => s.pick_writer_asset(AssetUse::Images, w, cx),
                 1 => s.pick_writer_asset(AssetUse::Font, w, cx),
@@ -145,11 +165,11 @@ impl Desk {
         }
         let drop_zone = col().w_full().flex_none().items_center().gap(px(7.)).py(px(16.)).px(px(8.))
             .border_1().border_dashed().border_color(rgb(c.accent)).rounded(px(6.))
-            .child(icon("ToolDownload", 12., c.muted))
+            .child(icon("ToolDownload", interface::size(12.), c.muted))
             .child(label("파일을 놓아 자료에 등록", 12., 470., c.muted).w_full().whitespace_normal().text_center())
             .child(label("PNG · JPEG · WebP · MP3 · M4A · TTF · OTF · WOFF · WOFF2", 9., 460., c.muted)
                 .w_full().whitespace_normal().text_center().line_height(px(interface::size(14.4))));
-        col().w_full().flex_none().gap(px(12.)).child(label("자료", 11., 610., c.ink).mb(px(3.))).child(actions).child(drop_zone)
+        col().w_full().flex_none().gap(px(12.)).child(label(editor_label("자료"), 11., interface::list_weight(600.), c.ink).mb(px(3.))).child(actions).child(drop_zone)
     }
 
     pub(in crate::work::tools::writer) fn writer_assets(&self, s: &Session, cx: &Context<Self>) -> Div {
@@ -164,15 +184,30 @@ impl Desk {
         if !files.is_empty() {
             let indices = lib.results(s.project(), cx);
             let menu = Menu::ToolChoice(ToolChoice::Writer(Choice::AssetFilter));
-            let search = row().flex_1().min_w_0().h_full().border_1().border_color(rgb(c.line)).rounded(px(6.))
-                .bg(rgb(c.soft)).px(px(8.)).child(lib.query.clone());
-            let select = row().h_full().border_1().border_color(rgb(if self.menu == menu { c.accent } else { c.line }))
-                .rounded(px(6.)).bg(rgb(c.soft)).px(px(8.)).gap(px(7.)).child(label(FILTERS[lib.filter].1, 11., 470., c.ink))
-                .child(icon("ChevronDown", 12., c.ink));
+            let height = interface::size(28.).max(32.);
+            let search = row().w_full().min_w_0().h(px(height)).border_1().border_color(rgb(c.line)).rounded(px(6.))
+                .bg(rgb(c.soft)).px(px(9.)).text_size(px(interface::size(13.)))
+                .child(div().min_w_0().flex_1().child(lib.query.clone()))
+                .when(!lib.query.read(cx).content.is_empty(), |n| n.child(
+                    center().size(px(interface::size(16.))).flex_none().cursor_pointer().child(icon("X", 13., c.accent))
+                        .id("writer-clear-asset-query").hover(|n| n.bg(rgb(c.tint)))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|d, _, w, cx| {
+                            cx.stop_propagation();
+                            let query = &d.studio().resources.query;
+                            query.update(cx, |f, cx| f.set("", w, cx));
+                            query.focus_handle(cx).focus(w, cx);
+                        }))))
+                .id("writer-asset-query").track_focus(&lib.query.focus_handle(cx))
+                .focus(move |n| n.shadow(crate::style::choice_ring(c, false, true)));
+            let select = row().h_full().flex_1().min_w_0().border_1().border_color(rgb(if self.menu == menu { c.accent } else { c.line }))
+                .rounded(px(6.)).bg(rgb(c.soft)).px(px(9.)).gap(px(5.))
+                .child(line(FILTERS[lib.filter].1, 13., 400., c.ink).flex_1())
+                .child(icon("ChevronDown", 13., c.ink));
             let filter = button(select, "writer-asset-filter", c, cx, move |d, w, cx| d.pop(menu, w, cx));
-            body = body.child(row().w_full().h(px(interface::row_height(32.))).gap(px(8.)).flex_none()
-                .child(search).child(explain(filter, "자료 종류", c)))
-                .child(label(format!("{} / {}", indices.len(), files.len()), 10., 460., c.muted));
+            body = body.child(col().w_full().gap(px(8.)).flex_none().child(search)
+                .child(row().w_full().h(px(height.max(34.))).gap(px(8.)).flex_none()
+                    .child(explain(filter, "자료 종류", c))
+                    .child(label(format!("{} / {}", indices.len(), files.len()), 11., 400., c.muted).flex_none())));
             if indices.is_empty() {
                 body = body.child(label("일치하는 자료가 없습니다. 검색어나 종류를 변경하세요.", 12., 460., c.muted)
                     .w_full().whitespace_normal().text_center().line_height(px(interface::size(21.6))).px(px(10.)).py(px(22.)));
@@ -190,7 +225,9 @@ impl Desk {
                 body = body.child(grid.child(load.absolute().size_0()));
             }
         }
-        let scroll = div().id("writer-assets").size_full().overflow_y_scroll().child(body);
-        self.scroll_region(scroll, &self.writer_panel_scroll(53), 53, cx)
+        let track = self.writer_panel_scroll(53);
+        let scroll = div().id("writer-assets").size_full().overflow_y_scroll()
+            .when(track.max_offset().y > px(0.), |n| n.pr(px(10.))).child(body);
+        self.scroll_region(scroll, &track, 53, cx)
     }
 }

@@ -1,7 +1,8 @@
-//! Main-window notices, matching the lifetime and movement of the original toast.
+//! Toasts share their appearance and motion, with separate offsets and durations for the reader.
 use super::*;
 
 const DURATION:Duration=Duration::from_millis(2500);
+pub(crate) const VIEWER_DURATION: Duration = Duration::from_millis(3200);
 const FADE:Duration=Duration::from_millis(160);
 
 #[derive(Default,Clone,Copy,PartialEq)]
@@ -21,7 +22,12 @@ pub(crate) struct Notice {
 }
 
 impl Notice {
-    fn accept(&mut self,tone:Tone,duplicate:bool,now:Instant)->bool {
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn entering(&self) -> bool {
+        self.shown.is_some_and(|when| when.elapsed() < FADE)
+    }
+
+    pub(crate) fn accept(&mut self,tone:Tone,duplicate:bool,now:Instant)->bool {
         if duplicate && self.tone==tone && self.shown.is_some_and(|last|now.duration_since(last)<Duration::from_secs(1)) {
             return false;
         }
@@ -32,15 +38,20 @@ impl Notice {
     }
 }
 
-fn transition(elapsed:Duration,reduced:bool)->(f32,f32) {
+fn bottom_offset(height: f32, control: f32, mini: bool) -> f32 {
+    let base = if mini { 104_f32 } else { 92_f32 };
+    base.max(2. * control + 30.).min(height * 0.22)
+}
+
+fn transition(elapsed:Duration,duration:Duration,reduced:bool)->(f32,f32) {
     if reduced {return (1.,0.);}
     if elapsed<FADE {
         let t=elapsed.as_secs_f32()/FADE.as_secs_f32();
-        let remaining=(1.-t).powi(2);
+        let remaining = 1. - style::bezier(t, [0., 0., 0.58, 1.]);
         (1.-remaining,6.*remaining)
-    } else if elapsed>DURATION-FADE {
-        let t=DURATION.saturating_sub(elapsed).as_secs_f32()/FADE.as_secs_f32();
-        let gone=(1.-t).powi(2);
+    } else if elapsed>duration-FADE {
+        let t=duration.saturating_sub(elapsed).as_secs_f32()/FADE.as_secs_f32();
+        let gone = 1. - style::bezier(t, [0., 0., 0.58, 1.]);
         (1.-gone,3.*gone)
     } else {(1.,0.)}
 }
@@ -60,20 +71,8 @@ impl Desk {
         let text=text.into();
         if !self.notice.accept(tone,self.status.as_ref()==Some(&text),Instant::now()) {return;}
         self.status=Some(text);
-        let revision=self.notice.revision;
         cx.notify();
-        cx.spawn(async move |view,cx| {
-            // During the still portion no continuous frames are requested.
-            for delay in [DURATION-FADE,FADE] {
-                cx.background_executor().timer(delay).await;
-                if view.update(cx,|s,cx|{
-                    if revision!=s.notice.revision || s.status.is_none() {return false;}
-                    if delay==FADE {s.status=None;}
-                    cx.notify();
-                    true
-                }).ok()!=Some(true) {break;}
-            }
-        }).detach();
+        self.notice.schedule(DURATION, cx, |s| (&s.notice, &mut s.status));
     }
 
     pub(crate) fn status_view(&self,w:&mut Window,cx:&App)->Option<Div> {
@@ -90,30 +89,101 @@ impl Desk {
             Some("책을 열고 있습니다. 저장소 연결과 접근 권한을 확인해 주세요.    Esc  취소")
         } else {None};
         let text=busy.or(self.status.as_deref())?;
-        let (alpha,y)=if busy.is_some() {(1.,0.)} else {
-            let elapsed=self.notice.shown?.elapsed();
-            let frame=transition(elapsed,cx.global::<settings::Motion>().reduced(cx));
-            if frame.0<1. && elapsed<DURATION {w.request_animation_frame();}
-            frame
+        let surface = Surface::Workspace { mini: self.mini_visible(), colors: &self.c };
+        Some(self.notice.view(surface, text, busy.map(|_| Tone::Info), (self.width, self.height),
+            cx.global::<settings::Motion>().reduced(cx), w))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Surface<'a> {
+    Workspace { mini: bool, colors: &'a Colors },
+    Viewer,
+}
+
+impl Surface<'_> {
+    fn duration(self) -> Duration {
+        match self {
+            Self::Viewer => VIEWER_DURATION,
+            Self::Workspace { .. } => DURATION,
+        }
+    }
+
+    fn bottom(self, height: f32) -> f32 {
+        match self {
+            Self::Viewer => 82_f32.min(height * 0.18),
+            Self::Workspace { mini, .. } => bottom_offset(height, interface::size(28.), mini),
+        }
+    }
+}
+
+impl Notice {
+    // Wake once before the exit transition, then remove this specific notice.
+    // Page rendering and audio playback can remain idle in between.
+    pub(crate) fn schedule<T: 'static>(&self, duration: Duration, cx: &mut Context<T>,
+        current: fn(&mut T) -> (&Notice, &mut Option<String>)) {
+        let revision = self.revision;
+        cx.spawn(async move |view, cx| {
+            for delay in [duration - FADE, FADE] {
+                cx.background_executor().timer(delay).await;
+                if view.update(cx, |s, cx| {
+                    let (state, status) = current(s);
+                    if revision != state.revision || status.is_none() { return false; }
+                    if delay == FADE { *status = None; }
+                    cx.notify();
+                    true
+                }).ok() != Some(true) { break; }
+            }
+        }).detach();
+    }
+
+    pub(crate) fn view(&self, surface: Surface, text: &str, persistent: Option<Tone>,
+        (width, height): (f32, f32), reduced: bool, w: &mut Window) -> Div {
+        let duration = surface.duration();
+        let (alpha, y) = match (persistent, self.shown) {
+            (None, Some(started)) => {
+                let elapsed = started.elapsed();
+                let frame = transition(elapsed, duration, reduced);
+                if frame.0 < 1. && elapsed < duration { w.request_animation_frame(); }
+                frame
+            }
+            _ => (1., 0.),
         };
-        let c=self.c;
-        let (name,ink)=match if busy.is_some(){Tone::Info}else{self.notice.tone} {
+        let c = match surface {
+            Surface::Workspace { colors, .. } => *colors,
+            Surface::Viewer => chrome(),
+        };
+        let (name,ink) = match persistent.unwrap_or(self.tone) {
             Tone::Info=>("Info",c.accent),
             Tone::Warning=>("AlertTriangle",c.gold),
             Tone::Success=>("Check",c.good),
             Tone::Error=>("AlertCircle",c.danger),
         };
-        let bottom=if self.mini_visible() {104.} else {92_f32.min(self.height*0.22)};
+        let bottom = surface.bottom(height);
+        let max_width = (width - 32.).min(640.);
+        let available = (max_width - 66.).max(1.);
+        let face = match surface {
+            Surface::Workspace { .. } => Lettering::workspace(14., 550., c.card),
+            // The toolbar's tightened letter spacing does not apply to the toast.
+            Surface::Viewer => Lettering { size: 14., weight: 600., ink: c.card, spacing: 0. },
+        };
+        let mut lines = Vec::new();
+        for paragraph in interface::tr(text).split('\n') {
+            if paragraph.trim().is_empty() { lines.push(face.shape("", w)); }
+            else if matches!(surface, Surface::Viewer) { lines.extend(face.natural_lines(paragraph, px(available), w)); }
+            else { lines.extend(face.wrap_lines(paragraph, px(available), None, w)); }
+        }
+        let width = lines.iter().map(|line| f32::from(line.width)).fold(0_f32, f32::max).min(available);
+        let message = shaped_paragraph(lines, width, leading(face.size, 1.5));
         let mut layers = shadow(0x0b1a2821, 4., 16.);
         layers.extend(shadow(0x0b1a2812, 1., 3.));
-        Some(center().absolute().bottom(px(bottom-y)).left_0().right_0().opacity(alpha)
-            .child(row().min_h(px(48.)).max_w(px((self.width-32.).min(640.)))
+        center().absolute().bottom(px(bottom-y)).left_0().right_0().opacity(alpha)
+            .child(row().min_h(px(48.)).max_w(px(max_width))
                 .pl(px(13.)).pr(px(17.)).py(px(11.)).gap(px(10.)).bg(rgb(c.ink)).rounded(c.round(8.) + px(4.))
                 .border_1().border_color(rgb(mix(c.ink, c.card, 0.1))).shadow(layers)
                 .child(center().size(px(24.)).flex_none().rounded_full().bg(rgb(mix(c.card, ink, 0.1))).child(icon(name,17.,ink)))
-                .child(col().min_w_0().max_h(px((self.height-bottom-64.).max(80.)))
-                    .id(("notice",self.notice.revision)).overflow_y_scroll()
-                    .child(label(interface::tr(text).to_owned(),14.,550.,c.card).line_height(px(interface::size(14.) * 1.5)).whitespace_normal().flex_none()))))
+                .child(col().min_w_0().w(px(width)).max_h(px((height-bottom-64.).max(80.)))
+                    .id(("notice",self.revision)).overflow_y_scroll().child(message)))
     }
 }
 
@@ -121,6 +191,28 @@ impl Desk {
 mod tests {
     use super::{DURATION,FADE,Notice,Tone,transition};
     use std::time::{Duration,Instant};
+
+    #[test]
+    fn toast_clears_scaled_controls_and_stays_in_the_lower_part_of_the_window() {
+        assert_eq!(super::bottom_offset(722., 28., false), 92.);
+        assert_eq!(super::bottom_offset(722., 28., true), 104.);
+        assert_eq!(super::bottom_offset(722., 43., false), 116.);
+        assert_eq!(super::bottom_offset(400., 56., false), 88.);
+    }
+
+    #[test]
+    fn viewer_notices_stay_above_the_position_bar_even_with_the_tray_open() {
+        let viewer = super::Surface::Viewer;
+        assert_eq!(viewer.bottom(900.), 82.);
+        assert_eq!(viewer.bottom(400.), 72.);
+        let lifetime = viewer.duration();
+        assert_eq!(lifetime, Duration::from_millis(3200));
+        assert_eq!(transition(DURATION, lifetime, false), (1., 0.));
+        let (alpha, y) = transition(lifetime - FADE / 2, lifetime, false);
+        assert!(0. < alpha && alpha < 1. && 0. < y && y < 3.);
+        assert_eq!(transition(lifetime - FADE / 2, lifetime, true), (1., 0.));
+        assert_eq!(transition(lifetime, lifetime, false), (0., 3.));
+    }
 
     #[test]
     fn suppresses_the_same_notice_for_one_second_without_postponing_close() {
@@ -136,10 +228,10 @@ mod tests {
 
     #[test]
     fn full_motion_only_moves_at_the_edges_and_reduced_is_immediate() {
-        assert_eq!(transition(Duration::ZERO,false),(0.,6.));
-        assert_eq!(transition(FADE,false),(1.,0.));
-        assert_eq!(transition(DURATION-FADE,false),(1.,0.));
-        assert_eq!(transition(DURATION,false),(0.,3.));
-        for t in [Duration::ZERO,FADE/2,DURATION] {assert_eq!(transition(t,true),(1.,0.));}
+        assert_eq!(transition(Duration::ZERO,DURATION,false),(0.,6.));
+        assert_eq!(transition(FADE,DURATION,false),(1.,0.));
+        assert_eq!(transition(DURATION-FADE,DURATION,false),(1.,0.));
+        assert_eq!(transition(DURATION,DURATION,false),(0.,3.));
+        for t in [Duration::ZERO,FADE/2,DURATION] {assert_eq!(transition(t,DURATION,true),(1.,0.));}
     }
 }

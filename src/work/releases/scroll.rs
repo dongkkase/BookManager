@@ -18,7 +18,7 @@ pub(super) struct Position {
 }
 
 fn section(top:f32,max:f32,starts:&[f32])->usize {
-    if max>1. && top>=max-1.{return starts.len().saturating_sub(1);}
+    if top>0. && top>=max-2.{return starts.len().saturating_sub(1);}
     starts.partition_point(|y|*y<=top+2.).saturating_sub(1)
 }
 
@@ -51,7 +51,8 @@ impl Position {
     fn top(&self,i:usize)->Option<f32>{
         let view=self.body.bounds();
         let inset=if view.size.width<=px(680.) {self.nav_height()+30.}else{15.};
-        Some(f32::from(self.body.bounds_for_item(i+1)?.top()-view.top())-inset)
+        // The summary and status precede the first article.
+        Some(f32::from(self.body.bounds_for_item(i+2)?.top()-view.top())-inset)
     }
 
     fn put(&self,y:f32){
@@ -176,6 +177,8 @@ mod tests {
         assert_eq!(section(396.,1020.,&cards),0);
         assert_eq!(section(398.,1020.,&cards),1);
         assert_eq!(section(1000.,1020.,&cards),2);
+        assert_eq!(section(1017.,1020.,&cards),2);
+        assert_eq!(section(1018.,1020.,&cards),3);
         assert_eq!(section(1019.,1020.,&cards),3);
         assert_eq!(section(0.,0.,&cards),0);
         assert_eq!(animate(10.,800.,Duration::ZERO,true),(800.,true));

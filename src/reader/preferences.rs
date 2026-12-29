@@ -44,6 +44,11 @@ impl Default for TextStyle {
     }
 }
 
+// Older native preference files store whole percentages as JSON integers.
+pub(super) fn serialize_zoom<S: serde::Serializer>(value: &f64, s: S) -> Result<S::Ok, S::Error> {
+    if value.fract() == 0. { s.serialize_i32(*value as i32) } else { s.serialize_f64(*value) }
+}
+
 fn numeric(v:&Value)->Option<f64> {
     v.as_f64().or_else(||v.as_str()?.parse().ok()).filter(|n|n.is_finite())
 }
@@ -97,7 +102,7 @@ impl Preferences {
         let zoom=numeric(&prefs["zoom"]).filter(|n|*n!=0.).unwrap_or(100.);
         let keyboard=numeric(&scroll["keyboardPercent"]).filter(|n|*n>0.).unwrap_or(85.);
         Self{
-            mode,fit,effect,zoom:(zoom.round() as i32).clamp(10,500),
+            mode,fit,effect,zoom:zoom.clamp(10.,500.),
             rtl:prefs["readingDirection"]=="rtl",arrows_ltr:reader["arrowKeyMode"]=="ltr",
             cover_alone:kind=="comic" && prefs["spreadCoverFirst"]!=false,
             tray:prefs["slideNavOpen"]!=false,
@@ -179,7 +184,7 @@ mod tests {
         });
         let mut p=Preferences::imported("epub",&old);
         assert!(p.rtl && p.arrows_ltr && !p.cover_alone && p.immersive && p.smooth);
-        assert_eq!((p.mode,p.fit,p.effect,p.zoom),(Flow::Auto,Fit::Width,Effect::Page,241));
+        assert_eq!((p.mode,p.fit,p.effect,p.zoom),(Flow::Auto,Fit::Width,Effect::Page,241.));
         assert_eq!((p.wheel,p.keyboard,p.auto_seconds,p.background),(3,55,8,4));
         assert_eq!((p.paper,p.pad_x,p.theme,p.font,p.leading),(8,8,4,24,300));
         assert_eq!(p.text.scale,Some(150));
@@ -197,7 +202,18 @@ mod tests {
         assert_eq!((text.pad_x,text.pad_y,text.theme,text.mode,text.effect),(42,36,1,Flow::Single,Effect::None));
         let p=Preferences::imported("comic",&json!({"zoom":9999,"readerSettings":{"fontFamily":"../../private.ttf"}}));
         assert!(p.cover_alone && p.text.font_family.is_empty());
-        assert_eq!(p.zoom,500);
+        assert_eq!(p.zoom,500.);
+    }
+
+    #[test]
+    fn manual_comic_zoom_preserves_a_fraction_after_automatic_fitting() {
+        let mut prefs = Preferences::imported("comic", &json!({"zoom":69.2}));
+        assert_eq!(prefs.zoom, 69.2);
+        let saved = serde_json::to_value(&prefs).unwrap();
+        assert_eq!(saved["zoom"], 69.2);
+        assert_eq!(serde_json::from_value::<Preferences>(saved).unwrap().zoom, prefs.zoom);
+        prefs.zoom = 100.;
+        assert_eq!(serde_json::to_value(&prefs).unwrap()["zoom"], 100);
     }
 
     #[test]
@@ -213,7 +229,7 @@ mod tests {
         assert_eq!(p.pad_y, 10);
         p.reset_reader("epub");
         assert!(!p.optimized && p.mode == Flow::Spread && p.effect == Effect::None && p.immersive && !p.tray);
-        assert_eq!(p.zoom, 155);
+        assert_eq!(p.zoom, 155.);
         p.style(true);
         assert_eq!(p.pad_y, 36);
     }

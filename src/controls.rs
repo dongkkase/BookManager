@@ -28,6 +28,8 @@ pub(crate) fn textarea_grip(c: Colors, drag: impl Fn(f32) -> Drag + 'static, cx:
     }).size_full();
     div().absolute().bottom_0().right_0().size(px(14.)).occlude().cursor(CursorStyle::ResizeUpDown)
         .child(marks)
+        // The grip occludes its panel even for small motions within the corner.
+        .on_mouse_move(cx.listener(Desk::drag_in_panel))
         .on_mouse_down(MouseButton::Left, cx.listener(move |s,e:&MouseDownEvent,_,cx| {
             cx.stop_propagation();
             s.drag = Some(drag(e.position.y.into()));
@@ -65,6 +67,31 @@ fn trail(lib: &Library, routes: &[Route], limit: usize) -> (bool, Vec<Crumb>) {
 }
 
 impl Desk {
+    // The native search cancel affordance belongs to the input. It should
+    // not become another stop between the field and the next control.
+    pub(crate) fn inline_search(&self, id: &'static str, input: &Entity<TextInput>, points: f32, w: &Window, cx: &Context<Self>) -> Div {
+        let focus = input.focus_handle(cx);
+        let active = focus.is_focused(w);
+        let mut field = row().group(id).flex_1().min_w_0().overflow_hidden().cursor_text()
+            .child(div().flex_1().min_w_0().overflow_hidden().child(input.clone()));
+        if !input.read(cx).content.is_empty() {
+            let color = if self.c.dark { self.c.accent } else { 0x2b5eac };
+            let input = input.clone();
+            let size = interface::size(points);
+            let clear = center().size(px(size + 3.)).flex_none().cursor_pointer().id(id)
+                .when(!active, |n| n.opacity(0.).group_hover(id, |n| n.opacity(1.)))
+                .child(icon("ToolXmark", size, color))
+                .on_mouse_down(MouseButton::Left, |_, w, cx| { w.prevent_default(); cx.stop_propagation(); })
+                .on_click(cx.listener(move |_, _, w, cx| {
+                    input.update(cx, |field, cx| field.reset(w, cx));
+                    focus.focus(w, cx);
+                    cx.stop_propagation();
+                }));
+            field = field.child(clear);
+        }
+        field
+    }
+
     pub fn crumbs(&self, route: Route) -> Vec<Route> {
         let mut out = vec![route];
         let mut next = self.parent_route(route);
@@ -91,7 +118,6 @@ impl Desk {
     pub fn path_bar(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let avail = self.browse_width();
-        let compact = avail < 890.;
         let action = |name, text: &str| if avail < 680. { square(name, c).bg(rgb(c.tint)) } else { chip(name, text, c) };
         let wrap = self.stacked_search();
         let hit = header_hit();
@@ -131,8 +157,8 @@ impl Desk {
             };
             if enabled {
                 bar = bar.child(button(square(name, c).size(px(hit)).rounded(px(6.)), ("nav", i), c, cx, move |s, w, cx| match i {
-                    0 if !list => s.history(false, w, cx),
-                    1 => s.history(true, w, cx),
+                    0 => s.browse_history(false, w, cx),
+                    1 => s.browse_history(true, w, cx),
                     _ => s.go_up(w, cx),
                 }));
             } else {
@@ -188,12 +214,7 @@ impl Desk {
             bar = bar.child(button(center().size(px(hit)).flex_none().rounded(px(6.)).ml(px(6.)).when(!floating, |n| n.mr(px(1.)))
                 .child(icon("ToolRotateRight", interface::size(12.), c.muted)), "rescan", c, cx, Self::rescan));
             if floating { return bar; }
-            if matches!(route, Route::Authors | Route::Author(_)) && self.can_automate_authors() {
-                let enabled = self.automatic_authors();
-                bar = bar.child(button(action(if enabled { "RefreshCw" } else { "Search" },
-                    interface::tr(if enabled { "자동 조회 중" } else { "저자 자동 조회" })), "author-auto", c, cx,
-                    |s, w, cx| s.pop(Menu::AuthorAuto, w, cx)));
-            } else if route == Route::Notes {
+            if route == Route::Notes {
                 bar = bar.child(button(action("TextQuote", "주석 모아보기"), "show-notes", c, cx, |s, _, _| s.notebook.feed = true));
             }
         } else if route == Route::Missing && self.lib.local {
@@ -212,18 +233,22 @@ impl Desk {
                 .child(icon("ToolRotateRight", interface::size(12.), c.muted)), "rescan", c, cx, Desk::refresh_listing);
             bar = bar.child(explain(refresh, hint, c));
         }
-        let show_clear_label = !compact || wrap;
         let collection_action = (collections && self.lib.local).then_some({
             if self.lib.collections.is_empty() { ("ToolPlus", "컬렉션 등록") } else { ("ReaderGear", "컬렉션 관리") }
         });
         let count = self.browser.tags.selected.len();
         let tag_ink = if count > 0 { c.accent } else { c.ink };
         let tag_label = (!list && tag_title).then(|| Lettering::workspace(13., 560., tag_ink).shape(interface::tr("태그"), w));
-        let accessory = if let Some((_, text)) = collection_action {
-            9. + 22. + interface::size(12.) + if show_clear_label { 6. + caption_width(w, text, 12., 560.) } else { 0. }
-        } else if route == Route::Recent {
-            let title = if show_clear_label { 6. + caption_width(w, "최근 기록 전체 삭제", 12., 550.) } else { 0. };
-            9. + 22. + interface::size(12.) + title
+        let list_label = collection_action.map(|(_, text)| (text, c.ink))
+            .or_else(|| (route == Route::Recent).then_some(("최근 기록 전체 삭제", c.danger)))
+            .map(|(text, ink)| Lettering::workspace(12., 560., ink).shape(interface::tr(text), w));
+        let action_icon = interface::size(if route == Route::Recent { 11. } else { 12. });
+        let mut show_clear_label = false;
+        let accessory = if let Some(label) = &list_label {
+            let base = 9. + 22. + action_icon;
+            let full = base + 6. + f32::from(label.width);
+            show_clear_label = tools_width >= 180. + full;
+            if show_clear_label { full } else { base }
         } else if list { 0. } else {
                 let tag = tag_label.as_ref().map_or(0., |line| 6. + f32::from(line.width));
                 let badge = if count > 0 { 6. + plain_width(w, &number(count), 11., 700.).max(16.) } else { 0. };
@@ -317,12 +342,18 @@ impl Desk {
         }
         let (path, mut tools) = if wrap { (Some(bar), row().flex_none().h(search_h).w_full().px(padding)) }
             else { (None, bar) };
+        let list_button = |key, name, ink| {
+            let hover = self.bar_hover.amount(key);
+            outline(c).h(px(hit.max(34.))).gap(px(6.)).rounded(px(7.)).shadow(c.card_shadow())
+                .bg(rgb(mix(c.card, c.hover, hover))).child(icon(name, action_icon, ink))
+                .when_some(list_label.as_ref().filter(|_| show_clear_label), |n, label| {
+                    n.child(shaped_caption(label.clone(), interface::size(12.)))
+                })
+        };
         if let Some((name, text)) = collection_action {
-            let node = outline(c).h(search_h).gap(px(6.)).ml(px(if wrap { 0. } else { 17. }))
-                .mr(px(if wrap { 9. } else { 6. }))
-                .rounded(px(7.)).shadow(c.card_shadow()).child(icon(name, interface::size(12.), c.ink))
-                .when(show_clear_label, |n| n.child(label(text, 12., 560., c.ink)));
-            let trigger = button(node, "new-list", c, cx, Self::new_collection);
+            let key = BarButton::Browse("new-list", 0);
+            let node = list_button(key, name, c.ink).ml(px(if wrap { 0. } else { 17. })).mr(px(if wrap { 9. } else { 6. }));
+            let trigger = self.bar_button(click(node, "new-list", cx, Self::new_collection), key, cx);
             tools = tools.child(trigger.when(!show_clear_label, |n| explain(n, text, c)));
         }
         tools = tools.child(self.query_form(search, cx));
@@ -334,14 +365,14 @@ impl Desk {
                 .when(count > 0, |n| n.child(label(number(count), 11., 700., tag_ink).min_w(px(16.)).text_center()));
             tools = tools.child(button(tags, "genres", c, cx, Self::open_tags));
         } else if route == Route::Recent {
-            let clear = outline(c).ml(px(if wrap { 9. } else { 6. })).h(search_h).gap(px(6.)).rounded(px(7.)).shadow(c.card_shadow())
-                .child(icon("ContextTrash", interface::size(12.), c.danger))
-                .when(show_clear_label, |n| n.child(label("최근 기록 전체 삭제", 12., 550., c.danger)));
-            tools = if self.lib.recent.is_empty() || !self.editable_history() { tools.child(clear.opacity(0.45)) }
-                else {
-                    let trigger = button(clear, "clear-history", c, cx, Self::confirm_history);
-                    tools.child(trigger.when(!show_clear_label, |n| explain(n, "최근 기록 전체 삭제", c)))
-                };
+            let key = BarButton::Browse("clear-history", 0);
+            let clear = list_button(key, "ContextTrash", c.danger).ml(px(if wrap { 9. } else { 6. }));
+            if self.lib.recent.is_empty() || !self.editable_history() {
+                tools = tools.child(clear.opacity(0.45));
+            } else {
+                let trigger = self.bar_button(click(clear, "clear-history", cx, Self::confirm_history), key, cx);
+                tools = tools.child(explain(trigger, "최근 기록 전체 삭제", c));
+            }
         }
         if let Some(path) = path { col().flex_none().w_full().gap(px(5.)).child(path).child(tools) } else { tools }
     }
@@ -369,7 +400,7 @@ impl Desk {
         base + controls + if self.stacked_filters() { 7. + fields } else { 0. }
     }
 
-    pub fn filter_bar(&self, cx: &Context<Self>) -> Div {
+    pub fn filter_bar(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let b = &self.browser;
         let width = self.browse_width();
@@ -383,7 +414,7 @@ impl Desk {
         } else if b.route.browse_filters() {
             bar = bar.child(self.browse_tools(width, cx));
         } else { bar = bar.child(grow()); }
-        bar.child(self.view_controls(width, cx))
+        bar.child(self.view_controls(width, w, cx))
     }
 
     fn browse_tools(&self, width: f32, cx: &Context<Self>) -> Div {
@@ -466,16 +497,21 @@ impl Desk {
         tools
     }
 
+    fn action_caption(&self, ink: u32, w: &Window) -> ShapedLine {
+        let text = if self.browser.route == Route::Collections { "컬렉션 관리" } else { "파일 작업" };
+        Lettering::listing(11., 560., ink).shape(interface::tr(text), w)
+    }
+
     pub(crate) fn recent_view_width(&self, w: &Window, width: f32) -> f32 {
         let narrow = width <= 480.;
         let gap = if narrow { 4. } else { 6. };
         let modes = 8. + 3. * if narrow { 28. } else { 31. };
         let detail = if self.has_detail_panel() { 30. + gap } else { 0. };
-        let work = 2. + 15. + 6. + caption_width(w, "파일 작업", 11., 560.) + if narrow { 12. } else { 20. };
+        let work = 2. + 15. + 6. + f32::from(self.action_caption(self.c.muted, w).width) + if narrow { 12. } else { 20. };
         modes + detail + gap + work
     }
 
-    fn view_controls(&self, width: f32, cx: &Context<Self>) -> Div {
+    fn view_controls(&self, width: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let b = &self.browser;
         let narrow = width <= 480.;
@@ -535,7 +571,7 @@ impl Desk {
                 mix(c.accent, c.ink, self.bar_hover.amount(key) * 0.14)
             } else { c.card }))
             .child(icon(if collection { "Layers" } else { "Wrench" }, 15., ink))
-            .child(line(if collection { "컬렉션 관리" } else { "파일 작업" }, 11., 560., ink));
+            .child(shaped_caption(self.action_caption(ink, w), interface::size(11.)));
         if enabled {
             let trigger = click(work, "actions", cx, |s, w, cx| s.show_context(w, cx));
             bar.child(self.bar_button(trigger, key, cx))

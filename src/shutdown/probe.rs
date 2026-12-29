@@ -54,7 +54,7 @@ impl Desk {
             "reader"=>reader::exercise_quit(cx),
             "voice"=>narration::manage::open(None,self.c,true,cx),
             action if action.starts_with("lock-")=>self.exercise_lock(&action["lock-".len()..],w,cx),
-            "cmd-w"|"enter"|"escape"|"tab"|"left"|"right"|"f1"|"f2"|"f3"|"space"=>return Some(Keystroke::parse_with_os(op,OperatingSystem::Mac).unwrap()),
+            "cmd-w"|"enter"|"escape"|"tab"|"shift-tab"|"left"|"right"|"f1"|"f2"|"f3"|"space"=>return Some(Keystroke::parse_with_os(op,OperatingSystem::Mac).unwrap()),
             _=>panic!("invalid exit test"),
         }
         None

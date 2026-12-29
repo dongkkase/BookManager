@@ -104,7 +104,7 @@ impl Reader {
             .child(icon("ReaderXmark", 15., mix(c.muted, c.ink, t)));
         row().w_full().flex_none().pt(px(16.)).pb(px(12.)).border_b_1().border_color(rgb(c.line))
             .child(label(name,18.,830.,c.ink)).child(grow())
-            .child(key.watch(tap(cx, "dismiss", Action::Dismiss, close), cx))
+            .child(key.watch(tap(cx, "dismiss", Action::CloseSide(Panel::Settings), close), cx))
     }
 
     fn theme_choices(&self,cx:&Context<Self>)->Div {
@@ -126,7 +126,9 @@ impl Reader {
                 .border_1().border_color(rgb(if selected {chrome().accent}else{chrome().edge}))
                 .bg(rgb(if selected {chrome().tint}else{chrome().panel})).when(selected, |n| n.shadow(selected_ring()))
                 .child(disk).child(line(panel_text(name),13.33,400.,chrome().ink));
-            pair=pair.child(tap(cx,("theme",i),Action::Theme(i),cell).hover(|d|d.bg(rgb(if selected { chrome().tint } else { chrome().hover }))));
+            let key = Button::Panel("theme", i);
+            let cell = cell.when(!selected, |n| n.bg(rgb(mix(chrome().panel, chrome().hover, key.amount(self)))));
+            pair = pair.child(key.watch(tap(cx, ("theme", i), Action::Theme(i), cell), cx));
         }
         if first==0 {pair=pair.child(div().flex_1());}
         let (_,paper,ink)=layout::THEMES[p.theme.clamp(first,layout::THEMES.len()-1)];
@@ -171,7 +173,7 @@ impl Reader {
     }
 
     pub(super) fn settings_end(&self) -> f32 {
-        if self.panel_scroll.max_offset().y > px(0.) { 26. } else { 16. }
+        if self.sides.right.max_offset().y > px(0.) { 26. } else { 16. }
     }
 
     fn settings(&self, w: &Window, cx:&Context<Self>)->Div {
@@ -184,7 +186,7 @@ impl Reader {
             let lines = chrome_type(11., 400., chrome().muted).normal_lines(crate::interface::tr(key), px(width), None, w);
             shaped_paragraph(lines, width, 17.6)
         };
-        let mut list=col().id("settings-list").flex_1().w_full().overflow_y_scroll().track_scroll(&self.panel_scroll)
+        let mut list=col().id("settings-list").flex_1().w_full().overflow_y_scroll().track_scroll(&self.sides.right)
             .pl(px(17.)).pr(px(self.settings_end())).pt(px(16.)).pb(px(if epub || comic { 16. } else { 60. })).gap(px(10.))
             .child(title("기본 보기").mt_0());
         if self.has_fit_choices() {
@@ -231,10 +233,12 @@ impl Reader {
             ]))
             .when(!p.immersive,|d|d.child(row().flex_none().mt(px(2.)).w_full().justify_between()
                 .children(layout::BACKGROUNDS.iter().enumerate().map(|(i,&(_,c))|{
-                    tap(cx,("background",i),Action::Background(i),div().size(px(31.)).rounded(px(5.)).bg(rgb(c))
-                        .border_1().border_color(rgb(if p.backdrop()==c {chrome().accent}else{chrome().edge}))
-                        .when(p.backdrop() == c, |n| n.shadow(selected_ring())))
-                        .hover(|n|n.border_color(rgb(chrome().accent)))
+                    let key = Button::Panel("background", i);
+                    let t = if p.backdrop() == c { 1. } else { key.amount(self) };
+                    let cell = div().size(px(31.)).rounded(px(5.)).bg(rgb(c))
+                        .border_1().border_color(rgb(mix(chrome().edge, chrome().accent, t)))
+                        .when(p.backdrop() == c, |n| n.shadow(selected_ring()));
+                    key.watch(tap(cx, ("background", i), Action::Background(i), cell), cx)
                 }))))
             .child(hairline(chrome().line).mt(px(if p.immersive { 16. } else { 4. })));
         if self.session.kind == "epub" {
@@ -312,22 +316,29 @@ impl Reader {
             list = list.child(div().relative().w_full().flex_none().mt(px(15.)).child(reading).child(legend));
         }
         if epub || comic {
-            list = list.child(tap(cx, "reset-all", Action::Reset, center().w_full().h(px(32.)).mt(px(if epub { 6. } else { 4. }))
-                .flex_none().bg(rgb(chrome().panel)).border_1().border_color(rgb(chrome().line)).rounded(px(8.))
-                .child(label(panel_text("초기화"),13.33,400.,chrome().ink))).hover(|n|n.bg(rgb(chrome().hover))));
+            let key = Button::Panel("reset-all", 0);
+            let bg = mix(chrome().panel, chrome().hover, key.amount(self));
+            let reset = center().w_full().h(px(32.)).mt(px(if epub { 6. } else { 4. }))
+                .flex_none().bg(rgb(bg)).border_1().border_color(rgb(chrome().line)).rounded(px(8.))
+                .child(label(panel_text("초기화"),13.33,400.,chrome().ink));
+            list = list.child(key.watch(tap(cx, "reset-all", Action::Reset, reset), cx));
         }
         col().size_full()
             .child(div().w_full().flex_none().pl(px(17.)).pr(px(self.settings_end())).child(self.header(cx, "뷰어 설정")))
-            .child(self.scrolling_panel(list, cx))
+            .child(self.scrolling_section(list, Panel::Settings, cx))
     }
 
     pub(super) fn scrolling_panel(&self, list: Stateful<Div>, cx: &Context<Self>) -> Div {
-        let scroll = self.panel_scroll.clone();
+        self.scrolling_section(list, self.panel, cx)
+    }
+
+    fn scrolling_section(&self, list: Stateful<Div>, panel: Panel, cx: &Context<Self>) -> Div {
+        let scroll = self.scroll_for(panel).clone();
         let before = (scroll.bounds().size, scroll.max_offset(), scroll.offset());
         let entity = cx.entity_id();
         col().flex_1().w_full().relative()
             .child(list.on_scroll(cx.listener(|_, _, _, cx| cx.notify())))
-            .child(self.panel_thumb(cx))
+            .child(self.panel_thumb(panel, cx))
             .on_children_prepainted(move |_, w, _| {
                 if before != (scroll.bounds().size, scroll.max_offset(), scroll.offset()) {
                     w.on_next_frame(move |_, cx| cx.notify(entity));
@@ -335,15 +346,16 @@ impl Reader {
             })
     }
 
-    fn panel_thumb(&self, cx: &Context<Self>) -> Div {
-        let (top, h, _) = self.panel_thumb_bounds();
+    fn panel_thumb(&self, panel: Panel, cx: &Context<Self>) -> Div {
+        let (top, h, _) = self.panel_thumb_bounds(panel);
         let mut track = div().absolute().right_0().top_0().h_full().w(px(9.));
         if h > 0. && !crate::keyboard::is_passive() {
-            track = track.child(div().id("panel-scroll-thumb").absolute().top(px(top)).right(px(2.))
+            track = track.child(div().id(("panel-scroll-thumb", if panel.navigation() { 0usize } else if panel == Panel::Settings { 1 } else { 2 })).absolute().top(px(top)).right(px(2.))
                 .w(px(6.)).h(px(h)).rounded_full().bg(rgb(chrome().edge))
                 .hover(|n| n.bg(rgb(chrome().muted)))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |s, e: &gpui::MouseDownEvent, _, cx| {
-                    s.drag = Some(Drag::PanelThumb(f32::from(e.position.y - s.panel_scroll.bounds().origin.y) - top));
+                    if panel.side() { s.focus_side(panel); }
+                    s.drag = Some(Drag::PanelThumb(f32::from(e.position.y - s.scroll_for(panel).bounds().origin.y) - top));
                     cx.stop_propagation();
                 })));
         }
@@ -414,12 +426,13 @@ impl Reader {
         let button = |text: String, id: usize, action| {
             let saved = id >= 3;
             let height = if saved { 22. + crate::interface::size(12. * 1.55) } else { crate::interface::row_height(32.) };
-            let node = row().w_full().h(px(height)).flex_none().group("reader-bookmark")
-                .rounded(c.round(7.)).when_else(saved, |n| n.px(px(10.)).border_1().border_color(rgb(c.line)).bg(rgb(c.bg)),
-                    |n| n.px(px(8.)).bg(rgb(if id == 0 { c.tint } else { c.panel })))
-                .child(line(text, 12., if id == 0 { 650. } else { 400. }, if id == 0 { c.accent } else { c.ink })
-                    .flex_1().group_hover("reader-bookmark", move |n| n.text_color(rgb(c.accent))));
-            tap(cx, ("bookmark-menu", id), action, node).hover(move |n| n.bg(rgb(c.tint)))
+            let key = Button::Panel("bookmark-menu", id);
+            let t = if id == 0 { 1. } else { key.amount(self) };
+            let bg = mix(if saved { c.bg } else { c.panel }, c.tint, t);
+            let node = row().w_full().h(px(height)).flex_none().rounded(c.round(7.)).bg(rgb(bg))
+                .when_else(saved, |n| n.px(px(10.)).border_1().border_color(rgb(c.line)), |n| n.px(px(8.)))
+                .child(line(text, 12., if id == 0 { 650. } else { 400. }, mix(c.ink, c.accent, t)).flex_1());
+            key.watch(tap(cx, ("bookmark-menu", id), action, node), cx)
         };
         let frame = self.chrome_motion.menus.frame();
         let open = !crate::keyboard::is_passive();
@@ -453,20 +466,24 @@ impl Reader {
         }
         for (i, mark) in self.session.marks.iter().enumerate() {
             let date = crate::interface::local_timestamp(&mark.created_at).unwrap_or_else(|| mark.created_at.clone());
+            let key = Button::Panel("remove-bookmark", i);
+            let delete = center().min_h(px(24.)).flex_none().rounded(c.round(4.))
+                .bg(rgb(mix(c.panel, c.line, key.amount(self)))).border_1().border_color(rgb(c.line))
+                .child(label(panel_text("삭제"), 13.3, 400., c.ink));
             list = list.child(row().w_full().py(px(10.)).flex_none().gap(px(10.)).border_b_1().border_color(rgb(c.line))
                 .child(col().flex_1().gap(px(3.)).child(line(mark.text.clone(), 13., 700., c.ink))
                     .child(line(date, 11., 400., c.muted)))
-                .child(tap(cx, ("remove-bookmark", i), Action::RemoveMark(false, i),
-                    center().min_h(px(24.)).flex_none().rounded(c.round(4.)).bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
-                        .child(label(panel_text("삭제"), 13.3, 400., c.ink))).hover(move |n| n.bg(rgb(c.line)))));
+                .child(key.watch(tap(cx, ("remove-bookmark", i), Action::RemoveMark(false, i), delete), cx)));
         }
-        let close = center().w(px(14.)).h(px(24.)).rounded(c.round(8.)).bg(rgb(c.soft)).group("bookmark-close")
-            .child(icon("ReaderXmark", 14., c.muted).group_hover("bookmark-close", move |n| n.text_color(rgb(c.ink))));
+        let key = Button::Panel("dismiss", 0);
+        let t = key.amount(self);
+        let close = center().w(px(14.)).h(px(24.)).rounded(c.round(8.)).bg(rgb(mix(c.soft, c.hover, t)))
+            .child(icon("ReaderXmark", 14., mix(c.muted, c.ink, t)));
         let panel = col().w(px((self.viewport.w * 0.92).min(560.))).bg(rgb(c.card)).border_1().border_color(rgb(c.line))
             .rounded(c.round(14.)).occlude().shadow(c.floating_shadow())
             .child(row().w_full().px(px(22.)).pt(px(20.)).pb(px(16.)).flex_none()
                 .child(label("책갈피 편집", 18., 720., c.ink)).child(grow())
-                .child(tap(cx, "dismiss", Action::Dismiss, close).hover(move |n| n.bg(rgb(c.hover))))).child(list);
+                .child(key.watch(tap(cx, "dismiss", Action::Dismiss, close), cx))).child(list);
         center().absolute().size_full().top_0().left_0()
             .child(at(0., 0., self.viewport.w, self.viewport.h).child(crate::style::backdrop(c.scrim(), 5.)).occlude()
                 .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
@@ -475,14 +492,11 @@ impl Reader {
                 }))).child(panel)
     }
 
-    pub(super) fn panel_view(&self, progress: f32, w: &Window, cx: &Context<Self>)->Div {
+    pub(super) fn panel_view(&self, panel: Panel, progress: f32, w: &Window, cx: &Context<Self>)->Div {
         let top=self.top();
         let side=|x|at(x,top,340.,self.viewport.h-top).bg(rgb(chrome().card))
             .when(!crate::keyboard::is_passive(), |n| n.occlude())
             .shadow(chrome().floating_shadow()).overflow_hidden();
-        let panel = if self.panel == Panel::None {
-            self.chrome_motion.menus.closing().unwrap_or(self.chrome_motion.last_side)
-        } else { self.panel };
         match panel {
             Panel::Settings => side(self.viewport.w - 340. * progress).child(self.settings(w, cx)),
             Panel::Contents | Panel::Bookmarks | Panel::Highlights | Panel::Find =>
@@ -492,7 +506,7 @@ impl Reader {
             Panel::Zoom => {
                 let (x, y) = self.zoom_origin();
                 let c = chrome();
-                let zoom = self.strip_width().map_or(self.prefs.zoom as f32, |(_, z)| z);
+                let zoom = self.current_zoom() as f32;
                 let ratio = ((zoom - 10.) / 490.).clamp(0., 1.);
                 let rail = div().absolute().left(px(8.)).right(px(8.)).top(px(14.)).h(px(6.))
                     .child(div().absolute().size_full().rounded_full().border_1().border_color(rgb(c.edge)).bg(rgb(c.soft)))

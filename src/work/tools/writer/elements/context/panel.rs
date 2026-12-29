@@ -70,6 +70,7 @@ fn dimensions(widths: &[f32], max: f32, menu: bool, indent: bool) -> (f32, f32) 
 impl Desk {
     fn chapter_action(&self, state: &State, item: Item, i: usize, submenu: bool, cx: &Context<Self>) -> Div {
         let Item(action, glyph, caption) = item;
+        let caption = editor_label(caption);
         let c = self.c;
         if action == Action::Rule { return rule(c.line, 20.).mx(px(4.)); }
         let active = state.active(action);

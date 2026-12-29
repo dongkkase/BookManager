@@ -43,7 +43,7 @@ impl Desk {
             frame = frame.child(self.result_image(p, size, size, true))
                 .child(col().w_full().min_w_0().gap(px(5.)).child(line(p.name.clone(), 12., 650., c.ink))
                     .child(line(source, 11., 400., c.muted)))
-                .when(selected, |n| n.child(div().absolute().right(px(8.)).top(px(8.)).child(icon("ToolCheck", 12., c.accent))));
+                .when(selected, |n| n.child(div().absolute().right(px(8.)).top(px(8.)).child(icon("ToolCheck", glyph_size(12.), c.accent))));
         } else {
             let summary = if p.top_work.is_empty() { &p.description } else { &p.top_work };
             frame = frame.child(self.result_image(p, 56., 68., false))
@@ -51,7 +51,7 @@ impl Desk {
                     .child(label(source, 11., 400., c.muted))
                     .when(!summary.is_empty(), |n| n.child(label(summary.clone(), 11., 400., c.muted)
                         .whitespace_normal().line_height(px(interface::size(16.5))).max_h(px(interface::size(33.))).overflow_hidden())))
-                .when(selected, |n| n.child(icon("ToolCheck", 12., c.accent)));
+                .when(selected, |n| n.child(icon("ToolCheck", glyph_size(12.), c.accent)));
         }
         let holder = if photos { div().w(px(width)).flex_none() } else { div().w_full().flex_none() };
         if edit.busy { return holder.child(frame.opacity(0.55)); }
@@ -71,11 +71,6 @@ impl Desk {
         let c = self.c;
         let photos = edit.tab == Tab::Pictures;
         let report = edit.current(cx);
-        if edit.google() && report.is_none() {
-            return center().flex_1().min_w_0().child(label(if edit.searching { "검색 중…" }
-                else { "검색 버튼이나 Enter 키로 Google 이미지를 검색하세요." }, 13., 400., c.muted)
-                .max_w(px(interface::size(201.))).text_center().whitespace_normal().line_height(px(interface::size(22.1))));
-        }
         let mut body = col().w_full().flex_none().p(px(12.)).pr(px(22.)).gap(px(8.));
         if let Some(report) = report.filter(|report| !report.items.is_empty()) {
             let items = &report.items[..edit.shown.min(report.items.len())];
@@ -94,7 +89,7 @@ impl Desk {
             }
             if report.items.len() > edit.shown || report.next.is_some() {
                 let title = if edit.searching { "검색 중…" } else if photos { "사진 더 보기" } else { "더 보기" };
-                body = body.child(control(c, "profile-more", title, "", !edit.busy, cx, |s, _, cx| s.more_authors(cx)));
+                body = body.child(control(self, "profile-more", title, "", !edit.busy, cx, |s, _, cx| s.more_authors(cx)));
             }
         } else {
             let text = if edit.searching { "검색 중…" } else if report.is_some() { "검색 결과가 없습니다. 다른 검색어를 입력해 보세요." }

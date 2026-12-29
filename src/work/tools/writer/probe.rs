@@ -72,6 +72,7 @@ impl Desk {
             "css":doc.map(|s|s.project().common_css.len()),"chars":t.body.read(cx).text().len_chars()});
         report["status"] = json!(t.status);
         report["chapterDrag"] = json!(matches!(self.drag, Some(Drag::Chapter { active: true, .. })));
+        report["displayedCharacters"] = json!(doc.map(|s| t.panels.count(s.current())));
         report["firstChapters"] = json!(doc.map(|s| s.project().chapters.iter().take(4).map(|ch| &ch.title).collect::<Vec<_>>()));
         report["expanded"] = json!(t.expanded_warnings.len());
         report["whole"] = json!(t.blank.as_ref().map(|p| p.all));
@@ -88,6 +89,10 @@ impl Desk {
         report["contextTools"] = t.inline.tools.report();
         report["linkForm"] = self.link_report(cx);
         report["tableRange"] = json!(t.matrix.fields.each_ref().map(|f| f.read(cx).content.to_string()));
+        let track = self.writer_panel_scroll(54);
+        let sidebar = self.writer_panel_scroll(53);
+        report["chapterList"] = json!([f32::from(track.bounds().size.height),
+            f32::from(track.bounds().size.width), f32::from(sidebar.max_offset().y), chapter_height()]);
         report["searchPanel"] = json!([t.find.active, t.find.whole, t.find.case, t.find.regex, t.find.term.read(cx).content.as_ref()]);
         report["toolAnchor"] = json!(t.body.read(cx).tool_anchor(false).map(|p| [f32::from(p.top()), f32::from(p.bottom())]));
         report["tableSize"] = json!([t.matrix.fields[0].read(cx).content.as_ref(), t.matrix.fields[1].read(cx).content.as_ref()]);

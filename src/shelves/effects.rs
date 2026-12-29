@@ -111,7 +111,7 @@ impl Effects {
         else { self.hovered = None; }
     }
 
-    pub(super) fn hover(&mut self, slot: usize, entry: Entry, view: View, on: bool) {
+    pub(crate) fn hover(&mut self, slot: usize, entry: Entry, view: View, on: bool) {
         if on {
             self.hovered = Some((slot, entry));
             if self.items.get(&slot).is_some_and(|item| item.entry == entry) { return; }
@@ -123,12 +123,12 @@ impl Effects {
         }
     }
 
-    pub(super) fn values(&self, slot: usize, entry: Entry) -> (f32, f32) {
+    pub(crate) fn values(&self, slot: usize, entry: Entry) -> (f32, f32) {
         self.items.get(&slot).filter(|v| v.entry == entry).map_or((0., 0.), |v| (v.offset, v.brightness))
     }
 }
 
-pub(super) fn lit(picture: Div, amount: f32) -> Div {
+pub(crate) fn lit(picture: Div, amount: f32) -> Div {
     picture.when(amount > 0., |n| n.child(div().absolute().top_0().left_0().size_full().rounded(px(5.))
         .bg(rgba(0xffffff00 | (amount * 15.).round() as u32))))
 }

@@ -228,9 +228,11 @@ impl Desk {
         let Some(index)=self.prefs.form.slot(action) else {return div();};
         let target=shell::BarButton::Preference("secret",index);
         let highlight=if on {1.}else{self.bar_hover.amount(target)};
-        let control=center().w(px(interface::row_height(36.))).min_h(px(interface::row_height(38.)))
+        let focused=self.prefs.keyboard_nav && self.prefs.focus==Focus::Body(index);
+        let control=center().relative().w(px(interface::size(28.).max(36.))).min_h(px(interface::size(28.).max(38.)))
             .flex_none().self_stretch().rounded_r(px(5.)).bg(rgb(mix(c.card,c.tint,highlight)))
-            .child(icon(symbol,15.,mix(c.muted,c.ink,highlight)));
+            .child(icon(symbol,15.,mix(c.muted,c.ink,highlight)))
+            .when(focused,|n|n.child(keyboard_ring(c,4.,-1.)));
         let button=click(self.prefs.form.mark(control,index),("pref-secret",index),cx,move|s,w,cx|{
             s.prefs.keyboard_nav=false;
             s.preference_action(action,1,w,cx);
@@ -246,7 +248,7 @@ impl Desk {
         let visible=editor.visible;
         let input=editor.input.clone();
         let action=PrefAction::Credential(slot);
-        let value=row().flex_1().min_w(px(42.)).min_h(px(interface::row_height(38.))).pl(px(18.)).pr(px(10.))
+        let value=row().flex_1().min_w(px(42.)).min_h(px(interface::size(28.).max(38.))).px(px(8.))
             .text_size(px(interface::size(12.))).font(interface::ui_font(400.)).cursor_text()
             .child(input.clone())
             .on_mouse_down(MouseButton::Left,cx.listener(move|s,_,w,cx|{
@@ -255,7 +257,9 @@ impl Desk {
                 input.focus_handle(cx).focus(w,cx);
                 cx.notify();
             }));
-        let caption=label(label_text,12.,500.,c.ink).max_w(relative(0.44)).whitespace_normal();
+        let value=if let Some(index)=p.form.slot(action) {p.form.mark(value,index)}else{value};
+        let caption=label(label_text,12.,500.,c.ink).max_w(relative(0.44)).whitespace_normal()
+            .line_height(px(interface::size(12.)*1.5)).py(px(6.));
         let mut row=row().flex_none().w_full().pl(px(12.));
         row=if slot==Secret::Voice(1) {
             let hint=format!("Shift + Enter · {}",interface::tr("서비스 계정 JSON 선택"));
@@ -278,7 +282,6 @@ impl Desk {
         let field=row.rounded(px(8.)).bg(rgb(c.card)).border_1()
             .border_color(rgb(if editor.invalid {c.danger}else if focused {c.accent}else{c.line}))
             .when(focused && !editor.invalid,|n|n.shadow(vec![outline_ring(c.tint,2.)]));
-        let field=if let Some(i)=p.form.slot(action) {p.form.mark(field,i)}else{field};
         col().w_full().flex_none().child(field)
             .when(editor.invalid,|n|n.child(form::copy("인증 값의 형식을 확인하세요.",c).text_color(rgb(c.danger))))
             .when(p.saving || p.speech.choosing,|n|n.relative().opacity(0.55).child(div().absolute().inset_0().occlude()))

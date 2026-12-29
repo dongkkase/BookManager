@@ -27,8 +27,27 @@ const JACKET_COLORS: [(u32, u32); 6] = [
 ];
 
 const MINUTES: [usize; 17] = [28, 0, 66, 85, 0, 91, 80, 0, 83, 0, 34, 56, 27, 70, 46, 85, 62];
-fn duration(n: usize) -> String {
-    if n<60 {interface::format("{}분",&[&n.to_string()])}else{interface::format("{}시간 {}분",&[&(n/60).to_string(),&(n%60).to_string()])}
+fn minute_count(minutes: usize) -> String {
+    match interface::current() {
+        1 => format!("{minutes} min"),
+        2 => format!("{minutes}分"),
+        _ => format!("{minutes}분"),
+    }
+}
+
+fn duration(minutes: usize) -> String {
+    if minutes < 60 { return minute_count(minutes); }
+    let hours = minutes / 60;
+    let rest = minute_count(minutes % 60);
+    match interface::current() {
+        1 => format!("{hours} hr {rest}"),
+        2 => format!("{hours}時間{rest}"),
+        _ => format!("{hours}시간 {rest}"),
+    }
+}
+
+fn book_count(count: usize) -> String {
+    if interface::current() == 2 { format!("{count}冊") } else { interface::translated!("{}권", count) }
 }
 
 fn elapsed(seconds: usize) -> String {
@@ -294,7 +313,7 @@ impl Desk {
         let c = self.c;
         let available = self.width - self.left();
         let mut cards = layout::Lead::measure(available, interface::scale());
-        let pick = self.measure_pick(&mut cards, w);
+        let (controls, pick) = self.measure_pick(&mut cards, w);
         let (width, gap) = (cards.width, cards.gap);
         let shelf_gap = (available * 0.0187).clamp(16., 31.);
         let section_gap = (available * 0.0255).clamp(20., 40.);
@@ -307,17 +326,17 @@ impl Desk {
             .bg(rgb(mix(c.bg, c.soft, over))).child(icon("FolderOpen", 16., mix(c.muted, c.accent, over)));
         let heading = if available <= 420. { 23. } else { 28. };
         let top = row().w_full().min_h(px(38.)).flex_wrap().justify_between().gap(px(10.)).mb(px(title_gap)).flex_none()
-            .child(c.heading("대시보드", heading, 770.).line_height(px(interface::size(heading) * 1.3)))
+            .child(lettering::title(heading, c, w))
             .child(row().gap(px(7.))
                 .child(title_hint(self.bar_button(click(folder, "open-folder", cx, Desk::focus_location), path, cx), "경로 이동", c))
-                .child(self.library_button(false, cx)));
+                .child(self.library_button(false, w, cx)));
         let first = if cards.stacked { col() } else { row() };
         let lead = first
             .gap(px(gap))
             .w_full()
             .flex_none()
             .child(self.journey(&mut cards, w, cx))
-            .child(self.recommendations(cards.recommendation, pick, focus == Some("rec-book".into()), w, cx));
+            .child(self.recommendations(cards.recommendation, controls, pick, focus == Some("rec-book".into()), w, cx));
         let body = col()
             .w(px(width))
             .flex_none()
@@ -331,7 +350,9 @@ impl Desk {
                 |body| body.child(self.shelf(0, width, shelf_gap, focus.as_ref(), w, cx).mt(px(section_gap))))
             .child(self.keepsakes(width, gap, focus.as_ref(), w, cx).mt(px(if latest { row_gap } else { section_gap })))
             .child(self.shelf(1, width, shelf_gap, focus.as_ref(), w, cx).mt(px(row_gap)));
-        let journal = self.journal(width, gap, w, cx).w(px(width)).mt(px(row_gap)).pb(px(32.))
+        // Include the journal's 20px scroll margin in the scroll target without
+        // increasing the distance from the preceding shelf.
+        let journal = self.journal(width, gap, w, cx).w(px(width)).mt(px(row_gap - 20.)).pt(px(20.)).pb(px(32.))
             .child(row().w_full().items_start().gap(px(8.)).mt(px(26.)).pt(px(16.)).border_t_1().border_color(rgb(c.line))
                 .child(icon("FolderOpen", 16., c.muted))
                 .child(label("소장 도서와 최신 도서는 현재 등록된 라이브러리를 기준으로 표시합니다.", 12., 500., c.muted)));
@@ -415,12 +436,13 @@ impl Desk {
         let resume = shell::BarButton::Dashboard("resume", 0);
         let info = shell::BarButton::Dashboard("continue-info", 0);
         let over = self.bar_hover.amount(info);
+        let button = lettering::control(13., 700., 0x111a32);
         let reading = row().gap(px(7.)).h(px(action_height)).flex_none()
             .child(self.bar_button(click(
                 center().h_full().px(px(17.)).gap(px(7.)).rounded(c.round(9.))
                     .bg(rgb(mix(0xffffff, 0xe2ebff, self.bar_hover.amount(resume))))
                     .child(icon("BookOpenText", 17., 0x111a32))
-                    .child(label(action, 13., 700., 0x111a32)),
+                    .child(shaped_caption(button.shape(interface::tr(action), w), leading(button.size, 1.5))),
                 "resume", cx, move |s, w, cx| s.read(id, w, cx),
             ), resume, cx))
             .child(title_hint(self.bar_button(click(
@@ -496,7 +518,8 @@ impl Desk {
         }
         line.child(dots).child(arrow("next", "ChevronRight", (at + 1) % n, false))
     }
-    fn recommendations(&mut self, layout: layout::Recommendation, pick: Option<picks::Pick>, focused: bool, w: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn recommendations(&mut self, layout: layout::Recommendation, heading: picks::Heading,
+        pick: Option<picks::Pick>, focused: bool, w: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let n = self.lib.suggestions.len();
         let layout::Recommendation {width, height, pad, top, artwork, gap} = layout;
@@ -510,7 +533,7 @@ impl Desk {
             .when(tight, |n| n.gap_x(px(3.)).gap_y(px(6.)))
             .child(row().gap(px(7.)).mr_auto().max_w_full().flex_none()
                 .child(icon("Sparkles", 17., c.accent))
-                .child(c.heading("오늘의 추천", 17., 720.).truncate().line_height(px(interface::size(17.) * 1.4))))
+                .child(heading.caption))
             .child(title_hint(self.bar_button(click(preferences, "rec-settings", cx,
                 |s, w, cx| s.open_preferences(w, cx)), settings, cx), "추천 취향 조절", c))
             .when(pick.is_some(), |node| {
@@ -518,7 +541,7 @@ impl Desk {
                 let fill = mix(c.tint, mix(c.card, c.accent, 0.18), self.bar_hover.amount(key));
                 let shuffle = center().flex_none().gap(px(5.)).min_h(px(header_hit())).px(px(9.)).rounded(px(7.))
                     .bg(rgb(fill)).child(icon("Shuffle", 14., c.accent))
-                    .child(label("새로운 추천", 12., 620., c.accent));
+                    .child(heading.shuffle);
                 // Keep the original focus handle while the picker closes. shuffle_daily
                 // ignores activation until the current request has finished.
                 let shuffle = shuffle.when(self.daily.loading(), |n| n.opacity(0.5));
@@ -680,7 +703,7 @@ impl Desk {
         let cw = (width - gap * (count - 1) as f32) / count as f32;
         let (ids, actions) = layout::shelf(list, self.shelves[index], count);
         let mut heading = row().w_full().min_h(px(header_hit())).flex_none().flex_wrap().gap(px(10.)).justify_between()
-            .child(c.heading(title, 19., 630.));
+            .child(lettering::section(title, c, w));
         let mut controls = row().gap(px(1.)).ml_auto();
         if let Some(targets) = actions {
             for (side, name) in ["ChevronLeft", "ChevronRight"].into_iter().enumerate() {
@@ -709,7 +732,7 @@ impl Desk {
             let b = &self.lib.books[id];
             let cover = self.dashboard_cover(id, cw);
             let key = ("shelf", index * 100 + pos);
-            let focused = w.last_input_was_keyboard() && focus == Some(&key.into());
+            let focused = focus == Some(&key.into());
             let hover = div().absolute().top(px(-5.)).left(px(-5.))
                 .w(px(cw + 10.)).h(px(cw * 1.5 + 10.))
                 .rounded(px(10.)).border_2().border_color(rgb(c.accent))

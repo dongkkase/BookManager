@@ -162,7 +162,7 @@ fn prepare_index(db:&Connection,files:&[Entry],old:&mut HashMap<String,(String,u
     for (i,e) in files.iter().enumerate() {
         if i.is_multiple_of(1024) {
             ensure!(!stage.progress.stopped(),"갱신을 중단했습니다.");
-            stage.progress.mark("파일 크기와 수정 시각 대조",e.name(),i,files.len());
+            stage.progress.indexing(&e.path, i, files.len());
         }
         q.execute(params![e.path,e.name(),e.size,e.modified])?;
         spelling.execute([&e.path])?;

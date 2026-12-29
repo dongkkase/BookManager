@@ -55,8 +55,14 @@ impl Desk {
                     .child(icon("ArrowRight", 14., c.accent))).child(cell()));
         }
         let note = "왼쪽 리스트에서 작업할 책을 선택해주세요.";
-        let select = click(center().absolute().inset_0().child(label(note, 12., 590., c.ink)), "meta-select-prompt", cx,
-            move |s,_,cx| s.message(note, cx));
+        let select = click(center().absolute().inset_0().child(label(note, 13., interface::list_weight(670.), c.ink)), "meta-select-prompt", cx,
+            move |s,w,cx| {
+                if s.automated {
+                    s.message(note, cx);
+                } else {
+                    drop(w.prompt(PromptLevel::Info, interface::tr("안내"), Some(interface::tr(note)), &[interface::tr("확인")], cx));
+                }
+            });
         div().relative().min_h_0().flex_1().w_full().overflow_hidden().child(grid).child(select)
     }
 
@@ -106,11 +112,16 @@ impl Desk {
         let height = if lines > 1 { state.multiline_height(key, bulk) } else { layout.field() };
         let select = lookup::options(file.media(), key);
         let open = select && self.menu == Menu::MetaPick && state.picking == Some((key,bulk));
-        let mut field = row().relative().w_full().min_w_0().pl(px(10.)).pr(px(3.)).h(px(height))
+        let numeric = rules::numeric(file.media(), key);
+        let left = if numeric {
+            let width = layout.input_width();
+            (width - 62. - 8. * interface::size(13.) * 0.56).clamp(10., 62.)
+        } else { 10. };
+        let mut field = row().relative().w_full().min_w_0().pl(px(left)).pr(px(3.)).h(px(height))
             .rounded(c.round(7.)).border_1().bg(rgb(if bulk { mix(c.card, c.accent, 0.035) } else { c.card }))
             .border_color(rgb(if active.is_some() || open { c.accent } else { c.line }))
             .when(active.is_some() || open, |n|n.shadow(vec![outline_ring(c.tint,2.)]));
-        let input = div().flex_1().min_w_0().overflow_hidden().pr(px(6.))
+        let input = div().flex_1().min_w_0().overflow_hidden().pr(px(if numeric { 3. } else { 6. }))
             .font(interface::ui_font(400.)).text_size(px(interface::size(13.)));
         if open && lookup::searchable(key) {
             field = field.child(input.child(state.filter.clone()));
@@ -118,12 +129,12 @@ impl Desk {
             field = field.child(input.child(state.field.clone()));
         } else {
             let caption = if select { lookup::option_label(key, value) } else { value };
-            let text = if lines == 1 { line(caption.to_owned(), 13., 450., c.ink) }
+            let text = if lines == 1 { line(caption.to_owned(), 13., 450., c.ink).when(numeric, |n| n.text_center()) }
                 else { label(value.to_owned(), 13., 400., c.ink).whitespace_normal().line_height(px(text_step())) };
             let text = input.h(px(if lines > 1 { height - 12. } else { interface::size(19.) })).child(text);
             field = field.child(text);
         }
-        if rules::numeric(file.media(), key) {
+        if numeric {
             for (j, up) in [false, true].into_iter().enumerate() {
                 let node = center().h(px(height - 6.)).w(px(28.)).flex_none().rounded(px(6.))
                     .child(icon(if up { "Plus" } else { "Minus" }, 15., c.muted));
@@ -207,7 +218,7 @@ impl Desk {
             let mut group = col().w_full().flex_none().gap(px(8.));
             if j != 0 {
                 group = group.mt(px(16.)).border_t_1().border_color(rgb(c.line)).pt(px(15.))
-                    .child(label(name, 13., 680., c.ink).mb(px(4.)));
+                    .child(label(name, 13., interface::list_weight(680.), c.ink).mb(px(4.)));
             }
             if j == 0 && matches!(file.media(), Media::Book | Media::Text | Media::Audio) {
                 if file.media() == Media::Text {

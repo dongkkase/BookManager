@@ -116,7 +116,7 @@ impl Desk {
     fn help_matches(&self, cx: &App) -> Vec<usize> {
         let query = self.studio().toolbar.query.read(cx).content.to_lowercase();
         COMMANDS.iter().enumerate().filter_map(|(i, (_, title, _))| {
-            (query.is_empty() || interface::tr(title).to_lowercase().contains(&query)).then_some(i)
+            (query.is_empty() || editor_label(title).to_lowercase().contains(&query)).then_some(i)
         }).collect()
     }
 
@@ -170,7 +170,7 @@ impl Desk {
         let symbol = if glyph.starts_with("Tool") { symbol.child(icon(glyph, 13., c.ink)) }
             else { symbol.child(label(glyph, 11., 570., c.ink)) };
         let mut node = row().w_full().h(px(height)).flex_none().gap(px(10.)).px(px(5.))
-            .border_b_1().border_color(rgb(c.line)).child(symbol).child(line(name, 13., 470., c.ink).flex_1());
+            .border_b_1().border_color(rgb(c.line)).child(symbol).child(line(editor_label(name), 13., 470., c.ink).flex_1());
         if let Some(keys) = shortcut(command) {
             node = node.child(center().flex_none().px(px(7.)).py(px(3.)).rounded(px(4.)).bg(rgb(c.soft))
                 .border_1().border_b_2().border_color(rgb(c.line)).child(label(keys, 11., 460., c.ink)));
@@ -187,8 +187,18 @@ impl Desk {
             .line_height(px(interface::size(18.7)));
         let search = row().w_full().h(px(interface::row_height(input_height))).flex_none().px(px(11.)).rounded(px(7.))
             .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).child(toolbar.query.clone())
+            .when(!toolbar.query.read(cx).content.is_empty(), |row| row.child(
+                center().size(px(interface::size(16.))).flex_none().cursor_pointer().child(icon("X", 13., c.accent))
+                    .id("author-clear-command").hover(|n| n.bg(rgb(c.tint)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|d, _, w, cx| {
+                        cx.stop_propagation();
+                        let query = &d.studio().toolbar.query;
+                        query.update(cx, |f, cx| f.set("", w, cx));
+                        query.focus_handle(cx).focus(w, cx);
+                    }))))
             .id("author-find-command")
-            .when(toolbar.query.focus_handle(cx).is_focused(w), |n| n.border_color(rgb(c.accent)).shadow(shadow((c.accent << 8) | 0x24, 0., 5.)));
+            .when(toolbar.query.focus_handle(cx).is_focused(w), |n| n.border_color(rgb(c.accent))
+                .shadow(crate::style::choice_ring(c, false, true)));
         let mut form = col().w_full().p(px(padding)).gap(px(12.)).child(hint("본문 편집에서 사용하는 단축키입니다. 목록의 기능을 눌러 실행할 수도 있습니다. 표 명령은 표 안에서 사용하세요.")).child(search);
         let matches = self.help_matches(cx);
         let item_height = |i: usize| interface::row_height(if shortcut(COMMANDS[i].0).is_some() { 46. } else { 40. });
@@ -201,7 +211,7 @@ impl Desk {
             form = form.child(col().w_full().h(px(height)).flex_none().child(area));
         }
         let expanded = toolbar.tab_help;
-        let summary = row().gap(px(5.)).w_full().child(icon(if expanded { "ChevronDown" } else { "ChevronRight" }, 12., c.ink))
+        let summary = row().gap(px(5.)).w_full().child(label(if expanded { "▼" } else { "▶" }, 10., 400., c.ink))
             .child(line("Tab · Shift+Tab — 커서 위치별 동작", 12., 560., c.ink).flex_1());
         let mut details = col().w_full().flex_none().gap(px(6.)).rounded(px(6.)).p(px(12.)).border_1().border_color(rgb(c.line))
             .child(button(summary, "writer-tab-rules", c, cx, move |d, _, cx| {

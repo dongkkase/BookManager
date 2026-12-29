@@ -122,9 +122,11 @@ impl Editor {
                             log.detail.push(interface::translated!("삭제한 자료 {}개 · {}", number(out.removed.len()), bytes(size)));
                             log.detail.extend(out.removed.into_iter().map(|name| format!("- {name}")));
                         }
-                        if let Some(previous) = &b.data {
-                            log.detail.extend(previous.warnings.iter().map(|warning| summary::notice(warning)));
-                        }
+                    }
+                    if let Some(previous) = &b.data {
+                        log.detail.extend(previous.warnings.iter().map(|warning| summary::notice(warning)));
+                    }
+                    if diff > 0 {
                         if let Some(next)=out.updated {b.load(Ok(next));}
                         else {b.invalidate("저장 완료 · 다음 실행 전 다시 검사하세요.".into());}
                     }

@@ -153,6 +153,44 @@ fn epub_restores_the_nearest_quote_in_the_named_chapter_then_keeps_the_newer_rec
 
 #[test]
 #[ignore = "requires a desktop session"]
+fn comic_flipbook_keeps_unpaired_portrait_pages_against_the_spine() -> anyhow::Result<()> {
+    fn assert_leaf(state: &Value, index: u64, right: bool) {
+        assert_eq!(state["comic"]["sheets"], json!([index]));
+        let page = &state["page"];
+        let rect = &page["rect"];
+        let spine = page["area"]["w"].as_f64().unwrap() / 2.;
+        let edge = rect["x"].as_f64().unwrap() + if right { 0. } else { rect["w"].as_f64().unwrap() };
+        assert!((edge - spine).abs() <= 0.5, "{page}");
+        assert_eq!(state["ambient"]["glows"], 1);
+    }
+    let home = tempfile::tempdir()?;
+    let mut app = launch_reader_samples(&home);
+    app.operation("");
+    app.operation("sample-cbz");
+    app.operation("reduce");
+    app.operation("immersive");
+    app.operation("turn-page");
+    assert_leaf(&app.operation("first"), 0, true);
+    assert_leaf(&app.operation("last"), 11, false);
+    assert_leaf(&app.operation("direction"), 11, true);
+    assert_leaf(&app.operation("first"), 0, false);
+    app.operation("direction");
+    assert_eq!(app.operation("next")["comic"]["sheets"], json!([1, 2]));
+    assert_eq!(app.operation("comic-right")["comic"]["chosen"], 2);
+    assert_leaf(&app.operation("comic-isolate"), 2, false);
+    assert_leaf(&app.operation("previous"), 1, false);
+    assert_leaf(&app.operation("direction"), 1, true);
+    assert_leaf(&app.operation("next"), 2, true);
+    app.operation("comic-right");
+    assert_eq!(app.operation("comic-isolate")["comic"]["sheets"], json!([2, 1]));
+    app.operation("close");
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit")?;
+    app.finished();
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a desktop session"]
 fn comic_arrows_follow_the_selected_policy_through_the_last_spread() -> anyhow::Result<()> {
     let home = tempfile::tempdir()?;
     let launch = sample_books(home.path());

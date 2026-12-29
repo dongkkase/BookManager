@@ -29,6 +29,7 @@ impl Desk {
             Choice::CoverMode => MODES[i].1,
             Choice::AudioKind => ["효과음", "배경음"][i],
             Choice::ImageUnit => ["%", "px"][i],
+            Choice::CellAlign if i == 1 => return ["가운데", "Middle", "中央"][interface::current()].to_owned(),
             Choice::CellAlign => ["위", "가운데", "아래"][i],
             Choice::CoverImage if i == 0 => "—",
             _ => {
@@ -72,10 +73,10 @@ impl Desk {
         let c = self.c;
         let menu = Menu::ToolChoice(ToolChoice::Writer(pick));
         let current = self.book_selected(pick).unwrap_or_default();
-        let select = row().w_full().h(px(interface::row_height(34.))).px(px(9.)).gap(px(5.)).rounded(px(6.))
+        let select = row().w_full().h(px(interface::size(28.).max(34.))).px(px(9.)).gap(px(5.)).rounded(px(6.))
             .bg(rgb(c.soft)).border_1().border_color(rgb(if self.menu == menu { c.accent } else { c.line }))
             .child(line(self.book_option(pick, current), 11., 460., c.ink).flex_1()).child(icon("ChevronDown", 13., c.ink));
-        col().w_full().flex_none().gap(px(6.)).child(label(title, 11., 470., c.muted))
+        col().w_full().flex_none().gap(px(7.)).child(label(title, 11., 400., c.muted))
             .child(button(select, id, c, cx, move |d, w, cx| d.pop(menu, w, cx)))
     }
 
@@ -173,8 +174,8 @@ impl Desk {
                 cx.stop_propagation();
             }));
         if j == 9 { return row().flex_1().min_w_0().child(track); }
-        col().flex_none().w_full().gap(px(6.)).child(label(title, 11., 470., c.muted))
-            .child(row().w_full().gap(px(6.)).child(track)
-                .when_some(value, |n, text| n.child(label(text, 11., 500., c.ink).w(px(interface::size(if j == 6 || j == 8 { 45. } else { 34. }))).text_right())))
+        col().flex_none().w_full().gap(px(7.)).child(label(title, 11., 400., c.muted))
+            .child(row().w_full().gap(px(9.)).child(track)
+                .when_some(value, |n, text| n.child(label(text, 11., 500., c.ink).w(px(if j == 6 || j == 8 { interface::size(45.) } else { 30. })).text_right())))
     }
 }

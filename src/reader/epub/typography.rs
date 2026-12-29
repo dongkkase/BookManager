@@ -37,7 +37,7 @@ impl Layout {
 
     pub(super) fn heading(self)->f32 {
         if !self.optimized {return 0.;}
-        self.typesetting().map_or(51.,|t|if t.header {(18.*self.leading+14.)*t.unit}else{0.})
+        self.typesetting().map_or(51.,|t|if t.header {18. * self.leading * t.unit}else{0.})
     }
 
     pub(super) fn folio(self)->f32 {
@@ -49,7 +49,17 @@ impl Layout {
     pub(super) fn unit(self)->f32 {self.typesetting().map_or(1.,|t|t.unit)}
 }
 
-pub(super) fn label(fonts:&mut Shaper<'_>,layout:Layout,text:&str,size:f32,baseline:f32)->Vec<Glyph> {
+pub(super) fn label(fonts: &mut Shaper<'_>, layout: Layout, text: &str, heading: bool) -> Vec<Glyph> {
+    let size = if heading { 18. } else { 11. } * layout.unit();
+    let (header, footer) = match layout.paper {
+        0x181818 => (0xb1b1b1, 0xa0a0a0),
+        0x050505 => (0xafafaf, 0x9c9c9c),
+        0xf2ead9 => (0x5e594e, 0x6f695d),
+        0xd8c3a0 => (0x564936, 0x5e4f3c),
+        0xf7f7f7 => (0x5c5c5c, 0x6d6d6d),
+        0xdfeedd => (0x4e5a4f, 0x5e6a5f),
+        _ => (0x5d6064, 0x5d6064),
+    };
     let max=((layout.width-layout.pad_x*2.)/size).floor().max(1.) as usize;
     let mut value=text.chars().take(max).collect::<String>();
     if text.chars().count()>max {value.pop();value.push('…');}
@@ -59,7 +69,16 @@ pub(super) fn label(fonts:&mut Shaper<'_>,layout:Layout,text:&str,size:f32,basel
     style.space=0.;
     // Logical vertical columns reserve the physical footer before composing the header.
     if layout.typesetting().is_some_and(|t|t.footer) {style.vertical_flow=false;}
-    style.ink=if layout.paper<0x808080 {0xb1b1b1}else{0x5d6064};
+    let top = if heading {
+        style.ink = header;
+        style.weight = 700;
+        layout.pad_y
+    } else {
+        style.ink = footer;
+        style.leading = super::css::Leading::Factor(1.);
+        layout.height - 29. * layout.unit()
+    };
+    let baseline = top + fonts.metrics(style).above;
     fonts.shape(&value,style,0,&mut glyphs);
     let mut x=(layout.width-glyphs.iter().map(|g|g.advance).sum::<f32>())*0.5;
     for g in &mut glyphs {

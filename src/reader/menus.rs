@@ -62,7 +62,7 @@ impl Menus {
             Panel::Selection(level @ (Lookup::Search | Lookup::Dictionary | Lookup::Translation)) => Some(level),
             _ => None,
         };
-        if panel != Panel::None && parent.is_none() { self.panel = None; }
+        if panel != Panel::None && !panel.side() && parent.is_none() { self.panel = None; }
         if parent != Some(Panel::Selection(Lookup::Menu)) { self.submenu = None; }
         advance(&mut self.panel, parent, now, reduced);
         advance(&mut self.submenu, submenu, now, reduced);

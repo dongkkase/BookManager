@@ -15,6 +15,8 @@ const KEYS:[&str;2]=["장르","태그"];
 
 pub(super) fn tag_label(key: &'static str) -> &'static str {
     let [en, ja] = match key {
+        "장르/태그 일괄 제거" => ["Batch remove genres/tags", "ジャンル・タグの一括削除"],
+        "장르/태그 일괄 추가" => ["Batch add genres/tags", "ジャンル・タグの一括追加"],
         "검사 대상" => ["Inspection scope", "検査対象"],
         "목록에서 제외" => ["Remove from list", "リストから除外"],
         "원본 백업 보관" => ["Keep original backups", "元ファイルのバックアップを保存"],
@@ -108,12 +110,14 @@ pub(super) struct Editor {
     errors_open: bool,
     pending_visible: bool,
     result_page: usize,
+    targets_focus: FocusHandle,
     preview_focus: FocusHandle,
     samples_focus: FocusHandle,
     samples: ScrollHandle,
     filters: std::rc::Rc<std::cell::Cell<FilterBar>>,
     scope: ScrollHandle,
     existing: [ScrollHandle; 2],
+    existing_height: [std::rc::Rc<std::cell::Cell<f32>>; 2],
     additions: [ScrollHandle; 2],
     selection:[HashSet<String>;2],
     scan:Option<Arc<batch::Scan>>,
@@ -148,9 +152,10 @@ impl Editor {
         }
         Self{library:false,add:false,provided:vec![],libraries:vec![],folded:false,page:0,search,query,
             values,raw:Default::default(),auto:false,backup:true,filter:0,details:false, errors_open: false, pending_visible: false, result_page: 0,
+            targets_focus: cx.focus_handle().tab_stop(true),
             preview_focus: cx.focus_handle().tab_stop(false), filters: Default::default(),
             samples_focus: cx.focus_handle().tab_stop(true), samples: ScrollHandle::new(),
-            scope: ScrollHandle::new(), existing: Default::default(), additions: Default::default(), selection:Default::default(),
+            scope: ScrollHandle::new(), existing: Default::default(), existing_height: Default::default(), additions: Default::default(), selection:Default::default(),
             scan:None,plan:None,result:None,recovery:vec![],recovery_page:0,body:ScrollHandle::new(),targets:ScrollHandle::new(),
             visible:vec![],needle:String::new()}
     }

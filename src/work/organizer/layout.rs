@@ -23,6 +23,8 @@ pub struct Row {
 pub struct Layout {
     pub groups:Vec<Group>,
     pub rows:Vec<Row>,
+    pub max_count: usize,
+    pub max_bytes: u64,
     pub collapsed:HashSet<(String,String)>,
     pub selected:HashSet<usize>,
     pub active:usize,
@@ -37,6 +39,8 @@ impl Layout {
         self.len=queue.files.len();
         self.invalid=false;
         self.groups.clear();
+        self.max_count = 0;
+        self.max_bytes = 0;
         let mut lookup=HashMap::new();
         let mut counts=HashMap::new();
         for (i,file) in queue.files.iter().enumerate() {
@@ -60,6 +64,8 @@ impl Layout {
         self.collapsed.retain(|id|lookup.contains_key(id));
         let mut used=HashSet::new();
         for group in &self.groups {
+            self.max_count = self.max_count.max(group.count);
+            self.max_bytes = self.max_bytes.max(group.bytes);
             let first=&queue.files[group.files[0]];
             let dir=first.path.parent().unwrap();
             let automatic=if counts[&group.id.0]>1 && !first.org.series.is_empty() {
@@ -136,20 +142,32 @@ impl Layout {
     }
 
     pub fn path_rule(&self,q:&mut Queue,group:Option<usize>,choice:usize)->usize {
-        let targets=self.targets(q,group);
-        for &i in &targets {
-            let f=&mut q.files[i];
-            let parent=f.path.parent().unwrap();
-            let title=names::safe(&f.org.series);
-            f.org.target=match choice {
-                1 if title.is_empty() || title=="제목없음"=>parent.join("제목없음_수정필요"),
-                1=>parent.join(title),
-                2=>parent.join(names::stem(&f.path)),
-                _=>parent.to_owned(),
-            };
-            f.org.manual=true;
+        let mut changed = 0;
+        for (index, item) in self.groups.iter().enumerate() {
+            if group.is_some_and(|g| g != index) { continue; }
+            // Files grouped across spacing/case variants share the first series spelling.
+            let title = names::safe(&q.files[item.files[0]].org.series);
+            for &i in &item.files {
+                let f = &mut q.files[i];
+                if group.is_none() && !f.checked { continue; }
+                let parent = f.path.parent().unwrap();
+                f.org.target = match choice {
+                    1 if title.is_empty() || title == "제목없음" => parent.join("제목없음_수정필요"),
+                    1 => parent.join(&title),
+                    2 => {
+                        let name = names::stem(&f.path);
+                        parent.join(match name.trim() {
+                            "" | "." | ".." => "파일명_수정필요",
+                            stem => stem,
+                        })
+                    }
+                    _ => parent.to_owned(),
+                };
+                f.org.manual = true;
+                changed += 1;
+            }
         }
-        targets.len()
+        changed
     }
 
     pub fn action(&self,q:&mut Queue,group:Option<usize>,action:usize)->usize {
@@ -157,19 +175,19 @@ impl Layout {
         let mut counts=HashMap::new();
         for &i in &targets {
             let plan=&q.files[i].org;
-            *counts.entry(key(&plan.target)).or_insert(0usize)+=plan.volumes.len();
+            *counts.entry(names::sequence_key(&plan.target)).or_insert(0usize)+=plan.volumes.len();
         }
-        let mut sequence=HashMap::<String,usize>::new();
+        let mut sequence=HashMap::<PathBuf,usize>::new();
         for &i in &targets {
             let f=&mut q.files[i];
             let plan=&mut f.org;
-            let tag=key(&plan.target);
+            let tag=names::sequence_key(&plan.target);
             let total=counts[&tag];
             let counter=sequence.entry(tag).or_default();
             let n=plan.volumes.len();
             for volume in &mut plan.volumes {
                 *counter+=1;
-                let name=names::apply(action,&f.path,&volume.original,&volume.name,&volume.extracted,n,(&plan.target,*counter,total));
+                let name = names::apply(action, &f.path, volume, n, (&plan.target, *counter, total));
                 if !name.is_empty() {volume.name=name;}
             }
         }

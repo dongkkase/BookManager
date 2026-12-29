@@ -17,10 +17,10 @@ impl Metrics {
         let compact = width <= 1200. || height <= 810.;
         let font = interface::size(13.);
         Self {
-            header: if width < interface::size(850.) { (interface::size(12.) * 2.36 + 9.).ceil().max(34.) }
+            header: if width < interface::size(850.) { (interface::size(16.) * 2. + 9.).max(34.) }
                 else { (interface::size(28.) + 5.).max(34.) },
             root: if compact { (font * 3.2).max(43.) } else { (font * 3.8).max(57.) },
-            child: if compact { interface::size(23.).max(25.) } else { (interface::size(28.) + 2.).max(32.) },
+            child: if compact { interface::size(24.).max(25.) } else { (interface::size(28.) + 2.).max(32.) },
             narrow: width <= 1100.,
         }
     }

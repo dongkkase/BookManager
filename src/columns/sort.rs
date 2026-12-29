@@ -108,17 +108,8 @@ impl Sort {
             (_, Entry::Folder(_)) => return Ordering::Greater,
             (Entry::Book(i), Entry::Book(j)) => {
                 let (a,b) = (&lib.books[i], &lib.books[j]);
-                let missing = |i: usize| match self {
-                    Self::Date => lib.books[i].modified_ms == 0,
-                    Self::Column(3) => !lib.duplicate_counts.contains_key(&i),
-                    Self::Column(6) => lib.books[i].created_ms == 0,
-                    Self::Column(22) => lib.books[i].pages == 0,
-                    Self::Author => author(lib,i).is_empty(),
-                    Self::Column(n) => field(lib,i,n).is_empty(),
-                    _ => false,
-                };
-                let unknown = missing(i).cmp(&missing(j));
-                if !unknown.is_eq() { return unknown; }
+                // sortFolderFiles uses a filename tie-breaker only for directories.
+                // Keep source order for books sharing a date, status or metadata field.
                 match self {
                     Self::Title => compare_names(&a.title, &b.title),
                     Self::Date | Self::Activity => a.modified_ms.cmp(&b.modified_ms),
@@ -131,7 +122,7 @@ impl Sort {
                     Self::Column(6) => a.created_ms.cmp(&b.created_ms),
                     Self::Column(22) => a.pages.cmp(&b.pages),
                     Self::Column(n) => compare_names(field(lib, i, n), field(lib, j, n)),
-                }.then_with(|| compare_names(file_name(lib,i), file_name(lib,j)))
+                }
             }
             _ => compare_names(left.title(lib), right.title(lib)),
         };
@@ -197,7 +188,13 @@ mod tests {
         b.visit(Route::Favorites, &lib, false);
         assert_eq!(b.entries, [Entry::Folder(child), Entry::Folder(root)]);
         assert_eq!((b.folders, b.files, b.total), (2, 0, 0));
-        assert_eq!(b.letters, ['ㅁ', 'T']);
+        let rail = crate::interface::collation::folder_rail();
+        let mut letters = ['ㅁ', 'T'];
+        letters.sort_unstable_by(|&a, &b| rail.initials(a, b));
+        assert_eq!(b.letters, letters);
+        crate::interface::with_language(1, || b.sort_index());
+        assert_eq!(b.initial_choices, [('T', 1), ('ㅁ', 1)]);
+        assert_eq!(b.letters, letters);
         b.initial_filter = Some('ㅁ');
         b.rebuild(&lib);
         assert_eq!(b.entries, [Entry::Folder(child)]);

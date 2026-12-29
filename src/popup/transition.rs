@@ -32,6 +32,10 @@ impl Transition {
         self.0.as_ref().is_some_and(|surface| surface.motion.running())
     }
 
+    pub(crate) fn closing_offset(&self) -> Pixels {
+        self.0.as_ref().filter(|s| s.motion.closing).map_or(px(0.), |s| s.scroll.offset().y)
+    }
+
     pub(super) fn track(&mut self, menu: Menu, width: f32, scroll: &ScrollHandle) {
         if let Some(surface) = &mut self.0 && surface.menu == menu {
             surface.width = width;

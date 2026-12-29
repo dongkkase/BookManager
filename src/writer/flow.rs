@@ -223,12 +223,45 @@ impl Flow {
         self.insert_at(root,Insertion::Caret(at),blocks)
     }
 
-    pub fn insert_at(&self,root:&mut Arc<Node>,target:Insertion,mut blocks:Vec<Arc<Node>>)->Result<Range<usize>> {
-        let at=match target {Insertion::Caret(at)|Insertion::Before(at)|Insertion::After(at)=>at};
+    fn insertion_row(&self, at: usize) -> Result<&Row> {
         ensure!(at<=self.text.len_bytes() && self.text.try_byte_to_char(at).is_ok_and(|i|self.text.char_to_byte(i)==at),
             "요소의 위치를 확인하세요.");
+        Ok(self.row(at))
+    }
+
+    // A TXT import inserts complete paragraphs, including the file's final
+    // empty line. It never needs the extra caret paragraph used after media.
+    pub(super) fn insert_paragraphs(&self, root: &mut Arc<Node>, at: usize, mut blocks: Vec<Arc<Node>>) -> Result<()> {
+        let row = self.insertion_row(at)?;
+        let parent = Node::edit(root, row.parent())?;
+        let index = row.index()?;
+        if !row.node.textblock() {
+            let place = index + usize::from(at > row.start);
+            parent.content.splice(place..place, blocks);
+            return Ok(());
+        }
+
+        let offset = at - row.start;
+        let split = |range, fresh_id| {
+            let mut part = row.node.clone();
+            let node = Arc::make_mut(&mut part);
+            node.content = inline_range(&row.node, range);
+            if fresh_id && !node.attr("id").is_empty() { node.attrs["id"] = json!(uid("n")); }
+            part
+        };
+        // Headings and code blocks are defining nodes in the editor. Preserve
+        // the leading block when inserting at the start of a nonempty one.
+        let keep_left = offset > 0 || (row.node.kind != "paragraph" && row.start != row.end);
+        if keep_left { blocks.insert(0, split(0..offset, false)); }
+        if at < row.end { blocks.push(split(offset..usize::MAX, keep_left)); }
+        parent.content.splice(index..=index, blocks);
+        Ok(())
+    }
+
+    pub fn insert_at(&self,root:&mut Arc<Node>,target:Insertion,mut blocks:Vec<Arc<Node>>)->Result<Range<usize>> {
+        let at=match target {Insertion::Caret(at)|Insertion::Before(at)|Insertion::After(at)=>at};
+        let row=self.insertion_row(at)?;
         ensure!(!blocks.is_empty(),"삽입할 자료를 확인하세요.");
-        let row=self.row(at);
         let parent=Node::edit(root,row.parent())?;
         let index=row.index()?;
         let mut before=vec![];

@@ -23,10 +23,10 @@ impl Columns {
 
     fn header(&self, c: Colors) -> Div {
         let mut head = row().w_full().flex_none().h(px(interface::row_height(34.))).bg(rgb(c.panel))
-            .border_b_1().border_color(rgb(c.line)).child(line(if interface::current() == 1 { "Name" } else { "파일명" }, 11., 600., c.muted).pl(px(16.)).flex_1());
+            .border_b_1().border_color(rgb(c.line)).child(line(if interface::current() == 1 { "Name" } else { "파일명" }, 11., interface::list_weight(600.), c.muted).pl(px(16.)).flex_1());
         for (key, width) in [("페이지 수", self.size), ("용량", self.size), ("미리보기", self.preview),
             ("상태", self.state), ("제거", self.remove)] {
-            head = head.child(center().w(px(width)).flex_none().child(line(key, 11., 600., c.muted)));
+            head = head.child(center().w(px(width)).flex_none().child(line(key, 11., interface::list_weight(600.), c.muted)));
         }
         head
     }
@@ -71,7 +71,9 @@ impl Desk {
         let c = self.c;
         let q = &self.work.queues[SLOT];
         let t = &self.work.tools.covers;
-        let base = row().w_full().h(px(interface::row_height(37.))).border_b_1().border_color(rgb(c.line));
+        let geometry = t.groups.geometry();
+        let height = match *t.groups.rows.get(r)? { Row::Group(_) => geometry.group, Row::File(_) => geometry.file };
+        let base = row().w_full().h(px(height)).flex_none().border_b_1().border_color(rgb(c.line));
         let remove_ink = mix(c.muted, c.danger, self.bar_hover.amount(shell::BarButton::ToolAction("art-row-button", r * 3 + 2)));
         let remove = center().size(px(27.)).flex_none().child(icon("X", 15., remove_ink));
         let remove = self.art_row_action(r, 2, remove, cx);
@@ -87,7 +89,7 @@ impl Desk {
                     .child(icon(if collapsed { "Folder" } else { "FolderOpen" }, 16., c.muted))
                     .child(line(filename(&group.path), 13., 590., c.ink).max_w(px(210.)))
                     .child(line(path.clone(), 12., 440., c.muted).flex_1());
-                let mut content = base.bg(rgb(c.panel)).pl(px(8.)).gap(px(4.))
+                let mut content = base.occlude().bg(rgb(c.panel)).pl(px(8.)).gap(px(4.))
                     .child(explain(open, interface::format(if collapsed { "{} 그룹 펼치기" } else { "{} 그룹 접기" }, &[&path]), c))
                     .child(explain(self.art_row_action(r, 1, name, cx), path.clone(), c))
                     .child(label(interface::translated!("{}/{}개 선택", number(group.count), number(group.indexes.len())), 12., 500., c.muted));
@@ -152,28 +154,50 @@ impl Desk {
         let t = &self.work.tools.covers;
         let q = &self.work.queues[SLOT];
         let total = interface::translated!("총 {}개 파일", number(q.files.len()));
-        let count = center().w_full().flex_none().h(px(interface::row_height(27.))).border_t_1().border_color(rgb(c.line))
+        let count = center().w_full().flex_none().h(px((interface::size(11.) * 1.5 + 2.).max(27.))).border_t_1().border_color(rgb(c.line))
             .bg(rgb(c.panel)).child(label(total, 11., 550., c.muted));
         let panel = box_panel(c).w_full().child(self.art_options(l, cx));
         if q.files.is_empty() {
             return panel.child(self.tool_empty("표지 추가 및 교체", "상단에서 파일·폴더를 추가하거나 여기에 파일을 놓으세요.",
                 "만화책 · EPUB · TXT · PDF · 오디오북", false, false, cx)).child(count);
         }
-        let width = (l.main - 2.).floor().max(interface::size(588.).max(608.));
-        let columns = Columns::new(width);
-        let rows = uniform_list("art-file-list", t.groups.rows.len(),
-            cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
-                range.filter_map(|r| s.art_row(r, columns, cx)).collect::<Vec<_>>()
-            })).size_full().track_scroll(&q.scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
         let handle = q.scroll.0.borrow().base_handle.clone();
+        let check = handle.clone();
+        let geometry = t.groups.geometry();
+        let extent = geometry.offset(t.groups.rows.len());
+        let (height, top) = (f32::from(handle.bounds().size.height), -f32::from(handle.offset().y));
+        let bar = height > 0. && extent > height;
+        let width = (l.main - if bar { 12. } else { 2. }).floor().max(interface::size(588.).max(608.));
+        let columns = Columns::new(width);
+        let mut content = div().relative().h(px(extent)).w_full().flex_none();
+        if let Some((heading, pinned, range)) = geometry.window(top, height) {
+            let mut rows = col().absolute().top(px(geometry.offset(range.start))).w_full();
+            for r in range { rows = rows.children(self.art_row(r, columns, cx)); }
+            content = content.child(rows).child(div().absolute().top(px(pinned)).w_full()
+                .children(self.art_row(heading, columns, cx)));
+        }
+        let rows = col().size_full().id("art-file-list").overflow_y_scroll().track_scroll(&handle)
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify())).child(content);
         let table = col().flex_none().w(px(width)).h_full().child(columns.header(c)).child(div().flex_1().min_h_0().child(rows));
         let scroll = row().id("art-wide").size_full().child(table);
         let focus = t.queue_ring && t.queue_button.is_none();
+        let entity = cx.entity_id();
         let frame = div().relative().min_h_0().flex_1().track_focus(&t.queue_focus).overflow_hidden()
+            .on_children_prepainted(move |_, w, _| {
+                if check.bounds().size.height != px(height) || check.offset().y != px(-top) {
+                    w.on_next_frame(move |_, cx| cx.notify(entity));
+                }
+            })
+            .when(bar, |n| n.pr(px(10.)).child(self.scroll_thumb(&handle, height, 48, cx)
+                .top(px(interface::row_height(34.))).h(px(height))))
             .child(self.horizontal_strip(shell::Strip::CoverFiles, scroll, cx).size_full().min_h_0())
-            .child(self.scroll_thumb(&handle, f32::from(handle.bounds().size.height), 48, cx)
-                .top(px(interface::row_height(34.))).h(handle.bounds().size.height))
             .when(focus, |n| n.child(div().absolute().inset_0().border_1().border_color(rgb(c.accent))));
-        panel.child(frame).child(count)
+        let measured = t.table_chrome.clone();
+        panel.child(frame).child(count).on_children_prepainted(move |children, w, _| {
+            if let [options, _, count] = children.as_slice() {
+                let height = f32::from(options.size.height + count.size.height) + 2.;
+                if (height - measured.replace(height)).abs() >= 0.5 { w.refresh(); }
+            }
+        })
     }
 }

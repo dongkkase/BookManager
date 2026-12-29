@@ -49,7 +49,7 @@ impl Desk {
                 scroll.jump(match op{"last"=>5,"second"=>1,_=>0},w,cx);
             }
             "version"=>self.ask_update(w,cx),
-            "pending"=>{assert!(self.work.releases.feed.begin(Request::Manual,Instant::now()).is_some());}
+            "pending"=>{assert!(self.work.releases.begin_refresh(Request::Manual).is_some());}
             "offline"|"empty"|"restore"=>{
                 let feed=&mut self.work.releases.feed;
                 let token=feed.manual_fixture();

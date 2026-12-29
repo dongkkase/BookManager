@@ -1,5 +1,5 @@
 use super::*;
-use gpui::{Focusable, HighlightStyle, StyledText};
+use gpui::Focusable;
 use std::ops::Range;
 
 const TOC_HEIGHT: f32 = 40.;
@@ -19,41 +19,38 @@ fn page_label(page: usize, active: bool) -> Div {
     label(format!("{}p", page + 1), 11., if active { 650. } else { 400. }, if active { c.accent } else { c.muted }).flex_none()
 }
 
-fn excerpt(text: String, query: &str) -> Div {
-    let c = chrome();
-    let mut snippet = StyledText::new(text.clone());
-    if !query.is_empty() && let Some(start) = text.find(query) {
-        snippet = snippet.with_highlights([(start..start + query.len(), HighlightStyle {
-            color: Some(rgb(c.accent).into()), background_color: Some(rgb(c.tint).into()),
-            font_weight: Some(FontWeight::BOLD), ..Default::default()
-        })]);
-    }
-    let leading = crate::interface::size(13. * 1.45);
-    text_style(13., 400., c.ink).flex_1().min_w_0().line_height(px(leading))
-        .line_clamp(2).text_ellipsis().whitespace_normal().max_h(px(2. * leading)).overflow_hidden().child(snippet)
+fn excerpt(text: String) -> Div {
+    let leading = crate::interface::size(13.) * 1.45;
+    text_style(13., 400., chrome().ink).flex_1().min_w_0().line_height(px(leading))
+        .line_clamp(2).text_ellipsis().whitespace_normal().max_h(px(2. * leading)).overflow_hidden().child(text)
 }
 
 impl Reader {
     fn navigation_header(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = chrome();
-        let mut cover = center().w(px(74.)).h(px(96.)).flex_none().rounded(c.round(6.)).bg(rgb(c.soft))
-            .border_1().border_color(rgb(c.line)).overflow_hidden().shadow(shadow(0x142b3b0e, 2., 6.));
+        let mut cover = center().w(px(74.)).h(px(96.)).flex_none().rounded(c.round(5.)).bg(rgb(c.bg))
+            .border_1().border_color(rgb(c.line)).overflow_hidden();
         if let Some(art) = &self.navigation_art {
             cover = cover.child(img(art.clone()).size_full().rounded(c.round(5.)).object_fit(ObjectFit::Cover));
         } else if self.count() > 0 && self.session.kind == "comic" && let Some(t) = self.cache.get(&self.thumbnail(0)) {
             cover = cover.child(img(t.image.clone()).size_full().rounded(c.round(5.)).object_fit(ObjectFit::Cover));
+        } else if let Some(art) = self.navigation_placeholder.picture(false) {
+            cover = cover.bg(crate::shelves::placeholder::surface(c))
+                .child(img(art).size(px(72.)).flex_none().object_fit(ObjectFit::Contain));
         } else {
-            cover = cover.child(icon("BookOpenFill", 36., c.accent));
+            cover = cover.child(icon("BookOpen", 36., c.accent));
         }
         let focus = self.search.focus_handle(cx).is_focused(w);
-        let mut input = row().w_full().h(px(crate::interface::row_height(30.))).flex_none().rounded(c.round(8.))
+        let mut input = row().group("reader-search").w_full().h(px(crate::interface::row_height(30.))).flex_none().rounded(c.round(8.))
             .border_1().border_color(rgb(if focus { c.accent } else { c.line })).bg(rgb(c.card))
             .when(focus, |n| n.shadow(crate::style::choice_ring(c, false, true)))
             .pl(px(9.)).pr(px(5.)).child(self.search.clone());
         if !self.search.read(cx).content.is_empty() {
-            let clear = center().id("clear-reader-search").size(px(20.)).flex_none().rounded(px(4.)).cursor_pointer()
-                .child(icon("X", 12., c.accent)).hover(move |n| n.bg(rgb(c.tint)))
-                .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
+            let clear = center().id("clear-reader-search").size(px(20.)).flex_none().cursor_pointer()
+                .when(!focus, |n| n.opacity(0.).group_hover("reader-search", |n| n.opacity(1.)))
+                .child(icon("ToolXmark", 13., if c.dark { c.accent } else { 0x2b5eac }))
+                .on_mouse_down(MouseButton::Left, |_, w, cx| { w.prevent_default(); cx.stop_propagation(); })
+                .on_click(cx.listener(|s, _, w, cx| {
                     cx.stop_propagation();
                     if s.search.read(cx).marked_range.is_some() { return; }
                     s.search.update(cx, |field, cx| field.set("", w, cx));
@@ -70,12 +67,13 @@ impl Reader {
             .child(explain(title.id("navigation-title"), name, c))
             .child(line(author, 12., 400., c.muted).w_full().line_height(px(crate::interface::size(17.))))
             .child(input);
-        let close = center().size_full().rounded(c.round(8.)).bg(rgb(c.soft)).group("nav-close")
-            .child(icon("ReaderXmark", 15., c.muted).group_hover("nav-close", move |n| n.text_color(rgb(c.ink))));
+        let key = Button::Panel("close-panel", 0);
+        let hover = key.amount(self);
+        let close = center().size_full().rounded(c.round(8.)).bg(rgb(mix(c.soft, c.hover, hover)))
+            .child(icon("ReaderXmark", 15., mix(c.muted, c.ink, hover)));
         row().w_full().items_start().relative().flex_none().pt(px(20.)).pb(px(18.)).pl(px(18.)).pr(px(48.)).gap(px(16.))
             .border_b_1().border_color(rgb(c.line)).child(cover).child(main)
-            .child(at(299., 12., 28., 28.).child(tap(cx, "close-panel", Action::Dismiss, close)
-                .hover(move |n| n.bg(rgb(c.hover))).map(|n| explain(n, "닫기", c))))
+            .child(at(299., 12., 28., 28.).child(explain(key.watch(tap(cx, "close-panel", Action::CloseSide(self.sides.navigation), close), cx), "닫기", c)))
     }
 
     fn navigation_tabs(&self, panel: Panel, cx: &Context<Self>) -> Div {
@@ -99,7 +97,7 @@ impl Reader {
         let count = self.meta.toc.len();
         if count == 0 { return false; }
         let h = TOC_HEIGHT;
-        let height = f32::from(self.panel_scroll.bounds().size.height);
+        let height = f32::from(self.sides.left.bounds().size.height);
         let step = ((height / h).floor() as usize).saturating_sub(1).max(1);
         let index = self.controls.index(w);
         let next = match self.controls.current(w).map(|v| v.0) {
@@ -121,9 +119,9 @@ impl Reader {
             _ => return false,
         };
         let top = next as f32 * h;
-        let offset = -f32::from(self.panel_scroll.offset().y);
+        let offset = -f32::from(self.sides.left.offset().y);
         let target = offset.clamp((top + h - height).min(top), top);
-        self.panel_scroll.set_offset(point(px(0.), px(-target)));
+        self.sides.left.set_offset(point(px(0.), px(-target)));
         if self.controls.indexed_bounds("nav-entry", next).is_some() {
             self.controls.focus_index("nav-entry", next, w, cx);
         } else {
@@ -138,10 +136,10 @@ impl Reader {
 
     pub(super) fn navigation(&self, panel: Panel, w: &Window, cx: &Context<Self>) -> Div {
         let c = chrome();
-        let scrollable = self.panel_scroll.max_offset().y > px(0.);
+        let scrollable = self.sides.left.max_offset().y > px(0.);
         let mut list = col().id("nav-list").w_full().flex_1().min_h_0().pl(px(14.))
             .pr(px(if scrollable { 24. } else { 14. })).pb(px(14.))
-            .overflow_y_scroll().track_scroll(&self.panel_scroll);
+            .overflow_y_scroll().track_scroll(&self.sides.left);
         match panel {
             Panel::Contents => {
                 let count = self.meta.toc.len();
@@ -150,8 +148,8 @@ impl Reader {
                     .max_by_key(|(_, c)| c.page).or_else(|| self.meta.toc.iter().enumerate().min_by_key(|(_, c)| c.page))
                     .map_or(0, |(i, _)| i);
                 let h = TOC_HEIGHT;
-                let viewport = f32::from(self.panel_scroll.bounds().size.height);
-                let range = visible(count, h, viewport.max(self.viewport.h), self.panel_scroll.offset().y.into());
+                let viewport = f32::from(self.sides.left.bounds().size.height);
+                let range = visible(count, h, viewport.max(self.viewport.h), self.sides.left.offset().y.into());
                 if range.start != 0 {
                     list = list.child(div().flex_none().h(px(range.start as f32 * h)));
                 }
@@ -163,8 +161,9 @@ impl Reader {
                     let item = row().w_full().h(px(h)).flex_none().pl(px(8. + 14. * chapter.depth.min(12) as f32))
                         .pr(px(8.)).gap(px(8.)).rounded(c.round(8.)).when(active, |n| n.bg(rgb(c.tint)))
                         .child(title).child(page_label(chapter.page, active));
-                    list = list.child(tap(cx, ("nav-entry", i), Action::Page(chapter.page), item)
-                        .when(!active, |n| n.hover(move |n| n.bg(rgb(c.hover)))));
+                    let key = Button::Panel("nav-entry", i);
+                    let item = item.when(!active, |n| n.bg(rgb(mix(c.card, c.hover, key.amount(self)))));
+                    list = list.child(key.watch(tap(cx, ("nav-entry", i), Action::Page(chapter.page), item), cx));
                 }
                 if range.end < count {
                     list = list.child(div().flex_none().h(px((count - range.end) as f32 * h)));
@@ -191,32 +190,41 @@ impl Reader {
                         item = item.child(indicator.flex_none());
                     }
                     let text = m.extra.get("snippet").and_then(Value::as_str).filter(|t| !t.is_empty()).unwrap_or(&m.text);
-                    let item = item.child(excerpt(text.replace('\n', " "), "")).child(page_label(m.page_index, false));
-                    let remove = center().size(px(28.)).flex_none().border_1().border_color(rgb(c.line))
-                        .bg(rgb(c.card)).rounded(c.round(5.)).group("nav-delete")
-                        .child(icon("ReaderXmark", 14., c.ink).group_hover("nav-delete", |n| n.text_color(rgb(WHITE))));
-                    let delete = tap(cx, ("remove", i), Action::RemoveMark(high, i), remove)
-                        .hover(move |n| n.bg(rgb(c.danger)).border_color(rgb(c.danger)));
+                    let item = item.child(excerpt(text.replace('\n', " "))).child(page_label(m.page_index, false));
+                    let key = Button::Panel("nav-entry", i);
+                    let item = item.bg(rgb(mix(c.card, c.hover, key.amount(self))));
+                    let remove_key = Button::Panel("remove", i);
+                    let hover = remove_key.amount(self);
+                    let remove = center().size(px(28.)).flex_none().border_1().border_color(rgb(mix(c.line, c.danger, hover)))
+                        .bg(rgb(mix(c.card, c.danger, hover))).rounded(c.round(5.))
+                        .child(icon("ReaderXmark", 14., mix(c.ink, WHITE, hover)));
+                    let delete = remove_key.watch(tap(cx, ("remove", i), Action::RemoveMark(high, i), remove), cx);
                     list = list.child(row().w_full().flex_none().border_1().border_color(rgb(c.line))
                         .rounded(c.round(9.)).p(px(8.)).gap(px(4.)).mb(px(6.))
-                        .child(tap(cx, ("nav-entry", i), Action::SelectMark(high, i), item).hover(move |n| n.bg(rgb(c.hover))))
+                        .child(key.watch(tap(cx, ("nav-entry", i), Action::SelectMark(high, i), item), cx))
                         .child(div().w(px(30.)).flex_none().child(explain(delete, panel_text("삭제"), c))));
                 }
             }
             Panel::Find if self.finding => list = list.child(empty("검색 중...")),
             Panel::Find if self.results.is_empty() => list = list.child(empty(panel_text("검색 결과가 없습니다."))),
             Panel::Find => {
+                let mut snippets = self.sides.snippets.borrow_mut();
+                snippets.prepare(self.query_id, scrollable);
+                let mut edge = 0.;
                 for (i, hit) in self.results.iter().enumerate() {
-                    let item = row().w_full().flex_none().min_h(px(40.)).mb(px(6.)).border_1().border_color(rgb(c.line))
+                    let (body, height) = snippets.row(i, hit, &self.submitted, scrollable, &mut edge, w);
+                    let item = row().w_full().flex_none().h(px(height)).mb(px(6.)).border_1().border_color(rgb(c.line))
                         .rounded(c.round(9.)).p(px(8.)).gap(px(8.))
-                        .child(excerpt(hit.summary.clone(), &self.submitted)).child(page_label(hit.page, false));
-                    list = list.child(tap(cx, ("nav-entry", i), Action::Result(i), item).hover(move |n| n.bg(rgb(c.hover))));
+                        .child(body).child(page_label(hit.page, false));
+                    let key = Button::Panel("nav-entry", i);
+                    let item = item.bg(rgb(mix(c.card, c.hover, key.amount(self))));
+                    list = list.child(key.watch(tap(cx, ("nav-entry", i), Action::Result(i), item), cx));
                 }
             }
             _ => {}
         }
         col().size_full().gap(px(12.)).border_r_1().border_color(rgb(c.line)).bg(rgb(c.card))
             .child(self.navigation_header(w, cx)).child(self.navigation_tabs(panel, cx))
-            .child(self.scrolling_panel(list, cx).min_h_0())
+            .child(self.scrolling_section(list, panel, cx).min_h_0())
     }
 }

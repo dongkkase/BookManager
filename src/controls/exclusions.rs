@@ -2,10 +2,23 @@
 //! the same exclusion fields and chip controls.
 use super::*;
 
+pub(crate) fn type_label(name: &str) -> &str {
+    match (name, interface::current()) {
+        ("만화", 2) => "漫画",
+        ("오디오북", 1) => "Audiobooks",
+        _ => interface::tr(name),
+    }
+}
+
+pub(crate) fn entry() -> Div {
+    row().min_h(px((interface::size(12.) * 1.5).max(24.))).flex_grow_1().flex_shrink_0()
+        .flex_basis(px(120.)).min_w(px(90.)).px(px(4.)).line_height(px(interface::size(12.) * 1.3))
+}
+
 pub(crate) fn chip(text: &str, remove: Stateful<Div>, c: Colors) -> Div {
-    row().max_w_full().min_h(px(24.)).px(px(8.)).py(px(3.)).gap(px(4.))
+    row().max_w_full().min_h(px((interface::size(12.) * 1.5).max(24.))).px(px(8.)).py(px(3.)).gap(px(4.))
         .rounded(px(6.)).bg(rgb(c.tint))
-        .child(line(text.to_owned(), 12.5, 550., c.accent).min_w_0()).child(remove)
+        .child(line(text.to_owned(), 12., 550., c.accent).line_height(px(interface::size(12.) * 1.1))).child(remove)
 }
 
 pub(crate) fn field(focused: bool, c: Colors) -> Div {
@@ -19,7 +32,7 @@ pub(crate) fn field(focused: bool, c: Colors) -> Div {
 pub(crate) fn rule(group: usize, width: f32, input: impl IntoElement, c: Colors) -> Div {
     let (title, hint) = crate::providers::FILTER_LABELS[group];
     let title = explain(label(title, 12., 580., c.ink).pr(px(10.)).whitespace_normal()
-        .line_height(px(interface::size(17.))).id(("meta-label", group)), hint, c);
+        .line_height(px((interface::size(12.) * 1.42).round())).id(("meta-label", group)), hint, c);
     if width <= 465. {
         col().w_full().flex_none().gap(px(5.)).child(title).child(input)
     } else {
@@ -29,7 +42,7 @@ pub(crate) fn rule(group: usize, width: f32, input: impl IntoElement, c: Colors)
 }
 
 pub(crate) fn hint(text: &'static str, c: Colors) -> Div {
-    label(text, 12., 450., c.muted).whitespace_normal().line_height(px(interface::size(18.)))
+    label(text, 12., 450., c.muted).whitespace_normal().line_height(px(interface::size(12.) * 1.5))
 }
 
 impl Desk {
@@ -44,8 +57,8 @@ impl Desk {
             let mut section = col().flex_none().py(px(if small { 10. } else { 18. })).w_full()
                 .border_t_1().border_color(rgb(c.line))
                 .child(row().gap(px(8.)).child(icon(icon_name, 17., c.accent))
-                    .child(label(title, 15., 650., c.ink).line_height(px(interface::size(21.))).whitespace_normal()))
-                .child(hint(caption, c).line_height(px(interface::size(18.6))).mt(px(6.))
+                    .child(label(title, 15., interface::list_weight(650.), c.ink).line_height(px(interface::size(21.))).whitespace_normal()))
+                .child(hint(caption, c).line_height(px(interface::size(12.) * 1.55)).mt(px(6.))
                     .mb(px(if small { 8. } else { 14. })));
             for i in range {
                 section = section.child(rule(i).when(i == 1, |n| n.mt(px(7.))));

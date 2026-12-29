@@ -1,4 +1,5 @@
 use super::*;
+use crate::shell::BarButton;
 
 impl Desk {
     pub(in crate::work::tools::writer) fn source_area(&self, cx: &Context<Self>) -> Div {
@@ -12,18 +13,20 @@ impl Desk {
             (None, if compare { "코드만 보기" } else { "나란히 보기" }),
             (Some("ToolEye"), "미리보기"), (Some("ToolBookOpen"), "북매니저 뷰어"),
         ].into_iter().enumerate() {
+            let key = BarButton::ToolAction("writer-source", i);
+            let amount = self.bar_hover.amount(key);
             let color = if i == tab { c.accent } else { c.ink };
-            let node = center().flex_none().gap(px(7.)).px(px(11.)).h(px(interface::row_height(30.)))
+            let node = center().flex_none().gap(px(7.)).px(px(11.)).h(px(((interface::size(11.) * 1.44).round() + 14.).max(28.)))
                 .border_1().border_color(rgb(if i == tab { c.accent } else { c.line })).rounded(px(7.))
-                .when(i == tab, |n| n.bg(rgb(c.tint)))
-                .children(glyph.map(|g| icon(g, 14., color))).child(label(title, 11., 400., color));
-            header = header.child(button(node, ("writer-source", i), c, cx, move |d, w, cx| match i {
+                .bg(rgb(if i == tab { c.tint } else { mix(c.soft, c.hover, amount) }))
+                .children(glyph.map(|g| center().size(px(16.)).flex_none().child(icon(g, 14., color)))).child(label(title, 11., 400., color));
+            header = header.child(self.bar_button(click(node, ("writer-source", i), cx, move |d, w, cx| match i {
                 0 => d.source_tab(None, w, cx),
                 1 | 2 => d.source_tab(Some(i == 2), w, cx),
                 3 => d.toggle_source_proof(w, cx),
                 4 => d.writer_device(w, cx),
                 _ => d.proof_reader(w, cx),
-            }));
+            }), key, cx));
         }
         let narrow = self.width <= if t.compact { 900. } else { 1110. };
         let hint = |text: &'static str| label(text, 11., 400., c.muted).whitespace_normal()
@@ -34,7 +37,7 @@ impl Desk {
             let mut actions = row().w_full().flex_wrap().flex_none().gap(px(8.));
             for (i, (glyph, title)) in [("ToolPalette", "CSS 프리셋"), ("ToolFloppyDisk", "프리셋으로 저장")].into_iter().enumerate() {
                 let action = center().flex_none().h(px(interface::row_height(32.))).px(px(11.)).gap(px(7.))
-                    .border_1().border_color(rgb(c.line)).rounded(px(7.)).child(icon(glyph, 14., c.ink))
+                    .border_1().border_color(rgb(c.line)).rounded(px(7.)).child(center().size(px(16.)).child(icon(glyph, 14., c.ink)))
                     .child(label(title, 12., 400., c.ink));
                 actions = if i == 1 && !css.text().chars().any(|ch| !ch.is_whitespace()) {
                     actions.child(action.opacity(0.4))

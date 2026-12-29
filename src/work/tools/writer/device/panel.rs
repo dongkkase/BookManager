@@ -47,13 +47,14 @@ impl Desk {
     fn device_toolbar(&self, cx: &Context<Self>) -> Div {
         let d = &self.studio().device;
         let c = self.c;
-        let height = interface::row_height(30.);
+        let height = interface::size(28.).max(30.);
         let chooser = |pick: Choice, width: f32, id, hint| {
             let menu = Menu::ToolChoice(ToolChoice::Writer(pick));
             let current = d.view_selected(pick).unwrap_or_default();
             let control = row().flex_none().w(px(width)).min_h(px(height)).rounded(px(6.))
                 .bg(rgb(c.soft)).border_1().border_color(rgb(if self.menu == menu { c.accent } else { c.line }))
-                .px(px(7.)).gap(px(6.)).child(line(d.view_label(pick, current), 11., 480., c.ink).flex_1())
+                .px(px(6.)).gap(px(3.))
+                .child(label(d.view_label(pick, current), 11., 400., c.ink).min_w_0().flex_1().overflow_hidden())
                 .child(icon("ChevronDown", 13., c.ink));
             explain(button(control, id, c, cx, move |s, w, cx| s.pop(menu, w, cx)), hint, c)
         };
@@ -64,15 +65,15 @@ impl Desk {
             let text = format!("{} · 240–3840 px", interface::tr(name));
             explain(input.id(("preview-size", i)), text, c)
         };
-        let rotate = center().size(px(29.)).rounded(px(6.)).child(icon("ToolRotateRight", 15., c.ink));
+        let rotate = center().w(px(29.)).h(px(interface::size(24.).max(29.))).rounded(px(6.)).child(icon("ToolRotateRight", interface::size(15.), c.ink));
         let mut theme = row().gap(px(2.)).rounded(px(6.)).border_1().border_color(rgb(c.line)).p(px(2.));
         for dark in [false, true] {
             let active = dark == d.dark;
             let dot = div().size(px(11.)).flex_none().rounded_full().border_1().border_color(rgb(0x88928c))
                 .bg(rgb(if dark { 0x202124 } else { 0xffffff }));
-            let option = center().flex_none().gap(px(6.)).h(px(height - 6.)).px(px(8.)).rounded(px(4.))
+            let option = center().flex_none().gap(px(6.)).h(px(height - 6.)).px(px(if active { 7. } else { 8. })).rounded(px(4.))
                 .when(active, |n| n.bg(rgb(c.tint)).border_1().border_color(rgb(c.accent)))
-                .child(dot).child(label(if dark { "다크" } else { "라이트" }, 11., 480., if active { c.ink } else { c.muted }));
+                .child(dot).child(label(if dark { "다크" } else { "라이트" }, 11., 400., if active { c.ink } else { c.muted }));
             theme = theme.child(explain(button(option, ("proof-theme", usize::from(dark)), c, cx, move |s, _, cx| {
                 s.studio_mut().device.dark = dark;
                 cx.notify();
@@ -80,10 +81,10 @@ impl Desk {
         }
         row().w_full().flex_none().flex_wrap().justify_center().gap_x(px(12.)).gap_y(px(8.))
             .py(px(8.)).px(px(12.)).bg(rgb(c.card)).border_b_1().border_color(rgb(c.line))
-            .child(row().gap(px(7.)).child(label("화면", 11., 470., c.muted))
+            .child(row().gap(px(7.)).child(label("화면", 11., 400., c.muted))
                 .child(chooser(Choice::Device, 200., "proof-sizes", "미리보기 기기")))
             .child(row().gap(px(7.)).child(fields(0, "미리보기 너비")).child(label("×", 11., 420., c.muted))
-                .child(fields(1, "미리보기 높이")).child(label("px", 11., 480., c.muted)))
+                .child(fields(1, "미리보기 높이")).child(label("px", 11., 400., c.muted)))
             .child(explain(button(rotate, "proof-rotate", c, cx, |s, w, cx| s.device_size(0, true, w, cx)), "가로·세로 전환", c))
             .child(chooser(Choice::PreviewZoom, 134., "proof-zoom", "설정한 화면 크기와 줄바꿈을 유지하며 표시 배율만 조절합니다. Ctrl/⌘+휠로도 확대·축소할 수 있습니다."))
             .child(theme)
@@ -138,7 +139,7 @@ impl Desk {
         let d = if inline { &self.studio().press.proof } else { &self.studio().device };
         let cell=d.bounds.clone();
         let id=cx.entity_id();
-        let mut stage=div().relative().flex_1().min_h_0().min_w_0().overflow_hidden()
+        let mut stage=div().relative().flex_1().min_h_0().min_w_0()
             .child(canvas(move|bounds,_,cx|{
                 if cell.replace(bounds)!=bounds {cx.notify(id);}
             },|_,_,_,_|{}).absolute().size_full());
@@ -151,9 +152,14 @@ impl Desk {
         let camera=d.camera();
         let [left,top]=camera.origin(d.position);
         let [width,height]=camera.size;
-        let paper=if d.dark {0x1e2127} else {0xffffff};
+        if inline || camera.overflow != [0., 0.] { stage = stage.overflow_hidden(); }
+        let paper=if d.dark {0x202124} else {0xffffff};
         let mut surface=div().absolute().left(px(left)).top(px(top)).w(px(width)).h(px(height))
-            .overflow_hidden().bg(rgb(paper)).when(!inline, |n| n.shadow(shadow(0x00000033, 3., 20.)));
+            .overflow_hidden().bg(rgb(paper)).when(!inline, |n| {
+                let mut layers = shadow(0x00000033, 3., 20.);
+                layers.push(BoxShadow::new(px(0.), px(0.), rgb(c.line).into()).spread_radius(px(1.)));
+                n.shadow(layers)
+            });
         for i in d.visible(p) {
             if let Some(image)=p.pictures.get(&i) {
                 let dy=(p.offsets[i]-d.position.top)*camera.scale;
@@ -186,12 +192,13 @@ impl Desk {
         if let Some(ch) = other { title.push_str(" · "); title.push_str(ch.name()); }
         let hint = if forward { "맨 아래에서 잠깐 멈춘 뒤 다시 아래로 스크롤하면 다음 장으로 이동합니다" }
             else { "맨 위에서 잠깐 멈춘 뒤 다시 위로 스크롤하면 이전 장으로 이동합니다" };
-        let node = center().h(px(interface::row_height(55.))).w_full().gap(px(12.)).px(px(12.))
+        let node = center().flex_1().w_full().gap(px(12.)).py(px(8.)).px(px(12.))
             .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).rounded(px(6.))
-            .child(icon(if forward { "ChevronDown" } else { "ChevronUp" }, 14., c.muted))
-            .child(col().min_w_0().gap(px(5.)).child(line(title, 12., 530., c.muted))
-                .child(line(hint, 10., 460., c.muted).opacity(0.83)));
-        let cell = div().flex_1().min_w_0();
+            .child(icon(if forward { "ChevronDown" } else { "ChevronUp" }, interface::size(14.), c.muted))
+            .child(col().min_w_0().gap(px(5.)).child(line(title, 12., 500., c.muted))
+                .child(label(hint, 10., 400., c.muted).whitespace_normal()
+                    .line_height(px((interface::size(10.) * 1.48).round())).opacity(0.8)));
+        let cell = div().flex().flex_col().flex_1().min_w_0();
         if other.is_none() { return cell.child(node.opacity(0.4)); }
         let action = button(node, ("proof-turn", usize::from(forward)), c, cx, move |s, w, cx| s.device_move(forward, w, cx))
             .hover(move |n| n.border_color(rgb(c.accent)).bg(rgb(c.tint)));
@@ -203,15 +210,15 @@ impl Desk {
         let d = &self.studio().device;
         let [width, height] = d.size;
         let caption = format!("{width} × {height} px · {:.0}%", d.camera().scale * 100.);
-        let note = center().h(px(interface::row_height(24.))).w_full().pt(px(7.)).flex_none().gap(px(16.))
+        let note = center().h(px(8. + (interface::size(11.) * 1.44).round())).w_full().pt(px(8.)).flex_none().gap(px(16.))
             .child(label(caption, 11., 450., c.muted))
             .child(if let Some(error) = d.sound.error() { line(error, 11., 450., c.danger) }
                 else { line("독서 앱 설정에 따라 글꼴과 줄바꿈이 달라질 수 있습니다.", 11., 450., c.muted) });
         let stage = col().min_h_0().flex_1().w_full().p(px(18.)).bg(rgb(c.soft))
             .on_scroll(cx.listener(Self::device_scroll))
-            .child(col().w_full().flex_1().min_h_0().p(px(12.)).child(self.proof_stage(false, cx)))
+            .child(col().w_full().flex_1().min_h_0().p(px(12.)).overflow_hidden().child(self.proof_stage(false, cx)))
             .child(note)
-            .child(row().w_full().flex_none().gap(px(12.)).mt(px(12.))
+            .child(row().w_full().items_stretch().flex_none().gap(px(12.)).mt(px(12.))
                 .child(self.preview_boundary(s, false, cx)).child(self.preview_boundary(s, true, cx)));
         col().flex_1().min_h_0().w_full().child(self.device_toolbar(cx)).child(stage)
     }

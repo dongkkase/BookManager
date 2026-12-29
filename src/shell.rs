@@ -911,7 +911,7 @@ impl Desk {
                                 22 => Drag::CatalogThumb(grab),
                                 23 => Drag::WelcomeThumb(grab),
                                 24..=30 => Drag::CleanerThumb(grab, index),
-                                31..=66 | 80..=81 | 85..=86 => Drag::ToolThumb(grab, index),
+                                31..=66 | 80..=81 | 85..=86 | 88 => Drag::ToolThumb(grab, index),
                                 67..=71 => Drag::DailyThumb(grab, index),
                                 72 => Drag::NotesThumb(grab),
                                 73..=75 => Drag::TagThumb(grab, index - 73),
@@ -930,7 +930,7 @@ impl Desk {
     // Only forward drags originating in these panels to the window handler.
     pub(crate) fn drag_in_panel(&mut self, e: &MouseMoveEvent, w: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.drag, Some(Drag::Shortcut { .. } | Drag::LayoutColumn { .. } | Drag::LayoutThumb(_) | Drag::EpubQuality(..) | Drag::WriterStyle(..) | Drag::HistoryThumb(_) | Drag::DialogThumb(..) | Drag::TagThumb(..) | Drag::NotesThumb(_) | Drag::DailyThumb(..) | Drag::ToolThumb(..) | Drag::CleanerThumb(..) | Drag::SearchResultsThumb(..) | Drag::SearchResultsSize(..) |
-            Drag::PreferenceSlider(_) | Drag::PreferenceRules(..) | Drag::AppearanceSlider(..) | Drag::AppearanceThumb(_) |
+            Drag::PreferenceSlider(_) | Drag::PreferenceRules(..) | Drag::AuthorBiography(..) | Drag::MetadataField(..) | Drag::AppearanceSlider(..) | Drag::AppearanceThumb(_) |
             Drag::Horizontal(Strip::Pages | Strip::Sections, ..) | Drag::PreferenceThumb(_) | Drag::PreferencePagesThumb(_))) {
             self.dragging(e, w, cx);
         }
@@ -988,6 +988,7 @@ impl Desk {
             Drag::EpubQuality(left, width) => self.epub_quality_slide(x, left, width, cx),
             Drag::PreferenceSlider(slider) => self.slide_preference(slider, x, w, cx),
             Drag::PreferenceRules(start, height) => self.resize_preference_rules(height + y - start, cx),
+            Drag::AuthorBiography(start, height) => self.resize_biography(height + y - start, cx),
             Drag::MetadataField(key, bulk, start, height) => self.resize_metadata_field(key, bulk, height + y - start, cx),
             Drag::AppearanceSlider(control, left, width) => self.appearance_slide(control, x, left, width, w, cx),
             Drag::HistoryThumb(grab) | Drag::DialogThumb(grab, _) | Drag::TagThumb(grab, _) | Drag::NotesThumb(grab) | Drag::DailyThumb(grab, _) | Drag::ToolThumb(grab, _) | Drag::CleanerThumb(grab, _) | Drag::WelcomeThumb(grab) | Drag::CatalogThumb(grab) | Drag::ArchiveThumb(grab, _) | Drag::SearchResultsThumb(grab, _) | Drag::LayoutThumb(grab) | Drag::SidebarThumb(grab) | Drag::CommandThumb(grab) | Drag::LibraryThumb(grab) | Drag::WriterToolbarThumb(grab) | Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::DetailThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::VersionThumb(grab) | Drag::MetadataThumb(grab, _) | Drag::GuideThumb(grab) | Drag::PreferenceThumb(grab) | Drag::PreferencePagesThumb(grab) | Drag::ResultThumb(grab) => {
@@ -1032,6 +1033,8 @@ impl Desk {
                     height += self.move_preview_header();
                 } else if matches!(drag, Drag::DialogThumb(_, 77)) && self.menu == Menu::Rename {
                     height += self.rename_preview_header();
+                } else if let Drag::ArchiveThumb(_, index @ 20..=21) = drag {
+                    height = height.max(f32::from(self.renamer_strip(index == 21).bounds().size.height));
                 }
                 let (_, h) = thumb_metrics(&scroll, height, f32::from(scroll.max_offset().y).max(0.));
                 let pct =

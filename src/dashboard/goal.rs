@@ -9,7 +9,7 @@ impl Desk {
     pub(crate) fn show_goal_input(&self, w: &Window, cx: &App) -> bool {
         let Some(index) = self.goal_field(w, cx) else { return false; };
         if let Some(bounds) = self.goal_inputs[index].read(cx).rendered_bounds() {
-            keyboard::reveal(&self.home_scroll, bounds.inset(px(-14.)));
+            keyboard::reveal_navigation(&self.home_scroll, bounds.dilate(px(14.)));
         }
         true
     }
@@ -79,29 +79,30 @@ impl Desk {
                 s.step_goal(index, up, w, cx);
                 cx.stop_propagation();
             }));
-        col().flex_1().gap(px(6.)).cursor_text()
+        col().flex_1().min_w_0().justify_end().gap(px(6.)).cursor_text()
             .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, w, cx| {
                 focus.focus(w, cx);
                 cx.notify();
             }))
-            .child(line(title, 12., 450., c.muted).line_height(px(interface::size(18.))))
-            .child(row().w_full().h(px(interface::size(18.) + 16.)).px(px(10.)).relative().group("goal-input")
+            .child(label(title, 12., 450., c.muted).whitespace_normal().line_height(px(leading(interface::size(12.), 1.5))))
+            .child(row().w_full().h(px(leading(interface::size(14.), 1.3) + 16.)).px(px(10.)).relative().group("goal-input")
                 .rounded(px(7.)).bg(rgb(c.soft)).border_1().border_color(rgb(c.line))
-                .child(div().flex_1().min_w_0().overflow_hidden().child(field.clone()))
+                .child(div().flex_1().min_w_0().overflow_hidden().text_size(px(interface::size(14.)))
+                    .font(interface::ui_font(400.)).line_height(px(leading(interface::size(14.), 1.3))).child(field.clone()))
                 .child(col().flex_none().w(px(15.)).rounded(px(3.)).bg(rgb(mix(c.soft, c.muted, 0.12)))
                     .when(!focused, |n| n.opacity(0.).group_hover("goal-input", |n| n.opacity(1.)))
                     .child(step(true)).child(step(false)))
-                .when(focused, |n| n.child(div().absolute().inset(px(-5.)).rounded(px(11.))
+                .when(focused, |n| n.child(div().absolute().inset(px(-4.)).rounded(px(11.))
                     .border_2().border_color(rgb(c.accent)))))
     }
 
     fn goal_form(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let mut form = col().w_full().flex_none()
-            .child(row().w_full().gap(px(12.)).child(self.goal_input(0, "완독 목표 (권)", w, cx))
+            .child(row().w_full().items_stretch().gap(px(12.)).child(self.goal_input(0, "완독 목표 (권)", w, cx))
                 .child(self.goal_input(1, "독서 시간 목표 (시간)", w, cx)))
             .child(label("0을 입력하면 해당 목표를 사용하지 않습니다.", 12., 450., c.muted)
-                .whitespace_normal().line_height(px(interface::size(18.))).my(px(10.)));
+                .whitespace_normal().line_height(px(leading(interface::size(12.), 1.5))).my(px(10.)));
         if let Some(error) = &self.goal_error {
             form = form.child(label(error.clone(), 12., 460., c.danger).whitespace_normal().mb(px(10.)));
         }
@@ -127,8 +128,9 @@ impl Desk {
 
     pub(super) fn goal_card(&self, completed: usize, total: usize, pad: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let mut heading = row().w_full().h(px(interface::size(20.8))).mb(px(15.))
-            .child(label("월간 목표", 16., 630., c.ink));
+        let title = Lettering { spacing: -0.035, ..Lettering::workspace(16., 630., c.ink) };
+        let mut heading = row().w_full().mb(px(15.))
+            .child(shaped_caption(title.shape(interface::tr("월간 목표"), w), leading(title.size, 1.3)));
         let mut panel = card(c).p(px(pad)).w_full();
         if self.editing_goal {
             return panel.child(heading).child(self.goal_form(w, cx));
@@ -145,7 +147,7 @@ impl Desk {
         let [books, minutes] = self.goals;
         let time = if minutes.is_multiple_of(60) { translated!("{}시간", minutes / 60) } else { duration(minutes) };
         for (i, (symbol, caption, value, target, current, limit)) in [
-            ("BookCheck", "완독", completed, books, translated!("{}권", completed), translated!("{}권", books)),
+            ("BookCheck", "완독", completed, books, super::book_count(completed), super::book_count(books)),
             ("Clock3", "독서 시간", total, minutes.saturating_mul(60), elapsed(total), time),
         ].into_iter().enumerate() {
             let ratio = if target == 0 { 0. } else { (value as f32 / target as f32).min(1.) };

@@ -11,6 +11,8 @@ impl Desk {
             "count":p.actions().len(),
             "media":api::type_key(api::TYPES[state.media]),
             "active":state.active(),"ai":v.ai,
+            "sidebarY":f32::from(p.navigation.offset().y),
+            "manualFocus":match state.dialog {Some(Dialog::Guide(_,index))=>Some(index),_=>None},
             "staged":api::API_FIELDS.map(|(key,_)|state.draft.staged(key)),
             "configured":api::API_FIELDS.map(|(key,_)|v.keys_present.contains(key)),
             "disabled":api::ALL.map(|item|v.disabled.contains(&item)),
@@ -35,7 +37,7 @@ impl Desk {
             "defaults"|"catalog"|"cover"|"tags"|"filters"|"cache"=>{
                 let i=["defaults","catalog","cover","tags","filters","cache"].iter().position(|&v|v==op).unwrap();
                 self.focus.focus(w,cx);
-                self.prefs.set_section(i);
+                self.prefs.set_section(i,self.preference_compact());
                 return;
             }
             "many-terms"=>{

@@ -35,7 +35,9 @@ export async function checkAssociations({run,source,config}) {
         // and the commands at the bottom without invoking an OS operation.
         let last;
         for (let i=0;i<8+28+4;i++) {
+            if (i===8+5) continue; // CB7 is unavailable in the simulated OS.
             last=await run('tab');
+            assert.equal(last.form.focus,'Body('+i+')');
             assert.equal(last.form.visible,true,'viewer field '+i);
         }
         assert.equal(last.associations.applies,0);
@@ -47,6 +49,8 @@ export async function checkAssociations({run,source,config}) {
         assert.ok(top.scrollY<-100,JSON.stringify(top));
         assert.equal((await exec('all')).selected.length,27);
         assert.equal((await exec('none')).selected.length,0);
+        assert.equal((await run('tab')).form.focus,'Dismiss');
+        assert.equal((await run('backtab')).form.focus,'Close');
         assert.equal((await exec('cb7')).selected.length,0);
         const empty=await exec('apply');
         assert.equal(empty.applies,0);

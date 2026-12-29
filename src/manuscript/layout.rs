@@ -70,7 +70,7 @@ impl Part {
             paper::Format{indent:px(0.),width,align:0.,step:editor.line_step(),gap:px(0.),before:px(0.),size:style.font_size.to_pixels(w.rem_size()),
                 runs:editor.code_runs(start..end,run),marker:String::new(),object:None,metrics:vec![],first:px(0.),justify:false}
         };
-        let rich=(!fmt.metrics.is_empty() && fmt.object.is_none()).then(||typeset::Typeset::new(&content,&fmt,w));
+        let rich=(!fmt.metrics.is_empty() && fmt.object.is_none()).then(||typeset::Typeset::new(&content, &fmt, start, &editor.matches, w));
         let shape=if rich.is_some() {WrappedLine::default()} else {
             w.text_system().shape_text(content,fmt.size,&fmt.runs,Some(fmt.width),None)
                 .unwrap_or_default().into_iter().next().unwrap_or_default()
@@ -117,7 +117,24 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    pub fn new(editor:&Manuscript,bounds:Bounds<Pixels>,w:&mut Window)->Self {
+    pub fn new(editor: &Manuscript, bounds: Bounds<Pixels>, w: &mut Window) -> Self {
+        if editor.sheet.is_some() && matches!(editor.jump, Jump::Reveal) {
+            // New input can put the caret past the last byte of the previous layout.
+            // Measure the changed chapter at its current position before scrolling.
+            let view = Self::measure(editor, bounds, Jump::None, w);
+            let head = editor.doc.selection().head;
+            let bottom = (bounds.size.height - view.step_at(head)).max(px(0.));
+            let target = if let Some(pos) = view.position(head) {
+                let y = pos.y - bounds.top();
+                if y >= px(0.) && y <= bottom { return view; }
+                y.clamp(px(0.), bottom)
+            } else if head < view.anchor.at { px(0.) } else { bottom };
+            return Self::measure(editor, bounds, Jump::Position(head, target), w);
+        }
+        Self::measure(editor, bounds, editor.jump, w)
+    }
+
+    fn measure(editor: &Manuscript, bounds: Bounds<Pixels>, jump: Jump, w: &mut Window) -> Self {
         let doc=&editor.doc;
         let text=doc.text();
         let head=doc.selection().head;
@@ -141,13 +158,13 @@ impl Layout {
         let step = editor.line_step();
         let height=bounds.size.height.max(step);
         let mut snap=None;
-        match editor.jump {
+        match jump {
             Jump::Reveal | Jump::Center if sheet.is_some() && head == 0 && editor.layout.parts.is_empty() => anchor = Anchor::default(),
             Jump::Fraction(0.) if sheet.is_some() || editor.text_style != TextStyle::Numbered => anchor = Anchor::default(),
             Jump::Reveal|Jump::Center=>{
                 let y=editor.layout.position(head).map(|p|p.y-editor.layout.bounds.top());
                 let current=editor.layout.revision==doc.revision;
-                if matches!(editor.jump,Jump::Center) || y.is_none() || (!current && y.is_some_and(|y|y>height-step*2.)) {
+                if matches!(jump,Jump::Center) || y.is_none() || (!current && y.is_some_and(|y|y>height-step*2.)) {
                     snap=Some((head,(height-step)*0.5));
                 } else if let Some(y)=y {
                     if y<px(0.) {snap=Some((head,px(0.)));}
@@ -166,10 +183,10 @@ impl Layout {
         if let Some((at,_))=snap {anchor.at=at;}
         let mut first=Band::new(editor,anchor.at,width,w);
         if let Some((at,y))=snap {anchor.dy=first.position(at).y-y;}
-        if matches!(editor.jump, Jump::ChapterEnd | Jump::Fraction(1.0)) && sheet.is_some() {
+        if matches!(jump, Jump::ChapterEnd | Jump::Fraction(1.0)) && sheet.is_some() {
             // A chapter ends below the final editable character, after notes and navigation.
             anchor.dy = first.height - height;
-        } else if let Jump::Fraction(f) = editor.jump && sheet.is_some() && first.start == 0 && first.next.is_none() {
+        } else if let Jump::Fraction(f) = jump && sheet.is_some() && first.start == 0 && first.next.is_none() {
             anchor.dy = (first.height - height).max(px(0.)) * f.clamp(0., 1.) as f32;
         }
         anchor.dy=anchor.dy.max(-height*8.);

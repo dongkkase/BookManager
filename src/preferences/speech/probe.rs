@@ -11,6 +11,9 @@ impl Desk {
             "confirm":state.confirm,
             "busy":state.model.as_ref().is_some_and(|m|m.busy),
             "valid":state.model.as_ref().is_some_and(|m|m.valid),
+            "unknown":state.model.as_ref().is_some_and(|m|m.unknown),
+            "corrupt":state.model.as_ref().is_some_and(|m|m.corrupt),
+            "installable":state.can_install(),
             "staged":state.editor.as_ref().map(|draft|[draft.staged(0),draft.staged(1)]),
             "present":state.editor.as_ref().map(|draft|[draft.original.present(0),draft.original.present(1)]),
         })
@@ -24,6 +27,18 @@ impl Desk {
             "invalid-json"=>{self.stage_speech(1,"{}");return;}
             "clear"=>PrefAction::Erase(Secret::Voice(0)),
             "undo-json"=>PrefAction::Erase(Secret::Voice(1)),
+            "unknown"|"corrupt"|"ready"|"progress"=>{
+                let state=&mut self.prefs.speech;
+                assert!(!state.watching && state.confirm.is_none());
+                state.model=Some(installer::Status {
+                    unknown:op=="unknown",corrupt:op=="corrupt",valid:op=="ready",busy:op=="progress",
+                    directory:(op=="ready").then(||PathBuf::from("models/supertonic-3")),
+                    percent:if op=="progress" {68}else{0},
+                    message:if op=="progress" {"모델 내려받기".into()}else{String::new()},
+                });
+                cx.notify();
+                return;
+            }
             "last"=>{self.prefs.scroll.scroll_to_bottom();return;}
             "first"=>{self.prefs.scroll.set_offset(point(px(0.),px(0.)));return;}
             _=>panic!("unknown speech test"),

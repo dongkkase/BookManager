@@ -158,7 +158,7 @@ impl Preview {
             }).collect();
             if let Some(at)=cursor {
                 let mut body=current.content.clone();
-                Flow::new(&body).insert_blocks(&mut body,at,parts)?;
+                Flow::new(&body).insert_paragraphs(&mut body, at, parts)?;
                 let mut next=current.clone();
                 Arc::make_mut(&mut next).content=body;
                 next.validate()?;
@@ -214,6 +214,40 @@ mod tests {
         assert!(!single.title_fits(&"글".repeat(2001)));
         assert!(split.title_fits(&"글".repeat(1996)));
         assert!(!split.title_fits(&"글".repeat(1997)));
+        Ok(())
+    }
+
+    #[test]
+    fn cursor_import_preserves_block_style_and_exact_empty_lines() -> Result<()> {
+        let mut book = Project::new("blank", "ko");
+        let input = source("가져온 글\n")?;
+        for (text, at, expected) in [
+            ("", 0, "가져온 글\n"),
+            ("문단", 0, "가져온 글\n\n문단"),
+            ("문단", 3, "문\n가져온 글\n\n단"),
+            ("문단", 6, "문단\n가져온 글\n"),
+        ] {
+            let mut para = Node::paragraph(text);
+            Arc::make_mut(&mut para).attrs = json!({"id":"p_before","textAlign":"right"});
+            Arc::make_mut(&mut book.chapters[0]).content = Node::doc(vec![para]);
+            input.apply(&mut book, 0, "", Some(at), &|| false)?;
+            assert_eq!(Flow::new(&book.chapters[0].content).text, expected);
+            book.validate()?;
+        }
+
+        for at in [0, 3] {
+            let heading = Node::group("heading", json!({"id":"n_origin","level":2}), vec![Node::run("제목", vec![])]);
+            Arc::make_mut(&mut book.chapters[0]).content = Node::doc(vec![heading]);
+            input.apply(&mut book, 0, "", Some(at), &|| false)?;
+            let blocks = &book.chapters[0].content.content;
+            assert_eq!(blocks.len(), 4);
+            assert_eq!(blocks[0].attr("id"), "n_origin");
+            assert_ne!(blocks[3].attr("id"), blocks[0].attr("id"));
+            assert_eq!(blocks[3].kind, "heading");
+            assert_eq!(blocks[3].attrs["level"], 2);
+            assert_eq!(blocks[0].flatten() + &blocks[3].flatten(), "제목");
+            book.validate()?;
+        }
         Ok(())
     }
 

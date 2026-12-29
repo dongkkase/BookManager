@@ -1,6 +1,7 @@
 //! The toolbar shares actions and selection state with the editor shortcuts.
 use super::*;
 use format::Style;
+use crate::shell::BarButton;
 use shortcuts::Command::{self, *};
 
 mod choices;
@@ -122,7 +123,7 @@ impl Session {
 }
 
 impl Desk {
-    pub(super) fn writer_tools(&self, s: &Session, cx: &Context<Self>) -> Div {
+    pub(super) fn writer_tools(&self, s: &Session, w: &Window, cx: &Context<Self>) -> Div {
         let t = self.studio();
         let c = self.c;
         t.toolbar.start();
@@ -133,21 +134,23 @@ impl Desk {
             let selected = s.command_active(cmd, at, &marks);
             let enabled = s.command_enabled(cmd, &range, &marks);
             let popup = cmd.dropdown();
-            let active = selected || popup.is_some_and(|pick| self.menu == Menu::ToolChoice(ToolChoice::Writer(pick)));
-            let ink = if active { c.accent } else { c.ink };
+            let key = BarButton::ToolAction("writer-command", cmd as usize);
+            let amount = if selected { 1. } else if enabled { self.bar_hover.amount(key) } else { 0. };
+            let ink = mix(c.ink, c.accent, amount);
             let menu = popup.is_some();
-            let mut node = center().flex_none().rounded(px(6.)).gap(px(6.))
-                .h(px(interface::row_height(if show { 28. } else { 30. })))
+            let height = if show { ((interface::size(12.) * 1.44).round() + 10.).max(28.) }
+                else if menu { ((interface::size(9.) * 1.44).round() + 14.).max(30.) } else { 30. };
+            let mut node = center().flex_none().rounded(px(4.)).gap(px(6.)).h(px(height))
                 .when(show, |n| n.px(px(6.)).max_w(px(interface::size(215.))))
                 .when(!show, |n| n.w(px(if menu { 39. } else { 28. })))
-                .when(cmd == ParagraphFormat, |n| n.min_w(px(100.)))
-                .when(active, |n| n.bg(rgb(c.tint)).border_1().border_color(rgb(c.accent)))
+                .when(menu && show, |n| n.min_w(px(100.)))
+                .border_1().border_color(rgb(mix(c.card, c.edge, amount))).bg(rgb(mix(c.card, c.tint, amount)))
                 .child(center().size(px(16.)).flex_none().child(icon(glyph, 14., ink)));
             if show {
                 let text = if cmd == ParagraphFormat { self.paragraph_name(s, at) } else { interface::tr(title).to_owned() };
-                node = node.child(line(text, 12., 470., ink)).when(menu, |n| n.child(grow()));
+                node = node.child(line(text, 12., 400., ink).when(menu, |n| n.max_w(px(160.))));
             }
-            if menu { node = node.child(icon("ChevronDown", 9., c.muted)); }
+            if menu { node = node.child(label("▾", 9., 400., ink).opacity(0.7).ml_auto().flex_none()); }
             if matches!(cmd, Color | TextBackground) {
                 let key = if cmd == Color { "color" } else { "backgroundColor" };
                 let swatch = typography::attr(&marks, key);
@@ -162,7 +165,7 @@ impl Desk {
                 if let Some(pick) = popup { d.pop(Menu::ToolChoice(ToolChoice::Writer(pick)), w, cx); }
                 else { d.author_command(cmd, w, cx); }
             });
-            div().flex_none().child(explain(control, shortcuts::hint(cmd, title), c))
+            div().flex_none().child(explain(self.bar_button(control, key, cx), shortcuts::hint(cmd, editor_label(title)), c))
         };
         let group = || row().flex_none().flex_wrap().max_w_full().gap(px(2.)).pr(px(6.)).mr(px(3.))
             .border_r_1().border_color(rgb(c.line));
@@ -171,13 +174,13 @@ impl Desk {
             for i in if insert { 6..9 } else { 0..6 } {
                 let mut part = group().children(GROUPS[i].iter().map(item));
                 if i == 4 {
-                    part = part.child(self.writer_picker(Choice::First, 126., 2, cx));
+                    part = part.child(self.writer_picker(Choice::First, 2, w, cx));
                 }
                 panel = panel.child(part);
                 if i == 1 {
                     let n = typography::attr(&marks, "fontSize").trim_end_matches("px").parse::<u8>().unwrap_or_default();
-                    panel = panel.child(group().child(self.writer_picker(Choice::Family, 120., 0, cx))
-                        .child(self.writer_picker(Choice::Size(n), 90., 1, cx)));
+                    panel = panel.child(group().child(self.writer_picker(Choice::Family, 0, w, cx))
+                        .child(self.writer_picker(Choice::Size(n), 1, w, cx)));
                 }
             }
             row().w_full().items_start().gap(px(8.)).py(px(2.)).flex_none()

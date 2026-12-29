@@ -24,8 +24,22 @@ pub const FILES:[(&str,u64,&str);17]=[
     ("voice_styles/M5.json",291469,"dd22b92740314321f8ae11c5e87f8dd60d060f15dd3a632b5adf77f471f77af2"),
 ];
 
+/// Check the file list without reading model contents. Only a missing file or
+/// an incomplete distribution counts as absent. Report I/O errors to settings.
+pub fn installation_status(root: &Path) -> std::io::Result<bool> {
+    for &(name, size, _) in &FILES {
+        match root.join(name).metadata() {
+            Ok(file) if file.is_file() && file.len() == size => {}
+            Ok(_) => return Ok(false),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(true)
+}
+
 pub fn installed(root:&Path)->bool {
-    FILES.iter().all(|&(file,size,_)|root.join(file).metadata().is_ok_and(|m|m.is_file() && m.len()==size))
+    installation_status(root).unwrap_or(false)
 }
 
 pub fn hash(data:&[u8])->String {

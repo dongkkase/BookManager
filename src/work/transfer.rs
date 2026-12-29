@@ -259,9 +259,10 @@ impl Desk {
     }
 
     pub(crate) fn release_outside(&mut self,e:&MouseUpEvent,w:&mut Window,cx:&mut Context<Self>){
-        // An occluding popup counts as outside the workspace hitbox. Use the
-        // actual rows to decide if a shortcut was dropped on the menu.
-        if matches!(self.drag, Some(Drag::Shortcut { .. } | Drag::LayoutColumn { .. })) {
+        // A popup occludes the workspace hitbox. A drag inside it still needs
+        // its final pointer position, even if the release lands over another control.
+        if matches!(self.drag, Some(Drag::Shortcut { .. } | Drag::LayoutColumn { .. }
+            | Drag::AuthorBiography(..) | Drag::PreferenceRules(..) | Drag::MetadataField(..))) {
             self.end_drag(e, w, cx);
             return;
         }

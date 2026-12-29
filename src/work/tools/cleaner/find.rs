@@ -1,5 +1,9 @@
 use super::*;
 
+fn find_button_height() -> f32 {
+    (interface::size(13.) * 1.25 + 14.).max(36.)
+}
+
 // The search worker uses UTF-8 byte ranges. Limit the preview in characters,
 // and only copy the two surrounding slices and the visible part of the match.
 fn excerpt(text: &Rope, hit: Option<&Range<usize>>) -> (String, Option<Range<usize>>) {
@@ -69,6 +73,18 @@ impl Desk {
         })
     }
 
+    // The search rows are fixed at 38 px. Labels and buttons grow with the interface font.
+    pub(super) fn txt_find_heights(&self, compact: bool) -> (f32, f32) {
+        let line = (interface::size(13.) * 1.44).round();
+        let title = (interface::size(18.) * 1.44).round().max(32.) + 33.;
+        let fields = line + 46. + if self.txt().dialog_replace { line + 63. } else { 0. };
+        let footer = find_button_height() + 29.;
+        let fixed = 2. + title + 44. + fields + 16. + style::header_hit() + 12. + footer
+            - if compact { 44. } else { 0. };
+        let preview = (self.height * 0.37).min(245.).min(self.height - 32. - fixed).max(74.);
+        (fixed + preview, preview)
+    }
+
     pub(super) fn txt_find_body(&self, padding: f32, compact: bool, cx: &Context<Self>) -> Div {
         let c = self.c;
         let f = &self.txt().searches[1];
@@ -79,17 +95,14 @@ impl Desk {
             title.push_str(" · ");
             title.push_str(&interface::translated!("{}건", number(f.total)));
         }
-        let search = center().h(px(30.)).rounded(px(6.)).px(px(7.)).gap(px(7.))
+        let search = center().h(px(style::header_hit())).rounded(px(6.)).px(px(7.)).gap(px(7.))
             .child(icon("Search", 15., c.muted))
             .child(label(["찾기", "Find", "検索"][interface::current()].to_owned(), 13., 400., c.muted));
-        let heading = row().w_full().flex_none().child(label(title, 13., 700., c.ink)).child(grow());
+        let heading = row().w_full().flex_none().child(label(title, 13., interface::list_weight(700.), c.ink)).child(grow());
         let heading = if enabled {
             heading.child(button(search, "txt-go", c, cx, |s, w, cx| s.txt_find_move(1, true, w, cx)))
         } else { heading.child(search.opacity(0.42)) };
-        let fields = if self.txt().dialog_replace { 381. } else { 299. };
-        let room = self.height - 32. - fields + if compact { 44. } else { 0. }
-            - (interface::size(13.) - 13.).max(0.) * 7.;
-        let height = (self.height * 0.37).min(245.).min(room).max(74.);
+        let (_, height) = self.txt_find_heights(compact);
         let body = col().id("txt-find-body").w_full().min_h_0().flex_1().overflow_y_scroll()
             .track_scroll(&self.keys.scroll).p(px(padding)).gap(px(if compact { 12. } else { 16. }))
             .child(self.txt_search_bar(1, true, cx))
@@ -97,10 +110,10 @@ impl Desk {
         let action = |text, primary, available| {
             let tint = |ink| if available { ink } else { mix(c.card, ink, 0.38) };
             let color = tint(if primary { c.button } else { c.ink });
-            center().min_h(px(36.)).gap(px(7.)).px(px(11.)).rounded(px(9.)).border_1()
+            center().min_h(px(find_button_height())).gap(px(7.)).px(px(12.)).rounded(px(9.)).border_1()
                 .border_color(rgb(tint(if primary { c.accent } else { c.line })))
                 .when(primary, |n| n.bg(rgb(tint(c.accent))).child(icon("Check", 15., color)))
-                .child(label(text, 13., if primary { 650. } else { 400. }, color))
+                .child(label(text, 13., 580., color))
         };
         let mut foot = row().flex_none().w_full().flex_wrap().px(px(padding)).py(px(if compact { 9. } else { 14. }))
             .gap(px(8.)).border_t_1().border_color(rgb(c.line)).justify_end()

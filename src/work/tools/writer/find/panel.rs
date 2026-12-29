@@ -12,7 +12,7 @@ impl Find {
         let Some(hits) = self.live() else {
             return interface::tr(if self.whole { "모든 장의 본문에서 찾습니다." } else { "현재 장에서 찾습니다." }).to_owned();
         };
-        if hits.total == 0 { return interface::tr("검색 결과가 없습니다.").to_owned(); }
+        if hits.total == 0 { return editor_label("검색 결과가 없습니다.").to_owned(); }
         let current = hits.at(range).map_or(0, |n| hits.counts[..hits.index].iter().map(|v| v.count).sum::<usize>() + n + 1);
         if self.whole {
             let chapters = hits.counts.iter().filter(|v| v.count > 0).count();
@@ -75,45 +75,45 @@ impl Desk {
         let t = self.studio();
         let f = &t.find;
         let c = self.c;
-        let height = px(interface::row_height(32.));
+        let height = px(interface::size(28.).max(32.));
         let field = |i: usize, name, input: &Entity<TextInput>| {
             let focus = f.active == Some(i);
             let text = row().flex_1().min_w_0().h(height).rounded(px(7.)).px(px(9.))
                 .text_size(px(interface::size(11.))).bg(rgb(c.soft)).border_1()
                 .border_color(rgb(if i == 0 && !f.error.is_empty() { c.danger } else { c.line }))
-                .when(focus, |n| n.relative().child(keyboard_ring(c, 9., 4.)))
+                .when(focus, |n| n.shadow(crate::style::choice_ring(c, false, true)))
                 .child(input.clone());
-            row().gap(px(8.)).flex_1().min_w(px(160.)).child(label(name, 11., 460., c.muted)).child(text)
+            row().gap(px(8.)).flex_1().min_w(px(160.)).child(label(editor_label(name), 11., 460., c.muted)).child(text)
         };
         let action = |i, name| {
-            let node = center().h(height).px(px(7.)).border_1().border_color(rgb(c.line)).rounded(px(7.))
+            let node = center().h(px(((interface::size(12.) * 1.44).round() + 10.).max(32.))).px(px(7.)).border_1().border_color(rgb(c.line)).rounded(px(7.))
                 .child(label(name, 12., 470., c.ink));
             self.search_control(i, node, cx)
         };
-        let narrow = self.width <= 980. || self.width < interface::size(886.);
+        let narrow = self.width <= 980.;
         let group = || row().gap(px(4.)).flex_wrap().when(narrow, |n| n.w_full()).when(!narrow, |n| n.flex_1().min_w_0());
         let find = group().child(field(0, "찾을 내용", &f.term)).child(action(0, "이전 찾기"))
             .child(action(1, "다음 찾기")).child(action(2, "닫기"));
         let replace = group().child(field(4, "바꿀 내용", &f.fill)).child(action(3, "바꾸기"))
             .child(action(4, if f.whole { "책 전체 모두 바꾸기" } else { "현재 장 모두 바꾸기" }));
         let options = row().w_full().flex_wrap().gap(px(12.));
-        let select = row().min_w(px(interface::size(96.))).h(px(interface::row_height(34.))).gap(px(12.))
+        let select = row().flex_none().min_w(px(96.)).h(height).gap(px(12.))
             .px(px(10.)).rounded(px(6.)).bg(rgb(c.soft)).border_1().border_color(rgb(c.line))
             .child(label(if f.whole { "책 전체" } else { "현재 장" }, 11., 470., c.ink))
             .child(grow()).child(icon("ChevronDown", 11., c.ink));
         let scope = row().gap(px(6.)).child(label("검색 범위", 11., 460., c.muted)).child(self.search_control(5, select, cx));
         let flag = |i, on: bool, name| {
             let check = row().gap(px(6.)).rounded(px(4.)).child(archive_check(usize::from(on), 1, c))
-                .child(label(name, 11., 460., c.muted));
+                .child(label(editor_label(name), 11., 460., c.muted));
             let control = self.search_control(i, check, cx);
             keyboard::checked(on);
             control
         };
-        let error = !f.error.is_empty() || f.live().is_some_and(|v| v.total == 0);
+        let error = !f.error.is_empty();
         let status = label(f.status(&t.body.read(cx).range()), 11., 450., if error { c.danger } else { c.muted })
             .whitespace_normal().max_w_full();
         let options = options.child(scope).child(flag(6, f.case, "대소문자 구분")).child(flag(7, f.regex, "정규식"))
-            .child(status).when(!f.notice.is_empty(), |n| n.child(label(f.notice.clone(), 11., 490., c.good).whitespace_normal()));
+            .child(status).when(!f.notice.is_empty(), |n| n.child(label(f.notice.clone(), 11., 400., c.muted).ml_auto().whitespace_normal()));
         col().w_full().flex_none().py(px(9.)).px(px(16.)).gap(px(8.)).bg(rgb(c.panel))
             .border_t_1().border_b_1().border_color(rgb(c.line))
             .child(row().w_full().gap(px(8.)).when(narrow, |n| n.flex_col()).child(find).child(replace))

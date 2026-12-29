@@ -128,6 +128,11 @@ impl Reader {
         let Some(id) = self.controls.index(w) else { return false; };
         let Some((control, _)) = self.controls.current(w) else { return false; };
         let action = match control {
+            "effects" => match key {
+                "left" | "up" => Cmd::Effects((id + 2) % 3),
+                "right" | "down" => Cmd::Effects((id + 1) % 3),
+                _ => return false,
+            },
             "role-field" => {
                 let selected = self.voice.dropdown.map_or_else(|| self.voice.style_index(id), |(_, i)| i);
                 let Some(i) = tick(key, selected as i32, 0, option_limit(id) as i32, false) else { return false; };

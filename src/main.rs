@@ -220,6 +220,7 @@ enum Drag {
     AppearanceSlider(appearance::Slider, f32, f32),
     PreferenceSlider(preferences::Slider),
     PreferenceRules(f32, f32),
+    AuthorBiography(f32, f32),
     MetadataField(&'static str, bool, f32, f32),
     LayoutThumb(f32),
     LayoutColumn {
@@ -377,6 +378,7 @@ struct Desk {
     goal_error: Option<String>,
     journal_focus: FocusHandle,
     calendar_focus: FocusHandle,
+    calendar_cells: std::rc::Rc<std::cell::RefCell<[Bounds<Pixels>; 31]>>,
     goal_focus: FocusHandle,
     day: usize,
     year: i32,
@@ -392,6 +394,7 @@ struct Desk {
     cover_cache: cover::Cache,
     thumbnails: cover::Thumbnails,
     portraits: authors::Portraits,
+    author_focus: keyboard::AuthorFocus,
     author_book_search: Entity<TextInput>,
     visible: std::ops::Range<usize>,
     painted: bool,
@@ -424,13 +427,12 @@ impl Desk {
                 cx.notify();
             }
         }).detach();
-        let author_book_search = cx.new(|cx| TextInput::new("소장 도서 검색", cx));
+        let author_book_search = cx.new(|cx| TextInput::folder_field("소장 도서 검색", cx));
         cx.observe(&author_book_search, |s, field, cx| {
             if !matches!(s.browser.route, Route::Author(_)) || field.read(cx).marked_range.is_some() { return; }
             let query = field.read(cx).content.trim();
             if s.browser.book_query != query {
-                s.browser.book_query = query.to_owned();
-                s.browser.rebuild(&s.lib);
+                s.browser.filter_author_books(query, &s.lib);
                 s.grid_scroll = UniformListScrollHandle::new();
                 s.grid_offset = 0;
                 cx.notify();
@@ -565,6 +567,7 @@ impl Desk {
             goal_error: None,
             journal_focus: cx.focus_handle(),
             calendar_focus: cx.focus_handle().tab_stop(true),
+            calendar_cells: Default::default(),
             goal_focus: cx.focus_handle().tab_stop(true),
             day: 17,
             year: 2026,
@@ -580,6 +583,7 @@ impl Desk {
             cover_cache: cover::Cache::default(),
             thumbnails: Default::default(),
             portraits: authors::Portraits::default(),
+            author_focus: keyboard::AuthorFocus::new(cx),
             author_book_search,
             visible: 0..0,
             painted: false,
@@ -674,9 +678,10 @@ impl Desk {
                 _=>{}
             }
         }
-        self.visit(to, true, w, cx);
+        self.visit(to, navigation::Arrival::Open, w, cx);
     }
-    fn visit(&mut self, to: Route, push: bool, w: &mut Window, cx: &mut Context<Self>) {
+    fn visit(&mut self, to: Route, arrival: navigation::Arrival, w: &mut Window, cx: &mut Context<Self>) {
+        let push = arrival != navigation::Arrival::History;
         self.cancel_book_drop();
         self.navigation.reveal_child = None;
         self.find.restore_selection = false;
@@ -686,6 +691,7 @@ impl Desk {
             return;
         }
         self.remember_visit(cx);
+        let previous = self.browser.route;
         self.browser.visit(to, &self.lib, push);
         self.tree_cursor = None;
         self.letter_at = None;
@@ -712,7 +718,13 @@ impl Desk {
             self.search.update(cx, |field, cx| field.set(&self.browser.query, w, cx));
             self.author_book_search.update(cx, |field, cx| field.reset(w, cx));
         } else {
-            self.restore_visit(!push, w, cx);
+            self.restore_visit(arrival != navigation::Arrival::Open, w, cx);
+            if let Route::Author(id) = previous && to == Route::Authors
+                && let Some(i) = self.browser.entries.iter().position(|&entry| entry == Entry::Author(id)) {
+                self.browser.selection.choose(i, false, false, &self.browser.entries, &self.lib);
+                self.author_focus.index = i;
+                self.author_focus.shelf.focus(w, cx);
+            }
         }
         self.visit_directory(w,cx);
         self.check_location(cx);
@@ -726,7 +738,7 @@ impl Desk {
             } else {
                 self.browser.forward.push(self.browser.route);
             }
-            self.visit(target, false, w, cx);
+            self.visit(target, navigation::Arrival::History, w, cx);
         }
     }
     fn refresh(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -999,7 +1011,7 @@ impl Desk {
         self.tree_scroll = UniformListScrollHandle::new();
         self.tree_cursor = None;
         let notice=self.menu;
-        self.visit(to, false, w, cx);
+        self.visit(to, navigation::Arrival::History, w, cx);
         if matches!(notice,Menu::ArchiveDone|Menu::OrgDone|Menu::MetaDone|Menu::ArtDone|Menu::OptimizeLog(_)|Menu::EpubLog) {self.menu=notice;}
         if self.lib.catalog_revision < 0 {
             self.notice(notice::Tone::Error,catalog::READ_ERROR, cx);
@@ -1251,7 +1263,7 @@ impl Desk {
             } else if !self.browser.selection.indices.is_empty() {
                 self.browser.selection = Selection::default();
             } else if matches!(self.browser.route, Route::Author(_)) {
-                self.go(Route::Authors, w, cx);
+                self.browse_history(false, w, cx);
             } else if self.browser.filter_on() {
                 self.browser.reset_filters();
                 self.search.update(cx, |t, cx| t.reset(w, cx));
@@ -1476,7 +1488,7 @@ impl Desk {
         if !self.work.folder() {
             content=content.child(self.work_screen(w, cx));
         } else if self.browser.route == Route::Dashboard {
-            let focused = self.keys.page_focus(w);
+            let focused = self.keys.dashboard_focus(w);
             content = content.child(self.controls(keyboard::Area::Toolbar, |s| s.home(focused, w, cx)));
         } else if self.browser.route == Route::Notes && self.notebook.feed {
             content = content.child(self.controls(keyboard::Area::Toolbar, |s| s.note_feed(w, cx)));
@@ -1517,7 +1529,7 @@ impl Desk {
         }
         if self.service_overlay_visible() {
             let layer = self.controls(keyboard::Area::SharingDialog, |s|
-                s.direct_prompt(cx).or_else(|| s.delivery_view(cx)).or_else(|| s.sharing_confirm(cx)));
+                s.direct_prompt(cx).or_else(|| s.delivery_view(w, cx)).or_else(|| s.sharing_confirm(cx)));
             root = root.children(layer);
         }
         if let Some(panel)=self.job_overlay(){root=root.child(panel);}

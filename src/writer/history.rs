@@ -182,22 +182,3 @@ impl History {
         Ok(Some(out))
     }
 }
-
-impl History {
-    pub fn needs_asset(&self,id:&str)->bool {
-        let mut seen=HashSet::new();
-        let mut uses=|n:&Arc<Node>|{
-            if !seen.insert(Arc::as_ptr(n)) {return false;}
-            let mut yes=false;
-            n.visit(&mut |item|yes|=item.attr("assetId")==id || item.marks.iter().any(|m|
-                m.attrs["assetId"]==id || m.attrs["fontFamily"].as_str().is_some_and(|s|s.contains(id))));
-            yes
-        };
-        self.stacks.values().flat_map(|s|s.past.iter().chain(&s.future)).flat_map(|a|[&a.before,&a.after])
-            .any(|p|match &p.data {
-                Data::Body(n)=>uses(n),
-                Data::Chapters(cs)=>cs.iter().any(|ch|ch.css.contains(id) || uses(&ch.content)),
-                Data::Css(text)=>text.contains(id),
-            })
-    }
-}

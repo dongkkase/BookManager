@@ -25,19 +25,19 @@ fn duration_parts(seconds: usize, c: Colors) -> Div {
 }
 
 impl Desk {
-    fn keepsake_heading(&self, journal: bool, cx: &Context<Self>) -> Div {
+    fn keepsake_heading(&self, journal: bool, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let (name, title, link) = if journal { ("weekly-link", "주간 독서 시간", "독서 기록") }
             else { ("quote-link", "내가 남긴 문장", "주석 보기") };
         let key = shell::BarButton::Dashboard(name, 0);
         let action = self.section_link(key, link).mr(px(-6.));
         row().w_full().flex_wrap().gap(px(10.)).mb(px(12.)).justify_between().flex_none()
-            .child(c.heading(title, 19., 630.))
+            .child(lettering::section(title, c, w))
             .child(self.bar_button(click(action, name, cx, move |s, w, cx| {
                 if journal {
                     s.today();
                     s.journal_focus.focus(w, cx);
-                    s.home_scroll.scroll_to_item(1);
+                    s.home_scroll.scroll_to_top_of_item(1);
                 } else {
                     s.go(Route::Notes, w, cx);
                 }
@@ -51,7 +51,7 @@ impl Desk {
         let card_w = if wide { (width - gap) * 0.5 } else { width };
         let pad = (available * 0.02).clamp(18., 28.);
         let inner = card_w - 2. * (pad + 1.);
-        let base = |journal| card(c).w(px(card_w)).p(px(pad)).child(self.keepsake_heading(journal, cx));
+        let base = |journal| card(c).w(px(card_w)).p(px(pad)).child(self.keepsake_heading(journal, w, cx));
         let snapshot = self.lib.local.then_some(&self.lib.activity);
         let today = if snapshot.is_some() { Local::now().date_naive() } else { NaiveDate::from_ymd_opt(2026, 12, 17).unwrap() };
         let date = |i: usize| today - chrono::Duration::days(13 - i as i64);
@@ -78,7 +78,7 @@ impl Desk {
             let val = seconds(i + 7);
             let height = if val == 0 { 0. } else { (val as f32 * 78. / peak as f32).max(3.) };
             let target = ("weekday", i);
-            let active = w.last_input_was_keyboard() && focus == Some(&target.into());
+            let active = focus == Some(&target.into());
             let color = if active || i == 6 { c.accent } else { mix(c.card, c.accent, 0.35) };
             let tip = center().absolute().bottom(px(26. + height)).rounded(px(5.)).px(px(6.)).py(px(4.)).bg(rgb(c.ink))
                 .child(label(elapsed(val), 11., 550., c.card)).when(!active, |n| n.opacity(0.).group_hover("weekly", |v| v.opacity(1.)));
@@ -90,7 +90,7 @@ impl Desk {
             chart = chart.child(click(bar, target, cx, move |s, w, cx| {
                 s.calendar_date(date.year(), date.month() as usize, date.day() as usize);
                 s.journal_focus.focus(w, cx);
-                s.home_scroll.scroll_to_item(1);
+                s.home_scroll.scroll_to_top_of_item(1);
             }));
         }
         let weekly = base(true).child(summary).child(grow()).child(chart);

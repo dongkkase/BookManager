@@ -240,6 +240,9 @@ impl Desk {
         if d.shipment.as_ref().is_some_and(|t| t.sending) { return; }
         d.shipment = None;
         self.focus.focus(w, cx);
+        if self.work.tab == Tab::Sharing && self.work.share.direct.open {
+            self.focus_tool_control("send-picker".into(), w, cx);
+        }
         cx.notify();
     }
 
@@ -278,7 +281,7 @@ impl Desk {
         dest.ask(server,device,cursor);
     }
 
-    fn enqueue_delivery(&mut self,_:&mut Window,cx:&mut Context<Self>) {
+    fn enqueue_delivery(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let d=&mut self.work.share.direct;
         let Some(server)=d.server.clone() else{return;};
         let Some(dialog)=&mut d.shipment else{return;};
@@ -293,15 +296,18 @@ impl Desk {
             let result=server.send_plan(&plan,&device,&excluded,&dest,large);
             (result,server.history())
         });
-        cx.spawn(async move|s,cx|{
+        cx.spawn_in(w, async move |s, cx| {
             let (result,jobs)=task.await;
-            let _=s.update(cx,|s,cx|{
+            let _=s.update_in(cx, |s, w, cx| {
                 let d=&mut s.work.share.direct;
                 if let Ok(list)=jobs {d.set_jobs(list);}
                 let Some(dialog)=d.shipment.as_mut().filter(|d|Arc::ptr_eq(&d.stop,&token)) else{return;};
                 dialog.sending=false;
                 if let Ok(id)=result {
                     dialog.job=Some(id);
+                    // The shorter result has its own viewport. Do not reuse the form's scroll range.
+                    dialog.body = ScrollHandle::new();
+                    if d.prompt.is_none() { s.work.share.gate.root().focus(w, cx); }
                 }else{
                     dialog.error=Some("전송을 시작하지 못했습니다. 파일 변경, 만료된 검사 결과 또는 기기 연결을 확인한 후 다시 검사하세요.".into());
                     dialog.destination.failed=true;

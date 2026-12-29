@@ -160,7 +160,7 @@ impl Desk {
         let c=self.c;
         let r=&self.work.releases;
         let entry=r.pictures.entries.get(&p.src);
-        let title=if p.alt.is_empty(){interface::tr("이미지 원문 열기").to_string()}else{p.alt.clone()};
+        let title=if p.alt.is_empty(){interface::tr("원본 이미지 열기").to_string()}else{p.alt.clone()};
         let (width,height)=fit(p,entry.and_then(|v|v.size),max);
         let loaded=entry.and_then(|e|e.loaded.as_ref());
         let area=entry.map(|e|e.areas.clone());

@@ -21,7 +21,6 @@ struct Asset {
 pub struct Pictures {
     paths:HashMap<String,Option<usize>>,
     assets:Vec<Asset>,
-    captions:HashMap<usize,String>,
 }
 
 fn parse_svg(data:&[u8])->Option<Asset> {
@@ -116,11 +115,6 @@ impl Pictures {
         }))
     }
 
-    pub fn caption(&mut self,id:usize,alt:&str) {
-        let alt=alt.trim();
-        if !alt.is_empty() {self.captions.entry(id).or_insert_with(||alt.chars().take(256).collect());}
-    }
-
     pub fn navigation_art(&self, id: usize) -> Option<crate::Raster> {
         let size = self.assets.get(id)?.size;
         let (width, height) = size.fit(Size { w: 512., h: 512. }).raster();
@@ -130,7 +124,11 @@ impl Pictures {
         Some(crate::Raster::from_rgba(width, height, image.take()))
     }
 
-    pub fn enlarge(&self,id:usize)->Option<(crate::Raster,String)> {
+    pub(super) fn natural_size(&self, id: usize) -> Option<Size> {
+        self.assets.get(id).map(|image| image.size)
+    }
+
+    pub fn enlarge(&self,id:usize)->Option<crate::Raster> {
         let asset=self.assets.get(id)?;
         let size=match asset.source {
             Image::Raster(_)=>asset.size,
@@ -140,7 +138,7 @@ impl Pictures {
         let mut pixmap=Pixmap::new(width,height)?;
         pixmap.fill(tiny_skia::Color::WHITE);
         self.paint(&mut pixmap,id,Rect{x:0.,y:0.,w:width as f32,h:height as f32},1.)?;
-        Some((crate::Raster::from_rgba(width,height,pixmap.take()),self.captions.get(&id).cloned().unwrap_or_default()))
+        Some(crate::Raster::from_rgba(width,height,pixmap.take()))
     }
 
     pub fn paint(&self,pixmap:&mut Pixmap, i:usize, rect:Rect, scale:f32)->Option<()> {

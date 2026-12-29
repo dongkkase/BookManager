@@ -164,6 +164,8 @@ pub struct Style {
     pub border_box: bool,
     pub width: f32,
     pub height: f32,
+    pub figure_container: bool,
+    pub restricted_image: bool,
     pub max_width: f32,
     pub min_width: f32,
     pub max_height: f32,
@@ -249,6 +251,25 @@ struct Declaration {
     value:String,
     important:bool,
     image:Option<u16>,
+}
+
+// The optimized reader decides whether a picture is interactive before
+// converting relative dimensions to pixels. A narrow wrapper counts too.
+fn restricts_image(raw: &str) -> bool {
+    let value = raw.trim();
+    if matches!(value, "" | "auto" | "none" | "inherit" | "initial" | "unset") || value.starts_with("calc(") {
+        return false;
+    }
+    let split = value.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(value.len());
+    let (number, unit) = value.split_at(split);
+    let Ok(amount) = number.parse::<f64>() else { return true; };
+    if !amount.is_finite() { return false; }
+    match unit {
+        "%" => amount < 95.,
+        "vh" | "vw" | "vmin" | "vmax" => amount > 0. && amount < 70.,
+        "" | "px" | "em" | "rem" | "pt" | "pc" | "cm" | "mm" | "in" => amount > 0.,
+        _ => true,
+    }
 }
 
 fn parse(css:&str)->Vec<Declaration> {parse_rules(css,false)}
@@ -664,6 +685,22 @@ impl Sheet {
         }
         list.extend(inline.iter());
         if list.iter().any(|d|d.important) {list.sort_by_key(|d|d.important);}
+        if layout.optimized {
+            s.figure_container = tag == "body" || matches!(tag, "article" | "div" | "section")
+                && el.child_elements().any(|child| matches!(child.value().name(),
+                    "article" | "blockquote" | "dd" | "div" | "dl" | "dt" | "figcaption" | "figure" | "h1" | "h2" |
+                    "h3" | "h4" | "h5" | "h6" | "hr" | "li" | "ol" | "p" | "pre" | "section" | "table" | "ul"));
+        }
+        if layout.optimized && tag != "html" && !s.figure_container {
+            s.restricted_image = parent.restricted_image || ["width", "height", "max-width", "max-height"]
+                .into_iter().any(|key| {
+                    if let Some(d) = list.iter().rev().find(|d| d.key == key) {
+                        restricts_image(&d.value)
+                    } else {
+                        matches!(key, "width" | "height") && el.attr(key).is_some_and(|v| restricts_image(&v.to_ascii_lowercase()))
+                    }
+                });
+        }
         for d in &list {
             let raw=&d.value;
             if d.key=="font-size" && (!layout.optimized || raw.ends_with("em") || raw.ends_with('%')) {
@@ -685,9 +722,13 @@ impl Sheet {
             s.margin[0]=units(top*s.size);
             s.margin[2]=s.margin[0];
         }
-        if layout.optimized && (matches!(tag,"p"|"pre"|"blockquote") || tag.starts_with('h')) {
-            s.margin[0]=0.;
-            s.margin[2]=if tag.starts_with('h'){21.*layout.unit()}else{layout.typesetting().map_or(28.,|t|t.paragraph)};
+        let heading = matches!(tag, "h1" | "h2" | "h3" | "h4" | "h5" | "h6");
+        if tag == "p" && let Some(t) = layout.typesetting() {
+            s.margin[0] = t.paragraph;
+            s.margin[2] = 0.;
+        } else if layout.optimized && (matches!(tag, "p" | "pre" | "blockquote") || heading && layout.typesetting().is_none()) {
+            s.margin[0] = 0.;
+            s.margin[2] = if heading { 21. * layout.unit() } else { layout.typesetting().map_or(28., |t| t.paragraph) };
         }
         let mut pos=super::fixed::Position::default();
         let (area,parent_height)=if let Some(rect)=frame {
@@ -771,6 +812,8 @@ impl Sheet {
                         pos.edges=[vertical(raw[0]),len(raw[1]),vertical(raw[2]),len(raw[3])];
                     }
                 }
+                ("width" | "height" | "max-width" | "max-height", v)
+                    if layout.optimized && tag == "img" && v.starts_with("calc(") => {}
                 ("width","inherit")=>s.width=parent.width,
                 ("width",v)=>s.width=len(v).unwrap_or(0.),
                 ("min-width",v)=>s.min_width=len(v).unwrap_or(0.),
@@ -798,7 +841,8 @@ impl Sheet {
                 ("justify-content"|"-webkit-justify-content"|"-webkit-box-pack","end"|"flex-end")=>s.end_box=true,
                 ("align-items"|"-webkit-align-items"|"-webkit-box-align","center")=>s.middle_box=true,
                 ("align-items"|"-webkit-align-items"|"-webkit-box-align","flex-end"|"end")=>s.end_align=true,
-                _ if layout.optimized=>{},
+                _ if layout.optimized && !(heading && layout.typesetting().is_some()
+                    && matches!(key, "margin" | "margin-top" | "margin-bottom")) => {},
                 ("font-family",v) if v!="inherit" && v!="unset"=>{
                     s.fonts=self.families(v);
                 }
@@ -876,7 +920,9 @@ impl Sheet {
         }
         if let Some(t)=layout.typesetting() {
             if matches!(tag,"body"|"section"|"div"|"article"|"p"|"pre"|"blockquote"|"li") {s.align=t.alignment();}
-            s.wrap=t.wrap();
+            // HTML blocks inherit normal Unicode line breaking. Plain text uses keep-all.
+            if t.character_wrap { s.wrap = Wrap::All; }
+            else if tag == "html" || tag == "body" { s.wrap = Wrap::Normal; }
         }
         if let Some(rules)=borders {s.border=rules.finish();}
         s.concealed=invisible && !s.hidden;

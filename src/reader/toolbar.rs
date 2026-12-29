@@ -71,6 +71,7 @@ pub(super) struct ChromeMotion {
     pub(super) slide: Visibility,
     pub(super) opacity: Visibility,
     pub(super) side: Visibility,
+    pub(super) settings_slide: Visibility,
     pub(super) lookup: Visibility,
     pub(super) tray: Option<(Visibility, Visibility)>,
 }
@@ -81,7 +82,7 @@ impl Default for ChromeMotion {
             buttons: controls::ButtonMotion::default(),
             menus: menus::Menus::default(), tray: None,
             last_navigation: Panel::Contents, panel_trigger: None, last_side: Panel::None, hide_after: None,
-            slide: Visibility::new(true), opacity: Visibility::new(true), side: Visibility::new(false), lookup: Visibility::new(false),
+            slide: Visibility::new(true), opacity: Visibility::new(true), side: Visibility::new(false), settings_slide: Visibility::new(false), lookup: Visibility::new(false),
         }
     }
 }
@@ -111,7 +112,7 @@ impl Reader {
     pub(super) fn set_zoom_at(&mut self, x: f32, w: &mut Window, cx: &mut Context<Self>) {
         let Some(bounds) = self.controls.bounds("zoom-range") else { return; };
         let value = zoom_level(x - f32::from(bounds.left()) - 8., f32::from(bounds.size.width) - 16., self.session.kind == "comic");
-        if value != self.prefs.zoom || self.strip_width().is_some() && !self.facing.manual {
+        if f64::from(value) != self.prefs.zoom || self.strip_width().is_some() && !self.facing.manual {
             self.change_zoom(value, None, w, cx);
         }
     }

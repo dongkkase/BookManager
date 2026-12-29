@@ -54,7 +54,8 @@ impl Desk {
     }
 
     fn editing_history_field(&self,w:&Window,cx:&App)->bool{
-        [&self.search,&self.jump,&self.tag_text,&self.editor].iter().any(|input|input.focus_handle(cx).is_focused(w))
+        [&self.search, &self.jump, &self.tag_text, &self.editor, &self.author_book_search, &self.notebook.search]
+            .iter().any(|input| input.focus_handle(cx).is_focused(w))
     }
 
     fn history_input(&mut self,forward:bool,source:Source,w:&mut Window,cx:&mut Context<Self>){
@@ -62,7 +63,7 @@ impl Desk {
         if self.menu!=Menu::None || self.splash.is_some() || self.pending || self.work_busy() || self.saving_catalog
             || self.find.index.busy() || self.preference_waiting() || self.drag.is_some() || self.lifting()
             || self.editing_history_field(w,cx){return;}
-        self.history(forward,w,cx);
+        self.browse_history(forward, w, cx);
     }
 
     pub(crate) fn navigate_mouse(&mut self,forward:bool,w:&mut Window,cx:&mut Context<Self>){
@@ -159,10 +160,10 @@ impl Desk {
                     click_count:1,first_mouse:false,
                 })).collect();
             }
-            "browser"|"bracket"|"alt"|"held"=>{
+            "browser"|"bracket"|"alt"|"alt-back"|"held"=>{
                 self.navigation.inputs=Inputs::default();
                 self.focus.focus(w,cx);
-                let key=match op {"bracket"=>"cmd-[","alt"=>"alt-right",_=>"forward"};
+                let key=match op {"bracket"=>"cmd-[","alt"=>"alt-right","alt-back"=>"alt-left",_=>"forward"};
                 let stroke=Keystroke::parse_with_os(key,OperatingSystem::Mac).unwrap();
                 return vec![PlatformInput::KeyDown(KeyDownEvent{keystroke:stroke,is_held:op=="held",prefer_character_input:false})];
             }

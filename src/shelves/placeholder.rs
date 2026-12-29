@@ -15,15 +15,19 @@ impl Cache {
         self.layers.begin(w, cx);
     }
 
-    pub(crate) fn update(&mut self, c: Colors, w: &mut Window, cx: &mut Context<Desk>) {
+    pub(crate) fn update(&mut self, c: Colors, w: &mut Window, cx: &mut App) {
         let theme = (c.accent, c.dark);
         if theme != self.theme {
-            for slot in &mut self.icons {
-                if let Some(Some(image)) = slot.take() {
-                    cx.drop_image(image, Some(w));
-                }
-            }
+            self.clear(w, cx);
             self.theme = theme;
+        }
+    }
+
+    pub(crate) fn clear(&mut self, w: &mut Window, cx: &mut App) {
+        for slot in &mut self.icons {
+            if let Some(Some(image)) = slot.take() {
+                cx.drop_image(image, Some(w));
+            }
         }
     }
 
@@ -81,15 +85,18 @@ fn raster(accent: u32, dark: bool, directory: bool) -> Option<Vec<u8>> {
     leaf::epub::svg_pixels(svg.as_bytes(), SIDE, SIDE, false)
 }
 
+pub(crate) fn surface(c: Colors) -> gpui::Background {
+    linear_gradient(
+        145.,
+        linear_color_stop(rgb(mix(c.card, c.accent, 0.04)), 0.),
+        linear_color_stop(rgb(mix(c.card, c.accent, 0.14)), 1.),
+    )
+}
+
 impl Desk {
     pub(crate) fn file_art(&self, width: f32, height: f32, directory: bool) -> Div {
         let c = self.c;
-        let surface = linear_gradient(
-            145.,
-            linear_color_stop(rgb(mix(c.card, c.accent, 0.04)), 0.),
-            linear_color_stop(rgb(mix(c.card, c.accent, 0.14)), 1.),
-        );
-        let frame = center().w(px(width)).h(px(height)).rounded(px(4.)).bg(surface)
+        let frame = center().w(px(width)).h(px(height)).rounded(px(4.)).bg(surface(c))
             .border_1().border_color(rgba(0xb4b9c140));
         match self.placeholders.picture(directory) {
             Some(asset) => frame.child(img(asset).size(px((width.min(height) - 2.).max(1.))).flex_none()),

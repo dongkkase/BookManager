@@ -39,9 +39,10 @@ enum Data {
 
 impl Desk {
     pub(super) fn begin_writer_text(&mut self,path:Option<PathBuf>,w:&mut Window,cx:&mut Context<Self>) {
+        self.commit_source(w, cx);
         let t=self.studio_mut();
         if t.body.read(cx).composing() {self.message("글자 입력을 마친 뒤 불러오세요.",cx);return;}
-        t.import=Import{pos:t.body.read(cx).head(),..Default::default()};
+        t.import=Import{pos:t.body.read(cx).range().start,..Default::default()};
         t.input.update(cx,|f,cx|f.set("",w,cx));
         if let Some(file)=path {self.writer_text_read(Some(file),0,w,cx);}
         else {self.writer_prompt(Dialog::Plain,w,cx);}
@@ -134,12 +135,13 @@ impl Desk {
                     let Some(s)=&mut t.session else {return;};
                     if revision!=s.project().revision {d.message("원고가 변경됐습니다. 다시 시도하세요.",cx);return;}
                     let range=t.body.read(cx).range();
-                    let cursor=t.import.cursor;
-                    let pos=t.import.pos;
                     if let Err(e)=s.structure(range,true,move|p,_,_|{*p = *next;Ok(j)}) {
                         d.message(e.to_string(),cx);return;
                     }
-                    s.select=if cursor {pos..pos} else {0..0};
+                    s.select = 0..0;
+                    if t.device.open { t.device.close(w, cx); }
+                    if t.press.source.is_some() { t.press.close(w, cx); }
+                    t.left = Some(Panel::Chapters);
                     t.changed();
                     t.status = "TXT 파일을 가져왔습니다. 책 구성 되돌리기로 취소할 수 있습니다.".into();
                 }
@@ -170,19 +172,19 @@ impl Desk {
         let data = &t.import;
         let pad = self.writer_insets().0;
         let hint = |text: &'static str| label(text, 11., 400., c.muted).w_full().whitespace_normal()
-            .line_height(px(interface::size(18.7)));
+            .line_height(px(interface::size(11.) * 1.7));
         let field = |text: &'static str| col().w_full().gap(px(7.)).flex_none()
-            .child(label(text, 11., 400., c.muted).line_height(px(interface::size(17.))));
+            .child(label(text, 12., 550., c.muted).line_height(px((interface::size(12.) * 1.44).round())));
         let error = |text: &str| label(interface::tr(text).to_owned(), 12., 400., c.danger)
             .w_full().whitespace_normal().mt(px(12.));
         let pick = center().min_h(px(32.)).rounded(px(7.)).border_1().border_color(rgb(c.line))
-            .px(px(11.)).py(px(6.)).gap(px(7.)).child(icon("ToolFileImport", 14., c.ink))
-            .child(label("TXT 파일 선택", 12., 400., c.ink));
+            .px(px(11.)).py(px(6.)).gap(px(7.)).child(icon("ToolFileImport", 16., c.ink))
+            .child(label("TXT 파일 선택", 12., 400., c.ink).line_height(px((interface::size(12.) * 1.44).round())));
         let drop = col().w_full().items_center().rounded(px(6.)).border_1().border_dashed().border_color(rgb(c.line))
             .when(cx.has_active_drag(), |d| d.border_color(rgb(c.accent)).bg(rgb(c.tint)))
             .gap(px(12.)).py(px(20.)).px(px(12.))
             .child(label("TXT 파일 하나를 이 창에 끌어다 놓거나 아래 버튼으로 선택하세요.", 12., 400., c.ink)
-                .whitespace_normal().text_center())
+                .whitespace_normal().text_center().line_height(px((interface::size(12.) * 1.44).round())))
             .child(keyboard::click_with_focus(pick, "writer-import-pick".into(), Some(&t.import_pick), cx, Self::pick_writer_text)
                 .hover(move |d| d.bg(rgb(c.tint))));
         let mut form = col().w_full().p(px(pad))
@@ -190,27 +192,27 @@ impl Desk {
             .child(drop);
         if let Some(file) = &data.file {
             let mut fields = col().w_full().gap(px(13.)).mb(px(13.))
-                .child(label(crate::files::engine::label(&file.path), 13., 400., c.ink).w_full().whitespace_normal())
+                .child(label(crate::files::engine::label(&file.path), 13., 400., c.ink).w_full().whitespace_normal().line_height(px((interface::size(13.) * 1.44).round())))
                 .child(self.writer_select(false, true, cx));
             match &file.preview {
                 Err(e) => fields = fields.child(error(e)),
                 Ok(text) => {
                     let summary = format!("{} · {} {} · {} {}", text.charset.to_ascii_lowercase(),
-                        number(text.characters), interface::tr("자"), number(text.paragraphs), interface::tr("문단"));
-                    fields = fields.child(label(summary, 11., 400., c.muted).line_height(px(interface::size(18.7))));
+                        number(text.characters), interface::tr("자"), number(text.paragraphs), editor_label("문단"));
+                    fields = fields.child(label(summary, 11., 400., c.muted).line_height(px(interface::size(11.) * 1.7)));
                     if data.multiple() {
                         let message = interface::tr("편집 속도를 위해 문단 경계에서 {count}개의 새 장으로 나눕니다. 줄과 빈 줄은 유지하며, 큰 파일은 커서 위치에 직접 삽입하지 않습니다.");
                         fields = fields.child(label(message.replace("{count}", &number(text.count())), 11., 400., c.muted)
-                            .whitespace_normal().line_height(px(interface::size(18.7))));
+                            .whitespace_normal().line_height(px(interface::size(11.) * 1.7)));
                     }
                     if let Some(sample) = &data.sample {
                         fields = fields.child(field("내용 미리보기 · 처음 4,000자")
-                            .child(div().w_full().h(px(interface::size(163.))).rounded(px(7.)).overflow_hidden()
+                            .child(div().w_full().h(px(interface::size(13.) * 1.55 * 8. + 2.)).rounded(px(7.)).overflow_hidden()
                                 .border_1().border_color(rgb(c.edge)).bg(rgb(c.card)).child(sample.clone())));
                     }
                     if t.session.is_some() { fields = fields.child(self.writer_select(true, true, cx)); }
                     if !data.cursor {
-                        fields = fields.child(field("장 제목").child(outline(c).w_full().h(px(interface::row_height(38.))).rounded(px(7.)).border_color(rgb(c.edge)).child(t.input.clone())));
+                        fields = fields.child(field(editor_label("장 제목")).child(outline(c).w_full().h(px(self.writer_insets().2)).rounded(px(7.)).border_color(rgb(c.edge)).child(t.input.clone())));
                     }
                 }
             }

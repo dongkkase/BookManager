@@ -33,8 +33,7 @@ impl Panels {
             && std::ptr::eq(node.as_ptr(), Arc::as_ptr(&chapter.content)) {
             return *count;
         }
-        let mut count = 0;
-        chapter.content.visit(&mut |n| count += n.text.encode_utf16().count());
+        let count = chapter.character_count();
         if cache.len() > 512 { cache.clear(); }
         cache.insert(chapter.id.clone(), (Arc::downgrade(&chapter.content), count));
         count
@@ -75,7 +74,7 @@ impl Desk {
         let t = self.studio_mut();
         t.focus = false;
         if right {
-            if t.right != Some(panel) { t.panels.scrolls[2].set_offset(Point::default()); }
+            if t.right.is_none() { t.panels.scrolls[2].set_offset(Point::default()); }
             t.right = Some(panel);
             t.last_right = panel;
             if t.compact { t.left = None; }
@@ -101,17 +100,21 @@ impl Desk {
         cx.notify();
     }
 
-    fn writer_panel_tabs(&self, active: Panel, right: bool, cx: &Context<Self>) -> Div {
+    fn writer_panel_tabs(&self, active: Panel, right: bool, width: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let t = self.studio();
-        let mut tabs = row().w_full().flex_none().h(px(interface::row_height(43.))).border_b_1().border_color(rgb(c.line));
+        let mut tabs = row().w_full().flex_none().items_stretch().min_h(px(43.)).border_b_1().border_color(rgb(c.line));
         let entries = if right { RIGHT } else { LEFT };
+        let space = (width - if t.compact { 30. } else { 0. }) / entries.len() as f32;
         for (i, (panel, title)) in entries.into_iter().enumerate() {
             let selected = panel == active;
-            let node = center().flex_1().min_w_0().h_full().border_b(px(2.))
+            let face = Lettering::listing(11., if selected { 650. } else { 400. }, if selected { c.ink } else { c.muted });
+            let lines = face.normal_lines(editor_label(title), px(space), None, w);
+            let node = center().flex_1().min_w_0().min_h(px(42.)).border_b(px(2.))
                 .border_color(if selected { rgb(c.accent) } else { rgba(0) })
                 .when(selected, |n| n.bg(rgb(c.tint)))
-                .child(line(title, 11., if selected { 650. } else { 490. }, if selected { c.accent } else { c.muted }));
+                .child(col().items_center().children(lines.into_iter()
+                    .map(|line| shaped_caption(line, (face.size * 1.44).round()))));
             let tab = keyboard::click_with_focus(node, ("writer-panel", panel as usize).into(),
                 Some(&t.panels.tabs[panel as usize]), cx, move |d, w, cx| d.show_writer_panel(panel, w, cx))
                 .hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint)))
@@ -136,7 +139,7 @@ impl Desk {
         tabs
     }
 
-    pub(super) fn writer_side(&self, s: &Session, right: bool, cx: &Context<Self>) -> Option<Div> {
+    pub(super) fn writer_side(&self, s: &Session, right: bool, w: &Window, cx: &Context<Self>) -> Option<Div> {
         let t = self.studio();
         if t.focus || t.compact && right && t.left.is_some() { return None; }
         let active = if right { t.right } else { t.left }?;
@@ -145,17 +148,18 @@ impl Desk {
             else { (self.width * 0.16).clamp(196., 310.) - 12. };
         let panel = col().w(px(width.round())).h_full().flex_none().rounded(px(11.)).overflow_hidden()
             .border_1().border_color(rgb(c.line)).bg(rgb(c.card))
-            .child(self.writer_panel_tabs(active, right, cx));
+            .child(self.writer_panel_tabs(active, right, width - 2., w, cx));
         let panel = match active {
-            Panel::Chapters => panel.child(self.chapter_panel(s, cx)),
+            Panel::Chapters => panel.child(self.chapter_panel(s, width.round() - 2., w, cx)),
             Panel::Elements => panel.child(self.element_list(s, cx)),
             Panel::Assets => panel.child(self.writer_assets(s, cx)),
-            _ => panel.child(self.writer_inspector(s, cx)),
+            _ => panel.child(self.writer_inspector(s, width - 2., w, cx)),
         };
         let panel = panel.when(!right, |panel| {
-            let book = row().w_full().h(px(interface::row_height(45.))).px(px(13.)).rounded(px(6.)).border_1().border_color(rgb(c.line))
-                .child(icon("ToolBook", 14., c.ink)).child(grow()).child(label("책 정보", 12., 630., c.ink))
-                .child(grow()).child(icon("ToolChevronRight", 12., c.ink));
+            let book = row().w_full().min_h(px(45.)).gap(px(8.)).p(px(12.)).rounded(px(6.)).border_1().border_color(rgb(c.line))
+                .child(icon("ToolBook", 18., c.ink))
+                .child(label(editor_label("책 정보"), 13., 400., c.ink).flex_1().min_w_0().whitespace_normal().text_center())
+                .child(icon("ToolChevronRight", 14., c.ink));
             panel.child(div().w_full().flex_none().p(px(10.)).child(button(book, "write-book-info", c, cx,
                 |s, w, cx| s.show_writer_panel(Panel::Book, w, cx))))
         });

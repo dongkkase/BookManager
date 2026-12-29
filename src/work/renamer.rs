@@ -170,8 +170,12 @@ impl Desk {
     fn start_edit(&mut self,edit:Edit,value:&str,w:&mut Window,cx:&mut Context<Self>) {
         let state=&mut self.work.rename;
         let select=matches!(edit,Edit::Page{..});
+        let limit = matches!(edit, Edit::Start(_)).then_some(999999);
         state.editing=Some(edit);
-        state.input.update(cx,|f,cx|f.select_name(value,!select,w,cx));
+        state.input.update(cx, |f, cx| {
+            f.set_integer_limit(limit);
+            f.select_name(value, !select, w, cx);
+        });
         state.input.focus_handle(cx).focus(w,cx);
         cx.notify();
     }
@@ -213,7 +217,7 @@ impl Desk {
     fn move_page(&mut self,from:usize,to:usize,w:&mut Window,cx:&mut Context<Self>) {
         let q=&mut self.work.queues[1];
         if let Some(f)=q.active.and_then(|v|q.files.get_mut(v)) {
-            f.pages.move_to(from,to);
+            f.pages.move_to(from,to,&f.members);
             q.revision += 1;
             self.focus_page(to,w,cx);
         }
@@ -247,6 +251,16 @@ impl Desk {
         let state=&mut self.work.rename;
         if let Some(edit)=state.editing.clone() && state.input.focus_handle(cx).is_focused(w) {
             if state.input.read(cx).marked_range.is_some() {return true;}
+            if matches!(edit, Edit::Start(_)) && !cmd && !mods.alt && matches!(key, "up" | "down") {
+                cx.stop_propagation();
+                w.prevent_default();
+                let value = state.opts.start;
+                let next = if key == "up" { (value + 1).min(999999) } else { value.saturating_sub(1) };
+                if value != next {
+                    state.input.update(cx, |field, cx| field.set(&next.to_string(), w, cx));
+                }
+                return true;
+            }
             if matches!(key,"escape"|"enter") {
                 w.prevent_default();
                 cx.stop_propagation();
@@ -329,6 +343,9 @@ impl Desk {
             "table": editor.tables.iter().position(|h| h.is_focused(w)),
             "field": editor.field.map(|f| format!("{f:?}")),
             "names": names, "editing": editor.input.focus_handle(cx).is_focused(w),
+            "confirmed": [file.checked, file.pages.optimize, file.pages.strip],
+            "currentPage": file.pages.rows.get(file.pages.active).map(|page| &file.members[page.member].name),
+            "order": file.pages.rows.iter().take(4).map(|page| &file.members[page.member].name).collect::<Vec<_>>(),
             "conflicts": editor.conflicts.rows.len(), "start": editor.opts.start,
             "scroll": ([20,21].map(|index| {
                 let s = self.archive_scroll(index);
@@ -348,9 +365,11 @@ impl Desk {
             "file-next" => (0.2, 1.5),
             "file-menu" => (0.104, 0.5),
             "file-opt" => (0.75, 0.5),
+            "file-mark" => (0.017, 0.5),
+            "file-remove-over" => (0.955, 0.5),
             _ => unreachable!(),
         };
-        let height = if self.archive_compact() { 32. } else { 40. };
+        let height = panel::row_height(self.width <= 1200. || self.height <= 810.);
         frame.origin + point(frame.size.width * column, px(row * height))
     }
 
@@ -393,7 +412,7 @@ impl Desk {
                 assert!(active.path.ends_with("Next Volume.cbz") && active.checked);
                 let opts=&self.work.rename.opts;
                 let proposed=active.pages.proposed(0,0,&active.path,&active.members,opts);
-                assert!(proposed.starts_with("Next Volume_"));
+                assert!(proposed.starts_with("Next_Volume_"));
                 self.reload_archive(w,cx);
             }
             "organize-ren-edit"=>{

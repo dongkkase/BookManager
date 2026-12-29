@@ -1,7 +1,31 @@
-//! Generated jackets for books without cover art.
+//! Dashboard section titles and generated jackets for books without cover art.
 use super::*;
 use std::sync::Arc;
 pub(super) use crate::style::shaped_paragraph as paragraph;
+
+pub(super) fn title(points: f32, c: Colors, w: &Window) -> Div {
+    let size = points * interface::scale();
+    let height = leading(size, 1.3);
+    if c.classic {
+        return c.heading("대시보드", points, 770.).text_size(px(size)).line_height(px(height));
+    }
+    let face = Lettering { size, weight: 770., spacing: -0.05, ink: c.ink };
+    shaped_caption(face.shape(interface::tr("대시보드"), w), height)
+}
+
+pub(super) fn control(points: f32, weight: f32, ink: u32) -> Lettering {
+    let size = interface::size(points);
+    Lettering { size, weight: interface::list_weight(weight), spacing: -0.02 * interface::size(13.) / size, ink }
+}
+
+pub(super) fn section(title: &'static str, c: Colors, w: &Window) -> Div {
+    let size = 19. * interface::scale();
+    if c.classic {
+        return c.heading(title, 19., 630.).text_size(px(size)).line_height(px(leading(size, 1.4)));
+    }
+    let face = Lettering { size, weight: 630., spacing: -0.045, ink: c.ink };
+    shaped_caption(face.shape(interface::tr(title), w), leading(size, 1.4))
+}
 
 pub(super) fn cover(text: String, format: Arc<str>, width: f32, ink: u32, pose: Option<perspective::Projection>) -> impl IntoElement {
     let badge = Lettering { size: (width * 0.12).min(interface::size(11.)), spacing: 0.11, weight: 600., ink };

@@ -27,6 +27,7 @@ pub(super) const CHOICES: [&[&str]; 4] = [
 
 pub(super) fn epub_label(key: &'static str) -> &'static str {
     let [en, ja] = match key {
+        "EPUB 용량 최적화" => ["EPUB size optimizer", "EPUB容量の最適化"],
         "확인 필요" => ["Needs review", "要確認"],
         "작업 목록" => ["Work list", "作業リスト"],
         "이미지 최적화" => ["Optimize images", "画像を最適化"],
@@ -66,13 +67,15 @@ fn bytes(value: u64) -> String {
     }
 }
 
+pub(super) fn control_height() -> f32 { style::header_hit().max(32.) }
+
 fn control(c: Colors) -> Div {
-    center().min_w_0().h(px(interface::row_height(32.))).gap(px(6.)).px(px(10.))
+    center().min_w_0().h(px(control_height())).gap(px(6.)).px(px(10.))
         .border_1().border_color(rgb(c.line)).rounded(c.round(8.)).bg(rgb(c.card))
 }
 
 fn field(c: Colors) -> Div {
-    row().h(px(interface::row_height(32.))).min_w_0().px(px(9.)).gap(px(8.))
+    row().h(px(control_height())).min_w_0().px(px(9.)).gap(px(8.))
         .border_1().border_color(rgb(c.line)).rounded(px(8.)).bg(rgb(c.panel))
 }
 
@@ -162,6 +165,7 @@ pub(super) struct Editor {
     compare_table: ScrollHandle,
     queue_focus: FocusHandle,
     focus_ring: bool,
+    table_ring: bool,
     queue_button: Option<(usize, bool)>,
     quality: FocusHandle,
     quality_bounds: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
@@ -191,7 +195,7 @@ impl Editor {
             queue_panel: ScrollHandle::new(), compare_table: ScrollHandle::new(),
             cards: ScrollHandle::new(), resource_pane: ScrollHandle::new(),
             table_focus: cx.focus_handle().tab_stop(true),
-            queue_focus: cx.focus_handle().tab_stop(true), queue_button: None, focus_ring: false,
+            queue_focus: cx.focus_handle().tab_stop(true), queue_button: None, focus_ring: false, table_ring: false,
             quality: cx.focus_handle().tab_stop(true), quality_bounds: Default::default(), dimension, overrides: HashMap::new(),
             covers:Covers::default(),logs:vec![],message:String::new(),stopped:false}
     }

@@ -31,6 +31,7 @@ mod adjacent;
 mod voice;
 mod scroll;
 mod annotations;
+mod sides;
 mod bookmarks;
 pub(crate) mod legacy;
 mod relocate;
@@ -42,12 +43,14 @@ mod tray;
 mod preferences;
 mod typefaces;
 mod search;
+mod snippets;
 mod typesetting;
 mod facing;
 mod strips;
 mod sound;
 mod lookup;
 use lookup::Lookup;
+use crate::notice::{Notice, Surface as ToastSurface, Tone, VIEWER_DURATION};
 mod view;
 mod probe;
 pub(crate) mod preview;
@@ -156,7 +159,8 @@ struct Preferences {
     mode:Flow,
     fit:Fit,
     effect:Effect,
-    zoom:i32,
+    #[serde(serialize_with = "preferences::serialize_zoom")]
+    zoom:f64,
     rtl:bool,
     arrows_ltr:bool,
     cover_alone:bool,
@@ -184,7 +188,7 @@ struct Preferences {
 
 impl Default for Preferences {
     fn default()->Self {
-        Self{mode:Flow::Single,fit:Fit::Full,effect:Effect::None,zoom:100,rtl:false,
+        Self{mode:Flow::Single,fit:Fit::Full,effect:Effect::None,zoom:100.,rtl:false,
             arrows_ltr:false,alternate:None,text:Default::default(),
             cover_alone:false,tray:true,optimized:false,theme:0,paper:0,font:16,leading:140,
             pad_x:40,pad_y:40,sans:true,background:0,immersive:false,speech_rate:100,speed:600,
@@ -345,7 +349,11 @@ pub fn delete_in_viewer(note: &crate::library::Note, cx: &mut App) -> Result<()>
                 "뷰어의 주석이 변경되었습니다. 다시 불러온 뒤 확인하세요.");
         }
         reader.writer.remove(origin,note.bookmark)?;
-        if affected { items.remove(index); cx.notify(); }
+        if affected {
+            items.remove(index);
+            if !note.bookmark { reader.notes_version += 1; }
+            cx.notify();
+        }
         Ok::<_,anyhow::Error>(())
     })?
 }
@@ -367,15 +375,23 @@ pub fn show(Opened(session,bytes):Opened,automated:bool,cx:&mut App)->Result<()>
     let proof=session.proof;
     preview::close_slot(proof,cx);
     let screen=cx.primary_display().context("사용 가능한 화면이 없습니다.")?.visible_bounds().size;
-    let width=if automated {1280.}else{(f32::from(screen.width)-54.).clamp(720.,1280.)};
-    let height=if automated {900.}else{(f32::from(screen.height)-76.).clamp(480.,900.)};
+    let [min_w, min_h] = crate::placement::VIEWER_MINIMUM.map(|i| i as f32);
+    let width=if automated {1280.}else{(f32::from(screen.width)-54.).clamp(min_w,1280.)};
+    let height=if automated {900.}else{(f32::from(screen.height)-76.).clamp(min_h,900.)};
+    #[cfg(feature = "visual-checks")]
+    let (width, height) = if automated {
+        std::env::var("BM_READER_SIZE").ok().and_then(|value| {
+            let (w, h) = value.split_once('x')?;
+            Some((f32::from(w.parse::<u16>().ok()?).max(min_w), f32::from(h.parse::<u16>().ok()?).max(min_h)))
+        }).unwrap_or((width, height))
+    } else { (width, height) };
     let mut bounds=Bounds::centered(None,size(px(width),px(height)),cx);
     bounds.origin=point(px(f32::from(bounds.origin.x).floor()),px(f32::from(bounds.origin.y).floor()));
     let id=preview::serial(proof).fetch_add(1,Ordering::Relaxed);
     if proof {preview::pending(true);}else{OPENING.set(Some(id));}
     let options=WindowOptions {
         window_bounds:Some(WindowBounds::Windowed(bounds)),
-        window_min_size:Some(size(px(720.),px(480.))),
+        window_min_size:Some(size(px(min_w),px(min_h))),
         focus:!automated,
         inactive_frame_interval:if automated {None}else{WindowOptions::default().inactive_frame_interval},
         ..WindowOptions::default()
@@ -415,6 +431,7 @@ struct Tile {
     image:Picture,
     ambient:Option<crate::cover::Halo>,
     text:Arc<Text>,
+    painted_marks:usize,
     used:u64,
 }
 
@@ -449,12 +466,14 @@ struct Reader {
     panel:Panel,
     paper_open:bool,
     panel_scroll:ScrollHandle,
+    sides:sides::Sides,
     paper_scroll:ScrollHandle,
     toolbar:bool,
     peek:bool,
     chrome_motion: toolbar::ChromeMotion,
     author: String,
     navigation_art: Option<Picture>,
+    navigation_placeholder: crate::shelves::placeholder::Cache,
     art_requested: bool,
     help_topic:usize,
     lookup:lookup::Sheet,
@@ -489,13 +508,15 @@ struct Reader {
     old_frames:VecDeque<Picture>,
     selection:Option<Selection>,
     selection_point:(f32,f32),
+    notes_version:u64,
     query_id:u64,
     submitted:String,
     follow_hit:Option<usize>,
     finding:bool,
     results:Vec<Hit>,
     found:Option<usize>,
-    notice:Option<(String,Instant)>,
+    notice: Option<String>,
+    notice_state: Notice,
     check:Option<probe::Check>,
     frames:Vec<Instant>,
     wheel_buttons: input::WheelButtons,
@@ -577,15 +598,15 @@ impl Reader {
         Self{session,adjacent:Default::default(),page_events,prefs,writer,families:vec![],typefaces:Default::default(),facing,voice:voice::Bar::default(),interaction:interactions::State::default(),
             soundtrack:sound::Playlist::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,scroll_input,position_focused:false,
             controls: Default::default(),
-            panel:Panel::None,paper_open:false,paper_scroll:ScrollHandle::new(),panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,chrome_motion:toolbar::ChromeMotion::default(),author:String::new(),
-            navigation_art: None, art_requested: false, help_topic:0,lookup:Default::default(),viewport,scale:w.scale_factor(),
+            panel:Panel::None,sides:Default::default(),paper_open:false,paper_scroll:ScrollHandle::new(),panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,chrome_motion:toolbar::ChromeMotion::default(),author:String::new(),
+            navigation_art: None, navigation_placeholder: Default::default(), art_requested: false, help_topic:0,lookup:Default::default(),viewport,scale:w.scale_factor(),
             titlebar: crate::titlebar::height(w).into(),
             page:0,positions:Default::default(),meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
             layout,generation:0,anchor:None,reflowing:true,cache:HashMap::new(),backdrop:Default::default(),invalid:HashSet::new(),desired:vec![],
             tick:0,fatal:false,empty_epub:false,original_only:false,recovery:Default::default(),scroll:0.,scroller:scroll::State::default(),restore_fraction:None,
             pan:(0.,0.),strip:Default::default(),drag:None,animation:None,
             pending:VecDeque::new(),old_frames:VecDeque::new(),selection:None,selection_point:(0.,0.),
-            query_id:0,submitted:String::new(),follow_hit:None,finding:false,results:vec![],found:None,notice:None,
+            notes_version:1,query_id:0,submitted:String::new(),follow_hit:None,finding:false,results:vec![],found:None,notice:None,notice_state:Notice::default(),
             check:(automated && !proof).then(||probe::Check::new(initial)),frames:vec![],wheel_buttons:Default::default(),last_wheel:None,last_turn_ms:0.,anim_start:None}
     }
 
@@ -675,11 +696,11 @@ impl Reader {
                 }
                 self.desired.clear();
             }
-            Event::Painted(key,image,text) if key.generation==self.generation=>{
+            Event::Painted(key,image,text,painted_marks) if key.generation==self.generation=>{
                 // The viewport may change twice while a worker is finishing a page.
                 // Keep an existing GPU texture if that second request was redundant.
-                self.cache.entry(key).or_insert(Tile{image,text,ambient:None,used:self.tick});
-                if !key.small {self.reveal_hit(key.index,w,cx);}
+                self.cache.entry(key).or_insert(Tile{image,text,painted_marks,ambient:None,used:self.tick});
+                if !key.small && key.selection.is_none() {self.reveal_hit(key.index,w,cx);}
             }
             Event::Sound(settings)=>{
                 self.prefs.audio=Some(settings);
@@ -688,7 +709,7 @@ impl Reader {
             Event::Cue(token,epoch,bytes)=>self.embedded_audio(token,epoch,bytes,w,cx),
             Event::Artwork(id,picture)=>self.artwork_ready(id,picture,w,cx),
             Event::Failed(key) if key.generation==self.generation=>{
-                if self.follow_hit==Some(key.index) && !key.small {self.follow_hit=None;}
+                if self.follow_hit==Some(key.index) && !key.small && key.selection.is_none() {self.follow_hit=None;}
                 if self.facing.deferred.is_some_and(|(target,_)|target==key.index) {self.facing.deferred=None;}
                 self.invalid.insert(key);
             }
@@ -721,7 +742,12 @@ impl Reader {
         let mut state=json!({"pageIndex":page,"pageCount":self.count(),"completed":complete,
             "nativeAddedCover":self.meta.added_cover,"nativeAnchor":self.loc(page),"nativeScrollFraction":self.scroll_fraction(),
             "updatedAt":chrono::Local::now().timestamp_millis()});
-        if self.scrolling() {state["scrollPercent"]=json!(self.scroll_percent()*100.);}
+        if self.scrolling() {
+            state["scrollPercent"] = json!(self.scroll_percent() * 100.);
+            // A PDF can become active before its top reaches the viewport.
+            // Save the global percentage in that case, never a negative fraction.
+            if self.scroll < 0. { state["nativeScrollFraction"] = Value::Null; }
+        }
         if let Some(loc)=positions::portable(&self.meta,&self.positions,page) {state["locator"]=loc;}
         let elapsed=self.last_active.elapsed().as_secs_f64();
         self.last_active=Instant::now();
@@ -746,21 +772,13 @@ impl Reader {
     }
 
     fn message(&mut self,s:impl Into<String>,cx:&mut Context<Self>) {
-        self.message_for(s,Duration::from_millis(2850),cx);
+        self.notify_message(Tone::Info, s, cx);
     }
 
-    fn message_for(&mut self,s:impl Into<String>,duration:Duration,cx:&mut Context<Self>) {
-        let until=Instant::now()+duration;
-        self.notice=Some((s.into(),until));
-        cx.spawn(async move |r,cx|{
-            cx.background_executor().timer(duration).await;
-            let _=r.update(cx,|reader,cx| {
-                if reader.notice.as_ref().is_some_and(|(_,t)|*t==until) {
-                    reader.notice=None;
-                    cx.notify();
-                }
-            });
-        }).detach();
+    fn notify_message(&mut self, tone: Tone, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.notice_state.accept(tone, false, Instant::now());
+        self.notice = Some(text.into());
+        self.notice_state.schedule(VIEWER_DURATION, cx, |s| (&s.notice_state, &mut s.notice));
         cx.notify();
     }
 }

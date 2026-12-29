@@ -28,7 +28,28 @@ pub(super) struct Metrics {
 }
 
 impl Typeset {
-    pub fn new(text:&str,format:&paper::Format,w:&Window)->Self {
+    pub fn new(text: &str, format: &paper::Format, base: usize, hits: &[Range<usize>], w: &Window) -> Self {
+        // Shaping a single line with separate foreground runs keeps the glyph
+        // positions and line breaks stable while a search is active.
+        let shape_text = |text: SharedString, size: Pixels, run: TextRun, offset: usize, note: bool| {
+            let start = base + offset;
+            let end = start + run.len;
+            let first = hits.partition_point(|hit| hit.end <= start);
+            if note || hits.get(first).is_none_or(|hit| hit.start >= end) {
+                return w.text_system().shape_line(text, size, &[run], None);
+            }
+            let mut runs = Vec::new();
+            let mut at = start;
+            for hit in hits[first..].iter().take_while(|hit| hit.start < end) {
+                if hit.is_empty() { continue; }
+                if at < hit.start { runs.push(TextRun { len: hit.start - at, ..run.clone() }); }
+                let len = hit.end.min(end) - hit.start.max(start);
+                runs.push(TextRun { len, color: rgb(0x292515).into(), ..run.clone() });
+                at = hit.end;
+            }
+            if at < end { runs.push(TextRun { len: end - at, ..run }); }
+            w.text_system().shape_line(text, size, &runs, None)
+        };
         let mut out=Self::default();
         let mut shaped=vec![];
         let mut index=0;
@@ -37,7 +58,7 @@ impl Typeset {
             let fragment=SharedString::from(metrics.note.map_or_else(||text[span.clone()].to_owned(),|n|format!("[{n}]")));
             let mut style=run.clone();
             style.len=fragment.len();
-            let shape=w.text_system().shape_line(fragment,metrics.size,&[style],None);
+            let shape = shape_text(fragment, metrics.size, style, span.start, metrics.note.is_some());
             shaped.push((span,shape,run,metrics));
             index+=run.len;
         }
@@ -77,7 +98,7 @@ impl Typeset {
                     let piece=if lo==span.start && next==span.end {shape.clone()} else {
                         let mut fragment=(*run).clone();
                         fragment.len=next-lo;
-                        w.text_system().shape_line(text[lo..next].to_owned().into(),m.size,&[fragment],None)
+                        shape_text(text[lo..next].to_owned().into(), m.size, fragment, lo, m.note.is_some())
                     };
                     let len=piece.width;
                     chunks.push(Chunk{start:lo,x,shape:piece,shift:m.shift,note:m.note.is_some()});
@@ -138,6 +159,45 @@ impl Typeset {
             return piece.start+piece.shape.text.grapheme_indices(true).next_back().map_or(0,|(i,_)|i);
         }
         i
+    }
+
+    pub fn paint_matches(&self, origin: Point<Pixels>, step: Pixels, span: Range<usize>,
+        hits: &[Range<usize>], selection: &Range<usize>, w: &mut Window) {
+        let clip = w.content_mask().bounds;
+        for (i, line) in self.lines.iter().enumerate() {
+            let y = origin.y + step * i as f32;
+            if y + step < clip.top() || y > clip.bottom() { continue; }
+            let start = span.start + line.start;
+            let end = self.lines.get(i + 1).map_or(span.end, |next| span.start + next.start);
+            let first = hits.partition_point(|hit| hit.end < start);
+            let last = line.chunks.last();
+            let x_at = |at: usize| {
+                if at >= end {
+                    origin.x + line.x + last.map_or(px(0.), |piece| piece.x + piece.shape.width)
+                } else { origin.x + self.position(at.max(start) - span.start, step).x }
+            };
+            let height = line.chunks.iter().map(|piece| piece.shape.font_size).fold(px(0.), Pixels::max);
+            let height = if height > px(0.) { (height * 1.2).min(step) } else { step * 0.7 };
+            for hit in hits[first..].iter().take_while(|hit| hit.start <= end) {
+                let x = x_at(hit.start);
+                let top = y + (step - height) * 0.5;
+                if hit.is_empty() {
+                    if hit.start == end && i + 1 < self.lines.len() { continue; }
+                    w.paint_quad(fill(Bounds::new(point(x - px(1.), top), size(px(2.), height)), rgb(0xbd7700)));
+                    continue;
+                }
+                let width = x_at(hit.end) - x;
+                if width <= px(0.) { continue; }
+                let rect = Bounds::new(point(x, top), size(width, height));
+                let active = hit == selection;
+                let color = if active { 0xf4b544 } else { 0xffe08a };
+                w.paint_quad(fill(rect, rgb(color)).corner_radii(px(2.)));
+                if active {
+                    w.paint_quad(gpui::outline(rect.dilate(px(3.)), rgb(0x916419), Default::default())
+                        .corner_radii(px(5.)).border_widths(px(2.)));
+                }
+            }
+        }
     }
 
     pub fn paint(&self,origin:Point<Pixels>,step:Pixels,bg:bool,w:&mut Window,cx:&mut App) {

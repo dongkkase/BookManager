@@ -42,7 +42,7 @@ impl Desk {
                     }
                 });
             }
-            Dialog::Remove(_) | Dialog::Delete | Dialog::Leave | Dialog::Overwrite | Dialog::OverwriteEpub | Dialog::Imported => {
+            Dialog::Remove(_) | Dialog::Delete | Dialog::Leave | Dialog::Overwrite | Dialog::OverwriteEpub | Dialog::Imported | Dialog::Asset => {
                 t.dialog_action.focus(w, cx);
             }
             Dialog::Plain if t.import.file.is_none() => t.import_pick.focus(w, cx),
@@ -174,7 +174,8 @@ impl Desk {
     }
 
     pub(super) fn writer_insets(&self) -> (f32, f32, f32) {
-        if self.width <= 700. || self.height <= 650. { (14., 53., 34.) } else { (22., 65., 38.) }
+        let title = (interface::size(18.) * 1.4).max(32.);
+        if self.width <= 700. || self.height <= 650. { (14., title + 21., 34.) } else { (22., title + 33., 38.) }
     }
 
     pub(crate) fn reveal_writer_input(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -218,13 +219,13 @@ impl Desk {
         }
         let (title, width) = self.writer_modal();
         let (padding, header, _) = self.writer_insets();
-        let header = if matches!(self.studio().dialog, Dialog::Remove(_) | Dialog::Delete) && padding == 22. { 68. } else { header };
+        let header = if matches!(self.studio().dialog, Dialog::Remove(_) | Dialog::Delete) && padding == 22. { header.max(68.) } else { header };
         let c = self.c;
         let (bar, body, footer) = self.controls(keyboard::Area::Options, |s| {
-            let close = center().size(px(32.)).flex_none().rounded(px(7.)).child(icon("X", 19., c.muted));
+            let close = center().size(px(32.)).flex_none().rounded(px(7.)).child(icon("X", interface::size(20.), c.muted));
             let close = button(close, "close", c, cx, Self::close_writer_prompt);
             let bar = row().w_full().h(px(header)).flex_none().px(px(padding)).gap(px(15.))
-                .border_b_1().border_color(rgb(c.line)).child(line(title, 17., 680., c.ink).flex_1())
+                .border_b_1().border_color(rgb(c.line)).child(line(title, 18., interface::list_weight(680.), c.ink).flex_1())
                 .child(explain(close, format!("{} (Esc)", interface::tr("닫기")), c));
             let body = s.writer_dialog(w, cx);
             let footer = match s.studio().dialog {
@@ -237,6 +238,10 @@ impl Desk {
                 Dialog::Presets(_) => Some(s.preset_footer(cx)),
                 Dialog::Pronunciation => Some(s.voice_footer(cx)),
                 Dialog::Remove(_) | Dialog::Delete => Some(s.writer_remove_footer(cx)),
+                Dialog::Asset => {
+                    let font = s.preview_is_font();
+                    Some(s.writer_form_footer(if font { "책에 적용" } else { editor_label("본문에 삽입") }, None, true, cx))
+                }
                 Dialog::Imported => Some(s.writer_form_footer("닫기", None, true, cx)),
                 Dialog::Leave => Some(s.writer_form_footer("기록 후 닫기", None, true, cx)),
                 Dialog::OverwriteEpub => Some(s.writer_form_footer("교체", None, true, cx)),
@@ -279,8 +284,8 @@ impl Desk {
         let mut buttons = row().w_full().flex_none().gap(px(8.)).px(px(pad)).py(px(if pad == 22. { 14. } else { 10. }))
             .border_t_1().border_color(rgb(c.line)).child(grow());
         if !matches!(t.dialog, Dialog::Blank | Dialog::Imported) {
-            let focus = matches!(t.dialog, Dialog::Leave | Dialog::Overwrite | Dialog::OverwriteEpub).then_some(&t.dialog_action);
-            let cancel = action().child(label("취소", 13., 400., c.ink));
+            let focus = matches!(t.dialog, Dialog::Leave | Dialog::Overwrite | Dialog::OverwriteEpub | Dialog::Asset).then_some(&t.dialog_action);
+            let cancel = action().child(label(if t.dialog == Dialog::Asset { "닫기" } else { "취소" }, 13., 400., c.ink));
             buttons = buttons.child(keyboard::click_with_focus(cancel, "write-dismiss".into(), focus, cx, Self::close_writer_prompt)
                 .hover(move |d| d.bg(rgb(c.tint))));
         }

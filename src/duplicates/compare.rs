@@ -72,7 +72,7 @@ pub(super) fn title(stem: &str) -> Vec<u16> {
 
 // Sum non-overlapping longest common blocks. Break ties by the first start
 // position on each side. Use a single scratch row for the whole comparison.
-fn matched(a: &[u16], b: &[u16], row: &mut [usize]) -> usize {
+pub(crate) fn matched(a: &[u16], b: &[u16], row: &mut [usize]) -> usize {
     if a.is_empty() || b.is_empty() { return 0; }
     row[..=b.len()].fill(0);
     let (mut left, mut right, mut longest) = (0, 0, 0);

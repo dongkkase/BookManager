@@ -48,19 +48,13 @@ fn choices_for(level: Lookup) -> Option<(usize, Vec<(&'static str, Action)>)> {
 fn tool(cx: &Context<Reader>, id: (&'static str, usize), action: Action, cell: Div) -> Stateful<Div> {
     let c = chrome();
     if crate::keyboard::is_passive() { return cell.id(id); }
-    Controls::focus_target(cell, id, false, cx).cursor_pointer()
+    let button = Controls::focus_target(cell, id, false, cx).cursor_pointer()
         .focus_visible(move |n| n.bg(rgb(c.tint)).text_color(rgb(c.accent)))
-        .hover(move |n| n.bg(rgb(c.tint)).text_color(rgb(c.accent)))
         .on_click(cx.listener(move |r, _, w, cx| {
             cx.stop_propagation();
             r.action(action, w, cx);
-        }))
-}
-
-fn glyph(name: &'static str, size: f32, active: bool) -> gpui::Svg {
-    let c = chrome();
-    icon(name, size, if active { c.accent } else { c.ink })
-        .group_hover("selection-tool", move |n| n.text_color(rgb(c.accent)))
+        }));
+    Button::Panel(id.0, id.1).watch(button, cx)
 }
 
 fn title(text: &'static str, size: f32) -> Div {
@@ -68,13 +62,14 @@ fn title(text: &'static str, size: f32) -> Div {
         .min_w_0().truncate().child(crate::interface::tr(text))
 }
 
-fn colors(cx: &Context<Reader>) -> Div {
+fn colors(reader: &Reader, cx: &Context<Reader>) -> Div {
     let c = chrome();
     let mut palette = div().relative().w_full().h(px(66.)).flex_none().border_b_1().border_color(rgba(0x78849266)).mb(px(5.));
     // Paint the two decorations last so tabbing follows the ten swatches first.
     for id in 0..=crate::notes::STRIKE {
         let (row, col) = if id < crate::notes::UNDERLINE { (id / 5, id % 5) } else { (id - crate::notes::UNDERLINE, 5) };
-        let mut cell = center().size_full().rounded(px(5.)).group("selection-tool").text_color(rgb(c.ink));
+        let t = Button::Panel("mark", id).amount(reader);
+        let mut cell = center().size_full().rounded(px(5.)).bg(rgb(mix(c.card, c.tint, t)));
         let title = if let Some(&color) = MARKS.get(id) {
             cell = cell.child(div().size(px(15.)).rounded_full().bg(rgb(color)).border_1().border_color(rgba(0xffffffa3))
                 .shadow(vec![gpui::BoxShadow { color: rgba(0x00000038).into(), ..crate::style::outline_ring(0, 1.) }]));
@@ -82,7 +77,7 @@ fn colors(cx: &Context<Reader>) -> Div {
         } else {
             let (name, title) = if row == 0 { ("ReaderUnderline", "밑줄 긋기") }
                 else { ("ReaderStrikethrough", "취소선 긋기") };
-            cell = cell.border_l_1().border_color(rgba(0x78849266)).child(glyph(name, 16., false));
+            cell = cell.border_l_1().border_color(rgba(0x78849266)).child(icon(name, 16., mix(c.ink, c.accent, t)));
             title
         };
         let slot = div().absolute().left(gpui::relative(col as f32 / 6.)).top(px(row as f32 * 30.))
@@ -93,14 +88,35 @@ fn colors(cx: &Context<Reader>) -> Div {
 }
 
 impl Reader {
+    fn selection_anchor(&self) -> Option<(f32, f32)> {
+        // The original document sends the pointer position from its own viewport.
+        if self.session.kind == "epub" && !self.prefs.optimized { return None; }
+        let selection = self.selection?;
+        let place = self.places(self.page).into_iter().find(|p| p.index == selection.page)?;
+        let size = self.meta.sizes.get(selection.page)?;
+        let text = self.text_at(selection.page)?;
+        let letter = text.letters.get(selection.last)?;
+        let direction = text.orientation(letter.start);
+        let r = self.selection_box(letter.rect, direction);
+        let forward = selection.first <= selection.last;
+        let (x, y) = match direction {
+            leaf::TextOrientation::Horizontal => (if forward { r.x + r.w } else { r.x }, r.y),
+            leaf::TextOrientation::Flipped => (if forward { r.x } else { r.x + r.w }, r.y + r.h),
+            leaf::TextOrientation::CounterClockwise => (r.x, if forward { r.y } else { r.y + r.h }),
+            _ => (r.x, if forward { r.y + r.h } else { r.y }),
+        };
+        Some((place.rect.x + x * place.rect.w / size.w.max(1.),
+            self.top() + place.rect.y + y * place.rect.h / size.h.max(1.)))
+    }
+
     pub(super) fn selection_bar(&self, menu: Lookup, cx: &Context<Self>) -> Div {
-        let layout = Layout::new(self.viewport, self.selection_point);
+        let layout = Layout::new(self.viewport, self.selection_anchor().unwrap_or(self.selection_point));
         let c = chrome();
         let toggle = |next| show(if next == menu { Lookup::Menu } else { next });
         let open = !crate::keyboard::is_passive();
         let mut actions = row().relative().w_full().h(px(44.)).flex_none().gap(px(3.));
         let waiting = self.voice.state().2;
-        let palette = colors(cx);
+        let palette = colors(self, cx);
         let mut submenu = self.chrome_motion.menus.submenu().and_then(|(level, frame)| {
             let (column, items) = choices_for(level)?;
             Some((column, level, frame, items))
@@ -112,12 +128,14 @@ impl Reader {
             ("ReaderBookOpen", "사전", toggle(Lookup::Dictionary), menu == Lookup::Dictionary),
             ("ReaderLanguage", "번역", toggle(Lookup::Translation), menu == Lookup::Translation),
         ].into_iter().enumerate() {
+            let t = if active { 1. } else { Button::Panel("selection-action", i).amount(self) };
+            let ink = mix(c.ink, c.accent, t);
             let image = if i == 0 && waiting { voice_spinner("selection-preparing", c.accent, self.reduce(cx)) }
-                else { glyph(name, 14., active).into_any_element() };
+                else { icon(name, 14., ink).into_any_element() };
             let button = col().flex_1().h_full().items_center().justify_center().gap(px(6.)).rounded(px(5.))
-                .group("selection-tool").text_color(rgb(if active { c.accent } else { c.ink })).when(active, |n| n.bg(rgb(c.tint)))
+                .text_color(rgb(ink)).bg(rgb(mix(c.card, c.tint, t)))
                 .child(div().relative().size(px(14.)).child(image).when(i >= 2, |n|
-                    n.child(at(17., 0., 8., 8.).child(glyph("ReaderAngleDown", 8., active)))))
+                    n.child(at(17., 0., 8., 8.).child(icon("ReaderAngleDown", 8., ink)))))
                 .child(title(text, 11.).line_height(px(crate::interface::size(11.))));
             if i == 0 && waiting {
                 actions = actions.child(button);
@@ -140,7 +158,9 @@ impl Reader {
                 .rounded(px(7.)).bg(rgb(c.card)).border_1().border_color(rgba(0x78849294))
                 .shadow(c.floating_shadow()).p(px(5.)).gap(px(3.));
             for (index, (text, action)) in items.into_iter().enumerate() {
-                let choice = row().w_full().h(px(30.)).px(px(9.)).rounded(px(4.)).text_color(rgb(c.ink)).child(title(text, 12.));
+                let t = Button::Panel("lookup-choice", index).amount(self);
+                let choice = row().w_full().h(px(30.)).px(px(9.)).rounded(px(4.))
+                    .bg(rgb(mix(c.card, c.tint, t))).text_color(rgb(mix(c.ink, c.accent, t))).child(title(text, 12.));
                 list = if enabled { list.child(tool(cx, ("lookup-choice", index), action, choice)) } else { list.child(choice) };
             }
             actions = actions.child(list);

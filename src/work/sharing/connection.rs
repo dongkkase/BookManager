@@ -34,8 +34,8 @@ pub(super) struct Panel {
 
 impl Panel {
     pub fn new(cx:&mut Context<Desk>)->Self {
-        let fields=["네트워크 주소","19421"].map(|hint|{
-            let field=cx.new(|cx|TextInput::new(hint,cx));
+        let fields=std::array::from_fn(|_|{
+            let field=cx.new(|cx|TextInput::new("",cx));
             cx.observe(&field,|_,_,cx|cx.notify()).detach();
             field
         });
@@ -358,7 +358,7 @@ impl Desk {
         self.direct_overlay_open() || self.work.share.confirm.is_some()
     }
 
-    fn service_port_step(&mut self, forward: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(in crate::work::sharing) fn service_port_step(&mut self, forward: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let m = &mut self.work.share;
         let input = if m.direct.open {
             let d = &m.direct;
@@ -371,7 +371,10 @@ impl Desk {
         if !input.focus_handle(cx).is_focused(w) || input.read(cx).marked_range.is_some() { return false; }
         let old = input.read(cx).content.parse::<i64>().unwrap_or_default();
         let port = old.saturating_add(if forward { 1 } else { -1 }).clamp(1024, 65535);
-        input.update(cx, |f, cx| f.set(&port.to_string(), w, cx));
+        input.update(cx, |f, cx| {
+            f.set(&port.to_string(), w, cx);
+            f.highlight_all(w, cx);
+        });
         true
     }
 
@@ -381,13 +384,19 @@ impl Desk {
         if fields.iter().any(|f| f.read(cx).marked_range.is_some()) { return; }
         if reverse { w.focus_prev(cx); } else { w.focus_next(cx); }
         let bounds = fields.iter().chain(&m.urls).find(|f| f.focus_handle(cx).is_focused(w))
-            .and_then(|field| field.read(cx).rendered_bounds())
-            .or_else(|| self.toolbar_target(w).map(|(_, rect)| rect));
+            .and_then(|field| {
+                let mut rect = field.read(cx).rendered_bounds()?;
+                field.update(cx, |input, cx| input.highlight_all(w, cx));
+                let height = px(interface::row_height(if m.direct.open { 31. } else { 29. }));
+                rect.origin.y = rect.center().y - height * 0.5;
+                rect.size.height = height;
+                Some(rect)
+            }).or_else(|| self.toolbar_target(w).map(|(_, rect)| rect));
         if let Some(mut rect) = bounds {
             if let Some(("cancel-delivery", _)) = self.toolbar_target(w) {
                 rect.origin.y += keyboard::reveal(&m.direct.history_scroll, rect);
             }
-            keyboard::reveal(&self.service_scroll(58), rect);
+            keyboard::reveal_navigation(&self.service_scroll(58), rect);
         }
     }
 

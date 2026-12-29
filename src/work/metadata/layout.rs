@@ -27,12 +27,16 @@ impl Layout {
         let padding = if compact { 10. } else { 16. };
         let small = interface::size(12.);
         let sidebar = if narrow { 213. } else { (width * 0.2).max(18. * small).clamp(243., 356.) };
-        let label_min = if interface::current() == interface::language("ko") { 7. } else { 8.5 };
-        let label = (label_min * small).max(if narrow { 85. } else { (width * 0.077).clamp(94., 146.) });
+        let label = Self::label_width(width, small);
         let control = interface::size(28.).max(28.);
         // The scroll gutter belongs to the form, outside both columns.
         let form = width - 2. * (outer + padding + 1.) - sidebar - gap - 10.;
         Self { compact, short, narrow, outer, gap, padding, sidebar, label, control, form }
+    }
+
+    pub fn label_width(width: f32, font_size: f32) -> f32 {
+        let em = if interface::current() == interface::language("ko") { 7. } else { 8.5 };
+        (em * font_size).max(if width <= 1120. { 85. } else { (width * 0.077).clamp(94., 146.) })
     }
 
     pub fn action(self) -> f32 { self.control.max(34.) }

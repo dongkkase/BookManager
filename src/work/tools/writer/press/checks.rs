@@ -105,22 +105,23 @@ impl Desk {
         let check = &p.report;
         let project = s.project();
         let info = format!("EPUB 3 · {} {} · {} {}", interface::tr("책 구성"), project.chapters.len(),
-            interface::tr("자료"), project.assets.len());
+            editor_label("자료"), project.assets.len());
         let count = check.issues.len();
         let hint = "기본 구조·참조 검사입니다. EPUBCheck는 실행하지 않았습니다.";
         let status = if count == 0 {
             label("기본 검사를 통과했습니다.", 12., 550., c.good)
         } else {
             label(format!("{} {} · {} {}", interface::tr("오류"), check.errors,
-                interface::tr("확인"), check.warnings), 12., 650., c.ink)
+                editor_label("확인"), check.warnings), 12., 650., c.ink)
         };
-        let title = explain(label("검사", 12., 650., c.ink).id("writer-checks-heading"), hint, c);
-        let mut heading = row().w_full().min_h(px(interface::row_height(30.))).gap(px(12.)).flex_none()
+        let title = explain(label(editor_label("검사"), 12., interface::list_weight(650.), c.ink).id("writer-checks-heading"), hint, c);
+        let close_h = editor_icon_height();
+        let mut heading = row().w_full().min_h(px(close_h.max(30.))).gap(px(12.)).flex_none()
             .child(title).child(label(info, 12., 400., c.muted)).child(status);
         if self.width > 920. {
             heading = heading.child(line(hint, 10., 400., c.muted).min_w_0());
         }
-        let close = center().size(px(30.)).flex_none().rounded(px(6.)).child(icon("X", 16., c.ink));
+        let close = center().w(px(29.)).h(px(close_h)).flex_none().rounded(px(5.)).child(icon("X", interface::size(14.), c.ink));
         let close = button(close, "writer-checks-close", c, cx, |d, w, cx| {
             d.studio_mut().press.results.clear();
             d.restore_writer_focus(w, cx);
@@ -128,7 +129,7 @@ impl Desk {
         let mut panel = col().w_full().flex_none().px(px(18.)).py(px(6.)).bg(rgb(c.card))
             .border_t_1().border_color(rgb(c.line)).child(heading.child(grow()).child(explain(close, "닫기", c)));
         if count == 0 { return Some(panel); }
-        let height = interface::row_height(42.);
+        let height = interface::size(34.).max(42.);
         let limit = (self.height * 0.21 - 49.).clamp(height, height.max(106.));
         let area = (height * count as f32).min(limit);
         let list = uniform_list("writer-issues", count, cx.processor(move |d, range: Range<usize>, w, cx| {
@@ -137,7 +138,7 @@ impl Desk {
             let focus = &t.press.results.focus;
             range.filter_map(|i| t.press.report.issues.get(i).map(|item| {
                 let title = item.spot.chapter().and_then(|k| session.project().chapters.get(k))
-                    .map_or_else(|| interface::tr("책 정보"), |ch| if ch.title.is_empty() { interface::tr("장") } else { &ch.title });
+                    .map_or_else(|| editor_label("책 정보"), |ch| if ch.title.is_empty() { interface::tr("장") } else { &ch.title });
                 let message = interface::tr(match item.code {
                     "CSS_INVALID" => "CSS 문법을 확인하세요. 오류가 있는 CSS는 적용되지 않습니다.",
                     "CSS_RESOURCE" => "외부 자원, @import, 지원하지 않는 규칙은 사용할 수 없습니다.",
@@ -146,10 +147,10 @@ impl Desk {
                 let focused = t.press.results.current == i && focus.is_focused(w);
                 let entry = row().w_full().h(px(height)).pr(px(10.)).child(row().size_full().px(px(10.))
                     .border_1().border_color(rgb(if focused { c.accent } else { c.line })).gap(px(18.)).rounded(px(4.))
-                    .child(label(if item.error { "오류" } else { "확인" }, 11., 400., if item.error { c.danger } else { c.gold }))
-                    .child(line(title.to_owned(), 11., 650., c.ink).w(relative(0.19)).min_w_0())
+                    .child(label(if item.error { "오류" } else { editor_label("확인") }, 11., 400., if item.error { c.danger } else { c.gold }))
+                    .child(line(title.to_owned(), 11., 700., c.ink).w(relative(0.19)).min_w_0())
                     .child(line(message.to_owned(), 11., 400., c.ink).flex_1().min_w_0())
-                    .child(icon("ChevronRight", 10., c.ink))
+                    .child(icon("ChevronRight", interface::size(10.), c.ink))
                     .id(("writer-check-row", i)).cursor_pointer()
                     .hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint)))
                     .on_mouse_down(MouseButton::Left, cx.listener(move |d, _, w, cx| {

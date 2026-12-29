@@ -10,7 +10,7 @@ fn bytes(value: u64) -> String {
 
 fn section(title: impl interface::Caption, c: Colors) -> Div {
     layout::surface(c).flex_none().p(px(18.)).gap(px(8.))
-        .child(label(title, 14., 670., c.ink).whitespace_normal().mb(px(2.)))
+        .child(label(title, 14., interface::list_weight(670.), c.ink).whitespace_normal().mb(px(2.)))
 }
 
 impl Desk {
@@ -38,7 +38,7 @@ impl Desk {
             panel = panel.child(text(interface::translated!("번호 또는 전체 권수를 확정하지 못한 {}개 파일은 해당 값을 유지합니다.", number(plan.skipped)), c));
         }
         if plan.len() == 0 { return panel.child(text("바뀌는 값이 없습니다.", c)); }
-        panel = panel.child(label("변경 예시 (최대 20개)", 12., 700., c.ink).mb(px(4.)));
+        panel = panel.child(label("변경 예시 (최대 20개)", 12., interface::list_weight(700.), c.ink).mb(px(4.)));
         let narrow = self.width <= 900.;
         let t = &self.work.tools.tags;
         let mut samples = col().id("tag-samples").w_full().max_h(px(380.)).px(px(12.))
@@ -47,7 +47,7 @@ impl Desk {
                 .focus(move |n| n.bg(rgb(mix(c.soft, c.tint, 0.4)))));
         for (i, (path, before, edits)) in plan.samples().enumerate() {
             let mut file = col().gap(px(8.)).py(px(12.)).flex_none().when(i > 0, |n| n.border_t_1().border_color(rgb(c.line)))
-                .child(label(path.display().to_string(), 13., 700., c.ink).whitespace_normal());
+                .child(label(path.display().to_string(), 13., interface::list_weight(700.), c.ink).whitespace_normal());
             for field in ["volume", "number", "volume_count", "genre", "tags"] {
                 let Some(after) = edits.get(field) else { continue; };
                 let name = match field { "genre" => "장르", "tags" => "태그", "volume" => "권", "number" => "화", _ => "전체 권수" };
@@ -56,7 +56,7 @@ impl Desk {
                 let new = interface::translated!("변경 후: {}", display(after));
                 let pair = if narrow { col() } else { row().gap(px(12.)) };
                 file = file.child(pair.w_full()
-                    .child(label(tag_label(name), 13., 600., c.ink).when(!narrow, |n| n.w(relative(0.12)).min_w(px(70.)).flex_none()))
+                    .child(label(tag_label(name), 13., interface::list_weight(600.), c.ink).when(!narrow, |n| n.w(relative(0.12)).min_w(px(70.)).flex_none()))
                     .child(text(old, c).when(!narrow, |n| n.flex_1()))
                     .when(!narrow, |n| n.child(icon("ArrowRight", 16., c.accent)))
                     .child(text(new, c).text_color(rgb(c.accent)).when(!narrow, |n| n.flex_1())));
@@ -88,12 +88,12 @@ impl Desk {
         let page = t.recovery_page.min(pages - 1);
         for (i, task) in t.recovery.iter().enumerate().skip(page * 100).take(100) {
             let log = task.log.clone();
-            let location = action(c, false).child(label("복구 기록 위치 열기", 13., 630., c.ink));
-            let resolve = action(c, false).child(label("상태 확인·복구 후 재검사 허용", 13., 630., c.ink));
+            let location = action(c, false).child(label("복구 기록 위치 열기", 13., interface::list_weight(630.), c.ink));
+            let resolve = action(c, false).child(label("상태 확인·복구 후 재검사 허용", 13., interface::list_weight(630.), c.ink));
             let backup = task.backup.as_ref().map(|p| p.display().to_string())
                 .unwrap_or_else(|| tag_label("원본 백업 없음").to_owned());
             body = body.child(hairline(c.line))
-                .child(label(task.path.display().to_string(), 13., 630., c.ink).whitespace_normal())
+                .child(label(task.path.display().to_string(), 13., interface::list_weight(630.), c.ink).whitespace_normal())
                 .child(text(backup, c))
                 .child(row().flex_wrap().gap(px(8.)).child(button(location, ("tag-journal", i), c, cx, move |_, _, cx| cx.reveal_path(&log)))
                     .child(button(resolve, ("tag-recover", i), c, cx, move |s, w, cx| s.resolve_cbz(i, w, cx))));
@@ -103,7 +103,7 @@ impl Desk {
             for (i, title) in ["이전", "다음"].into_iter().enumerate() {
                 let next = if i == 0 { page.saturating_sub(1) } else { (page + 1).min(pages - 1) };
                 if next != page {
-                    nav = nav.child(button(action(c, false).child(label(title, 12., 630., c.ink)), ("tag-journal-page", i), c, cx,
+                    nav = nav.child(button(action(c, false).child(label(title, 12., interface::list_weight(630.), c.ink)), ("tag-journal-page", i), c, cx,
                         move |s, _, _| s.work.tools.tags.recovery_page = next));
                 }
             }
@@ -128,14 +128,14 @@ impl Desk {
         for (i, file) in summary.lines.iter().enumerate().skip(t.result_page * PAGE).take(PAGE) {
             let path = file.path.clone();
             let mut entry = col().gap(px(8.)).pt(px(12.)).border_t_1().border_color(rgb(c.line))
-                .child(label(path.display().to_string(), 13., 600., c.ink).whitespace_normal())
+                .child(label(path.display().to_string(), 13., interface::list_weight(600.), c.ink).whitespace_normal())
                 .child(text(file.note.clone(), c).when(!file.ok, |n| n.text_color(rgb(c.danger))))
                 .when_some(file.journal.clone(), |n, journal| n.child(row().child(button(
-                    action(c, false).child(label("복구 기록 위치 열기", 13., 630., c.ink)), ("tag-history", i), c, cx,
+                    action(c, false).child(label("복구 기록 위치 열기", 13., interface::list_weight(630.), c.ink)), ("tag-history", i), c, cx,
                     move |_, _, cx| cx.reveal_path(&journal)))));
             if let Some(backup) = file.backup.clone() {
                 entry = entry.child(text(format!("{}: {}", tag_label("원본 백업"), backup.display()), c))
-                    .child(row().child(button(action(c, false).child(label("백업 위치 열기", 13., 630., c.ink)),
+                    .child(row().child(button(action(c, false).child(label("백업 위치 열기", 13., interface::list_weight(630.), c.ink)),
                         ("tag-show-backup", i), c, cx, move |_, _, cx| cx.reveal_path(&backup))));
             }
             body = body.child(entry);

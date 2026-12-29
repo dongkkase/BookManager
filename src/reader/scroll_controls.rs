@@ -128,20 +128,24 @@ impl Reader {
                 .child(self.auto_button(true, cx)))
     }
 
-    pub(super) fn tray_handle(&self, root: Div, cx: &Context<Self>) -> Div {
-        let center_x = self.viewport.w / 2.;
-        let handle = at(center_x - 23., self.top() + self.stage().h - 25., 46., 25.)
-            .bg(rgb(0x242424)).rounded_t(px(9.)).border_1().border_color(rgb(0x424242))
-            .shadow(shadow(0x00000050, -2., 14.)).flex().items_center().justify_center()
-            .child(icon(if self.prefs.tray { "ReaderAngleDown" } else { "ReaderAngleUp" }, 14., WHITE));
-        root.child(explain(tap(cx, "scroll-tray", Action::ToggleTray, handle)
-            .when(!self.prefs.tray, |n| n.opacity(0.4)).hover(|s| s.opacity(1.)).focus_visible(|s| s.opacity(1.)),
+    pub(super) fn tray_handle(&self, root: Div, slide: f32, cx: &Context<Self>) -> Div {
+        let button = Button::Tray("scroll-tray", 0);
+        let t = button.amount(self);
+        let background = gpui::linear_gradient(180.,
+            gpui::linear_color_stop(rgb(mix(0x2d2d2d, 0x363636, t)), 0.),
+            gpui::linear_color_stop(rgb(mix(0x202020, 0x242424, t)), 1.));
+        let handle = at(self.viewport.w * 0.5 - 23., self.viewport.h - 25. - 116. * slide, 46., 25.)
+            .bg(background).rounded_t(px(10.)).border_1().border_color(rgb(mix(0x3f3f3f, 0x6a6a6a, t)))
+            .shadow(shadow(0x00000052, -6., 8.)).flex().items_center().justify_center()
+            .child(icon(if self.prefs.tray { "ReaderAngleDown" } else { "ReaderAngleUp" }, 14., 0xeeeeee));
+        root.child(explain(button.watch(tap(cx, "scroll-tray", Action::ToggleTray, handle), cx)
+            .opacity(0.4 + 0.6 * t.max(slide)).focus_visible(|s| s.opacity(1.).border_color(rgb(0x5d9cec))),
             if self.prefs.tray { "페이지 네비게이션 닫기" } else { "페이지 네비게이션 열기" }, chrome()))
     }
 
-    pub(super) fn scroll_controls(&self, root: Div, cx: &Context<Self>) -> Div {
+    pub(super) fn scroll_controls(&self, root: Div, slide: f32, cx: &Context<Self>) -> Div {
         let center_x = self.viewport.w / 2.;
-        let root = self.tray_handle(root, cx);
+        let root = self.tray_handle(root, slide, cx);
         if self.voice.open || !(self.toolbar || self.peek) { return root; }
 
         let y = self.tool_layout().height + if self.panel == Panel::Zoom { 46. } else { 10. };

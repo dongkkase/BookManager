@@ -28,7 +28,7 @@ impl Column<'_> {
     }
 
     fn heading(&mut self, title: &str, ink: u32) -> Div {
-        let face = Lettering::workspace(13., 700., ink);
+        let face = Lettering::listing(13., 700., ink);
         let step = leading(face.size, 1.55);
         shaped_caption(face.shape(interface::tr(title), self.w), self.height(step).into())
     }
@@ -66,7 +66,7 @@ impl Desk {
             (title, text, None)
         };
         let ink = if open { c.accent } else { c.ink };
-        let face = Lettering::workspace(12., 630., ink);
+        let face = Lettering::listing(12., 630., ink);
         let room = (column.inner - 23.).max(1.);
         let lines = face.normal_lines(interface::tr(title), px(room), None, column.w);
         let step = leading(face.size, 1.55);
@@ -94,7 +94,7 @@ impl Desk {
         let small = width < 750.;
         let gap = if small { 10. } else { 18. };
         let shortcut_room = if small { width - 20. } else { (width - gap * 2.) / 3. - 42. } - 72.;
-        let shortcut_face = Lettering::workspace(12., 660., c.ink);
+        let shortcut_face = Lettering::listing(12., 660., c.ink);
         let mut shortcuts = if small { col() } else { row().items_stretch() }.w_full().flex_none().gap(px(gap)).mb(px(20.));
         for (i, (name, title, action, ink)) in [
             ("Folders", "서재 시작하기", Action::Manage, c.accent),

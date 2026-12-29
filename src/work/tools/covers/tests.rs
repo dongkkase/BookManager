@@ -42,6 +42,39 @@ fn similarly_named_groups_and_nested_folders_are_independent()->Result<()> {
 }
 
 #[::core::prelude::v1::test]
+fn cover_table_pins_each_folder_and_reveals_the_row_below_it() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let q = queue(tmp.path())?;
+    let mut groups = Groups::default();
+    assert!(groups.geometry().window(0., 90.).is_none());
+    groups.build(&q);
+    let layout = groups.geometry();
+    let (g, f) = (layout.group, layout.file);
+    let view = g + f;
+    assert_eq!(layout.offset(3), g + 2. * f);
+    assert_eq!(layout.reveal(2, 0., view), f);
+    assert_eq!(layout.reveal(1, f, view), 0.);
+    let (heading, position, visible) = layout.window(f, view).unwrap();
+    assert_eq!((heading, position), (0, f));
+    assert!(visible.contains(&2));
+    let (heading, position, _) = layout.window(2. * f + 3., view).unwrap();
+    assert_eq!((heading, position), (0, 2. * f));
+    let (heading, position, _) = layout.window(g + 2. * f, view).unwrap();
+    assert_eq!((heading, position), (3, g + 2. * f));
+    groups.fold(0);
+    let layout = groups.geometry();
+    assert_eq!(layout.offset(1), g);
+    assert_eq!(layout.window(g, view).unwrap().0, 1);
+    groups.toggle_all();
+    assert_eq!(groups.geometry().offset(3), g + 2. * f);
+    groups.toggle_all();
+    let folded = groups.geometry();
+    assert_eq!(folded.offset(groups.rows.len()), g * 3.);
+    assert_eq!(folded.window(5000., g).unwrap().0, 2);
+    Ok(())
+}
+
+#[::core::prelude::v1::test]
 fn cover_search_handles_volume_markers_without_losing_numeric_titles() {
     use unicode_normalization::UnicodeNormalization;
 

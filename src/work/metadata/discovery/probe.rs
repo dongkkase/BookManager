@@ -55,7 +55,7 @@ impl Desk {
         }
         if self.automated && matches!(op, "organize-meta-api-results" | "organize-meta-api-empty"
             | "organize-meta-api-series" | "organize-meta-api-series-empty" | "organize-meta-api-series-failed") {
-            let media = self.metadata_active().unwrap().media();
+            let media = self.metadata_active().map_or(Media::Comic, Source::media);
             let mut session = Session::new(media,Provider::Ridi,"01 Coast".into(),1);
             if op.ends_with("results") || op.ends_with("-series") {
                 session.results.received = 1;

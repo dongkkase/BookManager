@@ -1,7 +1,8 @@
 //! Anchor marks to the spine text while pages are resized. Static sheets and
 //! turning sheets share rectangles, including a mark that now spans two pages.
 use super::{Mark, Picture, Place, Reader, Rect, RenderImage, Text, Arc};
-use leaf::TextOrientation;
+use leaf::{TextMark, TextOrientation, TextPaint};
+use std::collections::{HashMap, HashSet};
 
 pub(super) use crate::notes::COLORS as MARKS;
 
@@ -23,9 +24,13 @@ fn paint(mut rect: Rect, style: usize, marker: Option<usize>, direction:TextOrie
         }
         return (rect,(ink.unwrap_or(0x4d80d7) << 8) | 0xee);
     }
+    (rect, marker_rgba(style, ink))
+}
+
+fn marker_rgba(style: usize, ink: Option<u32>) -> u32 {
     let color = ink.unwrap_or_else(|| MARKS.get(style).copied().unwrap_or(MARKS[0]));
     let alpha = match color { 0xffe255 => 148, 0x52a9ff => 133, _ => 128 };
-    (rect,(color << 8) | alpha)
+    (color << 8) | alpha
 }
 
 pub(super) const LIMIT: usize = 300;
@@ -39,8 +44,26 @@ pub(super) fn add(list: &mut Vec<Mark>, value: Mark) {
 }
 
 impl Mark {
+    fn quote(&self) -> &str {
+        self.imported.as_ref().and_then(|h| h.matched.as_deref()).unwrap_or(&self.text)
+    }
+
+    fn touches(&self, page: usize, anchor: Option<(usize, usize)>) -> bool {
+        self.page_index == page || self.loc.zip(anchor).is_some_and(|((section, start), (part, base))|
+            section == part && base > start && base - start < self.quote().len())
+    }
+
+    fn style(&self) -> TextPaint {
+        let color = self.marker_color.and_then(|i| MARKS.get(i)).copied();
+        match self.color {
+            crate::notes::UNDERLINE => TextPaint::Underline(color),
+            crate::notes::STRIKE => TextPaint::Strike(color),
+            _ => TextPaint::Highlight(marker_rgba(self.color, color)),
+        }
+    }
+
     fn on_sheet(&self, page: usize, anchor: Option<(usize, usize)>, body: &str) -> Option<(usize, usize)> {
-        let text = self.imported.as_ref().and_then(|h| h.matched.as_deref()).unwrap_or(&self.text);
+        let text = self.quote();
         if text.is_empty() {
             return None;
         }
@@ -66,10 +89,96 @@ impl Mark {
     }
 }
 
+struct Sheet {
+    anchor: Option<(usize, usize)>,
+    notes: Vec<Mark>,
+}
+
+// The worker receives only the notes needed by newly requested sheets.
+// Cached pages, thumbnails and ordinary turns do not copy the note list.
+#[derive(Default)]
+pub(super) struct Plan {
+    query: String,
+    sheets: HashMap<usize, Sheet>,
+}
+
+impl Plan {
+    pub(super) fn for_page(&self, key: super::Key, text: &str) -> Vec<TextMark> {
+        let mut marks = Vec::new();
+        if let Some(sheet) = self.sheets.get(&key.index) {
+            let mut seen = HashSet::new();
+            for note in &sheet.notes {
+                let Some((start, end)) = note.on_sheet(key.index, sheet.anchor, text) else { continue; };
+                let quote = note.quote();
+                let paint = note.style();
+                if key.index == note.page_index && text.get(start..end) == Some(quote) {
+                    if seen.insert(quote) {
+                        marks.extend(text.match_indices(quote).map(|(at, _)| TextMark { bytes: at..at + quote.len(), paint }));
+                    }
+                } else {
+                    // Preserve just the anchored fragment after a page break.
+                    marks.push(TextMark { bytes: start..end, paint });
+                }
+            }
+        }
+        if key.search != 0 {
+            marks.extend(super::search::ranges(text, &self.query).into_iter()
+                .map(|bytes| TextMark { bytes, paint: TextPaint::Search }));
+        }
+        // Equal ranges keep the most recent annotation. Earlier, longer
+        // matches take precedence over overlapping matches on the same line.
+        marks.sort_by_key(|m| (m.bytes.start, std::cmp::Reverse(m.bytes.end)));
+        let mut cursor = 0;
+        marks.retain(|m| {
+            if m.bytes.start < cursor || m.bytes.is_empty() { return false; }
+            cursor = m.bytes.end;
+            true
+        });
+        marks
+    }
+}
+
 impl Reader {
+    pub(super) fn notes_key(&self, page: usize) -> u64 {
+        if self.session.reflowable() && !self.session.highlights.is_empty() {
+            let anchor = self.loc(page);
+            if self.session.highlights.iter().any(|m| m.touches(page, anchor)) { return self.notes_version; }
+        }
+        0
+    }
+
+    pub(super) fn paint_plan(&self, tasks: &[(super::Key, leaf::comic::Priority)]) -> Plan {
+        let mut plan = Plan::default();
+        for (key, _) in tasks {
+            if key.search != 0 && plan.query.is_empty() { plan.query.clone_from(&self.submitted); }
+            if key.notes == 0 { continue; }
+            plan.sheets.entry(key.index).or_insert_with(|| {
+                let anchor = self.loc(key.index);
+                let notes = self.session.highlights.iter().filter(|m| m.touches(key.index, anchor)).cloned().collect();
+                Sheet { anchor, notes }
+            });
+        }
+        plan
+    }
+
+    pub(super) fn selection_key(&self, place: Place) -> Option<super::Key> {
+        if !self.session.reflowable() || self.selection?.page != place.index { return None; }
+        let colors = super::chrome();
+        Some(super::Key { search: 0, notes: 0, selection: Some((colors.accent, colors.button)), ..place.key })
+    }
+
+    pub(super) fn selection_box(&self, rect: Rect, direction: TextOrientation) -> Rect {
+        if direction == TextOrientation::Horizontal
+            && self.session.reflowable() && self.prefs.optimized {
+            // Blink uses the font ascent/descent for a range. Native hit
+            // boxes are tighter and start a little below that top edge.
+            Rect { y: rect.y - rect.h * 0.27, h: rect.h * 1.36, ..rect }
+        } else { rect }
+    }
+
     pub(super) fn annotations(&self, page: usize, text: &Text) -> Vec<(Rect, u32)> {
         let mut marks = Vec::new();
-        for mark in &self.session.highlights {
+        for mark in self.session.highlights.iter().filter(|_| !self.session.reflowable()) {
             if let Some((start, end)) = mark.on_sheet(page, self.loc(page), &text.value) {
                 marks.extend(text.oriented_boxes(start,end).into_iter().map(|(r,direction)|paint(r,mark.color,mark.marker_color,direction)));
             }
@@ -77,11 +186,12 @@ impl Reader {
         let mut add = |start, end, color| {
             marks.extend(text.boxes(start, end).into_iter().map(|r| (r, color)));
         };
-        if let Some(hit) = self.found.and_then(|i| self.results.get(i)).filter(|h| h.page == page) {
+        if !self.session.reflowable()
+            && let Some(hit) = self.found.and_then(|i| self.results.get(i)).filter(|h| h.page == page) {
             add(hit.start, hit.end, 0xffb52296);
         }
-        if let Some((i, start, end, _)) = self.selected() && i == page {
-            add(start, end, 0x3b82f657);
+        if !self.session.reflowable() && let Some(range) = self.selection_range(page, text) {
+            add(range.start, range.end, 0x3498db73);
         }
         marks
     }
@@ -170,6 +280,28 @@ mod tests {
         assert_eq!(m.on_sheet(4, Some((2, 19)), "나다라"), Some((0, 6)));
         assert_eq!(m.on_sheet(5, Some((2, 25)), "가나다"), None);
         assert_eq!(m.on_sheet(3, Some((3, 12)), "abc 가나다"), None);
+    }
+
+    #[test]
+    fn page_marks_repeat_without_duplicate_ink_and_keep_a_split_anchor() {
+        let key = crate::reader::Key { index: 3, w: 100, h: 200, generation: 0, small: false,
+            band: None, search: 1, notes: 1, selection: None };
+        let first = Mark { color: crate::notes::UNDERLINE, ..sample() };
+        let sheet = Sheet { anchor: Some((2, 12)), notes: vec![first.clone(), sample()] };
+        let mut plan = Plan { query: "가나".to_owned(), sheets: HashMap::from([(3, sheet)]) };
+        let marks = plan.for_page(key, "abc 가나다 가나다 가나");
+        assert_eq!(marks.len(), 3);
+        assert_eq!(marks[0].bytes, 4..13);
+        assert_eq!(marks[1].bytes, 14..23);
+        assert_eq!(marks[1].paint, TextPaint::Underline(None));
+        assert_eq!(marks[2].paint, TextPaint::Search);
+        assert!(first.touches(4, Some((2, 19))));
+        assert!(!first.touches(5, Some((2, 25))));
+        assert!(!first.touches(4, Some((3, 19))));
+        plan.sheets.insert(4, Sheet { anchor: Some((2, 19)), notes: vec![first] });
+        let fragment = plan.for_page(crate::reader::Key { index: 4, search: 0, ..key }, "나다라 나다");
+        assert_eq!(fragment.len(), 1);
+        assert_eq!(fragment[0].bytes, 0..6);
     }
 
     #[test]

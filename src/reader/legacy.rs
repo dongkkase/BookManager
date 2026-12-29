@@ -611,7 +611,7 @@ mod tests {
         assert_eq!(pdf,"{}");
         let epub:String=db.query_row("SELECT json FROM storage WHERE field='prefs:epub'",[],|r|r.get(0)).unwrap();
         let prefs:super::super::Preferences=serde_json::from_str(&epub).unwrap();
-        assert_eq!((prefs.mode,prefs.zoom),(super::super::Flow::Auto,135));
+        assert_eq!((prefs.mode,prefs.zoom),(super::super::Flow::Auto,135.));
         assert!(!epub.contains("omit"));
         let sound=|db:&Connection,field:&str|->Value{
             let raw:String=db.query_row("SELECT json FROM storage WHERE field=?1 AND (book='' OR book LIKE '%.m4b')",

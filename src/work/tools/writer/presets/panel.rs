@@ -68,7 +68,7 @@ impl Desk {
             let tile = col().w_full().flex_none().p(px(10.)).gap(px(5.)).rounded(px(5.)).border_1()
                 .border_color(if active { rgb(c.edge) } else { rgba(0) }).when(active, |n| n.bg(rgb(c.tint)))
                 .child(label(title.to_owned(), 13., 400., c.ink).w_full().whitespace_normal())
-                .child(label(kind, 10., 400., c.muted).line_height(px(interface::size(15.))));
+                .child(label(editor_label(kind), 10., 400., c.muted).line_height(px(interface::size(15.))));
             Some(click(tile, ("preset-pick", key), cx, move |s, w, cx| s.preset_request(Action::Show(pick), w, cx))
                 .hover(move |n| n.border_color(rgb(c.edge)).bg(rgb(c.tint))).active(move |n| n.bg(rgb(c.hover))))
         };
@@ -95,7 +95,7 @@ impl Desk {
             list = list.child(hint(text, c.muted).w_full().pt(px(12.)));
         }
         side.child(self.scroll_region(list, &self.keys.inner, 57, cx).max_h(px(if template { 360. } else { 325. })))
-            .child(control("목록 새로고침", None, "preset-reload", Action::Reload, true))
+            .child(control(editor_label("목록 새로고침"), None, "preset-reload", Action::Reload, true))
     }
 
     fn template_detail(&self, w: &Window, cx: &Context<Self>) -> Div {

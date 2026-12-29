@@ -138,6 +138,12 @@ pub(super) fn apply_series(q:&mut Queue,tree:&tree::Tree,values:&Fields)->usize 
 }
 
 impl Desk {
+    pub(super) fn provider_width(&self, media: Media, w: &Window) -> f32 {
+        self.work.metadata.explorer.policy.list(media).into_iter()
+            .map(|provider| caption_width(w, provider.display_name(), 13., 400.) + 42.)
+            .fold(0., f32::max)
+    }
+
     pub(super) fn provider_source(&self,media:Media)->Provider {
         let d=&self.work.metadata.explorer;
         if self.automated && let Some(v)=&d.session {return v.source;}
@@ -189,15 +195,19 @@ impl Desk {
 
     pub(super) fn discover(&mut self,page:usize,auto:bool,w:&mut Window,cx:&mut Context<Self>) {
         self.finish_metadata_input(w, cx);
-        let Some(file)=self.metadata_active() else {return;};
-        let (path,media)=(file.path.clone(),file.media());
+        let file = self.metadata_active();
+        let guard = file.map(|f| f.path.clone());
+        let media = file.map_or(Media::Comic, Source::media);
         let Some(link)=self.lib.shared.clone() else {self.message("기존 서재에 연결한 뒤 검색하세요.",cx);return;};
         let d=&self.work.metadata.explorer;
         if d.loading || d.saving {self.message("검색 설정을 확인하고 있습니다.",cx);return;}
         // The isolated desktop fixture searches a local catalogue. Only
         // explicit searches from an interactive session use the provider.
         let source = if self.automated { Provider::Library } else { self.provider_source(media) };
-        let term = if auto { query_for(file) } else { self.work.metadata.query.read(cx).content.trim().to_string() };
+        let term = if auto {
+            let Some(file) = file else { return; };
+            query_for(file)
+        } else { self.work.metadata.query.read(cx).content.trim().to_string() };
         if term.is_empty() {self.message("검색할 제목을 입력하세요.",cx);return;}
         if !self.automated && self.menu == Menu::MetaSearch && let Some(session) = &d.session
             && session.choice != source {
@@ -210,12 +220,12 @@ impl Desk {
         state.editing=None;
         let page=page.max(1);
         state.explorer.discard(w,cx);
-        let guard=path.clone();
+        let path = guard.clone();
         let automated=self.automated;
         let query = term.clone();
         let fetch = move |cancelled: &AtomicBool| {
             if source==Provider::Library {
-                let files=lookup::search(&link,&term,&path,media,false,cancelled)?;
+                let files=lookup::search(&link,&term,path.as_deref().unwrap_or(Path::new("")),media,false,cancelled)?;
                 let items=files.into_iter().map(|v|{
                     let mut hit=Hit::new(Provider::Library,get(&v,"title"));
                     hit.fields=v;
@@ -243,7 +253,7 @@ impl Desk {
         cx.spawn_in(w,async move |view,cx|{
             let result=worker.await;
             let _=view.update_in(cx,|s,w,cx|{
-                if !s.active_discovery(id,&guard) {return;}
+                if !s.active_discovery(id, guard.as_deref()) {return;}
                 let state=&mut s.work.metadata;
                 let d=&mut state.explorer;
                 let Some(session)=d.session.as_mut() else {return;};
@@ -309,14 +319,14 @@ impl Desk {
         self.notice(crate::notice::Tone::Success, "시리즈 자동 매칭이 완료되었습니다.", cx);
     }
 
-    fn active_discovery(&self,id:u64,path:&Path)->bool {
-        self.discovery_present() && self.work.metadata.lookup.id==id
-            && self.metadata_active().is_some_and(|file|file.path==path)
+    fn active_discovery(&self, id: u64, path: Option<&Path>) -> bool {
+        self.discovery_present() && self.work.metadata.lookup.id == id
+            && self.metadata_active().map(|file| file.path.as_path()) == path
     }
 
     fn inspect_hit(&mut self,position:usize,w:&mut Window,cx:&mut Context<Self>) {
         let state=&mut self.work.metadata;
-        let Some(guard)=state.bound.clone() else {return;};
+        let guard = state.bound.clone();
         let Some(session)=state.explorer.session.as_mut() else {return;};
         let Some(&index)=session.visible.get(position) else {return;};
         if session.selected==position && (session.detail_pending || session.image_pending) {return;}
@@ -349,7 +359,7 @@ impl Desk {
             cx.spawn_in(w,async move |view,cx|{
                 let result=worker.await;
                 let _=view.update_in(cx,|s,w,cx|{
-                    if !s.active_discovery(id,&guard) {return;}
+                    if !s.active_discovery(id, guard.as_deref()) {return;}
                     let state=&mut s.work.metadata;
                     let d=&mut state.explorer;
                     let Some(current)=d.session.as_mut() else {return;};
@@ -383,7 +393,7 @@ impl Desk {
             cx.spawn(async move |view,cx|{
                 let data=worker.await;
                 let _=view.update(cx,|s,cx|{
-                    if !s.active_discovery(id,&guard) {return;}
+                    if !s.active_discovery(id, guard.as_deref()) {return;}
                     if let Some(current)=&mut s.work.metadata.explorer.session && current.current()==Some(index) {
                         current.image=data;
                         current.image_pending=false;
@@ -410,6 +420,7 @@ impl Desk {
     }
 
     fn select_hit(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if self.metadata_active().is_none() { return; }
         let blank=self.metadata_active().is_some_and(|f|covers::editable(f)
             && f.meta.as_ref().is_some_and(|v|v.allow_auto_cover()));
         let state=&mut self.work.metadata;

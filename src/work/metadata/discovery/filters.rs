@@ -40,7 +40,7 @@ impl Form {
         if input.marked_range.is_some() { return false; }
         if !input.content.is_empty() {
             let terms = self.terms(group);
-            *terms = api::split_tags(&format!("{},{}", terms.join(","), input.content));
+            api::append_exclusions(terms, &input.content);
             self.term_scroll[group].scroll_to_bottom();
             self.reveal = true;
             field.update(cx, |input,cx| input.reset(w,cx));
@@ -206,7 +206,7 @@ impl Desk {
         for (i, value) in form.policy.filter(form.media).0[group].iter().enumerate() {
             let hover = shell::BarButton::Context(Menu::MetaFilters, "remove-term", i*3+group);
             let ink = mix(c.accent,c.danger,self.bar_hover.amount(hover));
-            let remove = center().size(px(16.)).flex_none().rounded_full().child(icon("X",12.,ink));
+            let remove = center().size(px(interface::size(11.).max(16.))).flex_none().rounded_full().child(icon("X",12.,ink));
             let remove = click(remove, ("meta-unset-term", i*3+group), cx,move |s,w,cx| {
                 let from_button = s.result_button_focused("meta-unset-term",w);
                 if let Some(form) = &mut s.work.metadata.explorer.form {
@@ -219,7 +219,7 @@ impl Desk {
             let remove = explain(remove, interface::translated!("{} 삭제",value),c);
             chips = chips.child(exclusions::chip(value,remove,c));
         }
-        let chips = chips.child(row().min_h(px(24.)).flex_1().min_w(px(96.)).px(px(4.)).child(field.clone()))
+        let chips = chips.child(exclusions::entry().child(field.clone()))
             .capture_action(cx.listener(move |s, _: &crate::input::Backspace, _, cx| {
                 if let Some(form) = &mut s.work.metadata.explorer.form {
                     let input = form.entries[group].read(cx);
@@ -244,9 +244,9 @@ impl Desk {
     fn filter_body(&self, form: &Form, cx: &Context<Self>) -> Div {
         let c = self.c;
         let anchor = form.anchor.clone();
-        let mut select = row().relative().min_w(px(122.)).px(px(10.)).h(px(interface::row_height(32.)))
+        let mut select = row().relative().min_w(px((interface::size(13.) * 5.6 + 42.).max(122.))).px(px(10.)).h(px(interface::size(28.).max(32.)))
             .border_1().border_color(rgb(c.edge)).rounded(px(8.)).gap(px(10.))
-            .child(label(api::type_name(form.media),13.,450.,c.ink)).child(grow())
+            .child(label(exclusions::type_label(api::type_name(form.media)),13.,450.,c.ink)).child(grow())
             .child(icon("ChevronDown",14.,c.ink));
         select = select.child(canvas(move |r,_,_|anchor.set(Some(r)), |_,_,_,_|{}).absolute().inset_0());
         let select = button(select, "meta-filter-type",c,cx,|s,w,cx| {
@@ -257,7 +257,7 @@ impl Desk {
         });
         col().flex_none().w_full().p(px(22.))
             .child(row().w_full().flex_wrap().gap(px(13.)).mb(px(if self.height<=740. {10.} else {16.}))
-                .child(label("책 유형",13.,600.,c.ink)).child(select)
+                .child(label("책 유형",13.,interface::list_weight(600.),c.ink)).child(select)
                 .child(exclusions::hint("책 유형별로 따로 적용합니다.",c)))
             .child(self.search_exclusions(|i|self.metadata_rule(form,i,cx)))
     }
@@ -265,13 +265,13 @@ impl Desk {
     fn filter_dialog(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
         let d = &self.work.metadata.explorer;
-        let action_height = interface::row_height(34.);
+        let action_height = interface::size(28.).max(34.);
         let width = (self.width-32.).clamp(288.,680.);
         let height = (self.height-32.).max(240.);
         let close = button(center().size(px(action_height)).rounded(px(8.)).child(icon("X",17.,c.muted)),
             "close",c,cx,|s,w,cx|s.discovery_back(false,w,cx));
         let header = row().flex_none().w_full().px(px(22.)).py(px(14.)).min_h(px(65.)).border_b_1()
-            .border_color(rgb(c.line)).child(label("메타데이터 검색 설정",17.,680.,c.ink)).child(grow()).child(close);
+            .border_color(rgb(c.line)).child(label("메타데이터 검색 설정",17.,interface::list_weight(680.),c.ink)).child(grow()).child(close);
         let mut panel = card(c).w(px(width)).max_h(px(height)).rounded(px(16.)).shadow(c.floating_shadow())
             .bg(rgb(c.card)).overflow_hidden().occlude().child(header);
         let Some(form) = &d.form else {
@@ -335,7 +335,7 @@ impl Desk {
                 .p(px(5.)).shadow(c.floating_shadow()).occlude();
             for (i, media) in api::TYPES.into_iter().enumerate() {
                 let selected = media == form.media;
-                let title = api::type_name(media);
+                let title = exclusions::type_label(api::type_name(media));
                 let ink = if selected { c.accent } else { c.ink };
                 let node = row().h(px(interface::row_height(35.))).gap(px(8.)).w_full().rounded(px(6.)).px(px(10.))
                     .when(i == index, |n| n.bg(rgb(c.tint)))

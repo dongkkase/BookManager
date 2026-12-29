@@ -42,6 +42,7 @@ impl Thumbnails {
 }
 
 struct Target<'a> {
+    index: usize,
     entry:&'a Entry,
     path:String,
     previous:String,
@@ -78,9 +79,9 @@ pub(super) fn prepare(db:&Connection,files:&[Entry],force:bool,optimize:bool,sta
     for chunk in files.chunks(64) {
         let mut batch=Vec::new();
         stage.tick()?;
-        stage.progress.mark("메타데이터 확인",chunk[0].name(),processed,files.len());
-        for entry in chunk {
-            let mut target=Target{entry,path:entry.path.clone(),previous:String::new(),want_cover:true};
+        stage.progress.optimizing(&chunk[0].path, processed, files.len());
+        for (index, entry) in chunk.iter().enumerate() {
+            let mut target=Target{index:processed + index,entry,path:entry.path.clone(),previous:String::new(),want_cover:true};
             let mut rows=current.query(params![entry.path,entry.path.nfc().collect::<String>()])?;
             if let Some(r)=rows.next()? {
                 let ms=r.get::<_,f64>(2)?;
@@ -99,7 +100,7 @@ pub(super) fn prepare(db:&Connection,files:&[Entry],force:bool,optimize:bool,sta
         }
         for group in batch.chunks(threads*2) {
             stage.tick()?;
-            stage.progress.mark("메타데이터와 표지 읽기",group[0].entry.name(),processed,files.len());
+            stage.progress.optimizing(&group[0].entry.path, group[0].index, files.len());
             let result=pool.install(||group.par_iter().map(extract).collect::<Vec<_>>());
             for (item,value) in group.iter().zip(result) {
                 let e=item.entry;

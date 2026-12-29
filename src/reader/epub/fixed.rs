@@ -96,7 +96,7 @@ impl Page {
             shadow.dy*=scale;
             shadow.blur*=scale;
         }
-        for (_,rect) in &mut self.pictures {transform(rect);}
+        for p in &mut self.pictures {transform(&mut p.rect);}
         for (rect,_) in &mut self.links {transform(rect);}
         for (rect,_) in &mut self.decor {transform(rect);}
         for surface in self.wall.iter_mut().chain(self.decor.iter_mut().map(|(_,s)|s)) {

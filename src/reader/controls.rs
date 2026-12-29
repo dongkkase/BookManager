@@ -8,6 +8,8 @@ use gpui::{Focusable, KeyDownEvent};
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Button {
     Tool(&'static str),
+    Speech(&'static str),
+    Tray(&'static str, usize),
     Panel(&'static str, usize),
     HelpClose,
 }
@@ -19,16 +21,26 @@ pub(super) struct ButtonMotion {
     changes: Vec<(Button, Visibility, f32)>,
 }
 
-impl ButtonMotion {
-    pub(super) fn advance(&mut self, panel: Panel, toolbar: bool, reduced: bool, w: &mut Window) {
+impl Reader {
+    pub(super) fn advance_buttons(&mut self, toolbar: bool, tray: bool, reduced: bool, w: &mut Window) {
+        let buttons = &mut self.chrome_motion.buttons;
+        let panel = self.panel;
+        let speech = self.voice.open;
+        let photo = self.interaction.photo.as_ref().map(|p| p.zoom);
         let visible = |button| match button {
-            Button::Tool(_) => toolbar && !matches!(panel, Panel::Help),
-            Button::Panel(..) | Button::HelpClose => panel == self.panel,
+            Button::Tool(id) => toolbar && (!speech || id == "pin") && panel != Panel::Help,
+            Button::Speech(_) => toolbar && speech,
+            Button::Tray("collapse", _) => toolbar,
+            Button::Tray("scroll-tray", _) => true,
+            Button::Tray(..) => tray,
+            Button::Panel("epub-photo-close", _) => photo.is_some(),
+            Button::Panel("epub-photo-minus" | "epub-photo-plus", _) => photo.is_some_and(|zoom| zoom > 1.),
+            Button::Panel(..) | Button::HelpClose => panel == buttons.panel,
         };
-        self.over = self.over.filter(|&button| visible(button));
-        self.changes.retain_mut(|(button, effect, amount)| {
+        buttons.over = buttons.over.filter(|&button| visible(button));
+        buttons.changes.retain_mut(|(button, effect, amount)| {
             if !visible(*button) { return false; }
-            let over = self.over == Some(*button);
+            let over = buttons.over == Some(*button);
             *amount = if *button == Button::HelpClose {
                 effect.frame(over, 140., reduced, w)
             } else {
@@ -36,16 +48,22 @@ impl ButtonMotion {
             };
             over || effect.running()
         });
-        self.panel = panel;
+        buttons.panel = panel;
     }
+}
 
-    #[cfg(feature = "visual-checks")]
+#[cfg(feature = "visual-checks")]
+impl ButtonMotion {
     pub(super) fn running(&self) -> bool {
         self.changes.iter().any(|(_, effect, _)| effect.running())
     }
 }
 
 impl Button {
+    pub(super) fn hovered(self, reader: &Reader) -> bool {
+        reader.chrome_motion.buttons.over == Some(self)
+    }
+
     pub(super) fn amount(self, reader: &Reader) -> f32 {
         reader.chrome_motion.buttons.changes.iter()
             .find_map(|(button, _, amount)| (*button == self).then_some(*amount)).unwrap_or(0.)
@@ -78,6 +96,13 @@ impl Reader {
             crate::keyboard::reveal(list, rect);
             return;
         }
+        if self.panel == Panel::Speech && self.voice.sheet == voice::Sheet::Style {
+            if !matches!(name, "dismiss" | "style-reset") && !name.starts_with("tts-")
+                && !(name == "role-try" && self.controls.index(w) == Some(3)) {
+                crate::keyboard::reveal_navigation(&self.panel_scroll, rect);
+            }
+            return;
+        }
         let scrollable = match self.panel {
             Panel::Settings => !matches!(name, "dismiss" | "typeface"),
             Panel::Contents | Panel::Highlights | Panel::Bookmarks | Panel::Find => matches!(name, "nav-entry" | "remove"),
@@ -87,9 +112,10 @@ impl Reader {
             Panel::BookmarkEditor => name == "remove-bookmark",
             _ => false,
         };
-        let viewport = self.panel_scroll.bounds();
+        let scroll = self.scroll_for(self.panel);
+        let viewport = scroll.bounds();
         if scrollable && rect.center().x >= viewport.left() && rect.center().x <= viewport.right() {
-            crate::keyboard::reveal(&self.panel_scroll, rect);
+            crate::keyboard::reveal(scroll, rect);
         }
     }
 
@@ -194,7 +220,11 @@ impl Reader {
             }
             return key != "escape";
         }
-        if key == "f" && cmd && !mods.alt && self.session.kind != "comic"
+        if self.voice.open && self.panel == Panel::None && field.is_none()
+            && !matches!(key, "tab" | "escape" | "space" | "enter") {
+            return true;
+        }
+        if key == "f" && cmd && !mods.alt && !self.voice.open && self.session.kind != "comic"
             && !matches!(self.panel, Panel::BookmarkEditor | Panel::Help) {
             if self.panel != Panel::Find {
                 self.action(Action::Panel(Panel::Find), w, cx);
@@ -271,7 +301,15 @@ impl Reader {
                     return true;
                 }
             }
-            if self.panel == Panel::None && !typing && !in_bar && !scroll_tool && self.scroller.menu.is_none()
+            if self.voice.open && self.panel == Panel::None && current.is_none() && !mods.shift && !typing {
+                for name in ["tts-prev", "tts-play", "tts-stop", "tts-next", "tts-rate"] {
+                    if self.controls.bounds(name).is_some() {
+                        self.controls.focus(name, w, cx);
+                        return true;
+                    }
+                }
+            }
+            if self.panel == Panel::None && !self.voice.open && !typing && !in_bar && !scroll_tool && self.scroller.menu.is_none()
                 && !self.soundtrack.menu && self.facing.menu.is_none() {
                 if !e.is_held { self.action(Action::Toolbar, w, cx); }
             } else {
@@ -293,6 +331,7 @@ impl Reader {
                 if !menu {
                     if mods.shift { w.focus_prev(cx); } else { w.focus_next(cx); }
                 }
+                self.focus_target_side(w, cx);
                 self.reveal_control(w);
                 if let Some((name @ ("settings-amount" | "toolbar-amount"), _)) = self.controls.current(w) {
                     self.edit_amount(name == "settings-amount", w, cx);

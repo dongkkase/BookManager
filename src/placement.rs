@@ -14,13 +14,14 @@ use Role::*;
 
 /// Minimum workspace size in logical pixels, excluding the title bar.
 pub(crate) const MAIN_MINIMUM: [i32; 2] = [1280, 720];
+pub(crate) const VIEWER_MINIMUM: [i32; 2] = [820, 560];
 
 impl Role {
     fn defaults(self)->([i32;2],[i32;2],&'static str){
         match self {
             Main => ([MAIN_MINIMUM[0], 800], MAIN_MINIMUM, ""),
-            Reader=>([1280,860],[720,480],"viewer_"),
-            Audio=>([1280,860],[820,560],"audio_viewer_"),
+            Reader=>([1280,860],VIEWER_MINIMUM,"viewer_"),
+            Audio=>([1280,860],VIEWER_MINIMUM,"audio_viewer_"),
         }
     }
 }

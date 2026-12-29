@@ -180,6 +180,30 @@ mod tests {
     }
 
     #[test]
+    fn equal_values_keep_activity_order_and_selected_format_survives_a_refresh() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        for name in ["a.pdf", "b.pdf", "c.pdf"] { fs::write(tmp.path().join(name), b"sample")?; }
+        let mut lib = Library::local(vec![tmp.path().to_owned()])?;
+        lib.recent = vec![1, 2, 0];
+        let mut browser = Browser::default();
+        browser.visit(Route::Recent, &lib, true);
+        for sort in [Sort::Format, Sort::Progress, Sort::Size, Sort::Column(7)] {
+            for descending in [false, true] {
+                browser.sort = sort;
+                browser.descending = descending;
+                browser.rebuild(&lib);
+                assert_eq!(browser.entries, [Entry::Book(1), Entry::Book(2), Entry::Book(0)]);
+            }
+        }
+        browser.formats.insert("PDF".to_owned());
+        lib.recent.clear();
+        browser.rebuild(&lib);
+        assert!(browser.entries.is_empty());
+        assert_eq!(browser.format_choices, [("PDF".to_owned(), 0)]);
+        Ok(())
+    }
+
+    #[test]
     fn list_date_order_and_filter_do_not_replace_folder_order() -> anyhow::Result<()> {
         let tmp = tempfile::tempdir()?;
         for name in ["a.pdf","b.pdf","c.epub"] { fs::write(tmp.path().join(name),b"sample")?; }

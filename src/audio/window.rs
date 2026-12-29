@@ -40,6 +40,7 @@ pub(super) struct Panel {
     pub(super) buttons: controls::Buttons,
     pub choice:Option<(Choice, usize)>,
     pub cursor:usize,
+    player_cursor: Option<usize>,
     pub queue_focus:FocusHandle,
     pub dialog_focus:FocusHandle,
     pub page:ScrollHandle,
@@ -63,8 +64,9 @@ impl Desk {
         let main=w.window_handle().downcast::<Desk>().context("주 창을 찾을 수 없습니다.")?;
         let screen=cx.primary_display().context("사용 가능한 화면이 없습니다.")?.visible_bounds().size;
         let automated=self.automated;
-        let width=if automated {1120.}else{(f32::from(screen.width)-64.).clamp(820.,1320.)};
-        let height=if automated {810.}else{(f32::from(screen.height)-80.).clamp(560.,870.)};
+        let [min_w, min_h] = crate::placement::VIEWER_MINIMUM.map(|i| i as f32);
+        let width=if automated {1120.}else{(f32::from(screen.width)-64.).clamp(min_w,1320.)};
+        let height=if automated {810.}else{(f32::from(screen.height)-80.).clamp(min_h,870.)};
         let c=self.c;
         let placeholder=self.placeholders.picture(false);
         let now=audio.now.clone();
@@ -72,7 +74,7 @@ impl Desk {
         let bounds=Bounds::centered(None,size(px(width),px(height)),cx);
         let options=crate::placement::apply(crate::placement::Role::Audio,WindowOptions {
             window_bounds:Some(WindowBounds::Windowed(bounds)),
-            window_min_size:Some(size(px(820.),px(560.))),
+            window_min_size:Some(size(px(min_w),px(min_h))),
             focus:!automated,
             inactive_frame_interval:if automated {None}else{WindowOptions::default().inactive_frame_interval},
             ..WindowOptions::default()
@@ -90,7 +92,7 @@ impl Desk {
                     let _=weak.update(cx,|p:&mut Panel,cx|p.ask_close(w,cx));
                     false
                 });
-                Panel{confirming:false,return_focus:None,placeholder,cursor:now.playlist.index,now,c,sheet:Sheet::None,queue:Default::default(),
+                Panel{confirming:false,return_focus:None,placeholder,cursor:now.playlist.index,player_cursor:None,now,c,sheet:Sheet::None,queue:Default::default(),
                     backdrop: Default::default(),list:Default::default(),
                     buttons: Default::default(),controls:Controls::default(),choice:None,queue_focus:cx.focus_handle().tab_stop(true),
                     dialog_focus:cx.focus_handle().tab_stop(true),page:ScrollHandle::new(),scrollbar:None,mark_focus:None,
@@ -146,8 +148,9 @@ impl Panel {
         }
         if self.now.id!=now.id || !Arc::ptr_eq(&self.now.playlist.queue,&now.playlist.queue) {
             self.cursor=now.playlist.index;
-            self.queue.scroll_to_item(now.playlist.index,ScrollStrategy::Center);
-            self.list.scroll_to_item(now.playlist.index,ScrollStrategy::Center);
+            self.player_cursor = None;
+            self.queue.scroll_to_item(now.playlist.index,ScrollStrategy::Nearest);
+            self.list.scroll_to_item(now.playlist.index,ScrollStrategy::Nearest);
         }
         if self.now.id!=now.id || self.now.details.title!=now.details.title {
             w.set_window_title(&crate::interface::translated!("{} · 오디오북",now.details.title));
@@ -212,7 +215,9 @@ impl Panel {
                 self.choice=None;
                 self.scrollbar=None;
                 self.mark_focus=None;
-                self.cursor=self.now.playlist.index;
+                if previous == Sheet::List {
+                    self.cursor = self.player_cursor.take().unwrap_or(self.now.playlist.index);
+                }
                 self.focus.focus(w,cx);
                 let target = if self.sheet!=Sheet::None {"close-sheet"} else {
                     match previous {
@@ -225,7 +230,10 @@ impl Panel {
                 self.return_focus = Some(target);
                 self.settings = ScrollHandle::new();
                 if self.sheet==Sheet::List {
-                    self.list.scroll_to_item(self.now.playlist.index,ScrollStrategy::Center);
+                    self.player_cursor = Some(self.cursor);
+                    self.cursor = self.now.playlist.index;
+                    self.list = UniformListScrollHandle::default();
+                    self.list.scroll_to_item(self.cursor, ScrollStrategy::Nearest);
                 }
             }
             Action::Choose(choice) => {

@@ -146,9 +146,21 @@ impl Element for Area {
                 }
             }
         }
-        layout.ranges(&matches,0xf5b63766,false,w);
+        let search = layout.paper.is_some() && !matches.is_empty();
+        if search {
+            for part in &layout.parts {
+                if let Some(rich) = &part.rich {
+                    rich.paint_matches(point(layout.left + part.dx, part.top), part.step, part.start..part.end,
+                        &matches, &selection, w);
+                }
+            }
+        } else { layout.ranges(&matches, 0xf5b63766, false, w); }
         layout.ranges(&issues,0xe9982ecc,true,w);
-        if cells.is_none() && !selection.is_empty() {layout.tint(&selection,if focused {0x4a90e460} else {0x69a5dd42},false,w);}
+        let selected_hit = search && matches.binary_search_by_key(&selection.start, |hit| hit.start)
+            .is_ok_and(|i| matches[i] == selection);
+        if cells.is_none() && !selection.is_empty() && !selected_hit {
+            layout.tint(&selection, if focused { 0x4a90e460 } else { 0x69a5dd42 }, false, w);
+        }
         if let Some(mark)=marked.as_ref() {layout.tint(mark,0x498cfbff,true,w);}
         for part in &layout.parts {
             if part.top>=bounds.bottom() {continue;}

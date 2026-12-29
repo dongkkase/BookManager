@@ -35,6 +35,16 @@ pub(super) struct Releases {
     visibility:Option<(bool,bool)>,
 }
 
+impl Releases {
+    fn begin_refresh(&mut self, reason: Request) -> Option<u64> {
+        let ticket = self.feed.begin(reason, Instant::now())?;
+        if self.feed.error.is_none() && !self.feed.notes.is_empty() {
+            self.scroll.pin();
+        }
+        Some(ticket)
+    }
+}
+
 impl Desk {
     pub(crate) fn start_releases(&mut self,enabled:bool,cx:&mut Context<Self>){
         let enabled=enabled && !self.automated && !cfg!(feature="visual-checks");
@@ -92,7 +102,7 @@ impl Desk {
     fn fetch_releases(&mut self,reason:Request,cx:&mut Context<Self>){
         let r=&mut self.work.releases;
         if !r.enabled || !r.initialized || self.exit.active(){return;}
-        let Some(ticket)=r.feed.begin(reason,Instant::now()) else{return;};
+        let Some(ticket)=r.begin_refresh(reason) else{return;};
         let task=cx.background_spawn(async{feed::fetch()});
         cx.spawn(async move|view,cx|{
             let response=task.await;

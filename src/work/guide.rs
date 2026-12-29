@@ -332,8 +332,7 @@ impl Desk {
             "up"|"down"|"pageup"|"pagedown"|"home"|"end"|"space" if !in_search=>{
                 let scroll=self.guide_scroll();
                 let max=f32::from(scroll.max_offset().y).max(0.);
-                let height = f32::from(scroll.bounds().size.height);
-                let step = (height * 0.875).max(height - 40.).max(1.).floor();
+                let step = f32::from(crate::keyboard::page_step(scroll.bounds().size.height));
                 let pos=-f32::from(scroll.offset().y);
                 let target=match key{"home"=>0.,"end"=>max,"up"=>pos-40.,"down"=>pos+40.,"pageup"=>pos-step,"space" if mods.shift=>pos-step,_=>pos+step};
                 scroll.set_offset(point(px(0.),px(-target.clamp(0.,max))));

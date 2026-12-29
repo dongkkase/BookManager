@@ -31,18 +31,24 @@ impl Desk{
                 self.external_drop(&[profile::root().join("sample.cbz")],w,cx);
                 assert!(self.menu==Menu::None && self.work.tab==tab && self.transfer_locked());
             }
-            "index"|"metadata"|"card"|"broken"|"wait"|"empty"|"download"=>{
+            "index"|"indexed"|"metadata"|"placeholder"|"card"|"broken"|"wait"|"empty"|"download"=>{
                 let job=self.work.job.as_ref().unwrap();
                 let p=job.signal.clone();
                 match action{
                     "download" => p.download(4 * 1048576, 10 * 1048576),
                     "index"=>{
                         p.library_stage(false);
-                        p.mark("도서 목록 수집","Sample.pdf",234,0);
+                        p.searching(Path::new("Books/Sample.pdf"), 245, 234);
+                    }
+                    "indexed" => p.indexing("Books/Sample.pdf", 40, 234),
+                    "placeholder" => {
+                        for i in 1..=5 {
+                            p.preview(Path::new(&format!("Sample-{i:02}.epub")), None);
+                        }
                     }
                     "metadata"=>{
                         p.library_stage(true);
-                        p.mark("메타데이터와 표지 읽기","Sample.pdf",12,80);
+                        p.optimizing("Books/Sample.pdf", 12, 80);
                     }
                     "empty"=>p.mark("서재에 저장 중","",0,0),
                     "card"=>{

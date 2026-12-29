@@ -87,6 +87,15 @@ impl Chapter {
         Self{id:uid("c"),title:title.into(),in_toc:true,toc_title:String::new(),css:String::new(),
             content:Node::doc(vec![]),extra:Extra::new()}
     }
+    pub fn character_count(&self) -> usize {
+        // The project editor joins top-level blocks with a newline before measuring UTF-16 length.
+        let mut count = self.content.content.len().saturating_sub(1);
+        self.content.visit(&mut |node| {
+            if node.kind == "text" { count += node.text.encode_utf16().count(); }
+        });
+        count
+    }
+
     pub fn name(&self)->&str {
         if self.title.trim().is_empty() {"제목 없는 장"} else {self.title.trim()}
     }

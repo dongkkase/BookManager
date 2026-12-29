@@ -90,7 +90,7 @@ impl Desk {
             return footer.child(group.child(bottom));
         }
         let enabled = m.locked() || saved && !m.dirty(cx);
-        let insert = if template { "본문에 삽입" } else { "적용" };
+        let insert = if template { ["본문에 삽입", "Insert into manuscript", "本文に挿入"][interface::current()] } else { "적용" };
         let item = action(insert, template.then_some("ToolObjectGroup"), c, true, false);
         let item = if enabled {
             div().child(click(item, "preset-apply", cx, Self::apply_preset).hover(|n| n.opacity(0.9)).active(|n| n.opacity(0.78)))

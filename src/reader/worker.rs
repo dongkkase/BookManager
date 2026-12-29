@@ -12,13 +12,16 @@ pub struct Key {
     pub w:u32,
     pub h:u32,
     pub generation:u64,
+    pub search:u64,
+    pub notes:u64,
+    pub selection: Option<(u32, u32)>,
     pub small:bool,
     pub band:Option<u32>,
 }
 
 pub enum Task {
     NavigationArt,
-    Pages(Vec<(Key,leaf::comic::Priority)>),
+    Pages(Vec<(Key,leaf::comic::Priority)>, super::annotations::Plan),
     Captions(Vec<usize>),
     Layout(u64,Box<Layout>,Option<(usize,u64)>),
     Find(u64,String),
@@ -45,9 +48,9 @@ pub enum Event {
     Located(bool, Vec<super::relocate::Located>),
     Measured(usize, Size, bool),
     Superseded,
-    Painted(Key,Picture,Arc<Text>),
+    Painted(Key,Picture,Arc<Text>,usize),
     Failed(Key),
-    Artwork(u64,Option<(Picture,String)>),
+    Artwork(u64, Option<(Picture, String, Size)>),
     Sound(super::sound::Options),
     Cue(u64,u64,Vec<u8>),
     Error,
@@ -150,6 +153,7 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
     if events.send_blocking(Event::Ready(0,doc.navigation_meta(),positions)).is_err(){return Ok(());}
     let mut generation=0;
     let mut queue=VecDeque::new();
+    let mut paint_plan = super::annotations::Plan::default();
     let mut captions=VecDeque::new();
     let mut search:Option<Search>=None;
     let mut pass=0;
@@ -171,7 +175,10 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
                     })).ok().flatten();
                     if events.send_blocking(Event::NavigationArt(art)).is_err() { return Ok(()); }
                 }
-                Task::Pages(wanted)=>queue=wanted.into(),
+                Task::Pages(wanted, plan) => {
+                    queue = wanted.into();
+                    paint_plan = plan;
+                }
                 Task::Captions(pages)=>captions=pages.into(),
                 Task::Cue(token,epoch,page,id,source)=>cue=Some((token,epoch,page,id,source)),
                 Task::Illustration(token,epoch,page,id)=>artwork=Some((token,epoch,page,id)),
@@ -200,7 +207,11 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
         if let Some((token,epoch,page,id))=artwork {
             let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||{
                 if epoch!=generation {return None;}
-                doc.illustration(page,id).ok().map(|(pixels,alt)|(texture(pixels),alt))
+                let (pixels, alt) = doc.illustration(page, id).ok()?;
+                let size = doc.illustration_size(page, id).unwrap_or(Size {
+                    w: pixels.width as f32, h: pixels.height as f32,
+                });
+                Some((texture(pixels), alt, size))
             })).ok().flatten();
             if events.send_blocking(Event::Artwork(token,result)).is_err(){break;}
         }
@@ -216,12 +227,19 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
                     return Ok(Event::Measured(key.index,size,doc.tiled(key.index)));
                 }
                 let bounds=Size{w:key.w as f32,h:key.h as f32};
-                let bitmap=if let Some(start)=key.band {
+                let bitmap=if let Some((paper, ink)) = key.selection {
+                    doc.selection_layer(key.index, bounds, paper, ink).context("선택 영역을 그릴 수 없습니다.")?
+                } else if let Some(start)=key.band {
                     let Some(image)=doc.band(key.index,start,bounds,&stop)? else {return Ok(Event::Superseded);};
                     image
+                } else if key.search != 0 || key.notes != 0 {
+                    let text = doc.text(key.index)?;
+                    let marks = paint_plan.for_page(key, &text.value);
+                    let bitmap = doc.render_marked(key.index, bounds, &marks)?;
+                    return Ok(Event::Painted(key, texture(bitmap), text, marks.len()));
                 } else {doc.render(key.index,bounds)?};
-                let text=if key.small {Arc::new(Text::default())} else {doc.text(key.index).unwrap_or_default()};
-                Ok(Event::Painted(key,texture(bitmap),text))
+                let text=if key.small || key.selection.is_some() {Arc::new(Text::default())} else {doc.text(key.index).unwrap_or_default()};
+                Ok(Event::Painted(key,texture(bitmap),text,0))
             }));
             doc.release_image();
             let result=painted.ok().and_then(Result::ok).unwrap_or(Event::Failed(key));
@@ -300,8 +318,8 @@ mod tests {
         let worker=std::thread::spawn(move||run(Waiting(signal),&rx,&events,vec![],|_,_|Ok(false)));
         let next=||seen.recv_timeout(Duration::from_secs(3)).expect("no release");
         let ask=|index,priority|{
-            let key=Key{index,w:64,h:96,generation:0,small:priority==Priority::Thumbnail,band:None};
-            commands.send(Task::Pages(vec![(key,priority)])).unwrap();
+            let key=Key{index,w:64,h:96,generation:0,search:0,notes:0,selection:None,small:priority==Priority::Thumbnail,band:None};
+            commands.send(Task::Pages(vec![(key,priority)], Default::default())).unwrap();
         };
         assert!(matches!(consumer.recv_blocking().unwrap(),Event::Ready(..)));
         ask(1,Priority::Thumbnail);

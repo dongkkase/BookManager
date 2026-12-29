@@ -6,13 +6,19 @@ impl Desk {
         let c=self.c;
         let notice=form::notice("모델 설치는 확인 후 시작되며, 하단의 ‘적용’ 버튼과 별개로 진행됩니다.",c);
         let mut local=form::fieldset(c,(self.width*0.015).clamp(14.,22.)).gap(px(14.))
-            .child(row().flex_none().gap(px(7.)).mb(px(2.)).child(icon("AudioLines",17.,c.ink))
-                .child(label("Supertonic 3 (로컬)",13.,700.,c.ink).whitespace_normal()))
+            .child(row().flex_none().gap(px(7.)).mb(px(2.)).child(icon("AudioLines",17.,c.muted))
+                .child(label("Supertonic 3 (로컬)",13.,700.,c.ink).line_height(px(interface::size(13.)*1.5)).whitespace_normal()))
             .child(col().flex_none()
                 .when(!p.speech.model.as_ref().is_some_and(|m|m.valid),|n|n.child(notice))
                 .child(form::copy("낭독할 텍스트를 외부로 보내지 않고 기기에서 음성을 생성합니다. 최초 모델 설치에는 인터넷 연결이 필요합니다.",c)));
         if let Some(model)=&p.speech.model {
-            if model.busy {
+            if p.speech.retrying {
+                local=local.child(form::copy("설치 상태 확인 중",c));
+            } else if model.unknown {
+                local=local.child(row().w_full().flex_none().gap(px(16.))
+                    .child(form::copy("모델 설치 상태를 확인할 수 없습니다.",c).flex_1())
+                    .child(self.speech_button(Action::Retry,"다시 확인",false,cx)));
+            } else if model.busy {
                 let meter=div().flex_none().w_full().h(px(7.)).rounded(px(4.)).bg(rgb(c.line))
                     .child(div().h_full().w(relative(model.percent as f32/100.)).rounded(px(4.)).bg(rgb(c.accent)));
                 local=local.child(col().gap(px(9.)).flex_none().child(row().gap(px(12.))
@@ -21,8 +27,9 @@ impl Desk {
                     .child(self.speech_button(Action::Stop,"중단",false,cx))).child(meter));
             } else if model.valid {
                 let action=PrefAction::Speech(Action::Verify);
-                let status=self.form_field(center().py(px(5.)).px(px(10.)).bg(rgb(mix(c.bg,c.good,0.10)))
-                    .child(label("설치됨",12.,650.,c.good)),action,false).rounded(px(6.));
+                let status=self.form_field(center().py(px(4.)).px(px(9.)).bg(rgb(mix(c.bg,c.good,0.10)))
+                    .child(label("설치됨",11.,650.,c.good).line_height(px(interface::size(11.)*1.65))),action,false)
+                    .rounded(px(6.)).when(p.keyboard_nav && p.focus==Focus::Body(0),|n|n.child(keyboard_ring(c,11.,6.)));
                 local=local.child(row().flex_none().child(explain(click(status,"speech-installed",cx,move|s,w,cx|{
                     s.prefs.keyboard_nav=false;
                     s.preference_action(action,1,w,cx);
@@ -36,7 +43,7 @@ impl Desk {
                     .child(self.speech_button(Action::Install,caption,true,cx).flex_1().min_w_0())
                     .child(form::copy(status,c)));
             }
-            if !model.busy && !model.message.is_empty() {
+            if !model.busy && !model.unknown && !model.message.is_empty() {
                 local=local.child(form::copy(interface::tr(&model.message).to_owned(),c));
             }
         }else{local=local.child(form::copy("설치 상태 확인 중",c));}
@@ -59,13 +66,13 @@ impl Desk {
         let c=self.c;
         let action=PrefAction::Speech(item);
         let p=&self.prefs;
-        let node=outline(c).min_h(px(interface::row_height(36.))).h_auto().py(px(8.)).px(px(12.))
+        let node=outline(c).min_h(px(interface::size(28.).max(36.))).h_auto().py(px(8.)).px(px(12.))
             .rounded(px(6.)).border_color(rgb(c.edge))
-            .when(primary,|n|n.bg(rgb(c.accent)))
-            .child(label(title,12.,500.,if primary {c.button}else{c.ink}).line_height(px(interface::size(15.))).whitespace_normal());
+            .when(primary,|n|n.bg(rgb(c.accent)).border_color(rgb(c.accent)))
+            .child(label(title,12.,500.,if primary {c.button}else{c.ink}).line_height(px(interface::size(12.)*1.25)).whitespace_normal());
         let Some(index)=p.form.slot(action) else {return node.opacity(0.55);};
         let node=p.form.mark(node,index)
-            .when(p.keyboard_nav && p.focus==Focus::Body(index),|n|n.child(keyboard_ring(c,10.,4.)));
+            .when(p.keyboard_nav && p.focus==Focus::Body(index),|n|n.child(keyboard_ring(c,11.,6.)));
         if !primary {return self.form_button(node,action,cx);}
         let install=click(node,"speech-install",cx,move|s,w,cx|{
             s.prefs.keyboard_nav=false;

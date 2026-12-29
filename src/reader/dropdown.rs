@@ -38,10 +38,12 @@ impl Reader {
     fn dropdown(&self, which: Dropdown, button: Div, open: bool, cx: &Context<Self>) -> Div {
         let c = chrome();
         let action = if which == Dropdown::Paper { Action::PaperList } else { Action::Fonts };
+        let key = Button::Panel(which.trigger(), 0);
+        let t = if open { 1. } else { key.amount(self) };
         let button = button.w_full().h(px(which.height())).px(px(5.)).gap(px(8.)).flex_none()
-            .rounded(px(8.)).border_1().border_color(rgb(if open { c.edge } else { c.line }))
-            .bg(rgb(if open { c.hover } else { c.card })).child(icon("ToolCaretDown", 11., c.ink));
-        let button = tap(cx, which.trigger(), action, button).hover(move |n| n.bg(rgb(c.hover)).border_color(rgb(c.edge)))
+            .rounded(px(8.)).border_1().border_color(rgb(mix(c.line, c.edge, t)))
+            .bg(rgb(mix(c.card, c.hover, t))).child(icon("ToolCaretDown", 11., c.ink));
+        let button = key.watch(tap(cx, which.trigger(), action, button), cx)
             .when(which == Dropdown::Paper, |n| explain(n, "용지 판형", c));
         let field = div().relative().w_full().flex_none().h(px(which.height())).child(button);
         let Some(frame) = self.chrome_motion.menus.dropdown(which) else { return field; };
@@ -49,7 +51,7 @@ impl Reader {
         let draw = || self.dropdown_list(which, frame, live, cx);
         let menu = if live { draw() } else { crate::keyboard::passive(draw) };
         field.child(at(0., which.height() + 6. + frame.y, which.width(self.settings_end()), 0.).child(gpui::deferred(
-            gpui::anchored().snap_to_window_with_margin(px(6.)).child(menu)
+            gpui::anchored().snap_to_window().child(menu)
         )))
     }
 
@@ -59,7 +61,13 @@ impl Reader {
         let handle = if paper { &self.paper_scroll } else { &self.typefaces.scroll };
         let total = if paper { layout::PAPER.len() as f32 * 54. }
             else { self.typefaces.edges.last().copied().unwrap_or(35.) };
-        let height = (total + 12.).min(360.).min((self.viewport.h - 12.).max(60.));
+        // Keep the trigger visible when part of the menu would fall
+        // outside a short window. The list has its own scroll handle.
+        let scroll = &self.sides.right;
+        let room = self.sides.dropdown_bottom.map_or(self.viewport.h - 12., |bottom| {
+            f32::from(scroll.bounds().size.height - scroll.offset().y) - bottom - 6.
+        });
+        let height = (total + 12.).min(360.).min(room.max(75.));
         let width = which.width(self.settings_end());
         let max = (total + 12. - height).max(0.);
         let mut list = col().size_full().px(px(5.)).py(px(5.)).when(max > 0., |n| n.pr(px(15.)))
@@ -73,13 +81,14 @@ impl Reader {
         if paper {
             for (i, &name) in layout::PAPER_LABELS.iter().enumerate() {
                 let selected = self.prefs.paper == i;
-                let color = if selected { c.accent } else { c.ink };
+                let key = Button::Panel("paper", i);
+                let color = if selected { c.accent } else { mix(c.ink, c.accent, key.amount(self)) };
                 let cell = row().flex_none().w_full().h(px(54.)).px(px(6.)).gap(px(10.)).rounded(px(6.))
                     .when(selected, |n| n.bg(rgb(c.tint))).child(paper_icon(i, true, selected))
                     .child(label(name,13.,450.,color).whitespace_normal().flex_1().min_w_0())
                     .child(center().w(px(16.)).when(selected, |n| n.child(icon("Check",13.,color))));
-                list = list.child(tap(cx, ("paper", i), Action::Paper(i), cell)
-                    .hover(move |n| n.bg(rgb(if selected { c.tint } else { c.hover }))));
+                let cell = cell.when(!selected, |n| n.bg(rgb(mix(c.card, c.hover, key.amount(self)))));
+                list = list.child(key.watch(tap(cx, ("paper", i), Action::Paper(i), cell), cx));
             }
         } else {
             let menu = &self.typefaces;
@@ -95,14 +104,15 @@ impl Reader {
                     continue;
                 }
                 let selected = name.eq_ignore_ascii_case(active);
-                let color = if selected { c.accent } else { c.ink };
+                let key = Button::Panel("typeface", i);
+                let color = if selected { c.accent } else { mix(c.ink, c.accent, key.amount(self)) };
                 let cell = row().w_full().h(px(35.)).px(px(10.)).gap(px(10.)).flex_none().rounded(px(6.))
                     .when(selected, |n| n.bg(rgb(c.tint)))
                     .when(menu.keyboard && menu.cursor == i, |n| n.border_2().border_color(rgb(c.accent)))
                     .child(line(name.clone(),13.,450.,color).flex_1())
                     .when(selected, |n| n.child(icon("Check",13.,color)));
-                list = list.child(tap(cx, ("typeface", i), Action::Typeface(i), cell)
-                    .hover(move |n| n.bg(rgb(if selected { c.tint } else { c.hover }))));
+                let cell = cell.when(!selected, |n| n.bg(rgb(mix(c.card, c.hover, key.amount(self)))));
+                list = list.child(key.watch(tap(cx, ("typeface", i), Action::Typeface(i), cell), cx));
             }
             if let Some(bottom) = menu.edges.get(rows.end) {
                 list = list.child(div().flex_none().h(px(total - *bottom)));

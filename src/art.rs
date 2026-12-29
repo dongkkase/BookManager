@@ -32,6 +32,38 @@ impl AssetSource for Icons {
     }
 }
 
+pub(crate) fn caption_fonts(japanese: bool) -> Arc<fontdb::Database> {
+    use std::sync::OnceLock;
+    static FONTS: [OnceLock<Arc<fontdb::Database>>; 2] = [const { OnceLock::new() }; 2];
+    FONTS[usize::from(japanese)].get_or_init(|| {
+        let mut db = fontdb::Database::new();
+        for bytes in [
+            include_bytes!("../backup/legacy2/src/fonts/NotoSansKR-Regular.ttf").as_slice(),
+            include_bytes!("../assets/Reader500.ttf").as_slice(),
+            include_bytes!("../assets/Reader700.ttf").as_slice(),
+            include_bytes!("../assets/reader-fonts/Jua-Regular.ttf").as_slice(),
+            include_bytes!("../assets/reader-fonts/NanumGothic-Regular.ttf").as_slice(),
+            include_bytes!("../assets/reader-fonts/NanumGothicCoding-Regular.ttf").as_slice(),
+        ] {
+            db.load_font_source(fontdb::Source::Binary(Arc::new(bytes)));
+        }
+        // Noto Sans KR omits several Japanese forms, including 内, 変 and 対.
+        // Resolve just the installed fallback instead of scanning all system fonts.
+        if japanese {
+            #[cfg(target_os = "macos")]
+            let _ = db.load_font_file("/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc");
+            #[cfg(windows)]
+            if let Some(root) = std::env::var_os("SystemRoot") {
+                let directory = std::path::PathBuf::from(root).join("Fonts");
+                for file in ["YuGothM.ttc", "meiryo.ttc", "msgothic.ttc", "msyh.ttc"] {
+                    if db.load_font_file(directory.join(file)).is_ok() { break; }
+                }
+            }
+        }
+        Arc::new(db)
+    }).clone()
+}
+
 pub type Picture = Arc<RenderImage>;
 
 pub struct Art {

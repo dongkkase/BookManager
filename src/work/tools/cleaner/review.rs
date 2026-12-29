@@ -1,5 +1,11 @@
 use super::*;
 
+// The review buttons use the browser's button font and the app's scaled minimum height.
+pub(super) fn tab_text(text: String, ink: u32) -> Div {
+    div().text_size(px(40. / 3.)).line_height(px(50. / 3.)).font(interface::ui_font(400.))
+        .text_color(rgb(ink)).child(text)
+}
+
 impl Session {
     fn scroll(&self,from:usize,fraction:f64,cx:&mut Context<Desk>) {
         let mut next=fraction;
@@ -130,7 +136,7 @@ impl Desk {
         let c = self.c;
         let pane = style::text_style(11., 400., c.ink).font_family(if cfg!(windows) { "Consolas" } else { "Menlo" })
             .line_height(px(interface::size(11.) * 1.4)).whitespace_normal().w_full().px(px(8.)).py(px(6.));
-        let scroll = div().id(("txt-change-preview", side)).w_full().h(px(68.))
+        let scroll = div().id(("txt-change-preview", side)).w_full().h(px(interface::size(68.)))
             .overflow_y_scroll().rounded(c.round(6.).min(px(10.))).bg(rgb(c.panel)).border_1().border_color(rgb(c.edge))
             .child(self.selectable(pane, Passage::TextChange(index), side, text, cx));
         col().flex_1().gap(px(3.)).child(label(title, 11., 400., c.muted)).child(scroll)
@@ -144,9 +150,9 @@ impl Desk {
         let mut tabs = row().w_full().flex_none().gap(px(8.)).mb(px(if short { 0. } else { 8. }));
         for (i, title) in [interface::tr("변경 전·후").to_owned(), self.txt_quote_caption(session)].into_iter().enumerate() {
             let on = session.quote == (i == 1);
-            let node = center().px(px(8.)).py(px(4.)).rounded(c.round(6.).min(px(10.))).border_1().border_color(rgb(c.line))
-                .when(on, |n| n.bg(rgb(c.soft))).child(label(title, 13., 400., if on { c.ink } else { c.muted })
-                    .line_height(px(interface::size(13.) * 1.31)));
+            let node = center().min_h(px(interface::size(24.))).px(px(8.)).py(px(4.))
+                .rounded(c.round(6.).min(px(10.))).border_1().border_color(rgb(c.line))
+                .when(on, |n| n.bg(rgb(c.soft))).child(tab_text(title, if on { c.ink } else { c.muted }));
             tabs = tabs.child(click(node, ("txt-review-tab", i), cx, move |s, _, _| s.txt_review_tab(i == 1)));
         }
         let mut summary = row().w_full().flex_none().gap(px(12.));
@@ -155,7 +161,7 @@ impl Desk {
                 .whitespace_normal().flex_1());
         } else {
             summary = summary.child(row().gap(px(12.)).flex_1().flex_wrap()
-                .when(!short, |n| n.child(label("변경 전·후", 13., 700., c.ink)))
+                .when(!short, |n| n.child(label("변경 전·후", 13., interface::list_weight(700.), c.ink)))
                 .child(label(interface::translated!("변경 {}건", number(session.count)), 11., 400., c.muted))
                 .when(session.count > count, |n| n.child(label(interface::translated!("앞의 {}건 표시", number(count)), 11., 400., c.muted)))
                 .child(label(interface::translated!("보호된 줄 {}개", number(session.protected)), 11., 400., c.muted)));
@@ -166,8 +172,8 @@ impl Desk {
                 nav = nav.child(label(format!("{} / {}", if count == 0 { 0 } else { index + 1 }, count), 11., 400., c.muted));
             }
             let enabled = if forward { index + 1 < count } else { index > 0 };
-            let node = center().w(px(28.)).h(px(26.)).rounded(px(6.)).border_1().border_color(rgb(c.line))
-                .child(icon(if forward { "ContextChevronRight" } else { "ToolChevronLeft" }, 11., c.ink));
+            let node = center().min_w(px(28.)).min_h(px(26.)).px(px(7.)).py(px(4.)).rounded(px(6.)).border_1().border_color(rgb(c.line))
+                .child(icon(if forward { "ContextChevronRight" } else { "ToolChevronLeft" }, 11. * interface::scale(), c.ink));
             nav = if enabled {
                 let title = match (session.quote, forward) {
                     (false, false) => "이전 변경", (false, true) => "다음 변경",
@@ -187,10 +193,14 @@ impl Desk {
                     _ => interface::tr(item.reason.title()).to_owned(),
                 };
                 let target = format!("{} · {} · {}", interface::line_number(item.line), text, interface::tr("위치로 이동"));
-                content = content.child(row().mt(px(8.)).child(click(label(target, 12., 500., c.accent).whitespace_normal(),
+                content = content.child(row().mt(px(6.)).child(click(row().min_h(px(interface::size(24.))).child(tab_text(target, c.gold)),
                     "txt-review-go", cx, move |s, w, cx| s.txt_row(index, w, cx))))
-                    .child(self.selectable(style::text_style(12., 400., c.ink).whitespace_normal().p(px(9.)).mt(px(6.))
-                        .bg(rgb(c.panel)).rounded(px(6.)), Passage::TextChange(index), 2, item.preview.clone(), cx));
+                    .child(div().id("txt-quote-preview").max_h(px(48.)).overflow_y_scroll().mt(px(6.))
+                        .border_1().border_color(rgb(c.line)).bg(rgb(c.panel)).rounded(px(6.))
+                        .child(self.selectable(style::text_style(11., 400., c.ink)
+                            .font_family(if cfg!(windows) { "Consolas" } else { "Menlo" })
+                            .line_height(px((interface::size(11.) * 1.2).round())).whitespace_normal().px(px(8.)).py(px(6.)),
+                            Passage::TextChange(index), 2, item.preview.clone(), cx)));
                 if session.review.total > count {
                     content = content.child(label(interface::translated!("앞의 {}건 표시", number(count)), 11., 400., c.muted));
                 }
@@ -199,8 +209,12 @@ impl Desk {
                 content = content.child(hint(if checking { "검사 중…" } else { "따옴표 오류 의심 구간이 없습니다." }, c).mt(px(12.)));
             }
         } else if let Some(item) = session.changes.get(index) {
-            let title = if item.kind == txt::Kind::Indentation { "문단 들여쓰기" } else { item.kind.title() };
-            let kind = format!("{} · {}", interface::tr(title), interface::line_number(item.line));
+            let title = match item.kind {
+                txt::Kind::Indentation => interface::tr("문단 들여쓰기"),
+                txt::Kind::BlankLine => ["빈 줄 삭제", "Removed blank line", "空行の削除"][interface::current()],
+                _ => interface::tr(item.kind.title()),
+            };
+            let kind = format!("{} · {}", title, interface::line_number(item.line));
             let after = if item.after.is_empty() {
                 interface::tr(if item.kind == txt::Kind::BlankLine { "삭제됨" } else { "(공백 없이 붙임)" }).to_owned()
             } else { item.after.clone() };
@@ -211,12 +225,12 @@ impl Desk {
         } else {
             content = content.child(hint("선택한 규칙으로 바뀔 내용이 없습니다.", c).mt(px(12.)));
         }
-        let base = if session.quote || count == 0 { 142. } else { 199. };
-        let h = if short { 127. } else { (base * interface::scale().max(1.)).min(self.height * 0.28) };
+        let (min, max) = if short { (127., self.height * 0.20) } else { (142., self.height * 0.28) };
         let scroll = self.cleaner_scroll(27);
         let body = col().id("txt-review").size_full().overflow_y_scroll()
             .when(scroll.max_offset().y > px(0.), |n| n.pr(px(10.))).child(content);
-        col().w_full().h(px(h)).flex_none().rounded(c.round(8.).min(px(14.))).bg(rgb(c.card)).border_1()
-            .border_color(rgb(c.line)).overflow_hidden().child(self.scroll_region(body, scroll, 27, cx))
+        col().w_full().min_h(px(min)).max_h(px(max.max(min))).flex_none()
+            .rounded(c.round(8.).min(px(14.))).bg(rgb(c.card)).border_1().border_color(rgb(c.line))
+            .overflow_hidden().child(self.scroll_region(body, scroll, 27, cx).flex_initial())
     }
 }

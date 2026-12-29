@@ -21,7 +21,7 @@ impl Desk {
                 continue;
             }
             t.queue_button = Some((r, col));
-            q.scroll.scroll_to_item(r, ScrollStrategy::Nearest);
+            t.groups.reveal_row(q, r);
             let right = col == 2 || col == 1 && file.is_some();
             t.table.set_offset(point(if right { -t.table.max_offset().x } else { px(0.) }, px(0.)));
             return true;
@@ -82,6 +82,9 @@ impl Desk {
                         _ => return true,
                     }
                 }
+            } else if t.drop_focus.is_focused(w) {
+                let scroll = if key == "space" { if mods.shift { "pageup" } else { "pagedown" } } else { key };
+                if !layout::scroll_key(&t.drop_scroll, scroll) { return false; }
             } else if t.split_focus.is_focused(w) {
                 let l = panel::Layout::new(self);
                 let height = match key {

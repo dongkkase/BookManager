@@ -81,6 +81,14 @@ impl State {
         (page, local.max(0.) as f32)
     }
 
+    // PDF navigation follows a point inside the viewport. The tail of the
+    // preceding page must still be painted when the new page becomes active.
+    fn reading_position(&self, absolute: f64, probe: f32) -> (usize, f32) {
+        if probe <= 0. || absolute <= 0. { return self.locate(absolute); }
+        let (page, _) = self.locate(absolute + f64::from(probe));
+        (page, (absolute - self.position(page, 0.)) as f32)
+    }
+
     fn tick(&mut self, here: f64, limit: f64, velocity: f64, reduced: bool, now: Instant) -> f64 {
         let elapsed = self.previous.replace(now).map_or(0., |t| now.duration_since(t).as_secs_f64().min(0.050));
         if self.auto {
@@ -195,26 +203,28 @@ impl Reader {
         cx.notify();
     }
 
-    fn fixed_header(&self) -> f32 {
-        if self.panel != Panel::Settings { return 0.; }
-        (f32::from(self.panel_scroll.bounds().top()) - self.page_top_in_window()).max(0.)
+    fn fixed_header(&self, panel: Panel) -> f32 {
+        if panel != Panel::Settings { return 0.; }
+        (f32::from(self.sides.right.bounds().top()) - self.page_top_in_window()).max(0.)
     }
 
-    pub(super) fn panel_thumb_bounds(&self) -> (f32, f32, f32) {
-        let height = f32::from(self.panel_scroll.bounds().size.height) + self.fixed_header() - 4.;
-        let max = f32::from(self.panel_scroll.max_offset().y);
+    pub(super) fn panel_thumb_bounds(&self, panel: Panel) -> (f32, f32, f32) {
+        let scroll = self.scroll_for(panel);
+        let height = f32::from(scroll.bounds().size.height) + self.fixed_header(panel) - 4.;
+        let max = f32::from(scroll.max_offset().y);
         if max <= 0. || height <= 24. { return (0., 0., 0.); }
         let h = (height * height / (height + max)).clamp(24., height);
         let travel = height - h;
-        let offset = (-f32::from(self.panel_scroll.offset().y) / max).clamp(0., 1.);
-        (2. + travel * offset - self.fixed_header(), h, travel)
+        let offset = (-f32::from(scroll.offset().y) / max).clamp(0., 1.);
+        (2. + travel * offset - self.fixed_header(panel), h, travel)
     }
 
     pub(super) fn move_panel_thumb(&self, y: f32, grab: f32) {
-        let travel = self.panel_thumb_bounds().2;
+        let scroll = self.scroll_for(self.panel);
+        let travel = self.panel_thumb_bounds(self.panel).2;
         if travel > 0. {
-            let offset = ((y + self.fixed_header() - grab - 2.) / travel).clamp(0., 1.);
-            self.panel_scroll.set_offset(gpui::point(px(0.), -self.panel_scroll.max_offset().y * offset));
+            let offset = ((y + self.fixed_header(self.panel) - grab - 2.) / travel).clamp(0., 1.);
+            scroll.set_offset(gpui::point(px(0.), -scroll.max_offset().y * offset));
         }
     }
 
@@ -223,7 +233,7 @@ impl Reader {
     }
 
     pub(super) fn scroll_padding(&self) -> f32 {
-        if self.session.kind == "comic" { 8. } else if self.session.reflowable() { 0. } else { 18. }
+        if self.session.kind == "comic" { 8. + self.facing.leading } else if self.session.reflowable() { 0. } else { 18. }
     }
 
     // Comic scroll wrappers overlap by one pixel. Painting and the index used
@@ -239,7 +249,7 @@ impl Reader {
     pub(super) fn scroll_fraction(&self) -> f32 {
         let Some(span) = self.scroller.offsets.get(self.page..self.page + 2) else { return 0.; };
         let height = (span[1] - span[0]) as f32 + self.scroll_overlap(self.page);
-        (self.scroll / height.max(1.)).clamp(0., 1.)
+        (self.scroll / height.max(1.)).min(1.)
     }
 
     pub(super) fn index_scroll(&mut self) {
@@ -249,6 +259,7 @@ impl Reader {
     }
 
     fn build_offsets(&mut self) {
+        self.size_strip();
         self.scroller.offsets.clear();
         if !self.scrolling() || self.count() == 0 || self.reflowing { return; }
         self.scroller.offsets.reserve(self.count() + 1);
@@ -275,11 +286,22 @@ impl Reader {
         (page,local/self.page_size(page).h.max(1.))
     }
 
+    fn reading_position(&self, absolute: f64) -> (usize, f32) {
+        let probe = if self.session.kind == "pdf" {
+            (self.scroll_viewport().h * 0.28).clamp(80., 220.) - self.scroll_padding()
+        } else { 0. };
+        self.scroller.reading_position(absolute, probe)
+    }
+
+    pub(super) fn scroll_origin(&self) -> (usize, f32) {
+        if self.scroll < 0. { self.scroller.locate(self.scroll_position()) } else { (self.page, self.scroll) }
+    }
+
     pub(super) fn restore_scroll(&mut self, fraction: f32) {
         if !self.scrolling() || self.page >= self.count() || self.reflowing { return; }
-        let local = fraction.clamp(0., 1.) * self.page_size(self.page).h;
-        let absolute = self.scroller.position(self.page, local).min(self.scroll_limit());
-        (self.page, self.scroll) = self.scroller.locate(absolute);
+        let local = fraction.min(1.) * self.page_size(self.page).h;
+        let absolute = self.scroller.position(self.page, local).clamp(0., self.scroll_limit());
+        (self.page, self.scroll) = self.reading_position(absolute);
     }
 
     pub(super) fn scroll_position(&self) -> f64 {
@@ -317,7 +339,7 @@ impl Reader {
         if self.count() == 0 || self.reflowing { return; }
         self.facing.deferred=None;
         let previous = self.page;
-        (self.page, self.scroll) = self.scroller.locate(value.clamp(0., self.scroll_limit()));
+        (self.page, self.scroll) = self.reading_position(value.clamp(0., self.scroll_limit()));
         if self.page != previous {
             self.page_input.update(cx, |el,cx| el.set(&(self.page+1).to_string(), w, cx));
             self.follow_tray();
@@ -352,8 +374,13 @@ impl Reader {
     }
 
     pub(super) fn scroll_key(&mut self, direction: i32, w: &mut Window, cx: &mut Context<Self>) {
-        let delta = self.stage().h * self.prefs.keyboard.clamp(10, 100) as f32 * 0.01;
-        self.move_scroll(direction.signum() as f32 * delta, w, cx);
+        let step = self.scroll_viewport().h * self.prefs.keyboard.clamp(10, 100) as f32 / 100.;
+        let delta = direction.signum() as f32 * step;
+        let distance = if self.prefs.smooth && !self.reduce(cx) { delta } else {
+            let from = self.scroll_position();
+            ((from + f64::from(delta)).floor() - from) as f32
+        };
+        self.move_scroll(distance, w, cx);
     }
 
     pub(super) fn scroll_wheel(&mut self, delta: f32, w: &mut Window, cx: &mut Context<Self>) {
@@ -367,26 +394,50 @@ impl Reader {
             self.scroller.stop();
             return;
         }
-        let velocity = self.stage().h as f64 / SPEEDS[Field::Seconds.selected(&self.prefs)] as f64;
+        let velocity = self.scroll_viewport().h as f64 / SPEEDS[Field::Seconds.selected(&self.prefs)] as f64;
         let next = self.scroller.tick(self.scroll_position(), self.scroll_limit(), velocity, self.reduce(cx), Instant::now());
         self.write_scroll(next, w, cx);
         if self.scroller.previous.is_some() { w.request_animation_frame(); }
     }
 
-    fn current_zoom(&self) -> i32 {
-        self.strip_width().map_or(self.prefs.zoom, |(_, level)| level.round() as i32)
+    fn scroll_anchor(&self, y: f32) -> (usize, f32) {
+        let point = self.scroll_position() + f64::from(y - self.scroll_padding());
+        let (index, inside) = self.scroller.locate(point);
+        (index, inside / self.page_size(index).h.max(1.))
+    }
+
+    fn restore_anchor(&mut self, (index, fraction): (usize, f32), y: f32, w: &mut Window, cx: &mut Context<Self>) {
+        self.facing.leading = 0.;
+        let top = self.scroller.position(index, fraction * self.page_size(index).h);
+        let offset = top - f64::from(y - self.scroll_padding());
+        if self.strip_width().is_some() && offset < 0. {
+            self.facing.leading = -offset as f32;
+        }
+        self.write_scroll(offset, w, cx);
+    }
+
+    pub(super) fn resize_layout(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        // The window already has its new height. The strip still has the old
+        // page sizes, so sample its center before recalculating the offsets.
+        let y = self.scroll_viewport().h * 0.5;
+        let anchor = (self.strip_width().is_some() && !self.facing.manual && !self.reflowing
+            && self.facing.deferred.is_none() && self.count() > 0).then(|| self.scroll_anchor(y));
+        self.relayout(w, cx);
+        if let Some(anchor) = anchor { self.restore_anchor(anchor, y, w, cx); }
     }
 
     pub(super) fn step_zoom(&mut self, delta: i32, pointer: Option<(f32, f32)>, w: &mut Window, cx: &mut Context<Self>) {
         let step = if self.session.kind == "comic" { delta / 2 } else { delta };
-        let next = (self.current_zoom() + step).clamp(10, 500);
+        let next = (self.current_zoom() + f64::from(step)).clamp(10., 500.);
         self.change_zoom(next, pointer, w, cx);
     }
 
-    pub(super) fn change_zoom(&mut self, next: i32, pointer: Option<(f32, f32)>, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn change_zoom(&mut self, next: impl Into<f64>, pointer: Option<(f32, f32)>, w: &mut Window, cx: &mut Context<Self>) {
         let current = self.current_zoom();
+        let next = (next.into() * 100.).round() / 100.;
         let apply = |s: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
-            s.facing.manual = s.facing.decided == Some(true);
+            s.facing.manual = s.session.kind == "comic";
+            s.facing.leading = 0.;
             s.prefs.zoom = next;
             s.relayout(w, cx);
         };
@@ -395,18 +446,13 @@ impl Reader {
             return;
         }
         let places = self.places(self.page);
-        let (x, y) = zoom_anchor(self.stage(), current, next, pointer,
+        let area = if self.scrolling() && self.session.kind == "comic" { self.scroll_viewport() } else { self.stage() };
+        let (x, y) = zoom_anchor(area, current, next, pointer,
             |x, y| places.iter().any(|p| p.rect.contains(x, y)));
         let row = places.into_iter().find(|p| p.rect.contains(x, y));
-        let local=if self.scrolling() {
-            let (index,inside)=self.scroller.locate(self.scroll_position()+(y-self.scroll_padding()) as f64);
-            Some((index,inside/self.page_size(index).h.max(1.)))
-        } else {None};
+        let local = self.scrolling().then(|| self.scroll_anchor(y));
         apply(self, w, cx);
-        if let Some((index,fraction))=local {
-            let top=self.scroller.position(index,fraction*self.page_size(index).h);
-            self.write_scroll(top-(y-self.scroll_padding()) as f64,w,cx);
-        }
+        if let Some(anchor) = local { self.restore_anchor(anchor, y, w, cx); }
         if let Some(before)=row && let Some(after)=self.places(self.page).iter().find(|p|p.index==before.index) {
             let dx=x-after.rect.x-(x-before.rect.x)*after.rect.w/before.rect.w;
             let dy=if local.is_some() {0.}else{y-after.rect.y-(y-before.rect.y)*after.rect.h/before.rect.h};
@@ -429,8 +475,8 @@ impl Reader {
     }
 }
 
-fn zoom_anchor(stage: Size, current: i32, next: i32, pointer: Option<(f32, f32)>, on_page: impl Fn(f32, f32) -> bool) -> (f32, f32) {
-    if current >= 100 && next >= 100 && let Some((x, y)) = pointer && on_page(x, y) {
+fn zoom_anchor(stage: Size, current: f64, next: f64, pointer: Option<(f32, f32)>, on_page: impl Fn(f32, f32) -> bool) -> (f32, f32) {
+    if current >= 100. && next >= 100. && let Some((x, y)) = pointer && on_page(x, y) {
         return (x, y);
     }
     (stage.w * 0.5, stage.h * 0.5)
@@ -446,11 +492,11 @@ mod tests {
         let on_page = |x, y| x > 20. && y > 30.;
         let center = (450., 400.);
         let point = Some((200., 110.));
-        assert_eq!(zoom_anchor(stage, 100, 110, point, on_page), (200., 110.));
-        assert_eq!(zoom_anchor(stage, 100, 90, point, on_page), center);
-        assert_eq!(zoom_anchor(stage, 95, 100, point, on_page), center);
-        assert_eq!(zoom_anchor(stage, 105, 110, Some((18., 333.)), on_page), center);
-        assert_eq!(zoom_anchor(stage, 105, 110, None, on_page), center);
+        assert_eq!(zoom_anchor(stage, 100., 110., point, on_page), (200., 110.));
+        assert_eq!(zoom_anchor(stage, 100., 90., point, on_page), center);
+        assert_eq!(zoom_anchor(stage, 95., 100., point, on_page), center);
+        assert_eq!(zoom_anchor(stage, 105., 110., Some((18., 333.)), on_page), center);
+        assert_eq!(zoom_anchor(stage, 105., 110., None, on_page), center);
     }
 
     #[test]
@@ -469,6 +515,16 @@ mod tests {
         assert_eq!(s.locate(0.), (0, 0.));
         assert_eq!(s.locate(770.), (1, 0.));
         assert_eq!(s.locate(s.position(3, 1.25)), (3, 1.25));
+    }
+
+    #[test]
+    fn pdf_probe_advances_the_label_without_losing_the_top_of_the_viewport() {
+        let s = State { offsets: vec![0., 769., 1538., 2307.], ..State::default() };
+        let (page, local) = s.reading_position(721., 202.);
+        assert_eq!((page, local), (1, -48.));
+        assert_eq!(s.locate(s.position(page, local)), (0, 721.));
+        assert_eq!(s.reading_position(1442., 202.), (2, -96.));
+        assert_eq!(s.reading_position(721., 0.), (0, 721.));
     }
 
     #[test]

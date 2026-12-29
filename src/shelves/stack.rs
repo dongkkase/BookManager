@@ -115,7 +115,7 @@ impl Layers {
 pub(super) fn folder_badge(c: Colors) -> Div {
     let size = interface::size(18.);
     center().absolute().left(px(5.)).top(px(5.)).size(px(size + 8.)).rounded(px(4.))
-        .bg(rgb(c.card)).shadow(shadow(0x1c21344a, 1., 4.)).child(icon("FolderFill", size, c.accent))
+        .bg(rgb(c.card)).shadow(shadow(0x1c21344a, 1., 2.)).child(icon("FolderFill", size, c.accent))
 }
 
 impl Desk {
@@ -152,13 +152,9 @@ impl Desk {
             }
         }
         let shadows = match view {
-            View::Grid => {
-                let mut shadows = shadow(0x111d2f20, 3., 9.);
-                shadows.extend(shadow(0x00000011, 1., 2.));
-                shadows
-            }
+            View::Grid => thumbnail_shadow(),
             View::Tile => {
-                let mut shadows = shadow(0x0000007a, stack.inset * 2.4, stack.inset * 4.8);
+                let mut shadows = shadow(0x0000007a, stack.inset * 2.4, stack.inset * 2.4);
                 shadows[0].spread_radius = px(-stack.inset * 2.6);
                 shadows
             }
@@ -180,7 +176,9 @@ impl Desk {
             }
             front
         } else if self.lib.local || matches!(entry, Entry::Collection(_)) {
-            self.file_art(w, h, true)
+            self.file_art(w, h, true).when(view == View::Grid, |n| {
+                n.rounded(px(5.)).rounded_l(px(3.)).border_color(rgba((c.ink << 8) | 23))
+            })
         } else {
             center().w(px(w)).h(px(h)).bg(rgb(c.tint)).rounded(px(6.)).child(icon("Folder", w * 0.47, c.accent))
         };

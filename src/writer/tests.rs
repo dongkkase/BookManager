@@ -2,6 +2,26 @@ use super::*;
 use std::fs;
 use crate::work::Progress;
 
+#[test]
+fn chapter_counts_include_block_separators_but_not_formatting_or_nested_breaks() {
+    let mut chapter = Chapter::new("장 제목");
+    assert_eq!(chapter.character_count(), 0);
+    chapter.content = Node::doc(vec![
+        Node::paragraph("첫 문단"),
+        Node::paragraph(""),
+        Node::group("blockquote", json!({}), vec![
+            Node::paragraph("가"),
+            Node::paragraph("𠀀"),
+        ]),
+        Node::group("paragraph", json!({}), vec![
+            Node::run("ab", vec![Mark::new("bold", json!({}))]),
+            Node::leaf("hardBreak", json!({})),
+            Node::run("cd", vec![]),
+        ]),
+    ]);
+    assert_eq!(chapter.character_count(), "첫 문단\n\n가𠀀\nabcd".encode_utf16().count());
+}
+
 fn sample()->Result<Book> {
     let mut book=Book::new("guide","ko");
     let mut raw=std::io::Cursor::new(vec![]);

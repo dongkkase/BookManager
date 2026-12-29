@@ -22,8 +22,12 @@ impl Problem {
 
     pub fn message(self,source:&str)->String {
         let (line,column)=self.position(source);
-        let reason=if self.resource {"외부 참조나 허용되지 않은 규칙을 제거하세요."} else {"선택자·속성·값과 괄호를 확인하세요."};
-        format!("{line}행 {column}열 · {reason}")
+        let reason = if self.resource {
+            "외부 자원, @import, 지원하지 않는 규칙은 사용할 수 없습니다."
+        } else {
+            "CSS 문법을 확인하세요. 오류가 있는 CSS는 적용되지 않습니다."
+        };
+        format!("{} · {line}:{column}", crate::interface::tr(reason))
     }
 }
 
@@ -151,16 +155,25 @@ impl Code {
     pub fn markup(source:&str)->Self {
         static XML:LazyLock<regex::Regex>=LazyLock::new(||regex::Regex::new(
             r#"(?s)</?[a-zA-Z_:][a-zA-Z_0-9:.-]*|<\?.*?\?>|<![^>]*>|"[^"]*"|[a-zA-Z_:-][a-zA-Z_0-9:.-]*=|&[^&;<>\s]{1,16};|/?>"#).unwrap());
-        let mut styles=vec![];
-        for token in XML.find_iter(source).take(300_000) {
-            let color=match token.as_str().as_bytes()[0] {
-                b'"'=>Color::String,
-                b'<' => Color::Name,
-                b'&' => Color::Value,
-                b'/' | b'>' => Color::Punctuation,
-                _=>Color::Property,
-            };
-            styles.push((token.range(),color));
+        let mut styles = vec![];
+        let mut in_tag = false;
+        for token in XML.find_iter(source) {
+            if styles.len() >= 300_000 { break; }
+            let range = token.range();
+            let bytes = token.as_str().as_bytes();
+            match bytes[0] {
+                b'<' if matches!(bytes[1], b'?' | b'!') => styles.push((range, Color::Rule)),
+                b'<' => {
+                    in_tag = true;
+                    let name = range.start + if bytes[1] == b'/' { 2 } else { 1 };
+                    styles.push((name..range.end, Color::Name));
+                }
+                b'/' | b'>' => in_tag = false,
+                b'"' if in_tag => styles.push((range, Color::String)),
+                b'&' => {}
+                _ if in_tag => styles.push((range.start..range.end - 1, Color::Property)),
+                _ => {}
+            }
         }
         Self{styles,..Default::default()}
     }

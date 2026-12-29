@@ -119,7 +119,7 @@ impl Desk {
             cx.spawn(async move |view,cx|{
                 let preview=worker.await;
                 let _=view.update(cx,|s,cx|{
-                    if !s.active_discovery(id,&guard) {return;}
+                    if !s.active_discovery(id,Some(&guard)) {return;}
                     let state=&mut s.work.metadata;
                     state.lookup.pending=false;
                     if let Some(v)=&mut state.explorer.session {
@@ -176,7 +176,7 @@ impl Desk {
 
     fn finish_assist(&mut self,pending:Pending,answer:anyhow::Result<ai::Answer>,w:&mut Window,cx:&mut Context<Self>) {
         let approval=pending.approval;
-        if !self.active_discovery(pending.id,&approval.path) || pending.cancel.load(Ordering::Acquire) {return;}
+        if !self.active_discovery(pending.id,Some(&approval.path)) || pending.cancel.load(Ordering::Acquire) {return;}
         let state=&mut self.work.metadata;
         state.lookup.pending=false;
         let Some(v)=state.explorer.session.as_mut() else {return;};

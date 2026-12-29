@@ -28,6 +28,9 @@ pub struct Daily {
     draft:Preferences,
     query:Entity<TextInput>,
     lists: [ScrollHandle; 4],
+    exclusion_focus: [FocusHandle; 2],
+    group_highlight: [Visibility; 3],
+    search_focus: Visibility,
     error:Option<String>,
     job:Option<Request>,
     ticket:u64,
@@ -47,12 +50,14 @@ pub struct Daily {
 
 impl Daily {
     pub fn new(cx:&mut Context<Desk>)->Self {
-        let query=cx.new(|cx|TextInput::new("장르 검색",cx));
+        let query=cx.new(|cx|TextInput::folder_field("장르 검색",cx));
         cx.observe(&query,|_,_,cx|cx.notify()).detach();
         Self {
             saved:Saved::default(),initialized:false,stamp:String::new(),options:Default::default(),
             draft:Default::default(),query,error:None,lists: Default::default(),
-            job:None,ticket:0,motion:None,last_column:None,anchor:Rc::default(),focus:cx.focus_handle().tab_stop(true),
+            exclusion_focus: std::array::from_fn(|_| cx.focus_handle()),
+            group_highlight: Default::default(), search_focus: Default::default(),
+            job:None,ticket:0,motion:None,last_column:None,anchor:Rc::default(),focus:cx.focus_handle(),
             hover:false,due:None,
             previous_book: None, backwards: false, reveal: Visibility::new(false),
             jacket: dashboard::JacketCache::default(),
@@ -73,6 +78,11 @@ impl Daily {
 
     #[cfg(feature = "visual-checks")]
     pub(crate) fn moving(&self) -> bool { self.reveal.running() || self.cover_motion.running() }
+
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn preferences_moving(&self) -> bool {
+        self.search_focus.running() || self.group_highlight.iter().any(Visibility::running)
+    }
 
     #[cfg(feature = "visual-checks")]
     pub(crate) fn jacket_probe(&self) -> serde_json::Value {
@@ -192,7 +202,7 @@ impl Desk {
             loop {
                 cx.background_executor().timer(Duration::from_millis(350)).await;
                 if desk.update_in(cx,|s,w,cx|{
-                    let home=s.browser.route==Route::Dashboard && w.is_window_active()
+                    let home=s.work.folder() && s.browser.route==Route::Dashboard && w.is_window_active()
                         && s.menu==Menu::None && !s.pending && !s.saving_catalog && !s.opening_book;
                     if home && s.daily.initialized && s.lib.local && !s.daily.loading() && s.daily.stamp!=today() {
                         s.start_daily(Request::Today,w,cx);
@@ -202,7 +212,7 @@ impl Desk {
                         && f32::from(a.origin.y)<s.height-34.);
                     let enabled=home && visible && s.autoplay && s.lib.suggestions.len()>1
                         && !cx.global::<settings::Motion>().reduced(cx)
-                        && s.focus.is_focused(w) && !s.daily.focus.is_focused(w);
+                        && !s.daily.focus.contains_focused(w, cx);
                     if s.daily.tick(enabled,Instant::now()) {
                         s.change_daily((s.suggestion+1)%s.lib.suggestions.len(), false, cx);
                     }
@@ -412,7 +422,10 @@ impl Desk {
             if self.daily.query.read(cx).marked_range.is_some() {return true;}
             match key {
                 "escape"=>self.close_daily(w,cx),
-                "enter" if self.menu==Menu::Recommendations && !self.daily.loading()=>self.start_daily(Request::Apply,w,cx),
+                "enter" if self.menu == Menu::Recommendations && !self.daily.loading()
+                    && (self.daily.query.focus_handle(cx).is_focused(w) || self.keys.recommendation_checkbox(w)) => {
+                    self.start_daily(Request::Apply, w, cx);
+                }
                 _=>{}
             }
             return true;

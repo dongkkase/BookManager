@@ -89,9 +89,12 @@ impl BarHover {
         let visible = |button| match button {
             BarButton::Palette(..) => menu == Menu::Palette,
             BarButton::Update(_) => menu == Menu::Update,
+            BarButton::ToolAction("symbol-cell", _) => matches!(menu, Menu::TxtSymbols(_)),
             BarButton::ToolAction(..) => tab == work::Tab::Tools && menu == Menu::None,
             BarButton::ToolButton(..) => tab == work::Tab::Tools && matches!(menu, Menu::None | Menu::TxtFind | Menu::TxtSymbols(_)),
             BarButton::Queue(_) => matches!(tab, work::Tab::Organizer | work::Tab::Renamer | work::Tab::Metadata | work::Tab::Tools) && menu == Menu::None,
+            BarButton::Archive("root-row" | "volume-row", _) => tab == work::Tab::Organizer && menu == Menu::None,
+            BarButton::Archive("file-row" | "page-row", _) => tab == work::Tab::Renamer && menu == Menu::None,
             BarButton::Archive(..) => matches!(tab, work::Tab::Organizer | work::Tab::Renamer) && menu == Menu::None,
             BarButton::Preference(..) => menu == Menu::Preferences,
             BarButton::Metadata(..) => tab == work::Tab::Metadata && menu == Menu::None,
@@ -110,6 +113,10 @@ impl BarHover {
         self.changes.retain_mut(|(button, effect, amount)| {
             if !visible(*button) { return false; }
             let hovered = self.command == Some(*button) || self.target == Some(*button) || self.row == Some(*button) || focus.contains(&Some(*button));
+            if matches!(button, BarButton::ToolAction("art-grip", _)) {
+                *amount = effect.frame(hovered, 120., reduced, w);
+                return hovered || effect.running();
+            }
             if matches!(button, BarButton::Context(Menu::Rename, "name-cancel" | "name-apply" | "close", _)) {
                 *amount = effect.frame(hovered, 130., reduced, w);
                 return hovered || effect.running();
@@ -152,9 +159,14 @@ impl Desk {
         if !self.mini_visible() && matches!(self.bar_hover.target, Some(BarButton::Mini(_))) {
             self.bar_hover.target = None;
         }
+        if !self.catalog_open() && matches!(self.bar_hover.target, Some(BarButton::ToolAction("tool-entry", _))) {
+            self.bar_hover.target = None;
+        }
         let sidebar = self.work.folder() && self.sidebar_open;
         if !sidebar {
-            if !matches!(self.bar_hover.row, Some(BarButton::Preference(..))) { self.bar_hover.row = None; }
+            if matches!(self.bar_hover.row, Some(BarButton::Reading(_) | BarButton::Library(_) | BarButton::Folder(_))) {
+                self.bar_hover.row = None;
+            }
             if matches!(self.bar_hover.target, Some(BarButton::SidebarTool(..) | BarButton::SidebarHelp | BarButton::SidebarEdge)) {
                 self.bar_hover.target = None;
             }
@@ -163,8 +175,13 @@ impl Desk {
             self.query_button_focus(w)
         } else if matches!(self.menu, Menu::Root(_) | Menu::Scope | Menu::Target) && w.last_input_was_keyboard() {
             self.keys.focused_option_index(w).map(|id| BarButton::Context(self.menu, "option", id))
-        } else if sidebar && self.menu == Menu::None {
-            self.keys.sidebar_row_focus(w)
+        } else if matches!(self.menu, Menu::TxtSymbols(_)) {
+            self.focused_character(w)
+        } else if self.menu == Menu::None && self.catalog_open() {
+            self.keys.catalog_focus.map(|i| BarButton::ToolAction("tool-entry", i))
+        } else if self.menu == Menu::None && self.work.folder() {
+            self.keys.sidebar_row_focus(w).filter(|_| sidebar)
+                .or_else(|| self.keys.list_toolbar_focus(w).filter(|_| w.last_input_was_keyboard()))
         } else { None };
         let trigger = match self.menu {
             Menu::Root(_) | Menu::RootLists(_) | Menu::RootTools(_) if sidebar => self.keys.root_menu_source(),

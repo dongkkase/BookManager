@@ -11,6 +11,11 @@ impl Desk {
         if self.work.tools.current!=Tool::Writer || self.work_busy() {return;}
         let compact = self.width < 980.;
         let t = self.studio_mut();
+        if t.session.is_none() && let Some(book) = t.records.first() {
+            t.cover.update(&book.title, &book.author, w, cx);
+        } else {
+            t.cover.clear(w, cx);
+        }
         t.press.invalidate_checks(t.session.as_ref());
         if let Some(panel) = t.left { t.last_left = panel; }
         if let Some(panel) = t.right { t.last_right = panel; }

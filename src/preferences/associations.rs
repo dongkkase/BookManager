@@ -19,10 +19,10 @@ mod controls;
 mod probe;
 
 const GROUPS:[(&str,&[&str]);4]=[
-    ("만화",&["zip","cbz","rar","cbr","7z","cb7"]),
+    ("코믹",&["zip","cbz","rar","cbr","7z","cb7"]),
     ("문서",&["epub","pdf"]),
     ("텍스트",&["txt","text","log","md"]),
-    ("오디오북",crate::audio::EXTENSIONS),
+    ("오디오",crate::audio::EXTENSIONS),
 ];
 type Extension=&'static str;
 type Selection=BTreeSet<Extension>;
@@ -80,7 +80,7 @@ pub(super) struct State {
     status:Status,
     choices:Selection,
     ready:bool,
-    pub(super) busy:bool,
+    pending:Option<Action>,
     pub(super) saving:bool,
     pub(super) confirm:Option<bool>,
     returning:bool,
@@ -90,17 +90,19 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn busy(&self) -> bool { self.pending.is_some() }
+
     fn refreshed(&mut self,status:Status){
         self.choices=status.selected();
         self.status=status;
         self.ready=true;
-        self.busy=false;
+        self.pending=None;
         self.returning=false;
         self.confirm=None;
     }
 
     fn editable(&self)->bool {
-        self.ready && !self.busy && self.status.disabled.is_none() && self.confirm.is_none()
+        self.ready && !self.busy() && self.status.disabled.is_none() && self.confirm.is_none()
     }
 
     fn result(&mut self,target:&Selection,mut applied:Applied){
@@ -108,7 +110,7 @@ impl State {
         let names=|list:&Selection|list.iter().map(|e|e.to_ascii_uppercase()).collect::<Vec<_>>().join(", ");
         let mut message=if applied.failed.is_empty(){
             interface::tr(if self.status.windows {"기본 앱 후보를 등록했습니다. Windows 설정에서 기본 앱을 선택하세요."}
-                else {"파일 연결을 적용했습니다."}).to_owned()
+                else {"선택한 확장자의 파일 연결을 적용했습니다."}).to_owned()
         }else{
             interface::translated!("연결하지 못한 형식 {}개 · {}",applied.failed.len(),names(&applied.failed))
         };
@@ -137,7 +139,7 @@ fn run(job:Job)->Response {
 impl Desk {
     pub(super) fn ensure_associations(&mut self,cx:&mut Context<Self>){
         let p=&self.prefs;
-        if p.opened && p.ready && !p.loading && p.page==3 && !p.associations.ready && !p.associations.busy {
+        if p.opened && p.ready && !p.loading && p.page==3 && !p.associations.ready && !p.associations.busy() {
             self.association_job(Job::Probe,cx);
         }
     }
@@ -145,7 +147,7 @@ impl Desk {
     pub(crate) fn association_return(&mut self,cx:&mut Context<Self>){
         let p=&self.prefs;
         let a=&p.associations;
-        if p.opened && a.returning && !p.saving && !p.loading && !a.busy && a.confirm.is_none() {
+        if p.opened && a.returning && !p.saving && !p.loading && !a.busy() && a.confirm.is_none() {
             self.association_job(Job::Probe,cx);
         }
     }
@@ -153,7 +155,11 @@ impl Desk {
     fn association_job(&mut self,job:Job,cx:&mut Context<Self>){
         let revision=self.prefs.revision;
         let a=&mut self.prefs.associations;
-        a.busy=true;
+        a.pending = Some(match &job {
+            Job::Probe => Action::Refresh,
+            Job::Apply(_) => Action::Apply,
+            Job::Settings => Action::System,
+        });
         a.feedback=None;
         a.returning=matches!(job,Job::Settings);
         if self.automated {
@@ -177,9 +183,14 @@ impl Desk {
 
     fn association_done(&mut self,response:Response,cx:&mut Context<Self>){
         let a=&mut self.prefs.associations;
-        a.busy=false;
+        let refreshing = a.pending.take() == Some(Action::Refresh) && a.ready;
         match response {
-            Response::Probed(status)=>a.refreshed(status),
+            Response::Probed(status)=>{
+                a.refreshed(status);
+                if refreshing && a.status.disabled.is_none() {
+                    a.feedback = Some((false,interface::tr("현재 파일 연결 상태를 새로고침했습니다.").to_owned()));
+                }
+            }
             Response::Applied(status,choices,result)=>{
                 a.refreshed(status);
                 a.result(&choices,result);
@@ -198,7 +209,7 @@ impl Desk {
         let p=&mut self.prefs;
         if !p.opened || p.saving || p.choosing_viewer || !p.ready || p.page!=3 || p.loading {return;}
         let a=&mut p.associations;
-        if a.busy || a.confirm.is_some() {return;}
+        if a.busy() || a.confirm.is_some() {return;}
         a.feedback=None;
         a.returning=false;
         if action==Action::Refresh {self.association_job(Job::Probe,cx);return;}
@@ -208,7 +219,11 @@ impl Desk {
                 if !a.choices.remove(ext){a.choices.insert(ext);}
             }
             Action::All=>a.choices=a.status.available(),
-            Action::None=>a.choices.clear(),
+            Action::None=>{
+                a.choices.clear();
+                // Clearing the selection disables this button and returns focus to the dialog.
+                p.focus=Focus::Dialog;
+            }
             Action::Apply if a.choices.is_empty()=>{
                 a.feedback=Some((true,interface::tr("연결할 확장자를 하나 이상 선택하세요.").to_owned()));
             }

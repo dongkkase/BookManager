@@ -11,13 +11,18 @@ pub(super) fn size_text(value: u64) -> String {
     format!("{}.{:01} {unit}", tenths / 10, tenths % 10)
 }
 
+pub(super) fn entry_height(destination: bool) -> f32 {
+    let padding = if destination { 17. } else { 15. };
+    ((interface::size(12.) * 1.44).round() + padding).max(36.)
+}
+
 pub(super) fn section_heading(image: &'static str, title: &'static str, c: Colors) -> Div {
-    row().w_full().flex_none().min_h(px(interface::row_height(26.))).mb(px(10.)).gap(px(8.))
-        .child(icon(image, 14., c.muted)).child(label(title, 13., 620., c.ink)).child(grow())
+    row().w_full().flex_none().min_h(px(26.)).mb(px(10.)).gap(px(8.))
+        .child(icon(image, interface::size(14.), c.muted)).child(label(title, 13., 620., c.ink)).child(grow())
 }
 
 pub(super) fn checkmark(checked: bool, c: Colors) -> Div {
-    center().size(px(15.)).flex_none().border_1().rounded(px(2.))
+    center().size(px(16.)).flex_none().border_1().rounded(px(2.))
         .border_color(rgb(if checked { c.accent } else { c.edge }))
         .when(checked, |n| n.bg(rgb(c.accent)).child(icon("ToolCheck", 12., c.button)))
 }
@@ -32,16 +37,16 @@ impl Desk {
         let amount = if v.skip.is_some() { interface::tr("제외됨").to_owned() }
             else if v.folder { interface::tr("폴더").to_owned() } else { size_text(v.total()) };
         let path = if v.folder { format!("{}/", v.relative) } else { v.relative.clone() };
-        let item = row().relative().w_full().h(px(interface::row_height(36.))).px(px(9.)).gap(px(8.))
+        let item = row().relative().w_full().h(px(entry_height(false))).px(px(9.)).gap(px(8.))
             .when(index + 1 < t.selected.len(), |n| n.border_b_1().border_color(rgb(c.line)))
-            .child(checkmark(checked, c))
-            .child(icon(if v.folder { "ToolFolder" } else { "ToolFile" }, 16., if allowed { c.accent } else { c.muted }))
-            .child(line(path, 12., 450., if allowed { c.ink } else { c.muted }).flex_1().min_w_0())
+            .child(checkmark(checked, c).when(!allowed, |n| n.opacity(0.5)))
+            .child(icon(if v.folder { "ToolFolder" } else { "ToolFile" }, interface::size(14.), if checked { c.accent } else { c.muted }))
+            .child(line(path, 12., 450., if v.skip.is_some() { c.muted } else { c.ink }).flex_1().min_w_0())
             .child(label(amount, 12., 440., c.muted))
             .child(t.highlight(false, index, c))
-            .id(("send-row", index));
+            .id(("send-row", index)).hover(move |n| n.bg(rgb(c.hover)));
         let item = if allowed {
-            item.cursor_pointer().hover(move |n| n.bg(rgb(c.soft))).active(move |n| n.bg(rgb(c.tint)))
+            item.cursor_pointer().active(move |n| n.bg(rgb(c.tint)))
                 .on_click(cx.listener(move |s, _, w, cx| {
                     if let Some(t) = &mut s.work.share.direct.shipment && t.selectable(false, index) {
                         t.review_row = index;
@@ -51,7 +56,7 @@ impl Desk {
                     }
                     cx.stop_propagation();
                 }))
-        } else { item.opacity(0.63) };
+        } else { item };
         div().child(explain(item, v.relative.clone(), c))
     }
 
@@ -62,7 +67,7 @@ impl Desk {
         } else {
             ("send-list", &t.list, &t.review_focus, (self.height * 0.22).clamp(126., 230.), 61)
         };
-        let height = (count as f32 * interface::row_height(36.) + 2.).min(limit);
+        let height = (count as f32 * entry_height(dest) + 2.).min(limit);
         let list = uniform_list(id, count, cx.processor(move |s, range: Range<usize>, _, cx| {
             range.map(|i| if dest { s.destination_entry(i, cx) } else { s.transfer_row(i, cx) }).collect::<Vec<_>>()
         })).size_full().track_scroll(scroll);
@@ -77,17 +82,17 @@ impl Desk {
         let summary = |title: String, expanded| {
             row().w_full().h(px(interface::row_height(38.))).gap(px(4.)).flex_none()
                 .child(icon(if expanded { "ToolCaretDown" } else { "ToolCaretRight" }, 11., c.muted))
-                .child(label(title, 12., 460., c.muted))
+                .text_size(px(interface::size(12.))).text_color(rgb(c.muted)).child(title)
         };
         let divider = || col().w_full().flex_none().mt(px(12.)).border_t_1().border_color(rgb(c.line));
         let files = summary(interface::tr("파일 목록 확인 · 제외").to_owned(), t.show_files);
         let mut block = divider().child(click(files, "send-files", cx, |s, _, _| {
             if let Some(t) = &mut s.work.share.direct.shipment { t.show_files = !t.show_files; }
-        }).hover(move |n| n.bg(rgb(c.soft))));
+        }).hover(move |n| n.text_color(rgb(c.ink))));
         if t.show_files {
-            let mut tools = row().gap(px(8.)).my(px(8.)).flex_none();
+            let mut tools = row().gap(px(10.)).my(px(8.)).flex_none();
             for (all, title) in [(true, "전체 선택"), (false, "전체 해제")] {
-                let node = outline(c).h(px(interface::row_height(32.))).px(px(10.)).child(label(title, 12., 500., c.ink));
+                let node = outline(c).h(px(interface::row_height(32.))).px(px(10.)).child(label(interface::readive(title), 12., 500., c.ink));
                 tools = if t.sending { tools.child(node.opacity(0.5)) }
                     else { tools.child(button(node, ("send-include", usize::from(all)), c, cx, move |s, _, _| {
                         if let Some(t) = &mut s.work.share.direct.shipment { t.change(None, all); }
@@ -96,10 +101,10 @@ impl Desk {
             block = block.child(hint("필요 없는 항목은 목록에서 체크를 해제하세요.", c)).child(tools)
                 .child(self.transfer_list(t, false, plan.items.len(), cx));
         }
-        let paths = summary(interface::translated!("선택한 파일·폴더 {}개", number(t.paths.len())), t.sources);
+        let paths = summary(interface::readive_sources(t.paths.len()), t.sources);
         let mut sources = divider().child(click(paths, "send-roots", cx, |s, _, _| {
             if let Some(t) = &mut s.work.share.direct.shipment { t.sources = !t.sources; }
-        }).hover(move |n| n.bg(rgb(c.soft))));
+        }).hover(move |n| n.text_color(rgb(c.ink))));
         if t.sources {
             let item_height = interface::row_height(35.);
             let height = (item_height * t.paths.len() as f32).min(190.);
@@ -121,7 +126,7 @@ impl Desk {
     pub(super) fn review_box(&self, t: &Dialog, cx: &Context<Self>) -> Div {
         let c = self.c;
         let refresh = center().h(px(interface::row_height(26.))).px(px(6.)).rounded(c.round(6.))
-            .child(label("다시 검사", 13., 510., c.accent));
+            .child(label(interface::readive("다시 검사"), 12., 510., c.accent));
         let head = section_heading("ToolFile", "전송 확인", c);
         let head = if t.busy() { head.child(refresh.opacity(0.5)) }
             else { head.child(button(refresh, "send-rescan", c, cx, Self::inspect_delivery)) };
@@ -135,7 +140,7 @@ impl Desk {
         for (key, val, fraction) in [("파일", number(sum.files), 0.265), ("폴더", number(sum.folders), 0.265),
             ("전체 전송 용량", size_text(sum.bytes), 0.43)] {
             stats = stats.child(col().w(relative(fraction)).min_w_0().gap(px(6.))
-                .child(label(key, 12., 430., c.muted).line_height(px(interface::size(18.))))
+                .child(label(interface::readive(key), 12., 430., c.muted).line_height(px(interface::size(18.))))
                 .child(label(val, 16., 610., c.ink).line_height(px(interface::size(23.))).whitespace_normal()));
         }
         area = area.child(stats);
@@ -160,7 +165,7 @@ impl Desk {
         let c = self.c;
         let mut group = col().w_full().flex_none().mt(px(16.)).pt(px(14.)).border_t_1().border_color(rgb(c.line));
         if let Some(device) = &t.device && t.destination.selection().is_some() {
-            let target = interface::translated!("{} · 저장 위치: {}", device.name, t.destination.path());
+            let target = format!("{} · {}", device.name, interface::translated!("저장 위치: {}", t.destination.path()));
             group = group.child(hint(&target, c).mb(px(8.)).text_color(rgb(c.accent)));
         }
         if t.summary.large() {

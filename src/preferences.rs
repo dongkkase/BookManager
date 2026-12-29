@@ -64,7 +64,7 @@ enum List {
 enum PrefAction {
     Credential(Secret),Reveal(Secret),Erase(Secret),
     Show(List),Play,Data,Native,Library,Folder(library::Action),ViewerPath(usize),Viewer(usize),ClearViewer(usize),Association(associations::Action),Service(services::Action),Speech(speech::Action),
-    Errors,Usage,Notice(usize),Backup,Webp,Flatten,Pass,Acceleration,Log,Detail,Threads,Quality,
+    Errors,Usage,AuthorLookup,Notice(usize),Backup,Webp,Flatten,Pass,Acceleration,Log,Detail,Threads,Quality,
 }
 
 #[derive(Default)]
@@ -84,6 +84,7 @@ pub(crate) struct Panel {
     associations:associations::State,
     folders:Option<library::State>,
     first_library:bool,
+    author_lookup_available:bool,
     search:Option<services::State>,
     speech:speech::State,
     secrets:credentials::Fields,
@@ -101,7 +102,6 @@ pub(crate) struct Panel {
     navigation:ScrollHandle,
     nav_measure:Option<view::NavigationWidth>,
     subnavigation:ScrollHandle,
-    show_section:std::rc::Rc<std::cell::Cell<Option<usize>>>,
     scroll:ScrollHandle,
     form:form::Layout,
     choices:UniformListScrollHandle,
@@ -117,9 +117,14 @@ impl Panel {
         self.draft!=self.saved || self.folders.as_ref().is_some_and(library::State::dirty)
             || self.search.as_ref().is_some_and(services::State::dirty) || self.speech.dirty()
     }
-    fn can_apply(&self)->bool {self.ready && self.question.is_none() && (!self.guiding_library() || self.has_folders()) && self.dirty() && self.secrets.valid() && !self.saving && !self.choosing_viewer && !self.loading
-        && !self.search.as_ref().is_some_and(services::State::active) && self.speech.confirm.is_none() && !self.speech.choosing
-        && !self.associations.busy && self.associations.confirm.is_none() && !self.folders.as_ref().is_some_and(library::State::busy)}
+    fn interactive(&self)->bool {
+        self.ready && self.question.is_none() && !self.saving && !self.choosing_viewer && !self.loading
+            && !self.search.as_ref().is_some_and(services::State::active) && self.speech.confirm.is_none() && !self.speech.choosing
+            && !self.associations.busy() && self.associations.confirm.is_none() && !self.folders.as_ref().is_some_and(library::State::busy)
+    }
+    fn can_apply(&self)->bool {
+        self.interactive() && (!self.guiding_library() || self.has_folders()) && self.dirty() && self.secrets.valid()
+    }
     fn set_page(&mut self,n:usize,cx:&App){
         if let Some(state)=&mut self.folders {state.finish_edit(cx);}
         if self.page!=n%PAGES.len() {self.expanded.clear();}
@@ -129,11 +134,10 @@ impl Panel {
         self.focus=Focus::Pages;
         self.reset_body();
     }
-    fn set_section(&mut self,n:usize){
+    fn set_section(&mut self,n:usize,compact:bool){
         self.section=n%API.len();
-        self.subnavigation.scroll_to_item(self.section);
-        self.show_section.set(Some(self.section));
         self.focus=Focus::Sections;
+        self.reveal_navigation(compact);
         self.reset_body();
     }
     fn reset_body(&mut self){
@@ -169,6 +173,7 @@ impl Panel {
             3=>self.viewer_actions().chain(self.associations.actions().map(Association)).collect(),
             4=>self.search.as_ref().map(|s|s.actions(self.section)).unwrap_or_default(),
             5=>self.speech.actions(),
+            6 if self.author_lookup_available=>vec![Errors,Usage,AuthorLookup],
             6=>vec![Errors,Usage],
             _=>(0..notices::all().len()).map(Notice).collect(),
         }
@@ -240,7 +245,7 @@ impl Desk {
         let p = &self.prefs;
         // The panel requests the first model check during render. A probe can
         // run one frame earlier, before the background worker is registered.
-        p.saving || p.opened && (p.loading || p.associations.busy || p.ready && p.page == 5 && p.speech.checking())
+        p.saving || p.opened && (p.loading || p.associations.busy() || p.ready && p.page == 5 && p.speech.checking())
     }
 
     pub(crate) fn restore_preferences(&mut self){
@@ -264,6 +269,30 @@ impl Desk {
         if self.lib.snapshot.is_none(){self.apply_archive_preferences(&self.prefs.saved.archive.clone());}
     }
 
+    pub(crate) fn show_speech_preferences(&mut self,keyboard:bool,w:&mut Window,cx:&mut Context<Self>){
+        const SPEECH:usize=5;
+        tray::reveal(w,cx,self.automated);
+        if self.exit.active() || self.splash.is_some() || self.service_overlay_visible()
+            || self.work_busy() || self.saving_catalog || self.pending {return;}
+        match self.menu {
+            Menu::None=>self.open_preference_page(SPEECH,w,cx),
+            Menu::Preferences=>{
+                // Preserve the open draft and leave any nested confirmation in front.
+                let p=&mut self.prefs;
+                if p.page==SPEECH || !p.interactive() || p.confirm_reset.is_some() || p.guiding_library() || p.folder_inputs().is_some()
+                    || p.secrets.composing(cx) || p.folders.as_ref().is_some_and(|s|s.composing(cx))
+                    || p.search.as_ref().is_some_and(|s|s.composing(cx)) {return;}
+                self.focus.focus(w,cx);
+                p.set_page(SPEECH,cx);
+            }
+            _=>return,
+        }
+        if self.menu==Menu::Preferences {
+            self.prefs.keyboard_nav=keyboard;
+            cx.notify();
+        }
+    }
+
     pub(crate) fn open_preference_page(&mut self, page: usize, w: &mut Window, cx: &mut Context<Self>) {
         self.pop(Menu::Preferences, w, cx);
         if self.menu == Menu::Preferences { self.prefs.set_page(page,cx); }
@@ -275,7 +304,7 @@ impl Desk {
         let revision=self.prefs.revision.wrapping_add(1);
         let next=Panel{opened:true,revision,previous_focus:w.focused(cx),focus:Focus::Dialog,
             keyboard_nav:w.last_input_was_keyboard(),saved:self.prefs.saved.clone(),draft:self.prefs.saved.clone(),
-            data:profile::root(),..Default::default()};
+            author_lookup_available:self.can_automate_authors(),data:profile::root(),..Default::default()};
         #[cfg(feature="visual-checks")]
         let next={
             let mut panel=next;
@@ -289,7 +318,7 @@ impl Desk {
     }
 
     fn read_preferences(&mut self,cx:&mut Context<Self>){
-        if self.prefs.saving || self.prefs.associations.busy || self.prefs.folders.as_ref().is_some_and(library::State::busy) {return;}
+        if self.prefs.saving || self.prefs.associations.busy() || self.prefs.folders.as_ref().is_some_and(library::State::busy) {return;}
         let waiting=self.archive_preferences_pending();
         let p=&mut self.prefs;
         p.revision=p.revision.wrapping_add(1);
@@ -401,7 +430,7 @@ impl Desk {
 
     fn close_preferences(&mut self,w:&mut Window,cx:&mut Context<Self>){
         let p=&mut self.prefs;
-        if p.saving || p.question.is_some() || p.associations.busy{return;}
+        if p.saving || p.question.is_some() || p.associations.busy(){return;}
         p.selected=None;
         p.opened=false;
         p.folders=None;
@@ -634,19 +663,6 @@ impl Desk {
                     p.expanded.remove(pos);
                 } else {
                     p.expanded.push(i);
-                    // The header may be the very last visible row. Reveal
-                    // the beginning of its text after the expanded layout.
-                    let revision=p.revision;
-                    cx.on_next_frame(w,move |s,_,cx|{
-                        let p=&s.prefs;
-                        if p.revision==revision && p.opened && p.page==7 && p.focus==Focus::Body(i)
-                            && p.expanded.last()==Some(&i) && let Some(mut bounds)=p.form.bounds(i)
-                        {
-                            let viewport=p.scroll.bounds().size.height;
-                            bounds.size.height=(bounds.size.height+px(139.)).min((viewport-px(8.)).max(px(0.)));
-                            if crate::keyboard::reveal(&p.scroll,bounds)!=px(0.) {cx.notify();}
-                        }
-                    });
                 }
                 return;
             }
@@ -656,6 +672,13 @@ impl Desk {
                 p.returning=true;
                 self.library_setup(w,cx);
                 if self.menu==Menu::Preferences {self.prefs.returning=false;}
+                return;
+            }
+            AuthorLookup=>{
+                if !p.saving && p.page==6 && p.author_lookup_available && self.can_automate_authors() {
+                    self.pop(Menu::AuthorAuto,w,cx);
+                    self.prefs.returning=self.menu==Menu::AuthorAuto;
+                }
                 return;
             }
             Errors=>v.telemetry_error_reports= !v.telemetry_error_reports,

@@ -25,7 +25,7 @@ impl Desk {
         if direct {
             head.child(button(switch.px(px(13.)).border_color(rgb(c.line)).bg(rgb(c.card))
                 .child(icon("Server", 16., c.ink)).child(label("공유 서버", 13., 600., c.ink)),
-                "shared-services", c, cx, |s, w, cx| {
+                "sharing-switch", c, cx, |s, w, cx| {
                     let m = &mut s.work.share;
                     m.direct.open = false;
                     m.direct.dismiss();
@@ -35,9 +35,30 @@ impl Desk {
         } else {
             head.child(click(switch.px(px(14.)).border_color(rgb(c.accent)).bg(rgb(c.accent))
                 .child(icon("Smartphone", 16., c.button)).child(label("리디브 연동", 13., 600., c.button)),
-                "open-readive", cx, Self::show_direct).hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.12))))
+                "sharing-switch", cx, Self::show_direct).hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.12))))
                 .active(|n| n.opacity(0.82)))
         }
+    }
+
+    pub(super) fn port_field(&self, field: Div, input: &Entity<TextInput>, index: usize, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let focus = input.focus_handle(cx);
+        let mut arrows = col().w(px(14.)).flex_none().rounded(px(2.)).bg(rgb(c.soft));
+        for (i, name) in ["ChevronUp", "ChevronDown"].into_iter().enumerate() {
+            let focus = focus.clone();
+            arrows = arrows.child(center().h(px(9.)).w_full().child(icon(name, 9., c.ink))
+                .id(("service-port-step", index * 2 + i)).cursor_pointer().hover(move |n| n.bg(rgb(c.hover)))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {
+                    w.prevent_default();
+                    focus.focus(w, cx);
+                    s.service_port_step(i == 0, w, cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                })));
+        }
+        field.group("service-port").gap(px(2.)).child(arrows
+            .when(self.work.share.focus != Some(index), |n| n.opacity(0.))
+            .id(("service-port-arrows", index)).group_hover("service-port", |n| n.opacity(1.)))
     }
 
     fn service_field(&self,i:usize,cx:&Context<Self>)->Div {
@@ -46,7 +67,7 @@ impl Desk {
         let box_=row().flex_1().h(px(interface::row_height(29.))).px(px(9.)).gap(px(5.)).rounded(c.round(7.)).border_1().border_color(rgb(c.line))
             .bg(rgb(if m.disabled(i) { c.panel } else { c.card })).text_color(rgb(c.ink))
             .text_size(px(interface::size(13.))).font_family("BM Reader 400")
-            .relative().when(m.focus == Some(i), |n| n.child(keyboard_ring(c, f32::from(c.round(7.)) + 2., 4.)));
+            .relative().when(m.focus == Some(i), |n| n.child(keyboard_ring(c, f32::from(c.round(8.)) + 4., 4.)));
         let mut field=if m.disabled(i) {
             let text = match i {
                 0..=2 => m.draft.ports[i].to_string(),
@@ -57,6 +78,7 @@ impl Desk {
         } else {
             box_.child(div().flex_1().min_w_0().child(m.fields[i].clone()))
         };
+        if i < 3 && !m.disabled(i) { field = self.port_field(field, &m.fields[i], i, cx); }
         if i==4 && !m.disabled(i) {
             let title = if m.visible { "비밀번호 숨기기" } else { "비밀번호 보기" };
             let eye = center().size(px(34.)).rounded(c.round(7.))
@@ -98,7 +120,7 @@ impl Desk {
                 s.work.share.note(crate::interface::translated!("{} 주소를 복사했습니다.", title), false);
                 s.message("주소를 복사했습니다.", cx);
             } else { s.work.share.fail("클립보드에 주소를 복사하지 못했습니다."); }
-        }), interface::translated!("{} URL 복사", title), c).into_any_element() };
+        }), "URL 복사", c).into_any_element() };
         let mut panel = col().w_full().flex_none().gap(px(12.)).py(px((self.width * 0.016).clamp(14., 20.)))
             .child(row().w_full().items_start().gap(px(12.))
                 .child(col().flex_1().gap(px(7.)).child(row().gap(px(10.)).child(icon(image, 19., c.accent))
@@ -145,14 +167,11 @@ impl Desk {
         let help = explain(button(details, "network-help", c, cx, |s, _, _| {
             s.work.share.help = !s.work.share.help;
         }), "네트워크 설정 안내", c);
-        let select = row().min_w_0().w(px(interface::size(208.))).max_w_full().h(px(interface::row_height(34.)))
-            .gap(px(7.)).px(px(10.)).bg(rgb(c.card)).border_1().border_color(rgb(c.line)).rounded(c.round(7.))
-            .child(line(name, 13., 430., c.ink).flex_1().min_w_0()).child(icon("ChevronDown", 13., c.muted));
+        let select = self.sharing_address_picker(name, false, change, cx);
         let address = row().w_full().mt(px(4.)).justify_between().gap(px(10.)).child(label("서버 주소", 13., 600., c.ink));
         let panel = self.sharing_card().rounded(c.card_radius()).w_full().gap(px(14.)).flex_none()
             .child(row().w_full().gap(px(7.)).child(label("네트워크 및 보안", 15., 680., c.ink)).child(grow()).child(help))
-            .child(if change { address.child(self.sharing_address_picker(select, false, cx)) }
-                else { address.child(select.opacity(0.65)) });
+            .child(address.child(select));
         let slider = m.https.render(c, m.draft.tls);
         let caption = col().flex_1().gap(px(5.))
             .child(label("HTTPS 사용", 13., 600., c.ink).line_height(px(interface::size(19.))))
@@ -176,10 +195,10 @@ impl Desk {
                 .child(hint("각 서버의 포트는 1024~65535 범위에서 수정할 수 있습니다. 실행 중인 서버의 포트를 변경하려면 먼저 서버를 끄세요.", c))))
     }
 
-    pub(in crate::work) fn sharing_view(&self,cx:&Context<Self>)->Div {
+    pub(in crate::work) fn sharing_view(&self,w:&Window,cx:&Context<Self>)->Div {
         let c=self.c;
         let m=&self.work.share;
-        if m.direct.open {return self.direct_view(cx);}
+        if m.direct.open {return self.direct_view(w, cx);}
         let padding=(self.width*0.03).clamp(22.,50.);
         let gap=(self.width*0.016).clamp(14.,20.);
         let compact=self.width<=980.;
@@ -201,7 +220,7 @@ impl Desk {
         inner=inner.child(areas.gap(px(gap)).child(services).child(side));
         col().relative().size_full().bg(rgb(c.bg))
             .child(self.scroll_region(col().items_center().size_full().pr(px(10.)).id("sharing").overflow_y_scroll().child(inner), &m.scroll, 58, cx))
-            .children(self.service_address_options(cx))
+            .children(self.service_address_options(w, cx))
     }
 
     pub(crate) fn sharing_confirm(&self, cx: &Context<Self>) -> Option<Div> {

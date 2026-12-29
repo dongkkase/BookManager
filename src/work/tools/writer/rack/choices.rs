@@ -33,7 +33,7 @@ const FIRST: [(Option<i64>, &str, Command); 4] = [
 impl Choice {
     pub(in crate::work::tools) fn width(self, trigger: f32) -> f32 {
         let width = match self {
-            Self::Paragraph | Self::Style | Self::Marker => 300.,
+            Self::Paragraph | Self::Style | Self::Marker => return 300.,
             Self::Family | Self::First => 185.,
             Self::Size(_) => 116.,
             Self::Zoom(_) => 94.,
@@ -87,7 +87,7 @@ impl Desk {
             Choice::First => FIRST[i].1,
             _ => return String::new(),
         };
-        interface::tr(name).to_owned()
+        editor_label(name).to_owned()
     }
 
     pub(in crate::work::tools) fn writer_selected(&self, pick: Choice, cx: &App) -> Option<usize> {
@@ -146,7 +146,7 @@ impl Desk {
         self.writer_edit(w, cx, |s, r| s.mark_range(r, |marks| typography::style_text(marks, &[(key, &value)])));
     }
 
-    pub(super) fn writer_picker(&self, pick: Choice, width: f32, id: usize, cx: &Context<Self>) -> Div {
+    pub(super) fn writer_picker(&self, pick: Choice, id: usize, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let t = self.studio();
         let at = t.body.read(cx).range().start;
@@ -158,7 +158,17 @@ impl Desk {
             else if first && let Some(indent) = node.attrs["firstLineIndent"].as_f64() {
                 format!("{}: {indent}em", interface::tr("첫 줄 들여쓰기·내어쓰기"))
             } else { interface::tr("첫 줄: 여러 설정").to_owned() };
-        let field = row().flex_none().w(px(interface::size(width))).h(px(interface::row_height(if first { 28. } else { 31. })))
+        let width = match pick {
+            Choice::First => {
+                let longest = FIRST.iter().map(|(_, key, _)| plain_width(w, editor_label(key), 10., 400.))
+                    .fold(plain_width(w, &name, 10., 400.), f32::max);
+                (longest + 29.).min(210.)
+            }
+            Choice::Family => 120.,
+            _ => 90.,
+        };
+        let height = interface::size(28.).max(if first { 28. } else { 31. });
+        let field = row().flex_none().w(px(width)).h(px(height))
             .px(px(6.)).gap(px(3.)).rounded(px(6.)).border_1().bg(rgb(c.soft))
             .border_color(rgb(if self.menu == menu { c.accent } else { c.line }))
             .child(line(name, if first { 10. } else { 11. }, 480., c.ink).flex_1())

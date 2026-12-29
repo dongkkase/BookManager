@@ -28,9 +28,9 @@ impl Desk {
         result["edits"]=json!(p.secrets.editing());
         result["expanded"]=json!(p.expanded.last());
         result["notices"]=json!(p.expanded);
-        let visible=if let Focus::Body(i)=p.focus && let Some(b)=p.form.bounds(i) {
+        let visible=if let Focus::Body(i)=p.focus && let Some(b)=p.form.control_bounds(i) {
             let viewport=p.scroll.bounds();
-            b.top()>=viewport.top() && b.bottom()<=viewport.bottom()
+            b.top()>=viewport.top() && b.bottom()<=viewport.bottom()-self.folder_scroll_padding()
         }else{false};
         result["motion"]=json!({"saved":p.saved.motion(),"draft":p.draft.motion(),
             "running":cx.try_global::<settings::Motion>(),"local":p.draft.local_motion.is_some()});

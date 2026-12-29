@@ -40,6 +40,26 @@ struct Tile{
     shift:Option<f32>,
 }
 
+// GPUI clips rectangular layers. Subdivide only the short fading ends of
+// the rail, leaving each interior cover and its caption in one layer.
+fn rail_mask(stage: f32, fade: f32, x: f32, width: f32) -> impl Iterator<Item = (f32, f32, f32)> {
+    const STEPS: usize = 28;
+    let start = if x >= fade { STEPS } else { 0 };
+    let end = if x + width <= stage - fade { STEPS } else { 2 * STEPS };
+    (start..=end).filter_map(move |i| {
+        let (left, right, alpha) = if i == STEPS {
+            (fade, stage - fade, 1.)
+        } else {
+            let step = i.min(2 * STEPS - i);
+            let a = (fade * step as f32 / STEPS as f32).round();
+            let b = (fade * (step + 1) as f32 / STEPS as f32).round();
+            let opacity = (a + b) * 0.5 / fade;
+            if i < STEPS { (a, b, opacity) } else { (stage - b, stage - a, opacity) }
+        };
+        (right > x && left < x + width && right > left).then_some((left, right, alpha))
+    })
+}
+
 // Continue a width transition from its displayed value when the worker
 // reports another batch before the previous 150 ms transition has ended.
 #[derive(Default)]
@@ -86,11 +106,13 @@ pub(super) struct Panel{
     stop_effect: style::Visibility,
     mode:Mode,
     cards:Vec<Tile>,
+    placeholder: Option<art::Picture>,
     animation:Option<Animation>,
     index:usize,
     decoding:bool,
     closed:bool,
     pub focused:bool,
+    focus_visible: bool,
 }
 
 impl Panel{
@@ -100,7 +122,7 @@ impl Panel{
         serde_json::json!({"mode":format!("{:?}",self.mode),"update":matches!(self.kind,Kind::Update(_)),"reduced":self.reduced,
             "frames":self.animation.as_ref().map_or(0,|a|a.frames.len()),"count":self.cards.len(),
             "images":self.cards.iter().filter(|tile|tile.texture.is_some()).count(),
-            "focused":self.focused,"cancelled":n.stopped,"finishing":n.finishing,
+            "focused":self.focused, "visibleFocus":self.focus_visible, "current":self.current_name(),"cancelled":n.stopped,"finishing":n.finishing,
             "fraction":n.fraction(),"footer":self.footer(),"uptime":self.start.elapsed().as_millis()})
     }
 
@@ -109,7 +131,7 @@ impl Panel{
 
     pub(super) fn preparing_install(&self) -> bool { matches!(self.kind, Kind::Update(_)) }
 
-    pub fn new(kind:Kind,signal:Progress,theme:Colors,w:&mut Window,cx:&mut Context<Self>)->Self{
+    pub fn new(kind:Kind,signal:Progress,theme:Colors,placeholder:Option<art::Picture>,w:&mut Window,cx:&mut Context<Self>)->Self{
         let reduced=cx.global::<settings::Motion>().reduced(cx);
         let start=Instant::now();
         let files = matches!(kind, Kind::Files(_));
@@ -133,9 +155,11 @@ impl Panel{
         let status=signal.snapshot();
         let mut footer = FooterProgress::default();
         footer.update(status.fraction(), start, reduced);
+        let focused = files && !status.finishing && !status.stopped;
+        let focus_visible = focused && w.last_input_was_keyboard();
         Self{kind,signal,start,changed:start,reduced,mode:Mode::Files,status,footer,cards:vec![],
-            theme, stop_hovered: false, stop_effect: Default::default(),
-            animation:None,index:0,decoding:false,closed:false,focused:false}
+            theme, placeholder, stop_hovered: false, stop_effect: style::Visibility::new(focus_visible),
+            animation:None,index:0,decoding:false,closed:false,focused,focus_visible}
     }
 
     pub fn close(&mut self,w:&mut Window,cx:&mut Context<Self>){
@@ -149,10 +173,18 @@ impl Panel{
         }
     }
 
+    pub(super) fn tab(&mut self, cx: &mut Context<Self>) {
+        // A file lock cycles between the dialog and its single button.
+        self.focused = self.preparing_install() || !self.focused;
+        self.focus_visible = self.focused;
+        cx.notify();
+    }
+
     pub fn cancel(&mut self,cx:&mut Context<Self>){
         self.signal.cancel();
         self.refresh_status();
         self.focused=false;
+        self.focus_visible=false;
         self.stop_hovered=false;
         cx.notify();
     }
@@ -162,16 +194,47 @@ impl Panel{
         if self.status == latest { return false; }
         self.footer.update(latest.fraction(), Instant::now(), self.reduced);
         if self.signal.feed.is_none() { self.mode = latest.mode; }
+        if latest.finishing || latest.stopped {
+            self.focused = false;
+            self.focus_visible = false;
+        }
         self.status = latest;
         true
     }
 
+    fn current_name(&self) -> &str {
+        let n = &self.status;
+        if n.scan.is_some() {
+            Path::new(&n.current).file_name().and_then(|s| s.to_str()).unwrap_or(&n.current)
+        } else {
+            &n.current
+        }
+    }
+
     fn message(&self) -> String {
+        let n = &self.status;
+        match n.scan {
+            Some(Scan::Searching { searched, seconds }) => return interface::translated!(
+                "라이브러리 인덱싱 중... (검색: {} / 대상 발견: {}개 / 경과: {}초)", searched, n.done, seconds),
+            Some(Scan::Indexing) => return interface::translated!(
+                "라이브러리 인덱싱 중... (처리: {} / 대상: {}개)", n.done.min(n.total), n.total),
+            Some(Scan::Metadata) => return interface::translated!(
+                "메타데이터 최적화 중... ({}/{})", n.done.min(n.total), n.total),
+            None => {}
+        }
         let title = match self.kind { Kind::Files(title) => title, Kind::Update(_) => "업데이트 준비" };
         let mut text = interface::tr(title).to_owned();
         if !self.status.phase.is_empty() && self.status.phase != title {
             text.push_str(" · ");
             text.push_str(interface::tr(&self.status.phase));
+        }
+        if !n.bytes && !n.current.is_empty() {
+            if n.total > 0 {
+                text.push_str(&format!(" ({}/{})", number(n.done.min(n.total)), number(n.total)));
+            } else if n.done > 0 {
+                text.push_str(" · ");
+                text.push_str(&interface::translated!("{}개 확인", number(n.done)));
+            }
         }
         text
     }
@@ -285,24 +348,43 @@ impl Panel{
             };
             let x=start+i as f32*stride+offset;
             if x+card<=0. || x>=stage{continue;}
-            let name=intake::filename(&tile.item.key);
-            let mut frame = center().absolute().left(px(x)).top(px((stage_height - h) * 0.5)).w(px(card)).h(px(h))
-                .opacity(opacity).overflow_hidden().rounded(px(8.)).border_1()
-                .border_color(rgba(if scan { 0x7db1d257 } else { 0xffffff38 }))
-                .bg(rgba(if scan { 0x0c1012e0 } else { 0x0808086b }))
-                .shadow(shadow(if scan { 0x0000006b } else { 0x0000005c }, 18., if scan { 40. } else { 48. }));
-            if let Some(pic)=&tile.texture{
-                frame=frame.child(img(pic.clone()).size_full().object_fit(ObjectFit::Cover));
-            }else{
-                frame=frame.child(center().size(px(55.)).rounded_full().border_1().border_color(rgba(0xffffff35))
-                    .child(icon("BookOpen",25.,0xc9e1f6)));
+            let name: SharedString = intake::filename(&tile.item.key).into();
+            let face = Lettering::workspace(11., 800., 0xffffff);
+            let label = face.truncate(&name, px(card - 20.), w);
+            let top = (stage_height - h) * 0.5;
+            let fade = (stage * if scan { 0.07 } else { 0.12 }).round();
+            let line_height = leading(face.size, 1.25);
+            let caption_height = line_height + if scan { 48. } else { 16. };
+            let shade = (caption_height * if scan { 0.7 } else { 0.35 }).round();
+            for (left, right, alpha) in rail_mask(stage, fade, x, card) {
+                let mut frame = center().absolute().left(px(x - left)).top(px(top)).w(px(card)).h(px(h))
+                    .overflow_hidden().rounded(px(8.)).border_1()
+                    .border_color(rgba(if scan { 0x7db1d257 } else { 0xffffff38 }))
+                    .shadow(shadow(if scan { 0x0000006b } else { 0x0000005c }, 18., if scan { 20. } else { 24. }));
+                if let Some(pic) = &tile.texture {
+                    frame = frame.child(img(pic.clone()).size_full().rounded(px(7.)).object_fit(ObjectFit::Cover));
+                } else if let Some(pic) = &self.placeholder {
+                    let c = self.theme;
+                    frame = frame.child(center().size_full().rounded(px(7.)).bg(linear_gradient(145.,
+                        linear_color_stop(rgb(style::mix(c.card, c.accent, 0.04)), 0.),
+                        linear_color_stop(rgb(style::mix(c.card, c.accent, 0.14)), 1.)))
+                        .child(img(pic.clone()).size(px(card - 2.)).flex_none()));
+                } else {
+                    frame = frame.bg(rgba(0x0c1012e0)).child(icon("BookOpen", 25., 0xc9e1f6));
+                }
+                let caption = div().absolute().bottom_0().left_0().w_full().h(px(caption_height))
+                    .child(div().w_full().h(px(shade)).bg(linear_gradient(180.,
+                        linear_color_stop(rgba(0), 0.), linear_color_stop(rgba(0x000000d1), 1.))))
+                    .child(div().w_full().h(px(caption_height - shade)).bg(linear_gradient(180.,
+                        linear_color_stop(rgba(0x000000d1), 0.),
+                        linear_color_stop(rgba(if scan { 0x000000f0 } else { 0x000000eb }), 1.))))
+                    .child(shaped_caption(label.clone(), line_height).absolute().left(px(9.)).bottom(px(8.)));
+                area = area.child(div().absolute().left(px(left)).top_0().w(px(right - left)).h_full()
+                    .overflow_hidden().opacity(opacity * alpha).child(frame.child(caption)));
             }
-            let caption = line(name, 11., 800., 0xffffff).absolute().bottom_0().w_full()
-                .line_height(px(interface::size(11.) * 1.25)).px(px(9.)).pb(px(8.))
-                .pt(px(if scan { 40. } else { 8. }))
-                .bg(linear_gradient(180., linear_color_stop(rgba(0), 0.),
-                    linear_color_stop(rgba(0x000000ee), if scan { 0.77 } else { 0.46 })));
-            area = area.child(frame.child(caption));
+            let hint = div().absolute().left(px(x)).top(px(top + h - caption_height))
+                .w(px(card)).h(px(caption_height)).id(("lock-caption", i));
+            area = area.child(style::title_hint(hint, tile.item.key.to_string_lossy().into_owned(), self.theme));
         }
         area
     }
@@ -343,7 +425,7 @@ impl Panel{
     fn meter(&self, width: f32, w: &mut Window) -> Div {
         let mut rail = div().relative().w(px(width)).h(px(5.)).bg(rgba(0xffffff33)).rounded_full().overflow_hidden();
         let bar = div().h_full().rounded_full().bg(rgb(style::mix(0xffffff, self.theme.accent, 0.55)));
-        let fraction = self.status.fraction();
+        let fraction = self.status.fraction().map(|f| (f * 100.).round() / 100.);
         if let Some(fraction) = fraction {
             rail = rail.child(bar.w(px(fraction * width)));
         } else if self.reduced {
@@ -367,50 +449,61 @@ impl Panel{
             w.request_animation_frame();
         }
         let percent = fraction.map(|x| format!("{}%", (x * 100.).round() as u32)).unwrap_or_default();
-        let side = interface::size(12.) * 2.5;
-        center().gap(px(10.)).h(px(interface::size(12.) * 1.5)).flex_none()
-            .child(div().w(px(side))).child(rail).child(label(percent, 12., 600., 0xffffff).w(px(side)))
+        let face = Lettering::listing(12., 600., 0xffffff);
+        let side = px(face.size * 2.5);
+        let height = leading(face.size, 1.5);
+        center().gap(px(10.)).h(px(height)).flex_none()
+            .child(div().w(side)).child(rail)
+            .child(div().w(side).child(shaped_caption(face.shape(&percent, w), height)))
     }
 
     fn stop_button(&mut self, w: &mut Window, cx: &Context<Self>) -> Div {
         let pending = self.status.stopped;
-        let focus = self.focused && w.last_input_was_keyboard();
+        let focus = !pending && self.focus_visible;
         let over = !pending && (self.stop_hovered || focus);
         let t = self.stop_effect.frame(over, 130., self.reduced, w);
         let fill = rgba((style::mix(0x121820, 0xa32235, t) << 8) | (92. + 163. * t) as u32);
         let border = rgba((style::mix(0xffffff, 0xffb6bf, t) << 8) | (84. + 171. * t) as u32);
         let text = if pending { "중단 처리 중..." } else { "작업 중단" };
-        let button = center().relative().gap(px(8.)).px(px(15.)).py(px(6.)).min_h(px(34.))
+        let button = center().relative().gap(px(7.)).px(px(15.)).py(px(6.)).min_h(px(34.))
             .rounded(self.theme.round(8.)).border_1().border_color(border).bg(fill)
-            .child(div().size(px(10.)).rounded(px(1.5)).bg(rgb(0xffffff)))
-            .child(label(text, 12., 580., 0xffffff).line_height(px(interface::size(12.) * 1.25)))
-            .when(focus, |n| n.child(style::keyboard_ring(self.theme, f32::from(self.theme.round(8.)), 4.)));
+            .child(center().size(px(12.)).child(div().size(px(10.)).rounded(px(1.5)).bg(rgb(0xffffff))))
+            .child(shaped_caption(Lettering::workspace(12., 580., 0xffffff).shape(interface::tr(text), w),
+                leading(interface::size(12.), 1.25)))
+            .when(focus, |n| n.child(div().absolute().inset(px(-5.)).border_2()
+                .rounded(self.theme.round(8.) + px(4.)).border_color(rgb(self.theme.accent))));
         if pending { return button.opacity(0.5); }
         div().child(button.id("stop-work").cursor_pointer()
             .on_hover(cx.listener(|s, &over, _, cx| { s.stop_hovered = over; cx.notify(); }))
             .on_click(cx.listener(|s, _, _, cx| s.cancel(cx))))
     }
 
-    fn file_details(&self, width: f32) -> Option<Div> {
+    fn file_details(&self, width: f32, w: &Window) -> Option<Div> {
         let n = &self.status;
         let scanning = self.mode != Mode::Files;
-        let available = (width * 0.8).min(if scanning { 520. } else { 760. });
-        if n.current.is_empty() && !scanning { return None; }
-        let line_height = interface::size(12.) * 1.35;
-        let height = if scanning { (line_height + 14.).max(31.) } else { line_height + 10. };
-        let mut details = center().h(px(height)).flex_none().max_w(px(available));
-        if !n.current.is_empty() {
-            details = details.px(px(if scanning { 12. } else { 10. })).rounded(px(6.)).gap(px(8.))
-                .border_1().border_color(rgba(0xffffff2e)).bg(rgba(if scanning { 0x0000005c } else { 0x00000047 }))
-                .child(line(n.current.clone(), 12., if scanning { 700. } else { 500. }, 0xe8e9eb)
-                    .line_height(px(line_height)));
-            if !n.bytes && n.total > 0 {
-                details = details.child(dot(2., 0xc7d6e6)).child(label(
-                    format!("{} / {}", number(n.done.min(n.total)), number(n.total)), 12., 600., 0xe3effb).flex_none());
-            } else if !n.bytes && n.done > 0 {
-                details = details.child(label(interface::translated!("{}개 확인", number(n.done)), 12., 600., 0xe3effb).flex_none());
-            }
+        let available = (width * 0.8).min(760.);
+        let line_height = leading(interface::size(12.), if scanning { 1.35 } else { 1.4 });
+        let mut details = center().flex_none().max_w(px(available));
+        if scanning {
+            details = details.h(px((line_height + 14.).max(31.)));
         }
+        if n.current.is_empty() {
+            return scanning.then_some(details);
+        }
+        let name = self.current_name();
+        let caption = if scanning {
+            let face = Lettering::listing(12., 700., 0xe8e9eb);
+            shaped_caption(face.truncate(name, px(available - 26.), w), line_height)
+        } else {
+            let lines = Lettering::workspace(12., 500., 0xdedfe1).wrap_lines(name, px(available - 22.), None, w);
+            col().items_center().children(lines.into_iter().map(|s| shaped_caption(s, line_height)))
+        };
+        let badge = center().max_w(px(available)).px(px(if scanning { 12. } else { 10. }))
+            .py(px(if scanning { 6. } else { 4. })).rounded(px(6.))
+            .border_1().border_color(rgba(0xffffff2e)).bg(rgba(if scanning { 0x0000005c } else { 0x00000047 }))
+            .when(scanning, |d| d.min_h(px(31.)).shadow(shadow(0x0000003d, 8., 9.)))
+            .child(caption);
+        details = details.child(style::title_hint(badge.id("lock-current"), n.current.clone(), self.theme));
         Some(details)
     }
 }
@@ -424,11 +517,13 @@ impl Render for Panel {
         let width=f32::from(size.width);
         let height=f32::from(size.height);
         let scan = self.mode != Mode::Files;
+        let face = Lettering::listing(14., 650., 0xffffff);
+        let line_height = if scan { leading(face.size, 1.35) } else { (face.size * 1.44).round() };
+        let lines = face.normal_lines(&self.message(), px(780f32.min(width * 0.86)), None, w);
         let mut main = col().items_center().flex_none()
             .child(self.visual(width, height, w))
-            .child(line(self.message(), 14., 650., 0xffffff).max_w(px(780f32.min(width * 0.86)))
-                .whitespace_normal().text_center().mt(px(12.)));
-        if let Some(details) = self.file_details(width) {
+            .child(col().items_center().mt(px(12.)).children(lines.into_iter().map(|line| shaped_caption(line, line_height))));
+        if let Some(details) = self.file_details(width, w) {
             main = main.child(details.mt(px(if scan { 8. } else { 12. })));
         }
         if !self.reduced {
@@ -451,6 +546,25 @@ impl Render for Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn both_rails_fade_at_the_edges_without_splitting_interior_cards() {
+        for (stage, fade, width) in [(810., 57., 213.), (720., 86., 156.)] {
+            let center = rail_mask(stage, fade, 210., width).collect::<Vec<_>>();
+            assert_eq!(center, [(fade, stage - fade, 1.)]);
+            let spans = rail_mask(stage, fade, -20., stage + 40.).collect::<Vec<_>>();
+            assert_eq!(spans.first().unwrap().0, 0.);
+            assert_eq!(spans.last().unwrap().1, stage);
+            for pair in spans.windows(2) {
+                assert_eq!(pair[0].1, pair[1].0);
+                assert_eq!(pair[0].2 < pair[1].2, pair[0].0 < fade);
+            }
+            for (a, b) in spans.iter().zip(spans.iter().rev()) {
+                assert_eq!(a.2, b.2);
+                assert!(a.2 > 0. && a.2 <= 1.);
+            }
+        }
+    }
 
     #[::core::prelude::v1::test]
     fn footer_uses_css_easing_across_batches_and_never_queues_reduced_motion() {

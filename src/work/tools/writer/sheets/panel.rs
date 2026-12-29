@@ -31,7 +31,7 @@ impl Desk {
                 let choice = col().w_full().flex_none().p(px(10.)).gap(px(5.)).rounded(px(5.)).border_1()
                     .border_color(if selected { rgb(c.edge) } else { rgba(0) }).when(selected, |n| n.bg(rgb(c.tint)))
                     .child(label(name, 13., 400., c.ink).w_full().whitespace_normal())
-                    .child(label(kind, 10., 400., c.muted).line_height(px(interface::size(15.))));
+                    .child(label(editor_label(kind), 10., 400., c.muted).line_height(px(interface::size(15.))));
                 list = list.child(click(choice, ("css-pick", group * 101 + i), cx, move |d, w, cx| {
                     d.request_sheet(Action::Select(pick), w, cx);
                 }).hover(move |n| n.bg(rgb(c.tint)).border_color(rgb(c.edge))));
@@ -44,7 +44,7 @@ impl Desk {
             .child(field(&v.query)).child(self.writer_select(false, true, cx))
             .child(button(action("새 프리셋"), "css-new-item", c, cx, |d, w, cx| d.request_sheet(Action::Select(Pick::New), w, cx)))
             .child(self.scroll_region(list, &self.keys.inner, 57, cx).max_h(px(325.)))
-            .child(button(action("목록 새로고침"), "css-reload", c, cx, |d, w, cx| d.request_sheet(Action::Reload, w, cx)));
+            .child(button(action(editor_label("목록 새로고침")), "css-reload", c, cx, |d, w, cx| d.request_sheet(Action::Reload, w, cx)));
         let named = |name: &'static str, input| col().flex_1().min_w_0().gap(px(7.))
             .child(label(name, 11., 400., c.muted).line_height(px(interface::size(17.)))).child(field(input));
         let mut detail = col().flex_1().min_w_0().h_full().py(px(7.)).gap(px(10.))
@@ -77,7 +77,7 @@ impl Desk {
                 .when(primary, |n| n.bg(rgb(c.accent))).children(glyph.map(|name| icon(name, 14., ink)))
                 .child(label(name, 13., if primary { 650. } else { 400. }, ink))
         };
-        let hint = |text: String, color| label(text, 11., 400., color).min_w_0().whitespace_normal()
+        let hint = |text: &str, color| label(interface::tr(text).to_owned(), 11., 400., color).min_w_0().whitespace_normal()
             .line_height(px(interface::size(18.7)));
         let mut actions = row().w_full().gap(px(8.)).flex_none().flex_wrap();
         let ready = v.confirm.is_none();
@@ -99,12 +99,12 @@ impl Desk {
             } else { actions.child(remove.opacity(0.42)) };
         }
         if v.locked() {
-            actions = actions.child(hint("기본 프리셋은 복제한 뒤 수정할 수 있습니다.".into(), c.muted));
+            actions = actions.child(hint("기본 프리셋은 복제한 뒤 수정할 수 있습니다.", c.muted));
         }
         let mut section = col().w_full().flex_none().gap(px(8.)).px(px(pad)).py(px(if pad == 22. { 14. } else { 10. }))
             .border_t_1().border_color(rgb(c.line)).child(actions);
-        if !v.notice.is_empty() { section = section.child(hint(v.notice.into(), c.muted)); }
-        if !v.warning.is_empty() { section = section.child(hint(v.warning.clone(), c.danger)); }
+        if !v.notice.is_empty() { section = section.child(hint(v.notice, c.muted)); }
+        if !v.warning.is_empty() { section = section.child(hint(&v.warning, c.danger)); }
         let mut controls = row().w_full().gap(px(10.)).flex_none();
         if let Some(action) = v.confirm {
             let (question, verb) = match action {
@@ -133,7 +133,7 @@ impl Desk {
                 v.expanded = !v.expanded;
             }));
         if v.expanded {
-            apply = apply.child(hint("미리보기와 EPUB에 반영됩니다. 기존 프리셋을 수정해도 책의 CSS는 자동으로 바뀌지 않습니다.".into(), c.muted));
+            apply = apply.child(hint("미리보기와 EPUB에 반영됩니다. 기존 프리셋을 수정해도 책의 CSS는 자동으로 바뀌지 않습니다.", c.muted));
         }
         controls = controls.child(label("적용 방식", 12., 400., c.ink))
             .child(div().w(px(185.)).flex_none().child(self.writer_select(true, true, cx))).child(grow());
@@ -144,8 +144,8 @@ impl Desk {
             controls.child(click(submit, "css-apply", cx, Self::apply_sheet)
                 .hover(|n| n.opacity(0.9)).active(|n| n.opacity(0.78)))
         } else { controls.child(submit.opacity(0.42)) };
-        if dirty { controls = controls.child(hint("이름과 CSS를 저장한 뒤 적용하세요.".into(), c.muted)); }
-        else if let Some(error) = error { controls = controls.child(hint(error.to_owned(), c.danger)); }
+        if dirty { controls = controls.child(hint("이름과 CSS를 저장한 뒤 적용하세요.", c.muted)); }
+        else if let Some(error) = error { controls = controls.child(hint(error, c.danger)); }
         section.child(apply.child(controls))
     }
 }

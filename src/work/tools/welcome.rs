@@ -22,14 +22,14 @@ impl Desk {
         let header_button = |icon_name, text: &'static str, size| {
             center().flex_none().gap(px(7.)).px(px(11.)).py(px(6.)).min_h(px(32.))
                 .border_1().border_color(rgb(c.line)).rounded(px(if writer { 7. } else { 6. }))
-                .child(icon(icon_name, size, c.ink)).child(label(text, 12., 400., c.ink))
+                .child(icon(icon_name, size * interface::scale(), c.ink)).child(label(text, 12., 400., c.ink))
         };
         row().w_full().flex_none().min_h(px(65.)).px(px(18.)).py(px(12.))
             .gap(px(12.)).justify_between().border_b_1().border_color(rgb(c.line))
-            .child(click(header_button("ToolChevronLeft", "도구 목록", 12.), "welcome-back", cx, Self::tool_back)
+            .child(click(header_button("ToolChevronLeft", "도구 목록", if writer { 14. } else { 12. }), "welcome-back", cx, Self::tool_back)
                 .hover(move |n| n.bg(rgb(c.tint))))
-            .child(row().gap(px(10.)).child(icon(if writer { "ReaderBookOpen" } else { "ContextFileLines" }, 16., c.ink))
-                .child(line(title, 13., 650., c.ink)))
+            .child(row().gap(px(10.)).child(icon(if writer { "ReaderBookOpen" } else { "ContextFileLines" }, if writer { 14. } else { 16. } * interface::scale(), c.ink))
+                .child(line(title, 13., interface::list_weight(650.), c.ink)))
             .child(click(header_button("ContextFolderOpen", action, 14.), "welcome-open", cx, open)
                 .hover(move |n| n.bg(rgb(c.tint))))
     }

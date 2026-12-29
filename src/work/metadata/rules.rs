@@ -32,16 +32,28 @@ pub fn infer(source:&Source,auto:bool)->Fields {
     let mut series=clean[..first].trim_end_matches(|c:char|c.is_whitespace() || matches!(c,'_'|'-'));
     if series.is_empty() {series=&clean;}
     let mut fields=Fields::new();
-    let title=if !auto {stem.trim().to_owned()}
-        else if let Some((_,n))=&volume {format!("{series} {n}권")}
-        else if let Some((_,n))=&chapter {format!("{series} {n}화")}
-        else {clean.to_string()};
+    let title = if !auto {
+        stem.trim().to_owned()
+    } else if let Some((_, n)) = volume.as_ref().or(chapter.as_ref()) {
+        match (interface::current() == interface::language("en"), volume.is_some()) {
+            (true, true) => format!("{series} Vol. {n}"),
+            (true, false) => format!("{series} Ch. {n}"),
+            (false, true) => format!("{series} {n}권"),
+            (false, false) => format!("{series} {n}화"),
+        }
+    } else {
+        clean.to_string()
+    };
     fields.insert("title",title);
     fields.insert("language","ko".into());
     if media!=Media::Audio {
         fields.insert("series",series.to_owned());
         if let Some((_,n))=volume {
-            let value=if media==Media::Comic && n.contains('.') {String::new()} else {plain(&n)};
+            let value = match media {
+                Media::Comic if n.contains('.') => String::new(),
+                Media::Comic if !auto => n,
+                _ => plain(&n),
+            };
             fields.insert("volume",value);
         }
         if let Some((_,n))=chapter {fields.insert("number",plain(&n));}
@@ -157,7 +169,8 @@ pub fn complete(source:&mut Source,key:Option<Key>,bulk:bool) {
         Some(_)=>&single,
     };
     let fields=if bulk {&mut source.meta.as_mut().unwrap().bulk} else {&mut source.fields};
-    apply(fields,&inferred,keys.iter().copied().filter(|&k|!preserve || k!="number"),false);
+    let keep_number = preserve && fields.contains_key("number");
+    apply(fields,&inferred,keys.iter().copied().filter(|&k|!keep_number || k!="number"),false);
 }
 
 #[cfg(test)]

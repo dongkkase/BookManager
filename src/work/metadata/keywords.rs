@@ -152,7 +152,7 @@ impl Desk {
                 }))
                 .on_click(cx.listener(|s,_,w,cx|s.work.metadata.field.focus_handle(cx).focus(w,cx)));
         }
-        if items.is_empty() { input = input.child(line("입력 후 Enter...", 12., 800., c.muted)); }
+        if items.is_empty() { input = input.child(line("입력 후 Enter...", 12., 450., c.muted)); }
         let field = click(input, ("meta-edit", id), cx, move |s,w,cx| s.edit_metadata(key, bulk, 1, w, cx)).cursor_text();
         node.child(field).on_click(cx.listener(move |s,_,w,cx|s.edit_metadata(key, bulk, 1, w, cx)))
     }

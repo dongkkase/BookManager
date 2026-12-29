@@ -17,7 +17,7 @@ impl Screen {
         let package=Package{author:String::new(),overlays:Default::default(),spine,styles:self.styles,toc:vec![],added_cover:false,archive:Archive::editing(files)};
         let layout=Layout{
             width:width.into(),height:height.into(),pad_x:0.,pad_y:0.,
-            tint:dark,paper:if dark {0x1e2127} else {0xffffff},ink:if dark {0xe5e5e5} else {0},
+            tint:dark,paper:if dark {0x202124} else {0xffffff},ink:if dark {0xe8eaed} else {0},
             ..Layout::default()
         };
         Document::with_package(package,layout)
@@ -39,7 +39,7 @@ impl Document {
         let mut y=0.;
         for (i,page) in self.pages.iter().enumerate() {
             result.push(y);
-            let bottom=page.pictures.iter().map(|(_,r)|r.y+r.h)
+            let bottom=page.pictures.iter().map(|p|p.rect.y+p.rect.h)
                 .chain(page.glyphs.iter().map(|g|g.y+0.28*g.size)).fold(page.consumed,f32::max);
             let min=if i+1==self.pages.len() {1.} else {height*0.5};
             y+=bottom.ceil().clamp(min,height);
@@ -66,7 +66,7 @@ mod tests {
         };
         assert_eq!(render("html{background:#fffdf8}", false), 0xfffdf8);
         assert_eq!(render("html{background:#fffdf8}body{background:#aabbcc}", false), 0xaabbcc);
-        assert_eq!(render("html{background:#fffdf8}body{background:#aabbcc}", true), 0x1e2127);
+        assert_eq!(render("html{background:#fffdf8}body{background:#aabbcc}", true), 0x202124);
     }
 
     #[test]

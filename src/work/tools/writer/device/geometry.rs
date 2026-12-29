@@ -29,7 +29,7 @@ impl Camera {
         let scale=zoom.map_or(fit,|z|z.clamp(5.,200.)/100.);
         let size=[width*scale,screen*scale];
         let delta=[space[0]-size[0],space[1]-size[1]].map(|v|if zoom.is_none() {v.max(0.)} else {v});
-        Self{space,size,overflow:delta.map(|d|(-d).max(0.)),start:delta.map(|d|d.max(0.)/2.),scale,limit:(height-screen).max(0.)}
+        Self{space,size,overflow:delta.map(|d|(-d).max(0.)),start:[delta[0].max(0.)/2.,0.],scale,limit:(height-screen).max(0.)}
     }
 
     pub fn clamp(self,p:&mut Position) {
@@ -90,6 +90,8 @@ mod tests {
     #[test]
     fn responsive_bounds_fit_and_two_distinct_scroll_regions() {
         assert_eq!(["","0","826.7","7000","NaN","-2","-inf"].map(|v|dimension(v,961)),[961,240,827,3840,961,240,961]);
+        let landscape = Camera::new([1194., 637.], [667, 375], 375., None);
+        assert_eq!(landscape.origin(Position::default()), [263.5, 0.]);
         let view=[768,1024];
         let fit=Camera::new([768.,512.],view,2024.,None);
         let mut p=Position::default();

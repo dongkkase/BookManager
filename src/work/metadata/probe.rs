@@ -109,6 +109,9 @@ impl Desk {
             "organize-meta-pick"=>self.metadata_picker("publisher",true,w,cx),
             "organize-meta-genre"=>self.metadata_picker("genre",true,w,cx),
             "organize-meta-choice"=>self.metadata_pick("소설",w,cx),
+            "organize-meta-type-query" => {
+                self.work.metadata.query.update(cx, |input,cx| input.set("Sample", w, cx));
+            }
             "organize-meta-query"=>self.metadata_lookup(false,w,cx),
             op if op.starts_with("organize-meta-api")=>self.exercise_discovery(op,w,cx),
             "organize-meta-long" | "organize-meta-short" => {

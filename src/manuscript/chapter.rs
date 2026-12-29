@@ -42,6 +42,15 @@ impl Manuscript {
         ChapterPosition{anchor:self.layout.anchor,scale:self.chapter_zoom()}
     }
 
+    pub fn reload_chapter(&mut self, text: Rope, selection: Range<usize>, w: &mut Window, cx: &mut Context<Self>) {
+        let anchor = self.layout.anchor;
+        self.load(text, selection, w, cx);
+        // The text may have changed length. Keep just the viewport anchor
+        // until the new lines have been shaped and the caret can be revealed.
+        self.layout = Rc::new(Layout { anchor, ..Layout::default() });
+        self.jump = Jump::Reveal;
+    }
+
     pub fn restore_position(&mut self,position:ChapterPosition,cx:&mut Context<Self>) {
         self.jump=Jump::Bookmark(layout::Anchor{at:position.anchor.at,dy:position.anchor.dy*(self.chapter_zoom()/position.scale)});
         self.delta=px(0.);

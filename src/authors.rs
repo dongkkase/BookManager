@@ -47,6 +47,7 @@ struct Editor {
     revision:i64,
     tab:Tab,
     inputs:[Entity<TextInput>;5],
+    biography_height: f32,
     original:Profile,
     selected:Option<usize>,
     editing_result:bool,

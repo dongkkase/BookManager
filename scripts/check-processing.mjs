@@ -10,7 +10,7 @@ export async function checkProcessingControls(pref, initial) {
     assert.ok((await pref('slide-quality-focus')).form.visible);
     const low=await pref('slide-quality-low');
     assert.equal(low.quality,1);
-    assert.equal(low.form.hints,initial.counts.some(Boolean)?1:0);
+    assert.equal(low.form.hints,1);
     const mid=await pref('slide-quality-mid');
     assert.equal(mid.quality,80);
     assert.equal((await pref('shift-left')).quality,75);
@@ -109,7 +109,9 @@ export async function checkProcessing({source,folder,config,step,root}) {
         assert.ok(!(await pref('detail')).detail);
         const edited=await pref('accel');
         assert.ok(edited.rendering.unsaved);
-        assert.equal(edited.form.hints,Number(!initial.rendering.restart));
+        assert.equal(edited.form.hints,1);
+        assert.equal((await pref('quality')).form.hints,2);
+        assert.equal((await pref('high')).form.hints,1);
         assert.equal(edited.rendering.cpu,initial.rendering.cpu);
         const applied=await pref('apply');
         assert.ok(!applied.rendering.unsaved);

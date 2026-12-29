@@ -141,26 +141,33 @@ impl Desk {
         self.writer_chapter(Change::Move(from, to), w, cx);
     }
 
-    pub(super) fn chapter_panel(&self, s: &Session, cx: &Context<Self>) -> Div {
+    pub(super) fn chapter_panel(&self, s: &Session, width: f32, w: &Window, cx: &Context<Self>) -> Div {
         let t = self.studio();
         let c = self.c;
         let count = s.project().chapters.len();
         let i = s.i;
         let filter = !t.filter.read(cx).content.trim().is_empty();
-        let height = interface::row_height(32.);
-        let icon_button = |glyph, color| center().size(px(interface::row_height(29.))).rounded(px(6.))
+        let height = interface::size(28.).max(32.);
+        let icon_button = |glyph, color| center().w(px(29.)).h(px(editor_icon_height())).rounded(px(6.))
             .flex_none().child(icon(glyph, 14., color));
         let add = button(icon_button("ToolPlus", c.ink), "write-add", c, cx, |d, w, cx| d.writer_chapter(Change::Add, w, cx));
-        let heading = row().w_full().gap(px(13.)).px(px(5.)).flex_none().child(label("책 구성", 11., 620., c.muted))
-            .child(label(number(count), 11., 510., c.muted)).child(grow()).child(explain(add, "장 추가", c));
+        let heading = row().w_full().gap(px(16.)).px(px(5.)).flex_none().child(label("책 구성", 11., interface::list_weight(600.), c.ink))
+            .child(label(number(count), 10., 400., c.muted)).child(grow()).child(explain(add, "장 추가", c));
+        let scroll = self.writer_panel_scroll(53);
+        let gutter = if scroll.max_offset().y > px(0.) { 10. } else { 0. };
+        let action_width = width - gutter - 2. * (13. + 12.) - 16. - 7.;
+        let face = Lettering::workspace(11., 400., c.ink);
         let mut actions = col().w_full().gap(px(6.)).flex_none().px(px(5.));
         for (j, (title, glyph, enabled, cmd)) in [
             ("TXT 파일 불러오기", "ToolFileImport", true, shortcuts::Command::ImportText),
             ("커서 위치에서 장 나누기", "ToolScissors", t.mode() == header::View::Edit, shortcuts::Command::SplitChapter),
             ("장 합치기", "ToolLayerGroup", count > 1, shortcuts::Command::MergeChapters),
         ].into_iter().enumerate() {
-            let node = row().w_full().h(px(height)).rounded(px(6.)).border_1().border_color(rgb(c.line))
-                .px(px(10.)).gap(px(6.)).child(icon(glyph, 14., c.ink)).child(line(title, 12., 500., c.ink).min_w_0());
+            let lines = face.wrap_lines(interface::tr(title), px(action_width), None, w);
+            let node = row().w_full().min_h(px(32.)).rounded(px(7.)).border_1().border_color(rgb(c.line))
+                .px(px(11.)).py(px(6.)).gap(px(7.)).child(center().size(px(16.)).flex_none().child(icon(glyph, 14., c.ink)))
+                .child(col().items_center().children(lines.into_iter()
+                    .map(|line| shaped_caption(line, (face.size * 1.44).round()))));
             actions = if enabled {
                 let button = button(node, ("write-chapter-action", j), c, cx, move |d, w, cx| match j {
                     0 => d.begin_writer_text(None, w, cx),
@@ -170,16 +177,16 @@ impl Desk {
                 actions.child(explain(button, shortcuts::hint(cmd, title), c))
             } else { actions.child(node.opacity(0.36)) };
         }
-        let search = row().w_full().flex_none().gap(px(4.)).px(px(5.)).my(px(6.))
+        let search = row().w_full().flex_none().gap(px(6.)).px(px(5.)).mt(px(4.))
             .child(row().flex_1().min_w_0().h(px(height)).px(px(9.)).bg(rgb(c.soft))
-                .rounded(px(6.)).border_1().border_color(rgb(c.line)).child(t.filter.clone())
+                .rounded(px(6.)).border_1().border_color(rgb(c.line)).text_size(px(interface::size(11.))).child(t.filter.clone())
                 .when(filter, |n| n.child(explain(button(center().size(px(19.)).child(icon("X", 12., c.muted)),
                     "write-clear-filter", c, cx, |s, w, cx| {
                         let input = &s.studio().filter;
                         input.update(cx, |t, cx| t.set("", w, cx));
                         input.focus_handle(cx).focus(w, cx);
                     }), "검색어 지우기", c))))
-            .child(label(format!("{} / {}", number(t.visible.len()), number(count)), 11., 490., c.muted));
+            .child(label(format!("{} / {}", number(t.visible.len()), number(count)), 10., 400., c.muted));
         let mut chapters = col().w_full().flex_1().min_h(px(82.)).relative();
         if t.visible.is_empty() {
             chapters = chapters.child(label("일치하는 장이 없습니다. 검색어를 변경하거나 지워주세요.", 11., 430., c.muted)
@@ -190,7 +197,9 @@ impl Desk {
                 range.filter_map(|n| t.visible.get(n).map(|&i| s.chapter_item(i, cx))).collect::<Vec<_>>()
             })).size_full().track_scroll(&t.scroll);
             let measured = self.writer_panel_scroll(54);
-            chapters = chapters.child(list).child(self.scroll_thumb(&measured, f32::from(measured.bounds().size.height), 54, cx));
+            // Use the final grid cell bounds even when the surrounding sidebar
+            // grows to fit wrapped actions and needs its own scrollbar.
+            chapters = chapters.child(div().absolute().inset_0().child(list)).child(self.scroll_thumb(&measured, f32::from(measured.bounds().size.height), 54, cx));
         }
         let mut shift = center().w_full().gap(px(10.)).flex_none();
         let mut history = center().w_full().gap(px(10.)).flex_none();
@@ -214,10 +223,11 @@ impl Desk {
             };
             if j <= 3 { shift = shift.child(item); } else { history = history.child(item); }
         }
-        let content = col().w_full().h_full().min_h(px(397. + 7. * (height - 32.))).px(px(8.)).py(px(16.)).gap(px(10.))
-            .child(heading).child(actions).child(search).child(chapters).child(shift).child(history);
-        let body = div().id("write-structure-contents").size_full().overflow_y_scroll().child(content);
-        self.scroll_region(body, &self.writer_panel_scroll(53), 53, cx)
+        let content = col().w_full().min_h(relative(1.)).flex_none().px(px(8.)).py(px(16.)).gap(px(12.))
+            .child(heading.mb(px(-2.))).child(actions).child(search).child(chapters).child(shift).child(history);
+        let body = div().id("write-structure-contents").size_full().overflow_y_scroll()
+            .pr(px(gutter)).child(content);
+        self.scroll_region(body, &scroll, 53, cx)
     }
 
     fn chapter_item(&self, i: usize, cx: &Context<Self>) -> Div {
@@ -236,15 +246,15 @@ impl Desk {
         };
         let color = if active { c.accent } else { c.muted };
         let handle = center().w(px(10.)).h_full().flex_none().child(icon("ToolGripVertical", 10., color));
-        let details = col().flex_1().min_w_0().gap(px(4.))
-            .child(line(chapter.name().to_owned(), 12., 560., color))
-            .child(line(format!("{} {}", number(t.panels.count(chapter)), interface::tr("자")), 10., 450., c.muted));
+        let details = col().flex_1().min_w_0().gap(px(6.))
+            .child(line(chapter.name().to_owned(), 12., 400., color))
+            .child(line(format!("{} {}", number(t.panels.count(chapter)), interface::tr("자")), 9., 400., c.muted));
         let item = row().relative().w_full().h(px(chapter_height() - 4.)).gap(px(10.)).rounded(px(6.)).px(px(8.))
-            .border_1().border_color(if active { rgb(c.edge) } else { rgba(0) })
-            .when(active, |n| n.bg(rgb(c.tint))).when(moving, |n| n.opacity(0.45))
+            .border_1().border_color(rgba(0))
+            .when(active, |n| n.bg(rgb(c.tint)).border_color(rgb(c.edge))).when(moving, |n| n.opacity(0.45))
             .when(before || after, |n| n.child(div().absolute().left(px(3.)).right(px(3.)).h(px(3.))
                 .rounded_full().bg(rgb(c.accent)).when(before, |line| line.top_0()).when(after, |line| line.bottom_0())))
-            .child(label(format!("{:02}", i + 1), 10., 500., color)).child(details).child(handle);
+            .child(label(format!("{:02}", i + 1), 10., 400., color).opacity(0.65)).child(details).child(handle);
         let item = click(item, ("chapter", i), cx, move |d, w, cx| {
             if matches!(d.drag, Some(Drag::Chapter { active: true, .. })) { return; }
             if d.studio().device.open { d.device_choose(i, None, w, cx); }
@@ -257,20 +267,23 @@ impl Desk {
         div().w_full().pr(px(10.)).h(px(chapter_height())).child(explain(item, chapter.name().to_owned(), c))
     }
 
-    pub(super) fn chapter_details(&self, s: &Session, cx: &Context<Self>) -> Div {
+    pub(super) fn chapter_details(&self, s: &Session, width: f32, w: &Window, cx: &Context<Self>) -> Div {
         let t = self.studio();
         let c = self.c;
         let ch = s.current();
+        let scrolling = self.writer_panel_scroll(55).max_offset().y > px(0.);
         let mut panel = col().w_full().px(px(13.)).py(px(16.)).gap(px(13.))
-            .when(self.writer_panel_scroll(55).max_offset().y > px(0.), |v| v.pr(px(23.)));
+            .when(scrolling, |v| v.pr(px(23.)));
         if let Some(section) = self.selection_details(s, cx) { panel = panel.child(section); }
         else if t.mode() == header::View::Edit {
             let go = center().px(px(11.)).h(px(interface::row_height(32.))).rounded(px(6.)).border_1().border_color(rgb(c.line))
                 .child(label("글자 서식으로 이동", 12., 490., c.ink));
-            let guide = col().w_full().p(px(13.)).gap(px(9.)).items_start().bg(rgb(c.tint)).rounded(px(6.))
+            let inner = width - 26. - 26. - if scrolling { 10. } else { 0. };
+            let face = Lettering::workspace(12., 400., c.ink);
+            let text = interface::tr("글자·문단 서식은 상단 툴바에서 편집합니다. 이미지·오디오·표를 선택하면 이곳에 상세 설정이 표시됩니다.");
+            let guide = col().w_full().p(px(12.)).gap(px(10.)).items_start().bg(rgb(c.tint)).rounded(px(6.))
                 .border_1().border_color(rgb(c.line))
-                .child(label("글자·문단 서식은 상단 툴바에서 편집합니다. 이미지·오디오·표를 선택하면 이곳에 상세 설정이 표시됩니다.", 12., 470., c.ink)
-                    .w_full().whitespace_normal().line_height(px(interface::size(20.5))))
+                .child(shaped_paragraph(face.normal_lines(text, px(inner), None, w), inner, leading(face.size, 1.7)))
                 .child(button(go, "write-to-format", c, cx, |d, w, cx| d.author_command(shortcuts::Command::Toolbar, w, cx)));
             panel = panel.child(guide);
         } else {
@@ -286,8 +299,8 @@ impl Desk {
         let toc = row().gap(px(7.)).w_full().rounded(px(4.)).child(archive_check(usize::from(ch.in_toc), 1, c))
             .child(label("목차에 포함", 12., 490., c.ink));
         panel = panel.child(hairline(c.line).my(px(8.)))
-            .child(label("현재 장 설정", 11., 610., c.muted))
-            .child(field("장 제목", &t.title))
+            .child(label("현재 장 설정", 11., interface::list_weight(600.), c.ink))
+            .child(field(editor_label("장 제목"), &t.title))
             .child(button(toc, "write-toc", c, cx, |s, w, cx| s.writer_chapter(Change::Toc, w, cx)));
         if ch.in_toc {
             panel = panel.child(field("목차 표시 이름", &t.toc));

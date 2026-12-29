@@ -2,6 +2,8 @@
 //! Dialogs retain their field order and the reading window has its own keys.
 mod buttons;
 mod archive;
+mod authors;
+pub(crate) use authors::AuthorFocus;
 mod catalog;
 mod dialog;
 mod details;
@@ -11,11 +13,16 @@ mod flyout;
 #[cfg(feature="visual-checks")]
 mod probe;
 pub(crate) use buttons::{Controls, checked, click, click_with_focus, describe, focusable, focusable_with_handle, inline_link, is_passive, passive, pointer_hints_enabled, was_focused};
-pub(crate) use dialog::{Dialog as FocusLoop, reveal, reveal_column, reveal_navigation};
+pub(crate) use dialog::{Dialog as FocusLoop, reveal, reveal_column, reveal_navigation, reveal_navigation_above};
 
 use super::*;
 use buttons::{Button,Group};
 use std::{cell::Cell,rc::Rc};
+
+// Match the overlap of a browser scroll region for both short and tall panes.
+pub(crate) fn page_step(height: Pixels) -> Pixels {
+    (height * 0.875).max(height - px(40.)).max(px(1.)).floor()
+}
 
 #[derive(Clone,Copy,Default)]
 enum Edge {
@@ -162,6 +169,15 @@ impl Keys {
         }
     }
 
+    pub(crate) fn list_toolbar_focus(&self, w: &Window) -> Option<shell::BarButton> {
+        let button = self.groups[Area::Toolbar as usize].active(w)?;
+        match &button.id {
+            ElementId::NamedInteger(name, i) if name == "recent-filter" => Some(shell::BarButton::Browse("recent-filter", *i as usize)),
+            ElementId::Name(name) if name == "clear-list" => Some(shell::BarButton::Browse("clear-list", 0)),
+            _ => None,
+        }
+    }
+
     pub(crate) fn root_menu_source(&self) -> Option<shell::BarButton> {
         match &self.history.first()?.id {
             ElementId::NamedInteger(name, i) if name == "root-menu" => Some(shell::BarButton::Library(*i as usize)),
@@ -185,8 +201,21 @@ impl Keys {
         }
     }
 
+    pub(crate) fn focus_visible(&self, focus: &FocusHandle, w: &Window) -> bool {
+        focus.is_focused(w) && (w.last_input_was_keyboard()
+            || self.keyboard_focus.as_ref().is_some_and(|saved| saved == focus))
+    }
+
     pub(crate) fn goal_button(&self, w: &Window) -> bool {
         self.active(w).is_some_and(|b| matches!(b.name(), "goal-cancel" | "goal-save"))
+    }
+
+    pub(crate) fn dashboard_focus(&self, w: &Window) -> Option<ElementId> {
+        let active = self.groups[Area::Toolbar as usize].active(w)?;
+        // ReadingDashboard engages the jacket on focus, even when a
+        // pointer opened the preview. The other effects use :focus-visible.
+        (active.name() == "rec-book" || w.last_input_was_keyboard()
+            || self.keyboard_focus.as_ref().is_some_and(|f| f == &active.focus)).then(|| active.id.clone())
     }
 
     pub(crate) fn page_focus(&self, w: &Window) -> Option<ElementId> {
@@ -215,6 +244,10 @@ impl Keys {
     pub(crate) fn profile_focused(&self, w: &Window) -> bool {
         self.active(w).is_some_and(|button| matches!(button.name(),
             "author-avatar" | "edit-author" | "author-clear" | "author-restore" | "author-reference" | "photo-reference"))
+    }
+
+    pub(crate) fn recommendation_checkbox(&self, w: &Window) -> bool {
+        self.options().active(w).is_some_and(Button::recommendation_checkbox)
     }
 
     fn active(&self,w:&Window) -> Option<&Button> {
@@ -369,7 +402,7 @@ impl Desk {
         // Navigating rebuilds the shelf but leaves these controls mounted.
         // Continue Tab from the originating button, including after a click.
         let navigation = matches!(button.name(), "tabs" | "panel" | "section" | "shortcut" | "root" | "folders-tools" | "column-sort" | "archive-skipped"
-            | "detail-handle" | "section-toggle");
+            | "detail-handle" | "section-toggle" | "clear-list" | "sharing-switch");
         let dashboard = self.work.folder() && self.browser.route == Route::Dashboard
             && (button.recommendation() || matches!(button.name(), "shelf-move"));
         let news = matches!(button.name(), "guide" | "version") && self.release_news_visible();
@@ -541,7 +574,7 @@ impl Desk {
                 self.focus_popup_option("close", w, cx);
             }
             // Excluding an item or fetching a portrait can disable the focused control.
-            if self.menu == Menu::Recommendations && !self.exit.active()
+            if self.menu == Menu::Recommendations && !self.exit.active() && !self.keys.dialog_focused(w)
                 && self.keys.dialog.as_ref().is_some_and(|dialog| !dialog.contains(w, cx)) {
                 self.focus_popup_option("close-daily", w, cx);
             }
@@ -629,6 +662,11 @@ impl Desk {
         let key=e.keystroke.key.as_str();
         let mods=e.keystroke.modifiers;
         let plain=!mods.control && !mods.platform && !mods.alt;
+        if plain && !mods.shift && self.author_cursor_key(key, e.is_held, w, cx) {
+            cx.stop_propagation();
+            cx.notify();
+            return true;
+        }
         if self.menu == Menu::None && plain && self.skipped_key(key, w) {
             cx.stop_propagation();
             cx.notify();
@@ -744,7 +782,7 @@ impl Desk {
                     return true;
                 }
                 let Some(dialog) = &self.keys.dialog else { return true; };
-                dialog.advance(mods.shift, self.menu.collection_dialog(), w, cx);
+                dialog.advance(mods.shift, self.menu.collection_dialog() || self.menu == Menu::Recommendations, w, cx);
                 if symbols { self.symbol_tab(mods.shift, true, w); }
                 if self.menu == Menu::Writer { self.reveal_writer_input(w, cx); }
                 if self.menu == Menu::Rename && let Some(bounds) = self.files.focused_name_input(w, cx) {
@@ -813,9 +851,22 @@ impl Desk {
             cx.notify();
             return true;
         }
-        if self.menu == Menu::NoteFilter(notes::Kind::Book) && self.note_book_input(key, w, cx) {
-            cx.stop_propagation();
-            return true;
+        if self.menu == Menu::NoteFilter(notes::Kind::Book) {
+            if self.note_book_input(key, w, cx) {
+                cx.stop_propagation();
+                return true;
+            }
+            let items = self.keys.options();
+            if matches!(key, "up" | "down") && items.active(w).is_none() {
+                // The search input precedes the buttons. ToolbarDropdown starts
+                // from index -1 here, even when a different book is checked.
+                let index = if key == "up" { items.entries.len().saturating_sub(2) } else { 0 };
+                if let Some(entry) = items.entries.get(index) {
+                    self.focus_popup_option(entry.id.clone(), w, cx);
+                }
+                cx.stop_propagation();
+                return true;
+            }
         }
         if self.menu.dropdown() {
             cx.stop_propagation();
@@ -992,10 +1043,10 @@ impl Desk {
             } else if self.browser.route == Route::Dashboard {
                 if let Some(button) = self.keys.groups[Area::Toolbar as usize].active(w)
                     && let Some(mut bounds) = button.bounds.get() {
-                    if button.name() == "day-book" { bounds.origin.y += dialog::reveal(&self.day_scroll, bounds); }
-                    dialog::reveal(&self.home_scroll, bounds);
+                    if button.name() == "day-book" { bounds.origin.y += dialog::reveal_navigation(&self.day_scroll, bounds); }
+                    dialog::reveal_navigation(&self.home_scroll, bounds);
                 } else if self.calendar_focus.is_focused(w) {
-                    self.home_scroll.scroll_to_item(1);
+                    self.reveal_calendar_focus();
                 } else if self.editing_goal && self.show_goal_input(w, cx) {
                     cx.notify();
                 } else if self.daily.focus.is_focused(w) {

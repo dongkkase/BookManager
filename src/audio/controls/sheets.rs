@@ -52,7 +52,10 @@ impl Panel {
         let host = col().w_full().flex_1().min_h_0().rounded(c.round(8.)).overflow_hidden()
             .when(!is_passive(), |n| n.track_focus(&self.queue_focus))
             .when(scroll.max_offset().y > px(0.), |n| n.pr(px(10.))).child(rows);
-        self.with_bar(host, &scroll, if dialog { "list-thumb" } else { "queue-thumb" }, cx).into_any_element()
+        let list = self.with_bar(host, &scroll, if dialog { "list-thumb" } else { "queue-thumb" }, cx);
+        col().relative().w_full().flex_1().min_h_0().child(list)
+            .when(has_focus, |n| n.child(crate::style::keyboard_ring(c, 12., 4.)))
+            .into_any_element()
     }
 
     pub(super) fn reveal_mark(&self, index: usize) {

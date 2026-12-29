@@ -57,7 +57,7 @@ impl Preferences {
 
     pub(super) fn layout(&self,view:Size,toolbar:bool,epub:bool)->Layout {
         let paper=self.paper_size(view,toolbar,epub);
-        let zoom=self.zoom.clamp(10,500) as f32/100.;
+        let zoom=self.zoom.clamp(10.,500.) as f32/100.;
         let (_,bg,ink)=THEMES[self.theme.min(THEMES.len()-1)];
         Layout{
             width:(paper.w/zoom).floor().clamp(80.,8192.),height:(paper.h/zoom).floor().clamp(100.,8192.),
@@ -156,7 +156,7 @@ impl Reader {
             return Size{w:(sheet.w*k).round(),h:(sheet.h*k).round()};
         }
         let intrinsic=self.meta.sizes[i];
-        if let Some((w,_))=self.strip_width() {
+        if let Some(w)=self.strip_width() {
             return Size{w,h:(w*intrinsic.h/intrinsic.w).round().clamp(1.,1_000_000.)};
         }
         let flip = self.pdf_flipbook();
@@ -175,7 +175,7 @@ impl Reader {
             Fit::Full => fit_width.min(fit_height),
             Fit::Actual => 1.,
         };
-        let scale = (fit * (f64::from(self.prefs.zoom.clamp(10, 500)) / 100.)).clamp(0.02, 10.);
+        let scale = (fit * (self.prefs.zoom.clamp(10., 500.) / 100.)).clamp(0.02, 10.);
         Size {
             w: (width * scale).floor().clamp(2., 12000.) as f32,
             h: (height * scale).floor().clamp(2., if self.scrolling() { 1_000_000. } else { 12000. }) as f32,
@@ -199,7 +199,12 @@ impl Reader {
 
     fn place(&self,index:usize,x:f32,y:f32,size:Size)->Place {
         let (w,h)=Size{w:size.w*self.scale,h:size.h*self.scale}.raster();
-        let key=Key{index,w:w.max(2),h:h.max(2),small:false,band:None,generation:self.generation};
+        let search = if self.session.reflowable()
+            && self.found.and_then(|i| self.results.get(i)).is_some_and(|hit| hit.page == index) {
+            self.query_id
+        } else { 0 };
+        let key=Key{index,w:w.max(2),h:h.max(2),small:false,band:None,generation:self.generation,
+            search,notes:self.notes_key(index),selection:None};
         Place{index,key,rect:Rect{x:x.round(),y:y.round(),w:size.w,h:size.h}}
     }
 
@@ -208,7 +213,8 @@ impl Reader {
         let area=self.stage();
         let mut result=vec![];
         if self.scrolling() {
-            let mut y=self.scroll_padding()-if start==self.page {self.scroll}else{0.};
+            let (start, local) = if start == self.page { self.scroll_origin() } else { (start, 0.) };
+            let mut y = self.scroll_padding() - local;
             for i in start..self.count() {
                 let s=self.page_size(i);
                 if y>area.h+12. {break;}
@@ -237,7 +243,9 @@ impl Reader {
             x=area.w*0.5-sizes[0].w+self.pan.0;
         }
         if self.spread() && self.prefs.effect==Effect::Page && indices.len()==1 && !self.full_sheet(first) {
-            let on_right=(first==0 && self.prefs.cover_alone)^self.prefs.rtl;
+            // The opening leaf faces the opposite way from later single leaves,
+            // including when its partner was detached with the context menu.
+            let on_right = (first == 0) ^ self.prefs.rtl;
             x+=width*if on_right {0.5}else{-0.5};
         }
         for (index,s) in indices.into_iter().zip(sizes) {
@@ -257,16 +265,13 @@ impl Reader {
     pub(super) fn thumbnail(&self,index:usize)->Key {
         let size=self.meta.sizes[index].fit(Size{w:if self.spread(){51.}else{65.},h:70.});
         Key{index,w:(size.w*self.scale).round().max(2.) as u32,h:(size.h*self.scale).round().max(2.) as u32,
-            generation:self.generation,band:None,small:true}
+            generation:self.generation,band:None,small:true,search:0,notes:0,selection:None}
     }
 
     pub(super) fn inset(&self)->(f32,f32) {
         if self.viewport.w < 1240. { return (0., 0.); }
-        match self.panel {
-            Panel::Settings=>(0.,340.),
-            Panel::Contents|Panel::Find|Panel::Bookmarks|Panel::Highlights=>(340.,0.),
-            _=>(0.,0.),
-        }
+        (if self.sides.navigation != Panel::None { 340. } else { 0. },
+            if self.sides.settings { 340. } else { 0. })
     }
 
     pub(super) fn jump(&mut self,index:usize,w:&mut Window,cx:&mut Context<Self>) {
@@ -283,6 +288,7 @@ impl Reader {
         self.facing.deferred=(self.scrolling() && self.session.kind=="comic" && !self.facing.known.contains(&index))
             .then_some((index,fraction.clamp(0.,1.)));
         self.page=self.first_of(index);
+        self.facing.leading = 0.;
         self.scroll=0.;
         self.restore_scroll(fraction);
         self.pan=(0.,0.);
@@ -363,11 +369,14 @@ impl Reader {
         self.tick+=1;
         let mut wanted=vec![];
         let mut add=|key:Key|{if !wanted.contains(&key){wanted.push(key);}};
-        if self.panel.navigation() && self.count() > 0 && self.session.kind != "pdf" {
+        if self.sides.navigation != Panel::None && self.count() > 0 && self.session.kind != "pdf" {
             add(self.thumbnail(0));
         }
         if let Some((target,_))=self.facing.deferred {add(self.thumbnail(target));}
-        for p in self.places(self.page) {add(p.key);}
+        for p in self.places(self.page) {
+            add(p.key);
+            if let Some(layer) = self.selection_key(p) { add(layer); }
+        }
         if let Some(a)=&self.animation {
             for p in self.places(a.target) {add(p.key);}
         }
@@ -410,10 +419,11 @@ impl Reader {
         }
         if self.desired!=wanted {
             use leaf::comic::Priority;
-            let tasks=wanted.iter().copied().enumerate().filter(|(_,key)|!self.cache.contains_key(key) && !self.invalid.contains(key))
+            let tasks: Vec<_> = wanted.iter().copied().enumerate().filter(|(_,key)|!self.cache.contains_key(key) && !self.invalid.contains(key))
                 .map(|(i,key)|(key,if i<visible {Priority::Visible}else if key.small {Priority::Thumbnail}else{Priority::Preview})).collect();
             self.desired=wanted;
-            let _=self.sender.send(Task::Pages(tasks));
+            let plan = self.paint_plan(&tasks);
+            let _=self.sender.send(Task::Pages(tasks, plan));
         }
         let mut bytes=self.cache.values().map(Tile::bytes).sum::<u64>();
         let capacity=if self.session.kind=="comic" {24}else{52};
@@ -434,7 +444,7 @@ impl Reader {
     }
 
     pub(super) fn text_at(&self,i:usize)->Option<Arc<Text>> {
-        self.cache.iter().find(|(k,_)|k.index==i && !k.small && k.generation==self.generation).map(|(_,t)|t.text.clone())
+        self.cache.iter().find(|(k,_)|k.index==i && !k.small && k.selection.is_none() && k.generation==self.generation).map(|(_,t)|t.text.clone())
     }
 }
 
@@ -491,7 +501,7 @@ mod tests {
         p.fit=Fit::Full;
         assert_eq!(p.paper_size(window,true,true).w,900.);
         for zoom in [10,25,100,350,500] {
-            p.zoom=zoom;
+            p.zoom=f64::from(zoom);
             let l=p.layout(window,true,true);
             assert!((80.0..=8192.).contains(&l.width) && (100.0..=8192.).contains(&l.height));
         }

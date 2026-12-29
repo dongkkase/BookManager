@@ -122,7 +122,7 @@ impl Desk {
         let target = shell::BarButton::Setup;
         let base = mix(c.card, c.soft, self.bar_hover.amount(target));
         let paint = move |node: Div, strength: f32| {
-            let mut shadows = shadow((c.accent << 8) | (46. * strength) as u32, 0., 18.);
+            let mut shadows = shadow((c.accent << 8) | (46. * strength) as u32, 0., 9.);
             shadows.push(BoxShadow::new(px(0.), px(0.), rgba((c.accent << 8) | (89. * strength) as u32).into())
                 .spread_radius(px(1.)));
             node.bg(rgb(mix(base, c.accent, 0.12 * strength))).shadow(shadows)
@@ -138,8 +138,9 @@ impl Desk {
         let action = row().relative().flex_none().gap(px(7.)).px(px(20.)).py(px(13.)).min_h(px(46.))
             .rounded(radius).border_1().border_color(rgb(mix(c.line, c.accent, 0.45))).shadow(c.card_shadow())
             .child(highlight)
-            .child(icon("ToolFolderOpen", 14., c.accent)).child(label("라이브러리 설정", 12., 600., c.accent)
-                .line_height(px(interface::size(12.) * 1.5))).child(icon("ToolAngleRight", 12., c.accent));
+            .child(icon("ToolFolderOpen", 14., c.accent))
+            .child(shaped_caption(Lettering::listing(12., 600., c.accent).shape(interface::tr("라이브러리 설정"), w),
+                leading(interface::size(12.), 1.5))).child(icon("ToolAngleRight", 12., c.accent));
         self.bar_button(click(action, "welcome-action", cx, Self::library_setup), target, cx)
     }
 

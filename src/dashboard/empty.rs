@@ -14,17 +14,18 @@ pub(crate) fn empty_section(glyph: &'static str, size: f32, title: &'static str,
 }
 
 impl Desk {
-    pub(super) fn library_button(&self, settings: bool, cx: &Context<Self>) -> Stateful<Div> {
+    pub(super) fn library_button(&self, settings: bool, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let id = if settings { "empty-library-settings" } else { "open-library" };
         let key = BarButton::Dashboard(id, 0);
         let hover = self.bar_hover.amount(key);
         let color = mix(c.ink, c.accent, hover);
+        let button = lettering::control(12., 560., color);
+        let title = interface::tr(if settings { "라이브러리 설정" } else { "라이브러리 열기" });
         let item = outline(c).h_auto().min_h(px(header_hit())).rounded(c.round(9.)).px(px(13.)).py(px(9.))
             .bg(rgb(mix(c.card, c.soft, hover))).shadow(c.card_shadow())
             .when(!settings, |n| n.child(icon("LibraryBig", 16., color)))
-            .child(label(if settings { "라이브러리 설정" } else { "라이브러리 열기" }, 12., 560., color)
-                .line_height(px(interface::size(12.) * 1.5)))
+            .child(shaped_caption(button.shape(title, w), leading(button.size, 1.5)))
             .when(settings, |n| n.child(icon("ChevronRight", 16., color)));
         self.bar_button(click(item, id, cx, move |s, w, cx| {
             if settings { s.open_library_settings(w, cx); }
@@ -45,7 +46,7 @@ impl Desk {
         let container = if stack { col().items_start().child(heading.w_full()) }
             else { row().child(heading.flex_1()) };
         container.w_full().flex_none().py(px(14.)).px(px(20.)).gap(px(12.))
-            .rounded(c.card_radius()).bg(rgb(c.soft)).child(self.library_button(true, cx))
+            .rounded(c.card_radius()).bg(rgb(c.soft)).child(self.library_button(true, w, cx))
     }
 
     pub(super) fn empty_history(&self, max: f32, w: &Window) -> Div {

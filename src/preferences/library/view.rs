@@ -33,7 +33,7 @@ struct FolderDrag {
 impl Render for FolderDrag {
     fn render(&mut self,_:&mut Window,_:&mut Context<Self>)->impl IntoElement {
         let c=self.colors;
-        outline(c).shadow_sm().max_w(px(300.)).child(icon("GripVertical",15.,c.muted))
+        outline(c).shadow_sm().max_w(px(300.)).child(icon("GripVerticalOutline",15.,c.muted))
             .child(line(self.title.clone(),12.,640.,c.ink))
     }
 }
@@ -60,8 +60,8 @@ impl Desk {
         let hover=shell::BarButton::Preference(id,index);
         let (ink,bg)=self.bar_colors(hover,false);
         let handle=center().relative().w(px(24.)).h(px(28.)).flex_none().rounded(px(4.)).cursor_grab()
-            .when(focus,|n|n.child(keyboard_ring(c,8.,4.)))
-            .bg(bg).child(icon("GripVertical",14.,ink)).id((id,index))
+            .when(focus,|n|n.child(keyboard_ring(c,9.,5.)))
+            .bg(bg).child(icon("GripVerticalOutline",15.,ink)).id((id,index))
             .on_mouse_down(MouseButton::Left,cx.listener(move|s,_,w,cx|{
                 if let Some(state)=&mut s.prefs.folders {
                     state.finish_edit(cx);
@@ -109,7 +109,7 @@ impl Desk {
         } else {
             add.bg(rgb(c.accent)).border_color(rgb(c.accent)).child(icon("FolderPlus",16.,c.button))
                 .child(label("추가",12.,500.,c.button))
-        }.relative().when(p.keyboard_nav && p.focus==Focus::Body(0),|n|n.child(keyboard_ring(c,10.,4.)));
+        }.relative().when(p.keyboard_nav && p.focus==Focus::Body(0),|n|n.child(keyboard_ring(c,11.,5.)));
         let enabled=p.editing_folders();
         let top=row().w_full().justify_between().gap(px(8.)).flex_none().child(line("등록 폴더",12.,600.,c.ink));
         let top=if enabled {
@@ -131,7 +131,7 @@ impl Desk {
             let name=if group.name.is_empty(){interface::tr("그룹 없음").to_string()}else{group.name.clone()};
             let heading=row().w_full().min_h(px(35.)).flex_none().px(px(6.)).gap(px(6.)).bg(rgb(c.panel))
                 .border_b_1().border_color(rgb(c.line)).child(self.folder_handle(root,true,cx))
-                .child(line(name,11.5,620.,c.muted));
+                .child(line(name,11.,600.,c.muted));
             list=list.child(self.folder_target(heading,Slot::Heading(root),index,cx));
             index+=1;
             for &i in &group.rows {
@@ -143,15 +143,15 @@ impl Desk {
                 let hover=self.bar_hover.amount(target);
                 let trash=shell::BarButton::Preference("folder-remove",i);
                 let content=row().relative().flex_1().gap(px(8.)).rounded(px(6.))
-                    .when(focus && state.part==Part::Name,|n|n.child(keyboard_ring(c,10.,4.)))
+                    .when(focus && state.part==Part::Name,|n|n.child(keyboard_ring(c,11.,5.)))
                     .child(icon("Folder",16.,c.ink))
                     .child(col().flex_1().gap(px(2.))
                         .child(caption_line(item.title(),12.,600.,c.ink,title_height))
                         .child(caption_line(path.clone(),11.,400.,c.muted,path_height)));
                 let remove=center().relative().size(px(28.)).rounded(px(4.)).flex_none().border_1()
-                    .when(focus && state.part==Part::Remove,|n|n.child(keyboard_ring(c,8.,4.)))
+                    .when(focus && state.part==Part::Remove,|n|n.child(keyboard_ring(c,9.,5.)))
                     .border_color(rgb(c.line)).bg(rgb(mix(c.card,c.hover,self.bar_hover.amount(trash))))
-                    .child(icon("Trash2",14.,c.danger));
+                    .child(icon("Trash2Outline",14.,c.danger));
                 let height = (title_height + path_height + 14. + if last == Some(&i) { 0. } else { 1. }).max(46.);
                 let entry=row().flex_none().h(px(height)).w_full().gap(px(6.))
                     .pr(px(6.)).when(last!=Some(&i),|n|n.border_b_1())
@@ -162,7 +162,7 @@ impl Desk {
                     .child(explain(click(content,("prefs-folder-row",i),cx,
                         move|s,w,cx|s.select_preference_folder(i,w,cx)),path,c))
                     .child(explain(self.bar_button(click(remove,("prefs-folder-remove",i),cx,
-                        move|s,w,cx|s.remove_preference_folder(i,w,cx)),trash,cx),"등록 해제",c));
+                        move|s,w,cx|s.remove_preference_folder(i,w,cx)),trash,cx),"삭제",c));
                 list=list.child(self.bar_button(self.folder_target(entry,Slot::Entry(i),index,cx),target,cx));
                 index+=1;
             }
@@ -183,11 +183,11 @@ impl Desk {
         let state=p.folders.as_ref().unwrap();
         let header=row().w_full().flex_none().justify_between().px(px(6.)).pb(px(8.))
             .child(line("라이브러리",13.,700.,c.ink)).child(icon("ChevronDown",14.,c.ink));
-        let mut list=col().flex_none().p(px(4.)).m(px(-4.))
+        let mut list=col().flex_none().p(px(5.)).m(px(-5.))
             .id("prefs-folder-preview").track_scroll(&state.preview).overflow_hidden();
         for group in groups {
             if !group.name.is_empty() {
-                list=list.child(line(group.name.clone(),11.,540.,c.muted).mx(px(8.)).mt(px(8.)).mb(px(2.)).flex_none());
+                list=list.child(line(group.name.clone(),10.,700.,c.muted).mx(px(9.)).mt(px(7.)).mb(px(3.)).flex_none());
             }
             for &i in &group.rows {
                 let item=&state.rows[i];
@@ -195,16 +195,17 @@ impl Desk {
                 let focus=p.keyboard_nav && p.folder_cursor() && state.cursor==i && state.part==Part::Preview;
                 let target=shell::BarButton::Preference("folder-preview",i);
                 let node=row().relative().w_full().flex_none().min_h(px(interface::size(24.).max(32.))).gap(px(8.))
-                    .when(focus,|n|n.child(keyboard_ring(c,0.,4.)))
-                    .pl(px(if group.name.is_empty(){8.}else{21.})).pr(px(8.))
+                    .when(focus,|n|n.child(keyboard_ring(c,0.,5.)))
+                    .pl(px(if group.name.is_empty(){9.}else{15. + interface::size(11.) * 0.56})).pr(px(9.))
                     .border_l_2().border_color(if selected{rgb(c.accent)}else{rgba(0)})
                     .bg(if selected {rgb(c.tint)}else{self.bar_colors(target,false).1})
-                    .child(icon("FolderOpen",16.,c.ink)).child(line(item.title(),11.,500.,c.ink));
-                list=list.child(self.bar_button(click(node,("prefs-folder-example",i),cx,
-                    move|s,w,cx|s.select_preference_folder(i,w,cx)),target,cx));
+                    .child(icon("FolderOpen",17.,c.ink)).child(line(item.title(),11.,400.,c.ink).flex_1());
+                let button = self.bar_button(click(node,("prefs-folder-example",i),cx,
+                    move|s,w,cx|s.select_preference_folder(i,w,cx)),target,cx);
+                list = list.child(explain(button, format!("{}\n{}", item.title(), item.path.display()), c));
             }
         }
-        if groups.is_empty(){list=list.child(help("라이브러리가 없습니다",c).p(px(12.)));}
+        if groups.is_empty(){list=list.child(form::copy("라이브러리가 없습니다",c).px(px(9.)).py(px(20.)));}
         let canvas=col().w_full().flex_none().px(px(8.)).py(px(12.)).border_1().rounded(px(6.))
             .border_color(rgb(c.line)).child(header).child(list);
         col().w_full().flex_none().gap(px(8.)).child(line("라이브러리 미리보기",12.,600.,c.ink).line_height(px(interface::size(12.) * 1.5)))
@@ -212,36 +213,46 @@ impl Desk {
             .child(canvas.mt(px(6.))).child(form::copy("항목을 누르면 해당 라이브러리를 수정할 수 있습니다.",c))
     }
 
+    fn folder_editor_size(stack: bool) -> (f32, f32, f32) {
+        let close = interface::size(24.).max(28.);
+        let field = (interface::size(28.) + 2.).max(40.);
+        let height = 35. + close + field + if stack { field + 8. } else { 0. };
+        (close, field, height)
+    }
+
+    pub(in crate::preferences) fn folder_scroll_padding(&self) -> Pixels {
+        if self.prefs.folder_inputs().is_none() { return px(0.); }
+        px(Self::folder_editor_size(self.width <= 760.).2 + 32.)
+    }
+
     fn preference_folder_editor(&self,state:&State,stack:bool,cx:&Context<Self>)->Option<(Div,f32)> {
         let c=self.c;
         let path=state.editor_path.as_ref()?.to_string_lossy().into_owned();
-        let close_height=interface::size(24.).max(28.);
+        let (close_height, field_height, height) = Self::folder_editor_size(stack);
         let close=center().relative().w(px(28.)).h(px(close_height)).flex_none().rounded(px(4.))
-            .when(self.prefs.keyboard_nav && self.prefs.focus==Focus::FolderClose,|n|n.child(keyboard_ring(c,8.,4.)))
+            .when(self.prefs.keyboard_nav && self.prefs.focus==Focus::FolderClose,|n|n.child(keyboard_ring(c,9.,5.)))
             .child(icon("X",18.,c.muted));
         let header=row().w_full().flex_none().gap(px(6.)).child(label("경로",11.,500.,c.ink).w(px(42.)))
             .child(caption_line(path.clone(),11.,400.,c.ink,interface::size(11.)*1.5).flex_1().mr(px(6.)).id("prefs-path-tip")
                 .tooltip(move|_,cx|crate::style::explanation(path.clone(),c,cx)))
             .child(explain(button(close,"prefs-folder-editor-close",c,cx,Self::dismiss_folder_editor),"닫기",c));
-        let field_height=(interface::size(28.)+2.).max(40.);
         let mut fields=if stack{col()}else{row()};
         for (title,input) in ["별칭","그룹"].into_iter().zip(state.fields.iter()) {
             let focus=input.focus_handle(cx);
             let field=row().border_1().border_color(rgb(c.line)).rounded(px(8.)).bg(rgb(c.card))
                 .track_focus(&focus).focus(move|n|n.border_color(rgb(c.accent)).shadow(vec![outline_ring(c.tint,2.)]))
                 .gap(px(18.)).px(px(12.)).h(px(field_height)).text_size(px(interface::size(12.)))
-                .child(label(title,11.,500.,c.ink).flex_none()).child(div().flex_1().child(input.clone()))
+                .child(label(title,12.,500.,c.ink).flex_none()).child(div().flex_1().child(input.clone()))
                 .when(stack,|n|n.flex_none().w_full()).when(!stack,|n|n.flex_1());
             fields=fields.child(field);
         }
-        let height=35.+close_height+field_height+if stack {8.+field_height}else{0.};
         let inset=if self.width<=980. {14.}else{24.};
         let editor=col().absolute().left(px(inset)).right(px(inset)).bottom(px(-(height+16.)*(1.-state.editor_progress)))
             .rounded_t(px(8.)).border_1().border_b_0().border_color(rgb(c.edge))
             .shadow(shadow(0x00000088,8.,28.)).bg(rgb(c.panel)).p(px(12.)).gap(px(10.))
             .occlude().child(header).child(fields.w_full().flex_none().gap(px(8.)))
             .when(state.active.is_none(),|n|n.child(div().absolute().inset_0().occlude()));
-        Some((editor,height*state.editor_progress))
+        Some((editor,height))
     }
 
     fn preference_maintenance(&self,inset:f32,stack:bool,cx:&Context<Self>)->Div {
@@ -260,8 +271,8 @@ impl Desk {
             item=item.w_full().flex_none().gap(px(16.)).when(danger,|n|n.mb(px(14.)))
                 .child(form::copy(details,c).when(!stack,|n|n.flex_1()));
             let option=outline(c).h(px(interface::size(28.).max(36.))).px(px(12.)).gap(px(6.)).rounded(px(6.)).max_w_full()
-                .when(p.keyboard_nav && p.focus==Focus::Body(slot),|n|n.relative().child(keyboard_ring(c,10.,4.)))
-                .when(danger,|n|n.child(icon("Trash2",14.,c.danger)))
+                .when(p.keyboard_nav && p.focus==Focus::Body(slot),|n|n.relative().child(keyboard_ring(c,11.,5.)))
+                .when(danger,|n|n.child(icon("Trash2Outline",14.,c.danger)))
                 .child(line(title,12.,500.,if danger {c.danger}else{c.ink}));
             item=if active {
                 item.child(button(p.form.mark(option,slot),("prefs-maintenance",slot),c,cx,

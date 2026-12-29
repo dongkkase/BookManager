@@ -53,7 +53,7 @@ impl Toolbar {
                 w.on_next_frame(move|_,cx|cx.notify(entity));
             }
         }), id.into(), self.controls.get(index), cx, action)
-            .hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint)));
+            .active(move |n| n.bg(rgb(c.tint)));
         if index >= self.controls.len() { return item; }
         self.count.set(index+1);
         item.focus(move|v|v.bg(rgb(c.tint)))

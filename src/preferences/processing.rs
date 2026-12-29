@@ -42,18 +42,19 @@ impl Desk {
         let value=slider.value(p).clamp(1,limit);
         let (title,output)=match slider {
             Slider::Quality=>("이미지 압축 품질 (Quality)",if value==100 {interface::tr("100% (무손실)").to_owned()}else{format!("{value}%")}),
-            Slider::Threads=>("다중 스레드 (Threads)",interface::translated!("{}개",value)),
+            Slider::Threads=>("다중 스레드 (Threads)",format!("{value}{}", ["개", " cores", "コア"][interface::current()])),
         };
         let fraction=(value-1) as f32/(limit-1).max(1) as f32;
         let track=p.form.tracks[slider as usize].clone();
         let bar=row().relative().w_full().h(px(7.)).rounded_full().bg(rgb(c.edge))
-            .child(canvas(move|area,_,_|track.set(Some(area)),|_,_,_,_|{}).absolute().size_full())
+            .child(canvas(move|area,_,_|track.set(Some(area)),|_,_,_,_|{}).absolute()
+                .left_0().right_0().top(px(-4.5)).h(px(16.)))
             .child(div().h_full().w(relative(fraction)).rounded_full().bg(rgb(c.accent)))
             .child(div().absolute().left(relative(fraction)).ml(px(-7.5)).size(px(15.)).rounded_full()
                 .bg(rgb(c.accent)).shadow(shadow(0x11223324,1.,3.)));
         let focused=p.keyboard_nav && matches!(p.focus,Focus::Body(i) if p.form.at(i)==Some(slider.action()));
-        let hit=center().relative().flex_1().h(px(18.)).px(px(8.)).child(bar)
-            .when(focused,|n|n.child(keyboard_ring(c,10.,4.)))
+        let hit=center().relative().flex_1().h(px(16.)).px(px(7.5)).child(bar)
+            .when(focused,|n|n.child(keyboard_ring(c,5.,5.)))
             .id(("prefs-slider",slider as usize)).cursor_pointer()
             .on_mouse_down(MouseButton::Left,cx.listener(move|s,event:&MouseDownEvent,w,cx|{
                 s.drag=Some(Drag::PreferenceSlider(slider));
@@ -61,12 +62,11 @@ impl Desk {
                 cx.stop_propagation();
             }));
         let space=self.width.min(1240.)-self.preference_sidebar()-self.preference_inset()*2.-52.;
-        let stack=space<interface::size(485.);
+        let stack=space<interface::size(375.);
         let control=row().gap(px(8.)).child(hit)
-            .child(label(output,12.5,550.,c.ink).text_right().flex_none()
-                .min_w(px(interface::size(if interface::current()==1 {119.}else{82.}))));
-        let field=if stack {col().py(px(6.)).gap(px(3.))}else{row().gap(px(12.))};
-        let field=field.min_h(px(interface::row_height(40.))).pl(px(12.)).pr(px(10.))
+            .child(label(output,12.,500.,c.ink).text_right().flex_none().min_w(px(76.)));
+        let field=if stack {col().py(px(6.)).gap(px(3.))}else{row().gap(px(18.))};
+        let field=field.min_h(px((interface::size(28.) + 2.).max(40.))).pl(px(12.)).pr(px(10.))
             .child(label(format!("{} :",interface::tr(title)),12.,500.,c.ink).whitespace_normal())
             .child(if stack {control.w_full()}else{control.flex_1()});
         self.form_field(field,slider.action(),true)
@@ -90,7 +90,7 @@ impl Desk {
             .child(form::copy("• 100 미만 설정 시 손실 압축을 수행하며, 이미 최적화된 파일은 원본을 유지하여 화질 저하를 방지합니다.",c));
         let images=self.form_group("이미지 및 압축")
             .child(self.processing_slider(Slider::Quality,cx)).child(quality)
-            .child(self.form_select(List::Compression,"재압축 강도",cx))
+            .child(self.form_select(List::Compression,"재압축 강도",cx).mt(px(2.)))
             .child(form::copy("내부 파일명 변경에서 다시 압축할 때만 적용됩니다. 빠름은 속도 우선, 최대 압축은 용량 우선입니다.",c))
             .child(self.form_switch(Webp,a.webp,"이미지를 WebP로 일괄 변환",
                 "변환 후 용량이 줄어드는 이미지만 WebP로 바꿉니다. 움직이는 이미지와 고색심도 이미지는 그대로 둡니다.",cx).mt(px(6.)));

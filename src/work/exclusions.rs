@@ -13,7 +13,16 @@ impl Queue {
             history.extend(batch.omitted.drain(..).filter(|(path, _)| seen.insert(key(path))));
             batch.omitted = history;
         }
+        let append = tab == Tab::Organizer && !replace && !self.files.is_empty();
         let added = self.receive(batch, replace);
+        if append && added > 0 {
+            // Merge separately added batches in the same order used for a single folder drop.
+            let active = self.active.map(|i| self.files[i].path.clone());
+            self.files.sort_by(|a, b| intake::organizer_order(&a.path, &b.path));
+            if let Some(index) = active.and_then(|path| self.files.iter().position(|f| f.path == path)) {
+                self.activate(index);
+            }
+        }
         if replace || self.omitted.is_empty() {
             self.omitted_list = None;
         } else if let Some(list) = &self.omitted_list {

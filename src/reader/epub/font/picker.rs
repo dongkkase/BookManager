@@ -98,6 +98,10 @@ impl Fonts {
         list.into_iter().filter(|(_,name)|found.insert(*name)).map(|(_,name)|self.labels.get(name).unwrap_or(name).clone()).collect()
     }
 
+    pub(super) fn reader_noto(&self, font: u8) -> bool {
+        self.selected.as_ref().is_some_and(|face| face.at == font as usize && face.name == "Noto Sans KR")
+    }
+
     fn choose(&mut self,label:&str)->u16 {
         let name=label.to_lowercase();
         if let Some(embedded)=self.linked.values().flat_map(|m|m.iter())

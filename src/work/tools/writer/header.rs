@@ -35,19 +35,20 @@ impl Desk {
         if !author.is_empty() { note.push_str(" · "); note.push_str(author); }
         let short = self.height <= 790.;
         let compact = self.width < 980.;
-        let small = self.width < 900. || self.width < interface::size(855.);
+        let small = self.width < 900.;
         let tight = self.width < interface::size(726.);
         let pad = if compact { 10. } else { 18. };
-        let header = row().w_full().flex_none().min_h(px(interface::row_height(if short { 59. } else { 71. })))
+        let header = row().w_full().flex_none().min_h(px(if short { 53. } else { 65. }))
+            .py(px(if short { 6. } else { 12. }))
             .px(px(pad)).gap(px(if small { 6. } else { 12. })).bg(rgb(c.card)).border_b_1().border_color(rgb(c.line));
-        let back = center().size(px(29.)).rounded(px(7.)).child(icon("ToolChevronLeft", 15., c.ink));
+        let back = center().w(px(29.)).h(px(editor_icon_height())).rounded(px(7.)).child(icon("ToolChevronLeft", 15., c.ink));
         let identity = row().flex_1().min_w_0().gap(px(11.))
             .when(!small, |n| n.child(center().flex_none().w(px(35.)).h(px(39.)).rounded(px(6.))
                 .bg(rgb(c.tint)).child(icon("ToolBookOpen", 18., c.accent))))
             .child(col().min_w_0().flex_1().gap(px(5.))
-                .child(line(if title.is_empty() { interface::tr("제목 없는 책") } else { title }.to_owned(), 17., 680., c.ink))
+                .child(line(if title.is_empty() { interface::tr("제목 없는 책") } else { title }.to_owned(), 18., interface::list_weight(700.), c.ink))
                 .child(row().w_full().gap(px(5.)).child(div().flex_none().size(px(5.)).rounded_full().bg(rgb(color)))
-                    .child(line(note, 10., 450., c.muted).min_w_0())));
+                    .child(line(note, 10., 400., c.muted).line_height(px(interface::size(10.) * 1.5)).min_w_0())));
         let mut actions = row().flex_none().gap(px(if compact { 4. } else { 7. }));
         for (i, (title, glyph, command)) in [
             ("단축키·명령", Some("ToolKeyboard"), Some(Command::Shortcuts)),
@@ -57,15 +58,16 @@ impl Desk {
             ("검사", Some("ToolCircleCheck"), Some(Command::Inspect)),
             ("EPUB 내보내기", Some("ToolDownload"), Some(Command::Export)),
         ].into_iter().enumerate() {
+            let title = editor_label(title);
             let primary = i == 5;
             let only_icon = i == 3 || (tight && matches!(i, 0 | 2 | 4));
             let ink = if primary { c.button } else { c.ink };
-            let node = center().gap(px(6.)).rounded(px(7.)).h(px(interface::row_height(32.)))
-                .when(only_icon, |n| n.w(px(interface::row_height(29.))))
+            let node = center().gap(px(7.)).rounded(px(7.)).h(px(interface::row_height(32.)))
+                .when(only_icon, |n| n.w(px(29.)).h(px(editor_icon_height())))
                 .when(!only_icon, |n| n.px(px(if compact { 9. } else { 11. })))
                 .when(i != 3, |n| n.border_1().border_color(rgb(if primary { c.accent } else { c.line })))
-                .when(primary, |n| n.bg(rgb(c.accent))).children(glyph.map(|name| icon(name, 15., ink)))
-                .when(!only_icon, |n| n.child(label(title, 12., if primary { 630. } else { 520. }, ink)));
+                .when(primary, |n| n.bg(rgb(c.accent))).children(glyph.map(|name| center().size(px(16.)).flex_none().child(icon(name, 14., ink))))
+                .when(!only_icon, |n| n.child(label(title, 12., if primary { 650. } else { 400. }, ink)));
             let item = click(node, ("writer-head", i), cx, move |d, w, cx| match i {
                 0 => d.writer_prompt(Dialog::Shortcuts, w, cx),
                 1 => d.writer_leave(Exit::Home, w, cx),
@@ -86,14 +88,16 @@ impl Desk {
         let small = self.width <= 1190.;
         let dense = self.width < interface::size(790.);
         let compact = self.height <= 790.;
+        let focus_height = ((interface::size(11.) * 1.45).round() + 14.).max(32.);
+        let height = if mode == View::Edit { focus_height.max(interface::size(28.)) } else { focus_height };
         let mut bar = row().w_full().flex_none().bg(rgb(c.card)).border_b_1().border_color(rgb(c.line))
-            .px(px(if dense { 5. } else { 10. })).h(px(interface::row_height(if compact { 41. } else { 43. })))
+            .px(px(if dense { 5. } else { 10. })).h(px(height + if compact { 9. } else { 11. }))
             .gap(px(if dense { 3. } else { 7. }));
         let toggle = |right: bool| {
             let (title, glyph, on) = if right { ("속성 패널 접기·펼치기", "ToolSliders", t.right.is_some()) }
                 else { ("구성 패널 접기·펼치기", "ToolList", t.left.is_some()) };
             let selected = on && !t.focus;
-            let node = center().size(px(29.)).rounded(px(6.)).flex_none()
+            let node = center().w(px(29.)).h(px(editor_icon_height())).rounded(px(6.)).flex_none()
                 .when(selected, |n| n.bg(rgb(c.tint)).border_1().border_color(rgb(c.accent)))
                 .child(icon(glyph, 15., if selected { c.accent } else { c.ink }));
             explain(button(node, ("writer-toggle", usize::from(right)), c, cx, move |s, w, cx| {
@@ -111,14 +115,16 @@ impl Desk {
             ("미리보기", Some("ToolEye"), Some(View::Preview), None),
             ("북매니저 뷰어", Some("ToolBookOpen"), None, None),
         ].into_iter().enumerate() {
+            let name = if view == Some(View::Edit) { ["본문", "Manuscript", "本文"][interface::current()] } else { editor_label(name) };
             let selected = Some(mode) == view;
             let linked = !t.focus && pane.is_some() && (pane == t.left || pane == t.right);
             let ink = if selected || linked { c.accent } else { c.muted };
             let node = center().flex_none().gap(px(6.)).h(px(interface::row_height(28.))).rounded(px(7.))
                 .px(px(if dense { 5. } else if small { 6. } else { 10. }))
+                .when(matches!(i, 0 | 1 | 4 | 5), |n| n.mr(px(3.)))
                 .when(selected, |n| n.bg(rgb(c.tint)))
-                .children(glyph.map(|name| icon(name, 15., ink)))
-                .when(!dense || glyph.is_none(), |n| n.child(label(name, 12., if linked || selected { 650. } else { 480. }, ink)
+                .children(glyph.map(|name| center().size(px(16.)).flex_none().child(icon(name, 14., ink))))
+                .when(!dense || glyph.is_none(), |n| n.child(label(name, 11., if linked || selected { interface::list_weight(650.) } else { 480. }, ink)
                     .when(linked, |n| n.border_b_1().border_color(rgb(c.accent)))));
             let control = button(node, ("writer-mode", i), c, cx, move |s, w, cx| {
                 if let Some(view) = view { s.writer_mode(view, w, cx); }
@@ -133,11 +139,11 @@ impl Desk {
             };
             modes = modes.child(explain(control, hint, c));
         }
-        let focus = center().h(px(interface::row_height(32.))).gap(px(6.)).rounded(px(7.)).px(px(10.)).flex_none()
+        let focus = center().h(px(focus_height)).gap(px(7.)).rounded(px(7.)).px(px(11.)).flex_none()
             .border_1().border_color(rgb(if t.focus { c.accent } else { c.line }))
             .when(t.focus, |n| n.bg(rgb(c.tint)))
             .child(icon(if t.focus { "ToolCompress" } else { "ToolExpand" }, 15., c.ink))
-            .when(!dense, |n| n.child(label(if t.focus { "집중 모드 종료" } else { "집중 모드" }, 12., 500., c.ink)));
+            .when(!dense, |n| n.child(label(if t.focus { "집중 모드 종료" } else { "집중 모드" }, 11., 400., c.ink)));
         let focus = button(focus, "write-focus", c, cx, |s, _, cx| {
             s.studio_mut().focus = !s.studio().focus;
             cx.notify();

@@ -73,8 +73,8 @@ impl Desk {
             "refresh"=>Action::Refresh,
             "apply"=>Action::Apply,
             "system"=>Action::System,
-            "windows"=>{*mock=Mock{windows:true,..Default::default()};Action::Refresh}
-            "mac"=>{*mock=Mock::default();Action::Refresh}
+            "windows"=>{*mock=Mock{windows:true,..Default::default()};self.prefs.associations.ready=false;Action::Refresh}
+            "mac"=>{*mock=Mock::default();self.prefs.associations.ready=false;Action::Refresh}
             "disabled"=>{mock.disabled=true;Action::Refresh}
             "failure"=>{mock.fail=true;return;}
             "return"=>{self.association_return(cx);return;}

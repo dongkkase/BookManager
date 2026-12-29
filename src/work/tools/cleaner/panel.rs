@@ -27,15 +27,15 @@ impl Desk {
             .border_1().border_color(rgb(mix(c.line, c.accent, amount))).rounded(px(10.))
             .bg(rgb(mix(c.card, c.tint, amount)))
             .child(center().w(px(if narrow { 54. } else { 76. })).h(px(if narrow { 64. } else { 84. }))
-                .flex_none().rounded(px(6.)).bg(rgb(c.tint)).child(icon("ContextFileLines", 32., c.accent)))
+                .flex_none().rounded(px(6.)).bg(rgb(c.tint)).child(icon("ContextFileLines", 32. * interface::scale(), c.accent)))
             .child(col().flex_1().gap(px(8.))
-                .child(label("TXT 파일 열기", 15., 600., c.ink).line_height(px(interface::size(15.) * 1.25)))
+                .child(label("TXT 파일 열기", 15., interface::list_weight(600.), c.ink).line_height(px(interface::size(15.) * 1.25)))
                 .child(label("TXT 파일을 이 화면에 끌어다 놓아도 됩니다. 최대 128MB", 11., 400., c.muted)
                     .line_height(px(interface::size(11.) * 1.6)).whitespace_normal()))
-            .child(icon("ContextChevronRight", 16., c.ink));
+            .child(icon("ContextChevronRight", 16. * interface::scale(), c.ink));
         let open = self.bar_button(click(open, "txt-open", cx, Self::choose_txt), BarButton::CleanText, cx);
         let recent = &self.txt().prefs.recent;
-        let mut list = col().w_full().mt(px(32.)).child(label("최근 작업", 13., 700., c.ink).mb(px(10.)));
+        let mut list = col().w_full().mt(px(32.)).child(label("최근 작업", 13., interface::list_weight(700.), c.ink).mb(px(10.)));
         if recent.is_empty() {
             list = list.child(welcome::recent_empty("최근 작업한 파일이 없습니다.", c));
         }
@@ -88,13 +88,14 @@ impl Desk {
         let dirty = t.dirty(cx);
         let control = |title: &'static str, symbol, color| {
             center().flex_none().min_h(px(32.)).px(px(11.)).py(px(6.)).gap(px(7.)).rounded(px(6.))
-                .border_1().border_color(rgb(c.line)).child(icon(symbol, 13., color)).child(label(title, 12., 400., color))
+                .border_1().border_color(rgb(c.line)).child(icon(symbol, if symbol == "ToolChevronLeft" { 12. } else { 13. } * interface::scale(), color)).child(label(title, 12., 400., color))
         };
         let details = format!("{} · {} · {}", session.file.encoding, library::bytes(session.file.stamp.size), interface::tr("UTF-8 BOM으로 저장"));
         let name = col().flex_1().gap(px(2.)).min_w(px(100.))
-            .child(row().w_full().gap(px(11.)).child(label("텍본 정리기", 16., 700., c.ink))
+            .child(row().w_full().gap(px(11.)).child(label("텍본 정리기", 16., interface::list_weight(700.), c.ink))
                 .child(line(filename(&session.file.path), 13., 400., c.muted).flex_1()))
             .child(line(details, 11., 400., c.muted).w_full());
+        let name = explain(name.id("txt-current-file"), session.file.path.display().to_string(), c);
         let start = self.txt_toolbar_button(control("도구 목록", "ToolChevronLeft", c.ink), "txt-home", cx,
             |s, w, cx| s.request_txt(Request::Home, w, cx));
         let mut actions = row().flex_none().gap(px(7.)).flex_wrap()
@@ -107,7 +108,7 @@ impl Desk {
         actions = if dirty {
             actions.child(self.txt_toolbar_button(save, "txt-save", cx, Self::save_txt))
         } else { actions.child(save.opacity(0.38)) };
-        let wrap = self.width / interface::scale().max(1.) <= 760.;
+        let wrap = self.width <= 760.;
         row().w_full().flex_none().flex_wrap().min_h(px(58.)).px(px(18.)).py(px(9.)).gap(px(14.))
             .bg(rgb(c.card)).border_b_1().border_color(rgb(c.line))
             .child(start).child(name).child(actions.when(wrap, |n| n.w_full().justify_end()))
@@ -120,18 +121,21 @@ impl Desk {
         let replace = i == 1 && if big { t.dialog_replace } else { t.replace };
         let has_term = !f.term.read(cx).content.is_empty();
         let active = f.total > 0 && !f.busy() && f.error.is_empty();
-        let height = if big { 38. } else { 28. };
+        let height = if big { 38. } else { interface::size(28.).clamp(28., 34.) };
         let field = |j| {
             let focused = t.search_focus == Some((i, j));
-            row().w_full().h(px(interface::row_height(height))).flex_none().rounded(px(if big { 7. } else { 4. }))
-                .border_1().bg(rgb(c.card)).border_color(rgb(if focused { c.accent } else { c.edge }))
+            let outline = if j == 0 && !f.error.is_empty() { c.danger } else { c.accent };
+            row().relative().w_full().h(px(height)).flex_none().rounded(px(if big { 7. } else { 4. }))
+                .border_1().bg(rgb(c.card)).border_color(rgb(if focused && !big { outline } else { c.edge }))
+                .when(focused && big, |n| n.child(div().absolute().inset(px(-5.)).rounded(px(11.))
+                    .border_2().border_color(rgb(outline))))
         };
         let cell = || center().flex_none().min_w(px(26.))
             .when(big, |n| n.h(px(28.)).rounded(px(5.)))
             .when(!big, |n| n.h_full().border_l_1().border_color(rgb(c.line)));
         let mut top = field(0).when(!f.error.is_empty(), |n| n.border_color(rgb(c.danger)));
         if i == 1 {
-            let expansion = icon(if replace { "ChevronDown" } else { "ChevronRight" }, 13., c.muted);
+            let expansion = icon(if replace { "ChevronDown" } else { "ChevronRight" }, 12. * interface::scale(), c.muted);
             let arrow = center().w(px(26.)).flex_none().child(expansion)
                 .when(big, |n| n.h(px(28.)).ml(px(3.)).rounded(px(5.))).when(!big, |n| n.h_full());
             top = top.child(explain(click(arrow, "txt-expand", cx, move |s, _, _| {
@@ -160,7 +164,7 @@ impl Desk {
             }).hover(move |n| n.bg(rgb(c.hover))), "검색어 지우기", c));
         } else { top = top.child(clear); }
         for (j, symbol) in ["ChevronUp", "ChevronDown"].into_iter().enumerate() {
-            let node = cell().child(icon(symbol, 13., c.muted));
+            let node = cell().child(icon(symbol, 12. * interface::scale(), c.muted));
             top = if active {
                 top.child(explain(click(node, ("txt-scan", i * 2 + j), cx, move |s, w, cx| s.txt_find_move(i, j == 1, w, cx))
                     .hover(move |n| n.bg(rgb(c.hover))), if j == 0 { "이전 검색 결과" } else { "다음 검색 결과" }, c))
@@ -168,7 +172,7 @@ impl Desk {
         }
         let mut body = col().w_full().gap(px(if big { 8. } else { 4. })).flex_none();
         if big {
-            let title = row().w_full().child(label("찾을 내용", 13., 600., c.muted)).child(grow())
+            let title = row().w_full().child(label("찾을 내용", 13., interface::list_weight(600.), c.muted)).child(grow())
                 .when(!f.error.is_empty(), |n| n.child(line(f.error.clone(), 11., 500., c.danger)));
             body = body.child(title);
         }
@@ -208,14 +212,14 @@ impl Desk {
         let doc = &session.docs[i];
         let caption = if result { "직접 수정 가능" } else { "읽기 전용" };
         let mut heading = row().w_full().gap(px(8.)).min_h(px(25.)).flex_wrap()
-            .child(label(if result { "정리 결과" } else { "원본" }, 13., 700., c.ink))
+            .child(label(if result { "정리 결과" } else { "원본" }, 13., interface::list_weight(700.), c.ink))
             .child(label(caption, 11., 400., c.muted));
         if result {
             if session.manual {
                 heading = heading.child(label("직접 수정됨", 11., 460., c.gold));
             }
-            let find = center().min_h(px(24.)).px(px(6.)).rounded(px(4.)).gap(px(5.))
-                .child(icon("Search", 13., c.accent)).child(label("찾기 및 바꾸기", 12., 400., c.accent));
+            let find = center().min_h(px(interface::size(24.))).px(px(6.)).rounded(px(4.)).gap(px(5.))
+                .child(icon("Search", 11. * interface::scale(), c.accent)).child(label("찾기 및 바꾸기", 12., 400., c.accent));
             heading = heading.child(grow()).child(click(find, "txt-find", cx, Self::txt_find_dialog)
                 .hover(move |n| n.bg(rgb(c.tint))));
         }
@@ -256,13 +260,13 @@ impl Desk {
             |s, w, cx| s.txt_insert("\n", None, w, cx)).hover(rollover))
     }
 
-    pub(in crate::work::tools) fn cleaner_workspace(&self, cx: &Context<Self>) -> Div {
+    pub(in crate::work::tools) fn cleaner_workspace(&self, w: &Window, cx: &Context<Self>) -> Div {
         let t = self.txt();
         let Some(session) = &t.session else { return self.txt_home(cx); };
         let compact = self.width <= 1100.;
         let stacked = self.width <= 910.;
         let header = self.txt_toolbar(session, cx);
-        let settings = self.txt_rules(session, cx);
+        let settings = self.txt_rules(session, w, cx);
         let scroll = self.cleaner_scroll(26);
         let pages = row().flex_1().min_h(px(294.)).w_full().gap(px(if compact { 9. } else { 14. })).items_stretch()
             .child(self.txt_page(0, session, cx)).child(self.txt_page(1, session, cx));

@@ -14,7 +14,7 @@ fn cell(i: usize) -> Div {
         .when(i >= 2, |n| n.flex_none().justify_center())
         .when(i == 2, |n| n.w(relative(0.16)))
         .when(i == 3, |n| n.w(relative(0.13)))
-        .when(i == 4, |n| n.w(px(60.)))
+        .when(i == 4, |n| n.w(px(interface::size(51.).max(60.))))
 }
 
 impl Desk {
@@ -25,13 +25,13 @@ impl Desk {
         let c = self.c;
         let path = group.folder.to_string_lossy().into_owned();
         let entry = row().flex_1().min_w_0().h(px(interface::row_height(26.))).rounded(px(3.))
-            .px(px(5.)).gap(px(6.)).child(icon(if folded { "ToolAngleRight" } else { "ToolAngleDown" }, 11., c.ink))
-            .child(icon("ContextFolderOpen", 13., c.ink))
-            .child(line(filename(&group.folder), 12., 600., c.ink).max_w(relative(0.48)))
+            .px(px(5.)).gap(px(6.)).child(icon(if folded { "ToolAngleRight" } else { "ToolAngleDown" }, 11. * interface::scale(), c.ink))
+            .child(icon("ContextFolderOpen", 13. * interface::scale(), c.ink))
+            .child(line(filename(&group.folder), 12., interface::list_weight(600.), c.ink).max_w(relative(0.48)))
             .child(line(path.clone(), 11., 530., c.muted).flex_1());
         let count = interface::translated!("{}/{}개 선택", number(group.checked), number(group.files.len()));
-        let remove = center().size(px(26.)).rounded(px(3.)).child(icon("ContextTrash", 11., c.danger));
-        row().w_full().h(px(interface::row_height(36.))).flex_none().bg(rgb(c.panel))
+        let remove = center().size(px(26.)).rounded(px(3.)).child(icon("ContextTrash", 11. * interface::scale(), c.danger));
+        row().w_full().h(px(style::header_hit().max(36.))).flex_none().bg(rgb(c.panel))
             .border_b_1().border_color(rgb(c.line)).gap(px(7.)).px(px(8.))
             .child(explain(button(entry, ("opt-folder", i), c, cx, move |s, _, cx| {
                 s.commit_name_edit(cx);
@@ -51,10 +51,10 @@ impl Desk {
         let t = &self.work.tools.optimizer;
         let file = &t.list.rows[i];
         let c = self.c;
-        let node = row().w_full().min_w_0().h(px(interface::row_height(30.))).gap(px(6.)).px(px(9.))
+        let node = row().w_full().min_w_0().h(px(style::header_hit())).gap(px(6.)).px(px(9.))
             .rounded(px(7.)).border_1().bg(rgb(c.card)).border_color(rgb(c.line));
         if t.editing == Some(i) {
-            let edit = node.relative().h(px(interface::row_height(28.))).border_color(rgb(c.accent))
+            let edit = node.relative().h(px(style::header_hit())).border_color(rgb(c.accent))
                 .text_size(px(interface::size(12.))).font_weight(FontWeight(530.)).child(t.edit.clone())
                 .child(canvas(|_, _, _| (), move |bounds, _, w, _| {
                     w.paint_quad(gpui::outline(bounds.inset(px(-2.)), rgb(c.accent), BorderStyle::default())
@@ -71,7 +71,7 @@ impl Desk {
         let over = self.bar_hover.amount(key);
         let node = node.border_color(rgb(mix(c.line, c.accent, over)))
             .child(text_style(12., 530., c.ink).flex_1().min_w_0().truncate().child(title))
-            .child(icon("ToolPen", 10., mix(c.muted, c.accent, over)));
+            .child(icon("ToolPen", 10. * interface::scale(), mix(c.muted, c.accent, over)));
         let edit = click(node, ("opt-name", i), cx, move |s, w, cx| s.rename_one(i, w, cx))
             .focus(move |n| n.border_color(rgb(c.accent)));
         cell(1).child(explain(self.bar_button(edit, key, cx), file.next.clone(), c))
@@ -95,7 +95,7 @@ impl Desk {
             State::Stale => "원본이 변경되었습니다. 다시 검사하세요.",
             _ => name_label(file.status()),
         };
-        let badge = line(name_label(file.status()), 12., 610., ink).px(px(7.)).py(px(4.)).rounded(px(6.))
+        let badge = line(name_label(file.status()), 12., interface::list_weight(610.), ink).px(px(7.)).py(px(4.)).rounded(px(6.))
             .bg(rgb(mix(c.card, ink, if c.dark { 0.22 } else { 0.1 })));
         let original = row().w_full().pl(px(15.)).gap(px(9.))
             .child(archive_check(usize::from(file.checked), 1, c).when(!file.valid(), |n| n.opacity(0.36)))
@@ -109,9 +109,9 @@ impl Desk {
         } else {
             cell(0).child(explain(original.id(("opt-invalid", i)), file.path.to_string_lossy().into_owned(), c))
         };
-        let remove = center().size(px(24.)).rounded(px(4.)).border_1().border_color(rgb(c.edge))
-            .child(icon("ContextTrash", 11., c.danger));
-        div().w_full().flex_none().child(row().id(("opt-row", i)).w_full().h(px(interface::row_height(39.)))
+        let remove = center().size(px(interface::size(24.))).rounded(px(4.)).border_1().border_color(rgb(c.edge))
+            .child(icon("ContextTrash", 11. * interface::scale(), c.danger));
+        div().w_full().flex_none().child(row().id(("opt-row", i)).w_full().h(px((style::header_hit() + 4.).max(39.)))
             .border_b_1().border_color(rgb(c.line)).hover(move |n| n.bg(rgb(c.hover)))
             .child(first).child(self.new_name_cell(i, cx))
             .child(cell(2).child(explain(line(name_label(reason), 12., 530., c.ink).id(("opt-reason", i)), name_label(reason), c)))
@@ -128,7 +128,7 @@ impl Desk {
         let mut head = row().w_full().h(px(interface::row_height(34.))).flex_none().bg(rgb(c.panel))
             .border_b_1().border_color(rgb(c.line));
         for (i, title) in ["이전 파일 이름", "새 파일 이름", "변경 사유", "상태", "제거"].iter().enumerate() {
-            head = head.child(cell(i).px(px(8.)).when(i == 0, |n| n.pl(px(16.))).when(i == 1, |n| n.justify_center()).child(line(*title, 11., 600., c.muted)));
+            head = head.child(cell(i).px(px(if i == 4 { 2. } else { 8. })).when(i == 0, |n| n.pl(px(16.))).when(i == 1, |n| n.justify_center()).child(line(*title, 11., interface::list_weight(600.), c.muted)));
         }
         let rows = col().id("name-list").size_full().overflow_y_scroll().children(t.visible().iter().map(|entry| match *entry {
             Line::Folder(i) => self.name_heading(i, cx),
@@ -139,7 +139,7 @@ impl Desk {
             .child(head).child(self.scroll_region(rows, &t.scroll, 32, cx));
         let mut body = col().flex_1().min_h_0().child(table);
         if t.pages() > 1 {
-            let mut nav = center().h(px(interface::row_height(30.))).gap(px(14.)).flex_none()
+            let mut nav = center().h(px(style::header_hit())).gap(px(14.)).flex_none()
                 .bg(rgb(c.panel)).border_t_1().border_color(rgb(c.line));
             for (i, title) in ["이전", "다음"].iter().enumerate() {
                 if i == 1 { nav = nav.child(label(format!("{} / {}", t.page + 1, t.pages()), 11., 530., c.muted)); }

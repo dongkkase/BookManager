@@ -7,8 +7,16 @@ mod view;
 #[cfg(feature="visual-checks")]
 mod probe;
 
+#[derive(Clone,Copy,PartialEq,Eq)]
+enum Scan {
+    Searching { searched: usize, seconds: u64 },
+    Indexing,
+    Metadata,
+}
+
 #[derive(Default,Clone,PartialEq,Eq)]
 struct Notice {
+    scan:Option<Scan>,
     mode: rail::Mode,
     phase:String,
     current:String,
@@ -21,7 +29,8 @@ struct Notice {
 
 impl Notice {
     fn fraction(&self)->Option<f32>{
-        (self.total>0).then(||self.done.min(self.total) as f32/self.total as f32)
+        (self.total > 0 && self.scan != Some(Scan::Indexing))
+            .then(||self.done.min(self.total) as f32/self.total as f32)
     }
 }
 
@@ -71,19 +80,42 @@ impl Progress {
         }
     }
 
+    pub(crate) fn searching(&self, path: &Path, searched: usize, found: usize) {
+        let scan = Scan::Searching { searched, seconds: self.elapsed().as_secs() };
+        self.report(Some(scan), "", &path.to_string_lossy(), found, 0);
+    }
+
+    pub(crate) fn indexing(&self, path: &str, done: usize, total: usize) {
+        self.report(Some(Scan::Indexing), "", path, done, total);
+    }
+
+    pub(crate) fn optimizing(&self, path: &str, done: usize, total: usize) {
+        self.report(Some(Scan::Metadata), "", path, done, total);
+    }
+
     pub fn mark(&self,phase:&str,current:&str,done:usize,total:usize) {
+        self.report(None, phase, current, done, total);
+    }
+
+    fn report(&self, scan: Option<Scan>, phase: &str, current: &str, done: usize, total: usize) {
         let mut state=self.notice.lock().unwrap_or_else(|e|e.into_inner());
+        state.scan=scan;
         state.bytes=false;
         state.phase.clear();
         state.phase.push_str(phase);
         state.current.clear();
-        state.current.extend(current.chars().take(256));
+        if scan.is_some() {
+            state.current.push_str(current);
+        } else {
+            state.current.extend(current.chars().take(256));
+        }
         state.done=done;
         state.total=total;
     }
 
     pub(super) fn download(&self,received:usize,total:usize) {
         let mut state=self.notice.lock().unwrap_or_else(|e|e.into_inner());
+        state.scan = None;
         state.phase="업데이트 다운로드".into();
         state.current=format!("{:.1} / {:.1} MiB",received as f64/1048576.,total as f64/1048576.);
         state.bytes=true;
@@ -142,7 +174,7 @@ impl Desk {
             let state=job.signal.snapshot();
             if state.stopped || state.finishing{return;}
             match key{
-                "tab"=>{panel.focused=true;cx.notify();}
+                "tab" => panel.tab(cx),
                 "escape" if panel.preparing_install() => panel.cancel(cx),
                 "space"|"enter" if panel.focused=>panel.cancel(cx),
                 _=>{}
@@ -186,7 +218,11 @@ impl Desk {
         self.status=None;
         let signal=Progress::for_window(cx.global::<settings::Motion>().reduced(cx));
         if !cancellable{signal.finish();}
-        let panel=cx.new(|cx|view::Panel::new(kind,signal.clone(),self.c,w,cx));
+        let placeholder = if matches!(kind, view::Kind::Files(_)) && signal.feed.is_some() {
+            self.placeholders.update(self.c, w, cx);
+            self.placeholders.picture(false)
+        } else { None };
+        let panel=cx.new(|cx|view::Panel::new(kind,signal.clone(),self.c,placeholder,w,cx));
         self.work.job=Some(Job {panel,accepts_more:false,signal:signal.clone(),previous,tab:self.work.tab});
         let marker=signal.cancelled.clone();
         let language=crate::interface::current();

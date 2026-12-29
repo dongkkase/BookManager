@@ -173,7 +173,8 @@ impl Desk {
         self.volumes.results.clear();
         if manual {
             let mut rows: Vec<_> = mapped.iter().collect();
-            rows.sort_by(|a, b| a.1.title.cmp(&b.1.title));
+            let order = &crate::interface::collation::folder_rail().lexical;
+            rows.sort_by(|a, b| order.compare(&a.1.title, &b.1.title));
             self.volumes.results.extend(rows.into_iter().map(|(&id, _)| id));
         }
         self.volumes.expanded.clear();
@@ -198,7 +199,7 @@ impl Desk {
             if self.automated || self.menu != crate::Menu::None {
                 self.message(message, cx);
             } else {
-                let title = crate::interface::tr("누락 권수 확인");
+                let title = super::dialog::title();
                 let ok = crate::interface::tr("확인");
                 drop(w.prompt(gpui::PromptLevel::Info, title, Some(message), &[ok], cx));
             }

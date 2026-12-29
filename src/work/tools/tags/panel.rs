@@ -21,7 +21,7 @@ impl Desk {
         let t = &self.work.tools.tags;
         let bg = match name {
             "tag-preview" | "tag-scope-scan" => mix(c.accent, c.ink, 0.13 * over),
-            "tag-scope-tab" if t.library == (index == Some(1)) => mix(c.tint, c.hover, over),
+            "tag-scope-tab" if t.library == (index == Some(1)) => c.tint,
             "tag-scope-all" if t.rows().iter().all(|item| item.checked) => mix(c.soft, c.hover, over),
             _ => mix(c.card, c.hover, over),
         };
@@ -67,8 +67,8 @@ impl Desk {
     pub(in crate::work::tools) fn reveal_tag_control(&self, target: Option<(ElementId, Bounds<Pixels>)>, w: &Window, cx: &App) {
         let t = &self.work.tools.tags;
         let reveal = |inner: Option<&ScrollHandle>, outer: &ScrollHandle, mut bounds: Bounds<Pixels>| {
-            if let Some(inner) = inner { bounds.origin.y += keyboard::reveal(inner, bounds); }
-            keyboard::reveal(outer, bounds);
+            if let Some(inner) = inner { bounds.origin.y += keyboard::reveal_navigation(inner, bounds); }
+            keyboard::reveal_navigation(outer, bounds);
         };
         if let Some((id, bounds)) = target {
             let (name, index) = match &id {
@@ -84,7 +84,7 @@ impl Desk {
                     let padding = t.filters.get().pinned_height(&t.body);
                     target.origin.y -= padding;
                     target.size.height += padding;
-                    reveal(None, &t.body, target);
+                    keyboard::reveal(&t.body, target);
                 }
                 "tag-token" => reveal(Some(&t.additions[index % 2]), &t.body, bounds),
                 "tag-apply" => {}
@@ -92,6 +92,8 @@ impl Desk {
                 _ if name.starts_with("tag-") || name == "tool-choice" => reveal(None, &t.body, bounds),
                 _ => {}
             }
+        } else if t.targets_focus.is_focused(w) {
+            reveal(None, &t.scope, t.targets.bounds());
         } else if t.samples_focus.is_focused(w) {
             reveal(None, &t.body, t.samples.bounds());
         } else if t.search.focus_handle(cx).is_focused(w) {
@@ -111,7 +113,7 @@ impl Desk {
         let file = &t.rows()[i];
         let path = file.path.display().to_string();
         let details = col().min_w_0().flex_1().gap(px(3.))
-            .child(line(file.name.clone(), 13., 640., c.ink)).child(line(path.clone(), 11., 400., c.muted));
+            .child(line(file.name.clone(), 13., interface::list_weight(640.), c.ink)).child(line(path.clone(), 11., 400., c.muted));
         let toggle = row().flex_1().min_w_0().gap(px(10.)).h_full().rounded(px(4.))
             .child(archive_check(usize::from(file.checked), 1, c))
             .child(center().w(px(29.)).h(px(40.)).flex_none().rounded(px(4.)).bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
@@ -154,7 +156,7 @@ impl Desk {
         nav
     }
 
-    fn tag_targets(&self, cx: &Context<Self>) -> Div {
+    fn tag_targets(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let t = &self.work.tools.tags;
         let mut items = col().id("tag-targets").size_full().overflow_y_scroll();
@@ -174,37 +176,43 @@ impl Desk {
                 else { foot.child(explain(self.tag_button(trash, "tag-scope-clear", None, cx,
                     |s, _, _| s.work.tools.tags.update_targets(vec![], true)), "추가 목록 비우기", c)) };
         }
-        col().flex_1().min_h(px(if self.height <= 760. { 132. } else { 146. })).mt(px(8.))
-            .child(row().h(px(interface::row_height(33.))).flex_none().px(px(9.)).gap(px(8.)).mb(px(8.)).rounded(px(7.))
+        col().flex_1().min_h(px(style::header_hit().max(33.) + 112. + if t.pages() > 1 { interface::row_height(36.) } else { 0. })).mt(px(8.))
+            .child(row().h(px(style::header_hit().max(33.))).flex_none().px(px(9.)).gap(px(8.)).mb(px(8.)).rounded(px(7.))
                 .border_1().border_color(rgb(c.line)).child(icon("ToolMagnifyingGlass", 12., c.muted)).child(t.search.clone()))
             .child(col().flex_1().min_h_0().rounded(px(7.)).bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
+                .track_focus(&t.targets_focus)
+                .when(self.keys.focus_visible(&t.targets_focus, w), |n| n.shadow(style::choice_ring(c, false, true)))
                 .overflow_hidden().child(self.scroll_region(items, &t.targets, 33, cx)))
             .child(foot).when(t.pages() > 1, |n| n.child(self.tag_pages(t.page, t.pages(), true, cx)))
     }
 
-    fn tag_scope(&self, cx: &Context<Self>) -> Div {
+    fn tag_scope(&self, w: &Window, cx: &Context<Self>) -> Div {
         let t = &self.work.tools.tags;
         let c = self.c;
         let small = self.height <= 760.;
-        let height = px(interface::row_height(if small { 29. } else { 35. }));
+        let height = px(if small { 27. } else { style::header_hit() });
+        let padding = px(if small { 4. } else { 7. });
+        let caption = |title: &'static str, ink| label(title, 13., interface::list_weight(630.), ink)
+            .min_w_0().whitespace_normal().text_center().line_height(px(interface::size(13.) * 1.45));
+        let control = |primary| action(c, primary).h_auto().min_h(height).py(padding);
         let fold = center().size(px(28.)).rounded(px(7.))
             .child(icon(if t.folded { "ToolAngleDown" } else { "ToolAngleUp" }, 12., c.muted));
         let top = row().flex_none().gap(px(8.)).child(icon("ToolFolderOpen", 13., c.ink))
-            .child(label(tag_label("검사 대상"), 12., 700., c.ink)).child(grow())
+            .child(label(tag_label("검사 대상"), 12., interface::list_weight(700.), c.ink)).child(grow())
             .child(explain(self.tag_button(fold, "tag-scope-fold", None, cx, |s, _, _| {
                 let t = &mut s.work.tools.tags;
                 t.folded = !t.folded;
             }), if t.folded { "목록 펼치기" } else { "목록 접기" }, c));
-        let mut tabs = row().flex_none().border_1().border_color(rgb(c.line)).rounded(px(5.)).overflow_hidden();
-        let mut actions = row().flex_none().gap(px(6.));
+        let mut tabs = row().items_stretch().flex_none().border_1().border_color(rgb(c.line)).rounded(px(5.)).overflow_hidden();
+        let mut actions = row().items_stretch().flex_none().gap(px(6.));
         for (i, (tab, title, name)) in [("추가한 파일", "폴더 추가", "ToolFolderPlus"),
             ("검사할 라이브러리", "파일 추가", "ToolFileCirclePlus")].into_iter().enumerate() {
             let selected = t.library == (i == 1);
             let ink = if selected { c.accent } else { c.ink };
-            let entry = center().gap(px(6.)).flex_1().min_w_0().h(height - px(2.))
+            let entry = center().gap(px(6.)).flex_1().min_w_0().min_h(height).px(px(5.)).py(padding)
                 .when(selected, |n| n.bg(rgb(c.tint))).when(i == 1, |n| n.border_l_1().border_color(rgb(c.line)))
-                .child(line(tab, 13., 630., ink))
-                .when(i == 0, |n| n.child(label(number(t.provided.len()), 12., 500., ink)));
+                .child(caption(tab, ink))
+                .when(i == 0, |n| n.child(label(number(t.provided.len()), 13., 400., ink).flex_none().opacity(0.8)));
             tabs = tabs.child(self.tag_button(entry, "tag-scope-tab", Some(i), cx, move |s, w, cx| {
                 let t = &mut s.work.tools.tags;
                 if t.library != (i == 1) {
@@ -213,21 +221,21 @@ impl Desk {
                     t.folded = false;
                 }
             }));
-            let add = action(c, false).h(height).flex_1().child(icon(name, 12., c.ink)).child(line(title, 13., 630., c.ink));
+            let add = control(false).flex_1().child(icon(name, 12., c.ink)).child(caption(title, c.ink));
             actions = actions.child(self.tag_button(add, "tag-scope-add", Some(i), cx, move |s, w, cx| s.choose_work_files(i == 0, w, cx)));
         }
         let checked = t.checked();
         let count = t.rows().len();
         let all = checked == count && count > 0;
         let ink = if all { c.accent } else { c.ink };
-        let toggle = action(c, false).h(height).when(all, |n| n.bg(rgb(c.soft)))
-            .child(icon(if all { "ToolSquareCheck" } else { "ToolSquare" }, 12., ink)).child(line("전체 선택/해제", 13., 630., ink))
+        let toggle = control(false).when(all, |n| n.bg(rgb(c.soft)))
+            .child(icon(if all { "ToolSquareCheck" } else { "ToolSquare" }, 12., ink)).child(caption("전체 선택/해제", ink))
             .child(grow()).child(label(format!("{}/{}", number(checked), number(count)), 12., 400., c.muted));
         let controls = col().flex_none().gap(px(10.)).child(top).child(tabs).child(actions);
         let controls = if count == 0 { controls.child(toggle.opacity(0.45)) }
             else { controls.child(self.tag_button(toggle, "tag-scope-all", None, cx, |s, _, _| s.work.tools.tags.select(None, false))) };
-        let scan = action(c, true).h(height).flex_none().child(icon("ToolMagnifyingGlass", 12., c.button))
-            .child(line("장르·태그 검사", 13., 630., c.button));
+        let scan = control(true).flex_none().child(icon("ToolMagnifyingGlass", 12., c.button))
+            .child(caption("장르·태그 검사", c.button));
         let bottom = col().flex_none().pt(px(10.)).gap(px(if small { 5. } else { 8. }));
         let bottom = if checked == 0 {
             let bg = rgb(mix(c.card, c.accent, 0.5));
@@ -236,11 +244,11 @@ impl Desk {
             else { bottom.child(self.tag_button(scan, "tag-scope-scan", None, cx, Self::scan_cbz)) };
         let change = if t.add { Tool::RemoveTags } else { Tool::AddTags };
         let help = row().gap(px(4.)).min_h(px(18.)).child(icon(if t.details { "ToolCaretDown" } else { "ToolCaretRight" }, 11., c.muted))
-            .child(line("검사 안내 · 파일은 변경하지 않습니다", 12., 400., c.muted));
-        let mut bottom = bottom.child(self.tag_button(action(c, false).h(height).child(icon("ToolClock", 12., c.ink))
-            .child(line(tag_label("중단된 작업 확인"), 13., 630., c.ink)), "tag-scope-recover", None, cx, Self::cbz_pending))
-            .child(self.tag_button(action(c, false).h(height).child(icon(if t.add { "Minus" } else { "Plus" }, 15., c.accent))
-                .child(line(if t.add { "일괄 제거로 전환" } else { "일괄 추가로 전환" }, 13., 630., c.accent)),
+            .child(label("검사 안내 · 파일은 변경하지 않습니다", 12., 400., c.muted).min_w_0().whitespace_normal());
+        let mut bottom = bottom.child(self.tag_button(control(false).child(icon("ToolClock", 12., c.ink))
+            .child(caption(tag_label("중단된 작업 확인"), c.ink)), "tag-scope-recover", None, cx, Self::cbz_pending))
+            .child(self.tag_button(control(false).child(icon(if t.add { "Minus" } else { "Plus" }, 15., c.accent))
+                .child(caption(if t.add { "일괄 제거로 전환" } else { "일괄 추가로 전환" }, c.accent)),
                 "tag-scope-switch", None, cx, move |s, w, cx| s.open_tool(change, vec![], w, cx)))
             .child(button(help, "tag-scope-help", c, cx, |s, _, _| {
                 let t = &mut s.work.tools.tags;
@@ -255,18 +263,20 @@ impl Desk {
                 bottom = bottom.child(text(help, c).w_full());
             }
         }
-        let pane = col().id("tag-scope").size_full().overflow_y_scroll().p(px(if small { 10. } else { 15. }))
-            .child(controls).when(!t.folded, |n| n.child(self.tag_targets(cx))).child(bottom);
+        let inset = if small { 10. } else { 15. };
+        let pane = col().id("tag-scope").size_full().overflow_y_scroll().p(px(inset))
+            .when(t.scope.max_offset().y > px(0.), |n| n.pr(px(inset + 10.)))
+            .child(controls).when(!t.folded, |n| n.child(self.tag_targets(w, cx))).child(bottom);
         let width = if self.width <= 800. { 250. } else { ((self.width - self.tag_gap() * 2.) * 0.26).clamp(284., 380.) };
         layout::surface(c).flex_none().overflow_hidden().w(px(width)).h_full().child(self.scroll_region(pane, &t.scope, 35, cx))
     }
 
     fn tag_gap(&self) -> f32 { (self.width * 0.015).clamp(12., 24.) }
 
-    pub(in crate::work::tools) fn tag_workspace(&self, cx: &Context<Self>) -> Div {
+    pub(in crate::work::tools) fn tag_workspace(&self, w: &Window, cx: &Context<Self>) -> Div {
         let gap = px(self.tag_gap());
         col().size_full().bg(self.c.surface(self.c.panel)).child(self.cbz_toolbar(cx))
             .child(row().flex_1().w_full().min_h_0().gap(gap).px(gap).pb(gap)
-                .child(self.tag_scope(cx)).child(self.cbz_body(cx)))
+                .child(self.tag_scope(w, cx)).child(self.cbz_body(cx)))
     }
 }

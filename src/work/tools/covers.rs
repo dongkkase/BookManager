@@ -58,6 +58,8 @@ impl Scope {
 pub(super) struct Editor {
     groups:Groups,
     anchors: arrival::Anchors,
+    panel_height: std::rc::Rc<std::cell::Cell<f32>>,
+    table_chrome: std::rc::Rc<std::cell::Cell<f32>>,
     body: ScrollHandle,
     table: ScrollHandle,
     sources: ScrollHandle,
@@ -66,6 +68,9 @@ pub(super) struct Editor {
     help_focus: Option<usize>,
     queue_focus: FocusHandle,
     split_focus: FocusHandle,
+    drop_focus: FocusHandle,
+    drop_ring: bool,
+    drop_scroll: ScrollHandle,
     queue_ring: bool,
     queue_button: Option<(usize, usize)>,
     split_ring: bool,
@@ -99,8 +104,10 @@ impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
         Self{
             groups:Groups::default(),revision:None,by_group:true,candidates:HashMap::new(),missing:0,
+            panel_height: Default::default(), table_chrome: Default::default(),
             anchors: Default::default(), body: ScrollHandle::new(), table: ScrollHandle::new(), sources: ScrollHandle::new(),
             gallery_scroll: ScrollHandle::new(), help_scroll: ScrollHandle::new(), help_focus: None, queue_focus: cx.focus_handle().tab_stop(true),
+            drop_focus: cx.focus_handle().tab_stop(true), drop_ring: false, drop_scroll: ScrollHandle::new(),
             split_focus: cx.focus_handle().tab_stop(true), queue_ring: false, queue_button: None, split_ring: false,
             group_selected: false, archive: false, gallery_error: String::new(),
             capability: Default::default(), origins: HashMap::new(),
@@ -206,8 +213,9 @@ impl Desk {
             return;
         }
         editor.sync(q);
-        editor.queue_ring = w.last_input_was_keyboard() && editor.queue_focus.is_focused(w);
-        editor.split_ring = w.last_input_was_keyboard() && editor.split_focus.is_focused(w);
+        editor.drop_ring = self.keys.focus_visible(&editor.drop_focus, w);
+        editor.queue_ring = self.keys.focus_visible(&editor.queue_focus, w);
+        editor.split_ring = self.keys.focus_visible(&editor.split_focus, w);
         if !editor.queue_focus.is_focused(w) { editor.queue_button = None; }
         let hidden = editor.archive || editor.search.catalog || self.menu != Menu::None || editor.report.is_some()
             || (!self.automated && !w.is_window_active());

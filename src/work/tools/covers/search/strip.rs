@@ -36,7 +36,7 @@ impl Desk {
 
     pub(super) fn art_strip_width(&self) -> f32 {
         let l = panel::Layout::new(self);
-        let visible = if l.main <= interface::size(540.) { l.main - 24. } else { (l.main - 44.) / 2. };
+        let visible = if l.stacked { l.main - 24. } else { (l.main - 44.) / 2. };
         (visible - 62.).max(130.)
     }
 
@@ -100,10 +100,10 @@ impl Desk {
         let catalog = t.search.catalog;
         let c = self.c;
         let enabled = t.report.is_none();
-        let height = px(interface::row_height(34.));
+        let height = px(interface::size(34.).max(34.));
         let slot = if catalog { 3 } else { 2 };
         let kind = ToolChoice::Cover(slot);
-        let width = interface::size(if catalog { 150. } else { 94. });
+        let width = if catalog { interface::size(150.) } else { 94. };
         let mut query = row().flex_1().min_w_0().h(height).px(px(10.)).gap(px(6.))
             .border_1().border_color(rgb(c.line)).rounded(px(8.)).bg(rgb(c.card));
         let valid = !t.picker.read(cx).content.trim().is_empty();
@@ -153,24 +153,30 @@ impl Desk {
     fn art_local_input(&self, l: panel::Layout, cx: &Context<Self>) -> Div {
         let c = self.c;
         let editor = &self.work.tools.covers;
-        let small = l.compact || l.height - l.files < 293.;
-        let split = l.main > interface::size(540.);
-        let height = if split { (l.height - l.files - if small { 78. } else { 85. }).max(155.) } else { 176. };
+        let split = !l.stacked;
+        let height = if split { (l.height - l.files - l.tab_height() - if l.compact { 26. } else { 38. }).max(85.) } else { 176. };
+        let small = height < 158.;
         let caption = format!("{} · {}", interface::tr("이미지 또는 주소 붙여넣기"),
             if cfg!(target_os = "macos") { "⌘ V" } else { "Ctrl+V" });
         let picker = center().gap(px(6.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card)).px(px(12.))
-            .h(px(interface::row_height(34.))).rounded(px(8.)).child(icon("FileImage", 15., c.ink))
+            .h(px(interface::size(34.).max(34.))).flex_none().rounded(px(8.)).child(icon("FileImage", 15., c.ink))
             .child(label("이미지 파일 선택", 12., 590., c.ink));
-        let mut local = col().items_center().justify_center().gap(px(if small { 5. } else { 10. }))
-            .relative().min_w_0().rounded(px(10.)).bg(rgb(c.panel)).border_1().border_dashed().border_color(rgb(c.line))
-            .flex_none().when_else(split, |n| n.flex_1().h_full(), |n| n.w_full().h(px(176.)))
-            .child(icon("UploadCloud", 28., c.accent)).child(label("여기에 이미지를 놓으세요", 13., 630., c.ink))
+        let mut local = col().items_center().justify_center().min_h_full().w_full().flex_none()
+            .gap(px(if height < 208. { 5. } else { 10. })).py(px(if height < 208. { 5. } else { 10. }))
+            .when(!small, |n| n.child(icon("UploadCloud", 28., c.accent)))
+            .child(label("여기에 이미지를 놓으세요", 13., 630., c.ink))
             .child(line(caption, if small { 11. } else { 12. }, 460., c.muted));
         local = if editor.report.is_none() {
             local.child(button(picker, "art-source-pick", c, cx, Self::choose_tool_image))
         } else { local.child(picker.opacity(0.45)) };
         local = local.child(line("JPEG · PNG · WebP · GIF · BMP · 16 MiB", if small { 11. } else { 12. }, 450., c.muted));
-        local = local.child(arrival::measure(&editor.anchors.picker));
+        local = col().relative().rounded(px(10.)).bg(rgb(c.panel)).border_1().border_dashed().border_color(rgb(c.line))
+            .flex_none().when_else(split, |n| n.flex_1().h_full(), |n| n.w_full().h(px(176.)))
+            .track_focus(&editor.drop_focus)
+            .child(self.scroll_region(col().size_full().id("art-picker-scroll").overflow_y_scroll().child(local),
+                &editor.drop_scroll, 88, cx))
+            .when(editor.drop_ring, |n| n.child(div().absolute().inset_0().rounded(px(10.)).border_2().border_color(rgb(c.accent))))
+            .child(arrival::measure(&editor.anchors.picker));
         if let Some(zone) = &editor.transfer.zone { local = local.child(zone.layer()); }
         let local = local.id("cover-drop-area").on_drop(cx.listener(|s, hit: &DragHit, w, cx| {
             let t = &s.work.tools.covers;
@@ -196,7 +202,7 @@ impl Desk {
         let l = panel::Layout::new(self);
         let tab = if t.archive { 2 } else { usize::from(t.search.catalog) };
         let mut tabs = row().w_full().flex_none().gap(px(if l.stacked { 2. } else { 16. }))
-            .h(px(interface::row_height(if l.compact { 39. } else { 44. }))).px(px(if l.stacked { 6. } else { 15. }))
+            .h(px(l.tab_height())).px(px(if l.stacked { 6. } else { 15. }))
             .border_b_1().border_color(rgb(c.line));
         for (i, (name, glyph)) in [("이미지 파일", "ImageOutline"), ("표지 검색", "Search"), ("책 내부 이미지", "FileArchive")].into_iter().enumerate() {
             let button = crate::shell::BarButton::CoverSource(i);

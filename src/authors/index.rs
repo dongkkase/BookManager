@@ -47,6 +47,18 @@ impl Library {
         (self.authors,self.author_items)=actors.into_iter().map(|(label,items)|((label,items.len()),items)).unzip();
     }
 
+    // The sidebar lists names in locale order. Only the card view groups them by initial.
+    pub(crate) fn author_directory(&self, query: &str) -> Vec<usize> {
+        use rayon::slice::ParallelSliceMut;
+        let query = query.trim().nfc().collect::<String>().to_lowercase();
+        let order = crate::interface::collation::current();
+        let mut ids: Vec<_> = (0..self.authors.len()).filter(|&i| {
+            query.is_empty() || self.authors[i].0.to_lowercase().contains(&query) || self.matches_author(i, &query)
+        }).collect();
+        ids.par_sort_by(|&a, &b| order.base.compare(&self.authors[a].0, &self.authors[b].0));
+        ids
+    }
+
     pub fn matches_author(&self,id:usize,query:&str)->bool {
         let name=&self.authors[id].0;
         self.profiles.current(name).is_some_and(|profile|profile.name.to_lowercase().contains(query)
@@ -93,6 +105,36 @@ mod tests {
         eprintln!("{} authors, {count} memberships, {} files, checked in {:?}",lib.authors.len(),files.len(),now.elapsed());
         assert!(count>=files.len());
         Ok(())
+    }
+
+    #[test]
+    fn author_pages_keep_numeric_title_order_selection_and_search_across_the_hundredth_book() {
+        let mut lib = Library::local(vec![Path::new("examples/books").canonicalize().unwrap()]).unwrap();
+        lib.books = (1..=201).rev().map(|n| Book {
+            title: format!("연작 {n}권"), author: "한서연".into(), ..Default::default()
+        }).collect();
+        lib.index_authors();
+        let mut b = Browser::default();
+        b.visit(Route::Author(0), &lib, true);
+        assert_eq!((b.entries.len(), b.author_pending.len()), (100, 101));
+        assert_eq!(b.entries[1].title(&lib), "연작 2권");
+        b.selection.choose(99, false, false, &b.entries, &lib);
+        b.more_author_books();
+        assert_eq!((b.entries.len(), b.author_pending.len()), (200, 1));
+        assert_eq!(b.selection.active, Some(99));
+        assert_eq!(b.entries[99].title(&lib), "연작 100권");
+        assert_eq!(b.entries[100].title(&lib), "연작 101권");
+        b.more_author_books();
+        b.more_author_books();
+        assert_eq!(b.entries.len(), 201);
+        assert!(b.author_pending.is_empty());
+        b.filter_author_books("연작 201", &lib);
+        assert_eq!(b.entries, [Entry::Book(0)]);
+        b.filter_author_books("", &lib);
+        assert_eq!((b.entries.len(), b.author_pending.len()), (100, 101));
+        b.visit(Route::Authors, &lib, true);
+        assert!(b.author_pending.is_empty());
+        assert_eq!(b.entries, [Entry::Author(0)]);
     }
 
     #[test]

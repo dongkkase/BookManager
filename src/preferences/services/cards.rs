@@ -68,7 +68,7 @@ impl Desk {
         let i=p.form.slot(action).expect("provider help action");
         let target=shell::BarButton::Preference("provider-help",i);
         let (ink,bg)=self.bar_colors(target,false);
-        let node=center().relative().size(px(32.)).rounded(px(6.)).bg(bg)
+        let node=center().relative().w(px(32.)).h(px(interface::size(24.).max(32.))).rounded(px(6.)).bg(bg)
             .when(p.keyboard_nav && p.focus==Focus::Body(i),|n|n.child(keyboard_ring(c,11.,5.)))
             .child(icon("CircleHelp",16.,ink));
         let button=click(p.form.mark(node,i),("pref-provider-help",i),cx,move|s,w,cx|{

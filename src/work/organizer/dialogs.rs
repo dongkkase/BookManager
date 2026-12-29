@@ -1,5 +1,25 @@
 use super::*;
 
+const FOLDER_RULES: [(&str, &str); 3] = [
+    ("RotateCcw", "기본값"),
+    ("BookOpenText", "책제목"),
+    ("FileText", "파일명"),
+];
+const FILE_RULES: [(&str, &str); 8] = [
+    ("BookOpen", "일괄: 권"),
+    ("Layers3", "일괄: 화"),
+    ("History", "일괄: 기존파일명"),
+    ("FolderInput", "일괄: 폴더명 추출"),
+    ("Type", "일괄: 제목추출"),
+    ("List", "일괄: 폴더명 + 자동순번"),
+    ("Rows3", "일괄: 폴더명 + 자동순번 + 화"),
+    ("Library", "일괄: 폴더명 + 자동순번 + 권"),
+];
+
+fn choices(menu: Menu) -> &'static [(&'static str, &'static str)] {
+    if menu == Menu::OrgFolders { &FOLDER_RULES } else { &FILE_RULES }
+}
+
 impl Desk {
     pub(in crate::work) fn organizer_report(&self)->Option<crate::work::results::Report>{
         use crate::work::results::{LogEntry,Outcome,Report};
@@ -22,19 +42,24 @@ impl Desk {
 
     pub(in crate::work) fn retire_organizer_result(&mut self){self.work.organizer.result=None;}
 
+    pub(crate) fn organizer_menu_width(menu: Menu, w: &Window) -> f32 {
+        let label = choices(menu).iter().map(|(_, title)| caption_width(w, title, 13., 450.)).fold(0., f32::max);
+        // Frame, pane padding, row padding, icon and gap.
+        (2. + 10. + 20. + 16. + 8. + label).max(interface::size(150.))
+    }
+
     pub(crate) fn organizer_dialog(&self, menu: Menu, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let (titles, offset): (&[&'static str], _) = if menu == Menu::OrgFolders {
-            (&["기본값", "책제목", "파일명"], 0)
-        } else { (&names::ACTIONS, 3) };
+        let offset = if menu == Menu::OrgFolders { 0 } else { FOLDER_RULES.len() };
         let mut body = col().w_full();
-        for (i, &title) in titles.iter().enumerate() {
+        for (i, &(symbol, title)) in choices(menu).iter().enumerate() {
             let key = shell::BarButton::Context(menu, "org-choice", i);
             let t = self.bar_hover.amount(key);
-            let option = row().w_full().h(px(interface::row_height(35.))).flex_none()
+            let option = row().w_full().h(px(interface::size(28.).max(35.))).flex_none()
                 .bg(rgb(mix(c.card, c.hover, t)))
-                .px(px(10.)).rounded(px(6.)).text_color(rgb(mix(c.ink, c.accent, t))).font(interface::ui_font(450.))
-                .text_size(px(interface::size(13.))).whitespace_nowrap().child(interface::tr(title));
+                .px(px(10.)).gap(px(8.)).rounded(px(6.))
+                .child(icon(symbol, 16., mix(c.muted, c.accent, t)))
+                .child(line(title, 13., 450., mix(c.ink, c.accent, t)));
             let action = click(option, ("option",i),cx,move |s,w,cx| {
                 s.menu = Menu::None;
                 s.focus.focus(w,cx);
@@ -43,5 +68,21 @@ impl Desk {
             body = body.child(self.bar_button(action, key, cx));
         }
         body
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Menu, choices};
+
+    #[test]
+    fn organizer_dropdown_choices_have_bundled_icons() {
+        let icons = crate::art::Icons::load();
+        for menu in [Menu::OrgFolders, Menu::OrgRules] {
+            for &(symbol, title) in choices(menu) {
+                let svg = gpui::AssetSource::load(&icons, symbol).unwrap();
+                assert!(svg.is_some_and(|data| !data.is_empty()), "{title} ({symbol})");
+            }
+        }
     }
 }

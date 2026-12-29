@@ -37,7 +37,7 @@ impl Reader {
             let target=(w as f64*(end-start) as f64/f64::from(natural.w)).round() as u32;
             let h=target.clamp(1,end-start).min((8_000_000/w).max(1));
             let rect=Rect{x:frame.x.round(),y,w:frame.w,h:bottom-y};
-            let key=Key{index,w,h,band:Some(start),small:false,generation:self.generation};
+            let key=Key{index,w,h,band:Some(start),small:false,generation:self.generation,search:0,notes:0,selection:None};
             out.push(Place{key,index,rect});
         }
         true

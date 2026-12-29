@@ -28,14 +28,14 @@ impl Desk {
                 }
                 if !credit.is_empty() { detail = detail.child(label(credit, 11., 400., c.muted).whitespace_normal()); }
             }
-            detail = detail.child(control(c, "author-edit-photo", "사진 편집", "ToolPen", !edit.busy, cx, Self::adjust_portrait));
+            detail = detail.child(control(self, "author-edit-photo", "사진 편집", "ToolPen", !edit.busy, cx, Self::adjust_portrait));
             frame = frame.child(self.scroll_region(col().size_full().id("photo-stage").overflow_y_scroll().child(detail),
                 &edit.preview_scroll, 66, cx));
         } else {
             let hint = if edit.busy && !edit.searching { "사진 불러오는 중…" }
                 else if google { "사진을 여기에 끌어 놓으세요." }
                 else { "사진을 선택하면 미리 보고 편집할 수 있습니다." };
-            frame = frame.child(empty(c, "ToolImage", hint).relative().child(target)
+            frame = frame.child(empty(c, "ToolImage", hint).relative().px(px(if google { 12. } else { 0. })).child(target)
                 .when(google, |n| n.border_1().border_dashed().border_color(rgb(c.line)).rounded(px(10.)).bg(rgb(c.card))));
         }
         if !google { return frame; }
@@ -59,17 +59,29 @@ impl Desk {
             .p(px(if cramped { 14. } else { 24. })).gap(px(if cramped { 12. } else { 18. }))
             .rounded(px(10.)).border_1().border_dashed().border_color(rgb(c.line))
             .child(arrival::measure(&edit.anchors.picker))
-            .child(icon("ToolImage", 36., c.muted))
+            .child(icon("ToolImage", glyph_size(36.), c.muted))
             .child(label("사진 파일을 선택하거나 파일·웹브라우저의 이미지를 이곳에 끌어 놓으세요.", 13., 400., c.muted)
                 .whitespace_normal().text_center().line_height(px(interface::size(22.1))))
-            .child(control(c, "author-pick", "사진 파일 선택", "", !edit.busy, cx, Self::author_choose_photo))
+            .child(control(self, "author-pick", "사진 파일 선택", "", !edit.busy, cx, Self::author_choose_photo))
             .child(label("JPG, PNG, WebP, GIF, BMP · 최대 16MB", 11., 400., c.muted).whitespace_normal().text_center())
             .when_some(self.portraits.drop_zone.as_ref(), |n, zone| n.child(zone.layer()))
     }
 
-    pub(super) fn author_pictures(&self, edit: &Editor, width: f32, cx: &Context<Self>) -> Div {
-        let body = if edit.tab == Tab::Upload { self.author_upload(edit, cx) }
-            else { self.candidate_list(edit, width - 250., cx) };
+    pub(super) fn author_pictures(&self, edit: &Editor, width: f32, w: &Window, cx: &Context<Self>) -> Div {
+        let body = if edit.tab == Tab::Upload {
+            self.author_upload(edit, cx)
+        } else if edit.google() && edit.current(cx).is_none() {
+            let message = if edit.searching { "검색 중…" } else { "검색 버튼이나 Enter 키로 Google 이미지를 검색하세요." };
+            // The web surface centers a 44ch note with 16px of padding on each side.
+            let face = Lettering::workspace(13., 400., self.c.muted);
+            let unit = f32::from(face.shape("0", w).width) - face.spacing * face.size;
+            let span = (44. * unit).min(width - 250.) - 32.;
+            let lines = face.normal_lines(interface::tr(message), px(span.max(1.)), None, w);
+            center().flex_1().min_w_0().flex_col().px(px(16.)).overflow_hidden()
+                .children(lines.into_iter().map(|line| shaped_caption(line, leading(face.size, 1.7))))
+        } else {
+            self.candidate_list(edit, width - 250., cx)
+        };
         row().items_stretch().child(self.photo_stage(edit, cx)).child(body)
     }
 }

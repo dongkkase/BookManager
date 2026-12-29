@@ -166,7 +166,8 @@ impl Reader {
     }
 
     pub(super) fn tray_caption(&self,page:usize)->String {
-        if let Some(title)=self.meta.toc.iter().find(|c|c.page==page && !c.title.trim().is_empty()) {
+        if self.session.kind == "epub"
+            && let Some(title) = self.meta.toc.iter().find(|c| c.page == page && !c.title.trim().is_empty()) {
             return excerpt(&title.title);
         }
         match self.strip.captions.get(&page) {

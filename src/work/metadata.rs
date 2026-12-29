@@ -231,11 +231,13 @@ impl Desk {
         self.finish_metadata_input(w, cx);
         let Some(file)=self.metadata_active() else {return;};
         let start = if keywords::is_tag(key) { String::new() } else { get(file.values(bulk),key).to_owned() };
+        let numeric = rules::numeric(file.media(), key);
         let edit=Edit{key,bulk,path:file.path.clone(),start:start.clone(),rows};
         let state=&mut self.work.metadata;
         state.editing=Some(edit);
         state.field.update(cx,|input,cx|{
             input.placeholder = "".into();
+            input.set_centered(numeric);
             input.lines(rows,cx);
             if rows > 1 { input.follow_paragraph(&state.scroll); }
             input.set(&start,w,cx);

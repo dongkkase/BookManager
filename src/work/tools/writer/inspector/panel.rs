@@ -4,27 +4,36 @@ fn color(value:&Value,default:u32)->u32 {
     value.as_str().and_then(|v|u32::from_str_radix(v.strip_prefix('#')?,16).ok()).unwrap_or(default)
 }
 
-fn preview_cover(f:&Inspector,p:&Project,c:Colors)->Div {
-    let body=center().w_full().h(px(285.)).overflow_hidden().flex_none();
-    if p.cover["mode"]=="image" {
-        if let Some(pic)=&f.picture {return body.child(img(pic.clone()).object_fit(ObjectFit::Contain).size_full());}
-        return body.child(muted(if f.loading {"표지 불러오는 중"} else {"표지 이미지를 선택하세요."},c));
+fn preview_cover(f: &Inspector, p: &Project, width: f32) -> Div {
+    let body = center().w_full().mt(px(3.)).overflow_hidden().flex_none();
+    if p.cover["mode"] == "image" {
+        let Some(pic) = &f.picture else { return body; };
+        let size = pic.size(0);
+        let ratio = u32::from(size.height) as f32 / u32::from(size.width).max(1) as f32;
+        return body.h(px((width * ratio).min(300.)))
+            .child(img(pic.clone()).object_fit(ObjectFit::Contain).size_full());
     }
-    let bg=color(&p.cover["background"],0x253c34);
-    let fg=color(&p.cover["color"],0xf5f0df);
-    let mut design=div().relative().w(px(190.)).h(px(285.)).bg(rgb(bg)).text_color(rgb(fg)).overflow_hidden()
-        .font_family(if cfg!(target_os="macos") {"AppleMyungjo"} else {"Batang"});
-    for y in [30.,247.] {
-        design=design.child(div().absolute().left(px(19.)).top(px(y)).w(px(152.)).h(px(1.)).bg(rgb(fg)));
+    // Keep the 1200 × 1800 cover geometry independent of the application's font size.
+    let scale = width.min(200.) / 1200.;
+    let unit = |n: f32| px(n * scale);
+    let bg = color(&p.cover["background"], 0x253c34);
+    let fg = color(&p.cover["color"], 0xf5f0df);
+    let mut design = div().relative().flex_none().w(unit(1200.)).h(unit(1800.))
+        .bg(rgb(bg)).text_color(rgb(fg)).overflow_hidden()
+        .font_family(if cfg!(target_os = "macos") { "AppleMyungjo" } else { "Batang" });
+    for y in [190., 1560.] {
+        design = design.child(div().absolute().left(unit(120.)).top(unit(y)).w(unit(960.)).h(px(1.))
+            .bg(rgb(mix(bg, fg, scale * 2.))));
     }
-    let text=|value:String,baseline:f32,size:f32|div().absolute().left(px(19.)).top(px(baseline-size))
-        .w(px(159.)).line_height(px(size*1.24)).text_size(px(size)).whitespace_nowrap().overflow_hidden().child(value);
-    design=design.child(text(p.meta("publisher").to_string(),52.,6.5))
-        .child(text(p.cover["subtitle"].as_str().unwrap_or_default().to_string(),226.,7.))
-        .child(text(p.meta("author").to_string(),263.,7.5));
-    let chars=p.meta("title").chars().take(112).collect::<Vec<_>>();
-    for (i,chunk) in chars.chunks(14).enumerate() {
-        design=design.child(text(chunk.iter().collect(),88.7+i as f32*15.83,10.15));
+    let text = |value: String, baseline: f32, size: f32| div().absolute().left(unit(120.)).top(unit(baseline - size))
+        .w(unit(1080.)).line_height(unit(size * 1.24)).text_size(unit(size)).whitespace_nowrap()
+        .overflow_hidden().child(value);
+    design = design.child(text(p.meta("publisher").to_string(), 330., 28.))
+        .child(text(p.cover["subtitle"].as_str().unwrap_or_default().to_string(), 1430., 30.))
+        .child(text(p.meta("author").to_string(), 1660., 36.));
+    let chars = p.meta("title").chars().take(112).collect::<Vec<_>>();
+    for (i, chunk) in chars.chunks(14).enumerate() {
+        design = design.child(text(chunk.iter().collect(), 560. + i as f32 * 100., 64.));
     }
     body.child(design)
 }
@@ -33,21 +42,27 @@ impl Desk {
     fn inspector_field(&self, p: &Project, i: usize, cx: &Context<Self>) -> Div {
         let c = self.c;
         let f = &self.studio().inspector;
-        let height = if i == 5 { 65. } else { 32. };
+        let step = (interface::size(11.) * 1.44).round();
+        let height = match i {
+            5 => (3. * step + 16.).max(65.),
+            4 => interface::size(28.).max(34.),
+            9 | 10 | 16..19 => interface::size(28.).max(31.),
+            _ => interface::size(28.).max(32.),
+        };
         let mut input = row().min_w_0().flex_1().gap(px(6.)).px(px(9.)).rounded(px(6.))
-            .h(px(interface::row_height(height))).bg(rgb(c.soft)).text_size(px(interface::size(11.)))
+            .h(px(height)).bg(rgb(c.soft)).text_size(px(interface::size(11.)))
             .border_1().border_color(rgb(if f.invalid[i] { c.danger } else { c.line }))
             .child(f.fields[i].clone()).id(("book-property", i))
             .track_focus(&f.fields[i].focus_handle(cx))
-            .focus(move |n| n.border_color(rgb(c.accent)).bg(rgb(c.card)));
+            .focus(move |n| n.shadow(crate::style::choice_ring(c, false, true)));
         if i == 4 {
             let calendar = center().size(px(21.)).rounded(px(4.)).child(icon("CalendarDays", 14., c.ink));
-            input = input.child(explain(button(calendar, "book-published", c, cx, Self::open_book_calendar), "발행일", c));
+            input = input.child(explain(button(calendar, "book-published", c, cx, Self::open_book_calendar), editor_label("발행일"), c));
         }
-        let mut line = row().w_full().gap(px(8.)).flex_none();
+        let mut line = row().w_full().gap(px(7.)).flex_none();
         if matches!(i, 9 | 10 | 16..19) {
             let sample = color(read(p, i), c.ink);
-            let swatch = center().w(px(38.)).h(px(32.)).p(px(5.)).rounded(px(6.))
+            let swatch = center().w(px(38.)).h(px(height)).flex_none().p(px(5.)).rounded(px(6.))
                 .bg(rgb(c.soft)).border_1().border_color(rgb(c.line))
                 .child(div().size_full().border_1().border_color(rgb(c.edge)).bg(rgb(sample)));
             line = line.child(button(swatch, ("inspector-color", i), c, cx, move |d, w, cx| {
@@ -61,7 +76,7 @@ impl Desk {
                 d.pop(Menu::ToolChoice(ToolChoice::Writer(Choice::Ink(Some(i)))), w, cx);
             }));
         }
-        col().w_full().gap(px(6.)).flex_none().child(label(property(i).1, 11., 470., c.muted)).child(line.child(input))
+        col().w_full().gap(px(7.)).flex_none().child(label(editor_label(property(i).1), 11., 400., c.muted)).child(line.child(input))
     }
 
     fn inspector_action(&self, title: &'static str, id: &'static str, cx: &Context<Self>,
@@ -72,14 +87,15 @@ impl Desk {
         row().w_full().flex_none().child(button(node, id, c, cx, action))
     }
 
-    fn book_options(&self, s: &Session, cx: &Context<Self>) -> Div {
+    fn book_options(&self, s: &Session, width: f32, cx: &Context<Self>) -> Div {
         let f = &self.studio().inspector;
         let c = self.c;
         let p = s.project();
-        let mut pane = col().w_full().gap(px(14.)).px(px(14.)).py(px(16.)).child(label("책 정보", 11., 600., c.ink));
+        let mut pane = col().w_full().gap(px(13.)).px(px(13.)).py(px(16.))
+            .child(label(editor_label("책 정보"), 11., interface::list_weight(600.), c.ink).mb(px(2.)));
         if !f.valid() {pane=pane.child(muted(crate::interface::tr(&f.error).to_owned(),c));}
         for i in 0..8 { pane = pane.child(self.inspector_field(p, i, cx)); }
-        pane = pane.child(hairline(c.line).mt(px(7.))).child(label("표지", 11., 600., c.ink))
+        pane = pane.child(hairline(c.line).mt(px(7.))).child(label("표지", 11., interface::list_weight(600.), c.ink).mb(px(2.)))
             .child(self.book_dropdown(Choice::CoverMode, "book-cover-mode", "표지", cx));
         if p.cover["mode"] == "design" {
             for i in 8..11 { pane = pane.child(self.inspector_field(p, i, cx)); }
@@ -90,7 +106,7 @@ impl Desk {
                 }));
         }
         if p.cover["mode"] == "design" || p.cover["mode"] == "image" && f.picture.is_some() {
-            pane = pane.child(preview_cover(f, p, c));
+            pane = pane.child(preview_cover(f, p, (width - 26.).max(1.)));
         }
         pane
     }
@@ -99,20 +115,19 @@ impl Desk {
         let c = self.c;
         let p = s.project();
         let f = &self.studio().inspector;
-        let mut pane = col().w_full().gap(px(14.)).px(px(14.)).py(px(16.))
-            .child(label("책 기본 서식", 11., 600., c.ink))
+        let mut pane = col().w_full().gap(px(13.)).px(px(13.)).py(px(16.))
+            .child(label("책 기본 서식", 11., interface::list_weight(600.), c.ink).mb(px(2.)))
             .child(label("책 전체의 기본 모양입니다. 툴바에서 지정한 글자·문단 서식과 공통·장별 CSS에 따라 일부 모양이 달라질 수 있습니다.", 11., 450., c.muted)
-                .line_height(px(interface::size(18.))).w_full().whitespace_normal().flex_none());
+                .line_height(px(interface::size(11.) * 1.7)).w_full().whitespace_normal().flex_none());
         if !f.valid() { pane = pane.child(muted(interface::tr(&f.error).to_owned(), c)); }
-        let mut strip = row().w_full().flex_none().gap(px(7.));
+        let mut strip = row().w_full().flex_none().my(px(2.)).gap(px(7.));
         for (i, (key, title)) in [("literary", "문학"), ("modern", "모던"), ("quiet", "여백")].into_iter().enumerate() {
             let v = crate::writer::preset(key);
-            let sample = center().w_full().h(px(interface::row_height(60.))).rounded(px(6.))
+            let sample = center().w_full().h(px(59.)).rounded(px(5.))
                 .bg(rgb(color(&v["background"], c.card)))
-                .child(label("Aa", 26., 650., color(&v["accent"], c.accent))
-                    .font_family(if cfg!(windows) { "Times New Roman" } else { "Times" }));
-            let tile = col().flex_1().min_w_0().items_center().rounded(px(6.)).gap(px(7.))
-                .child(sample).child(label(title, 10., 500., c.ink));
+                .child(label("Aa", 26., 400., color(&v["accent"], c.accent)).font_family("Georgia"));
+            let tile = col().flex_1().min_w_0().items_center().rounded(px(5.)).gap(px(8.))
+                .child(sample).child(label(title, 10., 400., c.ink));
             strip = strip.child(button(tile, ("book-preset", i), c, cx, move |d, w, cx| d.set_book("preset", key, w, cx)));
         }
         pane = pane.child(strip).child(self.book_dropdown(Choice::BookFont, "book-font", "글꼴", cx))
@@ -125,12 +140,20 @@ impl Desk {
             .child(self.inspector_action("공통 CSS", "book-common", cx, |d, w, cx| d.source_tab(Some(false), w, cx)))
     }
 
-    pub(in crate::work::tools::writer) fn writer_inspector(&self,s:&Session,cx:&Context<Self>)->Div {
+    pub(in crate::work::tools::writer) fn writer_inspector(&self,s:&Session,width:f32,w:&Window,cx:&Context<Self>)->Div {
         let c=self.c;
         let active=self.studio().right.unwrap_or(Panel::Properties);
-        let detail=match active {Panel::Styles=>self.style_options(s,cx),Panel::Book=>self.book_options(s,cx),_=>self.chapter_details(s,cx)};
-        let details = div().id(("write-right", active as usize)).size_full().overflow_y_scroll().child(detail);
+        let scroll = self.writer_panel_scroll(55);
+        let reserve = active != Panel::Properties && scroll.max_offset().y > px(0.);
+        let detail = match active {
+            Panel::Styles => self.style_options(s, cx),
+            Panel::Book => self.book_options(s, width - if reserve { 10. } else { 0. }, cx),
+            _ => self.chapter_details(s, width, w, cx),
+        };
+        let details = div().id(("write-right", active as usize)).size_full().overflow_y_scroll()
+            .when(reserve, |p| p.pr(px(10.)))
+            .child(detail);
         col().w_full().flex_1().min_h_0().bg(rgb(c.card))
-            .child(self.scroll_region(details, &self.writer_panel_scroll(55), 55, cx))
+            .child(self.scroll_region(details, &scroll, 55, cx))
     }
 }

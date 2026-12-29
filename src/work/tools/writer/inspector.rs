@@ -140,6 +140,10 @@ impl Desk {
         let active = t.mode() == header::View::Edit && t.right == Some(Panel::Properties);
         t.inspector.details.sync(s, t.body.read(cx).range(), active, w, cx);
         let f=&mut t.inspector;
+        if t.right == Some(Panel::Book) {
+            let step = (interface::size(11.) * 1.44).round();
+            f.fields[5].update(cx, |text, cx| text.textarea(3. * step, step, cx));
+        }
         if f.owner!=s.work.id {
             f.reset(w,cx);
             f.owner=s.work.id.clone();
@@ -254,6 +258,12 @@ impl Desk {
             s.studio().inspector.fields[i].update(cx,|v,cx|v.set(value,w,cx));
         };
         match cmd {
+            "book-reveal" => {
+                let scroll = self.writer_panel_scroll(55);
+                scroll.set_offset(point(px(0.), -scroll.max_offset().y));
+                cx.notify();
+            }
+            "book-modern" | "book-quiet" | "book-literary" => self.set_book("preset", &cmd[5..], w, cx),
             "book-assets"=>self.register_writer_assets(vec![folder.join("sample.png"),folder.join("Type.ttf")],None,w,cx),
             "book-empty"=>{
                 self.studio_mut().right=Some(Panel::Book);

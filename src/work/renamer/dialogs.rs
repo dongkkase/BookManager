@@ -1,7 +1,23 @@
 use super::*;
 use panel::{PATTERNS,flag};
 
+const SOURCE_ACTIONS: [(&str, &str); 3] = [
+    ("FolderSearch", "경로 찾기"), ("PencilOutline", "파일 이름 변경"), ("RefreshCw", "다시 불러오기"),
+];
+
 impl Desk {
+    pub(crate) fn archive_pattern_width(&self, w: &Window) -> f32 {
+        let trigger = self.keys.anchor().map_or(0., |r| f32::from(r.size.width));
+        let text = PATTERNS.iter().map(|title| caption_width(w, title, 13., 450.)).fold(0., f32::max);
+        // Two borders, 5px pane and 10px row padding on each side, check mark and gap.
+        trigger.max(text + 2. + 10. + 20. + 14. + 10.)
+    }
+
+    pub(crate) fn archive_source_width(w: &Window) -> f32 {
+        let text = SOURCE_ACTIONS.iter().map(|(_, title)| caption_width(w, title, 13., 550.)).fold(0., f32::max);
+        (text + 2. + 12. + 20. + 15. + 8.).clamp(170., 222.)
+    }
+
     pub(in crate::work) fn renamer_report(&self)->Option<crate::work::results::Report>{
         use crate::work::results::{LogEntry,Outcome,Report};
         let r=self.work.rename.result.as_ref()?;
@@ -36,7 +52,7 @@ impl Desk {
         let confirm = |primary| center().h(px(interface::size(28.).max(36.))).px(px(14.))
             .rounded(px(4.)).border_1().border_color(rgb(c.edge))
             .bg(rgb(if primary { c.accent } else { c.card }))
-            .child(label(if primary { "확인" } else { "취소" }, 13., 600., if primary { c.button } else { c.ink }));
+            .child(label(if primary { "확인" } else { "취소" }, 13., interface::list_weight(600.), if primary { c.button } else { c.ink }));
         let form = self.controls(keyboard::Area::Options, |s| {
             let close = center().size(px(height)).flex_none().border_1().border_color(rgb(c.edge)).rounded(px(4.))
                 .child(icon("X", 17., c.ink));
@@ -48,7 +64,7 @@ impl Desk {
                     color: rgb(c.card).into(), offset: point(px(0.), px(0.)), inset: false, blur_radius: px(0.), spread_radius: px(1.),
                 }])).child(s.work.rename.input.clone());
             col().w_full().p(px(20.))
-                .child(row().w_full().mb(px(16.)).child(line("파일 이름 변경", 15., 700., c.ink)).child(grow())
+                .child(row().w_full().mb(px(16.)).child(line("파일 이름 변경", 14., interface::list_weight(700.), c.ink)).child(grow())
                     .child(button(close, "archive-name-close", c, cx, Self::cancel_archive_name)))
                 .child(label("새로운 파일 이름을 입력하세요 (확장자 포함):", 13., 500., c.ink).mb(px(8.)).whitespace_normal())
                 .child(input)
@@ -83,25 +99,28 @@ impl Desk {
                 body = col().w_full();
                 for (i, &title) in PATTERNS.iter().enumerate() {
                     let active = opts.pattern == i;
-                    let ink = if active { c.accent } else { c.ink };
-                    let option = row().w_full().h(px(interface::row_height(35.))).flex_none()
-                        .px(px(10.)).gap(px(10.)).rounded(px(6.)).when(active, |n| n.bg(rgb(c.tint)))
+                    let key = shell::BarButton::Context(menu, "archive-pattern", i);
+                    let hover = self.bar_hover.amount(key);
+                    let ink = if active { c.accent } else { mix(c.ink, c.accent, hover) };
+                    let option = row().w_full().h(px(interface::size(28.).max(35.))).flex_none()
+                        .px(px(10.)).gap(px(10.)).rounded(px(6.))
+                        .bg(rgb(if active { c.tint } else { mix(c.card, c.hover, hover) }))
                         .child(icon(if active { "Check" } else { "Type" },14.,if active { c.accent } else { c.muted }))
-                        .child(line(title,13.,500.,ink));
-                    body = body.child(button(option,("option",i),c,cx,move |s,w,cx| {
+                        .child(line(title, 13., 450., ink));
+                    let option = click(option, ("option", i), cx, move |s, w, cx| {
                         s.work.rename.opts.pattern = i;
                         s.menu = Menu::None;
                         s.focus.focus(w,cx);
                         cx.notify();
-                    }));
+                    });
+                    body = body.child(self.bar_button(option, key, cx));
                     keyboard::checked(active);
                 }
             }
             Menu::ArchiveSource => {
                 body = col().w_full();
-                for (i, (symbol, text)) in [("FolderSearch", "경로 찾기"), ("PencilOutline", "파일 이름 변경"),
-                    ("RefreshCw", "다시 불러오기")].into_iter().enumerate() {
-                    let option = row().w_full().flex_none().h(px(interface::row_height(35.)))
+                for (i, (symbol, text)) in SOURCE_ACTIONS.into_iter().enumerate() {
+                    let option = row().w_full().flex_none().h(px(interface::size(28.).max(35.)))
                         .px(px(10.)).gap(px(8.)).rounded(px(4.)).child(icon(symbol, 15., c.ink))
                         .child(line(text, 13., 550., c.ink));
                     body = body.child(button(option, ("option", i), c, cx, move |s, w, cx| {

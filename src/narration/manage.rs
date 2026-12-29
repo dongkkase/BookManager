@@ -16,6 +16,7 @@ struct Manager {
     current:Option<Credentials>,
     edit:[Option<String>;2],
     progress:Status,
+    checking:bool,
     confirm:bool,
     pending:bool,
     automatic:bool,
@@ -34,10 +35,10 @@ pub(crate) fn open(link:Option<Shared>,colors:Colors,automatic:bool,cx:&mut App)
         cx.new(|cx|{
             let focus=cx.focus_handle();
             w.focus(&focus,cx);
-            let mut s=Manager{focus,colors,link,current:None,edit:Default::default(),progress:installer::status(),
+            let mut s=Manager{focus,colors,link,current:None,edit:Default::default(),progress:Status::default(),checking:true,
                 confirm:false,pending:false,automatic,info:String::new()};
             s.load(cx);
-            if s.progress.busy {s.watch(cx);}
+            s.watch(cx);
             s
         })
     });
@@ -58,7 +59,7 @@ pub(crate) fn open(link:Option<Shared>,colors:Colors,automatic:bool,cx:&mut App)
 }
 
 #[derive(Clone,Copy)]
-enum Command { Verify,Install,Cancel,Back,Paste(usize),Clear(usize),File,Save,Close,Reload }
+enum Command { Verify,Install,Check,Cancel,Back,Paste(usize),Clear(usize),File,Save,Close,Reload }
 
 impl Manager {
     fn load(&mut self,cx:&mut Context<Self>) {
@@ -81,12 +82,14 @@ impl Manager {
     fn watch(&mut self,cx:&mut Context<Self>) {
         cx.spawn(async move|weak,cx|{
             loop {
-                cx.background_executor().timer(Duration::from_millis(160)).await;
+                let status=cx.background_spawn(async {installer::status()}).await;
                 if !matches!(weak.update(cx,|s,cx|{
-                    s.progress=installer::status();
+                    s.checking=false;
+                    s.progress=status;
                     cx.notify();
                     s.progress.busy
                 }),Ok(true)) {break;}
+                cx.background_executor().timer(Duration::from_millis(160)).await;
             }
         }).detach();
     }
@@ -125,13 +128,22 @@ impl Manager {
     fn act(&mut self,cmd:Command,w:&mut Window,cx:&mut Context<Self>) {
         if self.pending && !matches!(cmd,Command::Close|Command::Cancel) {return;}
         match cmd {
+            Command::Check if !self.checking && !self.progress.busy=>{
+                self.checking=true;
+                self.watch(cx);
+            }
+            Command::Install|Command::Verify if self.checking || self.progress.unknown=>return,
             Command::Install if !self.confirm=>self.confirm=true,
             Command::Install|Command::Verify=>{
                 if self.progress.busy || self.automatic {return;}
                 self.confirm=false;
-                if let Err(e)=installer::start(matches!(cmd,Command::Install)) {self.info=e.to_string();}
-                self.progress=installer::status();
-                if self.progress.busy {self.watch(cx);}
+                match installer::start(matches!(cmd,Command::Install)) {
+                    Err(e)=>self.info=e.to_string(),
+                    Ok(())=>{
+                        self.progress=Status{busy:true,..Default::default()};
+                        self.watch(cx);
+                    }
+                }
             }
             Command::Cancel=>{if !self.automatic {installer::cancel();}}
             Command::Back=>self.confirm=false,
@@ -172,10 +184,14 @@ impl Manager {
         let mut section=card(c).flex().flex_col().p(px(18.)).gap(px(11.)).w_full().flex_none()
             .child(row().gap(px(8.)).child(icon("AudioLines",18.,c.accent))
                 .child(label("Supertonic 3 (로컬)",15.,670.,c.ink)).child(grow())
-                .child(label(if s.busy {"작업 중"}else if s.valid {"설치됨"}else if s.corrupt {"복구 필요"}else{"설치되지 않음"},12.,600.,if s.valid {c.good}else{c.muted})))
+                .child(label(if self.checking {"설치 상태 확인 중"}else if s.unknown {"모델 설치 상태를 확인할 수 없습니다."}else if s.busy {"작업 중"}else if s.valid {"설치됨"}else if s.corrupt {"복구 필요"}else{"설치되지 않음"},12.,600.,if s.valid {c.good}else{c.muted})))
             .child(hint("기기에서 음성을 생성합니다. 책의 본문을 외부로 보내지 않습니다.",c));
         let mut actions=row().w_full().gap(px(8.));
-        if s.busy {
+        if self.checking {
+            return section;
+        } else if s.unknown {
+            actions=actions.child(grow()).child(self.button("tts-check","다시 확인",Command::Check,false,cx));
+        } else if s.busy {
             let pct=s.percent as f32/100.;
             actions=actions.child(div().flex_1().h(px(6.)).rounded(px(3.)).bg(rgb(c.edge))
                 .child(div().h_full().w(gpui::relative(pct)).rounded(px(3.)).bg(rgb(c.accent))))
@@ -263,7 +279,7 @@ pub(crate) fn exercise(op:&str,link:Option<Shared>,colors:Colors,cx:&mut App) {
             "close"=>Command::Close,
             "progress"|"error"|"complete"=>{
                 s.confirm=false;
-                s.progress=Status{directory:None,busy:op=="progress",corrupt:op=="error",valid:op=="complete",
+                s.progress=Status{directory:None,unknown:false,busy:op=="progress",corrupt:op=="error",valid:op=="complete",
                     percent:if op=="complete" {100}else{68},message:match op {
                         "progress"=>"모델 내려받기","error"=>"크기나 SHA-256이 일치하지 않습니다. 다시 시도하세요.",
                         _=>"파일 17개를 모두 확인했습니다.",
@@ -301,7 +317,7 @@ pub(crate) fn working(cx:&App)->bool {
 }
 
 pub(crate) fn waiting(cx:&App)->bool {
-    OPENING.get() || LIVE.get().is_some_and(|window|window.read(cx).is_ok_and(|s|s.pending))
+    OPENING.get() || LIVE.get().is_some_and(|window|window.read(cx).is_ok_and(|s|s.pending || s.checking))
 }
 
 #[cfg(feature="visual-checks")]

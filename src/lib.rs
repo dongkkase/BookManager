@@ -113,6 +113,7 @@ pub struct Text {
     pub letters: Vec<Letter>,
     pub links: Vec<(Rect, usize)>,
     pub images: usize,
+    /// Visible preview targets. IDs identify placements on this page, including their captions.
     pub illustrations: Vec<(Rect,usize)>,
     pub sites: Vec<(Rect,Arc<str>)>,
     pub cues: Vec<epub::Cue>,
@@ -205,6 +206,22 @@ pub struct Positions {
     pub interior:Vec<u8>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextPaint {
+    Search,
+    /// RRGGBBAA, including the opacity of the marker.
+    Highlight(u32),
+    /// Optional RRGGBB override. By default decorations inherit the glyph's ink.
+    Underline(Option<u32>),
+    Strike(Option<u32>),
+}
+
+#[derive(Clone, Debug)]
+pub struct TextMark {
+    pub bytes: std::ops::Range<usize>,
+    pub paint: TextPaint,
+}
+
 pub trait Source {
     /// First book illustration for the navigation panel, without page text.
     fn navigation_art(&self) -> Option<Raster> { None }
@@ -227,10 +244,21 @@ pub trait Source {
     fn audio(&mut self,_page:usize,_track:u64,_source:usize)->Result<Vec<u8>> {
         anyhow::bail!("오디오가 없는 문서입니다.")
     }
+    /// Intrinsic display size before raster limits or vector supersampling.
+    fn illustration_size(&self, _page: usize, _asset: usize) -> Option<Size> { None }
     fn illustration(&self, _page:usize, _asset:usize)->Result<(Raster,String)> {
         anyhow::bail!("이 형식에서 그림을 따로 열 수 없습니다.")
     }
     fn render(&mut self, index: usize, bounds: Size) -> Result<Raster>;
+    /// Render only selectable glyphs in the requested colors. The viewer
+    /// clips the same layer as the endpoints move, without reflowing the book.
+    fn selection_layer(&mut self, _index: usize, _bounds: Size, _paper: u32, _ink: u32) -> Option<Raster> {
+        None
+    }
+    /// Draw annotations and search matches from sorted, disjoint UTF-8 byte ranges.
+    fn render_marked(&mut self, index: usize, bounds: Size, _marks: &[TextMark]) -> Result<Raster> {
+        self.render(index, bounds)
+    }
 }
 
 pub fn load(path: &Path) -> Result<Vec<u8>> {

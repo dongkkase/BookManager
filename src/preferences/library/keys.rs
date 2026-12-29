@@ -2,11 +2,21 @@ use super::*;
 use order::Slot;
 
 impl Panel {
+    pub(in crate::preferences) fn folder_stop(&self, action: PrefAction) -> bool {
+        match action {
+            PrefAction::Folder(Action::Browse) => self.has_folders(),
+            PrefAction::Folder(Action::Refresh) => self.folders.as_ref().is_some_and(|s| !s.saved.is_empty()),
+            _ => true,
+        }
+    }
+
     pub(in crate::preferences) fn folder_tab(&mut self,reverse:bool)->bool {
         if !self.editing_folders() {return false;}
         let browse=self.folder_cursor();
         let setup=self.guiding_library();
-        let after = if !setup { Focus::Body(2) }
+        let after = if !setup {
+            Focus::Body(if self.folder_stop(PrefAction::Folder(Action::Refresh)) { 2 } else { 3 })
+        }
             else if self.folder_inputs().is_some() { Focus::FolderClose }
             else { Focus::Close };
         if !browse && self.focus!=if reverse {after}else{Focus::Body(0)} {return false;}
@@ -30,7 +40,7 @@ impl Desk {
     pub(in crate::preferences) fn scroll_folder_action(&self,index:usize) {
         let panel=&self.prefs;
         if index != 1 && let Some(bounds)=panel.form.bounds(index) {
-            crate::keyboard::reveal(&panel.scroll,bounds);
+            crate::keyboard::reveal_navigation_above(&panel.scroll, bounds, self.folder_scroll_padding());
         }
     }
 
@@ -39,16 +49,17 @@ impl Desk {
         if !p.folder_cursor() || !p.keyboard_nav {return;}
         let Some(state)=p.folders.as_ref() else {return;};
         let Some((list,index))=state.cursor_target() else {return;};
+        let padding = self.folder_scroll_padding();
         let outer=p.scroll.clone();
         let list=list.clone();
         if let Some(bounds)=list.bounds_for_item(index) {
-            crate::keyboard::reveal(&outer,bounds);
+            crate::keyboard::reveal_navigation_above(&outer, bounds, padding);
         }
-        // Opening the editor may shrink the outer viewport on the next layout.
+        // A reorder can change both the item position and the scroll range.
         let entity=cx.entity();
         w.on_next_frame(move|_,cx|{
             if let Some(bounds)=list.bounds_for_item(index)
-                && crate::keyboard::reveal(&outer,bounds)!=px(0.) {
+                && crate::keyboard::reveal_navigation_above(&outer, bounds, padding)!=px(0.) {
                 entity.update(cx,|_,cx|cx.notify());
             }
         });

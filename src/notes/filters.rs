@@ -8,6 +8,10 @@ pub(crate) enum Kind { Style, Color, Book, Group }
 const STYLES: [&str; 3] = ["하이라이트", "밑줄", "취소선"];
 const GROUPS: [&str; 2] = ["날짜별", "도서별"];
 
+pub(super) fn hit_size() -> f32 {
+    header_hit().max(32.)
+}
+
 fn book_height(author: bool) -> f32 {
     let lines = interface::size(13.) + if author { interface::size(12.) } else { 0. };
     (lines * 1.4).max(39.) + 12.
@@ -63,49 +67,58 @@ impl Kind {
 }
 
 impl Desk {
-    fn note_trigger(&self, kind: Kind, small: bool, width: f32, cx: &Context<Self>) -> Stateful<Div> {
+    fn note_trigger(&self, kind: Kind, small: bool, width: f32, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let value = kind.selected(self);
         let menu = Menu::NoteFilter(kind);
         let active = self.menu == menu || (kind != Kind::Group && value.is_some());
         let ink = if active { c.accent } else { c.ink };
-        let node = row().min_w_0().max_w(px((if small { 140_f32 } else { 240. }).min(width * 0.38)))
-            .h(px(interface::row_height(32.))).rounded(px(9.)).border_1()
-            .border_color(rgb(if active { mix(c.line, c.accent, 0.55) } else { c.line }))
-            .bg(rgb(if active { c.tint } else { c.card })).justify_between()
-            .pl(px(if small { 8. } else { 11. })).pr(px(if small { 5. } else { 6. }))
-            .gap(px(if kind == Kind::Group { 4. } else { 9. }))
-            .child(line(kind.caption(value, self), if small { 12. } else { 12.5 }, 440., ink))
-            .child(icon("ChevronDown", 13., ink));
-        click(node, ("notes-filter", kind as usize), cx, move |s,w,cx| s.pop(menu,w,cx))
-            .when(!active, |n| n.hover(move |n| n.border_color(rgb(c.edge)).bg(rgb(c.panel))))
+        let key = BarButton::Browse("notes-filter", kind as usize);
+        let t = self.bar_hover.amount(key);
+        let border = if active { mix(c.line, c.accent, 0.55) } else { mix(c.line, c.edge, t) };
+        let bg = if active { c.tint } else { mix(c.card, c.panel, t) };
+        let caption = kind.caption(value, self);
+        let face = if small { Lettering::workspace(12., 440., ink) } else { super::feed::scaled(12.5, 440., ink) };
+        let gap = if kind == Kind::Group { 6. } else { 11. };
+        let limit = if small { 140_f32.min(width * 0.38) } else { 240_f32.min(width * 0.32) };
+        let space = limit - gap - if small { 27. } else { 31. };
+        let text = face.truncate(&caption, px(space), w);
+        let node = row().min_w_0().max_w(px(limit)).h(px(hit_size())).rounded(px(9.)).border_1()
+            .border_color(rgb(border)).bg(rgb(bg)).justify_between()
+            .pl(px(if small { 8. } else { 11. })).pr(px(if small { 5. } else { 6. })).gap(px(gap))
+            .child(shaped_caption(text, face.size))
+            .child(icon("ChevronDown", 12., ink));
+        let trigger = click(node, ("notes-filter", kind as usize), cx, move |s,w,cx| s.pop(menu,w,cx));
+        self.bar_button(trigger, key, cx)
     }
 
-    pub(super) fn note_filters(&self, width: f32, cx: &Context<Self>) -> Div {
+    pub(super) fn note_filters(&self, width: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let small = width <= 950.;
         let gap = px(if small { 5. } else { 8. });
         let reset = row().h(px(32.)).gap(px(6.)).rounded(px(7.)).child(icon("RotateCcw", 14., c.accent))
             .child(label("초기화", 12., 500., c.accent).group_hover("notes-link", |v| v.underline()));
         let filters = row().flex_wrap().min_w_0().gap(gap)
-            .child(self.note_trigger(Kind::Style, small, width, cx))
-            .child(self.note_trigger(Kind::Color, small, width, cx))
-            .child(self.note_trigger(Kind::Book, small, width, cx))
+            .child(self.note_trigger(Kind::Style, small, width, w, cx))
+            .child(self.note_trigger(Kind::Color, small, width, w, cx))
+            .child(self.note_trigger(Kind::Book, small, width, w, cx))
             .child(click(reset.group("notes-link"), "reset-notes", cx, Self::reset_note_filters));
         let oldest = self.notebook.filter.oldest;
-        let sort = center().size(px(interface::row_height(32.))).rounded(px(7.)).group("note-sort")
-            .child(icon(if oldest { "ArrowUp" } else { "ArrowDown" }, 16., c.muted)
-                .group_hover("note-sort", move |n| n.text_color(rgb(c.ink))));
+        let key = BarButton::Browse("sort-notes", 0);
+        let (ink, bg) = self.bar_colors(key, false);
+        let sort = center().size(px(hit_size())).rounded(px(7.)).bg(bg)
+            .child(icon(if oldest { "ArrowUp" } else { "ArrowDown" }, 16., ink));
         let sort = click(sort, "sort-notes", cx, |s,_,_| {
             s.notebook.filter.oldest = !s.notebook.filter.oldest;
             s.notebook.change();
-        }).hover(move |n| n.bg(rgb(c.hover)));
+        });
+        let sort = self.bar_button(sort, key, cx);
         let compact = self.notebook.compact;
         let density = row().gap(px(6.)).h(px(32.)).rounded(px(7.)).group("notes-link")
             .child(icon(if compact { "SquareCheck" } else { "Square" }, 15., c.accent))
             .child(label("간결하게 보기", 12., 500., c.accent).group_hover("notes-link", |v| v.underline()));
         let view = row().gap(gap).ml_auto().flex_wrap()
-            .child(self.note_trigger(Kind::Group, small, width, cx))
+            .child(self.note_trigger(Kind::Group, small, width, w, cx))
             .child(explain(sort, if oldest { "오래된순" } else { "최신순" }, c))
             .child(click(density, "compact-notes", cx, |s,_,_| {
                 s.notebook.compact = !s.notebook.compact;
@@ -125,7 +138,7 @@ impl Desk {
         let mut height = 18. + 16. + 1.4 * interface::size(12.) + option * count as f32;
         if kind == Kind::Book {
             let list = self.notebook.matching_books(&self.lib, &self.notebook.book_query.read(cx).content);
-            height += header_hit().max(32.) + 12.;
+            height += hit_size() + 12.;
             for &(id, _) in list.iter().take(self.notebook.more_books) {
                 height += book_height(!self.lib.books[id].author.is_empty());
             }
@@ -145,7 +158,7 @@ impl Desk {
         anchored().anchor(origin).attach(button, target).offset(point(px(0.), px(if above { -6. } else { 6. })))
     }
 
-    pub(crate) fn note_options(&self, kind: Kind, cx: &Context<Self>) -> Div {
+    pub(crate) fn note_options(&self, kind: Kind, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let n = &self.notebook;
         let catalog = &n.catalog;
@@ -156,8 +169,9 @@ impl Desk {
             .w_full().flex_none().p(px(8.)).line_height(px(interface::size(12.) * 1.4)).whitespace_normal());
         if kind == Kind::Book {
             pane = pane.child(row().gap(px(7.)).mt(px(2.)).mx(px(4.)).mb(px(8.)).px(px(9.)).rounded(c.round(8.))
-                .h(px(header_hit().max(32.) + 2.)).flex_none().bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
-                .child(icon("Search", 14., c.muted)).child(div().flex_1().min_w_0().text_size(px(interface::size(13.))).child(n.book_query.clone()))
+                .h(px(hit_size() + 2.)).flex_none().bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
+                .child(icon("Search", 14., c.muted)).child(self.inline_search("clear-note-book", &n.book_query, 13., w, cx)
+                    .px(px(12.)).text_size(px(interface::size(13.))))
                 .id("note-book-query").track_focus(&n.book_query.focus_handle(cx))
                 .focus(move |n| n.border_color(rgb(c.accent))));
         }
@@ -237,7 +251,7 @@ impl Desk {
         });
         keyboard::checked(active);
         let button = self.bar_button(button, key, cx);
-        if book { explain(button, self.lib.books[id].title.clone(), c).into_any_element() }
+        if book { title_hint(button, self.lib.books[id].title.clone(), c).into_any_element() }
         else { button.into_any_element() }
     }
 }

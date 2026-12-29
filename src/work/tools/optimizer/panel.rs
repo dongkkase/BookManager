@@ -8,16 +8,16 @@ const NOTE: &str = "파일명만 변경합니다. 폴더명과 압축 파일 내
 const SCOPES: [Scope; 3] = [Scope::All, Scope::Books, Scope::Custom];
 
 fn heading(title: &'static str, c: Colors) -> Div {
-    row().h(px(interface::row_height(46.))).w_full().flex_none().px(px(16.)).gap(px(6.))
-        .border_b_1().border_color(rgb(c.line)).child(line(title, 14., 670., c.ink))
+    row().min_h(px(46.)).w_full().flex_none().px(px(16.)).py(px(10.)).gap(px(6.))
+        .border_b_1().border_color(rgb(c.line)).child(line(title, 14., interface::list_weight(670.), c.ink))
 }
 
 fn badge(title: impl interface::Caption, ink: u32, bg: u32) -> Div {
-    line(title, 12., 610., ink).px(px(7.)).py(px(4.)).rounded(px(6.)).bg(rgb(bg))
+    line(title, 12., interface::list_weight(610.), ink).px(px(7.)).py(px(4.)).rounded(px(6.)).bg(rgb(bg))
 }
 
 fn button_box(c: Colors) -> Div {
-    row().flex_none().h(px(interface::row_height(30.))).gap(px(6.)).px(px(13.))
+    row().flex_none().h(px(style::header_hit())).gap(px(6.)).px(px(13.))
         .rounded(px(7.)).bg(rgb(c.card)).border_1().border_color(rgb(c.edge))
 }
 
@@ -80,7 +80,7 @@ impl Desk {
         });
     }
 
-    fn name_rule(&self, i: usize, cx: &Context<Self>) -> Div {
+    fn name_rule(&self, i: usize, available: f32, w: &Window, cx: &Context<Self>) -> Div {
         let t = &self.work.tools.optimizer;
         let r = &t.rules;
         let c = self.c;
@@ -91,8 +91,15 @@ impl Desk {
             ("분리된 한글 합치기", r.modern, "초성·중성·종성으로 분리된 한글을 한 글자로 합칩니다."),
             ("한글 낱자 조합", r.compat, "ㄴㅏ ㅎㅗㄴㅈㅏ → 나 혼자"),
         ][i];
-        let node = row().rounded(px(4.)).gap(px(6.)).min_h(px(interface::row_height(23.)))
-            .child(archive_check(usize::from(value), 1, c)).child(label(name_label(text), if self.width <= STACK_AT { 12. } else { 13. }, 400., c.ink).whitespace_normal());
+        let node = row().rounded(px(4.)).gap(px(6.)).py(px(2.)).child(archive_check(usize::from(value), 1, c));
+        let node = if self.width <= STACK_AT {
+            node.child(label(name_label(text), 12., 400., c.ink).whitespace_normal().min_w_0())
+        } else {
+            let font = style::Lettering::workspace(13., 400., c.ink);
+            let width = available - 6. - interface::size(15.);
+            let lines = font.normal_lines(name_label(text), px(width), None, w);
+            node.w_full().child(style::shaped_paragraph(lines, width, (font.size * 1.44).round()))
+        };
         if t.checking || (i == 3 && !r.compat) || (i == 4 && !r.modern) { return node.opacity(0.5); }
         div().max_w_full().flex_none().child(explain(click(node, ("name-options", i), cx, move |s, _, _| {
             let r = &mut s.work.tools.optimizer.rules;
@@ -106,9 +113,12 @@ impl Desk {
         }).hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint))), hint, c))
     }
 
-    fn optimizer_options(&self, compact: bool, cx: &Context<Self>) -> Div {
+    fn optimizer_options(&self, compact: bool, w: &Window, cx: &Context<Self>) -> Div {
         let t = &self.work.tools.optimizer;
         let c = self.c;
+        let inset = if self.tool_compact() { 12. } else { 20. };
+        let width = ((self.width - 2. * inset) * 0.23).clamp(240., 348.);
+        let gutter = if t.options.max_offset().y > px(0.) { 10. } else { 0. };
         let mut sections = if compact { row().items_stretch().gap(px(10.)).flex_none() } else { col().gap(px(14.)) };
         for (title, range) in [("검사 범위", 0..3), ("교정 규칙", 3..5)] {
             let first = range.start == 0;
@@ -123,7 +133,7 @@ impl Desk {
                         .rounded(px(7.)).px(px(6.)).child(t.custom.clone()));
                 }
             }
-            for i in range { body = body.child(self.name_rule(i, cx)); }
+            for i in range { body = body.child(self.name_rule(i, width - gutter - 34., w, cx)); }
             if !first {
                 body = body.child(label("ㄴㅏ ㅎㅗㄴㅈㅏ → 나 혼자", 11., 400., c.muted).when(compact, |n| n.w_full()));
             }
@@ -136,9 +146,9 @@ impl Desk {
             .child(label(NOTE, if compact { 12. } else { 13. }, 400., c.accent).min_w_0().flex_1()
                 .line_height(px(interface::size(20.))).whitespace_normal());
         if compact { return col().w_full().flex_none().gap(px(10.)).child(sections).child(note); }
-        let pane = div().id("name-options-pane").size_full().overflow_y_scroll().child(sections.child(note));
+        let pane = div().id("name-options-pane").size_full().overflow_y_scroll().pr(px(gutter)).child(sections.child(note));
         self.scroll_region(pane, &t.options, 31, cx).flex_none().h_full()
-            .w(px(((self.width - 40.) * 0.23).clamp(232., 360.)))
+            .w(px(width))
     }
 
     fn optimizer_overview(&self, cx: &Context<Self>) -> Div {
@@ -148,7 +158,7 @@ impl Desk {
         let all = !stale && t.ready > 0 && t.checked == t.ready;
         let ink = if all { c.accent } else { c.ink };
         let toggle = button_box(c).when(all, |n| n.bg(rgb(c.tint)).border_color(rgb(c.accent)))
-            .child(icon("ToolSquareCheck", 12., ink)).child(label("전체 선택/해제", 11., 700., ink));
+            .child(icon("ToolSquareCheck", 12. * interface::scale(), ink)).child(label("전체 선택/해제", 11., interface::list_weight(700.), ink));
         let mut bar = row().w_full().flex_none().gap(px(6.)).border_b_1().border_color(rgb(c.line))
             .px(px(if self.tool_compact() { 6. } else { 12. })).py(px(if self.tool_compact() { 6. } else { 9. }));
         bar = if stale || t.checking || t.ready == 0 { bar.child(toggle.opacity(0.4)) }
@@ -161,7 +171,7 @@ impl Desk {
             bar = bar.child(button(label(errors, 12., 600., c.danger).p(px(4.)).rounded(px(5.)),
                 "name-errors", c, cx, |s, w, cx| s.pop(Menu::OptimizeLog(true), w, cx)));
         }
-        let rescan = button_box(c).child(icon("ToolRotateRight", 14., c.ink)).child(label("다시 검사", 11., 700., c.ink));
+        let rescan = button_box(c).child(icon("ToolRotateRight", 14. * interface::scale(), c.ink)).child(label("다시 검사", 11., interface::list_weight(700.), c.ink));
         if t.checking || t.rules.validate().is_err() { return bar.child(rescan.opacity(0.45)); }
         bar.child(button(rescan, "name-rescan", c, cx, |s, w, cx| s.start_name_scan(vec![], false, w, cx)))
     }
@@ -173,7 +183,7 @@ impl Desk {
         let valid = t.rules.validate().is_ok();
         let mut title = heading(TITLE, c);
         if !t.list.rows.is_empty() && !stale {
-            title = title.child(grow()).child(badge(interface::translated!("{}개 파일 체크", number(t.checked)), c.accent, c.tint));
+            title = title.child(grow()).child(badge(interface::tr("{}개 파일 체크").replace("{}", &number(t.checked)), c.accent, c.tint));
         }
         let mut pane = surface(c).flex_1().min_w_0().min_h_0().overflow_hidden().child(title);
         if !t.paths.is_empty() { pane = pane.child(self.optimizer_overview(cx)); }
@@ -184,8 +194,8 @@ impl Desk {
             let (name, message) = if !valid { ("AlertCircle", "확장자를 입력하세요. 예) txt, zip, cbz") }
                 else if stale { ("RefreshCw", "변경한 설정으로 다시 검사하세요.") }
                 else { ("Check", "변경할 파일명이 없습니다.") };
-            pane = pane.child(col().flex_1().min_h_0().gap(px(12.)).items_center().justify_center().child(icon(name, 28., c.accent))
-                .child(label(name_label(message), 14., 600., c.muted)));
+            pane = pane.child(col().flex_1().min_h_0().items_center().justify_center().child(icon(name, 28., c.muted))
+                .child(label(name_label(message), 14., 400., c.muted).line_height(px(interface::size(14.) * 1.5)).whitespace_normal()));
         } else {
             pane = pane.child(self.name_table(cx));
         }
@@ -198,7 +208,7 @@ impl Desk {
         pane
     }
 
-    pub(in crate::work::tools) fn optimizer_workspace(&self, cx: &Context<Self>) -> Div {
+    pub(in crate::work::tools) fn optimizer_workspace(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let t = &self.work.tools.optimizer;
         let narrow = self.width <= STACK_AT;
@@ -217,7 +227,7 @@ impl Desk {
         let bar = self.file_toolbar(state, undo, cx, |s, i, _, cx| {
             s.commit_name_edit(cx);
             let t = &mut s.work.tools.optimizer;
-            if t.checking { return; }
+            if t.checking || (i < 2 && t.modified()) { return; }
             match i {
                 0 => t.select(None),
                 1 => t.exclude(None),
@@ -225,7 +235,7 @@ impl Desk {
             }
         });
         let gap = px((self.width * 0.015).clamp(12., 24.));
-        let options = self.optimizer_options(narrow, cx);
+        let options = self.optimizer_options(narrow, w, cx);
         let preview = self.optimizer_rows(cx);
         let body = if narrow {
             let list = col().id("name-options-pane").size_full().gap(gap).overflow_y_scroll()
@@ -247,7 +257,7 @@ impl Desk {
         let mut text = name_label("최적화 실행").to_owned();
         if state.checked > 0 { text.push_str(&format!(" ({})", number(state.checked))); }
         let save = center().rounded(px(8.)).h(px(interface::row_height(36.))).flex_none().px(px(16.))
-            .bg(rgb(c.accent)).child(label(text, 12., 630., c.button));
+            .bg(rgb(c.accent)).child(label(text, 12., interface::list_weight(630.), c.button));
         foot = if state.checked == 0 || t.checking { foot.child(save.opacity(0.5)) }
             else { foot.child(click(save, "opt-save", cx, |s, w, cx| s.run_optimizer(false, w, cx))
                 .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.13)))).active(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.22))))) };

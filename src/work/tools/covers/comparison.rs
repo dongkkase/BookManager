@@ -7,9 +7,12 @@ impl Desk {
         let t = &self.work.tools.covers;
         let q = &self.work.queues[SLOT];
         let preview = t.preview(new);
-        let title_h = interface::row_height(if l.compact { 36. } else { 42. });
-        let actions_h = interface::row_height(if new { 74. } else { 62. })
-            + (interface::size(17.) - 17.).max(0.) * 1.4;
+        let title_h = if l.compact { (interface::size(13.) * 1.45 + 11.).max(36.) }
+            else { (interface::size(13.) * 1.45 + 19.).max(42.) };
+        let wrap = l.preview < interface::size([159., 182., 210.][interface::current()]);
+        let button_h = if wrap { (interface::size(12.) * 2.5 + 4.).max(style::header_hit()) } else { style::header_hit() };
+        let actions_h = if new { (interface::size(12.) * 1.5 + 30. + button_h).max(74.) }
+            else { (interface::size(12.) * 2.8 + 27.).max(62.) };
         let mut title = row().px(px(if l.compact { 10. } else { 16. })).gap(px(8.)).w_full()
             .h(px(title_h)).flex_none().border_b_1().border_color(rgb(c.line))
             .child(label(if new { "새 표지" } else { "기존 표지" }, 13., 680., if new { c.accent } else { c.ink })).child(grow());
@@ -44,7 +47,7 @@ impl Desk {
             let text = if new { "이미지를 선택하면 여기에 표시됩니다." } else { "표지 이미지가 없습니다." };
             frame = frame.child(col().items_center().gap(px(10.)).child(icon("ImageOutline", 32., if new { c.accent } else { c.muted }))
                 .child(label(text, if new { 12. } else { 11. }, 540., c.muted)
-                    .max_w(px(interface::size(if new { 98. } else { 152. }))).text_center().whitespace_normal()));
+                    .max_w(px(interface::size(if new { 134. } else { 152. }))).text_center().whitespace_normal()));
         }
         if new && !self.split_web() && let Some(zone) = &t.transfer.zone { frame = frame.child(zone.layer()); }
         let controls = col().w_full().flex_none().h(px(actions_h)).border_t_1().border_color(rgb(c.line))
@@ -56,9 +59,10 @@ impl Desk {
             }).unwrap_or_else(|| interface::tr("원본 비율로 저장합니다.").to_owned());
             let mut buttons = row().w_full().gap(px(6.));
             for (i, (glyph, name, color)) in [("X", "선택 취소", c.ink), ("Pencil", "표지 편집", c.accent)].into_iter().enumerate() {
-                let action = center().gap(px(5.)).h(px(interface::row_height(31.))).flex_1().rounded(px(8.)).min_w_0()
+                let action = center().gap(px(5.)).h(px(button_h)).flex_1().rounded(px(8.)).min_w_0()
                     .when_else(i == 0, |n| n.border_1().border_color(rgb(c.line)), |n| n.bg(rgb(c.tint)))
-                    .child(icon(glyph, 14., color)).child(line(name, 12., 580., color));
+                    .child(icon(glyph, 14., color)).child(label(name, 12., 580., color).min_w_0().line_height(px(interface::size(12.) * 1.25))
+                        .text_center().whitespace_normal());
                 if preview.content.is_none() || t.report.is_some() || i == 1 && preview.busy {
                     buttons = buttons.child(action.opacity(0.45));
                 } else {

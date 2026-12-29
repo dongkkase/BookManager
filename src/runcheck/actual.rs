@@ -327,7 +327,9 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
                 return;
             }
             #[cfg(feature = "visual-checks")]
-            if stage.starts_with("organize-keys-cover-") && s.shelf_effects.fading()
+            if s.menu == Menu::MissingVolumes && s.notice.entering()
+                || s.menu == Menu::Recommendations && s.daily.preferences_moving()
+                || stage.starts_with("organize-keys-cover-") && s.shelf_effects.fading()
                 || stage.starts_with("organize-keys-bar-") && (s.bar_hover.running() || s.popup_transition.running())
                 || stage.starts_with("organize-keys-") && matches!(s.menu, Menu::Section | Menu::LibraryDisplay | Menu::Columns)
                     && (s.menu_switches.running() || s.popup_transition.running())
@@ -560,7 +562,7 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
             assert_eq!(s.day,last.saturating_sub(7).max(1));
             s.today();
             if s.journal_details { s.home_scroll.scroll_to_bottom(); }
-            else { s.home_scroll.scroll_to_item(1); }
+            else { s.home_scroll.scroll_to_top_of_item(1); }
         }
         "organize-rescan" => s.rescan(w, cx),
         "organize-sync" => {
@@ -598,12 +600,20 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
             s.go(Route::Updated,w,cx);
             assert_eq!(s.browser.period,14);
             assert!(s.browser.formats.is_empty());
+            // History restores both the applied search and its unsent draft.
+            s.history(false, w, cx);
+            assert_eq!(s.browser.route, Route::Added);
+            assert_eq!(s.browser.query, "pdf");
+            assert_eq!(s.search.read(cx).content.as_ref(), "검색 전");
+            s.history(true, w, cx);
+            assert_eq!(s.browser.route, Route::Updated);
+            // A new sidebar visit keeps only the toolbar choices for this list.
             s.go(Route::Added,w,cx);
             assert_eq!(s.browser.period,1);
             assert_eq!(s.browser.sort,Sort::Title);
             assert!(s.browser.formats.contains("PDF"));
-            assert_eq!(s.browser.query,"pdf");
-            assert_eq!(s.search.read(cx).content.as_ref(),"검색 전");
+            assert!(s.browser.query.is_empty());
+            assert!(s.search.read(cx).content.is_empty());
         }
         "organize-period" => {
             s.reset_list(w,cx);

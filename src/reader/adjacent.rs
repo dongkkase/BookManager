@@ -37,14 +37,14 @@ impl Reader {
             || self.animation.is_some() || self.facing.deferred.is_some() { return; }
         if !self.at_end() {
             self.adjacent.announced = None;
-            if self.notice.as_ref().is_some_and(|(text, _)| text == HINT) { self.notice = None; }
+            if self.notice.as_deref() == Some(HINT) { self.notice = None; }
             return;
         }
         let mode = if self.scrolling() { Flow::Scroll } else if self.spread() { Flow::Spread } else { Flow::Single };
         let key = (mode, self.count());
         if self.adjacent.announced != Some(key) && self.ready(self.page) {
             self.adjacent.announced = Some(key);
-            self.message_for(HINT, Duration::from_millis(3200), cx);
+            self.message(HINT, cx);
         }
     }
 
@@ -70,7 +70,7 @@ impl Reader {
             let _ = weak.update_in(cx, |reader, w, cx| {
                 reader.adjacent.loading = false;
                 let Ok(Opened(session, bytes)) = result else {
-                    reader.message("인접한 파일을 열 수 없습니다.", cx);
+                    reader.notify_message(Tone::Error, "인접한 파일을 열 수 없습니다.", cx);
                     return;
                 };
                 let Some(handle) = w.window_handle().downcast::<Reader>() else { return };
@@ -81,6 +81,7 @@ impl Reader {
                 reader.cancel_motion(w, cx);
                 reader.interaction_cmd(interactions::Cmd::Close, w, cx);
                 reader.clear_ambient(w, cx);
+                reader.navigation_placeholder.clear(w, cx);
                 if let Some(art) = reader.navigation_art.take() { cx.drop_image(art, Some(w)); }
                 for (_, tile) in reader.cache.drain() {
                     cx.drop_image(tile.image, Some(w));

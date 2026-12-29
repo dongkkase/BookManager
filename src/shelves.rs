@@ -13,8 +13,14 @@ mod disclosure;
 mod splitter;
 mod index;
 pub(crate) use disclosure::Disclosure;
-pub(crate) use effects::Effects;
+pub(crate) use effects::{Effects, lit};
 pub(crate) use layout::row_gap;
+
+fn thumbnail_shadow() -> Vec<BoxShadow> {
+    let mut layers = shadow(0x111d2f20, 3., 4.5);
+    layers.extend(shadow(0x00000011, 1., 1.));
+    layers
+}
 
 #[derive(Clone, Copy)]
 struct ShelfItem {
@@ -119,7 +125,7 @@ impl Desk {
             let available = (width - 28. - 64. - 10.).max(1.);
             let cols = ((available + 14.) / 138.).floor().max(1.) as usize;
             let cover = (available + 14.) / cols as f32 - 14.;
-            let step = 166. + (interface::size(12.) * 1.5).round();
+            let step = 166. + leading(interface::size(12.), 1.5);
             return Grid { width, height, origin, cols, cover, step, ..Grid::default() };
         }
         let rail = self.index_width();
@@ -184,11 +190,13 @@ impl Desk {
         }
         let last = self.grid;
         let g = self.measure_grid();
-        let rows_changed=last.cols!=g.cols || last.step!=g.step;
+        let rows_changed=last.cols!=g.cols || last.step!=g.step
+            || self.browser.route == Route::Authors && last.cover != g.cover;
         let resized=rows_changed || last.height!=g.height;
         let keep=resized && last.cols>0 && !self.visible.is_empty() &&
             self.grid_scroll.0.borrow().base_handle.bounds().size.height>px(0.);
         self.grid = g;
+        let map = self.layout_rows(Some(w));
         if keep {
             if let Some(i)=self.browser.selection.active.filter(|i|self.visible.contains(i)) {
                 self.reveal(i,ScrollStrategy::Nearest);
@@ -202,12 +210,11 @@ impl Desk {
             cx.on_next_frame(w, |_, _, cx| cx.notify());
         }
         let scroll = self.grid_scroll.0.borrow().base_handle.clone();
-        let map = self.shelf_rows();
         self.set_profile_focus(self.keys.profile_focused(w));
         let is_table = self.has_table_header();
         let focused_control = self.keys.page_focus(w);
         let (mut body, author_detail, empty_panel, header) = self.controls(keyboard::Area::Toolbar, |s| {
-            let body = col().relative().h_full().flex_1().child(s.path_bar(w, cx)).child(s.filter_bar(cx));
+            let body = col().relative().h_full().flex_1().child(s.path_bar(w, cx)).child(s.filter_bar(w, cx));
             let detail = if let Route::Author(id) = s.browser.route {
                 Some(s.author_detail(id, g, &map, &scroll, w, cx))
             } else { None };
@@ -229,6 +236,7 @@ impl Desk {
         let rows = n.div_ceil(g.cols);
         let mut list=col().relative().flex_1().w_full().overflow_hidden().id("content-area")
             .when(authors, |n| n.bg(c.surface(c.panel)))
+            .when(authors && n > 0, |n| n.track_focus(&self.author_focus.shelf))
             .when(n > 0 && !authors && !matches!(self.browser.route, Route::Author(_)), |n| n.cursor_crosshair())
             .when(!matches!(self.browser.route, Route::Authors | Route::Author(_)), |n| n.on_mouse_down(MouseButton::Left,cx.listener(Self::begin_area)));
         if is_table { list = list.on_scroll(cx.listener(Self::table_wheel)); }
@@ -314,6 +322,12 @@ impl Desk {
             if !is_table { list = list.child(self.scroll_thumb(&scroll, g.height, 1, cx)); }
         }
         contents = contents.child(list).children(header);
+        // The focus outline lies outside the viewport. Only the top edge
+        // shows between the toolbar and the fixed status bar.
+        if self.focus.is_focused(w) && w.last_input_was_keyboard() && self.menu == Menu::None
+            && !matches!(self.browser.route, Route::Authors | Route::Author(_) | Route::Notes) {
+            contents = contents.child(div().absolute().top(px(-4.)).left_0().right_0().h(px(2.)).bg(rgb(c.accent)));
+        }
         let mut area = g.height;
         if is_table {
             let track = g.height + columns::table::header_height() - 1.;
@@ -366,7 +380,7 @@ impl Desk {
             self.request_entry_covers(entry,w,cx);
             let active = self.browser.selection.indices.contains(&ix);
             if let Entry::Author(id) = entry {
-                out = out.child(self.author_card(id, ix, width, g.step - 14., active, cx));
+                out = out.child(self.author_card(id, ix, width, g.step - 14., w, cx));
                 continue;
             }
             let modifier = w.modifiers();
@@ -442,6 +456,18 @@ impl Desk {
         recent::reading_time(timestamp, chrono::Utc::now().timestamp_millis())
     }
 
+    pub(crate) fn shelf_jacket(&self, id: usize, width: f32, height: f32) -> Div {
+        let edge = rgba((self.c.ink << 8) | 23);
+        let image = if self.lib.local && !self.has_picture(id) {
+            self.file_art(width, height, false)
+        } else {
+            let cover = self.book_cover(id, (width - 2.).max(1.), (height - 2.).max(1.), 4.);
+            div().flex_none().w(px(width)).h(px(height)).bg(rgb(self.c.bg)).border_1()
+                .child(cover.opacity(self.shelf_effects.opacity(id)))
+        };
+        image.rounded(px(5.)).rounded_l(px(3.)).border_color(edge).shadow(thumbnail_shadow())
+    }
+
     pub(crate) fn picture(&self, entry: Entry, width: f32, height: f32, selected: bool, thumbnail: Option<&Window>) -> Div {
         let show_count = thumbnail.is_some();
         if let Entry::Author(id)=entry {
@@ -454,19 +480,16 @@ impl Desk {
             .w(px(width))
             .h(px(height))
             .rounded(px(5.)).rounded_l(px(3.))
-            .when(show_count, |n| {
-                let mut shadows = shadow(0x111d2f20, 3., 9.);
-                shadows.extend(shadow(0x00000011, 1., 2.));
-                n.shadow(shadows)
-            })
-            .bg(rgb(c.soft));
+            .when(!show_count, |n| n.bg(rgb(c.soft)));
         if let Some(id) = entry.book(&self.lib) {
             let b = &self.lib.books[id];
-            if self.lib.local && !self.has_picture(id) {
-                pic = pic.child(self.file_art(width, height, false));
+            pic = pic.child(if show_count {
+                self.shelf_jacket(id, width, height)
+            } else if self.lib.local && !self.has_picture(id) {
+                self.file_art(width, height, false)
             } else {
-                pic = pic.child(self.book_cover(id, width, height, 3.).opacity(self.shelf_effects.opacity(id)));
-            }
+                self.book_cover(id, width, height, 3.).opacity(self.shelf_effects.opacity(id))
+            });
             if width >= 50. && (show_count || self.browser.view == View::Tile || width > 66.) {
                 let font = interface::size(11.);
                 let badge_height = (font + 6.).max(18.);
@@ -516,7 +539,7 @@ impl Desk {
             pic = pic.child(center().absolute().top(px(6.))
                 .when_else(matches!(entry, Entry::Folder(_) | Entry::Collection(_)),
                     |n| n.right(px(10.)), |n| n.left(px(6.)))
-                .size(px(20.)).rounded(px(5.)).bg(rgb(c.accent)).shadow(shadow(0x00000044, 1., 4.))
+                .size(px(20.)).rounded(px(5.)).bg(rgb(c.accent)).shadow(shadow(0x00000044, 1., 2.))
                 .child(icon("Check", 14., c.button)));
         }
         pic

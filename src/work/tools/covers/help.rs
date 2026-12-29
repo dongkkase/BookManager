@@ -43,18 +43,20 @@ impl Desk {
         };
         let mut detail = |key| paragraph(size, key);
         let note = |text| div().rounded(px(9.)).p(px(11.)).bg(rgb(c.panel)).border_1().border_color(rgb(c.line)).child(text);
-        let section = |name| col().w_full().gap(px(12.)).border_t_1().border_color(rgb(c.line))
-            .pt(px(17.)).mt(px(3.)).child(label(name, 13., 660., c.ink));
-        let mut steps = col().w_full().gap(px(13.)).child(label("사용 순서", 13., 660., c.ink));
+        let heading = |name: &'static str| label(name, 14., interface::list_weight(600.), c.ink)
+            .line_height(px(interface::size(14.) * 1.6));
+        let section = |name| col().w_full().gap(px(10.)).border_t_1().border_color(rgb(c.line))
+            .pt(px(16.)).mt(px(4.)).child(heading(name));
+        let mut steps = col().w_full().gap(px(12.)).child(heading("사용 순서"));
         for (i, (name, text)) in STEPS.into_iter().enumerate() {
-            steps = steps.child(row().items_start().gap(px(6.)).pl(px(5.)).child(label(format!("{}.", i + 1), 12., 640., c.accent))
-                .child(col().flex_1().min_w_0().gap(px(4.)).child(label(name, 13., 610., c.ink)).child(detail(text))));
+            steps = steps.child(row().items_start().gap(px(6.)).pl(px(5.)).child(label(format!("{}.", i + 1), 13., interface::list_weight(650.), c.accent).line_height(px(size * 1.6)))
+                .child(col().flex_1().min_w_0().gap(px(4.)).child(label(name, 13., interface::list_weight(600.), c.ink).line_height(px(size * 1.6))).child(detail(text))));
         }
-        let mut body = col().gap(px(20.)).flex_none().child(detail("작업 목록에 책을 추가하고 새 표지를 고른 뒤 저장하세요. 이미지를 선택하는 것만으로는 책 파일이 변경되지 않습니다.")).child(steps.child(note(detail("책 파일·폴더를 화면 위쪽 30%에 놓으면 작업 목록을 교체하고, 나머지 영역에 놓으면 추가합니다. 이미지 한 개를 놓으면 책 목록을 유지한 채 새 표지로 불러옵니다."))));
+        let mut body = col().gap(px(16.)).flex_none().child(detail("작업 목록에 책을 추가하고 새 표지를 고른 뒤 저장하세요. 이미지를 선택하는 것만으로는 책 파일이 변경되지 않습니다.")).child(steps.child(note(detail("책 파일·폴더를 화면 위쪽 30%에 놓으면 작업 목록을 교체하고, 나머지 영역에 놓으면 추가합니다. 이미지 한 개를 놓으면 책 목록을 유지한 채 새 표지로 불러옵니다."))));
         let mut sources = section("새 표지 가져오기");
         for (glyph, name, text) in SOURCES {
             sources = sources.child(col().gap(px(5.)).child(row().gap(px(6.)).child(icon(glyph, 15., c.accent))
-                .child(label(name, 13., 620., c.ink))).child(detail(text)));
+                .child(label(name, 13., interface::list_weight(600.), c.ink))).child(detail(text)));
         }
         body = body.child(sources.child(note(detail("표지를 불러오는 동안 기존 미리보기를 유지하고 저장만 잠시 제한합니다. 다른 썸네일을 선택하면 마지막 선택을 반영합니다. 이미지 선택 오류는 현재 앱 언어의 토스트로 안내합니다."))));
         let mut table = col().w_full().rounded(px(9.)).overflow_hidden().border_1().border_color(rgb(c.line));
@@ -141,25 +143,27 @@ impl Desk {
         let c = self.c;
         let t = &self.work.tools.covers;
         let names = self.menu != Menu::ArtHelp;
-        let cap = interface::row_height(65.);
+        let cap = 33. + (interface::size(18.) * 1.4).max(32.);
+        let close_h = (interface::size(13.) * 1.4 + 12.).max(36.);
+        let footer_h = close_h + 29.;
         let max = self.height - 40.;
         let (name, body, width, height) = if let Menu::ArtNames(i) = self.menu {
             let (table, size) = self.art_names_body(i);
-            (filename_preview_label(), table, 620_f32, (size + cap * 2. + 2.).min(max))
+            (filename_preview_label(), table, 620_f32, (size + cap + footer_h + 2.).min(max))
         } else { ("표지 변경 안내", self.art_help_body(cx), 760., max) };
         let ring = |n: Div, i| n.when(t.help_focus == Some(i), |v| v.border_2().border_color(rgb(c.accent)));
         let head = row().h(px(cap)).flex_none().w_full().px(px(22.)).gap(px(9.)).border_b_1().border_color(rgb(c.line))
-            .when(!names, |n| n.child(icon("CircleHelp", 19., c.accent))).child(label(name, 17., 670., c.ink)).child(grow())
-            .child(explain(button(ring(square("X", c), 0), "art-help-close", c, cx, Self::dismiss_art_help), "닫기 (Esc)", c));
+            .when(!names, |n| n.child(icon("CircleHelp", 19., c.accent))).child(label(name, 18., interface::list_weight(680.), c.ink)).child(grow())
+            .child(explain(button(ring(square("X", c).size(px(32.)), 0), "art-help-close", c, cx, Self::dismiss_art_help), "닫기 (Esc)", c));
         let scroller = col().id("art-notes").size_full().overflow_y_scroll().pl(px(22.)).pr(px(if names { 22. } else { 32. })).py(px(18.))
             .on_mouse_down(MouseButton::Left, cx.listener(|s, _, _, cx| {
                 s.work.tools.covers.help_focus = None;
                 cx.notify();
             })).child(body);
         let content = ring(col().min_h_0().w_full().flex_1(), 1).child(self.scroll_region(scroller, &t.help_scroll, 51, cx));
-        let close = center().rounded(px(8.)).bg(rgb(c.accent)).h(px(interface::row_height(36.))).px(px(14.))
-            .child(label("닫기", 12., 620., c.button));
-        let footer = row().h(px(cap)).flex_none().px(px(22.)).border_t_1().border_color(rgb(c.line)).justify_end()
+        let close = center().rounded(px(9.)).bg(rgb(c.accent)).h(px(close_h)).px(px(16.))
+            .child(label("닫기", 13., interface::list_weight(600.), c.button));
+        let footer = row().h(px(footer_h)).flex_none().px(px(22.)).border_t_1().border_color(rgb(c.line)).justify_end()
             .child(click(close.when(t.help_focus == Some(2), |n| n.border_2().border_color(rgb(c.ink))),
                 "art-help-ok", cx, Self::dismiss_art_help)
                 .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.12)))).active(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.23)))));
@@ -167,7 +171,7 @@ impl Desk {
             .border_1().border_color(rgb(c.line)).rounded(px(16.)).shadow(c.floating_shadow()).overflow_hidden()
             .child(head).child(content).child(footer);
         center().absolute().left_0().top_0().size_full().occlude()
-            .child(style::backdrop(c.scrim(), 5.))
+            .child(style::backdrop(c.scrim(), 3.))
             .child(div().absolute().size_full().on_mouse_down(MouseButton::Left,
                 cx.listener(|s, _, w, cx| { s.dismiss_art_help(w, cx); cx.stop_propagation(); })))
             .child(card)

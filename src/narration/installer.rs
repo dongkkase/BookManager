@@ -21,6 +21,7 @@ pub(crate) const fn archive_mib()->u64 {(LENGTH+(1<<19))>>20}
 pub(crate) struct Status {
     pub busy:bool,
     pub valid:bool,
+    pub unknown:bool,
     pub directory:Option<std::path::PathBuf>,
     pub corrupt:bool,
     pub percent:u8,
@@ -38,7 +39,12 @@ static INSTALL:Mutex<Option<Task>>=Mutex::new(None);
 pub(crate) fn status()->Status {
     let mut s=INSTALL.lock().unwrap().as_ref().map(|task|task.status.clone()).unwrap_or_default();
     if !s.busy {
-        s.directory=if s.corrupt {None}else{super::installed_model()};
+        s.directory = if s.corrupt { None } else {
+            super::model_status().unwrap_or_else(|_| {
+                s.unknown = true;
+                None
+            })
+        };
         s.valid=s.directory.is_some();
     }
     s
@@ -198,6 +204,32 @@ fn install(parent:&Path,report:&Report<'_>)->Result<()> {
 mod tests {
     use super::*;
     use leaf::neural::model;
+
+    #[test]
+    fn missing_unreadable_and_shared_models_have_distinct_statuses() -> Result<()> {
+        use super::super::locate_model;
+        use std::io::ErrorKind;
+        use std::path::PathBuf;
+
+        let local = PathBuf::from("native");
+        let linked = PathBuf::from("linked");
+        let roots = || [local.clone(), linked.clone()];
+        assert_eq!(locate_model(roots(), |_| Ok(false))?, None);
+        let blocked = locate_model(roots(), |root| {
+            if root == local { Err(ErrorKind::PermissionDenied.into()) } else { Ok(false) }
+        });
+        assert_eq!(blocked.unwrap_err().kind(), ErrorKind::PermissionDenied);
+        assert_eq!(locate_model(roots(), |root| {
+            if root == local { Err(ErrorKind::PermissionDenied.into()) } else { Ok(true) }
+        })?, Some(linked.clone()));
+        assert_eq!(locate_model(roots(), |_| Ok(true))?, Some(local.clone()));
+
+        let dir = tempfile::tempdir()?;
+        assert!(!model::installation_status(dir.path())?);
+        fs::write(dir.path().join(FILES[0].0), b"incomplete")?;
+        assert!(!model::installation_status(dir.path())?);
+        Ok(())
+    }
 
     #[test]
     fn mismatch_cancel_and_off_origin_never_publish()->Result<()> {

@@ -63,6 +63,8 @@ impl Desk {
                 s.service_log_row(i, cx).into_any_element()
             })).size_full())
         };
+        let count = if interface::current() == 1 { format!("{} logs", number(m.logs.len())) }
+            else { interface::translated!("{}건", number(m.logs.len())) };
         let fixed = m.direct.open || self.width <= 980.;
         let height = if m.direct.open { (83. + m.logs.len() as f32 * 46.).clamp(218., 418.) } else { 218. };
         col().w_full().px(px((self.width * 0.018).clamp(16., 24.))).py(px((self.width * 0.016).clamp(14., 20.))).min_h(px(218.)).gap(px(8.))
@@ -70,7 +72,7 @@ impl Desk {
             .when(fixed, |n| n.h(px(height)).flex_none()).when(!fixed, |n| n.flex_1())
             .child(row().w_full().gap(px(8.)).child(label("서버 상태 로그", 17., 680., c.ink)).child(grow())
                 .child(row().h(px(22.)).gap(px(5.)).px(px(8.)).rounded_full().bg(rgb(c.tint)).child(dot(4., c.accent))
-                    .child(label(interface::translated!("{}건", number(m.logs.len())), 11., 570., c.accent))))
+                    .child(label(count, 11., 570., c.accent))))
             .child(keyboard::focusable_with_handle(body, "service-log", &m.log_focus, cx))
     }
 }

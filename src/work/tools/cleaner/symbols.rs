@@ -309,6 +309,12 @@ impl Desk {
         true
     }
 
+    pub(crate) fn focused_character(&self, w: &Window) -> Option<shell::BarButton> {
+        let p = &self.txt().symbols;
+        if p.chapter.active || !self.keys.focus_visible(&p.grid, w) { return None; }
+        p.results.get(p.selected).map(|id| shell::BarButton::ToolAction("symbol-cell", *id))
+    }
+
     // A single tab stop owns the focused cell, including when its row is offscreen.
     // The spacer preserves the scroll range of all 3,944 emoji without building them.
     fn symbol_grid(&self, height: f32, w: &Window, cx: &Context<Self>) -> Div {
@@ -320,7 +326,7 @@ impl Desk {
         let start = ((f32::from(-scroll.offset().y) / 46.).floor() as usize).saturating_sub(1).min(rows);
         let end = (start + (height / 46.).ceil() as usize + 3).min(rows);
         let table = &TABLE.types[usize::from(p.emoji)];
-        let focused = p.grid.is_focused(w) && w.last_input_was_keyboard();
+        let focused = self.keys.focus_visible(&p.grid, w);
         let mut content = col().w_full().gap(px(6.)).pr(px(10.)).absolute().top(px(start as f32 * 46.));
         for row_index in start..end {
             let mut line = row().w_full().h(px(40.)).flex_none().gap(px(6.));
@@ -332,13 +338,17 @@ impl Desk {
                 let invisible = matches!(item.value, "\u{3000}" | "\u{ad}");
                 let code = item.value.chars().next().unwrap_or_default() as u32;
                 let name = if p.chapter.active && p.emoji { item.name.to_owned() } else { format!("{} · U+{code:04X}", item.name) };
+                let key = shell::BarButton::ToolAction("symbol-cell", entry);
+                let over = if p.chapter.active { u8::from(on) as f32 } else { self.bar_hover.amount(key) };
+                let size = interface::size(if invisible { 14. } else { 20. });
                 let cell = center().flex_1().min_w_0().h_full().rounded(px(7.)).overflow_hidden().border_1()
-                    .bg(rgb(if on { c.tint } else { c.card })).border_color(rgb(if on { c.accent } else { c.line }))
+                    .bg(rgb(mix(c.card, c.tint, over))).border_color(rgb(mix(c.line, c.accent, over)))
                     .when(on, |n| n.child(style::keyboard_ring(c, 7., 0.)))
-                    .text_size(px(interface::size(if invisible { 14. } else { 20. }).min(28.)))
-                    .line_height(px(30.)).text_color(rgb(if on { c.accent } else { c.ink }))
+                    .text_size(px(if p.chapter.active { size.min(28.) } else { size }))
+                    .line_height(px(30.)).text_color(rgb(mix(c.ink, c.accent, over)))
                     .child(item.display).id(("symbol", i)).cursor_pointer()
-                    .hover(move |n| n.text_color(rgb(c.accent)).bg(rgb(c.tint)).border_color(rgb(c.accent)))
+                    .when_else(p.chapter.active, |n| n.hover(move |n| n.text_color(rgb(c.accent)).bg(rgb(c.tint)).border_color(rgb(c.accent))),
+                        |n| self.bar_button(n, key, cx))
                     .on_click(cx.listener(move |s, _, w, cx| {
                         s.insert_symbol(i, w, cx);
                         cx.stop_propagation();
@@ -360,11 +370,13 @@ impl Desk {
     fn symbol_filters(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.txt().symbols;
-        let height = if p.chapter.active && self.symbol_compact() { 34. } else { 38. };
-        let field = |focused: bool| row().min_h(px(interface::row_height(height))).rounded(px(7.)).bg(rgb(c.card))
-            .border_1().border_color(rgb(if focused && !p.chapter.active { c.accent } else { c.edge })).px(px(11.)).gap(px(9.))
-            .when(focused && p.chapter.active, |node| node.child(div().absolute().inset(px(-4.)).border_2()
-                .border_color(rgb(c.accent)).rounded(px(10.))));
+        let height = if p.chapter.active {
+            interface::row_height(if self.symbol_compact() { 34. } else { 38. })
+        } else { interface::size(28.).max(38.) };
+        let field = |focused: bool| row().relative().h(px(height)).rounded(px(7.)).bg(rgb(c.card))
+            .border_1().border_color(rgb(c.edge)).px(px(11.)).gap(px(9.))
+            .when(focused, |node| node.child(div().absolute().inset(px(-5.)).border_2()
+                .border_color(rgb(c.accent)).rounded(px(11.))));
         let search = field(p.field.focus_handle(cx).is_focused(w)).flex_1()
             .child(icon("Search", 15., c.muted)).child(div().flex_1().min_w_0().overflow_hidden().child(p.field.clone()));
         let anchor = p.anchor.clone();
@@ -426,10 +438,13 @@ impl Desk {
 
     pub(super) fn symbol_height(&self) -> f32 { (self.height * 0.45).clamp(46., 362.) }
 
-    pub(super) fn symbol_body(&self, padding: f32, compact: bool, w: &Window, cx: &Context<Self>) -> Div {
+    pub(super) fn symbol_body(&self, padding: f32, compact: bool, w: &Window, cx: &Context<Self>) -> (Div, f32) {
         let p = &self.txt().symbols;
         let c = self.c;
-        if p.chapter.active { return self.chapter_character_body(padding, compact, w, cx); }
+        if p.chapter.active {
+            let height = self.chapter_character_height(p.emoji, compact) + (interface::size(13.) - 13.).max(0.) * 7.;
+            return (self.chapter_character_body(padding, compact, w, cx), height);
+        }
         let mut body = col().id("txt-symbols").w_full().min_h_0().flex_1().overflow_y_scroll()
             .track_scroll(&self.keys.scroll).p(px(padding)).gap(px(if compact { 12. } else { 16. }));
         if !p.emoji {
@@ -454,13 +469,25 @@ impl Desk {
         if !p.last.is_empty() {
             hint.push_str(&interface::translated!("{} 삽입됨", p.last));
         }
-        let close = center().flex_none().min_h(px(36.)).px(px(11.)).rounded(px(9.)).border_1().border_color(rgb(c.line))
-            .child(label("닫기", 13., 400., c.ink));
-        let foot = row().flex_none().w_full().px(px(padding)).py(px(if compact { 9. } else { 14. }))
+        let close_text = style::Lettering::workspace(13., 580., c.ink).shape(interface::tr("닫기"), w);
+        let close_width = f32::from(close_text.width) + 26.;
+        let close_height = (interface::size(13.) * 1.25 + 14.).max(36.);
+        let close = center().flex_none().w(px(close_width)).h(px(close_height)).rounded(px(9.))
+            .border_1().border_color(rgb(c.line)).child(style::shaped_caption(close_text, interface::size(13.) * 1.25));
+        let available = (self.symbol_dialog_width() - 2. - padding * 2. - 8. - close_width).max(1.);
+        let font = style::Lettering::workspace(12., 400., c.muted);
+        let lines = font.normal_lines(&hint, px(available), None, w);
+        let leading = style::leading(font.size, 1.55);
+        let footer = close_height.max(lines.len() as f32 * leading) + if compact { 19. } else { 29. };
+        let foot = row().flex_none().w_full().h(px(footer)).px(px(padding))
             .gap(px(8.)).border_t_1().border_color(rgb(c.line))
-            .child(label(hint, 12., 400., c.muted).flex_1().line_height(px(interface::size(12.) * 1.55)).whitespace_normal())
+            .child(style::shaped_paragraph(lines, available, leading))
             .child(button(close, "symbol-done", c, cx, Self::close_txt_dialog));
-        col().w_full().flex_1().child(body).child(foot)
+        let header = (interface::size(18.) * 1.44).round().max(32.) + if compact { 19. } else { 33. };
+        let gap = if compact { 12. } else { 16. };
+        let filters = interface::size(28.).max(38.) + gap + if p.emoji { 0. } else { 32. + gap };
+        let height = 2. + header + padding * 2. + filters + self.symbol_height() + footer;
+        (col().w_full().flex_1().child(body).child(foot), height)
     }
 }
 

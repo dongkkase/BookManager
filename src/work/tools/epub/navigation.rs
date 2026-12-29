@@ -18,7 +18,8 @@ impl Editor {
     }
 
     pub(super) fn queue_row_height(&self) -> f32 {
-        if self.compare { 40_f32.max(interface::row_height(40.)) } else { 47_f32.max(interface::size(36.) + 10.) }
+        if self.compare { (style::header_hit() + 6.).max(40.) }
+        else { (interface::size(13.) * 1.35 + interface::size(11.) * 1.4 + 16.).ceil().max(47.) }
     }
 
     fn focus_row(&mut self, pos: usize, w: &mut Window, cx: &mut Context<Desk>) {

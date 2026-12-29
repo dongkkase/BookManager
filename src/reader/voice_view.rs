@@ -32,13 +32,14 @@ impl Reader {
         let stack = self.viewport.w < 980.;
         let pad = if self.viewport.w <= 520. { 12. } else { 18. };
         let width = (self.viewport.w - 36.).min(if stack { 528. } else { 1110. });
-        let top = self.tool_layout().height + frame.y;
-        let height = (self.viewport.h - top - 18.).max(174.);
-        let header = row().w_full().flex_none().px(px(pad)).py(px(14.)).gap(px(12.))
+        let toolbar_height = self.tool_layout().height;
+        let top = toolbar_height + 1. + frame.y;
+        let height = (self.viewport.h - toolbar_height - 28.).clamp(174., 680.);
+        let header = row().w_full().flex_none().px(px(pad)).py(px(13.)).gap(px(12.))
             .border_b_1().border_color(rgb(c.line))
             .when(self.viewport.w > 520., |n| n.child(icon("AudioLines", 22., c.accent)))
-            .child(col().flex_1().min_w_0().child(label("Supertonic 낭독 스타일", 16., 700., c.ink))
-                .child(description("문장 종류에 맞춰 음성, 속도와 쉼을 조절하세요.")))
+            .child(col().flex_1().min_w_0().child(label("Supertonic 낭독 스타일", 16., 750., c.ink).line_height(px(24.)))
+                .child(description("문장 종류에 맞춰 음성, 속도와 쉼을 조절하세요.").line_height(px(18.))))
             .child(explain(tap(cx, "dismiss", Action::Dismiss, center().size(px(30.)).rounded_full()
                 .bg(rgb(c.soft)).child(icon("X", 17., c.ink))).hover(move |n| n.bg(rgb(c.hover))), "닫기", c));
         let footer = row().w_full().flex_none().px(px(pad)).py(px(13.)).gap(px(12.))
@@ -51,7 +52,7 @@ impl Reader {
             .children((0..3).map(|i| self.role_card(i, cx).when(!stack, |n| n.flex_1()).when(stack, |n| n.w_full())));
         let body = col().w_full().min_h_0().gap(px(11.)).p(px(pad))
             .when(self.panel_scroll.max_offset().y > px(0.), |n| n.pr(px(pad + 10.)))
-            .max_h(px(height - 133.)).id("tts-list").overflow_y_scroll().track_scroll(&self.panel_scroll)
+            .max_h(px(height - 132.)).id("tts-list").overflow_y_scroll().track_scroll(&self.panel_scroll)
             .child(roles)
             .child(row().items_start().gap(px(6.)).flex_none().mb(px(6.))
                 .child(icon("Info", 14., c.muted))
@@ -92,10 +93,11 @@ impl Reader {
         let fields = || {
             let advanced = bar.advanced[i];
             let summary = crate::interface::translated!("{}× · 쉼 {}초", p.speed, p.pause);
-            let ink = if advanced { c.accent } else { c.ink };
-            let advanced_button = row().w_full().h(px(30.)).pt(px(8.)).gap(px(7.)).flex_none()
+            let button = Button::Panel("role-adv", i);
+            let ink = if enabled && button.hovered(self) { c.accent } else { c.ink };
+            let advanced_button = row().w_full().h(px(29.)).pt(px(10.)).gap(px(7.)).flex_none()
                 .border_t_1().border_color(rgb(c.line))
-                .child(icon("SlidersHorizontal", 14., if advanced { c.accent } else { c.muted }))
+                .child(icon("SlidersHorizontal", 14., ink))
                 .child(label("고급 설정", 12., 600., ink)).child(grow())
                 .child(icon(if advanced { "ChevronUp" } else { "ChevronDown" }, 13., ink));
             col().w_full().flex_none().gap(px(10.))
@@ -105,8 +107,7 @@ impl Reader {
                 .child(row().w_full().h(px(32.)).flex_none().gap(px(6.))
                     .child(icon("Clock3", 13., c.muted))
                     .child(line(summary, 12., 500., c.muted).flex_1()).child(self.voice_preview(Some(i), cx)))
-                .child(tap(cx, ("role-adv", i), Voice(Cmd::Advanced(i)), advanced_button)
-                    .hover(move |n| n.text_color(rgb(c.accent))))
+                .child(button.watch(tap(cx, ("role-adv", i), Voice(Cmd::Advanced(i)), advanced_button), cx))
                 .when(advanced, |n| n.child(self.voice_range(Range::Speed(i), cx))
                     .child(self.voice_range(Range::Pause(i), cx))
                     .child(row().w_full().flex_wrap().gap(px(6.)).flex_none()
@@ -131,14 +132,20 @@ impl Reader {
                 let cell = center().h(px(28.)).px(px(if self.viewport.w < 520. { 7. } else { 11. })).rounded(px(6.))
                     .when(active, |n| n.bg(rgb(c.card)).border_1().border_color(rgb(c.line)))
                     .child(label(name, 12., 600., if active { c.accent } else { c.muted }));
-                tap(cx, ("effects", i), Voice(Cmd::Effects(i)), cell)
-                    .when(!active, |n| n.hover(move |n| n.bg(rgb(c.hover))))
+                // A radio group contributes one Tab stop. Its other labels remain clickable.
+                if active {
+                    tap(cx, ("effects", i), Voice(Cmd::Effects(i)), cell)
+                } else {
+                    activate(cell.id(("effects-label", i)), Voice(Cmd::Effects(i)), cx)
+                        .hover(move |n| n.bg(rgb(c.hover)))
+                }
             }));
         let effects = col().min_w_0().gap(px(11.)).when(stack, |n| n.w_full()).when(!stack, |n| n.flex_1().pr(px(14.)))
             .child(row().w_full().flex_wrap().gap(px(14.)).child(label("비명 표현", 14., 700., c.ink)).child(tabs))
             .child(description("아아악·으아악처럼 인식되는 비명에만 적용합니다. 웃음과 책의 원문은 유지합니다."))
             .when(s.effects_mode == "shorten", |n| {
-                let soften = row().flex_none().gap(px(12.)).child(label("비명 고음 완화", 12., 600., c.ink))
+                let soften = row().flex_none().gap(px(12.)).when(stack, |n| n.w_full().justify_between())
+                    .child(label("비명 고음 완화", 12., 600., c.ink))
                     .child(tap(cx, "fx-soften", Voice(Cmd::Soften),
                         self.voice.switches[0].sized(c, s.effects_soften, 36., 22., self.reduce(cx))));
                 let controls = row().w_full().gap(px(if stack { 12. } else { 20. }))

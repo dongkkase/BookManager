@@ -31,7 +31,7 @@ pub use rank::query_title;
 use http::Client;
 use common::*;
 use policy::normalized;
-pub use policy::split_tags;
+pub use policy::{append_exclusions,split_tags};
 pub use settings::{Changes,API_FIELDS};
 
 #[derive(Clone)]

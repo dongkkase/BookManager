@@ -55,6 +55,7 @@ pub struct TextInput {
     scroll_x: Pixels,
     centered: bool,
     item_number: bool,
+    integer_limit: Option<usize>,
     pub(crate) inherit_line_height: bool,
     window_fonts: bool,
     is_selecting: bool,
@@ -491,17 +492,25 @@ impl EntityInputHandler for TextInput {
         if self.item_number && !new_text.bytes().all(|b| b.is_ascii_digit()) { return; }
         let new_text = limited_insertion(&self.content, &range, new_text, self.max_length);
         let before = self.value();
-        self.content =
-            (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
-                .into();
+        let mut text = self.content[..range.start].to_owned() + new_text + &self.content[range.end..];
+        let mut caret = range.start + new_text.len();
+        if let Some(limit) = self.integer_limit {
+            let number = if text.is_empty() { 0 } else { text.parse::<usize>().unwrap_or(limit).min(limit) };
+            let bounded = number.to_string();
+            if text != bounded {
+                caret = bounded.len();
+                text = bounded;
+            }
+        }
+        self.content = text.into();
         if self.marked_range.is_some() {
             self.history.finish_mark(&self.content);
         } else {
             let typed = range.is_empty() && self.selected_range==range && !new_text.trim().is_empty()
                 && new_text.chars().count()==1;
-            self.history.record(before,&self.content,typed.then_some(range.start+new_text.len()));
+            self.history.record(before,&self.content,typed.then_some(caret));
         }
-        self.selected_range = range.start + new_text.len()..range.start + new_text.len();
+        self.selected_range = caret..caret;
         self.selection_reversed = false;
         self.marked_range.take();
         window.notify_text_input_changed(&self.focus_handle);
@@ -673,7 +682,8 @@ impl Element for TextElement {
 
         let placeholder=content.is_empty();
         let (display_text, text_color) = if placeholder {
-            let color = if input.menu_search && !crate::style::chrome().dark { gpui::rgb(0x757575).into() }
+            let native_hint = input.menu_search || input.folder_input && input.slide.is_none();
+            let color = if native_hint && !crate::style::chrome().dark { gpui::rgb(0x757575).into() }
                 else { style.color.opacity(0.72) };
             (crate::interface::tr(&input.placeholder).to_owned().into(), color)
         } else {
@@ -877,8 +887,18 @@ impl TextInput {
         Self { item_number: true, ..Self::new("1", cx).centered() }
     }
 
+    pub(crate) fn set_integer_limit(&mut self, limit: Option<usize>) {
+        self.integer_limit = limit;
+        self.item_number = limit.is_some();
+        self.centered = limit.is_some();
+    }
+
+    pub(crate) fn set_centered(&mut self, centered: bool) {
+        self.centered = centered;
+    }
+
     pub fn centered(mut self) -> Self {
-        self.centered = true;
+        self.set_centered(true);
         self
     }
 
@@ -896,7 +916,7 @@ impl TextInput {
 
     pub fn new(placeholder: &str, cx: &mut Context<Self>) -> Self {
         Self {
-            focus_handle: cx.focus_handle().tab_stop(true), content: "".into(), item_number:false, masked:false, read_only:false, max_length:None,
+            focus_handle: cx.focus_handle().tab_stop(true), content: "".into(), item_number:false, integer_limit:None, masked:false, read_only:false, max_length:None,
             history: history::History::default(),
             window_fonts: crate::interface::using_window_fonts(),
             slide: None, menu_search: false, folder_input: false, placeholder: placeholder.to_string().into(), selected_range: 0..0,

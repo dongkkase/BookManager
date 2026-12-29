@@ -102,9 +102,15 @@ pub(super) struct Picker {
     formats:[bool;5],
     books:HashSet<String>,
     series:HashSet<String>,
-    counts:HashMap<Arc<str>,(usize,bool)>,
+    counts: HashMap<Arc<str>, GenreCount>,
     options:Options,
     best:Vec<Pick>,
+}
+
+struct GenreCount {
+    first: usize,
+    books: usize,
+    matches: bool,
 }
 
 pub(super) struct Selection {
@@ -146,11 +152,13 @@ impl Picker {
         let mut folder=("",String::new());
         for f in &items {
             self.options.formats[f.format]+=1;
-            let genre=self.counts.entry(f.genre.clone()).or_insert_with(||{
-                (0,self.genres.is_empty() || split(&f.genre).any(|g|self.genres.contains(&normalized(g))))
+            let first = self.counts.len();
+            let genre = self.counts.entry(f.genre.clone()).or_insert_with(|| GenreCount {
+                first, books: 0,
+                matches: self.genres.is_empty() || split(&f.genre).any(|g| self.genres.contains(&normalized(g))),
             });
-            genre.0+=1;
-            if !genre.1 || !self.formats[f.format] || (!self.series.is_empty() && self.series.contains(&normalized(&f.series))) {continue;}
+            genre.books += 1;
+            if !genre.matches || !self.formats[f.format] || (!self.series.is_empty() && self.series.contains(&normalized(&f.series))) {continue;}
             let Some(path)=f.path.to_str() else {continue};
             if !self.roots.is_empty() || !self.books.is_empty() {
                 let name=path_key(path);
@@ -192,19 +200,25 @@ impl Picker {
             version:1,day:self.day,path:self.best.get(at).map(|p|p.path.clone()).unwrap_or_default(),
             previous_path:self.previous,seed:self.seed,paths:self.best.iter().map(|p|p.path.clone()).collect(),
         };
-        let mut groups=HashMap::<String,(String,usize)>::new();
-        for (raw,(n,_)) in self.counts {
-            let mut seen=HashSet::new();
+        // Preserve the first spelling even when several raw lists map to
+        // one normalized genre. Each book contributes at most once per key.
+        let mut groups = HashMap::<String, (String, usize, usize)>::new();
+        for (raw, count) in self.counts {
+            let mut seen = HashSet::new();
             for title in split(&raw) {
-                let key=normalized(title);
-                if !seen.insert(key.clone()) {continue;}
-                let value=groups.entry(key).or_insert_with(||(title.to_owned(),0));
-                if title<value.0.as_str() {value.0=title.to_owned();}
-                value.1+=n;
+                let key = normalized(title);
+                if !seen.insert(key.clone()) { continue; }
+                let entry = groups.entry(key).or_insert_with(|| (title.to_owned(), 0, count.first));
+                if count.first < entry.2 {
+                    entry.0 = title.to_owned();
+                    entry.2 = count.first;
+                }
+                entry.1 += count.books;
             }
         }
-        self.options.genres=groups.into_iter().map(|(key,(title,n))|(key,title,n)).collect();
-        self.options.genres.sort_by(|a,b|a.0.cmp(&b.0));
+        self.options.genres = groups.into_iter().map(|(key, (title, n, _))| (key, title, n)).collect();
+        let order = &crate::interface::collation::folder_rail().lexical;
+        self.options.genres.sort_by(|a, b| order.compare(&a.1, &b.1).then_with(|| a.0.cmp(&b.0)));
         Selection {ids:self.best.into_iter().map(|p|p.id).collect(),at,record,options:self.options}
     }
 }
@@ -311,6 +325,18 @@ mod tests {
                 assert!(checks<=count);
             }
         }
+    }
+
+    #[test]
+    fn genre_choices_keep_first_spelling_across_batches_and_sort_like_locale_compare() {
+        let mut picker = Picker::new(&Saved::default(), "2026-06-01".into(), 9, false);
+        for (id, raw) in ["SF 2, ＳＦ 10;SF 10", "sf 10", "sf 2|SF 2", "sf 10"].into_iter().enumerate() {
+            picker.feed(vec![Source { genre: raw.into(), ..sample(id) }], |_| true);
+        }
+        assert_eq!(picker.finish().options.genres, [
+            ("sf 10".into(), "ＳＦ 10".into(), 3),
+            ("sf 2".into(), "SF 2".into(), 2),
+        ]);
     }
 
     #[test]

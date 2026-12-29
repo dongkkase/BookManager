@@ -15,6 +15,7 @@ pub(super) struct Library {
     pub(super) filter:usize,
     preview:Option<preview::Preview>,
     serial:u64,
+    imported: Option<usize>,
     rejected:Vec<(String,String)>,
     thumbs:VecDeque<(String,Option<Picture>)>,
     pending:Option<(String,String)>,
@@ -24,7 +25,7 @@ impl Library {
     pub fn new(cx:&mut Context<Desk>)->Self {
         let query=cx.new(|cx|TextInput::new("자료 이름 검색",cx));
         cx.observe(&query, |_, _, cx| cx.notify()).detach();
-        Self{query,filter:0,preview:None,serial:0,rejected:Vec::new(),thumbs:VecDeque::new(),pending:None}
+        Self{query,filter:0,preview:None,serial:0,imported:None,rejected:Vec::new(),thumbs:VecDeque::new(),pending:None}
     }
 
     pub fn close(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
@@ -35,6 +36,7 @@ impl Library {
     pub fn clear(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
         self.close(w,cx);
         self.pending=None;
+        self.imported = None;
         self.rejected.clear();
         self.filter=0;
         self.query.update(cx,|f,cx|f.set("",w,cx));
@@ -164,12 +166,21 @@ impl Desk {
                 info["assetId"] = json!(ids[0]);
             }
             if count > 0 || cover { s.bump(); }
-            let mut status=crate::interface::translated!("자료 {}개 추가 · {}개 재사용",count,ids.len()-count);
-            if let Some(at)=at && ids.iter().any(|id|s.project().asset(id).is_some_and(|a|a.kind!="font"))
-                && let Err(e)=s.insert_assets(at,&ids) {status.push_str(&format!("  ·  {e}"));}
-            t.resources.rejected=errors;
-            if !ids.is_empty() {t.changed();}
-            t.status=status;
+            let mut rejected = errors;
+            if let Some(at) = at && ids.iter().any(|id| s.project().asset(id).is_some_and(|a| a.kind != "font"))
+                && let Err(e) = s.insert_assets(at, &ids) {
+                rejected.push((editor_label("본문에 삽입").to_owned(), e.to_string()));
+            }
+            let multiple = matches!(usage, AssetUse::Library | AssetUse::Images);
+            if multiple && !ids.is_empty() {
+                t.resources.filter = 0;
+                t.resources.query.update(cx, |f, cx| f.set("", w, cx));
+            }
+            if multiple || !rejected.is_empty() {
+                t.resources.imported = Some(ids.len());
+                t.resources.rejected = rejected;
+            }
+            if !ids.is_empty() { t.changed(); }
             t.focus=false;
             t.last_left = Panel::Assets;
             if !t.compact || t.right.is_none() { t.left = Some(Panel::Assets); }
@@ -199,21 +210,6 @@ impl Desk {
                 });
             }
         }).detach();
-    }
-
-    fn discard_writer_asset(&mut self,id:&str,w:&mut Window,cx:&mut Context<Self>) {
-        let t=self.studio_mut();
-        let Some(s)=&mut t.session else {return;};
-        if s.history.needs_asset(id) {
-            self.message("본문 또는 실행 취소 기록에서 사용 중입니다. 본문에서 제거하고 원고를 다시 연 뒤 삭제하세요.",cx);
-            return;
-        }
-        if let Err(e)=s.work.book.discard_asset(id) {self.message(e.to_string(),cx);return;}
-        if let Some(i)=t.resources.thumbs.iter().position(|(key,_)|key==id)
-            && let Some((_,Some(pic)))=t.resources.thumbs.remove(i) {cx.drop_image(pic,Some(w));}
-        s.bump();
-        t.changed();
-        cx.notify();
     }
 
     pub(super) fn writer_drop(&self,cx:&Context<Self>)->Stateful<Div> {

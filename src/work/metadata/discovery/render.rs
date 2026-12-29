@@ -137,7 +137,7 @@ impl Desk {
         let gap = if geo.small { 4. } else { 10. };
         let mut heading = row().w_full().gap(px(15.)).pl(px(margin)).pr(px(if geo.narrow { 12. } else { 20. }))
             .py(px(if geo.narrow { 8. } else { 15. })).border_b_1().border_color(rgb(c.line))
-            .child(label("메타데이터 검색",16.,700.,c.ink).flex_none());
+            .child(label("메타데이터 검색",16.,interface::list_weight(700.),c.ink).flex_none());
         if let Some(v) = session {
             let errors = v.results.errors.iter().filter(|_|v.results.received>0 || v.results.errors.len()>1)
                 .map(|(source,error)| format!("{} · {}", source.display_name(),search_error(error))).collect::<Vec<_>>().join("\n");
@@ -151,7 +151,7 @@ impl Desk {
             .child(icon("X",17.,c.muted).group_hover("meta-close", move |n| n.text_color(rgb(c.accent))));
         heading = heading.child(grow()).child(click(close,"query-close-top",cx,|s,w,cx| {s.close_discovery(w,cx);}).hover(move |n|n.bg(rgb(c.tint))));
         let mut bar = row().w_full().gap(px(gap));
-        if !geo.narrow { bar = bar.child(label("검색 소스",13.,640.,c.ink).flex_none().mr(px(3.))); }
+        if !geo.narrow { bar = bar.child(label("검색 소스",13.,interface::list_weight(640.),c.ink).flex_none().mr(px(3.))); }
         let width = if geo.small { ((geo.width - 26.) * 0.24).clamp(90.,130.) } else if geo.narrow { 130. } else { 146. };
         let selector = row().w(px(width)).flex_none().h(px(interface::row_height(32.))).gap(px(4.)).pl(px(11.)).pr(px(4.))
             .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).rounded(px(8.))
@@ -180,7 +180,7 @@ impl Desk {
         let identify = center().h(px(layout.action())).flex_none().gap(px(6.)).rounded(px(8.)).border_1()
             .px(px(if geo.small {8.}else{10.})).border_color(rgb(c.line)).bg(rgb(mix(c.card,c.tint,progress)))
             .child(icon("Sparkles",15.,ink)).child(label("AI 원제 찾기",12.5,560.,ink));
-        let identify = if pending || session.is_some_and(|v| v.assist.busy) { identify.opacity(0.45).id("identify-local") }
+        let identify = if pending || self.metadata_active().is_none() || session.is_some_and(|v| v.assist.busy) { identify.opacity(0.45).id("identify-local") }
             else { explain(self.bar_button(click(identify,"identify-local",cx,Self::find_cover_title),target,cx),state.explorer.titles.tip(),c) };
         let mut controls = col().w_full().bg(rgb(c.soft)).px(px(margin)).gap(px(gap))
             .py(px(if geo.narrow { 9. } else { 14. })).border_b_1().border_color(rgb(c.line));
@@ -195,8 +195,8 @@ impl Desk {
         let count = session.map_or(0, |v| v.visible.len());
         let mut summary = row().w_full().flex_none().px(px(18.)).h(px(interface::row_height(44.)))
             .bg(rgb(c.panel)).border_b_1().border_color(rgb(c.line)).gap(px(8.))
-            .child(label("검색 결과",13.,670.,c.ink))
-            .child(label(interface::translated!("{}건",number(count)),11.5,650.,c.accent)
+            .child(label("검색 결과",13.,interface::list_weight(670.),c.ink))
+            .child(label(interface::translated!("{}건",number(count)),11.5,interface::list_weight(650.),c.accent)
                 .rounded(px(5.)).bg(rgb(c.tint)).px(px(7.)).py(px(3.)));
         if let Some(v) = session {
             let hidden = v.results.items.len() - count;
@@ -219,7 +219,7 @@ impl Desk {
                     .or_else(||v.thumbs.images.get(&i).and_then(Option::as_ref));
                 image = if let Some(pic) = cover { image.child(img(pic.clone()).size_full().object_fit(ObjectFit::Contain)) }
                     else { image.child(self.file_art(57.,86.,false).bg(rgb(c.soft)).border_color(rgba(0))) };
-                let source = label(hit.provider.display_name(),11.,600.,if selected { c.accent } else { c.muted })
+                let source = label(hit.provider.display_name(),11.,interface::list_weight(600.),if selected { c.accent } else { c.muted })
                     .px(px(7.)).py(px(3.)).rounded(px(5.)).bg(rgb(if selected { c.tint } else { c.soft }));
                 let score = if hit.score.is_empty() { "-" } else { &hit.score };
                 let top = row().w_full().gap(px(4.)).child(source).child(grow())
@@ -235,7 +235,7 @@ impl Desk {
                 let sub = [creators.as_str(),get(&hit.fields,"publisher")].into_iter()
                     .map(|value| if value.is_empty() { "-" } else { value }).collect::<Vec<_>>().join("   ·   ");
                 let text = col().flex_1().min_w_0().gap(px(5.)).child(top)
-                    .child(line(hit.title.clone(),13.,680.,ink)).child(line(sub,11.5,480.,c.muted));
+                    .child(line(hit.title.clone(),13.,interface::list_weight(680.),ink)).child(line(sub,11.5,480.,c.muted));
                 let node = row().w_full().h(px(interface::row_height(108.))).flex_none().gap(px(13.)).p(px(10.))
                     .rounded(px(10.)).border_1().border_color(rgb(if selected { c.accent } else { c.line }))
                     .bg(rgb(if selected { mix(c.card,c.tint,0.56) } else { c.card }))
@@ -256,8 +256,13 @@ impl Desk {
         }
         if !status.is_empty() {
             let failed=session.is_some_and(|v|v.results.received==0 && !v.results.errors.is_empty());
-            let ink = if state.lookup.error.is_empty() && !failed { c.muted } else { c.danger };
-            list = list.child(label(status,13.,500.,ink).w_full().whitespace_normal().text_center().py(px(26.)));
+            let error = !state.lookup.error.is_empty() || failed;
+            let ink = if error { c.danger } else { c.muted };
+            let empty = !error && !pending && session.is_some_and(|v| v.visible.is_empty());
+            let message = col().w_full().flex_1().items_center().justify_center().gap(px(13.)).p(px(16.))
+                .when(empty, |node| node.child(icon("SearchX", 33., ink)))
+                .child(label(status,12.,500.,ink).w_full().whitespace_normal().text_center());
+            list = list.child(message);
             if failed && let Some(v)=session
                 && let Some(url)=api::search_url(v.source,&v.term,v.page,&state.explorer.policy) {
                 let site=action(Layout::new(self),c,Tone::Neutral,"ArrowUpRight","사이트에서 검색","");
@@ -306,7 +311,7 @@ impl Desk {
             else { footer = footer.child(cover.opacity(0.48)); }
         }
         let pick = action(layout,c,Tone::Primary,"Check","선택","C").min_w(px(102.));
-        if !state.lookup.pending && !d.saving && d.session.as_ref().is_some_and(|v|v.hit().is_some()) {
+        if self.metadata_active().is_some() && !state.lookup.pending && !d.saving && d.session.as_ref().is_some_and(|v|v.hit().is_some()) {
             footer.child(click(pick,"query-apply",cx,Self::select_hit)
                 .hover(move|n|n.bg(rgb(mix(c.accent,0,0.07)))))
         } else { footer.child(pick.opacity(0.48)) }

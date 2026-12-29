@@ -117,7 +117,7 @@ impl Desk {
             .when(active, |n| n.relative().child(keyboard_ring(c, 10., 5.)))
             .id(("table-field", i)).group("table-number");
         let title = if self.studio().matrix.layout.is_some() { ["시작 행", "시작 열", "끝 행", "끝 열"][i] } else { ["행", "열"][i] };
-        row().flex_1().min_w_0().gap(px(11.)).child(label(title, 12., 480., c.ink)).child(input)
+        row().flex_1().min_w_0().gap(px(11.)).child(label(editor_label(title), 12., 480., c.ink)).child(input)
     }
 
     pub(in crate::work::tools::writer) fn table_picker_footer(&self, w: &Window, cx: &Context<Self>) -> Div {

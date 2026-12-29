@@ -75,7 +75,8 @@ impl Editor {
 
     pub(super) fn focused_cell(&self, node: Div, field: Field, selected: bool, c: Colors) -> Div {
         if !selected || !self.show_focus || self.field != Some(field) { return node; }
-        node.relative().child(div().absolute().inset_0().rounded(px(4.)).border_2().border_color(rgb(c.accent)))
+        let radius = if MOVES.contains(&field) { 10. } else { 6. };
+        node.relative().child(div().absolute().inset(px(-4.)).rounded(px(radius)).border_2().border_color(rgb(c.accent)))
     }
 }
 
@@ -103,7 +104,7 @@ impl Desk {
         cx.notify();
     }
 
-    fn select_renamer_field(&mut self, inner: bool, row: usize, field: Field, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn select_renamer_field(&mut self, inner: bool, row: usize, field: Field, w: &mut Window, cx: &mut Context<Self>) {
         self.reveal_renamer_field(inner, field);
         if field == Field::Name {
             self.edit_page(row, w, cx);

@@ -110,7 +110,11 @@ impl Desk {
         f.active = if f.term.focus_handle(cx).is_focused(w) { Some(0) }
             else if f.fill.focus_handle(cx).is_focused(w) { Some(4) }
             else { f.buttons.iter().position(|h| h.is_focused(w)).map(|i| if i < 3 { i + 1 } else { i + 2 }) };
-        let placeholder = if f.regex { "바꿀 내용 · $1, $2로 그룹 사용" } else { "바꿀 내용" };
+        let term = editor_label("찾을 내용");
+        if f.term.read(cx).placeholder.as_ref() != term {
+            f.term.update(cx, |v, _| v.placeholder = term.into());
+        }
+        let placeholder = if f.regex { "바꿀 내용 · $1, $2로 그룹 사용" } else { editor_label("바꿀 내용") };
         if f.fill.read(cx).placeholder.as_ref() != placeholder {
             f.fill.update(cx, |v, _| v.placeholder = placeholder.into());
         }
@@ -172,7 +176,7 @@ impl Desk {
             s.choose(i,Some(span));
             s.history.chapter(&s.work.book.project.chapters[s.i].id);
             self.writer_sync(w,cx);
-        } else {t.body.update(cx,|m,cx|m.show(span,false,w,cx));}
+        } else {t.body.update(cx, |m, cx| m.reveal_match(span, w, cx));}
         cx.notify();
     }
     pub(super) fn writer_find_move(&mut self,next:bool,w:&mut Window,cx:&mut Context<Self>) {

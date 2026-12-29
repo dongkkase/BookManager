@@ -1,6 +1,6 @@
 //! Author groups share the virtual shelf, but have a fixed portrait size and their own navigation.
 use super::*;
-use crate::{Entry, number};
+use crate::{Entry, number, shell::BarButton};
 
 pub(super) fn initials(name: &str) -> String {
     let mut words = name.split_whitespace();
@@ -41,9 +41,11 @@ impl Desk {
             else if self.portraits.queue.loading(&k) { Some(("사진 찾는 중…", true)) }
             else if self.author_queued(&k) { Some(("조회 대기", false)) }
             else { None };
-        let size = if profile { 40. } else { width * 32. / 108. };
+        let size = if !profile { width * 32. / 108. } else if width <= 80. { 30. } else if width <= 96. { 34. } else { 40. };
         node = node.bg(rgb(tint(name, c))).border_1().border_color(rgb(c.line))
             .child(label(initials(name), size, 500., c.accent).font_family("Georgia")
+                .when(profile && crate::interface::size(size) * 1.85 > width, |n|
+                    n.whitespace_normal().w_full().text_center().line_height(px(height * 0.49)))
                 .when(cx.is_some() && status.is_some() && !profile, |n| n.mb(px(38.))));
         if let Some(cx) = cx && let Some((title, busy)) = status {
             let mut badge = center().absolute().gap(px(4.)).h(px(22.)).px(px(6.))
@@ -65,28 +67,37 @@ impl Desk {
         node
     }
 
-    pub(crate) fn author_card(&self, id: usize, ix: usize, width: f32, height: f32, active: bool,
-        cx: &Context<Self>) -> Stateful<Div> {
+    pub(crate) fn author_card(&self, id: usize, ix: usize, width: f32, height: f32,
+        w: &Window, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let (name, count) = &self.lib.authors[id];
+        let key = BarButton::Browse("author-card", id);
+        let hover = self.bar_hover.amount(key);
+        let focused = self.browser.selection.active == Some(ix) && self.focus.is_focused(w)
+            || self.author_focus.index == ix && self.author_focus.shelf.is_focused(w);
+        let face = Lettering::listing(12., 620., c.ink);
+        let lines = face.normal_lines(name, px(width - 12.), Some(2), w);
+        let caption = col().items_center().flex_none()
+            .children(lines.into_iter().map(|line| shaped_caption(line, leading(face.size, 1.5))));
         let d = (width - 12.).clamp(32., 108.);
         let portrait = div().relative().flex_none().size(px(d)).child(self.author_portrait(id, d, d, Some(cx)))
             .child(center().absolute().right(px(1.)).bottom(px(1.)).h(px(23.)).min_w(px(23.)).px(px(5.))
-                .rounded(px(12.)).bg(rgb(c.accent)).border(px(3.)).border_color(rgb(c.panel))
-                .child(label(number(*count), 10., 600., c.button)));
-        card(c).w(px(width)).h(px(height)).items_center().rounded(c.round(13.))
-            .pt(px(16.)).px(px(5.)).gap(px(12.)).child(portrait)
-            .child(line(name.clone(), 12., 620., c.ink).max_w_full())
-            .when(active, |n| n.border_color(rgb(c.accent)))
+                .rounded(px(12.)).bg(rgb(c.panel))
+                .child(center().absolute().inset(px(3.)).rounded(px(10.)).bg(rgb(c.accent)))
+                .child(label(number(*count), 10., 600., c.button).mx(px(3.))));
+        let node = card(c).relative().w(px(width)).h(px(height)).items_center().rounded(c.round(13.))
+            .pt(px(16.)).px(px(5.)).gap(px(12.)).child(portrait).child(caption)
+            .bg(rgb(mix(c.card, c.tint, hover))).border_color(rgb(mix(c.line, c.accent, hover)))
+            .when(focused, |n| n.child(keyboard_ring(c, f32::from(c.round(13.)) + 5., 5.)))
             .id(("author", id)).cursor_pointer()
-            .hover(move |n| n.bg(rgb(c.tint)).border_color(rgb(c.accent)))
             .on_click(cx.listener(move |s, _, w, cx| {
                 cx.stop_propagation();
                 if s.browser.entries.get(ix) == Some(&Entry::Author(id)) {
                     s.choose(ix, false, false, w, cx);
                     s.show_entry(Entry::Author(id), w, cx);
                 }
-            }))
+            }));
+        self.bar_button(node, key, cx)
     }
 }
 

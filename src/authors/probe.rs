@@ -12,11 +12,43 @@ impl Desk {
             "profileTab": navigation::TABS.iter().position(|item| item.0 == edit.tab),
             "field": edit.inputs.iter().position(|text| text.focus_handle(cx).is_focused(w)),
             "query": edit.query.focus_handle(cx).is_focused(w),
+            "biographyHeight": edit.biography_height,
+            "biographyBounds": [f32::from(edit.positions[4].get().right()), f32::from(edit.positions[4].get().bottom())],
+            "biographyDragging": matches!(self.drag, Some(crate::Drag::AuthorBiography(..))),
+            "queryLimit": edit.query.read(cx).max_length,
+            "profileLimits": edit.inputs.each_ref().map(|field| field.read(cx).max_length),
             "provider": edit.source, "providerMenu": edit.source_picker,
             "choice": edit.pending_profile.is_some(), "candidate": edit.selected,
             "photo": edit.photo_edit.as_ref().map(|p| p.asset.dimensions()),
             "pictureMenu": self.picture_cursor(), "scroll": f32::from(-edit.scroll.offset().y),
         })
+    }
+
+    pub(crate) fn drag_biography(&self, op: &str, w: &mut Window) {
+        let edit = self.portraits.editor.as_ref().unwrap();
+        assert!(edit.tab == Tab::Edit);
+        let start = edit.positions[4].get().bottom_right() - point(px(7.), px(7.));
+        let press = op == "bio-press";
+        let moving = op == "bio-move";
+        let delta = match op { "bio-short" => -48., "bio-move" => -6., _ => 32. };
+        let position = start + point(px(0.), px(delta));
+        w.on_next_frame(move |w, cx| {
+            if press {
+                w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: start, ..Default::default() }), cx);
+                w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
+                    position: start, button: MouseButton::Left, click_count: 1, ..Default::default()
+                }), cx);
+                return;
+            }
+            w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent {
+                position, pressed_button: Some(MouseButton::Left), ..Default::default()
+            }), cx);
+            if !moving {
+                w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent {
+                    position, button: MouseButton::Left, click_count: 1, ..Default::default()
+                }), cx);
+            }
+        });
     }
 
     pub(super) fn sample_author_picture(&mut self, p: Profile, i: usize, cx: &mut Context<Self>) {
@@ -46,7 +78,7 @@ impl Desk {
                 assert!(self.automated && profile::source().is_none() && std::env::var_os("BM_NATIVE_PROFILE").is_some());
                 self.lib.profiles.scope=Some([23;32]);
                 self.portraits.queue.sample=true;
-                self.pop(Menu::AuthorAuto,w,cx);
+                self.open_preference_page(6,w,cx);
             }
             "organize-author-enable"|"organize-author-disable"=>{
                 assert!(self.portraits.queue.sample);

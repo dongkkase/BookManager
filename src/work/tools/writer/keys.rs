@@ -121,6 +121,9 @@ impl Desk {
                 "s" if cmd && alt && !event.is_held=>self.source_tab(Some(shift), w, cx),
                 "s" if cmd && !event.is_held=>self.writer_save(shift,w,cx),
                 "o" if cmd && !event.is_held=>self.pick_project(w,cx),
+                "escape" if t.resources.query.focus_handle(cx).is_focused(w) && !t.resources.query.read(cx).content.is_empty() => {
+                    t.resources.query.update(cx, |input, cx| input.set("", w, cx));
+                }
                 "escape"|"enter" if field.is_some()=>t.body.focus_handle(cx).focus(w,cx),
                 _ if field.is_some()=>return true,
                 "k" if cmd=>{}

@@ -83,6 +83,22 @@ fn repeated_open_measure_save_does_not_accumulate_titlebar_pixels_or_replace_unz
 }
 
 #[test]
+fn reader_and_audiobook_clamp_old_sizes_by_axis() {
+    let displays = screens();
+    for role in [Reader, Audio] {
+        for (width, height, expected) in [(720, 480, [820, 560]), (750, 685, [820, 685]), (930, 512, [930, 560])] {
+            let normal = Rect { width, height, ..Rect::default() };
+            let state = Position {
+                display: displays[0].uuid.clone(), normal, border: [0, 32], maximized: false,
+            };
+            let open = saved(role, &state, &displays);
+            assert_eq!(open.minimum, [820, 560]);
+            assert_eq!([open.normal.width, open.normal.height], expected);
+        }
+    }
+}
+
+#[test]
 fn a_tiny_display_keeps_the_workspace_origin_reachable_and_fits_auxiliary_windows(){
     let tiny=Rect{x:-491,y:40,width:480,height:280};
     let screen=Screen{id:DisplayId::new(7),uuid:"small".into(),work:tiny,desktop:tiny};

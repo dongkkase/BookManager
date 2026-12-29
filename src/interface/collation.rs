@@ -1,6 +1,6 @@
 //! The folder list uses Korean numeric ordering even when the interface is in
-//! another language. Character rails, author groups and annotations use the
-//! current interface language. Take the collator before entering a Rayon job.
+//! another language. The folder rail and genre choices use the system language.
+//! Other filters, author groups and annotations follow the app. Resolve before a Rayon job.
 use icu_collator::{Collator, CollatorBorrowed, CollatorPreferences, options::{CollatorOptions, Strength},
     preferences::CollationNumericOrdering};
 use icu_locale_core::{Locale, locale};
@@ -8,6 +8,7 @@ use std::{cmp::Ordering, sync::LazyLock};
 use unicode_script::{Script, UnicodeScript};
 
 pub(crate) struct Names {
+    pub lexical: CollatorBorrowed<'static>,
     pub numeric: CollatorBorrowed<'static>,
     pub base: CollatorBorrowed<'static>,
 }
@@ -24,15 +25,51 @@ pub(crate) fn current() -> &'static Names {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn preferred_language() -> Option<String> {
+    objc2_foundation::NSLocale::preferredLanguages().firstObject().map(|name| name.to_string())
+}
+
+#[cfg(windows)]
+fn preferred_language() -> Option<String> {
+    use windows_sys::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
+    let mut name = [0u16; 85];
+    // The default sort ID is zero, so the UI language ID is also its LCID.
+    let count = unsafe {
+        LCIDToLocaleName(GetUserDefaultUILanguage().into(), name.as_mut_ptr(), name.len() as i32, 0)
+    };
+    (count > 1).then(|| String::from_utf16_lossy(&name[..count as usize - 1]))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn preferred_language() -> Option<String> {
+    ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter()
+        .filter_map(|key| std::env::var(key).ok()).find(|name| !name.is_empty())
+        .map(|name| name.split('.').next().unwrap_or_default().replace('_', "-"))
+}
+
+static SYSTEM_LOCALE: LazyLock<Option<Locale>> = LazyLock::new(|| preferred_language()?.parse().ok());
+
+pub(super) fn system_language() -> Option<usize> {
+    let language = SYSTEM_LOCALE.as_ref()?.id.language.as_str();
+    super::LANGUAGES.iter().position(|(code, _)| *code == language)
+}
+
+pub(crate) fn folder_rail() -> &'static Names {
+    static SYSTEM: LazyLock<Option<Names>> = LazyLock::new(|| SYSTEM_LOCALE.clone().map(Names::new));
+    SYSTEM.as_ref().unwrap_or_else(current)
+}
+
 impl Names {
     fn new(locale: Locale) -> Self {
         let mut prefs = CollatorPreferences::from(locale);
-        prefs.numeric_ordering = Some(CollationNumericOrdering::True);
         let mut options = CollatorOptions::default();
+        let lexical = Collator::try_new(prefs, options).expect("built-in collation data");
+        prefs.numeric_ordering = Some(CollationNumericOrdering::True);
         let numeric = Collator::try_new(prefs, options).expect("built-in collation data");
         options.strength = Some(Strength::Primary);
         let base = Collator::try_new(prefs, options).expect("built-in collation data");
-        Self { numeric, base }
+        Self { lexical, numeric, base }
     }
 
     pub fn initials(&self, left: char, right: char) -> Ordering {

@@ -134,7 +134,7 @@ impl Desk {
             }
             return layer;
         }
-        if menu==Menu::Preferences{return self.preferences_view(cx);}
+        if menu==Menu::Preferences{return self.preferences_view(window,cx);}
         if self.discovery_present() { return self.metadata_results_window(window, cx); }
         if self.result_open(){return self.result_window(cx);}
         if menu == Menu::Writer { return self.writer_window(window, cx); }
@@ -164,16 +164,16 @@ impl Desk {
                     .child(self.keys.wrap_dialog(card));
             }
             Menu::MetadataScope => ("메타데이터 분석 범위", 458., true, 245.),
-            Menu::ArchivePattern => ("파일명 패턴",self.keys.anchor().map_or(299.,|r|f32::from(r.size.width)),false,187.),
-            Menu::ArchiveSource => ("원본 파일", interface::size(170.).clamp(170.,222.),false,119.),
+            Menu::ArchivePattern => ("파일명 패턴", self.archive_pattern_width(window), false, 187.),
+            Menu::ArchiveSource => ("원본 파일", Self::archive_source_width(window), false, 119.),
             Menu::ArchiveName => return self.archive_name_window(window, cx),
             Menu::ArchiveConfirm=>("내부 파일명 변경",480.,true,370.),
             Menu::MetaPick | Menu::MetaSources | Menu::MetaPictures => return self.metadata_select_window(window,cx),
             Menu::MetaSearch | Menu::MetaCover => return self.metadata_results_window(window, cx),
             Menu::MetaFilters => return self.metadata_filter_window(cx),
             Menu::MetaRemove(_) | Menu::MetaReset => ("경고", 454., true, 184.),
-            Menu::OrgFolders => ("일괄 폴더명",interface::size(150.),false,117.),
-            Menu::OrgRules => ("일괄 파일명",interface::size(if interface::current() == 0 { 184. } else { 256. }),false,292.),
+            Menu::OrgFolders => ("일괄 폴더명", Self::organizer_menu_width(menu, window), false, 117.),
+            Menu::OrgRules => ("일괄 파일명", Self::organizer_menu_width(menu, window), false, 292.),
             Menu::TxtConfirm=>("저장하지 않은 변경",470.,true,240.),
             Menu::TxtFind | Menu::TxtSymbols(_) => return self.cleaner_window(window, cx),
             Menu::ToolChoice(kind) => ("", self.tool_dropdown_width(kind, self.keys.anchor().map_or(220., |r| f32::from(r.size.width))), false, 244.),
@@ -201,7 +201,7 @@ impl Desk {
             }
             Menu::ReplaceLayout => ("현 레이아웃 저장", 420., true, 214.),
             Menu::RemoveLayout => ("레이아웃 삭제", 420., true, 214.),
-            Menu::MissingVolumes => return self.folder_dialog(window, |s| s.missing_dialog(cx), cx),
+            Menu::MissingVolumes => return self.folder_dialog(window, |s| s.missing_dialog(window, cx), cx),
             Menu::Columns | Menu::LayoutChoice(_) => {
                 let picker = matches!(menu, Menu::LayoutChoice(_));
                 let card = self.controls(if picker { keyboard::Area::Parent } else { keyboard::Area::Options },
@@ -239,7 +239,7 @@ impl Desk {
             }
             Menu::Note(_) => ("내가 남긴 문장", 506., true, 488.),
             Menu::NoteFilter(kind) => {
-                let content = self.controls(keyboard::Area::Options, |s| s.note_options(kind, cx));
+                let content = self.controls(keyboard::Area::Options, |s| s.note_options(kind, window, cx));
                 let trigger = self.keys.anchor().map_or(0., |r| f32::from(r.size.width));
                 let width = kind.width().max(trigger).min((self.browse_width() - 16.).max(1.));
                 return self.context_popup(content, width, window, cx);
@@ -345,10 +345,19 @@ impl Desk {
 
     fn context_pane(&self, menu: Menu, content: Div, width: f32, scroll: &ScrollHandle, cx: &Context<Self>) -> Div {
         let c = self.c;
+        if matches!(menu, Menu::ToolChoice(kind) if kind.writer_format()) {
+            return content.w(px(width.min(self.width - 16.))).bg(rgb(c.card))
+                .when(self.menu == menu, |pane| pane.occlude())
+                .border_1().border_color(rgb(c.edge)).rounded(c.round(10.).min(px(16.)))
+                .overflow_hidden().shadow(crate::style::dropdown_shadow());
+        }
         let root = matches!(menu, Menu::Root(_));
         let workspace = menu.archive_dropdown() || matches!(menu, Menu::ArchiveSource | Menu::ToolChoice(_));
-        let shadows = if workspace || menu.browse_dropdown() { c.floating_shadow() } else { crate::style::dialog_shadow() };
-        let padding = if menu.organizer_dropdown() || matches!(menu, Menu::RecentOptions(_)) { 5. }
+        let shadows = if menu.browse_dropdown() || menu == Menu::ArchivePattern { crate::style::dropdown_shadow() }
+            else if workspace { c.floating_shadow() } else { crate::style::dialog_shadow() };
+        let edge = if root { mix(c.card, c.ink, 0.17) }
+            else if matches!(menu, Menu::RecentOptions(_) | Menu::ArchivePattern) { c.edge } else { c.line };
+        let padding = if menu.archive_dropdown() || matches!(menu, Menu::RecentOptions(_)) { 5. }
             else if workspace || matches!(menu, Menu::Scope | Menu::Target) { 6. } else { 8. };
         let width = width.min(self.width - 16.);
         let closing = self.menu == Menu::None;
@@ -376,7 +385,7 @@ impl Desk {
             .child(content
                 .when(closing, |n| n.relative().top(scroll.offset().y)));
         let mut pane = col().relative().w(px(width)).bg(rgb(c.card)).when(!closing, |n| n.occlude())
-            .border_1().border_color(rgb(if root { mix(c.card, c.ink, 0.17) } else { c.line }))
+            .border_1().border_color(rgb(edge))
             .when_else(menu.browse_dropdown() || workspace, |n| n.rounded(if menu.archive_dropdown() || matches!(menu, Menu::NoteFilter(_)) {
                     c.round(10.).min(px(16.))
                 } else if menu == Menu::ArchiveSource { px(11.) }
@@ -481,7 +490,9 @@ impl Desk {
         } else if let Menu::ToolChoice(kind) = menu && let Some(button) = self.keys.anchor() {
             let height = self.tool_option_count(kind) as f32 * interface::row_height(30.) + 14.;
             let (above, below) = self.room_around(button);
-            if px(height + 12.) > below && above > below {
+            if kind.writer_format() {
+                anchored().attach(button, Anchor::BottomLeft).offset(point(px(0.), px(5.)))
+            } else if px(height + 12.) > below && above > below {
                 anchored().anchor(Anchor::BottomLeft).attach(button, Anchor::TopLeft).offset(point(px(0.), px(-4.)))
             } else {
                 anchored().attach(button, Anchor::BottomLeft).offset(point(px(0.), px(4.)))
@@ -512,7 +523,7 @@ impl Desk {
             Menu::MetaRemove(_)|Menu::MetaReset=>return self.metadata_dialog(menu,cx),
             Menu::OrgFolders|Menu::OrgRules=>return self.organizer_dialog(menu,cx),
             Menu::ArchivePattern|Menu::ArchiveSource|Menu::ArchiveConfirm=>return self.archive_dialog(menu,cx),
-            Menu::ToolChoice(kind) => return self.tool_choices(kind, cx),
+            Menu::ToolChoice(kind) => return self.tool_choices(kind, window, cx),
             Menu::TxtConfirm=>return self.cleaner_dialog(menu,cx),
             Menu::ToolReceive|Menu::ArtRemote=>return self.tool_dialog(menu,cx),
             Menu::DropReport=>return self.drop_report(cx),
@@ -669,14 +680,14 @@ impl Desk {
                         ("history-path", i), c, cx, move |s,w,cx| s.goto(chosen.clone(), w, cx)));
                 }
             }
-            _ => return self.extra_options(menu, cx),
+            _ => return self.extra_options(menu, window, cx),
         }
         body
     }
 }
 
 impl Desk {
-    fn extra_options(&self, menu: Menu, cx: &Context<Self>) -> Div {
+    fn extra_options(&self, menu: Menu, window: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let mut body = col().flex_none().w_full().gap(px(3.));
         match menu {
@@ -727,7 +738,7 @@ impl Desk {
                         12., 570., c.muted).px(px(9.))))
                     .child(item(0, "TextQuote", "새 주석만 가져오기", false, c, cx, Self::import_annotations));
             }
-            Menu::NoteFilter(kind) => return self.note_options(kind, cx),
+            Menu::NoteFilter(kind) => return self.note_options(kind, window, cx),
             Menu::DeleteNote(ix) => return self.deletion_confirmation(ix,cx),
             Menu::CopyNote => {
                 body = body.child(hint("클립보드에서 확인할 수 없습니다. 아래 문장을 선택해 복사하세요.",c))

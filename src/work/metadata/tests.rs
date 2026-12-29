@@ -27,6 +27,20 @@ pub(super) fn setup(dir:&Path)->Result<(Queue,tree::Tree)> {
 }
 
 #[::core::prelude::v1::test]
+fn comic_draft_retains_volume_padding_until_an_explicit_renumber() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut q, _) = setup(dir.path())?;
+    let source = &mut q.files[0];
+    assert_eq!(get(&rules::infer(source, false), "volume"), "2");
+    source.path = dir.path().join("서재/첫 책 02권.cbz");
+    assert_eq!(get(&rules::infer(source, false), "volume"), "02");
+    assert_eq!(get(&rules::infer(source, true), "volume"), "2");
+    source.path = dir.path().join("서재/첫 책 02.5권.cbz");
+    assert_eq!(get(&rules::infer(source, false), "volume"), "");
+    Ok(())
+}
+
+#[::core::prelude::v1::test]
 fn batch_edits_follow_the_group_and_media_while_save_follows_checks()->Result<()> {
     let dir=tempfile::tempdir()?;
     let (mut q,tree)=setup(dir.path())?;
@@ -128,6 +142,34 @@ fn cover_series_tracks_the_current_text_draft_without_touching_pdf_or_another_gr
     assert_eq!(covers::spread(&mut q,&tree,Some(pic)),1);
     assert!(matches!(change(1,&q),Change::Remove));
     assert!(matches!((change(2,&q),change(3,&q)),(Change::Keep,Change::Keep)));
+    Ok(())
+}
+
+#[::core::prelude::v1::test]
+fn automatic_titles_use_the_ui_language_and_keep_padded_decimal_chapters() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let (mut queue, tree) = setup(home.path())?;
+    queue.files[0].path = home.path().join("서재/[팀] 첫 책 Vol. 03.txt");
+    queue.files[1].path = home.path().join("서재/첫 책 제001.5화.txt");
+    interface::with_language(interface::language("en"), || {
+        let book = &mut queue.files[1];
+        book.fields.remove("number");
+        rules::complete(book, None, false);
+        assert_eq!(get(&book.fields, "number"), "1.5");
+        book.fields.insert("number", "98".into());
+        rules::complete(book, None, false);
+        assert_eq!(get(&book.fields, "number"), "98");
+        assert_eq!(actions::apply(&mut queue, &tree, Action::Infer("title"), false), 2);
+        assert_eq!(get(&queue.files[0].fields, "title"), "첫 책 Vol. 03");
+        assert_eq!(get(&queue.files[1].fields, "title"), "첫 책 Ch. 001.5");
+        assert_eq!(get(&queue.files[0].fields, "volume"), "3");
+        assert_eq!(get(&queue.files[1].fields, "number"), "1.5");
+    });
+    interface::with_language(interface::language("ko"), || {
+        let book = &mut queue.files[1];
+        rules::complete(book, Some("title"), false);
+        assert_eq!(get(&book.fields, "title"), "첫 책 001.5화");
+    });
     Ok(())
 }
 

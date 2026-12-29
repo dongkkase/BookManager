@@ -35,20 +35,18 @@ impl Desk {
                 if show.get() != Some(action) { return; }
                 show.set(None);
                 let Some(b) = bounds.last() else { return; };
-                let viewport = scroll.bounds();
-                let mut offset = scroll.offset();
-                if topic {
+                let moved = if topic {
+                    let viewport = scroll.bounds();
+                    let mut offset = scroll.offset();
                     let shift = (viewport.left() - b.left()).max(px(0.)) + (viewport.right() - b.right()).min(px(0.));
                     offset.x = (offset.x + shift).clamp(-scroll.max_offset().x.max(px(0.)), px(0.));
+                    let moved = offset != scroll.offset();
+                    if moved { scroll.set_offset(offset); }
+                    moved
                 } else {
-                    let shift = (viewport.top() + px(10.) - b.top()).max(px(0.))
-                        + (viewport.bottom() - px(10.) - b.bottom()).min(px(0.));
-                    offset.y = (offset.y + shift).clamp(-scroll.max_offset().y.max(px(0.)), px(0.));
-                }
-                if offset != scroll.offset() {
-                    scroll.set_offset(offset);
-                    w.on_next_frame(move |_, cx| cx.notify(entity));
-                }
+                    crate::keyboard::reveal_navigation(&scroll, *b) != px(0.)
+                };
+                if moved { w.on_next_frame(move |_, cx| cx.notify(entity)); }
             })
         } else { item };
         let id = (if g.dialog { "guide-dialog" } else { "guide" }, id);

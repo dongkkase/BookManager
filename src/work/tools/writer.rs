@@ -10,6 +10,43 @@ use serde_json::json;
 use crate::writer::blocks::Block;
 use std::ops::Range;
 
+fn editor_label(key: &str) -> &str {
+    let [en, ja] = match key {
+        "본문에 삽입" => ["Insert in chapter", "本文に挿入"],
+        "대소문자 구분" => ["Match case", "大文字と小文字を区別"],
+        "정규식" => ["Regular expression", "正規表現"],
+        "기본 제공" => ["Built-in", "標準"],
+        "첫 줄 들여쓰기" => ["First-line indent", "最初の行を字下げ"],
+        "내 프리셋" => ["My preset", "自分のプリセット"],
+        "목록 새로고침" => ["Reload presets", "一覧を再読み込み"],
+        "복사" => ["copy", "コピー"],
+        "이미지 편집" => ["Edit image", "画像を編集"],
+        "열" => ["columns", "列"],
+        "해제" => ["Off", "解除"],
+        "브라우저에서 열기" => ["Open in browser", "ブラウザーで開く"],
+        "링크" => ["Link", "リンク"],
+        "정렬" => ["Alignment", "配置"],
+        "저자" => ["Author", "著者"],
+        "발행일" => ["Publication date", "発行日"],
+        "찾을 내용" => ["Find", "検索する文字列"],
+        "바꿀 내용" => ["Replace with", "置換する文字列"],
+        "검색 결과가 없습니다." => ["No matches found.", "見つかりませんでした。"],
+        "확인" => ["Review", "確認"],
+        "문단" => ["paragraphs", "段落"],
+        "장 제목" => ["Chapter title", "章のタイトル"],
+        "작업 목록" => ["Projects", "プロジェクト一覧"],
+        "검사" => ["Check", "検査"],
+        "본문" => ["Paragraph", "本文"],
+        "자료" => ["Assets", "素材"],
+        "개 자료를 등록했습니다." => ["asset(s) added.", "件の素材を追加しました。"],
+        "추가하지 못한 파일" => ["Files that could not be added", "追加できなかったファイル"],
+        "책 정보" => ["Book details", "書籍情報"],
+        "스타일" => ["Styles", "スタイル"],
+        _ => return interface::tr(key),
+    };
+    [key, en, ja][interface::current()]
+}
+
 mod session;
 mod actions;
 mod persistence;
@@ -88,10 +125,19 @@ struct Session {
     last_type:Option<(usize,Instant)>,
 }
 
-fn chapter_height() -> f32 { interface::row_height(58.) + 4. }
+fn chapter_height() -> f32 {
+    let name = (interface::size(12.) * 1.44).round();
+    let count = (interface::size(9.) * 1.44).round();
+    (28. + name + count).max(58.) + 4.
+}
+
+fn editor_icon_height() -> f32 {
+    ((interface::size(13.) * 1.44).round() + 8.).max(29.)
+}
 
 pub(super) struct Editor {
     records:Vec<Record>,
+    cover: home::artwork::Cover,
     missing:usize,
     loaded:bool,
     active_record:usize,
@@ -164,8 +210,8 @@ impl Editor {
             input
         };
         let filter=field("장 제목 검색");
-        let title=field("장 제목");
-        let paper_title=field("장 제목");
+        let title=field(editor_label("장 제목"));
+        let paper_title=field(editor_label("장 제목"));
         let toc=field("목차 표시 이름");
         let input=field("제목");
         for field in [&input, &title, &paper_title, &toc] {
@@ -179,7 +225,7 @@ impl Editor {
                 s.writer_title(is_title,f.read(cx).content.to_string(),cx);
             }).detach();
         }
-        Self{records:vec![],missing:0,loaded:false,active_record:0,recent_heading:cx.focus_handle(),
+        Self{cover: Default::default(),records:vec![],missing:0,loaded:false,active_record:0,recent_heading:cx.focus_handle(),
             dialog_action: cx.focus_handle().tab_stop(true),
             expanded_warnings: Default::default(),
             import_pick: cx.focus_handle().tab_stop(true),
@@ -212,6 +258,7 @@ impl Editor {
 
     pub(super) fn clear(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
         self.session=None;
+        self.cover.clear(w, cx);
         self.presets.reset(w,cx);
         self.inspector.reset(w,cx);
         self.resources.clear(w,cx);

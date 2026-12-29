@@ -9,6 +9,8 @@ pub(super) struct State {
     pub deferred:Option<(usize,f32)>,
     pub menu:Option<(usize,f32,f32)>,
     pub manual:bool,
+    pub leading: f32,
+    scale: Option<StripScale>,
     pub reference:Option<Size>,
     pub decided:Option<bool>,
     pub pending:Option<Arc<()>>,
@@ -42,19 +44,39 @@ impl State {
     }
 }
 
-fn webtoon_scale(reference:Size,area:Size,prefs:&Preferences,manual:bool)->(f32,f32) {
-    let w=(area.w-24.).max(120.);
-    let h=(area.h-24.).max(120.);
-    let scale=match prefs.fit {
-        Fit::Full if prefs.mode!=Flow::Auto=>(w/reference.w).min(h/reference.h),
-        Fit::Actual=>1.,
-        Fit::Height=>h/reference.h,
-        _=>w/reference.w,
+#[derive(Clone, Copy)]
+struct StripScale {
+    reference: Size,
+    width: f32,
+    zoom: f64,
+}
+
+fn webtoon_scale(reference: Size, area: Size, prefs: &Preferences, manual: bool, previous: Option<StripScale>) -> StripScale {
+    let w = f64::from((area.w - 24.).max(120.));
+    let h = f64::from((area.h - 24.).max(120.));
+    let width = f64::from(reference.w);
+    let height = f64::from(reference.h);
+    let fit = match prefs.fit {
+        Fit::Full if prefs.mode != Flow::Auto => (w / width).min(h / height),
+        Fit::Actual => 1.,
+        Fit::Height => h / height,
+        _ => w / width,
     };
-    let requested=prefs.zoom.clamp(10,500) as f32;
-    let base=(scale*reference.w).max(1.);
-    let zoom=if manual {requested}else{requested.min((800.*10_000./base).floor()/100.).max(10.)};
-    ((base*zoom/100.).round().clamp(2.,12000.),zoom)
+    let displayed = |level: f64| (width * (fit * (level / 100.)).clamp(0.02, 10.)).floor().max(1.);
+    // A new reference page starts from the requested zoom. Shrinking the
+    // window or switching between scroll modes retains the previous reduction.
+    let mut zoom = prefs.zoom.clamp(10., 500.);
+    if !manual {
+        if let Some(old) = previous.filter(|s| s.reference == reference) { zoom = old.zoom; }
+        // With a very small source the 10x raster limit can apply first.
+        // Resolve successive reductions here instead of relaying out each frame.
+        while zoom > 10. {
+            let pixels = displayed(zoom);
+            if pixels <= 800. { break; }
+            zoom = ((zoom * 800. / pixels * 100.).floor() / 100.).max(10.);
+        }
+    }
+    StripScale { reference, width: displayed(zoom).clamp(2., 12000.) as f32, zoom }
 }
 
 impl Reader {
@@ -72,8 +94,10 @@ impl Reader {
     }
 
     pub(super) fn full_sheet(&self,i:usize)->bool {
-        !self.facing.first.is_empty() && self.spread() && self.end_of(i)==self.first_of(i)
-            && !(i==0 && self.prefs.cover_alone)
+        // Only a landscape image spans both leaves. An isolated portrait or
+        // an odd page at the end still has a blank partner in the flipbook.
+        self.facing.first(i) == Some(i) && self.end_of(i) == i
+            && self.meta.sizes.get(i).is_some_and(|page| page.w > page.h)
     }
 
     pub(super) fn toggle_single(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
@@ -96,15 +120,40 @@ impl Reader {
         true
     }
 
-    pub(super) fn strip_width(&self)->Option<(f32,f32)> {
-        if !self.scrolling() || self.facing.decided!=Some(true) {return None;}
-        let reference=self.facing.reference.unwrap_or(Size{w:720.,h:1024.});
-        Some(webtoon_scale(reference,self.scroll_viewport(),&self.prefs,self.facing.manual))
+    pub(super) fn size_strip(&mut self) {
+        if !self.scrolling() || self.facing.decided != Some(true) {
+            self.facing.scale = None;
+            self.facing.leading = 0.;
+            return;
+        }
+        let reference = self.facing.reference.unwrap_or(Size { w: 720., h: 1024. });
+        self.facing.scale = Some(webtoon_scale(reference, self.scroll_viewport(), &self.prefs,
+            self.facing.manual, self.facing.scale));
     }
 
-    pub(super) fn zoom_label(&self)->String {
-        let Some((_,value))=self.strip_width() else {return format!("{}%",self.prefs.zoom);};
-        format!("{}%",(value*100.).round()/100.)
+    pub(super) fn strip_width(&self) -> Option<f32> {
+        self.facing.scale.map(|s| s.width)
+    }
+
+    pub(super) fn current_zoom(&self) -> f64 {
+        self.facing.scale.map_or(self.prefs.zoom, |s| s.zoom)
+    }
+
+    pub(super) fn zoom_label(&self) -> String {
+        format!("{}%", (self.current_zoom() * 100.).round() / 100.)
+    }
+
+    // A newly selected webtoon first fits the frame before the vertical
+    // scrollbar appears. Retain the point under the center as it scales down.
+    fn align_first_page(&mut self) {
+        let Some(scale) = self.facing.scale else { return };
+        if self.page != 0 || self.facing.manual || scale.zoom >= self.prefs.zoom { return; }
+        let Size { w, h } = self.meta.sizes[0];
+        let initial = webtoon_scale(scale.reference, Size { w: self.viewport.w, h: self.scroll_viewport().h },
+            &self.prefs, true, None);
+        let previous = (initial.width * h / w).round().max(1.);
+        let center = self.scroll_viewport().h * 0.5 - self.scroll_padding();
+        self.facing.leading = (center * (1. - self.page_size(0).h / previous)).max(0.);
     }
 
     pub(super) fn detect_strip(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -138,6 +187,7 @@ impl Reader {
                     s.index_pairs();
                     s.index_scroll();
                     s.jump_at(target.0,target.1,w,cx);
+                    if resume.is_none() && target == (0, 0.) { s.align_first_page(); }
                 }
                 cx.notify();
             });
@@ -186,11 +236,38 @@ mod tests {
         for w in [1200.,830.,640.,900.] {s.measured(Size{w,h:1800.});}
         let r=s.reference.unwrap();
         assert_eq!(r.w,640.);
-        assert_eq!(webtoon_scale(r,window,&p,false),(800.,62.5));
-        assert_eq!(webtoon_scale(r,window,&p,true),(1280.,100.));
+        let scale = |p: &Preferences, manual| {
+            let s = webtoon_scale(r, window, p, manual, None);
+            (s.width, s.zoom)
+        };
+        assert_eq!(scale(&p, false),(800.,62.5));
+        assert_eq!(scale(&p, true),(1280.,100.));
         p.fit=Fit::Actual;
-        assert_eq!(webtoon_scale(r,window,&p,false),(640.,100.));
-        p.zoom=25;
-        assert_eq!(webtoon_scale(r,window,&p,false),(160.,25.));
+        assert_eq!(scale(&p, false),(640.,100.));
+        p.zoom=25.;
+        assert_eq!(scale(&p, false),(160.,25.));
+    }
+
+    #[test]
+    fn webtoon_zoom_follows_the_width_cap_across_modes_and_resizes() {
+        let mut p = Preferences::for_kind("comic");
+        p.mode = Flow::Auto;
+        let r = Size { w: 840., h: 1170. };
+        let area = Size { w: 1270., h: 849. };
+        let first = webtoon_scale(r, area, &p, false, None);
+        assert_eq!((first.width, first.zoom), (799., 64.2));
+        p.mode = Flow::Scroll;
+        let scroll = webtoon_scale(r, area, &p, false, Some(first));
+        assert_eq!((scroll.width, scroll.zoom), (380., 64.2));
+        p.mode = Flow::Auto;
+        let wide = webtoon_scale(r, Size { w: 1530., h: 729. }, &p, false, Some(scroll));
+        assert_eq!((wide.width, wide.zoom), (800., 53.16));
+        let narrow = webtoon_scale(r, area, &p, false, Some(wide));
+        assert_eq!((narrow.width, narrow.zoom), (662., 53.16));
+        let changed = webtoon_scale(Size { w: 640., h: 1180. }, area, &p, false, Some(narrow));
+        assert_eq!(changed.zoom, 64.2);
+        p.zoom = first.zoom + 5.;
+        let manual = webtoon_scale(r, area, &p, true, Some(first));
+        assert_eq!((manual.width, manual.zoom), (862., 69.2));
     }
 }

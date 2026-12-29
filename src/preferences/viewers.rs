@@ -112,7 +112,7 @@ impl Desk {
         let action_button = |text:&'static str, at:Option<usize>| {
             let node=center().flex_none().min_h(px(control_height)).px(px(8.))
                 .border_l_1().border_color(rgb(c.edge)).child(label(text,12.,500.,c.ink))
-                .when(at.is_some_and(selected), |n| n.relative().child(keyboard_ring(c, 4., -2.)));
+                .when(at.is_some_and(selected), |n| n.relative().child(keyboard_ring(c, 4., -1.)));
             if let Some(i)=at { p.form.mark(node,i) } else { node }
         };
         let mut tools = row().flex_none().child(button(action_button("찾기",Some(find_index)),("choose-viewer",index),c,cx,
@@ -122,7 +122,7 @@ impl Desk {
             tools.child(button(clear,("clear-viewer",index),c,cx,
                 move |s,w,cx|s.preference_action(PrefAction::ClearViewer(index),1,w,cx)))
         } else {
-            tools.child(clear.opacity(0.45))
+            tools.child(clear.opacity(0.55))
         };
         let path = row().min_w_0().flex_1().ml(px(8.)).px(px(10.)).min_h(px(control_height))
             .font(interface::ui_font(400.)).text_size(px(interface::size(12.))).text_color(rgb(c.ink))
@@ -143,8 +143,9 @@ impl Desk {
         } else {
             row().w_full().child(name).child(path).child(tools)
         };
-        let focused = selected(path_index) || selected(find_index) || clear_index.is_some_and(selected);
-        let mut item = col().flex_none().w_full().gap(px(8.))
+        let focused = p.focus == Focus::Body(path_index) || p.focus == Focus::Body(find_index)
+            || clear_index.is_some_and(|i| p.focus == Focus::Body(i));
+        let mut item = col().flex_none().w_full().gap(px(6.))
             .child(field.overflow_hidden().rounded(px(8.)).border_1().bg(rgb(c.card))
                 .border_color(rgb(if focused {c.accent}else{c.line}))
                 .when(focused,|n|n.shadow(vec![outline_ring(c.tint,2.)])));

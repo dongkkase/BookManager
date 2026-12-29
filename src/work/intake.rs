@@ -183,15 +183,25 @@ fn walk_files(roots:Vec<PathBuf>,signal:&Progress,mut accept:impl FnMut(&Path,u6
     Ok(paths)
 }
 
+pub(super) fn organizer_order(left: &Path, right: &Path) -> std::cmp::Ordering {
+    crate::interface::collation::folder_rail().base.compare(&left.to_string_lossy(), &right.to_string_lossy())
+}
+
 pub fn collect(tab:Tab,roots:Vec<PathBuf>,known:HashSet<String>,signal:Progress,threads:usize)->Result<Batch> {
     let mut batch=Batch::default();
     let mut heavy=false;
-    let files=walk_files(roots,&signal,|path,size|{
+    let mut files=walk_files(roots,&signal,|path,size|{
         let e=ext(path);
         if !accepts(tab,&e) {return false;}
         heavy|=size>64<<20 || matches!(e.as_str(),"7z"|"cb7"|"rar"|"cbr"|"pdf");
         true
     },&mut batch.omitted)?;
+    // The organizer numbers files in the order of the fully expanded batch,
+    // including files added individually and alongside directories.
+    if tab == Tab::Organizer {
+        files.sort_by(|a, b| organizer_order(a, b));
+    }
+    let language = crate::interface::current();
     use rayon::prelude::*;
     let count=files.len();
     let width=super::limits::workers(threads,count,heavy);
@@ -202,7 +212,7 @@ pub fn collect(tab:Tab,roots:Vec<PathBuf>,known:HashSet<String>,signal:Progress,
         signal.mark("파일 분석",&filename(&pair[0]),n*width,count);
         let results=pool.install(||pair.par_iter().map(|path|{
             if known.contains(&key(path)) {return None;}
-            Some(Source::inspect(path.clone(),tab,&signal))
+            Some(crate::interface::with_language(language, || Source::inspect(path.clone(), tab, &signal)))
         }).collect::<Vec<_>>());
         for (path,result) in pair.iter().zip(results) {
             match result {

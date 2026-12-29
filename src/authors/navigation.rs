@@ -36,7 +36,14 @@ impl Desk {
             }
         } else if edit.tab == Tab::Edit
             && let Some(i) = edit.inputs.iter().position(|field| field.focus_handle(cx).is_focused(w)) {
-            reveal(&edit.scroll, edit.positions[i].get().inset(px(-6.)));
+            let mut bounds = edit.positions[i].get();
+            if i == 4 {
+                // Keep the first caret visible without pulling the entire textarea into view.
+                let font = crate::interface::size(13.);
+                let line = leading(font, 1.7);
+                bounds.size.height = px((crate::interface::size(12.) * 1.44).round() + 8. + 11. + (line + font) * 0.5);
+            }
+            reveal(&edit.scroll, bounds);
         }
     }
 

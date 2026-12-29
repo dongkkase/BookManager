@@ -140,8 +140,21 @@ impl Desk {
             "active": state.layout.active,
             "tree": state.tree_focus.is_focused(w),
             "path": state.input.focus_handle(cx).is_focused(w),
+            "rowHover": [
+                self.bar_hover.amount(shell::BarButton::Archive("root-row", 0)),
+                self.bar_hover.amount(shell::BarButton::Archive("volume-row", 1)),
+            ],
             "missingPath": self.work.queues[0].files.iter().any(|f| f.org.target.as_os_str().is_empty()),
         })
+    }
+
+    pub(crate) fn organizer_title_point(&self, index: usize) -> Point<Pixels> {
+        let layout = &self.work.organizer.layout;
+        let m = tree::Metrics::new(self.width, self.height);
+        let scroll = self.archive_scroll(19);
+        let center = (m.top(layout, index) + m.top(layout, index + 1)) / 2.;
+        let y = if layout.rows[index].at.is_none() { center - interface::size(9.) } else { center };
+        scroll.bounds().origin + point(px(112.), scroll.offset().y + px(y))
     }
 
     pub(crate) fn exercise_organizer(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
@@ -158,13 +171,14 @@ impl Desk {
             "organize-org-expand"=>{self.organizer_key("right",false,false,w,cx);}
             "organize-org-path"=>self.edit_organizer_path(0,w,cx),
             "organize-org-rules"=>self.organizer_rule_menu(Menu::OrgRules,None,w,cx),
-            "organize-org-drafts"=>{
-                self.organizer_highlight(1,false,false,w,cx);
-                self.organizer_highlight(2,true,false,w,cx);
-                self.organizer_key("r",false,true,w,cx);
-            }
-            "organize-org-remaining" => {
-                self.organizer_highlight(2, false, false, w, cx);
+            "organize-org-drafts" | "organize-org-remaining" => {
+                let rows = &self.work.organizer.layout.rows;
+                let start = rows.iter().position(|row| row.at.is_some_and(|(file, volume)| {
+                    self.work.queues[0].files[file].path.ends_with("Series.zip") && volume == 0
+                })).unwrap();
+                let select_pair = op == "organize-org-drafts";
+                if select_pair { self.organizer_highlight(start, false, false, w, cx); }
+                self.organizer_highlight(start + 1, select_pair, false, w, cx);
                 self.organizer_key("r", false, true, w, cx);
             }
             "organize-org-assign"=>{

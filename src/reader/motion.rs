@@ -187,7 +187,7 @@ impl Reader {
         }
         if self.places(target).iter().any(|p|self.invalid.contains(&p.key)) || self.fatal {
             self.cancel_motion(w,cx);
-            self.message("다음 쪽을 그릴 수 없습니다.",cx);
+            self.notify_message(Tone::Error, "다음 쪽을 그릴 수 없습니다.",cx);
             return;
         }
         if !self.ready(self.page) || !self.ready(target) {return;}

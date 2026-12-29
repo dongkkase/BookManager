@@ -120,7 +120,8 @@ impl Desk {
     pub(super) fn writer_sync(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let t=self.studio_mut();
         let Some(s)=&mut t.session else {return;};
-        if s.reload && t.displayed.as_ref()!=Some(&s.current().id)
+        let same_chapter = t.displayed.as_ref() == Some(&s.current().id);
+        if s.reload && !same_chapter
             && let Some(previous)=t.displayed.replace(s.current().id.clone()) {
             t.positions.insert(previous,t.body.read(cx).chapter_position());
         }
@@ -146,7 +147,10 @@ impl Desk {
         s.reload=false;
         let text=s.flow.text.clone();
         let sel=s.select.clone();
-        t.body.update(cx,|m,cx|m.load(text,sel,w,cx));
+        t.body.update(cx, |m, cx| {
+            if same_chapter { m.reload_chapter(text, sel, w, cx); }
+            else { m.load(text, sel, w, cx); }
+        });
         t.filter(cx);
     }
 

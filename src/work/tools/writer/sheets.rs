@@ -42,8 +42,8 @@ impl Sheets {
             input
         };
         let query = field("프리셋 검색");
-        let name = field("프리셋 이름");
-        let description = field("설명");
+        let name = field("");
+        let description = field("");
         name.update(cx, |f, _| f.max_length = Some(80));
         description.update(cx, |f, _| f.max_length = Some(240));
         Self { library: None, pane, query, name, description, selected: Pick::New, original: None,
@@ -213,10 +213,10 @@ impl Desk {
         let v=&mut self.studio_mut().sheets;
         if let Some(mut item)=v.item(cx) {
             item.id=crate::writer::uid("css");
-            let base = if item.name.trim().is_empty() { interface::tr("CSS 프리셋") } else { &item.name };
+            let base = if item.name.trim().is_empty() { ["CSS 프리셋", "CSS preset", "CSSプリセット"][interface::current()] } else { &item.name };
             let mut units = 0;
             let base: String = base.chars().take_while(|ch| { units += ch.len_utf16(); units <= 65 }).collect();
-            let copy = interface::tr("복사");
+            let copy = editor_label("복사");
             item.name = format!("{base} ({copy})");
             if let Some(lib) = &v.library {
                 let mut index = 2;

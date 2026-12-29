@@ -46,7 +46,7 @@ impl Desk {
         };
         let counts = interface::translated!("성공 {}건  ·  건너뜀 {}건  ·  오류 {}건", ok, number(skipped), number(errors));
         let mut content = col().flex_1().gap(px(4.))
-            .child(line(text, 14., 680., c.ink).line_height(px(interface::size(14.) * 1.5)))
+            .child(line(text, 14., interface::list_weight(680.), c.ink).line_height(px(interface::size(14.) * 1.5)))
             .child(line(counts, 12., 460., c.muted).line_height(px(interface::size(12.) * 1.5)));
         for warning in &r.warnings { content = content.child(line(warning.clone(), 12., 600., c.gold)); }
         let summary = row().w_full().flex_none().rounded(px(10.)).bg(rgb(mix(c.card, c.line, 0.32)))
@@ -60,24 +60,24 @@ impl Desk {
         else { div().flex_none().child(explain(summary.id("log-summary"), r.summary.clone(), c)) }
     }
 
-    fn result_tools(&self, r: &Report, width: f32, cx: &Context<Self>) -> Div {
+    fn result_tools(&self, r: &Report, cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.work.results;
-        let h = px(interface::size(28.).max(30.));
-        let field = row().min_w_0().flex_1().gap(px(7.)).rounded(c.round(8.)).bg(rgb(c.panel))
+        let h = px(style::header_hit());
+        let field = row().min_w_0().flex_1().flex_basis(px(156.)).gap(px(8.)).rounded(c.round(8.)).bg(rgb(c.panel))
             .border_1().border_color(rgb(if p.focus == Control::Search { c.accent } else { c.line })).h(h).px(px(10.))
             .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| s.focus_result(Control::Search, w, cx)))
             .when(p.focus == Control::Search, |n| n.shadow(vec![style::outline_ring(c.tint, 2.)]))
             .child(icon("Search", 15., c.muted)).child(div().flex_1().min_w_0().text_size(px(interface::size(12.))).child(p.input.clone()))
             .when(!p.query.trim().is_empty(), |n| n.child(
                 label(format!("{} / {}", number(p.filtered.rows.len()), number(r.entries.len())), 11., 540., c.muted).flex_none()));
-        let mut tools = row().flex_none().w_full().gap(px(8.)).child(field);
+        let mut tools = row().flex_none().w_full().flex_wrap().justify_end().gap(px(8.)).child(field);
         for (action, glyph, title) in [
             (Control::Format, if p.plain { "List" } else { "FileText" }, if p.plain { "목록 보기" } else { "원문 보기" }),
             (Control::Copy, "Files", "전체 복사"),
         ] {
             let node = outline(c).h(h).px(px(12.)).gap(px(8.)).child(icon(glyph, 15., c.ink))
-                .when(width >= interface::size(452.), |n| n.child(label(title, 12., 580., c.ink)));
+                .child(label(title, 12., 580., c.ink));
             tools = if r.entries.is_empty() { tools.child(node.opacity(0.45)) }
                 else { tools.child(explain(self.result_control(action, node, cx), title, c)) };
         }
@@ -102,7 +102,7 @@ impl Desk {
         let entry = r.entries.get(*p.filtered.rows.get(index)?)?;
         let color = match entry.kind { Outcome::Saved => c.good, Outcome::Skipped => c.gold, Outcome::Error => c.danger };
         let badge = center().rounded(px(5.)).px(px(7.)).py(px(4.)).flex_none()
-            .bg(rgb(mix(c.card, color, 0.12))).child(label(entry.kind.name(), 11., 620., color));
+            .bg(rgb(mix(c.card, color, 0.12))).child(label(entry.kind.name(), 11., interface::list_weight(620.), color).line_height(px(interface::size(11.) * 1.4)));
         let path = entry.path.to_string_lossy();
         let detail = if self.menu == Menu::EpubLog || entry.verbatim { entry.detail.clone() }
             else if entry.detail.is_empty() { path.into_owned() } else { format!("{}\n{}", path, entry.detail) };
@@ -110,7 +110,7 @@ impl Desk {
         let mut details = col().min_w_0().flex_1().gap(px(3.));
         for (part, text) in [name, detail.clone()].into_iter().enumerate() {
             if text.is_empty() { continue; }
-            let style = div().w_full().font(interface::ui_font(if part == 0 { 630. } else { 450. }))
+            let style = div().w_full().font(interface::ui_font(if part == 0 { interface::list_weight(630.) } else { 450. }))
                 .text_size(px(interface::size(12.))).line_height(px(interface::size(18.)))
                 .text_color(rgb(if part == 0 { c.ink } else { c.muted }));
             let block = if virtualized {
@@ -206,8 +206,10 @@ impl Desk {
         let inset = if compact { 12. } else { (self.width * 0.02).clamp(14., 22.) };
         let gap = if compact && epub { 7. } else if compact { 10. } else { 14. };
         let width = (if epub { 760_f32 } else if meta { 590. } else { 650. }).min(self.width - 32.);
-        let cap = interface::row_height(if !compact { 65. } else if epub { 49. } else { 51. });
-        let footer = interface::row_height(if !compact { 65. } else if epub { 51. } else { 55. });
+        let cap = if compact { interface::row_height(if epub { 49. } else { 51. }) }
+            else { 29. + style::header_hit().max(interface::size(17.) * 1.5).max(36.) };
+        let footer = if compact { interface::row_height(if epub { 51. } else { 55. }) }
+            else { 29. + style::header_hit().max(36.) };
         let summary = (interface::size(14.) + interface::size(12.)) * 1.5
             + report.warnings.len() as f32 * (interface::size(17.) + 4.)
             + if compact { 22. } else { 32. };
@@ -233,15 +235,15 @@ impl Desk {
         let height = (if epub { 740. } else { fixed + list }).min(self.height - 32.);
         let title = if epub || meta { report.title } else { "상세 작업 결과 로그" };
         let header = row().w_full().flex_none().px(px(inset)).h(px(cap)).border_b_1().border_color(rgb(c.line))
-            .child(line(title, 17., 680., c.ink).flex_1())
-            .child(explain(self.result_control(Control::Dismiss, square("X", c), cx), "닫기", c));
+            .child(line(title, 17., interface::list_weight(680.), c.ink).flex_1())
+            .child(explain(self.result_control(Control::Dismiss, square("X", c).size(px(style::header_hit())), cx), "닫기", c));
         let mut content = col().w_full().flex_1().gap(px(gap)).p(px(inset)).child(self.result_overview(report));
         if epub && panel.query.trim().is_empty() {
             let ideal = self.compact_overview_height();
             let max = ((height - cap - footer - 2. * inset) * if compact { 0.48 } else { 0.47 }).min(height - fixed - gap - 76.);
             if max > 60. { content = content.child(self.compact_overview(ideal.min(max), &panel.overview, cx)); }
         }
-        content = content.child(self.result_tools(report, width, cx)).child(self.result_list(cx));
+        content = content.child(self.result_tools(report, cx)).child(self.result_list(cx));
         let pane = col().w(px(width)).h(px(height)).rounded(c.card_radius()).overflow_hidden().occlude()
             .bg(rgb(c.card)).border_1().border_color(rgb(c.line)).shadow(c.floating_shadow())
             .child(header).child(content).child(self.result_footer(inset, px(footer), cx));

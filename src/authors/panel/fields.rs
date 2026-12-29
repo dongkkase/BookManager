@@ -7,13 +7,15 @@ impl Editor {
         let focus = field.focus_handle(cx);
         let focused = focus.is_focused(w) && (w.last_input_was_keyboard() || self.initial_focus);
         let height = match slot {
-            Some(4) => (22. + interface::size(110.)).max(122.),
-            Some(_) => 22. + interface::size(17.),
-            None => 26. + interface::size(17.),
+            Some(4) => self.biography_height,
+            Some(_) => 22. + button_line(),
+            None => 26. + button_line(),
         };
+        let multiline = slot == Some(4);
         let mut area = row().w_full().min_w_0().h(px(height)).px(px(12.)).relative()
+            .text_size(px(interface::size(if multiline { 13. } else { 12. })))
             .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).rounded(px(7.))
-            .text_color(rgb(c.ink)).cursor_text()
+            .text_color(rgb(if slot.is_some() && !multiline { c.muted } else { c.ink })).cursor_text()
             .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {
                 if let Some(e) = &mut s.portraits.editor { e.initial_focus = false; }
                 focus.focus(w, cx);
@@ -23,12 +25,20 @@ impl Editor {
         if focused {
             area = area.child(div().absolute().inset(px(-5.)).rounded(px(11.)).border_2().border_color(rgb(c.accent)));
         }
+        if multiline && !self.busy {
+            area = area.child(crate::controls::textarea_grip(c, move |y| crate::Drag::AuthorBiography(y, height), cx));
+        }
         let Some(i) = slot else { return area; };
+        let caption = match (interface::current(), i) {
+            (1, 4) => "About",
+            (2, 1) => "生年月日",
+            _ => INPUTS[i],
+        };
         let bounds = self.positions[i].clone();
         let focus = field.focus_handle(cx);
         col().w_full().min_w_0().flex_1().gap(px(8.)).relative()
             .child(canvas(move |r, _, _| bounds.set(r), |_, _, _, _| {}).absolute().inset_0())
-            .child(label(INPUTS[i], 12., 400., c.muted).cursor_text()
+            .child(label(caption, 12., 400., c.muted).cursor_text()
                 .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, w, cx| {
                     focus.focus(w, cx);
                     cx.notify();
@@ -44,6 +54,7 @@ impl Desk {
         let gap = if pad < 20. { 16. } else { 18. };
         let p = &edit.draft;
         let content = col().gap(px(gap)).w_full().flex_none().p(px(pad))
+            .when(edit.scroll.max_offset().y > px(0.), |n| n.pr(px(pad + 10.)))
             .child(field(0).flex_none())
             .child(row().gap(px(gap)).w_full().flex_none().child(field(1)).child(field(2)))
             .child(field(3).flex_none()).child(field(4).flex_none())
@@ -59,16 +70,16 @@ impl Desk {
         let source = edit.source;
         let web = source == "namuwiki" || (edit.tab == Tab::Find && source == "google");
         let enabled = !edit.busy && !edit.query.read(cx).content.trim().is_empty();
-        let select = row().flex_none().w(px(if pad < 20. { 128. } else { 170. })).h(px(26. + interface::size(17.)))
+        let select = row().flex_none().w(px(if pad < 20. { 128. } else { 170. })).h(px(26. + button_line()))
             .px(px(12.)).pr(px(4.)).rounded(px(7.)).bg(rgb(c.card)).border_1().border_color(rgb(c.line))
-            .child(line(search::label(source), 13., 400., c.ink).flex_1()).child(icon("ChevronDown", 14., c.ink));
+            .child(line(search::label(source), 12., 400., c.ink).flex_1()).child(icon("ChevronDown", 14., c.ink));
         let bar = row().w_full().flex_none().px(px(pad)).pt(px(if pad < 20. { 16. } else { 20. })).gap(px(9.));
         let bar = if edit.busy { bar.child(select.opacity(0.55)) }
             else { bar.child(click(select, "author-source", cx, |s, w, cx| s.author_source(None, w, cx))) };
         bar.child(edit.field(None, c, w, cx).flex_1())
-            .child(control(c, "author-search", if edit.searching { "검색 중…" } else { "검색" }, "ToolMagnifyingGlass",
+            .child(control(self, "author-search", if edit.searching { "검색 중…" } else { "검색" }, "ToolMagnifyingGlass",
                 enabled, cx, |s, _, cx| s.author_search(cx)))
-            .when(web, |n| n.child(control(c, "author-web", "검색 창에서 선택", "ToolArrowUpRightFromSquare", enabled, cx,
+            .when(web, |n| n.child(control(self, "author-web", "검색 창에서 선택", "ToolArrowUpRightFromSquare", enabled, cx,
                 |s, _, cx| s.lookup_author(None, true, cx))))
     }
 

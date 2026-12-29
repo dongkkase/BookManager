@@ -12,14 +12,15 @@ impl Desk {
         let c = self.c;
         let narrow = self.width < 1200. && !t.compact && t.left.is_some() && t.right.is_some()
             || self.width < interface::size(670.);
+        let button_h = (interface::size(10.) * 1.5 + 12.).max(interface::size(24.));
         let arrow = |forward: bool| {
             let enabled = if forward { i + 1 < count } else { i > 0 };
             let title = if forward { "다음 장" } else { "이전 장" };
             let item = center().flex_none().rounded(px(7.)).gap(px(6.)).px(px(if narrow { 4. } else { 10. }))
-                .h(px(interface::row_height(28.)))
-                .when(!forward, |n| n.child(icon("ToolChevronLeft", 13., c.muted)))
-                .when(!narrow, |n| n.child(label(title, 11., 500., c.muted)))
-                .when(forward, |n| n.child(icon("ToolChevronRight", 13., c.muted)));
+                .h(px(button_h))
+                .when(!forward, |n| n.child(icon("ToolChevronLeft", 11., c.muted)))
+                .when(!narrow, |n| n.child(label(title, 10., 400., c.muted)))
+                .when(forward, |n| n.child(icon("ToolChevronRight", 11., c.muted)));
             if !enabled { return item.opacity(0.38); }
             let b = button(item, ("write-next", usize::from(forward)), c, cx, move |s, w, cx| {
                 if s.studio().device.open { s.device_move(forward, w, cx); }
@@ -28,12 +29,12 @@ impl Desk {
             div().flex_none().child(explain(b, title, c))
         };
         let chars = t.panels.count(s.current());
-        row().w_full().h(px(interface::row_height(if self.height > 790. { 42. } else { 29. })))
-            .border_t_1().border_color(rgb(c.line)).bg(rgb(c.card)).flex_none().px(px(10.)).gap(px(8.))
+        row().w_full().h(px(button_h + if self.height > 790. { 15. } else { 1. }))
+            .border_t_1().border_color(rgb(c.line)).bg(rgb(c.card)).flex_none().px(px(15.)).gap(px(8.))
             .child(arrow(false)).child(grow())
-            .child(line(format!("{} / {count} · {}", i + 1, s.current().name()), 11., 490., c.muted).min_w_0())
-            .child(grow()).child(label(format!("{} {}", number(chars), interface::tr("자")), 11., 460., c.muted))
-            .when(!narrow, |n| n.child(rule(c.line, 11.)).child(label("EPUB 3", 11., 500., c.muted)))
+            .child(line(format!("{} / {count} · {}", i + 1, s.current().name()), 10., 400., c.muted).min_w_0())
+            .child(grow()).child(label(format!("{} {}", number(chars), interface::tr("자")), 10., 400., c.muted))
+            .when(!narrow, |n| n.child(rule(c.line, 9.).mx(px(2.))).child(label("EPUB 3", 10., 400., c.muted)))
             .child(grow()).child(arrow(true))
     }
 
@@ -59,7 +60,7 @@ impl Desk {
 
     pub(crate) fn writer_toolbar_scroll(&self)->ScrollHandle {self.studio().toolbar.rack.clone()}
 
-    fn writer_rack(&self,s:&Session,cx:&Context<Self>)->Div {
+    fn writer_rack(&self,s:&Session,w:&Window,cx:&Context<Self>)->Div {
         let t=self.studio();
         let scroll=&t.toolbar.rack;
         let geometry=|s:&ScrollHandle|(s.bounds().size.height,s.max_offset().y,s.offset().y);
@@ -67,7 +68,7 @@ impl Desk {
         let check=scroll.clone();
         let entity=cx.entity_id();
         let rack=col().w_full().max_h(px(rack_height(self.height,t.find.open)))
-            .child(self.writer_tools(s, cx))
+            .child(self.writer_tools(s, w, cx))
             .when(t.find.open,|r|r.child(self.writer_find_bar(cx)))
             .id("writer-tool-rack").track_scroll(scroll).overflow_y_scroll()
             .on_scroll(cx.listener(|_,_,_,cx|cx.notify()));
@@ -79,7 +80,7 @@ impl Desk {
             .child(self.scroll_thumb(scroll,f32::from(measured.0),7,cx))
     }
 
-    pub(in crate::work::tools) fn writer_workspace(&self,cx:&Context<Self>)->Div {
+    pub(in crate::work::tools) fn writer_workspace(&self,w:&Window,cx:&Context<Self>)->Div {
         let t=self.studio();
         let Some(s)=&t.session else {return self.writer_home(cx);};
         let c=self.c;
@@ -87,7 +88,7 @@ impl Desk {
         let hp = if t.compact { 8. } else if self.width <= 1190. { 9. } else { 16. };
         let vp = if t.compact { 8. } else if self.height <= 790. { 6. } else if self.width <= 1190. { 9. } else { 13. };
         let mut main = row().w_full().relative().flex_1().min_h_0().gap(px(12.)).px(px(hp)).py(px(vp)).overflow_hidden();
-        if !t.compact { main = main.children(self.writer_side(s, false, cx)); }
+        if !t.compact { main = main.children(self.writer_side(s, false, w, cx)); }
         let content = match mode {
             header::View::Edit => self.writer_body(cx),
             header::View::Source => self.source_area(cx),
@@ -96,12 +97,13 @@ impl Desk {
         let center = col().h_full().flex_1().min_h_0().min_w_0().rounded(px(11.)).overflow_hidden()
             .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).child(content).child(self.writer_footer(s, cx));
         main = main.child(center);
-        if t.compact { main = main.children(self.writer_side(s, false, cx)); }
-        main = main.children(self.writer_side(s, true, cx));
+        if t.compact { main = main.children(self.writer_side(s, false, w, cx)); }
+        main = main.children(self.writer_side(s, true, w, cx));
         let mut layout = col().size_full().relative().bg(rgb(c.panel))
-            .child(self.writer_top(s, cx)).children(self.writer_notice(cx)).child(self.writer_modes(cx));
-        if mode == header::View::Edit { layout = layout.child(self.writer_rack(s, cx)); }
-        layout.children(self.rejected_files(cx)).child(main).children(self.writer_checks(s, cx)).children(self.export_result(s, cx))
+            .child(self.writer_top(s, cx)).children(self.writer_notice(cx))
+            .children(self.asset_import_result(cx)).child(self.writer_modes(cx));
+        if mode == header::View::Edit { layout = layout.child(self.writer_rack(s, w, cx)); }
+        layout.child(main).children(self.writer_checks(s, cx)).children(self.export_result(s, cx))
     }
 
     pub(super) fn writer_notice(&self, cx: &Context<Self>) -> Option<Div> {

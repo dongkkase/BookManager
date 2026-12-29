@@ -233,6 +233,12 @@ impl Desk {
                 cx.notify();
             }
             Some(Drag::AppearanceSlider(..)) => self.flush_appearance(w, cx),
+            Some(Drag::MetadataField(key, bulk, start, height)) => {
+                self.resize_metadata_field(key, bulk, height + f32::from(e.position.y) - start, cx);
+            }
+            Some(Drag::AuthorBiography(start, height)) => {
+                self.resize_biography(height + f32::from(e.position.y) - start, cx);
+            }
             Some(Drag::PreferenceRules(start, height)) => {
                 self.resize_preference_rules(height + f32::from(e.position.y) - start, cx);
             }

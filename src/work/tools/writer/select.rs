@@ -61,7 +61,7 @@ impl Editor {
         if matches!(self.dialog, Dialog::Presets(_)) { return self.presets.option_text(k, i); }
         let second = k == 1;
         if matches!(self.dialog, Dialog::Css(_)) {
-            let title = if second { ["기존 CSS 뒤에 추가", "전체 CSS 교체"][i] } else { ["전체", "내 프리셋", "기본 제공"][i] };
+            let title = if second { ["기존 CSS 뒤에 추가", "전체 CSS 교체"][i] } else { ["전체", "내 프리셋", editor_label("기본 제공")][i] };
             return interface::tr(title).to_owned();
         }
         if self.dialog == Dialog::Blank { return interface::tr(if i == 0 { "현재 장" } else { "책 전체" }).to_owned(); }
@@ -151,7 +151,7 @@ impl Desk {
         };
         let label_text = f.option_text(k, f.option_index(k, cx));
         let template = f.dialog == Dialog::Presets(presets::Page::Templates) && k != 0;
-        let field = row().w_full().relative().h(px(interface::row_height(if f.dialog == Dialog::Media { 34. } else { 38. }))).bg(rgb(c.card))
+        let field = row().w_full().relative().h(px(if f.dialog == Dialog::Media { 34. } else { self.writer_insets().2 })).bg(rgb(c.card))
             .border_1().border_color(rgb(c.edge)).rounded(px(7.)).px(px(11.)).gap(px(6.))
             .child(line(label_text, 13., 460., c.ink).flex_1().min_w_0()).child(icon("ChevronDown", 13., c.muted))
             .child(canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {}).absolute().size_full());
@@ -170,7 +170,7 @@ impl Desk {
         } else if matches!(f.dialog, Dialog::Css(_) | Dialog::Presets(_)) {
             col().w_full().flex_none()
         } else if f.dialog != Dialog::Media {
-            col().when_else(merge, |d| d.flex_1().min_w_0(), |d| d.w_full().flex_none()).gap(px(7.)).child(label(name, 11., 400., c.muted).line_height(px(interface::size(17.))))
+            col().when_else(merge, |d| d.flex_1().min_w_0(), |d| d.w_full().flex_none()).gap(px(7.)).child(label(name, 12., 550., c.muted).line_height(px((interface::size(12.) * 1.44).round())))
         } else {
             col().w_full().gap(px(6.)).child(label(name, 12., 450., c.muted).line_height(px(interface::size(18.))))
         };

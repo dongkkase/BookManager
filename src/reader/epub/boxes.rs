@@ -183,7 +183,7 @@ impl Flow<'_,'_,'_> {
         self.pending.append(&mut f.targets);
         self.anchor();
         for (r,_) in &mut f.page.decor {r.x+=x;r.y+=y;}
-        for (_,r) in &mut f.page.pictures {r.x+=x;r.y+=y;}
+        for p in &mut f.page.pictures {p.rect.x+=x;p.rect.y+=y;}
         for (r,l) in &mut f.page.links {r.x+=x;r.y+=y;*l+=links;}
         for g in f.page.glyphs.iter_mut().chain(&mut f.page.furniture) {
             g.x+=x;g.y+=y;g.offset+=offset;
@@ -212,7 +212,7 @@ impl Flow<'_,'_,'_> {
             PendingFloat::Image{image,x,side,link,mut targets}=>{
                 self.pending.append(&mut targets);
                 self.anchor();
-                self.place_image(image,x,y,link);
+                self.place_image(&image,x,y,link);
                 self.floats.push(Floating{side,rect:Rect{x,y,w:image.width(),h:image.height()}});
                 Ok(())
             }

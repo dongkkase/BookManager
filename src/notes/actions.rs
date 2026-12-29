@@ -1,4 +1,11 @@
 use crate::*;
+use super::index::Feedback;
+
+pub(super) const COPY_FAILED: &str = "복사하지 못했습니다. 문장을 선택해 복사해 주세요.";
+
+pub(super) fn copy_label(copied: bool) -> &'static str {
+    if !copied { "문장 복사" } else if interface::current() == 2 { "コピー済み" } else { "복사됨" }
+}
 
 fn note_excerpt(text: &str) -> String {
     let mut excerpt = text.chars().take(160).collect::<String>();
@@ -47,6 +54,29 @@ impl Desk {
 
     pub fn notes_count(&self) -> usize { self.notebook.catalog.indices.len() }
 
+    #[cfg(feature="visual-checks")]
+    pub(crate) fn probe_note_feedback(&mut self, op: &str, cx: &mut Context<Self>) {
+        assert!(self.automated && self.menu == Menu::None && self.browser.route == Route::Notes);
+        let value = if op == "note-copy-failed" { Feedback::CopyFailed } else { Feedback::DeleteFailed };
+        self.note_feedback(value, cx);
+    }
+
+    fn note_feedback(&mut self, value: Feedback, cx: &mut Context<Self>) {
+        let token = (value, std::time::Instant::now());
+        self.notebook.feedback = Some(token);
+        cx.notify();
+        if self.browser.route == Route::Dashboard { return; }
+        cx.spawn(async move |desk, cx| {
+            cx.background_executor().timer(std::time::Duration::from_secs(4)).await;
+            let _ = desk.update(cx, |s, cx| {
+                if s.notebook.feedback == Some(token) {
+                    s.notebook.feedback = None;
+                    cx.notify();
+                }
+            });
+        }).detach();
+    }
+
     pub fn copy_note(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
         let Some((_,note)) = self.lib.notes.get(index) else { return };
         let value = note.text.clone();
@@ -56,19 +86,9 @@ impl Desk {
                 self.notice(notice::Tone::Success, "문장을 복사했습니다.", cx);
                 return;
             }
-            let token = (index, std::time::Instant::now());
-            self.notebook.copied = Some(token);
-            if self.browser.route == Route::Dashboard { cx.notify(); return; }
-            cx.spawn(async move |desk, cx| {
-                cx.background_executor().timer(std::time::Duration::from_secs(4)).await;
-                let _ = desk.update(cx, |s, cx| {
-                    if s.notebook.copied == Some(token) {
-                        s.notebook.copied = None;
-                        cx.notify();
-                    }
-                });
-            }).detach();
-            cx.notify();
+            self.note_feedback(Feedback::Copied(index), cx);
+        } else if self.menu == Menu::None && matches!(self.browser.route, Route::Dashboard | Route::Notes) {
+            self.note_feedback(Feedback::CopyFailed, cx);
         } else {
             self.menu = Menu::CopyNote;
             self.editor.update(cx, |field, cx| {
@@ -128,8 +148,11 @@ impl Desk {
             let _ = desk.update_in(cx,|s,w,cx| {
                 s.saving_catalog = false;
                 if let Err(error) = result {
-                    if s.menu == Menu::None { s.message(error.to_string(), cx); }
-                    else { s.notebook.failed = Some(error.to_string()); }
+                    if s.menu == Menu::None && s.browser.route == Route::Notes && s.notebook.feed {
+                        s.note_feedback(Feedback::DeleteFailed, cx);
+                    } else if s.menu == Menu::None {
+                        s.message(error.to_string(), cx);
+                    } else { s.notebook.failed = Some(error.to_string()); }
                 } else {
                     s.menu = Menu::None;
                     s.focus.focus(w,cx);
@@ -137,7 +160,8 @@ impl Desk {
                     s.browser.selection = Selection::default();
                     let loaded = reader::storage::apply(&mut s.lib).is_ok();
                     if s.browser.route==Route::Notes { s.refresh(w,cx); }
-                    s.message(if loaded { "주석을 삭제했습니다." } else { "삭제했습니다. F5로 목록을 다시 불러오세요." },cx);
+                    if !loaded { s.message("삭제했습니다. F5로 목록을 다시 불러오세요.", cx); }
+                    else if s.browser.route != Route::Notes || !s.notebook.feed { s.message("주석을 삭제했습니다.", cx); }
                 }
                 cx.notify();
             });
@@ -153,7 +177,7 @@ impl Desk {
             .child(div().text_size(px(interface::size(14.))).line_height(px(interface::size(22.))).child(excerpt))
             .child(hairline(c.line))
             .child(div().w_full().line_height(px(20.)).text_color(rgb(c.muted))
-                .child("이 주석을 삭제할까요? 뷰어와 대시보드에서도 사라집니다."));
+                .child(interface::tr("이 주석을 삭제할까요? 뷰어와 대시보드에서도 사라집니다.").to_owned()));
         if let Some(error) = &self.notebook.failed {
             body = body.child(div().text_color(rgb(0xd04158)).child(error.clone()));
         }
@@ -173,9 +197,21 @@ impl Desk {
         self.focus.focus(w,cx);
     }
 
+    #[cfg(feature="visual-checks")]
+    pub(crate) fn type_note_filter(&self, value: &str, w: &mut Window, cx: &mut Context<Self>) {
+        assert_eq!(self.menu, Menu::NoteFilter(super::Kind::Book));
+        let field = &self.notebook.book_query;
+        field.focus_handle(cx).focus(w, cx);
+        field.update(cx, |f,cx| {
+            use gpui::EntityInputHandler;
+            f.highlight_all(w, cx);
+            f.replace_text_in_range(None, value, w, cx);
+        });
+    }
+
     pub(crate) fn focus_note_query(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.notebook.book_query.update(cx, |field, cx| field.reset(w, cx));
-        self.notebook.more_books = 8;
+        self.notebook.more_books = super::index::INITIAL_BOOKS;
         self.notebook.book_query.focus_handle(cx).focus(w, cx);
         cx.notify();
     }
@@ -194,6 +230,8 @@ impl Desk {
                     self.choose_note_book(Some(id), w, cx);
                     self.restore_control(true, w, cx);
                 }
+            } else if key == "down" {
+                return false;
             }
         }
         true
@@ -288,16 +326,16 @@ impl Desk {
             .child(icon("ChevronRight", 14., c.muted));
         let action = |glyph| center().size(px(36.)).rounded(px(7.)).group("passage-action")
             .child(icon(glyph, 16., c.muted).group_hover("passage-action", move |n| n.text_color(rgb(c.accent))));
-        let copied = self.notebook.copied.is_some_and(|(ix, _)| ix == index);
+        let copied = self.notebook.feedback() == Some(Feedback::Copied(index));
         let copy = click(action(if copied { "Check" } else { "Copy" }), "passage-copy", cx, move |s,w,cx| s.copy_note(index,w,cx))
             .hover(move |n| n.bg(rgb(c.soft)));
         let mut controls = row().flex_none().gap(px(if narrow { 0. } else { 4. }))
-            .child(explain(copy, if copied { "복사됨" } else { "문장 복사" }, c));
+            .child(title_hint(copy, copy_label(copied), c));
         if self.lib.annotation_count > 1 {
             let shuffle = click(action("Shuffle"), "passage-next", cx, |s,_,_| {
                 s.notebook.choose_quote(&s.lib, true);
             }).hover(move |n| n.bg(rgb(c.soft)));
-            controls = controls.child(explain(shuffle, "다른 문장", c));
+            controls = controls.child(title_hint(shuffle, "다른 문장", c));
         } else {
             controls = controls.child(action("Shuffle").opacity(0.4));
         }
@@ -305,6 +343,10 @@ impl Desk {
             .child(click(book, "passage-open", cx, move |s,w,cx| s.read(id,w,cx)))
             .child(controls);
         content.child(grow()).child(words).child(footer)
+            .when(self.notebook.feedback() == Some(Feedback::CopyFailed), |v| {
+                let error = if interface::current() == 1 { "Could not copy. Select the text to copy it manually." } else { COPY_FAILED };
+                v.child(label(error, 12., 450., c.danger).whitespace_normal())
+            })
     }
 
     pub(super) fn annotation_warning(&self) -> bool {

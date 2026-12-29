@@ -2,6 +2,10 @@ use super::*;
 use super::{layout::{check, Layout}, tree::Row};
 use crate::style::{mix, outline_ring};
 
+fn queue_title() -> String {
+    ["작업 목록", "Work queue", "作業リスト"][interface::current()].to_owned()
+}
+
 fn extension_badge(file: &Source) -> String {
     file.path.extension().unwrap_or_default().to_string_lossy().to_ascii_uppercase()
 }
@@ -38,7 +42,7 @@ impl Desk {
                     .when(focused, |n| n.border_2().border_color(rgb(c.accent)))
                     .child(icon(if closed { "ChevronRight" } else { "ChevronDown" }, 12., c.muted))
                     .child(icon(if closed { "Folder" } else { "FolderOpen" }, 16., c.muted))
-                    .child(line(group.name.clone(), 12., 650., if selected { c.accent } else { c.ink }).flex_1())
+                    .child(line(group.name.clone(), 12., interface::list_weight(650.), if selected { c.accent } else { c.ink }).flex_1())
                     .child(label(number(group.files.len()), 11., 570., c.muted))
             }
             Row::File(j) => {
@@ -53,7 +57,7 @@ impl Desk {
                     .child(line(title, 12., 570., ink))
                     .child(line(date, 11., 460., if selected { c.accent } else { c.muted }));
                 let badge = col().h_full().flex_none().pt(px(9.)).gap(px(4.)).items_end()
-                    .child(label(extension_badge(file), 10., 650., mix(c.ink, 0x8955ed, 0.65)).rounded(px(4.))
+                    .child(label(extension_badge(file), 10., interface::list_weight(650.), mix(c.ink, 0x8955ed, 0.65)).rounded(px(4.))
                         .px(px(if slim { 3. } else { 5. })).py(px(2.)).bg(rgb(mix(c.card, 0x8156df, 0.11))))
                     .when(dirty, |n| n.child(dot(6., c.gold)));
                 let box_node = check(file.checked, c).when(focused, |n| n.shadow(vec![BoxShadow {
@@ -69,8 +73,9 @@ impl Desk {
                 row().relative().w_full().h(px(height)).gap(px(if slim { 6. } else { 10. }))
                     .pl(px(indent)).pr(px(if slim { 6. } else { ((layout.sidebar - 2.) * 0.06).min(18.) }))
                     .rounded(c.round(7.)).overflow_hidden()
-                    .when_else(selected, |n| n.bg(rgb(c.tint)).border_1().border_color(rgb(mix(c.tint, c.accent, 0.22)))
-                        .pl(px(indent - 1.)).child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(rgb(c.accent))),
+                    .when_else(selected, |n| n.bg(rgb(c.tint))
+                        .child(div().absolute().inset_0().rounded(c.round(7.)).border_1().border_color(rgb(mix(c.tint, c.accent, 0.22))))
+                        .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(rgb(c.accent))),
                         |n| n.child(div().absolute().left(px(12.)).top(px(1.)).bottom(px(1.)).w(px(1.)).bg(rgb(c.line))))
                     .child(checkbox).child(name).child(badge)
             }
@@ -91,11 +96,21 @@ impl Desk {
         let size = if layout.short { 46. } else { (self.height * 0.08).clamp(56., 74.) };
         let file = self.metadata_active();
         let cover = if let Some((_, preview)) = state.covers.current.as_ref().filter(|_| file.is_some()) {
-            center().w(px(size)).h(px(size * 1.5)).child(img(preview.clone()).size_full().object_fit(ObjectFit::Contain))
+            let natural = preview.size(0);
+            let ratio = u32::from(natural.width) as f32 / u32::from(natural.height).max(1) as f32;
+            let width = size.min(size * 1.5 * ratio);
+            let height = (size * 1.5).min(size / ratio.max(0.001));
+            let mut shadows = shadow(0x14273922, 1., 3.);
+            shadows.extend(shadow(0x122a4312, 5., 12.));
+            center().w(px(size)).h(px(size * 1.5)).child(div().w(px(width)).h(px(height)).rounded(px(6.)).bg(rgb(c.card)).shadow(shadows)
+                .child(img(preview.clone()).size_full().rounded(px(6.)).object_fit(ObjectFit::Contain)))
         } else { self.file_art(size, size * 1.5, file.is_none()) };
-        let mut text = col().min_w_0().flex_1().gap(px(7.));
-        let info = |title: String| label(title, 13., 650., c.ink).whitespace_normal()
-            .line_height(px(interface::size(18.))).max_h(px(interface::size(36.))).overflow_hidden();
+        let title_height = 1.42 * interface::size(13.);
+        let detail_height = 1.4 * interface::size(11.);
+        let reserved = (2. * (title_height + detail_height) + 12.).max(size * 1.5);
+        let mut text = col().min_w_0().flex_1().min_h(px(reserved)).justify_center().gap(px(6.));
+        let info = |title: String| label(title, 13., interface::list_weight(650.), c.ink).whitespace_normal()
+            .line_height(px(title_height)).max_h(px(2. * title_height)).overflow_hidden();
         if let Some(file) = file {
             let media = file.media();
             let kind = interface::tr(match media {
@@ -115,17 +130,17 @@ impl Desk {
             }
         } else {
             let group = state.tree.selected.and_then(|g| state.tree.groups.get(g));
-            let title = group.map_or_else(|| interface::tr("작업 목록").to_owned(), |g| g.name.clone());
+            let title = group.map_or_else(queue_title, |g| g.name.clone());
             let count = group.map_or(queue.files.len(), |g| g.files.len());
             let checked = group.map_or(queue.checked, |g| g.checked(queue));
             text = text.child(info(title)).child(line(interface::translated!("{}개 파일", number(count)), 11., 500., c.muted))
                 .child(line(interface::translated!("{}개 체크", number(checked)), 11., 500., c.muted));
         }
         let pad = if slim { 10. } else { 16. };
-        row().w_full().flex_none().px(px(pad)).py(px(if layout.short { 13. } else { 16. })).gap(px(pad))
+        row().w_full().flex_none().px(px(pad)).py(px(if layout.short { 8. } else { pad })).gap(px(if slim { 9. } else { 16. }))
             .border_b_1().border_color(rgb(c.line))
             .bg(linear_gradient(105., linear_color_stop(rgb(mix(c.card, c.accent, 0.035)), 0.), linear_color_stop(rgb(c.card), 1.)))
-            .child(cover.flex_none().rounded(px(6.)).shadow(shadow(0x122a431f, 4., 12.))).child(text)
+            .child(cover.flex_none().rounded(px(6.))).child(text)
     }
 
     pub(crate) fn metadata_tree_scroll(&self) -> ScrollHandle {
@@ -139,8 +154,8 @@ impl Desk {
         let slim = layout.sidebar < 267.;
         let toggle = row().h(px(48.)).flex_none().px(px(if slim { 9. } else { 14. })).gap(px(if slim { 5. } else { 9. }))
             .border_b_1().border_color(rgb(c.line)).child(icon("ListTree", 17., c.ink))
-            .child(line("작업 목록", if slim { 12. } else { 13. }, 680., c.ink))
-            .child(label(number(q.files.len()), 10.5, 680., c.muted).rounded(px(6.)).bg(rgb(c.soft)).px(px(6.)).py(px(2.)))
+            .child(line(queue_title(), if slim { 12. } else { 13. }, interface::list_weight(680.), c.ink))
+            .child(label(number(q.files.len()), 10.5, interface::list_weight(680.), c.muted).rounded(px(6.)).bg(rgb(c.soft)).px(px(6.)).py(px(2.)))
             .child(grow()).child(line(interface::translated!("{}개 체크", number(q.checked)), 11., 500., c.muted));
         let toggle = click(toggle, "meta-select-all", cx, |s, _, _| {
             let q = &mut s.work.queues[2];

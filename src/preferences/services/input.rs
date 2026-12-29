@@ -163,6 +163,7 @@ impl Desk {
     pub(in crate::preferences) fn service_dialog_key(&mut self,key:&str,shift:bool,cx:&mut Context<Self>)->bool {
         let Some(state)=&mut self.prefs.search else {return false;};
         let Some(dialog)=state.dialog else {return false;};
+        self.prefs.keyboard_nav=true;
         let (index,size)=match dialog {
             Dialog::Clear(yes)=>(usize::from(yes),2),
             Dialog::Guide(provider,index)=>(index,2+links(provider).len()),
@@ -170,7 +171,7 @@ impl Desk {
         match key {
             "up"|"down"|"pageup"|"pagedown"|"home"|"end" if matches!(dialog,Dialog::Guide(..))=>{
                 let scroll=&state.help_scroll;
-                let delta=if matches!(key,"up"|"down") {px(40.)}else{scroll.bounds().size.height*0.875};
+                let delta=if matches!(key,"up"|"down") {px(40.)}else{crate::keyboard::page_step(scroll.bounds().size.height)};
                 let max=scroll.max_offset().y.max(px(0.));
                 let y=match key {
                     "home"=>px(0.),"end"=>-max,
@@ -180,17 +181,26 @@ impl Desk {
                 scroll.set_offset(point(px(0.),y.clamp(-max,px(0.))));
             }
             "escape"=>state.dialog=None,
+            "left"|"right" if matches!(dialog,Dialog::Guide(..))=>{}
             "left"|"right"|"tab"=>{
                 let back=key=="left" || (key=="tab" && shift);
                 let next=if back {(index+size-1)%size} else {(index+1)%size};
-                if matches!(dialog,Dialog::Guide(..)) {
-                    if next==0 {state.help_scroll.set_offset(Default::default());}
-                    else {state.help_scroll.scroll_to_bottom();}
+                if let Dialog::Guide(provider,_)=dialog && next>0 && next+1<size {
+                    // The two Naver setup blocks precede the links in the scrollable body.
+                    state.help_scroll.scroll_to_item(next+if provider.is_none() {2}else{0});
                 }
                 state.dialog=Some(match dialog {
                     Dialog::Clear(_)=>Dialog::Clear(next!=0),
                     Dialog::Guide(provider,_)=>Dialog::Guide(provider,next),
                 });
+            }
+            // Space on a link scrolls the guide. Only Enter opens the external address.
+            "space" if matches!(dialog,Dialog::Guide(..)) && index>0 && index+1<size=>{
+                let scroll=&state.help_scroll;
+                let step = crate::keyboard::page_step(scroll.bounds().size.height);
+                let distance = if shift { step } else { -step };
+                let y=(scroll.offset().y+distance).clamp(-scroll.max_offset().y.max(px(0.)),px(0.));
+                scroll.set_offset(point(px(0.),y));
             }
             "enter"|"space"=>self.service_dialog_select(index,cx),
             _=>{}

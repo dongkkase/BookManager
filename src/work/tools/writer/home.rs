@@ -1,8 +1,10 @@
 use super::*;
 use crate::shell::BarButton;
 
+pub(super) mod artwork;
+
 pub(super) fn when(value: &str) -> String {
-    interface::local_timestamp(value).unwrap_or_default()
+    interface::system_timestamp(value).unwrap_or_default()
 }
 
 fn project_tile(i: usize, compact: bool, horizontal: bool, amount: f32, c: Colors) -> Div {
@@ -25,7 +27,7 @@ fn project_tile(i: usize, compact: bool, horizontal: bool, amount: f32, c: Color
         .when_else(horizontal, |n| n.w(px(72.)).flex_none().rounded_l(px(9.)), |n| n.w_full().flex_1().rounded_t(px(9.)));
     let info = col().gap(px(3.)).py(px(if compact { 9. } else { 10. })).px(px(if compact { 9. } else { 12. }))
         .when_else(horizontal, |n| n.flex_1(), |n| n.w_full().flex_none())
-        .child(label(title, 13., 700., c.ink).whitespace_normal())
+        .child(label(title, 13., interface::list_weight(700.), c.ink).whitespace_normal())
         .child(label(hint, 11., 400., c.muted).whitespace_normal().line_height(px(interface::size(11.) * 1.6)));
     let tile = if horizontal { row() } else { col() };
     tile.flex_1().relative().top(px(-3. * amount)).overflow_hidden().rounded(px(10.)).border_1()
@@ -50,30 +52,26 @@ impl Desk {
         }
         details = details.child(label("EPUB 3", 12., 400., 0xd4e2f5));
         if record.count > 0 {
-            details = details.child(label(interface::translated!("장 · {}", number(record.count)), 12., 400., 0xd4e2f5));
+            details = details.child(label(format!("{} · {}", interface::tr("책 구성"), number(record.count)), 12., 400., 0xd4e2f5));
         }
         let text = col().flex_1().items_start()
             .child(row().gap(px(12.)).flex_wrap().child(label("작업 중인 책", 12., 400., 0xd4e2f5))
                 .child(label(when(&record.updated_at), 11., 400., 0xc5dbf6)))
-            .child(line(record.title.clone(), 24., 700., 0xfcfbf5).w_full().mt(px(11.)).mb(px(8.)))
+            .child(line(record.title.clone(), 24., interface::list_weight(700.), 0xfcfbf5).w_full())
             .child(details)
             .child(click(center().mt(px(21.)).rounded(px(7.)).px(px(16.)).py(px(10.)).gap(px(7.)).bg(rgb(0xffffff))
-                .child(icon("ReaderBookOpen", 14., 0x18315a)).child(label("편집 계속하기", 12., 650., 0x18315a)),
+                .child(icon("ToolBookOpen", 16., 0x18315a)).child(label("편집 계속하기", 12., 650., 0x18315a)),
                 "writer-continue", cx, |s, w, cx| s.writer_resume(0, w, cx)).hover(|d| d.bg(rgb(0xe6f1ff))));
-        let book = col().w(px(137.)).h(px(186.)).flex_none().relative().rounded(px(5.)).justify_between()
-            .bg(linear_gradient(151., linear_color_stop(rgb(0x0c1b35), 0.), linear_color_stop(rgb(0x306693), 1.)))
-            .shadow(shadow(0x111c3970, 12., 22.)).pt(px(24.)).pl(px(24.)).pr(px(16.)).pb(px(20.))
-            .child(div().absolute().left(px(0.)).h_full().w(px(6.)).bg(rgba(0x0a213b70)))
-            .child(div().absolute().left(px(9.)).h_full().w(px(1.)).bg(rgba(0xcde4ec25)))
-            .child(div().absolute().left(px(11.)).h_full().w(px(1.)).bg(rgba(0x00000033)))
-            .child(div().absolute().left(px(60.)).top(px(113.)).size(px(31.)).rounded_full().bg(rgb(0xeff2e2)))
-            .child(label(record.title.clone(), 17., 700., 0xfcfbf5).whitespace_normal().max_h(px(72.)).overflow_hidden())
-            .child(line(record.author.clone(), 10., 400., 0xfcfbf5));
+        let book = div().relative().w(px(137.)).h(px(186.)).flex_none()
+            .when_some(self.studio().cover.image.clone(), |n, picture| {
+                n.child(img(picture).absolute().left(px(-32.)).top(px(-32.)).w(px(201.)).h(px(250.)))
+            });
         row().w_full().relative().flex_none().gap(px(30.)).pl(relative(0.05)).pr(relative(0.08)).py(px(32.))
             .rounded(px(15.)).overflow_hidden().mb(px(19.))
             .bg(linear_gradient(115., linear_color_stop(rgb(0x091833), 0.), linear_color_stop(rgb(0x40698a), 1.)))
-            .child(div().absolute().top(relative(0.28)).right(relative(-0.26)).w(relative(0.82)).aspect_ratio(1.)
-                .rounded_full().border_1().border_color(rgba(0xc6e4ff40)))
+            .when_some(artwork::background(), |n, image| {
+                n.child(img(image).absolute().inset_0().size_full().rounded(px(15.)).object_fit(ObjectFit::Fill))
+            })
             .child(text).when(self.width > 900., |n| n.child(book))
     }
 
@@ -81,20 +79,19 @@ impl Desk {
         let c = self.c;
         let compact = self.width <= 1190.;
         let horizontal = self.width <= 900.;
-        let stack = self.width / interface::scale().max(1.) <= 900.;
-        let single = self.width / interface::scale().max(1.) <= 590.;
+        let single = self.width <= 590.;
         let panel = |title: &'static str| col().p(px(19.)).bg(rgb(c.card)).rounded(px(13.)).border_1().border_color(rgb(c.line))
-            .child(label(title, 16., 700., c.ink).line_height(px(interface::size(16.) * 1.5)).mb(px(16.)));
+            .child(label(title, 16., interface::list_weight(700.), c.ink).line_height(px(interface::size(16.) * 1.44)).mb(px(16.)));
         let mut templates = if single { col() } else { row().items_stretch() }.w_full().gap(px(10.)).flex_1();
         for (i, template) in ["blank", "essay", "guide"].into_iter().enumerate() {
             let key = BarButton::Template(i);
-            let tile = project_tile(i, compact, horizontal || single, self.bar_hover.amount(key), c);
+            let tile = project_tile(i, compact, horizontal, self.bar_hover.amount(key), c);
             let tile = tile.when(single, |n| n.w_full().flex_none());
             templates = templates.child(self.bar_button(click(tile, ("writer-new", i), cx,
                 move |s, w, cx| s.writer_new(template, w, cx)), key, cx));
         }
-        let create = panel("새 프로젝트").child(templates).when_else(stack, |n| n.w_full().flex_none(), |n| n.flex_1().flex_basis(relative(if compact { 1.25 / 2.25 } else { 1.4 / 2.4 })));
-        let mut files = panel("가져오기 및 열기").when_else(stack, |n| n.w_full().flex_none(),
+        let create = panel("새 프로젝트").child(templates).when_else(horizontal, |n| n.w_full().flex_none(), |n| n.flex_1().flex_basis(relative(if compact { 1.25 / 2.25 } else { 1.4 / 2.4 })));
+        let mut files = panel("가져오기 및 열기").when_else(horizontal, |n| n.w_full().flex_none(),
             |n| n.flex_1().flex_basis(relative(if compact { 1. / 2.25 } else { 1. / 2.4 })));
         for (epub, title, hint) in [
             (true, "EPUB 불러와 편집", "기존 EPUB을 편집 프로젝트로 가져옵니다. 본문과 자료를 수정한 뒤 새 EPUB으로 내보낼 수 있습니다."),
@@ -104,16 +101,16 @@ impl Desk {
             let amount = self.bar_hover.amount(key);
             let entry = row().w_full().gap(px(14.)).px(px(15.)).py(px(12.)).rounded(px(9.)).border_1()
                 .border_color(rgb(mix(c.line, c.accent, amount))).bg(rgb(mix(c.card, c.tint, amount)))
-                .when_else(stack, |n| n.flex_none(), |n| n.flex_1().min_h_0())
+                .when_else(horizontal, |n| n.flex_none(), |n| n.flex_1().min_h_0())
                 .when(!epub, |n| n.mt(px(10.)))
                 .child(icon(if epub { "ReaderBookOpen" } else { "ContextFolderOpen" }, 14., c.accent))
-                .child(col().flex_1().gap(px(5.)).child(label(title, 13., 700., c.ink))
+                .child(col().flex_1().gap(px(5.)).child(label(title, 13., interface::list_weight(700.), c.ink))
                     .child(label(hint, 11., 400., c.muted).whitespace_normal().line_height(px(interface::size(11.) * 1.6))))
                 .child(icon("ContextChevronRight", 13., c.ink));
             files = files.child(self.bar_button(click(entry, if epub { "writer-epub-home" } else { "writer-open" }, cx,
                 move |s, w, cx| s.choose_writer_file(epub, w, cx)), key, cx));
         }
-        let panels = if stack { col() } else { row().items_stretch() };
+        let panels = if horizontal { col() } else { row().items_stretch() };
         panels.w_full().gap(px(18.)).flex_none().child(create).child(files)
     }
 
@@ -122,11 +119,11 @@ impl Desk {
         let t = self.studio();
         let header = col().flex_none().w_full().child(self.welcome_header(Self::pick_project, cx))
             .children(self.writer_notice(cx));
-        let mut body = col().child(label("EPUB 에디터", 23., 700., c.ink).mb(px(6.)))
+        let mut body = col().child(label("EPUB 에디터", 23., interface::list_weight(700.), c.ink).mb(px(6.)))
             .child(label("목차를 구성하고, 글과 이미지를 배치하고, 나만의 전자책을 완성하세요.", 13., 400., c.muted)
                 .line_height(px(interface::size(13.) * 1.8)).whitespace_normal().mb(px(20.)));
         if let Some(first) = t.records.first() { body = body.child(self.continue_writer(first, cx)); }
-        let mut recent = col().w_full().mt(px(26.)).child(label("작업 이어하기", 13., 700., c.ink)
+        let mut recent = col().w_full().mt(px(26.)).child(label("작업 이어하기", 13., interface::list_weight(700.), c.ink)
             .id("writer-recent-heading").track_focus(&t.recent_heading).mb(px(10.)));
         if t.missing > 0 {
             recent = recent.child(muted(interface::translated!("읽을 수 없는 복구 기록 {}개를 제외했습니다.", t.missing), c));
@@ -137,7 +134,7 @@ impl Desk {
         let mut grid = row().w_full().gap(px(9.)).flex_wrap();
         let width = (self.width - 2. * (self.width * 0.04).clamp(22., 76.)
             - if self.welcome_scroll().max_offset().y > px(0.) { 10. } else { 0. }).min(1390.);
-        let columns = ((width + 9.) / (360. * interface::scale().max(1.) + 9.)).floor().max(1.);
+        let columns = ((width + 9.) / (360. + 9.)).floor().max(1.);
         for (i, record) in t.records.iter().enumerate() {
             let open = BarButton::ToolAction("writer-recovery", i);
             let copy = BarButton::ToolAction("writer-duplicate", i);

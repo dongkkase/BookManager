@@ -605,7 +605,14 @@ impl Painter {
             } else {Render::new(&[Source::Outline])};
             render.offset(Vector::new(q as f32*0.25,0.));
             if g.flags&ITALIC!=0 {render.transform(Some(Transform::skew(Angle::from_degrees(12.),Angle::from_degrees(0.))));}
-            if g.flags&BOLD!=0 {render.embolden((size/42.).max(0.35));}
+            // The reader's Noto Sans KR has one weight. Match the stroke coverage
+            // of the web reader at small sizes without changing line advances.
+            if fonts.reader_noto(g.font) && !dark {
+                let strength = if g.flags & BOLD != 0 { size / 64. } else { (size / 66.).min(0.26) };
+                render.embolden(strength);
+            } else if g.flags & BOLD != 0 {
+                render.embolden((size / 42.).max(0.35));
+            }
             let Some(mut img)=render.render(&mut scaler,g.id) else {return};
             // Compensate for the lighter unhinted outline masks when compositing
             // dark type on paper. Adjust coverage once, not glyph metrics.

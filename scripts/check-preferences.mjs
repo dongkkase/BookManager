@@ -71,12 +71,36 @@ export async function checkPreferences({run,config,source}) {
     assert.equal((await run('e')).form.selection,1);
     const escaped = await run('escape');
     assert.ok(!escaped.list && !escaped.dirty);
+    for (let i=1;i<=6;i++) {
+        const item = await run('press-tab');
+        assert.equal(item.form.focus,'Body('+i+')');
+        assert.ok(item.form.visible,'general preference '+i);
+        if (i===6 && item.scrollMax>item.paneHeight*0.2) {
+            assert.equal(item.scrollY,-item.scrollMax);
+        }
+    }
+    for (let i=5;i>=0;i--) {
+        const item = await run('press-shift-tab');
+        assert.equal(item.form.focus,'Body('+i+')');
+        assert.ok(item.form.visible,'previous general preference '+i);
+    }
     assert.equal((await run('backtab')).form.focus,'Panel');
     assert.equal((await run('backtab')).form.focus,'Pages');
     assert.equal((await run('up')).page,7);
     const licenses = await run('notice');
     assert.ok(licenses.expanded===0 && licenses.licenses>1);
+    const page = await run('press-pagedown');
+    const overlap = Math.min(40, licenses.paneHeight / 8);
+    assert.equal(page.scrollY, -Math.min(licenses.scrollMax, Math.floor(licenses.paneHeight - overlap)));
+    assert.equal(page.form.focus, 'Body(0)');
+    assert.equal((await run('press-home')).scrollY, 0);
     assert.ok((await run('tab')).form.visible);
+    const next = await run('press-tab');
+    const expanded = await run('press-space');
+    assert.deepEqual(expanded.notices, [0, 2]);
+    assert.equal(expanded.scrollY, next.scrollY);
+    await run('press-space');
+    await run('press-shift-tab');
     assert.deepEqual((await run('enter')).notices,[0,1]);
     assert.deepEqual((await run('space')).notices,[0]);
     assert.ok(!(await run('escape')).open);

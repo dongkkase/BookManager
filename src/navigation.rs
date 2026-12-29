@@ -7,6 +7,13 @@ use unicode_normalization::UnicodeNormalization;
 mod input;
 mod address;
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Arrival {
+    Open,
+    History,
+    ReturnToList,
+}
+
 #[derive(Default)]
 pub struct Navigation {
     inputs:input::Inputs,
@@ -245,6 +252,27 @@ impl Desk {
         };
         self.navigation.origin = origin;
         let Some(visit) = self.navigation.current(&self.browser, &self.lib) else { return };
+        if !history && matches!(self.browser.route, Route::Collections | Route::Collection(_) | Route::Want | Route::Favorites) {
+            return;
+        }
+        if !history && self.browser.route.recent().is_some() {
+            // A fresh visit keeps the toolbar choices for this list. Only
+            // back/forward navigation resumes its search, selection and scroll.
+            let filters = &visit.filters;
+            if let Some((days, sort, descending)) = filters.recent {
+                let b = &mut self.browser;
+                if (b.period, b.sort, b.descending) != (days, sort, descending)
+                    || b.formats != filters.formats || b.filter != filters.filter {
+                    b.period = days;
+                    b.sort = sort;
+                    b.descending = descending;
+                    b.formats.clone_from(&filters.formats);
+                    b.filter = filters.filter;
+                    b.rebuild(&self.lib);
+                }
+            }
+            return;
+        }
         if history || self.browser.route.independent_sort() {
             if visit.filters != Conditions::get(&self.browser) {
                 visit.filters.apply(&mut self.browser);
@@ -300,8 +328,18 @@ impl Desk {
             Route::Folder(id) if self.lib.local && self.parent_route(route) == Route::Libraries => {
                 self.lib.folders[id].path.parent().is_some()
             }
-            Route::Folder(_) | Route::Author(_) | Route::Collection(_) | Route::Finished => true,
+            Route::Folder(_) | Route::Collection(_) | Route::Finished => true,
             _ => false,
+        }
+    }
+
+    pub(crate) fn browse_history(&mut self, forward: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending { return; }
+        match self.browser.route {
+            Route::Author(_) if !forward => self.visit(Route::Authors, Arrival::ReturnToList, w, cx),
+            Route::Collection(_) | Route::Finished if !forward => self.go_up(w, cx),
+            Route::Author(_) | Route::Authors | Route::Collection(_) | Route::Finished => {}
+            _ => self.history(forward, w, cx),
         }
     }
 
@@ -309,6 +347,12 @@ impl Desk {
         if !self.can_go_up() || self.pending { return; }
         let route = self.browser.route;
         let parent = self.parent_route(route);
+        if matches!(parent, Route::Collections | Route::Collection(_) | Route::Want | Route::Favorites) {
+            // Returning through the path bar restores the list that opened
+            // the folder, including a search that hid its other entries.
+            self.visit(parent, Arrival::ReturnToList, w, cx);
+            return;
+        }
         let Route::Folder(child) = route else {
             self.go(parent, w, cx);
             return;
@@ -322,7 +366,6 @@ impl Desk {
         } else {
             self.go(parent, w, cx);
         }
-        // A favorite, wish or collection restores its own saved location.
         if let Route::Folder(folder) = self.browser.route && folder != child {
             self.navigation.reveal_child = Some((folder, child));
             self.reveal_previous_folder(folder);

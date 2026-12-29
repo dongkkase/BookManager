@@ -104,7 +104,7 @@ impl Desk {
         outline(c).gap(px(6.)).px(px(padding)).h(px(interface::size(28.).max(height)))
             .bg(rgb(bg)).when(primary, |n| n.border_color(rgb(bg)))
             .when(empty || self.width > 920., |n| n.child(icon(name, 16., ink)))
-            .child(label(queue_label(text), size, if archive { 600. } else { 580. }, ink))
+            .child(label(queue_label(text), size, if archive { interface::list_weight(600.) } else { 580. }, ink))
     }
 
     pub(super) fn add_work_buttons(&self, empty: bool, cx: &Context<Self>) -> Div {
@@ -141,8 +141,8 @@ impl Desk {
             else { interface::translated!("{}개 파일", number(q.files.len())) };
         bar = bar.child(row().gap(px(if small { 7. } else { 10. })).min_w_0()
             .child(icon(tab.icon(), 22., c.accent))
-            .child(c.heading(tab.caption(), if small { 17. } else { 20. }, 760.).truncate())
-            .child(label(count, 11., 670., c.accent).flex_none().rounded(px(6.))
+            .child(c.heading(tab.caption(), if small { 17. } else { 20. }, if archive { interface::list_weight(700.) } else { 760. }).truncate())
+            .child(label(count, 11., if archive { interface::list_weight(670.) } else { 670. }, c.accent).flex_none().rounded(px(6.))
                 .bg(rgb(c.tint)).line_height(px(interface::size(11.) * 1.35))
                 .px(px(interface::size(11.) * 0.6)).py(px(interface::size(11.) * 0.22))));
         bar = bar.child(grow());
@@ -206,23 +206,25 @@ impl Desk {
         let note = if organizer { "실행 시 내부 파일명 변경·메타데이터 목록 초기화" } else { "실행 시 구조 정리·메타데이터 목록 초기화" };
         let backup = if self.work.rename.opts.backup { "원본 백업 켜짐" } else { "원본 백업 꺼짐" };
         let compact = self.archive_compact();
-        let action = center().min_w(px(114.)).h(px(interface::size(28.).max(37.))).px(px(17.)).gap(px(6.))
+        let tight = self.width < interface::size(13.) * 69.;
+        let gap = if tight { 5. } else { 10. };
+        let action = center().min_w(px(114.)).h(px(interface::size(28.).max(37.))).px(px(if tight { 14. } else { 17. })).gap(px(6.))
             .rounded(c.round(8.)).flex_none().bg(rgb(c.accent))
-            .child(icon("Play", 16., c.button)).child(label("최적화 실행", 12.5, 650., c.button));
-        let counts = row().flex_wrap().gap(px(10.)).min_w_0()
-            .child(label(interface::translated!("{}개 파일 체크", number(q.checked)), 13., 700., c.accent))
+            .child(icon("Play", 16., c.button)).child(label("최적화 실행", 12.5, interface::list_weight(650.), c.button));
+        let counts = row().flex_wrap().gap(px(gap)).min_w_0()
+            .child(label(interface::translated!("{}개 파일 체크", number(q.checked)), 13., interface::list_weight(700.), c.accent))
             .child(rule(c.line, interface::size(19.))).child(label(units, 13., 500., c.muted)).child(label(size, 13., 500., c.muted))
-            .when(totals.deleted > 0, |v| v.child(label(interface::translated!("삭제 예정 {}개", number(totals.deleted)), 13., 700., c.danger)));
+            .when(totals.deleted > 0, |v| v.child(label(interface::translated!("삭제 예정 {}개", number(totals.deleted)), 13., interface::list_weight(700.), c.danger)));
         let narrow = self.width <= 920.;
         let info = row().gap(px(6.)).min_w_0()
             .when(narrow || self.width <= 1150. || self.height <= 760., |v| v.max_w(relative(if narrow { 0.36 } else { 0.44 })))
             .child(icon("Info", 14., c.muted))
-            .child(label(backup, 11., 500., c.muted).flex_none().pr(px(10.)).border_r_1().border_color(rgb(c.line)))
+            .child(label(backup, 11., 500., c.muted).flex_none().pr(px(gap)).border_r_1().border_color(rgb(c.line)))
             .child(label(note, 11., 500., c.muted).whitespace_normal().min_w_0());
-        let mut bar = row().flex_none().w_full().flex_wrap().gap(px(10.))
+        let mut bar = row().flex_none().w_full().flex_wrap().gap(px(gap))
             .px(px(if compact { 11. } else { 16. })).py(px(if compact { 8. } else { 12. }))
             .bg(c.surface(c.card)).border_1().border_color(rgb(c.line)).rounded(c.round(14.)).shadow(c.card_shadow())
-            .child(counts).child(grow())
+            .child(counts.mr_auto())
             .child(explain(keyboard::focusable(info, "archive-info", cx),
                 format!("{} {}", interface::tr("성공 시 출력 파일로 원본을 대체합니다."),
                     interface::tr("중복된 경로는 저장 시 다시 확인합니다.")), c));
@@ -237,10 +239,10 @@ impl Desk {
     pub fn work_screen(&mut self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let tab = self.work.tab;
-        if tab == Tab::Sharing { return self.controls(keyboard::Area::Toolbar, |s| s.sharing_view(cx)); }
+        if tab == Tab::Sharing { return self.controls(keyboard::Area::Toolbar, |s| s.sharing_view(w, cx)); }
         if self.release_news_visible() { return self.controls(keyboard::Area::Toolbar, |s| s.releases_view(w,cx)); }
         if tab == Tab::Releases { return self.releases_view(w,cx); }
-        if tab == Tab::Tools { return self.tools_screen(cx); }
+        if tab == Tab::Tools { return self.tools_screen(w, cx); }
         let slot = tab.slot().expect("active queue");
         let body = col().relative().size_full().when(!c.backdrop, |n| n.bg(rgb(c.panel)));
         if tab == Tab::Metadata {
@@ -256,7 +258,7 @@ impl Desk {
             let inset = px(if compact { 12. } else { 20. });
             let content = col().min_h_full().flex_none().w_full().px(inset).pb(px(12.));
             let (content, run) = if tab == Tab::Renamer { s.rename_screen(content, cx) }
-                else { s.organizer_screen(content, cx) };
+                else { s.organizer_screen(content, w, cx) };
             let viewport = col().size_full().id(("archive-workspace", slot)).overflow_y_scroll().child(content);
             let region = s.scroll_region(viewport, &s.work.queues[slot].viewport, 78 + slot, cx);
             let region = if tab == Tab::Renamer { s.renamer_skipped(region, cx) } else { region };

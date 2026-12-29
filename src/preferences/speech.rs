@@ -8,6 +8,7 @@ mod probe;
 #[derive(Clone,Copy,PartialEq,Eq)]
 pub(super) enum Action {
     Install,
+    Retry,
     Verify,
     Stop,
     File,
@@ -20,19 +21,20 @@ pub(super) struct State {
     pub choosing:bool,
     model:Option<installer::Status>,
     watching:bool,
+    retrying:bool,
 }
 
 impl State {
     pub fn dirty(&self)->bool {self.editor.as_ref().is_some_and(voice::Draft::dirty)}
 
-    pub fn checking(&self)->bool { self.model.is_none() }
+    pub fn checking(&self)->bool { self.model.is_none() || self.retrying }
 
-    pub fn can_install(&self)->bool {self.model.as_ref().is_some_and(|m|!m.valid && !m.busy)}
+    pub fn can_install(&self)->bool {self.model.as_ref().is_some_and(|m|!m.valid && !m.busy && !m.unknown)}
 
     pub fn actions(&self)->Vec<PrefAction> {
         let mut fields=vec![];
         if let Some(model)=&self.model {
-            let action=if model.busy {Action::Stop}else if model.valid {Action::Verify}else{Action::Install};
+            let action=if model.busy {Action::Stop}else if model.unknown {Action::Retry}else if model.valid {Action::Verify}else{Action::Install};
             fields.push(PrefAction::Speech(action));
         }
         if let Some(draft)=&self.editor {
@@ -47,8 +49,10 @@ impl State {
 impl Desk {
     pub(super) fn preference_speech_tick(&mut self,cx:&mut Context<Self>) {
         let p=&mut self.prefs;
-        if p.page!=5 || !p.ready {p.speech.model=None;return;}
-        if p.speech.watching || (p.speech.model.as_ref().is_some_and(|m|!m.busy) && !installer::busy()) {return;}
+        if p.page!=5 || !p.ready {p.speech.model=None;p.speech.retrying=false;return;}
+        #[cfg(feature="visual-checks")]
+        if self.automated && p.speech.model.as_ref().is_some_and(|m|m.busy) && !installer::busy() {return;}
+        if p.speech.watching || (!p.speech.retrying && p.speech.model.as_ref().is_some_and(|m|!m.busy) && !installer::busy()) {return;}
         p.speech.watching=true;
         let revision=p.revision;
         cx.spawn(async move |weak,cx|{
@@ -59,6 +63,7 @@ impl Desk {
                 let active=weak.update(cx,|s,cx|{
                     let p=&mut s.prefs;
                     if !p.opened || p.revision!=revision {return false;}
+                    p.speech.retrying=false;
                     p.speech.watching=status.busy && p.page==5;
                     if p.page==5 {
                         if p.speech.model.is_none() && let Focus::Body(i)=p.focus {
@@ -97,6 +102,10 @@ impl Desk {
         let p=&mut self.prefs;
         if p.page!=5 || p.speech.confirm.is_some() || p.speech.choosing {return;}
         match action {
+            Action::Retry if !p.speech.watching=>{
+                p.speech.retrying=true;
+                self.preference_speech_tick(cx);
+            }
             Action::Install if !installer::busy() && p.speech.can_install()=>{
                 if !self.ask_preference(Question::Install,w,cx) {self.prefs.speech.confirm=Some(false);}
             }

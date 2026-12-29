@@ -31,7 +31,7 @@ fn widths(name: f32, key: f32, width: f32) -> (f32, f32) {
 impl Pair {
     fn new(name: &str, key: &str, width: f32, ink: u32, w: &Window) -> Self {
         let text = Lettering::workspace(12., 400., ink);
-        let cap = Lettering::workspace(11., 600., ink);
+        let cap = Lettering::listing(11., 600., ink);
         let name_step = leading(text.size, 1.55);
         let key_step = leading(cap.size, 1.45);
         let fit = |face: Lettering, value: &str, line: ShapedLine, room: f32| {
@@ -99,7 +99,7 @@ impl Layout {
 
     pub(super) fn section(&mut self, topic: &Section, rows: &[&Row], width: f32, mac: bool, c: Colors, w: &Window) -> Div {
         let lang = interface::current();
-        let heading = Lettering::workspace(13., 700., c.ink);
+        let heading = Lettering::listing(13., 700., c.ink);
         let count = Lettering::workspace(11., 500., c.muted);
         let top = row().id(topic.id).gap(px(9.)).mb(px(12.)).child(icon(topic.icon, 16., c.accent))
             .child(shaped_caption(heading.shape(topic.title[lang], w), leading(heading.size, 1.55)))

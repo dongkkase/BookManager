@@ -2,6 +2,18 @@ use super::*;
 use crate::writer::presets::{Entry,Style,Library};
 
 #[test]
+fn xhtml_colors_stop_at_tag_boundaries() {
+    let source = r#"<?xml version="1.0"?><!DOCTYPE html><p xml:lang="ko">x=1 &amp; "본문"</p>"#;
+    let code = Code::markup(source);
+    let items = code.styles.iter().map(|(range, _)| &source[range.clone()]).collect::<Vec<_>>();
+    assert_eq!(items, [r#"<?xml version="1.0"?>"#, "<!DOCTYPE html>", "p", "xml:lang", r#""ko""#, "p"]);
+    assert!(matches!(code.styles[0].1, Color::Rule));
+    assert!(matches!(code.styles[2].1, Color::Name));
+    assert!(matches!(code.styles[3].1, Color::Property));
+    assert!(matches!(code.styles[4].1, Color::String));
+}
+
+#[test]
 fn detects_escaped_resources_and_unfinished_rules_before_publication() {
     for source in [r#"@import "https://example.com/a";"#,r#"p{background:u\72l("x")}"#,
         r#"p{background:url(x)}"#,r#"p{background:image-set("x")}"#,r#"p{--a:var(--b,i\6d age("x"))}"#,

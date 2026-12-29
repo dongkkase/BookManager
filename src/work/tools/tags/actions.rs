@@ -189,6 +189,14 @@ impl Desk {
         if self.menu != Menu::None || cmd && key == "k" { return false; }
         let t = &self.work.tools.tags;
         let focus = [&t.search, &t.query, &t.values[0], &t.values[1]].iter().position(|f| f.focus_handle(cx).is_focused(w));
+        if t.targets_focus.is_focused(w) && !cmd {
+            let scroll = if key == "space" { if e.keystroke.modifiers.shift { "pageup" } else { "pagedown" } } else { key };
+            if layout::scroll_key(&t.targets, scroll) {
+                cx.stop_propagation();
+                cx.notify();
+                return true;
+            }
+        }
         if self.tag_composing(cx) || e.is_held && !t.samples_focus.is_focused(w) { return true; }
         let t = &mut self.work.tools.tags;
         if t.plan.is_some() && t.samples_focus.is_focused(w) {

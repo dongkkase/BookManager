@@ -189,6 +189,12 @@ impl Manuscript {
         self.jump=Jump::Center;
         self.sync=sync;
     }
+    pub fn reveal_match(&mut self, range: Range<usize>, w: &mut Window, cx: &mut Context<Self>) {
+        self.doc.select(range.start, range.end);
+        self.moved(false, w, cx);
+        self.sync = false;
+    }
+
     fn moved(&mut self,popup:bool,w:&mut Window,cx:&mut Context<Self>) {
         self.column=None;
         self.floating=popup && !self.locked && !self.range().is_empty() && !self.composing();

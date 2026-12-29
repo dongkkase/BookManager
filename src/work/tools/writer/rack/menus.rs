@@ -1,10 +1,10 @@
 use super::*;
 use crate::writer::presets::Entry;
 
-pub(in crate::work::tools::writer) const PARAGRAPHS: [(Command, &str, f32, f32); 9] = [
-    (Paragraph, "본문", 13., 35.), (Heading1, "제목 1", 24., 47.), (Heading2, "제목 2", 20., 42.),
-    (Heading3, "제목 3", 17., 38.), (Heading4, "제목 4", 15., 36.), (Heading5, "제목 5", 14., 35.),
-    (Heading6, "제목 6", 13., 35.), (Blockquote, "인용", 13., 35.), (CodeBlock, "코드", 13., 35.),
+pub(in crate::work::tools::writer) const PARAGRAPHS: [(Command, &str, f32); 9] = [
+    (Paragraph, "본문", 13.), (Heading1, "제목 1", 24.), (Heading2, "제목 2", 21.),
+    (Heading3, "제목 3", 18.), (Heading4, "제목 4", 16.), (Heading5, "제목 5", 14.),
+    (Heading6, "제목 6", 12.), (Blockquote, "인용", 13.), (CodeBlock, "코드", 13.),
 ];
 pub(in crate::work::tools::writer) const BLOCKS: [(&str, &str); 7] = [
     ("", "문단 스타일 해제"), ("lead", "리드 문단"), ("subtitle", "부제"), ("note", "안내 상자"),
@@ -55,10 +55,10 @@ fn sample(key: &str, name: &'static str, c: Colors) -> Div {
 impl Desk {
     pub(super) fn paragraph_name(&self, s: &Session, at: usize) -> String {
         let name = &s.flow.row(at).node.attrs["paragraphFormat"]["name"];
-        name.as_str().unwrap_or_else(|| interface::tr(PARAGRAPHS[paragraph(s, at)].1)).to_owned()
+        name.as_str().unwrap_or_else(|| editor_label(PARAGRAPHS[paragraph(s, at)].1)).to_owned()
     }
 
-    pub(in crate::work::tools) fn writer_custom_menu(&self, pick: Choice, cx: &Context<Self>) -> Option<Div> {
+    pub(in crate::work::tools) fn writer_custom_menu(&self, pick: Choice, w: &Window, cx: &Context<Self>) -> Option<Div> {
         if let Choice::Ink(i) = pick { return Some(self.book_ink(i, cx)); }
         if pick == Choice::Date { return Some(self.book_calendar(cx)); }
         if !matches!(pick, Choice::Paragraph | Choice::Style | Choice::Marker) { return None; }
@@ -68,17 +68,25 @@ impl Desk {
         let at = t.body.read(cx).range().start;
         let marks = s.marks(at);
         let node = &s.flow.row(at).node;
-        let mut list = col().w_full().flex_none();
-        let heading = |name: &'static str| row().w_full().px(px(10.)).min_h(px(interface::row_height(31.)))
-            .child(label(name, 11., 460., c.muted));
+        let mut list = col().w_full().flex_none().p(px(5.));
+        let mut management = col().w_full().flex_none().px(px(5.)).pb(px(11.));
+        let heading = |name: &'static str| row().w_full().px(px(9.)).pt(px(10.)).pb(px(5.)).flex_none()
+            .child(label(name, 11., 400., c.muted));
+        let rows = PARAGRAPHS.len() + t.presets.formats.as_ref().map_or(0, |lib| lib.records.len());
+        let mut footer = 0.;
         let option = |i: usize, selected: bool, content: Div| {
-            let n = content.w_full().flex_none().rounded(px(6.)).gap(px(8.)).px(px(10.))
-                .min_h(px(interface::row_height(35.))).when(selected, |d| d.bg(rgb(c.tint)));
-            let button = button(n, ("writer-menu", i), c, cx, move |d, w, cx| {
+            let pinned = pick == Choice::Paragraph && i >= rows;
+            let id = if pinned { "writer-manage-format" } else { "writer-menu" };
+            let n = content.w_full().flex_none().gap(px(10.))
+                .when_else(pinned, |n| n.min_h(px(37.)).py(px(7.)).px(px(9.)).rounded(px(4.)).border_1().border_color(rgba(0)),
+                    |n| n.min_h(px(interface::size(28.).max(35.))).px(px(10.)).py(px(6.)).rounded(px(6.)))
+                .when(selected, |d| d.bg(rgb(c.tint)))
+                .when(pinned && keyboard::was_focused((id, i), w), |d| d.bg(rgb(c.tint)).border_color(rgb(c.accent)));
+            let button = click(n, (id, i), cx, move |d, w, cx| {
                 d.menu = Menu::None;
                 d.restore_control(true, w, cx);
                 d.choose_style(pick, i, selected, w, cx);
-            });
+            }).hover(move |n| if pinned { n.bg(rgb(c.tint)).border_color(rgb(c.accent)) } else { n.bg(rgb(c.tint)) });
             keyboard::checked(selected);
             button
         };
@@ -86,13 +94,14 @@ impl Desk {
             Choice::Paragraph => {
                 let own = node.attrs["paragraphFormat"]["id"].as_str();
                 let current = paragraph(s, at);
-                for (i, (cmd, title, size, height)) in PARAGRAPHS.into_iter().enumerate() {
+                for (i, (cmd, title, size)) in PARAGRAPHS.into_iter().enumerate() {
                     let selected = own.is_none() && i == current;
-                    let n = row().h(px(interface::row_height(height)))
-                        .child(line(title, size, if (1..=6).contains(&i) { 690. } else { 470. }, if selected { c.accent } else { c.ink })
-                            .flex_1().when(i == 7, |n| n.italic())
+                    let n = row()
+                        .child(line(editor_label(title), size, if (1..=6).contains(&i) { interface::list_weight(690.) } else { 470. }, if selected { c.accent } else { c.ink })
+                            .flex_1().when(i == 7, |n| n.italic().border_l(px(3.)).border_color(rgb(c.accent)).pl(px(8.)))
                             .when(i == 8, |n| n.font_family(if cfg!(windows) { "Consolas" } else { "Menlo" })))
-                        .children(shortcuts::shortcut(cmd).map(|k| label(k, 11., 520., c.muted)));
+                        .children(shortcuts::shortcut(cmd).map(|k| label(k, 10., 400., c.muted).flex_none()
+                            .font_family(if cfg!(windows) { "Consolas" } else { "Menlo" }).text_size(px(10.))));
                     list = list.child(option(i, selected, n));
                 }
                 let mut next = PARAGRAPHS.len();
@@ -107,9 +116,15 @@ impl Desk {
                         next += 1;
                     }
                 }
-                list = list.child(div().border_t_1().border_color(rgb(c.line)).my(px(6.)));
+                management = management.child(hairline(c.line).my(px(6.)));
+                footer = 24.;
+                let face = Lettering::workspace(13., 400., c.ink);
+                let leading = (face.size * 1.44).round();
                 for (i, (name, glyph)) in [("현재 문단에서 형식 만들기", "ToolPlus"), ("문단 형식 관리", "ToolSliders")].into_iter().enumerate() {
-                    list = list.child(option(next + i, false, row().child(icon(glyph, 15., c.ink)).child(line(name, 13., 490., c.ink))));
+                    let lines = face.normal_lines(interface::tr(name), px(288. - 20. - 16. - 10.), None, w);
+                    footer += (lines.len() as f32 * leading + 16.).max(37.);
+                    management = management.child(option(next + i, false, row().child(icon(glyph, 16., c.ink))
+                        .child(col().flex_1().min_w_0().children(lines.into_iter().map(|line| shaped_caption(line, leading))))));
                 }
             }
             Choice::Style => {
@@ -118,7 +133,7 @@ impl Desk {
                     if i == 0 { list = list.child(heading("문단 스타일")); }
                     if i == BLOCKS.len() { list = list.child(heading("글자 스타일")); }
                     let selected = !key.is_empty() && if i < BLOCKS.len() { node.attr("blockStyle") == key } else { inline == Some(key) };
-                    list = list.child(option(i, selected, row().py(px(6.)).child(sample(key, title, c))));
+                    list = list.child(option(i, selected, row().child(sample(key, title, c))));
                 }
             }
             Choice::Marker => {
@@ -133,7 +148,20 @@ impl Desk {
             }
             _ => return None,
         }
-        Some(list)
+        // Only the samples scroll. The two management actions stay reachable
+        // below a long set of custom formats, including at large UI sizes.
+        let pinned = pick == Choice::Paragraph;
+        let height = px((self.height - 26. - footer).max(80.));
+        let scroll = &self.keys.scroll;
+        let content = if keyboard::is_passive() {
+            div().w_full().max_h(height).overflow_hidden().child(list.relative().top(self.popup_transition.closing_offset()))
+        } else {
+            let body = col().id("writer-format-items").max_h(height).w_full().overflow_y_scroll()
+                .when(scroll.max_offset().y > px(0.), |d| d.pr(px(10.))).child(list);
+            self.scroll_region(body, scroll, 77, cx).flex_initial().flex().flex_col()
+        };
+        Some(col().child(content).when(pinned, |d| d.child(management))
+            .when(!keyboard::is_passive(), |d| d.on_mouse_move(cx.listener(Self::drag_in_panel))))
     }
 
     fn choose_style(&mut self, pick: Choice, i: usize, on: bool, w: &mut Window, cx: &mut Context<Self>) {

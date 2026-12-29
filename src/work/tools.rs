@@ -106,16 +106,16 @@ impl Bench {
 }
 
 impl Desk {
-    pub(super) fn tools_screen(&mut self,cx:&Context<Self>)->Div {
+    pub(super) fn tools_screen(&mut self,w:&Window,cx:&Context<Self>)->Div {
         match self.work.tools.current {
-            Tool::Home => self.tool_catalog(cx),
+            Tool::Home => self.tool_catalog(w, cx),
             tool => self.controls(keyboard::Area::Toolbar, |s| match tool {
-                Tool::Names => s.optimizer_workspace(cx),
+                Tool::Names => s.optimizer_workspace(w, cx),
                 Tool::Cover => s.cover_workspace(cx),
                 Tool::Epub => s.epub_workspace(cx),
-                Tool::RemoveTags | Tool::AddTags => s.tag_workspace(cx),
-                Tool::Writer => s.writer_workspace(cx),
-                Tool::Cleaner => s.cleaner_workspace(cx),
+                Tool::RemoveTags | Tool::AddTags => s.tag_workspace(w, cx),
+                Tool::Writer => s.writer_workspace(w, cx),
+                Tool::Cleaner => s.cleaner_workspace(w, cx),
                 Tool::Home => unreachable!(),
             }),
         }

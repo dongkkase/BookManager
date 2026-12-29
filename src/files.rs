@@ -382,7 +382,7 @@ impl Desk {
                 assert!((1..=2).contains(&self.files.drafts.len()));
                 assert!(self.files.preview.changes.is_empty());
                 let names=self.files.preview.rows.iter().map(|r|r.next.as_str()).collect::<Vec<_>>();
-                assert_eq!(names,["테스트 One 001권_001.cbz","테스트 Two 002권_002.cbz"]);
+                assert_eq!(names,["테스트 One_001.cbz","테스트 Two_002.cbz"]);
             }
             "organize-files-invalid"=>{
                 self.files.mode.regex=true;
@@ -414,7 +414,7 @@ impl Dialog {
     pub(crate) fn rename_probe(&self, w: &Window, cx: &App) -> serde_json::Value {
         let rule = self.current(cx);
         serde_json::json!({
-            "patterns": self.multi(),
+            "patterns": self.multi(), "returnToTree": self.return_to_tree,
             "scroll": [-f32::from(self.rename_scroll().offset().y), f32::from(self.rename_scroll().max_offset().y)],
             "horizontal": [-f32::from(self.horizontal.offset().x), f32::from(self.horizontal.max_offset().x)],
             "input": self.inputs.iter().position(|field|field.focus_handle(cx).is_focused(w)),

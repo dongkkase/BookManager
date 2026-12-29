@@ -31,6 +31,13 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
     };
     try {
         assert.equal((await open()).count,1);
+        const empty = await run('folders-remove');
+        assert.equal(empty.folders.count,0);
+        assert.equal(empty.form.hints,1);
+        assert.equal((await key('tab')).focus,'Body(2)');
+        assert.equal((await key('shift-tab')).focus,'Body(0)');
+        await run('cancel');
+        assert.equal((await open()).count,1);
         const stops=['Panel','Body(0)','Group','Grip','Name','Remove','Preview','Body(2)','Body(3)','Close'];
         for (const focus of stops) assert.equal((await key('tab')).focus,focus);
         for (const focus of stops.slice(0,-1).reverse()) assert.equal((await key('shift-tab')).focus,focus);

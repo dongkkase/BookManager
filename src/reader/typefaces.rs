@@ -53,7 +53,8 @@ impl Menu {
             if !header {
                 self.cursor=i;
                 let from = -f32::from(self.scroll.offset().y);
-                let to = (self.edges[i + 1] - 348.).max(from).min(self.edges[i]);
+                let available = (f32::from(self.scroll.bounds().size.height) - 10.).max(35.);
+                let to = (self.edges[i + 1] - available).max(from).min(self.edges[i]);
                 self.scroll.set_offset(point(px(0.), px(-to)));
                 break;
             }
@@ -79,7 +80,9 @@ impl Reader {
         self.typefaces.loading=true;
         let task=cx.background_spawn(async {leaf::epub::installed_families()});
         cx.spawn(async move |view,cx|{
-            let names=task.await;
+            let mut names = task.await;
+            let locale = crate::interface::collation::current();
+            names.sort_by(|a, b| locale.lexical.compare(a, b));
             let _=view.update(cx,|s,cx|{
                 s.typefaces.loading=false;
                 s.typefaces.system=Some(names);

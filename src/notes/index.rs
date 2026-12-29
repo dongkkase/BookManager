@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use unicode_normalization::UnicodeNormalization;
 
 pub(super) const PAGE: usize = 100;
+pub(super) const INITIAL_BOOKS: usize = 8;
 
 #[derive(Default,PartialEq,Eq,Clone)]
 pub(super) struct Filter {
@@ -36,6 +37,13 @@ pub(super) struct Catalog {
     pub before_month: usize,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Feedback {
+    Copied(usize),
+    CopyFailed,
+    DeleteFailed,
+}
+
 pub struct Notebook {
     pub feed: bool,
     pub search: Entity<TextInput>,
@@ -45,7 +53,8 @@ pub struct Notebook {
     pub(super) filter: Filter,
     pub(super) expanded: HashSet<usize>,
     pub(crate) scroll: ScrollHandle,
-    pub(super) copied: Option<(usize, std::time::Instant)>,
+    pub(super) feedback: Option<(Feedback, std::time::Instant)>,
+    pub(super) feedback_top: std::rc::Rc<std::cell::Cell<gpui::Pixels>>,
     pub(super) limit: usize,
     pub(super) more_books: usize,
     pub(super) catalog: Catalog,
@@ -124,9 +133,12 @@ impl Catalog {
 }
 
 impl Notebook {
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn book_field(&self) -> &Entity<TextInput> { &self.book_query }
+
     pub fn new(cx: &mut Context<Desk>) -> Self {
         let search = cx.new(|cx|TextInput::search("문장 또는 도서",cx));
-        let book_query = cx.new(|cx|TextInput::new("주석 도서 검색",cx));
+        let book_query = cx.new(|cx|TextInput::folder_field("주석 도서 검색",cx));
         cx.observe(&search,|s,field,cx| {
             if field.read(cx).marked_range.is_some() {return;}
             let value = field.read(cx).content.clone();
@@ -139,9 +151,17 @@ impl Notebook {
                 cx.notify();
             }
         }).detach();
-        cx.observe(&book_query,|_,_,cx| cx.notify()).detach();
+        let mut previous = gpui::SharedString::default();
+        cx.observe(&book_query, move |s, field, cx| {
+            let value = &field.read(cx).content;
+            if *value != previous {
+                previous = value.clone();
+                s.notebook.more_books = INITIAL_BOOKS;
+            }
+            cx.notify();
+        }).detach();
         Self { feed:true,search,book_query,filter:Filter::default(),scroll:ScrollHandle::new(),
-            expanded:HashSet::new(),compact:false,limit:PAGE,more_books:8,copied:None,quote_open:false,quote_scroll:ScrollHandle::new(),
+            expanded:HashSet::new(),compact:false,limit:PAGE,more_books:INITIAL_BOOKS,feedback:None,feedback_top:Default::default(),quote_open:false,quote_scroll:ScrollHandle::new(),
             catalog:Catalog::default(),passage:None,failed:None,deleting:None,revision:0,dirty:true }
     }
 
@@ -153,6 +173,12 @@ impl Notebook {
         use gpui::Focusable;
         serde_json::json!({
             "bookInput": self.book_query.focus_handle(cx).is_focused(w),
+            "bookLimit": self.more_books,
+            "error": match self.feedback() {
+                Some(Feedback::CopyFailed) => Some("copy"),
+                Some(Feedback::DeleteFailed) => Some("delete"),
+                _ => None,
+            },
             "byBook": self.filter.by_book, "oldest": self.filter.oldest, "compact": self.compact,
             "month": self.filter.month, "color": self.filter.color, "style": self.filter.style,
             "book": self.filter.book, "expanded": self.expanded.len(), "count": self.catalog.indices.len(),
@@ -160,11 +186,15 @@ impl Notebook {
         })
     }
 
+    pub(super) fn feedback(&self) -> Option<Feedback> {
+        self.feedback.map(|(value, _)| value)
+    }
+
     pub fn clear_deletion(&mut self) { self.deleting=None; }
 
     pub fn invalidate(&mut self) {
         self.expanded.clear();
-        self.copied = None;
+        self.feedback = None;
         self.failed = None;
         self.dirty = true;
     }
@@ -205,7 +235,7 @@ impl Notebook {
             query.split_whitespace().all(|s|hay.contains(s))
         }).collect::<Vec<_>>();
         if query.is_empty() && let Some(book) = self.filter.book
-            && let Some(i) = books.iter().position(|&(id,_)| id==book) && i>=8 {
+            && let Some(i) = books.iter().position(|&(id,_)| id==book) && i>=INITIAL_BOOKS {
             let entry = books.remove(i);
             books.insert(0,entry);
         }
@@ -229,7 +259,7 @@ impl Notebook {
         if next || current.is_none() {
             self.quote_open = false;
             self.quote_scroll.set_offset(gpui::Point::default());
-            self.copied = None;
+            self.feedback = None;
         }
         self.passage = Some(Passage { index,book:lib.path(*id),created:note.created_at.clone(),text:note.text.clone() });
         Some(index)

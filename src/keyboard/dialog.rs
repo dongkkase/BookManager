@@ -12,6 +12,8 @@ impl Dialog {
         Self {root:cx.focus_handle().tab_stop(true), end:cx.focus_handle().tab_stop(true)}
     }
 
+    pub(crate) fn root(&self) -> &FocusHandle { &self.root }
+
     pub(crate) fn wrap(&self, card:Div)->Div {
         card.tab_group().track_focus(&self.root)
             .child(div().absolute().size(px(0.)).track_focus(&self.end))
@@ -32,7 +34,7 @@ impl Dialog {
         if !inside { edge.focus(w, cx); }
         advance(w,cx);
         if !self.contains(w,cx) {
-            // Native collection dialogs place the dialog itself between
+            // Native <dialog> elements place the dialog itself between
             // the final footer action and the first title-bar button.
             if include_root && inside {
                 self.root.focus(w, cx);
@@ -73,7 +75,12 @@ pub(crate) fn reveal(handle:&ScrollHandle, bounds:Bounds<Pixels>)->Pixels {
 // Like sequential focus navigation in Chromium, bring a partly visible
 // control to the nearest edge and center a control outside the viewport.
 pub(crate) fn reveal_navigation(handle: &ScrollHandle, bounds: Bounds<Pixels>) -> Pixels {
-    let viewport = handle.bounds();
+    reveal_navigation_above(handle, bounds, px(0.))
+}
+
+pub(crate) fn reveal_navigation_above(handle: &ScrollHandle, bounds: Bounds<Pixels>, bottom_inset: Pixels) -> Pixels {
+    let mut viewport = handle.bounds();
+    viewport.size.height -= bottom_inset;
     if viewport.size.height <= px(0.) { return px(0.); }
     let delta = if bounds.bottom() <= viewport.top() || bounds.top() >= viewport.bottom() {
         viewport.center().y - bounds.center().y
@@ -124,9 +131,9 @@ impl Keys {
         // Fixed command bars are outside the scrollable document. Focusing
         // Skip must not hide the conflict's filename or jump the comparison.
         if matches!(button.name(), "move-all" | "move-overwrite" | "move-rename" | "move-skip" | "move-now"
-            | "move-cancel" | "name-cancel" | "name-apply" | "close-list" | "add-members") { return; }
+            | "move-cancel" | "name-cancel" | "name-apply" | "close-list" | "add-members" | "writer-manage-format") { return; }
         if matches!(button.name(), "name-preview" | "name-preset" | "name-case" | "name-regex" | "name-parent"
-            | "name-pad" | "name-sequence" | "name-position") {
+            | "name-pad" | "name-sequence" | "name-position" | "gap-expand" | "gap-folder") {
             reveal_navigation(&self.scroll, bounds);
             return;
         }

@@ -59,7 +59,7 @@ impl Reader {
             extra.insert("scrollPercent".into(), json!(self.scroll_percent() * 100.));
             if self.session.kind == "comic" {
                 extra.insert("comicScrollPosition".into(), json!({"pageIndex": self.page, "offsetRatio": self.scroll_fraction()}));
-            } else {
+            } else if self.scroll >= 0. {
                 extra.insert("nativeScrollFraction".into(), json!(self.scroll_fraction()));
             }
         }

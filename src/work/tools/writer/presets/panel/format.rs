@@ -57,7 +57,7 @@ impl Desk {
             .child(pair(numeric(0, "글자 크기 (px)"), numeric(1, "줄 간격")))
             .child(pair(named("굵게", option(2), c), named("기울임", option(3), c)))
             .child(pair(named("글자색", self.preset_color(6, w, cx), c), named("텍스트 배경색", self.preset_color(7, w, cx), c)))
-            .child(pair(named("정렬", alignment, c), numeric(5, "첫 줄 들여쓰기·내어쓰기 (em)")))
+            .child(pair(named(editor_label("정렬"), alignment, c), numeric(5, "첫 줄 들여쓰기·내어쓰기 (em)")))
             .child(pair(numeric(2, "문단 앞 간격 (em)"), numeric(3, "문단 뒤 간격 (em)")))
             .child(pair(named("문단 들여쓰기", option(5), c), div().flex_1()))
             .child(hint("‘기본 설정 따르기’는 이 형식에서 값을 따로 지정하지 않는 옵션입니다. 숫자 입력을 비워도 책의 기본 설정을 따릅니다.", c.muted).w_full());

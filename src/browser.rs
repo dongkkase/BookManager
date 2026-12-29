@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use crate::library::{initial, Library};
 use crate::columns::sort::compare_names;
 use rayon::slice::ParallelSliceMut;
@@ -344,6 +344,8 @@ pub struct Browser {
     pub descending: bool,
     pub view: View,
     pub author_list: bool,
+    pub(crate) author_limit: usize,
+    pub(crate) author_pending: VecDeque<Entry>,
     pub book_query: String,
     pub formats: BTreeSet<String>,
     pub format_choices: Vec<(String, usize)>,
@@ -389,6 +391,8 @@ impl Default for Browser {
             descending: true,
             view: View::Grid,
             author_list: false,
+            author_limit: Self::AUTHOR_PAGE,
+            author_pending: VecDeque::new(),
             book_query: String::new(),
             formats: BTreeSet::new(),
             format_choices: Vec::new(),
@@ -479,6 +483,7 @@ impl Browser {
         let query = directory.then(|| std::mem::take(&mut self.query));
         self.route = target;
         self.author_list = false;
+        self.author_limit = Self::AUTHOR_PAGE;
         self.book_query.clear();
         self.reset_filters();
         if let Some(query) = query { self.query = query; }
@@ -510,8 +515,25 @@ impl Browser {
             || self.initial_filter.is_some()
             || !self.query.is_empty()
     }
+    const AUTHOR_PAGE: usize = 100;
+
+    pub(crate) fn filter_author_books(&mut self, query: &str, lib: &Library) {
+        self.book_query = query.to_owned();
+        self.author_limit = Self::AUTHOR_PAGE;
+        self.rebuild(lib);
+    }
+
+    pub(crate) fn more_author_books(&mut self) {
+        if !matches!(self.route, Route::Author(_)) || self.author_pending.is_empty() { return; }
+        self.author_limit += Self::AUTHOR_PAGE;
+        let count = Self::AUTHOR_PAGE.min(self.author_pending.len());
+        self.entries.extend(self.author_pending.drain(..count));
+        self.revision = self.revision.wrapping_add(1);
+    }
+
     pub fn rebuild(&mut self, lib: &Library) {
         self.revision = self.revision.wrapping_add(1);
+        self.author_pending = VecDeque::new();
         let mut entries = std::mem::take(&mut self.entries);
         entries.clear();
         self.total = 0;
@@ -570,7 +592,7 @@ impl Browser {
             }
             Route::Finished => books(&lib.finished),
             Route::Reading => books(&lib.reading),
-            Route::Authors => entries.extend((0..lib.authors.len()).map(Entry::Author)),
+            Route::Authors => entries.extend(lib.author_directory(&self.query).into_iter().map(Entry::Author)),
             Route::Author(i) => {
                 if let Some(items)=lib.author_items.get(i) {books(items);}
             }
@@ -620,9 +642,8 @@ impl Browser {
                 }
                 if !recent && !b.format.is_empty() { *formats.entry(&b.format).or_default() += 1; }
             } else if self.missing_metadata || self.tags.active()
-                || !(query.is_empty() || item.title(lib).to_lowercase().contains(&query)
-                    || item.display(lib,source).to_lowercase().contains(&query)
-                    || matches!(item,Entry::Author(i) if lib.matches_author(*i,&query))) {
+                || !(source == Route::Authors || query.is_empty() || item.title(lib).to_lowercase().contains(&query)
+                    || item.display(lib,source).to_lowercase().contains(&query)) {
                 return false;
             }
             if !choosing { return true; }
@@ -639,6 +660,12 @@ impl Browser {
                 Filter::Done => b.percent == 100,
             }
         });
+        if recent {
+            // A refresh can remove the last book of the chosen file type.
+            for format in &self.formats {
+                formats.entry(format.as_str()).or_default();
+            }
+        }
         self.format_choices.extend(formats.into_iter().map(|(name, count)| (name.to_owned(), count)));
         if !recent { self.format_choices.sort_by_key(|(_, count)| std::cmp::Reverse(*count)); }
         if choosing {
@@ -653,9 +680,9 @@ impl Browser {
                 | Route::Notes
                 | Route::Libraries
         );
-        if source == Route::Authors {
+        if profile && self.sort == Sort::Title {
             let names = crate::interface::collation::current();
-            entries.par_sort_by(|&a, &b| names.base.compare(a.title(lib), b.title(lib)));
+            entries.par_sort_by(|&a, &b| names.numeric.compare(a.title(lib), b.title(lib)));
         } else if self.sort == Sort::Activity {
             self.sort_by_activity(&mut entries,lib);
         } else if source == Route::Favorites && self.sort != Sort::Column(17) {
@@ -663,7 +690,7 @@ impl Browser {
                 let order = compare_names(a.display(lib,source),b.display(lib,source));
                 if self.descending { order.reverse() } else { order }
             });
-        } else if source != Route::Want && (self.sort != Sort::Date || !self.descending || !preserve_order) {
+        } else if !matches!(source, Route::Want | Route::Authors) && (self.sort != Sort::Date || !self.descending || !preserve_order) {
             let (sort, descending) = (self.sort, self.descending);
             entries.par_sort_by(|&a, &b| sort.compare(a.as_item(lib), b.as_item(lib), lib, descending));
         }
@@ -713,6 +740,10 @@ impl Browser {
         }
         self.entries = entries;
         self.summarize(lib);
+        // Keep the full count, but only expose loaded books to selection and keyboard navigation.
+        if profile && self.entries.len() > self.author_limit {
+            self.author_pending = self.entries.split_off(self.author_limit).into();
+        }
     }
 
     pub(crate) fn shelf_view(&self) -> View {
@@ -769,7 +800,11 @@ impl Browser {
     pub(crate) fn sort_index(&mut self) {
         let names = crate::interface::collation::current();
         self.initial_choices.sort_unstable_by(|a, b| names.initials(a.0, b.0));
-        self.letters.sort_unstable_by(|&a, &b| names.initials(a, b));
+        let rail = match self.route {
+            Route::Authors | Route::Notes => names,
+            _ => crate::interface::collation::folder_rail(),
+        };
+        self.letters.sort_unstable_by(|&a, &b| rail.initials(a, b));
     }
 
     fn summarize(&mut self, lib: &Library) {

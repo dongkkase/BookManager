@@ -16,26 +16,28 @@ pub(super) struct Layout {
 }
 
 impl Layout {
+    pub(super) fn tab_height(self) -> f32 {
+        if self.compact { style::header_hit().max(38.) } else { interface::size(34.).max(44.) }
+    }
+
     pub(super) fn new(s: &Desk) -> Self {
         let extra = (interface::size(17.) - 17.).max(0.);
-        let stacked = s.width <= 870. + 40. * extra || s.height < 580. + 19. * extra;
+        let stacked = s.width <= 870.;
         let compact = stacked || s.width <= 1240. || s.height < 760.;
         let width = s.width - if stacked { 34. } else if compact { 24. } else { 40. };
         let gap = if compact { 9. } else { 12. };
         let preview = if stacked { (width - gap) / 2. } else if compact { (s.width * 0.2).max(204.) }
             else { (s.width * 0.192).clamp(238., 330.) };
         let main = if stacked { width } else { width - preview - gap };
+        let editor = &s.work.tools.covers;
+        // Use the rendered workspace and wrapped options, including localized controls.
         let height = if stacked { (s.height * 0.8).max(510. + extra * 16.) }
-            else { (s.height - if compact { 215. } else { 235. } - if s.audio.is_some() { 64. } else { 0. }).max(366.) };
+            else if editor.panel_height.get() > 0. { editor.panel_height.get() }
+            else { (s.height - if compact { 211. } else { 235. } - if s.audio.is_some() { 64. } else { 0. }).max(366.) };
         let preview_height = if stacked { 240. + extra * 6. } else { (height - gap) / 2. };
-        // Reserve room for the wrapped option rows, sticky headings and scrollbar.
-        let (one, two) = [(660., 480.), (820., 560.), (880., 605.)][interface::current()];
-        let wraps = if main < interface::size(two) { 2. } else if main < interface::size(one) { 1. } else { 0. };
-        let wide = main - 2. < interface::size(588.).max(608.);
-        let minimum = (if compact { 162. } else { 170. }) + extra * 5.
-            + wraps * (interface::row_height(30.) + if compact { 6. } else { 10. })
-            + if wide { 10. } else { 0. };
-        let maximum = (height - 188. - 7. * extra).max(minimum);
+        let chrome = editor.table_chrome.get();
+        let minimum = 90. + if chrome > 0. { chrome.ceil() } else { style::header_hit() + if compact { 42. } else { 50. } };
+        let maximum = (height - 188.).max(minimum);
         let ratio = s.work.tools.height;
         let files = if ratio <= 0. {
             let body = if stacked { 130. } else if compact { (s.height * 0.23).clamp(125., 315.) }
@@ -71,6 +73,7 @@ impl Desk {
             49 => t.sources.clone(),
             50 => t.gallery_scroll.clone(),
             84 => t.table.clone(),
+            88 => t.drop_scroll.clone(),
             _ => t.help_scroll.clone(),
         }
     }
@@ -85,10 +88,15 @@ impl Desk {
                 _ => return,
             };
             if name.starts_with("art-gallery-") { bounds.origin.y += keyboard::reveal(&t.gallery_scroll, bounds); }
+            if name == "art-source-pick" { bounds.origin.y += keyboard::reveal(&t.drop_scroll, bounds); }
             if name.starts_with("art-source-") { bounds.origin.y += keyboard::reveal(&t.sources, bounds); }
             if name.starts_with("art-") || matches!(name, "tool-choice" | "tool-check-all") {
                 keyboard::reveal(body, bounds);
             }
+        } else if t.drop_focus.is_focused(w) {
+            let mut bounds = t.drop_scroll.bounds();
+            bounds.origin.y += keyboard::reveal(&t.sources, bounds);
+            keyboard::reveal(body, bounds);
         } else if t.queue_focus.is_focused(w) {
             let bounds = t.table.bounds();
             keyboard::reveal(body, bounds);
@@ -107,9 +115,11 @@ impl Desk {
         let c = self.c;
         let t = &self.work.tools.covers;
         let on = t.split_ring || matches!(self.drag, Some(Drag::ToolHeight(..)));
-        let grip = center().h(px(8.)).w_full().flex_none().id("art-grip").track_focus(&t.split_focus).cursor_row_resize()
-            .rounded(px(4.)).when(on, |n| n.bg(rgb(c.tint))).hover(move |v| v.bg(rgb(c.tint)))
-            .child(div().w(px(44.)).h(px(2.)).rounded_full().bg(rgb(if on { c.accent } else { c.edge })))
+        let key = shell::BarButton::ToolAction("art-grip", 0);
+        let amount = if on { 1. } else { self.bar_hover.amount(key) };
+        let grip = center().relative().h(px(8.)).w_full().flex_none().id("art-grip").track_focus(&t.split_focus).cursor_row_resize()
+            .child(div().absolute().top(px(3.)).w_full().h(px(2.)).rounded_full().bg(rgb(c.accent)).opacity(amount))
+            .child(div().w(px(48.)).h(px(3.)).rounded_full().bg(rgb(mix(c.edge, c.ink, amount))).opacity(0.75 + amount * 0.25))
             .on_mouse_down(MouseButton::Left, cx.listener(move |s, e: &MouseDownEvent, w, cx| {
                 s.work.tools.covers.split_focus.focus(w, cx);
                 if e.click_count == 2 { s.work.tools.height = 0.; }
@@ -117,7 +127,7 @@ impl Desk {
                 cx.stop_propagation();
                 cx.notify();
             }));
-        explain(grip, "드래그 또는 위아래 방향키로 크기 조절 · 두 번 클릭하여 초기화", c)
+        explain(self.bar_button(grip, key, cx), "드래그 또는 위아래 방향키로 크기 조절 · 두 번 클릭하여 초기화", c)
     }
 
     pub(in crate::work::tools) fn cover_composing(&self, cx: &App) -> bool {
@@ -167,7 +177,15 @@ impl Desk {
         };
         let wrap = col().w_full().min_h_0().flex_1().px(px(if l.compact { 12. } else { 20. }))
             .pb(px(if l.compact { 10. } else { 12. })).gap(px(if l.compact { 8. } else { 12. }));
-        body.child(wrap.child(col().w_full().flex_1().min_h_0().overflow_hidden().child(content)).child(self.art_footer(l, cx)))
+        let measured = t.panel_height.clone();
+        let area = col().w_full().flex_1().min_h_0().overflow_hidden().child(content)
+            .on_children_prepainted(move |children, w, _| {
+                if !empty && !l.stacked && let Some(bounds) = children.first() {
+                    let height = f32::from(bounds.size.height);
+                    if height > 8. && (height - measured.replace(height)).abs() >= 0.5 { w.refresh(); }
+                }
+            });
+        body.child(wrap.child(area).child(self.art_footer(l, cx)))
             .children(t.new.arrival.flying(t.new.content.as_ref()))
     }
 
@@ -177,7 +195,7 @@ impl Desk {
         let t = &self.work.tools.covers;
         let mut footer = row().w_full().flex_none().rounded(px(13.)).border_1().border_color(rgb(c.line))
             .bg(c.surface(c.card)).shadow(c.card_shadow()).px(px(14.)).py(px(if l.compact { 7. } else { 10. })).gap(px(11.));
-        let action = |symbol, text| outline(c).rounded(px(8.)).h(px(interface::row_height(36.)))
+        let action = |symbol, text| outline(c).rounded(px(8.)).h(px(style::header_hit().max(36.)))
             .child(icon(symbol, 15., c.ink)).child(label(text, 12., 580., c.ink));
         if let Some(r) = &t.report {
             footer = footer.child(icon(if r.failed == 0 { "CircleCheck" } else { "AlertCircle" }, 15., if r.failed == 0 { c.good } else { c.gold }));
@@ -195,7 +213,7 @@ impl Desk {
             let count = q.checked.saturating_sub(t.missing);
             let ratio = count as f32 / q.checked as f32;
             let meter = interface::translated!("표지 지정 {} / {}", number(count), number(q.checked));
-            let progress = div().h(px(6.)).w(px((l.width * 0.124).clamp(52., 173.))).rounded_full().bg(rgb(c.line))
+            let progress = div().h(px(6.)).w(px((l.width * 0.124).clamp(52., 173.).max(interface::size(100.)))).rounded_full().bg(rgb(c.line))
                 .child(div().h_full().w(relative(ratio)).rounded_full().bg(rgb(c.accent)));
             if l.width > interface::size(555.) { footer = footer.child(progress); }
             let (text, color) = if t.missing == 0 { (interface::tr("저장 준비 완료").to_owned(), c.good) }
@@ -203,16 +221,15 @@ impl Desk {
             let status = line(text, 11., 620., color).bg(rgb(mix(c.card, color, 0.11))).rounded(px(6.)).px(px(8.)).py(px(4.));
             let hint = if t.by_group { "같은 폴더에서 체크한 파일에 적용" } else { "체크한 파일마다 지정한 표지 적용" };
             footer = footer.child(label(meter, 12., 570., c.ink)).child(status)
-                .when(l.width > interface::size(if interface::current() == 1 { 940. } else { 728. }), |n| n
+                .child(row().flex_1().gap(px(6.)).overflow_hidden()
                     .child(icon(if t.by_group { "Folder" } else { "File" }, 15., c.muted))
-                    .child(line(hint, 12., 480., c.muted)));
-        }
+                    .child(line(hint, 12., 480., c.muted).flex_1()));
+        } else { footer = footer.child(grow()); }
         let ready = q.checked > 0 && t.missing == 0 && !t.new.busy;
         let title = if q.checked > 1 { interface::translated!("{}개 파일에 표지 저장", number(q.checked)) }
             else { interface::tr("표지 저장").to_owned() };
         let save = center().flex_none().rounded(px(8.)).bg(rgb(c.accent)).px(px(16.)).gap(px(6.))
-            .h(px(interface::row_height(36.))).child(icon("Save", 15., c.button)).child(label(title, 12., 600., c.button));
-        footer = footer.child(grow());
+            .h(px(style::header_hit().max(36.))).child(icon("Save", 15., c.button)).child(label(title, 12., 600., c.button));
         if ready {
             footer.child(click(save, "cover-save", cx, Self::art_confirm)
                 .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.14))))

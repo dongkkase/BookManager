@@ -3,7 +3,7 @@ use gpui::{Focusable,KeyDownEvent,MouseDownEvent,MouseUpEvent,MouseMoveEvent,Scr
 
 #[derive(Clone,Copy)]
 pub(super) enum Action {
-    Move(i32),Page(usize),Boundary(bool),Adjacent(i32),Panel(Panel),NavTab(Panel),Navigation,Help(usize),Dismiss,Fit(Fit),Zoom(i32),ResetZoom,
+    Move(i32),Page(usize),Boundary(bool),Adjacent(i32),Panel(Panel),CloseSide(Panel),NavTab(Panel),Navigation,Help(usize),Dismiss,Fit(Fit),Zoom(i32),ResetZoom,
     Mode(Flow),ToggleTray,Bookmark,ClearBookmarks,FullScreen,Effect(Effect),Direction,Arrows(bool),Cover,SingleSheet(usize),
     Optimized(bool),PaperList,Paper(usize),Theme(usize),Background(usize),Adjust(typesetting::Range,i32),
     Choose(typesetting::Choice),Fonts,Typeface(usize),Reset,Find,Result(usize),SelectMark(bool,usize),
@@ -59,6 +59,18 @@ impl Reader {
     pub(super) fn action(&mut self,action:Action,w:&mut Window,cx:&mut Context<Self>) {
         if self.interaction.modal() && !matches!(action,Action::Interact(_)) {return;}
         let mut changed=false;
+        if matches!(action, Action::Fonts | Action::PaperList) {
+            let name = if matches!(action, Action::Fonts) { "font-select" } else { "paper-select" };
+            let scroll = &self.sides.right;
+            self.sides.dropdown_bottom = self.controls.bounds(name)
+                .map(|b| f32::from(b.bottom() - scroll.bounds().top() - scroll.offset().y));
+            if let Some(bottom) = self.sides.dropdown_bottom {
+                let max = f32::from(scroll.bounds().size.height) - bottom - 126.;
+                if f32::from(scroll.offset().y) > max {
+                    scroll.set_offset(point(px(0.), px(max).max(-scroll.max_offset().y)));
+                }
+            }
+        }
         if !matches!(action,Action::Fonts) {self.typefaces.open=false;}
         if !matches!(action,Action::PaperList) {self.paper_open=false;}
         let scroll_menu = self.scroller.menu;
@@ -109,8 +121,15 @@ impl Reader {
                 return;
             }
             Action::Navigation => {
-                let panel = if self.panel.navigation() { Panel::None } else { self.chrome_motion.last_navigation };
-                self.action(Action::Panel(panel), w, cx);
+                if self.sides.navigation != Panel::None {
+                    self.close_side(self.sides.navigation, w, cx);
+                } else {
+                    self.action(Action::Panel(self.chrome_motion.last_navigation), w, cx);
+                }
+                return;
+            }
+            Action::CloseSide(panel) => {
+                self.close_side(panel, w, cx);
                 return;
             }
             Action::Panel(panel)=>{
@@ -122,6 +141,10 @@ impl Reader {
                     self.peek=false;
                 }
                 let previous = self.panel;
+                if panel.side() && (panel == self.panel || panel == Panel::Settings && self.sides.settings) {
+                    self.close_side(panel, w, cx);
+                    return;
+                }
                 self.panel=if panel==self.panel {Panel::None}else{panel};
                 self.panel_scroll=ScrollHandle::new();
                 let active = self.controls.current(w).map(|b| b.0);
@@ -152,6 +175,7 @@ impl Reader {
                     }
                     _ => w.focus(&self.focus, cx),
                 }
+                if self.panel.side() { self.open_side(self.panel, self.chrome_motion.panel_trigger); }
             }
             Action::Dismiss=>{
                 self.lookup.clear();
@@ -171,6 +195,7 @@ impl Reader {
                 } else if self.panel.navigation() || matches!(self.panel, Panel::Settings | Panel::Help) {
                     origin.filter(|name| self.controls.bounds(name).is_some())
                 } else { None };
+                if self.panel.side() { self.sides.close(Panel::None); }
                 self.panel=Panel::None;
                 self.selection=None;
                 if let Some(name) = return_to { self.controls.focus(name, w, cx); }
@@ -182,9 +207,12 @@ impl Reader {
             Action::Mode(m)=>{self.prefs.set_mode(m);changed=true;}
             Action::SingleSheet(i)=>self.toggle_single(i,w,cx),
             Action::Fit(f)=>{
-                self.facing.manual=self.facing.decided==Some(true);
+                if f != self.prefs.fit || f == Fit::Actual {
+                    self.prefs.zoom = if f == Fit::Actual { 100. } else { self.current_zoom() };
+                    self.facing.manual = self.session.kind == "comic";
+                    self.facing.leading = 0.;
+                }
                 self.prefs.fit=f;
-                if f==Fit::Actual {self.prefs.zoom=100;}
                 changed=true;
             }
             Action::Zoom(n) => self.step_zoom(n, None, w, cx),
@@ -263,6 +291,7 @@ impl Reader {
                 let list=if highlight {&mut self.session.highlights}else{&mut self.session.marks};
                 if i < list.len() {
                     list.remove(i);
+                    if highlight { self.notes_version += 1; }
                     if let Some((name @ ("remove" | "remove-bookmark"), _)) = self.controls.current(w) {
                         if list.is_empty() {
                             if name == "remove-bookmark" { self.controls.focus("dismiss", w, cx); }
@@ -295,7 +324,11 @@ impl Reader {
                     if text.is_empty() {return;}
                     cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                     let copied=cx.read_from_clipboard().and_then(|c|c.text()).as_deref()==Some(&text);
-                    self.message(if copied {"조회 결과를 복사했습니다."} else {"클립보드에 복사하지 못했습니다."},cx);
+                    if copied {
+                        self.notify_message(Tone::Success, "조회 결과를 복사했습니다.", cx);
+                    } else {
+                        self.notify_message(Tone::Error, "클립보드에 복사하지 못했습니다.", cx);
+                    }
                 }
             }
             Action::OpenLookup=>{
@@ -312,11 +345,11 @@ impl Reader {
                 if let Some((_,_,_,text))=self.selected() {
                     cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                     if cx.read_from_clipboard().and_then(|c|c.text()).as_deref()==Some(&text) {
-                        self.message("선택한 문장을 복사했습니다.",cx);
+                        self.notify_message(Tone::Success, "텍스트를 복사했습니다.", cx);
                         self.panel=Panel::None;
                         self.selection=None;
                     } else {
-                        self.message("복사할 수 없습니다. 다시 시도해 주세요.",cx);
+                        self.notify_message(Tone::Error, "텍스트를 복사할 수 없습니다.", cx);
                     }
                 }
             }
@@ -328,12 +361,13 @@ impl Reader {
             Action::Toolbar => w.focus(&self.focus, cx),
             _ => {}
         }
+        self.restore_side();
         if changed {self.relayout(w,cx);}
         cx.notify();
     }
 
     pub(super) fn find(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.panel = Panel::Find;
+        self.open_side(Panel::Find, None);
         self.submitted = self.search.read(cx).content.trim().to_owned();
         if self.submitted != self.search.read(cx).content {
             self.search.update(cx, |s, cx| s.set(&self.submitted, w, cx));
@@ -357,13 +391,19 @@ impl Reader {
         Ok(pages.join("\n"))
     }
 
+    pub(super) fn selection_range(&self, page: usize, text: &Text) -> Option<std::ops::Range<usize>> {
+        let s = self.selection.filter(|s| s.page == page)?;
+        let start = text.letters.get(s.first.min(s.last))?.start;
+        let end = text.letters.get(s.first.max(s.last))?.end;
+        Some(start..end)
+    }
+
     pub(super) fn selected(&self)->Option<(usize,usize,usize,String)> {
-        let s=self.selection?;
-        let text=self.text_at(s.page)?;
-        let start=text.letters.get(s.first.min(s.last))?.start;
-        let end=text.letters.get(s.first.max(s.last))?.end;
-        let value=text.value.get(start..end)?.chars().take(8192).collect();
-        Some((s.page,start,end,value))
+        let page = self.selection?.page;
+        let text = self.text_at(page)?;
+        let range = self.selection_range(page, &text)?;
+        let value = text.value.get(range.clone())?.chars().take(8192).collect();
+        Some((page, range.start, range.end, value))
     }
 
     fn highlight(&mut self,color:usize,cx:&mut Context<Self>) {
@@ -372,22 +412,29 @@ impl Reader {
         let loc=self.loc(page).map(|(a,b)|(a,b+start));
         annotations::add(&mut self.session.highlights,Mark{page_index:page,loc,start,end,text,color,
             created_at:chrono::Local::now().to_rfc3339(),imported:None,source_id:None,marker_color:None,extra:Default::default()});
+        self.notes_version += 1;
         self.selection = None;
-        self.panel = Panel::Highlights;
-        self.panel_scroll = ScrollHandle::new();
+        self.open_side(Panel::Highlights, None);
+        self.sides.left = ScrollHandle::new();
         self.save();
         cx.notify();
     }
 
     fn scroll_panel_key(&self, key: &str, shift: bool, cx: &mut Context<Self>) -> bool {
-        let mut offset = self.panel_scroll.offset();
-        let extent = self.panel_scroll.max_offset().y;
-        let page = (self.panel_scroll.bounds().size.height * 0.9).max(px(58.));
+        let scroll = self.scroll_for(self.panel);
+        let mut offset = scroll.offset();
+        let extent = scroll.max_offset().y;
+        let height = scroll.bounds().size.height;
+        let (line, page) = if self.panel.navigation() {
+            (px(40.), (height - px(40.)).max(height * 0.875))
+        } else {
+            (px(58.), (height * 0.9).max(px(58.)))
+        };
         let delta = match key {
             "home" => -offset.y,
             "end" => -extent - offset.y,
-            "up" => px(58.),
-            "down" => px(-58.),
+            "up" => line,
+            "down" => -line,
             "pageup" => page,
             "pagedown" => -page,
             "space" if shift => page,
@@ -395,12 +442,13 @@ impl Reader {
             _ => return false,
         };
         offset.y = (offset.y + delta).clamp(-extent, px(0.));
-        self.panel_scroll.set_offset(offset);
+        scroll.set_offset(offset);
         cx.notify();
         true
     }
 
     pub(super) fn key(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>) {
+        self.focus_target_side(w, cx);
         let key=e.keystroke.key.as_str();
         let mods=e.keystroke.modifiers;
         let cmd=mods.platform || mods.control;
@@ -412,12 +460,27 @@ impl Reader {
         if self.interaction.modal() {
             use interactions::Cmd;
             cx.stop_propagation();
-            let op=match key {
-                "escape"=>Cmd::Close,
-                "+"|"="=>Cmd::Zoom(1),
-                "-"=>Cmd::Zoom(-1),
-                "0"=>Cmd::Zoom(0),
-                _=>return,
+            let photo = self.interaction.photo.as_ref();
+            let op = match key {
+                "escape" if !e.is_held => Cmd::Close,
+                "tab" if !cmd && !mods.alt => {
+                    let controls: &[&str] = match photo {
+                        Some(p) if p.zoom > 1. => &["epub-photo-close", "epub-photo-minus", "epub-photo-fit", "epub-photo-plus"],
+                        Some(_) => &["epub-photo-close"],
+                        None => &["site-cancel", "site-open"],
+                    };
+                    let active = self.controls.current(w).map(|(id, _)| id);
+                    let next = controls.iter().position(|id| Some(*id) == active)
+                        .map(|i| (i + if mods.shift { controls.len() - 1 } else { 1 }) % controls.len())
+                        .unwrap_or(if mods.shift { controls.len() - 1 } else { 0 });
+                    self.controls.focus(controls[next], w, cx);
+                    cx.notify();
+                    return;
+                }
+                "+" | "=" if photo.is_some() => Cmd::Zoom(1),
+                "-" if photo.is_some() => Cmd::Zoom(-1),
+                "0" if photo.is_some() => Cmd::Zoom(0),
+                _ => return,
             };
             self.interaction_cmd(op,w,cx);
             return;
@@ -435,7 +498,10 @@ impl Reader {
         if self.panel==Panel::Help {
             cx.stop_propagation();
             match key {
-                "escape"|"f1"|"/"|"?" if !e.is_held=>self.action(Action::Dismiss,w,cx),
+                "escape"|"f1"|"/"|"?" if !e.is_held => {
+                    if key == "escape" { self.sides.close(Panel::None); }
+                    self.action(Action::Dismiss, w, cx);
+                }
                 "tab" => {
                     let current = match self.controls.current(w).map(|(id, _)| id) {
                         Some("dismiss") => 0,
@@ -538,8 +604,16 @@ impl Reader {
             cx.stop_propagation();
             if e.is_held {return;}
             if key=="escape" {
-                if self.panel!=Panel::None {self.action(Action::Dismiss,w,cx);}
-                else {self.voice_cmd(voice::Cmd::Close,w,cx);}
+                let close_sheet = self.panel == Panel::Speech && match self.voice.sheet {
+                    voice::Sheet::Style => true,
+                    voice::Sheet::Rate => false,
+                    voice::Sheet::Voices => self.controls.current(w).is_some_and(|(id, _)| {
+                        matches!(id, "tts-voices" | "voice-select" | "voice-preview" | "voice-manage")
+                    }),
+                };
+                if close_sheet || !matches!(self.panel, Panel::None | Panel::Speech) {
+                    self.action(Action::Dismiss, w, cx);
+                } else { self.voice_cmd(voice::Cmd::Close, w, cx); }
             } else if self.panel==Panel::None {self.voice_cmd(voice::Cmd::Play,w,cx);}
             return;
         }
@@ -577,7 +651,7 @@ impl Reader {
             "c" if cmd=>Action::Copy,
             "right"=>Action::Move(dir),
             "left"=>Action::Move(-dir),
-            "down"|"pagedown"|"space"=>Action::Move(1),
+            "down"|"pagedown"=>Action::Move(1),
             "up"|"pageup"=>Action::Move(-1),
             "home"=>Action::Boundary(false),
             "end"=>Action::Boundary(true),
@@ -642,9 +716,14 @@ impl Reader {
             return;
         }
         if self.scroller.auto { self.scroller.stop(); cx.notify(); }
-        if self.panel!=Panel::None {
+        if self.panel!=Panel::None && !self.panel.side() {
             self.action(Action::Dismiss,w,cx);
             return;
+        }
+        if self.panel.side() {
+            self.paper_open = false;
+            self.typefaces.open = false;
+            cx.notify();
         }
         if self.animation.is_some() || self.reflowing {return;}
         self.selection=None;
@@ -661,7 +740,7 @@ impl Reader {
         self.wheel_buttons.press(MouseButton::Left);
         if self.voice.state().0 {self.stop_reading();}
         if e.click_count>=2 {self.action(Action::FullScreen,w,cx);return;}
-        if self.curl_allowed() && !e.modifiers.alt {
+        if !self.panel.side() && self.curl_allowed() && !e.modifiers.alt {
             let left=places[0].rect;
             let right=places.last().unwrap().rect;
             for (is_left,r) in [(true,left),(false,right)] {
@@ -688,6 +767,8 @@ impl Reader {
                 }
             }
         }
+        // Open side panels permit text selection but block page-turn gestures.
+        if self.panel.side() { return; }
         // Interior swipes also work on scanned pages and illustration areas.
         // Keep text selection and panning on an enlarged document above them.
         if self.curl_allowed() && !e.modifiers.alt {
@@ -741,7 +822,7 @@ impl Reader {
                 cx.notify();
             }
             Some(Drag::PanelThumb(grab)) => {
-                self.move_panel_thumb(f32::from(e.position.y - self.panel_scroll.bounds().origin.y), grab);
+                self.move_panel_thumb(f32::from(e.position.y - self.scroll_for(self.panel).bounds().origin.y), grab);
                 self.drag = Some(Drag::PanelThumb(grab));
                 cx.notify();
             }

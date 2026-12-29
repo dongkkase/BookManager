@@ -10,6 +10,12 @@ pub(crate) enum ToolChoice {
     Writer(writer::Choice),
 }
 
+impl ToolChoice {
+    pub(crate) fn writer_format(self) -> bool {
+        matches!(self, Self::Writer(writer::Choice::Paragraph | writer::Choice::Style | writer::Choice::Marker))
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct FileActions {
     pub has_files: bool,
@@ -49,7 +55,7 @@ impl Desk {
             33..=39 | 80 => self.tag_scroll(index),
             40..=45 | 81..=83 => self.epub_scroll(index),
             46 => self.optimization_results_scroll(),
-            47..=51 | 84 => self.art_scroll(index),
+            47..=51 | 84 | 88 => self.art_scroll(index),
             52 => self.image_scroll(),
             53..=55 | 85..=86 => self.writer_panel_scroll(index),
             56 => self.keys.scroll.clone(),
@@ -103,7 +109,11 @@ impl Desk {
             ToolChoice::Epub(slot) => epub::choice(slot, i).to_owned(),
             ToolChoice::Text(slot) => self.txt_option_label(slot, i),
             ToolChoice::TagField => tags::tag_label(["장르와 태그", "장르", "태그"][i]).to_owned(),
-            ToolChoice::NameScope => interface::tr(["모든 파일", "북매니저 지원 파일", "확장자 직접 지정"][i]).to_owned(),
+            ToolChoice::NameScope => [
+                ["모든 파일", "All files", "すべてのファイル"],
+                ["북매니저 지원 파일", "BookManager formats", "対応ファイル"],
+                ["확장자 직접 지정", "Custom extensions", "拡張子を指定"],
+            ][i][interface::current()].to_owned(),
         }
     }
 
@@ -114,9 +124,9 @@ impl Desk {
         }
     }
 
-    pub(crate) fn tool_choices(&self, kind: ToolChoice, cx: &Context<Self>) -> Div {
+    pub(crate) fn tool_choices(&self, kind: ToolChoice, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
-        if let ToolChoice::Writer(pick) = kind && let Some(items) = self.writer_custom_menu(pick, cx) {
+        if let ToolChoice::Writer(pick) = kind && let Some(items) = self.writer_custom_menu(pick, w, cx) {
             return items;
         }
         let current = match kind {
@@ -160,11 +170,12 @@ impl Desk {
         let active = self.menu == Menu::ToolChoice(kind);
         let cover = matches!(kind, ToolChoice::Cover(_));
         let tags = kind == ToolChoice::TagField;
+        let epub = matches!(kind, ToolChoice::Epub(_));
         let entry = row().w_full().px(px(7.)).gap(px(5.)).rounded(px(7.)).border_1()
             .when(cover, |n| n.pr(px(3.)).gap(px(2.))).bg(rgb(if cover || tags { c.card } else { c.panel }))
             .when(tags, |n| n.pl(px(12.)).pr(px(2.)))
-            .min_h(px(interface::row_height(if tags { 35. } else { 30. }))).border_color(rgb(if active { c.accent } else { c.line }))
-            .child(line(self.tool_option(kind, index), 12., if tags { 400. } else if cover { 510. } else { 600. }, c.ink).flex_1()).child(icon("ChevronDown", 14., c.ink));
+            .min_h(px(if tags { (style::header_hit() + 2.).max(35.) } else if epub { epub::control_height() } else { style::header_hit() })).border_color(rgb(if active { c.accent } else { c.line }))
+            .child(line(self.tool_option(kind, index), 12., if tags { 400. } else if cover { 510. } else { interface::list_weight(600.) }, c.ink).flex_1()).child(icon("ChevronDown", 14., c.ink));
         if !enabled { return entry.opacity(0.5); }
         div().min_w_0().flex_none().child(click(entry, ("tool-choice", id), cx,
             move |s, w, cx| s.pop(Menu::ToolChoice(kind), w, cx))
@@ -194,7 +205,11 @@ impl Desk {
             .child(explain(back, if tool.cbz() { "파일 도구" } else { "도구 목록" }, c))
             .child(row().gap(px(8.)).min_w_0()
                 .when(self.width > 880., |n| n.child(icon(tool.icon(), 20., c.accent)))
-                .child(line(tool.title(), if narrow { 14. } else { 18. }, 700., c.ink))))
+                .child(line(match tool {
+                    Tool::Epub => epub::epub_label(tool.title()),
+                    _ if tool.cbz() => tags::tag_label(tool.title()),
+                    _ => tool.title(),
+                }, if narrow { 14. } else { 18. }, interface::list_weight(700.), c.ink))))
             .children(extra).child(grow());
         if state.busy {
             for (name, title) in [("FolderPlus", "폴더 추가"), ("FilePlus2", "파일 추가")] {
@@ -203,10 +218,10 @@ impl Desk {
         } else {
             bar = bar.child(self.add_work_buttons(false, cx));
         }
-        let all = state.eligible > 0 && state.checked == state.eligible;
+        let all = state.has_files && state.checked == state.eligible;
         let check = if all { "SquareCheck" } else if state.checked > 0 { "SquareMinus" } else { "Square" };
         for (i, (name, title, enabled)) in [
-            (check, if all { "전체 해제" } else { "전체 체크" }, state.eligible > 0),
+            (check, if all { "전체 해제" } else { "전체 체크" }, state.has_files),
             ("Trash2", "체크 삭제", state.checked > 0),
             ("X", "전체 비우기", state.has_files),
         ].into_iter().enumerate() {
@@ -227,7 +242,7 @@ impl Desk {
         let size = (self.height * 0.11).clamp(78., 105.);
         let mut content = col().items_center().flex_none().p(px(14.))
             .child(img(self.art.drop_illustration.clone()).size(px(size)).mb(px(12.)))
-            .child(label(title, 16., 690., c.ink).whitespace_normal().text_center())
+            .child(label(title, 16., interface::list_weight(690.), c.ink).whitespace_normal().text_center())
             .child(label(prompt, 13., 520., c.muted).whitespace_normal().text_center().mt(px(6.)));
         if actions && self.work.tools.current == Tool::Epub {
             let add = |name, title, primary| self.work_button(name, title, primary, true).h(px(interface::row_height(30.)));

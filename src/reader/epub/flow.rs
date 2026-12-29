@@ -34,17 +34,17 @@ struct Block {
     style:Style,
 }
 
-#[derive(Clone, Copy)]
 struct Illustration {
     asset:usize,
+    preview:Option<Box<str>>,
     size:Size,
     margin:[f32;4],
 }
 
 impl Illustration {
-    fn width(self)->f32 {self.size.w+self.margin[1]+self.margin[3]}
-    fn height(self)->f32 {self.size.h+self.margin[0]+self.margin[2]}
-    fn rect(self,x:f32,y:f32)->Rect {
+    fn width(&self)->f32 {self.size.w+self.margin[1]+self.margin[3]}
+    fn height(&self)->f32 {self.size.h+self.margin[0]+self.margin[2]}
+    fn rect(&self,x:f32,y:f32)->Rect {
         Rect{x:x+self.margin[3],y:y+self.margin[0],w:self.size.w,h:self.size.h}
     }
 }
@@ -65,7 +65,7 @@ impl PageItems {
     }
 
     fn shift_to(self,end:Self,page:&mut Page,dy:f32) {
-        for (_,rect) in &mut page.pictures[self.pictures..end.pictures] {rect.y+=dy;}
+        for p in &mut page.pictures[self.pictures..end.pictures] {p.rect.y+=dy;}
         for glyph in &mut page.glyphs[self.glyphs..end.glyphs] {glyph.y+=dy;}
         for (rect,_) in &mut page.links[self.links..end.links] {rect.y+=dy;}
         for glyph in &mut page.furniture[self.furniture..end.furniture] {glyph.y+=dy;}
@@ -259,8 +259,8 @@ fn rise(vertical:Vertical, parent:Metrics,above:f32,below:f32)->f32 {
 
 
 impl Typesetter<'_,'_> {
-    pub fn add_label(&mut self,index:usize,text:&str,size:f32,baseline:f32) {
-        let glyphs=super::typography::label(self.fonts,self.layout,text,size,baseline);
+    pub fn add_label(&mut self, index: usize, text: &str, heading: bool) {
+        let glyphs = super::typography::label(self.fonts, self.layout, text, heading);
         self.pages[index].furniture.extend(glyphs);
     }
 
@@ -280,7 +280,9 @@ impl Typesetter<'_,'_> {
         let mut flow=Flow {
             fixed:sheet.fixed.then_some(Rect{x:0.,y:0.,w:layout.width,h:layout.height}),
             engine:self,section:n,offset:0,path,sheet,sounds,labels,numbers:&numbers,revealed:false,page:Page::new(n,0,paper),
-            y:layout.pad_y+layout.heading(),margin:0.,paper,pending:vec![path.to_string()],
+            y: layout.pad_y + layout.heading(),
+            margin: layout.typesetting().filter(|t| t.header).map_or(0., |t| 14. * t.unit),
+            paper,pending:vec![path.to_string()],
             spoken:spoken::Voice::default(),declared:section.html.contains("data-bm-tts"),
             para:Paragraph::default(),nodes:0,glyphs:vec![],lines:vec![],spacing:vec![],breaks:vec![],
             floats:vec![],rubies:vec![],continued:None,deferred:vec![],fragment:None,measure:0.,
@@ -387,7 +389,7 @@ impl Flow<'_,'_,'_> {
                 if signal.button {
                     let width=parent.width.clamp(24.,190.);
                     let size=Size{w:width,h:30.};
-                    self.para.image(Illustration{asset:usize::MAX,size,margin:[2.,0.,2.,0.]},inherited,Some(index));
+                    self.para.image(Illustration{asset:usize::MAX,preview:None,size,margin:[2.,0.,2.,0.]},inherited,Some(index));
                 } else {
                     let rect=Rect{x:parent.left,y:self.y+self.margin,w:parent.width,h:inherited.size.max(1.)};
                     self.page.links.push((rect,index));
@@ -501,7 +503,7 @@ impl Flow<'_,'_,'_> {
             let id=self.engine.links.len();
             self.engine.links.push(Target::Toggle(toggle));
             let size=Size{w:parent.width.clamp(32.,108.),h:28.};
-            self.para.image(Illustration{asset:usize::MAX,size,margin:[3.,0.,3.,0.]},inherited,Some(id));
+            self.para.image(Illustration{asset:usize::MAX,preview:None,size,margin:[3.,0.,3.,0.]},inherited,Some(id));
             if s.block {self.flush(parent)?;}
         }
         if tag=="a" && let Some(path)=el.attr("href").and_then(|src|Target::resolve(self.path,src)) {
@@ -548,19 +550,27 @@ impl Flow<'_,'_,'_> {
                         Size{w,h}
                     } else {size}
                 }else{size};
-                if let Some(alt)=el.attr("alt").or_else(||el.attr("aria-label")) {
-                    self.engine.images.caption(index,alt);
-                }
-                self.image(parent,s,index,size,link,recovered)?;
-                if layout.optimized && let Some(alt)=el.attr("alt").filter(|a|!a.trim().is_empty()) {
+                let alt = el.attr("alt").or_else(|| el.attr("aria-label")).unwrap_or_default();
+                let figure = layout.optimized && inherited.figure_container && tag == "img";
+                if figure {
                     self.flush(parent)?;
-                    self.margin=7.;
+                    s.block = true;
+                }
+                self.image(parent, s, (index, size, recovered), link, alt)?;
+                if figure && let Some(alt)=el.attr("alt").filter(|a|!a.trim().is_empty()) {
+                    self.margin = 8. * layout.unit();
                     let mut caption=Style::root(layout);
-                    caption.size=11.;
+                    caption.size = 11. * layout.unit();
+                    let channel = |shift: u32| (((layout.paper >> shift) & 255) * 32 + 255 * 68 + 50) / 100;
+                    caption.ink = channel(16) << 16 | channel(8) << 8 | channel(0);
                     caption.align=Align::Center;
                     self.para.push(alt,caption,None);
-                    self.flush(Block{style:caption,..parent})?;
-                    self.margin=25.;
+                    let mut width = parent.width;
+                    if s.width > 0. { width = width.min(s.width); }
+                    if s.max_width > 0. { width = width.min(s.max_width); }
+                    let left = parent.left + align(s.align, parent.width - width);
+                    self.flush(Block{style:caption,left,width,..parent})?;
+                    self.margin = if layout.typesetting().is_some() { 0. } else { 25. };
                 }
             } else if let Some(alt)=el.attr("alt").filter(|a|!a.trim().is_empty()) {
                 self.para.push(alt,s,link);
@@ -570,7 +580,7 @@ impl Flow<'_,'_,'_> {
         }
         if s.float!=Float::None && !el.text().any(|t|!t.trim().is_empty())
             && let Some(child)=el.child_elements().find(|e|e.value().name()=="img")
-            && let Some((asset,size,recovered))=self.engine.images.element(self.engine.archive,self.path,child)
+            && let Some(image) = self.engine.images.element(self.engine.archive, self.path, child)
         {
             let width=if s.width>0. {s.width}else{parent.width};
             let mut pic=self.sheet.compute(child,s,layout,width);
@@ -578,11 +588,14 @@ impl Flow<'_,'_,'_> {
             pic.block=true;
             for i in 0..4 {pic.margin[i]+=s.margin[i]+s.padding[i];}
             if pic.width<=0. && s.width>0. {pic.width=s.width;}
-            if let Some(alt)=child.attr("alt") {self.engine.images.caption(asset,alt);}
-            self.image(parent,pic,asset,size,link,recovered)?;
+            self.image(parent, pic, image, link, child.attr("alt").unwrap_or_default())?;
             return Ok(());
         }
         let block=if s.block {
+            // The first paragraph has no top margin unless it follows a running title.
+            if tag == "p" && layout.typesetting().is_some() && self.y == layout.pad_y && self.page.empty() {
+                s.margin[0] = 0.;
+            }
             self.margin=collapse(self.margin,s.margin[0]);
             let top=s.padding[0]+s.border[0].width;
             if top>0. || (tag=="body" && self.y>layout.pad_y && !layout.optimized) {
@@ -747,7 +760,11 @@ impl Flow<'_,'_,'_> {
                         self.push_text(line,s,link);
                     }
                 } else {
-                    self.push_text(content,s,link);
+                    if self.engine.layout.optimized && content.contains(['\u{3000}', '\u{a0}']) {
+                        self.push_text(&content.replace(['\u{3000}', '\u{a0}'], " "), s, link);
+                    } else {
+                        self.push_text(content,s,link);
+                    }
                 }
             }
         }
@@ -885,14 +902,14 @@ impl Flow<'_,'_,'_> {
         }
     }
 
-    fn place_image(&mut self, image:Illustration, x:f32, y:f32, link:Option<usize>) {
+    fn place_image(&mut self, image:&Illustration, x:f32, y:f32, link:Option<usize>) {
         let rect=image.rect(x,y);
-        if image.asset!=usize::MAX {self.page.pictures.push((image.asset,rect));}
+        if image.asset!=usize::MAX {self.page.pictures.push(super::PlacedPicture{asset:image.asset,rect,preview:image.preview.clone()});}
         if let Some(target)=link {self.page.links.push((rect,target));}
         self.offset+=1;
     }
 
-    fn image(&mut self,block:Block,s:Style,asset:usize,size:Size,link:Option<usize>,recovered:bool)->Result<()> {
+    fn image(&mut self, block: Block, s: Style, (asset, size, recovered): (usize, Size, bool), link: Option<usize>, alt: &str) -> Result<()> {
         let layout=self.engine.layout;
         let size=if layout.vertical() {Size{w:size.h,h:size.w}}else{size};
         let mut margin=s.margin;
@@ -943,22 +960,24 @@ impl Flow<'_,'_,'_> {
             w=size.w*scale;
             h=painted;
         }
-        let image=Illustration{asset,margin,size:Size{w:css::units(w).max(1.),h:css::units(h).max(1.)}};
+        let preview = (!s.restricted_image).then(|| alt.trim().chars().take(256).collect());
+        let image=Illustration{asset,preview,margin,size:Size{w:css::units(w).max(1.),h:css::units(h).max(1.)}};
         if s.float!=Float::None {
             let x=block.left+if s.float==Float::Right {block.width-image.width()}else{0.};
             let y=self.y+self.margin;
+            let bottom = y + image.height();
             let pending=boxes::PendingFloat::Image{image,x,side:s.float,link,targets:std::mem::take(&mut self.pending)};
-            if self.fixed.is_none() && y+image.height()>self.bottom() && !self.page.empty() {
+            if self.fixed.is_none() && bottom>self.bottom() && !self.page.empty() {
                 self.deferred.push(pending);
             } else {self.place_float(pending,y)?;}
-        } else if s.block || layout.optimized || (oversized && !keep_line && self.para.text.is_empty()) {
+        } else if s.block || (!layout.optimized && oversized && !keep_line && self.para.text.is_empty()) {
             let extra=(block.width-image.width()).max(0.);
             let shift=if block.style.center_box || oversized {extra*0.5}
                 else if layout.optimized {align(s.align,extra)}else{auto_margins(s,extra)};
             let x=block.left+shift;
             self.measure=self.measure.max(block.left+image.width());
             let y=self.advance(image.height())?;
-            self.place_image(image,x,y,link);
+            self.place_image(&image,x,y,link);
         } else {
             self.para.image(image,s,link);
         }
@@ -974,7 +993,7 @@ impl Flow<'_,'_,'_> {
         let mut prev=0;
         for (id,run) in para.runs.iter().enumerate() {
             let s=run.style;
-            let (above,below)=if let Some(pic)=run.picture {
+            let (above,below)=if let Some(pic)=&run.picture {
                 self.glyphs.push(Glyph{font:0,id:0,flags:0,offset:prev as u32,x:0.,y:0.,
                     size:0.,advance:pic.width(),ink:0});
                 (pic.height(),0.)
@@ -1320,7 +1339,7 @@ impl Flow<'_,'_,'_> {
                 ruby+=1;
             }
             let run=&para.runs[span.run];
-            if let Some(image)=run.picture {
+            if let Some(image)=&run.picture {
                 spoken::transfer(&mut self.page.voice,&para.voice,src..pos,self.page.value.len());
                 para.count_text(src,pos,&mut self.page.shared_text);
                 self.page.value.push_str(&para.text[src..pos]);

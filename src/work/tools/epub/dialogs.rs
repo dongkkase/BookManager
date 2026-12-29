@@ -24,7 +24,7 @@ impl Desk {
     pub(in crate::work) fn compact_overview_height(&self) -> f32 {
         let logs = &self.work.tools.epub.logs;
         let chart = if logs.iter().any(|log| log.sizes.is_some_and(|(before, _)| before > 0)) {
-            interface::row_height(if self.height <= 760. { 60. } else { 71. }) + 8.
+            summary::chart_height(self.height <= 760.) + 8.
         } else { 0. };
         chart + logs.len() as f32 * interface::row_height(59.) + 1.
     }
@@ -37,7 +37,7 @@ impl Desk {
         let mut area = col().w_full().h(px(size)).flex_none().gap(px(8.)).overflow_hidden();
         if before > 0 {
             area = area.child(summary::comparison(before, after, after, false, c).px(px(16.)).flex_none()
-                .h(px(interface::row_height(if self.height <= 760. { 60. } else { 71. }))).rounded(px(8.)));
+                .h(px(summary::chart_height(self.height <= 760.))).rounded(px(8.)));
         }
         let entries = uniform_list("compact-outcomes", t.logs.len(), cx.processor(|s, range: std::ops::Range<usize>, _, cx| {
             range.filter_map(|i| s.compact_outcome(i, cx)).collect::<Vec<_>>()
@@ -63,7 +63,7 @@ impl Desk {
         let title = intake::filename(&log.path);
         let path = if let Some(path) = &log.backup { format!("{} · {}", interface::tr("백업 위치"), path.display()) }
             else { log.path.display().to_string() };
-        let detail = col().flex_1().min_w_0().gap(px(2.)).child(line(title, 13., 630., c.ink))
+        let detail = col().flex_1().min_w_0().gap(px(2.)).child(line(title, 13., interface::list_weight(630.), c.ink))
             .child(line(path.clone(), 11., 420., c.muted)).id(("compact-outcome", i));
         let mut row = row().w_full().h(px(interface::row_height(59.))).gap(px(10.)).px(px(8.)).border_t_1().border_color(rgb(c.line))
             .child(art).child(explain(detail, path, c));
@@ -71,6 +71,6 @@ impl Desk {
             row = row.child(line(bytes(before), 13., 510., c.ink)).child(icon("ArrowRight", 14., c.muted))
                 .child(line(bytes(after), 13., 510., c.ink));
         }
-        Some(row.child(line(epub_label(status), 11., 600., color).rounded(px(5.)).bg(rgb(mix(c.card, color, 0.11))).px(px(7.)).py(px(4.))))
+        Some(row.child(line(epub_label(status), 11., interface::list_weight(600.), color).rounded(px(5.)).bg(rgb(mix(c.card, color, 0.11))).px(px(7.)).py(px(4.))))
     }
 }

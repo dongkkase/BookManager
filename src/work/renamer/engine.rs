@@ -174,3 +174,43 @@ fn execute(files:Vec<(usize,Source)>,opts:&Options,legacy_cbr:bool,link:&Shared,
     results.warning|=crate::work::refresh_outputs(link,refresh,p).is_err();
     Ok(results)
 }
+
+#[test]
+fn archive_patterns_write_the_preview_and_keep_the_source_and_custom_spaces() -> Result<()> {
+    use std::{fs, io::{Read, Write}};
+    use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+
+    let temp = tempfile::tempdir()?;
+    let source = temp.path().join("Book  03.cbz");
+    let mut input = ZipWriter::new(fs::File::create(&source)?);
+    for (name, page) in [("ch 1/page1.png", b"first"), ("ch 1/page2.png", b"other")] {
+        input.start_file(name, SimpleFileOptions::default())?;
+        input.write_all(page)?;
+    }
+    drop(input.finish()?);
+    let original = fs::read(&source)?;
+    let progress = Progress::default();
+    let file = Source::inspect(source.clone(), Tab::Renamer, &progress)?;
+    for (pattern, first, second) in [
+        (2, "Book_03_03.png", "Book_03_04.png"),
+        (3, "Book_03_Cover.png", "Book_03_Page_04.png"),
+        (4, "My Series_03.png", "My Series_04.png"),
+    ] {
+        let opts = Options { pattern, start: 3, custom: "My Series".into(), ..Options::default() };
+        let (slots, changed) = arrange(&file, &opts, &progress)?;
+        assert!(changed);
+        let dest = temp.path().join(format!("output-{pattern}.cbz"));
+        let mut recipe = Recipe { slots, policy: Policy::default(), format: "cbz", compression: "auto" };
+        recipe.render(&source, &dest, false, &progress)?;
+        let mut archive = ZipArchive::new(fs::File::open(dest)?)?;
+        assert_eq!(archive.len(), 2);
+        for (i, (label, content)) in [(first, "first"), (second, "other")].into_iter().enumerate() {
+            assert_eq!(file.pages.proposed(i, i, &source, &file.members, &opts), label);
+            let mut bytes = String::new();
+            archive.by_name(&format!("ch 1/{label}"))?.read_to_string(&mut bytes)?;
+            assert_eq!(bytes, content);
+        }
+    }
+    assert_eq!(fs::read(&source)?, original);
+    Ok(())
+}

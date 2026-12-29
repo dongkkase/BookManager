@@ -20,6 +20,7 @@ mod decor;
 mod font;
 pub use font::{Typeface,BUNDLED,installed_families};
 mod plain;
+mod marks;
 mod typography;
 mod vertical;
 pub use typography::Typography;
@@ -71,12 +72,18 @@ impl Default for Layout {
     }
 }
 
+struct PlacedPicture {
+    asset: usize,
+    rect: Rect,
+    preview: Option<Box<str>>,
+}
+
 struct Page {
     shared_text:shared_text::SharedText,
     loc:(usize,usize),
     frame:Option<Rect>,
     paper:u32,
-    pictures:Vec<(usize,Rect)>,
+    pictures:Vec<PlacedPicture>,
     tall_artwork:bool,
     consumed:f32,
     decor:Vec<(Rect,decor::Surface)>,
@@ -112,7 +119,9 @@ impl Page {
         }
         let vertical=self.glyphs.iter().any(|g|g.flags&(vertical::UPRIGHT|vertical::SIDEWAYS)!=0);
         Text{vertical,orientations:vec![],letters,value:self.value.clone(),voice:self.voice.clone(),links:self.links.clone(),images:self.pictures.len(),
-            illustrations:self.pictures.iter().filter_map(|(asset,rect)|Some((self.visible_rect(*rect)?,*asset))).collect(),sites:self.sites.clone(),cues:self.cues.clone(),toggles:self.toggles.clone()}
+            illustrations:self.pictures.iter().enumerate().filter(|(_, p)| p.preview.is_some())
+                .filter_map(|(slot, p)| Some((self.visible_rect(p.rect)?, slot))).collect(),
+            sites:self.sites.clone(),cues:self.cues.clone(),toggles:self.toggles.clone()}
     }
 }
 
@@ -192,10 +201,17 @@ impl Document {
             fonts:&mut shaper,images:&mut self.pictures,archive:&mut self.package.archive,
         };
         let mut headings=vec![];
+        let mut chapter_names = HashMap::new();
+        for (path, title, _) in &self.package.toc {
+            let file = path.split('#').next().unwrap_or_default();
+            if !title.trim().is_empty() {
+                chapter_names.entry(file.to_lowercase()).or_insert(title.as_str());
+            }
+        }
         let mut restored=std::collections::HashSet::new();
         let mut running_content=false;
         let body=Selector::parse("body").unwrap();
-        let title=Selector::parse("h1,h2,title").unwrap();
+        let titles = ["title", "h1", "h2"].map(|tag| Selector::parse(tag).unwrap());
         let styles=Selector::parse("link[href],style").unwrap();
         let mut cache=HashMap::new();
         // Repacked series often have hundreds of byte-identical stylesheets.
@@ -274,10 +290,15 @@ impl Document {
                 break;
             }
             if flow.pages.len()>start {
-                let name=html.select(&title).next().map(|el|el.text().collect::<String>()).unwrap_or_default();
-                let name=name.trim().chars().take(128).collect::<String>();
+                let title = chapter_names.get(&section.path.to_lowercase()).map(|s| s.to_string())
+                    .or_else(|| titles.iter().find_map(|query| html.select(query).next().map(|el| el.text().collect::<String>())))
+                    .unwrap_or_default();
+                let name = if title.trim().is_empty() {
+                    section.path.rsplit('/').next().unwrap_or_default()
+                } else { title.trim() };
+                let name = name.chars().take(128).collect::<String>();
                 if layout.heading()>0. && !restore && !name.is_empty() {
-                    flow.add_label(start,&name,18.*layout.unit(),layout.pad_y+18.*layout.unit());
+                    flow.add_label(start, &name, true);
                 }
                 headings.push(Chapter{title:if name.is_empty(){format!("{}장",i+1)}else{name},depth:0,page:start});
             }
@@ -296,7 +317,7 @@ impl Document {
             flow.layout=physical;
             for page in 0..count {
                 if restored.contains(&page) {continue;}
-                flow.add_label(page,&(page+1).to_string(),11.*physical.unit(),physical.height-19.*physical.unit());
+                flow.add_label(page, &(page + 1).to_string(), false);
             }
         }
         let target=|path:&str|flow.targets.get(path)
@@ -347,8 +368,8 @@ impl Document {
 
 impl Source for Document {
     fn navigation_art(&self) -> Option<Raster> {
-        let (id, _) = self.pages.iter().find_map(|p| p.pictures.first())?;
-        self.pictures.navigation_art(*id)
+        let picture = self.pages.iter().find_map(|p| p.pictures.first())?;
+        self.pictures.navigation_art(picture.asset)
     }
     fn meta(&self)->Meta {self.meta.clone()}
     fn families(&self)->Vec<String> {self.fonts.choices()}
@@ -392,13 +413,30 @@ impl Source for Document {
         self.package.archive.sound(cue.sources.get(source).context("오디오 대상을 찾지 못했습니다.")?)
     }
 
-    fn illustration(&self,page:usize,asset:usize)->Result<(Raster,String)> {
-        ensure!(self.pages.get(page).is_some_and(|p|p.pictures.iter().any(|(i,_)|*i==asset)),
-            "표시 중인 쪽의 그림을 찾을 수 없습니다.");
-        self.pictures.enlarge(asset).context("그림을 확대할 수 없습니다.")
+    fn illustration_size(&self, page: usize, slot: usize) -> Option<Size> {
+        let picture = self.pages.get(page)?.pictures.get(slot)?;
+        picture.preview.as_ref()?;
+        self.pictures.natural_size(picture.asset)
+    }
+
+    fn illustration(&self, page: usize, slot: usize) -> Result<(Raster, String)> {
+        let (asset, alt) = self.pages.get(page).and_then(|p| p.pictures.get(slot))
+            .and_then(|picture| Some((picture.asset, picture.preview.as_deref()?)))
+            .context("표시 중인 쪽의 그림을 찾을 수 없습니다.")?;
+        let raster = self.pictures.enlarge(asset).context("그림을 확대할 수 없습니다.")?;
+        Ok((raster, alt.to_owned()))
     }
 
     fn render(&mut self,index:usize,bounds:Size)->Result<Raster> {
+        self.render_marked(index, bounds, &[])
+    }
+
+    fn selection_layer(&mut self, index: usize, bounds: Size, paper: u32, ink: u32) -> Option<Raster> {
+        let page = self.pages.get(index)?;
+        page.selection_layer(self.layout, bounds, paper, ink, &mut self.painter, &self.fonts)
+    }
+
+    fn render_marked(&mut self, index: usize, bounds: Size, marks: &[crate::TextMark]) -> Result<Raster> {
         let page=self.pages.get(index).context("범위를 벗어난 쪽입니다.")?;
         let (w,h)=bounds.raster();
         let scale=(w as f32/self.layout.width).min(h as f32/self.layout.height);
@@ -410,12 +448,13 @@ impl Source for Document {
             wall.paint(&mut pix,rect,scale,&self.pictures);
         }
         for &(rect,surface) in &page.decor {surface.paint(&mut pix,rect,scale,&self.pictures);}
-        for &(i,rect) in &page.pictures {self.pictures.paint(&mut pix,i,rect,scale);}
+        for picture in &page.pictures {self.pictures.paint(&mut pix,picture.asset,picture.rect,scale);}
         let mut shadow_budget=2*w as usize*h as usize;
         for (range,shadow) in &page.shadows {
             self.painter.shadow(&self.fonts,&mut pix,&page.glyphs[range.clone()],*shadow,scale,&mut shadow_budget);
         }
-        for glyph in page.glyphs.iter().chain(&page.furniture) {
+        let glyphs = page.marked_glyphs(&mut pix, scale, self.layout.optimized, marks);
+        for glyph in glyphs.iter().chain(&page.furniture) {
             self.painter.paint(&self.fonts,&mut pix,glyph,scale);
             if glyph.flags&(vertical::UPRIGHT|vertical::SIDEWAYS)!=0 {
                 let rect=glyph.bounds();

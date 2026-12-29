@@ -19,7 +19,7 @@ pub(super) fn category_label(category: usize) -> &'static str {
 }
 
 fn key(text:&str) -> String {
-    text.trim().nfkc().collect::<String>().to_lowercase()
+    text.nfkc().collect::<String>().trim().to_lowercase()
 }
 
 fn raw(lib: &Library, i: usize, category: usize) -> &str {
@@ -91,9 +91,16 @@ impl Filter {
     }
 }
 
+struct Occurrences {
+    name: String,
+    count: usize,
+    last: usize,
+    order: usize,
+}
+
 #[derive(Default)]
 pub struct Counts {
-    values: [HashMap<String,(String,usize,usize)>;LABELS.len()],
+    values: [HashMap<String, Occurrences>; LABELS.len()],
     total: usize,
 }
 
@@ -101,11 +108,13 @@ impl Counts {
     fn record(&mut self, id: usize, category:usize, text:&str) {
         for name in values(category,text) {
             let normalized = key(name);
+            if normalized.is_empty() { continue; }
+            let order = self.values[category].len();
             let row = self.values[category].entry(normalized).or_insert_with(|| {
                 let name = if category == 15 { name.to_lowercase() } else { name.to_owned() };
-                (name,0,usize::MAX)
+                Occurrences { name, count: 0, last: usize::MAX, order }
             });
-            if row.2 != id { row.1 += 1; row.2 = id; }
+            if row.last != id { row.count += 1; row.last = id; }
         }
     }
 
@@ -120,8 +129,12 @@ impl Counts {
     pub fn finish(self) -> Catalog {
         let mut out = Catalog { total: self.total,..Default::default() };
         for (category, map) in self.values.into_iter().enumerate() {
-            out.values[category] = map.into_iter().map(|(normalized,(name,count,_))|
-                (Value { category, name, normalized },count)).collect();
+            // Build the original, stable name order on the worker. Equal numeric
+            // names keep their first occurrence instead of the hash table order.
+            let mut rows = map.into_iter().collect::<Vec<_>>();
+            rows.sort_unstable_by(|(_, a), (_, b)| KOREAN.base.compare(&a.name, &b.name).then(a.order.cmp(&b.order)));
+            out.values[category] = rows.into_iter().map(|(normalized, row)|
+                (Value { category, name: row.name, normalized }, row.count)).collect();
         }
         out
     }
@@ -137,10 +150,10 @@ pub struct Panel {
     pub ticket: u64,
     pub scroll: [gpui::ScrollHandle; 3],
     pub waiting: bool,
+    pub(super) revision: Option<i64>,
     pub catalog: Catalog,
     pub draft: Filter,
     pub category: usize,
-    pub(super) preferred_category: usize,
     pub matches: [Vec<usize>;LABELS.len()],
     pub shown: usize,
     pub order: usize,
@@ -150,34 +163,45 @@ pub struct Panel {
 
 impl Default for Panel {
     fn default() -> Self {
-        Self { ticket:0, scroll:Default::default(), waiting:false, catalog:Catalog::default(), draft:Filter::default(),
-            category:0, preferred_category:0, matches:Default::default(),shown:120,order:0,desc:[true,false],query:String::new() }
+        Self { ticket:0, scroll:Default::default(), waiting:false, revision:None, catalog:Catalog::default(), draft:Filter::default(),
+            category:0, matches:Default::default(),shown:120,order:0,desc:[true,false],query:String::new() }
     }
 }
 
 impl Panel {
+    // Installing a different library replaces Search. Within the same one, a
+    // metadata edit increments catalog_revision without replacing the books.
+    pub(super) fn open(&mut self, draft: Filter, revision: i64, books: usize) {
+        let reuse = self.revision == Some(revision) && self.catalog.total == books;
+        let catalog = if reuse { std::mem::take(&mut self.catalog) } else { Catalog::default() };
+        *self = Self {
+            ticket: self.ticket.wrapping_add(1), draft, catalog,
+            revision: reuse.then_some(revision), waiting: !reuse, ..Default::default()
+        };
+        if reuse { self.filter(""); }
+    }
+
     pub fn update_query(&mut self, input: &str) {
-        if key(input) != self.query { self.filter(input); }
+        if input != self.query { self.filter(input); }
     }
 
     pub fn filter(&mut self, input:&str) {
-        self.query = key(input);
+        self.query = input.to_owned();
+        let query = key(input);
         for i in 0..LABELS.len() {
-            let category = self.query.is_empty() || key(category_label(i)).contains(&self.query);
+            let category = query.is_empty() || key(category_label(i)).contains(&query);
             self.matches[i] = self.catalog.values[i].iter().enumerate().filter_map(|(idx,(v,_))|
-                (category || v.normalized.contains(&self.query)).then_some(idx)).collect();
+                (category || v.normalized.contains(&query)).then_some(idx)).collect();
         }
-        // A search can temporarily hide the user's category. Only choosing
-        // another category changes which one is restored on clearing the query.
-        self.category = if self.matches[self.preferred_category].is_empty() {
-            self.matches.iter().position(|v| !v.is_empty()).unwrap_or(self.preferred_category)
-        } else { self.preferred_category };
+        if self.matches[self.category].is_empty()
+            && let Some(next) = self.matches.iter().position(|v| !v.is_empty()) {
+            self.category = next;
+        }
         self.sort();
     }
 
     pub(super) fn choose_category(&mut self, category: usize) {
-        if category == self.preferred_category { return; }
-        self.preferred_category = category;
+        if category == self.category { return; }
         self.category = category;
         self.sort();
     }
@@ -191,12 +215,15 @@ impl Panel {
     pub fn sort(&mut self) {
         self.scroll[1].set_offset(Default::default());
         self.shown = 120;
+        if self.order == 1 && !self.desc[1] {
+            self.matches[self.category].sort_unstable();
+            return;
+        }
         let values = &self.catalog.values[self.category];
         self.matches[self.category].sort_unstable_by(|&l,&r| {
             let ((left,a),(right,b)) = (&values[l],&values[r]);
-            let name = || KOREAN.base.compare(&left.normalized,&right.normalized);
-            let order = if self.order == 0 { a.cmp(b) } else { name() };
-            (if self.desc[self.order] { order.reverse() } else { order }).then_with(name)
+            let order = if self.order == 0 { a.cmp(b) } else { KOREAN.base.compare(&left.name, &right.name) };
+            (if self.desc[self.order] { order.reverse() } else { order }).then(l.cmp(&r))
         });
     }
 }
@@ -223,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn clearing_a_query_restores_the_chosen_category_unless_the_user_selected_another() {
+    fn clearing_a_query_keeps_the_last_visible_category_even_after_no_matches() {
         let mut counts = Counts::default();
         counts.record(0, 0, "Travel");
         counts.record(0, 4, "Anne");
@@ -234,12 +261,51 @@ mod tests {
         panel.filter("epub");
         assert_eq!(panel.category, 15);
         panel.filter("");
-        assert_eq!(panel.category, 4);
+        assert_eq!(panel.category, 15);
         panel.filter("epub");
-        panel.choose_category(15);
         panel.filter("missing");
         panel.filter("");
         assert_eq!(panel.category, 15);
+    }
+
+    #[test]
+    fn reopens_reuse_only_a_complete_catalog_for_the_same_revision_and_reset_the_draft() {
+        let mut counts = Counts { total: 1, ..Default::default() };
+        counts.record(0, 0, "Travel");
+        counts.record(0, 15, "epub");
+        let mut panel = Panel { revision: Some(7), catalog: counts.finish(), ..Default::default() };
+        panel.filter("epub");
+        panel.choose_order(1);
+        panel.shown = 240;
+        panel.draft.any = true;
+        let before = panel.ticket;
+        panel.open(Filter::default(), 7, 1);
+        assert!(!panel.waiting && !panel.draft.any && panel.query.is_empty());
+        assert_eq!((panel.category, panel.order, panel.shown), (0, 0, 120));
+        assert_ne!(before, panel.ticket);
+        assert_eq!(panel.matches[0], [0]);
+        panel.open(Filter::default(), 8, 1);
+        assert!(panel.waiting && panel.catalog.values[0].is_empty());
+        panel.open(Filter::default(), 8, 0);
+        assert!(panel.waiting);
+    }
+
+    #[test]
+    fn numeric_name_ties_keep_the_first_spelling_in_both_sort_directions() {
+        let mut counts = Counts::default();
+        counts.record(0, 0, "Vol 01, Vol 1, Vol 2, VOL 01");
+        let mut panel = Panel { catalog: counts.finish(), ..Default::default() };
+        let names = |p: &Panel| p.matches[0].iter().map(|&i|p.catalog.values[0][i].0.name.clone()).collect::<Vec<_>>();
+        panel.filter("");
+        assert_eq!(names(&panel), ["Vol 01", "Vol 1", "Vol 2"]);
+        panel.choose_order(1);
+        panel.choose_order(1);
+        assert_eq!(names(&panel), ["Vol 2", "Vol 01", "Vol 1"]);
+        panel.filter("vol");
+        panel.shown = 240;
+        panel.update_query("Ｖｏｌ");
+        assert_eq!(panel.shown, 120);
+        assert_eq!(names(&panel), ["Vol 2", "Vol 01", "Vol 1"]);
     }
 
     #[test]

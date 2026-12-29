@@ -32,6 +32,7 @@ export async function checkDesktopTransfer({source, folder, original, home, txn,
         await api('destinations/'+next.id,page);
         return wait(t=>t.ready || (!t.waiting && t.summary.files>100));
     };
+    await control('top');
     const choose = await send('launch');
     assert.equal(choose.device, null);
     assert.ok(!choose.waiting && !choose.ready);
@@ -102,6 +103,8 @@ export async function checkDesktopTransfer({source, folder, original, home, txn,
     assert.equal((await send('omit')).summary.files,1);
     const submitted=await send('send');
     assert.ok(submitted.job && !submitted.error && submitted.state==='queued');
+    assert.equal((await press('tab')).modal, 'send-close');
+    assert.equal((await press('shift-tab')).modal, 'send-done');
     const id='jobs/'+submitted.job;
     await txn(404,id,undefined,token);
     const {job,manifest}=await api(id);
@@ -110,7 +113,12 @@ export async function checkDesktopTransfer({source, folder, original, home, txn,
     assert.equal(job.directoryCount,1);
     assert.deepEqual(job.destination,{collectionId:entry.id,name:'내 보관함 / 단편집',revision:'r3'});
     await api(id+'/accept',{manifestId:manifest.id});
-    assert.equal(await send('close'),null);
+    const closed = await press('escape');
+    assert.equal(closed.direct.delivery, null);
+    assert.equal(closed.control, 'send-picker');
+    assert.equal((await press('tab')).control, 'send-history');
+    assert.equal((await press('space')).direct.historyOpen, false);
+    assert.equal((await press('enter')).direct.historyOpen, true);
     const item=manifest.files[0];
     assert.equal(item.name,'B.txt');
     assert.deepEqual((await api(id+'/files/'+item.id)).bytes,readFileSync(join(dir,item.name)));

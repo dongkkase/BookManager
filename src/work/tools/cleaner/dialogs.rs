@@ -27,25 +27,24 @@ impl Desk {
         let writer = self.work.tools.current == Tool::Writer && matches!(self.menu, Menu::TxtSymbols(_));
         let compact = self.symbol_compact();
         let padding = if compact { 14. } else { 22. };
-        let (title, width, height) = if let Menu::TxtSymbols(emoji) = self.menu {
-            let height = if writer { self.chapter_character_height(emoji, compact) }
-                else { self.symbol_height() + if emoji { 228. } else { 276. } };
-            (if emoji { "이모지" } else { "특수문자" }, self.symbol_dialog_width(), height)
+        let (title, width) = if let Menu::TxtSymbols(emoji) = self.menu {
+            (if emoji { "이모지" } else { "특수문자" }, self.symbol_dialog_width())
         } else {
-            let base = if self.txt().dialog_replace { 381. } else { 299. };
-            ("찾기 및 바꾸기", (self.width - 32.).clamp(1., 575.), base + (self.height * 0.37).clamp(100., 245.))
+            ("찾기 및 바꾸기", (self.width - 32.).clamp(1., 575.))
         };
-        let height = height - if compact && !writer { 44. } else { 0. };
-        let height = height + (interface::size(13.) - 13.).max(0.) * 7.;
         let shadows = crate::style::dialog_shadow();
         let card = self.controls(keyboard::Area::Options, |s| {
-            let close = button(center().size(px(32.)).rounded(px(7.)).child(icon("X", 17., c.muted)),
+            let close_size = if writer { 17. } else { interface::size(16.) };
+            let close = button(center().size(px(32.)).rounded(px(7.)).child(icon("X", close_size, c.muted)),
                 "close", c, cx, Self::close_txt_dialog);
             let title = row().w_full().flex_none().px(px(padding)).py(px(if compact { if writer { 10. } else { 9. } } else { 16. }))
                 .border_b_1().border_color(rgb(c.line))
-                .child(label(title, if writer { 17. } else { 18. }, 680., c.ink)).child(grow()).child(close);
-            let body = if s.menu == Menu::TxtFind { s.txt_find_body(padding, compact, cx) }
-                else { s.symbol_body(padding, compact, w, cx) };
+                .child(label(title, if writer { 17. } else { 18. }, interface::list_weight(680.), c.ink)).child(grow()).child(close);
+            let (body, height) = if s.menu == Menu::TxtFind {
+                (s.txt_find_body(padding, compact, cx), s.txt_find_heights(compact).0)
+            } else {
+                s.symbol_body(padding, compact, w, cx)
+            };
             col().flex_none().w(px(width)).h(px(height.min((s.height - 32.).max(1.))))
                 .bg(rgb(c.card)).rounded(px(16.)).border_1().border_color(rgb(c.line))
                 .overflow_hidden().shadow(shadows).child(title).child(body)

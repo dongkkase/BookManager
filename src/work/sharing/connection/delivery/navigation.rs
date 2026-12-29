@@ -51,9 +51,12 @@ impl Dialog {
         let focus = if dest { &self.dest_focus } else { &self.review_focus }.clone();
         let selected = self.row(dest) == index;
         canvas(|_, _, _| (), move |r, _, w, _| {
-            if selected && focus.is_focused(w) && w.last_input_was_keyboard() {
-                w.paint_quad(gpui::outline(r.inset(px(1.)), rgb(c.accent), gpui::BorderStyle::default())
-                    .border_widths(px(2.)).corner_radii(px(4.)));
+            if selected && focus.is_focused(w) && (!dest || w.last_input_was_keyboard()) {
+                w.paint_quad(gpui::outline(r, rgb(c.accent), gpui::BorderStyle::default()).border_widths(px(2.)));
+                if !dest && w.last_input_was_keyboard() {
+                    let checkbox = Bounds::new(point(r.left() + px(4.), r.center().y - px(13.)), size(px(26.), px(26.)));
+                    w.paint_quad(gpui::outline(checkbox, rgb(c.accent), gpui::BorderStyle::default()).border_widths(px(2.)));
+                }
             }
         }).absolute().inset_0().size_full()
     }
@@ -155,12 +158,12 @@ impl Desk {
         let status = if running { "연동 켜짐" } else { "연동 꺼짐" };
         let label_text = t.device.as_ref().map_or_else(|| interface::tr("받을 기기를 선택하세요").to_owned(), |v| v.name.clone());
         let bounds = t.picker.bounds.clone();
-        let select = row().w_full().relative().h(px(interface::row_height(35.))).px(px(11.)).gap(px(6.))
+        let select = row().w_full().relative().h(px(((interface::size(13.) * 1.44).round() + 16.).max(32.))).px(px(11.)).gap(px(6.))
             .border_1().border_color(rgb(c.line)).rounded(c.round(8.)).bg(rgb(c.card))
             .child(line(label_text, 13., 470., c.ink).flex_1().min_w_0()).child(icon("ChevronDown", 14., c.ink))
             .child(canvas(move |r, _, _| bounds.set(Some(r)), |_, _, _, _| {}).absolute().left_0().top_0().size_full());
         let section = col().w_full().flex_none()
-            .child(row().w_full().min_h(px(interface::row_height(26.))).mb(px(10.))
+            .child(row().w_full().min_h(px(26.)).mb(px(10.))
                 .child(label("받을 기기", 13., 600., c.ink)).child(grow()).child(dot(6., tone))
                 .child(label(status, 12., 500., tone).ml(px(6.))));
         let section = if running && !t.sending && !d.devices.is_empty() {

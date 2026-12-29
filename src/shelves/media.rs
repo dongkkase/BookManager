@@ -504,7 +504,7 @@ impl Desk {
                 |n| n.overflow_y_scroll().track_scroll(scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify())))
             .child(sections.flex_none());
         if let Entry::Book(_) = entry && let Some(&count) = self.lib.duplicate_counts.get(&id).filter(|&&n| n > 0) {
-            content = content.child(panel.duplicate_details(count));
+            content = content.child(panel.duplicate_details(count, inner));
         }
         let visible = if side { f32::from(scroll.bounds().size.height) } else { size };
         col().size_full().child(col().relative().w_full().flex_1().overflow_hidden().child(content)
@@ -514,29 +514,50 @@ impl Desk {
 }
 
 impl Panel<'_, '_> {
-    fn duplicate_details(self, count: usize) -> Div {
+    fn duplicate_details(self, count: usize, panel_width: f32) -> Div {
         let c = self.desk.c;
+        let width = (panel_width - 30.).max(1.);
+        let score_width = if self.side { 40. } else { 58. };
+        let name_width = if self.side { (width - 48.).max(1.) } else { (width - 74.).clamp(100., 180.) };
+        let path_width = if self.side { width } else { (width - 74. - name_width).max(1.) };
+        let score = Lettering::workspace(11., 500., c.ink);
+        let title = Lettering::listing(11., 700., c.ink);
+        let location = Lettering::workspace(11., 500., c.accent);
+        let step = (score.size * 1.46).round();
+        let paragraph = |index, text: &str, face, width, height, lines| {
+            let node = if keyboard::is_passive() {
+                shaped_paragraph(lines, width, height)
+            } else {
+                let p = Paragraph::from_lines(text, face, height, lines);
+                self.desk.selectable_paragraph(Passage::Detail(self.entry), index, p, self.cx)
+            };
+            node.w(px(width))
+        };
+        let text = |index, value: &str, face: Lettering, width| {
+            paragraph(index, value, face, width, step, face.normal_lines(value, px(width), None, self.window))
+        };
         let heading = interface::translated!("중복 파일 검사 완료 (중복 {}건 발견)", count);
         let mut list = col().w_full().flex_none().mt(px(10.)).mb(px(16.)).py(px(10.)).px(px(14.))
             .bg(rgb(c.soft)).border_1().border_color(rgb(c.line)).rounded(px(6.))
-            .child(self.text(wrapped(11., 700., c.gold).mb(px(8.)), 128, heading));
-        for (index, (path, bytes, score)) in self.desk.tracking.matches(self.id).enumerate() {
+            .child(text(128, &heading, Lettering { ink: c.gold, ..title }, width).mb(px(8.)));
+        for (index, (path, bytes, value)) in self.desk.tracking.matches(self.id).enumerate() {
             let first = 129 + index * 4;
-            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            let ratio = format!("{}%", duplicates::percentage(score));
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let ratio = format!("{}%", duplicates::percentage(value));
             let size = if bytes == 0 { "0 B".to_owned() } else { detail_size(bytes) };
-            let meta = col().min_w_0().gap(px(2.)).when_else(self.side, |n| n.flex_1(), |n| n.w(px(180.)).flex_none())
-                .child(self.text(wrapped(11., 700., c.ink), first + 1, name))
-                .child(self.text(wrapped(11., 500., c.muted), first + 2, size)
-                    .id(("dup-size", index)).tooltip(move |_, cx| explanation(format!("{} B", number(bytes as usize)), c, cx)));
+            let size = text(first + 2, &size, Lettering { ink: c.muted, ..score }, name_width).id(("dup-size", index));
+            let meta = col().min_w_0().w(px(name_width)).flex_none().gap(px(2.))
+                .child(text(first + 1, &name, title, name_width))
+                .child(title_hint(size, format!("{} B", number(bytes as usize)), c));
+            // The percentage occupies one CSS grid cell, even at enlarged text sizes.
             let head = div().flex().flex_row().min_w_0().gap(px(8.))
-                .child(self.text(wrapped(11., 500., c.ink).w(px(if self.side { 40. } else { 58. })).flex_none(), first, ratio))
+                .child(paragraph(first, &ratio, score, score_width, step, vec![score.shape(&ratio, self.window)]))
                 .child(meta);
-            let path = self.text(wrapped(11., 500., c.accent).line_height(px(interface::size(13.)))
-                .font_family(if cfg!(target_os = "macos") { "Menlo" } else { "Consolas" }),
-                first + 3, path.to_string_lossy().into_owned());
+            let path = path.to_string_lossy();
+            let lines = location.code_lines(&path, px(path_width), self.window);
+            let path = paragraph(first + 3, &path, location, path_width, leading(location.size, 1.2), lines);
             let item = if self.side { col().gap(px(8.)).child(head).child(path) }
-                else { head.child(path.flex_1()) };
+                else { head.child(path) };
             list = list.child(item.w_full().flex_none().py(px(5.)).border_t_1().border_color(rgb(c.line)));
         }
         list

@@ -4,10 +4,16 @@ use leaf::neural::{Settings,Profile,VOICES};
 use rodio::{Player,buffer::SamplesBuffer};
 use crossbeam_channel::TryRecvError;
 mod actions;
+mod transition;
+pub(super) use transition::Layers;
 mod choices;
 mod style;
 pub(super) use style::{Range as StyleRange, option_limit};
-pub(super) use choices::Choice;
+pub(super) use choices::{Choice, system_voices};
+
+pub(super) fn language() -> &'static str {
+    crate::interface::LANGUAGES[crate::interface::current()].0
+}
 
 #[derive(Clone,Copy,PartialEq,Default)]
 pub(super) enum Sheet { #[default] Voices,Rate,Style }
@@ -75,7 +81,7 @@ impl Pass {
         match audio {
             Audio::Silent=>self.silent_until=Some(Instant::now()+Duration::from_millis(if silent {750}else{50})),
             Audio::Text(s)=>{
-                anyhow::ensure!(!silent && self.speech.start(&s,(o.rate*100.).round() as i32,o.system_voice(&s,voices)),
+                anyhow::ensure!(!silent && self.speech.start(&s,(o.rate*100.).round() as i32,o.system_voice(language(),voices)),
                     "시스템에서 선택한 낭독 음성을 사용할 수 없습니다.");
                 self.grace=Some(Instant::now()+Duration::from_millis(175));
             }
@@ -105,7 +111,7 @@ pub(super) struct Bar {
     pub advanced:[bool;3],
     pub dropdown: Option<(usize, usize)>,
     pub switches: [SwitchEffect; 3],
-    pub changed:Option<Instant>,
+    pub changed: Option<transition::Transition>,
     pub preview:Option<Option<usize>>,
     loading:bool,
     epoch:u64,
@@ -171,7 +177,7 @@ impl Reader {
             if pass.next.is_none() {
                 pass.stream.finish();
                 if !pass.played && pass.queued==0 {
-                    self.message("읽을 수 있는 글이 없습니다.",cx);
+                    self.notify_message(Tone::Warning, "읽을 텍스트가 없습니다.", cx);
                     return Ok(false);
                 }
             }
@@ -182,7 +188,7 @@ impl Reader {
             Ok(true)=>self.voice.current=Some(pass),
             other=>{
                 let _=self.sender.send(Task::StopReading);
-                if let Err(e)=other {self.message(e.to_string(),cx);}
+                if let Err(e)=other {self.notify_message(Tone::Error, e.to_string(), cx);}
             }
         }
         cx.notify();
@@ -269,7 +275,7 @@ impl Reader {
                 self.voice.listening=None;
                 self.voice.preview=None;
                 let _=self.sender.send(Task::StopReading);
-                if let Err(e)=other {self.message(e.to_string(),cx);}
+                if let Err(e)=other {self.notify_message(Tone::Error, e.to_string(), cx);}
                 cx.notify();
                 false
             }
