@@ -12,7 +12,7 @@ pub use hayro::hayro_syntax::Pdf;
 
 #[path = "pdf/cover.rs"]
 mod cover;
-pub use cover::catalog_cover;
+pub use cover::{CatalogImage, catalog_cover, original_cover};
 
 /// Read the optional XMP packet without loading a second copy of the document.
 pub fn catalog_xmp(pdf: &Pdf, limit: usize) -> Option<String> {

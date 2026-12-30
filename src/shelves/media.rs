@@ -343,16 +343,16 @@ impl Panel<'_, '_> {
     }
 
     fn preview_button(self, pic: Div, id: usize) -> AnyElement {
-        let mut shadows = shadow(0x0d153949, 9., 19.);
+        let mut shadows = css_shadow(0x0d153949, 9., 19.);
         shadows[0].spread_radius = px(-6.);
-        shadows.extend(shadow(0x09102921, 2., 5.));
+        shadows.extend(css_shadow(0x09102921, 2., 5.));
         self.desk.cover_trigger(pic.shadow(shadows), id, None, self.window, self.cx).into_any_element()
     }
 
     fn poster(self, width: f32, audio: bool) -> AnyElement {
         let id = self.id;
         let height = if audio { width } else { 1.5 * width };
-        let pic = self.desk.picture(Entry::Book(id), width, height, false, None, 0.);
+        let pic = self.desk.picture(Entry::Book(id), width, height, false, CoverSlot::Detail, 0.);
         if !self.desk.has_picture(id) { return pic.into_any_element(); }
         self.preview_button(pic, id)
     }
@@ -391,7 +391,7 @@ impl Panel<'_, '_> {
         };
         let mut captions = col().w_full().flex_none().when(self.side, |n| n.text_center().items_center());
         let resolution = (kind == Kind::Comic).then(|| self.desk.item_value(self.id, "resolution", Field::Resolution));
-        for (i, caption) in [detail_caption(&b.name(), b.size, resolution.as_deref()),
+        for (i, caption) in [detail_caption(&b.name(), self.desk.lib.displayed_size(self.id), resolution.as_deref()),
             stamp("created", b.created_ms / 1000), stamp("modified", b.modified_ms / 1000)].into_iter().enumerate() {
             captions = captions.child(self.text(wrapped(10., 500., self.desk.c.muted)
                 .line_height(px(leading(interface::size(10.), if self.side { 1.55 } else { 1.4 }))), 128 + i, caption));

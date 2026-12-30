@@ -267,13 +267,14 @@ impl Desk {
         let path=self.lib.path(id);
         let saved=self.lib.snapshot.as_ref().and_then(|s|s.cover(id));
         let overridden=self.lib.overridden_covers.contains(&id);
+        let usage = if self.lib.snapshot.is_some() { art::CoverUse::Poster } else { art::CoverUse::Large };
         let (width,height)=(self.width,self.height);
         let g=self.preview.gallery.as_mut().unwrap();
         g.loading=true;
         g.image=fallback.clone();
         let task=cx.background_spawn(async move {
             let full=if overridden { saved.as_deref().and_then(art::full_bitmap) }
-                else { path.as_deref().and_then(art::full_cover) }
+                else { path.as_deref().and_then(|path| art::cover_preview(path, usage).picture) }
                 .or_else(||saved.as_deref().and_then(art::full_bitmap));
             let owned=full.is_some();
             let image=full.or(fallback)?;

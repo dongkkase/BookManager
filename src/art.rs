@@ -202,7 +202,7 @@ pub fn full_cover(path: &Path) -> Option<Picture> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CoverUse { Shelf, Catalog, Large, Artwork }
+pub(crate) enum CoverUse { Shelf, Catalog, Large, Poster, Artwork }
 
 #[derive(Default)]
 pub(crate) struct CoverPreview {
@@ -222,15 +222,20 @@ pub(crate) fn cover_preview(path: &Path, usage: CoverUse) -> CoverPreview {
 }
 
 fn native_page(file: File, pdf_path: Option<&Path>, usage: CoverUse, result: &mut CoverPreview) -> Option<Picture> {
-    let large = usage == CoverUse::Large;
+    let large = matches!(usage, CoverUse::Large | CoverUse::Poster);
     use leaf::Size;
     let bytes=leaf::preview_bytes::read(file).ok()?;
     let bounds = if large {Size {w:1080.,h:1620.}} else {Size { w: 300., h: 450. }};
     let page = if let Some(path) = pdf_path {
         let pdf = leaf::pdf::Pdf::new(Arc::new(bytes)).ok()?;
+        if usage == CoverUse::Poster {
+            return leaf::pdf::original_cover(&pdf, (1400, 2000)).map(texture);
+        }
         if usage == CoverUse::Catalog {
-            result.caption = crate::publication::info::ShelfCaption::pdf(&pdf, path).map(Arc::new);
-            return leaf::pdf::catalog_cover(&pdf, (360, 540)).map(texture);
+            let cover = leaf::pdf::catalog_cover(&pdf, (360, 540));
+            let resolution = cover.as_ref().map(|image| image.original);
+            result.caption = crate::publication::info::ShelfCaption::pdf(&pdf, path, resolution).map(Arc::new);
+            return cover.map(|image| texture(image.pixels));
         }
         leaf::pdf::Document::first_page(&pdf,bounds).ok()?
     } else {
@@ -244,7 +249,7 @@ fn native_page(file: File, pdf_path: Option<&Path>, usage: CoverUse, result: &mu
 fn preview(path: &Path, usage: CoverUse, result: &mut CoverPreview) -> Option<Picture> {
     use unicode_normalization::UnicodeNormalization;
     const MAX: u64 = 12 * 1024 * 1024;
-    let large = usage == CoverUse::Large;
+    let large = matches!(usage, CoverUse::Large | CoverUse::Poster);
     let (actual, info) = leaf::book_file::locate(path).ok()?;
     if !info.is_file() { return None; }
     let ext = path.extension()?.to_str()?;

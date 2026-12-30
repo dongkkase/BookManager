@@ -62,13 +62,19 @@ fn dates(path: &Path) -> (i64, i64) {
     path.symlink_metadata().map_or((0, 0), |meta| (file_millis(meta.created()), file_millis(meta.modified())))
 }
 
+impl Library {
+    pub(crate) fn displayed_size(&self, id: usize) -> u64 {
+        self.snapshot.as_ref().and_then(|db| db.measured_sizes.get(&id)).copied().unwrap_or(self.books[id].size)
+    }
+}
+
 impl Entry {
     pub fn known_size(self, lib: &Library) -> Option<u64> {
         match self {
             Self::Folder(i) if lib.folders[i].transient => None,
             Self::Folder(i) => lib.folders[i].disk_size.value(lib.folders[i].bytes),
-            Self::Book(i) => Some(lib.books[i].size),
-            Self::Note(i) => Some(lib.books[lib.notes[i].0].size),
+            Self::Book(i) => Some(lib.displayed_size(i)),
+            Self::Note(i) => Some(lib.displayed_size(lib.notes[i].0)),
             _ => None,
         }
     }
@@ -79,6 +85,27 @@ impl Entry {
 }
 
 impl Browser {
+    // Cover workers already stat the source. Adjust existing totals only if
+    // the file has changed, without rebuilding the list or moving focus.
+    pub(crate) fn measured_file(&mut self, lib: &mut Library, id: usize, size: u64) {
+        let old = lib.displayed_size(id);
+        if old == size { return; }
+        let Some(db) = lib.snapshot.as_mut() else { return; };
+        if lib.books[id].size == size { db.measured_sizes.remove(&id); }
+        else { db.measured_sizes.insert(id, size); }
+        let update = |total: &mut u64| *total = total.saturating_sub(old).saturating_add(size);
+        let rows = if self.groups.is_empty() { &self.entries } else { &self.unfolded };
+        for entry in rows {
+            if entry.book(lib) == Some(id) { update(&mut self.total); }
+        }
+        for &index in &self.selection.indices {
+            if self.entries.get(index).and_then(|entry| entry.book(lib)) == Some(id) {
+                update(&mut self.selection.bytes);
+                update(&mut self.selection.file_bytes);
+            }
+        }
+    }
+
     pub(crate) fn update_stats(&mut self, lib: &Library) {
         let at = |i| self.entries.get(i).copied();
         let active = self.selection.active.and_then(at);
@@ -158,6 +185,25 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn measuring_a_replaced_book_updates_visible_and_selected_bytes_without_rewriting_the_index() {
+        let mut lib = Library::empty();
+        lib.books.push(crate::library::Book { size: 90, ..Default::default() });
+        lib.books.push(crate::library::Book { size: 50, ..Default::default() });
+        lib.snapshot = Some(crate::snapshot::Snapshot::default());
+        let mut browser = Browser { entries: vec![Entry::Book(0), Entry::Book(1)], total: 140, ..Default::default() };
+        browser.selection.choose(0, false, false, &browser.entries, &lib);
+        for size in [20, 20, 130, 0, 90] {
+            browser.measured_file(&mut lib, 0, size);
+            assert_eq!(browser.entries[0].known_size(&lib), Some(size));
+            assert_eq!(browser.total, size + 50);
+            assert_eq!((browser.selection.bytes, browser.selection.file_bytes), (size, size));
+            assert_eq!(browser.selection.active, Some(0));
+            assert_eq!(lib.books[0].size, 90);
+        }
+        assert!(lib.snapshot.as_ref().unwrap().measured_sizes.is_empty());
+    }
 
     #[test]
     fn device_rating_refresh_resorts_books_without_losing_the_selection_or_cover() -> anyhow::Result<()> {

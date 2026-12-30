@@ -366,6 +366,11 @@ pub(crate) fn dialog_shadow() -> Vec<BoxShadow> {
     layers
 }
 
+// CSS box-shadow blur is twice the Gaussian standard deviation used by GPUI.
+pub(crate) fn css_shadow(color: u32, y: f32, blur: f32) -> Vec<BoxShadow> {
+    shadow(color, y, blur * 0.5)
+}
+
 pub fn shadow(color: u32, y: f32, radius: f32) -> Vec<BoxShadow> {
     vec![BoxShadow {
         color: rgba(color).into(),

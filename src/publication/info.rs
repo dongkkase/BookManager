@@ -24,6 +24,7 @@ pub(crate) struct ShelfCaption {
     pub genre: String,
     pub tags: String,
     pub pages: Option<u32>,
+    pub resolution: Option<(u32, u32)>,
 }
 
 impl ShelfCaption {
@@ -33,17 +34,21 @@ impl ShelfCaption {
 
     pub(crate) fn epub(doc: &roxmltree::Document<'_>) -> Option<Self> {
         let fields = super::metadata::epub::document_fields(doc, true).ok()?;
-        Self::new(fields, None)
+        Self::new(fields)
     }
 
-    pub(crate) fn pdf(pdf: &leaf::pdf::Pdf, path: &Path) -> Option<Self> {
+    pub(crate) fn pdf(pdf: &leaf::pdf::Pdf, path: &Path, resolution: Option<(u32, u32)>) -> Option<Self> {
         let mut fields = super::metadata::document::shelf_fields(pdf);
         let stem = path.file_stem().and_then(|v| v.to_str()).unwrap_or_default();
         set(&mut fields, "title", stem);
-        Self::new(fields, u32::try_from(pdf.pages().len()).ok().filter(|n| *n > 0))
+        let mut caption = Self::new(fields)?;
+        if caption.series.is_empty() { caption.series = caption.title.clone(); }
+        caption.pages = u32::try_from(pdf.pages().len()).ok().filter(|n| *n > 0);
+        caption.resolution = resolution;
+        Some(caption)
     }
 
-    fn new(fields: Fields, pages: Option<u32>) -> Option<Self> {
+    fn new(fields: Fields) -> Option<Self> {
         let field = |key: &str| {
             use unicode_normalization::UnicodeNormalization;
             fields.get(key).map(String::as_str).unwrap_or_default().trim().nfc()
@@ -52,7 +57,7 @@ impl ShelfCaption {
         let title = field("title");
         (!title.is_empty()).then(|| Self {
             title, series: field("series"), writer: field("writer"), publisher: field("publisher"),
-            genre: field("genre"), tags: field("tags"), pages,
+            genre: field("genre"), tags: field("tags"), pages: None, resolution: None,
         })
     }
 }

@@ -122,6 +122,8 @@ pub struct Snapshot {
     covers: Covers,
     pub(crate) network_folders: Vec<bool>,
     pub(crate) document_overrides: HashSet<usize>,
+    // Keep read-only preview measurements separate from the catalogue identity.
+    pub(crate) measured_sizes: HashMap<usize, u64>,
     pub metadata: Metadata,
     pub counts: [usize; 2],
 }

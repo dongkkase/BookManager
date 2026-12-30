@@ -34,6 +34,34 @@ impl Position {
 }
 
 impl Library {
+    // The current PDF can have a different page count after a replacement.
+    // The displayed fill must not change the saved position or completion flag.
+    pub(crate) fn cover_progress(&self, id: usize, pages: Option<u32>) -> u8 {
+        let status = self.books[id].percent;
+        if matches!(status, 0 | 100) { return status; }
+        self.shelf_position(id, pages).map_or(status, Position::percent)
+    }
+
+    fn shelf_position(&self, id: usize, pages: Option<u32>) -> Option<Position> {
+        Some(match *self.activity.positions.get(&id)? {
+            Position::Pages { index, count, scroll } => Position::Pages { index, count: pages.unwrap_or(count), scroll },
+            position => position,
+        })
+    }
+
+    pub(crate) fn progress_hint(&self, id: usize, pages: Option<u32>, percent: u8) -> String {
+        let state = crate::interface::tr(if self.books[id].percent == 100 { "모두 읽음" } else { "읽는 중" });
+        let label = self.shelf_position(id, pages).and_then(|position| match position {
+            Position::Pages { index: 0, count: 0, .. } => Some("1p".to_owned()),
+            _ => position.label(),
+        });
+        let progress = format!("{state} {percent}%");
+        match label {
+            Some(label) => format!("{progress} · {label}"),
+            None => progress,
+        }
+    }
+
     pub(crate) fn progress_label(&self, id: usize) -> (String, u8) {
         let book = &self.books[id];
         if book.percent == 100 { return (crate::interface::tr("모두 읽음").to_owned(), 100); }
@@ -53,6 +81,25 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cover_progress_tracks_current_pages_independently_of_completion() {
+        let mut lib = Library::default();
+        lib.books.push(Book { percent: 43, ..Book::default() });
+        lib.activity.positions.insert(0, Position::Pages { index: 2, count: 7, scroll: 43. });
+        assert_eq!(lib.cover_progress(0, Some(1)), 100);
+        assert_eq!(lib.cover_progress(0, Some(5)), 60);
+        assert_eq!(lib.progress_hint(0, Some(5), 60), "읽는 중 60% · 3 / 5p");
+        assert_eq!(lib.cover_progress(0, Some(10)), 43);
+        assert_eq!(lib.progress_label(0), ("3 / 7p".into(), 43));
+        lib.activity.positions.insert(0, Position::Normalized(0.2));
+        assert_eq!(lib.cover_progress(0, Some(1)), 0);
+        assert_eq!(lib.progress_hint(0, Some(1), 0), "읽는 중 0%");
+        lib.activity.positions.insert(0, Position::Audio { elapsed: 64., duration: 128. });
+        assert_eq!(lib.progress_hint(0, None, 50), "읽는 중 50% · 1:04 / 2:08");
+        lib.books[0].percent = 100;
+        assert_eq!(lib.cover_progress(0, Some(1)), 100);
+    }
 
     #[test]
     fn labels_keep_audio_time_and_normalized_progress_out_of_page_counts() {

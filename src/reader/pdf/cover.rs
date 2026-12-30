@@ -1,9 +1,23 @@
 //! Library thumbnails use the first page's main image, without rendering its text and margins.
 use super::{BezPath, GlyphRun, KRect, Pdf, TransformExt, hi};
-use hayro::hayro_syntax::{content::TypedIter, page::Rotation};
+use hayro::hayro_syntax::{Filter, content::TypedIter, page::Rotation};
 use image::{DynamicImage, GrayImage, RgbImage, RgbaImage};
 
-pub fn catalog_cover(pdf: &Pdf, bounds: (u32, u32)) -> Option<RgbaImage> {
+pub struct CatalogImage {
+    pub pixels: RgbaImage,
+    pub original: (u32, u32),
+}
+
+pub fn catalog_cover(pdf: &Pdf, bounds: (u32, u32)) -> Option<CatalogImage> {
+    extract(pdf, bounds, true)
+}
+
+/// Full-size cover previews show the embedded artwork in its original orientation.
+pub fn original_cover(pdf: &Pdf, bounds: (u32, u32)) -> Option<RgbaImage> {
+    extract(pdf, bounds, false).map(|image| image.pixels)
+}
+
+fn extract(pdf: &Pdf, bounds: (u32, u32), transform: bool) -> Option<CatalogImage> {
     let page = pdf.pages().first()?;
     let stream = page.page_stream().unwrap_or_default();
     let resources = page.resources();
@@ -16,8 +30,9 @@ pub fn catalog_cover(pdf: &Pdf, bounds: (u32, u32)) -> Option<RgbaImage> {
     let crop = page.intersected_crop_box();
     let cropped = (media.x0, media.y0, media.x1, media.y1) != (crop.x0, crop.y0, crop.x1, crop.y1);
     let mut cover = Cover {
-        area: 0, decode: false, picture: None, bounds, rotation: page.rotation(),
-        clip: cropped.then_some(viewport),
+        area: 0, decode: false, picture: None, bounds,
+        rotation: if transform { page.rotation() } else { Rotation::None },
+        clip: (transform && cropped).then_some(viewport),
     };
     let cache = hi::InterpreterCache::new();
     let visit = |data: &[u8], target: &mut Cover| {
@@ -50,7 +65,7 @@ pub fn catalog_cover(pdf: &Pdf, bounds: (u32, u32)) -> Option<RgbaImage> {
 struct Cover {
     area: u64,
     decode: bool,
-    picture: Option<RgbaImage>,
+    picture: Option<CatalogImage>,
     bounds: (u32, u32),
     rotation: Rotation,
     clip: Option<KRect>,
@@ -71,11 +86,19 @@ impl hi::Device<'_> for Cover {
         if w < 32 || h < 32 || area > 32 * 1024 * 1024 { return; }
         if !self.decode {
             self.area = self.area.max(area);
-        } else if area == self.area && self.picture.is_none() {
+        } else if area == self.area {
+            // The legacy thumbnail encoder applies the page crop and rotation
+            // through jpegtran. Lossless images keep their original orientation.
+            self.area = 0;
+            if image.stream().filters().last() != Some(&Filter::DctDecode) {
+                self.clip = None;
+                self.rotation = Rotation::None;
+            }
             let clip = self.clip.map(|rect| props.transform.inverse().transform_rect_bbox(rect));
             let hint = clip.is_none().then_some(self.bounds);
             image.with_rgba(|pixels, alpha| {
-                self.picture = self.thumbnail(pixels, alpha, clip, (w, h));
+                self.picture = self.thumbnail(pixels, alpha, clip, (w, h))
+                    .map(|pixels| CatalogImage { pixels, original: (w, h) });
             }, hint);
         }
     }

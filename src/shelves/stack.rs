@@ -131,7 +131,7 @@ impl Desk {
                 .child(img(image).w(px(w)).h(px(h)).rounded(px(3.)).object_fit(ObjectFit::Contain)
                     .opacity(self.shelf_effects.opacity(id)))
         } else {
-            self.picture(entry, width, height, false, None, 0.)
+            self.picture(entry, width, height, false, CoverSlot::Tile, 0.)
         };
         card.rounded(px(4.)).border_1().border_color(rgba(0xffffff24)).shadow(shadow(0x00000033, 2., 4.))
     }

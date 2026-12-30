@@ -212,6 +212,9 @@ impl Desk {
                 if large {s.cover_cache.large-=1;}
                 if let Some((mut stamp,image))=result && s.cover_cache.requested.contains(&id)
                     && source==Source::new(&s.lib,id) {
+                    if let Some(book) = &stamp.book {
+                        s.browser.measured_file(&mut s.lib, id, book.size);
+                    }
                     if stamp.caption.is_some() && (s.lib.snapshot.as_ref().is_some_and(|db| db.document_overrides.contains(&id))
                         || !source.file.as_deref().is_some_and(|file| filename_title(file, &s.lib.books[id].title))) {
                         stamp.caption = None;
@@ -328,6 +331,7 @@ mod tests {
         let caption = stamp.caption.unwrap();
         assert_eq!(caption.title, "01 Coast");
         assert_eq!(caption.pages, Some(7));
+        assert!(source.load_with(None, CoverUse::Poster).unwrap().1.is_none());
         assert!(picture.is_none());
         assert!(source.load(None).unwrap().1.is_some());
     }
@@ -345,6 +349,7 @@ mod tests {
         let source = Source { saved: None, file: Some(file), overridden: false, size: bytes.len() as u64, mtime: 0 };
         let (stamp, picture) = source.load_with(None, CoverUse::Catalog).unwrap();
         assert!(picture.is_none() && !stamp.epub_page);
+        assert!(source.load_with(None, CoverUse::Poster).unwrap().1.is_none());
         let info = stamp.caption.unwrap();
         assert_eq!(info.title, "바다를 걷는 시간");
         assert_eq!(info.writer, "북매니저");

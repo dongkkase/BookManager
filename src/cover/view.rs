@@ -45,16 +45,21 @@ fn keys(multiple: bool, width: f32, height: f32) -> Div {
             .child(label("닫기", 12., 400., DIM)))
 }
 
-fn caption(g: &Gallery, lib: &Library, width: f32, height: f32, w: &Window) -> Div {
+fn caption(g: &Gallery, lib: &Library, cache: &Cache, width: f32, height: f32, w: &Window) -> Div {
     let (title, author, file) = match (&g.source, g.item) {
         (Origin::Search { title, author }, _) => (title.clone(), author.clone(), None),
         (_, Some(Entry::Folder(i))) => (lib.folders[i].name.clone(), String::new(), None),
         (_, Some(entry)) => {
             let Some(id) = entry.book(lib) else { return div(); };
             let book = &lib.books[id];
-            let title = if book.title.is_empty() { book.name() } else { book.title.clone() };
+            let (title, author) = if let Some(info) = cache.shelf_caption(id) {
+                (info.title.clone(), info.writer.clone())
+            } else {
+                let title = if book.title.is_empty() { book.name() } else { book.title.clone() };
+                (title, book.author.clone())
+            };
             let file = Some(book.name()).filter(|name| name != &title);
-            (title, book.author.clone(), file)
+            (title, author, file)
         }
         _ => return div(),
     };
@@ -102,7 +107,7 @@ fn navigation(desk: &Desk, width: f32, y: f32, poster: f32, cx: &Context<Desk>) 
         let alpha = (87. - 31. * over).round() as u32;
         let color = mix(0x070b1a, 0xffffff, 56. * over / alpha as f32);
         let base = center().absolute().rounded_full().border_1().border_color(rgba(FRAME))
-            .bg(rgba((color << 8) | alpha)).shadow(shadow(0x0811261a, 6., 21.))
+            .bg(rgba((color << 8) | alpha)).shadow(css_shadow(0x0811261a, 6., 21.))
             .child(icon(name, size, 0xffffff)).occlude();
         let node = if i == 0 {
             base.right(px(if small { 12. } else if narrow { 20. } else { 32. }))
@@ -171,9 +176,9 @@ impl Desk {
             if tilt && let Some(tilted) = &g.tilted {
                 area = area.child(image_at(tilted.clone(), x, y, bw * raster::PAD, bh * raster::PAD).occlude());
             } else {
-                let mut layers = shadow(0x03071375, 36., 52.);
+                let mut layers = css_shadow(0x03071375, 36., 52.);
                 layers[0].spread_radius = px(-12.);
-                layers.extend(shadow(0x03061550, 7., 20.));
+                layers.extend(css_shadow(0x03061550, 7., 20.));
                 layers[1].spread_radius = px(-3.);
                 let poster = div().absolute().left(px(x - bw / 2.)).top(px(y - bh / 2.))
                     .w(px(bw)).h(px(bh)).rounded_l(px(6.)).rounded_r(px(11.)).occlude()
@@ -189,7 +194,7 @@ impl Desk {
         }
         let controls = div().absolute().size_full().opacity(g.opacity(reduced))
             .child(status(g, width, w)).child(keys(g.count > 1, width, height))
-            .child(caption(g, &self.lib, width, height, w));
+            .child(caption(g, &self.lib, &self.cover_cache, width, height, w));
         let buttons = self.controls(keyboard::Area::Options, |s| navigation(s, width, cy0, h * ratio, cx));
         let controls = controls.child(buttons);
         div().absolute().size_full().child(area.child(controls))

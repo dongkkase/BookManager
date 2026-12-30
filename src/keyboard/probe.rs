@@ -72,7 +72,8 @@ impl Desk {
                     && matches!(op, "focus-recent-filter" | "bar-period" | "bar-period-over" | "bar-reset-recent-over")
                 || self.menu == Menu::PickCollection && matches!(op, "bar-collection-rename-over" | "bar-collection-rename"
                     | "bar-collection-trash-over" | "bar-collection-trash")
-                || self.menu == Menu::None && matches!(op, "focus-detail-pic" | "detail-title-drag" | "detail-title-over")
+                || self.menu == Menu::None && matches!(op, "focus-detail-pic" | "detail-title-drag" | "detail-title-over"
+                    | "bar-detail-progress-over" | "bar-detail-reading-over" | "bar-detail-bookmark-over" | "bar-table-reading-over")
                 || matches!(self.menu, Menu::OrgDone | Menu::ArchiveDone) && matches!(op, "bar-log-view" | "bar-log-clear")
                 || self.menu == Menu::Cover && matches!(op, "bar-preview-next-over" | "left" | "right"));
             if op=="enter" {
@@ -203,6 +204,19 @@ impl Desk {
                 "detail-writer"=>self.control_center(Area::Details,("detail-writer",0usize)),
                 "detail-author"=>self.control_center(Area::Details,("detail-byline",0usize)),
                 "detail-second"=>self.control_center(Area::Details,("detail-byline",1usize)),
+                "detail-progress-over" | "detail-reading-over" | "detail-bookmark-over" => {
+                    let bounds = self.keys.groups[Area::Details as usize].entries.iter().find(|b| b.name() == "detail-pic")
+                        .and_then(|b| b.bounds.get()).expect("detail picture");
+                    match target {
+                        "detail-progress-over" => point(bounds.center().x, bounds.bottom() - px(2.)),
+                        "detail-reading-over" => point(bounds.right() - px(40.), bounds.top() + px(16.)),
+                        _ => point(bounds.right() - px(16.), bounds.top() + px(16.)),
+                    }
+                }
+                "table-reading-over" => {
+                    let bounds = self.table.column_bounds(0).expect("reading column");
+                    point(bounds.center().x, bounds.bottom() + px(self.grid.step / 2.))
+                }
                 "detail-open-over"=>self.control_center(Area::Details,"detail-open"),
                 "detail-more"|"detail-more-over"=>self.control_center(Area::Details,"detail-more"),
                 "detail-rating"=>self.control_center(Area::Details,"detail-rating"),

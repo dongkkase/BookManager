@@ -113,7 +113,7 @@ impl Sort {
                 match self {
                     Self::Title => compare_names(&a.title, &b.title),
                     Self::Date | Self::Activity => a.modified_ms.cmp(&b.modified_ms),
-                    Self::Size => a.size.cmp(&b.size),
+                    Self::Size => lib.displayed_size(i).cmp(&lib.displayed_size(j)),
                     Self::Format => a.format.cmp(&b.format),
                     Self::Author => compare_names(author(lib, i), author(lib, j)),
                     Self::Rating => a.rating.cmp(&b.rating),

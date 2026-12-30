@@ -189,6 +189,7 @@ impl Desk {
     }
 
     fn install_rated_file(&mut self,id:usize,file:Identity) {
+        if let Some(db) = &mut self.lib.snapshot { db.measured_sizes.remove(&id); }
         let book = &mut self.lib.books[id];
         let old = book.size;
         book.size = file.size;

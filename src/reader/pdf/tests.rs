@@ -1,13 +1,24 @@
 use super::*;
 use lopdf::{Document as File,Stream,dictionary};
 
-fn illustrated_page(ops: &[u8], rotation: i32, crop_left: i32) -> Pdf {
+fn illustrated_page(ops: &[u8], rotation: i32, crop_left: i32, jpeg: bool) -> Pdf {
     let mut file = File::with_version("1.7");
     let pages = file.new_object_id();
-    let mut image = |w: i32, h: i32, color: [u8; 3]| file.add_object(Stream::new(dictionary! {
-        "Type" => "XObject", "Subtype" => "Image", "Width" => w, "Height" => h,
-        "BitsPerComponent" => 8, "ColorSpace" => "DeviceRGB"
-    }, color.repeat((w * h) as usize)));
+    let mut image = |w: u32, h: u32, color: [u8; 3]| {
+        let mut dict = dictionary! {
+            "Type" => "XObject", "Subtype" => "Image", "Width" => w, "Height" => h,
+            "BitsPerComponent" => 8, "ColorSpace" => "DeviceRGB"
+        };
+        let mut pixels = color.repeat((w * h) as usize);
+        if jpeg {
+            let mut data = vec![];
+            image::codecs::jpeg::JpegEncoder::new(&mut data)
+                .encode(&pixels, w, h, image::ExtendedColorType::Rgb8).unwrap();
+            dict.set("Filter", "DCTDecode");
+            pixels = data;
+        }
+        file.add_object(Stream::new(dict, pixels))
+    };
     let logo = image(32, 32, [17, 23, 51]);
     let cover = image(100, 120, [90, 160, 220]);
     let unused = image(120, 160, [121, 84, 47]);
@@ -37,27 +48,34 @@ fn illustrated_page(ops: &[u8], rotation: i32, crop_left: i32) -> Pdf {
 
 #[test]
 fn catalog_extracts_the_main_drawn_image_before_looking_at_unused_resources() {
-    let doc = illustrated_page(b"q /Thumb Do Q /Banner Do", 0, 0);
-    let image = catalog_cover(&doc, (300, 450)).unwrap();
+    let doc = illustrated_page(b"q /Thumb Do Q /Banner Do", 0, 0, false);
+    let image = catalog_cover(&doc, (300, 450)).unwrap().pixels;
     assert_eq!(image.dimensions(), (100, 120));
     assert_eq!(image[(0, 0)].0, [90, 160, 220, 255]);
-    let missing = illustrated_page(b"0 0 20 20 re f", 0, 0);
-    let fallback = catalog_cover(&missing, (300, 450)).unwrap();
+    let missing = illustrated_page(b"0 0 20 20 re f", 0, 0, false);
+    let fallback = catalog_cover(&missing, (300, 450)).unwrap().pixels;
     assert_eq!(fallback.dimensions(), (120, 160));
     assert_eq!(fallback[(2, 4)].0, [121, 84, 47, 255]);
 }
 
 #[test]
 fn catalog_observes_pdf_crop_rotation_and_thumbnail_bounds() {
-    let doc = illustrated_page(b"q 100 0 0 120 0 0 cm /Cover Do Q", 90, 20);
-    assert_eq!(catalog_cover(&doc, (300, 450)).unwrap().dimensions(), (120, 80));
-    assert_eq!(catalog_cover(&doc, (60, 90)).unwrap().dimensions(), (60, 40));
+    let draw = b"q 100 0 0 120 0 0 cm /Cover Do Q";
+    let doc = illustrated_page(draw, 90, 20, true);
+    let cover = catalog_cover(&doc, (300, 450)).unwrap();
+    assert_eq!(cover.original, (100, 120));
+    assert_eq!(original_cover(&doc, (1400, 2000)).unwrap().dimensions(), (100, 120));
+    assert_eq!(cover.pixels.dimensions(), (120, 80));
+    assert_eq!(catalog_cover(&doc, (60, 90)).unwrap().pixels.dimensions(), (60, 40));
+    let lossless = illustrated_page(draw, 90, 20, false);
+    assert_eq!(catalog_cover(&lossless, (300, 450)).unwrap().pixels.dimensions(), (100, 120));
 }
 
 #[test]
 fn text_only_page_can_be_read_without_becoming_a_catalog_cover() {
     let pdf = Pdf::new(Arc::new(four_directions())).unwrap();
     assert!(catalog_cover(&pdf, (300, 450)).is_none());
+    assert!(original_cover(&pdf, (1400, 2000)).is_none());
     assert!(Document::first_page(&pdf, Size { w: 300., h: 450. }).is_ok());
 }
 

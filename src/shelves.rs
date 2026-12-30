@@ -16,6 +16,13 @@ pub(crate) use disclosure::Disclosure;
 pub(crate) use effects::Effects;
 pub(crate) use layout::row_gap;
 
+#[derive(Clone, Copy)]
+enum CoverSlot<'a> {
+    Grid(&'a Window),
+    Tile,
+    Detail,
+}
+
 fn thumbnail_shadow() -> Vec<BoxShadow> {
     let mut layers = shadow(0x111d2f20, 3., 4.5);
     layers.extend(shadow(0x00000011, 1., 1.));
@@ -480,8 +487,11 @@ impl Desk {
         image.rounded(px(5.)).rounded_l(px(3.)).border_color(edge).shadow(thumbnail_shadow())
     }
 
-    pub(crate) fn picture(&self, entry: Entry, width: f32, height: f32, selected: bool, thumbnail: Option<&Window>, light: f32) -> Div {
+    fn picture(&self, entry: Entry, width: f32, height: f32, selected: bool, slot: CoverSlot<'_>, light: f32) -> Div {
+        let thumbnail = if let CoverSlot::Grid(w) = slot { Some(w) } else { None };
         let show_count = thumbnail.is_some();
+        let detail = matches!(slot, CoverSlot::Detail);
+        let radius = if detail { 5. } else { 3. };
         if let Entry::Author(id)=entry {
             return center().w(px(width)).h(px(height)).child(self.author_avatar(id,width.min(height)));
         }
@@ -491,7 +501,7 @@ impl Desk {
             .flex_none()
             .w(px(width))
             .h(px(height))
-            .rounded(px(5.)).rounded_l(px(3.))
+            .rounded(px(5.)).rounded_l(px(radius))
             .when(!show_count, |n| n.bg(rgb(c.soft)));
         if let Some(id) = entry.book(&self.lib) {
             let b = &self.lib.books[id];
@@ -502,31 +512,42 @@ impl Desk {
                     .when(light > 0. || self.browser.view == View::Tile, |n| n.rounded(px(5.))
                         .border_color(rgb(effects::bright(c.line, light))))
             } else {
-                self.shelf_photo(id, width, height, 3., light).opacity(self.shelf_effects.opacity(id))
+                self.shelf_photo(id, width, height, radius, light).opacity(self.shelf_effects.opacity(id))
             });
-            if width >= 50. && (show_count || self.browser.view == View::Tile || width > 66.) {
+            if width >= 50. && (detail || show_count || self.browser.view == View::Tile || width > 66.) {
                 let font = interface::size(11.);
                 let badge_height = (font + 6.).max(18.);
                 let pill = || center().px(px(5.)).h(px(badge_height)).rounded(px(7.)).bg(rgba(0x11181fdc))
                     .border_1().border_color(rgba(0xffffff29));
-                let symbol = |name, color| pill().w(px(20.)).h(px(18.)).flex_none().px_0()
-                    .child(icon(name, interface::size(10.).min(16.), color));
+                let symbol = |name, color| pill().flex_none().px_0()
+                    .when_else(detail, |n| n.size(px(21.)).rounded(px(5.25)), |n| n.w(px(20.)).h(px(18.)))
+                    .child(icon(name, if detail { 12. } else { 10. }, color));
                 let pages = if self.show_pages && show_count { self.shelf_pages(id) } else { None };
                 let row_height = if pages.is_some() { badge_height } else { 18. };
-                let mut tags = row().absolute().right(px(5.)).top(px(5.)).max_w(px(width - 10.)).gap(px(4.));
+                let inset = if detail { 6. } else { 5. };
+                let mut tags = row().absolute().right(px(inset)).top(px(inset)).max_w(px(width - 10.))
+                    .gap(px(if detail { 3. } else { 4. }));
                 if let (Some(count), Some(w)) = (pages, thumbnail) {
                     let face = Lettering::listing(11., 650., 0xffffff);
                     tags = tags.child(pill().flex_none().child(shaped_caption(face.shape(&format!("{count}p"), w), font)));
                 }
                 if self.show_progress && b.percent > 0 {
-                    tags = tags.child(if b.percent == 100 { symbol("DetailBook", 0xacaeb1) }
-                        else { symbol("ReaderBookOpen", 0xf39c12) });
+                    let done = b.percent == 100;
+                    let reading = if done { symbol("DetailBook", 0xacaeb1) } else { symbol("ReaderBookOpen", 0xf39c12) };
+                    tags = if detail {
+                        let status = if done { "모두 읽음" } else { "읽는 중" };
+                        tags.child(title_hint(reading.id(("detail-reading", id)), status, c))
+                    } else { tags.child(reading) };
                 }
                 if b.marks > 0 {
-                    tags = tags.child(symbol("ReaderBookmark", 0xf5c84b));
+                    let mark = symbol("ReaderBookmark", 0xf5c84b);
+                    tags = if detail {
+                        let status = interface::translated!("책갈피 {}개", b.marks);
+                        tags.child(title_hint(mark.id(("detail-marks", id)), status, c))
+                    } else { tags.child(mark) };
                 }
                 pic = pic.child(tags);
-                if let Some(text) = self.last_read_label(entry) {
+                if !detail && let Some(text) = self.last_read_label(entry) {
                     pic = pic.child(pill().absolute().right(px(5.)).top(px(9. + row_height))
                         .max_w(px((width - 10.).min(104.))).gap(px(4.))
                         .child(icon("DetailClock", 9., 0xffffff))
@@ -534,9 +555,14 @@ impl Desk {
                 }
                 if self.show_progress && b.percent > 0 {
                     let color = if b.percent < 100 { c.gold } else { c.muted };
-                    pic = pic.child(div().absolute().bottom(px(1.)).left(px(1.)).w(px(width - 2.)).h(px(4.))
-                        .rounded_b(px(4.)).bg(rgb(c.bg)).overflow_hidden()
-                        .child(div().h_full().w(relative(f32::from(b.percent) / 100.)).bg(rgb(color))));
+                    let pages = self.shelf_caption(entry).and_then(|info| info.pages);
+                    let progress = self.lib.cover_progress(id, pages);
+                    let edge = if detail { 0. } else { 1. };
+                    let bar = div().absolute().bottom(px(edge)).left(px(edge)).w(px(width - edge * 2.)).h(px(4.))
+                        .rounded_b(px(5. - edge)).bg(rgb(c.bg)).overflow_hidden()
+                        .child(div().h_full().w(relative(f32::from(progress) / 100.)).bg(rgb(color)));
+                    let name = if detail { "detail-progress" } else { "cover-progress" };
+                    pic = pic.child(title_hint(bar.id((name, id)), self.lib.progress_hint(id, pages, progress), c));
                 }
                 if let Some(w) = thumbnail && b.rating > 0 {
                     let face = Lettering::listing(11., 650., 0xffd95a);
@@ -591,7 +617,7 @@ impl Desk {
             _ => self.gap(entry).map_or_else(|| entry.info(&self.lib), |g| g.label()),
         };
         let inset = if current { 4. } else { 3. };
-        let picture = self.picture(entry, cover, height, selected, Some(w), hover.1).when(selected, |n| n.child(
+        let picture = self.picture(entry, cover, height, selected, CoverSlot::Grid(w), hover.1).when(selected, |n| n.child(
             div().absolute().inset(px(-inset)).rounded(px(5. + inset)).rounded_l(px(3. + inset))
                 .border_2().border_color(rgb(c.accent))));
         let labels = col().w_full().gap(px(3.)).mt(px(7.))
@@ -673,7 +699,7 @@ impl Desk {
                 .rounded((radius - px(1.)).max(px(0.))).border_2().border_color(rgb(c.accent)).opacity(paint.selected)))
             .when(paint.current > 0. && state.preview.is_none(), |n| n.child(div().absolute().inset(px(2.))
                 .rounded((radius - px(3.)).max(px(0.))).border_1().border_color(rgba(0xffffff8c)).opacity(paint.current)))
-            .child(state.handle(self.picture(entry, cover, height, selected, None, hover), cx))
+            .child(state.handle(self.picture(entry, cover, height, selected, CoverSlot::Tile, hover), cx))
             .child(details);
         state.mark(tile, c)
     }
@@ -728,26 +754,27 @@ impl Desk {
             let mut field = row().w(px(width)).h_full().flex_none().px(px(if i < 2 { 4. } else { 6. })).overflow_hidden();
             match i {
                 0 => {
-                    if let Some(b) = book
-                        && b.percent > 0
+                    if let Some(id) = entry.book(&self.lib)
+                        && self.lib.books[id].percent > 0
                     {
-                        let done = b.percent == 100;
+                        let done = self.lib.books[id].percent == 100;
+                        let pages = self.shelf_caption(entry).and_then(|info| info.pages);
+                        let percent = self.lib.cover_progress(id, pages);
                         let color = if done { c.muted } else { c.gold };
                         let track = (width - 8.).clamp(1., 44.);
-                        let status = interface::tr(if done { "모두 읽음" } else { "읽는 중" });
-                        hint = Some(format!("{status} {}%", b.percent));
+                        hint = Some(self.lib.progress_hint(id, pages, percent));
                         field = field.justify_center().child(col().w(px(track)).gap(px(5.))
                             .child(center().gap(px(3.))
-                                .child(icon(if done { "DetailBook" } else { "ReaderBookOpen" }, interface::size(11.), color))
-                                .child(label(format!("{}%", b.percent), 10., 400., color)))
-                            .child(percentage(b.percent, track, 3., color, (c.soft << 8) | 255)));
+                                .child(icon(if done { "DetailBook" } else { "ReaderBookOpen" }, 11., color))
+                                .child(label(format!("{percent}%"), 10., 400., color)))
+                            .child(percentage(percent, track, 3., color, (c.soft << 8) | 255)));
                     }
                 }
                 1 => {
                     if let Some(b) = book.filter(|b| b.marks > 0) {
                         hint = Some(interface::translated!("책갈피 {}개", b.marks));
                         field = field.justify_center().child(center().size(px(24.)).rounded(px(5.)).bg(rgba(0xf5c84b14))
-                            .child(icon("ReaderBookmark", interface::size(11.), 0xf5c84b)));
+                            .child(icon("ReaderBookmark", 11., 0xf5c84b)));
                     }
                 }
                 2 => {
@@ -786,6 +813,7 @@ impl Desk {
                     let text = match i {
                         9 if self.gap(entry).is_some() => self.gap(entry).unwrap().label(),
                         7 if self.gap(entry).is_some() => self.display_title(entry),
+                        4 if let Some((w, h)) = self.shelf_caption(entry).and_then(|info| info.resolution) => format!("{w}x{h}"),
                         22 if let Some(pages) = self.shelf_caption(entry).and_then(|info| info.pages) => pages.to_string(),
                         7 | 9 | 12 | 16 | 20 if let Some(info) = self.shelf_caption(entry) => match i {
                             7 => info.series_or(entry.title(&self.lib)).to_owned(),
