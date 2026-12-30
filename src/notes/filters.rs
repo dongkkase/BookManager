@@ -8,6 +8,13 @@ pub(crate) enum Kind { Style, Color, Book, Group }
 const STYLES: [&str; 3] = ["하이라이트", "밑줄", "취소선"];
 const GROUPS: [&str; 2] = ["날짜별", "도서별"];
 
+pub(super) fn color_caption(index: usize) -> &'static str {
+    match NAMES[index] {
+        "회색" if interface::current() == 2 => "グレー",
+        name => name,
+    }
+}
+
 pub(super) fn hit_size() -> f32 {
     header_hit().max(32.)
 }
@@ -58,7 +65,7 @@ impl Kind {
         let Some(i) = index else { return interface::tr(self.all()).to_owned(); };
         let name = match self {
             Self::Style => STYLES[i],
-            Self::Color => NAMES[i],
+            Self::Color => color_caption(i),
             Self::Book => return s.lib.books[i].title.clone(),
             Self::Group => GROUPS[i],
         };

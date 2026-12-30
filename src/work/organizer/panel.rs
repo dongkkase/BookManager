@@ -55,7 +55,7 @@ impl Columns {
         let path = (width - fixed.iter().sum::<f32>()) * ratio / (1. + ratio) - 2. * padding;
         let path_gap = if rows.narrow { 3. } else { 5. };
         // Allow for button padding, borders, gap and chevron before reserving the editable path.
-        let menus = PATH_MENUS.map(|(_, title, _, _)| caption_width(w, title, 12., weight(580.)) + 16. + 2. + 4. + 9.);
+        let menus = PATH_MENUS.map(|(_, title, _, _)| caption_width(w, title, 12., 580.) + 16. + 2. + 4. + 9.);
         let tools = menus.iter().sum::<f32>() + 2. * action_size() + 4. * path_gap;
         Self { rows, padding, ratio, fixed, path_gap, icon_menus: path - tools < interface::size(84.) }
     }
@@ -86,24 +86,33 @@ impl Desk {
         let target = &files[group.files[0]].org.target;
         let mixed = group.files.iter().any(|&i| files[i].org.target != *target);
         let edit = state.path_edit.as_ref().is_some_and(|(group,_)| *group == g);
+        let size = interface::size(13.) - 0.5;
         let field = row().flex_1().min_w_0().h(px(interface::size(28.).max(32.))).px(px(9.)).pb(px(2.))
-            .bg(rgb(c.bg)).rounded(px(7.)).border_1().border_color(rgb(if edit { c.accent } else { c.line }))
+            .font(interface::ui_font(490.)).text_size(px(size)).text_color(rgb(c.ink))
+            .bg(rgb(c.card)).rounded(px(7.)).border_1().border_color(rgb(c.line))
+            .when(edit, |n| n.shadow(choice_ring(c, false, true)))
             .overflow_hidden().cursor_text().on_mouse_down(MouseButton::Left, |_,_,cx| cx.stop_propagation());
         let mut path = columns.cell(1).gap(px(columns.path_gap));
         if edit {
             path = path.child(field.child(state.input.clone()));
         } else {
             let dest = if mixed { interface::tr("저장 경로가 서로 다릅니다").into() } else { target.to_string_lossy().into_owned() };
-            let field = field.child(line(dest.clone(),13.,weight(490.),if mixed { c.muted } else { c.ink }));
-            let input = click(field, ("org-dir",g), cx, move |s,w,cx| s.edit_organizer_path(g,w,cx)).cursor_text();
-            path = path.child(explain(input, dest, c));
+            let field = field.child(div().flex_none().whitespace_nowrap().line_height(px(leading(size, 1.32)))
+                .when(mixed, |n| n.text_color(rgb(c.muted))).child(dest));
+            let input = click(field, ("org-dir", g), cx, move |s, w, cx| {
+                s.edit_organizer_path(g, w, cx);
+                if !w.last_input_was_keyboard() {
+                    s.work.organizer.input.update(cx, |input, cx| input.activate_at(w.mouse_position(), w, cx));
+                }
+            }).cursor_text();
+            path = path.child(input);
         }
         for (menu, title, id, symbol) in PATH_MENUS {
             let active = self.menu == menu && state.group == Some(g);
             let node = outline(c).h(px(interface::size(24.).max(28.))).px(px(8.)).gap(px(4.))
                 .when(active, |n| n.bg(rgb(c.tint)).border_color(rgb(c.edge)))
                 .when_else(columns.icon_menus, |n| n.child(icon(symbol, 15., c.ink)),
-                    |n| n.child(label(title,12.,weight(580.),c.ink)))
+                    |n| n.child(label(title, 12., 580., c.ink)))
                 .child(icon("ToolAngleDown",9.,c.ink))
                 .on_mouse_down(MouseButton::Left,|_,_,cx|cx.stop_propagation());
             let action = button(node,(id,g),c,cx,move |s,w,cx| {
@@ -160,12 +169,23 @@ impl Desk {
                 let mods = e.modifiers;
                 s.organizer_highlight(i,mods.shift,mods.platform || mods.control,w,cx);
             }))
-            .child(name.id(("org-expand",g)).on_click(cx.listener(move|s,e:&ClickEvent,_,cx| {
-                if !e.modifiers().platform && !e.modifiers().control {
-                    s.work.organizer.layout.expand(Some(g),collapsed);
-                    cx.notify();
-                }
-            })))
+            .child(keyboard::focusable(name, ("org-expand", g), cx)
+                .on_key_down(cx.listener(move |s, e: &KeyDownEvent, w, cx| {
+                    if s.keys.organizer_heading_focused(w) && matches!(e.keystroke.key.as_str(), "enter" | "space") {
+                        w.prevent_default();
+                        cx.stop_propagation();
+                        if !e.is_held {
+                            s.work.organizer.layout.expand(Some(g), collapsed);
+                            cx.notify();
+                        }
+                    }
+                }))
+                .on_click(cx.listener(move|s,e:&ClickEvent,_,cx| {
+                    if !e.modifiers().platform && !e.modifiers().control {
+                        s.work.organizer.layout.expand(Some(g),collapsed);
+                        cx.notify();
+                    }
+                })))
             .child(self.organizer_path_cell(g,columns,cx))
             .child(columns.cell(2).child(label(item_count(group.count),13.,weight(500.),c.ink)))
             .child(columns.cell(3).child(line(group_size(group.bytes),13.,weight(500.),c.ink)))
@@ -218,29 +238,17 @@ impl Desk {
         let state = &mut self.work.organizer;
         let layout = &mut state.layout;
         let current = layout.selected.iter().min().and_then(|&i|layout.rows.get(i)).and_then(|r|r.at);
-        let mut first = None;
-        let mut advance = current.is_none_or(|id| !state.outputs.get(&id).is_some_and(|v| v.conflict));
-        let mut next = None;
-        'groups: for (g,group) in layout.groups.iter().enumerate() {
-            for &i in &group.files {
-                for j in 0..self.work.queues[0].files[i].org.volumes.len() {
-                    if state.outputs.get(&(i,j)).is_some_and(|v|v.conflict) {
-                        first.get_or_insert((g,(i,j)));
-                        if advance { next = Some((g,(i,j))); break 'groups; }
-                    }
-                    if current == Some((i,j)) { advance = true; }
-                }
-            }
-        }
-        if let Some((g, target)) = next.or(first) {
-            if layout.collapsed.contains(&layout.groups[g].id) { layout.expand(Some(g),true); }
-            let start = layout.groups[g].start;
-            if let Some(offset) = layout.rows[start..].iter().position(|r| r.at == Some(target)) {
-                layout.select(start + offset,false,false);
-                state.tree_focus.focus(w,cx);
-                self.organizer_scroll();
-                cx.notify();
-            }
+        let next = current.and_then(|id| state.conflicts.iter().position(|v| v.index == id))
+            .map_or(0, |i| i + 1);
+        let Some(&target) = state.conflicts.get(next).or_else(|| state.conflicts.first()) else { return; };
+        let g = target.group;
+        if layout.collapsed.contains(&layout.groups[g].id) { layout.expand(Some(g),true); }
+        let row = layout.groups[g].start + target.offset;
+        if layout.rows.get(row).is_some_and(|r| r.at == Some(target.index)) {
+            layout.select(row, false, false);
+            state.tree_focus.focus(w, cx);
+            self.organizer_scroll();
+            cx.notify();
         }
     }
 
@@ -287,12 +295,13 @@ impl Desk {
             let warning = line("일부 경로를 확인하지 못했습니다", 12., 620., c.gold);
             bar = bar.child(explain(warning.id("org-path-error"), interface::tr(error).to_owned(), c));
         }
-        else if state.conflicts > 0 {
+        else if !state.conflicts.is_empty() {
             let key = shell::BarButton::Archive("org-conflicts", 0);
             let warning = row().min_h(px(interface::size(28.))).gap(px(6.)).px(px(8.)).rounded(px(6.))
                 .bg(rgb(mix(c.card, c.gold, 0.1 * self.bar_hover.amount(key))))
                 .child(icon("AlertTriangle", 14., c.gold))
-                .child(line(interface::translated!("경로 중복 {}", number(state.conflicts)), 13., 630., c.gold));
+                .child(line(interface::translated!("경로 중복 {}", number(state.conflicts.len())), 13., interface::list_weight(630.), c.gold)
+                    .text_size(px(13.333)).line_height(px(16.667)));
             let action = click(warning, "org-conflicts", cx, Self::show_organizer_conflict);
             bar = bar.child(explain(self.bar_button(action, key, cx), CONFLICT, c));
         }

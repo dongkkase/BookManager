@@ -53,11 +53,11 @@ impl Desk {
                 "meta-save" | "meta-auto" => reveal_horizontal(&state.bottom_scroll, bounds),
                 "meta-edit" | "meta-copy" | "meta-choice" | "meta-chip" | "meta-number" | "meta-pick" | "meta-all" => {
                     state.travel = None;
-                    keyboard::reveal(&state.scroll, bounds);
+                    keyboard::reveal_navigation(&state.scroll, bounds);
                 }
                 name if name.starts_with("meta-art-") => {
                     state.travel = None;
-                    keyboard::reveal(&state.scroll, bounds);
+                    keyboard::reveal_navigation(&state.scroll, bounds);
                 }
                 _ => {}
             }
@@ -121,11 +121,11 @@ impl Desk {
             if key=="enter" && !mods.shift && !event.is_held && !state.query.read(cx).content.trim().is_empty() {
                 self.metadata_lookup(false,w,cx);
             }
-            if key=="escape" {self.focus.focus(w,cx);}
+            if key=="escape" {cx.stop_propagation();}
             return true;
         }
         if editing {
-            let Some(edit)=state.editing.clone() else {return true;};
+            let Some(edit)=state.editing.as_ref() else {return true;};
             if keywords::is_tag(edit.key) {
                 let remove = key == "backspace" && state.field.read(cx).content.is_empty();
                 if remove || matches!(key, "enter" | "," | "comma") {
@@ -133,9 +133,6 @@ impl Desk {
                     w.prevent_default();
                     cx.stop_propagation();
                 } else if key == "escape" {
-                    self.work.metadata.editing = None;
-                    self.focus.focus(w, cx);
-                    cx.notify();
                     cx.stop_propagation();
                 }
                 return true;
@@ -144,17 +141,8 @@ impl Desk {
                 "enter" if edit.rows>1 && !cmd=>state.field.update(cx,|f,cx|f.newline(w,cx)),
                 "pageup"|"pagedown" if edit.rows>1=>state.field.update(cx,|f,cx|f.paragraph_page(key=="pagedown",mods.shift,w,cx)),
                 "up"|"down"=>state.field.update(cx,|f,cx|f.vertical(key=="down",mods.shift,w,cx)),
-                "escape"|"enter"=>{
-                    let q=&mut self.work.queues[2];
-                    if key=="escape" {
-                        if let Some(file)=q.active.and_then(|i|q.files.get_mut(i)) {
-                            file.values_mut(edit.bulk).insert(edit.key,edit.start);
-                        }
-                    } else {self.flush_metadata(cx);}
-                    self.work.metadata.editing=None;
-                    self.focus.focus(w,cx);
-                    cx.notify();
-                }
+                // Single-line fields keep their value and caret until the user moves focus.
+                "escape" | "enter" => (),
                 _=>return true,
             }
             cx.stop_propagation();

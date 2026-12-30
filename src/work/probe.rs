@@ -210,6 +210,24 @@ impl Desk {
                 _ => panic!("unknown drag target"),
             };
         }
+        if let Some(gesture) = op.strip_prefix("organize-gesture-page-") {
+            let first = self.archive_cell_center("page-first");
+            let next = self.archive_cell_center("page-next");
+            let lift = first + point(px(8.), px(0.));
+            let outside = point(first.x, self.archive_scroll(21).bounds().top() - px(17.));
+            return match gesture {
+                "hold" => vec![down(first), movement(lift), movement(next)],
+                "edge" => {
+                    let edge = point(first.x, self.archive_scroll(21).bounds().bottom() - px(1.));
+                    vec![down(first), movement(lift), movement(edge)]
+                }
+                "exit" => vec![movement(outside), up(outside)],
+                "drop" => vec![up(next)],
+                "reverse" => vec![down(next), movement(next + point(px(8.), px(0.))), movement(first), up(first)],
+                "outside" => vec![down(first), movement(lift), movement(next), movement(outside), up(outside)],
+                _ => panic!("unknown page gesture"),
+            };
+        }
         if let Some(gesture) = op.strip_prefix("organize-gesture-chapter-") {
             let [from, to, outside] = self.chapter_drag_points();
             return match gesture {
@@ -230,6 +248,17 @@ impl Desk {
             return vec![down(here), up(here)];
         }
         match op {
+            "organize-gesture-skipped-end" => {
+                let slot = self.work.tab.slot().unwrap();
+                let list = self.work.queues[slot].omitted_list.as_ref().unwrap();
+                let bounds = list.viewport_bounds();
+                let max = f32::from(list.max_offset_for_scrollbar().y);
+                let (top, h) = shell::thumb_metrics(list.scroll_px_offset_for_scrollbar().y, f32::from(bounds.size.height), max);
+                let x = bounds.right() + px(if slot == 0 { 13. } else { 15. });
+                let start = point(x, bounds.top() + px(top + h / 2.));
+                let end = point(x, bounds.bottom() - px(1.));
+                return vec![down(start), movement(end), up(end)];
+            }
             "organize-gesture-hover-file" | "organize-gesture-hover-replace" | "organize-gesture-hover-append"
             | "organize-gesture-hover-image" | "organize-gesture-hover-mixed" | "organize-gesture-add-book" => {
                 assert!(self.automated && self.lib.shared.is_none());
@@ -270,7 +299,8 @@ impl Desk {
             }
             "organize-gesture-fold"=>{
                 assert!(self.automated && self.lib.shared.is_none() && self.lib.snapshot.is_none());
-                let position=p(40.,19.);
+                let button = self.control_center(keyboard::Area::Sections, ("section-toggle", 0usize));
+                let position = point(p(40., 0.).x, button.y);
                 events.extend([down(position),up(position)]);
             }
             "organize-gesture-band"=>{

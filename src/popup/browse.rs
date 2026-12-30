@@ -7,9 +7,22 @@ pub(crate) fn list_item_height() -> Pixels {
     px(header_hit().max(33.))
 }
 
+// ToolbarDropdown.css sets -.022em on the list. The headings inherit
+// the same pixel spacing even though their own font is smaller.
+pub(crate) fn menu_face(points: f32, weight: f32, ink: u32) -> Lettering {
+    let mut face = Lettering::listing(points, weight, ink);
+    face.spacing = -0.022 * interface::size(13.) / face.size;
+    face
+}
+
+fn menu_label(text: impl interface::Caption, weight: f32, ink: u32, w: &Window) -> Div {
+    let face = menu_face(13., weight, ink);
+    shaped_caption(face.shape(&text.caption(), w), face.size * 1.4)
+}
+
 pub(crate) fn heading(text: &'static str, c: Colors) -> Div {
     row().w_full().flex_none().h(px(16. + 1.4 * interface::size(12.))).px(px(8.))
-        .child(label(text, 12., 650., c.muted))
+        .child(menu_face(12., 650., c.muted).ellipsis(interface::tr(text).to_owned(), 1.4 * interface::size(12.)).flex_1())
 }
 
 impl Desk {
@@ -26,7 +39,7 @@ impl Desk {
     fn option(&self, key: BarButton, text: impl interface::Caption, active: bool) -> Div {
         let (ink, bg) = self.option_colors(key, active);
         row().w_full().flex_none().h(list_item_height()).rounded(px(7.)).px(px(9.)).gap(px(7.))
-            .bg(bg).child(line(text, 13., 450., ink).flex_1())
+            .bg(bg).child(menu_face(13., 450., ink).ellipsis(text.caption().to_string(), 1.4 * interface::size(13.)).flex_1())
             .when(active, |n| n.child(icon("Check", 15., ink)))
     }
 
@@ -45,13 +58,13 @@ impl Desk {
     }
 
     fn chip_button(
-        &self, id: (&'static str, usize), text: impl interface::Caption, on: bool, cx: &Context<Self>,
+        &self, id: (&'static str, usize), text: impl interface::Caption, on: bool, w: &Window, cx: &Context<Self>,
         action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static,
     ) -> Stateful<Div> {
         let key = BarButton::Browse(id.0, id.1);
         let (ink, bg) = self.option_colors(key, on);
         let cell = center().flex_none().h(list_item_height()).px(px(9.)).rounded(px(7.))
-            .bg(bg).child(label(text, 13., 450., ink));
+            .bg(bg).child(menu_label(text, 450., ink, w));
         let target = if id.0 == "all-formats" { ElementId::from(id.0) } else { id.into() };
         let node = click(cell, target, cx, action);
         keyboard::checked(on);
@@ -100,7 +113,7 @@ impl Desk {
 
     pub(super) fn toolbar_menu_width(&self, menu: Menu, w: &Window) -> f32 {
         let em = interface::size(13.);
-        let text = |s| caption_width(w, s, 13., 450.);
+        let text = |s: &str| f32::from(menu_face(13., 450., 0).shape(interface::tr(s), w).width);
         // Two 8px panel insets, borders and two 9px row insets. The list
         // reserves the checkmark column even when no option is selected.
         let row = 2. * (8. + 1. + 9.);
@@ -115,7 +128,7 @@ impl Desk {
                 .map(|(_, label)| row + 16. + 9. + text(label)).fold(0., f32::max),
             Menu::Layouts if self.table.saved.named.is_empty() =>
                 (row + text("레이아웃 편집").max(text("현 레이아웃 저장")))
-                    .max(34. + caption_width(w, "레이아웃 관리", 12., 650.)),
+                    .max(34. + f32::from(menu_face(12., 650., 0).shape(interface::tr("레이아웃 관리"), w).width)),
             Menu::Layouts => (28. * em).min(340.),
             Menu::Filter => (21.4 * em).max(278.),
             Menu::Initials => (17. * em).max(222.),
@@ -138,8 +151,9 @@ impl Desk {
             let (ink, bg) = self.option_colors(key, checked);
             let color = if enabled { ink } else { c.disabled };
             let item = row().w_full().h(list_item_height()).px(px(9.)).gap(px(9.)).flex_none()
-                .rounded(c.round(7.)).when(enabled, |n| n.bg(bg))
-                .child(icon(glyph, 16., color)).child(line(labels[id], 13., 450., color).flex_1());
+                .rounded(px(7.)).when(enabled, |n| n.bg(bg))
+                .child(icon(glyph, 16., color))
+                .child(menu_face(13., 450., color).ellipsis(interface::tr(labels[id]).to_owned(), 1.4 * interface::size(13.)).flex_1());
             let next = std::mem::replace(&mut body, div());
             let entry = if enabled {
                 let entry = click(item, ("more-item", id), cx, move |s, w, cx| {
@@ -210,18 +224,18 @@ impl Desk {
         body.child(hairline(c.line).my(px(6.))).child(self.bar_button(toggle, key, cx))
     }
 
-    pub(super) fn initial_options(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn initial_options(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let b = &self.browser;
         let mut choices = row().w_full().flex_wrap().gap_y(px(2.));
         for (i, key) in std::iter::once(None).chain(b.initial_choices.iter().map(|&(key, _)| Some(key))).enumerate() {
             let title = key.map(library::initial_label).unwrap_or_else(|| interface::tr("전체").to_owned());
-            let cell = self.chip_button(("pick-initial", i), title, key == b.initial_filter, cx, move |s, w, cx| {
+            let cell = self.chip_button(("pick-initial", i), title, key == b.initial_filter, w, cx, move |s, w, cx| {
                 s.browser.initial_filter = key.filter(|_| key != s.browser.initial_filter);
                 s.refresh(w, cx);
             }).w(relative(0.2)).px_0();
             choices = choices.child(if let Some(ch) = key {
-                explain(cell, format!("{} · {}", library::initial_label(ch), number(b.initial_choices[i - 1].1)), c)
+                title_hint(cell, format!("{} · {}", library::initial_label(ch), number(b.initial_choices[i - 1].1)), c)
             } else { cell });
         }
         col().w_full().child(heading("제목 초성", c)).child(choices)
@@ -235,22 +249,22 @@ impl Desk {
         if let Some(focus) = focus { w.focus(&focus, cx); }
     }
 
-    pub(super) fn filter_options(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn filter_options(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let b = &self.browser;
         let mut formats = row().w_full().flex_wrap()
-            .child(self.chip_button(("all-formats", 0), "전체", b.formats.is_empty(), cx, |s, w, cx| {
+            .child(self.chip_button(("all-formats", 0), "전체", b.formats.is_empty(), w, cx, |s, w, cx| {
                 s.browser.formats.clear();
                 s.update_filter(w, cx);
             }));
         let extra = b.formats.iter().filter(|name| !b.format_choices.iter().any(|(v, _)| v == *name)).map(|key| (key, 0));
         for (i, (name, n)) in b.format_choices.iter().map(|(key, n)| (key, *n)).chain(extra).enumerate() {
             let key = name.clone();
-            let cell = self.chip_button(("filter-format", i), name.clone(), b.formats.contains(name), cx, move |s, w, cx| {
+            let cell = self.chip_button(("filter-format", i), name.clone(), b.formats.contains(name), w, cx, move |s, w, cx| {
                 if !s.browser.formats.remove(&key) { s.browser.formats.insert(key.clone()); }
                 s.update_filter(w, cx);
             });
-            formats = formats.child(explain(cell, format!("{name} · {}", number(n)), c));
+            formats = formats.child(title_hint(cell, format!("{name} · {}", number(n)), c));
         }
         let mut status = row().w_full().flex_wrap();
         for (i, f) in [Filter::Off, Filter::Unread, Filter::Reading, Filter::Done].into_iter().enumerate() {
@@ -259,7 +273,7 @@ impl Desk {
                 Filter::Done if interface::current() == 1 => "Completed",
                 _ => f.label(),
             };
-            status = status.child(self.chip_button(("filter-status", i), name, f == b.filter, cx, move |s, w, cx| {
+            status = status.child(self.chip_button(("filter-status", i), name, f == b.filter, w, cx, move |s, w, cx| {
                 s.browser.filter = f;
                 s.update_filter(w, cx);
             }));
@@ -275,10 +289,10 @@ impl Desk {
             let key = BarButton::Browse("filter-display", i);
             let (ink, bg) = self.option_colors(key, on);
             let entry = row().flex_grow(1.).flex_shrink_0().flex_basis(relative(0.45)).max_w_full()
-                .min_h(list_item_height()).gap(px(7.))
+                .min_h(list_item_height()).gap(px(7.)).py(px(3.))
                 .rounded(px(7.)).px(px(9.)).bg(bg)
                 .child(icon(if on { "SquareCheck" } else { "Square" }, 15., ink))
-                .child(label(text, 13., 450., ink).whitespace_normal().min_w_0());
+                .child(label(text, 13., 450., ink).line_height(px(interface::size(13.) * 1.4)).whitespace_normal().min_w_0());
             if !enabled { display = display.child(entry.opacity(0.5)); continue; }
             let toggle = click(entry, ("filter-display", i), cx, move |s, w, cx| {
                 match i {
@@ -297,7 +311,7 @@ impl Desk {
         let reset_key = BarButton::Browse("filter-reset", 0);
         let results_key = BarButton::Browse("filter-results", 0);
         let reset = center().h(list_item_height()).px(px(9.)).rounded(px(7.))
-            .bg(self.option_colors(reset_key, false).1).child(label("필터 초기화", 13., 600., c.accent));
+            .bg(self.option_colors(reset_key, false).1).child(menu_label("필터 초기화", 600., c.accent, w));
         let footer = row().w_full().mt(px(12.)).border_t_1().border_color(rgb(c.line))
             .pt(px(12.)).px(px(6.)).pb(px(4.)).gap(px(8.)).justify_between().flex_wrap();
         let footer = if folder && b.recursive && (self.pending || self.checking_matches()) {
@@ -316,7 +330,7 @@ impl Desk {
         };
         let bg = mix(c.accent, c.ink, self.bar_hover.amount(results_key) * 0.14);
         let results = center().min_w(px(70.)).h(px(header_hit().max(36.))).px(px(9.)).rounded(px(7.))
-            .bg(rgb(bg)).child(label(show, 13., 600., c.button));
+            .bg(rgb(bg)).child(menu_label(show, 600., c.button, w));
         let close = click(results, "filter-results", cx, |s, w, cx| {
             s.menu = Menu::None;
             s.focus.focus(w, cx);

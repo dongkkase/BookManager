@@ -75,11 +75,20 @@ fn validate(zip:&mut ZipArchive<File>)->Result<HashSet<String>> {
 
 fn unique(used:&HashSet<String>,stem:&str,ext:&str)->Result<String> {
     for i in 0..10000 {
-        let suffix=if i==0 {String::new()} else {format!("-{i}")};
+        // The legacy writer starts duplicate manifest IDs at 2 and filenames at 1.
+        let suffix = if i == 0 { String::new() } else if ext.is_empty() { format!("-{}", i + 1) } else { format!("-{i}") };
         let value=format!("{stem}{suffix}{ext}");
         if !used.contains(&value.to_lowercase()) {return Ok(value);}
     }
     anyhow::bail!("EPUB 내부에 새 이름을 만들 수 없습니다.")
+}
+
+fn page_document(text: &str) -> Result<Document<'_>> {
+    // Keep byte offsets for nav edits. Only the bare HTML declaration is needed.
+    let allow_dtd = text.split_once("<!DOCTYPE").is_some_and(|(_, tail)| {
+        tail.split_once('>').is_some_and(|(kind, rest)| kind.trim() == "html" && !rest.contains("<!DOCTYPE"))
+    });
+    Ok(Document::parse_with_options(text, roxmltree::ParsingOptions { allow_dtd, ..Default::default() })?)
 }
 
 fn apply(text:&str,mut patches:Vec<(Range<usize>,String)>)->Result<String> {
@@ -91,7 +100,7 @@ fn apply(text:&str,mut patches:Vec<(Range<usize>,String)>)->Result<String> {
         limit=range.start;
         result.replace_range(range,&value);
     }
-    Document::parse(&result).context("수정된 EPUB 연결을 확인할 수 없습니다.")?;
+    page_document(&result).context("수정된 EPUB 연결을 확인할 수 없습니다.")?;
     Ok(result)
 }
 
@@ -101,7 +110,7 @@ fn cover_tag(node:Node<'_,'_>)->bool {
 
 fn link_nav(zip:&mut ZipArchive<File>,entry:&str,page:&str,updates:&mut Updates)->Result<()> {
     let old=packed::read_text(zip,entry)?;
-    let doc=Document::parse(&old)?;
+    let doc=page_document(&old)?;
     let target=href(entry,page);
     let mut patches=vec![];
     for anchor in doc.descendants().filter(|v|named(*v,"a") && cover_tag(*v)) {
@@ -115,14 +124,20 @@ fn link_nav(zip:&mut ZipArchive<File>,entry:&str,page:&str,updates:&mut Updates)
 
 fn page_xml(page:&str,picture:&str)->Vec<u8> {
     format!(r#"<?xml version="1.0" encoding="utf-8"?>
-<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Cover</title></head>
-<body style="margin:0;padding:0;text-align:center"><div style="margin:0;padding:0">
-<img src="{}" alt="Cover" style="max-width:100%;max-height:100%;margin:0;padding:0" />
-</div></body></html>"#,href(page,picture)).into_bytes()
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+    <title>Cover</title>
+</head>
+<body style="margin: 0; padding: 0; text-align: center;">
+    <img src="{}" alt="Cover" style="max-width: 100%; height: auto;" />
+</body>
+</html>
+"#,href(page,picture)).into_bytes()
 }
 
 fn only_cover(text:&str)->bool {
-    let Ok(doc)=Document::parse(text) else {return false;};
+    let Ok(doc)=page_document(text) else {return false;};
     let Some(body)=doc.descendants().find(|v|named(*v,"body")) else {return false;};
     body.descendants().filter(|v|named(*v,"img") || named(*v,"image")).count()==1 &&
         !body.descendants().any(|v|v.is_text() && v.text().is_some_and(|s|!s.trim().is_empty())
@@ -162,7 +177,7 @@ fn image_id<'a>(root:Node<'a,'a>)->Option<&'a str> {
 }
 
 fn referenced(text:&str,page:&str,image:&str)->bool {
-    let Ok(doc)=Document::parse(text) else {return false;};
+    let Ok(doc)=page_document(text) else {return false;};
     doc.descendants().filter(|n|named(*n,"img") || named(*n,"image")).any(|n|{
         n.attributes().any(|a|matches!(a.name(),"src"|"href") && path(page,a.value()).is_ok_and(|v|v==image))
     })
@@ -270,7 +285,7 @@ pub(crate) fn plan(zip:&mut ZipArchive<File>,opf:&str,text:&str,cover:&Candidate
         (old.clone(),declared.context("기존 표지 ID가 없습니다.")?.to_string())
     } else {
         (unique(&names,&format!("{base}images/bookmanager-cover"),&format!(".{}",extension(format)))?,
-            unique(&ids,"bookmanager-cover","")?)
+            unique(&ids,"cover-image","")?)
     };
     ids.insert(picture_id.to_lowercase());
     let mut inserted=String::new();
@@ -317,9 +332,10 @@ pub(crate) fn plan(zip:&mut ZipArchive<File>,opf:&str,text:&str,cover:&Candidate
         if !seen {
             patches.push(add(text,guide,&format!(r#"<{}reference type="cover" title="Cover" href="{page_href}"/>"#,markup::prefix(guide)),false)?);
         }
-    } else if root.attribute("version").is_some_and(|s|s.starts_with('2')) {
-        let p=markup::prefix(root);
-        patches.push(add(text,root,&format!(r#"<{p}guide><{p}reference type="cover" title="Cover" href="{page_href}"/></{p}guide>"#),false)?);
+    } else {
+        let p = markup::prefix(root);
+        let at = spine.range().end;
+        patches.push((at..at, format!(r#"<{p}guide><{p}reference type="cover" title="Cover" href="{page_href}"/></{p}guide>"#)));
     }
     let new=apply(text,patches)?;
     let mut updates=Updates::new();
@@ -426,7 +442,8 @@ mod tests {
         assert_eq!(changes.mapping,Adjustment{page_offset:Some(0),previous_section:Some(0)});
         assert!(!changes.updates.contains_key("OPS/art/old cover.jpg"));
         let opf=std::str::from_utf8(&changes.updates["OPS/package.opf"])?;
-        assert_eq!(opf.matches("cover-image").count(),1);
+        let manifest = Document::parse(opf)?;
+        assert_eq!(manifest.descendants().filter(|n| named(*n, "item") && property(*n, "cover-image")).count(), 1);
         assert!(opf.contains("properties=\"custom\"") && opf.contains("idref=\"dust\" linear=\"yes\""));
         assert!(std::str::from_utf8(&changes.updates["OPS/nav.xhtml"])?.contains("href=\"text/dust.xhtml\""));
         assert!(std::str::from_utf8(&changes.updates["OPS/text/dust.xhtml"])?.contains("../images/bookmanager-cover.png"));
@@ -446,6 +463,39 @@ mod tests {
 
     fn opf_from(path:&Path)->Result<String> {
         packed::read_text(&mut ZipArchive::new(File::open(path)?)?,"OPS/package.opf")
+    }
+
+    #[test]
+    fn epub3_replace_keeps_a_legacy_cover_page_and_links_the_missing_guide() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let xml = OPF.replace("version=\"2.0\"", "version=\"3.0\"")
+            .replace("text/dust.xhtml", "text/cover.xhtml")
+            .replace("<guide><reference type=\"cover\" href=\"text/cover.xhtml\"/></guide>", "<bindings/>");
+        let page = "<?xml version=\"1.0\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><img src=\"../art/old%20cover.jpg\" alt=\"Cover\"/></body></html>";
+        let mut zip = make(dir.path(), &xml, &[("OPS/text/cover.xhtml", page)])?;
+        let candidate = Candidate::new(include_bytes!("../../../assets/app.png"))?;
+        let changes = plan(&mut zip, "OPS/package.opf", &xml, &candidate, false)?;
+        assert_eq!(changes.mapping, Adjustment { page_offset: Some(0), previous_section: Some(0) });
+        let opf = std::str::from_utf8(&changes.updates["OPS/package.opf"])?;
+        let doc = Document::parse(opf)?;
+        let guide = one(doc.root_element(), "guide")?;
+        assert_eq!(guide.prev_sibling_element().unwrap().tag_name().name(), "spine");
+        let link = one(guide, "reference")?;
+        assert!(cover_tag(link));
+        assert_eq!(link.attribute("href"), Some("text/cover.xhtml"));
+        assert!(opf.contains(r#"name="cover" content="cover-image""#));
+        assert!(!opf.contains("bookmanager-cover.xhtml"));
+        let updated = std::str::from_utf8(&changes.updates["OPS/text/cover.xhtml"])?;
+        assert!(only_cover(updated) && updated.contains("height: auto;"));
+        assert!(!only_cover(r#"<!DOCTYPE html [<!ENTITY name "ignored">]><html><body><img/></body></html>"#));
+        let output = dir.path().join("replaced.epub");
+        packed::replace(&dir.path().join("test.epub"), &output, changes.updates)?;
+        verify(&output, &changes.image)?;
+        let mut reopened = ZipArchive::new(File::open(&output)?)?;
+        let next = plan(&mut reopened, "OPS/package.opf", &opf_from(&output)?, &candidate, false)?;
+        assert_eq!(next.mapping, changes.mapping);
+        assert_eq!(next.image, changes.image);
+        Ok(())
     }
 
     #[test]

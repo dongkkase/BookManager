@@ -1,5 +1,4 @@
 use super::*;
-use interface::row_height;
 use crate::shell::BarButton;
 
 fn leading_small() -> f32 { leading(interface::size(12.), 1.5) }
@@ -45,7 +44,7 @@ impl MoveDialog {
 }
 
 impl Desk {
-    fn move_dropdown(&self, d: &MoveDialog, target: usize, width: f32, w: &Window, cx: &Context<Self>) -> Div {
+    fn move_dropdown(&self, target: usize, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let h = select_height();
         let field = row().w_full().h(px(h)).pl(px(14.)).pr(px(2.)).rounded(px(4.)).bg(rgb(c.panel))
@@ -53,35 +52,7 @@ impl Desk {
             .child(div().flex_1().min_w_0().overflow_hidden().child(shaped_caption(
                 Lettering::listing(12., 400., c.ink).shape(&path_text(&self.lib.folders[target].path), w), leading_small())))
             .child(icon("ChevronDown", 14., c.ink));
-        let mut slot = row().relative().flex_none().w_full()
-            .child(click(field, "move-destination", cx, Self::toggle_destinations));
-        let Some(selected) = d.selection else { return slot };
-        let step = row_height(30.);
-        let visible = (self.height * 0.36 / step).floor().clamp(3., 9.);
-        let mut list = col().w_full().flex_none().max_h(px(visible * step)).id("move-library-list")
-            .track_scroll(&self.keys.inner).overflow_y_scroll();
-        for (i, &id) in d.libraries.iter().enumerate() {
-            let title = path_text(&self.lib.folders[id].path);
-            let node = row().w_full().flex_none().h(px(step)).px(px(8.)).gap(px(6.)).rounded(px(4.))
-                .child(center().w(px(14.)).when(id == target, |n| n.child(icon("Check", 14., c.accent))))
-                .child(text(title.clone(), 12., 400., if selected == i { c.accent } else { c.ink }).flex_1())
-                .when(selected == i, |n| n.bg(rgb(c.tint)))
-                .id(("move-library", i)).cursor_pointer().hover(move |n| n.bg(rgb(c.hover)))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |s,_,_,cx| {
-                    s.set_destination(i,cx);
-                    cx.stop_propagation();
-                }));
-            list = list.child(explain(node,title,c));
-        }
-        let popup = col().w(px(width)).p(px(4.)).bg(rgb(c.card)).border_1().border_color(rgb(c.line))
-            .rounded(px(8.)).occlude().shadow(c.floating_shadow()).child(list);
-        slot = slot.child(div().absolute().left_0().top(px(h + 2.)).child(gpui::deferred(
-            gpui::anchored().snap_to_window_with_margin(px(6.)).child(popup)
-        ))).on_mouse_down_out(cx.listener(|s,_,_,cx| {
-            if let Some(d) = s.files.movement.as_mut() { d.selection = None; }
-            cx.notify();
-        }));
-        slot
+        row().flex_none().w_full().child(self.file_select_field(field, "move-destination", cx))
     }
 
     fn move_rows(&self, d: &MoveDialog, height: f32, cx: &Context<Self>) -> Stateful<Div> {
@@ -100,7 +71,7 @@ impl Desk {
         let viewport = (height - 2. - header).max(1.);
         let scroll = d.scroll.0.borrow().base_handle.clone();
         let overflow = d.rows() as f32 * h > viewport;
-        let mut list = col().w_full().flex_none().relative().rounded(px(8.)).border_1().border_color(rgb(c.line))
+        let mut list = col().w_full().flex_none().relative().rounded(px(4.)).border_1().border_color(rgb(c.line))
             .overflow_hidden().bg(rgb(c.panel)).when(overflow, |n| n.pr(px(10.)));
         if !series {
             let column = |title| div().flex_1().min_w_0().px(px(10.))
@@ -163,12 +134,12 @@ impl Desk {
         (!d.reviewing).then(|| d.scroll.0.borrow().base_handle.clone())
     }
 
-    fn move_body(&self, d: &MoveDialog, target: usize, width: f32, height: f32, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
+    fn move_body(&self, d: &MoveDialog, target: usize, height: f32, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let stacked = self.width <= 680.;
         let (header, option_height, preview) = field_heights(height, d.folder, stacked);
         let summary = |title, value: String, ink| {
-            col().gap(px(5.)).h(px(header)).py(px(10.)).px(px(12.)).rounded(px(9.)).bg(rgb(c.panel))
+            col().gap(px(5.)).h(px(header)).py(px(10.)).px(px(12.)).rounded(px(4.)).bg(rgb(c.panel))
                 .border_1().border_color(rgb(c.line)).min_w_0()
                 .when(stacked, |n| n.w_full()).when(!stacked, |n| n.flex_1())
                 .child(text(interface::tr(title).to_owned(), 11., 400., c.muted).flex_none())
@@ -184,11 +155,11 @@ impl Desk {
             .track_scroll(&self.keys.scroll).overflow_y_scroll().child(headings)
             .child(col().w_full().flex_none().gap(px(8.))
                 .child(caption("ToolFolder", "이동할 라이브러리 선택:"))
-                .child(self.move_dropdown(d, target, width - 34., w, cx)));
+                .child(self.move_dropdown(target, w, cx)));
         if !d.folder {
-            let option = row().w_full().px(px(12.)).h(px(option_height)).flex_none().rounded(px(4.))
+            let option = row().group("checkbox-label").w_full().px(px(12.)).h(px(option_height)).flex_none().rounded(px(4.))
                 .gap(px(10.)).bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
-                .child(move_check(d.parent, c))
+                .child(native_checkbox(interface::size(15.), d.parent, c))
                 .child(col().gap(px(3.)).flex_1()
                     .child(text(interface::tr("옵션").to_owned(), 12., 700., c.ink).flex_none())
                     .child(text(interface::tr("현 폴더 이름으로 폴더 생성하고 이동").to_owned(), 12., 400., c.muted).flex_none()));
@@ -223,7 +194,7 @@ impl Desk {
             let width = (self.width - 32.).min(860.);
             let height = if self.width <= 680. { (self.height - 24.).min(620.) } else { (self.height - 32.).min(560.) };
             self.folder_card("라이브러리로 이동",width,cx).w(px(width)).h(px(height))
-                .child(self.move_body(d,target,width,height,w,cx)).child(footer)
+                .child(self.move_body(d,target,height,w,cx)).child(footer)
         } else {
             let max_height = (self.height - 40.).min(620.);
             let header = leading(interface::size(17.), 1.5).max(28.) + 29.;
@@ -237,10 +208,4 @@ impl Desk {
                 .child(footer)
         }
     }
-}
-
-pub(super) fn move_check(selected: bool, c: Colors) -> Div {
-    center().size(px(interface::size(15.))).flex_none().border_1().rounded(px(2.))
-        .border_color(rgb(if selected { c.accent } else { c.muted })).bg(rgb(if selected { c.accent } else { c.card }))
-        .when(selected, |n| n.child(icon("ToolCheck", interface::size(14.), c.button)))
 }

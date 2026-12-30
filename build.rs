@@ -1,10 +1,38 @@
 //! Extra resources for the portable Windows executable produced on macOS.
 use std::{env,fs,path::PathBuf,process::Command};
 
+// The MinGW build is a portable executable. Read the Microsoft loader from
+// Cargo's resolved package so neither a system DLL nor a PATH lookup is needed.
+fn webview_loader() {
+    let target = env::var("TARGET").unwrap();
+    let arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+        "x86_64" => "x64",
+        "x86" => "x86",
+        "aarch64" => "arm64",
+        "arm" => "arm",
+        other => panic!("Unsupported WebView2 architecture: {other}"),
+    };
+    let result = Command::new(env::var_os("CARGO").unwrap())
+        .args(["metadata", "--locked", "--offline", "--format-version=1", "--filter-platform", &target])
+        .output().expect("read Cargo metadata");
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let metadata: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    let package = metadata["packages"].as_array().unwrap().iter()
+        .find(|item| item["name"] == "webview2-com-sys").expect("WebView2 package");
+    let manifest = PathBuf::from(package["manifest_path"].as_str().unwrap());
+    let file = manifest.parent().unwrap().join(arch).join("WebView2Loader.dll");
+    println!("cargo:rerun-if-changed={}", file.display());
+    println!("cargo:rustc-env=BOOKMANAGER_WEBVIEW_LOADER={}", file.display());
+}
+
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(bookmanager_windows_bundle)");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=BOOKMANAGER_WINDOWS_BUNDLE");
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
+        webview_loader();
+    }
     if env::var_os("BOOKMANAGER_WINDOWS_BUNDLE").is_none() {
         return;
     }

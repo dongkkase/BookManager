@@ -18,6 +18,7 @@ pub(super) fn panel_text(key: &str) -> &str {
     let variants = match key {
         "삭제" => ["Delete", "削除"],
         "하이라이트" => ["Highlights", "ハイライト"],
+        "검색 중..." => ["Searching...", "検索中..."],
         "검색 결과가 없습니다." => ["No search results.", "検索結果がありません。"],
         "표시" => ["Display", "表示"],
         "읽기" => ["Reading", "読書"],
@@ -186,8 +187,11 @@ impl Reader {
             let lines = chrome_type(11., 400., chrome().muted).normal_lines(crate::interface::tr(key), px(width), None, w);
             shaped_paragraph(lines, width, 17.6)
         };
+        // Reader reset is outside the last section. Comics keep the reset
+        // inside it, and PDF ends with a field that also has a bottom margin.
+        let bottom = if epub { 16. } else if comic { 46. } else { 60. };
         let mut list=col().id("settings-list").flex_1().w_full().overflow_y_scroll().track_scroll(&self.sides.right)
-            .pl(px(17.)).pr(px(self.settings_end())).pt(px(16.)).pb(px(if epub || comic { 16. } else { 60. })).gap(px(10.))
+            .pl(px(17.)).pr(px(self.settings_end())).pt(px(16.)).pb(px(bottom)).gap(px(10.))
             .child(title("기본 보기").mt_0());
         if self.has_fit_choices() {
             list=list.child(subtitle("페이지 맞춤"))
@@ -323,7 +327,7 @@ impl Reader {
                 .child(label(panel_text("초기화"),13.33,400.,chrome().ink));
             list = list.child(key.watch(tap(cx, "reset-all", Action::Reset, reset), cx));
         }
-        col().size_full()
+        col().size_full().track_focus(&self.settings_focus)
             .child(div().w_full().flex_none().pl(px(17.)).pr(px(self.settings_end())).child(self.header(cx, "뷰어 설정")))
             .child(self.scrolling_section(list, Panel::Settings, cx))
     }
@@ -432,13 +436,18 @@ impl Reader {
             let node = row().w_full().h(px(height)).flex_none().rounded(c.round(7.)).bg(rgb(bg))
                 .when_else(saved, |n| n.px(px(10.)).border_1().border_color(rgb(c.line)), |n| n.px(px(8.)))
                 .child(line(text, 12., if id == 0 { 650. } else { 400. }, mix(c.ink, c.accent, t)).flex_1());
-            key.watch(tap(cx, ("bookmark-menu", id), action, node), cx)
+            let target = if saved {
+                Controls::bordered_target(node, ("bookmark-menu", id), 7., cx)
+            } else {
+                Controls::rounded_target(node, ("bookmark-menu", id), 10., cx)
+            };
+            key.watch(activate(target, action, cx), cx)
         };
         let frame = self.chrome_motion.menus.frame();
         let open = !crate::keyboard::is_passive();
         let mut menu = col().absolute().left(px(x + (1. - frame.scale) * 318.)).top(px(y + frame.y))
             .opacity(frame.alpha).w(px(318. * frame.scale)).p(px(10.)).gap(px(4.))
-            .rounded(c.round(14.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card))
+            .rounded(c.round(8.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card))
             .when(open, |n| n.occlude()).shadow(c.floating_shadow());
         for (id, (name, action)) in [("책갈피 추가 (B)", Action::Bookmark), ("책갈피 모두 삭제", Action::ClearBookmarks),
             ("책갈피 편집", Action::Panel(Panel::BookmarkEditor))].into_iter().enumerate() {
@@ -462,18 +471,19 @@ impl Reader {
         let mut list = col().w_full().min_h(px(180.)).max_h(px((self.viewport.h * 0.78 - header - 2.).max(180.)))
             .px(px(16.)).pb(px(16.)).id("bookmark-editor").overflow_y_scroll().track_scroll(&self.panel_scroll);
         if self.session.marks.is_empty() {
-            list = list.child(center().w_full().h(px(164.)).child(label("저장된 책갈피가 없습니다.", 14., 400., c.muted)));
+            list = list.child(center().w_full().child(label("저장된 책갈피가 없습니다.", 14., 400., 0xbdbdbd)));
         }
         for (i, mark) in self.session.marks.iter().enumerate() {
-            let date = crate::interface::local_timestamp(&mark.created_at).unwrap_or_else(|| mark.created_at.clone());
+            let date = crate::interface::system_timestamp(&mark.created_at).unwrap_or_else(|| mark.created_at.clone());
             let key = Button::Panel("remove-bookmark", i);
             let delete = center().min_h(px(24.)).flex_none().rounded(c.round(4.))
                 .bg(rgb(mix(c.panel, c.line, key.amount(self)))).border_1().border_color(rgb(c.line))
                 .child(label(panel_text("삭제"), 13.3, 400., c.ink));
+            let delete = Controls::bordered_target(delete, ("remove-bookmark", i), 4., cx);
             list = list.child(row().w_full().py(px(10.)).flex_none().gap(px(10.)).border_b_1().border_color(rgb(c.line))
-                .child(col().flex_1().gap(px(3.)).child(line(mark.text.clone(), 13., 700., c.ink))
+                .child(col().flex_1().gap(px(3.)).child(line(mark.text.clone(), 13., 800., c.ink))
                     .child(line(date, 11., 400., c.muted)))
-                .child(key.watch(tap(cx, ("remove-bookmark", i), Action::RemoveMark(false, i), delete), cx)));
+                .child(key.watch(activate(delete, Action::RemoveMark(false, i), cx), cx)));
         }
         let key = Button::Panel("dismiss", 0);
         let t = key.amount(self);
@@ -482,7 +492,7 @@ impl Reader {
         let panel = col().w(px((self.viewport.w * 0.92).min(560.))).bg(rgb(c.card)).border_1().border_color(rgb(c.line))
             .rounded(c.round(14.)).occlude().shadow(c.floating_shadow())
             .child(row().w_full().px(px(22.)).pt(px(20.)).pb(px(16.)).flex_none()
-                .child(label("책갈피 편집", 18., 720., c.ink)).child(grow())
+                .child(c.heading("책갈피 편집", 18., 830.)).child(grow())
                 .child(key.watch(tap(cx, "dismiss", Action::Dismiss, close), cx))).child(list);
         center().absolute().size_full().top_0().left_0()
             .child(at(0., 0., self.viewport.w, self.viewport.h).child(crate::style::backdrop(c.scrim(), 5.)).occlude()

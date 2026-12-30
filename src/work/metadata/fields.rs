@@ -186,7 +186,7 @@ impl Desk {
             let node = center().size(px(26.)).rounded(px(6.)).bg(rgb(mix(c.panel,c.hover,self.bar_hover.amount(hover))))
                 .child(icon(if to_bulk { "ArrowRight" } else { "ArrowLeft" }, 15., c.accent));
             let node = click(node, ("meta-copy", index * 2 + j), cx, move |s,w,cx| s.metadata_copy(key, to_bulk, w, cx));
-            controls = controls.child(explain(self.bar_button(node,hover,cx), text, c));
+            controls = controls.child(title_hint(self.bar_button(node,hover,cx), text, c));
         }
         controls
     }
@@ -196,7 +196,7 @@ impl Desk {
         let c = self.c;
         let name = file.media().label(key);
         let layout = layout::Layout::new(self);
-        let title = label(name, 12., 550., c.muted).whitespace_normal().line_height(px(interface::size(17.)))
+        let title = label(name, 12., 550., c.muted).whitespace_normal().line_height(px(interface::size(12.) * 1.42))
             .text_right().w(px(layout.label)).flex_none().when(long(key), |n| n.pt(px(7.)));
         let column = |bulk| {
             let id = i * 2 + usize::from(bulk);

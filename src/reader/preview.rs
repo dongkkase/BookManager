@@ -102,8 +102,8 @@ pub(crate) fn voice_probe(op:&str,cx:&mut App) {
             "first"=>{r.jump(0,w,cx);return;}
             "spread"=>{r.action(input::Action::Mode(Flow::Spread),w,cx);return;}
             "sentence"=>{
-                let end=r.text_at(r.page).map_or(0,|t|t.letters.len().saturating_sub(1).min(12));
-                r.selection=Some(Selection{page:r.page,first:0,last:end});
+                let focus = r.text_at(r.page).map_or(0, |t| t.letters.len().min(13));
+                r.selection = Some(Selection { page: r.page, anchor: 0, focus });
                 Cmd::Play
             }
             _=>return,

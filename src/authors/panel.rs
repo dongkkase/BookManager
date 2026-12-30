@@ -39,11 +39,19 @@ fn control(desk: &Desk, id: &'static str, title: &'static str, glyph: &'static s
     div().flex_none().child(desk.bar_button(click(node, id, cx, run), key, cx))
 }
 
-fn empty(c: Colors, glyph: &'static str, title: &'static str) -> Div {
+fn empty(c: Colors, glyph: &'static str, title: &'static str, width: f32, w: &Window) -> Div {
+    let face = Lettering::workspace(13., 400., c.muted);
+    // Only the nested preview paragraph has a 34ch limit. The result hint
+    // is the paragraph itself and can use the entire inner width.
+    let width = if glyph.is_empty() { width } else {
+        let unit = f32::from(face.shape("0", w).width) - face.spacing * face.size;
+        width.min(34. * unit)
+    };
+    let lines = face.normal_lines(interface::tr(title), px(width.max(1.)), None, w);
     center().flex_col().flex_1().w_full().min_h(px(100.)).gap(px(10.)).px(px(16.)).py(px(28.))
         .when(!glyph.is_empty(), |n| n.child(icon(glyph, glyph_size(32.), c.muted)))
-        .child(label(title, 13., 400., c.muted).whitespace_normal().text_center()
-            .max_w(px(interface::size(232.))).line_height(px(interface::size(22.1))))
+        .child(col().flex_none().items_center()
+            .children(lines.into_iter().map(|line| shaped_caption(line, leading(face.size, 1.7)))))
 }
 
 fn link(c: Colors, id: &'static str, title: &'static str, url: String, cx: &Context<Desk>) -> Stateful<Div> {
@@ -166,7 +174,7 @@ impl Desk {
         }
         let body = match edit.tab {
             Tab::Edit => self.author_form(edit, pad, w, cx),
-            Tab::Find => self.author_results(edit, width - 2., cx),
+            Tab::Find => self.author_results(edit, width - 2., w, cx),
             Tab::Pictures | Tab::Upload => self.author_pictures(edit, width - 2., w, cx),
         };
         card = card.child(body.flex_1().w_full().min_h_0().border_t_1().border_color(rgb(c.line)))

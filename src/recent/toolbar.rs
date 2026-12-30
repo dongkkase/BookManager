@@ -219,7 +219,7 @@ impl Desk {
         fields[5] = f32::from(reset.width) + 2. * layout.padding;
         layout.captions.push(reset);
         let count = muted.shape(&self.recent_count(), w);
-        layout.fit(inner, fields, f32::from(count.width), self.recent_view_width(w, width));
+        layout.fit(inner, fields, f32::from(count.width), self.view_controls_width(w, width));
         layout.captions.push(count);
         layout.hint = muted.normal_lines(interface::tr(self.recent_hint_text()), px((width - 24.).max(1.)), None, w);
         layout.hint_height = 16. + ToolbarLayout::line_height() * layout.hint.len().max(1) as f32;

@@ -13,16 +13,12 @@ pub(crate) enum Change {
     Replace(String),
 }
 
-pub(crate) fn pixels(n:&Node,width:f64)->f64 {
-    let value=n.attrs["width"].as_f64().unwrap_or(100.);
-    if n.attr("widthUnit")=="px" {value.min(width)} else {value*width/100.}
-}
-
 fn resize(n:&mut Node,value:f64,px:bool,paper:f64)->Result<()> {
     let max=if px {8192.} else {100.};
     ensure!((1.0..=max).contains(&value),"너비는 1~{max} 사이로 입력하세요.");
     let max=if matches!(n.attr("textWrap"),"left"|"right") {if px {(paper*0.5).floor().clamp(1.,max)} else {50.}} else {max};
-    n.attrs["width"]=json!(value.round().clamp(1.,max) as u64);
+    let value = value.clamp(1., max);
+    n.attrs["width"] = if value.fract() == 0. { json!(value as u64) } else { json!(value) };
     n.attrs["widthUnit"]=json!(if px {"px"} else {"%"});
     Ok(())
 }
@@ -34,8 +30,11 @@ pub(crate) fn apply(root:&mut Arc<Node>,path:&[usize],paper:f64,change:Change)->
     match change {
         Change::Width(value,px)=>resize(n,value,px,paper)?,
         Change::Unit(px)=>{
-            let old=pixels(n,paper);
-            resize(n,if px {old} else {old*100./paper}.max(1.),px,paper)?;
+            let value = n.attrs["width"].as_f64().unwrap_or(100.);
+            let converted = if px == (n.attr("widthUnit") == "px") { value }
+                else if px { value / 100. * paper } else { value / paper * 100. };
+            let width = ((converted * 100.).round() / 100.).clamp(1., if px { 8192. } else { 100. });
+            resize(n, width, px, paper)?;
         }
         Change::Align(align)=>{
             ensure!(matches!(align,"left"|"center"|"right"),"그림 정렬을 확인하세요.");
@@ -60,6 +59,23 @@ pub(crate) fn apply(root:&mut Arc<Node>,path:&[usize],paper:f64,change:Change)->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fractional_width_survives_numeric_entry_and_unit_changes() -> Result<()> {
+        let mut root = Node::doc(vec![Node::leaf("image", json!({"assetId":"a_i","width":99,"widthUnit":"%"}))]);
+        let mut change = |op| -> Result<f64> {
+            apply(&mut root, &[0], 650., op)?;
+            Ok(root.content[0].attrs["width"].as_f64().unwrap())
+        };
+        assert_eq!(change(Change::Unit(true))?, 643.5);
+        assert_eq!(change(Change::Unit(false))?, 99.);
+        assert_eq!(change(Change::Width(37.25, false))?, 37.25);
+        assert_eq!(change(Change::Unit(true))?, 242.13);
+        assert_eq!(change(Change::Unit(false))?, 37.25);
+        assert_eq!(change(Change::Width(8192., true))?, 8192.);
+        assert_eq!(change(Change::Unit(false))?, 100.);
+        Ok(())
+    }
 
     #[test]
     fn display_unit_and_wrapping_only_touch_one_instance()->Result<()> {

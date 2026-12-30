@@ -1,7 +1,7 @@
 use super::*;
 
 impl Desk {
-    fn photo_stage(&self, edit: &Editor, cx: &Context<Self>) -> Div {
+    fn photo_stage(&self, edit: &Editor, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let google = edit.google();
         let mut frame = col().relative().w(px(250.)).flex_none().min_h_0().h_full().p(px(16.))
@@ -35,7 +35,10 @@ impl Desk {
             let hint = if edit.busy && !edit.searching { "사진 불러오는 중…" }
                 else if google { "사진을 여기에 끌어 놓으세요." }
                 else { "사진을 선택하면 미리 보고 편집할 수 있습니다." };
-            frame = frame.child(empty(c, "ToolImage", hint).relative().px(px(if google { 12. } else { 0. })).child(target)
+            let side = if google { 12. } else { 0. };
+            let width = 250. - 2. * 16. - 1. - if google { 2. * (side + 1.) } else { 0. };
+            frame = frame.child(empty(c, "ToolImage", hint, width, w).relative()
+                .py(px(if google { 12. } else { 20. })).px(px(side)).child(target)
                 .when(google, |n| n.border_1().border_dashed().border_color(rgb(c.line)).rounded(px(10.)).bg(rgb(c.card))));
         }
         if !google { return frame; }
@@ -80,8 +83,8 @@ impl Desk {
             center().flex_1().min_w_0().flex_col().px(px(16.)).overflow_hidden()
                 .children(lines.into_iter().map(|line| shaped_caption(line, leading(face.size, 1.7))))
         } else {
-            self.candidate_list(edit, width - 250., cx)
+            self.candidate_list(edit, width - 250., w, cx)
         };
-        row().items_stretch().child(self.photo_stage(edit, cx)).child(body)
+        row().items_stretch().child(self.photo_stage(edit, w, cx)).child(body)
     }
 }

@@ -214,14 +214,11 @@ impl Desk {
                 let Some((index, item)) = choices.next() else { pair = pair.child(grow()); break; };
                 let selected = item.selected;
                 let border = if selected { c.accent } else { c.line };
-                let check = center().size(px(side)).flex_none().border_1().rounded(px(2.5))
-                    .bg(rgb(if selected { c.accent } else { c.card }))
-                    .border_color(rgb(if selected { c.accent } else { mix(c.card, c.ink, 0.56) }))
-                    .when(selected, |n| n.child(icon("Check", side, c.button)))
-                    .when(!selected, |n| n.group_hover("daily-option", move |n| n.border_color(rgb(c.ink))));
-                let target = row().w_full().h_full().group("daily-option").gap(px(8.)).px(px(10.))
+                let caption = Lettering { size: interface::size(12.), weight: 400., spacing: 0., ink: c.ink };
+                let target = row().w_full().h_full().group("checkbox-label").gap(px(8.)).px(px(10.))
                     .rounded(radius(c)).border_1().border_color(rgb(border)).bg(rgb(c.soft))
-                    .child(check).child(line(item.title, 12., 400., c.ink).flex_1())
+                    .child(crate::style::native_checkbox(side, selected, c))
+                    .child(caption.ellipsis(item.title, normal(12.)).flex_1())
                     .when_some(item.count, |n, count| n.child(label(number(count), 10., 400., c.muted)));
                 let key = item.key;
                 let toggle = key.clone();

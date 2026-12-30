@@ -58,7 +58,6 @@ struct Edit {
     key:Key,
     bulk:bool,
     path:PathBuf,
-    start:String,
     rows:usize,
 }
 
@@ -209,7 +208,14 @@ impl Desk {
         if self.work.metadata.field.read(cx).marked_range.is_some() { return; }
         self.update_draft(false, w, cx);
         self.flush_metadata(cx);
-        self.work.metadata.editing = None;
+        let queue = &mut self.work.queues[2];
+        if let Some(edit) = self.work.metadata.editing.take()
+            && let Some(file) = queue.active.and_then(|i| queue.files.get_mut(i)).filter(|v| v.path == edit.path)
+            && let Some(value) = rules::blurred_number(file.media(), edit.key, get(file.values(edit.bulk), edit.key))
+            && get(file.values(edit.bulk), edit.key) != value {
+            file.values_mut(edit.bulk).insert(edit.key, value);
+            cx.notify();
+        }
     }
 
     fn flush_metadata(&mut self,cx:&mut Context<Self>) {
@@ -232,7 +238,7 @@ impl Desk {
         let Some(file)=self.metadata_active() else {return;};
         let start = if keywords::is_tag(key) { String::new() } else { get(file.values(bulk),key).to_owned() };
         let numeric = rules::numeric(file.media(), key);
-        let edit=Edit{key,bulk,path:file.path.clone(),start:start.clone(),rows};
+        let edit=Edit{key,bulk,path:file.path.clone(),rows};
         let state=&mut self.work.metadata;
         state.editing=Some(edit);
         state.field.update(cx,|input,cx|{

@@ -3,10 +3,15 @@ use crate::writer::wheel::Gesture;
 use std::time::Instant;
 
 pub(super) struct Navigation {
+    pub(super) player: Option<video::Player>,
+    pub(super) video: video::Controls,
     zoom:f32,
     zooming:Gesture,
     turning:Gesture,
     turn:Option<bool>,
+    pub(super) boundaries: [FocusHandle; 2],
+    pub(super) hover: Option<bool>,
+    pub(super) fades: [std::cell::RefCell<crate::style::Visibility>; 2],
 }
 
 #[derive(Clone,Copy)]
@@ -15,16 +20,39 @@ pub(crate) struct ChapterPosition {
     scale:f32,
 }
 
-impl Default for Navigation {
-    fn default()->Self {Self{zoom:100.,zooming:Gesture::default(),turning:Gesture::default(),turn:None}}
+impl Navigation {
+    fn new(boundaries: [FocusHandle; 2], buttons: [FocusHandle; 2]) -> Self {
+        Self { video: video::Controls::new(buttons), player: None, zoom: 100., zooming: Gesture::default(), turning: Gesture::default(), turn: None, boundaries,
+            hover: None, fades: Default::default() }
+    }
 }
 
 impl Manuscript {
-    pub fn chapter(cx:&mut Context<Self>)->Self {
-        Self{focus:cx.focus_handle().tab_stop(true),navigation:Some(Navigation::default()),..Self::author(cx)}
+    pub fn chapter(cx: &mut Context<Self>) -> Self {
+        let buttons = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
+        Self { focus: cx.focus_handle().tab_stop(true), navigation: Some(Navigation::new(buttons, std::array::from_fn(|_| cx.focus_handle()))), ..Self::author(cx) }
     }
 
-    pub fn reset_chapter(&mut self) {self.navigation=Some(Navigation::default());}
+    pub fn reset_chapter(&mut self) {
+        if let Some(nav) = &mut self.navigation { *nav = Navigation::new(nav.boundaries.clone(), nav.video.buttons.clone()); }
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn boundary_moving(&self) -> bool {
+        self.navigation.as_ref().is_some_and(|nav| nav.fades.iter().any(|fade| fade.borrow().running()))
+    }
+
+    pub(crate) fn focused_boundary(&self, w: &Window) -> Option<bool> {
+        self.navigation.as_ref()?.boundaries.iter().position(|button| button.is_focused(w)).map(|i| i == 1)
+    }
+
+    pub(crate) fn focus_boundary(&mut self, forward: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(nav) = &self.navigation {
+            nav.boundaries[usize::from(forward)].focus(w, cx);
+            self.scroll_to(if forward { 1. } else { 0. }, cx);
+        }
+    }
+
     pub fn chapter_zoom(&self)->f32 {self.navigation.as_ref().map_or(100.,|n|n.zoom)}
     pub fn chapter_turn(&self)->Option<bool> {self.navigation.as_ref()?.turn}
     pub(super) fn ask_turn(&mut self, forward: bool, w: &mut Window, cx: &mut Context<Self>) {

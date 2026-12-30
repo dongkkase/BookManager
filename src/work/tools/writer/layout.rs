@@ -38,14 +38,14 @@ impl Desk {
             .child(grow()).child(arrow(true))
     }
 
-    fn writer_body(&self, cx: &Context<Self>) -> Div {
+    fn writer_body(&self, w: &Window, cx: &Context<Self>) -> Div {
         let owner = cx.entity();
         let controls = canvas(move |bounds, w, cx| {
             // This overlay is laid out after the manuscript has measured the selection.
             // Its buttons must participate in keyboard dispatch even at prepaint time.
             let tools = owner.update(cx, |desk, cx| desk.controls(keyboard::Area::ChapterTools, |s| {
                 let session = s.studio().session.as_ref()?;
-                s.chapter_tools(session, cx)
+                s.chapter_tools(session, w, cx)
             }))?;
             let mut layer = tools.into_any_element();
             layer.layout_as_root(bounds.size.map(gpui::AvailableSpace::Definite), w, cx);
@@ -55,7 +55,7 @@ impl Desk {
             if let Some(node) = layer.as_mut() { node.paint(w, cx); }
         });
         col().relative().w_full().flex_1().min_h_0().overflow_hidden().bg(rgb(self.c.soft))
-            .child(self.writer_drop(cx)).child(controls.absolute().size_full())
+            .child(self.writer_drop(w, cx)).child(controls.absolute().size_full())
     }
 
     pub(crate) fn writer_toolbar_scroll(&self)->ScrollHandle {self.studio().toolbar.rack.clone()}
@@ -90,7 +90,7 @@ impl Desk {
         let mut main = row().w_full().relative().flex_1().min_h_0().gap(px(12.)).px(px(hp)).py(px(vp)).overflow_hidden();
         if !t.compact { main = main.children(self.writer_side(s, false, w, cx)); }
         let content = match mode {
-            header::View::Edit => self.writer_body(cx),
+            header::View::Edit => self.writer_body(w, cx),
             header::View::Source => self.source_area(cx),
             header::View::Preview => self.device_area(s, cx),
         };
@@ -100,10 +100,11 @@ impl Desk {
         if t.compact { main = main.children(self.writer_side(s, false, w, cx)); }
         main = main.children(self.writer_side(s, true, w, cx));
         let mut layout = col().size_full().relative().bg(rgb(c.panel))
-            .child(self.writer_top(s, cx)).children(self.writer_notice(cx))
-            .children(self.asset_import_result(cx)).child(self.writer_modes(cx));
+            .child(div().absolute().size_0().track_focus(&t.project_origin))
+            .child(self.writer_top(s, w, cx)).children(self.writer_notice(cx))
+            .children(self.asset_import_result(cx)).child(self.writer_modes(w, cx));
         if mode == header::View::Edit { layout = layout.child(self.writer_rack(s, w, cx)); }
-        layout.child(main).children(self.writer_checks(s, cx)).children(self.export_result(s, cx))
+        layout.child(main).child(self.writer_checks(s, cx)).children(self.export_result(s, cx))
     }
 
     pub(super) fn writer_notice(&self, cx: &Context<Self>) -> Option<Div> {

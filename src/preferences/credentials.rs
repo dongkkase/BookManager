@@ -248,7 +248,9 @@ impl Desk {
         let visible=editor.visible;
         let input=editor.input.clone();
         let action=PrefAction::Credential(slot);
-        let value=row().flex_1().min_w(px(42.)).min_h(px(interface::size(28.).max(38.))).px(px(8.))
+        let inline=matches!(slot,Secret::Search(0..=5));
+        let value=row().flex_1().min_w(px(42.)).min_h(px(interface::size(28.).max(38.)))
+            .px(px(if inline {8.}else{10.})).when(!inline,|n|n.ml(px(8.)))
             .text_size(px(interface::size(12.))).font(interface::ui_font(400.)).cursor_text()
             .child(input.clone())
             .on_mouse_down(MouseButton::Left,cx.listener(move|s,_,w,cx|{

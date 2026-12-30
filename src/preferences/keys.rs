@@ -131,16 +131,6 @@ impl Desk {
             }
             return;
         }
-        if let Some(accept)=self.prefs.associations.confirm {
-            match k {
-                "escape"=>self.prefs.associations.confirm=None,
-                "left"|"right"|"tab"=>self.prefs.associations.confirm=Some(!accept),
-                "enter"|"space" if accept=>self.confirm_associations(w,cx),
-                "enter"|"space"=>self.prefs.associations.confirm=None,
-                _=>{}
-            }
-            return;
-        }
         let compact=self.preference_compact();
         let p=&mut self.prefs;
         if let Some(accept)=p.confirm_reset {

@@ -130,26 +130,30 @@ impl Reader {
             .w_full().rounded(c.round(12.)).py(px(8.)).px(px(20.));
         let row_width = width - 42.;
         let key_limit = row_width * if compact { 1. } else { 0.38 };
-        let key_type = chrome_type(11., 720., c.ink);
+        let key_type = chrome_type(11., 800., c.ink);
         let copy = chrome_type(12., 400., c.ink);
         for &(keys, description) in SHORTCUTS {
             let mut keys_width = 0.;
             let mut keys_view = row().flex_none().flex_wrap().gap(px(5.)).justify_end()
                 .max_w(px(key_limit));
             for &key in keys {
-                let caption = key_type.shape(crate::interface::tr(key), w);
+                let name = if key == WHEEL && crate::interface::current() == 1 {
+                    if cfg!(target_os = "macos") { "⌘+Mouse wheel" } else { "Ctrl+Mouse wheel" }
+                } else { crate::interface::tr(key) };
+                let caption = key_type.shape_weighted(name, w);
                 keys_width += f32::from(caption.width) + 16. + if keys_width > 0. { 5. } else { 0. };
                 keys_view = keys_view.child(center().flex_none().px(px(7.)).py(px(3.))
                     .rounded(c.round(5.)).border_1().border_b_2().border_color(rgb(c.line)).bg(rgb(c.soft))
                     .child(shaped_caption(caption, 15.95)));
             }
-            let room = if compact { row_width } else { row_width - 9. - keys_width.min(key_limit) };
+            let keys_width = if compact { row_width } else { keys_width.min(key_limit) };
+            let room = if compact { row_width } else { row_width - 9. - keys_width };
             let lines = copy.wrap_lines(crate::interface::tr(description), px(room), None, w);
             card = card.child(row().w_full().flex_none().gap(px(9.)).py(px(9.))
                 .when(compact, |n| n.flex_col().items_start())
                 .when(keys[0] != "Tab", |n| n.border_t_1().border_color(rgb(c.line)))
                 .child(shaped_paragraph(lines, room, 18.6))
-                .child(keys_view));
+                .child(keys_view.w(px(keys_width))));
         }
         card
     }
@@ -191,8 +195,8 @@ impl Reader {
             let first = (columns * (0.38 / 1.38)).max(180.);
             let room = if compact { content - 22. } else { columns - first };
             for &(symbol, title, explanation) in self.guide_rows() {
-                let caption = row().gap(px(9.)).flex_none()
-                    .when(!compact, |n| n.w(px(first)))
+                let title_width = if compact { room } else { first };
+                let caption = row().gap(px(9.)).flex_none().flex_wrap().w(px(title_width))
                     .when(!symbol.is_empty(), |n| n.child(center().size(px(32.)).flex_none()
                         .rounded(c.round(5.)).bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
                         .map(|n| {
@@ -202,7 +206,8 @@ impl Reader {
                                 n.child(icon(symbol, if symbol.starts_with("Reader") { 14. } else { 18. }, c.ink))
                             }
                         })))
-                    .child(line(panels::panel_text(title), 13., 820., c.accent));
+                    .child(line(panels::panel_text(title), 13., 850., c.accent)
+                        .line_height(px(17.55)).flex_none().max_w(px(title_width)));
                 body = body.child(row().w_full().items_start().gap(px(14.)).p(px(10.)).flex_none()
                     .bg(rgb(c.bg)).border_1().border_color(rgb(c.hover)).rounded(c.round(6.))
                     .when(compact, |n| n.flex_col().gap(px(7.)))

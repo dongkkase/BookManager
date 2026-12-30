@@ -8,6 +8,7 @@ const STEP:f32=20.;
 pub(super) struct Layout {
     pub height:Pixels,
     step:f32,
+    centered: bool,
     cursor:usize,
     max_scroll:Pixels,
     outer:Option<gpui::ScrollHandle>,
@@ -18,6 +19,17 @@ pub(super) struct Layout {
 }
 
 impl Layout {
+    // Match the renderer's per-line alignment when mapping pointer and caret positions.
+    fn inset(&self, line: &WrappedLine, y: Pixels) -> Pixels {
+        if !self.centered { return px(0.); }
+        let index = (f32::from(y) / self.step).round() as usize;
+        let raw = &line.unwrapped_layout;
+        let edge = |i: usize| line.wrap_boundaries.get(i)
+            .map_or(raw.width, |b| raw.runs[b.run_ix].glyphs[b.glyph_ix].position.x);
+        let left = if index > 0 { edge(index - 1) } else { px(0.) };
+        (self.bounds.size.width - (edge(index) - left)) * 0.5
+    }
+
     fn position(&self,index:usize)->Point<Pixels> {
         let mut start=0;
         let mut origin=self.bounds.origin;
@@ -25,11 +37,12 @@ impl Layout {
         for line in self.lines.iter() {
             if index<=start+line.len() {
                 let pos=line.position_for_index(index.saturating_sub(start),px(self.step)).unwrap_or_default();
-                return origin+pos;
+                return origin + pos + point(self.inset(line, pos.y), px(0.));
             }
             origin.y+=line.size(px(self.step)).height;
             start+=line.len()+1;
         }
+        if self.centered { origin.x += self.bounds.size.width * 0.5; }
         origin
     }
 
@@ -42,6 +55,8 @@ impl Layout {
         for line in self.lines.iter() {
             let height=line.size(px(self.step)).height;
             if local.y<height {
+                let y = px((f32::from(local.y) / self.step).floor() * self.step);
+                local.x -= self.inset(line, y);
                 let index=line.closest_index_for_position(local,px(self.step)).unwrap_or_else(|i|i);
                 let mut pos=(start+index).min(text.len());
                 while !text.is_char_boundary(pos) {pos-=1;}
@@ -105,12 +120,12 @@ impl Element for Area {
         let font_size=style.font_size.to_pixels(window.rem_size());
         let color=if placeholder {style.color.opacity(0.64)}else{style.color};
         let run=TextRun{len:text.len(),font:style.font(),color,background_color:None,underline:None,strikethrough:None};
-        let width=(bounds.size.width-px(3.)).max(px(1.));
+        let width = (bounds.size.width - px(if input.centered { 0. } else { 3. })).max(px(1.));
         let runs = selection_runs(run, &input.selected_range, input.focus_handle.is_focused(window) && input.marked_range.is_none());
         let lines=window.text_system().shape_text(text.clone(),font_size,&runs,Some(width),None).unwrap_or_default().into_vec();
         let previous=input.paragraph.as_ref().expect("paragraph input");
         let step=previous.step;
-        let mut layout=Layout{text,height:previous.height,step,cursor:input.cursor_offset(),bounds,
+        let mut layout=Layout{text,height:previous.height,step,centered:input.centered,cursor:input.cursor_offset(),bounds,
             lines:Rc::new(lines),scroll:px(0.),max_scroll:px(0.),outer:previous.outer.clone()};
         let total=layout.lines.iter().fold(px(0.),|v,line|v+line.size(px(step)).height);
         layout.max_scroll=(total-bounds.size.height).max(px(0.));
@@ -148,7 +163,8 @@ impl Element for Area {
             let h=line.size(px(layout.step)).height;
             if top>=bounds.bottom() {break;}
             if top+h>bounds.top() {
-                let _=line.paint(point(bounds.left(),top),px(layout.step),TextAlign::Left,None,window,cx);
+                let align = if layout.centered { TextAlign::Center } else { TextAlign::Left };
+                let _=line.paint(point(bounds.left(),top),px(layout.step),align,None,window,cx);
             }
             top+=h;
         }

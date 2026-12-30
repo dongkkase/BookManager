@@ -11,6 +11,26 @@ pub(super) use navigation::{Choice, range};
 pub(super) use scroll::Thumb;
 pub(super) use buttons::Buttons;
 
+// These labels also occur in the library with different wording.
+fn audio_text(key: &'static str) -> &'static str {
+    match (crate::interface::current(), key) {
+        (1, "파일 정보") => "File information",
+        (1, "삭제") => "Delete",
+        (1, "앨범 아티스트") => "Album artist",
+        (1, "샘플레이트") => "Sample rate",
+        (1, "파일명") => "Filename",
+        _ => crate::interface::tr(key),
+    }
+}
+
+fn sleep_minutes(minutes: u8) -> String {
+    match crate::interface::current() {
+        1 => format!("{minutes} min"),
+        2 => format!("{minutes}分"),
+        _ => format!("{minutes}분"),
+    }
+}
+
 #[derive(Clone,Copy)]
 pub(super) struct Drag {
     bounds:Bounds<Pixels>,
@@ -22,11 +42,17 @@ fn ratio(x:Pixels,bounds:Bounds<Pixels>)->f32 {
     (f32::from(x-bounds.origin.x)/f32::from(bounds.size.width).max(1.)).clamp(0.,1.)
 }
 
-fn tap(cx:&Context<Panel>,id:impl Into<ElementId>,action:Action,node:Div)->Stateful<Div> {
+fn tap(c: Colors, cx: &Context<Panel>, id: impl Into<ElementId>, action: Action, node: Div) -> Stateful<Div> {
+    let radius = f32::from(c.round(8.));
     let target = match action {
         Action::Send(Command::Continuous) => Controls::rounded_target(node, id, 3., cx),
         Action::Send(Command::Toggle) => Controls::rounded_target(node, id, 29., cx),
-        _ => Controls::target(node, id, cx),
+        Action::Choose(_) => Controls::bordered_target(node, id, 7., cx),
+        Action::Sheet(Sheet::List | Sheet::Bookmarks | Sheet::Info | Sheet::Settings)
+        | Action::Full | Action::Timer(_) | Action::Send(Command::Sleep(_)) => {
+            Controls::bordered_target(node, id, radius, cx)
+        }
+        _ => Controls::rounded_target(node, id, if radius > 0. { radius + 3. } else { 0. }, cx),
     };
     target.cursor_pointer()
         .on_click(cx.listener(move |s, _, w, cx| {
@@ -141,7 +167,7 @@ impl Panel {
             .child(label(field.label(index), 13., if self.sheet == Sheet::Settings { 600. } else { 400. }, c.ink)).child(grow())
             .child(icon("ReaderChevronDown", 11., c.ink));
         let mut host = div().relative().flex_none().w(px(width))
-            .child(tap(cx, field.name(), Action::Choose(field), field_box).hover(move |n| n.bg(rgb(c.card))));
+            .child(tap(c, cx, field.name(), Action::Choose(field), field_box).hover(move |n| n.bg(rgb(c.card))));
         if let Some((open, cursor)) = self.choice && open == field && !is_passive() {
             let mut list = col().w(px(width + 18.)).p(px(4.)).border_1().border_color(rgb(c.edge))
                 .rounded(px(8.)).bg(rgb(c.card)).shadow(c.floating_shadow()).occlude()
@@ -166,5 +192,29 @@ impl Panel {
                 gpui::anchored().snap_to_window_with_margin(px(6.)).child(list))));
         }
         host
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{audio_text, sleep_minutes};
+    use crate::interface::{tr, with_language};
+
+    #[test]
+    fn audiobook_labels_keep_their_own_wording_and_timer_units() {
+        with_language(0, || assert_eq!(sleep_minutes(30), "30분"));
+        with_language(1, || {
+            assert_eq!(audio_text("파일 정보"), "File information");
+            assert_eq!(tr("파일 정보"), "File info");
+            assert_eq!(audio_text("삭제"), "Delete");
+            assert_eq!(tr("삭제"), "Remove");
+            assert_eq!(tr("되감기 간격"), "Rewind interval");
+            assert_eq!(sleep_minutes(30), "30 min");
+        });
+        with_language(2, || {
+            assert_eq!(audio_text("재생목록"), "プレイリスト");
+            assert_eq!(tr("북마크"), "ブックマーク");
+            assert_eq!(sleep_minutes(30), "30分");
+        });
     }
 }

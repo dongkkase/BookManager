@@ -198,6 +198,7 @@ enum Drag {
     VersionThumb(f32),
     MetadataThumb(f32, bool),
     ArchiveThumb(f32, usize),
+    OmittedThumb(f32, usize),
     CatalogThumb(f32),
     WelcomeThumb(f32),
     CleanerThumb(f32, usize),
@@ -205,10 +206,13 @@ enum Drag {
     DailyThumb(f32, usize),
     TagThumb(f32, usize),
     NotesThumb(f32),
+    AuthorDirectoryThumb(f32),
     HistoryThumb(f32),
     DialogThumb(f32, usize),
     EpubQuality(f32, f32),
     WriterStyle(usize, f32, f32),
+    WriterNote(f32, f32),
+    WriterVoice(usize, f32, f32),
     SearchResultsThumb(f32, bool),
     SearchResultsSize(f32, f32, f32, f32),
     GuideThumb(f32),
@@ -315,6 +319,8 @@ struct Desk {
     details_motion: shelves::Disclosure,
     row_cache: shelves::rows::Cache,
     grid: Grid,
+    filters: controls::FilterLayout,
+    status_wrapped: bool,
     focus: FocusHandle,
     search: Entity<TextInput>,
     tag_text: Entity<TextInput>,
@@ -439,7 +445,7 @@ impl Desk {
             }
         }).detach();
         let jump = cx.new(TextInput::item_number);
-        let editor = cx.new(|cx| TextInput::new("새 컬렉션 이름", cx));
+        let editor = cx.new(|cx| TextInput::folder_field("새 컬렉션 이름", cx));
         cx.observe(&editor, |s, _, cx| {
             if s.menu.collection_dialog() { cx.notify(); }
         }).detach();
@@ -520,6 +526,8 @@ impl Desk {
             details_motion: shelves::Disclosure::default(),
             row_cache: shelves::rows::Cache::default(),
             grid: Grid::default(),
+            filters: controls::FilterLayout::default(),
+            status_wrapped: false,
             width: 1440.,
             height: 960.,
             titlebar: titlebar::height(window),
@@ -703,9 +711,11 @@ impl Desk {
         cx.on_next_frame(w, |_, _, cx| cx.notify());
         self.grid_scroll = UniformListScrollHandle::new();
         self.shelf_effects.clear_hover();
+        // A catalog reload can restore the hidden shelf while another tab still has focus.
+        let focus_shelf = push || self.work.folder() || self.menu != Menu::None;
         self.menu = Menu::None;
         self.status = None;
-        self.focus.focus(w, cx);
+        if focus_shelf { self.focus.focus(w, cx); }
         self.search.update(cx, |field, cx| field.reset(w, cx));
         self.jump.update(cx, |field, cx| field.reset(w, cx));
         if to == Route::Dashboard {
@@ -723,7 +733,7 @@ impl Desk {
                 && let Some(i) = self.browser.entries.iter().position(|&entry| entry == Entry::Author(id)) {
                 self.browser.selection.choose(i, false, false, &self.browser.entries, &self.lib);
                 self.author_focus.index = i;
-                self.author_focus.shelf.focus(w, cx);
+                if focus_shelf { self.author_focus.shelf.focus(w, cx); }
             }
         }
         self.visit_directory(w,cx);
@@ -808,15 +818,18 @@ impl Desk {
         if !value.is_empty() {
             self.edit_history(shared::recents::Edit::search(&value),cx);
         }
+        if matches!(self.browser.route, Route::Author(_)) { self.go(Route::Authors, w, cx); }
+        // Submitting unchanged text keeps the browser's selection and undo history.
+        let field = self.query_field();
+        if field.read(cx).content.as_ref() != value {
+            field.update(cx, |t, cx| t.set(&value, w, cx));
+        }
         if self.browser.route==Route::Notes && self.notebook.feed {
-            self.notebook.search.update(cx,|t,cx| t.set(&value,w,cx));
             self.menu=Menu::None;
             self.focus.focus(w,cx);
             cx.notify();
             return;
         }
-        if matches!(self.browser.route, Route::Author(_)) { self.go(Route::Authors, w, cx); }
-        self.search.update(cx, |t, cx| t.set(&value, w, cx));
         self.browser.query = value;
         self.refresh(w, cx);
     }
@@ -1237,6 +1250,8 @@ impl Desk {
             if key == "enter" {
                 let value = field.read(cx).content.to_string();
                 if search {
+                    // GPUI also delivers Return as text unless the key is consumed.
+                    cx.stop_propagation();
                     self.submit_query(value, w, cx);
                 } else if let Ok(n) = value.parse::<usize>() && (1..=self.browser.entries.len()).contains(&n) {
                     self.jump_to(n - 1, w, cx);
@@ -1247,10 +1262,7 @@ impl Desk {
                 let n = if key == "down" { n.saturating_sub(1) } else { n.saturating_add(1) };
                 self.jump.update(cx, |t, cx| t.set(&n.clamp(1, count.max(1)).to_string(), w, cx));
                 w.prevent_default();
-            } else if key == "escape" {
-                if search {
-                    self.search.update(cx, |t, cx| t.set(&self.browser.query, w, cx));
-                }
+            } else if key == "escape" && jump {
                 self.menu = Menu::None;
                 self.focus.focus(w, cx);
             }
@@ -1262,6 +1274,9 @@ impl Desk {
                 self.menu = Menu::None;
             } else if !self.browser.selection.indices.is_empty() {
                 self.browser.selection = Selection::default();
+            } else if self.shelf_tab_stop() {
+                // FolderTab's Escape clears a selection without leaving its list or resetting the query.
+                return;
             } else if matches!(self.browser.route, Route::Author(_)) {
                 self.browse_history(false, w, cx);
             } else if self.browser.filter_on() {
@@ -1328,17 +1343,13 @@ impl Desk {
                 }
             }
             "delete" | "backspace" if !cmd && !mods.alt=>self.delete_key(w,cx),
-            "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown"
-                if !self.browser.entries.is_empty() =>
-            {
-                let Some(next)=self.shelf_rows().target(self.browser.selection.active,key,self.browser.shelf_view(),self.grid.height)
-                    else {return;};
+            // FolderTab moves the active item only on unmodified arrows or Shift+arrow.
+            // In particular, End followed by Enter must still open the selected item.
+            "up" | "down" | "left" | "right" if !cmd && !mods.alt && self.focus.is_focused(w) => {
+                let Some(next) = self.shelf_rows().target(self.browser.selection.active, key, self.browser.shelf_view(), self.grid.height)
+                    else { return; };
                 self.choose(next, mods.shift, false, w, cx);
-                self.reveal(next,match key {
-                    "home"=>ScrollStrategy::Top,
-                    "end"=>ScrollStrategy::Bottom,
-                    _=>ScrollStrategy::Nearest,
-                });
+                self.reveal(next, ScrollStrategy::Nearest);
             }
             _ => return,
         }
@@ -1453,7 +1464,7 @@ impl Desk {
             .line_height(px(interface::size(18.)))
             .relative()
             .overflow_hidden()
-            .track_focus(&self.focus)
+            .when(!self.shelf_tab_stop(), |n| n.track_focus(&self.focus))
             .capture_any_mouse_down(cx.listener(|s, _, _, cx| {
                 if s.keys.keyboard_focus.take().is_some() { cx.notify(); }
             }))
@@ -1522,6 +1533,7 @@ impl Desk {
         } else if let Some(layer) = self.closing_popup(w, cx) {
             root = root.child(layer);
         }
+        if let Some(menu) = self.file_select_view(w, cx) { root = root.child(menu); }
         if let Some(menu) = self.web_picture_menu(cx) { root = root.child(menu); }
         if let Some(status)=self.status_view(w,cx) {root=root.child(status);} else if let Some(hint)=self.control_hint(w) {root=root.child(hint);}
         if self.saving_catalog {

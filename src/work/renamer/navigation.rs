@@ -108,6 +108,7 @@ impl Desk {
         self.reveal_renamer_field(inner, field);
         if field == Field::Name {
             self.edit_page(row, w, cx);
+            self.work.rename.input.update(cx, |input, cx| input.highlight_all(w, cx));
             return;
         }
         if inner { self.focus_page(row, w, cx); }
@@ -152,10 +153,7 @@ impl Desk {
 
     pub(crate) fn renamer_option_tab(&mut self, control: &str, w: &mut Window, cx: &mut Context<Self>) {
         match control {
-            "archive-custom" => {
-                let value = self.work.rename.opts.custom.clone();
-                self.start_edit(Edit::Custom(value.clone()), &value, w, cx);
-            }
+            "archive-custom" => self.focus_custom_pattern(w, cx),
             "archive-start" => {
                 let n = self.work.rename.opts.start;
                 self.start_edit(Edit::Start(n), &n.to_string(), w, cx);

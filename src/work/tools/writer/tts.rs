@@ -65,6 +65,7 @@ pub(super) struct Voice {
     replacement: Entity<TextInput>,
     initial: Vec<Word>,
     entries: Vec<Entry>,
+    heights: [Option<f32>; 3],
     original: Entity<Manuscript>,
     spoken: Entity<Manuscript>,
     pending: bool,
@@ -93,6 +94,7 @@ impl Voice {
         Self {
             span: None, revision: 0, mode: "auto", modified: false, replacement,
             initial: vec![], entries: vec![],
+            heights: [None; 3],
             original: cx.new(|cx| Manuscript::text_preview(Default::default(), cx)),
             spoken: cx.new(|cx| Manuscript::text_preview(Default::default(), cx)),
             pending: false, waiting: None, version: 0, player: Speech::default(), speaking: false,
@@ -113,6 +115,7 @@ impl Voice {
         self.pending = false;
         self.waiting = None;
         self.span = None;
+        self.heights.fill(None);
         self.modified = false;
         self.limit = false;
         self.speech_limit = false;

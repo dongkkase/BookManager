@@ -1,12 +1,16 @@
 use super::*;
 impl Desk {
-    pub(in crate::work::tools) fn epub_report(&self, w: &Window)->serde_json::Value {
+    pub(in crate::work::tools) fn epub_report(&self, w: &Window, cx: &App)->serde_json::Value {
         let t=&self.work.tools.epub;
-        serde_json::json!({"count":t.count(),"selected":t.active,"checked":t.checked,
+        let mut report = serde_json::json!({"count":t.count(),"selected":t.active,"checked":t.checked,
             "ready":t.estimates.2, "savings":t.estimates.1,
             "max":t.books.iter().filter(|b| b.checked).map(|b|b.estimate.maximum).sum::<u64>(),
             "comparing":t.compare,"quality":t.selected().map(|b|b.settings.general.quality),
+            "dimensionDraft":t.dimension.read(cx).content.to_string(),"dimensionFocus":t.dimension.focus_handle(cx).is_focused(w),
+            "dimensionSelected":t.dimension.read(cx).selected_all(),
             "dimension":t.selected().map(|b|b.settings.general.dimension),
+            "images":t.selected().map(|b|b.settings.general.images),"excludeCover":t.selected().map(|b|b.settings.general.cover_excluded),
+            "sliderFocus":t.quality.is_focused(w),"bodyOffset":f32::from(-t.body.offset().y),"settingsOffset":f32::from(-t.settings.offset().y),
             "modeFocus":matches!(self.keys.page_focus(w), Some(ElementId::NamedInteger(name, _)) if name == "epub-set-mode"),
             "tableVisible":t.table.bounds().top() >= t.body.bounds().top() && t.table.bounds().bottom() <= t.body.bounds().bottom(),
             "tableFocused":t.table_focus.is_focused(w),"tableScrolled":t.assets.offset().y < px(0.),
@@ -17,13 +21,18 @@ impl Desk {
             "queueScrolled":t.compare_table.offset().x < px(0.),
             "tableWide":t.table.max_offset().x > px(0.),"tableHorizontal":t.table.offset().x < px(0.),"queueFocus":t.queue_button, "kind":t.filters.kind, "overrides":t.overrides.len(),
             "showResources":t.show_resources,"matches":t.visible.len(),
-            "backup":t.backup,"manual":t.selected().is_some_and(|b|b.settings.general.manual),
-            "rows":t.resources.len(),"exception":t.selected().and_then(|b|b.settings.resources.get("inside.png")).and_then(|v|v.dimension),"logs":t.logs.len(),"ok":t.logs.iter().filter(|l|l.good).count()})
+            "rows":t.resources.len(),"exception":t.selected().and_then(|b|b.settings.resources.get("inside.png")).and_then(|v|v.dimension),"logs":t.logs.len(),"ok":t.logs.iter().filter(|l|l.good).count()});
+        report["backup"] = t.backup.into();
+        report["manual"] = t.selected().is_some_and(|b| b.settings.general.manual).into();
+        report["bookQueryFocus"] = t.filters.books.focus_handle(cx).is_focused(w).into();
+        report["assetQueryFocus"] = t.filters.assets.focus_handle(cx).is_focused(w).into();
+        report
     }
 
     pub(in crate::work::tools) fn exercise_epub(&mut self,op:&str,folder:PathBuf,w:&mut Window,cx:&mut Context<Self>) {
         let t=&mut self.work.tools.epub;
         match op.trim_start_matches("organize-tool-epub-") {
+            "blank" => self.open_tool(Tool::Epub, vec![], w, cx),
             "open"=>self.open_tool(Tool::Epub,vec![folder.join("Optimize")],w,cx),
             "show" => t.show_resources = true,
             "mode" => t.mode(true, cx),
@@ -35,10 +44,14 @@ impl Desk {
                 t.queue_button = None;
                 self.reveal_epub_control(None, w, cx);
             }
-            "slider" => t.quality.focus(w, cx),
+            "slider" => {
+                t.quality.focus(w, cx);
+                self.reveal_epub_control(None, w, cx);
+            }
             "edge" => {
                 t.dimension.focus_handle(cx).focus(w, cx);
                 t.dimension.update(cx, |v, cx| v.set("75", w, cx));
+                self.reveal_epub_control(None, w, cx);
             }
             "warning" => self.focus_tool_control("epub-info-warnings".into(), w, cx),
             "mode-focus" => self.focus_tool_control(("epub-set-mode", 0usize).into(), w, cx),
@@ -64,6 +77,7 @@ impl Desk {
             }
             "more"=>self.active_tool_files(vec![folder.join("Compare")],false,w,cx),
             "compare"=>t.compare_books(!t.compare),
+            "file-query" => t.filters.assets.update(cx, |v, cx| v.set("inside", w, cx)),
             "filter"=>t.filters.books.update(cx,|v,cx|v.set("Compare",w,cx)),
             "clear-filter"=>t.filters.books.update(cx,|v,cx|v.set("",w,cx)),
             "only"=>t.check_all(true,true,cx),

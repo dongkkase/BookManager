@@ -116,7 +116,7 @@ pub(super) struct Picker {
 
 impl Picker {
     pub fn new(cx: &mut Context<Desk>) -> Self {
-        let field = cx.new(|cx| TextInput::new("문자·이름 검색", cx));
+        let field = cx.new(|cx| TextInput::clipped_search("문자·이름 검색", cx));
         cx.observe(&field, |s, f, cx| {
             if !matches!(s.menu, Menu::TxtSymbols(_)) { return; }
             let query = f.read(cx).content.to_string();
@@ -271,8 +271,14 @@ impl Desk {
         if p.field.read(cx).marked_range.is_some() || e.prefer_character_input { return true; }
         let key = e.keystroke.key.as_str();
         if key == "escape" {
-            if p.menu.is_some() { self.txt_mut().symbols.menu = None; }
-            else { self.close_txt_dialog(w, cx); }
+            if p.menu.is_some() {
+                self.txt_mut().symbols.menu = None;
+            } else if p.field.focus_handle(cx).is_focused(w) && !p.field.read(cx).content.is_empty() {
+                p.field.update(cx, |input, cx| input.set("", w, cx));
+                w.prevent_default();
+            } else {
+                self.close_txt_dialog(w, cx);
+            }
         } else if p.category_button.is_focused(w) || p.chapter.tone_button.is_focused(w) {
             let skin = p.chapter.tone_button.is_focused(w);
             let last = if skin { chapter::TONES.len() } else { p.groups().len() } - 1;
@@ -311,7 +317,11 @@ impl Desk {
 
     pub(crate) fn focused_character(&self, w: &Window) -> Option<shell::BarButton> {
         let p = &self.txt().symbols;
-        if p.chapter.active || !self.keys.focus_visible(&p.grid, w) { return None; }
+        if p.chapter.active { return None; }
+        if let Some(i) = self.keys.focused_quote_pair(w) {
+            return Some(shell::BarButton::ToolAction("symbol-pair", i));
+        }
+        if !self.keys.focus_visible(&p.grid, w) { return None; }
         p.results.get(p.selected).map(|id| shell::BarButton::ToolAction("symbol-cell", *id))
     }
 
@@ -452,13 +462,18 @@ impl Desk {
             for i in [2, 3, 0, 1, 4, 5] {
                 let pair = QUOTES[i];
                 let title = interface::translated!("{} 따옴표로 감싸기", format!("{}{}", pair.0, pair.1));
+                let key = shell::BarButton::ToolAction("symbol-pair", i);
+                let over = self.bar_hover.amount(key);
+                let font = style::Lettering::workspace(13., 400., mix(c.ink, c.accent, over));
+                let text = font.shape(&format!("{}…{}", pair.0, pair.1), w);
                 let chip = center().min_w(px(48.)).min_h(px(32.)).px(px(10.)).rounded(px(7.)).border_1()
-                    .border_color(rgb(c.line)).bg(rgb(c.panel)).text_color(rgb(c.ink)).text_size(px(interface::size(13.)))
-                    .child(format!("{}…{}", pair.0, pair.1));
-                quotes = quotes.child(explain(click(chip, ("symbol-pair", i), cx, move |s, w, cx| {
+                    .border_color(rgb(mix(c.line, c.accent, over))).bg(rgb(mix(c.panel, c.tint, over)))
+                    .child(style::shaped_caption(text, (font.size * 1.44).round()));
+                let node = click(chip, ("symbol-pair", i), cx, move |s, w, cx| {
                     s.txt_mut().symbols.last = pair.0.to_string();
                     s.txt_insert("", Some(pair), w, cx);
-                }).hover(move |n| n.border_color(rgb(c.accent)).text_color(rgb(c.accent)).bg(rgb(c.tint))), title, c));
+                });
+                quotes = quotes.child(style::title_hint(self.bar_button(node, key, cx), title, c));
             }
             body = body.child(quotes);
         }

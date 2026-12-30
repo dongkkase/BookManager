@@ -255,7 +255,7 @@ impl Reader {
                         cx.on_next_frame(w, |r, w, cx| {
                             if r.panel == Panel::Speech && r.voice.sheet == Sheet::Style {
                                 r.controls.focus("effects", w, cx);
-                                r.reveal_control(w);
+                                r.reveal_control(w, cx);
                                 cx.notify();
                             }
                         });

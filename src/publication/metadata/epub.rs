@@ -90,8 +90,11 @@ pub fn parse(xml:&str)->Result<Fields> {
 }
 
 pub(crate) fn parse_fields(xml: &str, display: bool) -> Result<Fields> {
-    let doc=Document::parse(xml)?;
-    let root=package(&doc)?;
+    document_fields(&Document::parse(xml)?, display)
+}
+
+pub(in crate::publication) fn document_fields(doc: &Document<'_>, display: bool) -> Result<Fields> {
+    let root=package(doc)?;
     let refs=Refs::read(root);
     let mut data=Fields::new();
     let mut subjects=vec![];

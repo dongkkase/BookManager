@@ -27,6 +27,7 @@ pub(super) struct Panel {
     error:Option<String>,
     confirm:Option<Device>,
     prompt:Option<Prompt>,
+    approval: Option<Task<()>>,
     scroll:ScrollHandle,
     watcher:u64,
     refresh_after_clear:bool,
@@ -40,7 +41,7 @@ impl Panel {
             field
         });
         Self{open:false,busy:false,fields,base:None,choices:vec![],manual:false,picker:address::Picker::new(cx),
-            help:false,qr:None,server:None,devices:vec![],jobs:vec![],history_open:false,history_scroll:ScrollHandle::new(),libraries:ScrollHandle::new(),shipment:None,attention:None,error:None,confirm:None,prompt:None,scroll:ScrollHandle::new(),watcher:0,refresh_after_clear:false}
+            help:false,qr:None,server:None,devices:vec![],jobs:vec![],history_open:false,history_scroll:ScrollHandle::new(),libraries:ScrollHandle::new(),shipment:None,attention:None,error:None,confirm:None,prompt:None,approval:None,scroll:ScrollHandle::new(),watcher:0,refresh_after_clear:false}
     }
 
     pub fn sending(&self)->bool {self.shipment.as_ref().is_some_and(delivery::Dialog::busy)}
@@ -103,6 +104,7 @@ impl Panel {
     fn clear(&mut self) {
         self.watcher+=1;
         self.refresh_after_clear=false;
+        self.approval = None;
         self.prompt=None;
         self.server=None;
         self.qr=None;
@@ -110,10 +112,30 @@ impl Panel {
     }
 }
 
+const APPROVAL_HELP: &str = "리디브에 표시된 코드의 16자리가 모두 같은 경우에만 승인하세요. 요청하지 않았거나 코드가 다르면 거절하세요.";
+
+fn approval_task(prompt: &Prompt, watcher: u64, w: &mut Window, cx: &mut Context<Desk>) -> Option<Task<()>> {
+    let device = interface::translated!("요청 기기: {}", prompt.name);
+    let code = interface::translated!("확인 코드: {}", prompt.code);
+    let answer = crate::popup::approval(
+        w, interface::tr("리디브 기기 등록"), interface::tr("리디브 화면과 확인 코드가 같습니까?"),
+        &format!("{device}\n\n{code}\n\n{}", interface::tr(APPROVAL_HELP)), ["거절", "코드가 같습니다 · 승인"], cx,
+    )?;
+    let request = prompt.clone();
+    Some(cx.spawn_in(w, async move |desk, cx| {
+        let approve = answer.await;
+        let _ = desk.update(cx, |desk, cx| {
+            if desk.work.share.direct.watcher == watcher {
+                desk.decide_direct(&request, approve, cx);
+            }
+        });
+    }))
+}
+
 impl Desk {
     pub(crate) fn service_scroll(&self, index: usize) -> ScrollHandle {
         let m = &self.work.share;
-        if (60..=63).contains(&index) && let Some(t) = &m.direct.shipment { return t.visible_scroll(index); }
+        if (60..=62).contains(&index) && let Some(t) = &m.direct.shipment { return t.visible_scroll(index); }
         if index == 64 { return m.direct.history_scroll.clone(); }
         if index == 59 { m.direct.libraries.clone() }
         else if m.direct.open { m.direct.scroll.clone() } else { m.scroll.clone() }
@@ -279,8 +301,13 @@ impl Desk {
                         return None;
                     }
                     if let Some(prompt)=server.prompt() && d.prompt!=prompt {
-                        if prompt.is_some(){s.focus.focus(w,cx);}
-                        d.prompt=prompt;
+                        // Dropping the task dismisses the system dialog on cancellation or timeout.
+                        d.approval = None;
+                        d.prompt = prompt;
+                        if let Some(request) = &d.prompt {
+                            if !s.automated { d.approval = approval_task(request, token, w, cx); }
+                            if d.approval.is_none() { s.focus.focus(w, cx); }
+                        }
                         cx.notify();
                     }
                     if let Some(dialog)=d.shipment.as_mut() && dialog.poll() {cx.notify();}
@@ -318,7 +345,7 @@ impl Desk {
     fn revoke_direct(&mut self,_:&mut Window,cx:&mut Context<Self>) {
         let d=&mut self.work.share.direct;
         if d.busy {return;}
-        let (Some(device),Some(link))=(d.confirm.take(),self.lib.shared.clone()) else{return;};
+        let (Some(device),Some(link))=(d.confirm.clone(),self.lib.shared.clone()) else{return;};
         let server=d.server.clone();
         d.busy=true;
         let task=cx.background_spawn(async move {
@@ -331,6 +358,7 @@ impl Desk {
                 let m=&mut s.work.share;
                 m.direct.busy=false;
                 if result.is_ok() {
+                    m.direct.confirm = None;
                     m.direct.devices.retain(|item|item.id!=device.id);
                     m.note("기기 등록을 해제했습니다.".into(),false);
                 } else {m.direct.fail("등록 정보가 변경되었거나 해제에 실패했습니다. 다시 확인하세요.");}
@@ -342,6 +370,7 @@ impl Desk {
     fn decide_direct(&mut self,prompt:&Prompt,approve:bool,cx:&mut Context<Self>) {
         let d=&mut self.work.share.direct;
         if d.prompt.as_ref()!=Some(prompt){return;}
+        d.approval = None;
         d.prompt=None;
         if let Some(server)=d.server.as_ref() && server.decide(prompt,approve).is_err() {
             d.fail("만료되었거나 취소된 등록 요청입니다.");
@@ -405,7 +434,12 @@ impl Desk {
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
         if self.service_overlay_visible() {
+            if self.work.share.direct.approval.is_some() {
+                cx.stop_propagation();
+                return;
+            }
             let delivery = self.work.share.direct.prompt.is_none() && self.work.share.direct.shipment.is_some();
+            if delivery && self.passage_key(event, w, cx) { return; }
             if delivery && self.delivery_key(event, w, cx) {
                 cx.stop_propagation();
                 cx.notify();
@@ -442,10 +476,14 @@ impl Desk {
 
 #[cfg(feature="visual-checks")]
 impl Desk {
-    pub(in crate::work::sharing) fn direct_probe(&self)->serde_json::Value {
+    pub(in crate::work::sharing) fn direct_probe(&self, _w: &Window)->serde_json::Value {
         let d=&self.work.share.direct;
+        #[cfg(target_os = "macos")]
+        let native_approval = crate::popup::sheet_attached(_w);
+        #[cfg(not(target_os = "macos"))]
+        let native_approval = d.approval.is_some();
         serde_json::json!({"open":d.open,"error":d.error.is_some(),"devices":d.devices.len(),"running":d.running(),
-            "picker":d.picker.cursor,"manual":d.manual,"delivery":self.delivery_probe(),"jobs":d.jobs.len(),"historyOpen":d.history_open,"libraries":self.lib.registrations.len(),"qr":d.qr.is_some(),"confirm":d.confirm.is_some(),"prompt":d.prompt.as_ref().map(|p|p.code.clone())})
+            "picker":d.picker.cursor,"manual":d.manual,"delivery":self.delivery_probe(),"jobs":d.jobs.len(), "jobDevices":d.jobs.iter().map(|job| &job.device).collect::<Vec<_>>(), "historyOpen":d.history_open,"libraries":self.lib.registrations.len(),"qr":d.qr.is_some(),"confirm":d.confirm.is_some(),"nativeApproval":native_approval,"prompt":d.prompt.as_ref().map(|p|p.code.clone())})
     }
 
     pub(in crate::work::sharing) fn exercise_direct(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
@@ -464,6 +502,11 @@ impl Desk {
             "top"=>d.scroll.set_offset(point(px(0.),px(0.))),
             "manual"=>{d.manual=true;d.set(0,"10.8.5.1",w,cx);}
             "local"=>d.set(0,"127.0.0.1",w,cx),
+            "native-approval" => {
+                let request = d.prompt.as_ref().expect("pending request");
+                assert!(d.approval.is_none());
+                d.approval = approval_task(request, d.watcher, w, cx);
+            }
             "approve"|"deny"=>{
                 let prompt=d.prompt.clone().expect("pending request");
                 self.decide_direct(&prompt,op=="approve",cx);

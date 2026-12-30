@@ -9,6 +9,17 @@ pub(super) fn scaled(points: f32, weight: f32, ink: u32) -> Lettering {
     Lettering { size, weight, ink, spacing: -0.018 * interface::size(13.) / size }
 }
 
+fn expand_caption(expanded: bool) -> &'static str {
+    match (interface::current(), expanded) {
+        (1, true) => "Collapse passage",
+        (1, false) => "Expand passage",
+        (2, true) => "文章を折りたたむ",
+        (2, false) => "文章を展開",
+        (_, true) => "접기",
+        (_, false) => "펼치기",
+    }
+}
+
 fn count_label(n: usize) -> String {
     let suffix = match interface::current() {
         1 if n == 1 => " annotation",
@@ -20,8 +31,18 @@ fn count_label(n: usize) -> String {
 }
 
 fn date_label(time: Option<i64>) -> String {
-    if time.is_none() { interface::tr("날짜 정보 없음").to_owned() }
+    if time.is_none() && interface::current() == 2 { "日付情報なし".to_owned() }
+    else if time.is_none() { interface::tr("날짜 정보 없음").to_owned() }
     else { day(time).replace('-', ".") }
+}
+
+pub(super) struct QuoteLayout {
+    width: f32,
+    size: f32,
+    ink: u32,
+    strike: Option<u32>,
+    shortened: bool,
+    paragraph: std::rc::Rc<Paragraph>,
 }
 
 fn preview(text: &str) -> Option<String> {
@@ -120,7 +141,7 @@ impl Desk {
                 .child(label(count_label(group.len()), 12., 450., c.muted).flex_none());
             page = page.child(header);
             for (i, &ix) in results[group.start..group.end.min(end)].iter().enumerate() {
-                page = page.child(self.passage_card(ix, small, tight, w, cx).when(i > 0, |v| v.mt(px(10.))));
+                page = page.child(self.passage_card(ix, width - 2. * pad, small, tight, w, cx).when(i > 0, |v| v.mt(px(10.))));
             }
         }
         if results.len() > end {
@@ -237,7 +258,7 @@ impl Desk {
         }
         let peak = months.iter().map(|m| m.1).max().unwrap_or_default().max(1);
         let mut chart = row().w_full().flex_none().p(px(pad)).mb(px(19.)).border_1().border_color(rgb(c.line))
-            .rounded(c.card_radius()).bg(rgb(c.card)).gap(px(gap))
+            .rounded(c.card_radius_or(15.)).bg(rgb(c.card)).gap(px(gap))
             .when(small, |v| v.flex_col()).child(legend);
         let height = if tight { 59. } else { 78_f32.max(interface::size(14.) * 5.5) };
         let text = leading(interface::size(12.), 1.33);
@@ -274,8 +295,8 @@ impl Desk {
 
     pub(super) fn note_cover(&self, id: usize, width: f32) -> Div {
         let height = width * 1.5;
-        let mut shade = shadow(0x0b1b3624, 3., 8.);
-        shade.extend(shadow(0x0b1b3618, 1., 2.));
+        let mut shade = shadow(0x0b1b3624, 3., 4.);
+        shade.extend(shadow(0x0b1b3618, 1., 1.));
         if self.lib.books[id].cover.is_some() || matches!(self.pictures.get(&id), Some(Some(_))) {
             self.book_cover(id, width, height, 3.).shadow(shade)
         } else {
@@ -284,7 +305,7 @@ impl Desk {
     }
 
 
-    fn passage_card(&self, ix: usize, small: bool, tight: bool, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
+    fn passage_card(&self, ix: usize, width: f32, small: bool, tight: bool, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let n = &self.notebook;
         let trash_focus = keyboard::was_focused(("note-trash", ix), w);
@@ -345,30 +366,48 @@ impl Desk {
         let date = if let Some(at) = time.and_then(chrono::DateTime::from_timestamp_millis) {
             title_hint(date, interface::local_time(at.with_timezone(&chrono::Local)), c)
         } else { date };
+        let kind = label(note.kind(), 12., 430., c.muted).id(("note-kind", ix));
         let meta = row().gap(px(11.)).h(px(interface::size(12.) * 1.33))
-            .child(label(note.kind(), 12., 430., c.muted)).child(label("·", 12., 430., c.muted))
+            .child(title_hint(kind, super::filters::color_caption(note.marker()), c))
+            .child(label("·", 12., 430., c.muted))
             .child(date);
         let expanded = n.expanded.contains(&ix);
         let short = if n.compact { preview(&note.text) } else { None };
         let text = if expanded { &note.text } else { short.as_ref().unwrap_or(&note.text) };
-        let quote = classic_title(div().w_full().mt(px(5.)).text_color(rgb(c.ink))
-            .text_size(px(16. * interface::scale())).font_weight(FontWeight(400.))
-            .line_height(px(leading(16. * interface::scale(), 1.65))))
-            .when(note.style() == 2, |v| v.line_through().text_decoration_color(rgb(c.muted)));
+        let card_pad = if small { 14. } else { 20. };
+        let line_width = width - 2. * (card_pad + 1.) - 3. - 14. - if small { 0. } else { 14. };
+        let size = 16. * interface::scale();
+        let strike = (note.style() == 2).then_some(c.muted);
+        let shortened = !expanded && short.is_some();
+        // Page through the same shaped rows on hover and selection. Invalidation
+        // of the note catalogue discards cached rows before indices are reused.
+        let mut quotes = n.quotes.borrow_mut();
+        let layout = quotes.get(&ix).filter(|q| q.width == line_width && q.size == size && q.ink == c.ink
+            && q.strike == strike && q.shortened == shortened);
+        let paragraph = if let Some(layout) = layout { layout.paragraph.clone() } else {
+            let face = Lettering { size, weight: 400., ink: c.ink, spacing: -0.025 * interface::size(14.) / size };
+            let paragraph = std::rc::Rc::new(Paragraph::quotation(text, face, line_width, leading(size, 1.65), strike, w));
+            quotes.insert(ix, QuoteLayout { width: line_width, size, ink: c.ink, strike, shortened, paragraph: paragraph.clone() });
+            paragraph
+        };
+        let quote = self.selectable_paragraph(Passage::Annotation(ix), 0, paragraph, cx).mt(px(5.));
         let mut body = col().w_full().items_start().border_l(px(3.)).border_color(rgb(color)).pl(px(14.)).py(px(2.))
             .when(!small, |v| v.pr(px(14.))).child(meta)
-            .child(self.selectable(quote, Passage::Annotation(ix), 0, text.clone(), cx));
+            .child(quote);
         if short.is_some() {
-            body = body.child(click(label(if expanded { "접기" } else { "펼치기" }, 12., 550., c.accent).mt(px(7.)),
+            let more = row().min_h(px(interface::size(24.))).mt(px(7.)).rounded(px(7.))
+                .child(label(expand_caption(expanded), 12., 550., c.accent)
+                    .line_height(px(leading(interface::size(12.), 1.35))));
+            body = body.child(click(more,
                 ("note-expand", ix), cx, move |s,_,_| {
                     if !s.notebook.expanded.remove(&ix) { s.notebook.expanded.insert(ix); }
                 }).hover(|n| n.underline()));
         }
-        let mut shade = shadow(0x10182806, 1., 2.);
-        shade.extend(shadow(0x10182804, 3., 12.));
-        col().w_full().flex_none().rounded(c.card_radius()).border_1().border_color(rgb(c.line)).bg(rgb(c.card))
-            .shadow(if c.dark { shadow(0x080b1314, 2., 5.) } else { shade })
-            .px(px(if small { 14. } else { 20. })).py(px(if small { 14. } else { 17. }))
+        let mut shade = shadow(0x10182806, 1., 1.);
+        shade.extend(shadow(0x10182804, 3., 6.));
+        col().w_full().flex_none().rounded(c.card_radius_or(15.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card))
+            .shadow(if c.dark { shadow(0x080b1314, 2., 2.5) } else { shade })
+            .px(px(card_pad)).py(px(if small { 14. } else { 17. }))
             .gap(px(if small { 12. } else { 16. })).child(top).child(body)
             .when(focused, |n| n.border_color(rgb(c.edge)))
             .id(("annotation", ix)).hover(move |n| n.border_color(rgb(c.edge)))

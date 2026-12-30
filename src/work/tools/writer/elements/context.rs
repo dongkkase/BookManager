@@ -33,7 +33,7 @@ impl Tools {
     pub(super) fn new(cx: &Context<Desk>) -> Self {
         Self {
             kind: None, selection: 0..0, panel: None, dismissed: false, visible: false, preview: String::new(), width: 0.,
-            controls: std::array::from_fn(|_| cx.focus_handle()),
+            controls: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             count: Cell::new(0), submenu: Cell::new(0),
             #[cfg(feature = "visual-checks")]
             focus: None,
@@ -95,7 +95,8 @@ impl Tools {
 
 impl Desk {
     pub(in crate::work::tools::writer) fn sync_chapter_tools(&mut self, w: &mut Window, cx: &App) {
-        let ready = self.menu == Menu::None;
+        let indent = self.menu.writer_select() && self.keys.chapter_indent_open();
+        let ready = self.menu == Menu::None || indent;
         let t = self.studio_mut();
         let enabled = ready && t.mode() == header::View::Edit;
         let tools = &mut t.inline.tools;
@@ -103,7 +104,7 @@ impl Desk {
         let active = tools.active(w);
         #[cfg(feature = "visual-checks")]
         { tools.focus = active; }
-        let show = enabled && (active.is_some() || t.body.focus_handle(cx).is_focused(w))
+        let show = enabled && (indent || active.is_some() || t.body.focus_handle(cx).is_focused(w) || editor.focused_video(w).is_some())
             && editor.tools_available();
         let selection = editor.range();
         let kind = t.session.as_ref().filter(|_| show).and_then(|s| Tools::classification(s, &selection));
@@ -139,12 +140,17 @@ impl Desk {
                 tools.controls[0].focus(w, cx);
                 self.studio_mut().inline.tools.panel = None;
             } else {
-                self.restore_writer_focus(w, cx);
+                if self.studio().body.read(cx).focused_video(w).is_none() {
+                    self.restore_writer_focus(w, cx);
+                }
                 let tools = &mut self.studio_mut().inline.tools;
                 tools.panel = None;
                 tools.dismissed = true;
             }
         } else if let Some(i) = tools.active(w) {
+            if self.keys.chapter_indent_focused(w) || tools.kind == Some(Kind::Block) && i == 0 {
+                return false;
+            }
             let start = tools.submenu.get();
             let (first, end) = if tools.panel == Some(Panel::Block) && i > 0 { (1, tools.count.get()) }
                 else if start > 0 && i >= start { (start, tools.count.get()) }
@@ -154,7 +160,6 @@ impl Desk {
                 "end" => end - 1,
                 "right" => if i + 1 == end { first } else { i + 1 },
                 "left" => if i == first { end - 1 } else { i - 1 },
-                "tab" => { self.restore_writer_focus(w, cx); cx.stop_propagation(); cx.notify(); return true; }
                 _ => return false,
             };
             tools.controls[next].focus(w, cx);
@@ -170,11 +175,11 @@ impl Desk {
         tools.panel = opening.then_some(panel);
         tools.controls[0].focus(w, cx);
         cx.notify();
+        if panel == Panel::Block { return; }
         cx.on_next_frame(w, move |s, w, cx| {
             if s.menu != Menu::None { return; }
             let tools = &s.studio().inline.tools;
-            let start = if panel == Panel::Block { 1 } else { tools.submenu.get() };
-            let i = if opening { start } else { usize::from(panel == Panel::Cols) };
+            let i = if opening { tools.submenu.get() } else { usize::from(panel == Panel::Cols) };
             if tools.visible && i < tools.count.get() { tools.controls[i].focus(w, cx); cx.notify(); }
         });
     }
@@ -182,8 +187,10 @@ impl Desk {
     fn context_action(&mut self, kind: Kind, action: Action, w: &mut Window, cx: &mut Context<Self>) {
         use crate::writer::illustration::Change as Image;
         if let Action::Expand(panel) = action { self.open_chapter_panel(panel, w, cx); return; }
-        self.restore_writer_focus(w, cx);
-        self.studio_mut().inline.tools.panel = None;
+        if action != Action::Indent {
+            self.restore_writer_focus(w, cx);
+            self.studio_mut().inline.tools.panel = None;
+        }
         match action {
             Action::Run(cmd) => {
                 if let Some(pick) = cmd.dropdown() { self.pop(Menu::ToolChoice(ToolChoice::Writer(pick)), w, cx); }

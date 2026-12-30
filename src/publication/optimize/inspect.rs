@@ -116,11 +116,4 @@ pub(super) fn load(path:&Path,p:&Progress)->Result<(Analysis,Graph,Archive)> {
 
 impl Analysis {
     pub fn read(path:&Path,p:&Progress)->Result<Self> {Ok(load(path,p)?.0)}
-
-    pub fn cover(&self)->Option<Vec<u8>> {
-        let r=self.resources.iter().find(|r|r.cover && r.kind==Kind::Image && r.dimensions.is_some())
-            .or_else(||self.resources.iter().find(|r|r.kind==Kind::Image && r.dimensions.is_some()))?;
-        check(&self.target,&self.stamp).ok()?;
-        Archive::open(&self.target).ok()?.read(r.index,ASSET).ok()
-    }
 }

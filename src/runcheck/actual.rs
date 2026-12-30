@@ -9,6 +9,9 @@ struct Selection {
     epub: PathBuf,
     root: Option<PathBuf>,
     samples: Option<std::collections::HashMap<String, PathBuf>>,
+    #[cfg(feature = "visual-checks")]
+    #[serde(default)]
+    recommendations: Vec<PathBuf>,
     #[serde(default)]
     organize: bool,
 }
@@ -58,6 +61,18 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                         if end {return;}
                     }
                     "home" => s.go(Route::Dashboard, w, cx),
+                    #[cfg(feature = "visual-checks")]
+                    "organize-recommendations" if organize && s.automated => {
+                        if s.lib.snapshot.is_some() || s.lib.shared.is_some() {
+                            assert!(super::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
+                        }
+                        assert!((1..=8).contains(&selected.recommendations.len()));
+                        s.lib.suggestions = selected.recommendations.iter()
+                            .map(|path| s.lib.lookup(path).expect("recommendation")).collect();
+                        s.suggestion = 0;
+                        s.autoplay = false;
+                        s.go(Route::Dashboard, w, cx);
+                    }
                     #[cfg(feature="visual-checks")]
                     "resize-main" | "resize-main-width" | "resize-main-height"
                         if cx.try_global::<crate::placement::Positions>().is_some() => {
@@ -91,8 +106,10 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                         return;
                     }
                     #[cfg(feature="visual-checks")]
-                    op if organize && op.starts_with("closing-")=>{
-                        let stroke=s.exercise_exit(&op["closing-".len()..],w,cx);
+                    op if organize && (op.starts_with("closing-") || op.starts_with("writer-busy-")) => {
+                        let stroke = if let Some(action) = op.strip_prefix("writer-busy-") {
+                            s.exercise_writer_progress(action, w, cx)
+                        } else { s.exercise_exit(&op["closing-".len()..], w, cx) };
                         if op=="closing-exit"{return;}
                         let desk=cx.entity();
                         w.on_next_frame(move|w,cx|{
@@ -141,6 +158,7 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                             return;
                         }
                         let author=op.strip_prefix("organize-tool-writer-key-").filter(|s|matches!(*s,
+                            "ctrl-shift-f" | "ctrl-b" | "ctrl-i" | "ctrl-u" | "pageup" | "pagedown" |
                             "ctrl-s"|"cmd-s"|"ctrl-alt-w"|"ctrl-alt-shift-w"|"ctrl-alt-u"|"alt-f10"|"enter"|"space"|"down"|"up"|"tab"|"shift-tab"|"right"|"left"|"home"|"end"|"escape"|"alt-0"|"ctrl-alt-v"|
                             "shift-enter"|"ctrl-shift-x"|"ctrl-alt-x"|"ctrl-z"|"ctrl-alt-t"|"ctrl-alt-r"|"ctrl-alt-down"|"ctrl-alt-right"|"ctrl-alt-backspace"|
                             "ctrl-alt-delete"|"ctrl-alt-m"|"ctrl-alt-p"|"ctrl-alt-shift-h"|"ctrl-alt-shift-delete"|"ctrl-alt-2"|"ctrl-alt-0"|"ctrl-alt-shift-r"|"ctrl-alt-shift-y"|
@@ -299,7 +317,8 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         }
         let home = s.browser.route == Route::Dashboard;
         #[cfg(feature="visual-checks")]
-        let busy=s.waiting_exit_probe(&stage);
+        let busy = s.waiting_exit_probe(&stage)
+            && (!stage.starts_with("writer-busy-") || stage == "writer-busy-release");
         #[cfg(not(feature="visual-checks"))]
         let busy=s.work_busy();
         if !s.painted || s.directories.pending() || reader::preview::waiting(cx) || s.pending || s.preview.pending() || dashboard_pending(s) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
@@ -330,6 +349,8 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             if s.menu == Menu::MissingVolumes && s.notice.entering()
                 || s.menu == Menu::Recommendations && s.daily.preferences_moving()
                 || stage.starts_with("organize-keys-cover-") && s.shelf_effects.fading()
+                || stage.starts_with("organize-keys-") && (s.catalog_open() || matches!(s.menu, Menu::TxtSymbols(_))) && s.bar_hover.running()
+                || stage.starts_with("organize-keys-context-") && s.popup_transition.running()
                 || stage.starts_with("organize-keys-bar-") && (s.bar_hover.running() || s.popup_transition.running())
                 || stage.starts_with("organize-keys-") && matches!(s.menu, Menu::Section | Menu::LibraryDisplay | Menu::Columns)
                     && (s.menu_switches.running() || s.popup_transition.running())
@@ -344,7 +365,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             }
             #[cfg(feature = "visual-checks")]
             if let Some(path) = std::env::var_os("BM_GPUI_PICTURES") {
-                if capture_moving(s) {
+                if capture_moving(s, cx) {
                     ready(stage, w, cx, Some(listed));
                     return;
                 }
@@ -535,7 +556,10 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
         }
         "organize-rating-half" => {
             assert_eq!(s.menu, Menu::Rating(epub));
-            s.rating_key(epub,"7",w,cx);
+            for _ in 0..10 {
+                if s.rating.score == 7 { break; }
+                s.rating_key(epub, "right", w, cx);
+            }
             assert_eq!(s.rating.score, 7);
         }
         "organize-rating-cancel" => s.rating_key(epub,"escape",w,cx),

@@ -108,10 +108,9 @@ impl Plan {
             let path=&item.path;
             if p.stopped() {report.skipped=total-n;break;}
             let mut stop=true;
-            let name=engine::label(path);
             let mut stage="저장 전 확인";
             let saved=(||->Result<Update>{
-                p.mark(stage,&name,n,total);
+                p.tag_file(stage, path, n, total);
                 if !self.scan.registered.is_empty() {
                     let now=identity(&config)?;
                     if now!=version {self.scan.validate_roots(link)?;version=now;}
@@ -129,11 +128,12 @@ impl Plan {
                 journal::space(&dir,item,edit.growth,self.backup)?;
                 ensure!(!p.stopped(),"중단");
                 stage="복구 기록 준비";
+                p.tag_stage(stage);
                 let mut j=journal::Journal::begin(&dir,item,edit,&packet,self.backup)?;
                 stage=if self.backup {"백업 후 추가 저장"} else {"추가 저장"};
-                p.mark(stage,&name,n,total);
+                p.tag_stage(stage);
                 let saved=j.store(file,packet,p)?;
-                p.mark("서재 갱신",&name,n+1,total);
+                p.tag_file("서재 갱신", path, n + 1, total);
                 Ok(Update::from_output(link,saved))
             })();
             match saved {

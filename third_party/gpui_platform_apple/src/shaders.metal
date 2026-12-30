@@ -15,6 +15,8 @@ fragment float4 backdrop_fragment(float4 pixel [[position]],
                                   constant float4 *coefficients [[buffer(0)]]) {
   constexpr sampler bilinear(coord::pixel, address::clamp_to_edge, filter::linear);
   float4 original = source.sample(bilinear, pixel.xy);
+  float bottom = coefficients[1].w;
+  if (bottom > 0.0 && (pixel.y < coefficients[0].z || pixel.y >= bottom)) return original;
   float fade = coefficients[0].w > 0.0 ? saturate((pixel.y - coefficients[0].z) / coefficients[0].w) : 1.0;
   if (fade <= 0.0) return original;
   float4 value = original * coefficients[0].y;

@@ -151,7 +151,8 @@ impl Desk {
             "refresh"=>self.library_action(Action::Refresh,w,cx),
             "clear"=>self.library_action(Action::Clear,w,cx),
             "remove"=>self.remove_preference_folder(last,w,cx),
-            "preview"|"preview-heading"|"row"|"grip"|"release"|"group-grip"|"group-release"=>{
+            "preview"|"preview-heading"|"row"|"row-padding"|"handle"|"label-alias"|"label-group"|"grip"|"release"|"group-grip"|"group-release"
+            |"group-span"|"group-span-release"|"folder-inside"|"folder-inside-release"|"preview-first"|"row-hover"|"close-hover"|"close-drawer"=>{
                 let down=|position|PlatformInput::MouseDown(MouseDownEvent{
                     position,button:MouseButton::Left,click_count:1,..Default::default()});
                 let up=|position|PlatformInput::MouseUp(MouseUpEvent{
@@ -163,6 +164,29 @@ impl Desk {
                         let pt=state.preview.bounds().origin+point(px(34.),px(-14.));
                         vec![down(pt),up(pt)]
                     }
+                    "label-alias" | "label-group" => {
+                        let field = &state.fields[usize::from(op == "label-group")];
+                        let bounds = field.read(cx).rendered_bounds().expect("library editor");
+                        let pt = point(bounds.left() - px(24.), bounds.center().y);
+                        vec![down(pt), up(pt)]
+                    }
+                    "row-padding" | "handle" => {
+                        let pt = position(&state.list, 1, if op == "handle" { 36. } else { 10. }, 0.5);
+                        vec![down(pt), up(pt)]
+                    }
+                    "row-hover" | "close-hover" | "close-drawer" | "preview-first" => {
+                        let pt = match op {
+                            "row-hover" => position(&state.list,1,88.,0.5),
+                            "preview-first" => position(&state.preview,1,42.,0.5),
+                            _ => {
+                                let edge = state.fields[1].read(cx).rendered_bounds().expect("library editor");
+                                point(edge.right() - px(3.),edge.top() - px(25.))
+                            }
+                        };
+                        if op.ends_with("hover") {
+                            vec![PlatformInput::MouseMove(MouseMoveEvent { position: pt, pressed_button: None, modifiers: Default::default() })]
+                        } else { vec![down(pt), up(pt)] }
+                    }
                     "preview"|"row"=>{
                         let pt=if op=="preview"{position(&state.preview,3,42.,0.5)}
                             else{position(&state.list,1,88.,0.5)};
@@ -170,8 +194,15 @@ impl Desk {
                     }
                     _=>{
                         let whole=op.starts_with("group-");
-                        let a=if whole {position(&state.list,2,18.,0.5)}else{position(&state.list,3,35.,0.5)};
-                        let b=if whole {position(&state.list,0,90.,0.25)}else{position(&state.list,5,90.,0.8)};
+                        let (a,b) = if op.starts_with("group-span") {
+                            // Below the heading's center, but above the center of the two-folder group.
+                            (position(&state.list,0,18.,0.5), position(&state.list,4,90.,0.8))
+                        } else if whole {
+                            (position(&state.list,2,18.,0.5), position(&state.list,0,90.,0.25))
+                        } else {
+                            let target = if op.starts_with("folder-inside") { 0 } else { 5 };
+                            (position(&state.list,3,35.,0.5), position(&state.list,target,90.,0.8))
+                        };
                         if op.ends_with("release"){vec![up(b)]}
                         else {vec![down(a),moved(a+point(px(10.),px(2.))),moved(b)]}
                     }

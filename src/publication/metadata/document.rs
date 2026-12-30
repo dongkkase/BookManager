@@ -67,6 +67,34 @@ pub(in crate::publication) fn catalogue(path: &Path) -> Result<Fields> {
     load(path, false)
 }
 
+// Reuse the cross-reference table already opened by the cover worker.
+pub(in crate::publication) fn shelf_fields(pdf: &leaf::pdf::Pdf) -> Fields {
+    let mut fields = Fields::new();
+    let info = pdf.metadata();
+    for (key, raw) in [("title", &info.title), ("writer", &info.author), ("tags", &info.keywords)] {
+        if let Some(bytes) = raw.as_deref().filter(|bytes| bytes.len() <= 65536)
+            && let Ok(value) = lopdf::decode_text_string(&Object::string_literal(bytes))
+        {
+            info::set(&mut fields, key, &value);
+        }
+    }
+    keywords(&mut fields);
+    if let Some(xmp) = leaf::pdf::catalog_xmp(pdf, super::packed::MAX_XML as usize)
+        && let Ok(data) = parse(&xmp) {
+        fields.extend(data);
+    }
+    fields
+}
+
+fn keywords(fields: &mut Fields) {
+    if let Some(keywords)=fields.remove("tags") {
+        let mut words=split(&keywords);
+        if let Some(value)=words.next() {fields.insert("genre",value.to_string());}
+        let tags=words.collect::<Vec<_>>().join(", ");
+        if !tags.is_empty() {fields.insert("tags",tags);}
+    }
+}
+
 fn load(path: &Path, editing: bool) -> Result<Fields> {
     let mut fields=Fields::new();
     let file=leaf::book_file::open(path)?;
@@ -74,12 +102,7 @@ fn load(path: &Path, editing: bool) -> Result<Fields> {
     let bytes=leaf::preview_bytes::read(file)?;
     info::pdf(bytes.as_ref(),&mut fields)?;
     if let Some(summary)=fields.get("subject").cloned() {fields.insert("summary",summary);}
-    if let Some(keywords)=fields.remove("tags") {
-        let mut words=split(&keywords);
-        if let Some(value)=words.next() {fields.insert("genre",value.to_string());}
-        let tags=words.collect::<Vec<_>>().join(", ");
-        if !tags.is_empty() {fields.insert("tags",tags);}
-    }
+    keywords(&mut fields);
     // Some read-only PDFs have a usable Info dictionary but cannot be
     // edited incrementally. Keep those fields available to the catalogue.
     match pdf::structure(bytes.as_ref()) {

@@ -53,6 +53,13 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
         assert.ok(f.changed && f.active===1 && f.edited===1 && f.groups===3 && f.sideBySide);
         assert.ok(f.width>f.previewWidth && f.previewWidth>200);
         assert.deepEqual(f.order,[0,1,2,3]);
+        assert.equal((await state('row-padding')).active,0);
+        await state('focus-alias');
+        await state('label-group');
+        await state('focus-group');
+        await state('label-alias');
+        await state('focus-alias');
+        assert.equal((await state('handle')).active,null);
         assert.equal((await state('row')).active,0);
         assert.equal((await state('preview-heading')).active,null);
         assert.equal((await state('preview')).active,1);
@@ -63,6 +70,9 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
         await state('focus-alias');
         assert.equal((await key('escape')).active,null);
         assert.equal((await state('preview')).active,1);
+        await state('group-span');
+        assert.equal((await state('group-span-release')).edited,0);
+        assert.equal((await key('alt-up')).edited,1);
         await state('group-grip');
         const groupDrop=await state('group-release');
         assert.equal(groupDrop.edited,0);

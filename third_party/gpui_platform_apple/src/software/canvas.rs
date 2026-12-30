@@ -129,7 +129,16 @@ impl Canvas {
                 Shadows(range) => for shadow in &scene.shadows[range] { self.shadow(shadow); },
                 Quads(range) => for quad in &scene.quads[range] {
                     if let Some(blur) = crate::backdrop::filter(quad) {
-                        if blur.fade == 0. {
+                        if blur.bottom > 0. {
+                            let (width, height) = self.pixels.dimensions();
+                            let top = blur.top.round() as u32;
+                            let bottom = (blur.bottom.round() as u32).min(height);
+                            if bottom > top {
+                                let region = image::imageops::crop_imm(&self.pixels, 0, top, width, bottom - top).to_image();
+                                let layer = image::imageops::fast_blur(&region, blur.sigma);
+                                image::imageops::replace(&mut self.pixels, &layer, 0, i64::from(top));
+                            }
+                        } else if blur.fade == 0. {
                             self.pixels = image::imageops::fast_blur(&self.pixels, blur.sigma);
                         } else {
                             // Include the kernel's upper halo when cropping the software pass.

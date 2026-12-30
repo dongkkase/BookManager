@@ -8,6 +8,8 @@ mod choices;
 pub(super) mod menus;
 pub(crate) use choices::Choice;
 
+pub(super) const INDENT_HINT: &str = "선택한 문단에 적용합니다. 문단 들여쓰기는 2em씩 조절하며, 첫 줄 들여쓰기·내어쓰기는 1em입니다. 내어쓰기는 둘째 줄부터 안쪽으로 맞춥니다.";
+
 impl Command {
     pub(super) fn dropdown(self) -> Option<Choice> {
         match self {

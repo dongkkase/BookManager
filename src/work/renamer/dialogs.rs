@@ -108,9 +108,11 @@ impl Desk {
                         .child(icon(if active { "Check" } else { "Type" },14.,if active { c.accent } else { c.muted }))
                         .child(line(title, 13., 450., ink));
                     let option = click(option, ("option", i), cx, move |s, w, cx| {
+                        let custom = i == 4 && s.work.rename.opts.pattern != i;
                         s.work.rename.opts.pattern = i;
                         s.menu = Menu::None;
-                        s.focus.focus(w,cx);
+                        if custom { s.focus_custom_pattern(w, cx); }
+                        else { s.focus.focus(w,cx); }
                         cx.notify();
                     });
                     body = body.child(self.bar_button(option, key, cx));

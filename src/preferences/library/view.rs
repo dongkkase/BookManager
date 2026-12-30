@@ -22,7 +22,10 @@ fn setup_hint(c: Colors, ready: bool) -> Div {
 }
 
 #[derive(Clone)]
-struct FolderDrag {
+pub(super) struct FolderDrag {
+    index: usize,
+    width: Pixels,
+    grab: Point<Pixels>,
     revision:u64,
     path:PathBuf,
     whole:bool,
@@ -30,19 +33,93 @@ struct FolderDrag {
     colors:Colors,
 }
 
+fn entry_height(last: bool) -> f32 {
+    let lines = (interface::size(12.) + interface::size(11.)) * 1.25;
+    (lines + if last { 14. } else { 15. }).max(46.)
+}
+
+fn entry_content(title: String, path: String, c: Colors) -> Div {
+    row().relative().flex_1().min_w_0().gap(px(8.)).rounded(px(6.))
+        .child(icon("Folder",16.,c.ink))
+        .child(col().flex_1().min_w_0().gap(px(2.))
+            .child(caption_line(title,12.,600.,c.ink,interface::size(12.) * 1.25))
+            .child(caption_line(path,11.,400.,c.muted,interface::size(11.) * 1.25)))
+}
+
 impl Render for FolderDrag {
     fn render(&mut self,_:&mut Window,_:&mut Context<Self>)->impl IntoElement {
-        let c=self.colors;
-        outline(c).shadow_sm().max_w(px(300.)).child(icon("GripVerticalOutline",15.,c.muted))
-            .child(line(self.title.clone(),12.,640.,c.ink))
+        let c = self.colors;
+        let height = if self.whole { 35. } else { entry_height(false) };
+        let grip = center().w(px(24.)).h(px(28.)).flex_none().child(icon("GripVerticalOutline",15.,c.muted));
+        // Match setDragImage's anchor at the grip, regardless of where the mouse first moved.
+        let preview = row().relative().left(self.grab.x - px(12.)).top(self.grab.y - px(height * 0.5))
+            .w(self.width).h(px(height)).gap(px(6.)).pr(px(6.)).border_b_1().border_color(rgb(c.line))
+            .opacity(0.65);
+        if self.whole {
+            preview.pl(px(6.)).bg(rgb(c.panel)).child(grip).child(line(self.title.clone(),11.,600.,c.muted))
+        } else {
+            preview.pl(px(24.)).bg(rgb(c.card)).child(grip)
+                .child(entry_content(self.title.clone(), self.path.to_string_lossy().into_owned(), c))
+                .child(center().size(px(28.)).rounded(px(4.)).flex_none().border_1().border_color(rgb(c.line))
+                    .child(icon("Trash2Outline",14.,c.danger)))
+        }
     }
 }
 
-fn after(list:&ScrollHandle,index:usize,w:&Window)->bool{
-    list.bounds_for_item(index).is_some_and(|bounds|{
-        let middle=bounds.top()+list.offset().y+bounds.size.height/2.;
-        w.mouse_position().y>=middle
-    })
+impl State {
+    fn dragging(&self, cx: &App) -> Option<Entity<FolderDrag>> {
+        if !cx.has_active_drag() { return None; }
+        let drag = self.lifted.as_ref()?.upgrade()?;
+        let source = drag.read(cx);
+        if self.rows.get(source.index)?.path != source.path { return None; }
+        Some(drag)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct FolderTarget {
+    slot: Slot,
+    index: usize,
+    first: usize,
+    last: usize,
+}
+
+impl FolderTarget {
+    // A group drop uses the midpoint of the entire section, including
+    // its heading. An entry drop uses only the row under the pointer.
+    fn span(self, whole: bool) -> (usize, usize) {
+        if whole || self.slot == Slot::Ungrouped { (self.first, self.last) }
+        else { (self.index, self.index) }
+    }
+
+    fn after(self, list: &ScrollHandle, whole: bool, pointer: Point<Pixels>) -> Option<bool> {
+        let (first, last) = self.span(whole);
+        let mut bounds = list.bounds_for_item(first)?;
+        bounds.size.height = list.bounds_for_item(last)?.bottom() - bounds.top();
+        bounds.origin += list.offset();
+        bounds.contains(&pointer).then(|| pointer.y >= bounds.center().y)
+    }
+
+    fn mark(self, node: Div, state: &State, drag: &FolderDrag, pointer: Point<Pixels>, c: Colors) -> Div {
+        let source = match self.slot {
+            Slot::Entry(i) | Slot::Heading(i) if drag.whole => state.rows[i].group == state.rows[drag.index].group,
+            Slot::Entry(i) => i == drag.index,
+            _ => false,
+        };
+        if source { return node.opacity(0.45); }
+        let Some(after) = self.after(&state.list, drag.whole, pointer) else { return node; };
+        let (first, last) = self.span(drag.whole);
+        if !drag.whole && !matches!(self.slot, Slot::Entry(_)) {
+            let outline = div().absolute().inset_0().border_l_2().border_r_2().border_color(rgb(c.accent))
+                .when(self.index == first, |n| n.border_t_2())
+                .when(self.index == last, |n| n.border_b_2());
+            return node.relative().when(first == self.index, |n| n.bg(rgb(c.tint))).child(outline);
+        }
+        let boundary = if after { last } else { first };
+        if self.index != boundary { return node; }
+        node.relative().child(div().absolute().left_0().right_0().h(px(2.)).bg(rgb(c.tint))
+            .when(after, |n| n.bottom_0()).when(!after, |n| n.top_0()))
+    }
 }
 
 impl Desk {
@@ -51,7 +128,12 @@ impl Desk {
         let item=&self.prefs.folders.as_ref().unwrap().rows[index];
         let name=if !whole {item.title()}else if item.group.is_empty() {interface::tr("그룹 없음").into()}
             else {item.group.clone()};
-        let drag=FolderDrag{revision:self.prefs.revision,path:item.path.clone(),whole,title:name,colors:c};
+        let owner = cx.weak_entity();
+        let list = self.prefs.folders.as_ref().unwrap().list.clone();
+        let drag = FolderDrag {
+            index, revision: self.prefs.revision, path: item.path.clone(), whole, title: name,
+            colors: c, width: px(0.), grab: Point::default(),
+        };
         let id=if whole {"prefs-group-grip"}else{"prefs-entry-grip"};
         let p=&self.prefs;
         let state=p.folders.as_ref().unwrap();
@@ -73,43 +155,50 @@ impl Desk {
                     cx.notify();
                 }
             }))
-            .on_drag(drag,|info,_,_,cx|cx.new(|_|info.clone()));
+            .on_click(|_,_,cx|cx.stop_propagation())
+            .on_drag(drag, move |info, grab, w, cx| {
+                let ghost = cx.new(|cx| {
+                    cx.on_next_frame(w, |_, w, cx| { cx.set_active_drag_cursor_style(CursorStyle::ClosedHand, w); });
+                    FolderDrag { width: list.bounds().size.width - px(2.), grab, ..info.clone() }
+                });
+                let _ = owner.update(cx, |s, _| {
+                    if let Some(state) = &mut s.prefs.folders {
+                        state.lifted = Some(ghost.downgrade());
+                    }
+                });
+                ghost
+            });
         explain(self.bar_button(handle,hover,cx),"드래그하거나 Alt + ↑/↓로 이동",c)
     }
 
-    fn folder_target(&self,node:Div,slot:Slot,index:usize,cx:&Context<Self>)->Stateful<Div> {
-        let c=self.c;
-        let view=self.prefs.folders.as_ref().unwrap().list.clone();
-        node.id(("prefs-folder-position",index))
-            .drag_over::<FolderDrag>(move|node,drag,w,_|{
-                let node=node.bg(rgb(c.tint)).border_color(rgb(c.accent));
-                if !drag.whole && !matches!(slot,Slot::Entry(_)) {node}
-                else if after(&view,index,w) {node.border_b_2()}else{node.border_t_2()}
-            })
-            .on_drop(cx.listener(move|s,drag:&FolderDrag,w,cx|{
+    fn folder_target(&self, node: Div, target: FolderTarget, cx: &Context<Self>) -> Stateful<Div> {
+        node.id(("prefs-folder-position",target.index))
+            .on_drop(cx.listener(move |s, drag: &FolderDrag, w, cx| {
                 cx.stop_propagation();
-                if s.menu!=Menu::Preferences || drag.revision!=s.prefs.revision {return;}
-                let Some(state)=s.prefs.folders.as_ref() else {return;};
-                let Some(from)=state.rows.iter().position(|r|r.path==drag.path) else {return;};
-                let below=after(&state.list,index,w);
-                s.move_preference_folder(from,drag.whole,slot,below,w,cx);
+                if s.menu != Menu::Preferences || drag.revision != s.prefs.revision { return; }
+                let Some(state) = s.prefs.folders.as_ref() else { return; };
+                if state.rows.get(drag.index).is_none_or(|item| item.path != drag.path) { return; }
+                let Some(below) = target.after(&state.list, drag.whole, w.mouse_position()) else { return; };
+                s.move_preference_folder(drag.index, drag.whole, target.slot, below, w, cx);
             }))
     }
 
-    fn preference_folder_list(&self,groups:&[Group],cx:&Context<Self>)->Div {
+    fn preference_folder_list(&self,groups:&[Group],w:&Window,cx:&Context<Self>)->Div {
         let p=&self.prefs;
         let state=p.folders.as_ref().unwrap();
         let c=self.c;
         let guided=p.guiding_library();
-        let mut add=outline(c).h(px(interface::size(28.).max(36.))).px(px(12.)).gap(px(6.)).rounded(px(6.));
-        add=if guided {
-            let caption=if state.rows.is_empty() {"책 폴더 선택"} else {"폴더 더 추가"};
-            add.bg(rgb(mix(c.card,c.gold,0.1))).border_color(rgb(c.gold)).gap(px(7.)).px(px(12.))
-                .child(icon("FolderPlus",16.,c.muted)).child(label(caption,12.,500.,c.muted))
-        } else {
-            add.bg(rgb(c.accent)).border_color(rgb(c.accent)).child(icon("FolderPlus",16.,c.button))
-                .child(label("추가",12.,500.,c.button))
-        }.relative().when(p.keyboard_nav && p.focus==Focus::Body(0),|n|n.child(keyboard_ring(c,11.,5.)));
+        let (caption, ink) = if guided {
+            (if state.rows.is_empty() { "책 폴더 선택" } else { "폴더 더 추가" }, c.muted)
+        } else { ("추가", c.button) };
+        let face = Lettering::workspace(12., 500., ink);
+        let line_height = face.size * 1.25;
+        let add = outline(c).h(px(header_hit().max(36.).max(line_height + 18.))).px(px(12.)).gap(px(6.)).rounded(px(6.))
+            .bg(rgb(if guided { mix(c.card, c.gold, 0.1) } else { c.accent }))
+            .border_color(rgb(if guided { c.gold } else { c.accent }))
+            .child(icon("FolderPlus", 16., ink))
+            .child(shaped_caption(face.shape(interface::tr(caption), w), line_height))
+            .relative().when(p.keyboard_nav && p.focus == Focus::Body(0), |n| n.child(keyboard_ring(c, 11., 5.)));
         let enabled=p.editing_folders();
         let top=row().w_full().justify_between().gap(px(8.)).flex_none().child(line("등록 폴더",12.,600.,c.ink));
         let top=if enabled {
@@ -122,17 +211,26 @@ impl Desk {
         let mut list=col().w_full().flex_none().min_h(px(if guided {112.}else{240.}))
             .border_1().border_color(rgb(c.line)).rounded(px(4.)).id("prefs-folders")
             .track_scroll(&state.list).overflow_hidden();
-        let title_height = interface::size(12.) * 1.25;
-        let path_height = interface::size(11.) * 1.25;
+        let lifted = state.dragging(cx);
+        let drag = lifted.as_ref().map(|entity| entity.read(cx)).filter(|drag| drag.revision == p.revision);
+        let ungrouped = drag.is_some_and(|drag| !drag.whole) && !groups.iter().any(|g| g.name.is_empty());
+        let place = |node: Div, slot, index, (first, last)| {
+            let target = FolderTarget { slot, index, first, last };
+            let node = if let Some(drag) = drag {
+                target.mark(node, state, drag, w.mouse_position(), c)
+            } else { node };
+            self.folder_target(node, target, cx)
+        };
         let mut index=0;
-        let last=groups.last().and_then(|g|g.rows.last());
+        let last = groups.last().filter(|_| !ungrouped).and_then(|g| g.rows.last());
         for group in groups {
+            let span = (index, index + group.rows.len());
             let root=group.rows[0];
             let name=if group.name.is_empty(){interface::tr("그룹 없음").to_string()}else{group.name.clone()};
             let heading=row().w_full().min_h(px(35.)).flex_none().px(px(6.)).gap(px(6.)).bg(rgb(c.panel))
                 .border_b_1().border_color(rgb(c.line)).child(self.folder_handle(root,true,cx))
                 .child(line(name,11.,600.,c.muted));
-            list=list.child(self.folder_target(heading,Slot::Heading(root),index,cx));
+            list=list.child(place(heading,Slot::Heading(root),index,span));
             index+=1;
             for &i in &group.rows {
                 let item=&state.rows[i];
@@ -142,18 +240,14 @@ impl Desk {
                 let target=shell::BarButton::Preference("folder-entry",i);
                 let hover=self.bar_hover.amount(target);
                 let trash=shell::BarButton::Preference("folder-remove",i);
-                let content=row().relative().flex_1().gap(px(8.)).rounded(px(6.))
-                    .when(focus && state.part==Part::Name,|n|n.child(keyboard_ring(c,11.,5.)))
-                    .child(icon("Folder",16.,c.ink))
-                    .child(col().flex_1().gap(px(2.))
-                        .child(caption_line(item.title(),12.,600.,c.ink,title_height))
-                        .child(caption_line(path.clone(),11.,400.,c.muted,path_height)));
+                let content = entry_content(item.title(),path.clone(),c)
+                    .when(focus && state.part==Part::Name,|n|n.child(keyboard_ring(c,11.,5.)));
                 let remove=center().relative().size(px(28.)).rounded(px(4.)).flex_none().border_1()
                     .when(focus && state.part==Part::Remove,|n|n.child(keyboard_ring(c,9.,5.)))
                     .border_color(rgb(c.line)).bg(rgb(mix(c.card,c.hover,self.bar_hover.amount(trash))))
                     .child(icon("Trash2Outline",14.,c.danger));
-                let height = (title_height + path_height + 14. + if last == Some(&i) { 0. } else { 1. }).max(46.);
-                let entry=row().flex_none().h(px(height)).w_full().gap(px(6.))
+                let height = entry_height(last == Some(&i));
+                let entry=row().cursor_pointer().flex_none().h(px(height)).w_full().gap(px(6.))
                     .pr(px(6.)).when(last!=Some(&i),|n|n.border_b_1())
                     .border_color(rgb(if selected {c.accent}else{mix(c.line,c.edge,hover)}))
                     .bg(rgb(if selected {c.tint}else{mix(c.card,c.hover,hover)}))
@@ -163,16 +257,27 @@ impl Desk {
                         move|s,w,cx|s.select_preference_folder(i,w,cx)),path,c))
                     .child(explain(self.bar_button(click(remove,("prefs-folder-remove",i),cx,
                         move|s,w,cx|s.remove_preference_folder(i,w,cx)),trash,cx),"삭제",c));
-                list=list.child(self.bar_button(self.folder_target(entry,Slot::Entry(i),index,cx),target,cx));
+                let entry = place(entry,Slot::Entry(i),index,span)
+                    .on_click(cx.listener(move |s, _, w, cx| {
+                        cx.stop_propagation();
+                        s.select_preference_folder(i,w,cx);
+                    }));
+                list=list.child(self.bar_button(entry,target,cx));
                 index+=1;
             }
         }
         if groups.is_empty(){
             list=list.child(center().w_full().min_h(px(55.)).p(px(18.)).child(label("데이터 없음",13.,400.,c.muted)));
-        }else if cx.has_active_drag() && !groups.iter().any(|g|g.name.is_empty()) {
-            let target=center().w_full().min_h(px(39.)).flex_none().bg(rgb(c.soft))
-                .child(help("여기에 놓으면 그룹에서 제외됩니다.",c));
-            list=list.child(self.folder_target(target,Slot::Ungrouped,index,cx));
+        } else if ungrouped {
+            let span = (index, index + 1);
+            let heading = row().w_full().min_h(px(35.)).flex_none().px(px(6.)).gap(px(6.)).bg(rgb(c.panel))
+                .border_b_1().border_color(rgb(c.line))
+                .child(center().w(px(24.)).h(px(28.)).opacity(0.4).child(icon("GripVerticalOutline",15.,c.muted)))
+                .child(line("그룹 없음",11.,600.,c.muted));
+            let hint = row().w_full().flex_none().p(px(12.))
+                .child(line("여기에 놓으면 그룹에서 제외됩니다.",11.,400.,c.muted));
+            list = list.child(place(heading, Slot::Ungrouped, index, span))
+                .child(place(hint, Slot::Ungrouped, index + 1, span));
         }
         col().w_full().gap(px(8.)).flex_none().child(top).child(list)
     }
@@ -229,19 +334,30 @@ impl Desk {
         let c=self.c;
         let path=state.editor_path.as_ref()?.to_string_lossy().into_owned();
         let (close_height, field_height, height) = Self::folder_editor_size(stack);
-        let close=center().relative().w(px(28.)).h(px(close_height)).flex_none().rounded(px(4.))
+        let close_button = shell::BarButton::Preference("folder-editor-close", 0);
+        let (close_ink, close_bg) = self.bar_colors(close_button, false);
+        let close=center().relative().bg(close_bg).w(px(28.)).h(px(close_height)).flex_none().rounded(px(4.))
             .when(self.prefs.keyboard_nav && self.prefs.focus==Focus::FolderClose,|n|n.child(keyboard_ring(c,9.,5.)))
-            .child(icon("X",18.,c.muted));
+            .child(icon("X",18.,close_ink));
+        let close = click(close,"prefs-folder-editor-close",cx,Self::dismiss_folder_editor);
         let header=row().w_full().flex_none().gap(px(6.)).child(label("경로",11.,500.,c.ink).w(px(42.)))
             .child(caption_line(path.clone(),11.,400.,c.ink,interface::size(11.)*1.5).flex_1().mr(px(6.)).id("prefs-path-tip")
                 .tooltip(move|_,cx|crate::style::explanation(path.clone(),c,cx)))
-            .child(explain(button(close,"prefs-folder-editor-close",c,cx,Self::dismiss_folder_editor),"닫기",c));
+            .child(explain(self.bar_button(close,close_button,cx),"닫기",c));
         let mut fields=if stack{col()}else{row()};
-        for (title,input) in ["별칭","그룹"].into_iter().zip(state.fields.iter()) {
+        for (i,(title,input)) in ["별칭","그룹"].into_iter().zip(state.fields.iter()).enumerate() {
             let focus=input.focus_handle(cx);
             let field=row().border_1().border_color(rgb(c.line)).rounded(px(8.)).bg(rgb(c.card))
                 .track_focus(&focus).focus(move|n|n.border_color(rgb(c.accent)).shadow(vec![outline_ring(c.tint,2.)]))
-                .gap(px(18.)).px(px(12.)).h(px(field_height)).text_size(px(interface::size(12.)))
+                .on_mouse_down(MouseButton::Left,cx.listener(move |s,_,w,cx| {
+                    if s.prefs.folder_inputs().is_some() {
+                        s.prefs.focus = Focus::FolderInput(i);
+                        s.prefs.keyboard_nav = false;
+                        focus.focus(w,cx);
+                        cx.notify();
+                    }
+                }))
+                .gap(px(18.)).pl(px(12.)).pr(px(10.)).h(px(field_height)).text_size(px(interface::size(12.)))
                 .child(label(title,12.,500.,c.ink).flex_none()).child(div().flex_1().child(input.clone()))
                 .when(stack,|n|n.flex_none().w_full()).when(!stack,|n|n.flex_1());
             fields=fields.child(field);
@@ -249,7 +365,8 @@ impl Desk {
         let inset=if self.width<=980. {14.}else{24.};
         let editor=col().absolute().left(px(inset)).right(px(inset)).bottom(px(-(height+16.)*(1.-state.editor_progress)))
             .rounded_t(px(8.)).border_1().border_b_0().border_color(rgb(c.edge))
-            .shadow(shadow(0x00000088,8.,28.)).bg(rgb(c.panel)).p(px(12.)).gap(px(10.))
+            // GPUI takes the Gaussian sigma, half the CSS blur radius.
+            .shadow(shadow(0x00000088,8.,14.)).bg(rgb(c.panel)).p(px(12.)).gap(px(10.))
             .occlude().child(header).child(fields.w_full().flex_none().gap(px(8.)))
             .when(state.active.is_none(),|n|n.child(div().absolute().inset_0().occlude()));
         Some((editor,height))
@@ -283,7 +400,7 @@ impl Desk {
         card
     }
 
-    pub(in crate::preferences) fn preference_library(&self,cx:&Context<Self>)->(Div,Div,Option<(Div,f32)>) {
+    pub(in crate::preferences) fn preference_library(&self,w:&Window,cx:&Context<Self>)->(Div,Div,Option<(Div,f32)>) {
         let c=self.c;
         let p=&self.prefs;
         let state=p.folders.as_ref().unwrap();
@@ -291,7 +408,7 @@ impl Desk {
         let width=self.width.min(1240.)-self.preference_sidebar()-2.*self.preference_inset()-2.*inset-12.;
         let stack=width<=580. || self.preference_compact();
         let groups=order::groups(&state.rows);
-        let list=self.preference_folder_list(&groups,cx);
+        let list=self.preference_folder_list(&groups,w,cx);
         let guided=p.guiding_library();
         let columns=if guided {
             list

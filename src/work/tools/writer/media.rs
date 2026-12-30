@@ -32,12 +32,13 @@ pub(super) struct Form {
 
 impl Form {
     pub fn new(cx:&mut Context<Desk>)->Self {
-        let mut input=|hint:&str|{
+        let mut input=|hint:&str, limit|{
             let field=cx.new(|cx|TextInput::new(hint,cx));
+            field.update(cx, |v, _| v.max_length = Some(limit));
             cx.observe(&field,|_,_,cx|cx.notify()).detach();
             field
         };
-        Self{mode:Mode::Video(false),title:input(""),url:input("https://www.youtube.com/watch?v=…"),volume:100,
+        Self{mode:Mode::Video(false),title:input("", 2000),url:input("https://www.youtube.com/watch?v=…", 2048),volume:100,
             asset:String::new(),source:None,background:false,repeat:false,controls:true,owner:Default::default(),
             track:None,sample:Sample::default(),sliders:std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),serial:0,warning:String::new(),options:choices::Options::default()}
     }
@@ -111,6 +112,13 @@ impl Form {
 }
 
 impl Desk {
+    pub(super) fn video_unavailable(&mut self, cx: &mut Context<Self>) {
+        let text = ["재생기를 열 수 없습니다. 브라우저에서 열기를 사용해 주세요.",
+            "The player could not open. Use Open in browser.",
+            "プレーヤーを開けません。ブラウザーで開くを使用してください。"];
+        self.message(text[interface::current()], cx);
+    }
+
     pub(super) fn author_video(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let t = self.studio_mut();
         let Some(s) = &t.session else { return; };
@@ -165,6 +173,7 @@ impl Desk {
         match form.edit(s,range,remove,cx) {
             Ok(())=>{
                 t.changed();
+                t.toolbar.take();
                 self.close_writer_prompt(w,cx);
                 self.writer_sync(w,cx);
             }
@@ -247,7 +256,7 @@ impl Desk {
                 if m.kind=="audioRange" {pieces+=1;ids.insert(m.attrs["id"].to_string());}
             }
         });
-        json!({"audio":audio,"video":videos,"groups":ids.len(),"parts":pieces,"warning":!t.media.warning.is_empty(),
+        json!({"audio":audio,"video":videos,"playing":t.body.read(cx).video_playing(),"groups":ids.len(),"parts":pieces,"warning":!t.media.warning.is_empty(),
             "form": (self.menu == Menu::Writer && t.dialog == Dialog::Media).then(|| json!([t.media.heading(), t.media.enabled(cx), t.selects.cursor.map(|(k, i)| (k == 1, i)), t.media.source, t.media.volume, t.media.repeat, t.media.controls, t.media.background, t.media.title.read(cx).content.as_ref()])),
             "editing":matches!(t.dialog,Dialog::Media) && matches!(t.media.mode,Mode::Video(true))})
     }
@@ -304,7 +313,9 @@ impl Desk {
                 let at=t.session.as_ref().unwrap().flow.rows.iter().find(|row|row.node.kind=="media").unwrap().start;
                 t.body.update(cx,|m,cx|m.show(at..at,true,w,cx));
             }
-            "clip-card-edit"=>self.studio().body.update(cx,|m,cx|m.check_video_edit(w,cx)),
+            "clip-card-play" => self.studio().body.update(cx, |m, cx| m.check_video_click(true, w, cx)),
+            "clip-card-select" => self.studio().body.update(cx, |m, cx| m.check_video_click(false, w, cx)),
+            "clip-card-edit" => self.author_command(shortcuts::Command::EditMedia, w, cx),
             "clip-change"=>{
                 let f=&self.studio().media;
                 assert_eq!(f.title.read(cx).content.as_ref(),"미디어 보기");

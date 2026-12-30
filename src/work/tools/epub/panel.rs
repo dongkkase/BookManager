@@ -57,8 +57,8 @@ impl Desk {
             let scope = match section {
                 41 => Some(&t.settings), 42 => Some(&t.summary), 43 | 44 => Some(&t.resource_pane), _ => None,
             };
-            if let Some(inner) = scope { bounds.origin.y += keyboard::reveal(inner, bounds); }
-            keyboard::reveal(&t.body, bounds);
+            if let Some(inner) = scope { bounds.origin.y += keyboard::reveal_navigation(inner, bounds); }
+            keyboard::reveal_navigation(&t.body, bounds);
         };
         if let Some((id, bounds)) = target {
             let name = match &id {
@@ -67,7 +67,12 @@ impl Desk {
                 ElementId::NamedInteger(name, _) | ElementId::Name(name) => name.as_ref(),
                 _ => return,
             };
-            if name.starts_with("epub-set-") { reveal(41, bounds); }
+            if name == "epub-set-option" {
+                let side = px(interface::size(15.));
+                let origin = point(bounds.left(), bounds.center().y - side * 0.5);
+                reveal(41, Bounds::new(origin, size(side, side)));
+            }
+            else if name.starts_with("epub-set-") { reveal(41, bounds); }
             else if name.starts_with("epub-info-") { reveal(42, bounds); }
             else if name.starts_with("epub-item-") { reveal(44, bounds); }
             else if name.starts_with("epub-res-") { reveal(43, bounds); }
@@ -122,7 +127,7 @@ impl Desk {
         tabs.child(grow()).when(!show, |n| n.child(self.epub_reset(cx)))
     }
 
-    fn epub_selection(&self, l: Layout, cx: &Context<Self>) -> Div {
+    fn epub_selection(&self, l: Layout, w: &Window, cx: &Context<Self>) -> Div {
         let t = &self.work.tools.epub;
         let c = self.c;
         let Some(item) = t.selected() else { return div(); };
@@ -137,19 +142,19 @@ impl Desk {
             return col().flex_none().w_full().gap(gap)
                 .child(self.epub_summary(l, item, data, cx))
                 .child(self.epub_settings(l, item, data, cx))
-                .child(self.epub_resources(l, item, data, cx));
+                .child(self.epub_resources(l, item, data, w, cx));
         }
         if l.tabs {
             let mut area = col().w_full().flex_1().min_h(px(420_f32.max(28. * interface::size(12.))));
             area = area.child(self.epub_summary(l, item, data, cx)).child(self.epub_tabs(data, cx));
-            return if t.show_resources { area.child(self.epub_resources(l, item, data, cx)) }
+            return if t.show_resources { area.child(self.epub_resources(l, item, data, w, cx)) }
                 else { area.child(self.epub_settings(l, item, data, cx)) };
         }
         row().items_start().w_full().flex_1().min_h(px(346_f32.max(25. * interface::size(12.)))).gap(gap)
             .child(self.epub_settings(l, item, data, cx).w(px(l.left)).h_full().flex_none())
             .child(col().h_full().flex_1().min_w_0().gap(gap)
                 .child(self.epub_summary(l, item, data, cx))
-                .child(self.epub_resources(l, item, data, cx)))
+                .child(self.epub_resources(l, item, data, w, cx)))
     }
 
     fn epub_footer(&self, l: Layout, cx: &Context<Self>) -> Div {
@@ -191,7 +196,7 @@ impl Desk {
         else { foot.child(self.epub_button(run, "compact-save", None, false, cx, Self::save_epubs)) }
     }
 
-    pub(in crate::work::tools) fn epub_workspace(&self,cx:&Context<Self>)->Div {
+    pub(in crate::work::tools) fn epub_workspace(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c=self.c;
         let t=&self.work.tools.epub;
         let state = layout::FileActions { has_files: t.count() > 0, eligible: t.count(), checked: t.checked, busy: false };
@@ -213,11 +218,11 @@ impl Desk {
         let l = Layout::new(self);
         let cards = t.count() <= 4;
         let mut body = row().flex_1().w_full().min_h_0().overflow_hidden().gap(px(l.gap));
-        if !cards { body = body.child(self.epub_books(l, cx)); }
+        if !cards { body = body.child(self.epub_books(l, w, cx)); }
         if !t.compare {
             let mut content = col().id("epub-main").size_full().overflow_y_scroll().gap(px(l.gap));
-            if cards { content = content.child(self.epub_books(l, cx)); }
-            content = content.child(self.epub_selection(l, cx));
+            if cards { content = content.child(self.epub_books(l, w, cx)); }
+            content = content.child(self.epub_selection(l, w, cx));
             body = body.child(self.scroll_region(content, &t.body, 40, cx).h_full().overflow_hidden());
         }
         full.child(bar).child(col().flex_1().min_h_0().w_full().gap(px(l.gap))

@@ -22,6 +22,28 @@ pub(super) fn dimension(raw:&str,previous:u16)->u16 {
 }
 
 impl Camera {
+    pub fn canvas(space: [f32; 2], viewport: [u16; 2], height: f32, zoom: Option<f32>) -> Self {
+        let initial = Self::new(space, viewport, height, zoom);
+        if initial.overflow == [0., 0.] { return initial; }
+
+        // Each scrollbar reduces the space on the other axis. The first one can
+        // make a previously fitting edge scrollable too.
+        let [width, screen] = initial.size;
+        let vertical = initial.overflow[1] > 0.;
+        let horizontal = width > space[0] - if vertical { 10. } else { 0. };
+        let h = space[1] - if horizontal { 10. } else { 0. };
+        let w = space[0] - if screen > h { 10. } else { 0. };
+        Self::new([w, h], viewport, height, zoom)
+    }
+
+    pub fn thumb(self, index: usize, p: Position, padding: f32) -> Option<(f32, f32)> {
+        let overflow = self.overflow[index];
+        if overflow <= 0. { return None; }
+        let track = self.space[index] + 2. * padding;
+        let length = (track * track / (track + overflow)).max(12.).min(track);
+        Some(((track - length) * p.pan[index] / overflow - padding, length))
+    }
+
     pub fn new(space:[f32;2],viewport:[u16;2],height:f32,zoom:Option<f32>)->Self {
         let [width,screen]=viewport.map(f32::from);
         let space=space.map(|v|v.max(1.));
@@ -86,6 +108,25 @@ impl Camera {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zoom_reserves_scrollbars_and_pans_across_the_padded_canvas() {
+        let canvas = Camera::canvas([738., 111.], [666, 376], 376., Some(50.));
+        assert_eq!(canvas.space, [728., 111.]);
+        assert_eq!(canvas.start, [197.5, 0.]);
+        assert_eq!(canvas.overflow, [0., 77.]);
+        let mut pos = Position::default();
+        assert!(canvas.thumb(0, pos, 12.).is_none());
+        let (start, length) = canvas.thumb(1, pos, 12.).unwrap();
+        assert_eq!(start, -12.);
+        assert!((length - 85.97).abs() < 0.01);
+        canvas.enter(&mut pos, false);
+        let (end, _) = canvas.thumb(1, pos, 12.).unwrap();
+        assert_eq!(end + length, 123.);
+        let tight = Camera::canvas([335., 111.], [666, 376], 376., Some(50.));
+        assert_eq!(tight.overflow, [8., 87.]);
+        assert_eq!(Camera::canvas([335., 111.], [666, 376], 376., None).overflow, [0., 0.]);
+    }
 
     #[test]
     fn responsive_bounds_fit_and_two_distinct_scroll_regions() {

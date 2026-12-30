@@ -7,7 +7,7 @@ impl Desk {
         let mut result = serde_json::json!({
             "rows":state.tree.rows.len(),"current":q.active,"group":state.tree.selected,
             "source":self.provider_source(self.metadata_active().map_or(Media::Comic, Source::media)).name(),
-            "section":state.section,"results":self.visible_results(),"search":self.discovery_status(),
+            "section":state.section,"results":self.visible_results(),"search":self.discovery_status(w),
             "coverCount":state.covers.images.len(),
             "coverLabel":self.metadata_active().map(|f|&f.meta.as_ref().unwrap().cover_label),
             "coverEntry":state.covers.current.as_ref().and_then(|(data,_)|data.entry()),
@@ -44,6 +44,12 @@ impl Desk {
                 state.tree.groups[state.tree.parent(i)].targets(q.files[i].media())),
             "applyEmpty":state.apply_empty,
         });
+        result["title"] = serde_json::json!(self.metadata_active().map(|file| get(&file.fields, "title")));
+        result["batchWriter"] = serde_json::json!(self.metadata_active().map(|file| get(file.values(true), "writer")));
+        result["editorTop"] = serde_json::json!(-f32::from(state.scroll.offset().y));
+        result["volumeCount"] = serde_json::json!(
+            self.metadata_active().map(|f| [false, true].map(|bulk| get(f.values(bulk), "volume_count")))
+        );
         let m = tree::Metrics::new();
         let tree = &state.tree;
         let offset = m.offset(tree);
@@ -67,8 +73,21 @@ impl Desk {
         point(bounds.center().x, bounds.top() + px(10. + center - m.offset(tree)))
     }
 
+    pub(crate) fn metadata_checkbox_center(&self, index: usize) -> Point<Pixels> {
+        let mut center = self.metadata_row_center(index);
+        let indent = ((layout::Layout::new(self).sidebar - 2.) * 0.09).clamp(18., 24.);
+        center.x = self.metadata_tree_scroll().bounds().left() + px(7. + indent + interface::size(15.) / 2.);
+        center
+    }
+
     pub(crate) fn exercise_metadata(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
         match op {
+            "organize-meta-comics" => {
+                assert!(runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
+                let folder = profile::root().parent().unwrap().join("books");
+                let files = (1..=3).map(|i| folder.join(format!("Saved_{i}.cbz"))).collect();
+                self.add_work(Tab::Metadata, files, true, w, cx);
+            }
             "organize-meta-add"=>{
                 assert!(runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
                 let folder=profile::root().parent().unwrap().join("books");
@@ -114,6 +133,7 @@ impl Desk {
             }
             "organize-meta-query"=>self.metadata_lookup(false,w,cx),
             op if op.starts_with("organize-meta-api")=>self.exercise_discovery(op,w,cx),
+            "organize-meta-number" => self.work.metadata.field.update(cx, |f,cx| f.set("00027", w, cx)),
             "organize-meta-long" | "organize-meta-short" => {
                 let count = if op.ends_with("long") { 14 } else { 2 };
                 let text = (1..=count).map(|i|format!("바다의 노래 {i}")).collect::<Vec<_>>().join("\n");
@@ -122,6 +142,11 @@ impl Desk {
             "organize-meta-edit"=>{
                 self.edit_metadata("summary",true,5,w,cx);
                 self.work.metadata.field.update(cx,|f,cx|f.set("첫 번째 문장 & 설명\n두 번째 줄",w,cx));
+                self.flush_metadata(cx);
+            }
+            "organize-meta-related-title" => {
+                self.edit_metadata("title", false, 0, w, cx);
+                self.work.metadata.field.update(cx, |field, cx| field.set("Saved_1 2권", w, cx));
                 self.flush_metadata(cx);
             }
             "organize-meta-series"=>{

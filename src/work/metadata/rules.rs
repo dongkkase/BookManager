@@ -3,13 +3,33 @@ use regex::Regex;
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
 
-static VOLUME:LazyLock<Regex>=LazyLock::new(||Regex::new(
-    r"(?i)(?:(?:^|[\s_-])(?:vol(?:ume)?\.?|v\.?)\s*([0-9]+(?:\.[0-9]+)?)|제?\s*([0-9]+(?:\.[0-9]+)?)\s*권)").unwrap());
-static NUMBER:LazyLock<Regex>=LazyLock::new(||Regex::new(
-    r"(?i)(?:(?:^|[\s_-])(?:ch\.?|chapter|c)\s*([0-9]+(?:\.[0-9]+)?)|제?\s*([0-9]+(?:\.[0-9]+)?)\s*화)").unwrap());
-static END:LazyLock<Regex>=LazyLock::new(||Regex::new(r"(?:^|[\s_-])([0-9]+(?:\.[0-9]+)?)\s*$").unwrap());
+// metadataTask.js seeds an unopened file differently from the explicit
+// automatic title/series commands in metadataPolicy.js.
+static FILE_VOLUME: LazyLock<Regex> = LazyLock::new(|| Regex::new(
+    r"(?i)(?:v|vol\.?|volume|\s)([0-9]+(?:\.[0-9]+)?)").unwrap());
+static FILE_SUFFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(
+    r"(?i)\s*(?:v|vol\.?|volume)?\s*[0-9]+(?:\.[0-9]+)?권?\s*$").unwrap());
+static ARCHIVE_SUFFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\.(zip|cbz|cbr|rar|7z)$").unwrap());
+static VOLUME: LazyLock<Regex> = LazyLock::new(|| Regex::new(
+    r"(?i)(?:^|[\s_-])(?:vol\.?|v\.?)\s*([0-9]+(?:\.[0-9]+)?)").unwrap());
+static KOREAN_VOLUME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"제?\s*([0-9]+(?:\.[0-9]+)?)\s*권").unwrap());
+static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(
+    r"(?i)(?:^|[\s_-])(?:ch\.?|chapter|c)\s*([0-9]+(?:\.[0-9]+)?)").unwrap());
+static KOREAN_NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"제?\s*([0-9]+(?:\.[0-9]+)?)\s*화").unwrap());
+static END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\b)([0-9]+(?:\.[0-9]+)?)\s*$").unwrap());
+static SERIES_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(
+    r"(?i)(?:\s*제?[0-9]+(?:\.[0-9]+)?\s*(?:권|화|편).*|[\s_-]*(?:vol\.?|v\.?|ch\.?|chapter|c)\s*[0-9]+(?:\.[0-9]+)?.*|\s*-\s*[0-9]+(?:\.[0-9]+)?\s*)$").unwrap());
 static DECIMAL:LazyLock<Regex>=LazyLock::new(||Regex::new(r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$").unwrap());
 static DECORATION:LazyLock<Regex>=LazyLock::new(||Regex::new(r"^(?:\[.*?\]|\(.*?\))\s*").unwrap());
+
+// Keep the volume visible when only the beginning of a queue title fits.
+// This display split is independent of title and series extraction.
+pub(super) fn display_stem(stem: &str) -> (&str, &str) {
+    static SUFFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(
+        r"(?i)[ \t._-]*(?:(?:제\s*)?[0-9]+(?:\.[0-9]+)?\s*(?:권|화)|(?:v|vol\.?|volume)\s*[0-9]+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?)\s*[\])）】}]*$"
+    ).unwrap());
+    stem.split_at(SUFFIX.find(stem).map_or(stem.len(), |suffix| suffix.start()))
+}
 
 fn plain(value:&str)->String {
     let (whole,fraction)=value.split_once('.').unwrap_or((value,""));
@@ -19,50 +39,68 @@ fn plain(value:&str)->String {
     value
 }
 
-pub fn infer(source:&Source,auto:bool)->Fields {
-    let path=&source.path;
-    let media=Media::of(path);
-    let stem=path.file_stem().unwrap_or_default().to_string_lossy().nfc().collect::<String>();
-    let clean=DECORATION.replace(stem.trim(),"");
-    let number=|pattern:&Regex|pattern.captures(&clean).map(|cap|(cap.get(0).unwrap().start(),
-        cap.iter().skip(1).flatten().next().unwrap().as_str().to_string()));
-    let chapter=number(&NUMBER);
-    let volume=number(&VOLUME).or_else(||if chapter.is_none() {number(&END)} else {None});
-    let first=volume.iter().chain(chapter.iter()).map(|v|v.0).min().unwrap_or(clean.len());
-    let mut series=clean[..first].trim_end_matches(|c:char|c.is_whitespace() || matches!(c,'_'|'-'));
-    if series.is_empty() {series=&clean;}
-    let mut fields=Fields::new();
-    let title = if !auto {
-        stem.trim().to_owned()
-    } else if let Some((_, n)) = volume.as_ref().or(chapter.as_ref()) {
-        match (interface::current() == interface::language("en"), volume.is_some()) {
-            (true, true) => format!("{series} Vol. {n}"),
-            (true, false) => format!("{series} Ch. {n}"),
-            (false, true) => format!("{series} {n}권"),
-            (false, false) => format!("{series} {n}화"),
-        }
-    } else {
-        clean.to_string()
+fn first_number<'a>(pattern: &Regex, title: &'a str) -> Option<&'a str> {
+    pattern.captures(title)?.get(1).map(|m| m.as_str())
+}
+
+fn auto_fields(stem: &str, media: Media) -> Fields {
+    let name = DECORATION.replace(stem, "");
+    let clean = name.trim();
+    let chapter = first_number(&NUMBER, clean).or_else(|| first_number(&KOREAN_NUMBER, clean));
+    let volume = first_number(&VOLUME, clean).or_else(|| first_number(&KOREAN_VOLUME, clean))
+        .or_else(|| if chapter.is_none() { first_number(&END, clean) } else { None });
+    let base = SERIES_END.replace(clean, "");
+    let series = if base.trim().is_empty() { clean } else { base.trim() };
+    let title = match (volume, chapter, interface::current() == interface::language("en")) {
+        (Some(n), _, true) => format!("{series} Vol. {n}"),
+        (Some(n), _, false) => format!("{series} {n}권"),
+        (_, Some(n), true) => format!("{series} Ch. {n}"),
+        (_, Some(n), false) => format!("{series} {n}화"),
+        _ => clean.to_owned(),
     };
-    fields.insert("title",title);
-    fields.insert("language","ko".into());
-    if media!=Media::Audio {
-        fields.insert("series",series.to_owned());
-        if let Some((_,n))=volume {
-            let value = match media {
-                Media::Comic if n.contains('.') => String::new(),
-                Media::Comic if !auto => n,
-                _ => plain(&n),
-            };
-            fields.insert("volume",value);
-        }
-        if let Some((_,n))=chapter {fields.insert("number",plain(&n));}
+    let mut fields = Fields::from([("title", title), ("series", series.to_owned())]);
+    if let Some(n) = volume.filter(|v| media != Media::Comic || !v.contains('.')) {
+        fields.insert("volume", plain(n));
     }
-    let count=source.members.iter().filter(|v|v.image).count();
-    if count>0 {fields.insert("page_count",count.to_string());}
-    else if let Some(n)=source.fields.get("page_count") {fields.insert("page_count",n.clone());}
-    let format=match media {Media::Book|Media::Text=>"Novel",Media::Pdf=>"PDF",Media::Audio=>"Audiobook",Media::Comic=>""};
-    if !format.is_empty() {fields.insert("format",format.to_owned());}
+    if let Some(n) = chapter { fields.insert("number", plain(n)); }
+    fields
+}
+
+fn initial_fields(stem: &str, media: Media) -> Fields {
+    let title = ARCHIVE_SUFFIX.replace(stem, "");
+    let title = title.trim();
+    let language = if media == Media::Comic { "ko" } else { interface::LANGUAGES[interface::current()].0 };
+    let format = match media {
+        Media::Book | Media::Text => "Novel",
+        Media::Pdf => "PDF",
+        Media::Audio => "Audiobook",
+        Media::Comic => "Manga",
+    };
+    let mut fields = Fields::from([("title", title.to_owned()), ("language", language.into()), ("format", format.into())]);
+    if media == Media::Audio { return fields; }
+    let series = FILE_SUFFIX.replace(title, "");
+    fields.insert("series", if series.trim().is_empty() { title } else { series.trim() }.to_owned());
+    if let Some(n) = first_number(&FILE_VOLUME, stem) {
+        if media != Media::Comic {
+            let mut volume = plain(n);
+            if volume.contains('.') {
+                volume.truncate(volume.trim_end_matches('0').trim_end_matches('.').len());
+            }
+            fields.insert("volume", volume);
+        } else if !n.contains('.') {
+            fields.insert("volume", n.to_owned());
+        }
+    }
+    fields
+}
+
+pub fn infer(source: &Source, auto: bool) -> Fields {
+    let media = Media::of(&source.path);
+    let stem = source.path.file_stem().unwrap_or_default().to_string_lossy().nfc().collect::<String>();
+    let mut fields = if auto { auto_fields(&stem, media) } else { initial_fields(&stem, media) };
+    let count = source.members.iter().filter(|v| v.image).count();
+    if count > 0 { fields.insert("page_count", count.to_string()); }
+    else if let Some(n) = source.fields.get("page_count") { fields.insert("page_count", n.clone()); }
     fields
 }
 
@@ -94,16 +132,45 @@ pub fn clamp(k:Key,value:i64)->String {
     value.clamp(min,max).to_string()
 }
 
+// Number inputs in the editor are text fields. Preserve a partial value until blur.
+fn integer_prefix(value: &str) -> Option<i64> {
+    let digits = value.strip_prefix(['+', '-']).unwrap_or(value);
+    let end = digits.bytes().take_while(u8::is_ascii_digit).count();
+    if end == 0 { return None; }
+    value[..value.len() - digits.len() + end].parse().ok()
+}
+
+pub(super) fn blurred_number(media: Media, key: Key, value: &str) -> Option<String> {
+    if !numeric(media, key) { return None; }
+    let value = value.trim();
+    if key == "volume" && media == Media::Comic {
+        return Some(value.parse::<i32>().map_or_else(|_| value.to_owned(), |n| n.to_string()));
+    }
+    if sequence(media, key) {
+        if media == Media::Comic { return None; }
+        if !DECIMAL.is_match(value) { return Some(value.to_owned()); }
+        let sign = if value.starts_with('-') { "-" } else { "" };
+        return Some(format!("{sign}{}", plain(value.trim_start_matches(['+', '-']))));
+    }
+    Some(integer_prefix(value).map(|n| clamp(key, n)).unwrap_or_default())
+}
+
 pub fn step(media:Media,k:Key,value:&str,up:bool)->Option<String> {
     let direction=if up {1} else {-1};
-    if value.trim().is_empty() && matches!(k,"year"|"month"|"day") {
-        use chrono::Datelike;
-        let today=chrono::Local::now();
-        let base=match k {"year"=>i64::from(today.year()),"month"=>i64::from(today.month()),_=>i64::from(today.day())};
-        return Some(clamp(k,base+direction));
+    if !sequence(media, k) {
+        let base = integer_prefix(value.trim()).unwrap_or_else(|| {
+            use chrono::Datelike;
+            if !matches!(k, "year" | "month" | "day") { return 0; }
+            let today = chrono::Local::now();
+            match k {
+                "year" => i64::from(today.year()),
+                "month" => i64::from(today.month()),
+                _ => i64::from(today.day()),
+            }
+        });
+        return Some(clamp(k, base.saturating_add(direction)));
     }
     let text=if value.trim().is_empty() {"0"} else {value.trim()};
-    if !sequence(media,k) {return Some(clamp(k,text.parse::<i64>().ok()?.saturating_add(direction)));}
     if !DECIMAL.is_match(text) {return None;}
     let negative=text.starts_with('-');
     let plain=plain(text.trim_start_matches(['+','-']));
@@ -176,6 +243,24 @@ pub fn complete(source:&mut Source,key:Option<Key>,bulk:bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn numeric_blur_follows_the_field_and_preserves_free_form_comic_issues() {
+        let value = |kind, key, text| blurred_number(kind, key, text);
+        assert_eq!(value(Media::Comic, "number", "001.050"), None);
+        assert_eq!(value(Media::Comic, "alternate_number", "Special A"), None);
+        assert_eq!(value(Media::Comic, "volume", " +0007 ").as_deref(), Some("7"));
+        assert_eq!(value(Media::Comic, "volume", "2147483648").as_deref(), Some("2147483648"));
+        assert_eq!(value(Media::Comic, "volume", " 02.50 ").as_deref(), Some("02.50"));
+        assert_eq!(value(Media::Book, "volume", " +002.50 ").as_deref(), Some("2.50"));
+        assert_eq!(value(Media::Text, "number", "-.050").as_deref(), Some("-0.050"));
+        assert_eq!(value(Media::Audio, "year", "2501").as_deref(), Some("2100"));
+        assert_eq!(value(Media::Book, "month", "0").as_deref(), Some("1"));
+        assert_eq!(value(Media::Book, "day", "41일").as_deref(), Some("31"));
+        assert_eq!(value(Media::Comic, "volume_count", "외전").as_deref(), Some(""));
+        assert_eq!(step(Media::Comic, "volume_count", " 08권", true).as_deref(), Some("9"));
+        assert_eq!(step(Media::Audio, "track_number", "", false).as_deref(), Some("0"));
+    }
 
     #[::core::prelude::v1::test]
     fn decimal_and_date_steps_keep_precision_and_limit_inputs() {

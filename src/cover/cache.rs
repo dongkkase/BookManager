@@ -1,6 +1,8 @@
 //! Bound the bitmap cache and discard work that no longer belongs to the visible list.
 use super::*;
 use crate::import::{Identity,identity};
+use std::path::Path;
+use crate::publication::info::ShelfCaption;
 
 const CAPACITY:usize=160;
 #[derive(Clone,PartialEq,Eq,Default)]
@@ -8,6 +10,8 @@ struct Stamp {
     saved:Option<Identity>,
     book:Option<Identity>,
     prefer_book:bool,
+    epub_page: bool,
+    caption: Option<std::sync::Arc<ShelfCaption>>,
 }
 
 #[derive(Default)]
@@ -23,6 +27,14 @@ pub struct Cache {
 }
 
 impl Cache {
+    pub(crate) fn shelf_caption(&self, id: usize) -> Option<&ShelfCaption> {
+        self.stamps.get(&id)?.caption.as_deref()
+    }
+
+    pub(crate) fn rendered_page(&self, id: usize) -> bool {
+        self.stamps.get(&id).is_some_and(|stamp| stamp.epub_page)
+    }
+
     pub fn begin(&mut self) {self.requested.clear();self.misses.clear();}
 
     pub(crate) fn reset(&mut self,old:&Library,same:bool) {
@@ -61,6 +73,14 @@ pub(super) fn native_candidate(lib:&Library,id:usize)->bool {
         && !lib.snapshot.as_ref().and_then(|s|s.network_folders.get(book.folder)).copied().unwrap_or(false)
 }
 
+// Reading a thumbnail must never replace a saved title or a manual edit.
+// macOS can return a decomposed filename for a composed catalog title.
+fn filename_title(file: &Path, title: &str) -> bool {
+    use unicode_normalization::UnicodeNormalization;
+    file.file_stem().and_then(|stem| stem.to_str())
+        .is_some_and(|stem| stem.nfc().eq(title.chars()))
+}
+
 impl Source {
     fn new(lib:&Library,id:usize)->Self {
         let b=&lib.books[id];
@@ -74,6 +94,8 @@ impl Source {
             saved:self.saved.as_ref().and_then(|p|identity(p).ok().flatten()),
             book:self.file.as_ref().and_then(|p|identity(p).ok().flatten()),
             prefer_book:false,
+            epub_page: false,
+            caption: None,
         }
     }
 
@@ -82,7 +104,11 @@ impl Source {
             .and_then(|v|v.to_str()).is_some_and(|ext|ext.eq_ignore_ascii_case("pdf") || ext.eq_ignore_ascii_case("epub"))
     }
 
-    fn load(&self,mut previous:Option<Stamp>)->Option<(Stamp,Option<Picture>)> {
+    fn load(&self, previous: Option<Stamp>) -> Option<(Stamp, Option<Picture>)> {
+        self.load_with(previous, art::CoverUse::Shelf)
+    }
+
+    fn load_with(&self, mut previous: Option<Stamp>, usage: art::CoverUse) -> Option<(Stamp, Option<Picture>)> {
         for _ in 0..2 {
             let mut before=self.stamp();
             // A replaced source can have the same path, length and modification
@@ -91,8 +117,13 @@ impl Source {
                 (self.size>0 && entry.size!=self.size) || (self.mtime>0 && entry.modified_seconds()!=self.mtime)
                 || previous.as_ref().is_some_and(|old|old.saved==before.saved && (old.prefer_book || (old.book.is_some() && old.book!=before.book))));
             let cached=||self.saved.as_deref().and_then(art::thumbnail);
-            let native=||self.file.as_deref().and_then(art::local_cover);
-            let image=if before.prefer_book {native()} else {cached().or_else(native)};
+            let native = || {
+                let preview = art::cover_preview(self.file.as_deref()?, usage);
+                before.epub_page = preview.epub_page;
+                before.caption = preview.caption;
+                preview.picture
+            };
+            let image = if before.prefer_book { None } else { cached() }.or_else(native);
             if self.unchanged(&before) {return Some((before,image));}
             previous=Some(before);
         }
@@ -130,6 +161,27 @@ impl Desk {
         }
     }
 
+    fn previous_cover(&self, id: usize, source: &Source) -> Option<Stamp> {
+        self.cover_cache.stamps.get(&id).cloned().or_else(|| {
+            source.file.as_ref().and_then(|path| self.cover_cache.previous.get(path).cloned())
+        })
+    }
+
+    // Use the same cache validation and override priority as the shelf.
+    // Either side of a move can be outside the index.
+    pub(crate) fn comparison_cover(&self, path: &Path) -> impl FnOnce() -> Option<Picture> + Send + 'static {
+        let indexed = self.lib.lookup(path).map(|id| {
+            let source = Source::new(&self.lib, id);
+            let previous = self.previous_cover(id, &source);
+            (source, previous)
+        });
+        let path = path.to_owned();
+        move || match indexed {
+            Some((source, previous)) => source.load_with(previous, art::CoverUse::Artwork)?.1,
+            None => art::cover_preview(&path, art::CoverUse::Artwork).picture,
+        }
+    }
+
     pub fn request_cover(&mut self,id:usize,window:&mut Window,cx:&mut Context<Self>) {
         if !self.lib.local {return;}
         let concurrency=if self.lib.snapshot.is_some() {10} else {3};
@@ -144,13 +196,12 @@ impl Desk {
             if self.cover_cache.large>=2 {return;}
             self.cover_cache.large+=1;
         }
-        let previous=self.cover_cache.stamps.get(&id).cloned().or_else(||{
-            source.file.as_ref().and_then(|path|self.cover_cache.previous.get(path).cloned())
-        });
+        let previous = self.previous_cover(id, &source);
         self.loads.insert(id);
         let generation=self.generation;
+        let catalog_document = self.lib.snapshot.is_some() && matches!(self.lib.books[id].format.as_ref(), "EPUB" | "PDF");
         let task=cx.background_spawn(async move {
-            let result=source.load(previous);
+            let result = if catalog_document { source.load_with(previous, art::CoverUse::Catalog) } else { source.load(previous) };
             (source,result)
         });
         cx.spawn_in(window,async move |view,cx|{
@@ -159,8 +210,12 @@ impl Desk {
                 if s.generation!=generation {return;}
                 s.loads.remove(&id);
                 if large {s.cover_cache.large-=1;}
-                if let Some((stamp,image))=result && s.cover_cache.requested.contains(&id)
+                if let Some((mut stamp,image))=result && s.cover_cache.requested.contains(&id)
                     && source==Source::new(&s.lib,id) {
+                    if stamp.caption.is_some() && (s.lib.snapshot.as_ref().is_some_and(|db| db.document_overrides.contains(&id))
+                        || !source.file.as_deref().is_some_and(|file| filename_title(file, &s.lib.books[id].title))) {
+                        stamp.caption = None;
+                    }
                     if let Some(path)=source.file {s.cover_cache.previous.remove(&path);}
                     if image.is_some() { s.shelf_effects.cover_loaded(id); }
                     s.pictures.insert(id,image);
@@ -262,6 +317,61 @@ mod tests {
         assert_eq!(Source::new(&lib,0).file.as_ref(),Some(&file));
         lib.snapshot=None;
         assert_eq!(Source::new(&lib,0).file,Some(file));
+    }
+
+    #[test]
+    fn pdf_without_an_embedded_image_uses_a_placeholder_only_in_the_catalog() {
+        use crate::art::CoverUse;
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/books/01 Coast.pdf");
+        let source = Source { saved: None, file: Some(file), overridden: false, size: 0, mtime: 0 };
+        let (stamp, picture) = source.load_with(None, CoverUse::Catalog).unwrap();
+        let caption = stamp.caption.unwrap();
+        assert_eq!(caption.title, "01 Coast");
+        assert_eq!(caption.pages, Some(7));
+        assert!(picture.is_none());
+        assert!(source.load(None).unwrap().1.is_some());
+    }
+
+    #[test]
+    fn linked_epub_reads_the_caption_even_when_there_is_no_cover_item() {
+        use crate::art::CoverUse;
+        use unicode_normalization::UnicodeNormalization;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("02 바다를 걷는 시간.epub".nfd().collect::<String>());
+        let bytes = include_bytes!("../../examples/books/02 바다를 걷는 시간.epub");
+        fs::write(&file, bytes).unwrap();
+        assert!(super::filename_title(&file, "02 바다를 걷는 시간"));
+        assert!(!super::filename_title(&file, "사용자가 편집한 제목"));
+        let source = Source { saved: None, file: Some(file), overridden: false, size: bytes.len() as u64, mtime: 0 };
+        let (stamp, picture) = source.load_with(None, CoverUse::Catalog).unwrap();
+        assert!(picture.is_none() && !stamp.epub_page);
+        let info = stamp.caption.unwrap();
+        assert_eq!(info.title, "바다를 걷는 시간");
+        assert_eq!(info.writer, "북매니저");
+        assert_eq!(info.series_or("02 바다를 걷는 시간"), "02 바다를 걷는 시간");
+    }
+
+    #[test]
+    fn conflict_previews_prefer_valid_covers_and_leave_an_unillustrated_epub_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let saved = dir.path().join("cover.png");
+        let file = dir.path().join("story.epub");
+        let bytes = include_bytes!("../../examples/books/02 바다를 걷는 시간.epub");
+        fs::write(&file, bytes).unwrap();
+        let mut source = Source {
+            saved: Some(saved.clone()), file: Some(file), overridden: false, size: bytes.len() as u64, mtime: 0,
+        };
+        let has_cover = |source: &Source| source.load_with(None, crate::art::CoverUse::Artwork).unwrap().1.is_some();
+        assert!(!has_cover(&source));
+        let (stamp, image) = source.load(None).unwrap();
+        assert!(stamp.epub_page && image.is_some());
+        image::RgbaImage::new(24, 32).save(&saved).unwrap();
+        assert!(has_cover(&source));
+        assert!(!source.load(None).unwrap().0.epub_page);
+        source.size += 1;
+        assert!(!has_cover(&source));
+        source.overridden = true;
+        assert!(has_cover(&source));
     }
 
     #[test]

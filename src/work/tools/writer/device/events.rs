@@ -1,6 +1,13 @@
 use super::*;
 
 impl Device {
+    pub(super) fn step_dimension(&self, index: usize, up: bool, w: &mut Window, cx: &mut Context<Desk>) {
+        let field = &self.fields[index];
+        let value = dimension(&field.read(cx).content, self.size[index]);
+        let next = (if up { value + 1 } else { value - 1 }).clamp(240, 3840);
+        field.update(cx, |input, cx| input.set(&next.to_string(), w, cx));
+    }
+
     pub(super) fn move_page(&mut self,x:f32,y:f32,pointer:[f32;2],zoom:bool,ignore:bool)->Option<bool> {
         let now=Instant::now();
         let ready=self.pages.is_some() && self.error.is_none() && self.entry.is_none();
@@ -75,7 +82,6 @@ impl Desk {
             if preset != 0 { d.size = SIZES[preset].1; }
         }
         d.sync(w,cx);
-        self.focus.focus(w,cx);
         cx.notify();
     }
 
@@ -98,23 +104,19 @@ impl Desk {
         if let Some(i)=d.fields.iter().position(|f|f.focus_handle(cx).is_focused(w)) {
             if d.fields[i].read(cx).marked_range.is_some() {return true;}
             if matches!(key, "up" | "down") {
-                let value = dimension(&d.fields[i].read(cx).content, d.size[i]);
-                let next = (if key == "up" { value + 1 } else { value - 1 }).clamp(240, 3840);
-                d.fields[i].update(cx, |f, cx| f.set(&next.to_string(), w, cx));
+                d.step_dimension(i, key == "up", w, cx);
                 cx.stop_propagation();
                 return true;
             }
-            if !matches!(key,"escape"|"enter"|"tab") {return true;}
-            d.finish_input(i,key=="escape",w,cx);
-            if key=="tab" {
-                d.fields[1-i].focus_handle(cx).focus(w,cx);
-                d.typing=Some(1-i);
-            } else {self.focus.focus(w,cx);}
+            if !matches!(key, "escape" | "enter") { return true; }
+            d.finish_input(i, key == "escape", w, cx);
+            if key == "escape" {
+                d.typing = Some(i);
+            } else { d.committed[i].focus(w, cx); }
         } else {
+            if !d.frame.is_focused(w) { return true; }
             match key {
-                "escape"=>self.writer_device(w,cx),
                 "home"|"end"=>d.camera().enter(&mut d.position,key=="home"),
-                "left"|"right" if !e.is_held=>self.device_move(key=="right",w,cx),
                 "up"|"down"|"pageup"|"pagedown"|"space"=>{
                     let camera=d.camera();
                     let forward=matches!(key,"down"|"pagedown") || key=="space" && !e.keystroke.modifiers.shift;

@@ -6,14 +6,13 @@ impl Journal {
         let path=self.head.source_path.clone();
         let owns=self.head.marker_path.try_exists()?;
         if owns {self.owner()?;} else {ensure!(!self.started && self.state=="created",STOP);}
-        let name=engine::label(&path);
-        p.mark("원본 무결성 확인",&name,0,3);
+        p.tag_file("원본 무결성 확인", &path, 0, 3);
         let (mut file,stamp,_)=self.check_source(true,p)?;
         if self.started || self.head.backup_path.as_ref().is_some_and(|path|path.exists()) {
-            p.mark("백업 검사",&name,1,3);
+            p.tag_file("백업 검사", &path, 1, 3);
             self.check_backup(true,p)?;
         }
-        p.mark("추가된 데이터 확인",&name,2,3);
+        p.tag_file("추가된 데이터 확인", &path, 2, 3);
         let initial=self.head.original.size;
         let added=(stamp.size-initial) as usize;
         if added>0 {

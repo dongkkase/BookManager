@@ -30,6 +30,7 @@ impl Desk {
             cx.notify();
             return;
         }
+        if self.link_navigation(e, w, cx) { return; }
         if self.menu == Menu::Writer && self.studio().dialog == Dialog::Media {
             self.media_key(e, w, cx);
             return;
@@ -45,21 +46,26 @@ impl Desk {
         if t.leaving || t.session.is_none() || t.body.read(cx).composing() || t.css.read(cx).composing() || e.prefer_character_input {return;}
         if self.writer_issue_key(e, w, cx) || self.chapter_tools_key(e, w, cx) { return; }
         let t = self.studio();
-        if !e.keystroke.modifiers.modified() && t.toolbar.active(w).is_some() {
-            if matches!(e.keystroke.key.as_str(),"escape"|"tab") {self.restore_writer_focus(w,cx);}
-            else if !t.toolbar.navigation(e,w,cx) {return;}
+        let toolbar = t.toolbar.active(w).is_some();
+        let picker = toolbar && matches!(self.keys.page_focus(w),
+            Some(ElementId::NamedInteger(name, _)) if name == "write-picker");
+        if !e.keystroke.modifiers.modified() && toolbar {
+            if e.keystroke.key == "escape" {
+                if t.find.open { self.writer_find_close(w, cx); }
+                else { self.restore_writer_focus(w, cx); }
+            } else if picker || !t.toolbar.navigation(e,w,cx) {return;}
             cx.stop_propagation();
             return;
         }
         let Some(cmd)=map::find(&e.keystroke) else {return;};
         let editing=t.body.focus_handle(cx).is_focused(w);
         let proof=t.device.open || t.press.source.is_some();
-        let tools=t.toolbar.active(w).is_some() || t.inline.tools.active(w).is_some();
-        if proof && !matches!(cmd,Command::Save|Command::SaveAs|Command::Export|Command::Inspect|
-            Command::CommonCss|Command::ChapterCss|Command::Source|Command::Preview|Command::PreviewViewer|Command::Shortcuts) {return;}
-        if !editing && !tools && !proof {
-            if !matches!(cmd,Command::Toolbar|Command::Shortcuts) {return;}
-            if [&t.title,&t.paper_title,&t.toc,&t.filter].iter().any(|f|f.read(cx).marked_range.is_some()) {return;}
+        let tools = (toolbar && !picker) || (t.inline.tools.active(w).is_some() && !self.keys.chapter_indent_focused(w));
+        if t.press.source.is_some() && cmd == Command::Search { return; }
+        if proof || (!editing && !tools) {
+            if !matches!(cmd, Command::Toolbar | Command::Shortcuts | Command::Save | Command::SaveAs
+                | Command::ImportText | Command::MergeChapters | Command::PreviewViewer | Command::FocusMode | Command::Search) { return; }
+            if [&t.title,&t.paper_title,&t.toc,&t.filter,&t.resources.query].iter().any(|f|f.read(cx).marked_range.is_some()) {return;}
         }
         if !e.is_held {self.author_command(cmd,w,cx);}
         cx.stop_propagation();
@@ -104,10 +110,7 @@ impl Desk {
                     PreviewViewer=>self.proof_reader(w,cx),
                     Source=>self.source_tab(None, w, cx),
                     CommonCss|ChapterCss=>self.source_tab(Some(cmd == ChapterCss), w, cx),
-                    FocusMode=>{
-                        self.studio_mut().focus = !self.studio().focus;
-                        self.restore_writer_focus(w,cx);
-                    }
+                    FocusMode => self.studio_mut().focus = !self.studio().focus,
                     ParagraphFormatCreate => self.open_presets(presets::Page::Formats, true, w, cx),
                     OpenDoubleQuote | CloseDoubleQuote | OpenSingleQuote | CloseSingleQuote | WrapDoubleQuotes | WrapSingleQuotes => {
                         let pair = if matches!(cmd, OpenDoubleQuote | CloseDoubleQuote | WrapDoubleQuotes) { ('“', '”') } else { ('‘', '’') };

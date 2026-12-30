@@ -63,6 +63,11 @@ impl Lettering {
         self.shape_with(text, interface::ui_font(self.weight), Some(interface::ui_font(400.)), w)
     }
 
+    // For surfaces using the variable UI face, the weight changes the advance.
+    pub(crate) fn shape_weighted(self, text: &str, w: &Window) -> ShapedLine {
+        self.shape_with(text, interface::ui_font(self.weight), None, w)
+    }
+
     pub(crate) fn system(self, text: &str, w: &Window) -> ShapedLine {
         let mut face = font(".SystemUIFont");
         face.weight = FontWeight(self.weight);
@@ -134,6 +139,23 @@ impl Lettering {
         self.shape(&format!("{}…", text[..end].trim_end()), w)
     }
 
+    // CSS ellipsis keeps the first grapheme, even if the breadcrumb is
+    // narrower than that grapheme and its trailing ellipsis together.
+    pub(crate) fn breadcrumb(self, text: String, w: &Window) -> Div {
+        let full = self.shape(&text, w);
+        div().w(full.width).min_w_0().h(px(leading(self.size, 1.44))).overflow_hidden()
+            .child(canvas(|_, _, _| (), move |bounds, _, w, cx| {
+                let width = bounds.size.width;
+                if width <= px(0.) || text.is_empty() { return; }
+                let mut line = self.truncate(&text, width, w);
+                if line.text.as_ref() == "…" && let Some(first) = text.graphemes(true).next() {
+                    line = if first.len() == text.len() { full.clone() }
+                        else { self.shape(&format!("{first}…"), w) };
+                }
+                let _ = line.paint(bounds.origin, bounds.size.height, TextAlign::Left, None, w, cx);
+            }).size_full())
+    }
+
     pub(crate) fn aligned(self, text: String, height: f32, align: TextAlign) -> Div {
         div().min_w_0().h(px(height)).overflow_hidden()
             .child(canvas(|_, _, _| (), move |bounds, _, w, cx| {
@@ -144,18 +166,64 @@ impl Lettering {
     }
 
     pub(crate) fn wrap_lines(self, text: &str, width: Pixels, max: Option<usize>, w: &Window) -> Vec<ShapedLine> {
-        Self::measured_lines(text, width, max, wrap, |s| self.shape(s, w))
+        Self::measured_lines(text, width, px(0.), max, wrap, |s| self.shape(s, w))
     }
 
-    // Standalone viewer text uses the selected weight's own advances.
-    // Its width is independent of the regular-width workspace captions.
-    pub(crate) fn natural_lines(self, text: &str, width: Pixels, w: &Window) -> Vec<ShapedLine> {
+    pub(crate) fn viewer_toast_lines(self, text: &str, width: Pixels, w: &Window) -> Vec<ShapedLine> {
         let face = interface::ui_font(self.weight);
-        Self::measured_lines(text, width, None, wrap, |s| self.shape_with(s, face.clone(), None, w))
+        let locale = interface::LANGUAGES[interface::current()].0;
+        Self::measured_lines(text, width, px(0.), None, wrap, |s| {
+            let mut line = self.shape_with(s, face.clone(), None, w);
+            if interface::uses_bundled_face() {
+                apply_metrics(&mut line, toast_metrics(s, locale), px(0.));
+            }
+            line
+        })
+    }
+
+    // Keep mixed Latin and CJK titles in the same serif stack when measuring
+    // line breaks and drawing the result.
+    fn classic_face(self) -> Font {
+        let mut face = font(super::classic_family());
+        if cfg!(target_os = "macos") {
+            face = font("Iowan Old Style");
+            face.fallbacks = Some(FontFallbacks::from_fonts(vec![
+                "AppleMyungjo".into(), "Yu Mincho".into(), "Batang".into(),
+            ]));
+        }
+        face.weight = FontWeight(self.weight);
+        face
+    }
+
+    pub(crate) fn classic(self, text: &str, w: &Window) -> ShapedLine {
+        self.shape_with(text, self.classic_face(), None, w)
+    }
+
+    pub(crate) fn classic_lines(self, text: &str, width: Pixels, max: Option<usize>, w: &Window) -> Vec<ShapedLine> {
+        let face = self.classic_face();
+        Self::measured_lines(text, width, px(0.), max, normal_break, |s| self.shape_with(s, face.clone(), None, w))
     }
 
     pub(crate) fn normal_lines(self, text: &str, width: Pixels, max: Option<usize>, w: &Window) -> Vec<ShapedLine> {
-        Self::measured_lines(text, width, max, normal_break, |s| self.shape(s, w))
+        let korean = interface::uses_bundled_face() && interface::current() == 0;
+        self.paragraph_lines(text, width, px(0.), max, korean.then_some("ko"), w)
+    }
+
+    pub(crate) fn settings_lines(self, text: &str, width: Pixels, indent: Pixels, w: &Window) -> Vec<ShapedLine> {
+        // The fieldset and its padding are rounded separately in GPUI. Keep
+        // the same line for a caption that fits the fractional CSS width.
+        let locale = interface::uses_bundled_face().then(|| interface::LANGUAGES[interface::current()].0);
+        self.paragraph_lines(text, width + px(0.5), indent, None, locale, w)
+    }
+
+    fn paragraph_lines(self, text: &str, width: Pixels, indent: Pixels, max: Option<usize>, locale: Option<&str>, w: &Window) -> Vec<ShapedLine> {
+        Self::measured_lines(text, width, indent, max, normal_break, |s| {
+            let mut line = self.shape(s, w);
+            if let Some(locale) = locale && s.contains([' ', '·']) {
+                apply_metrics(&mut line, paragraph_metrics(s, locale), px(self.size * self.spacing));
+            }
+            line
+        })
     }
 
     // A path may wrap inside a long component. Slashes must not force
@@ -185,7 +253,56 @@ impl Lettering {
     // in the original UTF-8 string so copying does not add soft line breaks.
     pub(super) fn preformatted(self, text: &str, family: &'static str, width: Pixels, w: &Window) -> Vec<(usize, ShapedLine)> {
         let mono = font(family);
-        let shape = |s: &str| self.shape_with(s, mono.clone(), None, w);
+        Self::preserve_lines(text, width, code_break, |s| self.shape_with(s, mono.clone(), None, w))
+    }
+
+    // CSS word-break: break-all fills the row even in a hyphenated path.
+    pub(crate) fn break_all(self, text: &str, width: Pixels, w: &Window) -> Vec<ShapedLine> {
+        Self::preserve_lines(text, width, character_break, |line| self.shape(line, w))
+            .into_iter().map(|(_, line)| line).collect()
+    }
+
+    pub(crate) fn file_lines(self, text: &str, width: Pixels, w: &Window) -> Vec<(usize, ShapedLine)> {
+        Self::preserve_lines(text, width, code_break, |line| self.shape(line, w))
+    }
+
+    pub(super) fn quotation(self, text: &str, width: Pixels, strike: Option<u32>, w: &Window) -> Vec<(usize, ShapedLine)> {
+        let mut face = font(super::classic_family());
+        if cfg!(target_os = "macos") {
+            // The annotation browser uses the same serif stack in all three languages.
+            face = font("Iowan Old Style");
+            face.fallbacks = Some(FontFallbacks::from_fonts(vec![
+                "AppleMyungjo".into(), "Batang".into(), "Georgia".into(), "Yu Mincho".into(),
+            ]));
+        }
+        let face = Self::spaced_font(face);
+        Self::preserve_lines(text, width, wrap, |s| {
+            let run = TextRun {
+                len: s.len(), font: face.clone(), color: rgb(self.ink).into(), background_color: None, underline: None,
+                strikethrough: strike.map(|color| StrikethroughStyle {
+                    thickness: px((self.size / 16.).max(1.)), color: Some(rgb(color).into()),
+                }),
+            };
+            let line = w.text_system().shape_line(s.to_owned().into(), px(self.size), &[run], None);
+            Self::space(line, None, px(self.spacing * self.size))
+        })
+    }
+
+    // Only shape enough text to find the next break. Re-shaping the whole
+    // remaining paragraph for each line is quadratic for long annotations.
+    fn measure_row(text: &str, width: Pixels, shape: &impl Fn(&str) -> ShapedLine) -> ShapedLine {
+        let mut limit = 256;
+        while limit < text.len() {
+            let Some((end, _)) = text.grapheme_indices(true).find(|(i, _)| *i >= limit) else { break; };
+            let line = shape(&text[..end]);
+            if line.index_for_x(width).is_some() { return line; }
+            limit = end.saturating_mul(2);
+        }
+        shape(text)
+    }
+
+    fn preserve_lines(text: &str, width: Pixels, boundary: fn(&str, usize) -> usize,
+        shape: impl Fn(&str) -> ShapedLine) -> Vec<(usize, ShapedLine)> {
         let mut rows = Vec::new();
         let mut offset = 0;
         for raw in text.split('\n') {
@@ -193,16 +310,17 @@ impl Lettering {
             let mut start = 0;
             loop {
                 let rest = &content[start..];
-                let full = shape(rest);
+                let full = Self::measure_row(rest, width, &shape);
                 let Some(fit) = full.index_for_x(width) else {
                     rows.push((offset + start, full));
                     break;
                 };
-                let end = normal_break(rest, fit);
+                let end = boundary(rest, fit);
                 // A space at the wrap point hangs at the end of a CSS pre-wrap line.
                 let end = rest.len() - rest[end..].trim_start_matches(' ').len();
                 if end == 0 || end == rest.len() {
-                    rows.push((offset + start, full));
+                    let line = if full.text.len() == rest.len() { full } else { shape(rest) };
+                    rows.push((offset + start, line));
                     break;
                 }
                 rows.push((offset + start, shape(&rest[..end])));
@@ -213,18 +331,28 @@ impl Lettering {
         rows
     }
 
-    pub(crate) fn code_lines(self, text: &str, width: Pixels, w: &Window) -> Vec<ShapedLine> {
+    fn mono_face(self) -> Font {
         let mut mono = font(if cfg!(target_os = "macos") { "Menlo" } else { "Consolas" });
         mono.weight = FontWeight(self.weight);
-        Self::measured_lines(text, width, None, code_break, |s| self.shape_with(s, mono.clone(), None, w))
+        mono
     }
 
-    fn measured_lines(text: &str, width: Pixels, max: Option<usize>, split: fn(&str, usize) -> usize,
+    pub(crate) fn monospace(self, text: &str, w: &Window) -> ShapedLine {
+        self.shape_with(text, self.mono_face(), None, w)
+    }
+
+    pub(crate) fn code_lines(self, text: &str, width: Pixels, w: &Window) -> Vec<ShapedLine> {
+        let mono = self.mono_face();
+        Self::measured_lines(text, width, px(0.), None, code_break, |s| self.shape_with(s, mono.clone(), None, w))
+    }
+
+    fn measured_lines(text: &str, width: Pixels, indent: Pixels, max: Option<usize>, split: fn(&str, usize) -> usize,
         shape: impl Fn(&str) -> ShapedLine) -> Vec<ShapedLine> {
         let mut result = Vec::new();
         let mut rest = text.trim();
         while !rest.is_empty() {
-            let line = shape(rest);
+            let width = if result.is_empty() { (width - indent).max(px(1.)) } else { width };
+            let line = Self::measure_row(rest, width, &shape);
             let Some(fit) = line.index_for_x(width) else {
                 result.push(line);
                 break;
@@ -241,6 +369,58 @@ impl Lettering {
         }
         result
     }
+}
+
+// The viewer uses BookManager UI at weight 550. Its language-specific
+// advances (including Korean spaces) differ from the static drawing face.
+fn toast_metrics(text: &str, locale: &str) -> Option<(rustybuzz::GlyphBuffer, f32)> {
+    use rustybuzz::{Face, Variation, ttf_parser::Tag};
+    static FACE: std::sync::LazyLock<Option<Face<'static>>> = std::sync::LazyLock::new(|| {
+        let mut face = Face::from_slice(include_bytes!("../../assets/NotoSansKR.ttf"), 0)?;
+        face.set_variations(&[Variation { tag: Tag::from_bytes(b"wght"), value: 550. }]);
+        Some(face)
+    });
+    font_metrics(text, locale, FACE.as_ref()?)
+}
+
+fn paragraph_metrics(text: &str, locale: &str) -> Option<(rustybuzz::GlyphBuffer, f32)> {
+    static FACE: std::sync::LazyLock<Option<rustybuzz::Face<'static>>> = std::sync::LazyLock::new(|| {
+        rustybuzz::Face::from_slice(include_bytes!("../../backup/legacy2/src/fonts/NotoSansKR-Regular.ttf"), 0)
+    });
+    font_metrics(text, locale, FACE.as_ref()?)
+}
+
+fn font_metrics(text: &str, locale: &str, face: &rustybuzz::Face<'_>) -> Option<(rustybuzz::GlyphBuffer, f32)> {
+    let mut text_run = rustybuzz::UnicodeBuffer::new();
+    text_run.push_str(text);
+    text_run.set_language(locale.parse().ok()?);
+    let glyphs = rustybuzz::shape(face, &[], text_run);
+    if glyphs.glyph_infos().iter().any(|g| g.glyph_id == 0) { return None; }
+    Some((glyphs, face.units_per_em() as f32))
+}
+
+fn apply_metrics(line: &mut ShapedLine, metrics: Option<(rustybuzz::GlyphBuffer, f32)>, spacing: Pixels) {
+    let Some((metrics, units)) = metrics else { return; };
+    // Keep the platform layout for fallback fonts or different ligature clusters.
+    let same_clusters = line.runs.iter().flat_map(|r| r.glyphs.iter().map(|g| g.index))
+        .eq(metrics.glyph_infos().iter().map(|g| g.cluster as usize));
+    if !same_clusters { return; }
+    let Some(layout) = Arc::get_mut(line) else { return; };
+    let unit = layout.font_size / units;
+    let mut x = px(0.);
+    let mut positions = metrics.glyph_positions().iter();
+    let mut clusters = metrics.glyph_infos().iter().peekable();
+    for run in &mut layout.runs {
+        let mut glyphs = std::mem::take(&mut run.glyphs).into_vec();
+        for (glyph, advance) in glyphs.iter_mut().zip(positions.by_ref()) {
+            glyph.position.x = x + unit * advance.x_offset as f32;
+            x += unit * advance.x_advance as f32;
+            let current = clusters.next().unwrap().cluster;
+            if clusters.peek().is_none_or(|next| next.cluster != current) { x += spacing; }
+        }
+        run.glyphs = glyphs.into_iter().collect();
+    }
+    layout.width = x;
 }
 
 pub(crate) fn shaped_paragraph(lines: Vec<ShapedLine>, width: f32, leading: f32) -> Div {
@@ -266,6 +446,10 @@ fn boundary(text: &str, fit: usize) -> usize {
     text.grapheme_indices(true).take_while(|(i, _)| *i <= fit).last().map_or(0, |(i, _)| i)
 }
 
+fn character_break(text: &str, fit: usize) -> usize {
+    boundary(text, fit).max(text.graphemes(true).next().map_or(0, str::len))
+}
+
 fn wrap(text: &str, fit: usize) -> usize {
     // word-break: keep-all still allows a break after CJK punctuation.
     // Split an unbroken word only when it would overflow an empty line.
@@ -280,9 +464,12 @@ fn wrap(text: &str, fit: usize) -> usize {
 fn code_break(text: &str, fit: usize) -> usize {
     let end = boundary(text, fit);
     if text[end..].starts_with(char::is_whitespace) { return end; }
-    unicode_linebreak::linebreaks(text).take_while(|(index, _)| *index <= end)
-        .filter(|(index, _)| !text[..*index].ends_with(['/', '\\']))
-        .last().map_or_else(|| wrap(text, fit), |(index, _)| index)
+    let natural = unicode_linebreak::linebreaks(text).take_while(|(index, _)| *index <= end)
+        .map(|(index, _)| index).filter(|index| !text[..*index].ends_with(['/', '\\'])).last();
+    // A prefix followed by an absolute path can break before the leading
+    // slash. Without this, the last CJK character moves onto the path line.
+    let path = text[..end].rfind(" /").map(|index| index + 1);
+    natural.max(path).unwrap_or_else(|| wrap(text, fit))
 }
 
 fn normal_break(text: &str, fit: usize) -> usize {
@@ -294,10 +481,58 @@ fn normal_break(text: &str, fit: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{code_break, normal_break, wrap};
+    use super::{character_break, code_break, normal_break, wrap};
+
+    #[test]
+    fn current_file_fills_the_row_without_splitting_combined_characters() {
+        let path = "folder/archive-check-01.cbz";
+        assert_eq!(&path[..character_break(path, 19)], "folder/archive-chec");
+        let composed = "a\u{301}";
+        assert_eq!(character_break(composed, 0), composed.len());
+        assert_eq!(character_break(composed, 1), composed.len());
+    }
+
+    #[test]
+    fn long_quotes_bound_measurement_and_keep_source_offsets_and_hanging_spaces() {
+        use super::{Arc, Lettering, LineLayout, ShapedLine, px};
+        use std::cell::Cell;
+        let text = format!("{}{}\r\n\n끝", "인용 A\u{301} ".repeat(2000), " ".repeat(600));
+        let measured = Cell::new(0);
+        let lines = Lettering::preserve_lines(&text, px(48.), |s, _| wrap(s, 48), |s| {
+            measured.set(measured.get() + s.len());
+            let mut line = ShapedLine::default();
+            *line = Arc::new(LineLayout { width: px(s.len() as f32), len: s.len(), ..Default::default() });
+            line.text = s.to_owned().into();
+            line
+        });
+        assert!(measured.get() < text.len() * 10);
+        for (start, line) in &lines {
+            assert_eq!(&text[*start..*start + line.text.len()], line.text.as_ref());
+            assert!(!line.text.starts_with('\u{301}'));
+        }
+        let n = lines.len();
+        assert!(lines[n - 3].1.text.ends_with(&" ".repeat(600)));
+        assert_eq!(lines[n - 2].0, text.len() - "\n끝".len());
+        assert!(lines[n - 2].1.text.is_empty());
+        assert_eq!(lines[n - 1].1.text.as_ref(), "끝");
+        assert_eq!(lines.iter().map(|(_, line)| line.text.len()).sum::<usize>(), text.len() - 3);
+    }
+
+    #[test]
+    fn license_paths_stay_together_when_they_fit_the_next_line() {
+        let text = "Apache License 2.0. The source is vendored under electron/readive/vendor/qrcode;";
+        assert_eq!(&text[..code_break(text, 71)], "Apache License 2.0. The source is vendored under ");
+        let link = "- Source: https://github.com/gtanner/qrcode-terminal/tree/v0.11.0/vendor/QRCode";
+        assert_eq!(&link[..code_break(link, 71)], "- Source: https://github.com/gtanner/qrcode-");
+        let notice = "- Original MIT notice and full license: electron/readive/vendor/qrcode/LICENSE.MIT";
+        assert_eq!(&notice[..code_break(notice, 71)], "- Original MIT notice and full license: ");
+    }
 
     #[test]
     fn comparison_paths_use_available_space_and_do_not_split_a_grapheme() {
+        let label = "元のバックアップ: ";
+        let prefixed = format!("{label}/private/var/folders/long-name/file.cbz");
+        assert_eq!(code_break(&prefixed, label.len() + 15), label.len());
         let path = "/private/var/folders/jc/mqs_more/files";
         assert_eq!(&path[..code_break(path, 29)], "/private/var/folders/jc/mqs_m");
         assert_eq!(code_break("C:\\Books\\author-title.txt", 19), "C:\\Books\\author-".len());
@@ -311,6 +546,40 @@ mod tests {
         assert_eq!(&text[..normal_break(text, "책의 글".len())], "책의 글");
         assert_eq!(normal_break("Keep the spacing", 10), "Keep the ".len());
         assert_eq!(normal_break("あいう。", "あいう".len()), "あい".len());
+    }
+
+    #[test]
+    fn korean_paragraphs_preserve_localized_spaces_at_a_collection_row_boundary() {
+        let text = "소장하고 싶은 소설 시리즈 – 긴 제목이 표시되는 경우의 이름 편집과 삭제 확인";
+        let (metrics, units) = super::paragraph_metrics(text, "ko").unwrap();
+        let width = metrics.glyph_positions().iter().map(|p| p.x_advance).sum::<i32>() as f32 * 12. / units
+            - text.chars().count() as f32 * 0.234;
+        assert!((width - 378.72).abs() < 0.01, "{width}");
+        assert!(width > 378.703_13);
+        assert!(super::paragraph_metrics("다른 글꼴\u{10ffff}", "ko").is_none());
+    }
+
+    #[test]
+    fn english_settings_hint_fits_a_single_line_at_155_percent() {
+        let text = "These settings are shared with the metadata search window. Use Apply below to save your changes.";
+        let (metrics, units) = super::paragraph_metrics(text, "en").unwrap();
+        let width = metrics.glyph_positions().iter().map(|p| p.x_advance).sum::<i32>() as f32 * 17. / units
+            - text.chars().count() as f32 * 0.36;
+        assert!((width - 748.936).abs() < 0.01, "{width}");
+    }
+
+    #[test]
+    fn viewer_toasts_follow_localized_variable_font_advances() {
+        for (locale, text, expected) in [
+            ("ko", "마지막 페이지입니다. 다음장 입력을 한 번 더 하면 다음 파일이 열립니다.", 421.30),
+            ("en", "This is the last page. Press Next page once more to open the next file.", 459.30),
+            ("ja", "最後のページです。もう一度「次のページ」を押すと次のファイルを開きます。", 500.23),
+        ] {
+            let (metrics, units) = super::toast_metrics(text, locale).unwrap();
+            let width = metrics.glyph_positions().iter().map(|p| p.x_advance).sum::<i32>() as f32 * 14. / units;
+            assert!((width - expected).abs() < 0.2, "{locale} {width}");
+        }
+        assert!(super::toast_metrics("a\u{10ffff}", "en").is_none());
     }
 
     #[test]

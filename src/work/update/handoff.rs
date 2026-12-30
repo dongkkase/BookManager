@@ -38,6 +38,10 @@ impl Drop for Pending{
 }
 
 impl Pending {
+    // A failed handoff in desktop checks must never spawn an updater.
+    #[cfg(feature="visual-checks")]
+    pub(crate) fn missing_worker() -> Self { Self { child:None,stage:None } }
+
     pub(crate) fn commit(mut self)->Result<()>{
         let mut child=self.child.take().ok_or(Issue::Launch)?;
         let pipe=child.stdin.take();

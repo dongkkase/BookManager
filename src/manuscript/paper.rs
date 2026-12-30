@@ -8,6 +8,11 @@ use std::{collections::HashMap,sync::Arc};
 mod fonts;
 pub(crate) use fonts::register as register_font;
 
+struct Preview {
+    image: Picture,
+    ratio: f32,
+}
+
 pub(super) struct Page {
     source:String,
     pub(super) root:Arc<Node>,
@@ -15,12 +20,13 @@ pub(super) struct Page {
     pub(super) style:Value,
     sources:HashMap<String,Arc<[u8]>>,
     names:HashMap<String,String>,
-    images:HashMap<String,Option<Picture>>,
+    images:HashMap<String,Option<Preview>>,
     loading:Option<String>,
     custom:bool,
     fonts:HashMap<String,Option<SharedString>>,
     font_loading:bool,
     pub(super) notes: Vec<(usize, Arc<Node>)>,
+    pub(super) videos: Vec<usize>,
 }
 
 pub(super) struct Object {
@@ -57,50 +63,66 @@ impl Manuscript {
         let project=&book.project;
         let old=self.page.take();
         let mut notes = Vec::new();
+        let mut videos = Vec::new();
         for row in &flow.rows {
+            if row.node.kind == "media" && crate::writer::video(row.node.attr("url")).is_some() { videos.push(row.start); }
             let mut pos=row.start;
             for inline in &row.node.content {
                 if inline.kind=="footnote" {notes.push((pos, inline.clone()));}
                 pos+=inline.inline_str().len();
             }
         }
-        let mut p=Page{source:project.chapters[i].id.clone(),root:project.chapters[i].content.clone(),flow,notes,style:project.style.clone(),
+        let mut p=Page{source:project.chapters[i].id.clone(),root:project.chapters[i].content.clone(),flow,notes,videos,style:project.style.clone(),
             sources:book.resources.clone(),names:project.assets.iter().map(|a|(a.id.clone(),a.name.clone())).collect(),
             images:HashMap::new(),loading:None,custom:project.assets.iter().any(|a|a.kind=="font"),fonts:HashMap::new(),font_loading:false};
         if let Some(old)=old {
             p.images=old.images;p.loading=old.loading;
             p.fonts=old.fonts;p.font_loading=old.font_loading;
         }
+        self.check_video_source(&p);
         self.page=Some(p);
         cx.notify();
     }
 
     pub fn clear_paper(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        self.stop_video();
         self.sheet = None;
         if let Some(page)=self.page.take() {
-            for texture in page.images.into_values().flatten() {cx.drop_image(texture,Some(w));}
+            for texture in page.images.into_values().flatten() {cx.drop_image(texture.image,Some(w));}
         }
     }
 
     pub(super) fn request_images(&mut self,layout:&Layout,w:&mut Window,cx:&mut Context<Self>) {
         self.request_fonts(layout,cx);
+        let selection = self.range();
         let Some(page)=&mut self.page else {return;};
         if page.loading.is_some() {return;}
         let visible=layout.parts.iter().filter_map(|p|p.object.as_ref()).map(|p|p.id.as_str())
             .filter(|id|!id.is_empty()).take(16).collect::<Vec<_>>();
         let Some(&id)=visible.iter().find(|&&id|!page.images.contains_key(id) && page.sources.contains_key(id)) else {return;};
         if page.images.len()>=16 && let Some(old)=page.images.keys().find(|key|!visible.contains(&key.as_str())).cloned()
-            && let Some(Some(img))=page.images.remove(&old) {cx.drop_image(img,Some(w));}
+            && let Some(Some(img))=page.images.remove(&old) {cx.drop_image(img.image,Some(w));}
+        let selected = layout.parts.iter().any(|part| part.start == selection.start && part.end == selection.end
+            && part.object.as_ref().is_some_and(|o| o.id == id));
+        let anchor = layout.anchor;
         let id=id.to_owned();
         let data=page.sources[&id].clone();
         page.loading=Some(id.clone());
         cx.spawn(async move|view,cx|{
             let preview=cx.background_spawn(async move {
                 let image=crate::work::bitmap::decode(&data).ok()?;
-                Some(crate::art::texture(image.thumbnail(image.width().min(890),image.height().min(920)).into_rgba8()))
+                // Only the texture is reduced. Page geometry uses the original image dimensions.
+                Some(Preview {
+                    ratio: image.height() as f32 / image.width().max(1) as f32,
+                    image: crate::art::texture(image.thumbnail(image.width().min(890),image.height().min(920)).into_rgba8()),
+                })
             }).await;
             let _=view.update(cx,|m,cx|{
+                // A delayed decode must not move a reader who already scrolled away.
+                let reveal = selected && preview.is_some() && m.range() == selection && matches!(m.jump, Jump::None)
+                    && m.delta == px(0.) && m.layout.anchor.at == anchor.at && m.layout.anchor.dy == anchor.dy;
                 if let Some(p)=&mut m.page && p.loading.as_ref()==Some(&id) {
+                    if reveal { m.jump = Jump::Reveal; }
                     p.loading=None;
                     p.images.insert(id,preview);
                     cx.notify();
@@ -168,19 +190,15 @@ impl Page {
     fn object(&self,node:&Node,width:Pixels)->Object {
         let id=node.attr("assetId");
         let image=node.kind=="image";
-        let preview=self.images.get(id).cloned().flatten();
+        let preview=self.images.get(id).and_then(Option::as_ref);
         let movie=video::Card::new(node);
-        let mut width=if image {
+        let width=if image {
             let n=numeric(&node.attrs["width"],100.);
             if node.attr("widthUnit")=="px" {px(n).min(width)} else {width*(n/100.)}
         } else {width};
-        let height=if let Some(img)=&preview {
-            let s=img.size(0);
-            let (x,y):(u32,u32)=(s.width.into(),s.height.into());
-            let ratio=y as f32/(x.max(1) as f32);
-            let h=width*ratio;
-            if h>px(520.) {width=px(520./ratio);px(520.)} else {h}
-        } else if image {px(138.)} else if movie.is_some() {px(90.)} else {px(38.)};
+        let height=if let Some(img)=preview {
+            width * img.ratio
+        } else if image {px(138.)} else {px(38.)};
         let caption=match node.kind.as_str() {
             "horizontalRule"=>crate::writer::elements::decoration(node.attr("dividerStyle")).to_owned(),
             "media" if movie.is_some()=>String::new(),
@@ -189,7 +207,7 @@ impl Page {
             _ if preview.is_some()=>node.attr("caption").to_owned(),
             _=>self.names.get(id).cloned().unwrap_or_else(||"이미지 자료가 없습니다".into()),
         };
-        Object{id:if image {id.into()} else {String::new()},image:preview,width,height,caption,movie,
+        Object{id:if image {id.into()} else {String::new()},image:preview.map(|img| img.image.clone()),width,height,caption,movie,
             separator:(node.kind=="horizontalRule").then(||node.attr("dividerStyle").to_owned())}
     }
 
@@ -203,9 +221,11 @@ impl Page {
         let preset=&node.attrs["paragraphFormat"];
         let mut indent=numeric(&node.attrs["indentLevel"],numeric(&preset["indentLevel"],0.))*size*2.;
         let mut marker=String::new();
+        let mut cell = None;
         for (i,&slot) in row.path.iter().enumerate().skip(1) {
             let Some(parent)=self.root.at(&row.path[..i]) else {break;};
             let kind=parent.kind.as_str();
+            if matches!(kind, "tableHeader" | "tableCell") { cell = Some(kind); }
             if matches!(kind,"orderedList"|"bulletList"|"blockquote") {
                 indent+=size*1.8;
                 if span.start==row.start && row.path.get(i+1).copied().unwrap_or_default()==0 {
@@ -217,6 +237,7 @@ impl Page {
                 }
             }
         }
+        if cell == Some("tableHeader") { run.font.weight = FontWeight::BOLD; }
         if heading {
             let level=numeric(&node.attrs["level"],2.);
             size *= if template {
@@ -289,20 +310,20 @@ impl Page {
             runs=vec![run];
             metrics=vec![typeset::Metrics{size:px(size),shift:px(0.),note:None}];
         }
-        let height=numeric(&preset["lineHeight"],if template && heading {1.35} else if heading {1.42} else {numeric(&style["lineHeight"],1.7)});
+        let height=numeric(&preset["lineHeight"],if template && heading || cell.is_some() && !heading {1.35} else if heading {1.42} else {numeric(&style["lineHeight"],1.7)});
         let step=px((max_size*height).max(max_size+3.).round());
-        let above = if template && heading && span.start != 0 { 1.3 } else { 0. };
-        let below = if template && heading { 0.65 } else { numeric(&style["paragraphGap"], 0.65) };
+        let above = if node.kind == "image" { 0.75 } else if template && heading && span.start != 0 { 1.3 } else { 0. };
+        let below = if node.kind == "image" { 0.75 } else if template && heading { 0.65 } else { numeric(&style["paragraphGap"], 0.65) };
         let before=if span.start==row.start {px(numeric(&preset["spaceBefore"],above)*size)} else {px(0.)};
         let gap=if span.end==row.end {px(numeric(&preset["spaceAfter"],below)*size)} else {px(0.)};
-        let default=if node.kind=="paragraph" {numeric(&style["indent"],0.)} else {0.};
+        let default=if node.kind=="paragraph" && cell.is_none() {numeric(&style["indent"],0.)} else {0.};
         let amount=numeric(&node.attrs["firstLineIndent"],numeric(&preset["firstLineIndent"],default))*size;
         indent+=(-amount).max(0.);
         let indent=px(indent).min(width*0.56);
         let width=width-indent;
         let first=if span.start==row.start {px(amount).clamp(-indent,width*0.65)} else {px(0.)};
         let position=if node.textblock() {
-            node.attrs["textAlign"].as_str().or(preset["alignment"].as_str()).unwrap_or(if node.attr("blockStyle")=="signature" {"right"} else {""})
+            node.attrs["textAlign"].as_str().or(preset["alignment"].as_str()).unwrap_or(if node.attr("blockStyle")=="signature" {"right"} else if cell == Some("tableHeader") { "center" } else {""})
         } else {node.attr("align")};
         let align=match position {
             "center"=>0.5,"right"=>1.,_ if node.kind=="horizontalRule"=>0.5,_=>0.,

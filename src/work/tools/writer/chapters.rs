@@ -149,10 +149,10 @@ impl Desk {
         let filter = !t.filter.read(cx).content.trim().is_empty();
         let height = interface::size(28.).max(32.);
         let icon_button = |glyph, color| center().w(px(29.)).h(px(editor_icon_height())).rounded(px(6.))
-            .flex_none().child(icon(glyph, 14., color));
+            .flex_none().child(icon(glyph, 14. * interface::scale(), color));
         let add = button(icon_button("ToolPlus", c.ink), "write-add", c, cx, |d, w, cx| d.writer_chapter(Change::Add, w, cx));
         let heading = row().w_full().gap(px(16.)).px(px(5.)).flex_none().child(label("책 구성", 11., interface::list_weight(600.), c.ink))
-            .child(label(number(count), 10., 400., c.muted)).child(grow()).child(explain(add, "장 추가", c));
+            .child(label(number(count), 10., 400., c.muted)).child(grow()).child(style::title_hint(add, "장 추가", c));
         let scroll = self.writer_panel_scroll(53);
         let gutter = if scroll.max_offset().y > px(0.) { 10. } else { 0. };
         let action_width = width - gutter - 2. * (13. + 12.) - 16. - 7.;
@@ -174,7 +174,7 @@ impl Desk {
                     1 => d.writer_chapter(Change::Split, w, cx),
                     _ => d.writer_prompt(Dialog::Merge, w, cx),
                 });
-                actions.child(explain(button, shortcuts::hint(cmd, title), c))
+                actions.child(style::title_hint(button, shortcuts::shortcut(cmd).unwrap_or_else(|| editor_label(title).to_owned()), c))
             } else { actions.child(node.opacity(0.36)) };
         }
         let search = row().w_full().flex_none().gap(px(6.)).px(px(5.)).mt(px(4.))
@@ -192,14 +192,16 @@ impl Desk {
             chapters = chapters.child(label("일치하는 장이 없습니다. 검색어를 변경하거나 지워주세요.", 11., 430., c.muted)
                 .whitespace_normal().px(px(6.)).py(px(10.)));
         } else {
-            let list = uniform_list("write-chapters", t.visible.len(), cx.processor(|s, range: Range<usize>, _, cx| {
+            // One tab stop represents the virtual list, including rows outside the viewport.
+            let list = uniform_list("write-chapters", t.visible.len(), cx.processor(|s, range: Range<usize>, w, cx| {
                 let t = s.studio();
-                range.filter_map(|n| t.visible.get(n).map(|&i| s.chapter_item(i, cx))).collect::<Vec<_>>()
+                let cursor = t.chapter_focus.is_focused(w).then(|| t.chapter_cursor.get());
+                range.filter_map(|n| t.visible.get(n).map(|&i| s.chapter_item(i, cursor == Some(n), cx))).collect::<Vec<_>>()
             })).size_full().track_scroll(&t.scroll);
             let measured = self.writer_panel_scroll(54);
             // Use the final grid cell bounds even when the surrounding sidebar
             // grows to fit wrapped actions and needs its own scrollbar.
-            chapters = chapters.child(div().absolute().inset_0().child(list)).child(self.scroll_thumb(&measured, f32::from(measured.bounds().size.height), 54, cx));
+            chapters = chapters.track_focus(&t.chapter_focus).child(div().absolute().inset_0().child(list)).child(self.scroll_thumb(&measured, f32::from(measured.bounds().size.height), 54, cx));
         }
         let mut shift = center().w_full().gap(px(10.)).flex_none();
         let mut history = center().w_full().gap(px(10.)).flex_none();
@@ -213,7 +215,7 @@ impl Desk {
         ].into_iter().enumerate() {
             let item = icon_button(glyph, c.ink);
             let item = if !enabled { item.opacity(0.36) } else {
-                div().child(explain(button(item, ("write-structure", j), c, cx, move |s, w, cx| match j {
+                div().child(style::title_hint(button(item, ("write-structure", j), c, cx, move |s, w, cx| match j {
                     0 => s.writer_chapter(Change::Copy, w, cx),
                     1 => s.writer_chapter(Change::Move(i, i.saturating_sub(1)), w, cx),
                     2 => s.writer_chapter(Change::Move(i, i + 1), w, cx),
@@ -230,7 +232,13 @@ impl Desk {
         self.scroll_region(body, &scroll, 53, cx)
     }
 
-    fn chapter_item(&self, i: usize, cx: &Context<Self>) -> Div {
+    pub(super) fn activate_chapter_row(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if self.studio().device.open { self.device_choose(i, None, w, cx); }
+        else { self.writer_choose(i, w, cx); }
+        if self.width < 980. { self.studio_mut().left = None; }
+    }
+
+    fn chapter_item(&self, i: usize, focused: bool, cx: &Context<Self>) -> Div {
         let t = self.studio();
         let c = self.c;
         let Some(s) = &t.session else { return div(); };
@@ -245,26 +253,27 @@ impl Desk {
             _ => (false, false, false),
         };
         let color = if active { c.accent } else { c.muted };
-        let handle = center().w(px(10.)).h_full().flex_none().child(icon("ToolGripVertical", 10., color));
+        let grip = 10. * interface::scale();
+        let handle = center().w(px(grip)).h_full().flex_none().child(icon("ToolGripVertical", grip, color));
         let details = col().flex_1().min_w_0().gap(px(6.))
             .child(line(chapter.name().to_owned(), 12., 400., color))
             .child(line(format!("{} {}", number(t.panels.count(chapter)), interface::tr("자")), 9., 400., c.muted));
         let item = row().relative().w_full().h(px(chapter_height() - 4.)).gap(px(10.)).rounded(px(6.)).px(px(8.))
             .border_1().border_color(rgba(0))
-            .when(active, |n| n.bg(rgb(c.tint)).border_color(rgb(c.edge))).when(moving, |n| n.opacity(0.45))
+            .when(active, |n| n.bg(rgb(c.tint)).border_color(rgb(c.edge)))
+            .when(focused, |n| n.shadow(style::choice_ring(c, false, true)))
+            .when(moving, |n| n.opacity(0.45))
             .when(before || after, |n| n.child(div().absolute().left(px(3.)).right(px(3.)).h(px(3.))
                 .rounded_full().bg(rgb(c.accent)).when(before, |line| line.top_0()).when(after, |line| line.bottom_0())))
             .child(label(format!("{:02}", i + 1), 10., 400., color).opacity(0.65)).child(details).child(handle);
         let item = click(item, ("chapter", i), cx, move |d, w, cx| {
             if matches!(d.drag, Some(Drag::Chapter { active: true, .. })) { return; }
-            if d.studio().device.open { d.device_choose(i, None, w, cx); }
-            else { d.writer_choose(i, w, cx); }
-            if d.width < 980. { d.studio_mut().left = None; }
+            d.activate_chapter_row(i, w, cx);
         }).hover(move |n| n.bg(rgb(c.tint))).when(!filtered, |n| n.cursor_grab()
             .on_mouse_down(MouseButton::Left, cx.listener(move |d, e: &MouseDownEvent, _, _| {
                 d.drag = Some(Drag::Chapter { from: i, start: e.position, active: false, boundary: None, scroll: None });
             })));
-        div().w_full().pr(px(10.)).h(px(chapter_height())).child(explain(item, chapter.name().to_owned(), c))
+        div().w_full().pr(px(10.)).h(px(chapter_height())).child(style::title_hint(item, chapter.name().to_owned(), c))
     }
 
     pub(super) fn chapter_details(&self, s: &Session, width: f32, w: &Window, cx: &Context<Self>) -> Div {
@@ -274,7 +283,7 @@ impl Desk {
         let scrolling = self.writer_panel_scroll(55).max_offset().y > px(0.);
         let mut panel = col().w_full().px(px(13.)).py(px(16.)).gap(px(13.))
             .when(scrolling, |v| v.pr(px(23.)));
-        if let Some(section) = self.selection_details(s, cx) { panel = panel.child(section); }
+        if let Some(section) = self.selection_details(s, w, cx) { panel = panel.child(section); }
         else if t.mode() == header::View::Edit {
             let go = center().px(px(11.)).h(px(interface::row_height(32.))).rounded(px(6.)).border_1().border_color(rgb(c.line))
                 .child(label("글자 서식으로 이동", 12., 490., c.ink));
@@ -292,27 +301,25 @@ impl Desk {
                 .child(label("편집 화면에서 요소를 선택하면 상세 설정이 표시됩니다.", 12., 400., c.ink)
                     .w_full().whitespace_normal().line_height(px(interface::size(12.) * 1.7))));
         }
-        let field = |name: &'static str, text: &Entity<TextInput>| col().w_full().gap(px(6.)).flex_none()
-            .child(label(name, 11., 470., c.muted))
-            .child(row().w_full().px(px(9.)).h(px(interface::row_height(32.))).bg(rgb(c.soft)).border_1()
-                .border_color(rgb(c.line)).rounded(px(6.)).child(text.clone()));
+        let step = px(inspector::inspector_step());
+        let field = |name: &'static str, text: &Entity<TextInput>| col().w_full().gap(px(7.)).flex_none()
+            .child(label(name, 11., 400., c.muted).line_height(step))
+            .child(inspector::detail_input(text, false, c, w, cx));
         let toc = row().gap(px(7.)).w_full().rounded(px(4.)).child(archive_check(usize::from(ch.in_toc), 1, c))
-            .child(label("목차에 포함", 12., 490., c.ink));
-        panel = panel.child(hairline(c.line).my(px(8.)))
-            .child(label("현재 장 설정", 11., interface::list_weight(600.), c.ink))
+            .child(label("목차에 포함", 11., 400., c.ink).line_height(step));
+        panel = panel.child(hairline(c.line).mt(px(9.)).mb(px(5.)))
+            .child(label("현재 장 설정", 11., 600., c.ink).line_height(step).mb(px(2.)))
             .child(field(editor_label("장 제목"), &t.title))
             .child(button(toc, "write-toc", c, cx, |s, w, cx| s.writer_chapter(Change::Toc, w, cx)));
         if ch.in_toc {
             panel = panel.child(field("목차 표시 이름", &t.toc));
         } else {
             let title = if ch.toc_title.is_empty() { &ch.title } else { &ch.toc_title };
-            panel = panel.child(col().w_full().gap(px(6.)).flex_none().child(label("목차 표시 이름", 11., 470., c.muted))
-                .child(row().w_full().px(px(9.)).h(px(interface::row_height(32.))).bg(rgb(c.soft)).border_1()
-                    .border_color(rgb(c.line)).rounded(px(6.)).opacity(0.6).child(line(title.clone(), 12., 400., c.muted))));
+            panel = panel.child(col().w_full().gap(px(7.)).flex_none().child(label("목차 표시 이름", 11., 400., c.muted).line_height(step))
+                .child(row().w_full().px(px(9.)).h(px(interface::size(28.).max(32.))).bg(rgb(c.soft)).border_1()
+                    .border_color(rgb(c.line)).rounded(px(5.)).opacity(0.6).child(line(title.clone(), 11., 400., c.muted))));
         }
-        panel.child(row().child(button(center().h(px(interface::row_height(32.))).px(px(11.))
-            .rounded(px(6.)).border_1().border_color(rgb(c.line)).child(label("현재 장 CSS", 12., 490., c.ink)),
-            "write-local", c, cx, |d, w, cx| d.source_tab(Some(true), w, cx))))
+        panel.child(self.inspector_action("현재 장 CSS", "write-local", cx, |d, w, cx| d.source_tab(Some(true), w, cx)))
     }
 }
 

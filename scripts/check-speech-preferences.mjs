@@ -17,7 +17,7 @@ export async function checkSpeechPreferences({ run, source, config }) {
         const first=await open();
         assert.equal(first.busy,false);
         assert.deepEqual(first.present,[false,false]);
-        assert.equal(first.count,5);
+        assert.equal(first.count,first.valid ? 4 : 5);
         assert.equal((await run('tab')).form.focus,'Panel');
         assert.equal((await run('tab')).form.visible,true);
         const unknown=await run('tts-unknown');
@@ -37,8 +37,18 @@ export async function checkSpeechPreferences({ run, source, config }) {
         }
         assert.equal((await run('tts-progress')).speech.busy,true);
         assert.equal((await run('tts-corrupt')).speech.installable,true);
-        assert.equal((await run('tts-ready')).speech.valid,true);
-        for (let i=1;i<first.count;i++) assert.ok((await run('tab')).form.visible);
+        const installed=await run('tts-ready');
+        assert.equal(installed.speech.valid,true);
+        assert.equal(installed.speech.count,4);
+        assert.equal(installed.form.focus,'Panel');
+        assert.equal((await run('tab')).form.focus,'Body(0)');
+        assert.equal((await run('tts-progress')).form.focus,'Body(1)');
+        assert.equal((await run('tts-ready')).form.focus,'Body(0)');
+        for (let i=1;i<installed.speech.count;i++) {
+            const control=await run('tab');
+            assert.equal(control.form.focus,'Body('+i+')');
+            assert.ok(control.form.visible);
+        }
         assert.equal((await run('tts-invalid')).dirty,false);
         assert.equal((await run('tts-key')).speech.staged[0],true);
         assert.equal((await run('tts-clear')).dirty,false);

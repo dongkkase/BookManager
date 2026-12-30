@@ -153,6 +153,45 @@ fn epub_restores_the_nearest_quote_in_the_named_chapter_then_keeps_the_newer_rec
 
 #[test]
 #[ignore = "requires a desktop session"]
+fn thumbnail_highlights_follow_page_and_keyboard_focus_independently() -> anyhow::Result<()> {
+    let home = tempfile::tempdir()?;
+    let mut app = launch_reader_samples(&home);
+    for op in ["", "sample-cbz", "single", "first", "turn-none", "full-motion"] { app.operation(op); }
+    let start = app.operation("viewer-over-none");
+    assert_eq!(start["litThumbnails"], json!([0]));
+    let page = app.operation("viewer-key-right");
+    assert_eq!(page["litThumbnails"], json!([1]));
+    assert!(page["thumbnailFrames"].as_u64() > start["thumbnailFrames"].as_u64());
+    let focus = app.operation("viewer-focus-tray");
+    assert_eq!(focus["litThumbnails"], json!([0, 1]));
+    assert!(focus["thumbnailFrames"].as_u64() > page["thumbnailFrames"].as_u64());
+    let same = app.operation("viewer-key-tab");
+    assert_eq!(same["litThumbnails"], json!([1]));
+    let reduced = app.operation("reduce");
+    let moved = app.operation("viewer-key-right");
+    assert_eq!(moved["litThumbnails"], json!([1, 2]));
+    assert_eq!(moved["thumbnailFrames"], reduced["thumbnailFrames"]);
+    assert_eq!(app.operation("viewer-key-shift-tab")["litThumbnails"], json!([1]));
+    assert_eq!(app.operation("viewer-key-tab")["controlIndex"], 2);
+    let selected = app.operation("viewer-key-enter");
+    assert_eq!(selected["litThumbnails"], json!([2]));
+    assert_eq!(selected["thumbnailFrames"], reduced["thumbnailFrames"]);
+    assert!(selected["activeControl"].is_null());
+    assert_eq!(app.operation("viewer-key-right")["page"]["index"], 3);
+    for (button, key, index) in [("tray-prev", "space", 2), ("next", "enter", 3)] {
+        app.operation(&format!("viewer-focus-{button}"));
+        let moved = app.operation(&format!("viewer-key-{key}"));
+        assert!(moved["activeControl"].is_null());
+        assert_eq!(moved["page"]["index"], index);
+    }
+    app.operation("close");
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit")?;
+    app.finished();
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a desktop session"]
 fn comic_flipbook_keeps_unpaired_portrait_pages_against_the_spine() -> anyhow::Result<()> {
     fn assert_leaf(state: &Value, index: u64, right: bool) {
         assert_eq!(state["comic"]["sheets"], json!([index]));

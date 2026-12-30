@@ -12,7 +12,7 @@ fn version_height(small: bool) -> f32 {
 
 mod approval;
 mod dialog;
-pub(super) use dialog::UpdateDialog;
+pub(super) use dialog::{UpdateDialog,UpdatePhase};
 mod feed;
 mod markup;
 mod pictures;
@@ -124,7 +124,7 @@ impl Desk {
     }
 
     pub(crate) fn release_tick(&mut self,w:&mut Window,cx:&mut Context<Self>){
-        if self.work.releases.approval.pending.is_some() && !self.exit.active()
+        if self.work.releases.approval.pending.is_some() && !self.work.releases.approval.waiting && !self.exit.active()
             && self.menu!=Menu::TxtConfirm && !self.work.tools.waiting_for_quit(self.menu) {
             self.disarm_update();
         }

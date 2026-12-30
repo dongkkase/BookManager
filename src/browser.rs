@@ -121,8 +121,7 @@ impl Entry {
             Self::Folder(_) => crate::interface::tr("폴더").to_owned(),
             Self::Collection(i) => {
                 let list = &lib.collections[i];
-                format!("{} · {}", crate::interface::translated!("폴더 {}개", crate::number(list.folders.len())),
-                    crate::interface::translated!("파일 {}개", crate::number(list.files.len())))
+                crate::interface::translated!("폴더 {}개 · 파일 {}개", list.folders.len(), list.files.len())
             }
             Self::Author(i) => crate::interface::translated!("저자 · {}권", lib.authors[i].1),
         }
@@ -770,6 +769,28 @@ impl Browser {
         let i = n - 1;
         if self.folded.remove(&self.groups[i].1) { self.project_groups(lib); }
         Some(self.groups[i].0 + (row - self.offsets[i]))
+    }
+
+    // Re-group only when a localized fallback could change a heading or its
+    // sort position. A real metadata value can be identical to the fallback.
+    pub fn translate_groups(&mut self, lib: &Library, previous: usize) -> bool {
+        if self.groups.is_empty() || matches!(self.group, Group::Off | Group::Format | Group::Directory) {
+            return false;
+        }
+        let old = crate::interface::with_language(previous, || crate::interface::tr("미분류"));
+        let mut changed = false;
+        let mut folded = HashSet::new();
+        for ((_, label, count), start) in self.groups.iter().zip(&self.offsets) {
+            if !label.contains(old) { continue; }
+            changed = true;
+            if self.folded.remove(label) {
+                for &item in &self.unfolded[*start..*start + count] {
+                    folded.insert(self.group.name(lib, item).into_owned());
+                }
+            }
+        }
+        self.folded.extend(folded);
+        changed
     }
 
     pub fn project_groups(&mut self, lib: &Library) {

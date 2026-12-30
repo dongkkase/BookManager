@@ -81,8 +81,16 @@ pub(crate) fn reveal_navigation(handle: &ScrollHandle, bounds: Bounds<Pixels>) -
 pub(crate) fn reveal_navigation_above(handle: &ScrollHandle, bounds: Bounds<Pixels>, bottom_inset: Pixels) -> Pixels {
     let mut viewport = handle.bounds();
     viewport.size.height -= bottom_inset;
+    reveal_navigation_in(handle, bounds, viewport, px(0.))
+}
+
+pub(crate) fn reveal_in_padded_view(handle: &ScrollHandle, bounds: Bounds<Pixels>, padding: Pixels) -> Pixels {
+    reveal_navigation_in(handle, bounds, handle.bounds().inset(padding), px(0.))
+}
+
+pub(crate) fn reveal_navigation_in(handle: &ScrollHandle, bounds: Bounds<Pixels>, viewport: Bounds<Pixels>, gap: Pixels) -> Pixels {
     if viewport.size.height <= px(0.) { return px(0.); }
-    let delta = if bounds.bottom() <= viewport.top() || bounds.top() >= viewport.bottom() {
+    let delta = if bounds.bottom() <= viewport.top() - gap || bounds.top() >= viewport.bottom() + gap {
         viewport.center().y - bounds.center().y
     } else if bounds.top() < viewport.top() {
         viewport.top() - bounds.top()
@@ -137,9 +145,11 @@ impl Keys {
             reveal_navigation(&self.scroll, bounds);
             return;
         }
-        if matches!(button.name(), "pick-list" | "rename-list" | "delete-list") {
+        if button.name() == "css-pick" {
+            bounds.origin.y += reveal_in_padded_view(&self.inner, bounds, px(7.));
+        } else if matches!(button.name(), "pick-list" | "rename-list" | "delete-list") {
             bounds.origin.y += reveal_navigation(&self.inner, bounds);
-        } else if matches!(button.name(),"toggle-column"|"column-move"|"author-command"|"css-pick"|"preset-pick"|"voice-remove") {
+        } else if matches!(button.name(),"toggle-column"|"column-move"|"author-command"|"preset-pick"|"voice-remove") {
             bounds.origin.y+=reveal(&self.inner,bounds);
         }
         if matches!(button.name(), "ink-action" | "ink-picker") {

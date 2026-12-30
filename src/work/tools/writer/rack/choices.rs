@@ -31,21 +31,16 @@ const FIRST: [(Option<i64>, &str, Command); 4] = [
 ];
 
 impl Choice {
+    pub(in crate::work::tools) fn select(self) -> bool {
+        !matches!(self, Self::Ink(_) | Self::Date | Self::Paragraph | Self::Style | Self::Marker)
+    }
+
     pub(in crate::work::tools) fn width(self, trigger: f32) -> f32 {
         let width = match self {
             Self::Paragraph | Self::Style | Self::Marker => return 300.,
-            Self::Family | Self::First => 185.,
-            Self::Size(_) => 116.,
-            Self::Zoom(_) => 94.,
-            Self::Device => 221.,
-            Self::PreviewZoom => 152.,
             Self::Ink(_) => 250.,
             Self::Date => 282.,
-            Self::AudioKind | Self::CellAlign => 158.,
-            Self::ImageUnit => 86.,
-            Self::SearchScope => 120.,
-            Self::AssetFilter => 110.,
-            Self::BookFont | Self::CoverMode | Self::CoverImage => 190.,
+            _ => return trigger.max(146.),
         };
         trigger.max(interface::size(width))
     }
@@ -132,7 +127,11 @@ impl Desk {
             }
             Choice::AssetFilter => return self.filter_assets(i, cx),
             Choice::BookFont | Choice::CoverMode | Choice::CoverImage | Choice::AudioKind | Choice::CellAlign | Choice::ImageUnit => return self.apply_book_option(pick, i, w, cx),
-            Choice::Zoom(z) => return self.writer_zoom(zoom::levels(z)[i] as f32, w, cx),
+            Choice::Zoom(z) => {
+                let value = zoom::levels(z)[i] as f32;
+                self.studio().body.update(cx, |body, cx| body.set_zoom(value, None, cx));
+                return;
+            }
             Choice::First => return self.author_command(FIRST[i].2, w, cx),
             Choice::Family => {
                 let name = if i < FONT.len() { FONT[i].0.to_owned() }
@@ -170,11 +169,12 @@ impl Desk {
         let height = interface::size(28.).max(if first { 28. } else { 31. });
         let field = row().flex_none().w(px(width)).h(px(height))
             .px(px(6.)).gap(px(3.)).rounded(px(6.)).border_1().bg(rgb(c.soft))
-            .border_color(rgb(if self.menu == menu { c.accent } else { c.line }))
+            .border_color(rgb(c.line))
+            .when(self.menu == menu && w.last_input_was_keyboard(), |n| n.shadow(style::choice_ring(c, false, true)))
             .child(line(name, if first { 10. } else { 11. }, 480., c.ink).flex_1())
             .child(icon("ChevronDown", 13., c.ink));
         if !enabled { return field.opacity(0.4); }
-        let hint = if first { "선택한 문단에 적용합니다. 문단 들여쓰기는 2em씩 조절하며, 첫 줄 들여쓰기·내어쓰기는 1em입니다. 내어쓰기는 둘째 줄부터 안쪽으로 맞춥니다." }
+        let hint = if first { INDENT_HINT }
             else { "선택한 글자에 적용합니다. 기본을 선택하면 글꼴·크기 지정을 해제하고 문단과 책의 서식을 따릅니다." };
         let option = t.toolbar.button(field, ("write-picker", id), c, cx, move |s, w, cx| s.pop(menu, w, cx));
         div().flex_none().child(explain(option, hint, c))

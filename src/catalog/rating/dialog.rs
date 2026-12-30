@@ -26,7 +26,11 @@ impl Desk {
         let book = &self.lib.books[id];
         let series = [Field::Series, Field::Album].into_iter().map(|field| self.lib.field(id, field))
             .find(|s| !s.is_empty()).unwrap_or_else(|| interface::tr("시리즈 없음"));
-        let cover = if let Some(image) = book.cover.and_then(|i| self.art.covers.get(i)).or_else(|| self.pictures.get(&id)?.as_ref()) {
+        let artwork = book.cover.and_then(|i| self.art.covers.get(i)).or_else(|| {
+            if self.cover_cache.rendered_page(id) { return None; }
+            self.pictures.get(&id)?.as_ref()
+        });
+        let cover = if let Some(image) = artwork {
             cover_photo(image.clone(), 64., 90., 5.)
         } else { self.file_art(64., 90., false).flex_none() };
         let text_width = (width - 66. - 82.).max(1.);

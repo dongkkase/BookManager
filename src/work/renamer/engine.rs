@@ -116,7 +116,7 @@ fn execute(files:Vec<(usize,Source)>,opts:&Options,legacy_cbr:bool,link:&Shared,
         let path=&file.path;
         let dest=opts.target(path);
         let current=filename(path);
-        p.mark("내부 파일명과 순서 확인",&current,i,files.len());
+        p.archive_file(&current, i, files.len(), false);
         let (slots,different)=arrange(file,opts,p).with_context(||format!("{current} · 내부 경로를 확인하세요."))?;
         let policy=Policy{optimize:file.pages.optimize,strip:file.pages.strip,quality:opts.quality,webp:opts.webp};
         let structural=different || dest!=*path || (format!="none" && {
@@ -130,11 +130,11 @@ fn execute(files:Vec<(usize,Source)>,opts:&Options,legacy_cbr:bool,link:&Shared,
         }
         if !structural && !policy.enabled() && opts.compression=="auto" {
             results.keep(dest,records);
+            p.archive_file(&current, i, files.len(), true);
             continue;
         }
         let mut recipe=Recipe{slots,policy,format,compression:&opts.compression};
         let mut stats=None;
-        p.mark("압축 파일 생성 및 검증",&current,i,files.len());
         let temp=batch.stage(path,&file.stamp,&dest,Some(file.pages.count()),|out|{
             stats=Some(recipe.render(path,out,file.pages.deleted != 0,p)?);
             Ok(())
@@ -143,6 +143,7 @@ fn execute(files:Vec<(usize,Source)>,opts:&Options,legacy_cbr:bool,link:&Shared,
         if !structural && policy.enabled() && !policy.strip && temp.metadata()?.len()>file.stamp.size {
             batch.discard_last();
             results.keep(dest,records);
+            p.archive_file(&current, i, files.len(), true);
             continue;
         }
         let mut next=Source::inspect(temp.to_owned(),Tab::Renamer,p)?;
@@ -157,6 +158,7 @@ fn execute(files:Vec<(usize,Source)>,opts:&Options,legacy_cbr:bool,link:&Shared,
         results.webp+=stats.webp;
         batch.outputs.last_mut().unwrap().page_map = stats.pages;
         batch.replace(path,&file.stamp,&dest,opts.backup)?;
+        p.archive_file(&current, i, files.len(), true);
     }
     if batch.outputs.is_empty() {ensure!(p.finish(),"작업 중단");return Ok(results);}
     results.map=link.publish(root,batch,p,|_|Ok(()))?;

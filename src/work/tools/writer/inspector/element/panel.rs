@@ -2,66 +2,64 @@ use super::*;
 use crate::work::panel::archive_check;
 use crate::writer::{elements::Change, illustration};
 
-fn field(input: &Entity<TextInput>, height: f32, c: Colors) -> Div {
-    row().w_full().px(px(9.)).h(px(interface::row_height(height))).bg(rgb(c.soft)).border_1()
-        .border_color(rgb(c.line)).rounded(px(6.)).child(input.clone())
-}
-
 fn note(text: &'static str, c: Colors) -> Div {
     label(text, 11., 470., c.muted).w_full().whitespace_normal().line_height(px(interface::size(18.7)))
 }
 
 fn property_line(name: &'static str, child: impl IntoElement, c: Colors) -> Div {
-    col().w_full().flex_none().gap(px(6.)).child(label(name, 11., 470., c.muted)).child(child)
+    col().w_full().flex_none().gap(px(7.)).child(label(name, 11., 400., c.muted).line_height(px(inspector_step()))).child(child)
 }
 
 impl Desk {
     fn element_button(&self, title: &'static str, id: &'static str, danger: bool, cx: &Context<Self>,
         action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) -> impl IntoElement {
         let c = self.c;
-        let node = center().h(px(interface::row_height(32.))).px(px(11.)).rounded(px(6.))
-            .border_1().border_color(rgb(c.line)).child(label(title, 11., 500., if danger { c.danger } else { c.ink }));
-        button(node, id, c, cx, action)
+        let key = crate::shell::BarButton::ToolAction(id, 0);
+        let node = center().h(px(action_height())).px(px(11.)).rounded(px(7.))
+            .bg(rgb(mix(c.card, c.tint, self.bar_hover.amount(key))))
+            .border_1().border_color(rgb(c.line)).child(label(editor_label(title), 12., 400., if danger { c.danger } else { c.ink }));
+        self.bar_button(click(node, id, cx, action), key, cx)
     }
 
     fn element_toggle(&self, title: &'static str, id: &'static str, on: bool, cx: &Context<Self>,
         action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) -> impl IntoElement {
         let c = self.c;
         let node = row().gap(px(7.)).w_full().rounded(px(4.)).child(archive_check(usize::from(on), 1, c))
-            .child(label(title, 11., 490., c.ink).flex_1().whitespace_normal());
+            .child(label(title, 11., 400., c.ink).line_height(px(inspector_step())).flex_1().whitespace_normal());
         let control = button(node, id, c, cx, action);
         keyboard::checked(on);
         control
     }
 
-    fn image_properties(&self, panel: Div, node: &Node, cx: &Context<Self>) -> Div {
+    fn image_properties(&self, panel: Div, node: &Node, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let f = &self.studio().illustration;
         let decorative = node.attrs["decorative"] == true;
         let menu = Menu::ToolChoice(ToolChoice::Writer(Choice::ImageUnit));
-        let unit = row().w(px(65.)).h(px(interface::row_height(34.))).px(px(10.)).rounded(px(6.))
-            .bg(rgb(c.soft)).border_1().border_color(rgb(if self.menu == menu { c.accent } else { c.line }))
+        let unit = row().w(px(65.)).h(px(interface::size(28.).max(34.))).px(px(9.)).rounded(px(5.))
+            .bg(rgb(c.soft)).border_1().border_color(rgb(c.line))
+            .when(self.menu == menu, |n| n.shadow(crate::style::choice_ring(c, false, true)))
             .child(label(if node.attr("widthUnit") == "px" { "px" } else { "%" }, 11., 460., c.ink))
             .child(grow()).child(icon("ChevronDown", 13., c.ink));
-        let size = row().w_full().gap(px(8.)).child(field(&f.fields[2], 32., c).w(px(85.)))
-            .child(button(unit, "image-unit", c, cx, move |s, w, cx| s.pop(menu, w, cx)));
+        let size = row().w_full().gap(px(8.)).child(detail_input(&f.fields[2], false, c, w, cx).w(px(85.)))
+            .child(click(unit, "image-unit", cx, move |s, w, cx| s.pop(menu, w, cx)));
         let alt = if decorative {
-            div().w_full().h(px(interface::row_height(65.))).border_1().border_color(rgb(c.line)).bg(rgb(c.soft)).rounded(px(6.)).opacity(0.55)
-        } else { field(&f.fields[1], 65., c) };
-        panel.child(self.detail_slider(5, cx)).child(size)
+            div().w_full().h(px(property_height(5))).border_1().border_color(rgb(c.line)).bg(rgb(c.soft)).rounded(px(6.)).opacity(0.55)
+        } else { detail_input(&f.fields[1], true, c, w, cx) };
+        panel.child(col().w_full().gap(px(8.)).flex_none().child(self.detail_slider(5, cx)).child(size))
             .child(property_line("대체 텍스트", alt, c))
             .child(self.element_toggle("장식 이미지", "image-decor", decorative, cx,
                 move |s, w, cx| s.image_setting(illustration::Change::Decorative(!decorative), w, cx)))
-            .child(property_line("이미지 설명", field(&f.fields[3], 32., c), c))
+            .child(property_line("이미지 설명", detail_input(&f.fields[3], false, c, w, cx), c))
             .when(!f.error.is_empty(), |n| n.child(muted(interface::tr(&f.error).to_owned(), c)))
     }
 
-    fn audio_properties(&self, panel: Div, audio: &Node, cx: &Context<Self>) -> Div {
+    fn audio_properties(&self, panel: Div, audio: &Node, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let title = &self.studio().inspector.details.fields[AUDIO];
         let controls = audio.attrs["controls"] != false;
         let repeat = audio.attrs["loop"] == true;
-        panel.child(property_line("오디오 설명", field(title, 32., c), c))
+        panel.child(property_line("오디오 설명", detail_input(title, false, c, w, cx), c))
             .child(self.book_dropdown(Choice::AudioKind, "element-kind", "오디오 용도", cx))
             .child(self.element_toggle("미리보기·뷰어에서 플레이어 표시", "element-controls", controls, cx,
                 move |d, _, cx| d.patch_detail("controls", json!(!controls), cx)))
@@ -71,7 +69,7 @@ impl Desk {
             .child(note("편집 중에는 플레이어가 항상 표시됩니다. 미리보기와 북매니저 뷰어는 삽입 위치에 도달하면 자동으로 재생하며, 뷰어에서는 자동 재생 설정을 따릅니다. 다른 EPUB 뷰어의 지원은 다를 수 있습니다.", c))
     }
 
-    fn cell_properties(&self, panel: Div, cell: &Node, cx: &Context<Self>) -> Div {
+    fn cell_properties(&self, panel: Div, cell: &Node, w: &Window, cx: &Context<Self>) -> Div {
         let details = &self.studio().inspector.details;
         let c = self.c;
         let text = cell.attr("backgroundColor").trim_start_matches('#');
@@ -86,7 +84,7 @@ impl Desk {
                 |s, rgb, w, cx| s.apply_cell_color(format!("#{rgb:06x}"), w, cx), w, cx) { return; }
             d.pop(Menu::ToolChoice(ToolChoice::Writer(Choice::Ink(None))), w, cx);
         });
-        let input = field(self.cell_color_field(), 32., c).min_w_0().flex_1()
+        let input = detail_input(self.cell_color_field(), false, c, w, cx).min_w_0().flex_1()
             .when(details.invalid, |v| v.border_color(rgb(c.danger)));
         panel.child(note("셀을 드래그하거나 범위 선택 후 병합하세요. 열 경계는 드래그로 조절할 수 있습니다.", c))
             .child(property_line("셀 배경색", row().w_full().gap(px(7.)).child(picker).child(input), c))
@@ -98,7 +96,7 @@ impl Desk {
             .child(self.detail_slider(7, cx))
     }
 
-    pub(in crate::work::tools::writer) fn selection_details(&self, s: &Session, cx: &Context<Self>) -> Option<Div> {
+    pub(in crate::work::tools::writer) fn selection_details(&self, s: &Session, w: &Window, cx: &Context<Self>) -> Option<Div> {
         let c = self.c;
         let t = self.studio();
         if t.mode() != header::View::Edit { return None; }
@@ -112,13 +110,14 @@ impl Desk {
             None => return None,
         };
         let mut panel = col().w_full().flex_none().gap(px(13.))
-            .child(row().w_full().child(label("선택한 요소", 11., 610., c.ink)).child(grow()).child(label(name, 10., 500., c.muted)));
+            .child(row().w_full().mb(px(2.)).h(px(inspector_step())).child(label("선택한 요소", 11., 600., c.ink))
+                .child(grow()).child(label(name, 10., 400., c.muted)));
         let node = &s.flow.row(target.range.start).node;
         let text = |v: &str| line(v.to_owned(), 12., 470., c.ink).w_full().whitespace_normal().line_height(px(interface::size(19.)));
         let remove = || self.element_button("삭제", "element-remove", true, cx, |d, w, cx| d.element_action(Change::Remove, w, cx));
         panel = match &target.item {
-            Some(Element::Image) => self.image_properties(panel, node, cx).child(row().child(remove())),
-            Some(Element::Audio) => self.audio_properties(panel, node, cx).child(row().mt(px(-13.)).child(remove())),
+            Some(Element::Image) => self.image_properties(panel, node, w, cx).child(row().child(remove())),
+            Some(Element::Audio) => self.audio_properties(panel, node, w, cx).child(row().mt(px(-13.)).child(remove())),
             Some(Element::Video) => {
                 let title = node.attr("title");
                 panel.child(text(if title.is_empty() { node.attr("url") } else { title }))
@@ -136,7 +135,7 @@ impl Desk {
                     .child(self.element_button("삭제", "element-note-remove", true, cx, |d, w, cx| d.save_note(true, w, cx)))),
             None => panel,
         };
-        if let Some(cell) = target.cell(s) { panel = self.cell_properties(panel, cell, cx); }
+        if let Some(cell) = target.cell(s) { panel = self.cell_properties(panel, cell, w, cx); }
         if !details.error.is_empty() { panel = panel.child(muted(interface::tr(&details.error).to_owned(), c)); }
         Some(panel)
     }

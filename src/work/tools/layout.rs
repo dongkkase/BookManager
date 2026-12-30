@@ -10,7 +10,18 @@ pub(crate) enum ToolChoice {
     Writer(writer::Choice),
 }
 
+impl Menu {
+    pub(crate) fn writer_select(self) -> bool {
+        matches!(self, Menu::ToolChoice(ToolChoice::Writer(pick)) if pick.select())
+    }
+}
+
 impl ToolChoice {
+    pub(crate) fn row_height(self) -> f32 {
+        if Menu::ToolChoice(self).writer_select() { style::header_hit().max(35.) }
+        else { interface::row_height(30.) }
+    }
+
     pub(crate) fn writer_format(self) -> bool {
         matches!(self, Self::Writer(writer::Choice::Paragraph | writer::Choice::Style | writer::Choice::Marker))
     }
@@ -46,6 +57,41 @@ pub(super) fn surface(c: Colors) -> Div {
 }
 
 impl Desk {
+    pub(super) fn number_spinner(&self, input: &Entity<TextInput>, focused: bool, cx: &Context<Self>,
+        change: impl Fn(&mut Desk, &Entity<TextInput>, bool, &mut Window, &mut Context<Desk>) + Copy + 'static,
+    ) -> Div {
+        let c = self.c;
+        let step = |up: bool| {
+            let target = input.clone();
+            let name = if up { "epub-step-up" } else { "epub-step-down" };
+            center().size_full().min_h_0().flex_1().id((name, target.entity_id().as_u64() as usize))
+                .cursor_default().hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint)))
+                .child(icon("ToolCaretDown", 8., c.ink).when(up, |n| n.with_transformation(
+                    Transformation::rotate(radians(std::f32::consts::PI)))))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |desk, _: &MouseDownEvent, w, cx| {
+                    target.focus_handle(cx).focus(w, cx);
+                    change(desk, &target, up, w, cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                }))
+        };
+        col().w(px(15.)).h(px(16.)).flex_none().bg(rgb(c.panel)).rounded(px(2.))
+            .when(!focused, |n| n.opacity(0.).group_hover("epub-number", |n| n.opacity(1.)))
+            .child(step(true)).child(step(false))
+    }
+
+    // Match ToolArtwork. A file row only reuses a picture already held by the shelf.
+    pub(super) fn tool_artwork(&self, book: Option<usize>, width: f32, height: f32, fallback: &'static str, size: f32) -> Div {
+        let c = self.c;
+        let frame = center().w(px(width)).h(px(height)).flex_none().rounded(px(4.)).overflow_hidden()
+            .bg(rgb(c.panel)).border_1().border_color(rgb(c.line));
+        if let Some(picture) = book.and_then(|id| self.picture_for(id)) {
+            frame.child(img(picture).size_full().object_fit(ObjectFit::Cover))
+        } else {
+            frame.child(icon(fallback, size, c.muted))
+        }
+    }
+
     pub(crate) fn queue_tool_open(&self) -> bool {
         self.work.tab == Tab::Tools && matches!(self.work.tools.current, Tool::Names | Tool::Epub | Tool::AddTags | Tool::RemoveTags | Tool::Cover)
     }
@@ -55,9 +101,9 @@ impl Desk {
             33..=39 | 80 => self.tag_scroll(index),
             40..=45 | 81..=83 => self.epub_scroll(index),
             46 => self.optimization_results_scroll(),
-            47..=51 | 84 | 88 => self.art_scroll(index),
+            47..=51 | 84 | 88 | 91 => self.art_scroll(index),
             52 => self.image_scroll(),
-            53..=55 | 85..=86 => self.writer_panel_scroll(index),
+            53..=55 | 85..=86 | 92..=93 => self.writer_panel_scroll(index),
             56 => self.keys.scroll.clone(),
             57 => self.keys.inner.clone(),
             58..=64 => self.service_scroll(index),
@@ -97,10 +143,10 @@ impl Desk {
         }
     }
 
-    pub(super) fn tool_option(&self, kind: ToolChoice, i: usize) -> String {
+    pub(crate) fn tool_option(&self, kind: ToolChoice, i: usize) -> String {
         match kind {
             ToolChoice::Writer(pick) => self.writer_label(pick, i),
-            ToolChoice::Cover(3) => self.art_providers().get(i).map_or("통합검색", |p| p.name()).to_owned(),
+            ToolChoice::Cover(3) => interface::tr(self.art_providers().get(i).map_or("통합검색", |p| p.display_name())).to_owned(),
             ToolChoice::Cover(slot) => interface::tr(match slot {
                 0 => ["그룹 일괄 적용", "파일별 설정"][i],
                 1 => ["기존 표지 교체", "첫 페이지에 표지 추가"][i],
@@ -117,8 +163,14 @@ impl Desk {
         }
     }
 
-    pub(crate) fn tool_dropdown_width(&self, kind: ToolChoice, width: f32) -> f32 {
+    pub(crate) fn tool_dropdown_width(&self, kind: ToolChoice, width: f32, w: &Window) -> f32 {
         match kind {
+            ToolChoice::Writer(choice) if choice.select() => {
+                let minimum = width.max(146.);
+                (0..self.tool_option_count(kind)).map(|i| {
+                    style::plain_width(w, &self.tool_option(kind, i), 13., 450.) + 56.
+                }).fold(minimum, f32::max)
+            }
             ToolChoice::Writer(choice) => choice.width(width),
             _ => width,
         }
@@ -137,20 +189,32 @@ impl Desk {
             ToolChoice::TagField => Some(self.work.tools.tags.filter),
             ToolChoice::Cover(slot) => Some(self.cover_choice(slot)),
         };
+        let select = Menu::ToolChoice(kind).writer_select();
         let mut items = col().w_full();
         for i in 0..self.tool_option_count(kind) {
             let selected = current == Some(i);
-            let entry = row().w_full().flex_none().h(px(interface::row_height(30.))).px(px(7.)).gap(px(6.)).rounded(px(5.))
-                .when(selected, |n| n.bg(rgb(c.tint)))
-                .child(line(self.tool_option(kind, i), 12., 500., if selected { c.accent } else { c.ink }).flex_1())
-                .when(selected, |n| n.child(icon("Check", 14., c.accent)));
+            let id = (if select { "writer-option" } else { "tool-select" }, i);
+            let entry = if select {
+                let current = keyboard::was_focused(id, w);
+                let ink = if current { c.accent } else { c.ink };
+                row().w_full().flex_none().h(px(kind.row_height())).px(px(10.)).gap(px(10.)).rounded(px(6.))
+                    .when(current, |n| n.bg(rgb(c.tint)))
+                    .child(center().w(px(14.)).flex_none().when(selected, |n| n.child(icon("Check", 14., c.accent))))
+                    .child(line(self.tool_option(kind, i), 13., 450., ink).flex_1())
+            } else {
+                row().w_full().flex_none().h(px(kind.row_height())).px(px(7.)).gap(px(6.)).rounded(px(5.))
+                    .when(selected, |n| n.bg(rgb(c.tint)))
+                    .child(line(self.tool_option(kind, i), 12., 500., if selected { c.accent } else { c.ink }).flex_1())
+                    .when(selected, |n| n.child(icon("Check", 14., c.accent)))
+            };
             if kind == ToolChoice::Cover(3) && !self.art_provider_enabled(i) {
                 items = items.child(entry.opacity(0.48));
                 continue;
             }
-            items = items.child(button(entry, ("tool-select", i), c, cx, move |s, w, cx| {
+            items = items.child(button(entry, id, c, cx, move |s, w, cx| {
                 s.menu = Menu::None;
                 s.restore_control(true, w, cx);
+                if select && selected { return; }
                 match kind {
                     ToolChoice::Writer(pick) => s.writer_apply(pick, i, w, cx),
                     ToolChoice::Text(slot) => s.select_txt_option(slot, i, w, cx),
@@ -169,13 +233,23 @@ impl Desk {
         let c = self.c;
         let active = self.menu == Menu::ToolChoice(kind);
         let cover = matches!(kind, ToolChoice::Cover(_));
+        let source = matches!(kind, ToolChoice::Cover(2 | 3));
         let tags = kind == ToolChoice::TagField;
         let epub = matches!(kind, ToolChoice::Epub(_));
+        let value = self.tool_option(kind, index);
+        let caption = if source || epub {
+            label(value, 12., if epub { 400. } else { 460. }, c.ink).min_w_0().overflow_hidden().whitespace_nowrap()
+        } else {
+            line(value, 12., if tags || cover { 400. } else { interface::list_weight(600.) }, c.ink)
+        };
         let entry = row().w_full().px(px(7.)).gap(px(5.)).rounded(px(7.)).border_1()
-            .when(cover, |n| n.pr(px(3.)).gap(px(2.))).bg(rgb(if cover || tags { c.card } else { c.panel }))
-            .when(tags, |n| n.pl(px(12.)).pr(px(2.)))
-            .min_h(px(if tags { (style::header_hit() + 2.).max(35.) } else if epub { epub::control_height() } else { style::header_hit() })).border_color(rgb(if active { c.accent } else { c.line }))
-            .child(line(self.tool_option(kind, index), 12., if tags { 400. } else if cover { 510. } else { interface::list_weight(600.) }, c.ink).flex_1()).child(icon("ChevronDown", 14., c.ink));
+            .when(cover, |n| n.pl(px(if source { 10. } else { 9. })).pr(px(3.)).gap(px(2.)).rounded(px(8.)))
+            .bg(rgb(if cover || tags || epub { c.card } else { c.panel }))
+            .when(epub, |n| n.pl(px(9.)).pr(px(2.)).gap(px(2.)).rounded(px(8.)))
+            .when(tags, |n| n.pl(px(12.)).pr(px(2.)).gap(px(1.)).rounded(px(8.)))
+            .min_h(px(if tags { (style::header_hit() + 2.).max(35.) } else if epub { epub::control_height() }
+                else if source { interface::size(34.).max(34.) } else { style::header_hit() })).border_color(rgb(if active { c.accent } else { c.line }))
+            .child(caption.flex_1()).child(icon("ChevronDown", 14., c.ink));
         if !enabled { return entry.opacity(0.5); }
         div().min_w_0().flex_none().child(click(entry, ("tool-choice", id), cx,
             move |s, w, cx| s.pop(Menu::ToolChoice(kind), w, cx))

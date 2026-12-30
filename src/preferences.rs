@@ -120,7 +120,7 @@ impl Panel {
     fn interactive(&self)->bool {
         self.ready && self.question.is_none() && !self.saving && !self.choosing_viewer && !self.loading
             && !self.search.as_ref().is_some_and(services::State::active) && self.speech.confirm.is_none() && !self.speech.choosing
-            && !self.associations.busy() && self.associations.confirm.is_none() && !self.folders.as_ref().is_some_and(library::State::busy)
+            && !self.associations.busy() && !self.folders.as_ref().is_some_and(library::State::busy)
     }
     fn can_apply(&self)->bool {
         self.interactive() && (!self.guiding_library() || self.has_folders()) && self.dirty() && self.secrets.valid()
@@ -387,6 +387,8 @@ impl Desk {
         if previous != interface::current() {
             if self.browser.route == crate::Route::Authors {
                 self.browser.update_stats(&self.lib);
+            } else if self.browser.translate_groups(&self.lib, previous) {
+                self.rebuild_directory();
             } else {
                 self.browser.sort_index();
             }
@@ -600,7 +602,7 @@ impl Desk {
 
     fn preference_action(&mut self,action:PrefAction,delta:i32,w:&mut Window,cx:&mut Context<Self>){
         let p=&mut self.prefs;
-        if !p.ready || p.loading || p.question.is_some() || p.confirm_reset.is_some() || p.associations.confirm.is_some(){return;}
+        if !p.ready || p.loading || p.question.is_some() || p.confirm_reset.is_some(){return;}
         if let Some(state)=&mut p.search && !matches!(action,PrefAction::Service(services::Action::Edit(_) | services::Action::Remove(..))) {
             state.finish_terms(true,w,cx);
             self.focus.focus(w,cx);
@@ -622,7 +624,7 @@ impl Desk {
             Credential(slot)|Reveal(slot)|Erase(slot)=>{self.credential_action(action,slot,w,cx);return;}
             Speech(command)=>{self.speech_action(command,w,cx);return;}
             Service(command)=>{self.service_action(command,w,cx);return;}
-            Association(command)=>{self.association_action(command,cx);return;}
+            Association(command)=>{self.association_action(command,w,cx);return;}
             Folder(command)=>{self.library_action(command,w,cx);return;}
             ViewerPath(_)=>return,
             ClearViewer(index)=>{

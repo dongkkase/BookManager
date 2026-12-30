@@ -123,6 +123,11 @@ impl Desk {
             .child(self.field_toggle(route.title(&self.lib), id, on).flex_1().px(px(8.)).gap(px(10.))))
     }
 
+    pub(crate) fn link_focus_visible(&self, w: &Window) -> bool {
+        self.menu == Menu::Section && self.keys.focus_visible(&self.focus, w)
+            && !matches!(self.drag, Some(Drag::Shortcut { .. }))
+    }
+
     pub(crate) fn link_options(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let state = self.links();
@@ -136,8 +141,9 @@ impl Desk {
         for (i, id) in state.rows().into_iter().enumerate() {
             let (key, route, _) = ENTRIES[id];
             let on = !state.hidden.contains(key);
-            let focused = drag.is_none() && self.link_cursor == i && self.menu == Menu::Section;
-            let outline = |n: Div| n.relative().child(keyboard_ring(c, 4., 0.));
+            let focused = self.link_cursor == i && self.link_focus_visible(w);
+            let outline = |n: Div| n.relative().child(div().absolute().inset_0().rounded(px(4.))
+                .border_2().border_color(rgb(c.accent)));
             let grip_key = BarButton::Context(Menu::Section, "grip", id);
             let hover = self.bar_hover.amount(grip_key);
             let grip = center().h(px(32.)).w(px(28.)).flex_none().rounded(px(4.))

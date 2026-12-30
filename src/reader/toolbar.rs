@@ -31,10 +31,11 @@ impl Toolbar {
         let button = if width <= 720. { 28. } else { 30. };
         let cluster = |n: f32| 6. + n * button + (n - 1.) * gap;
         let lone = button + 2.;
+        let cover = if width <= 720. { 60. } else if width <= 900. { 64. } else { 70. };
         let widths = [
             cluster(2.), cluster(4.), if fit { cluster(4.) } else { 0. }, 95., cluster(4.),
             if document { 50. } else { 0. }, if comic { lone } else { 0. }, lone,
-            if comic { if width <= 720. { 60. } else { 70. } } else { 0. },
+            if comic { cover } else { 0. },
             if comic { 0. } else { lone }, lone, lone, lone, lone,
         ];
         let mut slots = [Slot::default(); 14];
@@ -55,9 +56,16 @@ impl Toolbar {
             used += w;
         }
         let left = if wrap { (width - used) * 0.5 } else { width - 14. - used };
-        for slot in &mut slots[start..] { slot.x += left; }
+        // The five bordered clusters are 34px tall. A final row containing
+        // only standalone buttons is 30px, centered in the same 34px slots.
+        let short = start >= 5;
+        for slot in &mut slots[start..] {
+            slot.x += left;
+            if short { slot.y -= 2.; }
+        }
         let title_end = if wrap { width - 14. } else { left - title_gap };
-        Self { slots, height: if wrap { y + 42. } else { 51. }, title_start: 50. + title_gap, title_end, button, gap }
+        let height = if !wrap { 51. } else if short { y + 38. } else { y + 42. };
+        Self { slots, height, title_start: 50. + title_gap, title_end, button, gap }
     }
 }
 
@@ -178,6 +186,9 @@ mod tests {
         assert_eq!(comic.slots[9].w, 0.);
         assert_eq!(comic.slots[0].x, 389.);
         assert_eq!(comic.slots[super::MARKS].x, wide.slots[super::MARKS].x);
+        let compact = Toolbar::new(826., false, true, true);
+        assert_eq!((compact.height, compact.slots[0].x, compact.slots[8].w), (128., 25., 64.));
+        assert_eq!((compact.slots[12].x, compact.slots[12].y), (378.5, 88.));
         let narrow = Toolbar::new(960., false, true, false);
         assert_eq!((narrow.height, narrow.slots[0].x, narrow.slots[0].y), (91., 89.5, 49.));
         for (doc, fit, comic) in [(false,true,true), (false,true,false), (true,true,false), (true,false,false)] {

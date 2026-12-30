@@ -373,7 +373,8 @@ impl Reader {
             add(self.thumbnail(0));
         }
         if let Some((target,_))=self.facing.deferred {add(self.thumbnail(target));}
-        for p in self.places(self.page) {
+        let pages = self.places(self.page);
+        for &p in &pages {
             add(p.key);
             if let Some(layer) = self.selection_key(p) { add(layer); }
         }
@@ -381,6 +382,20 @@ impl Reader {
             for p in self.places(a.target) {add(p.key);}
         }
         let visible=wanted.len();
+        if self.prefs.immersive {
+            // Page bands take priority over the shared background sample.
+            for p in pages {
+                if p.key.band.is_none() { continue; }
+                let sample = self.strip_light_key(p.index);
+                if wanted.contains(&sample) { continue; }
+                wanted.push(sample);
+                let height = self.page_size(p.index).h;
+                if let Some(tile) = self.cache.get_mut(&sample)
+                    && let Some(old) = tile.ambient.take_if(|glow| glow.display_height != height) {
+                    cx.drop_image(old.image, Some(w));
+                }
+            }
+        }
         let mut budget=64u64*1024*1024;
         let cost=|k:&Key|4u64*k.w as u64*k.h as u64;
         budget=budget.saturating_sub(wanted.iter().map(cost).sum());

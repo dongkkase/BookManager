@@ -21,18 +21,28 @@ impl Desk {
             } else if model.busy {
                 let meter=div().flex_none().w_full().h(px(7.)).rounded(px(4.)).bg(rgb(c.line))
                     .child(div().h_full().w(relative(model.percent as f32/100.)).rounded(px(4.)).bg(rgb(c.accent)));
-                local=local.child(col().gap(px(9.)).flex_none().child(row().gap(px(12.))
-                    .child(label(interface::tr(&model.message).to_owned(),12.,400.,c.ink).flex_1().whitespace_normal())
-                    .child(label(format!("{}%",model.percent),12.,700.,c.ink))
-                    .child(self.speech_button(Action::Stop,"중단",false,cx))).child(meter));
+                let height=px((interface::size(12.)*1.42).round());
+                let phase=match model.message.as_str() {
+                    "모델 내려받기"=>"모델 다운로드",
+                    "모델 검증 중"=>"모델 파일 확인",
+                    other=>other,
+                };
+                let action=PrefAction::Speech(Action::Stop);
+                let mut line=row().gap(px(9.))
+                    .child(label(interface::tr(phase).to_owned(),12.,400.,c.ink).line_height(height).flex_1().whitespace_normal());
+                if let Some(index)=p.form.slot(action) {
+                    let stop=p.form.mark(center().relative().rounded(px(4.)).px(px(6.)).h(height)
+                        .child(label("중단",11.,500.,c.muted)),index)
+                        .when(p.keyboard_nav && p.focus==Focus::Body(index),|n|n.child(keyboard_ring(c,8.,4.)));
+                    line=line.child(self.form_button(stop,action,cx));
+                }
+                local=local.child(col().gap(px(9.)).flex_none().child(line
+                    .child(label(format!("{}%",model.percent),12.,700.,c.ink).line_height(height))).child(meter));
             } else if model.valid {
-                let action=PrefAction::Speech(Action::Verify);
-                let status=self.form_field(center().py(px(4.)).px(px(9.)).bg(rgb(mix(c.bg,c.good,0.10)))
-                    .child(label("설치됨",11.,650.,c.good).line_height(px(interface::size(11.)*1.65))),action,false)
-                    .rounded(px(6.)).when(p.keyboard_nav && p.focus==Focus::Body(0),|n|n.child(keyboard_ring(c,11.,6.)));
-                local=local.child(row().flex_none().child(explain(click(status,"speech-installed",cx,move|s,w,cx|{
-                    s.prefs.keyboard_nav=false;
-                    s.preference_action(action,1,w,cx);
+                let status=center().py(px(5.)).px(px(10.)).rounded(px(6.)).bg(rgb(mix(c.bg,c.good,0.10)))
+                    .child(label("설치됨",11.,650.,c.good).line_height(px(interface::size(11.)*1.65)));
+                local=local.child(row().flex_none().child(explain(click(status,"speech-installed",cx,move|s,_,cx|{
+                    s.run_install(false,cx);
                 }).hover(|n|n.bg(rgb(mix(c.bg,c.good,0.16)))),"설치 파일 확인",c)));
                 if let Some(path)=&model.directory {
                     local=local.child(form::copy(path.display().to_string(),c));

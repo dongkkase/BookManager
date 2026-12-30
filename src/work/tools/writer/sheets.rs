@@ -25,6 +25,7 @@ pub(super) struct Sheets {
     append_problem: Option<String>,
     notice: &'static str,
     previous: Option<FocusHandle>,
+    opener: &'static str,
     warning:String,
     confirm:Option<Action>,
 }
@@ -47,7 +48,7 @@ impl Sheets {
         name.update(cx, |f, _| f.max_length = Some(80));
         description.update(cx, |f, _| f.max_length = Some(240));
         Self { library: None, pane, query, name, description, selected: Pick::New, original: None,
-            filter: 0, replace: false, expanded: false, current_css: String::new(), append_problem: None, previous: None, notice: "",
+            filter: 0, replace: false, expanded: false, current_css: String::new(), append_problem: None, previous: None, opener: "css-browse", notice: "",
             warning: String::new(), confirm: None }
     }
 
@@ -158,6 +159,7 @@ impl Desk {
             if !reload { v.clear(); }
             v.library=Some(lib);
             if !reload {
+                v.opener = if seed { "css-seed" } else { "css-browse" };
                 v.filter = 0;
                 v.current_css = t.css.read(cx).text().to_string();
                 v.query.update(cx, |m, cx| m.set("", w, cx));
@@ -199,9 +201,10 @@ impl Desk {
         match action {
             Action::Select(pick)=>v.set(pick,None,w,cx),
             Action::Close => {
+                let opener = v.opener;
                 v.clear();
                 self.dismiss_tool_menu(w, cx);
-                self.restore_writer_focus(w, cx);
+                self.focus_tool_control(opener.into(), w, cx);
             }
             Action::Delete=>self.store_sheet(true,w,cx),
             Action::Reload=>self.sheet_library(false,w,cx),

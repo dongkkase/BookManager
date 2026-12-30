@@ -3,8 +3,10 @@ use super::*;
 impl Desk {
     pub(crate) fn layout_menu(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
+        let text = |title: &str| popup::menu_face(13., 450., c.ink)
+            .ellipsis(title.to_owned(), 1.4 * interface::size(13.)).flex_1().min_w_0();
         let row_item = |title| row().w_full().flex_none().h(popup::list_item_height())
-            .px(px(9.)).rounded(c.round(7.)).child(label(title, 13., 450., c.ink));
+            .px(px(9.)).rounded(px(7.)).child(text(interface::tr(title)));
         let mut list = col().w_full().flex_none()
             .child(popup::menu_heading("레이아웃 관리", c))
             .child(button(row_item("레이아웃 편집"), "edit-layout", c, cx, |s, w, cx| s.edit_layout(None, w, cx)))
@@ -14,17 +16,25 @@ impl Desk {
         if !self.table.saved.named.is_empty() { list = list.child(hairline(c.line).my(px(6.))); }
         for (i, name) in self.table.saved.named.keys().enumerate() {
             let (apply, edit, remove) = (name.clone(), name.clone(), name.clone());
-            list = list.child(row().w_full().flex_none().h(popup::list_item_height()).gap(px(2.))
-                .child(button(row().h_full().flex_1().min_w_0().px(px(9.)).rounded(c.round(7.))
-                    .child(line(name.clone(), 13., 450., c.ink)), ("apply-preset", i), c, cx, move |s, w, cx| {
-                        s.use_preset(&apply, w, cx);
-                    }))
-                .child(explain(button(square("Pencil", c), ("edit-preset", i), c, cx, move |s, w, cx| {
-                    s.edit_layout(Some(&edit), w, cx);
-                }), interface::translated!("{} 수정", name), c))
-                .child(explain(button(square("Trash2", c), ("remove-preset", i), c, cx, move |s, w, cx| {
-                    s.begin_preset(Some(remove.clone()), w, cx);
-                }), interface::translated!("{} 삭제", name), c)));
+            let tool = |symbol, ink| center().w(px(26.)).h_full().flex_none().rounded(px(7.))
+                .child(icon(symbol, interface::size(11.), ink));
+            let activate = button(row().h_full().flex_1().min_w_0().px(px(9.)).rounded(px(7.))
+                .child(text(name)), ("apply-preset", i), c, cx, move |s, w, cx| s.use_preset(&apply, w, cx));
+            let edit = button(tool("ToolPen", c.muted), ("edit-preset", i), c, cx, move |s, w, cx| {
+                s.edit_layout(Some(&edit), w, cx);
+            });
+            let remove = click(tool("ContextTrash", c.danger), ("remove-preset", i), cx, move |s, w, cx| {
+                s.begin_preset(Some(remove.clone()), w, cx);
+            }).hover(move |n| n.bg(rgb(mix(c.card, c.danger, 0.11))));
+            let delete_label = match interface::current() {
+                1 => format!("Delete {name}"),
+                2 => format!("{name}を削除"),
+                _ => format!("{name} 삭제"),
+            };
+            list = list.child(row().w_full().flex_none().h(popup::list_item_height()).gap(px(3.))
+                .child(title_hint(activate, name.clone(), c))
+                .child(title_hint(edit, interface::translated!("{} 수정", name), c))
+                .child(title_hint(remove, delete_label, c)));
         }
         list
     }

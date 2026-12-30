@@ -138,7 +138,7 @@ impl Desk {
         let mut actions = row().w_full().flex_wrap().flex_none().gap(px(8.));
         let mut apply = row().w_full().justify_end().flex_none();
         for (i, (name, enabled)) in [(save, can_save), ("저장 색상 삭제", filled), ("적용", value.is_some())].into_iter().enumerate() {
-            let node = center().px(px(12.)).h(px(interface::row_height(36.))).border_1().rounded(px(9.))
+            let node = center().px(px(12.)).h(px(dialog_action_height())).border_1().rounded(px(9.))
                 .border_color(rgb(if i == 2 { c.accent } else { c.line })).when(i == 2, |n| n.bg(rgb(c.accent)))
                 .child(label(name, 13., if i == 2 { 630. } else { 460. }, if i == 2 { 0xffffff } else { c.ink }));
             let item = if enabled {

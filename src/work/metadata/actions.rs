@@ -64,9 +64,9 @@ pub(super) fn apply(q:&mut Queue,tree:&tree::Tree,action:Action,empty:bool)->usi
 impl Desk {
     pub(super) fn metadata_action(&mut self,action:Action,w:&mut Window,cx:&mut Context<Self>) {
         self.finish_metadata_input(w, cx);
-        self.focus.focus(w,cx);
+        if self.work.metadata.editing.is_some() { return; }
+        if action == Action::Reset { self.focus.focus(w,cx); }
         let state=&mut self.work.metadata;
-        state.editing=None;
         state.lookup.cancel();
         let n=apply(&mut self.work.queues[2],&state.tree,action,state.apply_empty);
         let covers=if action==Action::ApplySeries {self.series_artwork()} else {0};
@@ -89,8 +89,7 @@ impl Desk {
 
     pub(super) fn metadata_copy(&mut self,k:Key,to_bulk:bool,w:&mut Window,cx:&mut Context<Self>) {
         self.finish_metadata_input(w, cx);
-        self.focus.focus(w,cx);
-        self.work.metadata.editing=None;
+        if self.work.metadata.editing.is_some() { return; }
         let q=&mut self.work.queues[2];
         let Some(i)=q.active else {return;};
         let file=&mut q.files[i];
@@ -105,8 +104,7 @@ impl Desk {
 
     pub(super) fn metadata_step(&mut self,k:Key,bulk:bool,up:bool,w:&mut Window,cx:&mut Context<Self>) {
         self.finish_metadata_input(w, cx);
-        self.focus.focus(w,cx);
-        self.work.metadata.editing=None;
+        if self.work.metadata.editing.is_some() { return; }
         let q=&mut self.work.queues[2];
         let Some(i)=q.active else {return;};
         let file=&mut q.files[i];

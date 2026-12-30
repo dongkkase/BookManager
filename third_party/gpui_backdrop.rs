@@ -15,10 +15,11 @@ pub fn paint(bounds: Bounds<Pixels>, tint: Rgba, sigma: f32, window: &mut Window
     if sigma > 0. && tint.a == 0. { tint.a = f32::EPSILON; }
     let mut quad = fill(bounds, tint);
     let size = window.viewport_size();
-    if sigma > 0. && bounds.origin == Default::default() && bounds.size == size {
+    if sigma > 0. && bounds.origin.x == Pixels::ZERO && bounds.size.width == size.width && bounds.size.height > Pixels::ZERO {
         quad.border_style = BorderStyle::Dashed;
         let radius = (sigma * window.scale_factor()).clamp(0., MAX_SIGMA);
-        quad.border_color = hsla(0.5, 1., radius / MAX_SIGMA, 0.);
+        let full = bounds.origin.y == Pixels::ZERO && bounds.size.height == size.height;
+        quad.border_color = hsla(if full { 0.5 } else { 0.75 }, 1., radius / MAX_SIGMA, 0.);
     }
     window.paint_quad(quad);
 }
@@ -39,18 +40,20 @@ pub(crate) struct Filter {
     pub sigma: f32,
     pub top: f32,
     pub fade: f32,
+    pub bottom: f32,
 }
 
 pub(crate) fn filter(quad: &Quad) -> Option<Filter> {
     let marker = quad.border_color;
     if quad.border_style != BorderStyle::Dashed || marker.a != 0. || marker.s != 1.
         || marker.l <= 0. || quad.border_widths != Default::default() { return None; }
-    let (top, fade) = match marker.h {
-        0.5 => (0., 0.),
-        0.625 => (quad.bounds.origin.y.0, quad.bounds.size.height.0 * 0.45),
+    let (top, fade, bottom) = match marker.h {
+        0.5 => (0., 0., 0.),
+        0.625 => (quad.bounds.origin.y.0, quad.bounds.size.height.0 * 0.45, 0.),
+        0.75 => (quad.bounds.origin.y.0, 0., quad.bounds.bottom().0),
         _ => return None,
     };
-    Some(Filter { sigma: (marker.l * MAX_SIGMA).clamp(0.5, MAX_SIGMA), top, fade })
+    Some(Filter { sigma: (marker.l * MAX_SIGMA).clamp(0.5, MAX_SIGMA), top, fade, bottom })
 }
 
 // One float4 header (pair count, center weight, mask top and fade height), followed by paired offsets
@@ -61,7 +64,7 @@ pub(crate) struct Kernel {
 }
 
 impl Kernel {
-    pub(crate) fn new(Filter { sigma, top, fade }: Filter, horizontal: bool) -> Self {
+    pub(crate) fn new(Filter { sigma, top, fade, bottom }: Filter, horizontal: bool) -> Self {
         let mut coefficients = [[0.; 4]; MAX_PAIRS + 1];
         let pairs = ((1.5 * sigma).ceil() as usize).min(MAX_PAIRS);
         let weight = |x: f32| (-0.5 * (x / sigma).powi(2)).exp();
@@ -75,6 +78,8 @@ impl Kernel {
             pair[2] = sum;
         }
         coefficients[0] = [pairs as f32, 1. / total, top, fade];
+        // The spare component of the first pair clips full-width editor overlays.
+        coefficients[1][3] = bottom;
         for pair in &mut coefficients[1..=pairs] { pair[2] /= total; }
         Self { coefficients }
     }

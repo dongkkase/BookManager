@@ -270,13 +270,15 @@ impl Flow {
             after.push(row.node.clone());
         } else if row.node.textblock() && !matches!(target,Insertion::After(_)) {
             let offset=at.min(row.end).saturating_sub(row.start);
-            let keep=offset>0 || (index==0 && parent.kind=="listItem") || !row.node.attr("id").is_empty();
+            // At the start of a paragraph its anchor belongs to the original
+            // text after the new block. Lists require a leading paragraph.
+            let keep = offset > 0 || (index == 0 && parent.kind == "listItem");
             if keep {
                 let mut left=row.node.clone();
                 Arc::make_mut(&mut left).content=inline_range(&row.node,0..offset);
                 before.push(left);
             }
-            if offset<row.end-row.start || index+1==parent.content.len() {
+            if offset < row.end - row.start || index + 1 == parent.content.len() || !keep && !row.node.attr("id").is_empty() {
                 let mut right=if !keep {row.node.clone()} else {Node::paragraph("")};
                 Arc::make_mut(&mut right).content=inline_range(&row.node,offset..usize::MAX);
                 after.push(right);

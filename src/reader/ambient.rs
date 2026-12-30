@@ -154,11 +154,35 @@ impl Reader {
             .child(img(image).size_full().object_fit(ObjectFit::Fill))
     }
 
+    pub(super) fn strip_light_key(&self, index: usize) -> Key {
+        // The PNG reader downsamples a row at a time. Keep enough columns
+        // for both 4% edges even on exceptionally narrow pages.
+        let natural = self.meta.sizes[index];
+        Key { w: (natural.w as u32).min(180), h: (natural.h as u32).min(360), ..self.thumbnail(index) }
+    }
+
+    pub(super) fn light_sources(&self, index: usize) -> Vec<Place> {
+        let mut places = self.places(index);
+        if self.scrolling() && !self.facing.tiled.is_empty() {
+            places.dedup_by_key(|p| p.index);
+            for p in &mut places {
+                if let Some(row) = p.key.band {
+                    let height = self.page_size(p.index).h;
+                    // The first cached band may be well below the start of the page.
+                    p.rect.y -= (height * row as f32 / self.meta.sizes[p.index].h).round();
+                    p.rect.h = height;
+                    p.key = self.strip_light_key(p.index);
+                }
+            }
+        }
+        places
+    }
+
     fn page_glows(&mut self, index: usize, offset: f32, opacity: f32) -> Div {
         let area = self.stage();
         let inset = self.session.kind == "pdf" && !self.pdf_flipbook()
             && (self.scrolling() || self.first_of(index) == self.end_of(index));
-        let places = self.places(index);
+        let places = self.light_sources(index);
         let clips = self.animation.as_ref().filter(|a| a.effect == Effect::Fade).map(|a| {
             let other = if index == self.page { a.target } else { self.page };
             let other = self.places(other);
@@ -172,7 +196,11 @@ impl Reader {
             if r.y > area.h + 224. || r.y + r.h < -224. { continue; }
             let Some(tile) = self.cache.get_mut(&place.key) else { continue };
             if tile.ambient.is_none() {
-                tile.ambient = crate::cover::page_ambient(&tile.image, r.h);
+                tile.ambient = if place.key.small {
+                    crate::cover::strip_ambient(&tile.image, r.w, r.h)
+                } else {
+                    crate::cover::page_ambient(&tile.image, r.h)
+                };
             }
             let Some(glow) = tile.ambient.as_ref() else { continue };
             let width = light_width(r.w, inset) * 1.22 * glow.width;

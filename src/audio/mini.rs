@@ -29,7 +29,7 @@ impl Desk {
         matches!(key, "enter" | "space")
     }
 
-    pub fn audio_bar(&self, cx: &Context<Self>) -> Div {
+    pub fn audio_bar(&self, w: &Window, cx: &Context<Self>) -> Div {
         let now = &self.audio.as_ref().unwrap().now;
         let c = self.c;
         let s = &now.status;
@@ -67,31 +67,35 @@ impl Desk {
         } else { timeline.opacity(0.48).into_any_element() };
         let amount = |i| self.bar_hover.amount(BarButton::Mini(i));
         let circle = |bg, edge| center().size(px(26.)).flex_none().rounded_full().bg(rgb(bg)).border_1().border_color(rgb(edge));
+        let scale = interface::scale();
         let play = click(circle(mix(c.accent, c.ink, 0.14 * amount(0)), c.accent)
-            .child(icon(if s.playing { "ReaderPause" } else { "ReaderPlay" }, 13., c.button)),
+            .child(icon(if s.playing { "ReaderPause" } else { "ReaderPlay" }, 13. * scale, c.button)),
             "mini-play", cx, move |d,_,_| {
                 if let Some(a) = d.audio.as_ref().filter(|a| a.now.id == id && !a.now.busy) {
                     let _ = a.now.commands.try_send(Command::Toggle);
                 }
             });
         let restore = click(circle(mix(c.bg, c.tint, amount(1)), mix(c.line, c.accent, amount(1)))
-            .child(icon("ReaderDesktop", 12., c.ink)), "mini-restore", cx, move |d,w,cx| {
+            .child(icon("ReaderDesktop", 12. * scale, c.ink)), "mini-restore", cx, move |d,w,cx| {
             if d.audio.as_ref().is_some_and(|a| a.now.id == id && a.mini) && let Err(e) = d.show_audio_window(w, cx) {
                 d.message(e.to_string(), cx);
             }
         });
         let close = click(circle(mix(c.bg, c.soft, amount(2)), mix(c.line, c.danger, amount(2))).group("mini-close")
-            .child(icon("ReaderXmark", 13., c.ink).group_hover("mini-close", move |n| n.text_color(rgb(c.danger)))), "mini-close", cx, move |d,w,cx| {
+            .child(icon("ReaderXmark", 13. * scale, c.ink).group_hover("mini-close", move |n| n.text_color(rgb(c.danger)))), "mini-close", cx, move |d,w,cx| {
             if d.audio.as_ref().is_some_and(|a| a.now.id == id) { d.stop_audio(w, cx); }
         });
         let artist = details.artist.as_str();
         let known = !artist.is_empty() && artist != "아티스트 정보 없음";
         let title = if known { format!("{} · {artist}", details.title) } else { details.title.clone() };
+        let book = Lettering::workspace(11., 850., c.ink);
+        let author = Lettering::workspace(10., 650., c.muted);
         let identity = row().w_full().min_w_0().gap(px(5.))
-            .child(line(details.title.clone(), 11., 850., c.ink).flex_1().line_height(px(13.)))
-            .when(known, |n| n.child(line(details.artist.clone(), 10., 650., c.muted).w(relative(0.38)).line_height(px(12.))));
-        let time = label(format!("{} / {}", clock(shown), clock(s.duration)), 9., 400., c.muted).flex_none().line_height(px(10.))
-            .font_family(if cfg!(windows) { "Consolas" } else { "Menlo" });
+            .child(book.ellipsis(details.title.clone(), leading(book.size, 1.15)).flex_1())
+            .when(known, |n| n.child(author.ellipsis(details.artist.clone(), leading(author.size, 1.15)).w(relative(0.38))));
+        let timer = Lettering::workspace(9., 400., c.muted);
+        let elapsed = format!("{} / {}", clock(shown), clock(s.duration));
+        let time = shaped_caption(timer.monospace(&elapsed, w), timer.size);
         row().flex_none().w(px(if compact { 320. } else { 340. })).h(px(45.))
             .gap(px(if compact { 5. } else { 7. })).px(px(if compact { 4. } else { 5. }))
             .rounded(px(7.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card)).shadow(c.card_shadow())

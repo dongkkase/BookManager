@@ -7,7 +7,6 @@ use std::sync::Arc;
 pub(in crate::manuscript) struct Frame {
     pub bounds:Bounds<Pixels>,
     pub range:Range<usize>,
-    pub header:bool,
     pub bg:Option<u32>,
     pub column:Option<usize>,
     pub width:Pixels,
@@ -26,7 +25,7 @@ struct Group {
     rows:usize,
     widths:Vec<usize>,
     pieces:Vec<Region>,
-    table:bool,
+    table_edges: Option<(bool, bool)>,
 }
 
 struct Region {
@@ -71,7 +70,7 @@ impl Group {
                         loc.extend([v.row,v.slot]);
                         Region{node:v.node,path:loc,row:v.row-top,col:v.col,h:v.h,w:v.w}
                     }).collect();
-                    return Some(Self{rows:bottom-top,pieces,widths:grid.widths,table:true});
+                    return Some(Self{rows:bottom-top,pieces,widths:grid.widths,table_edges:Some((top == 0, bottom == grid.rows))});
                 }
                 "columns"=>{
                     let n=node.content.len();
@@ -81,7 +80,7 @@ impl Group {
                         loc.push(i);
                         Region{node:v.clone(),path:loc,row:0,col:i,w:1,h:1}
                     }).collect();
-                    return Some(Self{rows:1,widths:vec![0;n],pieces,table:false});
+                    return Some(Self{rows:1,widths:vec![0;n],pieces,table_edges:None});
                 }
                 _=>{}
             }
@@ -110,7 +109,10 @@ impl Group {
 
     fn layout(self,page:&paper::Page,editor:&Manuscript,width:Pixels,w:&mut Window)->Option<Band> {
         let xs=self.columns(width);
-        let mut ys=vec![px(28.);self.rows];
+        let scale = editor.chapter_zoom() / 100.;
+        let font = paper::numeric(&page.style["fontSize"], 17.);
+        let margin = px(font * scale + 0.5);
+        let mut ys=vec![px(0.);self.rows];
         let mut boxes=vec![];
         let mut total=0;
         let mut lengths=0;
@@ -125,7 +127,9 @@ impl Group {
             lengths+=range.len();
             if total>1024 || lengths>200000 {return None;}
             let cell_width=xs[r.col+r.w]-xs[r.col];
-            let pad=if self.table {px(r.node.attrs["cellPadding"].as_f64().unwrap_or(6.) as f32+1.)} else {px(9.)};
+            let pad = if self.table_edges.is_some() {
+                px(paper::numeric(&r.node.attrs["cellPadding"], font * 0.55) * scale + 0.5)
+            } else { px(9.) };
             let pad=pad.min(cell_width*0.25);
             let inner=(cell_width-pad*2.).max(px(1.));
             let mut at=range.start;
@@ -143,15 +147,10 @@ impl Group {
                 let Some(n)=next.filter(|&n|n<=range.end && n>at) else {break;};
                 at=n;
             }
-            if self.table && let Some(last)=parts.last_mut() {
-                let extra=(last.height-last.content_height).max(px(0.));
-                last.height-=extra;
-                y-=extra;
-            }
             if r.h==1 {ys[r.row]=ys[r.row].max(y+pad*2.);}
             let rect=Frame{bounds:Bounds::new(point(xs[r.col],px(0.)),size(cell_width,px(0.))),range,
                 bg:r.node.attr("backgroundColor").strip_prefix('#').and_then(|s|u32::from_str_radix(s,16).ok()),
-                header:r.node.kind=="tableHeader",column:self.table.then_some(r.col+r.w-1),width:xs[r.col+r.w]-xs[r.col+r.w-1]};
+                column:self.table_edges.is_some().then_some(r.col+r.w-1),width:xs[r.col+r.w]-xs[r.col+r.w-1]};
             boxes.push(Boxed{parts,region,rect,pad,height:y});
         }
         for b in &boxes {
@@ -161,7 +160,9 @@ impl Group {
             let short=(b.height+b.pad*2.-have).max(px(0.));
             ys[r.row+r.h-1]+=short;
         }
-        let mut starts=vec![px(0.)];
+        // A merged group can span several rows. Apply the outer margin only at the table edges.
+        let (first, last) = self.table_edges.unwrap_or_default();
+        let mut starts = vec![if first { margin } else { px(0.) }];
         for v in ys {starts.push(*starts.last()?+v);}
         let mut parts=vec![];
         let mut frames=vec![];
@@ -176,7 +177,7 @@ impl Group {
             frames.push(b.rect);
             for mut part in b.parts {part.top+=baseline;parts.push(part);}
         }
-        Some(Band{start:parts.first()?.start,next:parts.last()?.next,top:px(0.),height:*starts.last()?,parts,frames})
+        Some(Band{start:parts.first()?.start,next:parts.last()?.next,top:px(0.),height:*starts.last()? + if last { margin } else { px(0.) },parts,frames})
     }
 }
 
@@ -227,7 +228,7 @@ impl Band {
         if parts.len()==1 || at>parts.last()?.end {return None;}
         let height=goal.max(y);
         let frame=|range,left,right|Frame{range,bounds:Bounds::new(point(left,px(0.)),size(right-left,height)),
-            header:false,bg:None,column:None,width:right-left};
+            bg:None,column:None,width:right-left};
         let frames=vec![frame(src.start..src.end,if left {edge} else {px(0.)},if left {width} else {edge}),
             frame(parts[1].start..parts.last()?.end,if left {px(0.)} else {edge},if left {edge} else {width})];
         Some(Self{top:px(0.),start:src.start,next:parts.last()?.next,height,parts,frames})

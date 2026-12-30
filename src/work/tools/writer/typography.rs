@@ -51,6 +51,13 @@ impl Desk {
     pub(super) fn quick_format(&mut self,cmd:Quick,w:&mut Window,cx:&mut Context<Self>) {
         match cmd {
             Quick::Footnote => self.author_note(w, cx),
+            Quick::Caption(at, pos) => {
+                let t = self.studio();
+                if !t.illustration.active() || t.body.read(cx).range().start != at { return; }
+                let field = &t.illustration.fields[0];
+                field.focus_handle(cx).focus(w, cx);
+                field.update(cx, |input, cx| input.activate_at(pos, w, cx));
+            }
             Quick::Video{at,open}=>{
                 let t=self.studio();
                 let Some(s)=&t.session else {return;};
@@ -58,9 +65,8 @@ impl Desk {
                 if s.reload || s.composing || row.start!=at || row.node.kind!="media" {return;}
                 if open {
                     if !self.automated && let Some(url)=crate::writer::video(row.node.attr("url")) {cx.open_url(&url);}
-                } else {
-                    t.body.update(cx,|body,cx|body.show(at..at,false,w,cx));
-                    self.author_video(w,cx);
+                } else if !t.body.update(cx, |body, cx| body.toggle_video(at, self.automated, w, cx)) {
+                    self.video_unavailable(cx);
                 }
             }
             Quick::Mark(name)=>self.writer_format(Style::Mark(name),w,cx),

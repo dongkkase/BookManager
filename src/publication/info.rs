@@ -13,6 +13,50 @@ pub fn set(fields:&mut Fields, key:&'static str, text:&str) {
     fields.insert(key,text.chars().filter(|&c|!c.is_control() || c=='\n').take(max).collect());
 }
 
+/// Keep the small set of fields used in a visible shelf row. The inspector
+/// loads long descriptions and the rest of the record only on selection.
+#[derive(PartialEq, Eq)]
+pub(crate) struct ShelfCaption {
+    pub title: String,
+    pub series: String,
+    pub writer: String,
+    pub publisher: String,
+    pub genre: String,
+    pub tags: String,
+    pub pages: Option<u32>,
+}
+
+impl ShelfCaption {
+    pub(crate) fn series_or<'a>(&'a self, stem: &'a str) -> &'a str {
+        if self.series.is_empty() { stem } else { &self.series }
+    }
+
+    pub(crate) fn epub(doc: &roxmltree::Document<'_>) -> Option<Self> {
+        let fields = super::metadata::epub::document_fields(doc, true).ok()?;
+        Self::new(fields, None)
+    }
+
+    pub(crate) fn pdf(pdf: &leaf::pdf::Pdf, path: &Path) -> Option<Self> {
+        let mut fields = super::metadata::document::shelf_fields(pdf);
+        let stem = path.file_stem().and_then(|v| v.to_str()).unwrap_or_default();
+        set(&mut fields, "title", stem);
+        Self::new(fields, u32::try_from(pdf.pages().len()).ok().filter(|n| *n > 0))
+    }
+
+    fn new(fields: Fields, pages: Option<u32>) -> Option<Self> {
+        let field = |key: &str| {
+            use unicode_normalization::UnicodeNormalization;
+            fields.get(key).map(String::as_str).unwrap_or_default().trim().nfc()
+                .filter(|c| !c.is_control()).take(4096).collect::<String>()
+        };
+        let title = field("title");
+        (!title.is_empty()).then(|| Self {
+            title, series: field("series"), writer: field("writer"), publisher: field("publisher"),
+            genre: field("genre"), tags: field("tags"), pages,
+        })
+    }
+}
+
 fn audio(path:&Path, fields:&mut Fields) -> Result<()> {
     set(fields, "mime_type", audio_mime(&super::extension(path)));
     let tags=audio_tags(path,fields);

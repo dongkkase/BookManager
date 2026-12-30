@@ -12,16 +12,17 @@ struct Face {
 }
 
 impl Face {
-    fn load(db:Option<&rusqlite::Connection>,path:&Path,version:&engine::Version)->Self {
+    fn load(db: Option<&rusqlite::Connection>, path: &Path, version: &engine::Version,
+        cover: impl FnOnce() -> Option<Picture>) -> Self {
         let mut fields=publication::info::Fields::new();
         if let Some(db)=db {let _=inspect::read_row(db,path,&mut fields);}
-        let image=if version.folder {None} else {art::local_cover(path)};
+        let image = (!version.folder).then(cover).flatten();
         let dimensions = fields.remove("resolution").filter(|s| !s.is_empty()).unwrap_or_else(|| "-".into());
         let mut amount = version.size() as f64;
         let mut unit = 0;
-        while amount >= 1024. && unit < 3 { amount /= 1024.; unit += 1; }
+        while amount >= 1024. && unit < 4 { amount /= 1024.; unit += 1; }
         let size = if version.folder { "-".into() } else if unit == 0 { format!("{amount} B") }
-            else { format!("{amount:.1} {}", ["B", "KB", "MB", "GB"][unit]) };
+            else { format!("{:.1} {}", (amount * 10.).round() / 10., ["B", "KB", "MB", "GB", "TB"][unit]) };
         Self { folder: version.folder, image, dimensions, size }
     }
 
@@ -33,8 +34,8 @@ pub struct MoveDialog {
     target:Option<usize>,
     parent:bool,
     libraries: Vec<usize>,
-    selection: Option<usize>,
     reviewing: bool,
+    skip_focus: FocusHandle,
     apply_all:bool,
     draft:Draft,
     signal:work::Progress,
@@ -106,7 +107,7 @@ impl Desk {
                 .or_else(|| libraries.first()).copied()
         };
         self.files.movement=Some(MoveDialog {paths:Arc::new(paths),folder,target,parent:true,
-            libraries,selection:None,reviewing:false,
+            libraries,reviewing:false,skip_focus:cx.focus_handle().tab_stop(true),
             apply_all:false,draft:Draft::default(),signal:work::Progress::default(),loading:true,
             faces:None,error:None,scroll:UniformListScrollHandle::new()});
         self.pop(Menu::MoveFiles,w,cx);
@@ -158,9 +159,12 @@ impl Desk {
         let signal=d.signal.clone();
         d.faces=None;
         let link=self.lib.shared.clone();
+        let source_cover = self.comparison_cover(&row.from);
+        let other_cover = self.comparison_cover(&dest);
         let task=cx.background_spawn(async move {
             let db=link.and_then(|l|l.read().ok());
-            [Face::load(db.as_ref(),&row.from,&row.version),Face::load(db.as_ref(),&dest,&version)]
+            [Face::load(db.as_ref(), &row.from, &row.version, source_cover),
+                Face::load(db.as_ref(), &dest, &version, other_cover)]
         });
         cx.spawn(async move|view,cx|{
             let images=task.await;
@@ -182,10 +186,16 @@ impl Desk {
         self.files.movement.as_ref().is_some_and(|d| d.target.is_some() && !d.reviewing)
     }
 
-    fn set_destination(&mut self, index: usize, cx: &mut Context<Self>) {
+    pub(super) fn destinations(&self) -> Option<(usize, Vec<String>)> {
+        let d = self.files.movement.as_ref()?;
+        let selected = d.libraries.iter().position(|&id| Some(id) == d.target)?;
+        let labels = d.libraries.iter().map(|&id| view::path_text(&self.lib.folders[id].path)).collect();
+        Some((selected, labels))
+    }
+
+    pub(super) fn set_destination(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(d) = self.files.movement.as_mut() else { return };
         let Some(&id) = d.libraries.get(index) else { return };
-        d.selection = None;
         if d.target != Some(id) {
             d.target = Some(id);
             self.workspace.last_move_target[usize::from(self.lib.snapshot.is_some())] = Some(self.lib.folders[id].path.clone());
@@ -195,57 +205,12 @@ impl Desk {
         cx.notify();
     }
 
-    fn toggle_destinations(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(d) = self.files.movement.as_mut() else { return };
-        if let Some(index) = d.selection { self.set_destination(index, cx); }
-        else {
-            d.selection = d.libraries.iter().position(|&id| d.target == Some(id));
-            self.keys.inner.set_offset(Point::default());
-            if let Some(i) = d.selection { self.reveal_destination(i); }
+    pub(crate) fn move_control_key(&mut self, key: &str, held: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if key != "escape" || !self.move_reviewing() { return false; }
+        if !held {
+            if let Some(d) = &mut self.files.movement { d.apply_all = false; }
+            self.choose_move(Choice::Skip, w, cx);
         }
-    }
-
-    fn reveal_destination(&self, index: usize) {
-        let step = interface::row_height(30.);
-        let visible = (self.height * 0.36 / step).floor().clamp(3., 9.);
-        let old = -f32::from(self.keys.inner.offset().y);
-        let top = step * index as f32;
-        let y = old.clamp((top - step * (visible - 1.)).max(0.), top);
-        self.keys.inner.set_offset(point(px(0.), px(-y)));
-    }
-
-    pub(crate) fn move_control_key(&mut self, key: &str, select: bool, held: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(d) = self.files.movement.as_mut() else { return false };
-        if d.reviewing {
-            if key != "escape" { return false; }
-            if !held {
-                d.apply_all = false;
-                self.choose_move(Choice::Skip, w, cx);
-            }
-            return true;
-        }
-        if let Some(index) = d.selection {
-            match key {
-                "escape" => d.selection = None,
-                "enter" | "space" | "tab" => {
-                    self.set_destination(index, cx);
-                    return key != "tab";
-                }
-                _ => {}
-            }
-            if key == "escape" { return true; }
-        }
-        if !select || d.libraries.is_empty() { return false; }
-        let index = d.selection.or_else(|| d.libraries.iter().position(|&id| d.target == Some(id))).unwrap_or_default();
-        let next = match key {
-            "up" | "left" => index.saturating_sub(1),
-            "down" | "right" => (index + 1).min(d.libraries.len() - 1),
-            "home" => 0,
-            "end" => d.libraries.len() - 1,
-            _ => return false,
-        };
-        if d.selection.is_some() { d.selection = Some(next); self.reveal_destination(next); }
-        else { self.set_destination(next, cx); }
         true
     }
 
@@ -264,13 +229,9 @@ impl Desk {
         let (count, waiting) = d.draft.counts();
         if waiting > 0 {
             d.reviewing = true;
-            d.selection = None;
+                d.skip_focus.focus(w, cx);
             self.move_faces(cx);
             self.keys.scroll.set_offset(Point::default());
-            self.keys.focus_dialog_root(w, cx);
-            cx.on_next_frame(w, |s,w,cx| {
-                if s.move_reviewing() { s.focus_popup_option("move-skip", w, cx); }
-            });
             cx.notify();
             return;
         }

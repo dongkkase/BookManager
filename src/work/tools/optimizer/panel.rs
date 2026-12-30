@@ -1,5 +1,5 @@
 use super::*;
-use crate::work::panel::archive_check;
+use crate::style::title_hint;
 use layout::{FileActions, surface};
 
 pub(super) const STACK_AT: f32 = 950.;
@@ -27,7 +27,7 @@ impl Desk {
     }
 
     pub(in crate::work::tools) fn set_name_scope(&mut self, i: usize) {
-        self.work.tools.optimizer.rules.scope = SCOPES[i];
+        self.work.tools.optimizer.change_rules(|r| r.scope = SCOPES[i]);
     }
 
     pub(in crate::work::tools) fn name_scroll(&self, index: usize) -> ScrollHandle {
@@ -69,29 +69,20 @@ impl Desk {
         }
     }
 
-    pub(super) fn restore_name_button(&self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
-        let view = cx.entity().downgrade();
-        w.on_next_frame(move |w, cx| {
-            let _ = view.update(cx, |s, cx| {
-                if s.work.tools.current == Tool::Names && s.queue_tool_open() && s.focus.is_focused(w) && s.menu == Menu::None {
-                    s.focus_tool_control(("opt-name", i).into(), w, cx);
-                }
-            });
-        });
-    }
-
     fn name_rule(&self, i: usize, available: f32, w: &Window, cx: &Context<Self>) -> Div {
         let t = &self.work.tools.optimizer;
         let r = &t.rules;
         let c = self.c;
         let (text, value, hint) = [
-            ("하위 폴더 포함", r.recursive, "하위 폴더 포함"),
+            ("하위 폴더 포함", r.recursive, ""),
             ("숨김 항목 포함", r.hidden, "이름이 점(.)으로 시작하는 파일과 폴더를 포함합니다."),
             ("백업 포함", r.backup, "bak 폴더와 .bak 백업 파일을 포함합니다."),
             ("분리된 한글 합치기", r.modern, "초성·중성·종성으로 분리된 한글을 한 글자로 합칩니다."),
             ("한글 낱자 조합", r.compat, "ㄴㅏ ㅎㅗㄴㅈㅏ → 나 혼자"),
         ][i];
-        let node = row().rounded(px(4.)).gap(px(6.)).py(px(2.)).child(archive_check(usize::from(value), 1, c));
+        let enabled = !t.checking && (i != 3 || r.compat) && (i != 4 || r.modern);
+        let node = row().gap(px(6.)).py(px(2.)).when(enabled, |n| n.group("checkbox-label"))
+            .child(style::native_checkbox(interface::size(15.), value, c).when(!enabled, |n| n.opacity(0.36)));
         let node = if self.width <= STACK_AT {
             node.child(label(name_label(text), 12., 400., c.ink).whitespace_normal().min_w_0())
         } else {
@@ -100,17 +91,18 @@ impl Desk {
             let lines = font.normal_lines(name_label(text), px(width), None, w);
             node.w_full().child(style::shaped_paragraph(lines, width, (font.size * 1.44).round()))
         };
-        if t.checking || (i == 3 && !r.compat) || (i == 4 && !r.modern) { return node.opacity(0.5); }
-        div().max_w_full().flex_none().child(explain(click(node, ("name-options", i), cx, move |s, _, _| {
-            let r = &mut s.work.tools.optimizer.rules;
-            match i {
+        if !enabled {
+            return div().max_w_full().flex_none().child(title_hint(node.id(("name-disabled", i)), hint, c));
+        }
+        div().max_w_full().flex_none().child(title_hint(click(node, ("name-options", i), cx, move |s, _, _| {
+            s.work.tools.optimizer.change_rules(|r| match i {
                 0 => r.recursive = !r.recursive,
                 1 => r.hidden = !r.hidden,
                 2 => r.backup = !r.backup,
                 3 => r.modern = !r.modern,
                 _ => r.compat = !r.compat,
-            }
-        }).hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint))), hint, c))
+            });
+        }), hint, c))
     }
 
     fn optimizer_options(&self, compact: bool, w: &Window, cx: &Context<Self>) -> Div {
@@ -129,8 +121,12 @@ impl Desk {
                 body = body.child(self.tool_select(ToolChoice::NameScope, self.name_scope(), 0, !t.checking, cx)
                     .when(compact, |n| n.w(relative(0.48)).flex_grow(1.)).when(!compact, |n| n.w_full()));
                 if t.rules.scope == Scope::Custom {
-                    body = body.child(row().h(px(interface::row_height(30.))).w_full().bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
-                        .rounded(px(7.)).px(px(6.)).child(t.custom.clone()));
+                    let invalid = t.rules.validate().is_err();
+                    let focused = t.custom.focus_handle(cx).is_focused(w);
+                    body = body.child(row().relative().h(px(interface::size(28.).max(28.))).w_full().bg(rgb(c.panel))
+                        .border_1().border_color(rgb(if invalid { c.danger } else { c.line }))
+                        .rounded(px(7.)).px(px(7.)).text_size(px(interface::size(12.))).font_weight(FontWeight(800.))
+                        .child(t.custom.clone()).when(focused, |n| n.child(style::keyboard_ring(c, 11., 4.))));
                 }
             }
             for i in range { body = body.child(self.name_rule(i, width - gutter - 34., w, cx)); }
@@ -191,11 +187,12 @@ impl Desk {
             return pane.child(self.tool_empty(TITLE, "폴더 및 파일을 이 화면으로 드래그 앤 드롭하세요", NOTE, true, true, cx));
         }
         if !valid || stale || t.list.rows.is_empty() {
-            let (name, message) = if !valid { ("AlertCircle", "확장자를 입력하세요. 예) txt, zip, cbz") }
-                else if stale { ("RefreshCw", "변경한 설정으로 다시 검사하세요.") }
-                else { ("Check", "변경할 파일명이 없습니다.") };
+            let name = if stale { "RefreshCw" } else if !valid { "AlertCircle" } else { "Check" };
+            let message = if !valid { "확장자를 입력하세요. 예) txt, zip, cbz" }
+                else if stale { "변경한 설정으로 다시 검사하세요." }
+                else { "변경할 파일명이 없습니다." };
             pane = pane.child(col().flex_1().min_h_0().items_center().justify_center().child(icon(name, 28., c.muted))
-                .child(label(name_label(message), 14., 400., c.muted).line_height(px(interface::size(14.) * 1.5)).whitespace_normal()));
+                .child(label(name_label(message), 14., interface::list_weight(900.), c.muted).line_height(px(interface::size(14.) * 1.5)).whitespace_normal()));
         } else {
             pane = pane.child(self.name_table(cx));
         }
@@ -222,7 +219,7 @@ impl Desk {
             let entry = button_box(c).child(icon("ToolRotateLeft", 12., c.ink))
                 .when(!narrow, |n| n.child(label("최근 이름 변경 취소", 12., 600., c.ink)));
             if t.checking { return entry.opacity(0.45); }
-            div().child(explain(button(entry, "opt-undo", c, cx, |s, w, cx| s.run_optimizer(true, w, cx)), "최근 이름 변경 취소", c))
+            div().child(title_hint(button(entry, "opt-undo", c, cx, |s, w, cx| s.run_optimizer(true, w, cx)), "최근 이름 변경 취소", c))
         });
         let bar = self.file_toolbar(state, undo, cx, |s, i, _, cx| {
             s.commit_name_edit(cx);

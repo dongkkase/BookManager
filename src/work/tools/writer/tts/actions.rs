@@ -28,7 +28,11 @@ impl Desk {
             Some("read")=>"read",Some("replace")=>"replace",Some("skip")=>"skip",_=>"auto",
         };
         let text=a.and_then(|v|v["text"].as_str()).unwrap_or_default();
-        v.replacement.update(cx,|f,cx|f.set(text,w,cx));
+        v.replacement.update(cx, |f, cx| {
+            let step = interface::size(13.) * 1.55;
+            f.textarea(step * 3., step, cx);
+            f.set(text, w, cx);
+        });
         v.modified=false;
         v.span=Some(span);
         v.recalculate();

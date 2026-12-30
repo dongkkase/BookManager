@@ -74,6 +74,7 @@ impl Desk {
             50 => t.gallery_scroll.clone(),
             84 => t.table.clone(),
             88 => t.drop_scroll.clone(),
+            91 => t.names_scroll.clone(),
             _ => t.help_scroll.clone(),
         }
     }
@@ -87,9 +88,21 @@ impl Desk {
                 ElementId::NamedInteger(n, _) | ElementId::Name(n) => n.as_ref(),
                 _ => return,
             };
-            if name.starts_with("art-gallery-") { bounds.origin.y += keyboard::reveal(&t.gallery_scroll, bounds); }
-            if name == "art-source-pick" { bounds.origin.y += keyboard::reveal(&t.drop_scroll, bounds); }
-            if name.starts_with("art-source-") { bounds.origin.y += keyboard::reveal(&t.sources, bounds); }
+            if matches!(name, "art-gallery-item" | "art-source-card") {
+                let list = if name == "art-gallery-item" { &t.gallery_scroll } else { &t.sources };
+                let view = list.bounds();
+                let mut target = bounds;
+                // A card taller than the pane can already cover the entire
+                // viewport. Keep its position when tabbing along that row.
+                if target.size.height > view.size.height && target.top() < view.bottom() && target.bottom() > view.top() {
+                    target.origin.y = view.top().clamp(bounds.top(), bounds.bottom() - view.size.height);
+                    target.size.height = view.size.height;
+                }
+                bounds.origin.y += keyboard::reveal_navigation(list, target);
+            } else if name.starts_with("art-source-") && self.split_web() {
+                if name == "art-source-pick" { bounds.origin.y += keyboard::reveal(&t.drop_scroll, bounds); }
+                bounds.origin.y += keyboard::reveal(&t.sources, bounds);
+            }
             if name.starts_with("art-") || matches!(name, "tool-choice" | "tool-check-all") {
                 keyboard::reveal(body, bounds);
             }
@@ -106,7 +119,7 @@ impl Desk {
             bounds.size.height = px(10.);
             keyboard::reveal(body, bounds);
         } else if t.picker.focus_handle(cx).is_focused(w) && let Some(mut bounds) = t.picker.read(cx).rendered_bounds() {
-            bounds.origin.y += keyboard::reveal(&t.sources, bounds);
+            if self.split_web() { bounds.origin.y += keyboard::reveal(&t.sources, bounds); }
             keyboard::reveal(body, bounds);
         }
     }
@@ -134,7 +147,7 @@ impl Desk {
         self.work.tools.covers.picker.read(cx).marked_range.is_some()
     }
 
-    pub(in crate::work::tools) fn cover_workspace(&self, cx: &Context<Self>) -> Div {
+    pub(in crate::work::tools) fn cover_workspace(&self, window: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let q = &self.work.queues[SLOT];
         let t = &self.work.tools.covers;
@@ -162,13 +175,13 @@ impl Desk {
         });
         let body = col().relative().size_full().min_h_0().bg(c.surface(c.panel)).child(bar)
             .child(arrival::measure(&t.anchors.panel));
-        let content = if empty { self.art_queue(l, cx).size_full() } else {
+        let content = if empty { self.art_queue(l, window, cx).size_full() } else {
             let comparison = if l.stacked { row().h(px(l.preview_height)).w_full() }
                 else { col().w(px(l.preview)).h_full() };
             let comparison = comparison.flex_none().gap(px(l.gap))
                 .child(self.compare_art(false, l, cx)).child(self.compare_art(true, l, cx));
             let main = col().min_w_0().when_else(l.stacked, |n| n.w_full().h(px(l.height)).flex_none(),
-                |n| n.flex_1().h_full()).child(self.art_queue(l, cx).h(px(l.files)).flex_none())
+                |n| n.flex_1().h_full()).child(self.art_queue(l, window, cx).h(px(l.files)).flex_none())
                 .child(self.art_split(l, cx)).child(self.art_inputs(cx));
             if l.stacked {
                 let scroller = col().gap(px(l.gap)).pr(px(10.)).size_full().id("art-body").overflow_y_scroll().child(comparison).child(main);
@@ -195,19 +208,24 @@ impl Desk {
         let t = &self.work.tools.covers;
         let mut footer = row().w_full().flex_none().rounded(px(13.)).border_1().border_color(rgb(c.line))
             .bg(c.surface(c.card)).shadow(c.card_shadow()).px(px(14.)).py(px(if l.compact { 7. } else { 10. })).gap(px(11.));
-        let action = |symbol, text| outline(c).rounded(px(8.)).h(px(style::header_hit().max(36.)))
-            .child(icon(symbol, 15., c.ink)).child(label(text, 12., 580., c.ink));
         if let Some(r) = &t.report {
-            footer = footer.child(icon(if r.failed == 0 { "CircleCheck" } else { "AlertCircle" }, 15., if r.failed == 0 { c.good } else { c.gold }));
-            for (n, key, color) in [(r.saved, "저장 {}", c.good), (r.failed, "실패 {}", c.danger), (r.skipped, "중단 {}", c.gold)] {
-                if n > 0 {
-                    footer = footer.child(line(interface::format(key, &[&number(n)]), 12., 640., color));
-                }
-            }
-            let view = center().rounded(px(4.)).gap(px(5.)).px(px(4.)).h(px(interface::row_height(27.)))
-                .child(icon("ClipboardList", 14., c.accent)).child(label("결과 보기", 12., 540., c.accent));
-            return footer.child(button(view, "cover-report", c, cx, |s, w, cx| s.pop(Menu::ArtDone, w, cx)))
-                .child(grow()).child(button(action("RotateCcw", "새 작업"), "cover-reset", c, cx, Self::reset_cover_job));
+            let (symbol, color) = if r.failed > 0 { ("Info", c.danger) }
+                else if r.skipped > 0 { ("Square", c.gold) } else { ("CircleCheck", c.good) };
+            let mut counts = vec![interface::translated!("저장 {}", number(r.saved))];
+            if r.failed > 0 { counts.push(interface::translated!("실패 {}", number(r.failed))); }
+            if r.skipped > 0 { counts.push(interface::translated!("중단 {}", number(r.skipped))); }
+            let summary = row().gap(px(7.)).min_w_0().child(icon(symbol, 15., color))
+                .child(line(counts.join(" · "), 11., 400., color));
+            let view = center().gap(px(5.)).py(px(2.)).min_h(px(24.)).text_color(rgb(c.accent))
+                .text_size(px(interface::size(11.))).line_height(px(interface::size(11.) * 1.25))
+                .font_weight(FontWeight(400.)).child(icon("ClipboardList", 15., c.accent))
+                .child(interface::tr("결과 보기"));
+            let view = click(view, "cover-report", cx, |s, w, cx| s.pop(Menu::ArtDone, w, cx)).hover(|n| n.underline());
+            let reset = center().rounded(px(8.)).min_h(px(interface::size(28.).max(28.))).px(px(9.)).py(px(4.))
+                .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).gap(px(6.)).child(icon("RotateCcw", 15., c.ink))
+                .child(label("새 작업", 12., 550., c.ink).text_size(px(13.333)).line_height(px(16.667)));
+            return footer.gap(px(12.)).child(summary).child(view).child(grow())
+                .child(button(reset, "cover-reset", c, cx, Self::reset_cover_job));
         }
         if q.checked > 0 {
             let count = q.checked.saturating_sub(t.missing);

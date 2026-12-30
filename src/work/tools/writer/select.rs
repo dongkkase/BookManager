@@ -151,9 +151,10 @@ impl Desk {
         };
         let label_text = f.option_text(k, f.option_index(k, cx));
         let template = f.dialog == Dialog::Presets(presets::Page::Templates) && k != 0;
-        let field = row().w_full().relative().h(px(if f.dialog == Dialog::Media { 34. } else { self.writer_insets().2 })).bg(rgb(c.card))
+        let field = row().w_full().relative().h(px(self.writer_insets().2.max(interface::size(13.) * 1.4 + 2.)))
+            .bg(rgb(if enabled { c.card } else { c.soft }))
             .border_1().border_color(rgb(c.edge)).rounded(px(7.)).px(px(11.)).gap(px(6.))
-            .child(line(label_text, 13., 460., c.ink).flex_1().min_w_0()).child(icon("ChevronDown", 13., c.muted))
+            .child(line(label_text, 13., 460., if enabled { c.ink } else { c.disabled }).flex_1().min_w_0()).child(icon("ChevronDown", 13., c.muted))
             .child(canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {}).absolute().size_full());
         let field = if template {
             let text = if k == 2 { interface::tr("텍스트 스타일").to_owned() } else { f.option_text(k, f.option_index(k, cx)) };
@@ -169,10 +170,8 @@ impl Desk {
             col().w(px([0., 101., 121., 47.][k])).flex_none()
         } else if matches!(f.dialog, Dialog::Css(_) | Dialog::Presets(_)) {
             col().w_full().flex_none()
-        } else if f.dialog != Dialog::Media {
-            col().when_else(merge, |d| d.flex_1().min_w_0(), |d| d.w_full().flex_none()).gap(px(7.)).child(label(name, 12., 550., c.muted).line_height(px((interface::size(12.) * 1.44).round())))
         } else {
-            col().w_full().gap(px(6.)).child(label(name, 12., 450., c.muted).line_height(px(interface::size(18.))))
+            col().when_else(merge, |d| d.flex_1().min_w_0(), |d| d.w_full().flex_none()).gap(px(7.)).child(label(name, 12., 550., c.muted).line_height(px((interface::size(12.) * 1.44).round())))
         };
         let id = match f.dialog {
             Dialog::Merge => "merge-range",

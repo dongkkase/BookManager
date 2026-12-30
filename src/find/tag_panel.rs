@@ -117,6 +117,22 @@ impl Desk {
             .border_b_1().border_color(rgb(c.line)).child(field).child(mode)
     }
 
+    fn remove_tag_pick(&mut self, at: Option<usize>, w: &mut Window, cx: &mut Context<Self>) {
+        let selected = &mut self.find.tags.draft.selected;
+        if let Some(i) = at {
+            if i >= selected.len() { return; }
+            selected.remove(i);
+            if let Some(last) = selected.len().checked_sub(1) {
+                self.focus_popup_option(("unpick-tag", i.min(last)), w, cx);
+                return;
+            }
+        } else {
+            selected.clear();
+        }
+        // The whole selection strip unmounts, including the button that handled the key.
+        self.tag_text.focus_handle(cx).focus(w, cx);
+    }
+
     fn tag_selections(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.find.tags;
@@ -129,11 +145,8 @@ impl Desk {
                 .child(caption(category_label(v.category), 11., 400., c.accent, w))
                 .child(name).child(caption("×", 11., 400., c.ink, w));
             list = if p.waiting { list.child(node.opacity(0.5)) } else {
-                let item = click(node, ("unpick-tag", i), cx, move |s,_,_| {
-                    let values = &mut s.find.tags.draft.selected;
-                    if i < values.len() { values.remove(i); }
-                });
-                list.child(explain(item, "조건 제거", c))
+                let item = click(node, ("unpick-tag", i), cx, move |s,w,cx| s.remove_tag_pick(Some(i), w, cx));
+                list.child(title_hint(item, "조건 제거", c))
             };
         }
         let total = interface::translated!("{}개 조건 선택됨", number(p.draft.selected.len()));
@@ -144,7 +157,7 @@ impl Desk {
         col().w_full().flex_none().px(px(14.)).py(px(10.)).gap(px(7.)).bg(rgb(c.tint))
             .border_b_1().border_color(rgb(c.edge))
             .child(if p.waiting { header.child(clear.opacity(0.5)) } else {
-                header.child(click(clear, "clear-picks", cx, |s,_,_| s.find.tags.draft.selected.clear()))
+                header.child(click(clear, "clear-picks", cx, |s,w,cx| s.remove_tag_pick(None, w, cx)))
             })
             .child(div().relative().w_full()
                 .child(col().id("selected-tags").w_full().max_h(px(64.)).overflow_y_scroll()
@@ -155,7 +168,8 @@ impl Desk {
     fn tag_categories(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.find.tags;
-        let mut list = col().id("tag-categories").size_full().px(px(12.)).pb(px(12.)).overflow_y_scroll();
+        let mut list = col().id("tag-categories").size_full().px(px(12.)).pb(px(12.)).overflow_y_scroll()
+            .when(p.scroll[0].max_offset().y > px(0.), |n| n.pr(px(22.)));
         let mut total = 0;
         for i in 0..LABELS.len() {
             if p.matches[i].is_empty() { continue; }
@@ -192,12 +206,19 @@ impl Desk {
             .child(self.scroll_region(list, &p.scroll[0], 73, cx))
     }
 
+    fn show_more_tags(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.find.tags.show_more() {
+            // The final page removes the button. Leave the next choice to Tab or Shift+Tab.
+            self.keys.focus_dialog_root(w, cx);
+        }
+    }
+
     fn tag_results(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.find.tags;
         let hits = &p.matches[p.category];
-        let mut sort = row().flex_none().gap(px(2.)).rounded(px(8.)).bg(rgb(c.card)).border_1()
-            .border_color(rgb(c.line)).p(px(2.));
+        let mut sort = row().relative().flex_none().gap(px(2.)).p(px(3.))
+            .child(div().absolute().inset_0().rounded(px(8.)).bg(rgb(c.card)).border_1().border_color(rgb(c.line)));
         for (i, name) in ["빈도순", "이름순"].into_iter().enumerate() {
             let on = p.order == i;
             let tone = if on { c.accent } else { c.muted };
@@ -210,7 +231,7 @@ impl Desk {
                 format!("{} · {}", interface::tr(name), interface::tr(if p.desc[i] { "내림차순" } else { "오름차순" }))
             };
             let action = click(node, ("tag-sort", i), cx, move |s,_,_| s.find.tags.choose_order(i));
-            sort = sort.child(explain(self.bar_button(action, key, cx), tip, c));
+            sort = sort.child(title_hint(self.bar_button(action, key, cx), tip, c));
         }
         let count = interface::translated!("{}개 태그", number(hits.len()));
         let title = Lettering::listing(12., 700., c.ink);
@@ -241,9 +262,10 @@ impl Desk {
             let hover = self.bar_hover.amount(key);
             let node = center().w_full().h(px(34.)).mt(px(5.)).bg(rgb(mix(c.soft, c.hover, hover))).rounded(px(4.))
                 .border_1().border_color(rgb(mix(c.edge, c.accent, hover))).child(caption(&more, 11., 400., c.accent, w));
-            values = values.child(self.bar_button(click(node, "tag-more", cx, |s,_,_| s.find.tags.shown += 120), key, cx));
+            values = values.child(self.bar_button(click(node, "tag-more", cx, Self::show_more_tags), key, cx));
         }
-        let list = col().id("tag-results").size_full().overflow_y_scroll().child(values);
+        let list = col().id("tag-results").size_full().overflow_y_scroll()
+            .when(p.scroll[1].max_offset().y > px(0.), |n| n.pr(px(10.))).child(values);
         col().h_full().flex_1().min_w_0().child(bar).child(self.scroll_region(list, &p.scroll[1], 74, cx))
     }
 }

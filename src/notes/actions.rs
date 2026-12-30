@@ -8,9 +8,13 @@ pub(super) fn copy_label(copied: bool) -> &'static str {
 }
 
 fn note_excerpt(text: &str) -> String {
-    let mut excerpt = text.chars().take(160).collect::<String>();
-    if excerpt.len() < text.len() { excerpt.push('…'); }
-    excerpt
+    // The confirmation dialog limits the excerpt to 160 UTF-16 units.
+    let mut units = 0;
+    for (at, letter) in text.char_indices() {
+        units += letter.len_utf16();
+        if units > 160 { return format!("{}…", &text[..at]); }
+    }
+    text.to_owned()
 }
 
 impl Desk {
@@ -245,10 +249,8 @@ impl Desk {
             else {self.notebook.search.focus_handle(cx).focus(w,cx);}
         } else if self.notebook.search.focus_handle(cx).is_focused(w) {
             if self.notebook.search.read(cx).marked_range.is_some() { return true; }
-            if key=="escape" {
-                self.notebook.search.update(cx,|f,cx|f.reset(w,cx));
-                self.focus.focus(w,cx);
-            } else if key=="enter" {
+            if key=="enter" {
+                cx.stop_propagation();
                 let query=self.notebook.search.read(cx).content.to_string();
                 self.submit_query(query,w,cx);
             } else if key=="down" && !cmd && !alt {
@@ -257,17 +259,8 @@ impl Desk {
         } else if cmd && !alt && self.menu == Menu::None && key == "e" {
             self.pop(Menu::NoteExport, w, cx);
         } else if !cmd && !alt && !self.tree_focus.is_focused(w) {
-            let scroll = &self.notebook.scroll;
-            let offset = scroll.offset().y;
-            let step = (f32::from(scroll.bounds().size.height)-35.).max(96.);
-            let target = match key {
-                "up" => offset+px(65.), "down" => offset-px(65.),
-                "pageup" => offset+px(step), "pagedown" => offset-px(step),
-                "home" => px(0.), "end" => -scroll.max_offset().y,
-                "left"|"right"|"enter"|"space" => return true,
-                _ => return false,
-            };
-            scroll.set_offset(point(px(0.),target.min(px(0.)).max(-scroll.max_offset().y)));
+            if matches!(key, "left" | "right" | "enter" | "space") { return true; }
+            if !Self::scroll_area_key(&self.notebook.scroll, key) { return false; }
             self.more_notes(cx);
         } else { return false; }
         cx.notify();
@@ -351,5 +344,19 @@ impl Desk {
 
     pub(super) fn annotation_warning(&self) -> bool {
         self.lib.annotations_deferred || self.lib.annotation_errors>0 || self.lib.note_read_errors>0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::note_excerpt;
+
+    #[test]
+    fn delete_prompt_limits_utf16_units_without_splitting_the_last_character() {
+        let sentence = "길".repeat(158);
+        let full = format!("{sentence}𠮷");
+        assert_eq!(note_excerpt(&full), full);
+        assert_eq!(note_excerpt(&format!("{full}끝")), format!("{full}…"));
+        assert_eq!(note_excerpt(&format!("{sentence}끝𠮷")), format!("{sentence}끝…"));
     }
 }

@@ -29,13 +29,14 @@ pub(super) struct State {
     part:Part,
     list:ScrollHandle,
     preview:ScrollHandle,
+    lifted: Option<WeakEntity<view::FolderDrag>>,
     warning:Option<String>,
     choosing:bool,
 }
 
 impl State {
     pub(super) fn new(rows:Vec<Registration>,cx:&mut Context<Desk>)->Self {
-        let fields=["라이브러리에 표시할 이름","예: NAS, 로컬, 작업용"].map(|hint|cx.new(|cx|TextInput::new(hint,cx)));
+        let fields=["라이브러리에 표시할 이름","예: NAS, 로컬, 작업용"].map(|hint|cx.new(|cx|TextInput::folder_field(hint,cx)));
         for input in &fields {
             cx.observe(input,|s,input,cx|{
                 let p=&mut s.prefs;
@@ -48,7 +49,7 @@ impl State {
         }
         Self{saved:rows.clone(),rows,fields,active:None,cursor:0,part:Part::Name,
             editor_path:None,editor_transition:Visibility::default(),editor_progress:0.,
-            list:ScrollHandle::new(),preview:ScrollHandle::new(),warning:None,choosing:false}
+            list:ScrollHandle::new(),preview:ScrollHandle::new(),lifted:None,warning:None,choosing:false}
     }
 
     pub(super) fn animation(&mut self,displayed:bool,w:&mut Window,cx:&App) {

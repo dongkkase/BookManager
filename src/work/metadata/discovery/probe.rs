@@ -1,9 +1,12 @@
 use super::*;
 
 impl Desk {
-    pub(in crate::work::metadata) fn discovery_status(&self)->serde_json::Value {
+    pub(in crate::work::metadata) fn discovery_status(&self, w: &Window)->serde_json::Value {
         let d=&self.work.metadata.explorer;
         serde_json::json!({
+            "dialogFocused":self.keys.dialog_focused(w),
+            "noticeTop":d.session.as_ref().map(|v| -f32::from(v.notice_scroll.offset().y)),
+            "focusedHit":self.result_option_index("api-hit",w),
             "index":d.session.as_ref().map(|v|v.selected),
             "choice":d.session.as_ref().map(|v|v.choice.name()),
             "resultsTop":d.session.as_ref().map(|v| -f32::from(v.scroll.offset().y)),
@@ -54,10 +57,18 @@ impl Desk {
             return;
         }
         if self.automated && matches!(op, "organize-meta-api-results" | "organize-meta-api-empty"
+            | "organize-meta-api-partial" | "organize-meta-api-filtered" | "organize-meta-api-failure"
             | "organize-meta-api-series" | "organize-meta-api-series-empty" | "organize-meta-api-series-failed") {
             let media = self.metadata_active().map_or(Media::Comic, Source::media);
-            let mut session = Session::new(media,Provider::Ridi,"01 Coast".into(),1);
-            if op.ends_with("results") || op.ends_with("-series") {
+            let series = op.starts_with("organize-meta-api-series");
+            let term = if series { self.metadata_active().map(query_for).unwrap_or_default() } else { "01 Coast".into() };
+            let mut session = Session::new(media, Provider::Ridi, term, 1);
+            if op.ends_with("partial") || op.ends_with("failure") {
+                for source in [Provider::Google, Provider::Goodreads, Provider::Anilist, Provider::Vine, Provider::OpenLibrary] {
+                    session.results.errors.push((source, "검색 응답을 받지 못했습니다.".into()));
+                }
+            }
+            if op.ends_with("results") || op.ends_with("-series") || op.ends_with("partial") || op.ends_with("filtered") {
                 session.results.received = 1;
                 session.results.next = true;
                 for i in 1..=14 {
@@ -73,7 +84,7 @@ impl Desk {
             }
             let state = &mut self.work.metadata;
             state.query.update(cx,|input,cx|input.set(&session.term,w,cx));
-            if op.starts_with("organize-meta-api-series") {
+            if series {
                 let mut results = session.results;
                 if op.ends_with("failed") {
                     results.errors.push((Provider::Ridi, "검색 응답을 받지 못했습니다.".into()));
@@ -81,7 +92,11 @@ impl Desk {
                 self.start_series_match(session.source, session.term, move || Ok((None, results)), w, cx);
                 return;
             }
-            session.filter(&state.explorer.policy);
+            if op.ends_with("filtered") {
+                let mut policy = state.explorer.policy.clone();
+                policy.filters.get_mut(api::type_key(media)).unwrap().toggle(0, "해안의 풍경");
+                session.filter(&policy);
+            } else { session.filter(&state.explorer.policy); }
             state.explorer.session = Some(session);
             self.pop(Menu::MetaSearch,w,cx);
             self.inspect_hit(0,w,cx);

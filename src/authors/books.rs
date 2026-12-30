@@ -121,9 +121,9 @@ impl Desk {
         Grid { width, height, origin, cols: m.cols, cover: m.cover, step: m.step, tile_width: m.cover }
     }
 
-    pub(crate) fn author_book_edges(&self) -> (f32, f32) {
+    pub(crate) fn author_book_edges(&self) -> (f32, f32, f32) {
         let m = self.author_metrics(self.grid.width, self.grid.height);
-        (m.top, m.bottom + self.author_more_height())
+        (m.top, m.bottom + self.author_more_height(), m.gap)
     }
 
     fn author_more_height(&self) -> f32 {
@@ -139,7 +139,7 @@ impl Desk {
             _ => "더 보기",
         };
         let remaining = self.browser.author_pending.len();
-        let button = center().rounded(c.round(8.)).px(px(22.)).border_1().border_color(rgb(c.line))
+        let button = center().rounded(px(8.)).px(px(22.)).border_1().border_color(rgb(c.line))
             .bg(rgb(c.soft)).h(px(self.author_more_height() - 32.))
             .child(label(format!("{more} ({remaining})"), 12., 400., c.ink));
         center().w_full().my(px(8.)).child(click(button, "author-more", cx, |s, w, cx| {
@@ -200,8 +200,12 @@ impl Desk {
         &self.portraits.directory.ids
     }
 
+    pub(crate) fn author_directory_scroll(&self) -> ScrollHandle {
+        self.portraits.directory.scroll.0.borrow().base_handle.clone()
+    }
+
     pub(crate) fn author_directory_page(&self) -> usize {
-        let height = self.portraits.directory.scroll.0.borrow().base_handle.bounds().size.height;
+        let height = self.author_directory_scroll().bounds().size.height;
         (f32::from(height) / (interface::size(12.) * 3.).max(46.)).max(1.) as usize
     }
 
@@ -220,12 +224,15 @@ impl Desk {
                 let (name, count) = s.lib.authors.get(id)?;
                 let active = Some(id) == list.current;
                 let focused = s.author_focus.index == i && s.author_focus.directory.is_focused(w);
+                let initials = Lettering::workspace(11., 400., c.accent);
+                let letters = initials.normal_lines(&directory::initials(name), px(28.), Some(2), w);
                 let key = BarButton::Browse("author-directory", id);
                 let shade = mix(c.card, c.hover, s.bar_hover.amount(key));
-                let item = row().h(px((interface::size(12.) * 3.).max(46.))).w_full().rounded(c.round(8.)).px(px(9.)).gap(px(10.))
+                let item = row().h(px((interface::size(12.) * 3.).max(46.))).w_full().rounded(px(8.)).px(px(9.)).gap(px(10.))
                     .bg(rgb(if active { c.tint } else { shade }))
                     .child(center().size(px(30.)).flex_none().rounded_full().border_1().border_color(rgb(c.line))
-                        .bg(rgb(c.card)).child(label(directory::initials(name), 11., 500., c.accent)))
+                        .bg(rgb(c.card)).flex_col().when(letters.len() > 1, |n| n.justify_start())
+                        .children(letters.into_iter().map(|line| shaped_caption(line, leading(initials.size, 1.25)))))
                     .child(Lettering::listing(12., 600., if active { c.accent } else { c.ink })
                         .ellipsis(name.clone(), leading(interface::size(12.), 1.5)).flex_1())
                     .child(label(number(*count), 11., 450., c.muted))
@@ -237,14 +244,16 @@ impl Desk {
                     }));
                 Some(s.bar_button(item, key, cx))
             }).collect::<Vec<_>>()
-        })).flex_1().w_full().track_scroll(&list.scroll);
+        })).size_full().track_scroll(&list.scroll);
+        let scroll = self.author_directory_scroll();
+        let body = div().size_full().when(scroll.max_offset().y > px(0.), |n| n.pr(px(10.))).child(rows);
         col().w(px(width)).flex_none().my(px(20.)).ml(px(20.)).mr(px(19.)).pt(px(12.)).pb(px(9.)).px(px(7.))
-            .border_1().border_color(rgb(c.line)).rounded(c.round(13.)).bg(c.surface(c.card)).overflow_hidden()
+            .border_1().border_color(rgb(c.line)).rounded(px(13.)).bg(c.surface(c.card)).overflow_hidden()
             .child(row().min_h(px(20.)).mt(px(2.)).mb(px(11.)).px(px(10.)).gap(px(8.)).flex_none()
                 .child(label("저자", 14., interface::list_weight(700.), c.ink))
-                .child(label(number(list.ids.len()), 11., 550., c.muted).px(px(7.)).py(px(2.)).rounded(c.round(7.)).bg(rgb(c.soft))))
+                .child(label(number(list.ids.len()), 11., 550., c.muted).px(px(7.)).py(px(2.)).rounded(px(7.)).bg(rgb(c.soft))))
             .when(!list.ids.is_empty(), |n| n.track_focus(&self.author_focus.directory))
-            .child(rows)
+            .child(self.scroll_layer(body, &scroll, 89, cx))
     }
 
     fn author_toolbar(&self, m: &Metrics, w: &Window, cx: &Context<Self>) -> Div {
@@ -256,7 +265,7 @@ impl Desk {
         let compact = m.width <= 600.;
         let focused = self.author_book_search.focus_handle(cx).is_focused(w);
         let search = row().h(px(32.)).w(px(220.)).flex_none().text_size(px(interface::size(12.))).when(compact, |n| n.flex_1().min_w(px(120.)))
-            .gap(px(8.)).px(px(10.)).rounded(c.round(7.))
+            .gap(px(8.)).px(px(10.)).rounded(px(7.))
             .border_1().border_color(rgb(if focused { c.accent } else { c.line })).bg(rgb(c.panel))
             .child(icon("ToolMagnifyingGlass", interface::size(12.), c.muted))
             .child(self.inline_search("clear-author-book", &self.author_book_search, 12., w, cx));
@@ -265,16 +274,16 @@ impl Desk {
         let sort = row().flex_none().h(px(interface::size(24.))).gap(px(5.)).px(px(10.)).rounded(px(3.))
             .border_1().border_color(rgb(c.edge)).bg(rgb(mix(c.soft, c.hover, hover)))
             .child(label(if self.browser.sort == Sort::Activity { "최근 추가순" } else { "제목순" },
-                11., interface::list_weight(800.), c.ink).line_height(px(interface::size(11.))))
+                11., interface::list_weight(700.), c.ink).line_height(px(interface::size(11.))))
             .child(icon("ToolCaretDown", interface::size(9.), c.ink));
         let sort = self.bar_button(click(sort, "author-sort", cx, |s, w, cx| {
             s.pop(Menu::RecentOptions(recent::Selector::Sort), w, cx);
         }), key, cx);
         let mut switch = row().items_start().h(px(32.)).flex_none().p(px(2.)).gap(px(2.)).border_1().border_color(rgb(c.line))
-            .rounded(c.round(7.)).bg(rgb(c.panel));
+            .rounded(px(7.)).bg(rgb(c.panel));
         for (is_list, name, caption) in [(false, "ToolTableCells", "표지 보기"), (true, "ToolList", "목록 보기")] {
             let active = list == is_list;
-            let item = center().h(px(interface::size(24.).max(26.))).w(px(30.)).rounded(c.round(4.))
+            let item = center().h(px(interface::size(24.).max(26.))).w(px(30.)).rounded(px(4.))
                 .when(active, |n| n.bg(rgb(mix(c.soft, c.accent, 0.14))))
                 .child(icon(name, interface::size(12.).min(22.), if active { c.accent } else { c.muted }));
             let button = click(item, if is_list { "author-list" } else { "author-grid" }, cx,
@@ -303,7 +312,7 @@ impl Desk {
             else { (112., 136., 22., 24., 28.) };
         let portrait = self.author_portrait(id, pw, ph, Some(cx))
             .when(photo > 0., |n| n.child(center().flex_col().gap(px(9.)).absolute().inset_0().bg(rgba(0x00000099)).opacity(photo)
-                .rounded(c.round(9.)).child(icon("ToolCamera", if pw == 80. { 24. } else { 28. }, 0xffffff))
+                .rounded(px(9.)).child(icon("ToolCamera", if pw == 80. { 24. } else { 28. }, 0xffffff))
                 .child(label("사진 변경", if pw == 80. { 11. } else { 12. }, 500., 0xffffff).whitespace_normal().text_center())));
         let avatar = explain(click(portrait, "author-avatar", cx,
             move |s, w, cx| s.edit_author(id, Tab::Pictures, w, cx)), "사진 변경", c)
@@ -315,7 +324,7 @@ impl Desk {
             let key = BarButton::Browse(id, 0);
             let hover = self.bar_hover.amount(key);
             let ink = if id == "edit-author" { c.accent } else { mix(c.muted, c.accent, hover) };
-            let node = center().flex_none().gap(px(6.)).px(px(7.)).py(px(5.)).min_h(px(30.)).rounded(c.round(6.))
+            let node = center().flex_none().gap(px(6.)).px(px(7.)).py(px(5.)).min_h(px(30.)).rounded(px(6.))
                 .border_1().border_color(rgba((c.line << 8) | (255. * hover) as u32))
                 .bg(rgba((c.soft << 8) | (255. * hover) as u32))
                 .when(!glyph.is_empty(), |n| n.child(icon(glyph, interface::size(12.), ink)))
@@ -338,7 +347,7 @@ impl Desk {
         }
         let titles = col().min_w_0().max_w_full().gap(px(6.))
             .child(label("저자 프로필", 11., 400., c.muted))
-            .child(label(name.clone(), title_size, 730., c.ink).whitespace_normal()
+            .child(label(name.clone(), title_size, interface::list_weight(700.), c.ink).whitespace_normal()
                 .line_height(px(leading(title_size * interface::scale(), 1.3))));
         let mut labels = col().flex_1().min_w_0().py(px(2.))
             .child(row().items_start().flex_wrap().justify_between().gap(px(12.)).w_full().child(titles).child(actions));
@@ -390,7 +399,7 @@ impl Desk {
                 .child(label(date.with_timezone(&Local).format(pattern).to_string(), 14., 500., c.accent)
                     .line_height(px(leading(interface::size(14.), 1.5))).whitespace_normal()));
         }
-        card(c).w_full().items_start().p(px(padding)).rounded(c.round(13.))
+        card(c).w_full().items_start().p(px(padding)).rounded(px(13.))
             .when_else(compact, |n| n.gap(px(if pw == 112. { 20. } else { gap })), |n| n.flex_row().gap(px(24.)))
             .child(info).child(stats).id("author-profile")
             .on_hover(cx.listener(|s, hover: &bool, _, cx| {
@@ -458,8 +467,8 @@ impl Desk {
             let (lift, light) = self.shelf_effects.values(ix, entry);
             let face = Lettering::listing(12., 650., if selected { c.accent } else { c.ink });
             let lines = face.normal_lines(title, px(g.cover), Some(2), w);
-            let pic = self.shelf_jacket(id, g.cover, g.cover * 1.42).relative();
-            let card = col().relative().top(px(lift)).gap(px(7.)).w_full().child(crate::shelves::lit(pic, light))
+            let pic = self.shelf_jacket(id, g.cover, g.cover * 1.42, light).relative();
+            let card = col().relative().top(px(lift)).gap(px(7.)).w_full().child(pic)
                 .child(col().children(lines.into_iter().map(|line| shaped_caption(line, leading(face.size, 1.36)))))
                 .when(selected, |n| n.child(div().absolute().inset(px(-3.)).rounded(px(8.)).rounded_l(px(6.))
                     .border_2().border_color(rgb(c.accent))));
@@ -535,9 +544,9 @@ impl Desk {
             body = body.child(items);
         }
         if list && count > 0 {
-            body = body.h(px(height + 1.)).rounded(c.round(10.)).border_1().border_color(rgb(c.line)).overflow_hidden();
+            body = body.h(px(height + 1.)).rounded(px(10.)).border_1().border_color(rgb(c.line)).overflow_hidden();
         }
-        let books = card(c).w_full().p(px(m.padding)).gap(px(16.)).rounded(c.round(13.)).child(toolbar).child(body)
+        let books = card(c).w_full().p(px(m.padding)).gap(px(16.)).rounded(px(13.)).child(toolbar).child(body)
             .when(!self.browser.author_pending.is_empty(), |n| n.child(self.author_more(cx)));
         let block = col().w(px(m.width)).flex_none().py(px(m.edge)).gap(px(20.)).child(profile).child(books);
         let viewport = col().relative().flex_1().overflow_hidden().when(m.directory > 0., |n| n.my(px(20.)).mr(px(20.)))

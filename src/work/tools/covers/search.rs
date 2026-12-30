@@ -72,19 +72,27 @@ fn larger(a:&Candidate,b:&Candidate)->bool {
 struct Results {
     entries:Vec<Entry>,
     warning:String,
+    failed:bool,
     next:bool,
 }
 
 impl Results {
+    fn failure(message: &str) -> Self {
+        Self { failed: true, warning: interface::tr(message).to_owned(), ..Self::default() }
+    }
+
     fn catalog(batch:api::Batch)->Self {
+        if batch.received == 0 && !batch.errors.is_empty() {
+            return Self::failure("표지 검색에 실패했습니다. 다시 시도하세요.");
+        }
         let mut seen=HashSet::new();
         let entries=batch.items.into_iter().filter(|v|v.covers.first().is_some_and(|url|seen.insert(url.clone())) || v.covers.is_empty() && v.needs_detail())
             .map(|hit|Entry::Catalog(Box::new(hit))).collect();
-        let warning=if batch.errors.is_empty() {String::new()} else {
-            let name=batch.errors[0].0.name();
-            if batch.errors.len()>1 {crate::interface::translated!("{} 외 {}곳 응답 실패", name,batch.errors.len()-1)} else {crate::interface::translated!("{} 응답 실패", name)}
+        let warning = if batch.errors.is_empty() { String::new() } else {
+            let names = batch.errors.iter().map(|(source, _)| source.name()).collect::<Vec<_>>().join(", ");
+            interface::translated!("{} 검색 실패. 다른 출처의 결과는 선택할 수 있습니다.", names)
         };
-        Self{entries,warning,next:batch.next}
+        Self { entries, warning, failed: false, next: batch.next }
     }
 }
 
@@ -206,21 +214,35 @@ impl Desk {
                 if stop.load(Ordering::Acquire) {return Ok(Results::default());}
                 if catalog {
                     let access=link.context("서재 연결과 검색원 설정을 확인하세요.")?.provider_access()?;
+                    if access.policy.targets(media, source).is_err() {
+                        return Ok(Results::failure(if source == Provider::Unified {
+                            "사용 가능한 메타데이터 검색 API가 없습니다. 설정에서 소스 활성화 상태와 필요한 API 키를 확인하세요."
+                        } else {
+                            "환경설정에서 API 키를 입력해주세요."
+                        }));
+                    }
                     Ok(Results::catalog(api::search(&access,media,source,&term,page,&stop)?))
                 } else {
                     let entries=engine.search(&term,page)?.into_iter().map(Entry::Web).collect::<Vec<_>>();
-                    Ok(Results{next:entries.len()>=10,entries,warning:String::new()})
+                    Ok(Results{next:entries.len()>=10,entries,..Results::default()})
                 }
             };
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(||crate::interface::with_language(language,lookup))) {
                 Ok(Ok(items))=>items,
-                _=>Results{warning:crate::interface::with_language(language,||crate::interface::tr(if catalog {"검색원 설정과 연결 상태를 확인하세요."} else {"이미지를 불러올 수 없습니다. 브라우저에서 확인하세요."})).into(),..Default::default()},
+                _ => interface::with_language(language, || Results::failure(if catalog {
+                    "표지 검색에 실패했습니다. 다시 시도하세요."
+                } else {
+                    "이미지를 불러올 수 없습니다. 브라우저에서 확인하세요."
+                })),
             }
         });
         cx.spawn(async move |view,cx|{
             let response=worker.await;
             let _=view.update(cx,|s,cx|{
                 if guard.load(Ordering::Acquire) {return;}
+                if catalog && !response.warning.is_empty() {
+                    s.message(response.warning.clone(), cx);
+                }
                 let v=&mut s.work.tools.covers.search;
                 v.busy=false;
                 v.results=response;
@@ -301,11 +323,11 @@ impl Desk {
 
 #[cfg(feature="visual-checks")]
 impl Search {
-    pub(super) fn mock(&mut self,candidate:Candidate,query:String,w:&mut Window,cx:&mut Context<Desk>) {
+    pub(super) fn mock(&mut self,candidate:Candidate,query:String,count:usize,w:&mut Window,cx:&mut Context<Desk>) {
         self.reset(w,cx);
         self.query=query;
         self.page=1;
-        self.results=Results{entries:vec![Entry::Sample(candidate);14],warning:"1곳 응답 실패".into(),next:true};
+        self.results=Results{entries:vec![Entry::Sample(candidate);count],next:true,..Results::default()};
     }
 
     pub(super) fn stats(&self)->[usize;3] {
@@ -324,11 +346,24 @@ mod tests {
         let mut other=hit.clone();
         other.covers[0].push('2');
         let items=vec![hit.clone(),hit,other,api::Hit::new(Provider::Google,"이미지 없음")];
-        let result=Results::catalog(api::Batch{items,received:1,errors:vec![(Provider::Kmas,"private".into())],next:true});
-        assert!(result.next);
+        let errors = vec![(Provider::Kmas, "private".into()), (Provider::Munpia, "private".into())];
+        let result = Results::catalog(api::Batch { items, received: 1, errors, next: true });
+        assert!(result.next && !result.failed);
         assert_eq!(result.entries.len(),2);
-        assert!(result.warning.contains(Provider::Kmas.name()));
+        assert!(result.warning.contains("한국웹툰, 문피아"));
         assert!(!result.warning.contains("private"));
+    }
+
+    #[::core::prelude::v1::test]
+    fn failed_cover_search_and_an_empty_page_have_different_feedback() {
+        let failure = Results::catalog(api::Batch {
+            errors: vec![(Provider::Ridi, "private".into())],
+            ..Default::default()
+        });
+        assert!(failure.failed && !failure.next);
+        assert!(!failure.warning.is_empty() && !failure.warning.contains("private"));
+        let empty = Results::catalog(api::Batch { received: 1, ..Default::default() });
+        assert!(!empty.failed && empty.warning.is_empty());
     }
 
     #[::core::prelude::v1::test]

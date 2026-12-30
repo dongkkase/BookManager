@@ -10,7 +10,9 @@ impl Shared {
 
     // Release the shared config lock before any catalogue or image request.
     pub fn provider_access(&self)->Result<Access> {
-        Ok(Access::read(&self.settings()?.value))
+        let mut access=Access::read(&self.settings()?.value);
+        access.scope=self.profile_scope();
+        Ok(access)
     }
 
     pub fn save_providers(&self,old:&Policy,new:&Policy,edits:Changes)->Result<Policy> {

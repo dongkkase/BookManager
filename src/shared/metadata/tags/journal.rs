@@ -74,6 +74,7 @@ fn copy_path(path:&Path,id:&str)->Result<PathBuf> {
     Ok(path.parent().context(STOP)?.join("bak").join(format!("tag-cleanup-{id}")).join(path.file_name().context(STOP)?))
 }
 
+#[derive(Clone)]
 pub(crate) struct Pending {
     pub id:String,
     pub path:PathBuf,

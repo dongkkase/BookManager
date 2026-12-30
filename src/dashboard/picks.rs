@@ -10,8 +10,9 @@ pub(super) struct Heading {
 
 impl Heading {
     fn measure(inner: f32, c: Colors, w: &Window) -> Self {
-        let face = Lettering { size: interface::size(17.), weight: 720., spacing: -0.035, ink: c.ink };
-        let caption = face.shape(interface::tr("오늘의 추천"), w);
+        let face = Lettering { size: interface::size(17.), weight: lettering::heading_weight(720.), spacing: -0.035, ink: c.ink };
+        let title = interface::tr("오늘의 추천");
+        let caption = if c.classic { Lettering { weight: 720., ..face }.classic(title, w) } else { face.shape(title, w) };
         let button = lettering::control(12., 620., c.accent);
         let shuffle = button.shape(interface::tr("새로운 추천"), w);
         // Use the glyph advances that will actually be painted. The heading
@@ -20,7 +21,7 @@ impl Heading {
         let width = f32::from(caption.width + shuffle.width) + 24. + header_hit() + 37. + 2. * gap;
         let extra = if width <= inner { 0. } else { header_hit() + if inner <= 285. { 6. } else { 4. } };
         let height = leading(face.size, 1.4);
-        let caption = if c.classic || f32::from(caption.width) + 24. > inner {
+        let caption = if f32::from(caption.width) + 24. > inner {
             c.heading("오늘의 추천", 17., 720.).truncate().line_height(px(height))
         } else { shaped_caption(caption, height) };
         Self { caption, shuffle: shaped_caption(shuffle, leading(button.size, 1.5)), extra }
@@ -41,7 +42,7 @@ impl Desk {
         let mut height = card.height;
         let pick = if let Some(&id) = self.lib.suggestions.get(self.suggestion) {
             let width = (inner - card.gap - card.artwork).max(1.);
-            let heading = Lettering { size: interface::size(18.), weight: 720., spacing: -0.035, ink: self.c.ink };
+            let heading = Lettering { size: interface::size(18.), weight: lettering::heading_weight(720.), spacing: -0.035, ink: self.c.ink };
             let copy = Lettering { size: interface::size(12.), weight: 450., spacing: -0.02, ink: self.c.muted };
             let summary = self.lib.summary(id).filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| interface::tr("매일, 읽지 않은 첫 권이나 단독권을 최대 8권 추천합니다.").to_owned());

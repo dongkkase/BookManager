@@ -6,7 +6,6 @@ impl Dialog {
         match index {
             61 => self.list.0.borrow().base_handle.clone(),
             62 => self.destination.scroll.0.borrow().base_handle.clone(),
-            63 => self.source_list.0.borrow().base_handle.clone(),
             _ => self.body.clone(),
         }
     }
@@ -54,7 +53,8 @@ impl Dialog {
             if selected && focus.is_focused(w) && (!dest || w.last_input_was_keyboard()) {
                 w.paint_quad(gpui::outline(r, rgb(c.accent), gpui::BorderStyle::default()).border_widths(px(2.)));
                 if !dest && w.last_input_was_keyboard() {
-                    let checkbox = Bounds::new(point(r.left() + px(4.), r.center().y - px(13.)), size(px(26.), px(26.)));
+                    let side = px(interface::size(15.) + 8.);
+                    let checkbox = Bounds::new(point(r.left() + px(5.), r.center().y - side * 0.5), size(side, side));
                     w.paint_quad(gpui::outline(checkbox, rgb(c.accent), gpui::BorderStyle::default()).border_widths(px(2.)));
                 }
             }
@@ -63,7 +63,21 @@ impl Dialog {
 
     fn reveal_row(&self, dest: bool) {
         let index = if dest { 62 } else { 61 };
-        keyboard::reveal(&self.body, self.visible_scroll(index).bounds());
+        let list = self.visible_scroll(index);
+        let mut target = list.bounds();
+        if target.size.height <= px(0.) { return; }
+        // The inner list reveals its own row. The outer dialog only needs
+        // to reveal that row's control, even when the list is partly clipped.
+        let height = px(review::entry_height(dest));
+        let top = list.offset().y + height * self.row(dest) as f32;
+        target.origin.y += top.clamp(px(0.), (target.size.height - height).max(px(0.)));
+        target.size.height = height;
+        if !dest {
+            let side = px(interface::size(15.));
+            target.origin.y += (height - side) * 0.5;
+            target.size.height = side;
+        }
+        keyboard::reveal_navigation(&self.body, target);
     }
 }
 
@@ -127,7 +141,7 @@ impl Desk {
             t.reveal_row(dest);
         } else if let Some((id, rect)) = target &&
             !matches!(id.as_str(), "send-close" | "send-done" | "send-cancel" | "send-start") {
-            keyboard::reveal(&t.body, rect);
+            keyboard::reveal_navigation(&t.body, rect);
         }
     }
 }

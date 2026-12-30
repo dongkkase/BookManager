@@ -138,7 +138,7 @@ impl Desk {
         let c = self.c;
         let state = &self.work.metadata.covers;
         let count = state.images.len() + 1;
-        let row_height = interface::row_height(35.);
+        let row_height = interface::size(28.).max(35.);
         let options = uniform_list("meta-pictures", count, cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
             let state = &s.work.metadata.covers;
             range.filter_map(|i| {

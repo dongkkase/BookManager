@@ -11,6 +11,20 @@ impl Menu {
 }
 
 impl Keys {
+    pub(crate) fn over_rename_pattern(&self, w: &Window) -> bool {
+        self.groups[Area::Toolbar as usize].entries.iter().find(|button| button.name() == "rename-pattern")
+            .and_then(|button| button.bounds.get()).is_some_and(|bounds| bounds.contains(&w.mouse_position()))
+    }
+
+    pub(super) fn organizer_trigger(&self) -> Option<&Button> {
+        let id = &self.history.last()?.id;
+        self.groups[Area::Toolbar as usize].entries.iter().find(|b| &b.id == id && b.organizer_menu().is_some())
+    }
+
+    pub(crate) fn organizer_heading_focused(&self, w: &Window) -> bool {
+        self.groups[Area::Toolbar as usize].active(w).is_some_and(|button| button.name() == "org-expand")
+    }
+
     pub(crate) fn organizer_group_menu(&self) -> bool {
         self.history.last().is_some_and(|back| matches!(&back.id,
             ElementId::NamedInteger(name,_) if name == "org-folder" || name == "org-batch"))
@@ -31,6 +45,52 @@ impl Button {
 }
 
 impl Desk {
+    // Group buttons scroll with the tree. Only Tab enters the nested scroll area.
+    pub(super) fn organizer_scroll_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.work.tab != work::Tab::Organizer || !matches!(key, "up" | "down" | "pageup" | "pagedown" | "home" | "end") {
+            return false;
+        }
+        if self.menu.organizer_dropdown() && self.keys.options().active(w).is_some() {
+            return Self::scroll_area_key(&self.keys.scroll, key);
+        }
+        if self.menu != Menu::None && !self.menu.organizer_dropdown() { return false; }
+        let Some(trigger) = self.keys.groups[Area::Toolbar as usize].active(w) else { return false; };
+        if !matches!(trigger.name(), "org-folder" | "org-batch") { return false; }
+        let tree = self.archive_scroll(19);
+        let before = tree.offset().y;
+        if !Self::scroll_area_key(&tree, key) { return false; }
+        let delta = tree.offset().y - before;
+        if self.menu.organizer_dropdown() && delta != px(0.) && trigger.bounds.get().is_some_and(|mut rect| {
+            let pointer = w.mouse_position();
+            let over = rect.contains(&pointer);
+            rect.origin.y += delta;
+            (over && !rect.contains(&pointer)) || rect.bottom() <= tree.bounds().top() || rect.top() >= tree.bounds().bottom()
+        }) {
+            self.restore_control(true, w, cx);
+        }
+        true
+    }
+
+    // Organizer menus are inline Tab stops. The trigger precedes the options.
+    // At the outside edges, continue from the trigger into the surrounding row.
+    pub(super) fn organizer_menu_tab(&self, reverse: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(trigger) = self.keys.organizer_trigger() else { return false; };
+        let edge = match (self.keys.focused_option_index(w), reverse) {
+            (None, true) => return false,
+            (None, false) => Edge::First,
+            (Some(0), true) => {
+                trigger.focus.focus(w, cx);
+                cx.notify();
+                return true;
+            }
+            (Some(_), true) => Edge::Previous,
+            (Some(index), false) if index + 1 < self.keys.options().entries.len() => Edge::Next,
+            _ => return false,
+        };
+        self.keys.show_option(edge, w, cx);
+        true
+    }
+
     fn open_organizer_button(&mut self, button: Button, keyboard: bool, w: &mut Window, cx: &mut Context<Self>) {
         let Some((menu,group)) = button.organizer_menu() else { return; };
         if self.menu.organizer_dropdown() {

@@ -171,13 +171,26 @@ impl Desk {
         let state=&mut self.work.rename;
         let select=matches!(edit,Edit::Page{..});
         let limit = matches!(edit, Edit::Start(_)).then_some(999999);
+        let custom = matches!(edit, Edit::Custom(_));
         state.editing=Some(edit);
         state.input.update(cx, |f, cx| {
             f.set_integer_limit(limit);
+            f.placeholder = if custom { interface::tr("사용자 정의") } else { "" }.to_owned().into();
             f.select_name(value, !select, w, cx);
         });
         state.input.focus_handle(cx).focus(w,cx);
         cx.notify();
+    }
+
+    fn place_renamer_caret(&self, w: &mut Window, cx: &mut Context<Self>) {
+        if !w.last_input_was_keyboard() && self.work.rename.input.focus_handle(cx).is_focused(w) {
+            self.work.rename.input.update(cx, |input, cx| input.activate_at(w.mouse_position(), w, cx));
+        }
+    }
+
+    fn focus_custom_pattern(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let value = self.work.rename.opts.custom.clone();
+        self.start_edit(Edit::Custom(value.clone()), &value, w, cx);
     }
 
     fn edit_page(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
@@ -293,7 +306,8 @@ impl Desk {
         if self.keys.focused(w) { return true; }
         if let Some(field) = state.field && matches!(key, "space" | "enter") {
             cx.stop_propagation();
-            if !event.is_held { self.activate_renamer_field(field, w, cx); }
+            let checkbox = matches!(field, Field::Check | Field::Optimize | Field::Strip | Field::Delete);
+            if !event.is_held && (!checkbox || key == "space") { self.activate_renamer_field(field, w, cx); }
             return true;
         }
         if !state.tables[usize::from(state.inside)].is_focused(w) { return false; }
@@ -343,6 +357,7 @@ impl Desk {
             "table": editor.tables.iter().position(|h| h.is_focused(w)),
             "field": editor.field.map(|f| format!("{f:?}")),
             "names": names, "editing": editor.input.focus_handle(cx).is_focused(w),
+            "caret": editor.input.read(cx).cursor_offset(), "selectedAll": editor.input.read(cx).selected_all(),
             "confirmed": [file.checked, file.pages.optimize, file.pages.strip],
             "currentPage": file.pages.rows.get(file.pages.active).map(|page| &file.members[page.member].name),
             "order": file.pages.rows.iter().take(4).map(|page| &file.members[page.member].name).collect::<Vec<_>>(),
@@ -361,6 +376,7 @@ impl Desk {
         let (column, row) = match target {
             "page-name" => (0.50, 0.5),
             "page-delete" => (0.045, 0.5),
+            "page-first" => (0.2, 0.5),
             "page-next" => (0.2, 1.5),
             "file-next" => (0.2, 1.5),
             "file-menu" => (0.104, 0.5),

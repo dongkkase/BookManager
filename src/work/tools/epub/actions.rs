@@ -33,7 +33,6 @@ fn inspect(paths:Vec<PathBuf>,p:&Progress)->Result<Vec<Book>> {
 
 impl Editor {
     fn reset_rows(&mut self,selected:Option<PathBuf>,w:&mut Window,cx:&mut Context<Desk>) {
-        self.reset_covers(w,cx);
         self.body.set_offset(Point::default());
         self.queue_panel.set_offset(Point::default());
         self.anchor=None;
@@ -76,7 +75,7 @@ impl Editor {
         self.stopped=stopped;
         let mut results = results.into_iter().peekable();
         for (i, b) in self.books.iter_mut().enumerate().filter(|(_, book)| book.checked) {
-            let mut log = Log { path: b.path.clone(), book: i, sizes: None, backup: None, cancelled: false,
+            let mut log = Log { path: b.path.clone(), sizes: None, backup: None, cancelled: false,
                 summary:String::new(), detail:vec![], good:true, unchanged:false };
             let Some((_, result)) = results.next_if(|(id, _)| *id == i) else {
                 if b.data.is_none() {
@@ -178,7 +177,6 @@ impl Desk {
         self.intake_job("EPUB 다시 검사",w,cx,move|p|Ok(Analysis::read(&path,&p)),|s,value,w,cx|{
             let t=&mut s.work.tools.epub;
             if let Some(book)=t.selected_mut() {book.load(value);}
-            t.reset_covers(w,cx);
             t.list(true,cx);
             t.filter(cx);
             t.sync(w,cx);
@@ -211,7 +209,6 @@ impl Desk {
         },|s,(results,stopped),w,cx|{
             let t=&mut s.work.tools.epub;
             let changed=t.report(results,stopped);
-            t.reset_covers(w,cx);
             t.filter(cx);
             t.list(false,cx);
             t.sync(w,cx);

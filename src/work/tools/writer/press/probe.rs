@@ -2,15 +2,18 @@ use super::*;
 use sha2::{Digest,Sha256};
 
 impl Desk {
-    pub(in crate::work::tools::writer) fn press_report(&self,cx:&App)->serde_json::Value {
+    pub(in crate::work::tools::writer) fn press_report(&self, w: &Window, cx: &App)->serde_json::Value {
         let t=self.studio();
         let p=&t.press;
         let code=(p.source.is_some() && t.writer_css_tab().is_none()).then(||p.pane.read(cx).text().to_string());
+        let bounds=if t.writer_css_tab().is_some() {t.css.read(cx)} else {p.pane.read(cx)}.code_bounds();
         let hash=code.as_ref().map(|v|crate::shared::metadata::hex_digest(&Sha256::digest(v.as_bytes())));
         json!({"auth":crate::narration::manage::state(cx),"viewer":crate::reader::preview::report(cx),"source":hash,"published":p.exported.is_some(), "checks":p.results.visible, "row":p.results.current, "blocked":p.blocked(),
+            "inList": p.results.visible && p.results.focus.is_focused(w), "issueTop": f32::from(-p.issue_scroll().offset().y),
             "firstIssues": p.report.issues.iter().take(10).map(|row| row.code).collect::<Vec<_>>(),"warnings":p.report.warnings,"errors":p.report.errors,
             "ready":t.session.as_ref().is_some_and(|s|p.ready(s)),"position":t.css.read(cx).head(),
-            "inlineCss":t.writer_css_tab(), "compare":p.compare, "proof":p.proof.rendered()})
+            "bounds":[f32::from(bounds.left()), f32::from(bounds.top()), f32::from(bounds.size.width), f32::from(bounds.size.height)],
+            "scroll":[f32::from(-p.scroll.offset().y),f32::from(p.scroll.max_offset().y)], "inlineCss":t.writer_css_tab(), "compare":p.compare, "proof":p.proof.rendered()})
     }
 
     pub(in crate::work::tools::writer) fn exercise_press(&mut self,op:&str,folder:PathBuf,w:&mut Window,cx:&mut Context<Self>) {

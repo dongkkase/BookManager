@@ -46,12 +46,10 @@ impl Desk {
             .text_size(px(interface::size(12.))).font(interface::ui_font(400.))
             .border_1().border_color(rgb(if error.is_some() { c.danger } else { c.line }))
             .rounded(px(4.)).bg(rgb(c.panel)).child(field.clone())
-            .when(focused, |n| n.shadow(vec![
-                BoxShadow { color: rgb(c.accent).into(), inset: false, offset: Point::default(),
-                    blur_radius: px(0.), spread_radius: px(4.) },
-                BoxShadow { color: rgb(c.card).into(), inset: false, offset: Point::default(),
-                    blur_radius: px(0.), spread_radius: px(2.) },
-            ]));
+            .when(focused, |n| n.relative().child(canvas(|_, _, _| (), move |bounds, _, w, _| {
+                w.paint_quad(gpui::outline(bounds.inset(px(-5.)), rgb(c.accent), BorderStyle::default())
+                    .corner_radii(px(8.)).border_widths(px(2.)));
+            }).absolute().inset_0().size_full()));
         let body = col().w_full().p(px(16.)).gap(px(10.))
             .child(shaped_paragraph(
                 Lettering::listing(12., 400., c.ink).normal_lines(interface::tr(message), px(386.), None, w),

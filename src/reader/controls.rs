@@ -3,7 +3,7 @@ use super::*;
 use super::input::Action;
 use gpui::{Focusable, KeyDownEvent};
 
-// Only keep transitions for buttons under the pointer or still fading out.
+// Keep only hovered, highlighted and fading controls, even for long books.
 // A panel can disappear without delivering mouse leave to its last button.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Button {
@@ -18,12 +18,33 @@ pub(super) enum Button {
 pub(super) struct ButtonMotion {
     panel: Panel,
     over: Option<Button>,
+    selected_thumb: Option<usize>,
+    pub(super) selection_focus: Option<Button>,
+    #[cfg(feature = "visual-checks")]
+    pub(super) thumbnail_frames: usize,
     changes: Vec<(Button, Visibility, f32)>,
 }
 
+impl ButtonMotion {
+    fn track(&mut self, button: Button, initial: bool) {
+        if !self.changes.iter().any(|v| v.0 == button) {
+            self.changes.push((button, Visibility::new(initial), u8::from(initial) as f32));
+        }
+    }
+}
+
 impl Reader {
-    pub(super) fn advance_buttons(&mut self, toolbar: bool, tray: bool, reduced: bool, w: &mut Window) {
+    pub(super) fn advance_buttons(&mut self, toolbar: bool, tray: bool, focused_thumb: Option<usize>, reduced: bool, w: &mut Window) {
+        let selected = (tray && self.count() > 0).then(|| self.first_of(self.page));
         let buttons = &mut self.chrome_motion.buttons;
+        if let Some(index) = selected {
+            // The active thumbnail is already lit when the strip first appears.
+            buttons.track(Button::Tray("tray", index), buttons.selected_thumb.is_none());
+        }
+        buttons.selected_thumb = selected;
+        if let Some(index) = focused_thumb && tray {
+            buttons.track(Button::Tray("tray", index), false);
+        }
         let panel = self.panel;
         let speech = self.voice.open;
         let photo = self.interaction.photo.as_ref().map(|p| p.zoom);
@@ -40,13 +61,20 @@ impl Reader {
         buttons.over = buttons.over.filter(|&button| visible(button));
         buttons.changes.retain_mut(|(button, effect, amount)| {
             if !visible(*button) { return false; }
-            let over = buttons.over == Some(*button);
+            // Hover, keyboard focus and the current page share one CSS state.
+            // Moving between them should never restart the same transition.
+            let lit = buttons.over == Some(*button) || matches!(*button, Button::Tray("tray", i)
+                if Some(i) == selected || Some(i) == focused_thumb);
             *amount = if *button == Button::HelpClose {
-                effect.frame(over, 140., reduced, w)
+                effect.frame(lit, 140., reduced, w)
             } else {
-                effect.ease_out(over, 300., reduced, w)
+                effect.ease_out(lit, 300., reduced, w)
             };
-            over || effect.running()
+            #[cfg(feature = "visual-checks")]
+            if matches!(button, Button::Tray("tray", _)) && effect.running() {
+                buttons.thumbnail_frames += 1;
+            }
+            lit || effect.running()
         });
         buttons.panel = panel;
     }
@@ -64,7 +92,15 @@ impl Button {
         reader.chrome_motion.buttons.over == Some(self)
     }
 
+    fn selection_tool(self) -> bool {
+        matches!(self, Self::Panel("mark" | "selection-action" | "lookup-choice", _))
+    }
+
     pub(super) fn amount(self, reader: &Reader) -> f32 {
+        if self.selection_tool() {
+            let buttons = &reader.chrome_motion.buttons;
+            return u8::from(buttons.over == Some(self) || buttons.selection_focus == Some(self)) as f32;
+        }
         reader.chrome_motion.buttons.changes.iter()
             .find_map(|(button, _, amount)| (*button == self).then_some(*amount)).unwrap_or(0.)
     }
@@ -75,9 +111,7 @@ impl Button {
             let state = &mut reader.chrome_motion.buttons;
             if *over {
                 state.over = Some(self);
-                if !state.changes.iter().any(|v| v.0 == self) {
-                    state.changes.push((self, Visibility::default(), 0.));
-                }
+                if !self.selection_tool() { state.track(self, false); }
             } else if state.over == Some(self) {
                 state.over = None;
             } else {
@@ -89,7 +123,7 @@ impl Button {
 }
 
 impl Reader {
-    pub(super) fn reveal_control(&self, w: &Window) {
+    pub(super) fn reveal_control(&self, w: &Window, cx: &App) {
         let Some((name, rect)) = self.controls.current(w) else { return; };
         if name == "paper" || name == "typeface" {
             let list = if name == "paper" { &self.paper_scroll } else { &self.typefaces.scroll };
@@ -104,7 +138,7 @@ impl Reader {
             return;
         }
         let scrollable = match self.panel {
-            Panel::Settings => !matches!(name, "dismiss" | "typeface"),
+            Panel::Settings => name != "dismiss" && self.settings_focus.contains_focused(w, cx),
             Panel::Contents | Panel::Highlights | Panel::Bookmarks | Panel::Find => matches!(name, "nav-entry" | "remove"),
             Panel::Selection(Lookup::Preview(_)) => name == "lookup-copy",
             Panel::Speech => !name.starts_with("tts-"),
@@ -115,7 +149,20 @@ impl Reader {
         let scroll = self.scroll_for(self.panel);
         let viewport = scroll.bounds();
         if scrollable && rect.center().x >= viewport.left() && rect.center().x <= viewport.right() {
-            crate::keyboard::reveal(scroll, rect);
+            if self.panel == Panel::Settings {
+                // The sticky heading occupies space in the browser's scrollport.
+                // Center a new item in the whole panel, keeping visible items clear of the heading.
+                let mut panel = viewport;
+                if rect.top() >= viewport.bottom() || rect.bottom() <= viewport.top() {
+                    panel.origin.y = px(self.page_top_in_window());
+                    panel.size.height = viewport.bottom() - panel.top();
+                }
+                crate::keyboard::reveal_navigation_in(scroll, rect, panel, px(0.));
+            } else if self.panel.navigation() {
+                crate::keyboard::reveal_navigation(scroll, rect);
+            } else {
+                crate::keyboard::reveal(scroll, rect);
+            }
         }
     }
 
@@ -202,7 +249,7 @@ impl Reader {
         } else {
             self.controls.focus_index("bookmark-menu", next, w, cx);
         }
-        self.reveal_control(w);
+        self.reveal_control(w, cx);
         cx.notify();
         true
     }
@@ -332,7 +379,7 @@ impl Reader {
                     if mods.shift { w.focus_prev(cx); } else { w.focus_next(cx); }
                 }
                 self.focus_target_side(w, cx);
-                self.reveal_control(w);
+                self.reveal_control(w, cx);
                 if let Some((name @ ("settings-amount" | "toolbar-amount"), _)) = self.controls.current(w) {
                     self.edit_amount(name == "settings-amount", w, cx);
                 }

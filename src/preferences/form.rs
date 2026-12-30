@@ -68,7 +68,10 @@ pub(super) fn focus_ring(c: Colors, focused: bool) -> Vec<BoxShadow> {
 }
 
 pub(super) fn fieldset(c:Colors,inset:f32)->Div {
-    card(c).w_full().p(px(inset)).rounded(px(13.)).gap(px(16.))
+    // Keep the total inline padding when GPUI snaps each edge separately.
+    let right=inset.round();
+    let left=(inset*2.).round()-right;
+    card(c).w_full().py(px(inset)).pl(px(left)).pr(px(right)).rounded(px(13.)).gap(px(16.))
 }
 
 pub(super) fn notice(text:impl crate::interface::Caption,c:Colors)->Div {
@@ -83,15 +86,29 @@ pub(super) fn immediate(c:Colors)->Div {
 
 // The settings help text inherits the workspace's letter spacing. Its actual
 // width depends on the adjacent switch, icon or scrollbar, even within one page.
-struct Description(SharedString);
+#[derive(Clone, Copy, PartialEq)]
+enum CaptionLayout {
+    Plain,
+    Provider(usize),
+    WithIcon,
+}
+
+impl CaptionLayout {
+    fn indent(self, line: usize) -> Pixels {
+        // The inline icon occupies 18px plus a 7px gap on the first line.
+        if self == Self::WithIcon && line == 0 { px(25.) } else { px(0.) }
+    }
+}
+
+struct Description(SharedString, CaptionLayout);
 
 impl Description {
-    fn lines(text: &str, face: Lettering, width: Pixels, w: &Window) -> Vec<ShapedLine> {
-        text.split_terminator('\n').flat_map(|part| {
+    fn lines(text: &str, face: Lettering, width: Pixels, layout: CaptionLayout, w: &Window) -> Vec<ShapedLine> {
+        text.split_terminator('\n').enumerate().flat_map(|(index, part)| {
             if part.trim().is_empty() {
                 vec![face.shape(" ", w)]
             } else {
-                face.normal_lines(part, width, None, w)
+                face.settings_lines(part, width, layout.indent(index), w)
             }
         }).collect()
     }
@@ -114,7 +131,8 @@ impl Element for Description {
             ink: u32::from(Rgba::from(style.color)) >> 8,
         };
         let text = self.0.clone();
-        let key = (text.clone(), style.font(), face.size, face.spacing, step);
+        let mode = self.1;
+        let key = (text.clone(), style.font(), face.size, face.spacing, step, interface::current(), mode);
         let layout = w.request_keyed_measured_layout(Style::default(), key, move |known, space, w, _| {
             let width = known.width.unwrap_or_else(|| match space.width {
                 AvailableSpace::Definite(value) => value,
@@ -122,9 +140,16 @@ impl Element for Description {
                 AvailableSpace::MinContent => px(0.),
             });
             if width <= px(0.) { return size(px(0.), step); }
-            let lines = Self::lines(&text, face, width, w);
-            let measured = lines.iter().map(|line| line.width).max().unwrap_or_default();
-            size(known.width.unwrap_or(measured.ceil().min(width)), step * lines.len() as f32)
+            let lines = Self::lines(&text, face, width, mode, w);
+            let measured = lines.iter().enumerate().map(|(index, line)| line.width + mode.indent(index)).max().unwrap_or_default();
+            let mut height = step * lines.len() as f32;
+            if let CaptionLayout::Provider(row) = mode {
+                // Snap the repeated line boxes as a sequence. Rounding each
+                // provider up separately moves focus farther down every page.
+                let mut edge = f32::from(step) * row as f32;
+                height = px(crate::style::snapped_height(&mut edge, f32::from(height), w.scale_factor()));
+            }
+            size(known.width.unwrap_or(measured.ceil().min(width)), height)
         });
         (layout, (face, step))
     }
@@ -138,12 +163,13 @@ impl Element for Description {
         let (face, step) = *state;
         let style = w.text_style();
         let mut origin = bounds.origin;
-        for line in Self::lines(&self.0, face, bounds.size.width, w) {
-            let _ = line.paint(origin, step, TextAlign::Left, None, w, cx);
+        for (index, line) in Self::lines(&self.0, face, bounds.size.width, self.1, w).into_iter().enumerate() {
+            let start = origin + point(self.1.indent(index), px(0.));
+            let _ = line.paint(start, step, TextAlign::Left, None, w, cx);
             if let Some(mut underline) = style.underline {
                 underline.color.get_or_insert(style.color);
                 let baseline = (step + line.ascent - line.descent) * 0.5;
-                w.paint_underline(origin + point(px(0.), baseline + px(3.)), line.width, &underline);
+                w.paint_underline(start + point(px(0.), baseline + px(3.)), line.width, &underline);
             }
             origin.y += step;
         }
@@ -151,12 +177,44 @@ impl Element for Description {
 }
 
 pub(super) fn copy(text:impl crate::interface::Caption,c:Colors)->Div {
+    description(text,c,CaptionLayout::Plain)
+}
+
+pub(super) fn icon_copy(name:&'static str,text:&'static str,c:Colors)->Div {
+    let offset = (interface::size(11.) * 1.65 - 18.) * 0.5;
+    description(text,c,CaptionLayout::WithIcon).relative().min_h(px(20.))
+        .child(icon(name,18.,c.muted).absolute().left_0().top(px(offset + 1.)))
+}
+
+pub(super) fn provider_description(text:&'static str,c:Colors,position:usize)->Div {
+    description(text,c,CaptionLayout::Provider(position)).line_height(px(crate::style::leading(interface::size(11.),1.6)))
+}
+
+fn description(text:impl crate::interface::Caption,c:Colors,mode:CaptionLayout)->Div {
     div().min_w_0().max_w_full().whitespace_normal()
         .text_size(px(interface::size(11.))).line_height(px(interface::size(11.) * 1.65))
-        .font(interface::ui_font(400.)).text_color(rgb(c.muted)).child(Description(text.caption()))
+        .font(interface::ui_font(400.)).text_color(rgb(c.muted)).child(Description(text.caption(), mode))
 }
 
 impl Desk {
+    // GPUI suppresses hover after keyboard input. In the settings panel the
+    // button under a stationary pointer remains hovered after Escape or Tab.
+    pub(crate) fn preference_pointer_button(&self, w: &Window) -> Option<shell::BarButton> {
+        let p = &self.prefs;
+        if !matches!(p.page, 4 | 5) || !p.opened || !p.ready || p.selected.is_some() || p.question.is_some()
+            || p.speech.confirm.is_some() || p.search.as_ref().is_some_and(services::State::active) { return None; }
+        let point = w.mouse_position();
+        if !p.scroll.bounds().contains(&point) { return None; }
+        p.form.order.borrow().iter().enumerate().find_map(|(i, action)| {
+            let name = match action {
+                PrefAction::Service(services::Action::Help(_)) => "provider-help",
+                PrefAction::Reveal(_) | PrefAction::Erase(_) => "secret",
+                _ => return None,
+            };
+            p.form.bounds(i)?.contains(&point).then_some(shell::BarButton::Preference(name,i))
+        })
+    }
+
     pub(super) fn preference_toggle(&self,action:PrefAction,on:bool)->Div {
         let mut switches=self.prefs.form.switches.borrow_mut();
         let effect=if let Some((_,effect))=switches.iter().find(|(entry,_)|*entry==action) {
@@ -184,8 +242,10 @@ impl Desk {
     pub(super) fn form_field(&self,field:Div,action:PrefAction,border:bool)->Div {
         let p=&self.prefs;
         let index=p.form.slot(action);
-        let focused=p.keyboard_nav && index.is_some_and(|i|p.focus==Focus::Body(i));
-        let focus_within = focused && action != PrefAction::Data;
+        let current = index.is_some_and(|i| p.focus == Focus::Body(i));
+        let focused = current && p.keyboard_nav;
+        let focus_within = current && action != PrefAction::Data && (p.keyboard_nav ||
+            matches!(action, PrefAction::Quality | PrefAction::Threads | PrefAction::Show(_)));
         let field=field.flex_none().border_1().rounded(px(8.)).border_color(
             if focus_within {rgb(self.c.accent)}else if border {rgb(self.c.line)}else {rgba(0)})
             .when(border && focus_within,|n|n.bg(rgb(self.c.card)).shadow(vec![outline_ring(self.c.tint,2.)]))

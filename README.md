@@ -2,7 +2,7 @@
 
 [프로젝트 페이지](https://dongkkase.github.io/BookManager/) · [기존 배포판 다운로드](https://github.com/dongkkase/BookManager/releases/latest) · [기존 사용 설명서](https://github.com/dongkkase/BookManager/wiki) · [Discord](https://discord.gg/DRVUbPewaV)
 
-**저장소 루트에서 실행되는 앱은 Rust와 GPUI로 만든 BookManager 개발판입니다.** 대시보드, 서재, 독립 뷰어 창과 오디오북 재생기를 네이티브로 구현했습니다. 책을 표시할 때 Electron, WebKit, PDF.js를 로드하지 않습니다. 공개 배포판과 자동 업데이트 정보는 별도로 관리합니다.
+**저장소 루트에서 실행되는 앱은 Rust와 GPUI로 만든 BookManager 개발판입니다.** 대시보드, 서재, 독립 뷰어 창과 오디오북 재생기를 네이티브로 구현했습니다. 책을 표시할 때 Electron, WebKit, PDF.js를 로드하지 않습니다. EPUB 제작에서 삽입한 영상을 재생할 때만 macOS의 WebKit 또는 Windows의 WebView2를 사용합니다. 공개 배포판과 자동 업데이트 정보는 별도로 관리합니다.
 
 기존 Electron 개편판은 [backup/legacy2](backup/legacy2/README.md)에 보관했습니다. **기본 실행은 기존 앱과 같은 서재 DB를 사용합니다.** 기존 서재를 연결한 상태에서 Rust로 저장한 읽기 위치, 완독·독서 시간, 도서 정보, 평점, 컬렉션, 읽고 싶은 책과 월간 목표가 기존 앱에도 반영됩니다. 새 책갈피와 강조는 Rust 프로필에 저장합니다. [기능별 이식 현황](plans/native/README.md)에서 두 앱의 차이를 확인할 수 있습니다.
 

@@ -39,7 +39,10 @@ pub(super) struct Device {
     size:[u16;2],
     zoom:Option<f32>,
     dark:bool,
-    fields:[Entity<TextInput>;2],
+    pub(super) fields:[Entity<TextInput>;2],
+    pub(super) frame: FocusHandle,
+    turn: [FocusHandle; 2],
+    pub(super) committed: [FocusHandle; 2],
     typing:Option<usize>,
     bounds:Rc<Cell<Bounds<Pixels>>>,
     position:Position,
@@ -62,7 +65,9 @@ impl Device {
             cx.observe(&v,|_,_,cx|cx.notify()).detach();
             v
         });
-        Self{open:false,preset:0,size:SIZES[0].1,zoom:None,dark:false,fields,typing:None,
+        Self{open:false,preset:0,size:SIZES[0].1,zoom:None,dark:false,fields,frame:cx.focus_handle().tab_stop(true),typing:None,
+            committed: std::array::from_fn(|_| cx.focus_handle()),
+            turn: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             bounds:Rc::new(Cell::new(Bounds::default())),position:Position::default(),positions:HashMap::new(),entry:None,
             turning:Gesture::default(),zooming:Gesture::default(),current:None,pages:None,error:None,sound:Default::default(),serial:0,busy:false}
     }
@@ -81,7 +86,7 @@ impl Device {
         let b=self.bounds.get();
         let space=[b.size.width.into(),b.size.height.into()];
         let height=self.pages.as_ref().and_then(|p|p.offsets.last()).copied().unwrap_or_default();
-        Camera::new(space,self.size,height,self.zoom)
+        Camera::canvas(space, self.size, height, self.zoom)
     }
 
     fn visible(&self,p:&Pages)->Range<usize> {

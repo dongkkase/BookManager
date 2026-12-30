@@ -73,11 +73,12 @@ impl Desk {
         let c = self.c;
         let menu = Menu::ToolChoice(ToolChoice::Writer(pick));
         let current = self.book_selected(pick).unwrap_or_default();
-        let select = row().w_full().h(px(interface::size(28.).max(34.))).px(px(9.)).gap(px(5.)).rounded(px(6.))
-            .bg(rgb(c.soft)).border_1().border_color(rgb(if self.menu == menu { c.accent } else { c.line }))
+        let select = row().w_full().h(px(interface::size(28.).max(34.))).px(px(9.)).gap(px(5.)).rounded(px(5.))
+            .bg(rgb(c.soft)).border_1().border_color(rgb(c.line))
+            .when(self.menu == menu, |v| v.shadow(crate::style::choice_ring(c, false, true)))
             .child(line(self.book_option(pick, current), 11., 460., c.ink).flex_1()).child(icon("ChevronDown", 13., c.ink));
-        col().w_full().flex_none().gap(px(7.)).child(label(title, 11., 400., c.muted))
-            .child(button(select, id, c, cx, move |d, w, cx| d.pop(menu, w, cx)))
+        col().w_full().flex_none().gap(px(7.)).child(label(title, 11., 400., c.muted).line_height(px(inspector_step())))
+            .child(click(select, id, cx, move |d, w, cx| d.pop(menu, w, cx)))
     }
 
     pub(in crate::work::tools::writer) fn book_ink(&self, i: Option<usize>, cx: &Context<Self>) -> Div {
@@ -131,9 +132,10 @@ impl Desk {
         let Some(s) = &self.studio().session else { return false; };
         let (_, _, lo, hi, step) = NUMBERS[j];
         let current = read(s.project(), j + 11).as_f64().unwrap_or(lo);
+        let page = step.max((hi - lo) / 10.);
         let value = match e.keystroke.key.as_str() {
             "up" | "right" => current + step, "down" | "left" => current - step,
-            "pageup" => current + step * 10., "pagedown" => current - step * 10.,
+            "pageup" => current + page, "pagedown" => current - page,
             "home" => lo, "end" => hi,
             _ => return false,
         };
@@ -155,18 +157,31 @@ impl Desk {
         let target = bounds.clone();
         let handle = if j >= 8 { self.studio().media.sliders[j - 8].clone() }
             else { self.studio().inspector.sliders[j].clone() };
-        let track = center().relative().flex_1().min_w_0().h(px(32.)).rounded(px(5.))
-            .child(canvas(move |b, _, _| target.set(Some(b)), |_, _, _, _| {}).absolute().size_full())
-            .child(row().relative().w_full().h(px(8.)).rounded_full().border_1().border_color(rgb(mix(c.soft, c.muted, 0.42)))
-                .bg(rgb(mix(c.soft, c.muted, 0.07)))
-                .child(div().h_full().rounded_full().w(relative(fraction)).bg(rgb(c.accent)))
-                .child(div().absolute().left(relative(fraction)).ml(px(-14. * fraction)).rounded_full().size(px(15.)).bg(rgb(c.accent))))
+        let key = crate::shell::BarButton::ToolAction("book-range", j);
+        let pressed = matches!(self.drag, Some(Drag::WriterStyle(i, ..)) if i == j);
+        let accent = mix(c.accent, 0, if pressed { 0.3 } else { self.bar_hover.amount(key) * 0.14 });
+        let border = if c.dark { mix(c.soft, c.muted, 0.45) } else { 0xb2b2b2 };
+        let rail = if c.dark { mix(c.soft, c.muted, 0.1) } else { 0xefefef };
+        let track = center().relative().flex_1().min_w_0().h(px(34.)).rounded(px(4.))
+            .child(canvas(move |b, _, _| target.set(Some(b)), move |b, _, w, _| {
+                let midpoint = b.center().y;
+                let width = b.size.width;
+                let x = px(7.5) + (width - px(15.)).max(px(0.)) * fraction;
+                let origin = point(b.left(), midpoint - px(4.));
+                w.paint_quad(gpui::quad(Bounds::new(origin, gpui::size(width, px(8.))),
+                    px(4.), rgb(rail), px(1.), rgb(border), Default::default()));
+                w.paint_quad(gpui::quad(Bounds::new(origin, gpui::size(x, px(8.))),
+                    px(4.), rgb(accent), px(0.), rgba(0), Default::default()));
+                let thumb = point(b.left() + x - px(7.5), midpoint - px(7.5));
+                w.paint_quad(gpui::quad(Bounds::new(thumb, gpui::size(px(15.), px(15.))),
+                    px(7.5), rgb(accent), px(0.), rgba(0), Default::default()));
+            }).size_full())
             .cursor_pointer();
-        let track = keyboard::focusable_with_handle(track, ("book-range", j), &handle, cx)
+        let track = self.bar_button(keyboard::focusable_with_handle(track, ("book-range", j), &handle, cx), key, cx)
             .on_mouse_down(MouseButton::Left, cx.listener(move |d, e: &MouseDownEvent, w, cx| {
                 if let Some(area) = bounds.get() {
-                    let left = f32::from(area.left()) + 7.;
-                    let width = (f32::from(area.size.width) - 14.).max(1.);
+                    let left = f32::from(area.left()) + 7.5;
+                    let width = (f32::from(area.size.width) - 15.).max(1.);
                     handle.focus(w, cx);
                     d.drag = Some(Drag::WriterStyle(j, left, width));
                     d.slide_writer_style(j, (f32::from(e.position.x) - left) / width, w, cx);
@@ -174,7 +189,7 @@ impl Desk {
                 cx.stop_propagation();
             }));
         if j == 9 { return row().flex_1().min_w_0().child(track); }
-        col().flex_none().w_full().gap(px(7.)).child(label(title, 11., 400., c.muted))
+        col().flex_none().w_full().gap(px(7.)).child(label(title, 11., 400., c.muted).line_height(px(inspector_step())))
             .child(row().w_full().gap(px(9.)).child(track)
                 .when_some(value, |n, text| n.child(label(text, 11., 500., c.ink).w(px(if j == 6 || j == 8 { interface::size(45.) } else { 30. })).text_right())))
     }

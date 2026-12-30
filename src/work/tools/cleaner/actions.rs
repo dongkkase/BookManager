@@ -66,7 +66,7 @@ impl Desk {
 
     pub(super) fn request_txt(&mut self,request:Request,w:&mut Window,cx:&mut Context<Self>) {
         if self.work_busy() || self.txt().asking { return; }
-        let reanalyze = matches!(request, Request::Reanalyze(_));
+        let reanalyze = matches!(request, Request::Reanalyze(..));
         let confirm = if reanalyze {
             self.txt().session.as_ref().is_some_and(|s| s.manual)
         } else { self.txt().dirty(cx) };
@@ -98,7 +98,10 @@ impl Desk {
 
     pub(super) fn accept_txt(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let Some(next)=self.txt_mut().pending.take() else {return;};
-        self.dismiss_tool_menu(w,cx);
+        // Keep the initiating control for the job's focus restoration.
+        if self.menu != Menu::None || !matches!(next, Request::Reanalyze(..)) {
+            self.dismiss_tool_menu(w,cx);
+        }
         match next {
             Request::Close=>{
                 self.txt_mut().clear(w,cx);
@@ -126,13 +129,14 @@ impl Desk {
                     s.install_txt(opened,w,cx);
                 });
             }
-            Request::Reanalyze(options)=>{
+            Request::Reanalyze(options, preset)=>{
                 let Some(session)=&self.txt().session else {return;};
                 let file=session.file.clone();
                 let source=session.docs[0].read(cx).text().clone();
                 self.run_job("정리 규칙을 적용하고 있습니다",w,cx,move|p|analyze(file,source.to_string(),options,&p),
                     move |s,opened,w,cx|{
                         s.txt_mut().prefs.options=options;
+                    s.finish_txt_preset(preset, w, cx);
                         s.install_txt(opened,w,cx);
                     });
             }
@@ -162,7 +166,24 @@ impl Desk {
     }
 
     pub(super) fn txt_options(&mut self,options:txt::Options,w:&mut Window,cx:&mut Context<Self>) {
-        if options!=self.txt().prefs.options {self.request_txt(Request::Reanalyze(options),w,cx);}
+        self.apply_txt_options(options, PresetAction::Keep, w, cx);
+    }
+
+    pub(super) fn apply_txt_options(&mut self, options: txt::Options, preset: PresetAction, w: &mut Window, cx: &mut Context<Self>) {
+        if options == self.txt().prefs.options {
+            self.finish_txt_preset(preset, w, cx);
+        } else {
+            self.request_txt(Request::Reanalyze(options, preset), w, cx);
+        }
+    }
+
+    fn finish_txt_preset(&mut self, action: PresetAction, w: &mut Window, cx: &mut Context<Self>) {
+        match action {
+            PresetAction::Keep => return,
+            PresetAction::Load => {}
+            PresetAction::Reset => self.select_txt_preset(None, w, cx),
+        }
+        self.txt_mut().preset_status = None;
     }
 
     pub(super) fn save_txt(&mut self,w:&mut Window,cx:&mut Context<Self>) {

@@ -86,20 +86,35 @@ fn raster(accent: u32, dark: bool, directory: bool) -> Option<Vec<u8>> {
 }
 
 pub(crate) fn surface(c: Colors) -> gpui::Background {
+    lit_surface(c, 0.)
+}
+
+fn lit_surface(c: Colors, light: f32) -> gpui::Background {
     linear_gradient(
         145.,
-        linear_color_stop(rgb(mix(c.card, c.accent, 0.04)), 0.),
-        linear_color_stop(rgb(mix(c.card, c.accent, 0.14)), 1.),
+        linear_color_stop(rgb(effects::bright(mix(c.card, c.accent, 0.04), light)), 0.),
+        linear_color_stop(rgb(effects::bright(mix(c.card, c.accent, 0.14), light)), 1.),
     )
 }
 
 impl Desk {
     pub(crate) fn file_art(&self, width: f32, height: f32, directory: bool) -> Div {
+        self.lit_art(width, height, directory, 0.)
+    }
+
+    pub(super) fn lit_art(&self, width: f32, height: f32, directory: bool, light: f32) -> Div {
         let c = self.c;
-        let frame = center().w(px(width)).h(px(height)).rounded(px(4.)).bg(surface(c))
+        let frame = center().w(px(width)).h(px(height)).rounded(px(4.)).bg(lit_surface(c, light))
             .border_1().border_color(rgba(0xb4b9c140));
         match self.placeholders.picture(directory) {
-            Some(asset) => frame.child(img(asset).size(px((width.min(height) - 2.).max(1.))).flex_none()),
+            Some(asset) => {
+                let side = (width.min(height) - 2.).max(1.);
+                if light > 0. {
+                    frame.child(self.shelf_image(asset, light, [side, side], 0., || ObjectFit::Contain))
+                } else {
+                    frame.child(img(asset).size(px(side)).flex_none())
+                }
+            }
             None => frame.child(icon(if directory { "Folder" } else { "BookOpen" }, width * 0.56, c.accent)),
         }
     }

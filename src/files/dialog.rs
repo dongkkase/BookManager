@@ -84,7 +84,7 @@ impl Desk {
         self.files.mode = Rule { sequence: preset == 0, ..Rule::default() };
         self.files.original = None;
         self.files.before_folder = None;
-        self.files.position_open = None;
+        self.files.selector = None;
         self.preview_names(cx);
     }
 
@@ -112,29 +112,13 @@ impl Desk {
 
     pub(super) fn rename_position(&mut self, before: bool, cx: &mut Context<Self>) {
         self.files.mode.before = before;
-        self.files.position_open = None;
         self.preview_names(cx);
         cx.notify();
     }
 
-    pub(crate) fn rename_control_key(&mut self, key: &str, position: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn rename_control_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.files.multi() || self.files.inputs.iter().any(|field| field.read(cx).marked_range.is_some()) { return false; }
-        if let Some(before) = self.files.position_open {
-            match key {
-                "escape" => self.files.position_open = None,
-                "tab" => { self.rename_position(before, cx); return false; }
-                "enter" | "space" => self.rename_position(before, cx),
-                "up" | "home" => self.files.position_open = Some(true),
-                "down" | "end" => self.files.position_open = Some(false),
-                _ => {}
-            }
-            return true;
-        }
         if !matches!(key, "up" | "down") { return false; }
-        if position {
-            self.rename_position(key == "up", cx);
-            return true;
-        }
         for (index, min, max) in [(2, 0, 99_999), (3, 1, 4), (4, 1, 10)] {
             let input = &self.files.inputs[index];
             if input.focus_handle(cx).is_focused(w) {

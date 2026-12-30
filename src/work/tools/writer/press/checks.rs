@@ -6,13 +6,14 @@ pub(super) struct Results {
     pub(super) current: usize,
     pub(super) focus: FocusHandle,
     scroll: UniformListScrollHandle,
+    panel: ScrollHandle,
 }
 
 impl Results {
     pub(super) fn new(cx: &Context<Desk>) -> Self {
         Self {
             visible: false, blocked: false, current: 0, focus: cx.focus_handle().tab_stop(true),
-            scroll: UniformListScrollHandle::new(),
+            scroll: UniformListScrollHandle::new(), panel: ScrollHandle::new(),
         }
     }
 
@@ -21,6 +22,7 @@ impl Results {
         self.blocked = false;
         self.current = 0;
         self.scroll = UniformListScrollHandle::new();
+        self.panel.set_offset(Point::default());
     }
 
     fn move_to(&mut self, index: usize) {
@@ -36,6 +38,10 @@ impl Press {
         self.report = Report::default();
         self.exported = None;
         self.results.clear();
+    }
+
+    pub(in crate::work::tools::writer) fn check_scroll(&self) -> ScrollHandle {
+        self.results.panel.clone()
     }
 
     pub(in crate::work::tools::writer) fn issue_scroll(&self) -> ScrollHandle {
@@ -98,9 +104,12 @@ impl Desk {
         true
     }
 
-    pub(in crate::work::tools::writer) fn writer_checks(&self, s: &Session, cx: &Context<Self>) -> Option<Div> {
+    pub(in crate::work::tools::writer) fn writer_checks(&self, s: &Session, cx: &Context<Self>) -> Div {
         let p = &self.studio().press;
-        if !p.results.visible || !p.current(s) { return None; }
+        if !p.results.visible || !p.current(s) {
+            // A closed list is skipped but keeps the next Tab at the end of the editor.
+            return div().absolute().size_0().track_focus(&p.results.focus.clone().tab_stop(false));
+        }
         let c = self.c;
         let check = &p.report;
         let project = s.project();
@@ -112,23 +121,25 @@ impl Desk {
             label("기본 검사를 통과했습니다.", 12., 550., c.good)
         } else {
             label(format!("{} {} · {} {}", interface::tr("오류"), check.errors,
-                editor_label("확인"), check.warnings), 12., 650., c.ink)
+                editor_label("확인"), check.warnings), 12., interface::list_weight(700.), c.ink)
         };
-        let title = explain(label(editor_label("검사"), 12., interface::list_weight(650.), c.ink).id("writer-checks-heading"), hint, c);
+        let title = style::title_hint(label(editor_label("검사"), 12., interface::list_weight(700.), c.ink).id("writer-checks-heading"), hint, c);
         let close_h = editor_icon_height();
         let mut heading = row().w_full().min_h(px(close_h.max(30.))).gap(px(12.)).flex_none()
             .child(title).child(label(info, 12., 400., c.muted)).child(status);
         if self.width > 920. {
             heading = heading.child(line(hint, 10., 400., c.muted).min_w_0());
         }
-        let close = center().w(px(29.)).h(px(close_h)).flex_none().rounded(px(5.)).child(icon("X", interface::size(14.), c.ink));
-        let close = button(close, "writer-checks-close", c, cx, |d, w, cx| {
-            d.studio_mut().press.results.clear();
-            d.restore_writer_focus(w, cx);
-        });
+        let close = center().w(px(29.)).h(px(close_h)).flex_none().rounded(px(5.)).child(icon("ToolXmark", 14. * interface::scale(), c.ink));
+        let close = click(close, "writer-checks-close", cx, |d, w, cx| {
+            let results = &mut d.studio_mut().press.results;
+            results.clear();
+            results.focus.focus(w, cx);
+            cx.notify();
+        }).hover(move |n| n.bg(rgb(c.tint)));
         let mut panel = col().w_full().flex_none().px(px(18.)).py(px(6.)).bg(rgb(c.card))
-            .border_t_1().border_color(rgb(c.line)).child(heading.child(grow()).child(explain(close, "닫기", c)));
-        if count == 0 { return Some(panel); }
+            .border_t_1().border_color(rgb(c.line)).child(heading.child(grow()).child(close));
+        if count == 0 { return panel; }
         let height = interface::size(34.).max(42.);
         let limit = (self.height * 0.21 - 49.).clamp(height, height.max(106.));
         let area = (height * count as f32).min(limit);
@@ -144,15 +155,15 @@ impl Desk {
                     "CSS_RESOURCE" => "외부 자원, @import, 지원하지 않는 규칙은 사용할 수 없습니다.",
                     _ => &item.message,
                 });
-                let focused = t.press.results.current == i && focus.is_focused(w);
+                let focused = t.press.results.current == i && d.keys.focus_visible(focus, w);
                 let entry = row().w_full().h(px(height)).pr(px(10.)).child(row().size_full().px(px(10.))
-                    .border_1().border_color(rgb(if focused { c.accent } else { c.line })).gap(px(18.)).rounded(px(4.))
+                    .border_1().border_color(rgb(c.line)).gap(px(18.)).rounded(px(4.))
+                    .when(focused, |n| n.border_2().border_color(rgb(c.accent)).px(px(9.)))
                     .child(label(if item.error { "오류" } else { editor_label("확인") }, 11., 400., if item.error { c.danger } else { c.gold }))
-                    .child(line(title.to_owned(), 11., 700., c.ink).w(relative(0.19)).min_w_0())
+                    .child(line(title.to_owned(), 11., interface::list_weight(700.), c.ink).w(relative(0.19)).min_w_0())
                     .child(line(message.to_owned(), 11., 400., c.ink).flex_1().min_w_0())
-                    .child(icon("ChevronRight", interface::size(10.), c.ink))
+                    .child(icon("ToolChevronRight", 10. * interface::scale(), c.ink))
                     .id(("writer-check-row", i)).cursor_pointer()
-                    .hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint)))
                     .on_mouse_down(MouseButton::Left, cx.listener(move |d, _, w, cx| {
                         let r = &mut d.studio_mut().press.results;
                         r.current = i;
@@ -160,14 +171,20 @@ impl Desk {
                         cx.notify();
                     }))
                     .on_click(cx.listener(move |d, _, w, cx| d.visit_issue(i, w, cx))));
-                explain(entry.id(("writer-issue", i)), format!("{title} · {message}"), c)
+                style::title_hint(entry.id(("writer-issue", i)), format!("{title} · {message}"), c)
             })).collect::<Vec<_>>()
         })).size_full().track_scroll(&p.results.scroll);
         let scroll = p.issue_scroll();
-        let list = div().relative().h(px(area)).w_full().flex_none().track_focus(&p.results.focus)
+        let list = div().relative().h(px(area)).w_full().flex_none().track_focus(&p.results.focus.clone().tab_stop(true))
             .child(list).child(self.scroll_thumb(&scroll, area, 85, cx));
         panel = panel.child(list);
-        Some(panel)
+        let max_height = (self.height * 0.21).min(155.);
+        if 13. + close_h.max(30.) + area <= max_height { return panel; }
+        let outer = p.check_scroll();
+        div().w_full().h(px(max_height)).relative().flex_none().bg(rgb(c.card))
+            .child(div().size_full().id("checks-viewport").overflow_y_scroll().track_scroll(&outer)
+                .child(panel.pr(px(28.))))
+            .child(self.scroll_thumb(&outer, max_height, 93, cx))
     }
 
     pub(in crate::work::tools::writer) fn export_result(&self, s: &Session, cx: &Context<Self>) -> Option<Div> {

@@ -3,9 +3,28 @@ use super::*;
 use std::sync::Mutex;
 
 mod rail;
+mod tags;
 mod view;
+pub(super) use tags::{TagJob, TagProgress};
 #[cfg(feature="visual-checks")]
 mod probe;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum WriterTask {
+    Output,
+    Preview,
+    Check,
+}
+
+impl WriterTask {
+    fn caption(self) -> &'static str {
+        let labels = match self {
+            Self::Preview => ["북매니저 뷰어 미리보기 준비 중…", "Preparing BookManager viewer preview…", "BookManagerビューアーのプレビューを準備中…"],
+            _ => ["처리 중…", "Working…", "処理中…"],
+        };
+        labels[interface::current()]
+    }
+}
 
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum Scan {
@@ -17,6 +36,7 @@ enum Scan {
 #[derive(Default,Clone,PartialEq,Eq)]
 struct Notice {
     scan:Option<Scan>,
+    archive_index: Option<usize>,
     mode: rail::Mode,
     phase:String,
     current:String,
@@ -97,8 +117,27 @@ impl Progress {
         self.report(None, phase, current, done, total);
     }
 
+    // A parallel batch can finish a different archive from the one it started last.
+    // Keep the input position separate from the completed count on the meter.
+    pub(crate) fn archive_file(&self, current: &str, index: usize, total: usize, completed: bool) {
+        let mut state = self.notice.lock().unwrap_or_else(|e| e.into_inner());
+        if state.archive_index.is_none() {
+            state.done = 0;
+        }
+        state.archive_index = Some(index + 1);
+        state.current.clear();
+        state.current.extend(current.chars().take(256));
+        state.done += usize::from(completed);
+        state.total = total;
+    }
+
     fn report(&self, scan: Option<Scan>, phase: &str, current: &str, done: usize, total: usize) {
         let mut state=self.notice.lock().unwrap_or_else(|e|e.into_inner());
+        // Per-volume and image progress must not replace the archive being processed.
+        if state.archive_index.is_some() && scan.is_none() && !state.finishing {
+            return;
+        }
+        state.archive_index = None;
         state.scan=scan;
         state.bytes=false;
         state.phase.clear();
@@ -201,9 +240,50 @@ impl Desk {
         self.start_job(view::Kind::Update(dialog), w, cx, true, operation, done);
     }
 
+    pub(super) fn run_writer_job<T: Send + 'static>(&mut self, task: WriterTask, w: &mut Window, cx: &mut Context<Self>,
+        operation: impl FnOnce(Progress) -> anyhow::Result<T> + Send + 'static,
+        done: impl FnOnce(&mut Desk, T, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let kind = view::Kind::Writer(task, self.footer_height());
+        self.start_job(kind, w, cx, true, operation, done);
+    }
+
+    pub(super) fn writer_output_path(&mut self, home: PathBuf, name: String, w: &mut Window, cx: &mut Context<Self>,
+        done: impl FnOnce(&mut Desk, PathBuf, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let kind = view::Kind::Writer(WriterTask::Output, self.footer_height());
+        self.drive_job(kind, w, cx, true, move |progress, cx| {
+            let choice = cx.prompt_for_new_path(&home, Some(&name));
+            cx.spawn(async move |_, _| {
+                let choice = choice.await?;
+                if progress.stopped() { return Ok(None); }
+                choice
+            })
+        }, move |desk, path, w, cx| {
+            if let Some(path) = path { done(desk, path, w, cx); }
+        });
+    }
+
     fn start_job<T:Send+'static>(&mut self,kind:view::Kind,w:&mut Window,cx:&mut Context<Self>,cancellable:bool,
         operation:impl FnOnce(Progress)->anyhow::Result<T>+Send+'static,
         done:impl FnOnce(&mut Desk,T,&mut Window,&mut Context<Self>)+'static) {
+        self.drive_job(kind, w, cx, cancellable, move |signal, cx| {
+            let language=crate::interface::current();
+            cx.background_spawn(async move {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(||crate::interface::with_language(language,||operation(signal))))
+                    .unwrap_or_else(|_|{
+                        crate::telemetry::fault(crate::telemetry::Area::Main,crate::telemetry::Fault::Worker,None);
+                        Err(anyhow::anyhow!("작업을 완료하지 못했습니다. 파일 상태를 확인하세요."))
+                    })
+            })
+        }, done);
+    }
+
+    // Native save panels await the platform response without occupying a worker thread.
+    fn drive_job<T: Send + 'static>(&mut self, kind: view::Kind, w: &mut Window, cx: &mut Context<Self>, cancellable: bool,
+        begin: impl FnOnce(Progress, &mut Context<Self>) -> gpui::Task<anyhow::Result<T>>,
+        done: impl FnOnce(&mut Desk, T, &mut Window, &mut Context<Self>) + 'static,
+    ) {
         if self.exit.draining() || self.work_busy() || self.saving_catalog || self.pending || self.find.index.busy() {
             self.message("진행 중인 작업이 끝난 뒤 다시 시도하세요.",cx);
             return;
@@ -218,21 +298,14 @@ impl Desk {
         self.status=None;
         let signal=Progress::for_window(cx.global::<settings::Motion>().reduced(cx));
         if !cancellable{signal.finish();}
-        let placeholder = if matches!(kind, view::Kind::Files(_)) && signal.feed.is_some() {
+        let placeholder = if matches!(kind, view::Kind::Files(_) | view::Kind::Tags(_)) && signal.feed.is_some() {
             self.placeholders.update(self.c, w, cx);
             self.placeholders.picture(false)
         } else { None };
         let panel=cx.new(|cx|view::Panel::new(kind,signal.clone(),self.c,placeholder,w,cx));
         self.work.job=Some(Job {panel,accepts_more:false,signal:signal.clone(),previous,tab:self.work.tab});
         let marker=signal.cancelled.clone();
-        let language=crate::interface::current();
-        let worker=cx.background_spawn(async move {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(||crate::interface::with_language(language,||operation(signal))))
-                .unwrap_or_else(|_|{
-                    crate::telemetry::fault(crate::telemetry::Area::Main,crate::telemetry::Fault::Worker,None);
-                    Err(anyhow::anyhow!("작업을 완료하지 못했습니다. 파일 상태를 확인하세요."))
-                })
-        });
+        let worker = begin(signal, cx);
         cx.spawn_in(w,async move |view,cx|{
             let result=worker.await;
             let _=view.update_in(cx,|s,w,cx|{
@@ -275,7 +348,7 @@ impl Desk {
     }
 
     pub(crate) fn job_footer(&self, cx: &App) -> Option<(String, f32)> {
-        Some(self.work.job.as_ref()?.panel.read(cx).footer())
+        self.work.job.as_ref()?.panel.read(cx).footer()
     }
 
     pub fn job_overlay(&self)->Option<impl IntoElement+use<>> {
@@ -296,6 +369,25 @@ mod tests {
         assert!(after.finish());
         after.cancel();
         assert!(!after.stopped());
+    }
+
+    #[test]
+    fn nested_progress_preserves_archive_order_and_counts_completed_files() {
+        let p = Progress::default();
+        p.archive_file("a.zip", 0, 3, false);
+        p.archive_file("b.zip", 1, 3, false);
+        p.mark("이미지 최적화", "page.jpg", 19, 20);
+        let second = p.snapshot();
+        assert_eq!((second.current.as_str(), second.archive_index, second.fraction()), ("b.zip", Some(2), Some(0.)));
+        p.archive_file("b.zip", 1, 3, true);
+        p.mark("권별 압축을 확인하는 중", "a01.cbz", 1, 7);
+        let first_done = p.snapshot();
+        assert_eq!((first_done.archive_index, first_done.done, first_done.total), (Some(2), 1, 3));
+        p.archive_file("a.zip", 0, 3, true);
+        let next = p.snapshot();
+        assert_eq!((next.current.as_str(), next.archive_index, next.done), ("a.zip", Some(1), 2));
+        p.cancel();
+        assert!(p.stopped() && !p.finish());
     }
 
     #[test]

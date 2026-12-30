@@ -1,6 +1,66 @@
 use super::*;
 use lopdf::{Document as File,Stream,dictionary};
 
+fn illustrated_page(ops: &[u8], rotation: i32, crop_left: i32) -> Pdf {
+    let mut file = File::with_version("1.7");
+    let pages = file.new_object_id();
+    let mut image = |w: i32, h: i32, color: [u8; 3]| file.add_object(Stream::new(dictionary! {
+        "Type" => "XObject", "Subtype" => "Image", "Width" => w, "Height" => h,
+        "BitsPerComponent" => 8, "ColorSpace" => "DeviceRGB"
+    }, color.repeat((w * h) as usize)));
+    let logo = image(32, 32, [17, 23, 51]);
+    let cover = image(100, 120, [90, 160, 220]);
+    let unused = image(120, 160, [121, 84, 47]);
+    let form = file.add_object(Stream::new(dictionary! {
+        "Type" => "XObject", "Subtype" => "Form", "BBox" => vec![0.into(), 0.into(), 100.into(), 120.into()],
+        "Resources" => dictionary! { "XObject" => dictionary! { "Photo" => cover } }
+    }, b"100 0 0 120 0 0 cm /Photo Do".to_vec()));
+    let content = file.add_object(Stream::new(dictionary! {}, ops.to_vec()));
+    let page = file.add_object(dictionary! {
+        "Type" => "Page", "Parent" => pages, "Contents" => content,
+        "MediaBox" => vec![0.into(), 0.into(), 100.into(), 120.into()],
+        "CropBox" => vec![crop_left.into(), 0.into(), 100.into(), 120.into()],
+        "Rotate" => rotation,
+    });
+    file.objects.insert(pages, dictionary! {
+        "Type" => "Pages", "Count" => 1, "Kids" => vec![page.into()],
+        "Resources" => dictionary! { "XObject" => dictionary! {
+            "Thumb" => logo, "Cover" => cover, "Banner" => form, "Unused" => unused,
+        } }
+    }.into());
+    let root = file.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages });
+    file.trailer.set("Root", root);
+    let mut bytes = vec![];
+    file.save_to(&mut bytes).unwrap();
+    Pdf::new(Arc::new(bytes)).unwrap()
+}
+
+#[test]
+fn catalog_extracts_the_main_drawn_image_before_looking_at_unused_resources() {
+    let doc = illustrated_page(b"q /Thumb Do Q /Banner Do", 0, 0);
+    let image = catalog_cover(&doc, (300, 450)).unwrap();
+    assert_eq!(image.dimensions(), (100, 120));
+    assert_eq!(image[(0, 0)].0, [90, 160, 220, 255]);
+    let missing = illustrated_page(b"0 0 20 20 re f", 0, 0);
+    let fallback = catalog_cover(&missing, (300, 450)).unwrap();
+    assert_eq!(fallback.dimensions(), (120, 160));
+    assert_eq!(fallback[(2, 4)].0, [121, 84, 47, 255]);
+}
+
+#[test]
+fn catalog_observes_pdf_crop_rotation_and_thumbnail_bounds() {
+    let doc = illustrated_page(b"q 100 0 0 120 0 0 cm /Cover Do Q", 90, 20);
+    assert_eq!(catalog_cover(&doc, (300, 450)).unwrap().dimensions(), (120, 80));
+    assert_eq!(catalog_cover(&doc, (60, 90)).unwrap().dimensions(), (60, 40));
+}
+
+#[test]
+fn text_only_page_can_be_read_without_becoming_a_catalog_cover() {
+    let pdf = Pdf::new(Arc::new(four_directions())).unwrap();
+    assert!(catalog_cover(&pdf, (300, 450)).is_none());
+    assert!(Document::first_page(&pdf, Size { w: 300., h: 450. }).is_ok());
+}
+
 fn four_directions()->Vec<u8> {
     let mut file=File::with_version("1.6");
     let pages=file.new_object_id();

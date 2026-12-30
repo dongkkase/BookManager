@@ -62,6 +62,7 @@ pub(crate) fn readive(key: &str) -> &str {
         (1, "파일") => "Files",
         (1, "폴더") => "Folders",
         (1, "전체 해제") => "Deselect all",
+        (2, "전체 해제") => "すべて選択解除",
         (1, "전체 선택") => "Select all",
         (1, "다시 검사") => "Inspect again",
         (2, "다시 검사") => "再確認",
@@ -107,11 +108,6 @@ pub(crate) fn clear_searches() -> &'static str {
 pub(crate) fn search_scope(global: bool) -> &'static str {
     if global { ["전체 서재", "All libraries", "全ライブラリ"][current()] }
     else { ["현재 위치", "This folder", "現在の場所"][current()] }
-}
-
-pub(crate) fn local_timestamp(value: &str) -> Option<String> {
-    let time = chrono::DateTime::parse_from_rfc3339(value).ok()?;
-    Some(local_time(time.with_timezone(&chrono::Local)))
 }
 
 pub(crate) fn system_timestamp(value: &str) -> Option<String> {
@@ -359,6 +355,8 @@ mod tests {
         });
         with_language(2, || {
             assert_eq!(readive("상위 폴더"), "上のフォルダー");
+            assert_eq!(readive("전체 해제"), "すべて選択解除");
+            assert_eq!(tr("전체 해제"), "すべて解除");
             assert_eq!(tr("전송을 완료했습니다"), "転送が完了しました");
         });
     }

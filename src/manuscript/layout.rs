@@ -37,8 +37,10 @@ pub(super) struct Part {
     pub rich:Option<typeset::Typeset>,
     pub dx:Pixels,
     pub step:Pixels,
+    pub font_size:Pixels,
     pub marker:String,
     pub object:Option<paper::Object>,
+    pub caption: Option<picture::Caption>,
 }
 
 fn segment(text:&Rope,at:usize)->(usize,usize,Option<usize>,Option<usize>) {
@@ -63,25 +65,28 @@ impl Part {
         let ink = if editor.sheet.is_some() { rgb(0x282923).into() } else { style.color };
         let run=TextRun{len:content.len(),font:style.font(),color:ink,background_color:None,
             underline:None,strikethrough:None};
-        let fmt=if let Some(page)=&editor.page {
+        let mut fmt=if let Some(page)=&editor.page {
             let scale=editor.chapter_zoom()/100.;
             page.format(start..end,width*(1./scale),run,editor.is_template()).magnified(scale)
         } else {
             paper::Format{indent:px(0.),width,align:0.,step:editor.line_step(),gap:px(0.),before:px(0.),size:style.font_size.to_pixels(w.rem_size()),
                 runs:editor.code_runs(start..end,run),marker:String::new(),object:None,metrics:vec![],first:px(0.),justify:false}
         };
+        if let Some(obj) = &mut fmt.object && let Some(movie) = &mut obj.movie {
+            obj.height = movie.measure(obj.width, fmt.size, fmt.step, editor, start, w);
+        }
         let rich=(!fmt.metrics.is_empty() && fmt.object.is_none()).then(||typeset::Typeset::new(&content, &fmt, start, &editor.matches, w));
         let shape=if rich.is_some() {WrappedLine::default()} else {
             w.text_system().shape_text(content,fmt.size,&fmt.runs,Some(fmt.width),None)
                 .unwrap_or_default().into_iter().next().unwrap_or_default()
         };
+        let caption = fmt.object.as_ref().and_then(|obj| picture::Caption::new(obj, fmt.size, w));
         let (used,height)=if let Some(obj)=&fmt.object {
-            let caption=if obj.image.is_some() {px(29.)} else {px(0.)};
-            (obj.width,obj.height+caption)
+            (obj.width, obj.height + caption.as_ref().map_or(px(0.), |field| px(6.) + field.height))
         } else if let Some(p)=&rich {(fmt.width,p.height(fmt.step))}
         else {(shape.width(),shape.size(fmt.step).height.max(fmt.step))};
         let dx=fmt.indent+(fmt.width-used).max(px(0.))*fmt.align;
-        Self{start,end,next,number,top:fmt.before,height:height+fmt.gap,content_height:height,clip:None,shape,rich,dx,step:fmt.step,marker:fmt.marker,object:fmt.object}
+        Self{start,end,next,number,top:fmt.before,height:height+fmt.gap,content_height:height,clip:None,shape,rich,dx,step:fmt.step,font_size:fmt.size,marker:fmt.marker,object:fmt.object,caption}
     }
     pub(super) fn contains(&self,byte:usize)->bool {
         self.start<=byte && byte<=self.end && self.next!=Some(byte)
@@ -117,12 +122,29 @@ pub(super) struct Layout {
 }
 
 impl Layout {
+    pub(super) fn selected_picture(&self, range: &Range<usize>) -> Option<&Part> {
+        self.parts.iter().find(|part| part.start == range.start && part.end == range.end
+            && part.object.as_ref().is_some_and(|o| o.image.is_some()))
+    }
+
     pub fn new(editor: &Manuscript, bounds: Bounds<Pixels>, w: &mut Window) -> Self {
         if editor.sheet.is_some() && matches!(editor.jump, Jump::Reveal) {
             // New input can put the caret past the last byte of the previous layout.
             // Measure the changed chapter at its current position before scrolling.
             let view = Self::measure(editor, bounds, Jump::None, w);
             let head = editor.doc.selection().head;
+            if let Some(part) = view.selected_picture(&editor.range()).or_else(|| view.selected_movie(&editor.range())) {
+                let padding = part.font_size * 0.75;
+                let top = part.top - bounds.top();
+                let height = part.content_height + padding * 2.;
+                let target = if height > bounds.size.height {
+                    padding - px(4.)
+                } else {
+                    top.clamp(padding, bounds.size.height - height + padding)
+                };
+                if (target - top).abs() <= px(0.5) { return view; }
+                return Self::measure(editor, bounds, Jump::Position(head, target), w);
+            }
             let bottom = (bounds.size.height - view.step_at(head)).max(px(0.));
             let target = if let Some(pos) = view.position(head) {
                 let y = pos.y - bounds.top();
@@ -135,6 +157,16 @@ impl Layout {
     }
 
     fn measure(editor: &Manuscript, bounds: Bounds<Pixels>, jump: Jump, w: &mut Window) -> Self {
+        // CodeMirror reserves a ten-pixel track only while the code actually scrolls.
+        let reserve = editor.code.is_some() && editor.layout.bar.size.height > px(0.) && editor.layout.bounds.size == bounds.size;
+        let view = Self::arrange(editor, bounds, jump, reserve, w);
+        if editor.code.is_some() && reserve != (view.bar.size.height > px(0.)) {
+            return Self::arrange(editor, bounds, jump, !reserve, w);
+        }
+        view
+    }
+
+    fn arrange(editor: &Manuscript, bounds: Bounds<Pixels>, jump: Jump, reserve: bool, w: &mut Window) -> Self {
         let doc=&editor.doc;
         let text=doc.text();
         let head=doc.selection().head;
@@ -146,11 +178,15 @@ impl Layout {
             TextStyle::Preview => 11.,
             TextStyle::Numbered if editor.is_template() => 28.,
             TextStyle::Numbered if editor.page.is_some() => 13.,
-            TextStyle::Numbered if editor.code.is_some() => 18. + text.len_lines().to_string().len() as f32 * crate::interface::size(13.) * 0.6,
+            TextStyle::Numbered if editor.code.is_some() =>
+                6. + (8. + text.len_lines().to_string().len() as f32 * crate::interface::size(13.) * 0.585).max(20.),
             TextStyle::Numbered => 17. + text.len_lines().to_string().len().max(2) as f32 * 6.5,
         };
         let left = bounds.left() + px(inset);
-        let width = (bounds.right() - left - px(if editor.text_style == TextStyle::Cleaner || editor.is_template() { 28. } else { 13. })).max(px(16.));
+        let right = if editor.code.is_some() {
+            if reserve { 12. } else { 2. }
+        } else if editor.text_style == TextStyle::Cleaner || editor.is_template() { 28. } else { 13. };
+        let width = (bounds.right() - left - px(right)).max(px(16.));
         let sheet = editor.sheet_metrics(w);
         let mut page_area = bounds;
         page_area.size.width = (bounds.size.width - px(10.)).max(px(16.));
@@ -183,6 +219,12 @@ impl Layout {
         if let Some((at,_))=snap {anchor.at=at;}
         let mut first=Band::new(editor,anchor.at,width,w);
         if let Some((at,y))=snap {anchor.dy=first.position(at).y-y;}
+        if editor.code.is_some() && first.start == 0 && first.next.is_none() {
+            first.height = first.height.max(px(260.));
+            if let Jump::Fraction(f) = jump {
+                anchor.dy = (first.height - height).max(px(0.)) * f.clamp(0., 1.) as f32;
+            }
+        }
         if matches!(jump, Jump::ChapterEnd | Jump::Fraction(1.0)) && sheet.is_some() {
             // A chapter ends below the final editable character, after notes and navigation.
             anchor.dy = first.height - height;
@@ -266,6 +308,12 @@ impl Layout {
         Self{parts:visible,frames,bounds,paper,left,width,anchor,bar,fraction:f,revision:doc.revision}
     }
 
+    pub fn code_caret(&self, at: usize) -> Option<Bounds<Pixels>> {
+        let origin = self.position(at)?;
+        let step = self.step_at(at);
+        let height = px(crate::interface::size(13.) * 1.2).min(step);
+        Some(Bounds::new(origin + point(px(0.), (step - height) * 0.5), size(px(1.), height)))
+    }
     pub fn step_at(&self,at:usize)->Pixels {
         self.parts.iter().find(|p|p.contains(at)).map_or(px(STEP),|p|p.step)
     }

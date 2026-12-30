@@ -194,6 +194,7 @@ impl Draft {
                 Ok(())
             })?)
         } else {None};
+        if let Some(file) = &mut stage { file.metadata_backup()?; }
         let related=if let Some(hash)=&self.hash {
             ensure!(text::digest(path,stamp,p)?==*hash,"TXT 내용이 변경되었습니다.");
             text::related(&link.read()?,path,hash,p)?

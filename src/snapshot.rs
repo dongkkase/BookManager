@@ -121,6 +121,7 @@ pub struct Snapshot {
     thumbnails: PathBuf,
     covers: Covers,
     pub(crate) network_folders: Vec<bool>,
+    pub(crate) document_overrides: HashSet<usize>,
     pub metadata: Metadata,
     pub counts: [usize; 2],
 }
@@ -404,7 +405,7 @@ impl Snapshot {
                 upper(ltrim(ext, '.')), cast(size AS INTEGER), cast(mtime AS REAL),
                 cast(page_count AS INTEGER), cast(coalesce(nullif(rating_override,''),rating) AS REAL),
                 cast(has_metadata AS INTEGER), coalesce(nullif(cover_override_path,''),thumb_path,''),
-                {added_at}, ({declared}), COALESCE(cover_override_path,'')<>'', {columns}
+                {added_at}, ({declared}), COALESCE(cover_override_path,'')<>'', {has_override}, {columns}
             FROM files {activity}"))?;
         let mut rows = stmt.query([])?;
         let mut fetched = 0usize;
@@ -439,7 +440,10 @@ impl Snapshot {
                 lib.explicit_volume.insert(lib.books.len());
             }
             if row.get::<_,bool>(14).unwrap_or(false) {lib.overridden_covers.insert(lib.books.len());}
-            snapshot.metadata.push(&mut labels, |i| text(15 + i));
+            if matches!(text(5), "EPUB" | "PDF") && row.get::<_, bool>(15).unwrap_or(false) {
+                snapshot.document_overrides.insert(lib.books.len());
+            }
+            snapshot.metadata.push(&mut labels, |i| text(16 + i));
             let added = chrono::DateTime::parse_from_rfc3339(text(12)).ok().map_or(0,|d| d.timestamp_millis());
             lib.activity.added_at.push(added);
             let millis = file_mtime_ms(row.get::<_, f64>(7).unwrap_or_default());
@@ -582,7 +586,7 @@ impl Snapshot {
                 }
             }
         }
-        let mut query = db.prepare("SELECT id,name,kind,created_at FROM reading_lists ORDER BY created_at")?;
+        let mut query = db.prepare("SELECT id,name,kind,created_at FROM reading_lists ORDER BY created_at, name")?;
         // The wish shelf consumes membership order directly. Collections
         // sort their displayed rows independently, while their covers use
         // files first, then folders, each in ascending added_at/path order.

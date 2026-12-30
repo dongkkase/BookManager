@@ -34,12 +34,20 @@ impl Desk {
         };
         let shadows = crate::style::dialog_shadow();
         let card = self.controls(keyboard::Area::Options, |s| {
-            let close_size = if writer { 17. } else { interface::size(16.) };
-            let close = button(center().size(px(32.)).rounded(px(7.)).child(icon("X", close_size, c.muted)),
-                "close", c, cx, Self::close_txt_dialog);
+            let find = s.menu == Menu::TxtFind;
+            let key = shell::BarButton::ToolButton("txt-close", 0);
+            let over = s.bar_hover.amount(key);
+            let cross = style::Lettering::workspace(20., 400., mix(c.muted, c.ink, over));
+            let close = center().size(px(32.)).flex_none().rounded(px(7.)).bg(rgb(mix(c.card, c.hover, over)))
+                .when_else(find, |n| n.child(icon("X", 17., cross.ink)),
+                    |n| n.child(style::shaped_caption(cross.shape("×", w), cross.size)));
+            let close = s.bar_button(click(close, "close", cx, Self::close_txt_dialog), key, cx)
+                .when(!find, |n| explain(n, format!("{} (Esc)", interface::tr("닫기")), c));
+            let heading = style::Lettering::workspace(18., 680., c.ink);
             let title = row().w_full().flex_none().px(px(padding)).py(px(if compact { if writer { 10. } else { 9. } } else { 16. }))
                 .border_b_1().border_color(rgb(c.line))
-                .child(label(title, if writer { 17. } else { 18. }, interface::list_weight(680.), c.ink)).child(grow()).child(close);
+                .child(style::shaped_caption(heading.shape(interface::tr(title), w), (heading.size * if writer { 1.4 } else { 1.44 }).round()))
+                .child(grow()).child(close);
             let (body, height) = if s.menu == Menu::TxtFind {
                 (s.txt_find_body(padding, compact, cx), s.txt_find_heights(compact).0)
             } else {
@@ -52,21 +60,40 @@ impl Desk {
         center().absolute().inset_0().size_full().occlude()
             .on_mouse_move(cx.listener(Self::drag_in_panel))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::end_drag))
-            .child(style::backdrop(rgba(0), if writer { 3. } else { 5. }))
+            .child(style::backdrop(rgba(0), 3.))
             .child(self.keys.wrap_dialog(card))
             .when(matches!(self.menu, Menu::TxtSymbols(_)), |n| n.children(self.symbol_menu(cx)))
     }
 
+    pub(super) fn select_txt_preset(&mut self, index: Option<usize>, w: &mut Window, cx: &mut Context<Self>) {
+        let t = self.txt_mut();
+        t.preset = index.filter(|&i| i < t.prefs.presets.len());
+        let name = t.preset.map_or("", |i| t.prefs.presets[i].name.as_str());
+        t.name.update(cx, |field, cx| field.set(name, w, cx));
+        t.preset_status = None;
+    }
+
+    pub(super) fn txt_preset_message(&mut self, text: &'static str, error: bool, cx: &App) {
+        let name = self.txt().name.read(cx).content.clone();
+        self.txt_mut().preset_status = Some(PresetMessage { text, error, name });
+    }
+
     pub(super) fn txt_save_preset(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        let name=self.txt().name.read(cx).content.to_string();
+        let name = self.txt().name.read(cx).content.clone();
+        if name.trim().is_empty() { return; }
         match self.txt_mut().prefs.save_preset(&name) {
-            Ok(())=>{
-                self.txt_mut().preset = self.txt().prefs.presets.iter().position(|p|p.name == name.trim());
-                self.txt_mut().preset_status = interface::tr("설정 묶음을 저장했습니다.").to_owned();
+            Ok(()) => {
+                let index = self.txt().prefs.presets.iter().position(|p| p.name == name.trim());
+                self.select_txt_preset(index, w, cx);
+                self.txt_preset_message("설정 묶음을 저장했습니다.", false, cx);
                 self.store_txt_prefs(cx);
-                self.txt().name.update(cx,|t,cx|t.set("",w,cx));
             }
-            Err(e)=>self.message(e.to_string(),cx),
+            Err(_) => {
+                let message = if self.txt().prefs.presets.len() >= 20 {
+                    "설정 묶음은 최대 20개까지 저장할 수 있습니다."
+                } else { "설정 이름을 1~40자로 입력하세요." };
+                self.txt_preset_message(message, true, cx);
+            }
         }
     }
 
@@ -78,7 +105,7 @@ impl Desk {
             Menu::TxtConfirm=>{
                 let title=match t.pending {
                     Some(Request::Close)=>"수정한 결과를 저장하지 않고 앱을 닫을까요?",
-                    Some(Request::Reanalyze(_))=>"직접 수정한 내용이 사라집니다. 원본을 다시 분석할까요?",
+                    Some(Request::Reanalyze(..))=>"직접 수정한 내용이 사라집니다. 원본을 다시 분석할까요?",
                     _=>"저장하지 않은 정리 결과를 버릴까요?",
                 };
                 body.child(label(title,14.,640.,c.ink))
@@ -113,9 +140,11 @@ impl Desk {
                     match key {
                         "enter" if j==1=>self.replace_txt(false,w,cx),
                         "enter"=>self.txt_find_move(i,!shift,w,cx),
-                        "escape"=>{
-                            self.txt_mut().searches[i].abort();
-                            if let Some(doc)=self.txt().doc(i) {doc.focus_handle(cx).focus(w,cx);}
+                        "escape" => {
+                            if j == 0 && !t.searches[i].term.read(cx).content.is_empty() {
+                                self.clear_txt_query(i, w, cx);
+                            }
+                            w.prevent_default();
                         }
                         "h" if cmd=>self.txt_find_dialog(w,cx),
                         "s" if cmd && self.menu==Menu::None=>self.save_txt(w,cx),

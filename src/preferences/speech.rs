@@ -9,7 +9,6 @@ mod probe;
 pub(super) enum Action {
     Install,
     Retry,
-    Verify,
     Stop,
     File,
 }
@@ -31,12 +30,28 @@ impl State {
 
     pub fn can_install(&self)->bool {self.model.as_ref().is_some_and(|m|!m.valid && !m.busy && !m.unknown)}
 
+    fn model_action(&self)->Option<Action> {
+        let model=self.model.as_ref()?;
+        if model.busy {Some(Action::Stop)}
+        else if model.unknown {Some(Action::Retry)}
+        else if model.valid {None}
+        else {Some(Action::Install)}
+    }
+
+    fn set_model(&mut self,model:installer::Status,focus:&mut Focus) {
+        let before=self.model_action().is_some();
+        self.model=Some(model);
+        let after=self.model_action().is_some();
+        // A status check can finish while a credential is being edited.
+        // Preserve that control when the leading model action changes.
+        if before!=after && let Focus::Body(i)=*focus {
+            *focus=if after {Focus::Body(i+1)}else if i==0 {Focus::Panel}else{Focus::Body(i-1)};
+        }
+    }
+
     pub fn actions(&self)->Vec<PrefAction> {
         let mut fields=vec![];
-        if let Some(model)=&self.model {
-            let action=if model.busy {Action::Stop}else if model.unknown {Action::Retry}else if model.valid {Action::Verify}else{Action::Install};
-            fields.push(PrefAction::Speech(action));
-        }
+        if let Some(action)=self.model_action() {fields.push(PrefAction::Speech(action));}
         if let Some(draft)=&self.editor {
             for i in 0..2 {
                 fields.extend(Secret::Voice(i).actions(draft.original.present(i) || draft.staged(i).is_some()));
@@ -66,11 +81,7 @@ impl Desk {
                     p.speech.retrying=false;
                     p.speech.watching=status.busy && p.page==5;
                     if p.page==5 {
-                        if p.speech.model.is_none() && let Focus::Body(i)=p.focus {
-                            // The model action appears before the two credentials.
-                            p.focus=Focus::Body(i+1);
-                        }
-                        p.speech.model=Some(status);
+                        p.speech.set_model(status,&mut p.focus);
                         cx.notify();
                     }
                     p.speech.watching
@@ -85,7 +96,7 @@ impl Desk {
         self.prefs.speech.confirm=None;
         if self.automated || installer::busy() {return;}
         if let Err(e)=installer::start(download) {self.prefs.status=Some(e.to_string());}
-        self.prefs.speech.model=Some(installer::Status{busy:true,..Default::default()});
+        self.prefs.speech.set_model(installer::Status{busy:true,..Default::default()},&mut self.prefs.focus);
         self.preference_speech_tick(cx);
     }
 
@@ -110,7 +121,6 @@ impl Desk {
                 if !self.ask_preference(Question::Install,w,cx) {self.prefs.speech.confirm=Some(false);}
             }
             Action::Stop if !self.automated=>installer::cancel(),
-            Action::Verify=>self.run_install(false,cx),
             _ if p.saving || p.speech.editor.is_none()=>return,
             Action::File if !self.automated=>{
                 let choice=cx.prompt_for_paths(PathPromptOptions{

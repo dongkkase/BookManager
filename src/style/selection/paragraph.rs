@@ -7,6 +7,7 @@ pub(crate) struct Paragraph {
     text: SharedString,
     rows: Vec<(usize, ShapedLine)>,
     step: Pixels,
+    centered: bool,
     face: Lettering,
 }
 
@@ -19,7 +20,17 @@ impl Paragraph {
     pub(crate) fn preformatted(text: &'static str, face: Lettering, family: &'static str,
         width: f32, step: f32, w: &Window) -> Self {
         let rows = face.preformatted(text, family, px(width.max(1.)), w);
-        Self { bounds: Cell::default(), text: text.into(), rows, step: px(step), face }
+        Self { bounds: Cell::default(), text: text.into(), rows, step: px(step), centered: false, face }
+    }
+
+    pub(crate) fn file_lines(text: &str, face: Lettering, width: f32, step: f32, w: &Window) -> Self {
+        let rows = face.file_lines(text, px(width.max(1.)), w);
+        Self { bounds: Cell::default(), text: text.to_owned().into(), rows, step: px(step), centered: false, face }
+    }
+
+    pub(crate) fn quotation(text: &str, face: Lettering, width: f32, step: f32, strike: Option<u32>, w: &Window) -> Self {
+        let rows = face.quotation(text, px(width.max(1.)), strike, w);
+        Self { bounds: Cell::default(), text: text.to_owned().into(), rows, step: px(step), centered: false, face }
     }
 
     pub(crate) fn from_lines(text: &str, face: Lettering, step: f32, lines: Vec<ShapedLine>) -> Self {
@@ -32,7 +43,16 @@ impl Paragraph {
             rest = &rest[line.text.len()..];
             (start, line)
         }).collect();
-        Self { bounds: Cell::default(), text: text.to_owned().into(), rows, step: px(step), face }
+        Self { bounds: Cell::default(), text: text.to_owned().into(), rows, step: px(step), centered: false, face }
+    }
+
+    pub(crate) fn centered(mut self, centered: bool) -> Self {
+        self.centered = centered;
+        self
+    }
+
+    fn left(&self, bounds: Bounds<Pixels>, line: &ShapedLine) -> Pixels {
+        if self.centered { bounds.center().x - line.width * 0.5 } else { bounds.left() }
     }
 
     pub(crate) fn height(&self) -> f32 {
@@ -44,13 +64,17 @@ impl Paragraph {
         if at.y < bounds.top() { return 0; }
         let row = ((at.y - bounds.top()) / self.step) as usize;
         let Some((start, line)) = self.rows.get(row) else { return self.text.len(); };
-        start + line.closest_index_for_x(at.x - bounds.left())
+        start + line.closest_index_for_x(at.x - self.left(bounds, line))
     }
 }
 
 impl Desk {
     pub(crate) fn selectable_paragraph(&self, area: Passage, id: usize, paragraph: impl Into<Rc<Paragraph>>, cx: &Context<Self>) -> Div {
         let paragraph = paragraph.into();
+        #[cfg(feature = "visual-checks")]
+        if self.automated && id == 1 && matches!(area, Passage::Detail(_)) {
+            self.passages.title.replace(Some(paragraph.clone()));
+        }
         let text = paragraph.text.clone();
         let selected = self.passage_range(area, id, &text);
         let measure = paragraph.clone();
@@ -66,6 +90,7 @@ impl Desk {
                 origin.y += step * first as f32;
                 for (start, line) in paragraph.rows.iter().skip(first) {
                     if origin.y >= clip.bottom() { break; }
+                    origin.x = paragraph.left(bounds, line);
                     let _ = line.paint(origin, step, TextAlign::Left, None, w, cx);
                     if let Some(range) = &selected && range.end > *start && range.start < start + line.len() {
                         let left = line.x_for_index(range.start.saturating_sub(*start));

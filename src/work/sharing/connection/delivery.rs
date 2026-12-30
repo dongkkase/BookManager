@@ -73,7 +73,7 @@ pub(super) struct Dialog {
     destination:Destination,
     list:UniformListScrollHandle,
     sources:bool,
-    source_list: UniformListScrollHandle,
+    source_list: ListState,
     show_files: bool,
     skipped: usize,
     body: ScrollHandle,
@@ -98,10 +98,11 @@ impl Dialog {
     pub(super) fn cancel_preparation(&self){self.stop.store(true,Ordering::Release);}
 
     fn new(paths:Vec<PathBuf>, cx: &App)->Self {
+        let source_list = ListState::new(paths.len(), ListAlignment::Top, px(100.));
         Self{paths,plan:None,scanning:false,stop:Arc::new(AtomicBool::new(false)),
             excluded:HashSet::new(),selected:vec![],summary:Summary::default(),device:None,
             destination:Destination::default(),list:UniformListScrollHandle::new(),sources:false,
-            body: ScrollHandle::new(), source_list: UniformListScrollHandle::new(), show_files: true, skipped: 0,
+            body: ScrollHandle::new(), source_list, show_files: true, skipped: 0,
             picker: address::Picker::new(cx), close_focus: cx.focus_handle().tab_stop(true),
             review_focus: cx.focus_handle().tab_stop(true),
             dest_focus: cx.focus_handle().tab_stop(true), review_row: 0, dest_row: 0,
@@ -174,6 +175,7 @@ impl Desk {
             cx.notify();
             return;
         }
+        self.passages.clear();
         self.focus.focus(w, cx);
         let d = &mut self.work.share.direct;
         let mut dialog = Dialog::new(targets, cx);
@@ -225,7 +227,7 @@ impl Desk {
                     dialog.sources = false;
                     dialog.show_files = true;
                     dialog.review_row = 0;
-                    dialog.source_list = UniformListScrollHandle::new();
+                    dialog.source_list.reset(dialog.paths.len());
                 }else{
                     dialog.error=Some("전체 전송 범위를 검사하지 못했습니다. 파일 접근 권한을 확인하고 다시 검사하세요.".into());
                     dialog.summary=Summary::default();
@@ -239,6 +241,7 @@ impl Desk {
         let d = &mut self.work.share.direct;
         if d.shipment.as_ref().is_some_and(|t| t.sending) { return; }
         d.shipment = None;
+        self.passages.clear();
         self.focus.focus(w, cx);
         if self.work.tab == Tab::Sharing && self.work.share.direct.open {
             self.focus_tool_control("send-picker".into(), w, cx);

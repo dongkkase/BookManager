@@ -7,9 +7,7 @@ impl Desk {
         let t=&mut self.work.tools.tags;
         let selected=t.libraries.iter().filter(|r|r.checked).map(|r|&r.path).collect::<HashSet<_>>();
         t.libraries=self.lib.registrations.iter().map(|r|{
-            let mut row=Target::new(r.path.clone(),Some(r.title()));
-            row.checked=selected.contains(&r.path);
-            row
+            Target::new(r.path.clone(), selected.contains(&r.path))
         }).collect();
         let rescan=t.add!=add && t.scan.is_some();
         if t.add!=add {
@@ -27,13 +25,13 @@ impl Desk {
             return;
         }
         let replace=launch.replace;
-        self.intake_job("폴더·CBZ 경로 확인",w,cx,move|p|{
+        self.tag_job(TagJob::Collect, w, cx, move|p|{
             let mut paths=Vec::new();
             let total=launch.paths.len();
             ensure!(total<=100_000,"추가할 항목이 10만 개를 넘습니다. 나누어 추가하세요.");
             for (n,path) in launch.paths.into_iter().enumerate() {
                 ensure!(!p.stopped(),"중단");
-                if n%64==0 {p.mark("추가할 경로 확인",&engine::label(&path),n,total);}
+                if n%64==0 {p.tag_file("추가할 경로 확인", &path, n, total);}
                 if batch::direct(&path) {paths.push(path);}
             }
             ensure!(!paths.is_empty(),"실제 폴더 또는 CBZ를 선택하세요. 숨김·백업·링크와 다른 형식은 제외합니다.");
@@ -55,7 +53,7 @@ impl Desk {
         t.invalidate();
         let link=self.lib.shared.clone();
         let root = profile::root();
-        self.intake_job("CBZ 장르·태그 검사", w, cx, move |p| {
+        self.tag_job(TagJob::Scan, w, cx, move |p| {
             let scan = batch::Scan::read(link.as_ref(), &paths, library, add, &p)?;
             Ok((scan, batch::pending(&root)?))
         }, |s, (scan, pending), _, _| {
@@ -75,12 +73,13 @@ impl Desk {
         let input=t.input(cx);
         if !t.can_preview(cx) { return; }
         t.plan=None;
-        self.run_job("태그 변경 미리보기",w,cx,move|p|scan.preview(input,backup,&p),|s,plan,w,cx|{
+        self.tag_job(TagJob::Preview, w, cx, move|p|scan.preview(input,backup,&p),|s,plan,w,cx|{
             let t=&mut s.work.tools.tags;
             t.plan=Some(plan);
             t.samples = ScrollHandle::new();
-            t.body.scroll_to_top_of_item(1 + usize::from(t.pending_visible));
-            t.preview_focus.focus(w, cx);
+            let index = 1 + usize::from(t.pending_visible);
+            s.focus_tool_control("tag-preview".into(), w, cx);
+            s.work.tools.tags.body.scroll_to_top_of_item(index);
         });
     }
 
@@ -94,8 +93,29 @@ impl Desk {
         if !self.work_output_allowed(plan.paths(),cx) {return;}
         let Some(link)=self.lib.shared.clone() else {return;};
         let root=profile::root();
-        self.work.tools.tags.pending_visible = false;
-        self.run_job("장르·태그 일괄 저장",w,cx,move|p|plan.apply(&link,&root,&p),Self::cbz_result);
+        let t = &mut self.work.tools.tags;
+        let task = if t.add { TagJob::Add } else { TagJob::Remove };
+        let offset = t.body.offset();
+        // Keep the selection in place as the recovery banner gives way to
+        // progress. Leave the top alone when the banner itself is visible.
+        let banner = if t.pending_visible {
+            t.body.bounds_for_item(0).map_or(px(0.), |b| b.size.height + px(7.))
+        } else { px(0.) };
+        let anchor = (offset.y < px(0.) && -offset.y >= banner).then_some(offset.y + banner);
+        t.save_anchor = anchor;
+        t.saving = plan.displayed();
+        t.pending_visible = false;
+        self.tag_job(task, w, cx, move |p| {
+            let report = plan.apply(&link, &root, &p)?;
+            Ok((report, p.tag_progress(task)))
+        }, move |s, (report, progress), w, cx| {
+            let mut end = offset;
+            if let Some(anchor) = anchor {
+                let (_, height) = s.tag_status(&progress, w);
+                end.y = anchor - px(height + 14.);
+            }
+            s.cbz_result(report, Some((end, progress.stopped)), w, cx);
+        });
     }
 
     pub(super) fn cbz_pending(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -111,17 +131,20 @@ impl Desk {
 
     pub(super) fn resolve_cbz(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
         if self.menu != Menu::None || self.work.tools.tags.recovery.len() <= i { return; }
-        let task=self.work.tools.tags.recovery.remove(i);
+        // Leave the record visible if the user cancels or the file fails verification.
+        let task = self.work.tools.tags.recovery[i].clone();
         if !self.work_output_allowed(std::iter::once(&task.path),cx) {return;}
         let Some(link)=self.lib.shared.clone() else {return;};
         self.work.tools.tags.invalidate();
         let root=profile::root();
-        self.run_job("중단 상태 확인 및 복구",w,cx,move |p|batch::resolve(&root,&link,&task,&p),Self::cbz_result);
+        self.tag_job(TagJob::Recover, w, cx, move |p| batch::resolve(&root, &link, &task, &p),
+            |s, report, w, cx| s.cbz_result(report, None, w, cx));
     }
 
-    fn cbz_result(&mut self,report:batch::Report,w:&mut Window,cx:&mut Context<Self>) {
+    fn cbz_result(&mut self, report: batch::Report, save_offset: Option<(Point<Pixels>, bool)>, w: &mut Window, cx: &mut Context<Self>) {
         let mut summary=Summary{lines:Vec::new(),saved:report.saved.len(),errors:report.errors.len(),
-            skipped:report.skipped,warnings:0,blocked:report.blocked};
+            skipped:report.skipped,warnings:0,blocked:report.blocked,
+            cancelled: report.skipped > 0 && save_offset.is_some_and(|(_, stopped)| stopped)};
         let q=&mut self.work.queues[2];
         let positions=q.files.iter().enumerate().map(|(i,v)|(snapshot::key(&v.path),i)).collect::<HashMap<_,_>>();
         for update in report.saved {
@@ -150,8 +173,19 @@ impl Desk {
         let t=&mut self.work.tools.tags;
         t.invalidate();
         let changed=summary.saved>0;
-        t.result=Some(summary);
+        if let Some((offset, _)) = save_offset {
+            t.body.set_offset(offset);
+            t.result = Some(summary);
+        } else {
+            if summary.warnings > 0 && let Some(item) = summary.lines.first() {
+                self.message(item.note.clone(), cx);
+            }
+            self.cbz_pending(w, cx);
+        }
         if changed {self.rescan(w,cx);self.work_sound();}
+        if self.menu == Menu::None && let Some(index) = crate::work::ORDER.iter().position(|tab| *tab == self.work.tab) {
+            self.focus_header_tab(index, w, cx);
+        }
         cx.notify();
     }
 
@@ -207,7 +241,10 @@ impl Desk {
             }
             if !matches!(key, "escape" | "f") { return true; }
         }
-        if let Some(i @ 2..=3) = focus {
+        if key == "escape" && let Some(i @ 0..=1) = focus {
+            let field = if i == 0 { &t.search } else { &t.query };
+            if !field.read(cx).content.is_empty() { field.update(cx, |input, cx| input.reset(w, cx)); }
+        } else if let Some(i @ 2..=3) = focus {
             let slot = i - 2;
             match key {
                 "enter" | "," | "comma" => t.commit_field(slot, w, cx),

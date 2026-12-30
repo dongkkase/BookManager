@@ -164,16 +164,23 @@ impl Reader {
     pub(super) fn selection_key(&self, place: Place) -> Option<super::Key> {
         if !self.session.reflowable() || self.selection?.page != place.index { return None; }
         let colors = super::chrome();
-        Some(super::Key { search: 0, notes: 0, selection: Some((colors.accent, colors.button)), ..place.key })
+        let palette = if self.session.kind == "epub" && !self.prefs.optimized {
+            *self.original_selection.get_or_init(crate::style::document_selection)
+        } else { None };
+        let selection = Some(palette.unwrap_or((colors.accent, colors.button)));
+        Some(super::Key { search: 0, notes: 0, selection, ..place.key })
     }
 
     pub(super) fn selection_box(&self, rect: Rect, direction: TextOrientation) -> Rect {
-        if direction == TextOrientation::Horizontal
-            && self.session.reflowable() && self.prefs.optimized {
+        if direction != TextOrientation::Horizontal || !self.session.reflowable() { return rect; }
+        if self.session.kind == "epub" && !self.prefs.optimized {
+            // Original pages include the leading of the line around the text.
+            Rect { y: rect.y - rect.h * 0.25, h: rect.h * 1.625, ..rect }
+        } else {
             // Blink uses the font ascent/descent for a range. Native hit
             // boxes are tighter and start a little below that top edge.
             Rect { y: rect.y - rect.h * 0.27, h: rect.h * 1.36, ..rect }
-        } else { rect }
+        }
     }
 
     pub(super) fn annotations(&self, page: usize, text: &Text) -> Vec<(Rect, u32)> {

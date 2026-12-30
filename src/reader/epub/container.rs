@@ -262,6 +262,11 @@ fn cover_item(node: roxmltree::Node, cover_id: Option<&str>) -> bool {
 // Large EPUBs can have many chapters. Read just the two manifests before
 // choosing a thumbnail, without loading the whole book into the dashboard.
 pub fn declared_cover<R: Read + Seek>(zip: &mut ZipArchive<R>) -> Option<String> {
+    inspect_cover(zip, |_| {})
+}
+
+/// Share the bounded package read with the shelf, including EPUBs with no cover item.
+pub fn inspect_cover<R: Read + Seek>(zip: &mut ZipArchive<R>, inspect: impl FnOnce(&roxmltree::Document<'_>)) -> Option<String> {
     let mut read = |name: &str, limit: u64| {
         let entry = zip.by_name(name).ok()?;
         if entry.size() > limit { return None; }
@@ -275,6 +280,7 @@ pub fn declared_cover<R: Read + Seek>(zip: &mut ZipArchive<R>) -> Option<String>
     let package = read(&opf, 2 * 1024 * 1024)?;
     let opts = roxmltree::ParsingOptions { nodes_limit: 100_000, ..Default::default() };
     let xml = roxmltree::Document::parse_with_options(&package, opts).ok()?;
+    inspect(&xml);
     let id = xml.descendants().find(|n| n.has_tag_name("meta") && n.attribute("name") == Some("cover"))
         .and_then(|n| n.attribute("content"));
     let item = xml.descendants().filter(|n| n.has_tag_name("item") && cover_item(*n, id))

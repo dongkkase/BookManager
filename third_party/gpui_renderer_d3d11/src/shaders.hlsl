@@ -28,6 +28,8 @@ float4 backdrop_vertex(uint id: SV_VertexID): SV_Position {
 float4 backdrop_fragment(float4 pixel: SV_Position): SV_Target {
     float2 uv = pixel.xy / global_viewport_size;
     float4 original = t_sprite.SampleLevel(s_sprite, uv, 0);
+    float bottom = backdrop_taps[1].w;
+    if (bottom > 0.0 && (pixel.y < backdrop_taps[0].z || pixel.y >= bottom)) return original;
     float fade = backdrop_taps[0].w > 0.0 ? saturate((pixel.y - backdrop_taps[0].z) / backdrop_taps[0].w) : 1.0;
     if (fade <= 0.0) return original;
     float4 value = original * backdrop_taps[0].y;

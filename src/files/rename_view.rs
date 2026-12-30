@@ -56,15 +56,13 @@ impl Desk {
             ("숫자 자릿수 맞춤", mode.pad, "name-pad"),
             ("순번 추가", mode.sequence, "name-sequence"),
         ][index];
-        let square = center().size(px(size(15.).max(15.))).rounded(px(2.)).flex_none()
-            .border_1().border_color(rgb(if checked { c.accent } else { mix(c.ink, c.line, 0.48) }))
-            .bg(rgb(if checked { c.accent } else { c.card }))
-            .when(checked, |n| n.child(icon("Check", size(12.).max(13.), c.button)));
-        let control = row().gap(px(7.)).h(px(rule_line())).child(square)
+        let control = row().group("checkbox-label").gap(px(7.)).h(px(rule_line()))
+            .child(native_checkbox(size(15.).max(15.), checked, c))
             .child(caption(interface::tr(title), 12., 450., c.ink, w));
         if index == 2 && d.sources[0].parent().is_empty() { return control.opacity(0.5); }
-        row().flex_none().child(click(control, id, cx, move |s, w, cx| s.rename_option(index, w, cx))
-            .active(|n| n.opacity(0.7)))
+        let flag = click(control, id, cx, move |s, w, cx| s.rename_option(index, w, cx));
+        keyboard::checked(checked);
+        row().flex_none().child(flag)
     }
 
     fn sequence_position(&self, w: &Window, cx: &Context<Self>) -> Div {
@@ -72,40 +70,14 @@ impl Desk {
         let d = &self.files;
         let width = (size(12.) * 6.2).max(72.);
         let height = control_height();
-        let name = |before| if before { "앞" } else { "뒤" };
-        let focused = d.mode.sequence && (d.position_open.is_some() || keyboard::was_focused("name-position", w));
+        let focused = d.mode.sequence && (d.sequence_choice().is_some() || keyboard::was_focused("name-position", w));
         let field = row().w(px(width)).h(px(height)).pl(px(14.)).pr(px(2.)).gap(px(6.))
-            .child(caption(interface::tr(name(d.mode.before)), 12., 450., c.ink, w)).child(grow())
+            .child(caption(selector::sequence_label(d.mode.before), 12., 450., c.ink, w)).child(grow())
             .child(icon("ChevronDown", 15., c.ink));
         let field = input_outline(field, focused, c);
-        let mut slot = row().relative().flex_none();
+        let slot = row().flex_none();
         if !d.mode.sequence { return slot.child(field.opacity(0.5)); }
-        slot = slot.child(click(field, "name-position", cx, |s,_,cx| {
-            if let Some(before) = s.files.position_open { s.rename_position(before, cx); }
-            else { s.files.position_open = Some(s.files.mode.before); }
-        }));
-        if let Some(selected) = d.position_open {
-            let mut list = col().w(px(width.max(100.))).p(px(4.)).occlude()
-                .bg(rgb(c.card)).border_1().border_color(rgb(c.line)).rounded(px(7.)).shadow(c.floating_shadow());
-            for (id, before) in [true, false].into_iter().enumerate() {
-                let option = row().w_full().h(px(height)).gap(px(6.)).px(px(6.)).rounded(px(4.))
-                    .when(selected == before, |n| n.bg(rgb(c.tint)))
-                    .child(center().w(px(14.)).when(before == d.mode.before, |n| n.child(icon("Check", 14., c.accent))))
-                    .child(line(name(before), 12., 500., c.ink));
-                list = list.child(option.id(("sequence-place", id)).cursor_pointer().hover(move |n| n.bg(rgb(c.hover)))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |s,_,_,cx| {
-                        s.rename_position(before, cx);
-                        cx.stop_propagation();
-                    })));
-            }
-            slot = slot.child(div().absolute().left_0().top(px(height + 2.)).child(gpui::deferred(
-                gpui::anchored().snap_to_window_with_margin(px(6.)).child(list)
-            ))).on_mouse_down_out(cx.listener(|s,_,_,cx| {
-                s.files.position_open = None;
-                cx.notify();
-            }));
-        }
-        slot
+        slot.child(self.file_select_field(field, "name-position", cx))
     }
 
     fn rename_rules(&self, stacked: bool, width: f32, w: &Window, cx: &Context<Self>) -> Div {

@@ -16,7 +16,7 @@ struct PaletteLayout {
     gutter: f32,
 }
 
-fn caption_height() -> f32 { interface::size(12.) * 1.4 }
+fn caption_height() -> f32 { leading(interface::size(12.), 1.4) }
 fn slider_height() -> f32 { (interface::size(12.) * 1.44).round().max(25.) }
 
 fn swatch_ink(color: u32) -> u32 {
@@ -28,8 +28,18 @@ fn swatch_ink(color: u32) -> u32 {
     if r * 0.2126 + g * 0.7152 + b * 0.0722 > 0.179 { 0 } else { 0xffffff }
 }
 
+impl Control {
+    fn hint(self) -> Option<&'static str> {
+        match self {
+            Self::Reset => Some("화면 꾸미기 설정을 기본값으로 되돌립니다."),
+            Self::ResetPattern => Some("배경 조절값 초기화"),
+            _ => None,
+        }
+    }
+}
+
 impl State {
-    fn preview_label(&self, control: Control) -> &'static str {
+    pub(super) fn preview_label(&self, control: Control) -> &'static str {
         let hover = self.hover.filter(|(group, _)| *group == control).map(|(_, i)| i)
             .or_else(|| (self.keyboard && self.focus == control).then(|| self.cursor(control).0));
         match control {
@@ -73,6 +83,8 @@ impl Desk {
         cx: &Context<Self>) -> Stateful<Div> {
         let cursor = if matches!(control, Control::Group(_)) { 0 } else { index };
         let node = self.reveal_appearance(node, control, cursor, cx);
+        #[cfg(feature = "visual-checks")]
+        let node = self.appearance.targets.measure(node, control, index);
         click(node, (id, index), cx, move |s, w, cx| s.choose_appearance(control, index, w, cx))
             .on_hover(cx.listener(move |s, inside: &bool, _, cx| {
                 if s.menu != Menu::Palette { return; }
@@ -89,11 +101,11 @@ impl Desk {
     fn appearance_caption(&self, control: Control, title: &'static str) -> Div {
         let c = self.c;
         row().w_full().h(px(caption_height())).flex_none().gap(px(6.))
-            .child(label(title, 12., 620., c.ink)).child(grow())
+            .child(label(title, 12., interface::list_weight(620.), c.ink)).child(grow())
             .child(line(self.appearance.preview_label(control), 12., 480., c.muted))
     }
 
-    fn appearance_options(&self, control: Control, cx: &Context<Self>) -> Div {
+    fn appearance_options(&self, control: Control, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.appearance;
         let (id, caption, options): (_, _, &[_]) = match control {
@@ -137,8 +149,13 @@ impl Desk {
                 let caption = if control == Control::Style && i == 0 && interface::current() == interface::language("en") {
                     "Standard"
                 } else { title };
-                option = option.child(line(caption, 12., if groups { 620. } else if chosen { 700. } else { 540. }, color)
-                    .when(control == Control::Style && i == 1, classic_title));
+                let weight = if groups { 620. } else if chosen { 700. } else { 540. };
+                option = if control == Control::Style && i == 1 {
+                    option.child(classic_title(line(caption, 12., weight, color)))
+                } else {
+                    let face = Lettering::listing(12., weight, color);
+                    option.child(shaped_caption(face.shape(interface::tr(caption), w), caption_height()))
+                };
             }
             buttons = buttons.child(self.appearance_choice(option, id, control, i, cx));
         }
@@ -168,7 +185,7 @@ impl Desk {
                 let hovered = p.hover == Some((Control::Accent, index));
                 let swatch = center().size(px(cell)).border_1().rounded_full()
                     .border_color(if chosen || hovered { rgb(ring) } else { rgba(0) })
-                    .when(focused, |n| n.shadow(vec![outline_ring(c.accent, 1.)]))
+                    .when(focused, |n| n.shadow(vec![outline_ring(c.accent, 2.)]))
                     .child(center().size(px(cell - 4.)).rounded_full().bg(rgb(tone.swatch))
                         .border_1().border_color(rgba(0x17242c14))
                         .when(chosen, |circle| circle.child(icon("Check", 13., swatch_ink(tone.swatch)))));
@@ -232,7 +249,7 @@ impl Desk {
         let focused = p.keyboard && p.focus == Control::Slide(slider);
         let cell = Rc::new(Cell::new(None));
         #[cfg(feature = "visual-checks")]
-        let cell = if slider == Slider::Glow { p.glow_track.clone() } else { cell };
+        let cell = if slider == Slider::Glow { p.targets.glow.clone() } else { cell };
         let bounds = cell.clone();
         let range = center().relative().flex_1().h(px(24.)).rounded(c.round(10.))
             .shadow(choice_ring(c, false, focused))
@@ -258,6 +275,15 @@ impl Desk {
             .child(label(format!("{value}%"), 12., 520., c.muted).text_right().w(px(interface::size(12.) * 3.4)).flex_none())
     }
 
+    pub(crate) fn appearance_hint(&self, w: &Window) -> Option<Anchored> {
+        let p = &self.appearance;
+        let bounds = p.hint_bounds.get()?;
+        if !p.keyboard || p.focus == Control::ResetPattern && !p.scroll.bounds().contains(&bounds.center()) {
+            return None;
+        }
+        Some(placed_tooltip(bounds, interface::tr(p.focus.hint()?).into(), self.c, w))
+    }
+
     fn appearance_action(&self, control: Control, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let id = match control {
@@ -274,17 +300,27 @@ impl Desk {
             .when(control == Control::ResetPattern, |n| n.border_1().border_color(rgb(c.line)))
             .child(if control == Control::Close { icon("X", 16., ink) } else { icon("RotateCcw", 14., ink) })
             .when(control == Control::Reset, |n| n.px(px(6.)).gap(px(6.)).child(line("기본값 복원", 12., 400., ink)));
-        self.appearance_choice(node, id, control, 0, cx)
+        let node = self.appearance_choice(node, id, control, 0, cx);
+        let Some(hint) = control.hint() else { return node; };
+        let node = node.when(focused, |node| {
+            let anchor = self.appearance.hint_bounds.clone();
+            let entity = cx.entity_id();
+            node.child(canvas(move |bounds, w, _| {
+                if anchor.replace(Some(bounds)) != Some(bounds) {
+                    w.on_next_frame(move |_, cx| cx.notify(entity));
+                }
+            }, |_, _, _, _| {}).absolute().inset_0())
+        });
+        explain(node, hint, c)
     }
 
     fn pattern_options(&self, cx: &Context<Self>) -> Div {
-        let c = self.c;
         let p = &self.appearance;
         row().w_full().flex_none().gap(px(10.))
             .child(col().flex_1().gap(px(2.))
                 .when(p.current.tiled(), |n| n.child(self.appearance_slider(Slider::Scale, cx)))
                 .child(self.appearance_slider(Slider::Density, cx)))
-            .child(explain(self.appearance_action(Control::ResetPattern, cx), "배경 조절값 초기화", c))
+            .child(self.appearance_action(Control::ResetPattern, cx))
     }
 
     fn palette_layout(&self) -> PaletteLayout {
@@ -312,7 +348,8 @@ impl Desk {
     }
 
     fn country_width(w: &Window) -> f32 {
-        COUNTRIES.iter().map(|name| caption_width(w, name, 12., 540.) + 4.).fold(0., f32::max)
+        let face = Lettering::workspace(12., 540., 0);
+        COUNTRIES.iter().map(|name| f32::from(face.shape(interface::tr(name), w).width) + 4.).fold(0., f32::max)
     }
 
     pub(super) fn preview_sizes(&self, w: &Window) -> [[u16; 2]; 2] {
@@ -327,22 +364,23 @@ impl Desk {
         let c = self.c;
         let p = &self.appearance;
         let PaletteLayout { width, top, right, header, body_h, compact, label_gap, section_gap, gutter } = self.palette_layout();
+        let title_weight = if cfg!(target_os = "macos") && interface::uses_bundled_face() && !c.classic { 400. } else { 720. };
         let header_bar = row().h(px(header)).flex_none().pl(px(18.)).pr(px(12.)).gap(px(6.))
-            .child(c.heading("화면 꾸미기", 14.3, 720.).truncate()).child(grow())
-            .child(explain(self.appearance_action(Control::Reset, cx), "화면 꾸미기 설정을 기본값으로 되돌립니다.", c))
+            .child(c.heading("화면 꾸미기", 14.3, title_weight).truncate()).child(grow())
+            .child(self.appearance_action(Control::Reset, cx))
             .child(self.appearance_action(Control::Close, cx));
         let body = col().w_full().max_h(px(body_h)).pl(px(17.)).pr(px(17. + gutter))
             .pt(px(if compact { 10. } else { 14. })).pb(px(if compact { 10. } else { 16. }))
             .gap(px(section_gap)).id("appearance-scroll")
             .overflow_y_scroll()
-            .child(self.appearance_options(Control::Mode, cx))
+            .child(self.appearance_options(Control::Mode, w, cx))
             .child(self.swatches(width - 32. - gutter, cx))
-            .child(self.appearance_options(Control::Style, cx))
+            .child(self.appearance_options(Control::Style, w, cx))
             .child(col().w_full().flex_none()
-                .child(self.appearance_options(Control::Group(0), cx))
+                .child(self.appearance_options(Control::Group(0), w, cx))
                 .child(self.background_choices(w, cx).mt(px(label_gap)))
                 .when(p.pattern_controls(), |n| n.child(self.pattern_options(cx).mt(px(10.)))))
-            .child(self.appearance_options(Control::Radius, cx))
+            .child(self.appearance_options(Control::Radius, w, cx))
             .child(col().w_full().flex_none().gap(px(5.)).pt(px(12.)).border_t_1().border_color(rgb(c.line))
                 .children([Slider::Glow, Slider::Opacity, Slider::Brightness].map(|v| self.appearance_slider(v, cx))));
         let anchor = self.palette_anchor();

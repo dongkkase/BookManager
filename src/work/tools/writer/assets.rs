@@ -212,9 +212,9 @@ impl Desk {
         }).detach();
     }
 
-    pub(super) fn writer_drop(&self,cx:&Context<Self>)->Stateful<Div> {
+    pub(super) fn writer_drop(&self,w:&Window,cx:&Context<Self>)->Stateful<Div> {
         let c=self.c;
-        div().id("writer-page").relative().size_full().child(self.studio().body.clone()).children(self.image_caption(cx))
+        div().id("writer-page").relative().size_full().child(self.studio().body.clone()).children(self.image_caption(w, cx))
             .drag_over::<Item>(move|d,_,_,_|d.bg(rgb(mix(c.tint,c.card,0.88))))
             .on_drag_move::<Item>(cx.listener(|d,e:&DragMoveEvent<Item>,_,cx|{
                 if d.studio().session.as_ref().is_some_and(|s|s.work.id==e.drag(cx).owner) {

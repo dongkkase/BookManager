@@ -43,6 +43,7 @@ struct Session {
     detailed:HashSet<usize>,
     scroll:ScrollHandle,
     card:ScrollHandle,
+    notice_scroll:ScrollHandle,
     image:Option<(Picture,Vec<u8>)>,
     detail_pending:bool,
     image_pending:bool,
@@ -54,7 +55,7 @@ struct Session {
 impl Session {
     fn new(media:Media,source:Provider,term:String,page:usize)->Self {
         Self{media,source,choice:source,term,page,results:Default::default(),visible:vec![],selected:0,detailed:HashSet::new(),
-            scroll:Default::default(),card:Default::default(),image:None,detail_pending:false,image_pending:false,notice:String::new(),assist:Default::default(),thumbs:Default::default()}
+            scroll:Default::default(),card:Default::default(),notice_scroll:Default::default(),image:None,detail_pending:false,image_pending:false,notice:String::new(),assist:Default::default(),thumbs:Default::default()}
     }
 
     fn filter(&mut self,policy:&Policy) {
@@ -438,8 +439,8 @@ impl Desk {
         state.lookup.cancel();
         d.discard(w,cx);
         self.menu=Menu::None;
-        self.focus.focus(w,cx);
         state.status = "검색 결과를 일괄 편집창에 불러왔습니다.".into();
+        self.restore_control(false, w, cx);
         self.metadata_merge(&data);
         if let Some(input)=image {self.import_artwork(input,w,cx);}
         self.notice(crate::notice::Tone::Success, "검색 결과를 일괄 편집창에 불러왔습니다.", cx);

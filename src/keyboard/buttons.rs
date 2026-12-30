@@ -1,6 +1,7 @@
 //! Attach keyboard activation to the same closure that serves the mouse.
 //! Collect only while the owning window is building its active controls.
 use super::*;
+use crate::style::paint_focus;
 use std::cell::RefCell;
 use std::collections::{HashMap,VecDeque};
 
@@ -23,6 +24,22 @@ impl Button {
         }
     }
 
+    pub(super) fn cleaner_search_row(&self, dialog: bool) -> Option<(usize, usize)> {
+        let index = match &self.id {
+            ElementId::NamedInteger(_, index) => *index as usize,
+            _ => 0,
+        };
+        match self.name() {
+            "txt-query" => Some((index / 3, 0)),
+            "txt-clear" => Some((index, 0)),
+            "txt-scan" => Some((index / 2, 0)),
+            "txt-expand" => Some((1, 0)),
+            "txt-ab" => Some((1, 1)),
+            "txt-replace" | "txt-all" if !dialog => Some((1, 1)),
+            _ => None,
+        }
+    }
+
     pub fn journey(&self) -> bool {
         match &self.id {
             ElementId::NamedInteger(name, index) => match name.as_ref() {
@@ -38,39 +55,46 @@ impl Button {
         matches!(self.name(), "daily-library" | "daily-genre" | "daily-format")
     }
 
+    fn leading_checkbox(&self) -> bool {
+        matches!(self.name(), "name-case" | "name-regex" | "name-parent" | "name-pad" | "name-sequence" | "rename-keep" | "archive-all"
+            | "txt-option" | "txt-backup" | "name-options" | "opt-check" | "art-switch"
+            | "tag-path" | "tag-auto" | "tag-backup")
+            || matches!(&self.id, ElementId::NamedInteger(name, 6 | 7) if name == "chapter-search")
+    }
+
+    fn epub_checkbox(&self) -> bool {
+        matches!(self.name(), "compact-all" | "compact-backup" | "epub-set-option" | "epub-item-remove" | "epub-item-convert")
+    }
+
+    fn metadata_checkbox(&self) -> bool {
+        matches!(self.name(), "meta-choice" | "meta-empty")
+    }
+
+    fn move_checkbox(&self) -> bool {
+        matches!(self.name(), "move-parent" | "move-all")
+    }
+
     pub fn recommendation(&self) -> bool {
         !self.journey() && matches!(self.name(), "rec-book" | "read-rec" | "shuffle" | "rec-settings"
             | "prev" | "next" | "page-dot" | "play")
     }
 
     pub fn explanation(&self) -> Option<SharedString> {
+        // The optimizer's checkbox and radio hints belong to the surrounding label.
+        if self.epub_checkbox() || self.name() == "epub-set-mode" { return None; }
         if let Some(text)=&self.hint {return Some(text.clone());}
         let index=match &self.id { ElementId::NamedInteger(_,i)=>*i, _=>0 };
         let name=match self.name() {
-            "nav"=>["뒤로","앞으로","상위 폴더"].get(index as usize).copied()?,
-            "choose-path"=>"경로 이동",
-            "fav"=>"즐겨찾기",
-            "rescan"|"refresh-recent"=>"새로고침",
-            "search-go"|"shortcut-f"=>"검색",
-            "search-clear"=>"검색어 지우기",
-            "search-history"=>"최근 검색어",
-            "remove-search"=>"검색 기록 삭제",
-            "clear-searches"=>interface::clear_searches(),
-            "search-db"=>"내용 검색 인덱스 관리",
-            "genres"=>"메타데이터 태그 검색",
-            "unpick-tag"=>"조건 제거",
-            "filters"=>"필터",
-            "groups"=>"그룹화",
+            "refresh-recent"=>"새로고침",
+            "shortcut-f"=>"검색",
             "sort"=>"정렬",
             "initial"=>"초성 필터",
             "view-options"=>"레이아웃 관리",
             "view"=>["표 보기","격자 보기","타일 보기"].get(index as usize).copied()?,
-            "more"|"detail-more"=>interface::more_actions(),
+            "more"=>interface::more_actions(),
             "actions"|"info-context"=>"도서 작업",
             "detail"=>"상세 패널",
-            "detail-info"=>"도서 정보",
             "close"=>"닫기",
-            "column-move"=>"끌어서 순서 변경",
             _=>return None,
         };
         Some(interface::tr(name).to_owned().into())
@@ -79,7 +103,7 @@ impl Button {
     pub fn opens_list(&self) -> bool {
         matches!(&self.id,ElementId::NamedInteger(name,4) if name=="toolbar") ||
             matches!(&self.id,ElementId::NamedInteger(name,1 | 2) if name=="org-action") ||
-            matches!(self.name(), "notes-filter"|"txt-choice"|"tool-choice"|"rename-pattern"|"org-folder"|"org-batch"|"meta-art-images"|"meta-pick"|"meta-sources"|"api-source"|"filters"|"groups"|"sort"|"more"|"initial"|"view-options"|"actions"|"search-scope"|
+            matches!(self.name(), "notes-filter"|"txt-choice"|"tool-choice"|"write-picker"|"write-zoom"|"chapter-indent"|"proof-sizes"|"proof-zoom"|"writer-asset-filter"|"book-font"|"book-cover-mode"|"book-cover-image"|"image-unit"|"rename-pattern"|"org-folder"|"org-batch"|"meta-art-images"|"meta-pick"|"meta-sources"|"api-source"|"filters"|"groups"|"sort"|"more"|"initial"|"view-options"|"actions"|"search-scope"|
             "info-context"|"detail-more"|"root-actions"|"root-menu"|"section-more"|"author-sort"|"recent-filter"|"layout-target"|"layout-group"|"layout-sort"|"layout-order")
     }
 
@@ -163,6 +187,16 @@ pub(crate) fn checked(yes:bool) {
 
 // During a group's render the previous controls are held here until their
 // replacement is drawn. Query before click() consumes the matching handle.
+pub(crate) fn was_focus_visible(id: impl Into<ElementId>, w: &Window) -> bool {
+    DRAWING.with_borrow(|current| {
+        let Some(frame) = current.as_ref() else { return false; };
+        frame.previous.get(&id.into()).and_then(VecDeque::front).is_some_and(|b| {
+            b.focus.is_focused(w) && (w.last_input_was_keyboard()
+                || frame.keyboard_focus.as_ref().is_some_and(|saved| saved == &b.focus))
+        })
+    })
+}
+
 pub(crate) fn was_focused(id: impl Into<ElementId>, w: &Window) -> bool {
     DRAWING.with_borrow(|current| {
         current.as_ref().and_then(|d| d.previous.get(&id.into())).and_then(VecDeque::front)
@@ -200,13 +234,17 @@ fn register(id: &ElementId, handle: Option<&FocusHandle>, cx: &App) -> Option<(B
     })
 }
 
+// CSS limits equal corner radii to half the shorter side. The low-level
+// outline quad needs that limit explicitly, notably for pill buttons.
 fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Context<Desk>) -> (Stateful<Div>, Option<Button>) {
     let button = register(&id, handle, cx);
     let node = node.id(id);
     let Some((button, accent, outline)) = button else { return (node, None); };
     let bounds=button.bounds.clone();
     let target=button.focus.clone();
-    let writer_focus = matches!(button.name(), "writer-menu" | "writer-manage-format")
+    let writer_option = button.name() == "writer-option";
+    let writer_focus = matches!(button.name(), "writer-menu" | "writer-manage-format" | "merge-range" | "blank-scope"
+        | "import-select" | "range-audio" | "link-select" | "css-options" | "preset-options")
         || handle.is_some() && matches!(button.name(), "write-dismiss" | "write-accept");
     let tab = matches!(button.name(), "tabs" | "meta-tab");
     let hit = matches!(button.name(), "api-hit" | "command-close");
@@ -222,20 +260,20 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     let dashboard = journey || shelf || button.recommendation() || matches!(button.name(), "shelf-link" | "shelf-move"
         | "weekly-link" | "quote-link" | "weekday" | "open-library" | "empty-library-settings");
     let tag = matches!(button.name(),"meta-chip"|"meta-unset-term");
-    let epub_checkbox = matches!(button.name(), "compact-all" | "compact-backup" | "epub-set-option"
-        | "epub-item-remove" | "epub-item-convert");
+    let epub_checkbox = button.epub_checkbox();
     let epub_button = (button.name().starts_with("epub-") && !matches!(button.name(), "epub-info-warnings" | "epub-set-mode"))
         || matches!(button.name(), "compact-save" | "compact-compare" | "compact-report" | "compact-copy");
-    let tag_checkbox = matches!(button.name(), "tag-path" | "tag-auto" | "tag-backup" | "name-options");
-    let filename = matches!(button.name(), "opt-name" | "opt-drop" | "opt-folder" | "opt-folder-drop"
-        | "opt-undo" | "opt-page" | "opt-check-all" | "opt-save" | "opt-report" | "name-rescan" | "name-errors");
     let opt_checkbox = button.name() == "opt-check";
-    let batch_tag = button.name().starts_with("tag-scope-") || matches!(button.name(), "tag-apply" | "tag-clear" | "tag-existing"
-        | "tag-example" | "tag-history" | "tag-issues" | "tag-journal" | "tag-journal-page" | "tag-preview" | "tag-recover"
-        | "tag-remove" | "tag-remove-value" | "tag-result-page" | "tag-show-backup" | "tag-token");
+    let batch_chip = matches!(button.name(), "tag-remove-value" | "tag-existing" | "tag-example");
+    // GPUI positions the outline canvas inside the control's 1px border.
+    let batch_border = batch_chip || matches!(button.name(), "tag-apply" | "tag-clear" | "tag-history" | "tag-journal"
+        | "tag-journal-page" | "tag-preview" | "tag-recover" | "tag-result-page" | "tag-show-backup"
+        | "tag-scope-add" | "tag-scope-all" | "tag-scope-scan" | "tag-scope-recover" | "tag-scope-switch");
+    let batch_tag = batch_border || button.name().starts_with("tag-scope-")
+        || matches!(button.name(), "tag-issues" | "tag-remove" | "tag-token");
     let column_sort = button.name() == "column-sort";
-    let path_icon = matches!(button.name(), "nav" | "rescan");
-    let detail_toggle = matches!(button.name(), "detail" | "detail-handle" | "side-clear" | "side-actions" | "toggle-side");
+    let path_icon = matches!(button.name(), "nav" | "rescan" | "fav");
+    let detail_toggle = matches!(button.name(), "side-clear" | "side-actions");
     let scale = button.name() == "item-scale";
     let profile_tab = button.name() == "author-tab";
     let preference_option = button.recommendation_checkbox();
@@ -247,25 +285,53 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         | "exclude-book" | "exclude-series" | "restore-book" | "restore-series");
     let destination = button.name() == "move-destination";
     let button_is_radio = button.name() == "pick-list";
-    let move_check = matches!(button.name(), "move-parent" | "move-all");
-    let rename_check = matches!(button.name(), "name-case" | "name-regex" | "name-parent" | "name-pad" | "name-sequence");
+    let move_check = button.move_checkbox();
+    let metadata_check = button.metadata_checkbox();
+    let choice = button.name() == "meta-choice";
+    let leading_check = button.leading_checkbox();
     let rename_position = button.name() == "name-position";
     let missing_summary = button.name() == "gap-expand";
     let parent_folder = button.name() == "move-parent";
-    let annotation = matches!(button.name(), "note-title" | "note-month" | "note-all-months" | "back-notes" | "notes-filter"
-        | "sort-notes" | "compact-notes" | "reset-notes" | "note-copy" | "note-trash" | "note-read" | "note-expand");
     let shuffle = matches!(button.name(), "shuffle-close" | "shuffle-dismiss");
     let cover = button.name() == "detail-pic";
-    let accent = if missing_summary { style::frame_colors().danger } else if button.name() == "rating-value" { 0xf6bf43 } else if journey { 0xffffff } else if cover { 0x4db8ff } else if shuffle { 0xead7b0 } else { accent };
+    let accent = if missing_summary { style::frame_colors().danger } else if button.name() == "rating-value" { 0xf6bf43 } else if journey { 0xffffff } else if shuffle { 0xead7b0 } else { accent };
     let address_picker = matches!(button.name(), "network-list" | "readive-address");
     let catalog = button.name() == "tool-entry";
+    let find_dialog = DRAWING.with_borrow(|frame| frame.as_ref().is_some_and(|f| f.menu == Menu::TxtFind));
+    let cleaner_search = button.cleaner_search_row(find_dialog).is_some();
     let mini = matches!(button.name(), "mini-play" | "mini-restore" | "mini-close");
     let seek = button.name() == "mini-seek";
     let support = button.name() == "support";
     // ReleaseTab.css draws its focus outline inside each button. The two
     // workspace bars leave a 2px gap between the control and the outline.
     let library_main = button.name() == "root";
+    let list_item = matches!(button.name(), "option" | "toggle-sort" | "more-item" | "edit-layout" | "save-layout" | "apply-preset")
+        && DRAWING.with_borrow(|frame| frame.as_ref().is_some_and(|f| matches!(f.menu,
+            Menu::Sort | Menu::Group | Menu::More | Menu::Layouts)));
     let workspace = match button.name() {
+        _ if cleaner_search => Some((0., if find_dialog { 5. } else { 0. })),
+        _ if list_item => Some((0., 7.)),
+        "tag-path" | "tag-auto" | "tag-backup" => Some((3., 0.)),
+        "cover-report" => Some((4., 0.)),
+        "cover-reset" => Some((4., 12.)),
+        "art-tabs" => Some((-1., 2.)),
+        "art-source-clear" => Some((4., 16.)),
+        "art-gallery-item" | "art-source-card" => Some((4., 13.)),
+        "art-archive-page" => Some((4., 11.)),
+        "art-source-pick" | "art-source-search" | "art-collapse-all" | "tool-check-all" => Some((4., 12.)),
+        "tool-choice" if matches!(&button.id, ElementId::NamedInteger(_, 2..=9)) => Some((4., 12.)),
+        "opt-name" | "opt-undo" | "opt-check-all" | "opt-report" | "name-rescan" | "name-errors" => Some((4., 11.)),
+        "opt-save" => Some((4., 12.)),
+        "opt-folder" | "opt-folder-drop" => Some((0., 3.)),
+        "opt-drop" => Some((4., 8.)),
+        "opt-page" => Some((4., 9.)),
+        "symbol-pair" => Some((4., 11.)),
+        "symbol-done" => Some((4., 13.)),
+        "txt-pick" | "txt-quote" | "txt-newline" |
+        "txt-preset" | "txt-choice" | "txt-summary" => Some((4., 4. + f32::from(style::frame_colors().round(4.).min(px(10.))))),
+        "edit-preset" | "remove-preset" => Some((0., 7.)),
+        "filter-format" | "all-formats" | "filter-status" | "filter-display" | "filter-results" | "filter-reset" |
+        "pick-initial" => Some((0., 7.)),
         "rec-settings" | "shuffle" | "prev" | "next" | "page-dot" | "play" => Some((4., 11.)),
         "read-rec" => Some((4., 0.)),
         "rec-book" => Some((4., 10.)),
@@ -275,9 +341,12 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         "weekday" => Some((4., 9.)),
         "day-book" => Some((0., 0.)),
         "tracking" => Some((5., 0.)),
+        "notes-filter" => Some((4., 13.)),
+        "note-title" | "note-month" | "note-all-months" | "back-notes" | "sort-notes" | "compact-notes" | "reset-notes"
+            | "note-copy" | "note-trash" | "note-read" | "note-expand" => Some((4., 11.)),
         "passage-open" => Some((4., 10.)),
         "passage-copy" | "passage-next" | "passage-expand" => Some((4., 11.)),
-        "shortcut" => Some((0., 5.)),
+        "shortcut" => Some((0., f32::from(style::frame_colors().round(6.)))),
         "section" | "section-more" | "library-add" | "scan-root" | "root-menu" | "folders-tools" => Some((4., 9.)),
         "manage" | "recent-filter" | "clear-list" => Some((4., 10.)),
         "author-avatar" | "author-more" => Some((5., 13.)),
@@ -292,21 +361,28 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
             else if matches!(menu, Menu::Scope | Menu::Target | Menu::RecentOptions(_)) { Some((0., 6.)) }
             else { menu.shelf_popup().then_some((4., 0.)) }
         }),
-        "search-scope" | "search-go" | "search-clear" | "search-db" | "search-history" => Some((0., 6.)),
+        "search-scope" | "search-go" | "search-clear" | "search-db" | "search-history" |
+        "remove-search" | "clear-searches" => Some((0., 6.)),
         "column-sort" => Some((3., 6.)),
-        "detail-more" | "detail-open" => Some((4., 8.)),
+        "detail-more" | "detail-open" | "detail-rating" => Some((4., 8.)),
+        "detail-byline" | "detail-writer" => Some((1., 4.)),
+        "detail-web" => Some((4., 0.)),
         "batch" | "reset-search" | "empty-parent" => Some((4., 11.)),
         "library-option" => Some((4., 0.)),
         "preview-control" => Some((6., 33.)),
-        "move-preview" => Some((4., 12.)),
+        "move-preview" => Some((4., 8.)),
         "name-preview" => Some((4., 9.)),
-        "name-case" | "name-regex" | "name-parent" | "name-pad" | "name-sequence" => Some((4., 0.)),
+        _ if leading_check => Some((4., 0.)),
+        "chapter-search" => Some((4., if matches!(button.id, ElementId::NamedInteger(_, 5)) { 9. } else { 11. })),
         "name-preset" | "name-cancel" | "name-apply" => Some((4., 11.)),
-        "move-parent" | "move-all" => Some((2., 0.)),
+        "move-parent" | "move-all" | "meta-choice" | "meta-empty" | "metadata-search-errors" => Some((4., 0.)),
+        "rename-step" => Some((0., 6.)),
+        "rename-pattern" | "archive-batch" => Some((4., 10.)),
         "pick-list" => Some((4., 0.)),
         "close" => DRAWING.with_borrow(|frame| {
             let menu = frame.as_ref()?.menu;
-            if menu == Menu::Rename { Some((4., 11.)) }
+            if matches!(menu, Menu::Columns | Menu::SaveLayout | Menu::MoveFiles | Menu::Genres | Menu::Index) { Some((4., 8.)) }
+            else if menu == Menu::Rename { Some((4., 11.)) }
             else { (menu.collection_dialog() || menu == Menu::MissingVolumes).then_some((4., 8.)) }
         }),
         "rename-list" | "delete-list" | "confirm-delete-list" | "cancel-delete-list" | "list-save" | "list-cancel" =>
@@ -322,6 +398,17 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         "tag-category" => Some((4., 4. + f32::from(style::frame_colors().round(8.)))),
         "tag-sort" => Some((4., 10.)),
         "nav" | "rescan" => Some((2., 8.)),
+        "fav" => Some((0., 3.)),
+        "filters" | "groups" | "sort" | "initial" => Some((4., 10.)),
+        "format" | "clear-formats" | "first-item" | "last-item" => Some((0., 4.)),
+        "view-options" | "view" | "genres" => {
+            let base = match button.name() { "view-options" => 7., "view" => 5., _ => 8. };
+            let radius = f32::from(style::frame_colors().round(base));
+            Some((4., if radius > 0. { radius + 4. } else { 0. }))
+        }
+        "more" | "actions" => Some((4., 11.)),
+        "detail" | "toggle-side" => Some((3., 10.)),
+        "select-all" => Some((4., 8.)),
         "layout-target" | "layout-group" | "layout-sort" | "layout-order" => Some((3., 7.)),
         "column-move" => Some((4., 8.)),
         "toggle-column" => Some((4., 24.)),
@@ -339,15 +426,42 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
             Some((4., if radius > 0. { radius + 4. } else { 0. }))
         }
         "brand-home" | "status-manual" | "status-support" | "build-version" => Some((4., 10.)),
-        "https" => Some((4., 16.)),
+        "https" => Some((4., 24.)),
         "service-log" | "send-history" => Some((4., 0.)),
         "sharing-switch" | "toggle-service" | "toggle-readive" | "send-picker" => Some((4., 13.)),
-        "send-files" | "send-roots" => Some((5., 0.)),
+        "send-files" | "send-roots" => Some((4., 0.)),
+        "send-devices" => Some((5., f32::from(style::frame_colors().round(8.)) + 4.)),
         "send-close" | "send-start" | "send-done" | "send-rescan" | "send-include" | "cancel-delivery" |
         "dest-up" | "dest-refresh" | "dest-more" => Some((5., f32::from(style::frame_colors().round(8.)) + 5.)),
         "network-help" | "show-password" | "copy-link" | "direct-tip" | "unpair" | "unpair-cancel" | "unpair-ok" =>
             Some((4., f32::from(style::frame_colors().round(8.)) + 4.)),
-        "writer-menu" => Some((4., 10.)),
+        "writer-new" => Some((4., 14.)),
+        "writer-epub-home" | "writer-open" => Some((4., 13.)),
+        "write-home" | "write-zoom" => Some((4., 10.)),
+        "writer-toggle" | "writer-checks-close" => Some((4., 9.)),
+        "writer-mode" | "proof-theme" => Some((4., 8.)),
+        "proof-turn" => Some((4., 10.)),
+        "table-grid" => Some((3., 6.)),
+        "separator" | "link-apply" | "link-remove" | "merge-range" | "blank-scope" | "import-select"
+        | "range-audio" | "link-select" | "preset-options" => Some((4., 11.)),
+        "insert-matrix" | "inline-x" | "inline-apply" => Some((4., 13.)),
+        "writer-head" | "write-focus" | "writer-source" | "css-browse" | "css-seed" => Some((4., 11.)),
+        "write-command" | "write-picker" => Some((4., 8.)),
+        "css-pick" => Some((0., 5.)),
+        "css-options" | "css-new-item" | "css-reload" => Some((4., 11.)),
+        "css-copy" | "css-apply" | "css-delete" | "css-store" | "css-no" | "css-confirm" => Some((4., 13.)),
+        "css-hint" => Some((0., 0.)),
+        "writer-panel" | "book-preset" => Some((4., 0.)),
+        "book-range" => Some((4., 8.)),
+        "book-published" | "book-font" | "book-cover-mode" | "book-cover-image" | "inspector-color" | "image-unit"
+        | "proof-sizes" | "proof-zoom" | "proof-rotate"
+        | "writer-asset-filter" | "asset-title" | "asset-preview" => Some((4., 9.)),
+        "book-import-font" | "book-import-image" | "book-common" | "write-local" | "writer-import-assets" => Some((4., 11.)),
+        "chapter-context" => Some((4., 8.)),
+        "chapter-indent" => Some((4., 11.)),
+        "chapter-quick-insert" | "write-structure" | "write-add" => Some((4., 9.)),
+        "write-chapter-action" => Some((4., 11.)),
+        "write-book-info" | "writer-menu" => Some((4., 10.)),
         "write-dismiss" | "write-accept" => Some((4., 13.)),
         "writer-manage-format" => Some((4., 8.)),
         "release-build" => Some((0., 8.)),
@@ -359,16 +473,18 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         _ => None,
     };
     let node = node.track_focus(&button.focus)
+        .when(list_item && outline, |n| n.bg(rgb(style::frame_colors().tint)))
         .child(canvas(move |r,_,_|bounds.set(Some(r)),move |r,_,w,_|{
-            if !catalog && !rename_position && !address_picker && target.is_focused(w) && (destination || writer_focus || outline || w.last_input_was_keyboard()) {
+            if !catalog && !cover && !rename_position && !address_picker && !writer_option && target.is_focused(w) && (destination || writer_focus || outline || w.last_input_was_keyboard()) {
                 if let Some((distance, radius)) = workspace {
                     // The library marker and padding are clickable, outside the focused button.
-                    let rect = if rename_check {
+                    let rect = if leading_check {
                         let side = px(interface::size(15.).max(15.));
-                        Bounds::new(point(r.left(), r.center().y - side * 0.5), size(side, side))
-                    } else if move_check {
+                        let x = r.left() + if opt_checkbox { px(15.) } else { px(0.) };
+                        Bounds::new(point(x, r.center().y - side * 0.5), size(side, side))
+                    } else if move_check || metadata_check {
                         let side = px(interface::size(15.));
-                        let left = r.left() + px(if parent_folder { 13. } else { 0. });
+                        let left = r.left() + px(if parent_folder { 13. } else if choice { 4. } else { 0. });
                         Bounds::new(point(left, r.center().y - side * 0.5), size(side, side))
                     } else if button_is_radio {
                         Bounds::new(point(r.left(), r.center().y - px(6.5)), size(px(13.), px(13.)))
@@ -379,27 +495,27 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
                         Bounds::new(point(r.left() + px(18.), r.top()),
                             size((r.size.width - px(28.)).max(px(0.)), r.size.height))
                     } else { r };
-                    w.paint_quad(gpui::outline(rect.inset(px(-distance)), rgb(accent), BorderStyle::default())
-                        .border_widths(px(if path_icon || move_check || missing_summary { 1. } else { 2. })).corner_radii(px(radius)));
+                    let border = if path_icon || missing_summary || cleaner_search { 1. } else { 2. };
+                    paint_focus(w, rect.inset(px(-distance)), accent, border, radius);
                     return;
                 }
-                let frame = if opt_checkbox {
-                    let side = px(interface::size(15.) + 6.);
-                    Bounds::new(point(r.left() + px(12.), r.center().y - side * 0.5), size(side, side))
-                } else if epub_checkbox {
+                let frame = if epub_checkbox {
                     let side = px(interface::size(15.) + 6.);
                     Bounds::new(point(r.left() - px(3.), r.center().y - side * 0.5), size(side, side))
-                } else if tag_checkbox {
-                    Bounds::new(point(r.left() - px(3.), r.center().y - px(10.5)), size(px(21.), px(21.)))
-                } else if batch_tag || filename || epub_button { r.inset(px(-3.)) } else if scale {
+                } else if batch_border { r.inset(px(-4.)) }
+                else if batch_tag || epub_button { r.inset(px(-3.)) } else if scale {
                     Bounds::new(point(r.left() - px(4.), r.center().y - px(6.)), size(r.size.width + px(8.), px(12.)))
-                } else if mini { r.inset(px(-3.)) } else if seek { r.inset(px(-2.)) }
+                } else if mini { r.inset(px(-5.)) } else if seek { r.inset(px(-4.)) }
                 else if detail_toggle { r.inset(px(-3.)) } else if shuffle { r.inset(px(-7.)) } else if preference_option {
                     let side = px(interface::size(15.) + 10.);
                     Bounds::new(point(r.left() + px(6.), r.center().y - side * 0.5), size(side, side))
-                } else if preference || cover { r.inset(px(-5.)) } else if tab || stat || support {r.inset(px(1.))} else if profile_tab || annotation || destination || metadata || hit || tag || setup || dashboard {r.inset(px(-4.))} else {r};
-                w.paint_quad(gpui::outline(frame,rgb(accent),BorderStyle::default())
-                    .border_widths(px(2.)).corner_radii(px(if tab || profile_tab || preference_option || stat || seek { 0. } else if support { 4. } else if mini { 16. } else if shelf { 10. } else if preference { preference_radius } else if hit { 14. } else if metadata || tag { 12. } else if batch_tag || filename { 10. } else if shuffle { 28. } else if setup { 26. } else { 6. })));
+                } else if preference { r.inset(px(-5.)) } else if tab || stat || support {r.inset(px(1.))} else if profile_tab || destination || metadata || hit || tag || setup || dashboard {r.inset(px(-4.))} else {r};
+                let radius = if tab || profile_tab || preference_option || stat || seek || epub_checkbox { 0. }
+                    else if support { 4. } else if mini { 17. } else if shelf { 10. }
+                    else if preference { preference_radius } else if hit { 14. }
+                    else if metadata || tag { 12. } else if batch_chip { 11. } else if batch_tag { 10. }
+                    else if shuffle { 28. } else if setup { 26. } else { 6. };
+                paint_focus(w, frame, accent, 2., radius);
             }
         }).absolute().size_full().left_0().top_0());
     (node, Some(button))
@@ -487,13 +603,28 @@ pub(crate) fn click_with_focus(
         }))
     } else { node };
     node.on_key_down(cx.listener(move |desk,e:&KeyDownEvent,w,cx| {
-            if !keyboard.focus.is_focused(w) || e.prefer_character_input || e.keystroke.modifiers.modified() {return;}
+            if !keyboard.focus.is_focused(w) || e.prefer_character_input {return;}
+            let picker = matches!(keyboard.name(), "write-picker" | "write-zoom" | "chapter-indent"
+                | "writer-asset-filter" | "book-font" | "book-cover-mode" | "book-cover-image" | "image-unit"
+                | "proof-sizes" | "proof-zoom");
+            let modifiers = e.keystroke.modifiers;
+            if modifiers.modified() && !(picker && !modifiers.control && !modifiers.platform
+                && matches!(e.keystroke.key.as_str(), "up" | "down" | "f4")) { return; }
+            if desk.menu.organizer_dropdown() && matches!(keyboard.name(), "org-folder" | "org-batch" | "org-action") {
+                return;
+            }
+            if matches!(keyboard.name(), "org-folder" | "org-batch") && matches!(e.keystroke.key.as_str(), "up" | "down")
+                && desk.archive_scroll(19).max_offset().y > px(0.) {
+                return;
+            }
             let edge=match e.keystroke.key.as_str() {
+                "f4" if picker => Edge::Selected,
                 "up" if keyboard.opens_list()=>Edge::Last,
                 "down" if keyboard.opens_list()=>Edge::First,
                 "right" if keyboard.branch() && desk.menu.context_parent() => Edge::First,
-                // Enter submits this form. Space changes the checkbox.
-                "enter" if keyboard.recommendation_checkbox() => return,
+                // Native checkboxes toggle on Space. Let the dialog handle Enter.
+                "enter" if keyboard.recommendation_checkbox() || keyboard.leading_checkbox() || keyboard.move_checkbox()
+                    || keyboard.metadata_checkbox() || keyboard.epub_checkbox() || keyboard.name() == "org-group" => return,
                 "enter"|"space"=>Edge::Selected,
                 _=>return,
             };
@@ -590,6 +721,11 @@ impl Controls {
         Self::outlined_target(node, id, Some((-1., 0.)), cx)
     }
 
+    // The absolute canvas starts inside the 1px border of these controls.
+    pub(crate) fn bordered_target(node: Div, id: impl Into<ElementId>, radius: f32, cx: &App) -> Stateful<Div> {
+        Self::outlined_target(node, id, Some((4., radius + 3.)), cx)
+    }
+
     pub(crate) fn rounded_target(node: Div, id: impl Into<ElementId>, radius: f32, cx: &App) -> Stateful<Div> {
         Self::outlined_target(node, id, Some((3., radius)), cx)
     }
@@ -603,8 +739,7 @@ impl Controls {
             move |rect, _, _| button.bounds.set(Some(rect)),
             move |rect, _, w, _| {
                 if let Some((outset, radius)) = ring && focus.is_focused(w) && w.last_input_was_keyboard() {
-                    w.paint_quad(gpui::outline(rect.inset(px(-outset)), rgb(accent), BorderStyle::default())
-                        .border_widths(px(2.)).corner_radii(px(radius)));
+                    paint_focus(w, rect.inset(px(-outset)), accent, 2., radius);
                 }
             },
         ).absolute().size_full().left_0().top_0())

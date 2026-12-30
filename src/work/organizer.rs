@@ -28,7 +28,7 @@ pub(super) struct Editor {
     seen:u64,
     checking:Option<Arc<AtomicBool>>,
     outputs:HashMap<(usize,usize),Output>,
-    conflicts:usize,
+    conflicts:Vec<layout::Conflict>,
     error:Option<String>,
     result: Option<(engine::Completion, Vec<PathBuf>)>,
     area:Option<tree::Area>,
@@ -40,13 +40,13 @@ impl Editor {
         cx.observe(&input, |_,_,cx| cx.notify()).detach();
         Self{layout:Default::default(),input, tree_focus: cx.focus_handle().tab_stop(true),
             path_edit: None,group:None,format:String::new(),flatten:false,legacy_cbr:false,seen:0,checking:None,outputs:HashMap::new(),
-            conflicts:0,error:None,result:None,area:None}
+            conflicts:Vec::new(),error:None,result:None,area:None}
     }
 
     pub(super) fn invalidate(&mut self) {
         if let Some(cancel)=self.checking.take() {cancel.store(true,Ordering::Relaxed);}
         self.outputs.clear();
-        self.conflicts=0;
+        self.conflicts.clear();
         self.error=None;
         self.format.clear();
     }
@@ -99,6 +99,7 @@ impl Desk {
         state.seen=q.revision;
         if q.checked==0 {return;}
         let wanted=layout::desired(&q.files,format);
+        let positions = state.layout.file_positions();
         let flag=Arc::new(AtomicBool::new(false));
         state.checking=Some(flag.clone());
         let stop=flag.clone();
@@ -106,7 +107,10 @@ impl Desk {
         let executor = cx.background_executor().clone();
         let future=cx.background_spawn(async move {
             if editing { executor.timer(Duration::from_millis(250)).await; }
-            layout::resolve(wanted,||stop.load(Ordering::Relaxed))
+            layout::resolve(&wanted, || stop.load(Ordering::Relaxed)).map(|outputs| {
+                let conflicts = layout::conflict_order(&wanted, &outputs, &positions);
+                (outputs, conflicts)
+            })
         });
         cx.spawn(async move |desk,cx|{
             let result=future.await;
@@ -115,8 +119,8 @@ impl Desk {
                 if !editor.checking.as_ref().is_some_and(|v|Arc::ptr_eq(v,&flag)) {return;}
                 editor.checking=None;
                 match result {
-                    Ok(outputs)=>{
-                        editor.conflicts=outputs.values().filter(|f|f.conflict).count();
+                    Ok((outputs, conflicts))=>{
+                        editor.conflicts = conflicts;
                         editor.outputs=outputs;
                     }
                     Err(err)=>editor.error=Some(err.to_string()),
@@ -131,15 +135,19 @@ impl Desk {
 impl Desk {
     pub(crate) fn organizer_probe(&self)->[usize;5] {
         let state=&self.work.organizer;
-        [state.layout.groups.len(),state.layout.rows.len(),state.layout.selected.len(),state.outputs.len(),state.conflicts]
+        [state.layout.groups.len(),state.layout.rows.len(),state.layout.selected.len(),state.outputs.len(),state.conflicts.len()]
     }
 
     pub(crate) fn organizer_selection(&self, w: &Window, cx: &App) -> serde_json::Value {
         let state = &self.work.organizer;
         serde_json::json!({
             "active": state.layout.active,
+            "scroll": f32::from(-self.archive_scroll(19).offset().y),
+            "extent": f32::from(self.archive_scroll(19).max_offset().y),
             "tree": state.tree_focus.is_focused(w),
             "path": state.input.focus_handle(cx).is_focused(w),
+            "pathSelected": state.input.read(cx).selected_all(),
+            "caret": state.input.read(cx).cursor_offset(),
             "rowHover": [
                 self.bar_hover.amount(shell::BarButton::Archive("root-row", 0)),
                 self.bar_hover.amount(shell::BarButton::Archive("volume-row", 1)),

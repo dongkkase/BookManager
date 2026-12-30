@@ -2,6 +2,15 @@ use super::*;
 use serde_json::{json,Value};
 
 impl Desk{
+    pub(crate) fn log_button_point(&self, clear: bool, cx: &App) -> Point<Pixels> {
+        let panel = &self.work.results;
+        assert!(self.result_open());
+        assert_eq!(!panel.query.is_empty(), clear);
+        let field = panel.input.read(cx).rendered_bounds().unwrap();
+        let x = if clear { (interface::size(12.) + 3.) * 0.5 } else { 39. };
+        point(field.right() + px(x), field.center().y)
+    }
+
     pub(in crate::work) fn log_probe(&self)->Value{
         let p=&self.work.results;
         let Some(report)=&p.report else{return Value::Null;};

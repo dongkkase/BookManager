@@ -84,13 +84,10 @@ impl Reader {
         if !self.panel.side() || self.sides.navigation == Panel::None || !self.sides.settings { return; }
         if self.search.focus_handle(cx).is_focused(w) {
             self.focus_side(self.sides.navigation);
-        } else if let Some((name, rect)) = self.controls.current(w) {
-            if matches!(name, "close-panel" | "nav-tab" | "nav-entry" | "remove") {
-                self.focus_side(self.sides.navigation);
-            } else if rect.center().y >= px(self.page_top_in_window())
-                && rect.center().x >= px(self.viewport.w - 340.) {
-                self.focus_side(Panel::Settings);
-            }
+        } else if self.settings_focus.contains_focused(w, cx) {
+            self.focus_side(Panel::Settings);
+        } else if let Some(("close-panel" | "nav-tab" | "nav-entry" | "remove", _)) = self.controls.current(w) {
+            self.focus_side(self.sides.navigation);
         }
     }
 

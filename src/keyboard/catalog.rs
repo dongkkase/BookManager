@@ -52,7 +52,10 @@ impl Desk {
 
     fn reveal_card(&self,w:&Window) {
         if let Some(bounds)=self.keys.groups[Area::Catalog as usize].active(w).and_then(|b|b.bounds.get()) {
-            dialog::reveal(&self.keys.catalog_scroll,bounds);
+            // The 1px top border is outside the registered button bounds.
+            // Keep adjacent cards at the edge when moving down the column.
+            let scroll = &self.keys.catalog_scroll;
+            dialog::reveal_navigation_in(scroll, bounds, scroll.bounds(), px(2.));
         }
     }
 

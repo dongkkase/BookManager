@@ -132,12 +132,12 @@ impl Desk {
             // Reserve the low bits for the column. Long lists must not alias
             // the next column's delete buttons during keyboard navigation.
             let key_id = ("meta-chip", (index << 16) | id);
-            let close = click(center().size(px(16.)).flex_none().rounded_full().child(icon("X", 12., c.ink)),
+            let close = click(center().size(px(interface::size(11.).max(16.))).flex_none().rounded_full().child(icon("X", 12., c.ink)),
                 key_id, cx, move |s,w,cx| s.toggle_keyword(key, bulk, &text, w, cx))
                 .on_mouse_down(MouseButton::Left, |_,w,cx| { w.prevent_default(); cx.stop_propagation(); });
             node = node.child(row().rounded(px(5.)).min_h(px(24.)).min_w_0().max_w_full()
                 .bg(rgb(c.tint)).px(px(8.)).py(px(4.)).gap(px(6.))
-                .child(line(tag.clone(), 11., 900., c.ink).line_height(px(interface::size(12.1)))).child(close));
+                .child(line(tag.clone(), 11., 900., c.ink).line_height(px(interface::size(11.) * 1.1))).child(close));
         }
         let mut input = row().flex_1().min_w(px(90.)).flex_basis(px(120.)).min_h(px(24.)).cursor_text()
             .font(interface::ui_font(800.)).text_size(px(interface::size(12.)));
@@ -180,7 +180,7 @@ impl Desk {
                 let node = crate::style::row().flex_1().min_w_0().p(px(4.)).rounded(px(5.)).gap(px(6.))
                     .when(on, |n| n.bg(rgb(c.tint))).child(check(on, c))
                     .child(label(tag.to_owned(), 12., 500., if on { c.accent } else { c.ink })
-                        .line_height(px(interface::size(15.))).whitespace_normal().min_w_0().flex_1());
+                        .line_height(px(interface::size(12.) * 1.25)).whitespace_normal().min_w_0().flex_1());
                 let node = click(node, ("meta-choice", index * 100 + i * columns + j), cx,
                     move |s,w,cx| s.toggle_keyword(key, false, tag, w, cx));
                 row = row.child(node.when(!on, |n| n.hover(move |v| v.bg(rgb(c.hover)))));
@@ -188,7 +188,8 @@ impl Desk {
             for _ in chunk.len()..columns { row = row.child(grow()); }
             grid = grid.child(row);
         }
-        let title_box = label(title, 12., 550., c.muted).whitespace_normal().w(px(layout.label)).flex_none();
+        let title_box = label(title, 12., 550., c.muted).whitespace_normal().line_height(px(interface::size(12.) * 1.42))
+            .w(px(layout.label)).flex_none();
         let columns = row().gap(px(6.)).w_full().flex_none().items_stretch()
             .child(self.keyword_box(file, key, index * 2, false, cx))
             .child(self.metadata_copy_buttons(key, index, title, cx).self_center())

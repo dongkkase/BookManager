@@ -3,11 +3,13 @@ use super::*;
 mod browse;
 mod entry;
 pub(crate) use entry::FolderAction;
-pub(crate) use browse::{heading as menu_heading, list_item_height};
+pub(crate) use browse::{heading as menu_heading, list_item_height, menu_face};
 mod context;
 mod collections;
 mod question;
-pub(crate) use question::{choice, primary_choice, question, yes_no};
+#[cfg(all(feature = "visual-checks", target_os = "macos"))]
+pub(crate) use question::sheet_attached;
+pub(crate) use question::{approval, choice, primary_choice, question, yes_no};
 mod transition;
 pub(crate) use transition::Transition;
 pub(crate) use context::Items as ContextItems;
@@ -136,13 +138,12 @@ impl Desk {
         }
         if menu==Menu::Preferences{return self.preferences_view(window,cx);}
         if self.discovery_present() { return self.metadata_results_window(window, cx); }
-        if self.result_open(){return self.result_window(cx);}
+        if self.result_open(){return self.result_window(window,cx);}
         if menu == Menu::Writer { return self.writer_window(window, cx); }
         if matches!(menu,Menu::Help|Menu::About){return self.guide_window(window, cx);}
         let (title, width, modal, estimate): (&str, f32, bool, f32) = match menu {
             Menu::Language=>("언어 변경",172.,false,150.),
-            Menu::Root(_)=>("라이브러리",interface::size(246.).clamp(246., 330.),false,324.),
-            Menu::Context(_) | Menu::FolderContext(..) | Menu::RootLists(_) | Menu::AddTo(..)
+            Menu::Root(_) | Menu::Context(_) | Menu::FolderContext(..) | Menu::RootLists(_) | Menu::AddTo(..)
             | Menu::RootTools(_) | Menu::SendTo(..) | Menu::Collection(_) | Menu::DetailActions(_) => {
                 let (content, width) = self.controls(keyboard::Area::Options, |s| s.context_rows(menu, window, cx));
                 return self.context_popup(content, width.min(self.width - 16.), window, cx);
@@ -171,14 +172,15 @@ impl Desk {
             Menu::MetaPick | Menu::MetaSources | Menu::MetaPictures => return self.metadata_select_window(window,cx),
             Menu::MetaSearch | Menu::MetaCover => return self.metadata_results_window(window, cx),
             Menu::MetaFilters => return self.metadata_filter_window(cx),
-            Menu::MetaRemove(_) | Menu::MetaReset => ("경고", 454., true, 184.),
-            Menu::OrgFolders => ("일괄 폴더명", Self::organizer_menu_width(menu, window), false, 117.),
-            Menu::OrgRules => ("일괄 파일명", Self::organizer_menu_width(menu, window), false, 292.),
+            // The fallback confirmation wraps at large text sizes. Let both choices fit.
+            Menu::MetaRemove(_) | Menu::MetaReset => ("경고", 454., true, self.height),
+            Menu::OrgFolders => ("일괄 폴더명", self.organizer_menu_width(menu, window), false, 117.),
+            Menu::OrgRules => ("일괄 파일명", self.organizer_menu_width(menu, window), false, 292.),
             Menu::TxtConfirm=>("저장하지 않은 변경",470.,true,240.),
             Menu::TxtFind | Menu::TxtSymbols(_) => return self.cleaner_window(window, cx),
-            Menu::ToolChoice(kind) => ("", self.tool_dropdown_width(kind, self.keys.anchor().map_or(220., |r| f32::from(r.size.width))), false, 244.),
+            Menu::ToolChoice(kind) => ("", self.tool_dropdown_width(kind, self.keys.anchor().map_or(220., |r| f32::from(r.size.width)), window), false, 244.),
             Menu::ToolReceive=>("작업 목록에 추가",514.,true,268.),
-            Menu::ArtHelp | Menu::ArtNames(_) => return self.art_help_window(cx),
+            Menu::ArtHelp | Menu::ArtNames(_) => return self.art_help_window(window, cx),
             Menu::ArtRemote=>("웹 이미지 가져오기",468.,true,275.),
             Menu::DropReport => ("열 수 없는 항목", 528., true, 474.),
             Menu::WorkReport => ("분석에서 제외한 항목", 528., true, 550.),
@@ -351,25 +353,39 @@ impl Desk {
                 .border_1().border_color(rgb(c.edge)).rounded(c.round(10.).min(px(16.)))
                 .overflow_hidden().shadow(crate::style::dropdown_shadow());
         }
+        let select = menu.writer_select();
         let root = matches!(menu, Menu::Root(_));
         let workspace = menu.archive_dropdown() || matches!(menu, Menu::ArchiveSource | Menu::ToolChoice(_));
-        let shadows = if menu.browse_dropdown() || menu == Menu::ArchivePattern { crate::style::dropdown_shadow() }
+        let search = matches!(menu, Menu::Scope | Menu::Target);
+        let shadows = if search { c.floating_shadow() }
+            else if menu.browse_dropdown() || menu.archive_dropdown() || select { crate::style::dropdown_shadow() }
             else if workspace { c.floating_shadow() } else { crate::style::dialog_shadow() };
         let edge = if root { mix(c.card, c.ink, 0.17) }
-            else if matches!(menu, Menu::RecentOptions(_) | Menu::ArchivePattern) { c.edge } else { c.line };
-        let padding = if menu.archive_dropdown() || matches!(menu, Menu::RecentOptions(_)) { 5. }
-            else if workspace || matches!(menu, Menu::Scope | Menu::Target) { 6. } else { 8. };
+            else if menu.archive_dropdown() || select || matches!(menu, Menu::RecentOptions(_)) { c.edge } else { c.line };
+        let padding = if menu.archive_dropdown() || select || matches!(menu, Menu::RecentOptions(_)) { 5. }
+            else if workspace || search { 6. } else { 8. };
         let width = width.min(self.width - 16.);
-        let closing = self.menu == Menu::None;
+        let closing = keyboard::is_passive();
         let shelf = menu.shelf_popup();
         let toolbar = menu.toolbar_dropdown();
-        let scrollbar = shelf || toolbar;
+        let organizer = menu.organizer_dropdown();
+        let scrollbar = shelf || toolbar || organizer || select;
         let library_options = menu == Menu::LibraryDisplay;
-        let max_height = if toolbar && let Some(button) = self.keys.anchor() {
+        let max_height = if select && let Some(button) = self.keys.anchor() {
+            let (above, below) = self.room_around(button);
+            let height = match menu {
+                Menu::ToolChoice(kind) => self.tool_option_count(kind) as f32 * kind.row_height() + 12.,
+                _ => unreachable!(),
+            };
+            let available = if px(height + 12.) > below { above.max(below) } else { below };
+            (available - px(14.)).clamp(px(1.), px(418.))
+        } else if toolbar && let Some(button) = self.keys.anchor() {
             // A long list must scroll in place, leaving its trigger and the other controls accessible.
             let (above, below) = self.room_around(button);
             let available = if matches!(menu, Menu::NoteFilter(_)) { above.max(below) } else { below };
             (available - px(menu.dropdown_gap() + 8. + 2.)).max(px(1.))
+        } else if organizer {
+            self.organizer_menu_position(menu).1 - px(2.)
         } else if shelf || library_options {
             // Keep 8px clear at each window edge, including the 1px frame.
             px((self.height - 18.).max(1.))
@@ -377,7 +393,7 @@ impl Desk {
         // The padding scrolls with the items. The thumb runs along the inside of the border.
         let content = if scrollbar || library_options {
             col().w_full().flex_none()
-                .when_else(toolbar || root, |n| n.p(px(if root { 7. } else { padding })), |n| n.py(px(4.)))
+                .when_else(toolbar || organizer || root || select, |n| n.p(px(if root { 7. } else { padding })), |n| n.py(px(4.)))
                 .child(content.flex_none())
         } else { content };
         let list = col().id("context-items").w_full().max_h(max_height)
@@ -386,10 +402,11 @@ impl Desk {
                 .when(closing, |n| n.relative().top(scroll.offset().y)));
         let mut pane = col().relative().w(px(width)).bg(rgb(c.card)).when(!closing, |n| n.occlude())
             .border_1().border_color(rgb(edge))
-            .when_else(menu.browse_dropdown() || workspace, |n| n.rounded(if menu.archive_dropdown() || matches!(menu, Menu::NoteFilter(_)) {
+            .when_else(menu.browse_dropdown() || workspace, |n| n.rounded(if menu.archive_dropdown() || select || matches!(menu, Menu::NoteFilter(_)) {
                     c.round(10.).min(px(16.))
-                } else if menu == Menu::ArchiveSource { px(11.) }
-                else if workspace { c.round(8.).min(px(10.)) } else { c.round(10.) }).when(!toolbar, |n| n.p(px(padding))), |n|
+                } else if search { px(10.) }
+                else if menu == Menu::ArchiveSource { px(11.) }
+                else if workspace { c.round(8.).min(px(10.)) } else { c.round(10.) }).when(!toolbar && !organizer && !select, |n| n.p(px(padding))), |n|
                 n.rounded(px(if root { 12. } else { 8. })).when(!shelf && !library_options, |n| n.py(px(4.))))
             .shadow(shadows);
         pane = if scrollbar && !closing {
@@ -445,8 +462,11 @@ impl Desk {
         }
         if menu.context_parent() { pane = pane.on_mouse_move(cx.listener(Self::leave_flyout)); }
         let anchor = if let Some(parent) = self.parent_menu() {
-            let content = self.controls(keyboard::Area::Parent, |s| s.options(parent.menu, window, cx));
-            let size = self.keys.context_bounds.get().map_or(width, |r| f32::from(r.size.width));
+            // Measure the parent independently. Reading a scaled width back
+            // from the previous frame would shrink the menu on repeated draws.
+            let (content, size) = self.controls(keyboard::Area::Parent, |s| s.context_rows(parent.menu, window, cx));
+            let size = size.min(self.width - 16.);
+            self.popup_transition.track(parent.menu, size, &parent.scroll);
             let host = self.context_pane(parent.menu, content, size, &parent.scroll, cx)
                 .on_mouse_move(cx.listener(Self::leave_flyout)).id("context-parent");
             area = area.child(anchored().position(parent.origin).snap_to_window_with_margin(self.popup_margin(8.)).child(host));
@@ -484,11 +504,15 @@ impl Desk {
                 anchored().anchor(Anchor::TopRight).position(self.popup_origin + point(px(0.), px(15.)))
             }
         } else if menu.organizer_dropdown() && self.keys.organizer_group_menu() && let Some(button) = self.keys.anchor() {
-            anchored().anchor(Anchor::TopRight).attach(button, Anchor::BottomRight)
+            if self.organizer_menu_position(menu).0 {
+                anchored().anchor(Anchor::BottomRight).attach(button, Anchor::TopRight)
+            } else {
+                anchored().anchor(Anchor::TopRight).attach(button, Anchor::BottomRight)
+            }
         } else if let Menu::NoteFilter(kind) = menu && let Some(button) = self.keys.anchor() {
             self.note_filter_anchor(kind, button, cx)
         } else if let Menu::ToolChoice(kind) = menu && let Some(button) = self.keys.anchor() {
-            let height = self.tool_option_count(kind) as f32 * interface::row_height(30.) + 14.;
+            let height = self.tool_option_count(kind) as f32 * kind.row_height() + if menu.writer_select() { 12. } else { 14. };
             let (above, below) = self.room_around(button);
             if kind.writer_format() {
                 anchored().attach(button, Anchor::BottomLeft).offset(point(px(0.), px(5.)))
@@ -503,6 +527,7 @@ impl Desk {
             anchored().position(self.popup_origin)
         };
         area.child(anchor.snap_to_window_with_margin(self.popup_margin(8.)).child(pane))
+            .children(self.closing_flyout(window, cx))
             .children(self.link_drag_image(window))
     }
 
@@ -514,8 +539,7 @@ impl Desk {
         let sep = || hairline(c.line).my(px(5.));
         match menu {
             Menu::Language=>return self.language_options(cx),
-            Menu::Root(id)=>return self.root_options(id, window, cx),
-            Menu::Context(_) | Menu::FolderContext(..) | Menu::RootLists(_) | Menu::AddTo(..)
+            Menu::Root(_) | Menu::Context(_) | Menu::FolderContext(..) | Menu::RootLists(_) | Menu::AddTo(..)
             | Menu::RootTools(_) | Menu::SendTo(..) | Menu::Collection(_) | Menu::DetailActions(_) => return self.context_rows(menu, window, cx).0,
             Menu::Scan(id,metadata)=>return self.scan_options(id,metadata,cx),
             Menu::LibraryDisplay=>return self.display_options(window, cx),
@@ -640,8 +664,8 @@ impl Desk {
             }
             Menu::Sort => return self.sort_options(cx),
             Menu::Group => return self.group_options(cx),
-            Menu::Filter => return self.filter_options(cx),
-            Menu::Initials => return self.initial_options(cx),
+            Menu::Filter => return self.filter_options(window, cx),
+            Menu::Initials => return self.initial_options(window, cx),
             Menu::Target | Menu::Scope => return self.search_choices(menu == Menu::Scope, cx),
             Menu::GoTo => {
                 body = body.p(px(6.)).gap(px(6.))

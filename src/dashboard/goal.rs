@@ -6,8 +6,11 @@ impl Desk {
         self.goal_inputs.iter().position(|field| field.focus_handle(cx).is_focused(w))
     }
 
-    pub(crate) fn show_goal_input(&self, w: &Window, cx: &App) -> bool {
+    pub(crate) fn show_goal_input(&self, select: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(index) = self.goal_field(w, cx) else { return false; };
+        if select {
+            self.goal_inputs[index].update(cx, |input, cx| input.highlight_all(w, cx));
+        }
         if let Some(bounds) = self.goal_inputs[index].read(cx).rendered_bounds() {
             keyboard::reveal_navigation(&self.home_scroll, bounds.dilate(px(14.)));
         }

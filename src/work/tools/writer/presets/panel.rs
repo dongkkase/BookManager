@@ -23,7 +23,7 @@ pub(super) fn hint(text: impl interface::Caption, color: u32) -> Div {
 
 pub(super) fn action(title: &'static str, glyph: Option<&'static str>, c: Colors, primary: bool, danger: bool) -> Div {
     let ink = if primary { c.button } else if danger { c.danger } else { c.ink };
-    center().min_h(px(interface::row_height(36.))).px(px(13.)).py(px(6.)).gap(px(7.)).flex_none()
+    center().min_h(px(dialog_action_height())).px(px(13.)).py(px(6.)).gap(px(7.)).flex_none()
         .rounded(px(9.)).border_1().border_color(rgb(if primary { c.accent } else { c.line }))
         .when(primary, |n| n.bg(rgb(c.accent))).children(glyph.map(|g| icon(g, 14., ink)))
         .child(label(title, 13., if primary { 650. } else { 400. }, ink))

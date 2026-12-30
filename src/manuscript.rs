@@ -48,7 +48,7 @@ pub(crate) struct Revision {
 }
 
 #[derive(Clone,Copy)]
-pub(crate) enum Quick {Mark(&'static str),Color(bool),Marker,Paragraph,Clear,Footnote,Video{at:usize,open:bool}}
+pub(crate) enum Quick {Mark(&'static str),Color(bool),Marker,Paragraph,Clear,Footnote,Caption(usize,Point<Pixels>),Video{at:usize,open:bool}}
 pub(crate) enum Signal {
     Edited(Edit),Revision(Revision),History(bool),Quick(Quick),Committed,Scroll(f64),Limit,
     Paste(Range<usize>,crate::writer::selection::Fragment),
@@ -78,6 +78,8 @@ pub(crate) struct Manuscript {
     sync:bool,
     drag:Option<Drag>,
     handle:Option<usize>,
+    hovered_block: Option<usize>,
+    grip_focus: FocusHandle,
     column:Option<Pixels>,
     floating:bool,
     matches:Rc<Vec<Range<usize>>>,
@@ -103,7 +105,7 @@ impl Focusable for Manuscript {
 impl Manuscript {
     pub fn new(text:Rope,locked:bool,dirty:bool,cx:&mut Context<Self>)->Self {
         Self{focus:cx.focus_handle(),doc:Document::new(text,dirty),locked,layout:Rc::default(),staged_sheet:Default::default(),
-            jump:Jump::None,delta:px(0.),sync:false,drag:None,handle:None,column:None,floating:false,
+            jump:Jump::None,delta:px(0.),sync:false,drag:None,handle:None,hovered_block:None,grip_focus:cx.focus_handle().tab_stop(true),column:None,floating:false,
             matches:Rc::default(),issues:Rc::default(),dark:false,navigation:None,code:None,author:false,text_style:TextStyle::Numbered,over_scrollbar:false,escape_tab:false,at_divider:false,over_video:None,page:None,sheet:None,paired:None}
     }
     fn line_step(&self) -> Pixels {
@@ -142,6 +144,7 @@ impl Manuscript {
         if self.code.is_some() { self.doc.max_utf16 = Some(100_000); }
         self.drag=None;
         self.handle=None;
+        self.hovered_block = None;
         self.layout=Rc::default();
         *self.staged_sheet.get_mut() = std::rc::Weak::new();
         self.over_video=None;
@@ -165,6 +168,11 @@ impl Manuscript {
     pub fn dirty(&self)->bool {self.doc.dirty()}
     pub fn mark_saved(&mut self) {self.doc.mark_saved();}
     pub fn revision(&self)->u64 {self.doc.revision}
+    pub(crate) fn code_caret(&self) -> Bounds<Pixels> {
+        self.layout.code_caret(self.head()).unwrap_or(self.layout.bounds)
+    }
+    #[cfg(feature="visual-checks")]
+    pub(crate) fn code_bounds(&self) -> Bounds<Pixels> { self.layout.bounds }
     pub fn range(&self)->Range<usize> {self.doc.selection().range()}
     pub fn head(&self)->usize {self.doc.selection().head}
     pub fn composing(&self)->bool {self.doc.marked.is_some()}
@@ -309,8 +317,9 @@ impl Render for Manuscript {
             .text_size(px(if self.text_style == TextStyle::Numbered && self.code.is_none() { 14. } else { crate::interface::size(13.) })).line_height(self.line_step()).id("manuscript")
             .when(self.code.is_some(), |n| n.font_family(if cfg!(windows) { "Consolas" } else { "Menlo" }))
             .when(self.text_style == TextStyle::Cleaner, |n| n.font_family(if cfg!(windows) { "Consolas" } else { "Courier New" }))
-            .when(self.text_style != TextStyle::Numbered || self.code.is_some(), |n| n.on_hover(cx.listener(|s, over: &bool, _, cx| {
-                    if !over && s.over_scrollbar {
+            .when(self.text_style != TextStyle::Numbered || self.code.is_some() || self.sheet.is_some(), |n| n.on_hover(cx.listener(|s, over: &bool, _, cx| {
+                    if !over && (s.over_scrollbar || s.hovered_block.is_some()) {
+                    s.hovered_block = None;
                         s.over_scrollbar = false;
                         cx.notify();
                     }

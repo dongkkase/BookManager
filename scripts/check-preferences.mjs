@@ -89,6 +89,9 @@ export async function checkPreferences({run,config,source}) {
     assert.equal((await run('up')).page,7);
     const licenses = await run('notice');
     assert.ok(licenses.expanded===0 && licenses.licenses>1);
+    assert.equal((await run('notice-word')).noticeWord,true);
+    assert.equal((await run('notice-all')).noticeFull,true);
+    assert.equal((await run('notice-copy')).noticeFull,true);
     const page = await run('press-pagedown');
     const overlap = Math.min(40, licenses.paneHeight / 8);
     assert.equal(page.scrollY, -Math.min(licenses.scrollMax, Math.floor(licenses.paneHeight - overlap)));

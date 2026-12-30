@@ -15,13 +15,17 @@ impl Desk {
             "zone":v.transfer.zone.is_some(),"origin":v.transfer.origin(),"catalog":v.search.catalog,
             "rows":v.groups.rows.len(),"missing":v.missing,"candidates":v.candidates.len(),
             "source":if v.archive { 2 } else { usize::from(v.search.catalog) }, "queue":v.queue_button,
-            "query":v.picker.read(cx).content, "helpFocus":v.help_focus, "group":v.by_group,
+            "query":v.picker.read(cx).content, "queryFocus":v.picker.focus_handle(cx).is_focused(w),
+            "querySelected":v.picker.read(cx).selected_all(), "helpFocus":v.help_focus, "group":v.by_group,
             "tableWide":v.table.max_offset().x > px(0.), "tableHorizontal":v.table.offset().x < px(0.),
             "dropFocus":v.drop_focus.is_focused(w), "dropRing":v.drop_ring, "splitFocus":v.split_focus.is_focused(w),
+            "sourceOffset":f32::from(-v.sources.offset().y),"sourceHeight":f32::from(v.sources.bounds().size.height),
+            "galleryOffset":f32::from(-v.gallery_scroll.offset().y),"galleryHeight":f32::from(v.gallery_scroll.bounds().size.height),
             "dropOffset":f32::from(v.drop_scroll.offset().y), "tableOffset":f32::from(self.work.queues[SLOT].scroll.0.borrow().base_handle.offset().y),
             "tableHeight":f32::from(v.table.bounds().size.height),
             "body":f32::from(v.body.offset().y),"helpScroll":f32::from(v.help_scroll.offset().y),
-            "append":v.policy().prepend,"canAppend":v.capability.append,"numbered":v.policy().renumber,
+            "namesScroll":f32::from(v.names_scroll.max_offset().y),
+            "append":v.policy().prepend,"canAppend":v.capability.append,"numbered":v.policy().renumber,"backup":v.options.backup,
             "range":self.art_search_range(),"hits":v.search.stats(),"size":v.new.content.as_ref().map(|(v,_)|v.dimensions()),"view":[v.old.content.is_some(),v.new.content.is_some()],"gallery":v.gallery.items.len(),
             "results":v.report.as_ref().map(|r|[r.saved,r.failed,r.skipped])})
     }
@@ -29,11 +33,12 @@ impl Desk {
     pub(in crate::work::tools) fn exercise_art(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
         match op {
             "organize-tool-edit"=>self.edit_tool_image(true,w,cx),
-            "organize-tool-api"|"organize-tool-web"=>{
+            "organize-tool-api" | "organize-tool-api-many" | "organize-tool-web" => {
                 let v=&mut self.work.tools.covers;
-                v.switch_search(op=="organize-tool-api",w,cx);
+                v.switch_search(op != "organize-tool-web", w, cx);
                 let term=web::query(&v.picker.read(cx).content).unwrap();
-                v.search.mock(v.new.content.as_ref().unwrap().0.clone(),term,w,cx);
+                let count = if op == "organize-tool-api-many" { 64 } else { 14 };
+                v.search.mock(v.new.content.as_ref().unwrap().0.clone(), term, count, w, cx);
             }
             "organize-tool-local-tab"=>self.art_tab(0, w, cx),
             "organize-tool-api-tab"=>self.art_tab(1, w, cx),

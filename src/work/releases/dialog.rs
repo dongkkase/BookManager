@@ -1,6 +1,9 @@
 //! Keep the version and layout stable through confirmation, download and errors.
 use super::*;
 
+#[derive(Clone, Copy)]
+pub(in crate::work) enum UpdatePhase { Confirm, Preparing, Waiting }
+
 pub(in crate::work) struct UpdateDialog {
     pub(in crate::work) c: Colors,
     pub(in crate::work) version: Option<String>,
@@ -9,23 +12,25 @@ pub(in crate::work) struct UpdateDialog {
 impl UpdateDialog {
     pub(in crate::work) fn header(&self, w: &Window) -> Div {
         let c = self.c;
-        let title = Lettering::workspace(16., 700., c.ink);
+        let title = Lettering::listing(16., 700., c.ink);
         row().w_full().flex_none().px(px(20.)).py(px(14.)).justify_between()
             .border_b_1().border_color(rgb(c.line)).child(shaped_caption(title.shape(interface::tr("업데이트 확인"), w), (title.size * 1.44).round()))
     }
 
-    pub(in crate::work) fn body(&self, busy: bool, error: Option<update::Issue>, w: &Window) -> Div {
+    pub(in crate::work) fn body(&self, phase: UpdatePhase, error: Option<update::Issue>, w: &Window) -> Div {
         let c = self.c;
         let symbol = if error.is_some() { "AlertCircle" } else if self.version.is_some() { "Download" } else { "History" };
-        let description = if busy {
-            interface::tr("업데이트를 준비하고 있습니다.").to_owned()
-        } else if let Some(version) = &self.version {
-            interface::translated!("v{} 버전을 다운로드한 뒤 앱을 종료하고 실행 파일을 교체합니다. 계속하시겠습니까?", version)
-        } else {
-            interface::tr("업데이트 페이지로 이동하시겠습니까?").to_owned()
+        let description = match phase {
+            UpdatePhase::Preparing => interface::tr("업데이트를 준비하고 있습니다.").to_owned(),
+            UpdatePhase::Waiting => interface::tr("앱이 종료되면 업데이트가 진행됩니다.").to_owned(),
+            UpdatePhase::Confirm => if let Some(version) = &self.version {
+                interface::translated!("v{} 버전을 다운로드한 뒤 앱을 종료하고 실행 파일을 교체합니다. 계속하시겠습니까?", version)
+            } else {
+                interface::tr("업데이트 페이지로 이동하시겠습니까?").to_owned()
+            },
         };
         let text = Lettering::workspace(13., 400., c.muted);
-        let strong = Lettering::workspace(13., 700., c.ink);
+        let strong = Lettering::listing(13., 700., c.ink);
         let height = (text.size * 1.44).round();
         // The 48px icon spans two equal rows separated by 2px.
         let row_height = height.max(23.);
@@ -43,9 +48,13 @@ impl UpdateDialog {
         let lines = prompt.normal_lines(&description, px(width.max(1.)), None, w);
         col().w_full().flex_none().px(px(20.)).py(px(24.)).child(details)
             .child(shaped_paragraph(lines, width, prompt.size * 1.65).mt(px(18.)))
-            .when_some(error, |n, issue| n.child(label(issue.message(), 12., 400., c.danger).mt(px(18.))
-                .line_height(px(interface::size(12.) * 1.65)).whitespace_normal()
-                .rounded(c.round(8.)).bg(rgb(mix(c.card, c.danger, 0.1))).px(px(12.)).py(px(10.))))
+            .when_some(error, |n, issue| {
+                let alert = Lettering { ink: c.danger, ..prompt };
+                let lines = alert.normal_lines(interface::tr(issue.message()), px((width - 24.).max(1.)), None, w);
+                n.child(col().flex_none().w_full().mt(px(18.)).rounded(c.round(8.))
+                    .bg(rgb(mix(c.card, c.danger, 0.11))).px(px(12.)).py(px(10.))
+                    .child(shaped_paragraph(lines, width - 24., prompt.size * 1.65)))
+            })
     }
 
     pub(in crate::work) fn footer(&self) -> Div {
@@ -56,7 +65,10 @@ impl UpdateDialog {
     pub(in crate::work) fn button(&self, caption: &'static str, primary: bool, hover: f32, w: &Window) -> Div {
         let c = self.c;
         let bg = if primary { mix(c.accent, c.hover, hover) } else { mix(c.card, c.hover, hover) };
-        let face = Lettering::workspace(12., 800., if primary { c.button } else { c.ink });
+        // The bundled macOS face uses the same outlines for these controls
+        // as the title. Preserve the requested weight for custom fonts.
+        let weight = if cfg!(target_os = "macos") && interface::uses_bundled_face() { 400. } else { 800. };
+        let face = Lettering::workspace(12., weight, if primary { c.button } else { c.ink });
         center().min_h(px(interface::size(34.))).px(px(13.)).py(px(8.)).rounded(px(4.)).bg(rgb(bg))
             .child(shaped_caption(face.shape(interface::tr(caption), w), face.size * 1.25))
     }

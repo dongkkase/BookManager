@@ -431,7 +431,7 @@ impl Desk {
         let m=&self.work.share;
         serde_json::json!({"ready":m.enabled(),"started":m.count(),"running":self.running_services(),"masked":!m.visible,"events":m.logs.len(),"queuedEvents":m.rx.len(),
             "control":self.toolbar_target(w).map(|(id, _)| id),"modal":self.sharing_target(w).map(|(id, _)| id),
-            "focus":m.focus,"help":m.help,"omitted":m.omitted,"error":m.error.is_some(),"confirm":m.confirm.is_some(),"waiting":m.waiting(),"direct":self.direct_probe()})
+            "focus":m.focus,"help":m.help,"omitted":m.omitted,"error":m.error.is_some(),"confirm":m.confirm.is_some(),"waiting":m.waiting(),"direct":self.direct_probe(w)})
     }
 
     #[cfg(feature="visual-checks")]

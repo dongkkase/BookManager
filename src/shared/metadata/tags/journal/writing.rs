@@ -71,12 +71,14 @@ impl Journal {
         let result=(||->Result<Outcome>{
             self.backup(&mut source,p)?;
             ensure!(!p.stopped(),"중단");
+            p.tag_stage("저장 준비");
             self.prepare(packet)?;
             let bytes=self.payload()?;
             self.head.stamp.check(&self.head.source_path,&source)?;
             self.owner()?;
             self.check_backup(false,p)?;
             ensure!(!p.stopped(),"중단");
+            p.tag_stage("메타데이터 추가 저장");
             self.record("append-started")?;
             self.owner()?;
             self.head.stamp.check(&self.head.source_path,&source)?;
@@ -85,6 +87,7 @@ impl Journal {
             source.sync_all()?;
             drop(source);
             self.owner()?;
+            p.tag_stage("수정 결과 검증");
             let out=self.outcome(false,p)?;
             ensure!(out.appended,STOP);
             self.record("verified")?;

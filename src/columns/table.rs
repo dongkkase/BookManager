@@ -186,7 +186,7 @@ pub fn text(lib: &Library, entry: Entry, i: usize, csv: bool, route: Route) -> S
             || lib.snapshot.as_ref().is_some_and(|s| s.has_cover(id))) { crate::interface::tr("커버 이미지").into() } else { String::new() },
         3 if csv => return id.and_then(|j| lib.duplicate_counts.get(&j)).copied().unwrap_or(0).to_string(),
         3 => return id.and_then(|j| lib.duplicate_counts.get(&j)).map(|&n| number(n)).unwrap_or_default(),
-        5 if csv && matches!(entry, Entry::Collection(_)) => return "0".into(),
+        5 if matches!(entry, Entry::Collection(_)) => return if csv { "0".into() } else { entry.info(lib) },
         5 => return if csv { entry.known_size(lib).map_or_else(String::new, |n| n.to_string()) } else { entry.size_label(lib) },
         6 | 13 => {
             if csv && i == 6 && let Entry::Collection(index) = entry {
@@ -204,7 +204,7 @@ pub fn text(lib: &Library, entry: Entry, i: usize, csv: bool, route: Route) -> S
         8 => return b.map_or_else(|| entry.display(lib,route).to_owned(), |b| b.name()),
         9 => return entry.display(lib,route).to_owned(),
         15 if csv && let Some(id) = id && sort::field(lib, id, 15).is_empty() => return lib.books[id].author.clone(),
-        17 if csv && matches!(entry, Entry::Collection(_)) => return interface::tr("컬렉션").to_owned(),
+        17 if matches!(entry, Entry::Collection(_)) => return interface::tr("컬렉션").to_owned(),
         17 if let Entry::Folder(id) = entry => return lib.folders[id].path.parent()
             .map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
         18 | 23 if !csv && matches!(entry, Entry::Folder(_) | Entry::Collection(_)) => {
@@ -233,6 +233,7 @@ impl Desk {
                 cx.notify();
             }
             Some(Drag::AppearanceSlider(..)) => self.flush_appearance(w, cx),
+            Some(Drag::PreferenceSlider(_)) => cx.notify(),
             Some(Drag::MetadataField(key, bulk, start, height)) => {
                 self.resize_metadata_field(key, bulk, height + f32::from(e.position.y) - start, cx);
             }

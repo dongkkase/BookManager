@@ -28,12 +28,12 @@ fn excerpt(text: String) -> Div {
 impl Reader {
     fn navigation_header(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = chrome();
-        let mut cover = center().w(px(74.)).h(px(96.)).flex_none().rounded(c.round(5.)).bg(rgb(c.bg))
+        let mut cover = center().w(px(74.)).h(px(96.)).flex_none().rounded(c.round(6.)).bg(rgb(c.soft)).shadow(c.card_shadow())
             .border_1().border_color(rgb(c.line)).overflow_hidden();
         if let Some(art) = &self.navigation_art {
-            cover = cover.child(img(art.clone()).size_full().rounded(c.round(5.)).object_fit(ObjectFit::Cover));
+            cover = cover.child(img(art.clone()).size_full().rounded(c.round(6.)).object_fit(ObjectFit::Cover));
         } else if self.count() > 0 && self.session.kind == "comic" && let Some(t) = self.cache.get(&self.thumbnail(0)) {
-            cover = cover.child(img(t.image.clone()).size_full().rounded(c.round(5.)).object_fit(ObjectFit::Cover));
+            cover = cover.child(img(t.image.clone()).size_full().rounded(c.round(6.)).object_fit(ObjectFit::Cover));
         } else if let Some(art) = self.navigation_placeholder.picture(false) {
             cover = cover.bg(crate::shelves::placeholder::surface(c))
                 .child(img(art).size(px(72.)).flex_none().object_fit(ObjectFit::Contain));
@@ -42,13 +42,13 @@ impl Reader {
         }
         let focus = self.search.focus_handle(cx).is_focused(w);
         let mut input = row().group("reader-search").w_full().h(px(crate::interface::row_height(30.))).flex_none().rounded(c.round(8.))
-            .border_1().border_color(rgb(if focus { c.accent } else { c.line })).bg(rgb(c.card))
-            .when(focus, |n| n.shadow(crate::style::choice_ring(c, false, true)))
+            .border_1().border_color(rgb(if focus { c.accent } else { c.line })).bg(rgb(c.bg))
+            .when(focus, |n| n.shadow(vec![outline_ring(c.accent, 3.), outline_ring(c.tint, 1.)]))
             .pl(px(9.)).pr(px(5.)).child(self.search.clone());
         if !self.search.read(cx).content.is_empty() {
             let clear = center().id("clear-reader-search").size(px(20.)).flex_none().cursor_pointer()
                 .when(!focus, |n| n.opacity(0.).group_hover("reader-search", |n| n.opacity(1.)))
-                .child(icon("ToolXmark", 13., if c.dark { c.accent } else { 0x2b5eac }))
+                .child(icon("ToolXmark", 11., if c.dark { c.accent } else { 0x2b5eac }))
                 .on_mouse_down(MouseButton::Left, |_, w, cx| { w.prevent_default(); cx.stop_propagation(); })
                 .on_click(cx.listener(|s, _, w, cx| {
                     cx.stop_propagation();
@@ -58,13 +58,13 @@ impl Reader {
                     // As with typing, keep the previous results until the form is submitted.
                     cx.notify();
                 }));
-            input = input.child(explain(clear, "검색어 지우기", c));
+            input = input.child(title_hint(clear, "검색어 지우기", c));
         }
         let author = if self.author.is_empty() { " ".to_string() } else { self.author.clone() };
         let name = self.session.name();
         let title = line(name.clone(), 14., 700., c.ink).w_full().line_height(px(crate::interface::size(18.9)));
         let main = col().flex_1().min_w_0().min_h(px(96.)).gap(px(7.))
-            .child(explain(title.id("navigation-title"), name, c))
+            .child(title_hint(title.id("navigation-title"), name, c))
             .child(line(author, 12., 400., c.muted).w_full().line_height(px(crate::interface::size(17.))))
             .child(input);
         let key = Button::Panel("close-panel", 0);
@@ -73,7 +73,7 @@ impl Reader {
             .child(icon("ReaderXmark", 15., mix(c.muted, c.ink, hover)));
         row().w_full().items_start().relative().flex_none().pt(px(20.)).pb(px(18.)).pl(px(18.)).pr(px(48.)).gap(px(16.))
             .border_b_1().border_color(rgb(c.line)).child(cover).child(main)
-            .child(at(299., 12., 28., 28.).child(explain(key.watch(tap(cx, "close-panel", Action::CloseSide(self.sides.navigation), close), cx), "닫기", c)))
+            .child(at(299., 12., 28., 28.).child(title_hint(key.watch(tap(cx, "close-panel", Action::CloseSide(self.sides.navigation), close), cx), "닫기", c)))
     }
 
     fn navigation_tabs(&self, panel: Panel, cx: &Context<Self>) -> Div {
@@ -84,7 +84,7 @@ impl Reader {
             .into_iter().enumerate() {
             let active = panel == tab;
             let tab_view = center().flex_1().min_w_0().min_h(px(30.)).py(px(3.)).rounded(c.round(7.)).group("nav-tab")
-                .when(active, |n| n.bg(rgb(c.card)).shadow(shadow(0x142b3b0e, 2., 6.)))
+                .when(active, |n| n.bg(rgb(c.card)).shadow(c.card_shadow()))
                 .child(label(panel_text(name), 12., 600., if active { c.accent } else { c.muted }).text_center().whitespace_normal()
                     .when(!active, |n| n.group_hover("nav-tab", move |n| n.text_color(rgb(c.ink)))));
             tabs = tabs.child(tap(cx, ("nav-tab", i), Action::NavTab(tab), tab_view));
@@ -198,14 +198,15 @@ impl Reader {
                     let remove = center().size(px(28.)).flex_none().border_1().border_color(rgb(mix(c.line, c.danger, hover)))
                         .bg(rgb(mix(c.card, c.danger, hover))).rounded(c.round(5.))
                         .child(icon("ReaderXmark", 14., mix(c.ink, WHITE, hover)));
-                    let delete = remove_key.watch(tap(cx, ("remove", i), Action::RemoveMark(high, i), remove), cx);
+                    let target = Controls::bordered_target(remove, ("remove", i), 5., cx);
+                    let delete = remove_key.watch(activate(target, Action::RemoveMark(high, i), cx), cx);
                     list = list.child(row().w_full().flex_none().border_1().border_color(rgb(c.line))
                         .rounded(c.round(9.)).p(px(8.)).gap(px(4.)).mb(px(6.))
                         .child(key.watch(tap(cx, ("nav-entry", i), Action::SelectMark(high, i), item), cx))
-                        .child(div().w(px(30.)).flex_none().child(explain(delete, panel_text("삭제"), c))));
+                        .child(div().w(px(30.)).flex_none().child(title_hint(delete, panel_text("삭제"), c))));
                 }
             }
-            Panel::Find if self.finding => list = list.child(empty("검색 중...")),
+            Panel::Find if self.finding => list = list.child(empty(panel_text("검색 중..."))),
             Panel::Find if self.results.is_empty() => list = list.child(empty(panel_text("검색 결과가 없습니다."))),
             Panel::Find => {
                 let mut snippets = self.sides.snippets.borrow_mut();
@@ -218,7 +219,8 @@ impl Reader {
                         .child(body).child(page_label(hit.page, false));
                     let key = Button::Panel("nav-entry", i);
                     let item = item.bg(rgb(mix(c.card, c.hover, key.amount(self))));
-                    list = list.child(key.watch(tap(cx, ("nav-entry", i), Action::Result(i), item), cx));
+                    let target = Controls::bordered_target(item, ("nav-entry", i), 9., cx);
+                    list = list.child(key.watch(activate(target, Action::Result(i), cx), cx));
                 }
             }
             _ => {}

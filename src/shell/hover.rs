@@ -89,7 +89,8 @@ impl BarHover {
         let visible = |button| match button {
             BarButton::Palette(..) => menu == Menu::Palette,
             BarButton::Update(_) => menu == Menu::Update,
-            BarButton::ToolAction("symbol-cell", _) => matches!(menu, Menu::TxtSymbols(_)),
+            BarButton::ToolButton("txt-close", _) => matches!(menu, Menu::TxtFind | Menu::TxtSymbols(_)),
+            BarButton::ToolAction("symbol-cell" | "symbol-pair", _) => matches!(menu, Menu::TxtSymbols(_)),
             BarButton::ToolAction(..) => tab == work::Tab::Tools && menu == Menu::None,
             BarButton::ToolButton(..) => tab == work::Tab::Tools && matches!(menu, Menu::None | Menu::TxtFind | Menu::TxtSymbols(_)),
             BarButton::Queue(_) => matches!(tab, work::Tab::Organizer | work::Tab::Renamer | work::Tab::Metadata | work::Tab::Tools) && menu == Menu::None,
@@ -121,7 +122,7 @@ impl BarHover {
                 *amount = effect.frame(hovered, 130., reduced, w);
                 return hovered || effect.running();
             }
-            if matches!(button, BarButton::CommandRow(_) | BarButton::CommandSelected(_) | BarButton::Setup | BarButton::Dashboard(..) | BarButton::Archive(..) | BarButton::ToolAction(..) | BarButton::Update(1 | 2) | BarButton::Release("destination" | "build" | "retry", _) | BarButton::Browse(..) | BarButton::Metadata(..) | BarButton::Context(..) | BarButton::Guide(..) | BarButton::SidebarTool("tree-toggle" | "manage" | "scan-root", _) | BarButton::Palette(..) | BarButton::Preference(..)) {
+            if matches!(button, BarButton::CommandRow(_) | BarButton::CommandSelected(_) | BarButton::Setup | BarButton::Dashboard(..) | BarButton::Archive(..) | BarButton::ToolAction(..) | BarButton::ToolButton("txt-close", _) | BarButton::Update(1 | 2) | BarButton::Release("destination" | "build" | "retry", _) | BarButton::Browse(..) | BarButton::Metadata(..) | BarButton::Context(..) | BarButton::Guide(..) | BarButton::SidebarTool("tree-toggle" | "manage" | "scan-root", _) | BarButton::Palette(..) | BarButton::Preference(..)) {
                 *amount = effect.ease_out(hovered, 300., reduced, w);
                 return hovered || effect.running();
             }
@@ -173,17 +174,23 @@ impl Desk {
         }
         let focused = if self.menu == Menu::Search && w.last_input_was_keyboard() {
             self.query_button_focus(w)
+        } else if self.menu == Menu::Preferences && w.last_input_was_keyboard() {
+            self.preference_pointer_button(w)
         } else if matches!(self.menu, Menu::Root(_) | Menu::Scope | Menu::Target) && w.last_input_was_keyboard() {
             self.keys.focused_option_index(w).map(|id| BarButton::Context(self.menu, "option", id))
         } else if matches!(self.menu, Menu::TxtSymbols(_)) {
             self.focused_character(w)
         } else if self.menu == Menu::None && self.catalog_open() {
             self.keys.catalog_focus.map(|i| BarButton::ToolAction("tool-entry", i))
+        } else if self.menu == Menu::None && self.work.tab == work::Tab::Tools {
+            self.keys.preview_turn_focus(w)
         } else if self.menu == Menu::None && self.work.folder() {
             self.keys.sidebar_row_focus(w).filter(|_| sidebar)
                 .or_else(|| self.keys.list_toolbar_focus(w).filter(|_| w.last_input_was_keyboard()))
         } else { None };
         let trigger = match self.menu {
+            Menu::None if self.work.tab == work::Tab::Renamer && w.last_input_was_keyboard() && self.keys.over_rename_pattern(w) =>
+                Some(BarButton::Archive("rename-pattern", 0)),
             Menu::Root(_) | Menu::RootLists(_) | Menu::RootTools(_) if sidebar => self.keys.root_menu_source(),
             Menu::Scope | Menu::Target => Some(BarButton::Browse("search-scope", usize::from(self.menu == Menu::Target))),
             _ => None,

@@ -4,6 +4,38 @@ use super::*;
 use crate::shell::BarButton;
 use image::{Frame, Rgba, RgbaImage};
 
+const FRONT_ANGLE: i8 = 9;
+
+pub(super) fn magnifier(button: Div, width: f32, ink: u32) -> Div {
+    let angle = (FRONT_ANGLE as f32).to_radians();
+    let (sin, cos) = angle.sin_cos();
+    let dx = width * 0.5 - 13.5;
+    let dy = width * 0.75 - 13.5;
+    button.size(px(19.)).right(px(4. + dx * (1. - cos) + dy * sin))
+        .bottom(px(4. + dy * (1. - cos) - dx * sin))
+        .child(icon("ZoomIn", 13., ink).with_transformation(Transformation::rotate(radians(angle))))
+}
+
+pub(super) fn paint_selection_focus(w: &mut Window, rect: Bounds<Pixels>, ink: u32) {
+    let (sin, cos) = (FRONT_ANGLE as f32).to_radians().sin_cos();
+    let at = |x: f32, y: f32| rect.center() + point(px(x * cos - y * sin), px(x * sin + y * cos));
+    let x = f32::from(rect.size.width) * 0.5 + 4.;
+    let y = f32::from(rect.size.height) * 0.5 + 4.;
+    let r = 8.;
+    let mut line = PathBuilder::stroke(px(2.));
+    line.move_to(at(-x + r, -y));
+    line.line_to(at(x - r, -y));
+    line.curve_to(at(x, -y + r), at(x, -y));
+    line.line_to(at(x, y - r));
+    line.curve_to(at(x - r, y), at(x, y));
+    line.line_to(at(-x + r, y));
+    line.curve_to(at(-x, y - r), at(-x, y));
+    line.line_to(at(-x, -y + r));
+    line.curve_to(at(-x + r, -y), at(-x, -y));
+    line.close();
+    if let Ok(path) = line.build() { w.paint_path(path, rgb(ink)); }
+}
+
 #[derive(Default)]
 pub(crate) struct Samples([Option<Sample>; 4]);
 
@@ -75,7 +107,7 @@ impl Desk {
             let is_empty = art.is_none();
             let Some(pic) = art.or_else(|| self.placeholders.picture(matches!(entry, Entry::Folder(_)))) else { continue; };
             let last = index == active;
-            let angle = if last { 9 } else { [-9, -2, 4][slot] };
+            let angle = if last { FRONT_ANGLE } else { [-9, -2, 4][slot] };
             let large = cover > 55.;
             let key = (pic.id, angle, large, is_empty, self.c.card, self.c.accent);
             let cache = &mut self.selection_art.0[slot];
@@ -90,12 +122,7 @@ impl Desk {
                 .child(img(image.texture.clone()).absolute().size(px(cover * 2.))
                     .left(px(-cover * 0.5)).top(px(-cover * 0.25)));
             if last && let Some(id) = book {
-                let hover = BarButton::Browse("batch-preview", id);
-                let t = self.bar_hover.amount(hover);
-                let frame = frame.child(self.preview.anchor()).when(t > 0., |n| n.child(center().absolute().bottom(px(4.)).right(px(4.))
-                    .size(px(19.)).rounded_full().bg(rgba(0x121c2cd4)).opacity(t).child(icon("ZoomIn", 13., 0xffffff))));
-                let frame = click(frame, "batch-preview", cx, move |s,w,cx| s.preview_cover(id, cover::Source::Shelf, w, cx));
-                stack = stack.child(self.bar_button(frame, hover, cx));
+                stack = stack.child(self.cover_trigger(frame, id, Some(cover), w, cx));
             } else {
                 stack = stack.child(frame);
             }
@@ -181,7 +208,7 @@ impl Desk {
             .shape(shortcut, w));
         let reserve = hotkey.as_ref().map_or(0., |key| f32::from(key.width) + 10. + layout.gap);
         let room = (layout.width - 2. * layout.padding - 18. - layout.gap - reserve).max(1.);
-        let text = Lettering::workspace(12., 800., color);
+        let text = Lettering::listing(12., 700., color);
         let lines = text.wrap_lines(interface::tr(name), px(room), None, w);
         let title = div().flex_1().min_w_0().child(shaped_paragraph(lines, room, leading(text.size, 1.4)));
         let node = row().flex_1().min_w_0().min_h(px(layout.minimum))
@@ -241,7 +268,7 @@ impl Desk {
         let between = if narrow || low { 12. } else { 18. };
         let room = if horizontal { summary - cover_width - between } else { summary };
         let heading = Lettering { size: interface::size(if small || short { 16. } else { 18. }),
-            weight: 700., ink: c.ink, spacing: -0.025 };
+            weight: interface::list_weight(700.), ink: c.ink, spacing: -0.025 };
         let status = Lettering::workspace(12., 500., c.muted);
         let block = |face: Lettering, text: &str, step| {
             let lines = face.wrap_lines(text, px(room.max(1.)), None, w);

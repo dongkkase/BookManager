@@ -1,10 +1,12 @@
 use super::*;
 use gpui::Bounds;
+use crate::shell::BarButton;
 
 struct State<'a> {
     s: &'a Session,
     tools: &'a Tools,
     kind: Kind,
+    indent_open: bool,
     marks: Vec<Mark>,
 }
 
@@ -45,7 +47,7 @@ impl State<'_> {
 fn width(action: Action) -> f32 {
     match action {
         Action::Rule => 9.,
-        Action::Indent => interface::size(165.).min(215.),
+        Action::Indent => interface::size(165.).min(210.),
         _ => 32.,
     }
 }
@@ -63,7 +65,7 @@ fn dimensions(widths: &[f32], max: f32, menu: bool, indent: bool) -> (f32, f32) 
         longest = longest.max(used);
     }
     let extra = if menu { 18. + interface::row_height(32.) * 4. } else { 0. };
-    let field = if indent { interface::row_height(34.) - 32. } else { 0. };
+    let field = if indent { 2. } else { 0. };
     (if rows > 1 { max } else { (longest + 16.).min(max) }, 14. + rows as f32 * 34. + extra + field)
 }
 
@@ -74,17 +76,19 @@ impl Desk {
         let c = self.c;
         if action == Action::Rule { return rule(c.line, 20.).mx(px(4.)); }
         let active = state.active(action);
-        let ink = if active { c.accent } else { c.ink };
+        let hover = self.bar_hover.amount(BarButton::ToolAction("chapter-context", i));
+        let ink = if active { c.accent } else { mix(c.ink, c.accent, hover) };
         let kind = state.kind;
-        let mut node = row().rounded(px(5.)).flex_none().justify_center().gap(px(6.))
+        let mut node = row().rounded(px(4.)).flex_none().justify_center().gap(px(6.))
             .when(submenu, |n| n.w_full().justify_start().px(px(8.)).h(px(interface::row_height(32.))))
             .when(!submenu, |n| n.h(px(32.)).w(px(width(action))))
-            .when(active, |n| n.bg(rgb(c.tint)).border_1().border_color(rgb(c.line)));
+            .when(active || hover > 0., |n| n.bg(rgb(if active { c.tint } else { mix(c.card, c.tint, hover) })));
         if action == Action::Indent {
             let name = self.writer_selected(Choice::First, cx).map(|i| self.writer_label(Choice::First, i))
                 .unwrap_or_else(|| interface::tr("첫 줄: 여러 설정").to_owned());
-            node = node.h(px(interface::row_height(34.))).px(px(11.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card))
-                .child(line(name, 13., 470., ink).min_w_0().flex_1()).child(icon("ChevronDown", 11., c.muted));
+            node = node.h(px(34.)).pl(px(11.)).pr(px(10.)).gap(px(10.)).rounded(px(7.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card))
+                .when(state.indent_open, |n| n.shadow(style::choice_ring(c, false, true)))
+                .child(line(name, 13., 400., ink).min_w_0().flex_1()).child(icon("ChevronDown", 11., c.muted));
         } else if glyph == "ToolAlt" {
             node = node.child(center().border_1().border_color(rgb(ink)).rounded(px(2.)).w(px(20.)).h(px(14.))
                 .child(label("ALT", 9., 680., ink)));
@@ -110,31 +114,36 @@ impl Desk {
         if submenu { node = node.child(line(caption, 12., 470., ink).flex_1().min_w_0()); }
         if !state.enabled(action) { return node.opacity(0.38); }
         let handle = state.tools.add();
-        let control = keyboard::click_with_focus(node, ("chapter-context", i).into(), Some(handle), cx, move |s, w, cx|
-            s.context_action(kind, action, w, cx))
-            .hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint)));
+        let id = if action == Action::Indent { "chapter-indent".into() } else { ("chapter-context", i).into() };
+        let control = keyboard::click_with_focus(node, id, Some(handle), cx, move |s, w, cx|
+            s.context_action(kind, action, w, cx));
+        let control = self.bar_button(control, BarButton::ToolAction("chapter-context", i), cx);
         keyboard::checked(active);
         let title = match action {
+            Action::Indent => interface::tr(rack::INDENT_HINT).to_owned(),
             Action::Run(cmd) => shortcuts::hint(cmd, caption),
             _ => interface::tr(caption).to_owned(),
         };
-        div().flex_none().when(submenu, |n| n.w_full()).child(explain(control, title, c))
+        div().flex_none().when(submenu, |n| n.w_full()).child(style::explain(control, title, c))
     }
 
     fn chapter_trigger(&self, editor: &Manuscript, tools: &Tools, anchor: Bounds<Pixels>, cx: &Context<Self>) -> Div {
         let c = self.c;
         let stage = editor.tool_stage();
         let top = (anchor.top() - stage.top()).min(stage.size.height - px(38.)).max(px(8.));
-        let node = center().size(px(28.)).bg(rgb(if tools.panel.is_some() { c.tint } else { c.card }))
-            .border_1().border_color(rgb(c.line)).rounded(px(5.)).shadow(shadow(0x00000020, 2., 8.))
-            .child(icon("Plus", 17., c.ink)).occlude();
+        let open = tools.panel.is_some();
+        let node = center().w(px(28.)).h(px(interface::row_height(28.))).bg(rgb(if open { 0x3a5745 } else { c.card }))
+            .text_color(rgb(if open { 0xedf6f0 } else { c.ink })).text_size(px(22.))
+            .border_1().border_color(rgb(c.edge)).rounded(px(5.)).shadow(shadow(0x00000020, 2., 8.))
+            .child("+").occlude();
         let control = keyboard::click_with_focus(node, "chapter-quick-insert".into(), Some(tools.add()), cx, |d, w, cx|
-            d.open_chapter_panel(Panel::Block, w, cx)).hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint)));
+            d.open_chapter_panel(Panel::Block, w, cx))
+            .hover(|n| n.bg(rgb(0x3a5745)).text_color(rgb(0xedf6f0)));
         div().absolute().top(top).left(editor.tool_gutter().max(px(8.)))
-            .child(explain(control, interface::tr("문단 도구·빠른 삽입").to_owned(), c))
+            .child(style::title_hint(control, "문단 도구·빠른 삽입", c))
     }
 
-    pub(in crate::work::tools::writer) fn chapter_tools(&self, s: &Session, cx: &Context<Self>) -> Option<Div> {
+    pub(in crate::work::tools::writer) fn chapter_tools(&self, s: &Session, w: &Window, cx: &Context<Self>) -> Option<Div> {
         let t = self.studio();
         let tools = &t.inline.tools;
         tools.count.set(0);
@@ -161,7 +170,8 @@ impl Desk {
         let sub = match tools.panel { Some(Panel::Rows) => actions::ROWS, Some(Panel::Cols) => actions::COLS, _ => &[] };
         let c = self.c;
         let at = tools.selection.start;
-        let state = State { s, tools, kind, marks: s.marks(at) };
+        let indent_open = self.menu.writer_select() && self.keys.chapter_indent_open() && w.last_input_was_keyboard();
+        let state = State { s, tools, kind, indent_open, marks: s.marks(at) };
         let mut bar = row().w_full().flex_none().flex_wrap().gap(px(2.));
         let mut widths = Vec::with_capacity(items.len() + 1);
         if matches!(kind, Kind::Link | Kind::Note) {
@@ -187,7 +197,8 @@ impl Desk {
         let (width, height) = dimensions(&widths, max, !sub.is_empty(), matches!(kind, Kind::Text | Kind::Block));
         let mut rect = surface::place(stage, anchor, width, height)?;
         rect.origin -= stage.origin;
-        let mut content = col().id("chapter-action-list").size_full().overflow_y_scroll().child(bar);
+        let mut content = col().id("chapter-action-list").size_full()
+            .when(rect.size.height < px(height), |n| n.overflow_y_scroll()).child(bar);
         if !sub.is_empty() {
             tools.submenu.set(tools.count.get());
             let menu = col().w_full().flex_none().mt(px(5.)).p(px(6.)).border_t_1().border_color(rgb(c.line))

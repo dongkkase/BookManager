@@ -42,6 +42,7 @@ impl Results{
             if !s.result_open(){return;}
             let input=field.read(cx);
             if input.marked_range.is_none() && input.content!=s.work.results.query{
+                s.work.results.focus = Control::Search;
                 s.work.results.query=input.content.to_string();
                 s.filter_results(cx);
             }
@@ -79,7 +80,8 @@ impl Results{
         use Control::*;
         let mut controls=vec![Dismiss,Search];
         if self.report.as_ref().is_some_and(|r|!r.entries.is_empty()){
-            controls.extend([Format,Copy,Rows]);
+            controls.extend([Format,Copy]);
+            if !self.filtered.rows.is_empty() { controls.push(Rows); }
         }
         controls.push(Close);
         if self.has_next() && self.checking.is_none(){controls.push(Continue);}
@@ -276,11 +278,11 @@ impl Desk{
                     let shift=if mods.shift{controls.len()-1}else{1};
                     self.focus_result(controls[(i+shift)%controls.len()],w,cx);
                 }
-                "enter" if input=>self.focus_result(Rows,w,cx),
+                "enter" if input && !p.filtered.rows.is_empty()=>self.focus_result(Rows,w,cx),
                 "enter"|"space" if !input && focus!=Rows=>{
                     if !event.is_held{self.activate_result(focus,w,cx);}
                 }
-                "home"|"end"|"up"|"down"|"pageup"|"pagedown"|"space" if !input=>{
+                "home"|"end"|"up"|"down"|"pageup"|"pagedown"|"space" if !input && !p.filtered.rows.is_empty()=>{
                     let handle=self.result_scroll();
                     let max=f32::from(handle.max_offset().y).max(0.);
                     let step=(f32::from(handle.bounds().size.height)-20.).max(50.);

@@ -140,8 +140,14 @@ impl Desk {
     }
 
     pub(in crate::preferences) fn clear_search_cache(&mut self,cx:&mut Context<Self>) {
-        api::clear();
-        self.search_cache_notice(cx);
+        let worker=cx.background_spawn(async {api::purge()});
+        cx.spawn(async move |weak,cx|{
+            let result=worker.await;
+            let _=weak.update(cx,|s,cx|{
+                if result.is_ok() {s.search_cache_notice(cx);}
+                else {s.message("검색 캐시를 비우지 못했습니다.",cx);}
+            });
+        }).detach();
     }
 
     pub(super) fn service_dialog_select(&mut self,index:usize,cx:&mut Context<Self>) {

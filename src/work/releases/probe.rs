@@ -16,6 +16,13 @@ fn list()->feed::Page {
 }
 
 impl Desk {
+    pub(crate) fn stage_missing_update_worker(&mut self){
+        assert!(self.automated && self.exit.active());
+        let pending=&mut self.work.releases.approval.pending;
+        assert!(pending.is_none());
+        *pending=Some(update::Pending::missing_worker());
+    }
+
     pub(in crate::work) fn release_report(&self)->Value{
         let r=&self.work.releases;
         let scroll=&r.scroll;
@@ -49,6 +56,11 @@ impl Desk {
                 scroll.jump(match op{"last"=>5,"second"=>1,_=>0},w,cx);
             }
             "version"=>self.ask_update(w,cx),
+            "waiting"=>{
+                assert!(self.menu==Menu::None && self.work.releases.approval.pending.is_none());
+                let offer=self.work.releases.feed.current_offer().unwrap().clone();
+                self.show_update_notice(offer,w.focused(cx),w,cx);
+            }
             "pending"=>{assert!(self.work.releases.begin_refresh(Request::Manual).is_some());}
             "offline"|"empty"|"restore"=>{
                 let feed=&mut self.work.releases.feed;

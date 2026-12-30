@@ -38,6 +38,7 @@ pub(crate) struct Rows {
     step:f64,
     heading:f64,
     height:f64,
+    focus_gap: f64,
 }
 
 impl Desk {
@@ -48,11 +49,12 @@ impl Desk {
         let step=self.grid.step.max(1.);
         let authors = self.browser.route == Route::Authors;
         let profile = matches!(self.browser.route, Route::Author(_));
-        let edges = if profile { self.author_book_edges() } else { (0., 0.) };
+        let edges = if profile { self.author_book_edges() } else { (0., 0., 0.) };
         let heading = if profile { edges.0 }
             else if authors { 36. + 2. * (interface::size(16.) * 0.71).ceil() }
-            else if self.browser.view == View::Table { interface::row_height(33.) }
-            else { 36. };
+            // FileTableView interleaves headings and files at the same row height.
+            else if self.browser.view == View::Table { step }
+            else { layout::GROUP_STEP };
         let count=self.browser.entries.len();
         let author_width = if authors || profile { self.grid.cover } else { 0. };
         let caption_scale = if authors || profile { interface::scale() } else { 0. };
@@ -72,6 +74,8 @@ impl Desk {
                 name.chars().count() as f32 * face.size * 1.3 > width && face.shape(name, w).width > px(width)
             });
         }
+        // Browser focus reveals the card itself, without the gutter before the next row.
+        rows.focus_gap = if authors { 14. } else { f64::from(edges.2) };
         if profile {
             for run in &mut rows.runs { run.top += f64::from(heading); }
             rows.height += f64::from(heading + edges.1);
@@ -104,7 +108,7 @@ impl Rows {
             let end=groups.get(i+1).map_or(len,|g|g.0);
             append(*start,end,Some(i));
         }
-        Self{runs,count,len,columns,step,heading,height}
+        Self{runs,count,len,columns,step,heading,height,focus_gap:0.}
     }
 
     // CSS grid rows expand together when a name needs a second line.
@@ -232,10 +236,11 @@ impl Rows {
         scroll.set_offset(point(px(0.),px(-value as f32)));
     }
 
-    pub(crate) fn group_top(&self,i:usize)->Option<f64> {
+    pub(crate) fn group_range(&self, i: usize) -> Option<std::ops::Range<f64>> {
         let first=usize::from(self.runs.first()?.group.is_none());
         self.runs.get(first+i).filter(|run| run.group == Some(i))
-            .or_else(|| self.runs.iter().find(|run| run.group == Some(i))).map(|run|run.top)
+            .or_else(|| self.runs.iter().find(|run| run.group == Some(i)))
+            .map(|run| run.top..run.top + self.heading)
     }
 
     // On a view change, move only far enough to show the selected item.
@@ -280,6 +285,7 @@ impl Rows {
         let r=self.for_entry(i);
         let height=f64::from(view.max(1.));
         let y=self.top(i);
+        let bottom = y + r.step - self.focus_gap;
         let start=if r.start==i && r.step+self.heading<=height {r.top} else {y};
         let current=self.offset(scroll);
         let offset=match how {
@@ -289,7 +295,7 @@ impl Rows {
             ScrollStrategy::Bottom=>y+r.step-height,
             ScrollStrategy::Center=>y-(height-r.step)*0.5,
             ScrollStrategy::Nearest if start<current=>start,
-            ScrollStrategy::Nearest if y+r.step>current+height=>y+r.step-height,
+            ScrollStrategy::Nearest if bottom > current + height => bottom - height,
             ScrollStrategy::Nearest=>return,
         };
         self.set_offset(scroll,offset,view);
@@ -312,16 +318,20 @@ impl Desk {
         let key = shell::BarButton::Browse("section-toggle", i);
         let title = interface::translated!("{} ({} 항목)", name, number(*n));
         let color = mix(c.ink, c.accent, self.bar_hover.amount(key));
-        let content = row().w_full().flex_none().h(px(if table { interface::row_height(25.) } else { 25. })).gap(px(8.))
+        let font = Lettering::listing(12., 650., color);
+        let content = row().w_full().flex_none().h(px(25.)).gap(px(8.))
             .px(px(6.)).min_w_0()
             .child(icon(if closed { "ChevronRight" } else { "ChevronDown" }, 14., c.accent))
-            .child(icon("Layers", 15., c.accent)).child(line(title, 12., interface::list_weight(650.), color));
+            .child(icon("Layers", 15., c.accent)).child(font.ellipsis(title, leading(font.size, 1.25)).flex_1());
         let toggle = click(content, ("section-toggle", i), cx, move |s,w,cx| {
             s.fold_groups(Some(i), !closed, w, cx);
         }).on_mouse_down(MouseButton::Left, |_,_,cx| cx.stop_propagation());
         let head = row().w_full().flex_none().h(px(rows.heading as f32 - if table { 0. } else { 4. }))
             .bg(rgb(c.panel)).border_color(rgb(c.line))
-            .when_else(table, |n| n.px(px(6.)).border_b_1(), |n| n.rounded(px(6.)).border_1())
+            .when_else(table, |n| {
+                let width = self.table.viewport(self.grid.width) + self.table.max(self.grid.width) - self.index_width();
+                n.w(px(width.max(1.))).ml(px(1. - self.table.offset)).px(px(12.)).border_b_1()
+            }, |n| n.rounded(px(6.)).border_1())
             .child(self.bar_button(toggle, key, cx));
         let rail = !self.browser.letters.is_empty() && self.grid.height > 92.;
         let trailing = if rail { 36. } else { 0. } + if rows.height > self.grid.height as f64 { 10. } else { 0. };
@@ -394,7 +404,7 @@ mod tests {
     fn author_grid_expands_only_the_rows_with_wrapped_names() {
         let mut rows = sections(0, &[7, 2], 2);
         rows.wrap_authors(18., |i, _| matches!(i, 2 | 5 | 8));
-        assert_eq!(rows.group_top(1), Some(476.));
+        assert_eq!(rows.group_range(1), Some(476.0..516.0));
         assert_eq!(rows.top(1), 40.);
         assert_eq!(rows.top(3), 140.);
         assert_eq!(rows.top(4), 258.);
@@ -437,7 +447,7 @@ mod tests {
     fn headings_do_not_share_cells_and_folded_runs_have_no_hits() {
         let rows=sections(2,&[7,0,0,2,5,0],4);
         assert_eq!(rows.count,6);
-        assert_eq!(rows.group_top(0),Some(100.));
+        assert_eq!(rows.group_range(0), Some(100.0..140.0));
         assert_eq!(rows.top(0),0.);
         assert_eq!(rows.top(2),140.);
         assert_eq!(rows.top(8),240.);
@@ -497,6 +507,23 @@ mod tests {
             }
             assert_eq!(next,rows.len);
         }
+    }
+
+    #[test]
+    fn author_focus_scrolls_to_the_bottom_of_the_card_without_the_grid_gap() {
+        let mut rows = Rows::new(14, &[], 4, 270., 0.);
+        rows.runs[0].top = 300.;
+        rows.height += 300.;
+        rows.focus_gap = 18.;
+        let handle = ScrollHandle::new();
+        rows.reveal(0, ScrollStrategy::Nearest, &handle, 460.);
+        assert_eq!(rows.offset(&handle), 92.);
+        rows.reveal(3, ScrollStrategy::Nearest, &handle, 460.);
+        assert_eq!(rows.offset(&handle), 92.);
+        rows.reveal(4, ScrollStrategy::Nearest, &handle, 460.);
+        assert_eq!(rows.offset(&handle), 362.);
+        rows.reveal(0, ScrollStrategy::Nearest, &handle, 460.);
+        assert_eq!(rows.offset(&handle), 300.);
     }
 
     #[test]

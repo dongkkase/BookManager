@@ -3,7 +3,7 @@ use leaf::curl::{Book,Leaf,Turn};
 
 pub(super) enum Drag {
     Edge{start:f32,y:f32,left:bool,started:bool},
-    Select{page:usize,first:usize,x:f32,y:f32},
+    Select{page:usize,anchor:usize,x:f32,y:f32},
     Pan(f32,f32),
     Tap(f32,f32,Instant),
     Illustration{page:usize,asset:usize,x:f32,y:f32},

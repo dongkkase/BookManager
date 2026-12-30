@@ -7,7 +7,7 @@ pub(super) struct Search {
     pub options:Query,
     stamp:Option<(u64,Query)>,
     running:Option<Arc<AtomicBool>>,
-    pub hits:Rc<Vec<Range<usize>>>,
+    pub hits: Vec<Range<usize>>,
     pub current:Option<usize>,
     pub total:usize,
     pub error:String,
@@ -20,7 +20,7 @@ impl Search {
         let term=cx.new(|cx|TextInput::new("검색",cx));
         let fill=cx.new(|cx|TextInput::new("바꾸기",cx));
         for field in [&term,&fill] {cx.observe(field,|_,_,cx|cx.notify()).detach();}
-        Self{term,fill,options:Query::default(),stamp:None,running:None,hits:Rc::default(),
+        Self{term,fill,options:Query::default(),stamp:None,running:None,hits:Vec::new(),
             current:None,total:0,error:String::new(),jump:None,reveal:Rc::default()}
     }
     pub fn abort(&mut self) {
@@ -31,7 +31,7 @@ impl Search {
         self.abort();
         self.stamp=None;
         self.total=0;
-        self.hits=Rc::default();
+        self.hits.clear();
         self.current=None;
         self.reveal.set(true);
         self.error.clear();
@@ -65,6 +65,13 @@ impl Search {
 }
 
 impl Desk {
+    pub(super) fn clear_txt_query(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let search = &mut self.txt_mut().searches[i];
+        search.term.update(cx, |input, cx| input.set("", w, cx));
+        search.invalidate();
+        search.term.focus_handle(cx).focus(w, cx);
+    }
+
     pub(super) fn txt_search_tick(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
         let Some(doc)=self.txt().doc(i) else {return;};
         let d=doc.read(cx);
@@ -75,13 +82,11 @@ impl Desk {
             return;
         }
         if f.current(d.revision(),&q) {return;}
-        let new_term=f.stamp.as_ref().is_none_or(|(_,last)|last!=&q);
         let f=&mut self.txt_mut().searches[i];
         f.invalidate();
         f.stamp=Some((d.revision(),q.clone()));
         doc.update(cx,|m,cx|m.highlight(Rc::default(),cx));
         if !q.query.is_empty() {
-            f.jump=new_term.then_some(true);
             self.search_txt(i,q,w,cx);
         }
     }
@@ -98,7 +103,7 @@ impl Desk {
         f.running=Some(flag.clone());
         f.error.clear();
         cx.spawn_in(w,async move|view,cx|{
-            if !replacing {cx.background_executor().timer(Duration::from_millis(175)).await;}
+            if !replacing {cx.background_executor().timer(Duration::from_millis(180)).await;}
             if flag.load(Ordering::Acquire) {return;}
             let stop=flag.clone();
             let request=q.clone();
@@ -135,40 +140,54 @@ impl Desk {
             } else if !doc.update(cx,|m,cx|m.replace(r,&reply.insert,w,cx)) && !reply.insert.is_empty() {return;}
         }
         let f=&mut self.txt_mut().searches[i];
-        f.hits=Rc::new(reply.matches);
-        f.total=reply.total;
-        f.stamp=Some((doc.read(cx).revision(),f.query(cx)));
-        doc.update(cx,|m,cx|m.highlight(f.hits.clone(),cx));
-        let next=if replacing {reply.next} else {doc.read(cx).range().start};
-        let direction=f.jump.take().or_else(||replacing.then_some(true));
-        let found=f.hits.partition_point(|v|v.start<next);
-        let n=f.hits.len();
+        f.hits = reply.matches;
+        f.total = reply.total;
+        f.stamp = Some((doc.read(cx).revision(), f.query(cx)));
         f.reveal.set(true);
-        f.current=if direction.is_some() && n>0 {
-            Some(if direction==Some(false) {(found+n-1)%n} else {found%n})
-        } else {None};
-        if let Some(k)=f.current {doc.update(cx,|m,cx|m.show(f.hits[k].clone(),true,w,cx));}
+        let pending = f.jump.take();
+        f.current = None;
+        // Typing only counts matches. The preview can show a candidate
+        // without selecting it or moving either editor.
+        if replacing {
+            let index = f.hits.partition_point(|hit| hit.start < reply.next);
+            if !f.hits.is_empty() {
+                f.current = Some(if index < f.hits.len() { index } else { 0 });
+            }
+            self.show_txt_match(i, false, w, cx);
+        } else if let Some(forward) = pending {
+            self.txt_find_move(i, forward, w, cx);
+        }
         if replacing {self.message(crate::interface::translated!("{}건을 바꿨습니다.",number(reply.count)),cx);}
     }
 
     pub(super) fn txt_find_move(&mut self,i:usize,forward:bool,w:&mut Window,cx:&mut Context<Self>) {
         self.txt_search_tick(i,w,cx);
-        let Some(doc)=self.txt().doc(i) else {return;};
+        if self.txt().doc(i).is_none() {return;}
         let f=&mut self.txt_mut().searches[i];
         if f.busy() {f.jump=Some(forward);return;}
         let n=f.hits.len();
         if n==0 {return;}
-        let range=doc.read(cx).range();
-        let cur=f.current.filter(|&k|f.hits.get(k)==Some(&range));
-        let next=if let Some(k)=cur {
-            if forward {(k+1)%n} else {(k+n-1)%n}
-        } else {
-            let at=f.hits.partition_point(|v|v.start<range.start);
-            if forward {at%n} else {(at+n-1)%n}
-        };
+        f.current = Some(match (f.current, forward) {
+            (Some(k), true) => (k + 1) % n,
+            (Some(k), false) => (k + n - 1) % n,
+            (None, true) => 0,
+            (None, false) => n - 1,
+        });
         f.reveal.set(true);
-        f.current=Some(next);
-        doc.update(cx,|m,cx|m.show(f.hits[next].clone(),true,w,cx));
+        self.show_txt_match(i, true, w, cx);
+    }
+
+    fn show_txt_match(&self, i: usize, focus_query: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.txt().doc(i) else { return };
+        let f = &self.txt().searches[i];
+        let hit = f.current.and_then(|index| f.hits.get(index)).cloned();
+        doc.update(cx, |m, cx| {
+            m.highlight(Rc::new(hit.iter().cloned().collect()), cx);
+            if let Some(range) = hit { m.show(range, true, w, cx); }
+        });
+        if focus_query && (self.menu == Menu::None || i == 1 && self.menu == Menu::TxtFind) {
+            f.term.focus_handle(cx).focus(w, cx);
+        }
     }
 
     pub(super) fn replace_txt(&mut self,all:bool,w:&mut Window,cx:&mut Context<Self>) {
@@ -182,8 +201,7 @@ impl Desk {
         q.replacement=Some(f.fill.read(cx).content.to_string());
         q.preserve_case=f.options.preserve_case;
         q.all=all;
-        let range=doc.read(cx).range();
-        q.start=f.current.and_then(|k|f.hits.get(k)).filter(|h|**h==range).map_or(doc.read(cx).head(),|h|h.start);
+        q.start = f.current.and_then(|k| f.hits.get(k)).map_or_else(|| doc.read(cx).range().start, |hit| hit.start);
         self.search_txt(1,q,w,cx);
     }
 }

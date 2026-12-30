@@ -55,7 +55,7 @@ impl Panel {
 
     pub(super) fn button(&self, cx: &Context<Self>, id: impl Into<ElementId>, action: Action, node: Div) -> Stateful<Div> {
         let id = id.into();
-        let target = tap(cx, id.clone(), action, node);
+        let target = tap(self.c, cx, id.clone(), action, node);
         let base = match action {
             Action::Send(Command::Toggle | Command::Mark) => Some(self.c.accent),
             Action::Send(Command::Sleep(mode)) if self.now.status.sleep == mode => Some(self.c.tint),

@@ -65,9 +65,10 @@ fn tap(cx:&Context<Reader>,id:impl Into<ElementId>,a:Action,node:Div)->Stateful<
 
 fn activate(node: Stateful<Div>, action: Action, cx: &Context<Reader>) -> Stateful<Div> {
     if crate::keyboard::is_passive() { return node; }
-    node.cursor_pointer().on_click(cx.listener(move |r, event: &gpui::ClickEvent, w, cx| {
+    node.cursor_pointer().on_click(cx.listener(move |r, _: &gpui::ClickEvent, w, cx| {
         cx.stop_propagation();
-        if !matches!(event, gpui::ClickEvent::Keyboard(_)) && r.panel == Panel::None
+        // Like runToolbarAction, return shortcuts to the page after activation.
+        if r.panel == Panel::None
             && matches!(action, Action::Adjacent(_) | Action::Move(_) | Action::Boundary(_) | Action::Page(_)
                 | Action::Mode(_) | Action::Fit(_) | Action::Cover | Action::Direction | Action::ToggleTray | Action::FullScreen) {
             w.focus(&r.focus, cx);
@@ -236,7 +237,6 @@ impl Reader {
 
     fn tray_cell(&self,i:usize,cx:&Context<Self>)->Div {
         let last=self.end_of(i);
-        let selected=i==self.first_of(self.page);
         let wide=last!=i;
         let width=if wide {110.}else{68.};
         let c = chrome();
@@ -263,15 +263,15 @@ impl Reader {
         }
         let caption=if wide {format!("{}–{}",i+1,last+1)}else{format!("{}",i+1)};
         let button = Button::Tray("tray", i);
-        let t = if selected { 1. } else { button.amount(self) };
+        let t = button.amount(self);
         let cell = col().w(px(width)).h(px(86.)).flex_none().rounded(px(6.)).overflow_hidden()
             .border_1().border_color(rgb(mix(c.line, c.accent, t)))
             .bg(rgb(mix(c.bg, c.tint, t))).shadow(Self::tray_shadow(t)).child(pages)
             .child(center().h(px(16.)).flex_none().w_full()
                 .child(label(caption, 10., 400., mix(c.ink, c.accent, t))));
-        let target = tap(cx, ("tray", i), Action::Page(i), cell)
-            .focus_visible(move |n| n.bg(rgb(c.tint)).border_color(rgb(c.accent)).shadow(Self::tray_outline()));
-        div().flex_none().child(button.watch(target, cx))
+        // Clip the image at the card corners, but leave room for the keyboard outline.
+        let target = tap(cx, ("tray", i), Action::Page(i), div().size_full().child(cell));
+        div().w(px(width)).h(px(86.)).flex_none().child(button.watch(target, cx))
     }
 
     fn tray(&self, cx: &Context<Self>) -> Div {
@@ -398,7 +398,7 @@ impl Reader {
             let image = self.cache.get(&key).map(|tile| tile.image.clone());
             let clips = text.oriented_boxes(range.start, range.end).into_iter()
                 .map(|(r, direction)| self.selection_box(r, direction)).collect::<Vec<_>>();
-            let tint = rgba(chrome().accent << 8 | 0x70);
+            let tint = rgba(key.selection.map_or(chrome().accent, |(paper, _)| paper) << 8 | 0x70);
             // One raster per page and theme. Dragging only moves the clips.
             node = node.child(gpui::canvas(|_, _, _| (), move |bounds, _, w, _| {
                 for r in clips {
@@ -550,13 +550,24 @@ impl Render for Reader {
                 #[cfg(feature="visual-checks")]
                 self.recovery.check();
                 let mut controls = std::mem::take(&mut self.controls);
-                let focused = controls.current(w).is_some();
+                let active = controls.current(w);
+                let focused = active.is_some();
+                let focused_thumb = match active {
+                    Some(("tray", _)) if w.last_input_was_keyboard() => controls.index(w),
+                    _ => None,
+                };
+                self.chrome_motion.buttons.selection_focus = match active {
+                    Some(("mark", _)) if w.last_input_was_keyboard() => controls.index(w).map(|i| Button::Panel("mark", i)),
+                    Some(("selection-action", _)) if w.last_input_was_keyboard() => controls.index(w).map(|i| Button::Panel("selection-action", i)),
+                    Some(("lookup-choice", _)) if w.last_input_was_keyboard() => controls.index(w).map(|i| Button::Panel("lookup-choice", i)),
+                    _ => None,
+                };
                 if self.panel == Panel::BookmarkEditor && controls.bounds("dismiss").is_none() {
                     cx.on_next_frame(w, |s, w, cx| {
                         if s.panel == Panel::BookmarkEditor { s.controls.focus("dismiss", w, cx); }
                     });
                 }
-                let mut content = controls.render(chrome().accent, || self.render_body(w,cx));
+                let mut content = controls.render(chrome().accent, || self.render_body(focused_thumb, w, cx));
                 if w.last_input_was_keyboard() && let Some((bounds, text)) = controls.hint(w) {
                     content = content.child(gpui::deferred(placed_tooltip(bounds, text, chrome(), w)));
                 }
@@ -568,7 +579,7 @@ impl Render for Reader {
                         if s.panel == Panel::Speech && s.voice.sheet == voice::Sheet::Voices {
                             let row = s.voice.settings.engine as usize * 10000 + s.voice.voice_index();
                             s.controls.focus_index("voice-select", row, w, cx);
-                            s.reveal_control(w);
+                            s.reveal_control(w, cx);
                             cx.notify();
                         }
                     });
@@ -601,7 +612,7 @@ impl Reader {
         else {self.finish();w.remove_window();}
     }
 
-    fn render_body(&mut self,w:&mut Window,cx:&mut Context<Self>)->Div {
+    fn render_body(&mut self, focused_thumb: Option<usize>, w: &mut Window, cx: &mut Context<Self>) -> Div {
         self.titlebar = crate::titlebar::height(w).into();
         let dims=crate::titlebar::viewport(w);
         let viewport=Size{w:dims.width.into(),h:dims.height.into()};
@@ -629,7 +640,7 @@ impl Reader {
         let tray_slide = if open { slide.ease_out(true, 180., reduced, w) } else { slide.ease_in(false, 150., reduced, w) };
         let tray_alpha = fade.ease_out(open, if open { 140. } else { 120. }, reduced, w);
         let bar_visible = self.toolbar || self.voice.open || self.peek;
-        self.advance_buttons(bar_visible, open, reduced, w);
+        self.advance_buttons(bar_visible, open || tray_alpha > 0., focused_thumb, reduced, w);
         let bar_slide = self.chrome_motion.slide.frame(bar_visible, 180., reduced, w);
         let bar_opacity = self.chrome_motion.opacity.frame(bar_visible, 160., reduced, w);
         let height = self.tool_layout().height;

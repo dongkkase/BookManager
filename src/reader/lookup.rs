@@ -16,12 +16,28 @@ pub(super) enum Provider {
     Google, Define, Naver, Wiki, Translate, DeepL,
 }
 
-pub(super) fn query(text: &str) -> String {
+// Keep the original bytes for locating the passage after reflow. The selection
+// tools display a single line and use UTF-16 lengths for excerpts and queries.
+pub(super) fn plain_text(text: &str, limit: usize) -> String {
+    let mut result = String::with_capacity(text.len().min(limit));
     let mut units = 0;
-    text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take_while(|ch| {
-        units += ch.len_utf16();
-        units <= 1800
-    }).collect()
+    for word in text.split_whitespace() {
+        if units >= limit { break; }
+        if units != 0 {
+            result.push(' ');
+            units += 1;
+        }
+        for ch in word.chars() {
+            units += ch.len_utf16();
+            if units > limit { return result; }
+            result.push(ch);
+        }
+    }
+    result
+}
+
+pub(super) fn query(text: &str) -> String {
+    plain_text(text, 1800)
 }
 
 impl Provider {
@@ -85,6 +101,15 @@ impl Lookup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copies_collapse_whitespace_without_splitting_supplementary_characters() {
+        let text = "\n  문장\t \u{a0}두 줄\n다음  ";
+        assert_eq!(super::plain_text(text, usize::MAX), "문장 두 줄 다음");
+        assert_eq!(super::plain_text("A𠮷B", 2), "A");
+        assert_eq!(super::plain_text("A𠮷B", 3), "A𠮷");
+        assert_eq!(super::plain_text("  \t", 120), "");
+    }
 
     #[test]
     fn lookup_language_and_permission_are_bound_to_the_open_sheet() {

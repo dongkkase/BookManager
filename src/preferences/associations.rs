@@ -60,13 +60,11 @@ impl Status {
         self.entries.iter().filter(|e|e.supported).map(|e|e.ext).collect()
     }
 
+    #[cfg(any(test, feature = "visual-checks"))]
     fn current(&self)->Selection {
         self.entries.iter().filter(|e|e.default).map(|e|e.ext).collect()
     }
 
-    fn retained(&self,choices:&Selection)->Selection {
-        if self.windows {self.current().difference(choices).copied().collect()}else{Selection::new()}
-    }
 }
 
 #[derive(Default)]
@@ -82,7 +80,6 @@ pub(super) struct State {
     ready:bool,
     pending:Option<Action>,
     pub(super) saving:bool,
-    pub(super) confirm:Option<bool>,
     returning:bool,
     feedback:Option<(bool,String)>,
     #[cfg(feature="visual-checks")]
@@ -98,11 +95,10 @@ impl State {
         self.ready=true;
         self.pending=None;
         self.returning=false;
-        self.confirm=None;
     }
 
     fn editable(&self)->bool {
-        self.ready && !self.busy() && self.status.disabled.is_none() && self.confirm.is_none()
+        self.ready && !self.busy() && self.status.disabled.is_none()
     }
 
     fn result(&mut self,target:&Selection,mut applied:Applied){
@@ -147,7 +143,7 @@ impl Desk {
     pub(crate) fn association_return(&mut self,cx:&mut Context<Self>){
         let p=&self.prefs;
         let a=&p.associations;
-        if p.opened && a.returning && !p.saving && !p.loading && !a.busy() && a.confirm.is_none() {
+        if p.opened && a.returning && !p.saving && !p.loading && !a.busy() {
             self.association_job(Job::Probe,cx);
         }
     }
@@ -205,11 +201,11 @@ impl Desk {
         cx.notify();
     }
 
-    pub(super) fn association_action(&mut self,action:Action,cx:&mut Context<Self>){
+    pub(super) fn association_action(&mut self,action:Action,w:&mut Window,cx:&mut Context<Self>){
         let p=&mut self.prefs;
         if !p.opened || p.saving || p.choosing_viewer || !p.ready || p.page!=3 || p.loading {return;}
         let a=&mut p.associations;
-        if a.busy() || a.confirm.is_some() {return;}
+        if a.busy() {return;}
         a.feedback=None;
         a.returning=false;
         if action==Action::Refresh {self.association_job(Job::Probe,cx);return;}
@@ -227,23 +223,19 @@ impl Desk {
             Action::Apply if a.choices.is_empty()=>{
                 a.feedback=Some((true,interface::tr("연결할 확장자를 하나 이상 선택하세요.").to_owned()));
             }
-            Action::Apply=>a.confirm=Some(false),
+            Action::Apply => {
+                if !a.choices.is_subset(&a.status.available()) { return; }
+                // Persist just the viewer paths. The save callback starts the
+                // OS request only after a successful, conflict-free write.
+                a.saving = true;
+                let mut submitted = p.saved.clone();
+                submitted.viewer_paths.clone_from(&p.draft.viewer_paths);
+                self.submit_preferences(submitted,None,None,w,cx);
+            }
             Action::System if a.status.windows=>self.association_job(Job::Settings,cx),
             _=>{}
         }
         cx.notify();
-    }
-
-    pub(super) fn confirm_associations(&mut self,w:&mut Window,cx:&mut Context<Self>){
-        let p=&mut self.prefs;
-        let a=&mut p.associations;
-        if a.confirm.take().is_none() || !a.editable() || a.choices.is_empty()
-            || !a.choices.is_subset(&a.status.available()) || p.saving || p.choosing_viewer
-            || !p.ready || !p.opened || p.loading || p.page!=3 {return;}
-        a.saving=true;
-        let mut submitted=p.saved.clone();
-        submitted.viewer_paths.clone_from(&p.draft.viewer_paths);
-        self.submit_preferences(submitted,None,None,w,cx);
     }
 
     pub(super) fn apply_associations(&mut self,cx:&mut Context<Self>){
@@ -294,7 +286,7 @@ mod tests {
         state.refreshed(status);
         assert_eq!(state.choices,Selection::from(["pdf"]));
         assert_eq!(state.status.available(),Selection::from(["zip","pdf"]));
-        assert_eq!(state.status.retained(&state.choices),Selection::from(["zip"]));
+        assert_eq!(state.status.current(),Selection::from(["zip"]));
         state.result(&Selection::from(["pdf","zip"]),Applied::default());
         assert!(state.feedback.is_some_and(|v|v.0 && v.1.contains("ZIP")));
     }

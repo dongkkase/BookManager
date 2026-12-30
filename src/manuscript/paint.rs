@@ -57,7 +57,7 @@ impl Layout {
 
 impl Element for Area {
     type RequestLayoutState=();
-    type PrepaintState = (Rc<Layout>, Option<gpui::AnyElement>);
+    type PrepaintState = (Rc<Layout>, Option<gpui::AnyElement>, Option<gpui::AnyElement>);
     fn id(&self)->Option<ElementId> {None}
     fn source_location(&self)->Option<&'static core::panic::Location<'static>> {None}
     fn request_layout(&mut self,_:Option<&GlobalElementId>,_:Option<&InspectorElementId>,w:&mut Window,cx:&mut App)->(LayoutId,()) {
@@ -74,38 +74,39 @@ impl Element for Area {
             // Let the chapter controls prepaint against this frame without committing the scroll position early.
             self.editor.read(cx).staged_sheet.replace(Rc::downgrade(&layout));
         }
-        (layout, sheet)
+        let grip = reorder::prepaint_grip(&self.editor, &layout, w, cx);
+        (layout, sheet, grip)
     }
     fn paint(&mut self,_:Option<&GlobalElementId>,_:Option<&InspectorElementId>,bounds:Bounds<Pixels>,
         _:&mut (),state:&mut Self::PrepaintState,w:&mut Window,cx:&mut App) {
-        let (layout, sheet) = state;
+        let (layout, sheet, grip) = state;
         if let Some(node) = sheet { node.paint(w, cx); }
         let editor=self.editor.read(cx);
         let focused=editor.focus.is_focused(w) && !editor.locked;
         let selection=editor.range();
+        let caption_input = editor.sheet.is_some() && !editor.locked;
         let resizing=matches!(editor.drag,Some(Drag::Column{..}));
-        let handles=editor.handles(layout);
+        let target = editor.drop_target(layout);
         let plain=editor.page.is_none() && editor.text_style == TextStyle::Numbered;
         let template = editor.is_template();
         let code = editor.code.is_some();
-        let rounded_bar = editor.text_style != TextStyle::Numbered || code || template;
+        let rounded_bar = editor.text_style != TextStyle::Numbered || code || template || editor.sheet.is_some();
         let scrollbar_active = editor.over_scrollbar || matches!(editor.drag, Some(Drag::Bar(_)));
-        let video_controls=editor.navigation.is_some() && !editor.locked;
-        let over_video=editor.over_video;
+        editor.position_video(layout, w);
         let matches=editor.matches.clone();
         let issues=editor.issues.clone();
         let marked=editor.doc.marked.clone();
         let style=w.text_style();
         let dark=style.color.l>0.55;
-        let c = if code { crate::style::chrome() } else { Colors::new(dark, 5) };
+        let c = if code { crate::style::chrome() } else if editor.sheet.is_some() { crate::style::frame_colors() } else { Colors::new(dark, 5) };
         if !editor.locked {w.handle_input(&editor.focus,ElementInputHandler::new(bounds,self.editor.clone()),cx);}
-        let gutter=Bounds::new(bounds.origin,size((layout.left-bounds.left()-px(7.)).max(px(1.)),bounds.size.height));
+        let gutter=Bounds::new(bounds.origin,size((layout.left-bounds.left()-px(if code { 6. } else { 7. })).max(px(1.)),bounds.size.height));
         if plain { w.paint_quad(fill(gutter, rgb(if code { c.panel } else { c.soft }))); }
         if code && let Some(part) = layout.parts.iter().find(|p| p.contains(editor.head())) {
             let top = part.top.max(bounds.top());
             let bottom = (part.top + part.content_height).min(bounds.bottom());
             if bottom > top {
-                w.paint_quad(fill(Bounds::new(point(bounds.left(), top), size(bounds.size.width, bottom - top)), rgb(c.soft)));
+                w.paint_quad(fill(Bounds::new(point(bounds.left(), top), size(bounds.size.width - if layout.bar.size.height > px(0.) { px(10.) } else { px(0.) }, bottom - top)), rgb(c.soft)));
             }
         }
         let cells = editor.page.as_ref().filter(|page| !layout.frames.is_empty() && page.flow.crosses_cells(&page.root, &selection))
@@ -113,11 +114,10 @@ impl Element for Area {
         for frame in &layout.frames {
             let Some(_)=frame.column else {continue;};
             let selected = cells.as_ref().is_some_and(|positions| positions.contains(&frame.range.start));
-            let active = cells.is_none() && (frame.range.contains(&selection.start) || frame.range.end == selection.start);
-            let bg=frame.bg.unwrap_or(if frame.header {c.soft} else {c.card});
-            let bg = if selected { crate::style::mix(bg, c.accent, 0.19) } else { bg };
-            let border=if active {c.good} else {c.line};
-            w.paint_quad(gpui::quad(frame.bounds,px(0.),rgb(bg),px(if active {1.5} else {0.75}),rgb(border),Default::default()));
+            if let Some(bg) = if selected { Some(c.tint) } else { frame.bg } {
+                w.paint_quad(fill(frame.bounds, rgb(bg)));
+            }
+            w.paint_quad(gpui::outline(frame.bounds.dilate(px(0.5)), rgb(0xaeb5b0), Default::default()).border_widths(px(1.)));
         }
         for part in &layout.parts {
             let origin=point(layout.left+part.dx,part.top);
@@ -126,22 +126,24 @@ impl Element for Area {
             if let Some(o)=&part.object {
                 let area=Bounds::new(origin,size(o.width,o.height));
                 if let Some(movie)=&o.movie {
-                    let hover=over_video.filter(|h|h.at==part.start).map(|h|h.open);
-                    movie.draw(area,c,hover,video_controls,w,cx);
+                    let feedback = self.editor.read(cx).video_feedback(part.start, w, cx);
+                    movie.draw(area, feedback, caption_input && selection == (part.start..part.end), w, cx);
                 } else if let Some(name)=&o.separator {
                     divider(area, name, if template { 0xb8bdb7 } else { c.muted }, w);
                 }
                 else if let Some(img)=&o.image {
                     let _=w.paint_image(area,area,Default::default(),img.clone(),0,false);
                 } else {w.paint_quad(fill(area,rgb(c.soft)));}
-                if !o.caption.is_empty() {
+                if let Some(caption) = &part.caption {
+                    caption.paint(area, caption_input && part.start == selection.start, w, cx);
+                } else if !o.caption.is_empty() {
                     let line=o.caption.split_whitespace().collect::<Vec<_>>().join(" ");
                     let max=(f32::from(o.width)/13.).max(1.) as usize;
                     let text=line.chars().take(max).collect::<String>();
                     let run=TextRun{len:text.len(),font:style.font(),color:rgb(c.muted).into(),background_color:None,
                         underline:None,strikethrough:None};
                     let shaped=w.text_system().shape_line(text.into(),px(12.5),&[run],None);
-                    let top=if o.image.is_some() {area.bottom()} else {area.top()+(area.size.height-px(STEP))*0.5};
+                    let top = area.top() + (area.size.height - px(STEP)) * 0.5;
                     let _=shaped.paint(point(area.left()+(area.size.width-shaped.width)*0.5,top),px(STEP),TextAlign::Left,None,w,cx);
                 }
             }
@@ -158,8 +160,8 @@ impl Element for Area {
         layout.ranges(&issues,0xe9982ecc,true,w);
         let selected_hit = search && matches.binary_search_by_key(&selection.start, |hit| hit.start)
             .is_ok_and(|i| matches[i] == selection);
-        if cells.is_none() && !selection.is_empty() && !selected_hit {
-            layout.tint(&selection, if focused { 0x4a90e460 } else { 0x69a5dd42 }, false, w);
+        if cells.is_none() && !selection.is_empty() && !selected_hit && layout.selected_picture(&selection).is_none() && layout.selected_movie(&selection).is_none() {
+            layout.tint(&selection, if code { (c.accent << 8) | 0x3d } else if focused { 0x4a90e460 } else { 0x69a5dd42 }, false, w);
         }
         if let Some(mark)=marked.as_ref() {layout.tint(mark,0x498cfbff,true,w);}
         for part in &layout.parts {
@@ -171,7 +173,7 @@ impl Element for Area {
                     underline:None,strikethrough:None};
                 let size = if code { crate::interface::size(13.) } else { 10.5 };
                 let shaped=w.text_system().shape_line(number.into(),px(size),&[run],None);
-                let _=shaped.paint(point(gutter.right()-px(5.)-shaped.width,part.top),part.step,TextAlign::Left,None,w,cx);
+                let _=shaped.paint(point(gutter.right()-px(if code { 3. } else { 5. })-shaped.width,part.top),part.step,TextAlign::Left,None,w,cx);
             }
             if !part.marker.is_empty() {
                 let run=TextRun{len:part.marker.len(),font:style.font(),color:rgb(c.muted).into(),background_color:None,
@@ -185,11 +187,15 @@ impl Element for Area {
                 else {let _=part.shape.paint(origin,part.step,TextAlign::Left,None,w,cx);}
             }
         }
-        if focused && selection.is_empty() && let Some(cursor)=layout.position(selection.start) {
-            w.paint_quad(fill(Bounds::new(cursor,size(px(1.5),layout.step_at(selection.start))),style.color));
+        if focused && selection.is_empty() {
+            let caret = if code { layout.code_caret(selection.start) } else {
+                layout.position(selection.start).map(|cursor| Bounds::new(cursor, size(px(1.5), layout.step_at(selection.start))))
+            };
+            if let Some(bounds) = caret { w.paint_quad(fill(bounds, style.color)); }
         }
-        picture::paint(self.editor.read(cx),layout,c,w);
-        reorder::markers(handles,layout,c,w,cx);
+        picture::paint(self.editor.read(cx), layout, crate::style::chrome(), w);
+        reorder::markers(target,layout,c,w,cx);
+        if let Some(node) = grip { node.paint(w, cx); }
         if resizing {
             let x=w.mouse_position().x;
             w.paint_quad(fill(Bounds::new(point(x,bounds.top()),size(px(2.),bounds.size.height)),rgb(c.good)));

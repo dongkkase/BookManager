@@ -52,6 +52,9 @@ impl Desk {
         if let Some(i) = order.iter().position(|b| b.is_focused(w))
             && let Some(to) = i.checked_add_signed(if back { -1 } else { 1 }).filter(|&n| n < order.len()) {
             order[to].focus(w, cx);
+            if field.is_focused(w) {
+                self.query_field().update(cx, |field, cx| field.highlight_all(w, cx));
+            }
             if to >= before_list { self.keys.reveal_focus(w); }
         } else {
             self.menu = Menu::None;
@@ -132,7 +135,12 @@ impl Desk {
         let (ink, background) = self.bar_colors(key, false);
         let button = center().flex_none().w(px(width)).h(px(footer_hit().max(28.))).rounded(px(6.))
             .bg(background).child(icon(icon_name, if icon_name == "X" { 15. } else { 16. }, ink));
-        self.bar_button(click(button, name.into(), cx, action), key, cx)
+        let button = self.bar_button(click(button, name.into(), cx, action), key, cx);
+        match name {
+            "search-history" => title_hint(button, "최근 검색어", self.c),
+            "search-clear" | "clear-note-query" => title_hint(button, "검색 지우기", self.c),
+            _ => title_hint(button, format!("{} (Enter)", interface::tr("검색")), self.c),
+        }
     }
 
     pub(crate) fn query_form(&self, form: Div, cx: &Context<Self>) -> Div {

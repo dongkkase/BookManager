@@ -87,6 +87,18 @@ impl Layout {
         if reset {queue.scroll=UniformListScrollHandle::new();}
     }
 
+    pub(super) fn file_positions(&self) -> Vec<(usize, usize)> {
+        let mut positions = vec![(0, 0); self.len];
+        for (g, group) in self.groups.iter().enumerate() {
+            let mut offset = 1;
+            for &(file, count) in &group.lengths {
+                positions[file] = (g, offset);
+                offset += count;
+            }
+        }
+        positions
+    }
+
     pub fn build_rows(&mut self,group:Option<usize>) {
         let target=group.or_else(||self.rows.get(self.active).map(|r|r.group)).unwrap_or_default();
         self.rows.clear();
@@ -218,7 +230,42 @@ pub fn desired(files:&[Source],format:&str)->Vec<Desired> {
     }).collect()
 }
 
-pub fn resolve(requested:Vec<Desired>,cancel:impl Fn()->bool)->anyhow::Result<HashMap<(usize,usize),Output>> {
+#[derive(Clone, Copy)]
+pub(super) struct Conflict {
+    pub group: usize,
+    pub offset: usize,
+    pub index: (usize, usize),
+}
+
+// Follow the visible groups even when the queue interleaves files from several series.
+// A repeated draft introduces the original and the new row together. Existing files
+// follow those pairs. This order never participates in assigning output filenames.
+pub(super) fn conflict_order(requested: &[Desired], outputs: &HashMap<(usize, usize), Output>,
+    positions: &[(usize, usize)]) -> Vec<Conflict> {
+    let mut warnings = requested.iter().filter(|item| outputs[&item.index].conflict)
+        .map(|item| {
+            let (group, start) = positions[item.index.0];
+            (Conflict { group, offset: start + item.index.1, index: item.index }, &item.path)
+        }).collect::<Vec<_>>();
+    warnings.sort_unstable_by_key(|(row, _)| (row.group, row.offset));
+    let mut order = Vec::with_capacity(warnings.len());
+    let mut first = HashMap::<PathBuf, usize>::new();
+    let mut singles = Vec::<Option<Conflict>>::new();
+    for (row, path) in warnings {
+        let key = folded(path);
+        if let Some(&i) = first.get(&key) {
+            if let Some(original) = singles[i].take() { order.push(original); }
+            order.push(row);
+        } else {
+            first.insert(key, singles.len());
+            singles.push(Some(row));
+        }
+    }
+    order.extend(singles.into_iter().flatten());
+    order
+}
+
+pub fn resolve(requested:&[Desired],cancel:impl Fn()->bool)->anyhow::Result<HashMap<(usize,usize),Output>> {
     use anyhow::{Context,ensure};
     let mut results = HashMap::<(usize,usize), Output>::new();
     let mut proposed = HashMap::new();
@@ -226,16 +273,16 @@ pub fn resolve(requested:Vec<Desired>,cancel:impl Fn()->bool)->anyhow::Result<Ha
     let mut counters=HashMap::<PathBuf,usize>::new();
     for request in requested {
         ensure!(!cancel(),"작업 중단");
-        let base=request.path;
-        let stem=names::stem(&base);
-        let suffix=intake::ext(&base);
+        let base=&request.path;
+        let stem=names::stem(base);
+        let suffix=intake::ext(base);
         ensure!(intake::archive(&suffix) && valid(&stem) && base.is_absolute() &&
             !base.components().any(|v|v==std::path::Component::ParentDir),"저장 경로 또는 파일명을 확인하세요.");
         let folder=base.parent().context("출력 폴더가 없습니다.")?;
         let mut path=base.clone();
         // Mark every repeated draft, including the first. Reserving the final
         // filenames still happens in input order, without overwriting files.
-        let requested_key = folded(&base);
+        let requested_key = folded(base);
         let mut conflict = if let Some(first) = proposed.get(&requested_key) {
             results.get_mut(first).expect("reserved output").conflict = true;
             true
@@ -259,7 +306,7 @@ pub fn resolve(requested:Vec<Desired>,cancel:impl Fn()->bool)->anyhow::Result<Ha
                 }
             }
             conflict=true;
-            let counter=counters.entry(folded(&base)).or_default();
+            let counter=counters.entry(folded(base)).or_default();
             *counter+=1;
             ensure!(*counter<=1_000_000,"같은 이름의 파일이 너무 많습니다.");
             path=folder.join(format!("{stem}_{counter}.{suffix}"));

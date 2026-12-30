@@ -15,6 +15,20 @@ impl Check {
         cfg!(feature = "visual-checks") && self.stage.starts_with("viewer-pointer-click-")
     }
 
+    fn transitioning(&self, _reader: &Reader) -> bool {
+        #[cfg(feature = "visual-checks")]
+        {
+            let motion = &_reader.chrome_motion;
+            motion.lookup.running()
+                || (self.stage.starts_with("snapshot-") || self.stage.starts_with("viewer-"))
+                    && (motion.side.running() || motion.settings_slide.running() || motion.slide.running()
+                        || motion.menus.running() || motion.buttons.running()
+                        || motion.tray.as_ref().is_some_and(|(s, f)| s.running() || f.running()))
+        }
+        #[cfg(not(feature = "visual-checks"))]
+        false
+    }
+
     pub(super) fn new(stage:&str)->Self {
         Self{stage:stage.into(),waiting:false,since:Instant::now()}
     }
@@ -53,7 +67,7 @@ impl Reader {
             _ if op.starts_with("viewer-key-") => {
                 let key = &op["viewer-key-".len()..];
                 let button = self.controls.current(w).is_some_and(|(id, _)| matches!(id,
-                    "dismiss" | "lookup-go" | "help" | "help-tab" | "find" | "nav-tab" | "nav-entry" | "remove" | "close-panel" | "setting-mode" | "background-kind" | "paper-select"
+                    "dismiss" | "lookup-go" | "help" | "help-tab" | "find" | "nav-tab" | "nav-entry" | "remove" | "mark" | "close-panel" | "setting-mode" | "background-kind" | "paper-select"
                     | "paper" | "font-select" | "typeface" | "reset-zoom" | "settings" | "bookmark" | "bookmark-menu" | "remove-bookmark" | "comic-single" | "zoom-menu" | "collapse"
                     | "epub-illustration" | "epub-photo-close" | "epub-photo-fit" | "epub-photo-minus" | "epub-photo-plus"
                     | "role-field" | "role-adv" | "role-on" | "style-reset" | "effects" | "fx-soften"
@@ -166,7 +180,7 @@ impl Reader {
             }
             #[cfg(feature="visual-checks")]
             "resize-reader" if cx.try_global::<crate::placement::Positions>().is_some()=>{
-                crate::runcheck::resize_workspace(w, 831., 545.);
+                crate::runcheck::resize_workspace(w, 831., 575.);
                 None
             }
             #[cfg(feature="visual-checks")]
@@ -411,7 +425,7 @@ impl Reader {
                     let (u,v)=self.logical_point(place,x,y);
                     text.hit(u,v).unwrap()
                 };
-                self.selection=Some(Selection{page:hit.page,first:pick(hit.end-1),last:pick(hit.start)});
+                self.selection=Some(Selection { page: hit.page, anchor: pick(hit.end - 1) + 1, focus: pick(hit.start) });
                 assert_eq!(self.selected().unwrap().3,"journal");
                 self.found=None;
                 self.selection_point=(self.viewport.w*0.5,self.viewport.h*0.5);
@@ -502,7 +516,7 @@ impl Reader {
             "viewer-next-selection" => {
                 if let Some(t) = self.text_at(self.page) && let Some(offset) = t.value.find("잔잔한")
                     && let Some(first) = t.letters.iter().position(|ch| ch.start >= offset) {
-                    self.selection = Some(Selection { page: self.page, first, last: (first + 8).min(t.letters.len()-1) });
+                    self.selection = Some(Selection { page: self.page, anchor: first, focus: (first + 9).min(t.letters.len()) });
                 }
                 Some(Action::Panel(Panel::Selection(Lookup::Menu)))
             }
@@ -515,7 +529,7 @@ impl Reader {
                     // Select the same body paragraph as the browser fixture.
                     let offset = if self.session.reflowable() {t.value.find("아직 가게들이").unwrap_or(0)} else {0};
                     let first = t.letters.iter().position(|ch| ch.start >= offset).unwrap_or(0);
-                    self.selection=Some(Selection{page:self.page,first,last:(first+9).min(t.letters.len()-1)});
+                    self.selection=Some(Selection { page: self.page, anchor: first, focus: (first + 10).min(t.letters.len()) });
                 }
                 if op=="text-selection" {
                     self.selection_point=(self.viewport.w*0.5,self.viewport.h*0.5);
@@ -586,12 +600,7 @@ impl Reader {
         let Some(check)=self.check.as_ref() else {return;};
         if check.waiting || self.facing.pending.is_some() || self.facing.deferred.is_some() {return;}
         let failed=self.fatal || check.since.elapsed().as_secs()>32;
-        #[cfg(feature = "visual-checks")]
-        if !failed && (self.chrome_motion.lookup.running()
-            || (check.stage.starts_with("snapshot-") || check.stage.starts_with("viewer-"))
-                && (self.chrome_motion.side.running() || self.chrome_motion.settings_slide.running() || self.chrome_motion.slide.running() || self.chrome_motion.menus.running()
-                    || self.chrome_motion.buttons.running()
-                    || self.chrome_motion.tray.as_ref().is_some_and(|(s, f)| s.running() || f.running()))) {
+        if !failed && check.transitioning(self) {
             w.request_animation_frame();
             return;
         }
@@ -609,16 +618,20 @@ impl Reader {
                 && self.strip.captions.len()!=self.strip.requested.len())
             || (check.stage.starts_with("snapshot-") && self.desired.iter()
                 .any(|key| key.small && !self.cache.contains_key(key) && !self.invalid.contains(key)))
+            // A tiled page becomes readable before its background sample is ready.
+            || (self.prefs.immersive && !self.facing.tiled.is_empty() && self.light_sources(self.page).iter()
+                .any(|p| p.key.small && !self.cache.contains_key(&p.key) && !self.invalid.contains(&p.key)))
             || self.interaction.photo.as_ref().is_some_and(|p| p.picture.is_none())
             || self.follow_hit.is_some() || matches!(self.lookup.state,lookup::State::Pending)
             || (check.stage=="turn-page" && self.neighbor(self.page,1).is_some_and(|i|!self.ready(i)))) {return;}
         self.check.as_mut().unwrap().waiting=true;
         cx.on_next_frame(w,move |_,w,cx|{
             cx.on_next_frame(w,move |s,w,cx|{
-                // A keyboard activation may queue a page or focus the selected
-                // voice on the frame after the list has been laid out.
+                // A keyboard activation may queue a page, start a thumbnail
+                // transition or focus a voice after the first layout.
                 let focusing_voice = s.voice.focus_selected && s.panel == Panel::Speech && s.voice.sheet == voice::Sheet::Voices;
-                if !failed && (!s.ready(s.page) || s.follow_hit.is_some() || focusing_voice)
+                let transitioning = s.check.as_ref().is_some_and(|check| check.transitioning(s));
+                if !failed && (!s.ready(s.page) || s.follow_hit.is_some() || focusing_voice || transitioning)
                     && let Some(check) = s.check.as_mut() {
                     check.waiting = false;
                     cx.notify();
@@ -742,10 +755,15 @@ impl Reader {
             report["speechMotion"] = json!(self.voice.changed.is_some());
             report["previewCount"] = json!(pages.iter().filter_map(|p| self.text_at(p.index))
                 .map(|text| text.illustrations.len()).sum::<usize>());
+            report["selectionLength"] = json!(self.selected().map(|s| s.3.chars().count()));
             report["selectionLayer"] = json!(pages.iter().find_map(|&p| self.selection_key(p))
                 .and_then(|key| self.cache.get(&key)).map(|tile| tile.image.id.0));
             report["dropdownY"] = json!(f32::from(if self.paper_open { &self.paper_scroll } else { &self.typefaces.scroll }.offset().y));
             report["controlIndex"] = json!(self.controls.index(_w));
+            report["thumbnailFrames"] = json!(self.chrome_motion.buttons.thumbnail_frames);
+            report["litThumbnails"] = json!(self.tray_pages().into_iter()
+                .filter(|&index| controls::Button::Tray("tray", index).amount(self) >= 1.)
+                .collect::<Vec<_>>());
             report["speech"] = json!({"open":self.voice.open,"rate":self.voice.settings.rate,
                 "speed":self.panel==Panel::Speech && self.voice.sheet==voice::Sheet::Rate,
                 "list":self.panel==Panel::Speech && self.voice.sheet==voice::Sheet::Voices,
@@ -775,7 +793,7 @@ impl Reader {
         let (pending,failed)=self.writer.save_status();
         report["ambient"] = json!({
             "enabled": self.prefs.immersive,
-            "glows": self.places(self.page).iter().filter(|p| self.cache.get(&p.key).is_some_and(|tile| tile.ambient.is_some())).count(),
+            "glows": self.light_sources(self.page).iter().filter(|p| self.cache.get(&p.key).is_some_and(|tile| tile.ambient.is_some())).count(),
             "cached": self.cache.values().filter(|tile| tile.ambient.is_some()).count(),
         });
         report["savePending"]=Value::Bool(pending);

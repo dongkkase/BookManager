@@ -1,10 +1,5 @@
 use super::*;
 
-pub(super) fn check(count:usize,total:usize,c:Colors)->Div {
-    let key=if count==0 {"Square"} else if count==total {"SquareCheck"} else {"SquareMinus"};
-    center().size(px(22.)).flex_none().child(icon(key,17.,if count>0 {c.accent} else {c.muted}))
-}
-
 pub(super) fn queue_label(text: &'static str) -> &'static str {
     if text == "전체 해제" {
         ["전체 해제", "Uncheck all", "全て解除"][interface::current()]
@@ -257,7 +252,7 @@ impl Desk {
             let compact = s.archive_compact();
             let inset = px(if compact { 12. } else { 20. });
             let content = col().min_h_full().flex_none().w_full().px(inset).pb(px(12.));
-            let (content, run) = if tab == Tab::Renamer { s.rename_screen(content, cx) }
+            let (content, run) = if tab == Tab::Renamer { s.rename_screen(content, w, cx) }
                 else { s.organizer_screen(content, w, cx) };
             let viewport = col().size_full().id(("archive-workspace", slot)).overflow_y_scroll().child(content);
             let region = s.scroll_region(viewport, &s.work.queues[slot].viewport, 78 + slot, cx);

@@ -71,9 +71,7 @@ pub(super) fn action_at(layout: Layout, c: Colors, tone: Tone, symbol: &'static 
 }
 
 pub(super) fn check(checked: bool, c: Colors) -> Div {
-    center().size(px(interface::size(15.))).flex_none().rounded(px(2.)).border_1()
-        .border_color(rgb(if checked { c.accent } else { c.muted })).bg(rgb(if checked { c.accent } else { c.card }))
-        .when(checked, |n| n.child(icon("Check", 13., c.button)))
+    center().flex_none().group("checkbox-label").child(style::native_checkbox(interface::size(15.), checked, c))
 }
 
 #[cfg(test)]

@@ -69,7 +69,12 @@ fn unreferenced_only_across_packages_fixed_layout_exceptions_and_cas()->Result<(
     let analysis=Analysis::read(&book,&p)?;
     let mut opts=Settings::default();
     assert_eq!(analysis.missing.len(),2);
-    assert!(analysis.fixed && analysis.cover().is_some());
+    assert!(analysis.fixed);
+    let cover = analysis.resources.iter().find(|r| r.name == "OEBPS/cover.png").unwrap();
+    assert!(cover.cover);
+    assert_eq!(cover.dimensions, Some((640, 320)));
+    let mut original_cover = Vec::new();
+    ZipArchive::new(fs::File::open(&book)?)?.by_name(&cover.name)?.read_to_end(&mut original_cover)?;
     assert_eq!(opts.estimate(&analysis).candidates,[1,0,1]);
     let inner=analysis.resources.iter().find(|r|r.name.ends_with("inner.png")).unwrap();
     assert_eq!(opts.action(inner,true).dimension,0);
@@ -101,6 +106,9 @@ fn unreferenced_only_across_packages_fixed_layout_exceptions_and_cas()->Result<(
     let mut zip=ZipArchive::new(fs::File::open(&book)?)?;
     assert_eq!(zip.by_index(0)?.name(),"mimetype");
     assert_eq!(zip.comment(),b"untouched");
+    let mut saved_cover = Vec::new();
+    zip.by_name("OEBPS/cover.png")?.read_to_end(&mut saved_cover)?;
+    assert_eq!(saved_cover, original_cover);
     for name in ["OEBPS/book.opf","OEBPS/book2.opf"] {
         let mut s=String::new();
         zip.by_name(name)?.read_to_string(&mut s)?;

@@ -30,7 +30,7 @@ impl Desk {
         if f.term.read(cx).marked_range.is_some() || f.fill.read(cx).marked_range.is_some() { return; }
         let mut next = f.active.unwrap_or(0);
         loop {
-            next = if reverse { (next + 9) % 10 } else { (next + 1) % 10 };
+            next = if reverse { next - 1 } else { next + 1 };
             if !matches!(next, 1 | 2 | 5 | 6) || f.enabled() { break; }
         }
         match next {
@@ -50,6 +50,9 @@ impl Desk {
         let f = &self.studio().find;
         if matches!(i, 0 | 1 | 3 | 4) && !f.enabled() { return node.opacity(0.4); }
         let c = self.c;
+        let key = crate::shell::BarButton::ToolAction("chapter-search", i);
+        let hover = self.bar_hover.amount(key);
+        let node = node.when(i <= 4, |n| n.bg(rgb(mix(c.panel, c.tint, hover))));
         let control = keyboard::click_with_focus(node, ("chapter-search", i).into(), Some(&f.buttons[i]), cx, move |d, w, cx| {
             match i {
                 0 | 1 => d.writer_find_move(i == 1, w, cx),
@@ -60,7 +63,8 @@ impl Desk {
                 7 => d.studio_mut().find.regex = !d.studio().find.regex,
                 _ => {}
             }
-        }).hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint)));
+        });
+        let control = self.bar_button(control, key, cx);
         let title = match i {
             0 => Some(format!("{} · Shift+Enter", interface::tr("이전 찾기"))),
             1 => Some(format!("{} · Enter", interface::tr("다음 찾기"))),
@@ -68,7 +72,11 @@ impl Desk {
             7 => Some(interface::tr("패턴으로 본문을 찾습니다.\n‘제(\\d+)장’으로 제1장과 제12장을 찾을 수 있습니다.").to_owned()),
             _ => None,
         };
-        if let Some(title) = title { div().flex_none().child(explain(control, title, c)) } else { div().flex_none().child(control) }
+        div().flex_none().child(match title {
+            Some(title) if i == 7 => explain(control, title, c),
+            Some(title) => style::title_hint(control, title, c),
+            None => control,
+        })
     }
 
     pub(in crate::work::tools::writer) fn writer_find_bar(&self, cx: &Context<Self>) -> Div {
@@ -78,7 +86,7 @@ impl Desk {
         let height = px(interface::size(28.).max(32.));
         let field = |i: usize, name, input: &Entity<TextInput>| {
             let focus = f.active == Some(i);
-            let text = row().flex_1().min_w_0().h(height).rounded(px(7.)).px(px(9.))
+            let text = row().flex_1().min_w_0().h(height).rounded(px(5.)).px(px(9.))
                 .text_size(px(interface::size(11.))).bg(rgb(c.soft)).border_1()
                 .border_color(rgb(if i == 0 && !f.error.is_empty() { c.danger } else { c.line }))
                 .when(focus, |n| n.shadow(crate::style::choice_ring(c, false, true)))
@@ -97,10 +105,12 @@ impl Desk {
         let replace = group().child(field(4, "바꿀 내용", &f.fill)).child(action(3, "바꾸기"))
             .child(action(4, if f.whole { "책 전체 모두 바꾸기" } else { "현재 장 모두 바꾸기" }));
         let options = row().w_full().flex_wrap().gap(px(12.));
-        let select = row().flex_none().min_w(px(96.)).h(height).gap(px(12.))
-            .px(px(10.)).rounded(px(6.)).bg(rgb(c.soft)).border_1().border_color(rgb(c.line))
+        let popup = Menu::ToolChoice(ToolChoice::Writer(Choice::SearchScope));
+        let select = row().flex_none().min_w(px(96.)).h(px(interface::row_height(34.))).gap(px(12.))
+            .px(px(9.)).rounded(px(5.)).bg(rgb(c.soft)).border_1().border_color(rgb(c.line))
+            .when(self.menu == popup, |n| n.shadow(style::choice_ring(c, false, true)))
             .child(label(if f.whole { "책 전체" } else { "현재 장" }, 11., 470., c.ink))
-            .child(grow()).child(icon("ChevronDown", 11., c.ink));
+            .child(grow()).child(icon("ChevronDown", 13., c.ink));
         let scope = row().gap(px(6.)).child(label("검색 범위", 11., 460., c.muted)).child(self.search_control(5, select, cx));
         let flag = |i, on: bool, name| {
             let check = row().gap(px(6.)).rounded(px(4.)).child(archive_check(usize::from(on), 1, c))
@@ -127,7 +137,9 @@ impl Desk {
         let shift = k.modifiers.shift;
         let f = &self.studio().find;
         if f.open && (f.term.read(cx).marked_range.is_some() || f.fill.read(cx).marked_range.is_some()) { return true; }
-        if key == "escape" && f.open { self.writer_find_close(w, cx); }
+        if key == "escape" && f.open && (f.active.is_some() || self.studio().toolbar.active(w).is_some()) {
+            self.writer_find_close(w, cx);
+        }
         else if key == "f3" && f.open { self.writer_find_move(!shift, w, cx); }
         else if cmd && !shift && !k.modifiers.alt && matches!(key, "f" | "h") { self.writer_find_open(key == "h", w, cx); }
         else if f.open && f.active.is_some() {

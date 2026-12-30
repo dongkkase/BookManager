@@ -28,6 +28,11 @@ impl Desk {
         result["edits"]=json!(p.secrets.editing());
         result["expanded"]=json!(p.expanded.last());
         result["notices"]=json!(p.expanded);
+        if p.page==7 && p.expanded.contains(&0) {
+            let area=crate::style::Passage::Notice(0);
+            result["noticeWord"]=json!(self.passages.matches_selection(area,"MIT"));
+            result["noticeFull"]=json!(self.passages.matches_selection(area,notices::all()[0].1.trim()));
+        }
         let visible=if let Focus::Body(i)=p.focus && let Some(b)=p.form.control_bounds(i) {
             let viewport=p.scroll.bounds();
             b.top()>=viewport.top() && b.bottom()<=viewport.bottom()-self.folder_scroll_padding()
@@ -61,6 +66,20 @@ impl Desk {
             "quality-low"|"threads-low"=>vec![press(position(0.)),release(position(0.))],
             "quality-drag"|"threads-drag"=>vec![press(position(0.1)),moved(position(0.65)),moved(position(1.04)),release(position(1.04))],
             "quality-mid"=>vec![press(position(0.8)),release(position(0.8))],
+            "quality-hover" | "quality-leave" => vec![PlatformInput::MouseMove(MouseMoveEvent {
+                position: if op == "quality-hover" { position(0.5) } else { point(px(1.), px(1.)) },
+                pressed_button: None, modifiers: Default::default(),
+            })],
+            "quality-down" => vec![press(position(0.5))],
+            "quality-up" => vec![release(position(0.5))],
+            "quality-edge" | "quality-move" | "quality-drop" => {
+                let edge = position(50. / 99.) + point(px(6.), px(0.));
+                match op {
+                    "quality-edge" => vec![press(edge)],
+                    "quality-move" => vec![moved(position(61. / 99.))],
+                    _ => vec![release(position(61. / 99.))],
+                }
+            }
             "threads-restore"=>{
                 let at=position((p.saved.archive.max_threads-1) as f32/(slider.limit()-1).max(1) as f32);
                 vec![press(at),release(at)]
@@ -80,9 +99,75 @@ impl Desk {
         cx.notify();
     }
 
+    fn viewer_pointer(&mut self, op: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let p = &self.prefs;
+        assert!(self.menu == Menu::Preferences && p.page == 3);
+        let (target, gesture) = op.split_once('-').expect("viewer pointer action");
+        let field = match target {
+            "name" => PrefAction::ViewerPath(0),
+            "find" => PrefAction::Viewer(0),
+            "zip" => PrefAction::Association(associations::Action::Toggle("zip")),
+            "all" => PrefAction::Association(associations::Action::All),
+            _ => panic!("unknown viewer target"),
+        };
+        let i = p.form.slot(field).expect("viewer field");
+        if gesture == "reveal" {
+            self.scroll_preference(i);
+            cx.notify();
+            return;
+        }
+        let bounds = p.form.control_bounds(i).expect("visible viewer control");
+        let position = match target {
+            "name" => point(bounds.left() - px(18.), bounds.center().y),
+            "zip" => bounds.center() + point(px(74.), px(0.)),
+            _ => bounds.center(),
+        };
+        self.preference_pointer(position,gesture,w,cx);
+    }
+
+    fn provider_pointer(&mut self, op: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let p = &self.prefs;
+        assert!(self.menu == Menu::Preferences && p.page == 4 && p.section == 1);
+        let (target, gesture) = op.split_once('-').expect("provider pointer action");
+        let field = match target {
+            "naver" => PrefAction::Service(services::Action::Help(None)),
+            "id" => PrefAction::Credential(Secret::Search(4)),
+            "eye" => PrefAction::Reveal(Secret::Search(4)),
+            "ridi" => PrefAction::Service(services::Action::Switch(crate::providers::Provider::Ridi)),
+            _ => panic!("unknown provider target"),
+        };
+        let i = p.form.slot(field).expect("provider field");
+        let bounds = p.form.control_bounds(i).expect("visible provider control");
+        let position = if target == "id" { point(bounds.left() - px(18.), bounds.center().y) } else { bounds.center() };
+        self.preference_pointer(position,gesture,w,cx);
+    }
+
+    fn preference_pointer(&self, position: Point<Pixels>, gesture: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let down = PlatformInput::MouseDown(MouseDownEvent {
+            position, button: MouseButton::Left, click_count: 1, ..Default::default()
+        });
+        let up = PlatformInput::MouseUp(MouseUpEvent {
+            position, button: MouseButton::Left, click_count: 1, ..Default::default()
+        });
+        let events = match gesture {
+            "hover" | "leave" => vec![PlatformInput::MouseMove(MouseMoveEvent {
+                position: if gesture == "hover" { position } else { point(px(1.),px(1.)) },
+                pressed_button: None, modifiers: Default::default(),
+            })],
+            "down" => vec![down],
+            "up" => vec![up],
+            "click" => vec![down,up],
+            _ => panic!("unknown preference pointer gesture"),
+        };
+        w.on_next_frame(move |w,cx| { for event in events { w.dispatch_event(event,cx); } });
+        cx.notify();
+    }
+
     pub(crate) fn exercise_preferences(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>){
         assert!(self.automated && runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap_or(false));
         match op {
+            op if op.starts_with("providerhit-")=>self.provider_pointer(&op[12..],w,cx),
+            op if op.starts_with("viewhit-")=>self.viewer_pointer(&op[8..],w,cx),
             op if op.starts_with("slide-")=>self.exercise_processing(&op[6..],w,cx),
             "form-wide"=>crate::runcheck::resize_workspace(w, 1440., 960.),
             "form-narrow"=>crate::runcheck::resize_workspace(w, 802., 580.),
@@ -175,6 +260,28 @@ impl Desk {
             "usage"=>self.preference_action(PrefAction::Usage,1,w,cx),
             "reports"=>self.preference_action(PrefAction::Errors,1,w,cx),
             "notice"=>self.preference_action(PrefAction::Notice(0),1,w,cx),
+            "notice-word"=>{
+                assert!(self.prefs.page==7 && self.prefs.expanded.contains(&0));
+                let heading=self.prefs.form.bounds(0).expect("license summary");
+                let position=point(heading.left()+px(23.),heading.bottom()+px(15.+interface::size(11.)*0.825));
+                assert!(self.prefs.scroll.bounds().contains(&position));
+                w.on_next_frame(move|w,cx|{
+                    w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
+                        position,button:MouseButton::Left,click_count:2,..Default::default()
+                    }),cx);
+                    w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent {
+                        position,button:MouseButton::Left,click_count:2,..Default::default()
+                    }),cx);
+                });
+            }
+            "notice-all"|"notice-copy"=>{
+                assert!(self.prefs.page==7 && self.prefs.expanded.contains(&0));
+                let name=match (cfg!(target_os="macos"),op=="notice-all") {
+                    (true,true)=>"cmd-a",(true,false)=>"cmd-c",(false,true)=>"ctrl-a",(false,false)=>"ctrl-c",
+                };
+                let key=Keystroke::parse(name).unwrap();
+                w.on_next_frame(move|w,cx|{w.dispatch_keystroke(key,cx);});
+            }
             "pass"=>self.preference_action(PrefAction::Pass,1,w,cx),
             "accel"=>self.preference_action(PrefAction::Acceleration,1,w,cx),
             "log"=>self.preference_action(PrefAction::Log,1,w,cx),

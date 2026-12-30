@@ -19,12 +19,13 @@ const ROOT:&str="https://github.com/dongkkase/BookManager/releases/download/";
 #[derive(Clone,Copy,Debug,Eq,PartialEq,serde::Serialize,serde::Deserialize)]
 pub(crate) enum Issue {
     Unsupported,Development,Missing,Address,Target,Write,Network,Size,Signature,NoKey,Archive,
-    Identity,Launch,Stale,Unsaved,Cancelled,
+    Identity,Launch,Stale,Unsaved,Cancelled,External,
 }
 
 impl Issue {
     pub fn message(self)->&'static str {
         match self {
+            Self::External=>"외부 링크를 열 수 없습니다.",
             Self::Unsupported=>"이 운영체제나 프로세서에서는 직접 설치를 지원하지 않습니다.",
             Self::Development=>"개발 실행 환경에서는 설치할 수 없습니다. 설치된 BookManager에서 다시 확인하세요.",
             Self::Missing=>"이 버전에 맞는 Rust 앱 패키지와 서명이 없습니다. GitHub에서 배포 내용을 확인하세요.",

@@ -34,6 +34,12 @@ pub(crate) fn sync_output(path: &Path, original: &fs::Metadata) -> Result<()> {
     file.sync_all().context("임시 결과 파일을 디스크에 저장할 수 없습니다.")
 }
 
+enum BackupName {
+    Numbered,
+    Metadata,
+    Cover,
+}
+
 pub(crate) struct Replacement {
     path: PathBuf,
     before: Identity,
@@ -102,21 +108,51 @@ impl Replacement {
         }))
     }
 
-    pub fn numbered_backup(&mut self)->Result<Option<PathBuf>> {
+    pub fn numbered_backup(&mut self) -> Result<Option<PathBuf>> {
+        self.name_backup(BackupName::Numbered)
+    }
+
+    // Metadata backups use the original filename first. If that name
+    // already exists, keep the unique stem and token from preparation.
+    pub fn metadata_backup(&mut self) -> Result<Option<PathBuf>> {
+        self.name_backup(BackupName::Metadata)
+    }
+
+    pub fn cover_backup(&mut self) -> Result<Option<PathBuf>> {
+        self.name_backup(BackupName::Cover)
+    }
+
+    fn name_backup(&mut self, kind: BackupName) -> Result<Option<PathBuf>> {
         if !self.keep {return Ok(None);}
         let mut file=self.rollback.take().context("백업을 확인할 수 없습니다.")?;
         let parent=file.path().parent().context("백업 위치를 확인할 수 없습니다.")?.to_owned();
         let stem=self.path.file_stem().unwrap_or_default().to_string_lossy();
         let suffix=self.path.extension().unwrap_or_default().to_string_lossy();
         for i in 0..10_000 {
-            let name=if i==0 {format!("{stem}.{suffix}")} else {format!("{stem}_{i}.{suffix}")};
+            let name = match kind {
+                BackupName::Cover => {
+                    let millis = std::time::UNIX_EPOCH.elapsed()?.as_millis();
+                    let token = uuid::Uuid::new_v4().as_fields().0;
+                    let end = format!("_cover_{millis}_{token:08x}.{suffix}");
+                    let limit = stem.floor_char_boundary(255usize.saturating_sub(end.len()));
+                    format!("{}{end}", &stem[..limit])
+                }
+                BackupName::Numbered if i > 0 => format!("{stem}_{i}.{suffix}"),
+                _ => format!("{stem}.{suffix}"),
+            };
             let path=parent.join(name);
             match file.persist_noclobber(&path) {
                 Ok(handle)=>{
                     self.rollback=Some(NamedTempFile::from_parts(handle,tempfile::TempPath::try_from_path(&path)?));
                     return Ok(Some(path));
                 }
-                Err(e) if e.error.kind()==std::io::ErrorKind::AlreadyExists=>file=e.file,
+                Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    if matches!(kind, BackupName::Metadata) {
+                        self.rollback = Some(e.file);
+                        return Ok(self.backup_path());
+                    }
+                    file = e.file;
+                }
                 Err(e)=>return Err(e.error.into()),
             }
         }
@@ -225,6 +261,59 @@ mod tests {
         sync_output(&staged, &stat)?;
         assert_eq!(fs::read(&staged)?, b"complete output");
         assert_eq!(fs::read(&original)?, b"before");
+        Ok(())
+    }
+
+    #[test]
+    fn cover_backups_use_the_legacy_name_and_preserve_completed_copies() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("My_book.CBZ");
+        fs::write(&path, b"before")?;
+        let prepare = |keep| Replacement::prepare(&path, &identity(&path)?.unwrap(), keep, modify);
+        assert!(prepare(false)?.cover_backup()?.is_none());
+        let mut first = prepare(true)?;
+        let backup = first.cover_backup()?.unwrap();
+        assert_eq!(backup.parent().unwrap(), dir.path().join("bak"));
+        let name = backup.file_stem().unwrap().to_str().unwrap().strip_prefix("My_book_cover_").unwrap();
+        let (millis, token) = name.split_once('_').unwrap();
+        assert!(millis.parse::<u64>()? > 0);
+        assert_eq!(token.len(), 8);
+        assert!(token.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_eq!(backup.extension().unwrap(), "CBZ");
+        first.install()?;
+        first.complete();
+        let mut second = prepare(true)?;
+        let pending = second.cover_backup()?.unwrap();
+        assert_ne!(pending, backup);
+        assert_eq!(fs::read(&pending)?, b"after");
+        drop(second);
+        assert!(!pending.exists());
+        assert_eq!(fs::read(&backup)?, b"before");
+        Ok(())
+    }
+
+    #[test]
+    fn metadata_backup_keeps_the_first_filename_and_never_overwrites_an_earlier_copy() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("book.cbz");
+        let backup = dir.path().join("bak/book.cbz");
+        fs::write(&path, b"before")?;
+        let prepare = |keep| Replacement::prepare(&path, &identity(&path)?.unwrap(), keep, modify);
+        let mut disabled = prepare(false)?;
+        assert!(disabled.metadata_backup()?.is_none());
+        drop(disabled);
+        let mut first = prepare(true)?;
+        assert_eq!(first.metadata_backup()?.as_deref(), Some(backup.as_path()));
+        first.install()?;
+        first.complete();
+        let mut next = prepare(true)?;
+        let another = next.metadata_backup()?.unwrap();
+        assert_ne!(another, backup);
+        assert_eq!(fs::read(&backup)?, b"before");
+        assert_eq!(fs::read(&another)?, b"after");
+        drop(next);
+        assert!(!another.exists());
+        assert_eq!(fs::read(&backup)?, b"before");
         Ok(())
     }
 

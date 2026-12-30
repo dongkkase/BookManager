@@ -43,8 +43,10 @@ pub(super) fn updated(text:&str,changes:&Fields)->Result<String> {
     let nodes=read(&doc)?;
     let mut edits=Vec::new();
     let mut extra=String::new();
-    for (&key,value) in changes {
-        ensure!(KEYS[1..].contains(&key),"장르·태그·권·화·전체 권수만 수정할 수 있습니다.");
+    ensure!(changes.keys().all(|key| KEYS[1..].contains(key)), "장르·태그·권·화·전체 권수만 수정할 수 있습니다.");
+    // New elements follow the same order as the legacy number and tag edits.
+    for &key in &KEYS[1..] {
+        let Some(value) = changes.get(key) else { continue; };
         let escaped=xml_text(value)?;
         if let Some(node)=nodes.get(key) {
             let range=node.range();

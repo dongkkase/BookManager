@@ -1,6 +1,6 @@
 use super::*;
 use super::{layout::{check, Layout}, tree::Row};
-use crate::style::{mix, outline_ring};
+use crate::style::{mix, title_hint};
 
 fn queue_title() -> String {
     ["작업 목록", "Work queue", "作業リスト"][interface::current()].to_owned()
@@ -32,6 +32,10 @@ impl Desk {
         let slim = layout.sidebar < 267.;
         let entry = tree.rows[i];
         let focused = i == tree.cursor && self.work.metadata.tree_focus.is_focused(w) && w.last_input_was_keyboard();
+        let hint = match entry {
+            Row::Group(g) => tree.groups[g].name.clone(),
+            Row::File(j) => queue.files[j].path.to_string_lossy().into_owned(),
+        };
         let content = match entry {
             Row::Group(g) => {
                 let group = &tree.groups[g];
@@ -39,7 +43,7 @@ impl Desk {
                 let closed = tree.closed(g);
                 row().h(px(layout.control.max(36.))).w_full().gap(px(6.)).pl(px(7.)).pr(px(12.))
                     .rounded(px(6.)).bg(rgb(if selected { c.tint } else { c.panel }))
-                    .when(focused, |n| n.border_2().border_color(rgb(c.accent)))
+                    .relative().when(focused, |n| n.child(div().absolute().inset_0().rounded(px(6.)).border_2().border_color(rgb(c.accent))))
                     .child(icon(if closed { "ChevronRight" } else { "ChevronDown" }, 12., c.muted))
                     .child(icon(if closed { "Folder" } else { "FolderOpen" }, 16., c.muted))
                     .child(line(group.name.clone(), 12., interface::list_weight(650.), if selected { c.accent } else { c.ink }).flex_1())
@@ -49,17 +53,24 @@ impl Desk {
                 let file = &queue.files[j];
                 let selected = queue.active == Some(j);
                 let dirty = file.meta.as_ref().is_some_and(|draft| draft.dirty(&file.fields));
-                let title = file.path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                let stem = file.path.file_stem().unwrap_or_default().to_string_lossy();
+                let (head, suffix) = rules::display_stem(&stem);
                 let date = rules::date(file.media(), &file.fields);
                 let ink = if selected { c.accent } else { c.ink };
                 let height = tree::Metrics::new().file;
+                let title = row().min_w_0().w_full().overflow_hidden()
+                    .child(line(head.to_owned(), 12., 570., ink))
+                    .when(!suffix.is_empty(), |n| n.child(line(suffix.to_owned(), 12., 570., ink).flex_none().max_w(relative(0.75))));
                 let name = col().flex_1().min_w_0().gap(px(4.))
-                    .child(line(title, 12., 570., ink))
+                    .child(title_hint(title.id(("meta-filename", j)), filename(&file.path), c))
                     .child(line(date, 11., 460., if selected { c.accent } else { c.muted }));
                 let badge = col().h_full().flex_none().pt(px(9.)).gap(px(4.)).items_end()
                     .child(label(extension_badge(file), 10., interface::list_weight(650.), mix(c.ink, 0x8955ed, 0.65)).rounded(px(4.))
                         .px(px(if slim { 3. } else { 5. })).py(px(2.)).bg(rgb(mix(c.card, 0x8156df, 0.11))))
-                    .when(dirty, |n| n.child(dot(6., c.gold)));
+                    .when(dirty, |n| n.child(title_hint(dot(6., c.gold).id(("meta-draft", j)), "수정 중", c)))
+                    .when_some(tags::supported(&file.path, file.stamp.size), |n, reason| {
+                        n.child(title_hint(center().id(("meta-read-only", j)).child(icon("AlertCircle", 12., c.gold)), reason, c))
+                    });
                 let box_node = check(file.checked, c).when(focused, |n| n.shadow(vec![BoxShadow {
                     color: rgb(c.accent).into(), offset: point(px(0.), px(0.)),
                     blur_radius: px(0.), spread_radius: px(2.), inset: false,
@@ -75,7 +86,7 @@ impl Desk {
                     .rounded(c.round(7.)).overflow_hidden()
                     .when_else(selected, |n| n.bg(rgb(c.tint))
                         .child(div().absolute().inset_0().rounded(c.round(7.)).border_1().border_color(rgb(mix(c.tint, c.accent, 0.22))))
-                        .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(rgb(c.accent))),
+                        .child(div().absolute().inset_0().rounded(c.round(7.)).border_l(px(3.)).border_color(rgb(c.accent))),
                         |n| n.child(div().absolute().left(px(12.)).top(px(1.)).bottom(px(1.)).w(px(1.)).bg(rgb(c.line))))
                     .child(checkbox).child(name).child(badge)
             }
@@ -83,9 +94,14 @@ impl Desk {
         let selected = match entry { Row::Group(g) => tree.selected == Some(g), Row::File(j) => queue.active == Some(j) };
         let row = row_action(content, ("meta-file", i), cx, move |s,w,cx| {
             s.metadata_select(entry, true, w, cx);
-            s.work.metadata.tree_focus.focus(w, cx);
+            // A file label focuses the list. Only a checkbox or folder button
+            // takes a Tab stop where Space can change the queue.
+            match entry {
+                Row::Group(_) => s.work.metadata.tree_focus.focus(w, cx),
+                Row::File(_) => s.work.metadata.tree_panel.focus(w, cx),
+            }
         }).when(!selected, |n| n.hover(move |v| v.bg(rgb(c.hover))));
-        div().w_full().child(row)
+        div().w_full().child(title_hint(row, hint, c))
     }
 
     fn metadata_summary(&self, layout: Layout) -> Div {
@@ -110,7 +126,7 @@ impl Desk {
         let reserved = (2. * (title_height + detail_height) + 12.).max(size * 1.5);
         let mut text = col().min_w_0().flex_1().min_h(px(reserved)).justify_center().gap(px(6.));
         let info = |title: String| label(title, 13., interface::list_weight(650.), c.ink).whitespace_normal()
-            .line_height(px(title_height)).max_h(px(2. * title_height)).overflow_hidden();
+            .line_height(px(title_height)).line_clamp(2).text_ellipsis().max_h(px(2. * title_height)).overflow_hidden();
         if let Some(file) = file {
             let media = file.media();
             let kind = interface::tr(match media {
@@ -191,7 +207,9 @@ impl Desk {
         let body = self.scroll_region(list, &tree.scroll, 82, cx).overflow_hidden();
         card(c).w(px(layout.sidebar)).h_full().min_h_0().overflow_hidden()
             .child(toggle).child(self.metadata_summary(layout))
-            .child(col().flex_1().min_h_0().track_focus(&state.tree_panel)
-                .focus_visible(move|n|n.bg(rgb(c.card)).shadow(vec![outline_ring(c.accent,2.)])).child(body))
+            .child(col().relative().flex_1().min_h_0().track_focus(&state.tree_panel).child(body)
+                .when(state.tree_panel.is_focused(w) && w.last_input_was_keyboard(), |n| {
+                    n.child(div().absolute().inset_0().border_2().border_color(rgb(c.accent)))
+                }))
     }
 }

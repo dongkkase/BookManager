@@ -75,6 +75,10 @@ impl Editor {
         self.focus_row(next.min(last), w, cx);
     }
 
+    pub(super) fn focused_number(&self, w: &Window, cx: &App) -> Option<(Entity<TextInput>, bool)> {
+        self.numbers().find(|(f, _)| f.focus_handle(cx).is_focused(w)).map(|(f, q)| (f.clone(), q))
+    }
+
     fn numbers(&self) -> impl Iterator<Item = (&Entity<TextInput>, bool)> {
         std::iter::once((&self.dimension, false)).chain(self.overrides.values()
             .flat_map(|f| [(&f[0], true), (&f[1], false)]))
@@ -82,6 +86,24 @@ impl Editor {
 }
 
 impl Desk {
+    pub(crate) fn select_tabbed_epub_field(&self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.work.tools.current != Tool::Epub { return; }
+        let t = &self.work.tools.epub;
+        let field = t.focused_number(w, cx).map(|(f, _)| f).or_else(|| {
+            [&t.filters.books, &t.filters.assets].into_iter().find(|f| f.focus_handle(cx).is_focused(w)).cloned()
+        });
+        if let Some(field) = field && field.read(cx).marked_range.is_none() {
+            field.update(cx, |input, cx| input.highlight_all(w, cx));
+        }
+    }
+
+    pub(super) fn step_epub_number(field: &Entity<TextInput>, quality: bool, up: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let value = field.read(cx).content.parse::<u32>().unwrap_or_default();
+        let value = if up { value.saturating_add(1) } else { value.saturating_sub(1) };
+        let value = if quality { value.clamp(40, 100) } else { value.min(8192) };
+        field.update(cx, |v, cx| v.set(&value.to_string(), w, cx));
+    }
+
     pub(in crate::work::tools) fn epub_composing(&self, cx: &App) -> bool {
         let t = &self.work.tools.epub;
         t.numbers().map(|(f, _)| f).chain([&t.filters.books, &t.filters.assets]).any(|f| f.read(cx).marked_range.is_some())
@@ -109,6 +131,10 @@ impl Desk {
         let next = if entering { if reverse { end } else { 0 } }
             else if reverse { if pos == 0 { return false; } pos - 1 }
             else { if pos == end { return false; } pos + 1 };
+        // Virtual rows share one focus handle. Tab still enters a new control
+        // after the previous key dismissed its tooltip.
+        self.keys.hints = Default::default();
+        t.remove_bounds.set(None);
         t.queue_button = if next == 0 { None } else {
             let i = (next - 1) / 2;
             if t.count() > 4 { t.scroll.scroll_to_item(i, ScrollStrategy::Nearest); }
@@ -136,16 +162,10 @@ impl Desk {
             return true;
         }
         let t = &mut self.work.tools.epub;
-        let number = t.numbers().find(|(f, _)| f.focus_handle(cx).is_focused(w)).map(|(f, q)| (f.clone(), q));
-        if let Some((field, quality)) = number {
+        if let Some((field, quality)) = t.focused_number(w, cx) {
             match key {
-                "up" | "down" => {
-                    let value = field.read(cx).content.parse::<u32>().unwrap_or_default();
-                    let value = if key == "up" { value.saturating_add(1) } else { value.saturating_sub(1) };
-                    let value = if quality { value.clamp(40, 100) } else { value.min(8192) };
-                    field.update(cx, |v, cx| v.set(&value.to_string(), w, cx));
-                }
-                "enter" | "escape" => self.focus.focus(w, cx),
+                "up" | "down" => Self::step_epub_number(&field, quality, key == "up", w, cx),
+                "enter" | "escape" => {}
                 _ => return true,
             }
         } else if t.filters.books.focus_handle(cx).is_focused(w) {

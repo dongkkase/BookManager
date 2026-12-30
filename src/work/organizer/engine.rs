@@ -148,10 +148,13 @@ fn execute(inputs:&[Input],opts:&Options,link:&Shared,root:&Path,p:&Progress,rec
                 records.push(history::Record::start("압축 파일 구조 정리",&item.file.path,item.paths.clone(),&actual,p,&Default::default()));
             }
         }
-        p.mark("압축 평탄화",&filename(&pair[0].file.path),n*width,inputs.len());
-        let staged=pool.install(||pair.par_iter().map(|item|{
+        let staged=pool.install(||pair.par_iter().enumerate().map(|(i, item)|{
+            let current = filename(&item.file.path);
+            let index = n * width + i;
+            p.archive_file(&current, index, inputs.len(), false);
             let mut part=Batch::default();
-            let changed=build(item,opts,&mut part,p).map_err(|e|anyhow::anyhow!("{} · {e:#}",filename(&item.file.path)))?;
+            let changed=build(item,opts,&mut part,p).map_err(|e|anyhow::anyhow!("{current} · {e:#}"))?;
+            p.archive_file(&current, index, inputs.len(), true);
             Ok((part,changed))
         }).collect::<Result<Vec<_>>>())?;
         for (i,(item,(part,changed))) in pair.iter().zip(staged).enumerate() {

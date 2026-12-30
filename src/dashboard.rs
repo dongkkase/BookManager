@@ -96,7 +96,7 @@ impl Desk {
             field.update(cx, |t, cx| t.set(&value, w, cx));
         }
         self.goal_inputs[0].focus_handle(cx).focus(w, cx);
-        cx.on_next_frame(w, |s, w, cx| { s.show_goal_input(w, cx); cx.notify(); });
+        cx.on_next_frame(w, |s, w, cx| { s.show_goal_input(false, w, cx); cx.notify(); });
         cx.notify();
     }
 
@@ -371,9 +371,16 @@ impl Desk {
         let count = self.continuations().len();
         let current = self.continuations().get(self.hero).copied();
         let heading = (max * 0.05 * interface::scale()).clamp(interface::size(24.), 40. * interface::scale());
-        let title_style = Lettering { size: heading, weight: 780., spacing: -0.054, ink: 0xffffff };
-        let title_lines = current.map(|id|
-            title_style.normal_lines(&self.lib.books[id].title, px(copy), Some(2), w)).unwrap_or_default();
+        let title_lines = current.map(|id| {
+            let title = &self.lib.books[id].title;
+            if c.classic {
+                Lettering { size: heading, weight: 780., spacing: -0.035, ink: 0xffffff }
+                    .classic_lines(title, px(copy), Some(2), w)
+            } else {
+                Lettering { size: heading, weight: lettering::heading_weight(780.), spacing: -0.054, ink: 0xffffff }
+                    .normal_lines(title, px(copy), Some(2), w)
+            }
+        }).unwrap_or_default();
         let deck_space = if compact && count > 1 { 40. } else { 0. };
         let link_height = interface::size(24.);
         let action_height = interface::size(34.).max(38.);
@@ -461,7 +468,7 @@ impl Desk {
             let (position, percent) = self.lib.progress_label(id);
             text = text.child(row().mt(px(18.)).w(px(bar)).h(px(interface::size(13.) * 1.5)).gap(px(10.))
                 .child(line(position, 13., 450., 0xebefff).flex_1())
-                .child(label(format!("{percent}%"), 13., 690., 0xebefff).flex_none()))
+                .child(label(format!("{percent}%"), 13., interface::list_weight(690.), 0xebefff).flex_none()))
                 .child(percentage(percent, bar, 5., 0xc1bfff, 0xffffff44).mt(px(7.)));
         }
         let intro = col().h_full().justify_center().pl(px(pad)).pb(px(deck_space)).w(px(copy + pad))
@@ -664,7 +671,7 @@ impl Desk {
                 })
                 .child(col().flex_1().gap(px(size.row_gap))
                     .child(line(title, 12., 490., c.muted))
-                    .child(line(number(value), size.value, 690., c.ink)
+                    .child(line(number(value), size.value, interface::list_weight(690.), c.ink)
                         .line_height(px(interface::size(size.value) * 1.3))))
                 .when(i > 0, |e| e.child(icon("ChevronRight", 14., c.muted)));
             cells = match route {
@@ -748,7 +755,7 @@ impl Desk {
                 .w(px(cw))
                 .child(cover)
                 .child(hover)
-                .child(line(b.title.clone(), 15., 605., if focused { c.accent } else { c.ink }).mt(px(13.)).line_height(px(interface::size(20.4)))
+                .child(line(b.title.clone(), 15., interface::list_weight(605.), if focused { c.accent } else { c.ink }).mt(px(13.)).line_height(px(interface::size(20.4)))
                     .group_hover("dashboard-book", |e| e.text_color(rgb(c.accent))))
                 .child(line(b.credit(), 12.5, 415., c.caption()).mt(px(4.)).line_height(px(interface::size(19.))));
             let hint = jackets::description(b, (index == 0).then(|| Route::Added.date(&self.lib, id)));

@@ -6,13 +6,16 @@ impl Desk {
         let v = &self.studio().sheets;
         let Some(library) = &v.library else { return div(); };
         let pad = self.writer_insets().0;
-        let field = |input: &Entity<TextInput>| row().w_full().flex_none().h(px(interface::row_height(38.)))
+        let field = |input: &Entity<TextInput>| row().w_full().flex_none().h(px(self.writer_insets().2))
             .px(px(11.)).bg(rgb(c.card)).rounded(px(7.)).border_1().border_color(rgb(c.edge))
             .when(input.focus_handle(cx).is_focused(w), |n| n.shadow(crate::style::choice_ring(c, false, true)))
             .child(input.clone());
-        let action = |text: &'static str| center().w_full().flex_none().min_h(px(interface::row_height(32.))).rounded(px(7.))
+        let action = |text: &'static str| center().w_full().flex_none().min_h(px((interface::size(12.) * 1.43).round().max(18.) + 14.)).rounded(px(7.))
             .border_1().border_color(rgb(c.line)).child(label(text, 12., 400., c.ink).whitespace_normal());
         let filter = v.query.read(cx).content.to_lowercase();
+        let side = 210.;
+        let item_width = side - 16. - 1. - 10. - 22.;
+        let face = Lettering::workspace(13., 400., c.ink);
         let mut list = col().id("css-choices").size_full().gap(px(5.)).pr(px(10.)).overflow_y_scroll();
         let mut empty = true;
         for (group, items) in [library.records.as_slice(), Sheet::defaults()].into_iter().enumerate() {
@@ -30,7 +33,7 @@ impl Desk {
                 let kind = if builtin { "기본 제공" } else { "내 프리셋" };
                 let choice = col().w_full().flex_none().p(px(10.)).gap(px(5.)).rounded(px(5.)).border_1()
                     .border_color(if selected { rgb(c.edge) } else { rgba(0) }).when(selected, |n| n.bg(rgb(c.tint)))
-                    .child(label(name, 13., 400., c.ink).w_full().whitespace_normal())
+                    .child(shaped_paragraph(face.normal_lines(&name, px(item_width), None, w), item_width, (face.size * 1.45).round()))
                     .child(label(editor_label(kind), 10., 400., c.muted).line_height(px(interface::size(15.))));
                 list = list.child(click(choice, ("css-pick", group * 101 + i), cx, move |d, w, cx| {
                     d.request_sheet(Action::Select(pick), w, cx);
@@ -40,19 +43,19 @@ impl Desk {
         if empty {
             list = list.child(label("해당하는 프리셋이 없습니다.", 11., 400., c.muted).whitespace_normal().w_full());
         }
-        let sidebar = col().w(px(210.)).h_full().flex_none().pr(px(16.)).py(px(7.)).gap(px(8.)).border_r_1().border_color(rgb(c.line))
+        let sidebar = col().w(px(side)).h_full().flex_none().pr(px(16.)).py(px(7.)).gap(px(8.)).border_r_1().border_color(rgb(c.line))
             .child(field(&v.query)).child(self.writer_select(false, true, cx))
             .child(button(action("새 프리셋"), "css-new-item", c, cx, |d, w, cx| d.request_sheet(Action::Select(Pick::New), w, cx)))
             .child(self.scroll_region(list, &self.keys.inner, 57, cx).max_h(px(325.)))
             .child(button(action(editor_label("목록 새로고침")), "css-reload", c, cx, |d, w, cx| d.request_sheet(Action::Reload, w, cx)));
         let named = |name: &'static str, input| col().flex_1().min_w_0().gap(px(7.))
             .child(label(name, 11., 400., c.muted).line_height(px(interface::size(17.)))).child(field(input));
-        let mut detail = col().flex_1().min_w_0().h_full().py(px(7.)).gap(px(10.))
+        let mut detail = col().flex_1().min_w_0().h_full().py(px(7.)).pr(px(7.)).gap(px(10.))
             .child(row().w_full().flex_none().items_start().gap(px(10.))
                 .child(named("프리셋 이름", &v.name)).child(named("설명", &v.description)))
             .child(div().w_full().flex_1().min_h(px(68.)).bg(rgb(c.card)).border_1().border_color(rgb(c.edge))
                 .rounded(px(5.)).overflow_hidden()
-                .when(v.pane.focus_handle(cx).is_focused(w), |n| n.border_color(rgb(c.accent)))
+                .when(v.pane.focus_handle(cx).is_focused(w), |n| n.shadow(style::choice_ring(c, false, true)))
                 .child(v.pane.clone()));
         if let Some(problem) = v.pane.read(cx).css_error() {
             detail = detail.child(label(problem.message(&v.pane.read(cx).text().to_string()), 11., 400., c.danger)
@@ -72,7 +75,7 @@ impl Desk {
         let pad = self.writer_insets().0;
         let item = |name: &'static str, glyph: Option<&'static str>, primary: bool, danger: bool| {
             let ink = if primary { c.button } else if danger { c.danger } else { c.ink };
-            center().min_h(px(interface::row_height(36.))).flex_none().px(px(13.)).py(px(6.)).gap(px(7.))
+            center().min_h(px(dialog_action_height())).flex_none().px(px(13.)).py(px(6.)).gap(px(7.))
                 .rounded(px(9.)).border_1().border_color(rgb(if primary { c.accent } else { c.line }))
                 .when(primary, |n| n.bg(rgb(c.accent))).children(glyph.map(|name| icon(name, 14., ink)))
                 .child(label(name, 13., if primary { 650. } else { 400. }, ink))

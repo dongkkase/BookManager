@@ -4,6 +4,8 @@ use crate::interface::collation::KOREAN;
 use std::collections::HashMap;
 use unicode_normalization::UnicodeNormalization;
 
+const PAGE_SIZE: usize = 120;
+
 pub const LABELS: [&str;16] = [
     "장르", "태그·키워드·카테고리", "PDF 키워드", "출판사", "작가", "그림 작가", "잉크 작업", "채색 작가", "글자 작업",
     "표지 작가", "편집자", "연령 등급", "포맷", "등장인물", "연도", "확장자",
@@ -164,7 +166,7 @@ pub struct Panel {
 impl Default for Panel {
     fn default() -> Self {
         Self { ticket:0, scroll:Default::default(), waiting:false, revision:None, catalog:Catalog::default(), draft:Filter::default(),
-            category:0, matches:Default::default(),shown:120,order:0,desc:[true,false],query:String::new() }
+            category:0, matches:Default::default(),shown:PAGE_SIZE,order:0,desc:[true,false],query:String::new() }
     }
 }
 
@@ -212,9 +214,20 @@ impl Panel {
         self.sort();
     }
 
+    pub(super) fn show_more(&mut self) -> bool {
+        self.shown += PAGE_SIZE;
+        self.shown >= self.matches[self.category].len()
+    }
+
+    pub(crate) fn revealed_edge(&self, back: bool) -> Option<usize> {
+        let first = self.shown.checked_sub(PAGE_SIZE)?;
+        let total = self.matches[self.category].len();
+        (first > 0 && first < total && total <= self.shown).then(|| first - usize::from(back))
+    }
+
     pub fn sort(&mut self) {
         self.scroll[1].set_offset(Default::default());
-        self.shown = 120;
+        self.shown = PAGE_SIZE;
         if self.order == 1 && !self.desc[1] {
             self.matches[self.category].sort_unstable();
             return;
@@ -231,6 +244,18 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tab_starts_at_the_removed_more_button_only_on_the_final_page() {
+        let mut panel = Panel::default();
+        panel.matches[0] = (0..267).collect();
+        assert_eq!(panel.revealed_edge(true), None);
+        assert!(!panel.show_more());
+        assert_eq!(panel.revealed_edge(false), None);
+        assert!(panel.show_more());
+        assert_eq!(panel.revealed_edge(false), Some(240));
+        assert_eq!(panel.revealed_edge(true), Some(239));
+    }
+
     #[test]
     fn category_search_uses_the_visible_name_in_each_language() {
         let mut counts = Counts::default();

@@ -91,15 +91,15 @@ impl Desk {
                             .child(self.credential_input(Secret::Search(5),"Client Secret",cx).mt(px(2.)))));
                 let group_for=|title|col().w_full().flex_none().gap(px(10.)).child(group_title(title).mb(px(2.)));
                 let mut group=group_for("도서");
-                for provider in api::ALL {
+                for (index,provider) in api::ALL.into_iter().enumerate() {
                     if provider==Provider::Audible {
                         form=form.child(group);
-                        group=group_for("오디오북");
+                        group=group_for(if interface::current()==1 {"Audiobooks"}else{"오디오북"});
                     }
-                    group=group.child(self.provider_card(state,provider,cx));
+                    group=group.child(self.provider_card(state,provider,index,cx));
                 }
                 form.child(group).child(form::copy("국가와 언어에 따라 검색되는 도서가 달라집니다. Audible, AudNexus, Libro.fm은 오디오북 검색에서 사용할 수 있습니다.",c))
-                    .child(form::copy("Goodreads, Kobo, LubimyCzytac은 공개 웹페이지를 읽습니다. Audible, AudNexus, Libro.fm 연동은 비공식 방식이므로 서비스 변경이나 접근 제한으로 검색이 실패할 수 있습니다.",c))
+                    .child(form::copy("Goodreads, Kobo, LubimyCzytac은 공개 웹페이지를 읽습니다. Audible, AudNexus, Libro.fm 연동은 비공식 방식이므로 서비스 변경이나 접근 제한으로 검색이 실패할 수 있습니다.",c).mt(px(14.)))
             }
             2=>{
                 let engine=state.engine();
@@ -161,20 +161,21 @@ impl Desk {
             .when(incomplete,|n|n.child(label("설정 필요",11.,400.,c.gold).line_height(px(interface::size(13.)*1.45))))
     }
 
-    fn provider_card(&self,state:&State,provider:Provider,cx:&Context<Self>)->Stateful<Div> {
+    fn provider_card(&self,state:&State,provider:Provider,position:usize,cx:&Context<Self>)->Stateful<Div> {
         let c=self.c;
         let p=&self.prefs;
         let mut card=self.service_card(state,Some(provider),cx);
         let toggle=PrefAction::Service(Action::Switch(provider));
         let enabled=!state.draft.current.disabled.contains(&provider);
         let key=provider.key().and_then(|key|api::API_FIELDS.iter().position(|v|v.0==key));
+        let label=if provider==Provider::Hardcover {"API Token"}else{"API Key"};
         let width=self.width.min(1240.)-self.preference_sidebar()-2.*self.preference_inset()-42.;
-        let stack=self.width<=760. || width<480.*interface::scale().max(1.);
+        let stack=self.width<=560.;
         let mut header=row().w_full().flex_none().gap(px(16.))
             .child(self.provider_name(provider.display_name(),enabled && !state.draft.configured(provider)));
         if let Some(i)=key && !stack {
             let key_width=((width-112.)*1.8/2.8).max(100.);
-            header=header.child(div().w(px(key_width)).child(self.credential_input(Secret::Search(i),"API Key",cx)));
+            header=header.child(div().w(px(key_width)).child(self.credential_input(Secret::Search(i),label,cx)));
         }
         let index=p.form.slot(toggle).expect("provider switch action");
         let switch=p.form.mark(self.preference_toggle(toggle,enabled),index);
@@ -183,9 +184,9 @@ impl Desk {
         header=header.child(tools);
         card=card.child(header);
         if let Some(i)=key && stack {
-            card=card.child(self.credential_input(Secret::Search(i),"API Key",cx));
+            card=card.child(self.credential_input(Secret::Search(i),label,cx));
         }
-        card=card.child(form::copy(description(provider),c).line_height(px(interface::size(11.)*1.6)));
+        card=card.child(form::provider_description(description(provider),c,position));
         if !regions(provider).is_empty() {
             let mut fields=col().w_full().flex_none().mt(px(2.)).gap(px(12.))
                 .border_t_1().border_color(rgb(c.line)).pt(px(8.));

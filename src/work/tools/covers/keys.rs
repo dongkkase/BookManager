@@ -30,6 +30,14 @@ impl Desk {
         true
     }
 
+    pub(crate) fn select_tabbed_cover_query(&self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.work.tools.current != Tool::Cover { return; }
+        let query = &self.work.tools.covers.picker;
+        if query.focus_handle(cx).is_focused(w) && query.read(cx).marked_range.is_none() {
+            query.update(cx, |input, cx| input.highlight_all(w, cx));
+        }
+    }
+
     pub(super) fn art_row_command(&mut self, r: usize, col: usize, double: bool, w: &mut Window, cx: &mut Context<Self>) {
         let t = &mut self.work.tools.covers;
         let Some(row) = t.groups.rows.get(r).copied() else { return; };
@@ -46,6 +54,7 @@ impl Desk {
             (Row::File(i), 1) => {
                 if t.can_preview(&self.work.queues[SLOT].files[i]) {
                     t.help_scroll.set_offset(Point::default());
+                    t.names_scroll.set_offset(Point::default());
                     self.pop(Menu::ArtNames(i), w, cx);
                 }
             }
@@ -68,10 +77,10 @@ impl Desk {
             let t = &self.work.tools.covers;
             let q = &self.work.queues[SLOT];
             if cmd && key == "k" { return false; }
+            if key == "escape" { return true; }
             if t.picker.focus_handle(cx).is_focused(w) {
                 if t.picker.read(cx).marked_range.is_some() { return true; }
-                if key == "escape" { self.focus.focus(w, cx); }
-                else if key == "enter" && !e.is_held { self.begin_art_search(1, w, cx); }
+                if key == "enter" && !e.is_held { self.begin_art_search(1, w, cx); }
                 else { return true; }
             } else if cmd {
                 if !e.is_held {
@@ -97,6 +106,7 @@ impl Desk {
                     keyboard::reveal(&t.body, t.table.bounds());
                 }
                 match key {
+                    "enter" if t.queue_button.is_some_and(|(r, col)| col == 0 && matches!(t.groups.rows.get(r), Some(Row::File(_)))) => {}
                     "space" | "enter" if !e.is_held && let Some((r, col)) = t.queue_button => self.art_row_command(r, col, false, w, cx),
                     "up" | "down" | "home" | "end" if t.queue_button.is_none() => {
                         if let Some(i) = t.groups.adjacent(q.active, key) { self.tool_select_file(i, false, w, cx); }
@@ -114,11 +124,9 @@ impl Desk {
                         let dy = scroll.bounds().size.height * if key == "pageup" { 0.85 } else { -0.85 };
                         scroll.set_offset(point(px(0.), (scroll.offset().y + dy).clamp(-scroll.max_offset().y, px(0.))));
                     }
-                    "escape" => self.focus.focus(w, cx),
                     _ => return true,
                 }
-            } else if key == "escape" { self.focus.focus(w, cx); }
-            else { return true; }
+            } else { return true; }
         } else { return false; }
         cx.stop_propagation();
         cx.notify();

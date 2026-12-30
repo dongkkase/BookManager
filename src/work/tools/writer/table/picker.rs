@@ -69,8 +69,8 @@ impl Desk {
             let mut cells = row().flex_none().gap(px(4.));
             for col in 1..=8 {
                 let on = r <= highlight[0] && col <= highlight[1];
-                let tile = div().size(px(27.)).flex_none().rounded(px(3.)).border_1()
-                    .border_color(rgb(if on { c.tint } else { c.edge })).bg(rgb(if on { c.accent } else { c.soft }));
+                let tile = div().w(px(27.)).h(px(interface::size(24.).max(27.))).flex_none().rounded(px(3.)).border_1()
+                    .border_color(rgb(if on { c.tint } else { c.edge })).bg(rgb(if on { c.accent } else { c.panel }));
                 let id: ElementId = ("table-grid", r * 10 + col).into();
                 let tile = if active == [r, col] {
                     keyboard::click_with_focus(tile, id, Some(&m.grid), cx, move |d, w, cx| d.add_table(Some((r, col)), w, cx))
@@ -90,7 +90,8 @@ impl Desk {
         }
         col().w_full().p(px(self.writer_insets().0)).gap(px(20.))
             .child(label("격자에서 크기를 고르거나 아래에 행·열 수를 입력하세요. 방향키로 이동하고 Enter로 삽입합니다.", 11., 460., c.muted)
-                .w_full().whitespace_normal().line_height(px(interface::size(18.7))))
+                .w_full().whitespace_normal().text_size(px(interface::size(11.) - interface::size(13.) * 0.018))
+                .line_height(px(interface::size(11.) * 1.7)))
             .child(center().w_full().flex_none().child(grid))
     }
 }
@@ -100,24 +101,16 @@ impl Desk {
         let c = self.c;
         let field = &self.studio().matrix.fields[i];
         let active = field.focus_handle(cx).is_focused(w);
-        let mut spin = col().w(px(14.)).flex_none().bg(rgb(c.soft));
-        for (dir, icon_name) in ["ChevronUp", "ChevronDown"].into_iter().enumerate() {
-            spin = spin.child(center().w_full().h(px(9.)).child(icon(icon_name, 9., c.ink))
-                .id(("table-number", i * 2 + dir)).cursor_pointer().hover(move |v| v.bg(rgb(c.hover)))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {
-                    s.studio().matrix.step(i, dir == 0, w, cx);
-                    cx.stop_propagation();
-                })));
-        }
+        let spin = self.number_spinner(field, active, cx, move |s, _, up, w, cx| {
+            s.studio().matrix.step(i, up, w, cx);
+        });
         let (_, _, height) = self.writer_insets();
-        let input = row().flex_1().min_w_0().h(px(interface::row_height(height))).px(px(11.)).rounded(px(7.))
-            .bg(rgb(c.card)).border_1().border_color(rgb(if active { c.accent } else { c.edge }))
-            .child(field.clone()).child(spin.when(!active, |n| n.opacity(0.))
-                .id(("table-spin", i)).group_hover("table-number", |n| n.opacity(1.)))
-            .when(active, |n| n.relative().child(keyboard_ring(c, 10., 5.)))
-            .id(("table-field", i)).group("table-number");
+        let input = row().flex_1().min_w_0().h(px(height.max(interface::size(13.) * 1.4 + 2.)))
+            .px(px(11.)).rounded(px(7.)).bg(rgb(c.card)).border_1().border_color(rgb(c.edge))
+            .when(active, |n| n.shadow(crate::style::choice_ring(c, false, true)))
+            .child(field.clone()).child(spin).id(("table-field", i)).group("epub-number");
         let title = if self.studio().matrix.layout.is_some() { ["시작 행", "시작 열", "끝 행", "끝 열"][i] } else { ["행", "열"][i] };
-        row().flex_1().min_w_0().gap(px(11.)).child(label(editor_label(title), 12., 480., c.ink)).child(input)
+        row().flex_1().min_w_0().gap(px(12.)).child(label(editor_label(title), 12., 480., c.ink)).child(input)
     }
 
     pub(in crate::work::tools::writer) fn table_picker_footer(&self, w: &Window, cx: &Context<Self>) -> Div {
@@ -126,19 +119,19 @@ impl Desk {
         let pad = self.writer_insets().0;
         let [r, cols] = m.size(cx);
         let check = row().gap(px(7.)).rounded(px(4.)).child(archive_check(usize::from(m.header), 1, c))
-            .child(label("첫 행을 머리글로 사용", 11., 470., c.ink));
+            .child(label("첫 행을 머리글로 사용", 11., 470., c.ink).text_size(px(interface::size(11.) - interface::size(13.) * 0.028)));
         let header = button(check, "table-header", c, cx, |s, _, _| s.studio_mut().matrix.header = !s.studio().matrix.header);
         keyboard::checked(m.header);
         let text = format!("{} · {r} × {cols}", interface::tr("표 삽입"));
-        let submit = center().h(px(interface::row_height(36.))).px(px(13.)).rounded(px(9.)).bg(rgb(c.accent))
-            .child(line(text, 13., 630., c.button));
+        let submit = center().h(px(dialog_action_height())).px(px(13.)).rounded(px(9.)).bg(rgb(c.accent))
+            .child(line(text, 13., interface::list_weight(650.), c.button).text_size(px(interface::size(13.) * 0.982)));
         let submit = if m.valid(cx) {
             click(submit, "insert-matrix", cx, |d, w, cx| d.add_table(None, w, cx))
                 .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.12)))).active(|n| n.opacity(0.83)).into_any_element()
         } else { submit.opacity(0.42).into_any_element() };
         col().w_full().flex_none().px(px(pad)).py(px(if pad == 22. { 14. } else { 10. }))
             .border_t_1().border_color(rgb(c.line)).gap(px(10.))
-            .child(row().w_full().gap(px(11.)).child(self.table_number(0, w, cx)).child(self.table_number(1, w, cx)))
-            .child(row().w_full().flex_wrap().gap(px(7.)).child(header).child(grow()).child(submit))
+            .child(row().w_full().gap(px(12.)).child(self.table_number(0, w, cx)).child(self.table_number(1, w, cx)))
+            .child(row().w_full().flex_wrap().justify_between().gap_x(px(5.)).gap_y(px(10.)).child(header).child(submit))
     }
 }

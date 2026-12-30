@@ -56,6 +56,14 @@ fn detail_size(size: u64) -> String {
     format!("{amount:.2} {suffix}")
 }
 
+fn detail_caption(name: &str, size: u64, resolution: Option<&str>) -> String {
+    let size = detail_size(size);
+    match resolution {
+        Some(value) => format!("{}: {}, ({size})", interface::tr("해상도"), fallback(value, "-")),
+        None => format!("{} ({size})", fallback(name, "-")),
+    }
+}
+
 fn publication_date(date: &str) -> String {
     let mut parts = date.trim().split(['-', '/', '.']);
     let year = parts.next().unwrap_or_default();
@@ -82,19 +90,23 @@ impl Media {
             format if inspect::audio_format(&format.to_ascii_lowercase()) => Kind::Audio,
             _ => Kind::Book,
         };
-        let title = fallback(get("title"), &b.title);
-        let mut series = value("series", Field::Series);
+        let preview = desk.shelf_caption(Entry::Book(id));
+        let title = preview.map_or_else(|| fallback(get("title"), &b.title), |info| info.title.clone());
+        let mut series = preview.map_or_else(|| value("series", Field::Series), |info| info.series_or(&b.title).to_owned());
         if series.is_empty() && matches!(kind, Kind::Book | Kind::Comic) && !get("title").is_empty() {
             series = b.title.clone();
         }
-        let artist = fallback(&b.author, get("writer"));
+        let artist = preview
+            .map_or_else(|| fallback(&b.author, get("writer")), |info| info.writer.clone());
         let mut byline = artist.clone();
-        let publisher = fallback(&b.publisher, get("publisher"));
+        let publisher = preview.map_or_else(|| fallback(&b.publisher, get("publisher")), |info| info.publisher.clone());
         let published = publication_date(&value("publish_date", Field::Published));
         let summary = desk.lib.summary(id).filter(|s| !s.is_empty()).unwrap_or_else(|| get("summary").to_owned());
-        let tags = fields_joined(&[&fallback(&b.genre, get("genre")), &value("tags", Field::Tags)])
-            .split(", ").filter(|s| !s.is_empty()).map(str::to_owned).collect();
-        let pages = if b.pages > 0 { b.pages } else { get("page_count").parse().unwrap_or_default() };
+        let terms = if let Some(info) = preview { fields_joined(&[&info.genre, &info.tags]) }
+            else { fields_joined(&[&fallback(&b.genre, get("genre")), &value("tags", Field::Tags)]) };
+        let tags = terms.split(", ").filter(|s| !s.is_empty()).map(str::to_owned).collect();
+        let pages = preview.and_then(|info| info.pages).unwrap_or_else(||
+            if b.pages > 0 { b.pages } else { get("page_count").parse().unwrap_or_default() });
         let seconds = if kind == Kind::Audio {
             value("duration_seconds", Field::Duration).parse::<f64>().unwrap_or_default()
         } else { f64::from(pages) * 20. };
@@ -148,7 +160,7 @@ impl Media {
                 vec![
                     ("DetailUser", "제작진", creators),
                     company,
-                    ("ContextFileLines", "페이지수", if pages > 0 { number(pages as usize) } else { String::new() }),
+                    ("ContextFileLines", "페이지수", desk.lib.page_count_label(id).unwrap_or_else(|| get("page_count").to_owned())),
                     estimate,
                     ("ReaderBookOpen", "전체권수", value("volume_count", Field::VolumeCount)),
                     ("DetailBoxArchive", "포맷 / 망가(방향)", labels.into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join(" / ")),
@@ -219,6 +231,40 @@ fn wrapped(points: f32, weight: f32, ink: u32) -> Div {
         .line_height(px((font * 1.44).round())).text_color(rgb(ink))
 }
 
+impl Desk {
+    // Both detail layouts use the same trigger. Moving to another cover
+    // collapses a multi-selection before the dialog returns focus.
+    pub(super) fn cover_trigger(&self, pic: Div, id: usize, stack_width: Option<f32>, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
+        let key = BarButton::Browse("detail-pic", id);
+        let handle = self.preview.trigger.get_or_init(|| cx.focus_handle().tab_stop(true));
+        let passive = keyboard::is_passive();
+        let focused = !passive && self.keys.focus_visible(handle, w);
+        let over = if focused { 1. } else { self.bar_hover.amount(key) };
+        let c = self.c;
+        let alpha = (153. + over * 102.).round() as u32;
+        let shade = rgba((mix(0x101627, c.accent, over) << 8) | alpha);
+        let ink = mix(0xffffff, c.button, over);
+        let zoom = center().absolute().rounded(px(6.)).bg(shade);
+        let zoom = if let Some(width) = stack_width {
+            super::batch::magnifier(zoom, width, ink)
+        } else {
+            zoom.bottom(px(8.)).right(px(7.)).size(px(24.)).child(icon("ZoomIn", 16., ink))
+        };
+        let pic = pic.child(zoom).when(!passive, |n| n.child(self.preview.anchor()))
+            .when(focused, |n| n.child(canvas(|_, _, _| (), move |bounds, _, w, _| {
+                if stack_width.is_some() {
+                    super::batch::paint_selection_focus(w, bounds, c.accent);
+                } else {
+                    w.paint_quad(gpui::outline(bounds.inset(px(-5.)), rgb(c.accent), BorderStyle::default())
+                        .border_widths(px(2.)).corner_radii(px(10.)));
+                }
+            }).absolute().inset_0()));
+        let button = keyboard::click_with_focus(pic, "detail-pic".into(), Some(handle), cx,
+            move |s, w, cx| s.preview_cover(id, cover::Source::Shelf, w, cx));
+        if passive { button } else { self.bar_button(button, key, cx) }
+    }
+}
+
 impl Panel<'_, '_> {
     fn text(self, node: Div, index: usize, text: String) -> Div {
         if keyboard::is_passive() { return node.child(text); }
@@ -255,31 +301,33 @@ impl Panel<'_, '_> {
             let button = click(wrapped(12., 570., c.accent).child(name.clone()), (key, i), self.cx, move |s,w,cx| {
                 s.go(Route::Authors, w, cx);
                 s.apply_search(name.clone(), w, cx);
-            }).hover(|n| n.underline());
-            names = names.child(explain(button, tip, c));
+            }).hover(|n| n.underline()).focus_visible(|n| n.underline());
+            names = names.child(title_hint(button, tip, c));
         }
         names
     }
 
     fn heading(self, media: &Media, width: f32) -> Div {
         let c = self.desk.c;
-        let id = self.id;
         let mut head = col().w_full().flex_none().when(self.side, |n| n.items_center().text_center());
         if !media.series.is_empty() {
             head = head.child(self.text(wrapped(11., 500., c.muted).mb(px(3.)), 0, media.series.clone()));
         }
-        let key = BarButton::Browse("detail-info", id);
-        let ink = mix(c.ink, c.accent, self.desk.bar_hover.amount(key));
-        let face = Lettering { size: interface::size(if self.side { 20. } else { 18. }), weight: 740., spacing: -0.025, ink };
+        let face = Lettering { size: interface::size(if self.side { 20. } else { 18. }), weight: 740., spacing: -0.025, ink: c.ink };
         let lines = face.normal_lines(&media.title, px(width.max(1.)), None, self.window);
-        let heading = col().flex_none().when(self.side, |n| n.items_center())
-            .children(lines.into_iter().map(|line| shaped_caption(line, leading(face.size, 1.32))));
-        let title = click(heading, "detail-info", self.cx, move |s,w,cx| s.pop(Menu::Book(id), w, cx));
+        let step = leading(face.size, 1.32);
+        let title = if keyboard::is_passive() {
+            col().flex_none().when(self.side, |n| n.items_center())
+                .children(lines.into_iter().map(|line| shaped_caption(line, step)))
+        } else {
+            let paragraph = Paragraph::from_lines(&media.title, face, step, lines).centered(self.side);
+            self.desk.selectable_paragraph(Passage::Detail(self.entry), 1, paragraph, self.cx)
+        };
         let mut byline = row().w_full().mt(px(6.)).gap_x(px(7.)).gap_y(px(4.)).flex_wrap()
             .when(self.side, |n| n.justify_center());
         if !media.byline.is_empty() { byline = byline.child(self.authors(&media.byline, true)); }
         let face = Lettering::workspace(10., 650., c.accent);
-        let format = face.shape(&self.desk.lib.books[id].format, self.window);
+        let format = face.shape(&self.desk.lib.books[self.id].format, self.window);
         byline = byline.child(center().px(px(5.)).py(px(2.)).rounded(px(4.)).bg(rgb(c.tint))
             .child(shaped_caption(format, leading(face.size, 1.45))));
         if !media.tags.is_empty() {
@@ -288,39 +336,23 @@ impl Panel<'_, '_> {
                 tags = tags.child(wrapped(10., 530., c.muted).px(px(7.)).py(px(2.))
                     .rounded(px(3.)).bg(rgb(c.hover)).child(tag.clone()));
             }
-            byline = byline.child(tags);
+            let hint = if media.kind == Kind::Pdf { "PDF 키워드" } else { "장르/키워드/카테고리" };
+            byline = byline.child(title_hint(tags.id("detail-tags"), hint, c));
         }
-        head.child(explain(self.hover(title, key), "도서 정보", c)).child(byline)
+        head.child(title).child(byline)
     }
 
     fn preview_button(self, pic: Div, id: usize) -> AnyElement {
-        let desk = self.desk;
-        let key = BarButton::Browse("detail-pic", id);
-        let hover = desk.bar_hover.amount(key);
-        let accent = desk.c.accent;
-        let handle = desk.preview.trigger.get_or_init(|| self.cx.focus_handle().tab_stop(true));
-        let trigger = handle.clone();
-        let zoom = center().absolute().bottom(px(8.)).right(px(7.)).size(px(24.))
-            .child(canvas(|_, _, _| (), move |bounds, _, w, _| {
-                let t = if trigger.is_focused(w) && w.last_input_was_keyboard() { 1. } else { hover };
-                let alpha = (153. + t * 102.).round() as u32;
-                let fill_color = rgba((mix(0x101627, accent, t) << 8) | alpha);
-                w.paint_quad(fill(bounds, fill_color).corner_radii(px(6.)));
-            }).absolute().inset_0())
-            .child(icon("ZoomIn", 16., 0xffffff));
         let mut shadows = shadow(0x0d153949, 9., 19.);
         shadows[0].spread_radius = px(-6.);
         shadows.extend(shadow(0x09102921, 2., 5.));
-        let pic = pic.shadow(shadows)
-            .when(!keyboard::is_passive(), |n| n.child(desk.preview.anchor())).child(zoom);
-        self.hover(keyboard::click_with_focus(pic, "detail-pic".into(), Some(handle), self.cx,
-            move |s, w, cx| s.preview_cover(id, cover::Source::Shelf, w, cx)), key).into_any_element()
+        self.desk.cover_trigger(pic.shadow(shadows), id, None, self.window, self.cx).into_any_element()
     }
 
     fn poster(self, width: f32, audio: bool) -> AnyElement {
         let id = self.id;
         let height = if audio { width } else { 1.5 * width };
-        let pic = self.desk.picture(Entry::Book(id), width, height, false, None);
+        let pic = self.desk.picture(Entry::Book(id), width, height, false, None, 0.);
         if !self.desk.has_picture(id) { return pic.into_any_element(); }
         self.preview_button(pic, id)
     }
@@ -347,10 +379,10 @@ impl Panel<'_, '_> {
             .child(icon("SidebarMore", interface::size(18.), c.ink)), "detail-more", self.cx,
             move |s,w,cx| s.pop(Menu::DetailActions(id), w, cx)).active(move |n| n.bg(rgb(c.tint)));
         row().w_full().gap(px(6.)).flex_none().child(self.hover(start, open))
-            .child(explain(self.hover(menu, more), interface::more_actions(), c))
+            .child(title_hint(self.hover(menu, more), interface::more_actions(), c))
     }
 
-    fn captions(self) -> Div {
+    fn captions(self, kind: Kind) -> Div {
         let b = &self.desk.lib.books[self.id];
         let stamp = |key, seconds| {
             let value = self.desk.inspector.get(Entry::Book(self.id), key);
@@ -358,7 +390,8 @@ impl Panel<'_, '_> {
             else if seconds > 0 { format_date(seconds, true) } else { "-".into() }
         };
         let mut captions = col().w_full().flex_none().when(self.side, |n| n.text_center().items_center());
-        for (i, caption) in [format!("{} ({})", b.name(), detail_size(b.size)),
+        let resolution = (kind == Kind::Comic).then(|| self.desk.item_value(self.id, "resolution", Field::Resolution));
+        for (i, caption) in [detail_caption(&b.name(), b.size, resolution.as_deref()),
             stamp("created", b.created_ms / 1000), stamp("modified", b.modified_ms / 1000)].into_iter().enumerate() {
             captions = captions.child(self.text(wrapped(10., 500., self.desk.c.muted)
                 .line_height(px(leading(interface::size(10.), if self.side { 1.55 } else { 1.4 }))), 128 + i, caption));
@@ -395,8 +428,8 @@ impl Panel<'_, '_> {
         } else if matches!(*name, "작가" | "제작진" | "아티스트") {
             data = data.child(self.authors(value, false));
         } else if *name == "링크" && let Some(link) = inspect::external_link(value) {
-            data = data.child(click(wrapped(12., 570., c.accent).child(value.clone()), "detail-web",
-                self.cx, move |_,_,cx| cx.open_url(&link)).hover(|n| n.underline()));
+            data = data.child(click(line(value.clone(), 12., 570., c.accent).min_w_0().underline(), "detail-web",
+                self.cx, move |_,_,cx| cx.open_url(&link)));
         } else {
             data = data.child(self.text(wrapped(12., 570., c.ink).flex_1(), i * 2 + 5, fallback(value, "-")));
         }
@@ -408,8 +441,14 @@ impl Panel<'_, '_> {
                 .h(px(interface::size(24.))).px(px(8.)).child(shaped_caption(
                     Lettering::workspace(11., 400., c.accent).shape(interface::tr("수정"), self.window), leading(interface::size(11.), 1.25)));
             let edit = click(edit, "detail-rating", self.cx, move |s,w,cx| s.rate_book(id, w, cx));
-            data = data.child(explain(self.hover(edit, key), "평점 수정", c));
+            data = data.child(self.hover(edit, key));
         }
+        let data = data.id(("detail-field", i));
+        let data = if matches!(*name, "작가" | "제작진" | "아티스트") && value != "-" {
+            data
+        } else {
+            title_hint(data, fallback(value, "-"), c)
+        };
         row().flex_1().gap(px(if two { 8. } else { 0. })).when(self.side, |n| n.py(px(5.))).child(title).child(data)
     }
 
@@ -475,6 +514,9 @@ impl Panel<'_, '_> {
 impl Desk {
     pub(super) fn short_media_panel(&self, id: usize) -> bool {
         let b = &self.lib.books[id];
+        if let Some(info) = self.shelf_caption(Entry::Book(id)) {
+            return info.series_or(&b.title) == info.title;
+        }
         matches!(b.format.as_ref(), "EPUB" | "TXT" | "TEXT" | "MD" | "HTML")
             && self.lib.field(id, Field::Series).is_empty()
             && self.inspector.get(Entry::Book(id), "series").is_empty()
@@ -506,10 +548,12 @@ impl Desk {
         if let Entry::Book(_) = entry && let Some(&count) = self.lib.duplicate_counts.get(&id).filter(|&&n| n > 0) {
             content = content.child(panel.duplicate_details(count, inner));
         }
-        let visible = if side { f32::from(scroll.bounds().size.height) } else { size };
-        col().size_full().child(col().relative().w_full().flex_1().overflow_hidden().child(content)
-            .when(!keyboard::is_passive(), |n| n.child(self.scroll_thumb(scroll, visible, 8, cx))))
-            .children(footer)
+        let layer = if keyboard::is_passive() {
+            col().relative().w_full().flex_1().child(content)
+        } else {
+            self.scroll_layer(content, scroll, 8, cx)
+        };
+        col().size_full().child(layer.overflow_hidden()).children(footer)
     }
 }
 
@@ -579,7 +623,7 @@ impl Panel<'_, '_> {
             *footer = Some(row().w_full().flex_none().border_t_1().border_color(rgb(self.desk.c.line))
                 .py(px(12.)).px(px(pad)).child(panel.actions(audio)));
             col().items_center().w_full().gap(px(16.)).pt(px(7.)).pb(px(18.))
-                .child(poster).child(panel.heading(&media, inner)).child(data).child(panel.captions())
+                .child(poster).child(panel.heading(&media, inner)).child(data).child(panel.captions(media.kind))
         } else {
             let compact = width < 1080.;
             let stacked = width <= 610.;
@@ -587,7 +631,7 @@ impl Panel<'_, '_> {
             let heading_width = if stacked { (inner - poster_width - gap).max(1.) } else { (inner * 0.2).clamp(165., 215.) };
             let side_width = if stacked { inner } else { inner - poster_width - gap * 2. - heading_width };
             let title = detail_tracks(heading_width, if stacked { 6. } else { 7. }, [
-                panel.heading(&media, heading_width), panel.actions(audio), panel.captions(),
+                panel.heading(&media, heading_width), panel.actions(audio), panel.captions(media.kind),
             ]);
             let data = panel.info(&media, side_width, !compact);
             let head = row().w_full().items_stretch().flex_none().gap(px(gap)).child(poster).child(title);
@@ -599,7 +643,18 @@ impl Panel<'_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{audio_rate, detail_size, interface, reading_time};
+    use super::{audio_rate, detail_caption, detail_size, interface, reading_time};
+
+    #[test]
+    fn only_comics_use_resolution_in_the_cover_caption() {
+        for (language, label) in [(0, "해상도"), (1, "Resolution"), (2, "解像度")] {
+            interface::with_language(language, || {
+                assert_eq!(detail_caption("01.cbz", 2048, Some("1200x1800")), format!("{label}: 1200x1800, (2.00 KB)"));
+                assert_eq!(detail_caption("02.zip", 0, Some("")), format!("{label}: -, (-)"));
+                assert_eq!(detail_caption("03.epub", 123, None), "03.epub (123 B)");
+            });
+        }
+    }
 
     #[test]
     fn details_preserve_units_and_round_reading_time_up() {

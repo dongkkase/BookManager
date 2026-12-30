@@ -75,6 +75,8 @@ impl Desk {
             s.prefs.keyboard_nav=false;
             s.preference_action(action,1,w,cx);
         });
-        self.bar_button(button,target,cx)
+        let name=interface::tr(source.map_or("네이버 이미지 검색",Provider::display_name));
+        let tip=format!("{name} · {}",interface::tr("검색 소스 설정 안내"));
+        explain(self.bar_button(button,target,cx),tip,c)
     }
 }

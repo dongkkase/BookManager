@@ -5,13 +5,20 @@ use super::*;
 pub(crate) struct WelcomeArt {
     accent: u32,
     compact: bool,
+    scale: f32,
     light: Picture,
     books: Option<Picture>,
 }
 
 impl WelcomeArt {
-    fn new(accent: u32, compact: bool) -> Self {
-        let svg = include_str!("../../assets/onboarding.svg").replace("#175ac5", &format!("#{accent:06x}"));
+    fn new(accent: u32, compact: bool, scale: f32) -> Self {
+        // The book stays the same size. Its 36px symbol scales with the UI font,
+        // and the two rules below it move with the centered stack.
+        let side = 36. * scale;
+        let svg = include_str!("../../assets/onboarding.svg").replace("#175ac5", &format!("#{accent:06x}"))
+            .replace("translate(40 56) scale(.0703125)", &format!("translate({} {}) scale({})",
+                58. - side * 0.5, 74.5 - side * 0.5, side / 512.))
+            .replace("M39 116h38", &format!("M39 {}h38", 100.5 + side * 0.5));
         // The 210px column keeps the book sizes but narrows the orbit and shelf by 70px.
         let svg = if compact {
             svg.replace("rx=\"125\"", "rx=\"90\"").replace("rx=\"130\"", "rx=\"95\"")
@@ -26,7 +33,7 @@ impl WelcomeArt {
             let alpha = (1. - d / (0.65 * std::f32::consts::SQRT_2)).max(0.);
             image::Rgba([(accent >> 16) as u8, (accent >> 8) as u8, accent as u8, (25.5 * alpha).round() as u8])
         }));
-        Self { accent, compact, light, books }
+        Self { accent, compact, scale, light, books }
     }
 
     pub(super) fn release(self, w: &mut Window, cx: &mut Context<Desk>) {
@@ -108,7 +115,7 @@ fn features(layout: Layout, c: Colors, w: &Window) -> Div {
     ] {
         features = features.child(layout.item().gap(px(14.)).py(px(4.))
             .child(center().flex_none().size(px(42.)).rounded(px(12.)).border_1().border_color(rgb(c.line))
-                .bg(rgb(c.soft)).child(icon(glyph, 18., c.good)))
+                .bg(rgb(c.soft)).child(icon(glyph, 18. * interface::scale(), c.good)))
             .child(col().min_w_0().flex_1().gap(px(5.)).child(text(name, 13., 600., c.ink, 1.6))
                 .child(prose(hint, style, column - 56., 1.7, w))));
     }
@@ -138,9 +145,9 @@ impl Desk {
         let action = row().relative().flex_none().gap(px(7.)).px(px(20.)).py(px(13.)).min_h(px(46.))
             .rounded(radius).border_1().border_color(rgb(mix(c.line, c.accent, 0.45))).shadow(c.card_shadow())
             .child(highlight)
-            .child(icon("ToolFolderOpen", 14., c.accent))
+            .child(icon("ToolFolderOpen", 14. * interface::scale(), c.accent))
             .child(shaped_caption(Lettering::listing(12., 600., c.accent).shape(interface::tr("라이브러리 설정"), w),
-                leading(interface::size(12.), 1.5))).child(icon("ToolAngleRight", 12., c.accent));
+                leading(interface::size(12.), 1.5))).child(icon("ToolAngleRight", 12. * interface::scale(), c.accent));
         self.bar_button(click(action, "welcome-action", cx, Self::library_setup), target, cx)
     }
 
@@ -163,9 +170,10 @@ impl Desk {
                 description, copy_width.min(460.), 1.8, w).mt(px(14.)).mb(px(26.)))
             .child(self.setup_action(w, cx))
             .child(text("원본 파일은 옮기지 않고, 폴더 위치만 등록합니다.", 11., 450., c.muted, 1.6).mt(px(12.)));
-        if self.welcome_art.as_ref().is_some_and(|a| a.accent != c.accent || a.compact != layout.compact)
+        let scale = interface::scale();
+        if self.welcome_art.as_ref().is_some_and(|a| a.accent != c.accent || a.compact != layout.compact || a.scale != scale)
             && let Some(old) = self.welcome_art.take() { old.release(w, cx); }
-        let art = self.welcome_art.get_or_insert_with(|| WelcomeArt::new(c.accent, layout.compact));
+        let art = self.welcome_art.get_or_insert_with(|| WelcomeArt::new(c.accent, layout.compact, scale));
         let hero = col().relative().w_full().px(px(pad)).pt(px(top)).gap(px(gap)).rounded(c.card_radius()).bg(rgb(c.card))
             .child(img(art.light.clone()).absolute().inset_0().size_full().object_fit(ObjectFit::Fill).rounded(c.card_radius()))
             .child(row().w_full().items_start().gap(px(24.)).child(intro)

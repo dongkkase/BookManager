@@ -22,7 +22,7 @@ impl SwitchEffect {
     }
 
     pub(crate) fn render(&self, c: Colors, on: bool) -> Div {
-        self.sized(c, on, 40., 24., false)
+        self.sized(c, on, 40., crate::interface::size(24.).max(24.), false)
     }
 
     pub(crate) fn sized(&self, c: Colors, on: bool, width: f32, height: f32, reduced: bool) -> Div {
@@ -36,7 +36,7 @@ impl SwitchEffect {
             let x = (height.min(24.) - 16.) * 0.5;
             let y = (height - 16.) * 0.5;
             let knob = Bounds::new(bounds.origin + point(px(x + (width - 16. - 2. * x) * amount), px(y)), size(px(16.), px(16.)));
-            w.paint_quad(fill(bounds, rgb(mix(c.edge, c.accent, bg))).corner_radii(px(height * 0.5)));
+            w.paint_quad(fill(bounds, rgb(mix(c.edge, c.accent, bg))).corner_radii(px(height.min(width) * 0.5)));
             w.paint_quad(fill(knob, rgb(0xf2f6fc)).corner_radii(px(8.)));
         }).absolute().inset_0())
     }
@@ -216,6 +216,38 @@ pub fn col() -> Div {
 pub fn center() -> Div {
     row().justify_center()
 }
+
+// Native checkboxes and range controls brighten in opposite states in dark mode.
+pub(crate) fn control_accent(c: Colors, hover: bool, pressed: bool) -> Hsla {
+    let accent = Hsla::from(rgb(c.accent));
+    let step = if c.dark { 0.11 } else { -0.11 };
+    let change = if pressed { -step } else if hover { step } else { 0. };
+    Hsla { l: (accent.l + change).clamp(0., 1.), ..accent }
+}
+
+pub(crate) fn native_checkbox(side: f32, selected: bool, c: Colors) -> Stateful<Div> {
+    let paper = if c.dark { 0x3b3b3b } else { 0xffffff };
+    let check = center().size(px(side)).flex_none().border_1().rounded(px(2.5)).id("checkbox");
+    if selected {
+        let accent = control_accent(c, false, false);
+        let hover = control_accent(c, true, false);
+        let pressed = control_accent(c, true, true);
+        check.bg(accent).border_color(accent)
+            .group_hover("checkbox-label", move |n| n.bg(hover).border_color(hover))
+            .group_active("checkbox-label", move |n| n.bg(pressed).border_color(pressed))
+            .child(icon("ToolCheck", side * 0.8, paper))
+    } else {
+        let (normal, hover, pressed) = if c.dark {
+            (0x858585, 0x858585, 0x6e6e6e)
+        } else {
+            (0x767676, 0x4f4f4f, 0x8d8d8d)
+        };
+        check.bg(rgb(paper)).border_color(rgb(normal))
+            .group_hover("checkbox-label", move |n| n.border_color(rgb(hover)))
+            .group_active("checkbox-label", move |n| n.border_color(rgb(pressed)))
+    }
+}
+
 pub fn grow() -> Div {
     div().flex_1().min_w_0()
 }
@@ -237,8 +269,8 @@ pub fn line(text: impl crate::interface::Caption, size: f32, weight: f32, color:
 /// Keep the filter before the dialog and after all background content.
 pub(crate) fn backdrop(tint: Rgba, sigma: f32) -> impl IntoElement {
     canvas(|_, _, _| (), move |bounds, _, window, _| {
-        // Only the full workspace qualifies for the renderer's full-window
-        // filter. Its content mask still clips the tint below the caption.
+        // Expand the workspace filter under the caption. Editor overlays
+        // keep their own vertical bounds between the two navigation bars.
         let workspace = Bounds::new(point(px(0.), crate::titlebar::height(window)), crate::titlebar::viewport(window));
         let bounds = if bounds == workspace { Bounds::new(Point::default(), window.viewport_size()) } else { bounds };
         #[cfg(target_os = "macos")]
@@ -260,6 +292,30 @@ fn mac_rgb(color: &objc2_app_kit::NSColor) -> Option<u32> {
     Some(byte(rgb.redComponent()) << 16 | byte(rgb.greenComponent()) << 8 | byte(rgb.blueComponent()))
 }
 
+// Original EPUB pages live in an independent light document in the viewer.
+#[cfg(target_os = "macos")]
+pub(crate) fn document_selection() -> Option<(u32, u32)> {
+    use objc2_app_kit::{NSAppearance, NSAppearanceNameAqua, NSColor};
+    // AppKit provides the immutable name of the Aqua appearance.
+    let appearance = NSAppearance::appearanceNamed(unsafe { NSAppearanceNameAqua })?;
+    let colors = std::cell::Cell::new(None);
+    appearance.performAsCurrentDrawingAppearance(&block2::StackBlock::new(|| {
+        colors.set(mac_rgb(&NSColor::selectedTextBackgroundColor()).zip(mac_rgb(&NSColor::selectedTextColor())));
+    }));
+    colors.get()
+}
+
+#[cfg(windows)]
+pub(crate) fn document_selection() -> Option<(u32, u32)> {
+    use windows_sys::Win32::Graphics::Gdi::{COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, GetSysColor};
+    // Both indices are system colors. COLORREF stores red in the low byte.
+    let color = |index| unsafe { GetSysColor(index) }.swap_bytes() >> 8;
+    Some((color(COLOR_HIGHLIGHT), color(COLOR_HIGHLIGHTTEXT)))
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+pub(crate) fn document_selection() -> Option<(u32, u32)> { None }
+
 pub(crate) fn disclosure_ring(c: Colors) -> impl IntoElement {
     native_ring(c, 3., 1.)
 }
@@ -274,11 +330,17 @@ pub(crate) fn native_ring(c: Colors, radius: f32, outset: f32) -> impl IntoEleme
     keyboard_ring(c, radius, outset)
 }
 
+// GPUI quads need the CSS radius limit for pill-shaped focus outlines.
+pub(crate) fn paint_focus(w: &mut Window, frame: Bounds<Pixels>, color: u32, border: f32, radius: f32) {
+    let radius = px(radius).min(frame.size.width.min(frame.size.height) * 0.5);
+    w.paint_quad(gpui::outline(frame, rgb(color), BorderStyle::default())
+        .border_widths(px(border)).corner_radii(radius));
+}
+
 pub(crate) fn keyboard_ring(c: Colors, radius: f32, outset: f32) -> impl IntoElement {
     canvas(|_, _, _| (), move |bounds, _, w, _| {
         if w.last_input_was_keyboard() {
-            w.paint_quad(gpui::outline(bounds, rgb(c.accent), BorderStyle::default())
-                .corner_radii(px(radius)).border_widths(px(2.)));
+            paint_focus(w, bounds, c.accent, 2., radius);
         }
     }).absolute().inset(px(-outset))
 }

@@ -144,7 +144,7 @@ impl Group {
     }
     pub fn name(self, lib: &Library, entry: Entry) -> Cow<'_,str> {
         let Some(i) = entry.book(lib) else { return entry.format(lib).into() };
-        fn label(s: &str) -> &str { if s.trim().is_empty() { "미분류" } else { s.trim() } }
+        fn label(s: &str) -> &str { if s.trim().is_empty() { crate::interface::tr("미분류") } else { s.trim() } }
         let b = &lib.books[i];
         let value = match self {
             Self::Author => author(lib,i),
@@ -203,6 +203,35 @@ mod tests {
         b.rebuild(&lib);
         assert_eq!(b.entries.len(), 1);
         assert_eq!((b.folders, b.files, b.total), (0, 2, 9));
+    }
+
+    #[test]
+    fn only_missing_group_fields_follow_the_interface_language() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("one.txt"), "a").unwrap();
+        std::fs::write(dir.path().join("two.txt"), "b").unwrap();
+        let mut lib = Library::local(vec![dir.path().to_owned()]).unwrap();
+        lib.books[0].author = "미분류".into();
+        let mut browser = Browser { group: Group::AuthorSeries, ..Default::default() };
+        browser.visit(Route::Folder(lib.roots[0]), &lib, false);
+        assert_eq!(browser.groups, [(0, "미분류 / 미분류".into(), 2)]);
+        browser.folded.insert(browser.groups[0].1.clone());
+        browser.project_groups(&lib);
+        crate::interface::with_language(1, || {
+            assert!(browser.translate_groups(&lib, 0));
+            browser.rebuild(&lib);
+            assert_eq!(browser.groups.len(), 2);
+            assert!(browser.folded.contains("미분류 / Uncategorized"));
+            assert!(browser.folded.contains("Uncategorized / Uncategorized"));
+            assert!(browser.entries.is_empty());
+        });
+        crate::interface::with_language(2, || {
+            assert!(browser.translate_groups(&lib, 1));
+            browser.rebuild(&lib);
+            assert_eq!(Group::Author.name(&lib, Entry::Book(0)), "미분류");
+            assert_eq!(Group::AuthorSeries.name(&lib, Entry::Book(1)), "未分類 / 未分類");
+            assert!(browser.entries.is_empty());
+        });
     }
 
     #[test]

@@ -191,6 +191,11 @@ mod tests {
         lib.collections.push(Collection {
             name: "주말".into(), created_at: "2026-12-28T06:11:51.822Z".into(), ..Default::default()
         });
+        lib.collections[0].files.push(0);
+        let display = |i| table::text(&lib, Entry::Collection(0), i, false, Route::Collections);
+        assert_eq!(display(5), "폴더 0개 · 파일 1개");
+        assert_eq!(display(17), "컬렉션");
+        assert_eq!(crate::interface::with_language(2, || display(5)), "フォルダー 0 件 · ファイル 1 件");
         cols[17].visible = true;
         let list = chunk(&lib, &[Entry::Collection(0)], &cols, false, Route::Collections);
         assert_eq!(list, concat!(r#""0","0","2026-12-28T06:11:51.822Z","주말","","","","컬렉션""#, "\r\n").as_bytes());

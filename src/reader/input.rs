@@ -50,6 +50,30 @@ impl WheelButtons {
     }
 }
 
+impl Selection {
+    fn caret(text: &Text, index: usize, x: f32, y: f32) -> usize {
+        let letter = &text.letters[index];
+        let r = letter.rect;
+        let dx = x - (r.x + r.w * 0.5);
+        let dy = y - (r.y + r.h * 0.5);
+        let progress = match text.orientation(letter.start) {
+            leaf::TextOrientation::Horizontal => dx,
+            leaf::TextOrientation::Flipped => -dx,
+            leaf::TextOrientation::CounterClockwise => -dy,
+            leaf::TextOrientation::Vertical | leaf::TextOrientation::Clockwise => dy,
+        };
+        // A midpoint can move by a fraction of a pixel on a scaled page.
+        index + usize::from(progress > 0.001)
+    }
+
+    fn byte_range(self, text: &Text) -> Option<std::ops::Range<usize>> {
+        if self.anchor == self.focus { return None; }
+        let start = text.letters.get(self.anchor.min(self.focus))?.start;
+        let end = text.letters.get(self.anchor.max(self.focus) - 1)?.end;
+        Some(start..end)
+    }
+}
+
 fn swipe(dx:f32,dy:f32,elapsed:Duration,rtl:bool)->Option<i32> {
     if elapsed>Duration::from_millis(900) || dx.abs()<64. || dx.abs()<=dy.abs()*1.35 {return None;}
     Some(if (dx<0.)^rtl {1}else{-1})
@@ -180,6 +204,10 @@ impl Reader {
             Action::Dismiss=>{
                 self.lookup.clear();
                 let origin = self.chrome_motion.panel_trigger.take();
+                let keep_toolbar_focus = self.panel.side() && !self.settings_focus.contains_focused(w, cx)
+                    && self.controls.current(w).is_some_and(|(name, bounds)| {
+                        !matches!(name, "nav-entry" | "remove") && bounds.center().y < px(self.page_top_in_window())
+                    });
                 let return_to = if matches!(self.panel, Panel::BookmarkMenu | Panel::BookmarkEditor) {
                     Some("bookmark")
                 } else if self.panel == Panel::Zoom {
@@ -198,8 +226,10 @@ impl Reader {
                 if self.panel.side() { self.sides.close(Panel::None); }
                 self.panel=Panel::None;
                 self.selection=None;
-                if let Some(name) = return_to { self.controls.focus(name, w, cx); }
-                else { w.focus(&self.focus, cx); }
+                if !keep_toolbar_focus {
+                    if let Some(name) = return_to { self.controls.focus(name, w, cx); }
+                    else { w.focus(&self.focus, cx); }
+                }
             }
             Action::Voice(cmd)=>self.voice_cmd(cmd,w,cx),
             Action::Immersive(b)=>{self.prefs.immersive=b;self.save();}
@@ -342,7 +372,12 @@ impl Reader {
                 }
             }
             Action::Copy=>{
-                if let Some((_,_,_,text))=self.selected() {
+                if let Some(selection) = self.selection
+                    && let Some(page) = self.text_at(selection.page)
+                    && let Some(range) = selection.byte_range(&page)
+                    && let Some(passage) = page.value.get(range)
+                {
+                    let text = lookup::plain_text(passage, usize::MAX);
                     cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                     if cx.read_from_clipboard().and_then(|c|c.text()).as_deref()==Some(&text) {
                         self.notify_message(Tone::Success, "텍스트를 복사했습니다.", cx);
@@ -393,9 +428,7 @@ impl Reader {
 
     pub(super) fn selection_range(&self, page: usize, text: &Text) -> Option<std::ops::Range<usize>> {
         let s = self.selection.filter(|s| s.page == page)?;
-        let start = text.letters.get(s.first.min(s.last))?.start;
-        let end = text.letters.get(s.first.max(s.last))?.end;
-        Some(start..end)
+        s.byte_range(text)
     }
 
     pub(super) fn selected(&self)->Option<(usize,usize,usize,String)> {
@@ -410,8 +443,11 @@ impl Reader {
         let Some((page,start,end,text))=self.selected() else {return;};
         if text.trim().is_empty() {return;}
         let loc=self.loc(page).map(|(a,b)|(a,b+start));
+        let snippet = lookup::plain_text(&text, 120);
+        let mut extra = serde_json::Map::new();
+        if snippet != text { extra.insert("snippet".into(), Value::String(snippet)); }
         annotations::add(&mut self.session.highlights,Mark{page_index:page,loc,start,end,text,color,
-            created_at:chrono::Local::now().to_rfc3339(),imported:None,source_id:None,marker_color:None,extra:Default::default()});
+            created_at:chrono::Local::now().to_rfc3339(),imported:None,source_id:None,marker_color:None,extra});
         self.notes_version += 1;
         self.selection = None;
         self.open_side(Panel::Highlights, None);
@@ -422,10 +458,14 @@ impl Reader {
 
     fn scroll_panel_key(&self, key: &str, shift: bool, cx: &mut Context<Self>) -> bool {
         let scroll = self.scroll_for(self.panel);
+        Self::scroll_list_key(scroll, self.panel.navigation() || self.panel == Panel::Settings, key, shift, cx)
+    }
+
+    fn scroll_list_key(scroll: &ScrollHandle, browser_step: bool, key: &str, shift: bool, cx: &mut Context<Self>) -> bool {
         let mut offset = scroll.offset();
         let extent = scroll.max_offset().y;
         let height = scroll.bounds().size.height;
-        let (line, page) = if self.panel.navigation() {
+        let (line, page) = if browser_step {
             (px(40.), (height - px(40.)).max(height * 0.875))
         } else {
             (px(58.), (height * 0.9).max(px(58.)))
@@ -537,6 +577,17 @@ impl Reader {
                 return;
             }
             if level!=Lookup::Menu && !(cmd && key=="c") {
+                cx.stop_propagation();
+                return;
+            }
+        }
+        // A focused dropdown option is a button. Arrow and page keys scroll
+        // its list while Tab moves focus and Enter activates the option.
+        if !cmd && !mods.alt && self.panel == Panel::Settings && (self.paper_open || self.typefaces.open)
+            && let Some((name, _)) = self.controls.current(w)
+            && matches!(name, "paper" | "typeface") {
+            let scroll = if name == "paper" { &self.paper_scroll } else { &self.typefaces.scroll };
+            if Self::scroll_list_key(scroll, true, key, mods.shift, cx) {
                 cx.stop_propagation();
                 return;
             }
@@ -761,7 +812,9 @@ impl Reader {
                 if let Some(text)=self.text_at(place.index) {
                     let (u,v)=self.logical_point(*place,x,y);
                     if let Some(first)=text.hit(u,v) {
-                        self.drag=Some(Drag::Select{page:place.index,first,x,y});
+                        self.original_selection.take();
+                        let anchor = Selection::caret(&text, first, u, v);
+                        self.drag = Some(Drag::Select { page: place.index, anchor, x, y });
                         return;
                     }
                 }
@@ -870,8 +923,8 @@ impl Reader {
                 self.drag=Some(Drag::Edge{start,y:sy,left,started});
             }
             Some(Drag::Slider(_))=>self.preview_seek(x,cx),
-            Some(Drag::Select{page,first,x:sx,y:sy})=>{
-                if (x-sx).abs()+(y-sy).abs()>3.
+            Some(Drag::Select { page, anchor, x: sx, y: sy }) => {
+                if (x - sx).abs().max((y - sy).abs()) >= 4.
                     && let Some(place)=self.places(self.page).into_iter().find(|p|p.index==page)
                     && let Some(text)=self.text_at(page)
                 {
@@ -885,13 +938,16 @@ impl Reader {
                         let dy=((l.rect.y+l.rect.h*0.5-v).abs()-l.rect.h*0.42).max(0.);
                         (dx+dy*40.) as usize
                     }).map(|(i,_)|i));
-                    if let Some(last)=nearest {
-                        self.selection=Some(Selection{page,first,last});
-                        self.selection_point=(x,y+self.top());
+                    if let Some(last) = nearest {
+                        let focus = Selection::caret(&text, last, u, v);
+                        self.selection = (anchor != focus).then_some(Selection { page, anchor, focus });
+                        self.selection_point = (x, y + self.top());
                         cx.notify();
                     }
+                } else if self.selection.take().is_some() {
+                    cx.notify();
                 }
-                self.drag=Some(Drag::Select{page,first,x:sx,y:sy});
+                self.drag = Some(Drag::Select { page, anchor, x: sx, y: sy });
             }
             Some(Drag::Pan(px,py))=>{
                 self.reposition(py-y,x-px,w,cx);
@@ -939,8 +995,12 @@ impl Reader {
             Some(Drag::Edge{left,start,..}) if start<self.viewport.w*0.38 || start>self.viewport.w*0.62=>{
                 self.navigate(if left^self.prefs.rtl {-1}else{1},w,cx);
             }
-            Some(Drag::Select{..}) if self.selection.is_some()=>{
-                self.panel=Panel::Selection(Lookup::Menu);
+            Some(Drag::Select { .. }) if self.selection.is_some() => {
+                if self.selected().is_some_and(|s| !s.3.trim().is_empty()) {
+                    self.panel = Panel::Selection(Lookup::Menu);
+                } else {
+                    self.selection = None;
+                }
                 cx.notify();
             }
             Some(Drag::Tap(x,y,began))=>{
@@ -1003,6 +1063,47 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use leaf::TextOrientation;
+
+    #[test]
+    fn drag_endpoints_select_between_carets_in_both_directions() {
+        let mut text = Text::default();
+        for (i, letter) in ["아", "직", " ", "가"].iter().enumerate() {
+            text.push(letter, Rect { x: i as f32 * 10., y: 0., w: 10., h: 20. });
+        }
+        let select = |a, x, b, y| {
+            let anchor = Selection::caret(&text, a, x, 10.);
+            let focus = Selection::caret(&text, b, y, 10.);
+            let range = Selection { page: 0, anchor, focus }.byte_range(&text)?;
+            text.value.get(range)
+        };
+        assert_eq!(select(0, 2., 3, 32.), Some("아직 "));
+        assert_eq!(select(0, 8., 3, 38.), Some("직 가"));
+        assert_eq!(select(0, 2., 3, 38.), Some("아직 가"));
+        assert_eq!(select(0, 8., 3, 32.), Some("직 "));
+        assert_eq!(select(0, 5., 3, 35.), Some("아직 "));
+        assert_eq!(select(3, 38., 0, 8.), Some("직 가"));
+        assert_eq!(select(3, 32., 0, 2.), Some("아직 "));
+        assert_eq!(select(0, 2., 0, 8.), Some("아"));
+        assert_eq!(select(0, 1., 0, 5.), None);
+    }
+
+    #[test]
+    fn caret_advances_along_the_local_reading_direction() {
+        let mut text = Text::default();
+        text.push("글", Rect { x: 10., y: 20., w: 20., h: 24. });
+        for (direction, after) in [
+            (TextOrientation::Horizontal, (24., 32.)),
+            (TextOrientation::Vertical, (20., 38.)),
+            (TextOrientation::Clockwise, (20., 38.)),
+            (TextOrientation::Flipped, (16., 32.)),
+            (TextOrientation::CounterClockwise, (20., 26.)),
+        ] {
+            text.orientations = vec![(0, direction)];
+            assert_eq!(Selection::caret(&text, 0, after.0, after.1), 1);
+            assert_eq!(Selection::caret(&text, 0, 40. - after.0, 64. - after.1), 0);
+        }
+    }
 
     #[test]
     fn right_button_opens_the_menu_only_if_the_wheel_was_not_used() {

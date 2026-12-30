@@ -8,6 +8,7 @@ use crate::{
 use anyhow::{Context as _,Result,bail,ensure};
 use serde_json::json;
 use crate::writer::blocks::Block;
+use crate::work::jobs::WriterTask;
 use std::ops::Range;
 
 fn editor_label(key: &str) -> &str {
@@ -21,7 +22,22 @@ fn editor_label(key: &str) -> &str {
         "목록 새로고침" => ["Reload presets", "一覧を再読み込み"],
         "복사" => ["copy", "コピー"],
         "이미지 편집" => ["Edit image", "画像を編集"],
+        "원문" => ["Original text", "原文"],
+        "삭제" => ["Delete", "削除"],
+        "행" => ["rows", "行"],
         "열" => ["columns", "列"],
+        "실선" => ["Solid line", "実線"],
+        "굵은 실선" => ["Heavy line", "太い実線"],
+        "이중선" => ["Double line", "二重線"],
+        "파선" => ["Dashed line", "破線"],
+        "점선" => ["Dotted line", "点線"],
+        "짧은 실선" => ["Short line", "短い実線"],
+        "짧은 이중선" => ["Short double line", "短い二重線"],
+        "세 점" => ["Three dots", "三つの点"],
+        "별 장식" => ["Stars", "星飾り"],
+        "마름모 장식" => ["Diamonds", "ひし形飾り"],
+        "삼각 별표" => ["Asterism", "アステリズム"],
+        "잎 장식" => ["Leaf ornament", "葉飾り"],
         "해제" => ["Off", "解除"],
         "브라우저에서 열기" => ["Open in browser", "ブラウザーで開く"],
         "링크" => ["Link", "リンク"],
@@ -45,6 +61,10 @@ fn editor_label(key: &str) -> &str {
         _ => return interface::tr(key),
     };
     [key, en, ja][interface::current()]
+}
+
+fn dialog_action_height() -> f32 {
+    (interface::size(13.) * 1.4 + 14.).max(36.)
 }
 
 mod session;
@@ -141,6 +161,7 @@ pub(super) struct Editor {
     missing:usize,
     loaded:bool,
     active_record:usize,
+    project_origin: FocusHandle,
     recent_heading: FocusHandle,
     dialog_action: FocusHandle,
     expanded_warnings: std::collections::BTreeSet<crate::writer::incoming::Notice>,
@@ -157,6 +178,8 @@ pub(super) struct Editor {
     toc:Entity<TextInput>,
     input:Entity<TextInput>,
     visible:Vec<usize>,
+    chapter_focus: FocusHandle,
+    chapter_cursor: std::cell::Cell<usize>,
     scroll:UniformListScrollHandle,
     dialog:Dialog,
     import:plain::Import,
@@ -225,7 +248,9 @@ impl Editor {
                 s.writer_title(is_title,f.read(cx).content.to_string(),cx);
             }).detach();
         }
-        Self{cover: Default::default(),records:vec![],missing:0,loaded:false,active_record:0,recent_heading:cx.focus_handle(),
+        Self{cover: Default::default(),records:vec![],missing:0,loaded:false,active_record:0,project_origin:cx.focus_handle().tab_stop(false),recent_heading:cx.focus_handle(),
+            chapter_focus: cx.focus_handle().tab_stop(true),
+            chapter_cursor: std::cell::Cell::new(0),
             dialog_action: cx.focus_handle().tab_stop(true),
             expanded_warnings: Default::default(),
             import_pick: cx.focus_handle().tab_stop(true),

@@ -30,12 +30,12 @@ impl Desk {
             "unknown"|"corrupt"|"ready"|"progress"=>{
                 let state=&mut self.prefs.speech;
                 assert!(!state.watching && state.confirm.is_none());
-                state.model=Some(installer::Status {
+                state.set_model(installer::Status {
                     unknown:op=="unknown",corrupt:op=="corrupt",valid:op=="ready",busy:op=="progress",
                     directory:(op=="ready").then(||PathBuf::from("models/supertonic-3")),
                     percent:if op=="progress" {68}else{0},
                     message:if op=="progress" {"모델 내려받기".into()}else{String::new()},
-                });
+                },&mut self.prefs.focus);
                 cx.notify();
                 return;
             }

@@ -46,7 +46,9 @@ export async function checkDesktopTransfer({source, folder, original, home, txn,
     assert.ok((await press('enter')).direct.delivery.filesVisible);
     assert.equal((await press('tab')).modal, 'send-include');
     assert.equal((await press('tab')).modal, 'send-include');
-    assert.equal((await press('tab')).direct.delivery.row, 0);
+    const firstRow = (await press('tab')).direct.delivery;
+    assert.equal(firstRow.row, 0);
+    assert.equal(Math.abs(firstRow.bodyOffset), 0);
     assert.equal((await press('space')).direct.delivery.summary.files, 0);
     assert.equal((await press('tab')).modal, 'send-roots');
     assert.ok((await press('enter')).direct.delivery.sources);

@@ -194,19 +194,44 @@ fn seven_cover(file:File,large:bool) -> Option<Picture> {
 }
 
 pub fn local_cover(path: &Path) -> Option<Picture> {
-    std::panic::catch_unwind(|| preview(path,false)).ok().flatten()
+    cover_preview(path, CoverUse::Shelf).picture
 }
 
 pub fn full_cover(path: &Path) -> Option<Picture> {
-    std::panic::catch_unwind(|| preview(path,true)).ok().flatten()
+    cover_preview(path, CoverUse::Large).picture
 }
 
-fn native_page(file: File, pdf: bool, large:bool) -> Option<Picture> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CoverUse { Shelf, Catalog, Large, Artwork }
+
+#[derive(Default)]
+pub(crate) struct CoverPreview {
+    pub picture: Option<Picture>,
+    pub epub_page: bool,
+    pub caption: Option<Arc<crate::publication::info::ShelfCaption>>,
+}
+
+// Keep the provenance of rendered opening pages so dialogs can show only
+// artwork without reopening the EPUB or invalidating the shelf thumbnail.
+pub(crate) fn cover_preview(path: &Path, usage: CoverUse) -> CoverPreview {
+    std::panic::catch_unwind(|| {
+        let mut result = CoverPreview::default();
+        result.picture = preview(path, usage, &mut result);
+        result
+    }).unwrap_or_default()
+}
+
+fn native_page(file: File, pdf_path: Option<&Path>, usage: CoverUse, result: &mut CoverPreview) -> Option<Picture> {
+    let large = usage == CoverUse::Large;
     use leaf::Size;
     let bytes=leaf::preview_bytes::read(file).ok()?;
     let bounds = if large {Size {w:1080.,h:1620.}} else {Size { w: 300., h: 450. }};
-    let page = if pdf {
+    let page = if let Some(path) = pdf_path {
         let pdf = leaf::pdf::Pdf::new(Arc::new(bytes)).ok()?;
+        if usage == CoverUse::Catalog {
+            result.caption = crate::publication::info::ShelfCaption::pdf(&pdf, path).map(Arc::new);
+            return leaf::pdf::catalog_cover(&pdf, (360, 540)).map(texture);
+        }
         leaf::pdf::Document::first_page(&pdf,bounds).ok()?
     } else {
         leaf::epub::Document::first_page(bytes, bounds).ok()?
@@ -216,9 +241,10 @@ fn native_page(file: File, pdf: bool, large:bool) -> Option<Picture> {
     Some(Arc::new(RenderImage::new([Frame::new(raster)])))
 }
 
-fn preview(path: &Path, large:bool) -> Option<Picture> {
+fn preview(path: &Path, usage: CoverUse, result: &mut CoverPreview) -> Option<Picture> {
     use unicode_normalization::UnicodeNormalization;
     const MAX: u64 = 12 * 1024 * 1024;
+    let large = usage == CoverUse::Large;
     let (actual, info) = leaf::book_file::locate(path).ok()?;
     if !info.is_file() { return None; }
     let ext = path.extension()?.to_str()?;
@@ -239,13 +265,19 @@ fn preview(path: &Path, large:bool) -> Option<Picture> {
         return None;
     }
     if matches!(format.as_str(),"7Z"|"CB7") {return seven_cover(file,large);}
-    if ext.eq_ignore_ascii_case("pdf") { return native_page(file, true,large); }
+    if ext.eq_ignore_ascii_case("pdf") { return native_page(file, Some(path), usage, result); }
     let epub = ext.eq_ignore_ascii_case("epub");
     let mut archive = zip::ZipArchive::new(file).ok()?;
     if archive.len() > 15_000 {
         return None;
     }
-    let preferred = if epub { leaf::epub::declared_cover(&mut archive) } else { None };
+    let preferred = if epub {
+        leaf::epub::inspect_cover(&mut archive, |package| {
+            if usage == CoverUse::Catalog {
+                result.caption = crate::publication::info::ShelfCaption::epub(package).map(Arc::new);
+            }
+        })
+    } else { None };
     let entries=archive.file_names().enumerate().filter_map(|(i,name)|{
         let lower=leaf::comic::order_key(name);
         if !cover_entry(&lower) {return None;}
@@ -263,7 +295,11 @@ fn preview(path: &Path, large:bool) -> Option<Picture> {
         if entry.take(MAX+1).read_to_end(&mut data).is_ok() && data.len() as u64<=MAX
             && let Some(pic)=decode_entry(&name,data,large) {return Some(pic);}
     }
-    if epub {return native_page(archive.into_inner(),false,large);}
+    if epub && matches!(usage, CoverUse::Shelf | CoverUse::Large) {
+        let image = native_page(archive.into_inner(), None, usage, result)?;
+        result.epub_page = true;
+        return Some(image);
+    }
     None
 }
 

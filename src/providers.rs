@@ -26,7 +26,7 @@ mod common;
 mod tests;
 
 pub use policy::{Provider,Policy,Access,TYPES,type_key,type_name,FILTER_NAMES,FILTER_LABELS,PROVIDER_KEYS,PROVIDER_OPTIONS,ALL};
-pub use service::{Batch,search,detail,clear,thumbnail};
+pub use service::{Batch,search,detail,clear,purge,thumbnail};
 pub use rank::query_title;
 use http::Client;
 use common::*;
@@ -34,12 +34,13 @@ use policy::normalized;
 pub use policy::{append_exclusions,split_tags};
 pub use settings::{Changes,API_FIELDS};
 
-#[derive(Clone)]
+#[derive(Clone,serde::Serialize,serde::Deserialize)]
 pub struct Hit {
     pub provider:Provider,
     pub id:String,
     pub title:String,
     pub aliases:Vec<String>,
+    #[serde(deserialize_with = "service::decode_fields")]
     pub fields:Fields,
     pub covers:Vec<String>,
     pub link:String,
@@ -77,7 +78,7 @@ impl Hit {
     }
 }
 
-#[derive(Clone,Default)]
+#[derive(Clone,Default,serde::Serialize,serde::Deserialize)]
 struct Page {
     items:Vec<Hit>,
     next:bool,

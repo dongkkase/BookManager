@@ -43,8 +43,10 @@ fn size_cell(text: String, manual: bool, header: bool, c: Colors) -> Div {
 }
 
 fn plan_cell(l: Layout, manual: bool) -> Div {
-    col().w(relative(if manual { 0.44 } else { 0.30 })).min_w(px(if manual { 305. } else { 135. }))
-        .flex_none().gap(px(4.)).px(px(8.)).pr(px(l.inset)).when(!manual, |n| n.items_end())
+    // The fixed table shares the remaining width between the file and settings
+    // columns after the two 12% sizes, including at enlarged interface scales.
+    col().w(relative(if manual { 0.38 } else { 0.30 }))
+        .flex_none().gap(px(4.)).px(px(9.)).pr(px(l.inset)).when(!manual, |n| n.items_end())
 }
 
 impl Desk {
@@ -54,7 +56,7 @@ impl Desk {
         let g = item.settings.general;
         let a = item.settings.action(r, data.fixed);
         let mut plan = plan_cell(l, g.manual);
-        let mut first = row().flex_wrap().gap(px(7.)).when(!g.manual, |n| n.justify_end());
+        let mut first = row().flex_wrap().min_h(px(21.)).gap_x(px(8.)).gap_y(px(4.)).when(!g.manual, |n| n.justify_end());
         if !g.manual || !a.convert {
             let (title, ink, background) = if a.remove { ("삭제 예정", c.danger, mix(c.card, c.danger, 0.09)) }
                 else if a.convert && r.kind == Kind::Font { ("폰트 압축 대상", c.accent, c.tint) }
@@ -78,7 +80,8 @@ impl Desk {
             else if g.manual && specific.is_some_and(|v| v.enable == Some(false)) { "자료별 설정에서 이미지·폰트 변환을 제외했습니다." }
             else { "" };
         if g.manual && matches!(r.kind, Kind::Image | Kind::Font) {
-            let option = row().gap(px(5.)).min_h(px(23.)).child(archive_check(usize::from(a.convert), 1, c))
+            let option = row().group("checkbox-label").gap(px(5.)).min_h(px(23.))
+                .child(style::native_checkbox(interface::size(15.), a.convert, c))
                 .child(label(if image { "이미지 변환" } else { "폰트 압축" }, 11., 540., c.ink));
             let enabled = !a.remove && !r.encrypted && r.reason.is_empty() && (!r.cover || !g.cover_excluded)
                 && if image { g.images } else { g.fonts };
@@ -89,7 +92,8 @@ impl Desk {
                 interface::tr(if reason.is_empty() { "이 선택은 이미지·폰트 변환만 제어합니다. ZIP 재압축과 미사용 자료 삭제는 별도 설정입니다." } else { reason }).to_owned(), c));
         }
         if g.manual && r.removable() {
-            let option = row().gap(px(5.)).min_h(px(23.)).child(archive_check(usize::from(a.remove), 1, c))
+            let option = row().group("checkbox-label").gap(px(5.)).min_h(px(23.))
+                .child(style::native_checkbox(interface::size(15.), a.remove, c))
                 .child(label("미사용 자료 삭제", 11., 540., c.ink));
             first = first.child(explain(button(option, ("epub-item-remove", i), c, cx, move |s, _, cx| {
                 s.work.tools.epub.change_one(i, cx, |edit| edit.remove = Some(!a.remove));
@@ -101,14 +105,14 @@ impl Desk {
         }
         plan = plan.child(first);
         if g.manual && image && !a.remove && r.reason.is_empty() && !r.encrypted {
-            let mut fields = row().gap(px(7.)).flex_wrap();
+            let mut fields = row().gap_x(px(10.)).gap_y(px(4.)).flex_wrap();
             for (index, caption) in ["JPEG 품질", "긴 변"].into_iter().enumerate() {
                 if index == 0 && r.media != "image/jpeg" { continue; }
-                let input = field(c).h(px(interface::row_height(28.))).w(px(if index == 0 { 56. } else { 73. }));
                 let input = if let Some(pair) = self.work.tools.epub.overrides.get(&i) {
-                    input.bg(rgb(c.card)).child(pair[index].clone())
+                    self.epub_number(&pair[index], true, index == 0, cx)
                 } else {
-                    input.child(label([a.quality as u32, a.dimension][index].to_string(), 12., 450., c.muted))
+                    field(c).h(px(interface::size(28.))).w(px(59.)).rounded(px(6.)).justify_center()
+                        .child(label([a.quality as u32, a.dimension][index].to_string(), 11., 450., c.muted))
                 };
                 let block = row().gap(px(5.)).child(label(caption, 11., 520., c.ink)).child(input)
                     .when(index == 1, |n| n.child(label("px", 11., 420., c.muted))).id(("epub-measure", i * 2 + index));
@@ -122,25 +126,28 @@ impl Desk {
         plan
     }
 
-    fn epub_resource_controls(&self, l: Layout, item: &Book, data: &Analysis, cx: &Context<Self>) -> Div {
+    fn epub_resource_controls(&self, l: Layout, item: &Book, data: &Analysis, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let t = &self.work.tools.epub;
         let manual = item.settings.general.manual;
         let mut title = row().gap(px(8.)).min_w_0().when(!l.tabs, |n| n.child(line("내부 자료", 14., interface::list_weight(670.), c.ink)));
         let count = interface::translated!("전체 {}개 중 {}개", number(data.resources.len()), number(t.resources.len()));
         title = title.child(line(count, 11., 450., c.muted)).child(grow());
-        let mut filters = row().gap(px(7.)).min_w_0()
-            .child(field(c).flex_1().child(icon("Search", 14., c.muted)).child(t.filters.assets.clone()))
+        let mut filters = row().gap(px(8.)).min_w_0()
+            .child(self.epub_search("epub-clear-resources", &t.filters.assets, w, cx).flex_1())
             .child(self.tool_select(ToolChoice::Epub(0), t.filters.kind, 2, true, cx).w(px(interface::size(110.))))
             .child(self.tool_select(ToolChoice::Epub(1), t.filters.order, 3, true, cx).w(px(interface::size(108.))));
         if t.filters.kind != 0 || !t.filters.assets.read(cx).content.trim().is_empty() {
             filters = filters.child(explain(button(square("RotateCcw", c), "epub-res-reset", c, cx, |s, w, cx| {
                 let t = &mut s.work.tools.epub;
+                t.asset_reset_origin.focus(w, cx);
                 t.filters.kind = 0;
                 t.filters.assets.update(cx, |v, cx| v.set("", w, cx));
                 t.list(true, cx);
             }), "필터 초기화", c));
         }
+        // Keep the former reset position in the Tab order after the button disappears.
+        filters = filters.child(div().absolute().size_0().track_focus(&t.asset_reset_origin));
         let action = control(c).child(icon(if manual { "RotateCcw" } else { "Settings2" }, 15., c.ink))
             .child(line(if manual { "자료별 설정 초기화" } else { "자료별 설정" }, 12., 580., c.ink));
         let enabled = !manual || !item.settings.resources.is_empty();
@@ -160,7 +167,7 @@ impl Desk {
             col().flex_col_reverse().gap(px(7.)).child(filters.w_full()).child(title.child(action))
         } else {
             row().gap(px(12.)).child(title.flex_1())
-                .child(filters.w(px((l.right - 2. * l.inset - 358.).min(530.)))).child(action)
+                .child(filters.w(px((l.right - 2. * l.inset - 336.).min(530.)))).child(action)
         };
         bar.flex_none().px(px(l.inset)).py(px(if l.short { 6. } else { 11. })).border_b_1().border_color(rgb(c.line))
     }
@@ -196,11 +203,12 @@ impl Desk {
         nav
     }
 
-    pub(super) fn epub_resources(&self, l: Layout, item: &Book, data: &Analysis, cx: &Context<Self>) -> Div {
+    pub(super) fn epub_resources(&self, l: Layout, item: &Book, data: &Analysis, w: &Window, cx: &Context<Self>) -> Div {
         let t = &self.work.tools.epub;
         let c = self.c;
         let manual = item.settings.general.manual;
-        let head = row().w_full().min_h(px(32.)).py(px(5.)).flex_none().bg(rgb(c.panel))
+        let gutter = if t.assets.max_offset().y > px(0.) { 10. } else { 0. };
+        let head = row().w_full().pr(px(gutter)).min_h(px(32.)).py(px(5.)).flex_none().bg(rgb(c.panel))
             .border_b_1().border_color(rgb(c.line)).child(line("파일", 11., 570., c.muted).flex_1().pl(px(l.inset)))
             .child(explain(size_cell(interface::tr("EPUB 내 용량").into(), manual, true, c).id("epub-packed"),
                 "현재 EPUB 안에서 이 자료가 차지하는 압축된 크기입니다.", c))
@@ -211,7 +219,7 @@ impl Desk {
         for &i in t.resources.iter().skip(t.page * PAGE).take(PAGE) {
             let r = &data.resources[i];
             let removing = item.settings.action(r, data.fixed).remove;
-            let entry = row().w_full().min_h(px(54.)).flex_none().py(px(3.)).border_b_1()
+            let entry = row().w_full().pr(px(gutter)).min_h(px(54.)).flex_none().py(px(3.)).border_b_1()
                 .border_color(rgb(c.line)).when(removing, |n| n.bg(rgb(mix(c.card, c.danger, 0.06))))
                 .child(name_cell(r, i, c).py(px(2.)).pl(px(l.inset)))
                 .child(size_cell(bytes(r.packed), manual, false, c))
@@ -233,7 +241,7 @@ impl Desk {
         let table = self.horizontal_strip(shell::Strip::EpubAssets, table, cx)
             .flex_1().min_h(px(98.)).w_full().relative()
             .when(t.table_ring, |n| n.child(div().absolute().inset_0().border_2().border_color(rgb(c.accent))));
-        let toolbar = self.epub_resource_controls(l, item, data, cx);
+        let toolbar = self.epub_resource_controls(l, item, data, w, cx);
         let pages = self.epub_resource_pages(l, manual, cx);
         if l.stacked {
             return pane.flex_none().child(toolbar)

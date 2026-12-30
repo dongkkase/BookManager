@@ -55,7 +55,7 @@ impl Scan {
                 files.push(path);
             } else if metadata.is_dir() {
                 dirs+=1;
-                if dirs%16==1 {p.mark("대상 찾기",&engine::label(&path),dirs,0);}
+                if dirs%16==1 {p.tag_file("대상 찾기", &path, dirs, 0);}
                 let visit=||->Result<fs::ReadDir>{
                     engine::check_parent(&path.join("entry"))?;
                     Ok(path.read_dir()?)
@@ -86,7 +86,7 @@ impl Scan {
         let mut bytes=0usize;
         for (i,batch) in files.chunks(32).enumerate() {
             ensure!(!p.stopped(),"중단");
-            p.mark("CBZ 정보 검사",&engine::label(&batch[0]),i*32,files.len());
+            p.tag_file("CBZ 정보 검사", &batch[0], i * 32, files.len());
             let inspected=pool.install(||batch.par_iter().map(|path|{
                 ensure!(!p.stopped(),"중단");
                 Item::load(path,add)

@@ -72,6 +72,9 @@ impl Desk {
         self.drag = None;
         self.flush_appearance(w, cx);
         self.focus_palette_button(w, cx);
+        // The trigger has no tooltip while the menu is open, including the
+        // focus event sent while returning to the trigger on Escape.
+        self.keys.hints.dismiss(w, cx);
         cx.notify();
     }
 
@@ -84,8 +87,8 @@ impl Desk {
             Control::Reset => {
                 theme = Theme::default();
                 p.world = false;
+                // Keep the header fixed and let the shorter list clamp its current scroll offset.
                 p.hover = None;
-                p.scroll.set_offset(point(px(0.), px(0.)));
             }
             Control::Anchor | Control::Close => return self.close_appearance(w, cx),
             Control::Mode => theme.mode = index,
@@ -136,6 +139,8 @@ impl Desk {
                 } else {
                     let target = controls[if mods.shift { index - 1 } else { index + 1 }];
                     p.focus(target);
+                    p.hint_bounds.set(None);
+                    self.keys.hints = Default::default();
                     if target == Control::Anchor {
                         self.focus_palette_button(w, cx);
                     } else if focus == Control::Anchor {

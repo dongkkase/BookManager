@@ -12,22 +12,48 @@ pub(crate) fn question(w:&mut Window,title:&str,message:&str,detail:Option<&str>
     Some(async move { result.await == 1 })
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Order {
+    CancelDefault,
+    PrimaryDefault,
+    DenyFirst,
+}
+
+/// Device approval keeps the denial button first and treats every non-answer as denial.
+pub(crate) fn approval(w: &mut Window, title: &str, message: &str, detail: &str, buttons: [&str; 2], cx: &mut App) -> Option<impl Future<Output=bool>+use<>> {
+    let result = platform_choice(w, title, message, Some(detail), &buttons, Order::DenyFirst, cx)?;
+    Some(async move { result.await == 1 })
+}
+
 /// Index zero always means cancel, regardless of the platform's button order.
 pub(crate) fn choice(w:&mut Window,title:&str,message:&str,detail:Option<&str>,buttons:&[&str],cx:&mut App)->Option<impl Future<Output=usize>+use<>> {
-    platform_choice(w,title,message,detail,buttons,false,cx)
+    platform_choice(w,title,message,detail,buttons,Order::CancelDefault,cx)
 }
 
 pub(crate) fn primary_choice(w:&mut Window,title:&str,message:&str,buttons:&[&str],cx:&mut App)->Option<impl Future<Output=usize>+use<>> {
-    platform_choice(w,title,message,None,buttons,true,cx)
+    platform_choice(w,title,message,None,buttons,Order::PrimaryDefault,cx)
+}
+
+#[cfg(target_os = "macos")]
+fn parent_window(w: &Window) -> Option<objc2::rc::Retained<objc2_app_kit::NSWindow>> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(w).ok()?.as_raw() else { return None; };
+    // SAFETY: The view is borrowed only while GPUI's live window is borrowed
+    // on the main thread. The async task retains the parent, not this pointer.
+    unsafe { handle.ns_view.cast::<objc2_app_kit::NSView>().as_ref() }.window()
+}
+
+#[cfg(all(feature = "visual-checks", target_os = "macos"))]
+pub(crate) fn sheet_attached(w: &Window) -> bool {
+    parent_window(w).is_some_and(|parent| parent.attachedSheet().is_some())
 }
 
 #[cfg(target_os="macos")]
-fn platform_choice(w:&mut Window,_title:&str,message:&str,detail:Option<&str>,buttons:&[&str],primary:bool,_cx:&mut App)->Option<impl Future<Output=usize>+use<>> {
+fn platform_choice(w:&mut Window,_title:&str,message:&str,detail:Option<&str>,buttons:&[&str],order:Order,_cx:&mut App)->Option<impl Future<Output=usize>+use<>> {
     use objc2::{MainThreadMarker,rc::Retained,runtime::AnyObject};
-    use objc2_app_kit::{NSAlert,NSAlertFirstButtonReturn,NSEvent,NSEventMask,NSView};
+    use objc2_app_kit::{NSAlert,NSAlertFirstButtonReturn,NSEvent,NSEventMask,NSWindow};
     use std::ptr::{self,NonNull};
     use objc2_foundation::NSString;
-    use raw_window_handle::{HasWindowHandle,RawWindowHandle};
 
     struct SheetKeys(Retained<AnyObject>);
     impl Drop for SheetKeys {
@@ -38,11 +64,25 @@ fn platform_choice(w:&mut Window,_title:&str,message:&str,detail:Option<&str>,bu
         }
     }
 
+    // A remote device can withdraw its request while AppKit is waiting.
+    // A replacement sheet may already belong to a different request.
+    struct PendingSheet<'a> {
+        parent: &'a NSWindow,
+        sheet: Retained<NSWindow>,
+        waiting: bool,
+    }
+    impl Drop for PendingSheet<'_> {
+        fn drop(&mut self) {
+            if self.waiting && self.parent.attachedSheet().is_some_and(|s| ptr::eq(&*s, &*self.sheet)) {
+                self.parent.endSheet_returnCode(&self.sheet, 0);
+            }
+        }
+    }
+
+    let primary = order == Order::PrimaryDefault;
+    let deny_first = order == Order::DenyFirst;
     let main=MainThreadMarker::new()?;
-    let RawWindowHandle::AppKit(handle)=HasWindowHandle::window_handle(w).ok()?.as_raw() else {return None;};
-    // SAFETY: The view is borrowed only while GPUI's live window is borrowed
-    // on the main thread. The async task retains the parent, not this pointer.
-    let parent=unsafe {handle.ns_view.cast::<NSView>().as_ref()}.window()?;
+    let parent = parent_window(w)?;
     let message=NSString::from_str(message);
     let detail = detail.map(NSString::from_str);
     let (decline, choices) = buttons.split_first()?;
@@ -55,9 +95,10 @@ fn platform_choice(w:&mut Window,_title:&str,message:&str,detail:Option<&str>,bu
         let alert=NSAlert::new(main);
         alert.setMessageText(&message);
         if let Some(text) = detail { alert.setInformativeText(&text); }
+        let first = deny_first.then(|| alert.addButtonWithTitle(&no));
         let actions = choices.iter().map(|s| alert.addButtonWithTitle(s)).collect::<Vec<_>>();
         let count = actions.len();
-        let cancel=alert.addButtonWithTitle(&no);
+        let cancel = first.unwrap_or_else(|| alert.addButtonWithTitle(&no));
         let sheet=alert.window();
         let initial=if primary {actions.first().unwrap_or(&cancel)} else {&cancel};
         for button in &actions { button.setKeyEquivalent(&NSString::from_str("")); }
@@ -88,28 +129,36 @@ fn platform_choice(w:&mut Window,_title:&str,message:&str,detail:Option<&str>,bu
             .map(SheetKeys) else {return 0;};
         let (tx,rx)=async_channel::bounded(1);
         let handler=block2::RcBlock::new(move|response:isize|{
-            let index = usize::try_from(response - NSAlertFirstButtonReturn).ok().filter(|&i| i < count);
-            let _=tx.try_send(index.map_or(0, |i| i + 1));
+            let answer = match usize::try_from(response - NSAlertFirstButtonReturn) {
+                Ok(i) if deny_first && i <= count => i,
+                Ok(i) if i < count => i + 1,
+                _ => 0,
+            };
+            let _ = tx.try_send(answer);
         });
         alert.beginSheetModalForWindow_completionHandler(&parent,Some(&handler));
-        rx.recv().await.unwrap_or(0)
+        let mut pending = PendingSheet { parent: &parent, sheet: alert.window(), waiting: true };
+        let result = rx.recv().await.unwrap_or(0);
+        pending.waiting = false;
+        result
     })
 }
 
 #[cfg(not(target_os="macos"))]
-fn platform_choice(w:&mut Window,title:&str,message:&str,detail:Option<&str>,buttons:&[&str],primary:bool,cx:&mut App)->Option<impl Future<Output=usize>+use<>> {
+fn platform_choice(w:&mut Window,title:&str,message:&str,detail:Option<&str>,buttons:&[&str],order:Order,cx:&mut App)->Option<impl Future<Output=usize>+use<>> {
     use gpui::{PromptButton,PromptLevel};
+    let primary = order == Order::PrimaryDefault;
     let (cancel, actions) = buttons.split_first()?;
     let mut answers = vec![PromptButton::cancel(interface::tr(cancel).to_owned())];
     for (i, action) in actions.iter().enumerate() {
         let title = interface::tr(action).to_owned();
-        answers.push(if i == 0 { PromptButton::ok(title) } else { PromptButton::new(title) });
+        answers.push(if i == 0 && order != Order::DenyFirst { PromptButton::ok(title) } else { PromptButton::new(title) });
     }
     // TaskDialog focuses its first button. Preserve the cancel role for Esc.
     if primary { answers.rotate_left(1); }
     let count=answers.len();
     let expanded = detail.map(|text| format!("{message}\n\n{text}"));
-    let level = if detail.is_some() { PromptLevel::Warning } else { PromptLevel::Info };
+    let level = if detail.is_some() && order != Order::DenyFirst { PromptLevel::Warning } else { PromptLevel::Info };
     let result=w.prompt(level,title,Some(expanded.as_deref().unwrap_or(message)),&answers,cx);
     Some(async move {
         match result.await {

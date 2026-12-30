@@ -40,6 +40,7 @@ async function verify() {
             copyFileSync(join(root, 'examples/books', file), path);
             const { size, mtimeMs } = statSync(path);
             await library.upsertFileInfo({ path, size, mtime: mtimeMs, title: format.toUpperCase(),
+                genre: Array.from({ length: 147 }, (_, i) => '장르 ' + (i + 1)).join(', '),
                 tags: '여행 | 해안 | 여행', publisher: '서점', publish_date: '2021-04-05', penciller: '그림' });
             selection[format] = library.normalizeFilePath(path);
         }
@@ -181,7 +182,20 @@ async function verify() {
         assert.equal((await step('organize-month')).journal.syncedSeconds, 70);
         console.log('달력 · 기기 중복과 이전 통계를 제외하고 두 앱의 일별·월별 수치가 일치했습니다.');
         for (const op of ['address', 'go-to', 'invert', 'remember', 'revisit', 'recalled', 'groups', 'fold', 'expand', 'layout', 'layout-save', 'layout-right', 'rescan', 'layout-check']) await step('organize-' + op);
-        for (const op of ['links', 'link-check', 'period', 'favorites']) await step('organize-' + op);
+        for (const op of ['links', 'link-check', 'period']) await step('organize-' + op);
+        await step('favorites');
+        assert.equal((await step('organize-keys-down')).controls.active, 0);
+        await step('organize-enter');
+        const favoriteChild = (await step('organize-keys-down')).controls;
+        assert.equal(favoriteChild.inFolder, true);
+        assert.equal(favoriteChild.active, 0);
+        assert.deepEqual((await step('organize-key-delete')).deletion, [1, 0, 0, 0]);
+        assert.equal((await step('organize-key-escape')).deletion, null);
+        assert.ok(existsSync(pdf) && existsSync(epub));
+        const returned = await step('organize-keys-bar-nav-up');
+        assert.equal(returned.controls.inFolder, false);
+        assert.equal(returned.controls.active, 0);
+        await step('organize-favorites');
         assert.ok(statSync(folder).isDirectory());
         console.log('모아보기 · 순서·표시 설정, 일자별 검색과 정렬 복원, 즐겨찾기 폴더 복귀와 등록 해제를 확인했습니다.');
         console.log('폴더 · 경로와 선택 복원, 그룹 접기와 펼치기, 레이아웃 저장과 재조회를 확인했습니다.');
@@ -208,6 +222,19 @@ async function verify() {
         assert.equal((await body.getStatus([folder])).totalCount, 0);
         assert.equal(body.getConnection().pragma('integrity_check', { simple: true }), 'ok');
         console.log('본문 · 기존 색인 읽기, 합산 검색, 갱신·건너뛰기·재구축과 삭제 확인을 검사했습니다.');
+        await step('organize-tags');
+        const tagKey = async key => (await step('organize-keys-' + key)).controls;
+        assert.equal((await tagKey('focus-apply-tags')).tags.values, 147);
+        assert.equal((await tagKey('shift-tab')).control, 'cancel-tags');
+        assert.equal((await tagKey('shift-tab')).control, 'tag-more');
+        await tagKey('space');
+        const revealed = await tagKey('tab');
+        assert.equal(revealed.control, 'choose-tag');
+        assert.equal(revealed.row, 120);
+        assert.equal((await tagKey('shift-tab')).row, 119);
+        assert.equal((await tagKey('tab')).row, 120);
+        assert.equal((await tagKey('tab')).row, 121);
+        assert.equal((await tagKey('escape')).menu, 'none');
         for (const op of ['tags', 'tag-choice', 'tag-apply', 'tag-all', 'tag-any', 'tag-reset']) await step('organize-' + op);
         console.log('태그 · 서재 범주와 PDF 키워드 분리, 모두 일치와 하나 이상 일치를 확인했습니다.');
         const open = await step('pdf');
@@ -396,13 +423,23 @@ async function verify() {
         await step('organize-work-books');
         assert.deepEqual((await step('organize-files-move')).moves, [2, 2, 0]);
         assert.deepEqual((await step('organize-files-move-apply')).moves, [2, 2, 0]);
+        assert.equal((await step('organize-keys-shift-tab')).controls.control, 'move-rename');
+        const skip = await step('organize-keys-tab');
+        assert.equal(skip.controls.control, 'move-skip');
+        assert.equal(Math.abs((await step('organize-keys-end')).controls.moveScroll[0]), 0);
         for (const control of ['move-all', 'move-overwrite', 'move-rename', 'move-skip']) {
             const focus = await step('organize-keys-tab');
             assert.equal(focus.controls.control, control);
             assert.equal(Math.abs(focus.controls.moveScroll[0]), 0, '고정된 충돌 처리 버튼 사이에서 초점을 옮겨도 파일명 유지');
             assert.deepEqual(focus.moves, [2, 2, 0]);
         }
+        assert.equal((await step('organize-keys-tab')).controls.control, 'move-all');
+        await step('organize-key-space');
+        assert.equal((await step('organize-keys-shift-tab')).controls.checked, 0);
         assert.deepEqual((await step('organize-key-escape')).moves, [1, 1, 0]);
+        const nextConflict = await step('organize-keys-shift-tab');
+        assert.equal(nextConflict.controls.control, 'move-rename');
+        assert.equal(nextConflict.controls.checked, null);
         assert.equal((await step('organize-key-escape')).work.menu, 'None');
         assert.ok(existsSync(pdf) && existsSync(epub));
         for (const dest of conflicts) assert.equal(readFileSync(dest, 'utf8'), 'existing');
@@ -493,6 +530,8 @@ async function verify() {
         assert.equal((await checkJournal()).completedBooks, 1);
         await step('organize-work-books');
         assert.deepEqual((await step('organize-key-delete')).deletion, [2, 0, 0, 0]);
+        assert.equal((await step('organize-keys-tab')).controls.control, 'delete-apply');
+        assert.equal((await step('organize-keys-shift-tab')).controls.control, 'delete-cancel');
         await step('organize-key-escape');
         assert.ok(existsSync(pdf) && existsSync(epub));
         await step('organize-key-backspace');
@@ -704,8 +743,21 @@ async function verify() {
         assert.deepEqual(readFileSync(volume2), secondBefore);
         await step('organize-enter');
         const firstAfter = readFileSync(volume1);
-        assert.equal((await step('organize-meta-second')).work.metadata.batch, 0);
-        assert.ok((await step('organize-key-meta-latest')).work.metadata.batch > 0);
+        const nextVolume = (await step('organize-meta-second')).work.metadata;
+        assert.equal(firstInfo.Title, 'Saved_1');
+        assert.equal(nextVolume.title, 'Saved_2');
+        assert.equal(nextVolume.batch, 0);
+        // A bare number after an underscore is part of the title in legacy2.
+        assert.equal((await step('organize-key-meta-latest')).work.metadata.batch, 0);
+        assert.equal((await step('organize-meta-related-title')).work.metadata.title, 'Saved_1 2권');
+        const selectedVolume = (await step('organize-meta-second')).work.metadata;
+        assert.equal(selectedVolume.editing, null);
+        assert.equal(selectedVolume.title, 'Saved_1 2권');
+        const latest = (await step('organize-key-meta-latest')).work.metadata;
+        assert.equal(db.prepare('SELECT title FROM files WHERE path=?').get(volume1).title, firstInfo.Title);
+        assert.ok(latest.batch > 0, JSON.stringify({ title: latest.title, current: latest.current, status: latest.status, editing: latest.editing, batch: latest.batch }));
+        assert.equal(latest.batchWriter, '연필');
+        assert.equal(latest.title, 'Saved_1 2권');
         assert.ok((await step('organize-meta-query')).work.metadata.results > 0);
         await step('organize-key-escape');
         await step('organize-meta-art-book');
@@ -829,14 +881,20 @@ async function verify() {
         assert.deepEqual(closedWeb.hits, [0, 0, 0]);
         assert.deepEqual(closedWeb.size, [113, 167]);
         assert.deepEqual((await step('organize-tool-image')).work.tools.art.size, intake.art.size);
-        const artSearch = (await step('organize-tool-api')).work.tools.art.hits;
-        assert.equal(artSearch[0], 14);
-        assert.ok(artSearch[1] >= 2 && artSearch[1] < 14, JSON.stringify(artSearch));
+        const artSearch = (await step('organize-tool-api-many')).work.tools.art;
+        assert.equal(artSearch.hits[0], 64);
+        assert.ok(artSearch.range.end < artSearch.hits[0]);
+        assert.equal(artSearch.range.start, 0);
+        assert.ok(artSearch.hits[1] >= 2 && artSearch.hits[1] <= artSearch.range.end, JSON.stringify(artSearch));
         const lastCover = (await step('organize-tool-art-search-last')).work.tools.art;
-        assert.equal(lastCover.range.end, 14);
+        assert.equal(lastCover.range.end, artSearch.hits[0]);
+        assert.ok(lastCover.range.start > 0);
+        assert.ok(lastCover.hits[1] <= lastCover.range.end - lastCover.range.start);
+        assert.ok(lastCover.sourceOffset > 0, JSON.stringify(lastCover));
         assert.equal(lastCover.hits[1], lastCover.range.end - lastCover.range.start);
         const firstCover = (await step('organize-tool-art-search-first')).work.tools.art;
         assert.equal(firstCover.range.start, 0);
+        assert.ok(firstCover.sourceOffset < lastCover.sourceOffset);
         assert.equal((await step('organize-tool-sources')).work.menu, 'ToolChoice(Cover(3))');
         await step('organize-key-escape');
         const choice = (await step('organize-tool-choose')).work.tools.art;
@@ -899,6 +957,12 @@ async function verify() {
         assert.equal((await step('organize-enter')).work.tools.count, 4);
         assert.equal((await step('organize-tool-art-help')).work.menu, 'ArtHelp');
         assert.equal((await step('organize-tab')).work.tools.art.helpFocus, 0);
+        assert.equal((await step('organize-tab')).work.tools.art.helpFocus, 1);
+        assert.equal((await step('organize-keys-down')).work.tools.art.helpScroll, -40);
+        assert.equal((await step('organize-keys-up')).work.tools.art.helpScroll, 0);
+        assert.ok((await step('organize-key-space')).work.tools.art.helpScroll < -40);
+        assert.equal((await step('organize-keys-home')).work.tools.art.helpScroll, 0);
+        assert.equal((await step('organize-backtab')).work.tools.art.helpFocus, 0);
         assert.equal((await step('organize-backtab')).work.tools.art.helpFocus, 2);
         assert.equal((await step('organize-enter')).work.menu, 'None');
         await step('organize-tool-local-tab');
@@ -914,17 +978,29 @@ async function verify() {
         assert.equal((await artKey('organize-keys-bar-leave')).dropRing, true);
         assert.equal((await artKey('organize-tab')).dropFocus, false);
         assert.equal((await artKey('organize-backtab')).dropFocus, true);
+        await artKey('organize-tab');
+        await artKey('organize-tab');
+        const coverQuery = await artKey('organize-tab');
+        assert.ok(coverQuery.queryFocus && coverQuery.querySelected);
+        assert.ok((await artKey('organize-keys-escape')).queryFocus);
         const coverTable = (await step('organize-tool-art-list')).work.tools.art;
         assert.ok(coverTable.tableHeight > 34);
         assert.equal((await step('organize-key-right')).work.tools.art.tableHorizontal, coverTable.tableWide);
         assert.equal((await step('organize-key-left')).work.tools.art.tableHorizontal, false);
         assert.equal((await step('organize-keys-end')).work.tools.art.active, 3);
         assert.equal((await step('organize-keys-home')).work.tools.art.active, 0);
+        await step('organize-keys-escape');
         assert.deepEqual((await step('organize-tab')).work.tools.art.queue, [0, 0]);
         assert.equal((await step('organize-keys-down')).work.tools.art.active, 0);
         assert.deepEqual((await step('organize-keys-end')).work.tools.art.queue, [0, 0]);
         assert.equal((await step('organize-enter')).work.tools.art.rows, 1);
         assert.equal((await step('organize-tool-collapse')).work.tools.art.rows, 5);
+        for (const position of [[0, 1], [0, 2], [1, 0]]) {
+            assert.deepEqual((await artKey('organize-tab')).queue, position);
+        }
+        assert.equal((await step('organize-enter')).work.tools.checked, 4);
+        assert.equal((await step('organize-key-space')).work.tools.checked, 3);
+        assert.equal((await step('organize-key-space')).work.tools.checked, 4);
         assert.equal((await step('organize-tool-check')).work.tools.checked, 0);
         assert.equal((await step('organize-tool-check')).work.tools.checked, 4);
         await step('organize-tool-first');
@@ -944,6 +1020,16 @@ async function verify() {
         assert.equal(supportedBooks.checked, 2);
         assert.equal(supportedBooks.art.append, true);
         assert.equal(supportedBooks.art.numbered, true);
+        await artKey('organize-tool-art-name-mode');
+        for (const [id, field] of ['backup', 'numbered'].entries()) {
+            const checkbox = await step('organize-keys-tab');
+            assert.equal(checkbox.controls.control, 'art-switch');
+            assert.equal(checkbox.controls.controlId, id);
+            const initial = checkbox.work.tools.art[field];
+            assert.equal((await artKey('organize-enter'))[field], initial);
+            assert.equal((await artKey('organize-key-space'))[field], !initial);
+            assert.equal((await artKey('organize-key-space'))[field], initial);
+        }
         const originalPages = new Zip(volume2).getEntries().filter(v => v.entryName.endsWith('.png')).length;
         const pdfBefore = readFileSync(fifth);
         const textBefore = await resolveTextMetadata(novel, { libraryDb: library });
@@ -1000,7 +1086,10 @@ async function verify() {
             const opts = async name => (await step('organize-tool-opt-' + name)).work.tools.optimizer;
             let n = await opts('start');
             assert.deepEqual([n.count, n.ready, n.checked, n.review], [3, 2, 1, 2]);
-            assert.ok((await opts('hidden')).stale);
+            const changed = await opts('hidden');
+            const restored = await opts('hidden');
+            assert.ok(changed.stale && restored.stale);
+            await opts('hidden');
             assert.equal((await step('organize-key-meta-save')).work.menu, 'None');
             assert.equal((await opts('check')).count, 4);
             await opts('hidden');
@@ -1014,10 +1103,16 @@ async function verify() {
             await opts('invalid');
             n = (await step('organize-key-escape')).work.tools.optimizer;
             assert.deepEqual([n.editing, n.invalid, n.checked], [null, 0, 1]);
+            assert.equal((await step('organize-keys-shift-tab')).controls.control, 'opt-check');
+            assert.equal((await step('organize-enter')).work.tools.optimizer.editing, null);
+            assert.equal((await step('organize-key-space')).work.tools.optimizer.checked, 2);
+            assert.equal((await step('organize-key-space')).work.tools.optimizer.checked, 1);
+            assert.equal((await step('organize-keys-tab')).controls.control, 'opt-name');
             assert.notEqual((await opts('edit')).editing, null);
             await opts('invalid');
             n = (await step('organize-enter')).work.tools.optimizer;
             assert.deepEqual([n.editing, n.invalid, n.checked], [null, 1, 1]);
+            assert.equal((await step('organize-keys-tab')).controls.control, 'opt-name');
             await opts('edit');
             await opts('type');
             n = (await step('organize-tab')).work.tools.optimizer;
@@ -1051,11 +1146,21 @@ async function verify() {
             assert.ok((await step('organize-key-meta-down')).work.tools.optimizer.tableScrolled);
             assert.ok((await opts('last')).editorVisible);
             assert.notEqual((await step('organize-enter')).work.tools.optimizer.editing, null);
-            assert.ok((await step('organize-key-escape')).work.tools.optimizer.editorVisible);
+            n = (await step('organize-key-escape')).work.tools.optimizer;
+            assert.equal(n.editing, null);
+            assert.ok(n.tableScrolled);
+            assert.ok((await step('organize-keys-tab')).work.tools.optimizer.editorVisible);
             n = await opts('next');
             assert.deepEqual([n.page, n.visible, n.headers], [1, 5, 1]);
             assert.equal((await opts('remove')).groups, 1);
             assert.ok(existsSync(join(many, 'ㅇㅣㄹㅡㅁ 0.txt')));
+            await opts('scope');
+            await step('organize-enter');
+            await step('organize-keys-end');
+            assert.equal((await step('organize-enter')).work.tools.optimizer.scope, 'Custom');
+            for (const key of ['organize-keys-tab', 'organize-enter', 'organize-keys-escape']) {
+                assert.ok((await step(key)).work.tools.optimizer.extensionsFocused);
+            }
             assert.equal((await step('organize-tool-back')).work.tools.tool, 'Home');
             console.log('파일명 · 범위 선택, 이름 충돌, 인라인 편집과 취소, 150개 단위 분할, 변경·복원 후 공유 서재와 읽던 위치를 확인했습니다.');
         }
@@ -1086,6 +1191,15 @@ async function verify() {
             t = await tags('scan');
             assert.deepEqual([t.scanned, t.pendingVisible, t.pending], [2, true, 0]);
             await tags('kind');
+            assert.equal((await tags('organize-keys-shift-tab')).queryFocus, true);
+            assert.equal((await tags('filter')).query, '태그');
+            t = await tags('organize-key-escape');
+            assert.deepEqual([t.query, t.queryFocus], ['', true]);
+            assert.equal((await step('organize-keys-shift-tab')).controls.control, 'tag-backup');
+            assert.equal((await tags('organize-enter')).backup, true);
+            assert.equal((await tags('organize-key-space')).backup, false);
+            assert.equal((await tags('organize-key-space')).backup, true);
+            await tags('kind');
             assert.equal((await step('organize-enter')).work.menu, 'ToolChoice(TagField)');
             await step('organize-keys-down');
             assert.equal((await tags('organize-enter')).field, 1);
@@ -1097,6 +1211,7 @@ async function verify() {
             await tags('pick');
             assert.equal((await tags('filter')).selected, 2);
             assert.equal((await previewTags()).preview, 2);
+            assert.equal((await step('organize-keys-tab')).controls.control, 'tag-remove-value');
             assert.equal((await tags('organize-key-meta-save')).preview, 2);
             assert.equal((await tags('backup')).preview, null);
             assert.deepEqual(readFileSync(files[0]), initial);
@@ -1104,6 +1219,8 @@ async function verify() {
             assert.equal((await previewTags()).preview, 2);
             t = await saveTags();
             assert.deepEqual([t.saved,t.errors,t.warnings,t.journals], [2,0,0,2]);
+            const nextTab = (await step('organize-keys-tab')).controls;
+            assert.deepEqual([nextTab.control, nextTab.controlId], ['tabs', 5]);
             assert.equal(cbzInfo(files[0]).Genre, '액션');
             assert.equal(cbzInfo(files[0]).Tags, '태그2, 태그10, TAG');
             assert.equal(row().genre, '액션');
@@ -1133,6 +1250,10 @@ async function verify() {
             assert.equal((await previewTags()).preview, 3);
             t = await saveTags();
             assert.deepEqual([t.saved,t.errors,t.warnings,t.journals], [3,0,0,3]);
+            const { patchTags } = await import('../backup/legacy2/electron/comicTagCleanup/core.js');
+            assert.equal(new Zip(files[2]).readAsText('ComicInfo.xml'), patchTags('<ComicInfo/>', {
+                Volume: '5', Count: '5', Genre: '판타지, 액션', Tags: 'TaG, 로맨스/일상, 완결'
+            }, 'add'));
             assert.equal(cbzInfo(files[0]).Genre, '액션, 판타지');
             assert.equal(cbzInfo(files[0]).Tags, '태그2, 태그10, TAG, 로맨스/일상, 완결');
             for (const [i,file] of files.entries()) {
@@ -1157,7 +1278,8 @@ async function verify() {
             assert.ok((await tags('start')).tags >= choices.length);
             for (const op of ['last', 'organize-backtab', 'first', 'organize-tab']) {
                 const focused = await tags(op);
-                assert.ok(focused.pinned && focused.focusedValueVisible, op);
+                assert.ok(focused.focusedValueVisible, op);
+                assert.equal(focused.pinned, op === 'last' || op === 'organize-backtab', op);
             }
             assert.equal((await tags('organize-enter')).selected, 1);
             assert.equal((await tags('invalid')).provided, 1);
@@ -1202,6 +1324,29 @@ async function verify() {
             let s = await run('open');
             assert.deepEqual([s.count,s.checked,s.ready,s.backup,s.rows], [2,2,2,true,7]);
             const compactKey = async op => (await step('organize-' + op)).work.tools.compact;
+            await run('sort');
+            await compactKey('keys-shift-tab');
+            assert.equal((await compactKey('keys-shift-tab')).assetQueryFocus, true);
+            assert.equal((await run('file-query')).rows, 1);
+            assert.equal((await compactKey('keys-escape')).rows, 7);
+            await run('file-query');
+            await compactKey('keys-tab');
+            await compactKey('keys-tab');
+            assert.equal((await step('organize-keys-tab')).controls.control, 'epub-res-reset');
+            assert.equal((await compactKey('enter')).rows, 7);
+            assert.equal((await step('organize-keys-tab')).controls.control, 'epub-res-mode');
+            await run('queue');
+            assert.deepEqual((await compactKey('tab')).queueFocus, [0, false]);
+            assert.equal((await compactKey('enter')).checked, 2);
+            assert.equal((await compactKey('key-space')).checked, 1);
+            await compactKey('backtab');
+            assert.equal((await step('organize-keys-shift-tab')).controls.control, 'compact-all');
+            assert.equal((await compactKey('enter')).checked, 1);
+            assert.equal((await compactKey('key-space')).checked, 2);
+            assert.equal((await step('organize-keys-shift-tab')).controls.control, 'compact-backup');
+            assert.equal((await compactKey('enter')).backup, true);
+            assert.equal((await compactKey('key-space')).backup, false);
+            assert.equal((await compactKey('key-space')).backup, true);
             assert.equal((await run('mode-focus')).modeFocus, true);
             assert.equal((await compactKey('key-right')).manual, true);
             assert.equal((await compactKey('key-left')).manual, false);
@@ -1219,10 +1364,22 @@ async function verify() {
             assert.equal((await compactKey('keys-home')).tableScrolled, false);
             assert.equal((await compactKey('key-backspace')).count, 2);
             assert.equal((await run('manual')).quality, 72);
-            await run('slider');
+            assert.equal((await run('slider')).sliderFocus, true);
             assert.equal((await compactKey('keys-up')).quality, 73);
-            await run('edge');
-            assert.equal((await compactKey('tab')).dimension, 1600);
+            assert.equal((await compactKey('keys-home')).quality, 40);
+            assert.equal((await compactKey('keys-end')).quality, 100);
+            await run('manual');
+            assert.equal((await run('edge')).dimensionDraft, '75');
+            assert.equal((await compactKey('enter')).dimensionFocus, true);
+            assert.equal((await compactKey('keys-up')).dimensionDraft, '76');
+            assert.equal((await compactKey('keys-escape')).dimensionFocus, true);
+            const restored = await compactKey('keys-tab');
+            assert.equal(restored.dimension, 1600);
+            assert.equal(restored.dimensionDraft, '1600');
+            assert.equal((await compactKey('keys-shift-tab')).dimensionSelected, true);
+            assert.equal((await compactKey('keys-down')).dimension, 1599);
+            await compactKey('keys-up');
+            await compactKey('keys-tab');
             await run('filter-kind');
             assert.equal((await step('organize-enter')).work.menu, 'ToolChoice(Epub(0))');
             await compactKey('keys-down');
@@ -1234,6 +1391,11 @@ async function verify() {
             await run('copy');
             assert.equal((await run('more')).ready, 7);
             assert.equal((await run('compare')).comparing, true);
+            await run('queue');
+            for (const id of [5, 4]) assert.equal((await step('organize-keys-shift-tab')).controls.controlId, id);
+            assert.equal((await step('organize-keys-shift-tab')).controls.control, 'compact-all');
+            assert.equal((await compactKey('keys-shift-tab')).bookQueryFocus, true);
+            assert.equal((await step('organize-keys-tab')).controls.control, 'compact-all');
             await run('queue');
             assert.equal((await compactKey('keys-end')).selected, 6);
             assert.equal((await compactKey('key-space')).checked, 6);
@@ -1293,15 +1455,43 @@ async function verify() {
             await run('focus-backup');
             assert.equal((await key('key-space')).backup, false);
             assert.equal((await key('key-space')).backup, true);
+            const trim = await run('focus-option');
+            assert.equal(trim.optionFocus, 0);
+            assert.equal((await key('key-space')).trimLeading, !trim.trimLeading);
+            assert.equal((await key('tab')).optionFocus, 1);
+            assert.equal((await key('keys-shift-tab')).optionFocus, 0);
+            assert.equal((await key('key-space')).trimLeading, trim.trimLeading);
             assert.equal((await run('row')).at, 0);
             assert.equal((await run('previous-change')).at, 0);
             assert.equal((await run('next-change')).at, 1);
             assert.equal((await run('quotes')).quote, true);
             await run('row');
-            assert.equal((await run('preset')).presets, 1);
+            const preset = await run('preset');
+            assert.equal(preset.presets, 1);
+            assert.equal(preset.presetSelected, 0);
+            assert.equal(preset.presetName, '문단 정리');
+            await run('focus-defaults');
+            const defaults = await key('enter');
+            assert.equal(defaults.presetName, '');
+            assert.equal(defaults.presetSelected, null);
+            await run('focus-preset');
+            assert.equal((await key('enter')).menu, 'ToolChoice(Text(2))');
+            await key('keys-down');
+            const chosen = await key('enter');
+            assert.equal(chosen.presetSelected, 0);
+            assert.equal(chosen.presetName, '문단 정리');
             await escape();
+            const counted = await run('search');
+            assert.deepEqual(counted.hits, [1,3]);
+            assert.equal(counted.searchIndex, null);
+            assert.deepEqual((await run('focus-query')).searchFocus, [1,0]);
+            const clearedQuery = await escape();
+            assert.deepEqual(clearedQuery.hits, [1,0]);
+            assert.deepEqual(clearedQuery.searchFocus, [1,0]);
+            assert.deepEqual((await escape()).searchFocus, [1,0]);
             assert.deepEqual((await run('search')).hits, [1,3]);
-            await run('next');
+            assert.equal((await run('previous')).searchIndex, 2);
+            assert.equal((await run('next')).searchIndex, 0);
             const find = await run('find');
             assert.equal(find.menu, 'TxtFind');
             assert.deepEqual(find.searchFocus, [1,0]);
@@ -1317,7 +1507,9 @@ async function verify() {
             assert.equal((await key('enter')).expanded, false);
             assert.equal((await key('enter')).expanded, true);
             assert.deepEqual((await key('tab')).searchFocus, [1,0]);
-            assert.equal((await key('tab')).searchFocus, null);
+            const caseButton = await key('tab');
+            assert.equal(caseButton.searchFocus, null);
+            assert.deepEqual(caseButton.searchButton, [1,0]);
             assert.deepEqual((await run('one')).hits, [1,2]);
             assert.ok((await escape()).findButton);
             assert.deepEqual((await run('all')).hits, [1,0]);
@@ -1325,6 +1517,10 @@ async function verify() {
             assert.deepEqual((await run('redo')).hits, [1,0]);
             assert.ok((await run('focus-symbols')).symbolButton);
             assert.equal((await key('enter')).picker.items, 1018);
+            assert.equal((await run('symbol-jamo')).picker.items, 76);
+            assert.equal((await run('symbol-empty')).picker.items, 0);
+            assert.equal((await run('symbol-query')).picker.value, '…');
+            assert.equal((await escape()).picker.items, 1018);
             assert.ok((await escape()).symbolButton);
             assert.equal((await run('focus-result')).docFocus, 1);
             assert.equal((await run('symbols')).picker.items, 1018);
@@ -1366,7 +1562,42 @@ async function verify() {
         {
             const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
             assert.equal((await run('home')).recent, 0);
-            assert.equal((await run('new')).chapters, 1);
+            const newDraft = await run('new');
+            assert.equal(newDraft.chapters, 1);
+            assert.equal(newDraft.origin, true);
+            assert.equal((await step('organize-keys-shift-tab')).controls.control, 'toolbar');
+            assert.equal((await step('organize-keys-tab')).controls.control, 'write-home');
+            const commands = (await step('organize-keys-tab')).controls;
+            assert.deepEqual([commands.control, commands.controlId], ['writer-head', 0]);
+            assert.equal((await step('organize-keys-shift-tab')).controls.control, 'write-home');
+            await run('zoom-focus');
+            assert.equal((await step('organize-tool-writer-key-up')).controls.controlId, 3);
+            assert.equal((await step('organize-tool-writer-key-down')).controls.controlId, 4);
+            assert.equal((await run('key-enter')).zoom, 110);
+            assert.equal((await step('organize-tool-writer-key-shift-tab')).controls.controlId, 6);
+            await run('key-tab');
+            await run('key-down');
+            await run('key-up');
+            assert.equal((await run('key-enter')).zoom, 100);
+            assert.equal((await run('key-alt-f10')).toolbar[0], 0);
+            // The blank draft has neither an undo nor a redo action before paragraph formatting.
+            assert.equal((await run('key-right')).toolbar[0], 1);
+            const family = await step('organize-tool-writer-key-right');
+            assert.deepEqual([family.controls.control, family.controls.controlId], ['write-picker', 0]);
+            assert.equal((await run('key-down')).menu, 'ToolChoice(Writer(Family))');
+            assert.equal((await run('key-escape')).toolbar[0], 2);
+            assert.equal((await run('key-tab')).toolbar[0], 3);
+            assert.equal((await run('key-tab')).toolbar[0], 4);
+            await run('key-end');
+            for (let i = 0; i < 8; i++) await run('key-tab');
+            assert.equal((await run('key-shift-tab')).chapterCursor, null);
+            assert.equal((await run('key-tab')).chapterCursor, 0);
+            assert.equal((await step('organize-tool-writer-key-tab')).controls.control, 'write-structure');
+            assert.equal((await step('organize-tool-writer-key-tab')).controls.control, 'write-book-info');
+            assert.equal((await run('key-tab')).titleFocus, true);
+            assert.equal((await step('organize-tool-writer-key-shift-tab')).controls.control, 'write-book-info');
+            assert.equal((await run('key-tab')).titleFocus, true);
+            assert.equal((await run('key-tab')).toolbar[1], true);
             const text = '하늘을 걷는 밤\n창을 열면 새벽이 보였다. 바다 건너에서 희미한 불빛이 떠올랐다.\n아침이 왔다.';
             const typed = await run('type');
             assert.equal(typed.chars, text.length);
@@ -1414,7 +1645,7 @@ async function verify() {
             await run('yes');
             await run('follow');
             assert.equal((await run('note')).dialog, 'Footnote');
-            await run('yes');
+            assert.equal((await run('yes')).contextTools[0], 'Block');
             await run('twocol');
             assert.equal((await run('separator')).dialog, 'Divider');
             assert.deepEqual((await run('select-star')).dividers, []);
@@ -1754,6 +1985,11 @@ async function verify() {
             const selected = await run('pic-select');
             assert.equal(selected.picture.count, 2);
             assert.equal(selected.picture.same, true);
+            assert.equal((await run('key-tab')).pictureFocus, 0);
+            const captionLine = await run('key-enter');
+            assert.equal(captionLine.picture.count, 2);
+            assert.ok(captionLine.picture.caption);
+            await run('key-escape');
             assert.equal((await run('pane-properties')).details.type, 'image');
             const scaled = await run('detail-image');
             assert.equal(scaled.details.mirrored, true);
@@ -1792,7 +2028,7 @@ async function verify() {
             assert.ok(!readFileSync(join(extracted,first.assetId + '.png')).equals(raw));
             await run('back');
             await run('close');
-            console.log('본문 그림 · 글 배치·단위·설명·대체 텍스트, 편집 취소와 한 곳만 픽셀 편집, 실행 취소 및 원본을 확인했습니다.');
+            console.log('본문 그림 · 설명으로 탭 이동과 줄바꿈, 글 배치·단위·대체 텍스트, 편집 취소와 한 곳만 픽셀 편집, 실행 취소 및 원본을 확인했습니다.');
         }
         {
             const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
@@ -1803,6 +2039,34 @@ async function verify() {
             copyFileSync(source, join(folder, 'Reader.woff2'));
             await run('home');
             await run('new');
+            await run('pane-book');
+            for (const field of [0, 1, 2, 3]) assert.equal((await run('key-tab')).inspectorFocus, field);
+            const date = [];
+            for (let i = 0; i < 3; i++) {
+                const next = await run('key-tab');
+                assert.equal(next.inspectorFocus, 4);
+                date.push(next.datePart);
+            }
+            assert.deepEqual([...date].sort(), [0, 1, 2]);
+            assert.equal((await run('key-tab')).inspectorFocus, 5);
+            const last = await run('key-shift-tab');
+            assert.deepEqual([last.inspectorFocus, last.datePart], [4, date[2]]);
+            assert.equal((await run('key-escape')).toolbar[1], true);
+            await run('pane-style');
+            for (const name of ['writer-panel', 'book-preset', 'book-preset', 'book-preset', 'book-font', 'book-import-font', 'book-range']) {
+                assert.equal((await step('organize-tool-writer-key-tab')).controls.control, name);
+            }
+            assert.equal((await run('key-pageup')).book.size, 20);
+            assert.equal((await run('key-pagedown')).book.size, 18);
+            for (const id of [1, 2, 3, 4]) {
+                const next = await step('organize-tool-writer-key-tab');
+                assert.deepEqual([next.controls.control, next.controls.controlId], ['book-range', id]);
+            }
+            assert.equal((await step('organize-tool-writer-key-tab')).controls.control, 'inspector-color');
+            assert.equal((await run('key-tab')).inspectorFocus, 16);
+            assert.equal((await step('organize-tool-writer-key-shift-tab')).controls.control, 'inspector-color');
+            assert.equal((await run('key-escape')).toolbar[1], true);
+            console.log('책 정보·서식 · 발행일의 세 항목과 역방향 이동, 슬라이더와 색상 입력, 본문 복귀를 확인했습니다.');
             await run('type');
             assert.equal((await run('asset-web-font')).assets, 1);
             let info = (await run('asset-open')).resources.preview;
@@ -1963,6 +2227,7 @@ async function verify() {
             await run('clip-web');
             assert.equal((await run('yes')).media.video, 1);
             await run('clip-reveal');
+            assert.equal((await run('clip-card-select')).contextTools[0], 'Media');
             assert.equal((await run('clip-card-edit')).media.editing, true);
             await run('clip-change');
             assert.equal((await run('yes')).media.video, 1);
@@ -2029,6 +2294,27 @@ async function verify() {
             const { inspectProject } = await import('../backup/legacy2/electron/epubEditor/model.js');
             await run('home');
             await run('new');
+            const sourceButton = name => step('organize-keys-bar-tool-rack-' + name);
+            const tab = async (back = false) => (await step(back ? 'organize-keys-shift-tab' : 'organize-keys-tab')).controls;
+            await sourceButton('source-mode');
+            await sourceButton('common');
+            for (const index of [2, 3, 4, 5]) {
+                const next = await tab();
+                assert.deepEqual([next.control, next.controlId], ['writer-source', index]);
+            }
+            assert.equal((await tab()).control, 'css-browse');
+            assert.ok((await run('key-tab')).cssFocus);
+            await run('key-escape');
+            assert.ok((await run('key-tab')).comparisonFocus);
+            assert.ok((await run('key-shift-tab')).cssFocus);
+            await run('key-escape');
+            assert.equal((await tab(true)).control, 'css-browse');
+            assert.equal((await run('key-enter')).menu, 'Writer');
+            assert.equal((await step('organize-tool-writer-key-escape')).controls.control, 'css-browse');
+            await sourceButton('source');
+            const common = await tab();
+            assert.deepEqual([common.control, common.controlId], ['writer-source', 1]);
+            await sourceButton('edit-mode');
             await run('type');
             const length = (await run('css')).sheets.length;
             assert.ok(length > 0);
@@ -2326,7 +2612,12 @@ async function verify() {
             assert.equal((await run('key-space')).searchPanel[2], true);
             await run('key-tab');
             assert.equal((await run('key-space')).searchPanel[3], true);
-            await run('key-escape');
+            const afterSearch = await step('organize-keys-tab');
+            assert.deepEqual([afterSearch.controls.control, afterSearch.controls.controlId], ['writer-panel', 0]);
+            assert.equal((await run('key-escape')).finding, true);
+            await run('key-ctrl-f');
+            assert.equal((await step('organize-keys-shift-tab')).controls.control, 'write-command');
+            assert.equal((await run('key-escape')).finding, false);
             await run('key-start');
             const strike = await run('key-ctrl-shift-x');
             assert.ok(strike.strike && strike.chars === text.chars && strike.rev > text.rev);
@@ -2338,9 +2629,14 @@ async function verify() {
             assert.equal((await run('key-right')).contextTools[3], 1);
             const endContext = (await run('key-end')).contextTools;
             assert.equal(endContext[3], endContext[2] - 1);
-            assert.equal((await run('key-right')).contextTools[3], 0);
+            // The last control is a select. Only buttons cycle through the toolbar with arrows.
+            assert.equal((await run('key-right')).contextTools[3], endContext[3]);
+            assert.equal((await run('key-shift-tab')).contextTools[3], endContext[3] - 1);
+            assert.equal((await run('key-home')).contextTools[3], 0);
             assert.equal((await run('key-escape')).contextTools[1], false);
             assert.equal((await run('key-alt-f10')).toolbar[0],0);
+            assert.equal((await run('key-tab')).toolbar[0],1);
+            assert.equal((await run('key-shift-tab')).toolbar[0],0);
             assert.equal((await run('key-right')).toolbar[0],1);
             const lastTool=await run('key-end');
             assert.ok(lastTool.toolbar[0] > 34);
@@ -2366,8 +2662,13 @@ async function verify() {
             assert.ok((await run('key-ctrl-alt-u')).press.source);
             const sourceFocus = await run(primary);
             assert.ok(sourceFocus.press.source && sourceFocus.menu === 'None');
+            assert.ok((await run('key-ctrl-alt-w')).press.source);
+            await run('mode-edit');
+            await run('key-start');
             assert.ok((await run('key-ctrl-alt-w')).device.tiles);
-            assert.equal((await run('key-ctrl-alt-w')).device,null);
+            assert.ok((await run('key-ctrl-alt-w')).device.tiles);
+            assert.equal((await run('mode-edit')).device, null);
+            await run('key-start');
             assert.equal((await run('key-ctrl-alt-t')).dialog,'Table(false)');
             const table = await run('yes');
             assert.deepEqual(table.cells.slice(0,2),[3,3]);
@@ -2392,6 +2693,58 @@ async function verify() {
             assert.equal((await run('back')).open, false);
             await run('close');
             console.log('제작 단축키 · 서식·되돌리기, 도구 모음과 초점 복귀, 검사·소스·기기 전환과 표 행열 조작을 확인했습니다.');
+        }
+        {
+            const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
+            await run('home');
+            await step('organize-keys-bar-tool-rack-guide');
+            await run('clip-media');
+            assert.equal((await run('clip-valid')).media.form[1], true);
+            const created = await run('yes');
+            assert.deepEqual(created.contextTools.slice(0, 3), ['Media', true, 5]);
+            assert.equal(created.media.playing, false);
+            const first = await run('key-tab');
+            assert.equal(first.videoFocus[1], false);
+            assert.equal((await run('key-tab')).videoFocus[1], true);
+            assert.equal((await run('key-tab')).chapterBoundary, true);
+            assert.equal((await run('key-shift-tab')).videoFocus[1], true);
+            assert.deepEqual((await run('key-shift-tab')).videoFocus, first.videoFocus);
+            assert.equal((await run('key-space')).media.playing, true);
+            assert.equal((await run('key-enter')).media.playing, false);
+            await run('clip-reveal');
+            assert.equal((await run('clip-card-play')).media.playing, true);
+            assert.equal((await run('mode-source')).media.playing, false);
+            await run('mode-edit');
+            await run('clip-reveal');
+            assert.equal((await run('clip-card-select')).contextTools[0], 'Media');
+            assert.equal((await run('clip-card-edit')).media.editing, true);
+            await run('key-escape');
+            assert.equal((await run('undo')).media.video, 0);
+            await run('back');
+            await run('close');
+            console.log('영상 · 외부 접속 없이 본문 재생·닫기와 브라우저 버튼 이동, 장 경계 복귀와 편집 모드 전환을 확인했습니다.');
+        }
+        {
+            const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
+            await run('home');
+            const guide = (await step('organize-keys-bar-tool-rack-guide')).work.tools.writer;
+            assert.ok(guide.open && guide.chapters > 1);
+            assert.equal((await step('organize-keys-bar-tool-rack-link')).work.tools.writer.dialog, 'Link');
+            await run('link-url');
+            const next = await run('key-shift-tab');
+            assert.equal(next.chapterBoundary, true);
+            assert.equal(next.menu, 'None');
+            const linked = await run('key-enter');
+            assert.equal(linked.index, 1);
+            assert.equal(linked.menu, 'Writer');
+            assert.equal(linked.linkForm[0], 'https://example.org/');
+            for (let i = 0; i < 5; i++) await run('key-tab');
+            const back = await run('key-shift-tab');
+            assert.equal(back.linkForm[0], linked.linkForm[0]);
+            assert.equal((await run('key-enter')).menu, 'None');
+            assert.equal((await run('back')).open, false);
+            await run('close');
+            console.log('링크 주소를 유지한 채 다음 장으로 이동하고 하단에서 링크 창으로 돌아오는 키보드 동작을 확인했습니다.');
         }
         {
             const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;

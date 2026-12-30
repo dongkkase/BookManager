@@ -2,7 +2,7 @@ use super::*;
 use std::collections::{BTreeMap,BTreeSet};
 use unicode_normalization::UnicodeNormalization;
 
-#[derive(Clone,Copy,PartialEq,Eq,PartialOrd,Ord,Hash,Debug)]
+#[derive(Clone,Copy,PartialEq,Eq,PartialOrd,Ord,Hash,Debug,serde::Serialize,serde::Deserialize)]
 pub enum Provider {
     Library,Unified,Ridi,Munpia,Kmas,Yes24,Google,Anilist,MangaBaka,Vine,Goodreads,Hardcover,
     OpenLibrary,Itunes,Kobo,Lubimy,Ranobe,Amazon,Audible,AudNexus,Libro,
@@ -254,6 +254,7 @@ impl Policy {
 // in the public settings model, saved search history, or cache identifiers.
 pub struct Access {
     pub policy:Policy,
+    pub(crate) scope:[u8;32],
     keys:BTreeMap<Key,String>,
 }
 
@@ -265,7 +266,7 @@ impl Access {
             .chain(["ai_openai_key","ai_gemini_key","ai_openai_model","ai_gemini_model","ai_model","naver_client_id","naver_client_secret"]) {
             values.insert(k,secret(keys,k).to_owned());
         }
-        Self{policy:Policy::read(value),keys:values}
+        Self{policy:Policy::read(value),scope:[0;32],keys:values}
     }
 
     pub fn get(&self,k:Key)->&str {self.keys.get(k).map(String::as_str).unwrap_or("")}

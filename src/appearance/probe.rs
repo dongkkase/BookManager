@@ -1,4 +1,26 @@
 use super::*;
+use std::{cell::Cell, rc::Rc};
+
+type Target = Rc<Cell<Option<Bounds<Pixels>>>>;
+
+#[derive(Default)]
+pub(super) struct Targets {
+    pub(super) glow: Target,
+    snow: Target,
+    reset: Target,
+}
+
+impl Targets {
+    pub(super) fn measure(&self, node: Div, control: Control, index: usize) -> Div {
+        let cell = match (control, index) {
+            (Control::Accent, 0) => self.snow.clone(),
+            (Control::Reset, _) => self.reset.clone(),
+            _ => return node,
+        };
+        node.child(canvas(move |bounds, _, _| cell.set(Some(bounds)), |_, _, _, _| {})
+            .absolute().inset_0())
+    }
+}
 
 impl Desk {
     pub(crate) fn appearance_probe(&self, w: &Window) -> serde_json::Value {
@@ -6,6 +28,9 @@ impl Desk {
         serde_json::json!({
             "open": self.menu == Menu::Palette,
             "focus": format!("{:?}", p.focus),
+            "keyboard": p.keyboard,
+            "hint": self.control_hint(w).is_some(),
+            "accentLabel": p.preview_label(Control::Accent),
             "toolbar": self.appearance_toolbar(w),
             "settings": p.current,
             "language": interface::LANGUAGES[interface::current()].0,
@@ -48,7 +73,7 @@ impl Desk {
                 self.appearance.scroll.scroll_to_bottom();
             }
             "glow-drag" => {
-                let track = self.appearance.glow_track.get().expect("glow track");
+                let track = self.appearance.targets.glow.get().expect("glow track");
                 let at = |t: f32| track.origin + point(px(7.) + (track.size.width - px(14.)) * t, track.size.height * 0.5);
                 return vec![
                     PlatformInput::MouseDown(MouseDownEvent {
@@ -68,9 +93,17 @@ impl Desk {
                 }
                 self.choose_appearance(Control::Radius, 2, w, cx);
             }
-            "switch" | "trigger" => {
-                let id = if op == "switch" { 2usize } else { 1 };
-                let position = self.control_center(keyboard::Area::Header, ("toolbar", id));
+            "switch" | "trigger" | "hover-snow" | "click-snow" | "leave" | "click-reset" => {
+                let targets = &self.appearance.targets;
+                let position = match op {
+                    "hover-snow" | "click-snow" => targets.snow.get().expect("first color").center(),
+                    "click-reset" => targets.reset.get().expect("appearance reset").center(),
+                    "leave" => point(px(1.), px(1.)),
+                    _ => self.control_center(keyboard::Area::Header, ("toolbar", if op == "switch" { 2usize } else { 1 })),
+                };
+                if matches!(op, "hover-snow" | "leave") {
+                    return vec![PlatformInput::MouseMove(MouseMoveEvent { position, ..Default::default() })];
+                }
                 return vec![
                     PlatformInput::MouseMove(MouseMoveEvent {
                         position, pressed_button: None, modifiers: Default::default()

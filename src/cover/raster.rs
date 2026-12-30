@@ -79,6 +79,7 @@ pub struct Halo {
     pub image:Picture,
     pub width:f32,
     pub height:f32,
+    pub(crate) display_height: f32,
 }
 
 pub fn ambient(source:&Picture,display_height:f32)->Option<Halo> {
@@ -91,12 +92,30 @@ pub(crate) fn page_ambient(source:&Picture,display_height:f32)->Option<Halo> {
     blurred_edges(source,display_height,144.)
 }
 
+// A tiled PNG arrives as one small sample of the entire page. Restore
+// its aspect ratio before blurring so the side edges light the viewport
+// continuously, even when only a few source bands are decoded.
+pub(crate) fn strip_ambient(source: &Picture, width: f32, height: f32) -> Option<Halo> {
+    let (w, h) = dimensions(source);
+    if w == 0 || h == 0 || width <= 0. || height <= 0. { return None; }
+    let edges = paint_edges(source.as_bytes(0)?, w, h, 360.);
+    // Bound the blur texture even for a 100,000-row page at maximum zoom.
+    let scale = (1. / 20_f32).min(2048. / height).min(144. / width);
+    let raster = |size: f32| (size * scale).round().max(1.) as u32;
+    let edges = image::imageops::resize(&edges, raster(width), raster(height), image::imageops::FilterType::Triangle);
+    Some(blur_halo(edges, (74. * scale).max(0.5), height))
+}
+
 fn blurred_edges(source:&Picture,display_height:f32,limit:f32)->Option<Halo> {
     let (w,h)=dimensions(source);
     if w==0 || h==0 {return None;}
     let edges=paint_edges(source.as_bytes(0)?,w,h,limit);
     let scale=edges.height() as f32/display_height.max(1.);
     let sigma=(74.*scale).clamp(2.,limit*65./360.);
+    Some(blur_halo(edges, sigma, display_height))
+}
+
+fn blur_halo(edges: RgbaImage, sigma: f32, display_height: f32) -> Halo {
     let pad=(sigma*2.75).ceil() as u32;
     let width=edges.width()+2*pad;
     let height=edges.height()+2*pad;
@@ -110,8 +129,8 @@ fn blurred_edges(source:&Picture,display_height:f32,limit:f32)->Option<Halo> {
             *c=(u16::from(*c)*255).checked_div(alpha).unwrap_or(0).min(255) as u8;
         }
     }
-    Some(Halo {image:texture(glow),width:width as f32/edges.width() as f32,
-        height:height as f32/edges.height() as f32})
+    Halo {image:texture(glow),width:width as f32/edges.width() as f32,
+        height:height as f32/edges.height() as f32,display_height}
 }
 
 pub const PAD:f32=1.14;
@@ -151,6 +170,23 @@ pub fn tilt(source:Picture,point:(f32,f32),height:f32)->Option<Picture> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tiled_page_light_keeps_the_top_and_bottom_colors_at_bounded_resolution() {
+        let sample = texture(RgbaImage::from_fn(180, 360, |_, y| {
+            if y < 180 { Rgba([180, 30, 10, 255]) } else { Rgba([10, 30, 180, 255]) }
+        }));
+        for height in [20480., 125000., 1000000.] {
+            let halo = strip_ambient(&sample, 640., height).unwrap();
+            let (w, h) = dimensions(&halo.image);
+            assert!(w <= 168 && h <= 2072);
+            let data = halo.image.as_bytes(0).unwrap();
+            let top = ((h / 4 * w + w / 2) * 4) as usize;
+            let bottom = ((h * 3 / 4 * w + w / 2) * 4) as usize;
+            assert!(data[top] > data[top + 2]);
+            assert!(data[bottom] < data[bottom + 2]);
+        }
+    }
 
     #[test]
     fn two_color_cover_has_distinct_edges_and_a_transparent_border() {

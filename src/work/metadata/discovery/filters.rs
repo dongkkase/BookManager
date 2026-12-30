@@ -164,15 +164,31 @@ impl Desk {
     }
 
     fn clear_filter_cache(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        api::clear();
-        if let Some(form) = &mut self.work.metadata.explorer.form { form.confirm = false; }
-        if self.work.metadata.explorer.session.is_some() {
-            self.work.metadata.explorer.form = None;
-            self.discover(1,false,w,cx);
-        } else {
-            self.search_cache_notice(cx);
-        }
+        let d = &mut self.work.metadata.explorer;
+        if d.saving { return; }
+        let Some(form) = &mut d.form else { return; };
+        let source = form.entries[0].entity_id();
+        form.confirm = false;
+        d.saving = true;
         cx.notify();
+        let worker = cx.background_spawn(async { api::purge() });
+        cx.spawn_in(w, async move |weak,cx| {
+            let result = worker.await;
+            let _ = weak.update_in(cx, |s,w,cx| {
+                let d = &mut s.work.metadata.explorer;
+                d.saving = false;
+                cx.notify();
+                if result.is_err() {
+                    s.message("검색 캐시를 비우지 못했습니다.",cx);
+                } else if s.menu == Menu::MetaFilters && d.session.is_some()
+                    && d.form.as_ref().is_some_and(|form| form.entries[0].entity_id() == source) {
+                    d.form = None;
+                    s.discover(1,false,w,cx);
+                } else {
+                    s.search_cache_notice(cx);
+                }
+            });
+        }).detach();
     }
 
     fn ask_filter_cache(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -328,7 +344,7 @@ impl Desk {
             .on_mouse_move(cx.listener(Self::drag_in_panel))
             .on_mouse_up(MouseButton::Left,cx.listener(Self::end_drag))
             .child(div().absolute().inset_0().size_full().child(crate::style::backdrop(rgba(0),6.)))
-            .child(self.keys.wrap_dialog(panel));
+            .child(self.keys.wrap_dialog(panel).focus_visible(move |n| n.border_color(rgba((c.danger << 8) | 0xa6))));
         let Some(form) = &self.work.metadata.explorer.form else { return window; };
         if let Some(index) = form.choice && let Some(anchor) = form.anchor.get() {
             let mut menu = card(c).w(anchor.size.width.max(px(146.))).bg(rgb(c.card)).rounded(c.round(8.).min(px(16.)))

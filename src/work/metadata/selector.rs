@@ -14,9 +14,9 @@ impl Desk {
     pub(super) fn metadata_option(&self, title: impl interface::Caption, selected: bool, active: bool) -> Div {
         let c = self.c;
         let ink = if selected || active { c.accent } else { c.ink };
-        row().min_h(px(interface::row_height(35.))).flex_none().w_full().px(px(10.)).py(px(6.)).gap(px(8.))
+        row().min_h(px(interface::size(28.).max(35.))).flex_none().w_full().px(px(10.)).py(px(6.)).gap(px(10.))
             .rounded(px(6.)).when(active, |n| n.bg(rgb(c.hover))).when(selected, |n| n.bg(rgb(c.tint)))
-            .child(center().size(px(16.)).flex_none().when(selected, |n| n.child(icon("Check",14.,c.accent))))
+            .child(center().size(px(14.)).flex_none().when(selected, |n| n.child(icon("Check",14.,c.accent))))
             .child(label(title,13.,450.,ink).line_height(px(interface::size(18.))).whitespace_normal().min_w_0().flex_1())
     }
 
@@ -111,7 +111,7 @@ impl Desk {
             } else { "No Data" };
             return label(title.to_owned(),12.,800.,c.muted).w_full().px(px(8.)).py(px(7.));
         }
-        let height = interface::row_height(35.);
+        let height = interface::size(28.).max(35.);
         let rows = uniform_list("meta-options", count, cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
             let options = &s.work.metadata.picks;
             let selected = s.metadata_active().map(|file| get(file.values(bulk),key)).unwrap_or_default();
@@ -146,12 +146,12 @@ impl Desk {
             let Some(anchor) = state.picks.anchor.get() else { return layer; };
             let max = if lookup::searchable(key) { (self.height * 0.36).min(320.) } else { max_height };
             let count = state.picks.visible.len().max(1);
-            let estimated = (count as f32 * interface::row_height(35.) + 12.).min(max);
+            let estimated = (count as f32 * interface::size(28.).max(35.) + 12.).min(max);
             (anchor, anchor.size.width, self.metadata_candidates(key,bulk,max-12.,cx), estimated)
         } else if menu == Menu::MetaPictures {
             let anchor = self.keys.anchor().unwrap_or_else(|| Bounds::new(self.popup_origin, size(px(330.),px(0.))));
             let (content, count) = self.epub_picture_options(max_height-12.,cx);
-            let estimated = (count as f32 * interface::row_height(35.) + 12.).min(max_height);
+            let estimated = (count as f32 * interface::size(28.).max(35.) + 12.).min(max_height);
             let width = anchor.size.width.max(px(236.)).min(px(520f32.min(self.width-20.)));
             (anchor, width, content, estimated)
         } else {

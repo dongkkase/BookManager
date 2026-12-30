@@ -168,16 +168,13 @@ impl Desk {
     pub fn rating_key(&mut self,id:usize,key:&str,w:&mut Window,cx:&mut Context<Self>) {
         if self.saving_catalog {return;}
         let current = self.rating.score;
-        self.rating.hover = 0;
         match key {
             "escape" => { self.menu = Menu::None; self.restore_control(true, w, cx); }
             "enter" => self.save_rating(id,w,cx),
             "right" | "down" => self.select_rating(current.max(1) % 10 + 1),
             "left" | "up" => self.select_rating(if current <= 1 { 10 } else { current - 1 }),
             "space" => self.select_rating(current.max(1)),
-            "home" => self.select_rating(1),
-            "end"|"0" => self.select_rating(10),
-            n => if let Ok(score @ 1..=9) = n.parse() { self.select_rating(score); },
+            _ => return,
         }
         cx.notify();
     }

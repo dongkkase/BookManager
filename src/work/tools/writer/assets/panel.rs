@@ -145,47 +145,61 @@ impl Desk {
         let preview = click(eye, ("asset-preview", i), cx, move |d, w, cx| d.show_writer_asset(&id, w, cx))
             .hover(move |n| n.border_color(rgb(c.accent))).active(move |n| n.bg(rgb(c.tint)));
         div().flex_1().min_w_0().relative().h_full()
-            .child(explain(tile, title, c)).child(explain(preview, format!("{} · {}", interface::tr("자료 미리보기"), a.name), c))
+            .child(style::title_hint(tile, title, c)).child(style::title_hint(preview, "자료 미리보기", c))
     }
 
-    fn writer_imports(&self, cx: &Context<Self>) -> Div {
+    fn writer_imports(&self, width: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let mut actions = col().w_full().gap(px(7.)).flex_none();
         for (i, (glyph, title)) in [("ToolImage", "이미지 가져오기"), ("ToolFile", "폰트 가져오기"), ("ToolMusic", "오디오 삽입")].into_iter().enumerate() {
-            let node = center().w_full().h(px(interface::row_height(32.))).flex_none().gap(px(8.))
-                .rounded(px(6.)).border_1().border_color(rgb(c.line))
+            let key = crate::shell::BarButton::ToolAction("writer-import-assets", i);
+            let height = (interface::size(12.) * 1.43).round().max(18.) + 14.;
+            let node = center().w_full().h(px(height)).flex_none().gap(px(7.))
+                .rounded(px(7.)).border_1().border_color(rgb(c.line))
+                .bg(rgb(mix(c.card, c.tint, self.bar_hover.amount(key))))
                 .child(icon(glyph, if i == 2 { 14. } else { interface::size(12.) }, c.ink))
                 .child(line(title, 12., 400., c.ink));
-            let trigger = button(node, ("writer-import-assets", i), c, cx, move |s, w, cx| match i {
+            let trigger = click(node, ("writer-import-assets", i), cx, move |s, w, cx| match i {
                 0 => s.pick_writer_asset(AssetUse::Images, w, cx),
                 1 => s.pick_writer_asset(AssetUse::Font, w, cx),
                 _ => s.insert_writer_audio(w, cx),
             });
-            actions = actions.child(trigger);
+            actions = actions.child(self.bar_button(trigger, key, cx));
         }
+        let centered = |text: &str, size: f32, step: f32| {
+            let face = Lettering::workspace(size, 400., c.muted);
+            let lines = face.normal_lines(text, px((width - 18.).max(1.)), None, w);
+            let height = leading(face.size, step);
+            let mut y = 0.;
+            col().w_full().flex_none().items_center().children(lines.into_iter().map(|line| {
+                shaped_caption(line, snapped_height(&mut y, height, w.scale_factor()))
+            }))
+        };
         let drop_zone = col().w_full().flex_none().items_center().gap(px(7.)).py(px(16.)).px(px(8.))
             .border_1().border_dashed().border_color(rgb(c.accent)).rounded(px(6.))
-            .child(icon("ToolDownload", interface::size(12.), c.muted))
-            .child(label("파일을 놓아 자료에 등록", 12., 470., c.muted).w_full().whitespace_normal().text_center())
-            .child(label("PNG · JPEG · WebP · MP3 · M4A · TTF · OTF · WOFF · WOFF2", 9., 460., c.muted)
-                .w_full().whitespace_normal().text_center().line_height(px(interface::size(14.4))));
+            .child(center().size(px(interface::size(12.) + 2.)).child(icon("ToolDownload", interface::size(12.), c.muted)))
+            .child(centered(interface::tr("파일을 놓아 자료에 등록"), 12., 1.45))
+            .child(centered("PNG · JPEG · WebP · MP3 · M4A · TTF · OTF · WOFF · WOFF2", 9., 1.6));
         col().w_full().flex_none().gap(px(12.)).child(label(editor_label("자료"), 11., interface::list_weight(600.), c.ink).mb(px(3.))).child(actions).child(drop_zone)
     }
 
-    pub(in crate::work::tools::writer) fn writer_assets(&self, s: &Session, cx: &Context<Self>) -> Div {
+    pub(in crate::work::tools::writer) fn writer_assets(&self, s: &Session, width: f32, w: &Window, cx: &Context<Self>) -> Div {
         let files = &s.project().assets;
         let c = self.c;
         let lib = &self.studio().resources;
         let hint = if files.is_empty() { "이미지·폰트·오디오를 모아두세요." }
             else { "이미지·오디오를 본문 원하는 위치로 드래그하세요. 클릭하면 현재 커서 위치에 삽입됩니다." };
+        let track = self.writer_panel_scroll(53);
+        let width = (width - 26. - if track.max_offset().y > px(0.) { 10. } else { 0. }).max(1.);
+        let face = Lettering::workspace(11., 400., c.muted);
         let mut body = col().flex_none().w_full().px(px(13.)).py(px(16.)).gap(px(12.))
-            .child(self.writer_imports(cx))
-            .child(label(hint, 11., 460., c.muted).w_full().whitespace_normal().line_height(px(interface::size(18.7))));
+            .child(self.writer_imports(width, w, cx))
+            .child(shaped_paragraph(face.normal_lines(interface::tr(hint), px(width), None, w), width, leading(face.size, 1.7)));
         if !files.is_empty() {
             let indices = lib.results(s.project(), cx);
             let menu = Menu::ToolChoice(ToolChoice::Writer(Choice::AssetFilter));
-            let height = interface::size(28.).max(32.);
-            let search = row().w_full().min_w_0().h(px(height)).border_1().border_color(rgb(c.line)).rounded(px(6.))
+            let height = (interface::size(13.) * 1.45).round() + 16.;
+            let search = row().w_full().min_w_0().h(px(height)).border_1().border_color(rgb(c.line)).rounded(px(5.))
                 .bg(rgb(c.soft)).px(px(9.)).text_size(px(interface::size(13.)))
                 .child(div().min_w_0().flex_1().child(lib.query.clone()))
                 .when(!lib.query.read(cx).content.is_empty(), |n| n.child(
@@ -197,22 +211,23 @@ impl Desk {
                             query.update(cx, |f, cx| f.set("", w, cx));
                             query.focus_handle(cx).focus(w, cx);
                         }))))
-                .id("writer-asset-query").track_focus(&lib.query.focus_handle(cx))
-                .focus(move |n| n.shadow(crate::style::choice_ring(c, false, true)));
-            let select = row().h_full().flex_1().min_w_0().border_1().border_color(rgb(if self.menu == menu { c.accent } else { c.line }))
-                .rounded(px(6.)).bg(rgb(c.soft)).px(px(9.)).gap(px(5.))
+                .when(lib.query.focus_handle(cx).is_focused(w), |n| n.shadow(crate::style::choice_ring(c, false, true)));
+            let select = row().h_full().flex_1().min_w_0().border_1().border_color(rgb(c.line))
+                .when(self.menu == menu, |v| v.shadow(crate::style::choice_ring(c, false, true)))
+                .rounded(px(5.)).bg(rgb(c.soft)).px(px(9.)).gap(px(5.))
                 .child(line(FILTERS[lib.filter].1, 13., 400., c.ink).flex_1())
                 .child(icon("ChevronDown", 13., c.ink));
-            let filter = button(select, "writer-asset-filter", c, cx, move |d, w, cx| d.pop(menu, w, cx));
+            let filter = click(select, "writer-asset-filter", cx, move |d, w, cx| d.pop(menu, w, cx));
             body = body.child(col().w_full().gap(px(8.)).flex_none().child(search)
-                .child(row().w_full().h(px(height.max(34.))).gap(px(8.)).flex_none()
-                    .child(explain(filter, "자료 종류", c))
+                .child(row().w_full().h(px(height + 2.)).gap(px(8.)).flex_none()
+                    .child(filter)
                     .child(label(format!("{} / {}", indices.len(), files.len()), 11., 400., c.muted).flex_none())));
             if indices.is_empty() {
                 body = body.child(label("일치하는 자료가 없습니다. 검색어나 종류를 변경하세요.", 12., 460., c.muted)
-                    .w_full().whitespace_normal().text_center().line_height(px(interface::size(21.6))).px(px(10.)).py(px(22.)));
+                    .w_full().whitespace_normal().text_center().line_height(px(leading(interface::size(12.), 1.8))).px(px(10.)).py(px(22.))
+                    .mt(px(-12.)).mb(px(14.)));
             } else {
-                let height = interface::row_height(113.);
+                let height = 100. + (interface::size(9.) * 1.44).round();
                 let (mut grid, rows) = self.writer_rows(indices.len().div_ceil(2), height, cx);
                 let visible = indices[(rows.start * 2).min(indices.len())..(rows.end * 2).min(indices.len())].to_vec();
                 for pair in visible.chunks(2) {
@@ -222,10 +237,10 @@ impl Desk {
                     grid = grid.child(tiles);
                 }
                 let load = canvas(cx.processor(move |d, _, w, cx| d.asset_thumbnails(&visible, w, cx)), |_, _, _, _| {});
-                body = body.child(grid.child(load.absolute().size_0()));
+                body = body.child(grid.mt(px(2.)).mb(px(-8.)).child(load.absolute().size_0()));
             }
         }
-        let track = self.writer_panel_scroll(53);
+        if files.is_empty() { body = body.pb(px(30.)); }
         let scroll = div().id("writer-assets").size_full().overflow_y_scroll()
             .when(track.max_offset().y > px(0.), |n| n.pr(px(10.))).child(body);
         self.scroll_region(scroll, &track, 53, cx)

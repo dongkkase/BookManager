@@ -16,8 +16,8 @@ impl Desk {
     pub(in crate::work::tools::writer) fn device_probe(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
         let d=&mut self.studio_mut().device;
         match op {
-            "device-on"|"device-off"=>self.key(&KeyDownEvent{keystroke:Keystroke::parse("ctrl-alt-w").unwrap(),
-                is_held:false,prefer_character_input:false},w,cx),
+            "device-on" => self.writer_mode(header::View::Preview, w, cx),
+            "device-off" => self.writer_mode(header::View::Edit, w, cx),
             "device-phone"=>{self.menu=Menu::None;self.device_size(1,false,w,cx);}
             "device-presets"=>self.pop(Menu::ToolChoice(ToolChoice::Writer(Choice::Device)),w,cx),
             "device-dark"=>{d.dark = !d.dark;}

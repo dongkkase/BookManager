@@ -13,7 +13,7 @@ mod disclosure;
 mod splitter;
 mod index;
 pub(crate) use disclosure::Disclosure;
-pub(crate) use effects::{Effects, lit};
+pub(crate) use effects::Effects;
 pub(crate) use layout::row_gap;
 
 fn thumbnail_shadow() -> Vec<BoxShadow> {
@@ -92,7 +92,7 @@ impl Desk {
             }
             let grid = Grid { width, height: area - preferred - 1., ..Grid::default() }
                 .arrange(b.view, self.scales[b.view as usize], self.index_width(), b.entries.len(), &b.groups);
-            let heading = if b.groups.is_empty() { 0. } else { interface::row_height(36.) };
+            let heading = if b.groups.is_empty() { 0. } else { layout::GROUP_STEP };
             let first = layout::PADDING + heading + grid.step - row_gap(b.view);
             layout::panel_height(area, None, single, first)
         }
@@ -132,11 +132,19 @@ impl Desk {
         let mut grid = Grid { width, height, origin, ..Grid::default() }.arrange(b.view, self.scales[b.view as usize],
             rail, b.entries.len(), &b.groups);
         if self.has_table_header() {
-            let content = grid.step * b.entries.len() as f32 + interface::row_height(33.) * b.groups.len() as f32;
+            let content = grid.step * (b.entries.len() + b.groups.len()) as f32;
             self.table.measure(&mut grid, content, rail);
         }
         grid
     }
+    pub(crate) fn shelf_tab_stop(&self) -> bool {
+        self.work.folder() && !matches!(self.browser.route, Route::Authors | Route::Author(_) | Route::Notes | Route::Dashboard)
+    }
+
+    pub(crate) fn shelf_focus_visible(&self, w: &Window) -> bool {
+        self.shelf_tab_stop() && self.menu == Menu::None && self.keys.focus_visible(&self.focus, w)
+    }
+
     fn scroll_selection(&self, ix: usize, mounted: bool) {
         let rows = self.shelf_rows();
         let mut state = self.grid_scroll.0.borrow_mut();
@@ -185,9 +193,13 @@ impl Desk {
     pub fn library_view(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
         self.placeholders.update(c, w, cx);
+        self.filters = self.measure_filters(w);
         if self.browser.route.recent().is_some() {
             self.browser.recent_layout = self.measure_recent_toolbar(w);
         }
+        // At large text sizes the totals can be taller than the controls.
+        // Resolve the wrap before measuring the grid and the bottom panel.
+        let status = self.controls(keyboard::Area::ShelfStatus, |s| s.status_bar(w, cx));
         let last = self.grid;
         let g = self.measure_grid();
         let rows_changed=last.cols!=g.cols || last.step!=g.step
@@ -214,7 +226,7 @@ impl Desk {
         let is_table = self.has_table_header();
         let focused_control = self.keys.page_focus(w);
         let (mut body, author_detail, empty_panel, header) = self.controls(keyboard::Area::Toolbar, |s| {
-            let body = col().relative().h_full().flex_1().child(s.path_bar(w, cx)).child(s.filter_bar(w, cx));
+            let body = col().relative().h_full().flex_1().child(s.path_bar(w, cx));
             let detail = if let Route::Author(id) = s.browser.route {
                 Some(s.author_detail(id, g, &map, &scroll, w, cx))
             } else { None };
@@ -228,7 +240,9 @@ impl Desk {
                 .then(|| s.empty_browse(w, cx));
             (body, detail, empty, is_table.then(|| s.table_header(focused_control, w, cx)))
         });
+        // Match view-container's tabIndex before the column and index controls.
         let mut contents = col().relative().flex_1().w_full()
+            .when(self.shelf_tab_stop(), |n| n.track_focus(&self.focus.clone().tab_stop(true)))
             .when(is_table, |n| n.border_b_1().border_r_1().border_color(rgb(c.line))
                 .pt(px(columns::table::header_height())));
         let authors = self.browser.route == Route::Authors;
@@ -324,8 +338,7 @@ impl Desk {
         contents = contents.child(list).children(header);
         // The focus outline lies outside the viewport. Only the top edge
         // shows between the toolbar and the fixed status bar.
-        if self.focus.is_focused(w) && w.last_input_was_keyboard() && self.menu == Menu::None
-            && !matches!(self.browser.route, Route::Authors | Route::Author(_) | Route::Notes) {
+        if self.shelf_focus_visible(w) {
             contents = contents.child(div().absolute().top(px(-4.)).left_0().right_0().h(px(2.)).bg(rgb(c.accent)));
         }
         let mut area = g.height;
@@ -342,7 +355,6 @@ impl Desk {
         if !profile && !self.browser.letters.is_empty() && area > 40. {
             contents = contents.child(self.initial_index(g, area, w, cx));
         }
-        let status = self.controls(keyboard::Area::ShelfStatus, |s| s.status_bar(g.width, w, cx));
         let results = col().h_full().flex_1().child(contents).child(status);
         let side = self.right_detail;
         let mut panel = if side {
@@ -456,19 +468,19 @@ impl Desk {
         recent::reading_time(timestamp, chrono::Utc::now().timestamp_millis())
     }
 
-    pub(crate) fn shelf_jacket(&self, id: usize, width: f32, height: f32) -> Div {
+    pub(crate) fn shelf_jacket(&self, id: usize, width: f32, height: f32, light: f32) -> Div {
         let edge = rgba((self.c.ink << 8) | 23);
         let image = if self.lib.local && !self.has_picture(id) {
-            self.file_art(width, height, false)
+            self.lit_art(width, height, false, light)
         } else {
-            let cover = self.book_cover(id, (width - 2.).max(1.), (height - 2.).max(1.), 4.);
+            let cover = self.shelf_photo(id, (width - 2.).max(1.), (height - 2.).max(1.), 4., light);
             div().flex_none().w(px(width)).h(px(height)).bg(rgb(self.c.bg)).border_1()
                 .child(cover.opacity(self.shelf_effects.opacity(id)))
         };
         image.rounded(px(5.)).rounded_l(px(3.)).border_color(edge).shadow(thumbnail_shadow())
     }
 
-    pub(crate) fn picture(&self, entry: Entry, width: f32, height: f32, selected: bool, thumbnail: Option<&Window>) -> Div {
+    pub(crate) fn picture(&self, entry: Entry, width: f32, height: f32, selected: bool, thumbnail: Option<&Window>, light: f32) -> Div {
         let show_count = thumbnail.is_some();
         if let Entry::Author(id)=entry {
             return center().w(px(width)).h(px(height)).child(self.author_avatar(id,width.min(height)));
@@ -484,11 +496,13 @@ impl Desk {
         if let Some(id) = entry.book(&self.lib) {
             let b = &self.lib.books[id];
             pic = pic.child(if show_count {
-                self.shelf_jacket(id, width, height)
+                self.shelf_jacket(id, width, height, light)
             } else if self.lib.local && !self.has_picture(id) {
-                self.file_art(width, height, false)
+                self.lit_art(width, height, false, light)
+                    .when(light > 0. || self.browser.view == View::Tile, |n| n.rounded(px(5.))
+                        .border_color(rgb(effects::bright(c.line, light))))
             } else {
-                self.book_cover(id, width, height, 3.).opacity(self.shelf_effects.opacity(id))
+                self.shelf_photo(id, width, height, 3., light).opacity(self.shelf_effects.opacity(id))
             });
             if width >= 50. && (show_count || self.browser.view == View::Tile || width > 66.) {
                 let font = interface::size(11.);
@@ -497,7 +511,7 @@ impl Desk {
                     .border_1().border_color(rgba(0xffffff29));
                 let symbol = |name, color| pill().w(px(20.)).h(px(18.)).flex_none().px_0()
                     .child(icon(name, interface::size(10.).min(16.), color));
-                let pages = if self.show_pages && show_count { self.lib.page_count_label(id) } else { None };
+                let pages = if self.show_pages && show_count { self.shelf_pages(id) } else { None };
                 let row_height = if pages.is_some() { badge_height } else { 18. };
                 let mut tags = row().absolute().right(px(5.)).top(px(5.)).max_w(px(width - 10.)).gap(px(4.));
                 if let (Some(count), Some(w)) = (pages, thumbnail) {
@@ -533,7 +547,7 @@ impl Desk {
                 }
             }
         } else {
-            pic = self.folder_picture(entry, width, height, if show_count { View::Grid } else { View::Tile });
+            pic = self.folder_picture(entry, width, height, if show_count { View::Grid } else { View::Tile }, light);
         }
         if selected && show_count {
             pic = pic.child(center().absolute().top(px(6.))
@@ -544,7 +558,18 @@ impl Desk {
         }
         pic
     }
+    fn shelf_caption(&self, entry: Entry) -> Option<&crate::publication::info::ShelfCaption> {
+        let Entry::Book(id) = entry else { return None; };
+        self.cover_cache.shelf_caption(id).filter(|_| self.gap(entry).is_none())
+    }
+
+    fn shelf_pages(&self, id: usize) -> Option<String> {
+        self.shelf_caption(Entry::Book(id)).and_then(|info| info.pages).map(|n| n.to_string())
+            .or_else(|| self.lib.page_count_label(id))
+    }
+
     fn display_title(&self, entry: Entry) -> String {
+        if let Some(info) = self.shelf_caption(entry) { return info.title.clone(); }
         self.gap(entry).map_or_else(|| entry.display(&self.lib,self.browser.route).to_owned(), |g| g.title.clone())
     }
     fn thumbnail(&self, state: ShelfItem, cover: f32, grid: Grid, hover: (f32, f32), w: &Window, cx: &Context<Self>) -> Div {
@@ -559,10 +584,14 @@ impl Desk {
                 _ => "4, 5권 누락",
             }
             .to_owned(),
+            _ if let Some(info) = self.shelf_caption(entry) => {
+                let format = entry.format(&self.lib);
+                if info.writer.is_empty() { format.to_owned() } else { format!("{} · {format}", info.writer) }
+            }
             _ => self.gap(entry).map_or_else(|| entry.info(&self.lib), |g| g.label()),
         };
         let inset = if current { 4. } else { 3. };
-        let picture = self.picture(entry, cover, height, selected, Some(w)).when(selected, |n| n.child(
+        let picture = self.picture(entry, cover, height, selected, Some(w), hover.1).when(selected, |n| n.child(
             div().absolute().inset(px(-inset)).rounded(px(5. + inset)).rounded_l(px(3. + inset))
                 .border_2().border_color(rgb(c.accent))));
         let labels = col().w_full().gap(px(3.)).mt(px(7.))
@@ -570,10 +599,10 @@ impl Desk {
                 .ellipsis(self.display_title(entry), leading(interface::size(12.), 1.36)).w_full())
             .child(Lettering::listing(11., 450., c.muted)
                 .ellipsis(subtitle, leading(interface::size(11.), 1.36)).w_full());
-        let item = col().w(px(cover)).h(px(step - row_gap(View::Grid))).flex_none().rounded(px(4.)).relative()
-            .when(selected, |n| n.bg(rgb(c.tint)).shadow(vec![style::outline_ring(c.tint, 5.)]))
+        let item = col().w(px(cover)).h(px(step - row_gap(View::Grid))).flex_none().relative()
+            .when(selected, |n| n.child(div().absolute().inset(px(-5.)).rounded(px(9.)).bg(rgb(c.tint))))
             .child(col().relative().top(px(hover.0)).w_full()
-                .child(state.handle(effects::lit(picture, hover.1), cx))
+                .child(state.handle(picture, cx))
                 .child(state.handle(labels, cx)));
         state.mark(item, c)
     }
@@ -601,10 +630,13 @@ impl Desk {
                 gap.label()
             } else {
                 let author = if book.author.trim().is_empty() { self.lib.field(i, Field::Creators) } else { &book.author };
-                [author, &book.publisher, &book.genre].into_iter().map(str::trim)
+                let fields: [&str; 3] = if let Some(info) = self.shelf_caption(entry) {
+                    [&info.writer, &info.publisher, &info.genre]
+                } else { [author, &book.publisher, &book.genre] };
+                fields.into_iter().map(str::trim)
                     .filter(|v| !v.is_empty()).collect::<Vec<_>>().join(" · ")
             };
-            let counts = self.lib.duration(i).or_else(|| self.lib.page_count_label(i).map(|count| format!("{count}p")))
+            let counts = self.lib.duration(i).or_else(|| self.shelf_pages(i).map(|count| format!("{count}p")))
                 .unwrap_or_else(|| "-".to_owned());
             let desc = if desc.is_empty() { "-".to_owned() } else { desc };
             let first = snapped_height(&mut edge, row_height, w.scale_factor());
@@ -629,7 +661,8 @@ impl Desk {
         };
         let lines = meta.normal_lines(&summary, px(width), Some(6), w);
         details = details.child(shaped_paragraph(lines, width, leading(meta.size, 1.45)).mt(px(11.)));
-        let radius = c.round(9.);
+        // The virtualized tile has a fixed radius in CollectionWorkspace.css.
+        let radius = px(9.);
         let tile = row().relative().items_start().w(px(cell)).h(px(body_height + 18.)).flex_none()
             .rounded(radius).border_1().border_color(rgb(if selected { c.accent } else { c.line }))
             .bg(rgb(mix(mix(c.card, c.panel, hover), c.tint, paint.fill)))
@@ -640,7 +673,7 @@ impl Desk {
                 .rounded((radius - px(1.)).max(px(0.))).border_2().border_color(rgb(c.accent)).opacity(paint.selected)))
             .when(paint.current > 0. && state.preview.is_none(), |n| n.child(div().absolute().inset(px(2.))
                 .rounded((radius - px(3.)).max(px(0.))).border_1().border_color(rgba(0xffffff8c)).opacity(paint.current)))
-            .child(state.handle(effects::lit(self.picture(entry, cover, height, selected, None), hover), cx))
+            .child(state.handle(self.picture(entry, cover, height, selected, None, hover), cx))
             .child(details);
         state.mark(tile, c)
     }
@@ -753,6 +786,14 @@ impl Desk {
                     let text = match i {
                         9 if self.gap(entry).is_some() => self.gap(entry).unwrap().label(),
                         7 if self.gap(entry).is_some() => self.display_title(entry),
+                        22 if let Some(pages) = self.shelf_caption(entry).and_then(|info| info.pages) => pages.to_string(),
+                        7 | 9 | 12 | 16 | 20 if let Some(info) = self.shelf_caption(entry) => match i {
+                            7 => info.series_or(entry.title(&self.lib)).to_owned(),
+                            9 => info.title.clone(),
+                            12 => info.writer.clone(),
+                            16 => info.publisher.clone(),
+                            _ => info.genre.clone(),
+                        },
                         _ => columns::table::text(&self.lib, entry, i, false,self.browser.route),
                     };
                     if !text.is_empty() {

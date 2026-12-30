@@ -1,4 +1,5 @@
 use super::*;
+use gallery::Grid;
 
 const STEP:f32=106.;
 
@@ -103,33 +104,45 @@ impl Desk {
         let height = px(interface::size(34.).max(34.));
         let slot = if catalog { 3 } else { 2 };
         let kind = ToolChoice::Cover(slot);
-        let width = if catalog { interface::size(150.) } else { 94. };
-        let mut query = row().flex_1().min_w_0().h(height).px(px(10.)).gap(px(6.))
-            .border_1().border_color(rgb(c.line)).rounded(px(8.)).bg(rgb(c.card));
+        let width: f32 = if catalog { 150. } else { 94. };
+        let mut query = row().relative().flex_1().min_w_0().h(height).pl(px(10.)).pr(px(4.)).gap(px(4.))
+            .border_1().border_color(rgb(if t.query_ring { c.accent } else { c.line })).rounded(px(8.)).bg(rgb(c.card))
+            .when(t.query_ring, |n| n.child(canvas(|_, _, _| (), move |bounds, _, w, _| {
+                w.paint_quad(gpui::outline(bounds.inset(px(-4.)), rgb(c.accent), BorderStyle::default())
+                    .corner_radii(px(11.)).border_widths(px(2.)));
+            }).absolute().inset_0()));
         let valid = !t.picker.read(cx).content.trim().is_empty();
         if enabled {
-            query = query.child(div().min_w_0().flex_1().child(t.picker.clone()));
-            if valid {
-                let clear = center().size(px(24.)).rounded_full().child(icon("X", 13., c.muted));
-                query = query.child(explain(button(clear, "art-source-clear", c, cx, |s, w, cx| {
+            query = query.child(div().min_w_0().flex_1().text_size(px(interface::size(12.))).font_weight(FontWeight(450.)).child(t.picker.clone()));
+            if !t.picker.read(cx).content.is_empty() || !t.search.query.is_empty() || t.search.busy {
+                let key = shell::BarButton::ToolAction("art-source-clear", 0);
+                let over = self.bar_hover.amount(key);
+                let clear = center().size(px(24.)).rounded_full().child(icon("X", 14., mix(c.muted, c.ink, over)));
+                let control = click(clear, "art-source-clear", cx, |s, w, cx| {
                     let editor = &mut s.work.tools.covers;
                     editor.picker.update(cx, |v, cx| v.set("", w, cx));
                     editor.search.reset(w, cx);
                     editor.picker.focus_handle(cx).focus(w, cx);
-                }), "검색 초기화", c));
+                });
+                query = query.child(style::title_hint(self.bar_button(control, key, cx), "검색 초기화", c));
             }
         } else { query = query.child(line(t.picker.read(cx).content.to_string(), 12., 500., c.muted)); }
-        let trigger = center().flex_none().px(px(10.)).gap(px(5.)).h(height).rounded(px(8.)).bg(rgb(c.accent))
-            .child(icon("Search", 15., c.button)).child(label("검색", 12., 600., c.button));
+        let search = shell::BarButton::ToolAction("art-source-search", 0);
+        let amount = self.bar_hover.amount(search);
+        let trigger = center().flex_none().px(px(11.)).gap(px(6.)).h(height).rounded(px(8.))
+            .bg(rgb(mix(c.accent, c.ink, amount * 0.12)))
+            .child(icon("Search", 15., c.button)).child(label("검색", 12., 580., c.button));
         let main = panel::Layout::new(self).main;
         let tight = !catalog && main > interface::size(540.) && main < interface::size(710.);
         let bar = row().w_full().flex_none().min_w_0().gap(px(6.))
             .child(self.tool_select(kind, self.cover_choice(slot), slot + 6, enabled, cx).w(px(if tight { width.min(interface::size(78.)) } else { width })))
             .child(query);
         if !enabled || !valid || t.search.busy { bar.child(trigger.opacity(0.48)) }
-        else { bar.child(click(trigger, "art-source-search", cx, |s, w, cx| s.begin_art_search(1, w, cx))
-            .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.12))))
-            .active(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.22))))) }
+        else {
+            let node = click(trigger, "art-source-search", cx, |s, w, cx| s.begin_art_search(1, w, cx))
+                .active(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.22))));
+            bar.child(self.bar_button(node, search, cx))
+        }
     }
 
     fn art_pagination(&self, cx: &Context<Self>) -> Div {
@@ -138,11 +151,11 @@ impl Desk {
         let state = &t.search;
         let mut pager = row().gap(px(5.)).flex_none();
         for next in [false, true] {
-            if next && state.page > 0 {
+            if next && state.page > 0 && !state.results.failed {
                 pager = pager.child(label(interface::translated!("{} 페이지", number(state.page)), 11., 540., c.muted));
             }
             let item = center().size(px(28.)).rounded(px(6.)).child(icon(if next { "ChevronRight" } else { "ChevronLeft" }, 15., c.muted));
-            if t.report.is_none() && !state.busy && if next { state.results.next } else { state.page > 1 } {
+            if t.report.is_none() && !state.busy && !state.results.failed && if next { state.results.next } else { state.page > 1 } {
                 let page = if next { state.page + 1 } else { state.page - 1 };
                 pager = pager.child(button(item, ("art-source-page", usize::from(next)), c, cx, move |s, w, cx| s.begin_art_search(page, w, cx)));
             } else { pager = pager.child(item.opacity(0.46)); }
@@ -158,16 +171,19 @@ impl Desk {
         let small = height < 158.;
         let caption = format!("{} · {}", interface::tr("이미지 또는 주소 붙여넣기"),
             if cfg!(target_os = "macos") { "⌘ V" } else { "Ctrl+V" });
-        let picker = center().gap(px(6.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card)).px(px(12.))
+        let key = shell::BarButton::ToolAction("art-source-pick", 0);
+        let amount = self.bar_hover.amount(key);
+        let picker = center().gap(px(6.)).border_1().border_color(rgb(mix(c.line, c.accent, amount)))
+            .bg(rgb(mix(c.card, c.tint, amount))).px(px(12.))
             .h(px(interface::size(34.).max(34.))).flex_none().rounded(px(8.)).child(icon("FileImage", 15., c.ink))
-            .child(label("이미지 파일 선택", 12., 590., c.ink));
+            .child(label("이미지 파일 선택", 12., 550., c.ink));
         let mut local = col().items_center().justify_center().min_h_full().w_full().flex_none()
             .gap(px(if height < 208. { 5. } else { 10. })).py(px(if height < 208. { 5. } else { 10. }))
             .when(!small, |n| n.child(icon("UploadCloud", 28., c.accent)))
             .child(label("여기에 이미지를 놓으세요", 13., 630., c.ink))
             .child(line(caption, if small { 11. } else { 12. }, 460., c.muted));
         local = if editor.report.is_none() {
-            local.child(button(picker, "art-source-pick", c, cx, Self::choose_tool_image))
+            local.child(self.bar_button(click(picker, "art-source-pick", cx, Self::choose_tool_image), key, cx))
         } else { local.child(picker.opacity(0.45)) };
         local = local.child(line("JPEG · PNG · WebP · GIF · BMP · 16 MiB", if small { 11. } else { 12. }, 450., c.muted));
         local = col().relative().rounded(px(10.)).bg(rgb(c.panel)).border_1().border_dashed().border_color(rgb(c.line))
@@ -225,7 +241,7 @@ impl Desk {
             let (title, path) = match scope { Scope::Group(p) => ("폴더별", p), Scope::File(p) => ("파일별", p) };
             let text = format!("{} · {}", interface::tr(title), filename(path));
             let info = line(text, 12., 550., c.muted).max_w(px(l.main * 0.33)).id("art-select-scope");
-            tabs = tabs.child(grow()).child(explain(info, path.to_string_lossy().into_owned(), c));
+            tabs = tabs.child(grow()).child(style::title_hint(info, path.to_string_lossy().into_owned(), c));
         }
         let body = match tab {
             1 => self.catalog_art_results(l, cx),
@@ -251,32 +267,15 @@ impl Render for DragHit {
     }
 }
 
-struct Grid {
-    columns: usize,
-    pad: f32,
-    gap: f32,
-    width: f32,
-    height: f32,
-}
-
 impl Grid {
-    fn new(l: panel::Layout) -> Self {
-        let (pad, gap, min) = if l.compact { (8., 8., 120.) } else { (13., 12., 136.) };
-        let space = l.main - 2. - pad * 2. + gap;
-        let columns = (space / (min + gap)).floor().max(1.) as usize;
-        let width = (space / columns as f32 - gap).floor();
-        let height = (width - 16.) * 1.25 + interface::size(52.) + 21.;
-        Self { columns, pad, gap, width, height }
-    }
-
     fn visible(&self, handle: &ScrollHandle, len: usize) -> std::ops::Range<usize> {
         let y = -f32::from(handle.offset().y);
         let height = f32::from(handle.bounds().size.height).max(100.);
-        let stride = self.height + self.gap;
-        let bottom = self.gap + 8. + (self.width - 16.) * 1.25;
+        // The card adds the border and padding, three gaps, artwork margin and three text lines.
+        let stride = self.height + 28. + 1.4 * (interface::size(12.) + 2. * interface::size(11.)) + self.gap;
+        let bottom = self.inset + 8. + self.height;
         let start = ((y - bottom) / stride).ceil() as usize;
-        // The grid starts with a gap and each thumbnail starts below the card's border and padding.
-        let end = ((y + height - self.gap - 8.) / stride).ceil() as usize;
+        let end = ((y + height - self.inset - 8.) / stride).ceil() as usize;
         start.saturating_mul(self.columns).min(len)..(end.max(start + 1) * self.columns).min(len)
     }
 }
@@ -285,7 +284,7 @@ impl Desk {
     pub(in crate::work::tools::covers) fn art_search_range(&self) -> std::ops::Range<usize> {
         let t = &self.work.tools.covers;
         if t.search.catalog {
-            Grid::new(panel::Layout::new(self)).visible(&t.sources, t.search.results.entries.len())
+            Grid::new(panel::Layout::new(self), &t.sources).visible(&t.sources, t.search.results.entries.len())
         } else { t.search.range(self.art_strip_width()) }
     }
 
@@ -293,13 +292,13 @@ impl Desk {
         let c = self.c;
         let t = &self.work.tools.covers;
         let state = &t.search;
-        let mut panel = col().w_full().flex_1().min_h_0().child(row().w_full().flex_none()
-            .h(px(interface::row_height(51.))).px(px(15.)).gap(px(8.)).border_b_1().border_color(rgb(c.line))
-            .child(div().flex_1().min_w_0().max_w(px(640.)).child(self.art_search_bar(cx))).child(grow())
+        let panel = col().w_full().flex_1().min_h_0().child(row().w_full().flex_none()
+            .h(px((interface::size(34.) + 16.).max(51.))).px(px(15.)).gap(px(8.)).justify_between().border_b_1().border_color(rgb(c.line))
+            .child(div().flex_1().min_w_0().max_w(px(640.)).child(self.art_search_bar(cx)))
             .child(self.art_pagination(cx)));
+        if state.results.failed { return panel; }
         if state.busy || state.results.entries.is_empty() {
             let message = if state.busy { interface::tr("표지를 찾는 중입니다.") }
-                else if !state.results.warning.is_empty() { &state.results.warning }
                 else if state.page > 0 { interface::tr("표지가 있는 검색 결과가 없습니다.") }
                 else { interface::tr("메타데이터 관리와 같은 검색을 사용합니다. 결과에서 표지를 선택한 뒤 미리보기를 확인하고 저장하세요.") };
             let blank = col().gap(px(10.)).flex_1().items_center().justify_center()
@@ -307,22 +306,21 @@ impl Desk {
                 .child(label(message.to_owned(), 12., 480., c.muted).max_w(px(250.)).whitespace_normal().text_center());
             return panel.child(blank);
         }
-        if !state.results.warning.is_empty() {
-            panel = panel.child(line(state.results.warning.clone(), 11., 540., c.gold).px(px(15.)).py(px(5.)));
-        }
-        let grid = Grid::new(l);
-        let mut cards = row().size_full().items_start().flex_wrap().gap(px(grid.gap)).content_start()
-            .px(px(grid.pad)).py(px(grid.gap)).id("art-search-results").overflow_y_scroll();
+        let grid = Grid::new(l, &t.sources);
+        let mut cards = grid.list("art-search-results");
+        let mut line_items = grid.row();
         for (i, entry) in state.results.entries.iter().enumerate() {
             let title = entry.title().to_owned();
             let byline = match entry {
-                Entry::Catalog(item) => [item.provider.display_name(), item.fields.get("writer").map_or("", String::as_str),
-                    item.fields.get("publisher").map_or("", String::as_str)]
+                Entry::Catalog(item) => [item.provider.display_name(), item.fields.get("writer").map_or("", String::as_str)]
                     .into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join(" · "),
+                #[cfg(feature = "visual-checks")]
+                Entry::Sample(_) => Provider::Ridi.display_name().to_owned(),
                 _ => interface::tr("통합검색").to_owned(),
             };
             let selected = state.selected == Some(i) && t.scope.as_ref().is_some_and(|key| matches!(t.origins.get(key), Some(Origin::Catalog)));
-            let mut thumbnail = center().relative().w_full().flex_1().min_h_0().rounded(px(5.)).bg(rgb(c.panel)).p(px(6.));
+            let mut thumbnail = center().relative().w_full().flex_none().h(px(grid.height)).mb(px(3.))
+                .rounded(px(5.)).bg(rgb(c.panel)).p(px(6.)).overflow_hidden();
             let dimensions = if let Some(Some((picture, asset))) = state.visible.get(&i) {
                 thumbnail = thumbnail.child(img(picture.clone()).size_full().object_fit(ObjectFit::Contain));
                 let (x, y) = asset.dimensions();
@@ -332,19 +330,26 @@ impl Desk {
                 interface::tr("크기 확인 불가").to_owned()
             };
             if selected {
-                thumbnail = thumbnail.child(center().absolute().right(px(4.)).top(px(4.)).size(px(20.)).rounded_full()
+                thumbnail = thumbnail.child(center().absolute().right(px(5.)).top(px(5.)).size(px(21.)).rounded_full()
                     .bg(rgb(c.accent)).child(icon("Check", 14., c.button)));
             }
-            let card = col().min_w_0().w(px(grid.width)).h(px(grid.height)).border_1().flex_none().gap(px(3.)).p(px(7.))
-                .border_color(rgb(if selected { c.accent } else { c.line })).rounded(px(9.))
-                .when(selected, |n| n.bg(rgb(c.tint))).child(thumbnail)
-                .child(line(title.clone(), 12., 610., c.ink)).child(line(byline.clone(), 11., 470., c.muted))
-                .child(line(dimensions, 11., 420., c.muted));
+            let caption = |text: String, size, weight, ink| {
+                line(text, size, weight, ink).w_full().px(px(2.)).line_height(px(interface::size(size) * 1.4))
+            };
+            let card = col().min_w_0().w(px(grid.width)).border_1().flex_none().gap(px(3.)).p(px(7.))
+                .border_color(rgb(c.line)).rounded(px(9.)).child(thumbnail)
+                .child(caption(title.clone(), 12., 600., c.ink))
+                .child(style::title_hint(caption(byline.clone(), 11., 450., c.muted).id(("art-byline", i)), byline, c))
+                .child(style::title_hint(caption(dimensions.clone(), 11., 450., c.muted).id(("art-size", i)), dimensions, c));
             if t.report.is_none() {
                 let button = self.art_candidate_button(card, "art-source-card", i, selected, cx,
                     move |s, w, cx| s.choose_art_hit(i, w, cx));
-                cards = cards.child(explain(button, format!("{title}\n{byline}"), c));
-            } else { cards = cards.child(card.opacity(0.5)); }
+                line_items = line_items.child(style::title_hint(button, title, c));
+            } else { line_items = line_items.child(card.opacity(0.5)); }
+            if (i + 1).is_multiple_of(grid.columns) || i + 1 == state.results.entries.len() {
+                cards = cards.child(line_items);
+                line_items = grid.row();
+            }
         }
         panel.child(self.scroll_region(cards, &t.sources, 49, cx).h_full())
     }

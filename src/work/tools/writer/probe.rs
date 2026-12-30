@@ -1,6 +1,10 @@
 use super::*;
 
 impl Desk {
+    pub(crate) fn writer_boundary_moving(&self, cx: &App) -> bool {
+        self.in_studio() && self.studio().mode() == header::View::Edit && self.studio().body.read(cx).boundary_moving()
+    }
+
     pub(in crate::work) fn chapter_drag_points(&self) -> [Point<Pixels>; 3] {
         let scroll = self.writer_panel_scroll(54);
         let rect = scroll.bounds();
@@ -25,7 +29,49 @@ impl Desk {
         let area = keyboard::Area::Toolbar;
         match name {
             "title" => self.studio().paper_title.read(cx).rendered_bounds().unwrap().center(),
+            "body" => self.studio().body.read(cx).code_bounds().center(),
+            "template-over" | "template" => self.control_center(area, ("writer-new", 0usize)),
+            "essay-over" | "essay" => self.control_center(area, ("writer-new", 1usize)),
+            "guide-over" | "guide" => self.control_center(area, ("writer-new", 2usize)),
+            "back-over" => self.control_center(area, "write-home"),
             "zoom" => self.control_center(area, "write-zoom"),
+            "asset-import" | "asset-import-over" => self.control_center(area, ("writer-import-assets", 0usize)),
+            "book-modern" | "book-modern-over" => self.control_center(area, ("book-preset", 1usize)),
+            "date" => self.control_center(area, "book-published"),
+            "device-preset" | "device-preset-over" => self.control_center(area, "proof-sizes"),
+            "device-rotate" | "device-rotate-over" => self.control_center(area, "proof-rotate"),
+            "device-dark" | "device-dark-over" => self.control_center(area, ("proof-theme", 1usize)),
+            "device-next" | "device-next-over" => self.control_center(area, ("proof-turn", 1usize)),
+            "device-previous" => self.control_center(area, ("proof-turn", 0usize)),
+            "checks-close" | "checks-close-over" => self.control_center(area, "writer-checks-close"),
+            "issue" | "issue-over" | "issue-next" => {
+                let list = self.studio().press.issue_scroll();
+                let row = if name == "issue-next" { 1.5 } else { 0.5 };
+                point(list.bounds().center().x, list.bounds().top() + list.offset().y + px(row * interface::size(34.).max(42.)))
+            }
+            "device-zoom" => self.control_center(area, "proof-zoom"),
+            "device-width" => self.studio().device.fields[0].read(cx).rendered_bounds().unwrap().center(),
+            "width-up" | "width-up-over" | "width-down" => {
+                let rect = self.studio().device.fields[0].read(cx).rendered_bounds().unwrap();
+                point(rect.right() + px(7.), rect.center().y + px(if name == "width-down" { 4. } else { -4. }))
+            }
+            "image-grip" | "image-grip-over" => self.studio().body.read(cx).grip_point(),
+            "image-caption" | "image-caption-over" => self.studio().illustration.fields[0].read(cx).rendered_bounds().unwrap().center(),
+            "preview-mode" | "preview-mode-over" => self.control_center(area, ("writer-mode", 5usize)),
+            "inspect" | "inspect-over" => self.control_center(area, ("writer-head", 4usize)),
+            "export" | "export-over" => self.control_center(area, ("writer-head", 5usize)),
+            "source" | "common" | "local" | "compare" | "common-over" | "compare-over" => {
+                let i = match name {
+                    "source" => 0usize,
+                    "common" | "common-over" => 1,
+                    "local" => 2,
+                    _ => 3,
+                };
+                self.control_center(area, ("writer-source", i))
+            }
+            "source-mode" => self.control_center(area, ("writer-mode", 1usize)),
+            "edit-mode" => self.control_center(area, ("writer-mode", 0usize)),
+            "focus" => self.control_center(area, "write-focus"),
             "family" | "size" | "indent" => self.control_center(area, ("write-picker",
                 match name { "family" => 0usize, "size" => 1, _ => 2 })),
             _ => {
@@ -33,6 +79,10 @@ impl Desk {
                     "paragraph" => ParagraphFormat, "style" => TextStyles, "highlight" => Highlight,
                     "bold" | "bold-over" => Bold, "color" => Color, "find" => Search, "help" => Shortcuts,
                     "blank" => RemoveBlankLines, "symbols" => SpecialCharacters, "emoji" => Emoji,
+                    "media" | "media-over" => Media, "table" | "table-over" => AddTable,
+                    "audio-range" => AttachAudio, "audio" => AddAudio, "footnote" => Footnote,
+                    "templates" => Templates, "divider" => HorizontalRule, "link" => Link,
+                    "tts" => Tts, "merge-chapters" => MergeChapters, "columns" => Columns,
                     _ => panic!("unknown author command"),
                 };
                 self.control_center(area, ("write-command", command as usize))
@@ -40,7 +90,7 @@ impl Desk {
         }
     }
 
-    pub(in crate::work::tools) fn writer_report(&self,cx:&App)->serde_json::Value {
+    pub(in crate::work::tools) fn writer_report(&self, w: &Window, cx: &App)->serde_json::Value {
         let t=self.studio();
         let doc=t.session.as_ref();
         let cells=doc.and_then(|s|s.flow.table(&s.current().content,&t.body.read(cx).range()).ok())
@@ -66,13 +116,19 @@ impl Desk {
             "device":t.device.report(),"toolbar":t.toolbar.state,"help":f32::from(self.keys.inner.offset().y),
             "rack":[f32::from(t.toolbar.rack.bounds().size.height),f32::from(-t.toolbar.rack.offset().y),f32::from(t.toolbar.rack.max_offset().y)],
             "strike":doc.is_some_and(|s|s.on(format::Style::Mark("strike"),t.body.read(cx).range().start)),
-            "press":self.press_report(cx),
+            "press":self.press_report(w, cx),
             "voice":self.voice_report(cx),"sheets":self.sheet_report(cx),
             "cells":cells,
             "css":doc.map(|s|s.project().common_css.len()),"chars":t.body.read(cx).text().len_chars()});
         report["status"] = json!(t.status);
         report["chapterDrag"] = json!(matches!(self.drag, Some(Drag::Chapter { active: true, .. })));
         report["displayedCharacters"] = json!(doc.map(|s| t.panels.count(s.current())));
+        report["origin"] = json!(t.project_origin.is_focused(w));
+        report["sourceFocus"] = json!(t.press.source_focused(w, cx));
+        report["comparisonFocus"] = json!(t.press.proof_focus.is_focused(w));
+        report["cssFocus"] = json!(t.css.focus_handle(cx).is_focused(w));
+        report["chapterCursor"] = json!(t.chapter_focus.is_focused(w).then(|| t.chapter_cursor.get()));
+        report["titleFocus"] = json!(t.paper_title.focus_handle(cx).is_focused(w));
         report["firstChapters"] = json!(doc.map(|s| s.project().chapters.iter().take(4).map(|ch| &ch.title).collect::<Vec<_>>()));
         report["expanded"] = json!(t.expanded_warnings.len());
         report["whole"] = json!(t.blank.as_ref().map(|p| p.all));
@@ -91,9 +147,20 @@ impl Desk {
         report["tableRange"] = json!(t.matrix.fields.each_ref().map(|f| f.read(cx).content.to_string()));
         let track = self.writer_panel_scroll(54);
         let sidebar = self.writer_panel_scroll(53);
+        let inspector = self.writer_panel_scroll(55);
+        let left = self.writer_panel_scroll(53);
+        report["leftScroll"] = json!([f32::from(-left.offset().y), f32::from(left.max_offset().y)]);
+        report["rightScroll"] = json!([f32::from(-inspector.offset().y), f32::from(inspector.max_offset().y)]);
+        report["datePart"] = json!(t.inspector.publication.part());
+        report["deviceFocus"] = json!(t.device.fields.iter().position(|f| f.focus_handle(cx).is_focused(w)));
+        report["frameFocus"] = json!(t.device.frame.is_focused(w));
+        report["pictureFocus"] = json!(t.illustration.fields.iter().position(|f| f.focus_handle(cx).is_focused(w)));
+        report["inspectorFocus"] = json!(t.inspector.fields.iter().position(|f| f.focus_handle(cx).is_focused(w)));
         report["chapterList"] = json!([f32::from(track.bounds().size.height),
             f32::from(track.bounds().size.width), f32::from(sidebar.max_offset().y), chapter_height()]);
         report["searchPanel"] = json!([t.find.active, t.find.whole, t.find.case, t.find.regex, t.find.term.read(cx).content.as_ref()]);
+        report["videoFocus"] = json!(t.body.read(cx).focused_video(w));
+        report["chapterBoundary"] = json!(t.body.read(cx).focused_boundary(w));
         report["toolAnchor"] = json!(t.body.read(cx).tool_anchor(false).map(|p| [f32::from(p.top()), f32::from(p.bottom())]));
         report["tableSize"] = json!([t.matrix.fields[0].read(cx).content.as_ref(), t.matrix.fields[1].read(cx).content.as_ref()]);
         report["dividers"] = json!(doc.map(|s| s.flow.rows.iter().filter(|r| r.node.kind == "horizontalRule")
@@ -158,6 +225,9 @@ impl Desk {
             "shortcut"=>self.select_tab(Tab::Tools,w,cx),
             "compose"=>self.studio().body.update(cx,|m,cx|m.replace_and_mark_text_in_range(None,"ㅎ",None,w,cx)),
             "uncompose"=>self.studio().body.update(cx,|m,cx|m.replace_text_in_range(None,"",w,cx)),
+            "zoom-focus" => self.focus_tool_control("write-zoom".into(), w, cx),
+            "start-first" => self.focus_tool_control(("writer-new", 0usize).into(), w, cx),
+            "start-last" => self.focus_tool_control(("writer-new", 2usize).into(), w, cx),
             "home"=>self.open_tool(Tool::Writer,vec![],w,cx),
             "epub"=>self.open_tool(Tool::Writer,vec![folder.join("Incoming.epub")],w,cx),
             "plain"=>self.open_tool(Tool::Writer,vec![folder.join("Manuscript.txt")],w,cx),
@@ -193,12 +263,16 @@ impl Desk {
             "new"=>self.writer_new("blank",w,cx),
             "open"=>self.active_tool_files(vec![file],true,w,cx),
             "resume"=>self.writer_resume(0,w,cx),
-            "type"=>self.studio().body.update(cx,|m,cx|{
-                m.replace_and_mark_text_in_range(None,"ㅎ",None,w,cx);
-                m.replace_and_mark_text_in_range(None,"하",None,w,cx);
-                m.replace_text_in_range(None,"하",w,cx);
-                m.insert("늘을 걷는 밤\n창을 열면 새벽이 보였다. 바다 건너에서 희미한 불빛이 떠올랐다.\n아침이 왔다.",w,cx);
-            }),
+            "type" => {
+                let body = &self.studio().body;
+                body.focus_handle(cx).focus(w, cx);
+                body.update(cx, |m, cx| {
+                    m.replace_and_mark_text_in_range(None,"ㅎ",None,w,cx);
+                    m.replace_and_mark_text_in_range(None,"하",None,w,cx);
+                    m.replace_text_in_range(None,"하",w,cx);
+                    m.insert("늘을 걷는 밤\n창을 열면 새벽이 보였다. 바다 건너에서 희미한 불빛이 떠올랐다.\n아침이 왔다.",w,cx);
+                });
+            }
             "bold"=>{
                 self.studio().body.update(cx,|m,cx|m.show(0.."하늘".len(),false,w,cx));
                 self.writer_format(format::Style::Mark("bold"),w,cx);

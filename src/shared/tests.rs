@@ -370,6 +370,22 @@ fn dates_are_limited_after_scope_and_shortcuts_do_not_expand_the_catalog() -> Re
 }
 
 #[test]
+fn collection_picker_orders_simultaneous_creations_by_name() -> Result<()> {
+    let fixture = sandbox(None)?;
+    fixture.link.write(|db| {
+        db.execute_batch("INSERT INTO reading_lists VALUES
+            ('one','여행','여행','collection','2026-05-02'),
+            ('two','주말','주말','collection','2026-05-01'),
+            ('three','A','a','collection','2026-05-02');")?;
+        Ok(())
+    })?;
+    let lib = fixture.link.load()?;
+    let names = lib.collections.iter().map(|list| list.name.as_str()).collect::<Vec<_>>();
+    assert_eq!(names, ["주말", "A", "여행"]);
+    Ok(())
+}
+
+#[test]
 fn collection_art_keeps_file_priority_and_added_order_independent_of_display_and_wishes() -> Result<()> {
     use crate::browser::{Browser, Entry, Route};
     let fixture = sandbox(None)?;

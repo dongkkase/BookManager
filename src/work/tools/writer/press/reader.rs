@@ -13,7 +13,7 @@ impl Desk {
         let owner=(s.work.id.clone(),s.project().revision);
         let title=persistence::safe_name(s.project().meta("title"));
         let book=s.work.book.clone();
-        self.run_job("최신 원고를 뷰어로 열기",w,cx,move|p|{
+        self.run_writer_job(WriterTask::Preview, w, cx, move|p|{
             let copy=book.proof(&p)?;
             ensure!(p.finish(),"중단");
             Ok(copy)

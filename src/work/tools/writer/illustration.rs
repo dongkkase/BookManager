@@ -28,7 +28,9 @@ impl Form {
     pub fn new(cx:&mut Context<Desk>)->Self {
         let fields=std::array::from_fn(|i|{
             let input = cx.new(|cx| {
-                let mut f = TextInput::new(["이미지를 설명해 보세요", "", "너비", "이미지를 설명해 보세요"][i], cx);
+                let mut f = TextInput::new(["", "", "너비", "이미지를 설명해 보세요"][i], cx);
+                if i != 2 { f.max_length = Some(2000); }
+                if i == 0 { f.set_centered(true); f.textarea(23., 23., cx); }
                 if i == 1 { f.lines(3, cx); }
                 f
             });
@@ -42,6 +44,8 @@ impl Form {
         });
         Self{fields,current:None,last:None,error:String::new()}
     }
+
+    pub(super) fn active(&self) -> bool { self.current.is_some() }
 
     pub fn clear(&mut self) {self.current=None;self.last=None;self.error.clear();}
 
@@ -73,7 +77,7 @@ impl Session {
         let mut root=self.current().content.clone();
         let row=self.flow.row(at);
         let px=row.node.attr("widthUnit")=="px";
-        let w=if px {width} else {(width*100./paper).clamp(1.,100.)};
+        let w = if px { width.round().clamp(1., 8192.) } else { (width * 100. / paper).round().clamp(1., 100.) };
         illustration::apply(&mut root,&row.path,paper.into(),Change::Width(w.into(),px))?;
         self.edited(root,row.start..row.end)
     }
@@ -132,6 +136,7 @@ impl Desk {
     }
 
     pub(super) fn image_setting(&mut self,action:Change,w:&mut Window,cx:&mut Context<Self>) {
+        let focus = if matches!(action, Change::Unit(_) | Change::Decorative(_)) { w.focused(cx) } else { None };
         let width=self.studio().body.read(cx).paper_width();
         self.writer_edit(w,cx,move |s,r|{
             let mut root=s.current().content.clone();
@@ -139,6 +144,7 @@ impl Desk {
             illustration::apply(&mut root,&row.path,width,action)?;
             s.edited(root,row.start..row.end)
         });
+        if let Some(handle) = focus { handle.focus(w, cx); }
     }
 
     pub(super) fn edit_illustration(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -168,8 +174,7 @@ impl Desk {
         match k.key.as_str() {
             "s" if cmd=>return false,
             "z"|"y" if cmd=>self.writer_history(k.modifiers.shift || k.key=="y",false,w,cx),
-            "enter" if !cmd && input == &t.illustration.fields[1] => input.update(cx, |v, cx| v.newline(w, cx)),
-            "up" | "down" if !cmd && input == &t.illustration.fields[1] =>
+            "up" | "down" if !cmd && (input == &t.illustration.fields[0] || input == &t.illustration.fields[1]) =>
                 input.update(cx, |v, cx| v.vertical(k.key == "down", k.modifiers.shift, w, cx)),
             "up" | "down" if !cmd && input == &t.illustration.fields[2] => {
                 let value = input.read(cx).content.parse::<f64>().unwrap_or(1.);
@@ -177,9 +182,13 @@ impl Desk {
                 let next = (value + if k.key == "up" { 1. } else { -1. }).clamp(1., if px { 8192. } else { 100. });
                 input.update(cx, |v, cx| v.set(&next.to_string(), w, cx));
             }
-            "enter"|"escape"=>{
+            "enter" if !cmd && (input == &t.illustration.fields[0] || input == &t.illustration.fields[1]) =>
+                input.update(cx, |v, cx| v.newline(w, cx)),
+            "enter" if !cmd => { cx.stop_propagation(); return true; }
+            "escape"=>{
+                t.body.update(cx, |body, cx| body.reveal_picture_edge(cx));
                 t.body.focus_handle(cx).focus(w,cx);
-                self.studio_mut().illustration.clear();
+                cx.notify();
             }
             _=>return true,
         }

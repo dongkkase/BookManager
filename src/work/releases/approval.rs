@@ -18,6 +18,8 @@ pub(super) struct Approval {
     previous:Option<FocusHandle>,
     issue:Option<Issue>,
     pub pending:Option<Pending>,
+    pub waiting:bool,
+    opening:Option<gpui::Task<()>>,
     #[cfg(feature="visual-checks")]
     attempted:usize,
 }
@@ -88,6 +90,7 @@ impl Desk {
         let r=&mut self.work.releases;
         if r.approval.pending.is_some(){return;}
         r.approval.choice=Choice::Later;
+        r.approval.opening=None;
         r.approval.previous=w.focused(cx);
         r.approval.issue=None;
         r.approval.selected=r.feed.current_offer().cloned();
@@ -103,7 +106,8 @@ impl Desk {
         let approval=&mut self.work.releases.approval;
         match key {
             "tab"=>{
-                let order=[Choice::Dismiss,Choice::Later,Choice::Continue];
+                let choices=[Choice::Dismiss,Choice::Later,Choice::Continue];
+                let order=if approval.waiting {&choices[..2]} else {&choices[..]};
                 let step=if m.shift {order.len()-1}else{1};
                 approval.choice=order[(approval.choice as usize+step)%order.len()];
                 cx.notify();
@@ -131,8 +135,68 @@ impl Desk {
         self.pop(Menu::Update,w,cx);
     }
 
+    // Keep the dialog and its original trigger alive until the OS accepts
+    // the request. Dismissing the dialog also drops its completion handler.
+    fn open_release_page(&mut self,w:&mut Window,cx:&mut Context<Self>){
+        let approval=&mut self.work.releases.approval;
+        if approval.opening.is_some(){return;}
+        approval.choice=Choice::Continue;
+        let enabled=self.lib.local && !self.automated && !cfg!(feature="visual-checks");
+        let task=cx.background_spawn(async move {enabled && crate::launch::browser(feed::ROOT)});
+        approval.opening=Some(cx.spawn_in(w,async move |view,cx|{
+            let opened=task.await;
+            let _=view.update_in(cx,|s,w,cx|{
+                let approval=&mut s.work.releases.approval;
+                approval.opening=None;
+                if s.menu!=Menu::Update{return;}
+                if opened {
+                    s.answer_update(false,w,cx);
+                } else {
+                    approval.issue=Some(Issue::External);
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    pub(super) fn show_update_notice(&mut self,offer:Offer,previous:Option<FocusHandle>,w:&mut Window,cx:&mut Context<Self>){
+        let approval=&mut self.work.releases.approval;
+        approval.waiting=true;
+        approval.choice=Choice::Later;
+        approval.issue=None;
+        approval.selected=Some(offer);
+        approval.previous=previous;
+        self.menu=Menu::Update;
+        self.focus.focus(w,cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_update_notice(&mut self,w:&mut Window,cx:&mut Context<Self>){
+        let approval=&mut self.work.releases.approval;
+        if !approval.waiting{return;}
+        approval.waiting=false;
+        approval.selected=None;
+        let previous=approval.previous.take();
+        if self.menu==Menu::Update {
+            self.menu=Menu::None;
+            previous.filter(|handle|handle.is_rendered(w)).unwrap_or_else(||self.focus.clone()).focus(w,cx);
+            cx.notify();
+        }
+    }
+
     fn answer_update(&mut self,yes:bool,w:&mut Window,cx:&mut Context<Self>){
         if self.menu!=Menu::Update{return;}
+        let approval=&self.work.releases.approval;
+        if approval.waiting {
+            if approval.pending.is_some(){self.request_exit(w,cx);}else{self.close_update_notice(w,cx);}
+            return;
+        }
+        if yes && !self.transfer_locked() && (approval.selected.is_none()
+            || matches!(approval.issue,Some(Issue::Missing|Issue::NoKey|Issue::Unsupported|Issue::Development|Issue::External))) {
+            self.open_release_page(w,cx);
+            return;
+        }
+        self.work.releases.approval.opening=None;
         self.menu=Menu::None;
         let previous=self.work.releases.approval.previous.take();
         previous.as_ref().unwrap_or(&self.focus).focus(w,cx);
@@ -143,17 +207,12 @@ impl Desk {
         r.approval.choice=Choice::Later;
         if !yes || self.transfer_locked(){return;}
         if let Some(issue)=issue {
-            if matches!(issue,Issue::Missing|Issue::NoKey|Issue::Unsupported|Issue::Development) {
-                self.open_help_link(feed::ROOT,cx);
-            } else if matches!(issue,Issue::Stale|Issue::Signature|Issue::Address){
+            if matches!(issue,Issue::Stale|Issue::Signature|Issue::Address){
                 self.refresh_releases(cx);
             } else {self.ask_update(w,cx);}
             return;
         }
-        let Some(offer)=selection else{
-            self.open_help_link(feed::ROOT,cx);
-            return;
-        };
+        let Some(offer)=selection else{return;};
         if self.work.metadata_draft(){
             self.update_error(Issue::Unsaved,offer,previous,w,cx);
             return;
@@ -169,7 +228,15 @@ impl Desk {
             move |s,result,w,cx|match result {
                 Ok(pending) if !s.exit.active() && s.menu==Menu::None=>{
                     s.work.releases.approval.pending=Some(pending);
-                    s.request_exit(w,cx);
+                    s.show_update_notice(offer,previous,w,cx);
+                    // Match the installer's brief acknowledgement. The normal
+                    // shutdown path still owns every save check and the commit.
+                    cx.spawn_in(w,async move|view,cx|{
+                        cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
+                        let _=view.update_in(cx,|s,w,cx|{
+                            if s.work.releases.approval.waiting {s.request_exit(w,cx);}
+                        });
+                    }).detach();
                 }
                 Ok(_)=>s.message(Issue::Cancelled.message(),cx),
                 Err(issue)=>s.update_error(issue,offer,previous,w,cx),
@@ -189,7 +256,8 @@ impl Desk {
         let r = &self.work.releases.approval;
         let dialog = UpdateDialog { c, version: r.selected.as_ref().map(|s| s.version.to_string()) };
         let action = match r.issue {
-            Some(Issue::Missing | Issue::NoKey | Issue::Unsupported | Issue::Development) => "GitHub에서 보기",
+            Some(Issue::External) if r.selected.is_none() => "배포 페이지 열기",
+            Some(Issue::Missing | Issue::NoKey | Issue::Unsupported | Issue::Development | Issue::External) => "GitHub에서 보기",
             Some(Issue::Stale | Issue::Signature | Issue::Address) => "목록 새로고침",
             Some(_) => "다시 시도",
             None if dialog.version.is_some() => "다운로드 및 설치",
@@ -202,8 +270,12 @@ impl Desk {
         let close = focus(self.bar_icon("X", key, false), Choice::Dismiss, if radius > 0. { radius + 4. } else { 0. });
         let dismiss = click(close, "update-dismiss", cx, |s, w, cx| s.answer_update(false, w, cx));
         let header = dialog.header(w).child(self.bar_button(dismiss, key, cx));
-        let mut footer = dialog.footer();
-        for (title, choice) in [("나중에", Choice::Later), (action, Choice::Continue)] {
+        // The secondary button keeps its 8px end margin when shown alone.
+        let mut footer = dialog.footer().when(r.waiting, |n| n.pr(px(28.)));
+        let phase = if r.waiting { UpdatePhase::Waiting } else { UpdatePhase::Confirm };
+        let cancel = if r.waiting { "닫기" } else { "나중에" };
+        for (title, choice) in [(cancel, Choice::Later), (action, Choice::Continue)] {
+            if r.waiting && choice == Choice::Continue { continue; }
             let accept = choice == Choice::Continue;
             let key = shell::BarButton::Update(choice as usize);
             let item = dialog.button(title, accept, self.bar_hover.amount(key), w);
@@ -212,14 +284,14 @@ impl Desk {
             footer = footer.child(self.bar_button(pick, key, cx));
         }
         let backdrop = dialog.backdrop().on_click(cx.listener(|s, _, w, cx| s.answer_update(false, w, cx)));
-        dialog.render(backdrop, header, dialog.body(false, r.issue, w), Some(footer))
+        dialog.render(backdrop, header, dialog.body(phase, r.issue, w), Some(footer))
     }
 
     #[cfg(feature="visual-checks")]
     pub(super) fn update_report(&self)->serde_json::Value{
         let a=&self.work.releases.approval;
         serde_json::json!({
-            "shown":self.menu==Menu::Update,
+            "shown":self.menu==Menu::Update,"waiting":a.waiting,
             "selected":a.selected.as_ref().map(|o|o.version.to_string()),"yes":a.choice==Choice::Continue,"focus":format!("{:?}",a.choice),
             "attempted":a.attempted,"armed":a.pending.is_some(),"error":a.issue.map(|e|format!("{e:?}"))
         })

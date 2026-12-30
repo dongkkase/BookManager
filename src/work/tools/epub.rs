@@ -1,8 +1,7 @@
 //! File-level choices survive filtering and selection. Rendering the queue or
 //! exploring estimates never schedules a conversion or creates a backup.
 use super::*;
-use crate::{files::engine,publication::optimize::{Analysis,Estimate,Kind,Outcome,Settings,Exception,Resource},
-    work::panel::archive_check};
+use crate::{files::engine,publication::optimize::{Analysis,Estimate,Kind,Outcome,Settings,Exception,Resource}};
 use anyhow::{Result,ensure};
 use unicode_normalization::UnicodeNormalization;
 mod state;
@@ -80,6 +79,15 @@ fn field(c: Colors) -> Div {
 }
 
 impl Desk {
+    fn epub_search(&self, id: &'static str, input: &Entity<TextInput>, w: &Window, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        field(c).text_size(px(interface::size(12.)))
+            .when(input.focus_handle(cx).is_focused(w), |n| n.bg(rgb(c.card))
+                .shadow(vec![style::outline_ring(c.accent, 3.), style::outline_ring(c.card, 1.)]))
+            .child(icon("Search", 15., c.muted))
+            .child(self.inline_search(id, input, 12., w, cx))
+    }
+
     fn epub_button(&self, node: Div, name: &'static str, index: Option<usize>, selected: bool, cx: &Context<Self>,
         action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) -> Stateful<Div> {
         let c = self.c;
@@ -113,19 +121,11 @@ struct Log {
     path:PathBuf,
     unchanged:bool,
     summary:String,
-    book: usize,
     sizes: Option<(u64, u64)>,
     backup: Option<PathBuf>,
     cancelled: bool,
     detail:Vec<String>,
     good:bool,
-}
-
-#[derive(Default)]
-struct Covers {
-    pictures:HashMap<usize,Option<art::Picture>>,
-    loading:HashSet<usize>,
-    cancelled:Arc<AtomicBool>,
 }
 
 struct Filters {
@@ -136,6 +136,8 @@ struct Filters {
     kind:usize,
     order:usize,
 }
+
+type ControlBounds<T> = std::rc::Rc<std::cell::Cell<Option<T>>>;
 
 pub(super) struct Editor {
     books:Vec<Book>,
@@ -166,12 +168,16 @@ pub(super) struct Editor {
     queue_focus: FocusHandle,
     focus_ring: bool,
     table_ring: bool,
+    quality_ring: bool,
     queue_button: Option<(usize, bool)>,
+    book_reset_origin: FocusHandle,
+    asset_reset_origin: FocusHandle,
     quality: FocusHandle,
-    quality_bounds: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    remove_bounds: ControlBounds<(usize, Bounds<Pixels>)>,
+    number_focus: Option<EntityId>,
+    quality_bounds: ControlBounds<Bounds<Pixels>>,
     dimension: Entity<TextInput>,
     overrides: HashMap<usize, ImageFields>,
-    covers:Covers,
     logs:Vec<Log>,
     stopped:bool,
     message:String,
@@ -186,7 +192,7 @@ impl Editor {
             s.work.tools.epub.list(true,cx);
             cx.notify();
         }).detach();
-        let dimension = cx.new(|cx| TextInput::new("0", cx));
+        let dimension = cx.new(|cx| TextInput::new("", cx).centered());
         cx.observe(&dimension, |_, _, cx| cx.notify()).detach();
         Self{books:vec![],offer:None,backup:true,checked:0,estimates:(0,0,0),active:None,anchor:None,visible:vec![],
             resources:vec![],page:0,filters:Filters{books,assets,condition:0,sort:0,kind:0,order:0},warnings:false,compare:false,
@@ -195,16 +201,15 @@ impl Editor {
             queue_panel: ScrollHandle::new(), compare_table: ScrollHandle::new(),
             cards: ScrollHandle::new(), resource_pane: ScrollHandle::new(),
             table_focus: cx.focus_handle().tab_stop(true),
-            queue_focus: cx.focus_handle().tab_stop(true), queue_button: None, focus_ring: false, table_ring: false,
-            quality: cx.focus_handle().tab_stop(true), quality_bounds: Default::default(), dimension, overrides: HashMap::new(),
-            covers:Covers::default(),logs:vec![],message:String::new(),stopped:false}
+            queue_focus: cx.focus_handle().tab_stop(true), queue_button: None, focus_ring: false, table_ring: false, quality_ring: false,
+            book_reset_origin: cx.focus_handle().tab_stop(false), asset_reset_origin: cx.focus_handle().tab_stop(false),
+            quality: cx.focus_handle().tab_stop(true), quality_bounds: Default::default(), remove_bounds: Default::default(), number_focus: None, dimension, overrides: HashMap::new(),
+            logs:vec![],message:String::new(),stopped:false}
     }
 
     pub(super) fn count(&self)->usize {self.books.len()}
-    pub(super) fn loading(&self)->bool {!self.covers.loading.is_empty()}
 
     pub(super) fn clear(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
-        self.reset_covers(w,cx);
         self.books.clear();
         self.backup=true;
         self.offer=None;

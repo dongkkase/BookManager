@@ -1,4 +1,5 @@
 use super::*;
+use crate::work::jobs::{TagJob, TagProgress};
 use crate::{files::engine,shared::metadata::tags as batch,publication::metadata::get};
 use unicode_normalization::UnicodeNormalization;
 use anyhow::ensure;
@@ -38,7 +39,7 @@ pub(super) fn tag_label(key: &'static str) -> &'static str {
     [key, en, ja][interface::current()]
 }
 
-fn key(value:&str)->String {value.trim().nfkc().collect::<String>().to_lowercase()}
+fn path_query(value: &str) -> String { value.nfc().collect::<String>().to_lowercase() }
 
 struct Target {
     path:PathBuf,
@@ -48,10 +49,9 @@ struct Target {
 }
 
 impl Target {
-    fn new(path:PathBuf,alias:Option<String>)->Self {
-        let checked=alias.is_none();
-        let name=alias.unwrap_or_else(||engine::label(&path));
-        let search=key(&format!("{name}\n{}",path.display()));
+    fn new(path: PathBuf, checked: bool) -> Self {
+        let name = engine::label(&path);
+        let search = path_query(&path.to_string_lossy());
         Self{path,name,checked,search}
     }
 }
@@ -71,6 +71,7 @@ struct Summary {
     skipped:usize,
     warnings:usize,
     blocked:bool,
+    cancelled: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -111,7 +112,6 @@ pub(super) struct Editor {
     pending_visible: bool,
     result_page: usize,
     targets_focus: FocusHandle,
-    preview_focus: FocusHandle,
     samples_focus: FocusHandle,
     samples: ScrollHandle,
     filters: std::rc::Rc<std::cell::Cell<FilterBar>>,
@@ -122,11 +122,15 @@ pub(super) struct Editor {
     selection:[HashSet<String>;2],
     scan:Option<Arc<batch::Scan>>,
     plan:Option<batch::Plan>,
+    saving: std::sync::Weak<batch::Preview>,
+    save_anchor: Option<Pixels>,
     result:Option<Summary>,
     recovery:Vec<batch::Pending>,
     recovery_page:usize,
     body:ScrollHandle,
     targets:ScrollHandle,
+    removed_origin: FocusHandle,
+    removed_slot: usize,
     visible:Vec<usize>,
     needle:String,
 }
@@ -139,7 +143,7 @@ impl Editor {
             .map(|label|cx.new(|cx|TextInput::new(label,cx)));
         cx.observe(&search,|s,field,cx|{
             let t=&mut s.work.tools.tags;
-            let term=key(&field.read(cx).content);
+            let term=path_query(&field.read(cx).content);
             if term!=t.needle {t.needle=term;t.page=0;t.filter_paths();}
             cx.notify();
         }).detach();
@@ -153,9 +157,11 @@ impl Editor {
         Self{library:false,add:false,provided:vec![],libraries:vec![],folded:false,page:0,search,query,
             values,raw:Default::default(),auto:false,backup:true,filter:0,details:false, errors_open: false, pending_visible: false, result_page: 0,
             targets_focus: cx.focus_handle().tab_stop(true),
-            preview_focus: cx.focus_handle().tab_stop(false), filters: Default::default(),
-            samples_focus: cx.focus_handle().tab_stop(true), samples: ScrollHandle::new(),
+            removed_origin: cx.focus_handle().tab_stop(false), removed_slot: 0,
+            filters: Default::default(),
+            samples_focus: cx.focus_handle().tab_stop(false), samples: ScrollHandle::new(),
             scope: ScrollHandle::new(), existing: Default::default(), existing_height: Default::default(), additions: Default::default(), selection:Default::default(),
+            saving: Default::default(), save_anchor: None,
             scan:None,plan:None,result:None,recovery:vec![],recovery_page:0,body:ScrollHandle::new(),targets:ScrollHandle::new(),
             visible:vec![],needle:String::new()}
     }
@@ -177,6 +183,7 @@ impl Editor {
         self.filters.set(FilterBar::default());
         self.errors_open = false;
         self.result_page = 0;
+        self.save_anchor = None;
         self.result = None;
         self.plan=None;
         self.selection=Default::default();
@@ -223,7 +230,7 @@ impl Editor {
             if let Some(path)=map.find(&item.path) {
                 item.path=path;
                 item.name=engine::label(&item.path);
-                item.search=key(&item.path.to_string_lossy());
+                item.search=path_query(&item.path.to_string_lossy());
             }
         }
         self.invalidate();
@@ -235,7 +242,7 @@ impl Editor {
         let mut exists=self.provided.iter().enumerate().map(|(i,t)|(snapshot::key(&t.path),i)).collect::<HashMap<_,_>>();
         for path in paths {
             let at=exists.entry(snapshot::key(&path)).or_insert(self.provided.len());
-            if *at == self.provided.len() { self.provided.push(Target::new(path, None)); }
+            if *at == self.provided.len() { self.provided.push(Target::new(path, true)); }
         }
         self.folded=false;
         self.use_libraries(false);
@@ -254,6 +261,12 @@ impl Editor {
             for row in rows {row.checked=on;}
         }
         self.invalidate();
-        self.filter_paths();
+        if exclude && !library {
+            let previous = self.page;
+            let offset = self.targets.offset();
+            self.page = 0;
+            self.filter_paths();
+            if previous == 0 { self.targets.set_offset(offset); }
+        }
     }
 }

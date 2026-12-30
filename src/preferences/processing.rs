@@ -23,6 +23,26 @@ fn at_point(x:f32,left:f32,width:f32,limit:usize)->usize {
     1+(t*limit.saturating_sub(1) as f32).round() as usize
 }
 
+fn paint_slider(area: Bounds<Pixels>, fraction: f32, c: Colors, hover: bool, down: bool, w: &mut Window) {
+    let state = if down { 2 } else if hover { 1 } else { 0 };
+    let accent = control_accent(c, hover, down);
+    let (background, rim, filled_rim) = if c.dark {
+        let rim = [0x858585, 0xacacac, 0x6e6e6e][state];
+        (0x3b3b3b, rim, rim)
+    } else {
+        let bg = [0xefefef, 0xe5e5e5, 0xf5f5f5][state];
+        let edge = [0x757575, 0x4d4d4d, 0x8d8d8d][state];
+        (bg, mix(bg, edge, 0.5), mix(u32::from(accent.to_rgb()) >> 8, edge, 0.5))
+    };
+    let radius = px(7.5);
+    let center = area.center();
+    let x = radius + (area.size.width - radius * 2.).max(px(0.)) * fraction;
+    let rail = Bounds::new(point(area.left(), center.y - px(4.)), size(area.size.width, px(8.)));
+    let filled = Bounds::new(rail.origin, size(x, rail.size.height));
+    w.paint_quad(fill(rail, rgb(background)).corner_radii(px(4.)).border_widths(px(1.)).border_color(rgb(rim)));
+    w.paint_quad(fill(filled, accent).corner_radii(px(4.).min(x * 0.5)).border_widths(px(1.)).border_color(rgb(filled_rim)));
+}
+
 impl Desk {
     pub(crate) fn slide_preference(&mut self,slider:Slider,x:f32,w:&mut Window,cx:&mut Context<Self>) {
         let p=&mut self.prefs;
@@ -30,7 +50,11 @@ impl Desk {
         let Some(track)=p.form.tracks[slider as usize].get() else {return;};
         let value=at_point(x,track.left().into(),track.size.width.into(),slider.limit());
         let delta=value as i32-slider.value(p) as i32;
-        p.keyboard_nav=false;
+        // A pointer click on the already keyboard-focused range retains
+        // :focus-visible. Clicking a new range only highlights the field.
+        if !matches!(p.focus, Focus::Body(i) if p.form.at(i) == Some(slider.action())) {
+            p.keyboard_nav = false;
+        }
         self.preference_action(slider.action(),delta,w,cx);
         cx.notify();
     }
@@ -46,19 +70,37 @@ impl Desk {
         };
         let fraction=(value-1) as f32/(limit-1).max(1) as f32;
         let track=p.form.tracks[slider as usize].clone();
-        let bar=row().relative().w_full().h(px(7.)).rounded_full().bg(rgb(c.edge))
-            .child(canvas(move|area,_,_|track.set(Some(area)),|_,_,_,_|{}).absolute()
-                .left_0().right_0().top(px(-4.5)).h(px(16.)))
-            .child(div().h_full().w(relative(fraction)).rounded_full().bg(rgb(c.accent)))
-            .child(div().absolute().left(relative(fraction)).ml(px(-7.5)).size(px(15.)).rounded_full()
-                .bg(rgb(c.accent)).shadow(shadow(0x11223324,1.,3.)));
+        let pressed = matches!(self.drag, Some(Drag::PreferenceSlider(active)) if active == slider);
+        let bar = canvas(move |area, w, _| {
+            // The thumb travels between the two inset centers, but the rail
+            // fills the complete input, including both end caps.
+            let mut travel = area;
+            travel.origin.x += px(7.5);
+            travel.size.width = (travel.size.width - px(15.)).max(px(0.));
+            track.set(Some(travel));
+            w.insert_hitbox(area, HitboxBehavior::Normal)
+        }, move |area, hit, w, _| paint_slider(area, fraction, c, hit.is_hovered(w), pressed, w));
         let focused=p.keyboard_nav && matches!(p.focus,Focus::Body(i) if p.form.at(i)==Some(slider.action()));
-        let hit=center().relative().flex_1().h(px(16.)).px(px(7.5)).child(bar)
-            .when(focused,|n|n.child(keyboard_ring(c,5.,5.)))
+        // The thumb has its own hover and press states, even when the rail moves it.
+        let thumb = div().absolute().top(px(0.5)).left(relative(fraction)).ml(px(-15. * fraction))
+            .size(px(15.)).rounded_full().bg(control_accent(c, false, false))
+            .id(("prefs-slider-thumb", slider as usize))
+            .hover(move |node| node.bg(control_accent(c, true, false)))
+            .active(move |node| node.bg(control_accent(c, false, true)));
+        let hit=center().relative().flex_1().h(px(16.)).child(bar.size_full()).child(thumb)
+            .when(focused, |n| n.child(canvas(|_, _, _| (), move |area, _, w, _| {
+                paint_focus(w, area, c.accent, 2., 9.);
+            }).absolute().inset(px(-5.))))
             .id(("prefs-slider",slider as usize)).cursor_pointer()
+            .on_hover(cx.listener(|_, _, _, cx| cx.notify()))
             .on_mouse_down(MouseButton::Left,cx.listener(move|s,event:&MouseDownEvent,w,cx|{
-                s.drag=Some(Drag::PreferenceSlider(slider));
-                s.slide_preference(slider,event.position.x.into(),w,cx);
+                let Some(track) = s.prefs.form.tracks[slider as usize].get() else { return; };
+                let center = track.left() + track.size.width * fraction;
+                // Only the initial press on the thumb keeps the current value.
+                // A subsequent pointer move maps directly to the rail.
+                let x = if (event.position.x - center).abs() <= px(7.5) { center } else { event.position.x };
+                s.drag = Some(Drag::PreferenceSlider(slider));
+                s.slide_preference(slider, x.into(), w, cx);
                 cx.stop_propagation();
             }));
         let space=self.width.min(1240.)-self.preference_sidebar()-self.preference_inset()*2.-52.;
@@ -67,7 +109,16 @@ impl Desk {
             .child(label(output,12.,500.,c.ink).text_right().flex_none().min_w(px(76.)));
         let field=if stack {col().py(px(6.)).gap(px(3.))}else{row().gap(px(18.))};
         let field=field.min_h(px((interface::size(28.) + 2.).max(40.))).pl(px(12.)).pr(px(10.))
-            .child(label(format!("{} :",interface::tr(title)),12.,500.,c.ink).whitespace_normal())
+            .child(label(format!("{} :",interface::tr(title)),12.,500.,c.ink).whitespace_normal()
+                .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, _, cx| {
+                    let p = &mut s.prefs;
+                    if let Some(i) = p.form.slot(slider.action()) && p.focus != Focus::Body(i) {
+                        p.keyboard_nav = false;
+                        p.focus = Focus::Body(i);
+                        cx.notify();
+                    }
+                    cx.stop_propagation();
+                })))
             .child(if stack {control.w_full()}else{control.flex_1()});
         self.form_field(field,slider.action(),true)
     }
@@ -93,7 +144,7 @@ impl Desk {
             .child(self.form_select(List::Compression,"재압축 강도",cx).mt(px(2.)))
             .child(form::copy("내부 파일명 변경에서 다시 압축할 때만 적용됩니다. 빠름은 속도 우선, 최대 압축은 용량 우선입니다.",c))
             .child(self.form_switch(Webp,a.webp,"이미지를 WebP로 일괄 변환",
-                "변환 후 용량이 줄어드는 이미지만 WebP로 바꿉니다. 움직이는 이미지와 고색심도 이미지는 그대로 둡니다.",cx).mt(px(6.)));
+                "용량이 줄어드는 이미지만 바꿉니다. 애니메이션과 고색심도 이미지는 제외합니다.",cx).mt(px(6.)));
         let notice=form::notice(interface::translated!(
             "동시에 처리할 작업 수입니다. 값을 높이면 CPU 사용량이 늘어납니다. 이 기기에서는 시스템 여유를 남기도록 최대 {}개까지 사용할 수 있습니다.",
             Slider::Threads.limit()),c);

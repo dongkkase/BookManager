@@ -134,7 +134,10 @@ impl Request {
                 Ok(())
             })?)
         };
-        let backup=stage.as_ref().and_then(Replacement::backup_path);
+        let backup = match &mut stage {
+            Some(file) => file.cover_backup()?,
+            None => None,
+        };
         let result=link.write_linked(Some(root),|tx,local|{
             draft.verify(tx,path)?;
             check(path,stamp)?;

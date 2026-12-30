@@ -214,10 +214,9 @@ pub(crate) struct Book {
 
 impl Book {
     pub fn read(file:&mut File,size:u64)->Result<Self> {
-        use crate::publication::markup::EMPTY_COMIC;
         let zip=Directory::read(file,size)?;
         let mut index=None;
-        let mut text=EMPTY_COMIC.to_string();
+        let mut text = "<ComicInfo/>".to_owned();
         let mut metadata=[0;32];
         if let Some((i,exists))=zip.metadata()? {
             let local=bounds(zip.record(i)).0;

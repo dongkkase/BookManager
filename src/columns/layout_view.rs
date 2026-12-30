@@ -140,8 +140,9 @@ impl Desk {
             let mut field = row().relative().w_full().flex_none().h(px(column_height())).pl(px(6.)).pr(px(10.)).gap(px(10.))
                 .when(i + 1 < columns.len(), |n| n.border_b_1().border_color(rgb(c.line)))
                 .when(drag.is_some_and(|(from, _)| from == i), |n| n.opacity(0.45))
-                .child(explain(self.bar_button(grip, key, cx), "끌어서 순서 변경", c))
-                .child(line(columns::table::heading(id), 12., 400., if column.visible { c.ink } else { c.muted }).flex_1())
+                .child(title_hint(self.bar_button(grip, key, cx), "드래그하거나 ↑/↓ 키로 순서를 변경하세요.", c))
+                .child(Lettering::listing(12., 400., if column.visible { c.ink } else { c.muted })
+                    .ellipsis(interface::tr(columns::table::heading(id)).to_owned(), leading(interface::size(12.), 1.5)).flex_1())
                 .child(click(toggle, ("toggle-column", id), cx, move |s, _, _| {
                     let col = &mut s.table.editor.active_mut().columns[i];
                     col.visible = !col.visible;

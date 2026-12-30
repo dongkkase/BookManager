@@ -80,6 +80,7 @@ impl Desk {
 
     pub(crate) fn request_exit(&mut self,w:&mut Window,cx:&mut Context<Self>){
         if self.exit.active(){return;}
+        self.close_update_notice(w,cx);
         self.flush_appearance(w, cx);
         if !self.automated {tray::reveal(w,cx,false);}
         if !self.exit_busy(cx){self.check_editors(w,cx);return;}
@@ -93,6 +94,10 @@ impl Desk {
 
     fn dismiss_exit(&mut self,w:&mut Window,cx:&mut Context<Self>){
         self.disarm_update();
+        self.clear_exit_prompt(w,cx);
+    }
+
+    fn clear_exit_prompt(&mut self,w:&mut Window,cx:&mut Context<Self>){
         self.exit.stage=Stage::Idle;
         telemetry::quitting(false);
         if let Some(handle)=self.exit.previous.take(){handle.focus(w,cx);}
@@ -118,7 +123,9 @@ impl Desk {
                             s.message("30초 안에 작업이 끝나지 않아 종료를 취소했습니다. 작업 상태를 확인하세요.",cx);
                         }
                         Status::Ready=>{
-                            s.dismiss_exit(w,cx);
+                            // Finishing the wait must preserve a prepared update
+                            // through the editor, server and audio shutdown checks.
+                            s.clear_exit_prompt(w,cx);
                             s.check_editors(w,cx);
                         }
                     }

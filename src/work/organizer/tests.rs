@@ -191,7 +191,7 @@ fn batch_filename_never_turns_a_dotted_stem_into_a_parent_path() -> Result<()> {
     view.action(&mut queue, None, 2);
     let output = layout::desired(&queue.files, "none");
     assert_eq!(output[0].path, dir.join("파일명_수정필요/보관.zip"));
-    assert!(layout::resolve(output, || false).is_ok());
+    assert!(layout::resolve(&output, || false).is_ok());
     Ok(())
 }
 
@@ -243,7 +243,7 @@ fn batch_root_images_literal_folder_and_nested_archive_publish_separately() -> R
     assert_eq!(names, ["Root_Files", "Root_Files", "작품 9권"]);
     view.path_rule(&mut queue, None, 1);
     view.action(&mut queue, None, 7);
-    let outputs = layout::resolve(layout::desired(&queue.files, "none"), || false)?;
+    let outputs = layout::resolve(&layout::desired(&queue.files, "none"), || false)?;
     let paths = (0..3).map(|i| outputs[&(0, i)].path.clone()).collect::<Vec<_>>();
     let file = queue.files.pop().unwrap();
     let item = Input { file, paths };
@@ -356,7 +356,7 @@ fn cbr_zip_compatibility_has_the_same_preview_and_expires_after_one_run() -> Res
     for (name, expected) in [("호환.zip", Kind::Zip), ("기본.zip", Kind::Rar)] {
         let job = Progress::default();
         let file = source(&dir, name, &[("1.jpg", b"one"), ("2.jpg", b"two")])?;
-        let preview = layout::resolve(layout::desired(std::slice::from_ref(&file), &opts.format), || false)?;
+        let preview = layout::resolve(&layout::desired(std::slice::from_ref(&file), &opts.format), || false)?;
         let dest = preview[&(0, 0)].path.clone();
         assert_eq!(dest.extension().unwrap(), "cbr");
         let item = Input { file, paths: vec![dest.clone()] };
@@ -486,12 +486,29 @@ fn every_repeated_path_warns_and_the_outer_extension_is_preserved() -> Result<()
     let desired = layout::desired(&files, "none");
     assert!(desired.iter().all(|v| v.path == dir.join("두 권.cbz")));
     assert!(layout::desired(&files, "7z").iter().all(|v| v.path == dir.join("두 권.7z")));
-    let outputs = layout::resolve(desired, || false)?;
+    let outputs = layout::resolve(&desired, || false)?;
     assert!(outputs.values().all(|output| output.conflict));
     for (i, name) in ["두 권.cbz", "두 권_1.cbz", "두 권_2.cbz"].iter().enumerate() {
         assert_eq!(outputs[&(0,i)].path, dir.join(name));
         assert!(!dir.join(name).exists());
     }
+    Ok(())
+}
+
+#[test]
+fn duplicate_pairs_precede_existing_files_without_changing_reservation_order() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    fs::write(dir.join("existing.cbz"), b"untouched")?;
+    let names = ["existing", "A", "B", "A", "B", "A"];
+    let requests = names.iter().enumerate().map(|(i, name)| layout::Desired {
+        index: (i, 0), source: dir.join(format!("{i}.zip")), path: dir.join(format!("{name}.cbz")),
+    }).collect::<Vec<_>>();
+    let outputs = layout::resolve(&requests, || false)?;
+    let order = layout::conflict_order(&requests, &outputs, &[(0, 1), (0, 2), (1, 1), (0, 3), (1, 2), (0, 4)]);
+    assert_eq!(order.iter().map(|v| v.index.0).collect::<Vec<_>>(), [1, 3, 5, 2, 4, 0]);
+    assert_eq!(outputs[&(5, 0)].path, dir.join("A_2.cbz"));
+    assert_eq!(fs::read(dir.join("existing.cbz"))?, b"untouched");
     Ok(())
 }
 
@@ -502,7 +519,7 @@ fn current_file_and_reserved_names_are_not_overwritten()->Result<()> {
     let mut file=source(&dir,"series.zip",&[("1/page.png",b"a"),("2/page.png",b"b")])?;
     for v in &mut file.org.volumes {v.name="book".into();}
     fs::write(dir.join("book.zip"),b"existing")?;
-    let outputs=layout::resolve(layout::desired(&[file],"zip"),||false)?;
+    let outputs=layout::resolve(&layout::desired(&[file],"zip"),||false)?;
     assert_eq!(outputs[&(0,0)].path,dir.join("book_1.zip"));
     assert_eq!(outputs[&(0,1)].path,dir.join("book_2.zip"));
     assert!(outputs[&(0,0)].conflict && outputs[&(0,1)].conflict);

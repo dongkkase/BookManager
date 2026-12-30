@@ -22,9 +22,9 @@ pub(super) fn section_heading(image: &'static str, title: &'static str, c: Color
 }
 
 pub(super) fn checkmark(checked: bool, c: Colors) -> Div {
-    center().size(px(16.)).flex_none().border_1().rounded(px(2.))
+    center().size(px(interface::size(15.))).flex_none().border_1().rounded(px(2.))
         .border_color(rgb(if checked { c.accent } else { c.edge }))
-        .when(checked, |n| n.bg(rgb(c.accent)).child(icon("ToolCheck", 12., c.button)))
+        .when(checked, |n| n.bg(rgb(c.accent)).child(icon("ToolCheck", interface::size(12.), c.button)))
 }
 
 impl Desk {
@@ -67,21 +67,41 @@ impl Desk {
         } else {
             ("send-list", &t.list, &t.review_focus, (self.height * 0.22).clamp(126., 230.), 61)
         };
-        let height = (count as f32 * entry_height(dest) + 2.).min(limit);
+        let content = count as f32 * entry_height(dest) + 2.;
+        let height = content.min(limit);
         let list = uniform_list(id, count, cx.processor(move |s, range: Range<usize>, _, cx| {
             range.map(|i| if dest { s.destination_entry(i, cx) } else { s.transfer_row(i, cx) }).collect::<Vec<_>>()
         })).size_full().track_scroll(scroll);
         let handle = scroll.0.borrow().base_handle.clone();
+        let previous = handle.max_offset();
+        let measured = handle.clone();
+        let owner = cx.entity_id();
         div().relative().w_full().flex_none().h(px(height)).border_1().rounded(px(4.)).border_color(rgb(c.line))
+            .when(content > height, |n| n.pr(px(10.)))
             .when(t.next_row(dest, false, None).is_some(), |n| n.track_focus(focus))
+            .on_children_prepainted(move |_, w, _| {
+                if measured.max_offset() != previous { w.on_next_frame(move |_, cx| cx.notify(owner)); }
+            })
             .child(list).child(self.scroll_thumb(&handle, height - 2., thumb, cx))
     }
 
-    fn file_details(&self, t: &Dialog, plan: &Plan, cx: &Context<Self>) -> Div {
+    fn transfer_source(&self, i: usize, width: f32, w: &Window, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let Some(path) = self.work.share.direct.shipment.as_ref().and_then(|t| t.paths.get(i)) else { return div(); };
+        let size = interface::size(12.);
+        let bullet = center().flex_none().w(px(18.)).h(px((size * 1.44).round()))
+            .child(dot((size * 0.25).round(), c.muted));
+        let face = Lettering::workspace(12., 400., c.muted);
+        let paragraph = Paragraph::file_lines(&path.to_string_lossy(), face, width - 18., (size * 1.44).round(), w);
+        row().w_full().items_start().flex_none().child(bullet)
+            .child(self.selectable_paragraph(Passage::TransferPaths, i + 1, paragraph, cx).flex_1().min_w_0())
+    }
+
+    fn file_details(&self, t: &Dialog, plan: &Plan, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let summary = |title: String, expanded| {
             row().w_full().h(px(interface::row_height(38.))).gap(px(4.)).flex_none()
-                .child(icon(if expanded { "ToolCaretDown" } else { "ToolCaretRight" }, 11., c.muted))
+                .child(icon(if expanded { "ToolCaretDown" } else { "ToolCaretRight" }, interface::size(12.), c.muted))
                 .text_size(px(interface::size(12.))).text_color(rgb(c.muted)).child(title)
         };
         let divider = || col().w_full().flex_none().mt(px(12.)).border_t_1().border_color(rgb(c.line));
@@ -92,7 +112,8 @@ impl Desk {
         if t.show_files {
             let mut tools = row().gap(px(10.)).my(px(8.)).flex_none();
             for (all, title) in [(true, "전체 선택"), (false, "전체 해제")] {
-                let node = outline(c).h(px(interface::row_height(32.))).px(px(10.)).child(label(interface::readive(title), 12., 500., c.ink));
+                let node = outline(c).h(px(interface::size(28.).max(32.))).px(px(10.))
+                    .child(label(interface::readive(title), 12., 400., c.ink));
                 tools = if t.sending { tools.child(node.opacity(0.5)) }
                     else { tools.child(button(node, ("send-include", usize::from(all)), c, cx, move |s, _, _| {
                         if let Some(t) = &mut s.work.share.direct.shipment { t.change(None, all); }
@@ -106,24 +127,26 @@ impl Desk {
             if let Some(t) = &mut s.work.share.direct.shipment { t.sources = !t.sources; }
         }).hover(move |n| n.text_color(rgb(c.ink))));
         if t.sources {
-            let item_height = interface::row_height(35.);
-            let height = (item_height * t.paths.len() as f32).min(190.);
-            let rows = uniform_list("send-paths", t.paths.len(), cx.processor(move |s, range: Range<usize>, _, _| {
-                range.map(|i| {
-                    let value = s.work.share.direct.shipment.as_ref().and_then(|t| t.paths.get(i))
-                        .map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-                    explain(row().id(("source-path", i)).h(px(item_height)).pl(px(18.)).w_full()
-                        .child(line(value.clone(), 12., 440., c.muted).flex_1().min_w_0()), value, c)
-                }).collect::<Vec<_>>()
-            })).size_full().track_scroll(&t.source_list);
-            let handle = t.source_list.0.borrow().base_handle.clone();
-            sources = sources.child(div().relative().w_full().flex_none().h(px(height)).child(rows)
-                .child(self.scroll_thumb(&handle, height, 63, cx)));
+            // The review column uses 55% of the grid after the dialog gutters
+            // and grid borders. Only the wide layout has a left divider.
+            let grid = (self.width - 40.).min(940.) - 42. - if t.body.max_offset().y > px(0.) { 10. } else { 0. };
+            let width = if self.width <= 700. { grid - 28. } else { grid * 0.55 - 29. };
+            let list_box = col().w_full().flex_none().pb(px(8.));
+            // Keep small selections in the dialog's scroll flow. Large selections
+            // need virtual rows whose heights follow each wrapped path.
+            sources = sources.child(if t.paths.len() <= 32 {
+                list_box.children((0..t.paths.len()).map(|i| self.transfer_source(i, width, w, cx)))
+            } else {
+                self.passages.mount_list();
+                list_box.child(list(t.source_list.clone(), cx.processor(move |s, i: usize, w, cx| {
+                    s.transfer_source(i, width, w, cx).into_any_element()
+                })).w_full().h(px(190.)))
+            });
         }
         block.child(sources)
     }
 
-    pub(super) fn review_box(&self, t: &Dialog, cx: &Context<Self>) -> Div {
+    pub(super) fn review_box(&self, t: &Dialog, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let refresh = center().h(px(interface::row_height(26.))).px(px(6.)).rounded(c.round(6.))
             .child(label(interface::readive("다시 검사"), 12., 510., c.accent));
@@ -148,7 +171,7 @@ impl Desk {
         if extra > 0 {
             area = area.child(hint(&interface::translated!("표지·메타데이터 {} 포함", size_text(extra)), c));
         }
-        area = area.child(self.file_details(t, plan, cx));
+        area = area.child(self.file_details(t, plan, w, cx));
         if t.skipped != 0 {
             let reason = interface::translated!("지원하지 않거나 접근할 수 없는 항목 {}개를 제외했습니다.", number(t.skipped));
             area = area.child(hint(&reason, c).mt(px(10.)).text_color(rgb(c.gold)));
@@ -166,7 +189,8 @@ impl Desk {
         let mut group = col().w_full().flex_none().mt(px(16.)).pt(px(14.)).border_t_1().border_color(rgb(c.line));
         if let Some(device) = &t.device && t.destination.selection().is_some() {
             let target = format!("{} · {}", device.name, interface::translated!("저장 위치: {}", t.destination.path()));
-            group = group.child(hint(&target, c).mb(px(8.)).text_color(rgb(c.accent)));
+            let node = text_style(12., 400., c.accent).w_full().mb(px(8.)).whitespace_normal();
+            group = group.child(self.selectable(node, Passage::TransferPaths, t.paths.len() + 1, target, cx));
         }
         if t.summary.large() {
             let action = row().w_full().items_start().gap(px(9.)).child(checkmark(t.large, c).mt(px(3.)))

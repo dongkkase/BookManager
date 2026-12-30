@@ -90,6 +90,8 @@ impl FooterProgress {
 
 pub(super) enum Kind {
     Files(&'static str),
+    Tags(TagJob),
+    Writer(WriterTask, f32),
     Update(releases::UpdateDialog),
 }
 
@@ -129,12 +131,21 @@ impl Panel{
     #[cfg(feature="visual-checks")]
     pub(super) fn sync_probe(&mut self,w:&mut Window,cx:&mut Context<Self>){self.synchronize(w,cx);}
 
+    pub(super) fn tag_progress(&self) -> Option<TagProgress> {
+        if let Kind::Tags(task) = self.kind { Some(task.progress(&self.status)) } else { None }
+    }
+
+    fn has_stop_button(&self) -> bool {
+        !matches!(self.kind, Kind::Tags(task) if !task.cancellable())
+    }
+
     pub(super) fn preparing_install(&self) -> bool { matches!(self.kind, Kind::Update(_)) }
 
     pub fn new(kind:Kind,signal:Progress,theme:Colors,placeholder:Option<art::Picture>,w:&mut Window,cx:&mut Context<Self>)->Self{
         let reduced=cx.global::<settings::Motion>().reduced(cx);
         let start=Instant::now();
-        let files = matches!(kind, Kind::Files(_));
+        let files = matches!(kind, Kind::Files(_) | Kind::Tags(_));
+        let has_stop = !matches!(kind, Kind::Tags(task) if !task.cancellable());
         cx.spawn_in(w,async move|weak,cx|{
             if !files { return; }
             // Very short tasks finish without allocating a set of GIF frames.
@@ -155,7 +166,7 @@ impl Panel{
         let status=signal.snapshot();
         let mut footer = FooterProgress::default();
         footer.update(status.fraction(), start, reduced);
-        let focused = files && !status.finishing && !status.stopped;
+        let focused = files && has_stop && !status.finishing && !status.stopped;
         let focus_visible = focused && w.last_input_was_keyboard();
         Self{kind,signal,start,changed:start,reduced,mode:Mode::Files,status,footer,cards:vec![],
             theme, placeholder, stop_hovered: false, stop_effect: style::Visibility::new(focus_visible),
@@ -174,6 +185,7 @@ impl Panel{
     }
 
     pub(super) fn tab(&mut self, cx: &mut Context<Self>) {
+        if !self.has_stop_button() || matches!(self.kind, Kind::Writer(WriterTask::Check, _)) { return; }
         // A file lock cycles between the dialog and its single button.
         self.focused = self.preparing_install() || !self.focused;
         self.focus_visible = self.focused;
@@ -222,7 +234,27 @@ impl Panel{
                 "메타데이터 최적화 중... ({}/{})", n.done.min(n.total), n.total),
             None => {}
         }
-        let title = match self.kind { Kind::Files(title) => title, Kind::Update(_) => "업데이트 준비" };
+        let title = match self.kind {
+            Kind::Files(title) => title,
+            Kind::Tags(task) => return task.message(n),
+            Kind::Update(_) => "업데이트 준비",
+            Kind::Writer(task, _) => task.caption(),
+        };
+        if matches!(title, "압축 평탄화" | "내부 파일명 변경") {
+            if n.stopped {
+                return interface::tr("중단 처리 중...").to_owned();
+            }
+            if let Some(index) = n.archive_index {
+                return if title == "압축 평탄화" {
+                    interface::translated!("[{}/{}] 처리 중: {}", index, n.total, &n.current)
+                } else {
+                    interface::translated!("[{}/{}] 이름 변경 중: {}", index, n.total, &n.current)
+                };
+            }
+            if n.phase.is_empty() {
+                return interface::tr("작업을 진행 중입니다...").to_owned();
+            }
+        }
         let mut text = interface::tr(title).to_owned();
         if !self.status.phase.is_empty() && self.status.phase != title {
             text.push_str(" · ");
@@ -239,8 +271,9 @@ impl Panel{
         text
     }
 
-    pub(super) fn footer(&self) -> (String, f32) {
-        (self.message(), self.footer.at(Instant::now()))
+    pub(super) fn footer(&self) -> Option<(String, f32)> {
+        if matches!(self.kind, Kind::Writer(..)) { return None; }
+        Some((self.message(), self.footer.at(Instant::now())))
     }
 
     fn synchronize(&mut self,w:&mut Window,cx:&mut Context<Self>){
@@ -375,7 +408,7 @@ impl Panel{
                 let caption = div().absolute().bottom_0().left_0().w_full().h(px(caption_height))
                     .child(div().w_full().h(px(shade)).bg(linear_gradient(180.,
                         linear_color_stop(rgba(0), 0.), linear_color_stop(rgba(0x000000d1), 1.))))
-                    .child(div().w_full().h(px(caption_height - shade)).bg(linear_gradient(180.,
+                    .child(div().w_full().h(px(caption_height - shade)).rounded_b(px(7.)).bg(linear_gradient(180.,
                         linear_color_stop(rgba(0x000000d1), 0.),
                         linear_color_stop(rgba(if scan { 0x000000f0 } else { 0x000000eb }), 1.))))
                     .child(shaped_caption(label.clone(), line_height).absolute().left(px(9.)).bottom(px(8.)));
@@ -392,7 +425,7 @@ impl Panel{
     fn preparing_update(&self, dialog: &releases::UpdateDialog, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = dialog.c;
         let n = &self.status;
-        let mut body = dialog.body(true, None, w);
+        let mut body = dialog.body(releases::UpdatePhase::Preparing, None, w);
         if !self.reduced {
             let mut rail = div().relative().w_full().h(px(7.)).mt(px(14.)).bg(rgb(c.line)).rounded_full().overflow_hidden();
             let bar = div().h_full().rounded_full().bg(rgb(c.accent));
@@ -457,6 +490,33 @@ impl Panel{
             .child(div().w(side).child(shaped_caption(face.shape(&percent, w), height)))
     }
 
+    fn writer_progress(&mut self, task: WriterTask, footer: f32, w: &mut Window, cx: &Context<Self>) -> Div {
+        let c = self.theme;
+        let spinner = icon("ToolSpinner", interface::size(16.), c.ink);
+        let row = row().gap(px(12.)).flex_none();
+        let mut row = if self.reduced { row.child(spinner) } else {
+            row.child(spinner.with_animation("writer-progress",
+                gpui::Animation::new(Duration::from_secs(1)).repeat().with_max_fps(30.),
+                |icon, t| icon.with_transformation(Transformation::rotate(radians(t * std::f32::consts::TAU)))))
+        }.child(label(task.caption(), 13., 400., c.ink));
+        if task != WriterTask::Check {
+            let progress = self.status.fraction().unwrap_or_default();
+            let meter = div().w(px(150.)).h(px(8.)).rounded_full().overflow_hidden()
+                .bg(rgb(style::mix(c.card, c.ink, 0.09))).border_1().border_color(rgb(style::mix(c.card, c.ink, 0.22)))
+                .child(div().h_full().w(relative(progress)).bg(rgb(c.accent)));
+            let pending = self.status.finishing || self.status.stopped;
+            let over = self.stop_effect.ease_out(!pending && self.stop_hovered, 300., self.reduced, w);
+            let cancel = center().min_h(px(32.)).py(px(6.)).px(px(11.)).rounded(px(7.)).border_1()
+                .border_color(rgb(c.line)).bg(rgba((c.tint << 8) | (over * 255.).round() as u32))
+                .when(self.focus_visible && !pending, |n| n.shadow(style::choice_ring(c, false, true)))
+                .child(label("취소", 12., 400., c.ink));
+            row = row.child(meter).child(self.cancel_action(cancel, pending, cx));
+        }
+        div().absolute().inset_0().occlude()
+            .child(center().absolute().left_0().right_0().top(px(style::workspace_header_height())).bottom(px(footer))
+                .child(style::backdrop(rgba((c.bg << 8) | 199), 2.)).child(row))
+    }
+
     fn stop_button(&mut self, w: &mut Window, cx: &Context<Self>) -> Div {
         let pending = self.status.stopped;
         let focus = !pending && self.focus_visible;
@@ -472,6 +532,10 @@ impl Panel{
                 leading(interface::size(12.), 1.25)))
             .when(focus, |n| n.child(div().absolute().inset(px(-5.)).border_2()
                 .rounded(self.theme.round(8.) + px(4.)).border_color(rgb(self.theme.accent))));
+        self.cancel_action(button, pending, cx)
+    }
+
+    fn cancel_action(&self, button: Div, pending: bool, cx: &Context<Self>) -> Div {
         if pending { return button.opacity(0.5); }
         div().child(button.id("stop-work").cursor_pointer()
             .on_hover(cx.listener(|s, &over, _, cx| { s.stop_hovered = over; cx.notify(); }))
@@ -480,6 +544,9 @@ impl Panel{
 
     fn file_details(&self, width: f32, w: &Window) -> Option<Div> {
         let n = &self.status;
+        if n.archive_index.is_some() {
+            return None;
+        }
         let scanning = self.mode != Mode::Files;
         let available = (width * 0.8).min(760.);
         let line_height = leading(interface::size(12.), if scanning { 1.35 } else { 1.4 });
@@ -495,7 +562,7 @@ impl Panel{
             let face = Lettering::listing(12., 700., 0xe8e9eb);
             shaped_caption(face.truncate(name, px(available - 26.), w), line_height)
         } else {
-            let lines = Lettering::workspace(12., 500., 0xdedfe1).wrap_lines(name, px(available - 22.), None, w);
+            let lines = Lettering::workspace(12., 500., 0xdedfe1).break_all(name, px(available - 22.), w);
             col().items_center().children(lines.into_iter().map(|s| shaped_caption(s, line_height)))
         };
         let badge = center().max_w(px(available)).px(px(if scanning { 12. } else { 10. }))
@@ -510,6 +577,9 @@ impl Panel{
 
 impl Render for Panel {
     fn render(&mut self,w:&mut Window,cx:&mut Context<Self>)->impl IntoElement{
+        if let Kind::Writer(task, footer) = self.kind {
+            return self.writer_progress(task, footer, w, cx);
+        }
         if let Kind::Update(dialog) = &self.kind {
             return self.preparing_update(dialog, w, cx);
         }
@@ -535,7 +605,7 @@ impl Render for Panel {
         }
         let mut body = col().items_center().w_full().child(main)
             .child(self.meter(320f32.min(width * 0.6).max(12.), w).mt(px(12.)));
-        if !self.status.finishing || self.status.stopped {
+        if self.has_stop_button() && (!self.status.finishing || self.status.stopped) {
             body = body.child(self.stop_button(w, cx).mt(px(14.)));
         }
         center().absolute().top_0().left_0().size_full().occlude()

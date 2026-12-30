@@ -36,7 +36,8 @@ impl Desk {
         if self.tree_focus.is_focused(w) {return;}
         let b=&self.browser;
         let Some(&entry)=b.selection.active.and_then(|i|b.entries.get(i)) else {return;};
-        match self.list_origin().unwrap_or(b.route) {
+        // The origin of a folder determines Back/Up, not the operation on its contents.
+        match b.route {
             Route::Favorites=>self.remove_favorites(cx),
             Route::Recent => self.forget_recent(entry, w, cx),
             Route::Collections=>{

@@ -121,7 +121,7 @@ pub(super) fn folder_badge(c: Colors) -> Div {
 impl Desk {
     pub(super) fn table_picture(&self, entry: Entry, room: f32, height: f32) -> Div {
         if matches!(entry, Entry::Folder(_) | Entry::Collection(_)) {
-            return self.folder_picture(entry, room, height, View::Table);
+            return self.folder_picture(entry, room, height, View::Table, 0.);
         }
         let width = room.min(height * 0.7);
         let card = if let Some(id) = entry.book(&self.lib) && let Some(source) = self.picture_for(id) {
@@ -131,12 +131,12 @@ impl Desk {
                 .child(img(image).w(px(w)).h(px(h)).rounded(px(3.)).object_fit(ObjectFit::Contain)
                     .opacity(self.shelf_effects.opacity(id)))
         } else {
-            self.picture(entry, width, height, false, None)
+            self.picture(entry, width, height, false, None, 0.)
         };
         card.rounded(px(4.)).border_1().border_color(rgba(0xffffff24)).shadow(shadow(0x00000033, 2., 4.))
     }
 
-    pub(super) fn folder_picture(&self, entry: Entry, width: f32, height: f32, view: View) -> Div {
+    pub(super) fn folder_picture(&self, entry: Entry, width: f32, height: f32, view: View, light: f32) -> Div {
         let c = self.c;
         let ids = self.loaded_covers(entry);
         let table = view == View::Table;
@@ -148,7 +148,12 @@ impl Desk {
             if let Some(source) = self.picture_for(id)
                 && let Some(image) = self.placeholders.layers.picture(stack, source, back, table.then_some(c.card)) {
                 let opacity = self.shelf_effects.opacity(id) * if back { 0.75 } else { 1. };
-                frame = frame.child(img(image).absolute().top_0().left_0().size_full().opacity(opacity));
+                frame = if light > 0. {
+                    let layer = self.shelf_image(image, light, [stack.width, height], 0., || ObjectFit::Fill);
+                    frame.child(layer.absolute().top_0().left_0().opacity(opacity))
+                } else {
+                    frame.child(img(image).absolute().top_0().left_0().size_full().opacity(opacity))
+                };
             }
         }
         let shadows = match view {
@@ -167,16 +172,22 @@ impl Desk {
                 .bg(rgb(c.card)).border_1().border_color(rgba(border));
             if let Some(image) = self.picture_for(id) {
                 let image = self.thumbnails.fit(image, (w - 2.).max(1.), (h - 2.).max(1.), table);
-                front = front.child(img(image).w(px((w - 2.).max(1.))).h(px((h - 2.).max(1.)))
-                    .object_fit(if table { ObjectFit::Contain } else { ObjectFit::Cover })
-                    .rounded(px(radius - 1.)).opacity(self.shelf_effects.opacity(id)));
+                let size = [(w - 2.).max(1.), (h - 2.).max(1.)];
+                let opacity = self.shelf_effects.opacity(id);
+                front = if light > 0. {
+                    front.child(self.shelf_image(image, light, size, radius - 1., || ObjectFit::Cover).opacity(opacity))
+                } else {
+                    front.child(img(image).w(px(size[0])).h(px(size[1]))
+                        .object_fit(if table { ObjectFit::Contain } else { ObjectFit::Cover })
+                        .rounded(px(radius - 1.)).opacity(opacity))
+                };
             }
             if !table {
                 front = front.child(folder_badge(c));
             }
             front
         } else if self.lib.local || matches!(entry, Entry::Collection(_)) {
-            self.file_art(w, h, true).when(view == View::Grid, |n| {
+            self.lit_art(w, h, true, light).when(view == View::Grid, |n| {
                 n.rounded(px(5.)).rounded_l(px(3.)).border_color(rgba((c.ink << 8) | 23))
             })
         } else {

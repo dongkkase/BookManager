@@ -45,6 +45,7 @@ pub struct TextInput {
     pub(crate) placeholder: SharedString,
     slide: Option<Box<placeholder::Slide>>,
     menu_search: bool,
+    clip_hint: bool,
     folder_input: bool,
     selected_range: Range<usize>,
     selection_reversed: bool,
@@ -683,7 +684,8 @@ impl Element for TextElement {
         let placeholder=content.is_empty();
         let (display_text, text_color) = if placeholder {
             let native_hint = input.menu_search || input.folder_input && input.slide.is_none();
-            let color = if native_hint && !crate::style::chrome().dark { gpui::rgb(0x757575).into() }
+            let color = if input.slide.is_some() { gpui::rgb(crate::style::chrome().muted).into() }
+                else if native_hint && !crate::style::chrome().dark { gpui::rgb(0x757575).into() }
                 else { style.color.opacity(0.72) };
             (crate::interface::tr(&input.placeholder).to_owned().into(), color)
         } else {
@@ -691,7 +693,8 @@ impl Element for TextElement {
         };
 
         let spaced = input.menu_search || input.folder_input;
-        let font = if spaced { crate::style::Lettering::spaced_font(style.font()) } else { style.font() };
+        let mut font = if spaced { crate::style::Lettering::spaced_font(style.font()) } else { style.font() };
+        if placeholder && input.slide.is_some() { font.weight = gpui::FontWeight(400.); }
         let run = TextRun {
             len: display_text.len(),
             font: font.clone(),
@@ -734,8 +737,9 @@ impl Element for TextElement {
             if spaced { crate::style::Lettering::space_input(line) } else { line }
         };
         let mut line = shape(display_text, &runs);
-        if placeholder && line.width > width && !runs.is_empty() && (input.slide.is_none()
-            || cx.try_global::<crate::settings::Motion>().is_some_and(|motion| motion.reduced(cx))) {
+        // The search viewport clips its full hint. Reduced motion freezes
+        // it at the start instead of changing the text to an ellipsis.
+        if placeholder && line.width > width && !runs.is_empty() && input.slide.is_none() && !input.clip_hint {
             let mut wrapper = cx.text_system().line_wrapper(font,font_size);
             let (text,runs) = wrapper.truncate_line(line.text.clone(),width,"…",&runs,gpui::TruncateFrom::End);
             line = shape(text, &runs);
@@ -906,6 +910,10 @@ impl TextInput {
         Self { menu_search: true, ..Self::new(placeholder, cx) }
     }
 
+    pub(crate) fn clipped_search(placeholder: &str, cx: &mut Context<Self>) -> Self {
+        Self { clip_hint: true, ..Self::menu_search(placeholder, cx) }
+    }
+
     pub(crate) fn folder_field(placeholder: &str, cx: &mut Context<Self>) -> Self {
         Self { folder_input: true, ..Self::new(placeholder, cx) }
     }
@@ -919,7 +927,7 @@ impl TextInput {
             focus_handle: cx.focus_handle().tab_stop(true), content: "".into(), item_number:false, integer_limit:None, masked:false, read_only:false, max_length:None,
             history: history::History::default(),
             window_fonts: crate::interface::using_window_fonts(),
-            slide: None, menu_search: false, folder_input: false, placeholder: placeholder.to_string().into(), selected_range: 0..0,
+            slide: None, menu_search: false, clip_hint: false, folder_input: false, placeholder: placeholder.to_string().into(), selected_range: 0..0,
             selection_reversed: false, marked_range: None, last_layout: None,
             last_bounds: None, paragraph:None, scroll_x: px(0.), centered: false, inherit_line_height: false, is_selecting: false,
         }
@@ -927,6 +935,10 @@ impl TextInput {
 
     pub(crate) fn set_read_only(&mut self, read_only: bool) {
         self.read_only = read_only;
+    }
+
+    pub(crate) fn read_only_path(cx: &mut Context<Self>) -> Self {
+        Self { read_only: true, inherit_line_height: true, ..Self::folder_field("", cx) }
     }
 
     pub(crate) fn read_only(cx: &mut Context<Self>) -> Self {

@@ -245,7 +245,7 @@ impl Desk {
         }else if !p.ready {
             body=body.child(help("기존 앱과 연결된 저장 폴더를 먼저 확인하세요.",c));
         }else if p.page==2 && p.folders.is_some() {
-            let (registration,maintenance,drawer)=self.preference_library(cx);
+            let (registration,maintenance,drawer)=self.preference_library(w,cx);
             body=body.child(registration).when(!p.guiding_library(), |n|n.child(maintenance));
             if let Some((floating,height))=drawer {
                 // Keep the page behind the editor and reserve the same scroll padding as the drawer.
@@ -253,7 +253,7 @@ impl Desk {
                 editor=Some(floating.id("prefs-folder-editor").on_click(|_,_,cx|cx.stop_propagation()));
             }
         }else if p.page==3 {
-            body=body.child(self.preference_viewers(cx)).child(self.association_panel(cx));
+            body=body.child(self.preference_viewers(w,cx)).child(self.association_panel(w,cx));
         }else{
             body=body.child(match p.page {
                 0=>self.preference_general(cx),
@@ -385,7 +385,6 @@ impl Desk {
         }
         if let Some(yes)=p.speech.confirm {return mask.child(self.speech_question(yes,cx));}
         if let Some(modal)=self.service_dialog(cx) {return mask.child(modal);}
-        if let Some(choice)=p.associations.confirm {return mask.child(self.association_question(choice,cx));}
         if let Some(choice)=p.confirm_reset {return mask.child(self.reset_question(choice,cx));}
         if let Some((list,n))=p.selected {mask=mask.child(self.preference_choices(list,n,cx));}
         mask

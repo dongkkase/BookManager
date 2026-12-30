@@ -26,8 +26,23 @@ fn month_end(first: NaiveDate, today: NaiveDate) -> (usize,usize) {
     (end.day() as usize, end.min(today).day() as usize)
 }
 
-fn date_label(value: &str, pattern: &str) -> Option<String> {
-    chrono::DateTime::parse_from_rfc3339(value).ok().map(|v| v.with_timezone(&Local).format(pattern).to_string())
+fn tracking_label(time: chrono::NaiveDateTime, synced: bool) -> String {
+    use chrono::Timelike;
+    let pattern = match (interface::current(), synced) {
+        (1, false) => "%b %-d, %Y",
+        (2, false) => "%Y年%-m月%-d日",
+        (_, false) => "%Y년 %-m월 %-d일",
+        (1, true) => "%b %-d, %Y, %-I:%M %p",
+        (2, true) => "%Y/%m/%d %-H:%M",
+        (_, true) if time.hour() < 12 => "%Y. %-m. %-d. 오전 %-I:%M",
+        (_, true) => "%Y. %-m. %-d. 오후 %-I:%M",
+    };
+    time.format(pattern).to_string()
+}
+
+fn date_label(value: &str, synced: bool) -> Option<String> {
+    let local = chrono::DateTime::parse_from_rfc3339(value).ok()?.with_timezone(&Local);
+    Some(tracking_label(local.naive_local(), synced))
 }
 
 fn month_caption(first: NaiveDate) -> String {
@@ -227,7 +242,7 @@ impl Desk {
                 .child(icon("Info", 14., c.muted)).child(label("기록 안내", 11., 450., c.muted).line_height(px(interface::size(16.5))))
                 .child(label(if self.journal_details { "−" } else { "+" }, 11., 450., c.muted).ml(px(2.))),
                 "tracking", cx, |s, _, _| s.journal_details = !s.journal_details)))
-            .when(self.journal_details, |node| node.child(self.tracking_details(&month)))
+            .when(self.journal_details, |node| node.child(self.tracking_details(&month, width, w)))
     }
 
     fn calendar_grid(&self, month: &Month, pad: f32, w: &Window, cx: &Context<Self>) -> Div {
@@ -405,7 +420,7 @@ impl Desk {
         panel
     }
 
-    fn tracking_details(&self, month: &Month) -> Div {
+    fn tracking_details(&self, month: &Month, width: f32, w: &Window) -> Div {
         let c = self.c;
         let stats = &self.lib.activity.stats;
         let mut graph = row().w_full().h(px(84.)).items_end().gap(px(4.)).border_b_1().border_color(rgb(c.line));
@@ -426,8 +441,14 @@ impl Desk {
             .child(row().justify_between().w_full().child(text("1".into()))
                 .child(text(month.days.len().div_ceil(2).to_string())).child(text(month.days.len().to_string())));
         let mut notes = col().w_full().pl(px(18.)).gap(px(3.)).flex_none();
-        let note = |value: String| label(value, 11., 450., c.muted).whitespace_normal().line_height(px(interface::size(18.15)));
-        if let Some(date) = date_label(&stats.started, "%Y. %-m. %-d.") {
+        let size = interface::size(11.);
+        let face = Lettering { size, weight: 450., ink: c.muted, spacing: -0.02 * interface::size(13.) / size };
+        let note = |value: String| {
+            let space = (width - 18.).max(1.);
+            let lines = face.normal_lines(&value, px(space), None, w);
+            lettering::paragraph(lines, space, leading(size, 1.65))
+        };
+        if let Some(date) = date_label(&stats.started, false) {
             notes = notes.child(note(translated!("BookManager 기록 시작: {}. 기록되지 않은 독서 시간과 완료일은 추정하지 않습니다.", date)));
         }
         for text in [
@@ -436,7 +457,7 @@ impl Desk {
         ] {
             notes = notes.child(note(interface::tr(text).into()));
         }
-        if let Some(date) = date_label(&stats.last_sync, "%Y. %-m. %-d. %H:%M") {
+        if let Some(date) = date_label(&stats.last_sync, true) {
             notes = notes.child(note(translated!("마지막 리디브 동기화: {}", date)));
         }
         col().w_full().flex_none().child(chart).child(notes)
@@ -458,6 +479,24 @@ mod tests {
                 assert_eq!(elapsed(0), minutes);
                 assert_eq!(elapsed(3839), hours);
                 assert_eq!(super::book_count(2), books);
+            });
+        }
+    }
+
+    #[test]
+    fn journal_dates_distinguish_the_recording_start_from_the_last_sync() {
+        let day = NaiveDate::from_ymd_opt(2026, 2, 4).unwrap();
+        for (lang, start, morning, evening) in [
+            (0, "2026년 2월 4일", "2026. 2. 4. 오전 12:06", "2026. 2. 4. 오후 1:06"),
+            (1, "Feb 4, 2026", "Feb 4, 2026, 12:06 AM", "Feb 4, 2026, 1:06 PM"),
+            (2, "2026年2月4日", "2026/02/04 0:06", "2026/02/04 13:06"),
+        ] {
+            crate::interface::with_language(lang, || {
+                let midnight = day.and_hms_opt(0, 6, 0).unwrap();
+                assert_eq!(super::tracking_label(midnight, false), start);
+                assert_eq!(super::tracking_label(midnight, true), morning);
+                assert_eq!(super::tracking_label(day.and_hms_opt(13, 6, 59).unwrap(), true), evening);
+                assert_eq!(super::date_label("", false), None);
             });
         }
     }

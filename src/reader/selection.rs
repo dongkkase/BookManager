@@ -48,7 +48,9 @@ fn choices_for(level: Lookup) -> Option<(usize, Vec<(&'static str, Action)>)> {
 fn tool(cx: &Context<Reader>, id: (&'static str, usize), action: Action, cell: Div) -> Stateful<Div> {
     let c = chrome();
     if crate::keyboard::is_passive() { return cell.id(id); }
-    let button = Controls::focus_target(cell, id, false, cx).cursor_pointer()
+    // The open submenu already tints its trigger. Other buttons retain their outline.
+    let expanded = matches!(action, Action::Panel(Panel::Selection(Lookup::Menu)));
+    let button = Controls::focus_target(cell, id, !expanded, cx).cursor_pointer()
         .focus_visible(move |n| n.bg(rgb(c.tint)).text_color(rgb(c.accent)))
         .on_click(cx.listener(move |r, _, w, cx| {
             cx.stop_propagation();
@@ -69,7 +71,7 @@ fn colors(reader: &Reader, cx: &Context<Reader>) -> Div {
     for id in 0..=crate::notes::STRIKE {
         let (row, col) = if id < crate::notes::UNDERLINE { (id / 5, id % 5) } else { (id - crate::notes::UNDERLINE, 5) };
         let t = Button::Panel("mark", id).amount(reader);
-        let mut cell = center().size_full().rounded(px(5.)).bg(rgb(mix(c.card, c.tint, t)));
+        let mut cell = center().size_full().rounded(px(5.)).when(t > 0., |n| n.bg(rgb(c.tint)));
         let title = if let Some(&color) = MARKS.get(id) {
             cell = cell.child(div().size(px(15.)).rounded_full().bg(rgb(color)).border_1().border_color(rgba(0xffffffa3))
                 .shadow(vec![gpui::BoxShadow { color: rgba(0x00000038).into(), ..crate::style::outline_ring(0, 1.) }]));
@@ -82,7 +84,7 @@ fn colors(reader: &Reader, cx: &Context<Reader>) -> Div {
         };
         let slot = div().absolute().left(gpui::relative(col as f32 / 6.)).top(px(row as f32 * 30.))
             .w(gpui::relative(1. / 6.)).h(px(30.)).when(col == 5, |n| n.pl(px(4.)));
-        palette = palette.child(slot.child(explain(tool(cx, ("mark", id), Action::Highlight(id), cell), title, c)));
+        palette = palette.child(slot.child(title_hint(tool(cx, ("mark", id), Action::Highlight(id), cell), title, c)));
     }
     palette
 }
@@ -95,10 +97,11 @@ impl Reader {
         let place = self.places(self.page).into_iter().find(|p| p.index == selection.page)?;
         let size = self.meta.sizes.get(selection.page)?;
         let text = self.text_at(selection.page)?;
-        let letter = text.letters.get(selection.last)?;
+        let forward = selection.anchor < selection.focus;
+        let last = if forward { selection.focus - 1 } else { selection.focus };
+        let letter = text.letters.get(last)?;
         let direction = text.orientation(letter.start);
         let r = self.selection_box(letter.rect, direction);
-        let forward = selection.first <= selection.last;
         let (x, y) = match direction {
             leaf::TextOrientation::Horizontal => (if forward { r.x + r.w } else { r.x }, r.y),
             leaf::TextOrientation::Flipped => (if forward { r.x } else { r.x + r.w }, r.y + r.h),
@@ -132,19 +135,19 @@ impl Reader {
             let ink = mix(c.ink, c.accent, t);
             let image = if i == 0 && waiting { voice_spinner("selection-preparing", c.accent, self.reduce(cx)) }
                 else { icon(name, 14., ink).into_any_element() };
-            let button = col().flex_1().h_full().items_center().justify_center().gap(px(6.)).rounded(px(5.))
+            let button = col().flex_1().h_full().items_center().justify_center().px(px(2.)).py(px(3.)).gap(px(6.)).rounded(px(5.))
                 .text_color(rgb(ink)).bg(rgb(mix(c.card, c.tint, t)))
                 .child(div().relative().size(px(14.)).child(image).when(i >= 2, |n|
                     n.child(at(17., 0., 8., 8.).child(icon("ReaderAngleDown", 8., ink)))))
-                .child(title(text, 11.).line_height(px(crate::interface::size(11.))));
+                .child(title(text, 11.).max_w_full().line_height(px(crate::interface::size(11.))));
             if i == 0 && waiting {
                 actions = actions.child(button);
             } else {
                 let button = tool(cx, ("selection-action", i), action, button);
                 let button = match i {
-                    0 => explain(button, "선택 영역 TTS 읽기", c),
-                    3 => explain(button, "사전 검색", c),
-                    4 => explain(button, "번역", c),
+                    0 => title_hint(button, "선택 영역 TTS 읽기", c),
+                    3 => title_hint(button, "사전 검색", c),
+                    4 => title_hint(button, "번역", c),
                     _ => button,
                 };
                 actions = actions.child(button);
@@ -155,7 +158,7 @@ impl Reader {
             let enabled = open && level == menu;
             let mut list = at(x - layout.left - 7. + w * (1. - sub.scale), y - layout.top - 78. + sub.y, w * sub.scale, h)
                 .flex().flex_col().opacity(sub.alpha).when(enabled, |n| n.occlude())
-                .rounded(px(7.)).bg(rgb(c.card)).border_1().border_color(rgba(0x78849294))
+                .rounded(px(8.)).bg(rgb(c.card)).border_1().border_color(rgba(0x78849294))
                 .shadow(c.floating_shadow()).p(px(5.)).gap(px(3.));
             for (index, (text, action)) in items.into_iter().enumerate() {
                 let t = Button::Panel("lookup-choice", index).amount(self);

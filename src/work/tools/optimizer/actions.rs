@@ -140,6 +140,7 @@ impl Desk {
     }
 
     pub(in crate::work::tools) fn optimizer_key(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
+        let checkbox = self.toolbar_target(w).is_some_and(|(id, _)| matches!(id, "name-options" | "opt-check"));
         let tool=&mut self.work.tools.optimizer;
         let key=e.keystroke.key.as_str();
         let mods=e.keystroke.modifiers;
@@ -150,23 +151,18 @@ impl Desk {
             cx.notify();
             return true;
         }
-        if let Some(i) = tool.editing && tool.edit.focus_handle(cx).is_focused(w) {
+        if tool.editing.is_some() && tool.edit.focus_handle(cx).is_focused(w) {
             if tool.edit.read(cx).marked_range.is_some() || !matches!(key, "escape" | "enter") { return true; }
             if !e.is_held {
                 if key == "escape" { tool.editing = None; } else { self.commit_name_edit(cx); }
-                self.focus.focus(w, cx);
-                self.restore_name_button(i, w, cx);
+                self.work.tools.optimizer.edit_origin.focus(w, cx);
             }
         }
         else if tool.custom.focus_handle(cx).is_focused(w) {
-            if tool.custom.read(cx).marked_range.is_some() {return true;}
-            match key {
-                "escape"=>self.focus.focus(w,cx),
-                "enter" if !e.is_held=>self.start_name_scan(vec![],false,w,cx),
-                _=>return true,
-            }
+            return true;
         } else {
             match key {
+                _ if checkbox && matches!(key, "enter" | "backspace" | "delete") => {},
                 "k" if cmd=>return false,
                 "o" if cmd=>self.choose_work_files(false,w,cx),
                 "escape" if !e.is_held=>self.focus.focus(w,cx),

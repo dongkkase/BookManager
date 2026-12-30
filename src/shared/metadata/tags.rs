@@ -40,7 +40,21 @@ struct Edit {
     growth:u64,
 }
 
-pub(crate) struct Plan {
+// Only the worker owns the single-use plan. The UI may keep showing its
+// immutable preview while a large archive is being backed up or verified.
+pub(crate) struct Plan(Arc<Preview>);
+
+impl std::ops::Deref for Plan {
+    type Target = Preview;
+
+    fn deref(&self) -> &Self::Target { &self.0 }
+}
+
+impl Plan {
+    pub fn displayed(&self) -> std::sync::Weak<Preview> { Arc::downgrade(&self.0) }
+}
+
+pub(crate) struct Preview {
     scan:Arc<Scan>,
     edits:Vec<Edit>,
     pub input:Input,
@@ -95,13 +109,13 @@ impl Scan {
         let (mut numbers,skipped)=if matches!(input,Input::Add{auto:true,..}) {
             selection::numbers(self.rows.iter().map(|r|(r.path.as_path(),&r.fields)))
         } else {(Vec::new(),0)};
-        let mut plan=Plan{scan:self.clone(),edits:Vec::new(),input,backup,skipped,copies:0,growth:0,temporary:0};
+        let mut plan=Preview{scan:self.clone(),edits:Vec::new(),input,backup,skipped,copies:0,growth:0,temporary:0};
         for (i,row) in self.rows.iter().enumerate() {
             ensure!(!p.stopped(),"중단");
             let edits=numbers.get_mut(i).map(std::mem::take).unwrap_or_default();
             let changes=plan.input.edits(&row.fields,edits);
             if changes.is_empty() {continue;}
-            p.mark("변경 미리보기",&engine::label(&row.path),i,self.count());
+            p.tag_file("변경 미리보기", &row.path, i, self.count());
             no_marker(&row.path)?;
             let mut file=disk::open(&row.path,false,false)?;
             let data=row.packet(&mut file,&changes)
@@ -112,11 +126,11 @@ impl Scan {
             plan.temporary=plan.temporary.max(growth);
             plan.edits.push(Edit{i,changes,hash:Sha256::digest(&data.bytes).into(),growth});
         }
-        Ok(plan)
+        Ok(Plan(Arc::new(plan)))
     }
 }
 
-impl Plan {
+impl Preview {
     pub fn len(&self)->usize {self.edits.len()}
     pub fn paths(&self)->impl Iterator<Item=&PathBuf> {
         self.edits.iter().map(|e|&self.scan.rows[e.i].path)

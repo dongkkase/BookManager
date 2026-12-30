@@ -29,11 +29,17 @@ pub(crate) enum Passage {
     CoverHelp,
     Contact,
     SearchResult(usize),
+    SearchNotice,
     TextChange(usize),
     TextExcerpt,
     Annotation(usize),
     ResultLog(u64),
+    TagPreview,
+    TagResult,
+    TagRecovery,
+    TagIssue,
     ServiceLog,
+    TransferPaths,
     DataPath,
     Detail(crate::Entry),
     Notice(usize),
@@ -113,15 +119,24 @@ impl Span {
 pub(crate) struct Passages {
     span:Option<Span>,
     mounted:Cell<bool>,
+    #[cfg(feature = "visual-checks")]
+    title: RefCell<Option<Rc<Paragraph>>>,
 }
 
 impl Passages {
     pub(crate) fn begin_frame(&mut self,menu:Menu) {
         self.mounted.set(false);
+        #[cfg(feature = "visual-checks")]
+        self.title.take();
         if let Some(span)=&self.span {
             if span.menu!=menu || span.lines.borrow().is_empty() {self.span=None;}
             else {span.lines.borrow_mut().clear();}
         }
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn title_bounds(&self) -> Bounds<Pixels> {
+        self.title.borrow().as_ref().expect("detail title").bounds.get()
     }
 
     pub(crate) fn clear(&mut self) { self.span = None; }
@@ -130,6 +145,11 @@ impl Passages {
 
     pub(crate) fn has_text(&self)->bool {
         self.span.as_ref().is_some_and(|s|s.anchor!=s.head && !s.lines.borrow().is_empty())
+    }
+
+    #[cfg(feature="visual-checks")]
+    pub(crate) fn matches_selection(&self, area: Passage, expected: &str) -> bool {
+        self.span.as_ref().is_some_and(|span| span.area == area && span.selected_text() == expected)
     }
 
     #[cfg(feature="visual-checks")]

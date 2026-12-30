@@ -1,5 +1,5 @@
 use super::*;
-use crate::work::panel::archive_check;
+use crate::style::title_hint;
 
 fn changed(old: &str, new: &str) -> std::ops::Range<usize> {
     let start: usize = old.chars().zip(new.chars()).take_while(|(a, b)| a == b).map(|(c, _)| c.len_utf8()).sum();
@@ -14,7 +14,7 @@ fn cell(i: usize) -> Div {
         .when(i >= 2, |n| n.flex_none().justify_center())
         .when(i == 2, |n| n.w(relative(0.16)))
         .when(i == 3, |n| n.w(relative(0.13)))
-        .when(i == 4, |n| n.w(px(interface::size(51.).max(60.))))
+        .when(i == 4, |n| n.w(px(60.)))
 }
 
 impl Desk {
@@ -24,16 +24,16 @@ impl Desk {
         let folded = t.folded.contains(&group.folder);
         let c = self.c;
         let path = group.folder.to_string_lossy().into_owned();
-        let entry = row().flex_1().min_w_0().h(px(interface::row_height(26.))).rounded(px(3.))
+        let entry = row().flex_1().min_w_0().h(px((interface::size(17.) + 6.).max(26.))).rounded(px(3.))
             .px(px(5.)).gap(px(6.)).child(icon(if folded { "ToolAngleRight" } else { "ToolAngleDown" }, 11. * interface::scale(), c.ink))
             .child(icon("ContextFolderOpen", 13. * interface::scale(), c.ink))
             .child(line(filename(&group.folder), 12., interface::list_weight(600.), c.ink).max_w(relative(0.48)))
             .child(line(path.clone(), 11., 530., c.muted).flex_1());
         let count = interface::translated!("{}/{}개 선택", number(group.checked), number(group.files.len()));
-        let remove = center().size(px(26.)).rounded(px(3.)).child(icon("ContextTrash", 11. * interface::scale(), c.danger));
+        let remove = center().w(px((interface::size(11.) + 10.).max(26.))).h(px(26.)).rounded(px(3.)).child(icon("ContextTrash", 11. * interface::scale(), c.danger));
         row().w_full().h(px(style::header_hit().max(36.))).flex_none().bg(rgb(c.panel))
             .border_b_1().border_color(rgb(c.line)).gap(px(7.)).px(px(8.))
-            .child(explain(button(entry, ("opt-folder", i), c, cx, move |s, _, cx| {
+            .child(title_hint(button(entry, ("opt-folder", i), c, cx, move |s, _, cx| {
                 s.commit_name_edit(cx);
                 let t = &mut s.work.tools.optimizer;
                 let path = t.groups[i].folder.clone();
@@ -41,7 +41,7 @@ impl Desk {
                 t.layout();
             }), path.clone(), c))
             .child(label(count, 11., 530., c.muted))
-            .child(explain(button(remove, ("opt-folder-drop", i), c, cx, move |s, _, cx| {
+            .child(title_hint(button(remove, ("opt-folder-drop", i), c, cx, move |s, _, cx| {
                 s.commit_name_edit(cx);
                 s.work.tools.optimizer.exclude(Some(Line::Folder(i)));
             }), interface::translated!("{} 그룹을 목록에서 제거", path), c))
@@ -54,11 +54,11 @@ impl Desk {
         let node = row().w_full().min_w_0().h(px(style::header_hit())).gap(px(6.)).px(px(9.))
             .rounded(px(7.)).border_1().bg(rgb(c.card)).border_color(rgb(c.line));
         if t.editing == Some(i) {
-            let edit = node.relative().h(px(style::header_hit())).border_color(rgb(c.accent))
+            let edit = node.relative().h(px(interface::size(28.).max(28.)))
                 .text_size(px(interface::size(12.))).font_weight(FontWeight(530.)).child(t.edit.clone())
                 .child(canvas(|_, _, _| (), move |bounds, _, w, _| {
-                    w.paint_quad(gpui::outline(bounds.inset(px(-2.)), rgb(c.accent), BorderStyle::default())
-                        .border_widths(px(2.)).corner_radii(px(8.)));
+                    w.paint_quad(gpui::outline(bounds.inset(px(-4.)), rgb(c.accent), BorderStyle::default())
+                        .border_widths(px(2.)).corner_radii(px(11.)));
                 }).absolute().inset_0());
             return cell(1).child(edit);
         }
@@ -74,7 +74,10 @@ impl Desk {
             .child(icon("ToolPen", 10. * interface::scale(), mix(c.muted, c.accent, over)));
         let edit = click(node, ("opt-name", i), cx, move |s, w, cx| s.rename_one(i, w, cx))
             .focus(move |n| n.border_color(rgb(c.accent)));
-        cell(1).child(explain(self.bar_button(edit, key, cx), file.next.clone(), c))
+        // When the inline editor is removed, Tab starts at its replacement
+        // and Shift+Tab still reaches the preceding checkbox.
+        cell(1).when(t.active == Some(i), |n| n.track_focus(&t.edit_origin))
+            .child(title_hint(self.bar_button(edit, key, cx), file.next.clone(), c))
     }
 
     fn name_entry(&self, i: usize, cx: &Context<Self>) -> Div {
@@ -97,29 +100,34 @@ impl Desk {
         };
         let badge = line(name_label(file.status()), 12., interface::list_weight(610.), ink).px(px(7.)).py(px(4.)).rounded(px(6.))
             .bg(rgb(mix(c.card, ink, if c.dark { 0.22 } else { 0.1 })));
-        let original = row().w_full().pl(px(15.)).gap(px(9.))
-            .child(archive_check(usize::from(file.checked), 1, c).when(!file.valid(), |n| n.opacity(0.36)))
+        let original = row().w_full().pl(px(15.)).gap(px(9.)).when(file.valid(), |n| n.group("checkbox-label"))
+            .child(style::native_checkbox(interface::size(15.), file.checked, c).when(!file.valid(), |n| n.opacity(0.36)))
             .child(line(file.name.clone(), 12., 530., c.ink).flex_1());
         let first = if file.valid() {
-            cell(0).child(explain(click(original, ("opt-check", i), cx, move |s, _, _| {
+            cell(0).child(title_hint(click(original, ("opt-check", i), cx, move |s, _, _| {
                 let t = &mut s.work.tools.optimizer;
                 t.active = Some(i);
                 t.select(Some(Line::Item(i)));
             }), file.path.to_string_lossy().into_owned(), c))
         } else {
-            cell(0).child(explain(original.id(("opt-invalid", i)), file.path.to_string_lossy().into_owned(), c))
+            cell(0).child(title_hint(original.id(("opt-invalid", i)), file.path.to_string_lossy().into_owned(), c))
         };
-        let remove = center().size(px(interface::size(24.))).rounded(px(4.)).border_1().border_color(rgb(c.edge))
+        let key = shell::BarButton::ToolAction("opt-drop", i);
+        let over = self.bar_hover.amount(key);
+        let remove = center().w(px(24.)).h(px(interface::size(24.).max(24.))).rounded(px(4.)).border_1()
+            .bg(rgb(mix(c.card, c.danger, over * if c.dark { 0.22 } else { 0.1 })))
+            .border_color(rgb(mix(c.edge, c.danger, over)))
             .child(icon("ContextTrash", 11. * interface::scale(), c.danger));
+        let remove = click(remove, ("opt-drop", i), cx, move |s, _, cx| {
+            s.commit_name_edit(cx);
+            s.work.tools.optimizer.exclude(Some(Line::Item(i)));
+        });
         div().w_full().flex_none().child(row().id(("opt-row", i)).w_full().h(px((style::header_hit() + 4.).max(39.)))
             .border_b_1().border_color(rgb(c.line)).hover(move |n| n.bg(rgb(c.hover)))
             .child(first).child(self.new_name_cell(i, cx))
-            .child(cell(2).child(explain(line(name_label(reason), 12., 530., c.ink).id(("opt-reason", i)), name_label(reason), c)))
-            .child(cell(3).child(explain(badge.id(("opt-status", i)), hint, c)))
-            .child(cell(4).child(explain(button(remove, ("opt-drop", i), c, cx, move |s, _, cx| {
-                s.commit_name_edit(cx);
-                s.work.tools.optimizer.exclude(Some(Line::Item(i)));
-            }).hover(move |n| n.bg(rgb(mix(c.card, c.danger, 0.1))).border_color(rgb(c.danger))), "목록에서 제거", c))))
+            .child(cell(2).child(title_hint(line(name_label(reason), 12., 530., c.ink).id(("opt-reason", i)), name_label(reason), c)))
+            .child(cell(3).child(title_hint(badge.id(("opt-status", i)), hint, c)))
+            .child(cell(4).child(title_hint(self.bar_button(remove, key, cx), "목록에서 제거", c))))
     }
 
     pub(super) fn name_table(&self, cx: &Context<Self>) -> Div {
@@ -134,9 +142,14 @@ impl Desk {
             Line::Folder(i) => self.name_heading(i, cx),
             Line::Item(i) => self.name_entry(i, cx),
         }));
-        let table = col().id("name-table").min_h_0().flex_1().track_focus(&t.table_focus)
-            .focus(move |n| n.border_color(rgb(c.accent)).border_2())
-            .child(head).child(self.scroll_region(rows, &t.scroll, 32, cx));
+        let focus = t.table_focus.clone();
+        let table = col().id("name-table").relative().min_h_0().flex_1().track_focus(&t.table_focus)
+            .child(head).child(self.scroll_region(rows, &t.scroll, 32, cx))
+            .child(canvas(|_, _, _| (), move |bounds, _, w, _| {
+                if focus.is_focused(w) {
+                    w.paint_quad(gpui::outline(bounds, rgb(0x2f93dc), BorderStyle::default()).border_widths(px(1.)));
+                }
+            }).absolute().inset_0());
         let mut body = col().flex_1().min_h_0().child(table);
         if t.pages() > 1 {
             let mut nav = center().h(px(style::header_hit())).gap(px(14.)).flex_none()

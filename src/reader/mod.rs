@@ -437,9 +437,10 @@ struct Tile {
 
 #[derive(Clone,Copy,PartialEq,Eq)]
 struct Selection {
-    page:usize,
-    first:usize,
-    last:usize,
+    page: usize,
+    // Boundaries between letters, in drag order. The end can be letters.len().
+    anchor: usize,
+    focus: usize,
 }
 
 struct Reader {
@@ -467,6 +468,7 @@ struct Reader {
     paper_open:bool,
     panel_scroll:ScrollHandle,
     sides:sides::Sides,
+    settings_focus: FocusHandle,
     paper_scroll:ScrollHandle,
     toolbar:bool,
     peek:bool,
@@ -508,6 +510,7 @@ struct Reader {
     old_frames:VecDeque<Picture>,
     selection:Option<Selection>,
     selection_point:(f32,f32),
+    original_selection: std::cell::OnceCell<Option<(u32, u32)>>,
     notes_version:u64,
     query_id:u64,
     submitted:String,
@@ -598,7 +601,7 @@ impl Reader {
         Self{session,adjacent:Default::default(),page_events,prefs,writer,families:vec![],typefaces:Default::default(),facing,voice:voice::Bar::default(),interaction:interactions::State::default(),
             soundtrack:sound::Playlist::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,scroll_input,position_focused:false,
             controls: Default::default(),
-            panel:Panel::None,sides:Default::default(),paper_open:false,paper_scroll:ScrollHandle::new(),panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,chrome_motion:toolbar::ChromeMotion::default(),author:String::new(),
+            panel:Panel::None,sides:Default::default(),settings_focus:cx.focus_handle(),paper_open:false,paper_scroll:ScrollHandle::new(),panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,chrome_motion:toolbar::ChromeMotion::default(),author:String::new(),
             navigation_art: None, navigation_placeholder: Default::default(), art_requested: false, help_topic:0,lookup:Default::default(),viewport,scale:w.scale_factor(),
             titlebar: crate::titlebar::height(w).into(),
             page:0,positions:Default::default(),meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
@@ -606,6 +609,7 @@ impl Reader {
             tick:0,fatal:false,empty_epub:false,original_only:false,recovery:Default::default(),scroll:0.,scroller:scroll::State::default(),restore_fraction:None,
             pan:(0.,0.),strip:Default::default(),drag:None,animation:None,
             pending:VecDeque::new(),old_frames:VecDeque::new(),selection:None,selection_point:(0.,0.),
+            original_selection: Default::default(),
             notes_version:1,query_id:0,submitted:String::new(),follow_hit:None,finding:false,results:vec![],found:None,notice:None,notice_state:Notice::default(),
             check:(automated && !proof).then(||probe::Check::new(initial)),frames:vec![],wheel_buttons:Default::default(),last_wheel:None,last_turn_ms:0.,anim_start:None}
     }

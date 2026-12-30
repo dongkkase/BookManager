@@ -18,6 +18,8 @@ impl Panel {
         let has_focus = !is_passive() && self.queue_focus.is_focused(w) && w.last_input_was_keyboard();
         let rows = uniform_list(if dialog { "playlist-dialog" } else { "playlist-main" }, list.queue.len(), cx.processor(
             move |s, range: std::ops::Range<usize>, _, cx| {
+                // GPUI builds virtual rows after the viewer's font scope has ended.
+                let _fonts = crate::interface::window_fonts();
                 let list = &s.now.playlist;
                 range.filter_map(|i| {
                     let path = list.queue.get(i)?;
@@ -105,7 +107,7 @@ impl Panel {
                 .child(label(clock(time), 13., 600., c.muted));
             rows = rows.child(row().w_full().flex_none().h(px(MARK_ROW)).gap(px(16.)).border_b_1().border_color(rgb(c.line))
                 .child(button(select, false)).child(title_hint(button(center().w(px(34.))
-                    .child(icon("ReaderTrash", 13., c.danger)), true), "삭제", c)));
+                    .child(icon("ReaderTrash", 13., c.danger)), true), audio_text("삭제"), c)));
         }
         panel.child(rows)
     }
@@ -122,7 +124,7 @@ impl Panel {
         ] {
             let value = self.now.details.value(key, self.now.playlist.path(), self.now.status.duration);
             rows = rows.child(row().w_full().min_h(px(40.)).flex_none().py(px(10.)).gap(px(16.))
-                .border_b_1().border_color(rgb(c.line)).child(label(name, 13., 400., c.muted).w(relative(0.32)).flex_none())
+                .border_b_1().border_color(rgb(c.line)).child(label(audio_text(name), 13., 400., c.muted).w(relative(0.32)).flex_none())
                 .child(label(value, 13., 400., c.ink).whitespace_normal().flex_1().min_w_0()));
         }
         rows
@@ -145,7 +147,7 @@ impl Panel {
                 1 => (crate::interface::tr("현재 트랙 끝").into(), status.sleep == Sleep::End, Action::Send(Command::Sleep(Sleep::End))),
                 _ => {
                     let minutes = state::MINUTES[i-2];
-                    (crate::interface::translated!("{}분", minutes),
+                    (sleep_minutes(minutes),
                         matches!(status.sleep, Sleep::Timer(n, _) if minutes == n), Action::Timer(minutes))
                 }
             };
@@ -159,7 +161,7 @@ impl Panel {
             .child(field("되감기 간격", Choice::Back))
             .child(field("앞으로 감기 간격", Choice::Forward))
             .child(setting().child(label("트랙 종료 후 다음 트랙 자동 재생", 13., 600., c.ink))
-                .child(tap(cx, "continuous", Action::Send(Command::Continuous), check))
+                .child(tap(c, cx, "continuous", Action::Send(Command::Continuous), check))
                 .id("continuous-label").on_click(cx.listener(|s, _, w, cx| {
                     s.controls.focus("continuous", w, cx);
                     s.act(Action::Send(Command::Continuous), w, cx);
@@ -174,7 +176,7 @@ impl Panel {
     pub(super) fn dialog(&self, height: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let (title, width) = match self.sheet {
-            Sheet::Info => ("파일 정보", 510.),
+            Sheet::Info => (audio_text("파일 정보"), 510.),
             Sheet::List => ("재생목록", 740.),
             Sheet::Bookmarks => ("북마크", 510.),
             _ => ("재생 설정", 510.),

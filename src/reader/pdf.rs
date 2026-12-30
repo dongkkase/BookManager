@@ -10,6 +10,26 @@ use std::{collections::{HashMap, HashSet}, sync::Arc};
 
 pub use hayro::hayro_syntax::Pdf;
 
+#[path = "pdf/cover.rs"]
+mod cover;
+pub use cover::catalog_cover;
+
+/// Read the optional XMP packet without loading a second copy of the document.
+pub fn catalog_xmp(pdf: &Pdf, limit: usize) -> Option<String> {
+    use std::io::Read as _;
+    let root = pdf.xref().get::<Dict<'_>>(pdf.xref().root_id())?;
+    let stream = root.get::<object::Stream<'_>>(b"Metadata")?;
+    let raw = stream.raw_data();
+    if raw.len() > limit { return None; }
+    if !stream.dict().contains_key(b"Filter") {
+        return String::from_utf8(raw.into_owned()).ok();
+    }
+    if stream.dict().get::<object::Name<'_>>(b"Filter")?.as_ref() != b"FlateDecode" { return None; }
+    let mut text = String::new();
+    flate2::read::ZlibDecoder::new(raw.as_ref()).take(limit.saturating_add(1) as u64).read_to_string(&mut text).ok()?;
+    (text.len() <= limit).then_some(text)
+}
+
 #[cfg(test)]
 #[path="pdf/tests.rs"]
 mod tests;

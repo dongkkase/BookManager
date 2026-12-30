@@ -2,7 +2,7 @@ use super::*;
 use super::http::{check::Mock,Request,Target};
 use Provider::*;
 
-fn reply(request:&Request)->Result<String> {
+pub(super) fn reply(request:&Request)->Result<String> {
     let Target::Source(source)=request.target else {anyhow::bail!("unexpected AI call");};
     let url=&request.url;
     let raw=match source {

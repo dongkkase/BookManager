@@ -1,5 +1,5 @@
 use super::*;
-use crate::{cleaner as txt,manuscript::{Manuscript,Signal,QUOTES},work::panel::archive_check as check};
+use crate::{cleaner as txt,manuscript::{Manuscript,Signal,QUOTES}};
 use std::{ops::Range,rc::Rc};
 use anyhow::{Result,ensure};
 use ropey::Rope;
@@ -15,9 +15,18 @@ mod symbols;
 #[cfg(feature="visual-checks")]
 mod probe;
 
+#[derive(Clone, Copy)]
+enum PresetAction { Keep, Load, Reset }
+
+struct PresetMessage {
+    text: &'static str,
+    name: SharedString,
+    error: bool,
+}
+
 enum Request {
     Open(PathBuf),
-    Reanalyze(txt::Options),
+    Reanalyze(txt::Options, PresetAction),
     Home,
     Switch(Launch),
     Close,
@@ -52,9 +61,10 @@ pub(super) struct Editor {
     backup:bool,
     presets: bool,
     preset: Option<usize>,
-    preset_status: String,
+    preset_status: Option<PresetMessage>,
     scroll: [ScrollHandle; 7],
     search_focus: Option<(usize, usize)>,
+    search_button: Option<(usize, usize)>,
     focused: Option<usize>,
     session:Option<Session>,
     pending:Option<Request>,
@@ -74,10 +84,14 @@ fn stop(token:&mut Option<Arc<AtomicBool>>) {
 
 impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
-        let name=cx.new(|cx|TextInput::new("설정 이름",cx));
+        let name = cx.new(|cx| {
+            let mut input = TextInput::new("설정 이름", cx);
+            input.max_length = Some(40);
+            input
+        });
         cx.observe(&name,|_,_,cx|cx.notify()).detach();
-        Self{prefs:txt::Preferences::default(),loaded:false,name,backup:true,presets:false,preset:None,preset_status:String::new(),
-            scroll:std::array::from_fn(|_| ScrollHandle::new()),focused:None,search_focus:None,session:None,pending:None,asking:false,
+        Self{prefs:txt::Preferences::default(),loaded:false,name,backup:true,presets:false,preset:None,preset_status:None,
+            scroll:std::array::from_fn(|_| ScrollHandle::new()),focused:None,search_focus:None,search_button:None,session:None,pending:None,asking:false,
             review:None,inspect:false,searches:std::array::from_fn(|_|search::Search::new(cx)),replace:true,dialog_replace:true,
             symbols:symbols::Picker::new(cx),status:String::new()}
     }
@@ -93,10 +107,15 @@ impl Editor {
         self.pending=None;
         self.asking=false;
         self.status.clear();
-        self.replace=true;
+        self.replace = true;
+        self.presets = false;
+        self.preset = None;
+        self.preset_status = None;
+        self.name.update(cx, |input, cx| input.set("", w, cx));
         self.scroll = std::array::from_fn(|_| ScrollHandle::new());
         self.focused = None;
         self.search_focus = None;
+        self.search_button = None;
         for f in &mut self.searches {f.clear(w,cx);}
     }
     pub(super) fn remap(&mut self,map:&crate::files::engine::Remap) {
@@ -130,6 +149,10 @@ impl Desk {
             return;
         }
         self.txt_mut().focused = self.txt().session.as_ref().and_then(|s| s.docs.iter().position(|doc| doc.focus_handle(cx).is_focused(w)));
+        if self.txt().preset_status.as_ref().is_some_and(|status| status.name != self.txt().name.read(cx).content) {
+            self.txt_mut().preset_status = None;
+        }
+        self.txt_mut().search_button = self.focused_cleaner_row(w);
         self.txt_mut().search_focus = self.txt().searches.iter().enumerate().find_map(|(i, f)| {
             [&f.term, &f.fill].into_iter().position(|field| field.focus_handle(cx).is_focused(w)).map(|j| (i, j))
         });

@@ -80,10 +80,13 @@ impl Desk {
             let total = number(entry.files.len() + entry.folders.len());
             let count = if interface::current() == 2 { format!("{total}件") } else { interface::translated!("{}개", total) };
             let count = small.shape(&count, w);
-            let room = label_width - f32::from(count.width) - glyph - 20. - if adding { 23. } else { 0. };
+            // Flex items reserve a whole layout unit for the count before the name wraps.
+            let count_width = (f32::from(count.width) * 64.).ceil() / 64.;
+            let room = label_width - count_width - glyph - 20. - if adding { 23. } else { 0. };
             let name = row().flex_1().min_w_0().gap(px(10.))
                 .when(adding, |n| n.child(center().size(px(13.)).flex_none().rounded_full().border_1()
-                    .bg(rgb(c.card)).border_color(rgb(if selected { c.accent } else { mix(c.ink, c.card, 0.46) }))
+                    .bg(rgb(if c.dark && !selected { 0x3b3b3b } else { c.card }))
+                    .border_color(rgb(if selected { c.accent } else { mix(c.ink, c.card, 0.46) }))
                     .when(selected, |n| n.child(dot(8., c.accent)))))
                 .child(icon("ToolLayerGroup", glyph, c.ink))
                 .child(div().flex_1().min_w_0().child(paragraph(&entry.name, room.max(1.), c.ink, 1.5, w)))

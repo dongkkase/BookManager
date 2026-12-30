@@ -28,7 +28,7 @@ impl Desk {
     pub(in crate::work::tools::writer) fn range_footer(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
         let pad = self.writer_insets().0;
-        let apply = center().h(px(interface::row_height(36.))).px(px(13.)).rounded(px(9.)).bg(rgb(c.accent))
+        let apply = center().h(px(dialog_action_height())).px(px(13.)).rounded(px(9.)).bg(rgb(c.accent))
             .child(label("셀 범위 선택", 13., 630., c.button));
         let button = if self.studio().matrix.selection(cx).is_ok() {
             click(apply, "table-range", cx, Self::select_table_cells)

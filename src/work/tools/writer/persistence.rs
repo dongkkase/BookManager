@@ -7,6 +7,14 @@ pub(super) fn safe_name(title:&str)->String {
 
 impl Desk {
     pub(in crate::work::tools) fn writer_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if self.studio().body.read(cx).video_playing() {
+            let active = self.in_studio() && self.studio().mode() == header::View::Edit && !self.recovery.failed;
+            let visible = self.menu == Menu::None && !self.work_busy() && !self.pending;
+            if !active || !self.studio().body.read(cx).update_video(visible, w) {
+                self.studio().body.update(cx, |body, cx| { body.stop_video(); cx.notify(); });
+                if active { self.video_unavailable(cx); }
+            }
+        }
         if self.studio().device.open { self.play_device_audio(w, cx); }
         if self.work.tools.current!=Tool::Writer || self.work_busy() {return;}
         let compact = self.width < 980.;
@@ -120,24 +128,19 @@ impl Desk {
             .or_else(std::env::home_dir).unwrap_or_else(std::env::temp_dir);
         let name=safe_name(s.project().meta("title"));
         let owner=s.work.id.clone();
-        let choice=cx.prompt_for_new_path(&home,Some(&format!("{name}.bmepub")));
-        cx.spawn_in(w,async move|view,cx|{
-            if let Ok(Ok(Some(mut path)))=choice.await {
-                if intake::ext(&path)!="bmepub" {path.as_mut_os_string().push(".bmepub");}
-                let _=view.update_in(cx,|s,w,cx|{
-                    if s.studio().session.as_ref().is_some_and(|x|x.work.id==owner) && !s.work_busy() {
-                        s.writer_target(path,true,w,cx);
-                    }
-                });
+        self.writer_output_path(home, format!("{name}.bmepub"), w, cx, move |s, mut path, w, cx| {
+            if intake::ext(&path) != "bmepub" { path.as_mut_os_string().push(".bmepub"); }
+            if s.studio().session.as_ref().is_some_and(|x| x.work.id == owner) {
+                s.writer_target(path, true, w, cx);
             }
-        }).detach();
+        });
     }
 
     pub(super) fn writer_target(&mut self,path:PathBuf,explicit:bool,w:&mut Window,cx:&mut Context<Self>) {
         if self.automated && !self.work_output_allowed([&path].into_iter(),cx) {return;}
         let Some(s)=&self.studio().session else {return;};
         let saved=if s.work.saved_path.as_deref()==Some(&path) {s.work.saved_hash.clone()} else {None};
-        self.run_job("프로젝트의 저장 위치를 확인하고 있습니다",w,cx,move|p|{
+        self.run_writer_job(WriterTask::Output, w, cx, move|p|{
             let target=Target::read(&path,&||p.stopped())?;
             if let Some(expected)=saved {
                 ensure!(target.hash.as_ref()==Some(&expected),"저장 후 파일이 달라졌습니다. 다른 이름으로 저장하세요.");
@@ -155,7 +158,7 @@ impl Desk {
         let Some(s)=&self.studio().session else {return;};
         let book=s.work.book.clone();
         let revision=book.project.revision;
-        self.run_job("프로젝트를 저장하고 있습니다",w,cx,move|p|{
+        self.run_writer_job(WriterTask::Output, w, cx, move|p|{
             let hash=crate::telemetry::Activity::start(crate::telemetry::Feature::Save,None)
                 .result(book.save(&target,&p),p.stopped())?;
             Ok((target.path,hash))

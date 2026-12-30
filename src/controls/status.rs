@@ -85,7 +85,7 @@ impl Desk {
         title_hint(self.bar_button(button, key, cx), format!("{} {}", interface::tr("항목 이동"), number(index)), c)
     }
 
-    fn jump_controls(&self, width: f32, w: &Window, cx: &Context<Self>) -> Div {
+    fn jump_controls(&self, width: f32, caption: Option<ShapedLine>, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let font = interface::size(11.);
         let focused = self.jump.focus_handle(cx).is_focused(w);
@@ -96,23 +96,24 @@ impl Desk {
                 .border_2().border_color(rgb(c.accent))))
             .child(self.jump.clone());
         row().gap(px(4.)).flex_none().child(self.jump_button(false, cx))
-            .when(width > 850., |n| n.child(label("항목 이동", 11., 500., c.muted)))
+            .when_some(caption, |n, line| n.child(shaped_caption(line, leading(font, 1.35))))
             .child(field).child(self.jump_button(true, cx))
     }
 
-    fn status_totals(&self, w: &Window, available: f32, slider: f32) -> (Div, f32) {
+    fn status_totals(&self, w: &Window, available: f32, slider: f32) -> (Div, f32, bool) {
         let c = self.c;
         let b = &self.browser;
         if matches!(b.route, Route::Authors | Route::Author(_)) {
             let counts = interface::translated!("저자 {}명 · 도서 {}권", number(self.lib.authors.len()), number(self.lib.authored_books));
-            return (line(counts, 11., 500., c.muted).max_w(px(available.max(1.))), 0.);
+            return (line(counts, 11., 500., c.muted).max_w(px(available.max(1.))), 0., false);
         }
         let mut totals = if b.folders == 0 { String::new() } else {
             format!("{} · ", interface::directory_totals(b.folders))
         };
         let size = if b.size_unknown { "—".to_string() } else { bytes(b.total) };
         totals.push_str(&interface::translated!("파일 {}개 · {}", number(b.files), size));
-        let part = |text| line(text, 11., 500., c.muted).line_height(px(interface::size(11.) * 1.35));
+        let face = Lettering::workspace(11., 500., c.muted);
+        let height = leading(face.size, 1.35);
         let chosen = (!b.selection.indices.is_empty()).then(|| {
             let size = if b.selection.unknown_sizes > 0 { "—".to_owned() } else { bytes(b.selection.bytes) };
             interface::translated!("선택 용량 {}", size)
@@ -120,15 +121,21 @@ impl Desk {
         let joined = chosen.as_ref().map_or_else(|| totals.clone(), |chosen| format!("{totals} · {chosen}"));
         // Like the two shrinkable flex children, split the deficit in proportion
         // to their unwrapped widths before wrapping the selected byte count.
-        let natural = style::plain_width(w, &joined, 11., 500.);
+        // The separator occupies the one-em column gap, and vanishes on wrap.
+        let total_width = f32::from(face.shape(&totals, w).width);
+        let natural = total_width + chosen.as_ref().map_or(0., |s| face.size + f32::from(face.shape(s, w).width));
         let scale = (available / (natural + slider).max(1.)).clamp(0., 1.);
         let slider = if slider > 0. { (slider * scale).max(20.) } else { 0. };
         let room = (available - slider).max(1.);
-        let node = if natural > room && let Some(chosen) = chosen {
-            col().w(px(room)).child(part(totals)).child(part(chosen))
-        } else { part(joined.clone()).max_w(px(room)) };
+        let part = |s: &str| shaped_caption(face.truncate(s, px(room), w), height);
+        let wrapped = chosen.is_some() && natural > room;
+        let node = match chosen {
+            Some(s) if wrapped => col().w(px(room)).child(part(&totals)).child(part(&s)),
+            Some(s) => row().child(part(&totals)).child(center().w(px(face.size)).child(part("·"))).child(part(&s)),
+            None => part(&totals),
+        };
         let info = title_hint(node.relative().id("shelf-totals"), joined, c);
-        (div().min_w_0().max_w(px(room)).child(info), slider)
+        (div().min_w_0().max_w(px(room)).child(info), slider, wrapped)
     }
 
     fn show_jump(&self, width: f32) -> bool {
@@ -138,10 +145,14 @@ impl Desk {
 
     pub(crate) fn status_bar_height(&self) -> f32 {
         let control = if self.show_jump(self.browse_width()) { header_hit() } else { footer_hit() };
-        (control + 7.).max(46.)
+        let totals = if self.status_wrapped && !self.browser.selection.indices.is_empty() {
+            (2. * leading(interface::size(11.), 1.35)).round()
+        } else { 0. };
+        (control.max(totals) + 7.).max(46.)
     }
 
-    pub(crate) fn status_bar(&self, width: f32, w: &Window, cx: &Context<Self>) -> Div {
+    pub(crate) fn status_bar(&mut self, w: &Window, cx: &Context<Self>) -> Div {
+        let width = self.browse_width();
         let c = self.c;
         let b = &self.browser;
         let authors = matches!(b.route, Route::Authors | Route::Author(_));
@@ -155,13 +166,13 @@ impl Desk {
         let select_all = ["전체 선택", "Select all", "すべて選択"][interface::current()];
         let text = if selected == 0 { select_all.to_owned() } else { interface::translated!("{}개 선택", number(selected)) };
         let weight = if selected > 0 { 660. } else { 540. };
-        let selection_width = if select {
-            style::plain_width(w, &text, 11., weight) + if selected > 0 { 27. } else { 10. }
-        } else { 0. };
+        let choice = Lettering::workspace(11., weight, if selected > 0 { c.accent } else { c.muted });
+        let caption = select.then(|| choice.shape(&text, w));
+        let selection_width = caption.as_ref().map_or(0., |line| f32::from(line.width) + if selected > 0 { 27. } else { 10. });
         let hint = if self.right_detail { "상세 패널을 하단에 표시" } else { "상세 패널을 우측에 표시" };
         let position = self.detail_button("toggle-side", if self.right_detail { "PanelBottom" } else { "PanelRight" },
             false, cx, |s, _, _| s.toggle_right());
-        let mut bar = row().w_full().h(px(self.status_bar_height())).flex_none().gap(px(gap)).px(px(pad))
+        let mut bar = row().w_full().flex_none().gap(px(gap)).px(px(pad))
             .bg(c.surface(c.card)).border_t_1().border_color(rgb(c.line))
             .child(explain(position, hint, c));
         // The center of the bottom layout must remain free for the edge button.
@@ -169,30 +180,35 @@ impl Desk {
         let available = left - 30. - selection_width - gap * if select { 3. } else { 2. };
         let jump = self.show_jump(width);
         let slider = if compact { 72. } else { (self.width * 0.09).clamp(72., 120.) };
+        let jump_caption = (jump && width > 850.).then(|| {
+            Lettering::workspace(11., 500., c.muted).shape(interface::tr("항목 이동"), w)
+        });
         let jump_width = if !jump { 0. } else {
             58. + interface::size(11.) * if compact { 5. } else { 6. } + gap
                 + if compact { 0. } else { 8. }
-                + if width > 850. { style::caption_width(w, "항목 이동", 11., 500.) + 4. } else { 0. }
+                + jump_caption.as_ref().map_or(0., |line| f32::from(line.width) + 4.)
         };
         let right = if bottom { inner * 0.5 - 24. } else { available };
         let slider = slider.min((right - jump_width).max(20.));
         let room = if bottom || authors { available } else { available - jump_width };
         let notice = if !b.entries.is_empty() { self.directory_notice(true, cx) } else { None };
-        let (info, slider_width) = if let Some(notice) = notice {
+        let (info, slider_width, wrapped) = if let Some(notice) = notice {
             let size = if bottom { slider } else { slider.min((room - 100.).max(20.)) };
             let limit = if bottom { room } else { room - size };
-            (notice.max_w(px(limit.max(1.))), size)
+            (notice.max_w(px(limit.max(1.))), size, false)
         } else {
-            let (info, size) = self.status_totals(w, room, if bottom { 0. } else { slider });
-            (info, if bottom { slider } else { size })
+            let (info, size, wrapped) = self.status_totals(w, room, if bottom { 0. } else { slider });
+            (info, if bottom { slider } else { size }, wrapped)
         };
-        bar = bar.child(info);
-        if select {
+        self.status_wrapped = wrapped;
+        bar = bar.h(px(self.status_bar_height())).child(info);
+        if let Some(caption) = caption {
             let key = BarButton::Browse("select-all", 0);
             let t = self.bar_hover.amount(key);
-            let button = center().flex_none().gap(px(4.)).h(px(23.)).px(px(5.)).rounded(px(4.))
+            let height = leading(choice.size, 1.2);
+            let button = center().flex_none().gap(px(4.)).h(px((height + 4.).max(23.))).px(px(5.)).rounded(px(4.))
                 .bg(rgb(if selected > 0 { c.tint } else { mix(c.card, c.hover, t) }))
-                .child(label(text, 11., weight, if selected > 0 { c.accent } else { c.muted }))
+                .child(shaped_caption(caption, height))
                 .when(selected > 0, |n| n.child(icon("X", 13., c.accent)));
             let button = click(button, "select-all", cx, move |s, _, _| {
                 if selected > 0 { s.browser.selection = Selection::default(); }
@@ -203,7 +219,7 @@ impl Desk {
         }
         if authors { return bar; }
         let tools = row().flex_none().gap(px(gap)).child(self.item_size_slider(slider_width, w, cx))
-            .when(jump, |n| n.child(self.jump_controls(width, w, cx).when(!compact, |n| n.ml(px(8.)))));
+            .when(jump, |n| n.child(self.jump_controls(width, jump_caption, w, cx).when(!compact, |n| n.ml(px(8.)))));
         bar.child(tools.ml_auto())
     }
 }

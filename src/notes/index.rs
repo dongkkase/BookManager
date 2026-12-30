@@ -52,6 +52,7 @@ pub struct Notebook {
     pub(super) compact: bool,
     pub(super) filter: Filter,
     pub(super) expanded: HashSet<usize>,
+    pub(super) quotes: std::cell::RefCell<HashMap<usize, super::feed::QuoteLayout>>,
     pub(crate) scroll: ScrollHandle,
     pub(super) feedback: Option<(Feedback, std::time::Instant)>,
     pub(super) feedback_top: std::rc::Rc<std::cell::Cell<gpui::Pixels>>,
@@ -161,7 +162,7 @@ impl Notebook {
             cx.notify();
         }).detach();
         Self { feed:true,search,book_query,filter:Filter::default(),scroll:ScrollHandle::new(),
-            expanded:HashSet::new(),compact:false,limit:PAGE,more_books:INITIAL_BOOKS,feedback:None,feedback_top:Default::default(),quote_open:false,quote_scroll:ScrollHandle::new(),
+            quotes:Default::default(),expanded:HashSet::new(),compact:false,limit:PAGE,more_books:INITIAL_BOOKS,feedback:None,feedback_top:Default::default(),quote_open:false,quote_scroll:ScrollHandle::new(),
             catalog:Catalog::default(),passage:None,failed:None,deleting:None,revision:0,dirty:true }
     }
 
@@ -194,6 +195,7 @@ impl Notebook {
 
     pub fn invalidate(&mut self) {
         self.expanded.clear();
+        self.quotes.get_mut().clear();
         self.feedback = None;
         self.failed = None;
         self.dirty = true;

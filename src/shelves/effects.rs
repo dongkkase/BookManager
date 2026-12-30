@@ -128,9 +128,31 @@ impl Effects {
     }
 }
 
-pub(crate) fn lit(picture: Div, amount: f32) -> Div {
-    picture.when(amount > 0., |n| n.child(div().absolute().top_0().left_0().size_full().rounded(px(5.))
-        .bg(rgba(0xffffff00 | (amount * 15.).round() as u32))))
+pub(super) fn bright(color: u32, amount: f32) -> u32 {
+    let factor = 1. + 0.08 * amount;
+    let channel = |shift: u32| ((((color >> shift) & 255) as f32 * factor).round() as u32).min(255) << shift;
+    channel(0) | channel(8) | channel(16)
+}
+
+impl Desk {
+    pub(super) fn shelf_image(&self, image: Picture, light: f32, size: [f32; 2], radius: f32, fit: fn() -> ObjectFit) -> Div {
+        let [width, height] = size;
+        let frame = div().relative().flex_none().w(px(width)).h(px(height)).rounded(px(radius)).overflow_hidden();
+        let layer = |source| img(source).size_full().object_fit(fit()).rounded(px(radius));
+        if light > 0. && let Some(highlight) = self.thumbnails.highlight(&image) {
+            if light >= 1. { return frame.child(layer(highlight)); }
+            return frame.child(layer(image)).child(layer(highlight).absolute().top_0().left_0().opacity(light));
+        }
+        frame.child(layer(image))
+    }
+
+    pub(super) fn shelf_photo(&self, id: usize, width: f32, height: f32, radius: f32, light: f32) -> Div {
+        if light > 0. && let Some(source) = self.picture_for(id) {
+            let image = self.thumbnails.fit(source, width, height, false);
+            return self.shelf_image(image, light, [width, height], radius, || ObjectFit::Cover);
+        }
+        self.book_cover(id, width, height, radius)
+    }
 }
 
 #[cfg(test)]

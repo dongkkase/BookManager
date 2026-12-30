@@ -56,7 +56,7 @@ impl Desk {
         let m = &self.work.share;
         let body = div().w_full().flex_1().min_h_0().relative();
         let body = if m.logs.is_empty() {
-            body.child(panel::hint("서버 로그가 준비되었습니다.", c).py(px(13.)))
+            body.child(panel::hint("서버 로그가 준비되었습니다.", c).line_height(px(leading(interface::size(12.), 1.6))).py(px(13.)))
         } else {
             self.passages.mount_list();
             body.child(list(m.lines.clone(), cx.processor(|s, i: usize, _, cx| {
@@ -70,9 +70,8 @@ impl Desk {
         col().w_full().px(px((self.width * 0.018).clamp(16., 24.))).py(px((self.width * 0.016).clamp(14., 20.))).min_h(px(218.)).gap(px(8.))
             .bg(c.surface(mix(c.panel, c.line, 0.15))).border_1().border_color(rgb(c.line)).rounded(c.card_radius())
             .when(fixed, |n| n.h(px(height)).flex_none()).when(!fixed, |n| n.flex_1())
-            .child(row().w_full().gap(px(8.)).child(label("서버 상태 로그", 17., 680., c.ink)).child(grow())
-                .child(row().h(px(22.)).gap(px(5.)).px(px(8.)).rounded_full().bg(rgb(c.tint)).child(dot(4., c.accent))
-                    .child(label(count, 11., 570., c.accent))))
+            .child(row().w_full().gap(px(10.)).child(label("서버 상태 로그", 18., 700., c.ink)).child(grow())
+                .child(panel::state_badge(count, c.accent, c.tint)))
             .child(keyboard::focusable_with_handle(body, "service-log", &m.log_focus, cx))
     }
 }

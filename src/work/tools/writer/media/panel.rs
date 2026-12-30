@@ -6,7 +6,8 @@ fn provider(url: &str) -> &'static str {
 }
 
 fn note(text: impl interface::Caption, color: u32) -> Div {
-    label(text, 11., 450., color).w_full().whitespace_normal().line_height(px(interface::size(18.7)))
+    label(text, 11., 450., color).w_full().whitespace_normal()
+        .text_size(px(interface::size(11.) - interface::size(13.) * 0.018)).line_height(px(interface::size(11.) * 1.7))
 }
 
 impl Desk {
@@ -46,12 +47,12 @@ impl Desk {
 
     fn media_field(&self, field: &Entity<TextInput>, name: &'static str, invalid: bool, enabled: bool, w: &Window, cx: &App) -> Div {
         let c = self.c;
-        let input = row().w_full().relative().h(px(interface::row_height(34.))).px(px(11.)).text_size(px(interface::size(13.)))
-            .border_1().border_color(rgb(if invalid { c.danger } else { c.edge })).rounded(px(7.)).bg(rgb(c.card))
-            .when(field.focus_handle(cx).is_focused(w), |n| n.child(keyboard_ring(c, 9., 4.)));
+        let input = row().w_full().h(px(self.writer_insets().2.max(interface::size(13.) * 1.4 + 2.))).px(px(11.)).text_size(px(interface::size(13.)))
+            .border_1().border_color(rgb(if invalid { c.danger } else { c.edge })).rounded(px(7.)).bg(rgb(if enabled { c.card } else { c.soft }))
+            .when(field.focus_handle(cx).is_focused(w), |n| n.shadow(crate::style::choice_ring(c, false, true)));
         let input = if enabled { input.child(field.clone()) }
             else { input.child(line(field.read(cx).content.clone(), 13., 440., c.muted).w_full()) };
-        col().w_full().gap(px(6.)).child(label(name, 12., 450., c.muted).line_height(px(interface::size(18.)))).child(input)
+        col().w_full().gap(px(7.)).child(label(name, 12., 550., c.muted)).child(input)
     }
 
     pub(in crate::work::tools::writer) fn media_dialog(&self, w: &Window, cx: &Context<Self>) -> Div {
@@ -68,7 +69,7 @@ impl Desk {
                     .child(label("연결할 텍스트", 12., 650., c.ink).line_height(px(interface::size(17.5))))
                     .child(label(text, 13., 460., c.ink).line_height(px(interface::size(19.5))).w_full().whitespace_normal()))
                 .when_some(a.warning, |n, warning| n.child(note(warning, c.danger)))
-                .child(self.audio_fields(a.warning.is_none(), w, cx).mt(px(14.)));
+                .child(self.audio_fields(a.warning.is_none(), w, cx));
         } else {
             let raw = &form.url.read(cx).content;
             let url = crate::writer::video(raw);
@@ -88,11 +89,11 @@ impl Desk {
     fn audio_fields(&self, enabled: bool, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let m = &self.studio().media;
-        let mut fields = col().w_full().items_start().gap(px(13.)).when(!enabled, |n| n.opacity(0.53))
+        let mut fields = col().w_full().items_start().gap(px(13.))
             .child(self.writer_select(false, enabled, cx));
         let add = center().h(px(interface::row_height(32.))).px(px(12.)).border_1().border_color(rgb(c.line)).rounded(px(7.))
             .child(label("오디오 파일 가져오기", 12., 480., c.ink));
-        fields = if enabled { fields.child(button(add, "writer-new-audio", c, cx, Self::import_track)) } else { fields.child(add) };
+        fields = if enabled { fields.child(button(add, "writer-new-audio", c, cx, Self::import_track)) } else { fields.child(add.opacity(0.42)) };
         fields = fields.when(m.source.is_some(), |n| n.child(note("적용하면 기존 플레이어를 제거하고 해당 오디오의 설정을 선택한 텍스트에 연결합니다.", c.muted)))
             .child(self.media_field(&m.title, "오디오 설명", false, enabled, w, cx))
             .child(self.writer_select(true, enabled, cx));
@@ -106,7 +107,7 @@ impl Desk {
                     f.repeat = !f.repeat;
                     if let Some(track) = &f.track { track.control(Action::Repeat(f.repeat)); }
                 }
-            })) } else { fields.child(toggle) };
+            })) } else { fields.child(toggle.opacity(0.58)) };
         }
         let percent = format!("{}%", m.volume);
         if enabled {
@@ -123,7 +124,7 @@ impl Desk {
         let c = self.c;
         let form = &self.studio().media;
         let pad = self.writer_insets().0;
-        let item = || center().h(px(interface::row_height(36.))).px(px(13.)).rounded(px(9.)).border_1().border_color(rgb(c.line));
+        let item = || center().h(px(dialog_action_height())).px(px(13.)).rounded(px(9.)).border_1().border_color(rgb(c.line));
         let mut foot = row().w_full().flex_none().gap(px(8.)).px(px(pad)).py(px(if pad == 22. { 14. } else { 10. }))
             .border_t_1().border_color(rgb(c.line));
         if form.warning.is_empty() { foot = foot.child(grow()); }
@@ -136,11 +137,13 @@ impl Desk {
             foot = foot.child(button(item().child(label("취소", 13., 470., c.ink)), "write-dismiss", c, cx, Self::close_writer_prompt));
         }
         let title = if matches!(form.mode, Mode::Video(false)) { "삽입" } else { "적용" };
-        let accept = item().bg(rgb(c.accent)).border_color(rgb(c.accent)).child(label(title, 13., 630., c.button));
-        if form.enabled(cx) {
+        let enabled = form.enabled(cx);
+        let fill = if enabled { c.accent } else { mix(c.card, c.accent, 0.4) };
+        let accept = item().bg(rgb(fill)).border_color(rgb(fill)).child(label(title, 13., interface::list_weight(650.), c.button));
+        if enabled {
             foot.child(click(accept, "write-accept", cx, Self::apply_writer_prompt)
                 .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.12)))).active(|n| n.opacity(0.83)))
-        } else { foot.child(accept.opacity(0.4)) }
+        } else { foot.child(accept) }
     }
 }
 

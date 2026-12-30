@@ -34,13 +34,13 @@ impl Desk {
         let (padding, _, _) = self.writer_insets();
         let divider = self.studio().dialog == Dialog::Divider;
         let title = if divider && !self.studio().inline.redesign { "삽입" } else { "적용" };
-        let cancel = center().h(px(interface::row_height(36.))).px(px(13.)).rounded(px(9.))
+        let cancel = center().h(px(dialog_action_height())).px(px(13.)).rounded(px(9.))
             .border_1().border_color(rgb(c.line)).child(label("취소", 13., 450., c.ink));
-        let apply = center().h(px(interface::row_height(36.))).px(px(13.)).rounded(px(9.)).bg(rgb(c.accent))
-            .child(label(title, 13., 630., c.button));
+        let apply = center().h(px(dialog_action_height())).px(px(13.)).rounded(px(9.)).bg(rgb(c.accent))
+            .child(label(title, 13., interface::list_weight(650.), c.button));
         let apply = click(apply, "inline-apply", cx, Self::apply_writer_prompt)
             .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.12)))).active(|n| n.opacity(0.83));
-        row().w_full().flex_none().gap(px(6.)).px(px(padding)).py(px(if padding == 22. { 14. } else { 10. }))
+        row().w_full().flex_none().gap(px(8.)).px(px(padding)).py(px(if padding == 22. { 14. } else { 10. }))
             .border_t_1().border_color(rgb(c.line)).child(grow())
             .when(divider, |n| n.child(button(cancel, "inline-x", c, cx, Self::close_writer_prompt))).child(apply)
     }
@@ -52,13 +52,16 @@ impl Desk {
         match t.dialog {
             Dialog::Footnote => {
                 let focused = f.note.focus_handle(cx).is_focused(w);
-                let input = row().w_full().h(px(interface::row_height(123.))).px(px(10.)).py(px(8.)).bg(rgb(c.card))
-                    .rounded(px(7.)).border_1().border_color(rgb(if focused { c.accent } else { c.line }))
-                    .text_size(px(interface::size(13.))).child(f.note.clone());
-                col().w_full().gap(px(14.)).p(px(self.writer_insets().0))
+                let height = f.note_height;
+                let input = row().relative().w_full().h(px(height)).px(px(11.)).bg(rgb(c.card))
+                    .rounded(px(7.)).border_1().border_color(rgb(c.edge))
+                    .when(focused, |n| n.shadow(crate::style::choice_ring(c, false, true)))
+                    .text_size(px(interface::size(13.))).child(f.note.clone())
+                    .child(crate::controls::textarea_grip(c, move |y| crate::Drag::WriterNote(y, height), cx));
+                col().w_full().gap(px(13.)).p(px(self.writer_insets().0))
                     .child(label("본문 위치에 번호가 붙고 장 끝에 각주가 모입니다. 번호를 선택하면 수정할 수 있습니다.", 11., 460., c.muted)
                         .whitespace_normal().line_height(px(interface::size(18.7))))
-                    .child(col().w_full().gap(px(7.)).child(label("각주 내용", 12., 470., c.muted)).child(input))
+                    .child(col().w_full().gap(px(7.)).child(label("각주 내용", 12., 550., c.muted)).child(input))
             }
             Dialog::Divider => self.divider_designs(cx),
             _ => div(),
@@ -89,14 +92,21 @@ impl Desk {
                 let symbol = elements::decoration(name);
                 let ink = mix(c.card, c.ink, 0.65);
                 let preview = center().w_full().h(px(44.)).px(px(5.))
-                    .when(!symbol.is_empty(), |v| v.child(label(symbol, 18., 600., ink)))
+                    .when(!symbol.is_empty(), |v| {
+                        let em = interface::size(18.) * 1.1;
+                        v.gap(px(em * 0.65)).children(symbol.split_whitespace().map(|glyph|
+                            label(glyph, 18., 400., ink).font_family("Georgia").text_size(px(em))))
+                    })
                     .when(symbol.is_empty(), |v| v.child(canvas(|_, _, _| {}, move |b, _, w, _| {
                         crate::manuscript::divider(b, name, ink, w);
                     }).size_full()));
                 let card = col().min_w_0().flex_1().items_center().pt(px(14.)).pb(px(10.)).px(px(12.)).gap(px(10.))
                     .border_1().rounded(px(7.)).border_color(rgb(if active { c.accent } else { c.line }))
-                    .bg(rgb(if active { c.tint } else { c.card })).child(preview)
-                    .child(label(elements::SEPARATORS[i], 12., 470., c.ink).line_height(px(interface::size(18.))));
+                    .relative().bg(rgb(if active { c.tint } else { c.card }))
+                    .when(active, |n| n.child(div().absolute().inset_0().rounded(px(6.)).border_1().border_color(rgb(c.accent))))
+                    .child(preview)
+                    .child(label(editor_label(elements::SEPARATORS[i]), 12., 400., c.ink)
+                        .line_height(px(interface::size(12.) * 1.5)).w_full().whitespace_normal().text_center());
                 let card = keyboard::click_with_focus(card, ("separator", i).into(), Some(&f.divider_focus[i]), cx,
                     move |s, w, cx| s.select_divider(i, w, cx))
                     .hover(move |v| v.border_color(rgb(c.accent))).active(|v| v.opacity(0.85));

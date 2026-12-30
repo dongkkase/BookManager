@@ -30,9 +30,10 @@ export async function checkActionMenus({step}) {
     const picker = await controls('enter');
     assert.equal(picker.menu, 'picker');
     assert.equal(picker.sidebar.picker, 1);
-    assert.equal((await controls('escape')).menu, 'root-lists');
-    assert.equal((await controls('escape')).row, 8);
-    assert.equal((await controls('escape')).menu, 'none');
+    // FolderTab closes the popup and its submenu before opening the collection picker.
+    const afterLibrary = await controls('escape');
+    assert.equal(afterLibrary.menu, 'none');
+    assert.equal(afterLibrary.selection, 2);
     assert.equal((await controls('detail-epub')).menu, 'detail-actions');
     await controls('home');
     await controls('down');
@@ -43,8 +44,9 @@ export async function checkActionMenus({step}) {
     const fromDetail = await controls('enter');
     assert.equal(fromDetail.menu, 'picker');
     assert.equal(fromDetail.sidebar.picker, 1);
-    assert.equal((await controls('escape')).menu, 'detail-actions');
-    assert.equal((await controls('escape')).menu, 'none');
+    const afterDetail = await controls('escape');
+    assert.equal(afterDetail.menu, 'none');
+    assert.equal(afterDetail.selection, 2);
     for (const [row, tool] of ['Names', 'RemoveTags', 'AddTags'].entries()) {
         assert.equal((await submenu(9)).count, 3);
         let item = await controls('home');

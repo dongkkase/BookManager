@@ -93,7 +93,7 @@ impl Bench {
 
     pub(super) fn waiting_for_quit(&self,menu:Menu)->bool {self.writer.closing_for_quit(menu)}
 
-    pub(super) fn waiting(&self)->bool {self.covers.busy() || self.optimizer.checking || self.epub.loading() || self.cleaner.waiting() || self.writer.waiting()}
+    pub(super) fn waiting(&self)->bool {self.covers.busy() || self.optimizer.checking || self.cleaner.waiting() || self.writer.waiting()}
 
     pub(super) fn remap(&mut self,map:&crate::files::engine::Remap) {
         self.covers.remap(map);
@@ -111,8 +111,8 @@ impl Desk {
             Tool::Home => self.tool_catalog(w, cx),
             tool => self.controls(keyboard::Area::Toolbar, |s| match tool {
                 Tool::Names => s.optimizer_workspace(w, cx),
-                Tool::Cover => s.cover_workspace(cx),
-                Tool::Epub => s.epub_workspace(cx),
+                Tool::Cover => s.cover_workspace(w, cx),
+                Tool::Epub => s.epub_workspace(w, cx),
                 Tool::RemoveTags | Tool::AddTags => s.tag_workspace(w, cx),
                 Tool::Writer => s.writer_workspace(w, cx),
                 Tool::Cleaner => s.cleaner_workspace(w, cx),

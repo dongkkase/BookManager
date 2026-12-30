@@ -9,7 +9,7 @@ impl Panel {
         for (id, image, title, action) in [
             ("playlist", "ReaderList", "재생목록", Action::Sheet(Sheet::List)),
             ("bookmarks", "ReaderBookmark", "북마크", Action::Sheet(Sheet::Bookmarks)),
-            ("info", "ReaderCircleInfo", "파일 정보", Action::Sheet(Sheet::Info)),
+            ("info", "ReaderCircleInfo", audio_text("파일 정보"), Action::Sheet(Sheet::Info)),
             ("fullscreen", "ReaderDesktop", "전체 화면", Action::Full),
             ("settings", "ReaderGear", "재생 설정", Action::Sheet(Sheet::Settings)),
         ] {

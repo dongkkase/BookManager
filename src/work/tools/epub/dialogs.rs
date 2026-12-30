@@ -54,12 +54,7 @@ impl Desk {
         let log = t.logs.get(i)?;
         let (status, color) = if log.cancelled { ("중단됨", c.gold) } else if !log.good { ("실패", c.danger) }
             else if log.unchanged { ("절감 효과 없음", c.muted) } else { ("저장됨", c.good) };
-        let art = center().w(px(30.)).flex_none().h(px(42.)).bg(rgb(c.panel)).rounded(px(4.)).overflow_hidden()
-            .border_1().border_color(rgb(c.line));
-        let art = if t.books.get(log.book).is_some_and(|b| b.path == log.path)
-            && let Some(Some(pic)) = t.covers.pictures.get(&log.book) {
-            art.child(img(pic.clone()).object_fit(ObjectFit::Cover).size_full())
-        } else { art.child(icon("BookOpen", 15., c.muted)) };
+        let art = self.tool_artwork(self.lib.lookup(&log.path), 30., 42., "BookOpen", 15.);
         let title = intake::filename(&log.path);
         let path = if let Some(path) = &log.backup { format!("{} · {}", interface::tr("백업 위치"), path.display()) }
             else { log.path.display().to_string() };

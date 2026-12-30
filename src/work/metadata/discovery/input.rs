@@ -50,6 +50,10 @@ impl Desk {
         let d=&state.explorer;
         if cmd && key=="f" && !mods.alt && !mods.shift {
             state.query.focus_handle(cx).focus(w,cx);
+        } else if !cmd && !mods.alt && self.result_button_focused("metadata-search-errors", w)
+            && let Some(session) = &d.session
+            && (Self::scroll_area_key(&session.notice_scroll, key) || matches!(key, "up" | "down")) {
+            cx.notify();
         } else if matches!(key,"up"|"down") && query {
             state.query.update(cx,|input,cx|input.vertical(key=="down",mods.shift,w,cx));
         } else if !cmd && !mods.alt && !event.is_held && matches!(key,"up"|"down") {
@@ -57,19 +61,13 @@ impl Desk {
                 self.choose_source(w,cx);
             } else if let Some(session)=d.session.as_ref() {
                 let at=session.selected.saturating_add_signed(if key=="down" {1} else {-1});
-                if at!=session.selected && let Some(&index)=session.visible.get(at) {
-                    let follow=self.result_button_focused("api-hit",w);
+                if at != session.selected && at < session.visible.len() {
                     self.inspect_hit(at,w,cx);
-                    if follow {
-                        cx.on_next_frame(w,move|s,w,cx|{
-                            if s.menu==Menu::MetaSearch {s.focus_popup_option(("api-hit",index),w,cx);}
-                        });
-                    }
                 }
             }
         } else if !cmd && !mods.alt && !event.is_held {
             match key {
-                "enter"=>self.discover(1,false,w,cx),
+                "enter" if query => self.discover(1,false,w,cx),
                 _ if query || mods.shift=>return true,
                 "s"=>self.discover(1,false,w,cx),
                 "c"=>self.select_hit(w,cx),

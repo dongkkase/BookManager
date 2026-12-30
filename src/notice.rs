@@ -170,7 +170,7 @@ impl Notice {
         let mut lines = Vec::new();
         for paragraph in interface::tr(text).split('\n') {
             if paragraph.trim().is_empty() { lines.push(face.shape("", w)); }
-            else if matches!(surface, Surface::Viewer) { lines.extend(face.natural_lines(paragraph, px(available), w)); }
+            else if matches!(surface, Surface::Viewer) { lines.extend(face.viewer_toast_lines(paragraph, px(available), w)); }
             else { lines.extend(face.wrap_lines(paragraph, px(available), None, w)); }
         }
         let width = lines.iter().map(|line| f32::from(line.width)).fold(0_f32, f32::max).min(available);

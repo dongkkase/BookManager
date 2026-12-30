@@ -63,6 +63,7 @@ pub(super) struct Optimizer {
     editing: Option<usize>,
     options: ScrollHandle,
     table_focus: FocusHandle,
+    edit_origin: FocusHandle,
     checked:usize,
     ready:usize,
     page:usize,
@@ -80,13 +81,17 @@ impl Optimizer {
         let custom=cx.new(|cx|TextInput::new("txt, zip, cbz",cx));
         let edit=cx.new(|cx|TextInput::new("새 파일명",cx));
         cx.observe(&custom,|s,field,cx|{
-            s.work.tools.optimizer.rules.custom=field.read(cx).content.to_string();
+            let tool = &mut s.work.tools.optimizer;
+            let text = &field.read(cx).content;
+            if text.as_ref() != tool.rules.custom {
+                tool.change_rules(|r| r.custom = text.to_string());
+            }
             cx.notify();
         }).detach();
         cx.observe(&edit,|_,_,cx|cx.notify()).detach();
         Self{paths:vec![],offer:None,rules:Rules::default(),previous:None,stale:false,list:Default::default(),groups:vec![],
             folded:HashSet::new(),ignored:HashSet::new(),lines:vec![],checked:0,ready:0,page:0,active:None,
-            scroll: ScrollHandle::new(), table_focus: cx.focus_handle().tab_stop(true), custom, edit, undo: None, report: None, undo_notice: None,
+            scroll: ScrollHandle::new(), table_focus: cx.focus_handle().tab_stop(true), edit_origin: cx.focus_handle().tab_stop(false), custom, edit, undo: None, report: None, undo_notice: None,
             pages: vec![0], conflicts: 0, checking: false, revision: 0, editing: None, options: ScrollHandle::new() }
     }
 
@@ -108,6 +113,13 @@ impl Optimizer {
         self.ignored.clear();
         self.folded.clear();
         self.rebuild();
+    }
+
+    fn change_rules(&mut self, change: impl FnOnce(&mut Rules)) {
+        change(&mut self.rules);
+        // A scan belongs to the original set of options. Once changed, even
+        // restoring every checkbox requires a fresh scan before applying it.
+        self.stale |= self.previous.as_ref().is_some_and(|v| v != &self.rules);
     }
 
     fn modified(&self)->bool {

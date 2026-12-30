@@ -67,7 +67,7 @@ impl Desk {
         holder.child(card)
     }
 
-    pub(super) fn candidate_list(&self, edit: &Editor, width: f32, cx: &Context<Self>) -> Div {
+    pub(super) fn candidate_list(&self, edit: &Editor, width: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let photos = edit.tab == Tab::Pictures;
         let report = edit.current(cx);
@@ -94,7 +94,12 @@ impl Desk {
         } else {
             let text = if edit.searching { "검색 중…" } else if report.is_some() { "검색 결과가 없습니다. 다른 검색어를 입력해 보세요." }
                 else { "검색어와 소스를 선택하고 검색하세요." };
-            body = body.child(empty(c, "", text).flex_none().h(px(100.)));
+            let hint = if photos {
+                empty(c, "", text, width - 2. * 16. - 10., w).px_0().py(px(20.))
+            } else {
+                empty(c, "", text, width - 2. * (12. + 16.) - 10. - 1., w)
+            };
+            body = body.child(hint.flex_none());
         }
         self.scroll_region(col().size_full().id("author-results").overflow_y_scroll().child(body), &edit.scroll, 65, cx)
     }
@@ -129,16 +134,16 @@ impl Desk {
         contents
     }
 
-    pub(super) fn author_results(&self, edit: &Editor, width: f32, cx: &Context<Self>) -> Div {
+    pub(super) fn author_results(&self, edit: &Editor, width: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let left = if self.width > 720. { (width * 0.38).max(230.) } else { (width * 0.42).max(160.) };
         let results = col().h_full().w(px(left)).flex_none().border_r_1().border_color(rgb(c.line))
-            .child(self.candidate_list(edit, left, cx));
+            .child(self.candidate_list(edit, left, w, cx));
         let detail = if let Some(p) = edit.selection(cx) {
             let scroll = col().size_full().id("author-preview").overflow_y_scroll().child(self.author_summary(p, cx));
             self.scroll_region(scroll, &edit.preview_scroll, 66, cx)
         } else {
-            empty(c, "ToolUser", "검색 결과를 선택하면 상세 정보를 확인할 수 있습니다.")
+            empty(c, "ToolUser", "검색 결과를 선택하면 상세 정보를 확인할 수 있습니다.", width - left - 2. * (24. + 16.), w)
         };
         row().items_stretch().child(results).child(detail)
     }

@@ -127,8 +127,12 @@ export async function checkReadive({source,port,config,run,folder,library,root})
     const b = requestBody();
     await txn(200,'manual-pair',b);
     await check(d=>d.prompt===code);
+    if (process.platform === 'darwin') {
+        await control('native-approval');
+        await check(d => d.prompt === code && d.nativeApproval);
+    }
     await txn(200,manual(b.requestId)+'/cancel',credentials);
-    await check(d=>!d.prompt);
+    await check(d => !d.prompt && !d.nativeApproval);
     const c = requestBody();
     await txn(200,'manual-pair',c);
     await check(d=>d.prompt===code);
@@ -148,6 +152,7 @@ export async function checkReadive({source,port,config,run,folder,library,root})
     const refreshed = await run('service-direct-inspect');
     assert.equal(refreshed.events,0);
     assert.equal(refreshed.direct.devices,2);
+    assert.deepEqual(refreshed.direct.jobDevices, state.jobs.map(job => job.deviceId));
     const { checkRemoteCatalog } = await import('./check-remote-catalog.mjs');
     await checkRemoteCatalog({source,folder,root,library,original,home,txn,config,token});
     const { checkMobileTransfer } = await import('./check-mobile-transfer.mjs');

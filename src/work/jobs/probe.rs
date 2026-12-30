@@ -3,10 +3,51 @@ use super::*;
 use serde_json::Value;
 
 impl Desk{
+    pub(crate) fn exercise_writer_progress(&mut self, op: &str, w: &mut Window, cx: &mut Context<Self>) -> Option<Keystroke> {
+        assert!(self.automated && self.in_studio());
+        match op {
+            "output" | "preview" => {
+                assert!(!self.work_busy());
+                let task = if op == "preview" { WriterTask::Preview } else { WriterTask::Output };
+                let kind = view::Kind::Writer(task, self.footer_height());
+                self.drive_job(kind, w, cx, true, move |signal, cx| {
+                    if task == WriterTask::Preview { signal.mark("", "", 1, 3); }
+                    cx.spawn(async move |_, cx| {
+                        let start = Instant::now();
+                        while !signal.stopped() && start.elapsed() < Duration::from_secs(15) {
+                            cx.background_executor().timer(Duration::from_millis(25)).await;
+                        }
+                        Ok(())
+                    })
+                }, |_, _, _, _| {});
+            }
+            "tab" | "space" => return Some(Keystroke::parse_with_os(op, OperatingSystem::Mac).unwrap()),
+            "release" => self.stop_work(),
+            _ => panic!("invalid writer progress action"),
+        }
+        None
+    }
+
+    pub(crate) fn exercise_tag_job(&mut self, action: &str, w: &mut Window, cx: &mut Context<Self>,
+        operation: impl FnOnce(Progress) -> anyhow::Result<()> + Send + 'static) {
+        let task = match action {
+            "tags-scan" => TagJob::Scan,
+            "tags-add" => TagJob::Add,
+            "tags-remove" => TagJob::Remove,
+            "tags-preview" => TagJob::Preview,
+            _ => panic!("invalid tag job"),
+        };
+        self.tag_job(task, w, cx, operation, |_, _, _, _| {});
+    }
+
     pub(crate) fn job_probe(&self,cx:&App)->Value{
         let Some(job)=&self.work.job else{return Value::Null;};
         let mut report = job.panel.read(cx).report();
         report["versionLabel"] = Value::String(self.footer_version_label(cx));
+        if let Some(status) = self.active_tag_progress(cx) {
+            report["stage"] = Value::String(status.stage.to_owned());
+            report["canCancel"] = Value::Bool(status.cancellable);
+        }
         report
     }
 

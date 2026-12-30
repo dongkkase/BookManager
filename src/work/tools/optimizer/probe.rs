@@ -1,7 +1,7 @@
 use super::*;
 
 impl Desk {
-    pub(in crate::work::tools) fn optimizer_report(&self, w: &Window)->serde_json::Value {
+    pub(in crate::work::tools) fn optimizer_report(&self, w: &Window, cx: &App)->serde_json::Value {
         let t=&self.work.tools.optimizer;
         let mut headers = 0;
         let mut files = 0;
@@ -17,7 +17,8 @@ impl Desk {
         serde_json::json!({"tableFocused":t.table_focus.is_focused(w),"tableScrolled":t.scroll.offset().y < px(0.),
             "editorVisible":editor_visible,"editing":t.editing,"headers":headers,"visible":files,"conflicts":t.conflicts,
             "invalid":t.list.rows.iter().filter(|r|r.state==State::Invalid).count(),
-            "scope":format!("{:?}",t.rules.scope),"checked":t.checked,"scanned":t.list.scanned,"count":t.list.rows.len(),"ready":t.ready,
+            "scope":format!("{:?}",t.rules.scope),"extensionsFocused":t.custom.focus_handle(cx).is_focused(w),
+            "checked":t.checked,"scanned":t.list.scanned,"count":t.list.rows.len(),"ready":t.ready,
             "stale":t.modified(),"page":t.page,"pages":t.pages(),"groups":t.groups.len(),"undo":t.undo.is_some(),
             "success":t.report.as_ref().map(|r|r.entries.iter().filter(|v| v.kind == Outcome::Saved).count()),
             "review":t.list.rows.iter().filter(|r|r.review).count()})
@@ -28,7 +29,7 @@ impl Desk {
         match op {
             "organize-tool-opt-start"=>self.open_tool(Tool::Names,vec![folder.join("Names")],w,cx),
             "organize-tool-opt-more"=>self.open_tool(Tool::Names,vec![folder.join("Many")],w,cx),
-            "organize-tool-opt-hidden"=>tool.rules.hidden = !tool.rules.hidden,
+            "organize-tool-opt-hidden"=>tool.change_rules(|r| r.hidden = !r.hidden),
             "organize-tool-opt-check"=>self.start_name_scan(vec![],false,w,cx),
             "organize-tool-opt-edit"=>{
                 let i=tool.list.rows.iter().position(|r|r.name=="ㄱㅣ.txt").unwrap();

@@ -35,6 +35,18 @@ impl LogEntry{
 
     pub(super) fn name(&self)->String{intake::filename(&self.path)}
 
+    pub(super) fn display_lines(&self, hide_path: bool) -> (String, String) {
+        if self.verbatim {
+            let (first, rest) = self.detail.split_once('\n').unwrap_or((&self.detail, ""));
+            return (first.to_owned(), rest.to_owned());
+        }
+        let path = self.path.to_string_lossy();
+        let detail = if hide_path || path.is_empty() { self.detail.clone() }
+            else if self.detail.is_empty() { path.into_owned() }
+            else { format!("{path}\n{}", self.detail) };
+        (self.name(), detail)
+    }
+
     pub(super) fn text(&self)->String{
         if self.verbatim { return self.detail.clone(); }
         let mut text=self.name();
@@ -143,6 +155,8 @@ mod tests {
             LogEntry::line(path, Outcome::Saved, "/예전/ㅎㅏㄴㄱㅡㄹ.txt → /새 경로/한글.txt".into()),
             LogEntry::line(Path::new("/예전/대기.txt"), Outcome::Skipped, "/예전/대기.txt\n작업 중단".into()),
         ];
+        assert_eq!(entries[0].display_lines(false), (entries[0].detail.clone(), String::new()));
+        assert_eq!(entries[1].display_lines(false), ("/예전/대기.txt".into(), "작업 중단".into()));
         assert_eq!(Selection::new(&entries, "예전/ㅎ", false).rows, vec![0]);
         assert_eq!(Selection::new(&entries, "경로/한글", false).rows, vec![0]);
         assert_eq!(full_text(entries.iter()), "[SUCCESS]\n/예전/ㅎㅏㄴㄱㅡㄹ.txt → /새 경로/한글.txt\n\n[SKIPPED]\n/예전/대기.txt\n작업 중단");

@@ -12,7 +12,21 @@ impl Desk {
         Self::scroll_area_key(&self.detail_scroll, key)
     }
 
-    pub(super) fn scroll_area_key(scroll: &ScrollHandle, key: &str) -> bool {
+    pub(super) fn scroll_dashboard_key(&self, key: &str, w: &Window) -> bool {
+        if self.browser.route != Route::Dashboard || self.menu != Menu::None { return false; }
+        let calendar = self.calendar_focus.is_focused(w);
+        if calendar && matches!(key, "up" | "down") { return false; }
+        let button = self.keys.groups[Area::Toolbar as usize].active(w);
+        if button.is_none() && !calendar && !self.journal_focus.is_focused(w) && !self.focus.is_focused(w) {
+            return false;
+        }
+        if button.is_some_and(|b| b.name() == "day-book") && Self::scroll_area_key(&self.day_scroll, key) {
+            return true;
+        }
+        Self::scroll_area_key(&self.home_scroll, key)
+    }
+
+    pub(crate) fn scroll_area_key(scroll: &ScrollHandle, key: &str) -> bool {
         let limit = scroll.max_offset().y;
         if limit <= px(0.) { return false; }
         let y = scroll.offset().y;
@@ -51,11 +65,10 @@ impl Desk {
             order.sort_by_key(|b| match b.name() {
                 "detail-handle" => 0,
                 "detail-pic" => 1,
-                "detail-info" => 2,
-                "detail-open" => 3,
-                "detail-more" => 4,
-                "detail-byline" => 5,
-                _ => 6,
+                "detail-open" => 2,
+                "detail-more" => 3,
+                "detail-byline" => 4,
+                _ => 5,
             });
         }
         let next = if from_footer {
@@ -76,6 +89,12 @@ impl Desk {
             }
             self.enter_author_tab(back, w, cx);
         }
+        if self.menu == Menu::None && self.query_field().focus_handle(cx).is_focused(w) {
+            self.query_field().update(cx, |field, cx| field.highlight_all(w, cx));
+            if self.browser.route != Route::Notes || !self.lib.searches.is_empty() {
+                self.start_search(w, cx);
+            }
+        }
         if self.jump.focus_handle(cx).is_focused(w) {
             self.jump.update(cx, |field, cx| field.highlight_all(w, cx));
         }
@@ -86,11 +105,11 @@ impl Desk {
         if let Some(target) = self.keys.groups[Area::Sections as usize].active(w)
             && let ElementId::NamedInteger(_, index) = &target.id {
             let rows = self.shelf_rows();
-            if let Some(y) = rows.group_top(*index as usize) {
+            if let Some(group) = rows.group_range(*index as usize) {
                 let handle = &self.grid_scroll.0.borrow().base_handle;
                 let top = rows.offset(handle);
                 let height = self.grid.height;
-                let next = top.min(y).max(y + f64::from(interface::row_height(36.) - height));
+                let next = top.min(group.start).max(group.end - f64::from(height));
                 if next != top { rows.set_offset(handle, next, height); }
             }
         }

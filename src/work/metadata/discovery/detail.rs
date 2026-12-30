@@ -3,13 +3,9 @@ use super::render::Geometry;
 use crate::style::{Passage, mix, text_style};
 
 fn language(value: &str) -> &str {
-    match value {
-        "ko" | "kor" => interface::tr("한국어"),
-        "en" | "eng" => interface::tr("영어"),
-        "ja" | "jpn" => interface::tr("일본어"),
-        "zh" | "zho" => interface::tr("중국어"),
-        _ => value,
-    }
+    let label = lookup::option_label("language", value);
+    label.rsplit_once(" (").filter(|(name, _)| !name.is_empty() && label != value)
+        .map_or(value, |(name, _)| name)
 }
 
 impl Desk {
@@ -41,7 +37,7 @@ impl Desk {
         }
     }
 
-    fn result_origin(&self, v: &Session, hit: &Hit, cx: &Context<Self>) -> Div {
+    fn result_origin(&self, v: &Session, hit: &Hit, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let mut origin = row().w_full().gap(px(10.)).flex_none();
         let mut badge = row().px(px(8.)).py(px(4.)).rounded(px(6.)).bg(rgb(c.tint)).gap(px(4.))
@@ -54,11 +50,13 @@ impl Desk {
         let language = language(get(&hit.fields,"language"));
         if !language.is_empty() { origin = origin.child(line(language.to_owned(),12.,540.,c.muted)); }
         let color = if v.assist.translated { c.accent } else { c.ink };
-        let translate = center().min_w(px(94.)).h(px(interface::row_height(34.))).px(px(11.)).gap(px(6.))
+        let caption = if v.assist.translated { "원문" } else { "번역" };
+        let width = caption_width(w, "번역 중...", 12.5, 560.).max(caption_width(w, caption, 12.5, 560.)) + 47.;
+        let translate = center().min_w(px(width)).h(px(super::render::action_height())).px(px(12.)).gap(px(6.))
             .group("result-translate").when(v.assist.translated, |n|n.bg(rgb(c.tint)))
             .rounded(px(8.)).border_1().border_color(rgb(c.line))
             .child(icon("Languages",15.,color).group_hover("result-translate",move |n|n.text_color(rgb(c.accent))))
-            .child(label(if v.assist.translated { "원문" } else { "번역" },12.,560.,color)
+            .child(label(caption,12.5,560.,color)
                 .group_hover("result-translate",move |n|n.text_color(rgb(c.accent))));
         origin.child(grow()).child(click(translate,"translate-selection",cx,Self::translate_selected)
             .hover(move |n|n.bg(rgb(c.tint))))
@@ -87,18 +85,20 @@ impl Desk {
             has = true;
             highlights = highlights.child(super::render::score_star(14., c.gold)).child(label(score.to_owned(),13.,interface::list_weight(650.),c.gold));
         }
-        for (key,name) in [("volume_count","전체권수"), ("page_count","페이지 수"), ("age_rating","연령 등급")] {
+        let count = if interface::current() == 1 { "Total Volumes" } else { "전체권수" };
+        for (key,name) in [("volume_count",count), ("page_count","페이지 수"), ("age_rating","")] {
             let value = get(&hit.fields,key);
             if value.is_empty() { continue; }
             if has { highlights = highlights.child(rule(c.line,14.)); }
-            highlights = highlights.child(label(name,12.,500.,c.muted)).child(label(value.to_owned(),13.,interface::list_weight(600.),c.ink));
+            if !name.is_empty() { highlights = highlights.child(label(name,12.,500.,c.muted)); }
+            highlights = highlights.child(label(value.to_owned(),13.,interface::list_weight(600.),c.ink));
             has = true;
         }
         if has { text = text.child(highlights.mt(px(5.))); }
         text
     }
 
-    fn result_facts(&self, v: &Session, hit: &Hit, cx: &Context<Self>) -> Div {
+    fn result_facts(&self, v: &Session, hit: &Hit, w: &Window, width: f32, cx: &Context<Self>) -> Div {
         let c = self.c;
         let mut facts = col().w_full().mt(px(4.)).border_t_1().border_color(rgb(c.line)).pt(px(14.)).gap(px(8.));
         let fields = &hit.fields;
@@ -106,14 +106,17 @@ impl Desk {
             .filter(|part| !part.is_empty()).collect::<Vec<_>>().join("-");
         let isbn = get(fields,"isbn");
         let isbn = if isbn.is_empty() && v.media.kind() == "book" { "—" } else { isbn };
-        let items = [("출판사",get(fields,"publisher")),("출간일",date.as_str()),("장르",get(fields,"genre")),
+        let published = if interface::current() == 1 { "Pub. Date" } else { "출간일" };
+        let items = [("출판사",get(fields,"publisher")),(published,date.as_str()),("장르",get(fields,"genre")),
             ("ISBN",isbn),("낭독자",get(fields,"narrator"))];
         let area = Passage::SearchResult(v.current().unwrap_or_default());
+        let label_width = items.iter().filter(|(_, value)| !value.is_empty())
+            .map(|(key, _)| caption_width(w, key, 12., 490.)).fold(0., f32::max).min(width * 0.35);
         for (i,(key,value)) in items.into_iter().enumerate() {
             if value.is_empty() { continue; }
             let node = text_style(13.,540.,c.ink).whitespace_normal().line_height(px(interface::size(19.))).flex_1().min_w_0();
-            facts = facts.child(row().items_start().w_full().gap(px(12.))
-                .child(label(key,12.,490.,c.muted).w(px(interface::size(if interface::current() == 1 { 72. } else { 42. }))).flex_none())
+            facts = facts.child(row().items_start().w_full().gap(px(22.))
+                .child(label(key,12.,490.,c.muted).w(px(label_width)).flex_none().whitespace_normal())
                 .child(self.selectable(node,area,i+3,value.to_owned(),cx)));
         }
         facts
@@ -128,10 +131,11 @@ impl Desk {
         let mut body = col().size_full().id("api-preview").overflow_y_scroll().pl(px(padding)).pr(px(padding+10.))
             .py(px(if geo.narrow {16.} else {29.})).gap(px(22.));
         let mut detail = col().w_full().flex_none().gap(px(if compact {14.} else {12.}));
-        let source = self.result_origin(v,hit,cx);
+        let source = self.result_origin(v,hit,w,cx);
         let title = self.result_title(v,hit,compact,cx);
-        let facts = self.result_facts(v,hit,cx);
-        let cover = self.result_cover(v, (if compact { width * 0.29 } else { width * 0.31 }).min(216.), w, cx);
+        let cover_width = (if compact { width * 0.29 } else { width * 0.31 }).min(216.);
+        let facts = self.result_facts(v, hit, w, if compact { width } else { width - cover_width - 32. }, cx);
+        let cover = self.result_cover(v, cover_width, w, cx);
         if compact {
             detail = detail.child(source);
             if width < 335. { detail = detail.child(cover).child(title); }

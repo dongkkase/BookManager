@@ -85,7 +85,7 @@ pub(crate) struct Chapter {
 impl Chapter {
     pub fn new(title:&str)->Self {
         Self{id:uid("c"),title:title.into(),in_toc:true,toc_title:String::new(),css:String::new(),
-            content:Node::doc(vec![]),extra:Extra::new()}
+            content:Node::doc(vec![Node::leaf("paragraph",json!({"id":uid("n")}))]),extra:Extra::new()}
     }
     pub fn character_count(&self) -> usize {
         // The project editor joins top-level blocks with a newline before measuring UTF-16 length.

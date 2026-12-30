@@ -44,7 +44,7 @@ impl<'a, 'app> Items<'a, 'app> {
         let button = BarButton::Context(self.menu, id.0, id.1);
         let root = matches!(self.menu, Menu::Root(_));
         let t = if enabled { self.desk.bar_hover.amount(button) } else { 0. };
-        let ink = if !enabled { c.disabled } else if danger { c.danger }
+        let ink = if danger { c.danger } else if !enabled { c.disabled }
             else if root { mix(c.ink, c.accent, t) } else { c.ink };
         let more = shortcut == "›";
         let chevron = 10. * interface::scale();
@@ -72,20 +72,20 @@ impl<'a, 'app> Items<'a, 'app> {
                 .child(text)
         } else {
             let symbol = if danger && symbol.is_empty() { "ContextTrash" } else { symbol };
-            let ink = if !enabled && danger { mix(c.card, c.danger, 0.55) } else { ink };
+            let mark = if danger { c.danger } else { c.ink };
             let label = shape(title, 12., 400., ink);
-            let key = (!more && !shortcut.is_empty()).then(|| shape(shortcut, 11., 400., ink));
+            let key = (!more && !shortcut.is_empty()).then(|| shape(shortcut, 11., 400., mark));
             // Include both 20px insets, the frame and the gap before each extra cell.
             let end = if more { 8. + chevron } else { key.as_ref().map_or(0., |k| f32::from(k.width).max(48.) + 8.) };
             let fixed = 42. + if symbol.is_empty() { 0. } else { 24. } + end;
             self.width = self.width.max(fixed + f32::from(label.width));
             row().w_full().flex_none().h(px(height)).px(px(20.)).gap(px(8.))
-                .when(!symbol.is_empty(), |n| n.child(center().w(px(16.)).flex_none().child(icon(symbol, 12. * interface::scale(), ink))))
+                .when(!symbol.is_empty(), |n| n.child(center().w(px(16.)).flex_none().child(icon(symbol, 12. * interface::scale(), mark))))
                 .child(row().flex_1().overflow_hidden().child(shaped_caption(label, interface::size(12.) * 1.25)))
                 .when_some(key, |n, key| n.child(row().min_w(px(48.)).flex_none().justify_end()
                     .child(shaped_caption(key, interface::size(11.) * 1.25))))
         }.when(more, |n| n.child(icon("ContextChevronRight", chevron, ink)));
-        if !enabled { self.push(item); return; }
+        if !enabled { self.push(item.opacity(0.5)); return; }
         let hover = if danger { mix(c.card, c.danger, 0.11) } else if root { c.hover } else { c.tint };
         let item = item.when(t > 0., |n| n.bg(rgba((hover << 8) | (255. * t).round() as u32)));
         let command = click(item, id, self.cx, move |s, w, cx| {
@@ -146,7 +146,7 @@ impl Desk {
         }).detach();
     }
 
-    pub(super) fn root_options(&self, id: usize, window: &Window, cx: &Context<Self>) -> Div {
+    fn root_options(&self, id: usize, window: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let mut items = Items::new(self, Menu::Root(id), window, cx);
         let shared = self.lib.shared.is_some();
@@ -173,6 +173,7 @@ impl Desk {
     pub(super) fn context_rows(&self, menu: Menu, window: &Window, cx: &Context<Self>) -> (Div, f32) {
         let mut items = Items::new(self, menu, window, cx);
         match menu {
+            Menu::Root(id) => return (self.root_options(id, window, cx), interface::size(246.).clamp(246., 330.)),
             Menu::Context(id) => self.shelf_context(Entry::Book(id), false, &mut items),
             Menu::FolderContext(id, single) => self.shelf_context(Entry::Folder(id), single, &mut items),
             Menu::RootLists(id) => self.add_options(Entry::Folder(id), true, &mut items),
@@ -322,8 +323,10 @@ impl Desk {
                 items.separator();
                 let multiple = !single && self.browser.selection.indices.len() > 1;
                 let editable = shared && !self.lib.folders[id].transient && !self.lib.roots.contains(&id);
-                let key = if self.browser.route == Route::Favorites && !single { "" } else { "Del" };
-                items.add(101_003, ("", if multiple { "선택한 항목 삭제" } else { "폴더 삭제" }, key), editable, true,
+                let favorites = self.browser.route == Route::Favorites && !single;
+                let title = if multiple { "선택한 항목 삭제" }
+                    else if favorites { "폴더 삭제" } else { "폴더 삭제 (Del)" };
+                items.add(101_003, ("", title, if favorites { "" } else { "Del" }), editable, true,
                     move |s, w, cx| s.confirm_delete(Some(target), single, w, cx));
             }
             Entry::Book(id) => {

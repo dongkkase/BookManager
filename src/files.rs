@@ -12,6 +12,7 @@ mod trash;
 mod delete_dialog;
 mod dialog;
 mod rename_view;
+mod selector;
 
 use super::*;
 use std::sync::{Arc,atomic::{AtomicU64,Ordering}};
@@ -35,7 +36,7 @@ pub struct Dialog {
     original:Option<(String,String,String,String)>,
     inferred: Option<String>,
     before_folder: Option<String>,
-    position_open: Option<bool>,
+    selector: Option<selector::Popup>,
     show_progress: bool,
     pending:bool,
     submit:Option<WindowHandle<Desk>>,
@@ -56,7 +57,7 @@ impl Dialog {
             }).detach();
         }
         Self {inputs,drafts:vec![],sources:Arc::new(vec![]),serial:Arc::default(),mode:Rule::default(),last:None,
-            original:None,inferred:None,before_folder:None,position_open:None,show_progress:false,
+            original:None,inferred:None,before_folder:None,selector:None,show_progress:false,
             completed:None,movement:None,deletion:None,confirming:false,deleted:None,pending:false,submit:None,error:None,preview:Preview::default(),
             widths:None,scroll:UniformListScrollHandle::new(),horizontal:ScrollHandle::new(),return_to_tree:false}
     }
@@ -71,7 +72,7 @@ impl Dialog {
         self.inferred = None;
         self.return_to_tree = false;
         self.before_folder = None;
-        self.position_open = None;
+        self.selector = None;
         self.show_progress = false;
         self.widths = None;
         self.pending=false;
@@ -420,7 +421,7 @@ impl Dialog {
             "input": self.inputs.iter().position(|field|field.focus_handle(cx).is_focused(w)),
             "all": self.inputs[1].read(cx).selected_all(),
             "sequence": rule.sequence, "start": rule.start, "width": rule.width,
-            "before": rule.before, "place": self.position_open,
+            "before": rule.before, "place": self.sequence_choice(),
             "parent": self.before_folder.is_some(), "regex": rule.regex,
         })
     }

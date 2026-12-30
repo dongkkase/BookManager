@@ -13,7 +13,7 @@ impl Panel {
 
     pub(super) fn prepare_viewer_paths(&mut self, w:&mut Window, cx:&mut Context<Desk>) {
         if self.page != 3 || !self.ready { return; }
-        let fields = self.viewer_fields.get_or_insert_with(|| std::array::from_fn(|_| cx.new(TextInput::read_only)));
+        let fields = self.viewer_fields.get_or_insert_with(|| std::array::from_fn(|_| cx.new(TextInput::read_only_path)));
         let placeholder = interface::tr("뷰어 프로그램 경로를 선택하세요");
         for (field, kind) in fields.iter().zip(TYPES) {
             let path = self.draft.viewer_paths.get(kind).map_or("", String::as_str);
@@ -84,17 +84,17 @@ impl Desk {
         }).detach();
     }
 
-    pub(super) fn preference_viewers(&self,cx:&Context<Self>)->Div {
+    pub(super) fn preference_viewers(&self,w:&Window,cx:&Context<Self>)->Div {
         let c = self.c;
         let mut viewers = self.form_group("외부 뷰어")
             .child(form::copy("경로를 비워 두면 BookManager 내장 뷰어로 엽니다.",c));
         for (index, title) in TITLES.into_iter().enumerate() {
-            viewers = viewers.child(self.viewer_field(index,title,cx).mt(px(2.)));
+            viewers = viewers.child(self.viewer_field(index,title,w,cx).mt(px(2.)));
         }
         viewers
     }
 
-    fn viewer_field(&self,index:usize,title:&'static str,cx:&Context<Self>)->Div {
+    fn viewer_field(&self,index:usize,title:&'static str,w:&Window,cx:&Context<Self>)->Div {
         let c = self.c;
         let current = self.prefs.draft.viewer_paths.get(TYPES[index]);
         let action = PrefAction::Viewer(index);
@@ -102,37 +102,52 @@ impl Desk {
         let control_height = interface::size(28.).max(38.);
         let narrow = self.width.min(1240.)-self.preference_sidebar()-2.*self.preference_inset() < 410.*scale;
         let title = match index {0=>interface::tr("코믹:").to_owned(), 3=>"TXT:".into(), _=>format!("{title}:")};
-        let name = label(title,12.,500.,c.ink).flex_none().pl(px(12.));
         let p=&self.prefs;
         let slot = |target| p.viewer_actions().position(|a|a==target);
         let selected = |at| p.keyboard_nav && p.focus==Focus::Body(at);
         let path_index=slot(PrefAction::ViewerPath(index)).unwrap();
         let find_index=slot(action).unwrap();
         let clear_index=slot(PrefAction::ClearViewer(index));
-        let action_button = |text:&'static str, at:Option<usize>| {
-            let node=center().flex_none().min_h(px(control_height)).px(px(8.))
-                .border_l_1().border_color(rgb(c.edge)).child(label(text,12.,500.,c.ink))
-                .when(at.is_some_and(selected), |n| n.relative().child(keyboard_ring(c, 4., -1.)));
-            if let Some(i)=at { p.form.mark(node,i) } else { node }
+        let face = Lettering::workspace(12.,500.,c.ink);
+        let focus_path = || cx.listener(move |s, _: &MouseDownEvent, w, cx| {
+            if let Some(fields) = &s.prefs.viewer_fields {
+                fields[index].focus_handle(cx).focus(w,cx);
+                s.prefs.keyboard_nav = false;
+                s.prefs.focus = Focus::Body(path_index);
+                cx.notify();
+            }
+        });
+        let name = row().pl(px(12.)).flex_none().min_h(px(30.))
+            .child(shaped_caption(face.shape(&title,w), face.size * 1.25))
+            .on_mouse_down(MouseButton::Left, focus_path());
+        let action_button = |text: &'static str, id: &'static str, at: Option<usize>, command: PrefAction| {
+            let key = shell::BarButton::Preference(id,index);
+            let body = center().flex_none().min_h(px(control_height)).px(px(8.))
+                .border_l_1().border_color(rgb(c.edge))
+                .child(shaped_caption(face.shape(interface::tr(text),w), face.size * 1.25));
+            let Some(at) = at else { return body.opacity(0.55).into_any_element(); };
+            let body = body.bg(rgb(mix(c.card,c.hover,self.bar_hover.amount(key))))
+                .when(selected(at), |n| n.relative().child(canvas(|_,_,_| (), move |bounds,_,w,_| {
+                    paint_focus(w,bounds,c.accent,2.,0.);
+                }).absolute().inset(px(1.))));
+            let button = click(p.form.mark(body,at),(id,index),cx,move |s,w,cx| {
+                s.preference_action(command,1,w,cx);
+            }).on_mouse_down(MouseButton::Left,cx.listener(move |s,_,w,cx| {
+                s.focus.focus(w,cx);
+                if s.prefs.focus != Focus::Body(at) { s.prefs.keyboard_nav = false; }
+                s.prefs.focus = Focus::Body(at);
+                cx.notify();
+            }));
+            self.bar_button(button,key,cx).into_any_element()
         };
-        let mut tools = row().flex_none().child(button(action_button("찾기",Some(find_index)),("choose-viewer",index),c,cx,
-            move |s,w,cx|s.preference_action(action,1,w,cx)));
-        let clear = action_button("삭제",clear_index);
-        tools = if clear_index.is_some() {
-            tools.child(button(clear,("clear-viewer",index),c,cx,
-                move |s,w,cx|s.preference_action(PrefAction::ClearViewer(index),1,w,cx)))
-        } else {
-            tools.child(clear.opacity(0.55))
-        };
-        let path = row().min_w_0().flex_1().ml(px(8.)).px(px(10.)).min_h(px(control_height))
+        let tools = row().flex_none()
+            .child(action_button("찾기","choose-viewer",Some(find_index),action))
+            .child(action_button("삭제","clear-viewer",clear_index,PrefAction::ClearViewer(index)));
+        let path = row().min_w_0().flex_1().ml(px(8.)).px(px(10.)).h(px(control_height)).line_height(px(control_height)).cursor_text()
             .font(interface::ui_font(400.)).text_size(px(interface::size(12.))).text_color(rgb(c.ink))
             .when_some(p.viewer_fields.as_ref(),|node,fields|node.child(fields[index].clone()));
         let path = p.form.mark(path,path_index).id(("viewer-path",index))
-            .on_mouse_down(MouseButton::Left,cx.listener(move|s,_,_,cx|{
-                s.prefs.keyboard_nav=false;
-                s.prefs.focus=Focus::Body(path_index);
-                cx.notify();
-            }));
+            .on_mouse_down(MouseButton::Left,focus_path());
         let path = if let Some(value)=current {
             let full=value.clone();
             path.tooltip(move |_,cx|crate::style::explanation(full.clone(),c,cx))
@@ -145,7 +160,7 @@ impl Desk {
         };
         let focused = p.focus == Focus::Body(path_index) || p.focus == Focus::Body(find_index)
             || clear_index.is_some_and(|i| p.focus == Focus::Body(i));
-        let mut item = col().flex_none().w_full().gap(px(6.))
+        let mut item = col().flex_none().w_full().gap(px(6.)).when(index == TYPES.len()-1, |n| n.mb(px(6.)))
             .child(field.overflow_hidden().rounded(px(8.)).border_1().bg(rgb(c.card))
                 .border_color(rgb(if focused {c.accent}else{c.line}))
                 .when(focused,|n|n.shadow(vec![outline_ring(c.tint,2.)])));

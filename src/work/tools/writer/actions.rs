@@ -63,6 +63,7 @@ impl Desk {
     fn open_manuscript(&mut self,source:Source,w:&mut Window,cx:&mut Context<Self>) {
         if self.studio().active() || self.work_busy() {return;}
         let store=self.writer_store();
+        let new_project = matches!(source, Source::Blank(_));
         let lang=interface::LANGUAGES[interface::current()].0;
         self.run_job("EPUB 제작 프로젝트를 준비하고 있습니다",w,cx,move|p|{
             let stop=||p.stopped();
@@ -82,7 +83,7 @@ impl Desk {
             if work.pending() {store.persist(&mut work,&stop)?;}
             let formats = crate::writer::presets::Library::load(&store).ok();
             Ok((Session::new(work), report, formats))
-        }, |s, (session, report, formats), w, cx| {
+        }, move |s, (session, report, formats), w, cx| {
             let narrow=s.width<980.;
             let t=s.studio_mut();
             t.status.clear();
@@ -96,7 +97,8 @@ impl Desk {
             t.left=(!narrow).then_some(Panel::Chapters);
             t.right=(!narrow).then_some(Panel::Properties);
             t.focus=false;
-            t.body.focus_handle(cx).focus(w,cx);
+            if new_project { t.project_origin.focus(w, cx); }
+            else { t.body.focus_handle(cx).focus(w, cx); }
             s.writer_sync(w,cx);
             if s.studio().report.is_some() {s.writer_prompt(Dialog::Imported,w,cx);}
             cx.notify();

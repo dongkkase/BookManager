@@ -108,7 +108,10 @@ impl Desk {
         let id = if direct { "readive-address" } else { "network-list" };
         let open = enabled && picker.cursor.is_some();
         let ink = if open { c.accent } else if enabled { c.ink } else { c.disabled };
-        let field = row().w(px(interface::size(208.))).max_w_full().min_w_0().h(px(interface::row_height(34.)))
+        // Keep the 16em preferred width while allowing the complete picker
+        // to wrap below its label in a narrow network card.
+        let field = row().w(px(interface::size(13.) * 16.)).max_w(relative(0.72)).flex_none()
+            .h(px(interface::size(28.).max(34.)))
             .gap(px(12.)).px(px(10.)).rounded(c.round(8.)).border_1()
             .border_color(rgb(if open { c.accent } else { c.line }))
             .bg(rgb(if open { c.tint } else if enabled { c.card } else { c.soft }))
@@ -119,7 +122,7 @@ impl Desk {
         let focus = picker.focus.clone();
         let field = field.relative().child(canvas(move |b, _, _| bounds.set(Some(b)), move |b, _, w, _| {
             if !open && focus.is_focused(w) && w.last_input_was_keyboard() {
-                w.paint_quad(gpui::outline(b.inset(px(-4.)), rgb(c.accent), gpui::BorderStyle::default())
+                w.paint_quad(gpui::outline(b.inset(px(-5.)), rgb(c.accent), gpui::BorderStyle::default())
                     .border_widths(px(2.)).corner_radii(c.round(8.) + px(4.)));
             }
         }).absolute().inset_0());

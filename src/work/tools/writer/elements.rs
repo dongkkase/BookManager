@@ -7,6 +7,7 @@ mod surface;
 
 pub(super) struct Inlines {
     pub note:Entity<TextInput>,
+    note_height: f32,
     pub divider: usize,
     pub divider_focus: [FocusHandle; 12],
     pub redesign: bool,
@@ -22,10 +23,10 @@ impl Inlines {
             cx.observe(&v,|_,_,cx|cx.notify()).detach();
             v
         };
-        let note=field("각주 내용");
+        let note=field("");
         let address=field("외부 주소");
-        note.update(cx,|v,cx|v.lines(6,cx));
-        Self{note,divider:0,divider_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),redesign:false,address,links:link::Options::new(cx),tools:context::Tools::new(cx)}
+        note.update(cx, |v, _| v.max_length = Some(20_000));
+        Self{note,note_height:0.,divider:0,divider_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),redesign:false,address,links:link::Options::new(cx),tools:context::Tools::new(cx)}
     }
 }
 
@@ -71,6 +72,14 @@ impl Desk {
         });
     }
 
+    pub(crate) fn resize_writer_note(&mut self, height: f32, cx: &mut Context<Self>) {
+        if self.menu != Menu::Writer || self.studio().dialog != Dialog::Footnote { return; }
+        let height = height.clamp(self.writer_insets().2, self.height);
+        let inline = &mut self.studio_mut().inline;
+        inline.note_height = height;
+        inline.note.update(cx, |v, cx| v.textarea(height - 2., interface::size(13.) * 1.55, cx));
+    }
+
     pub(super) fn author_note(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let t=self.studio();
         let Some(s)=&t.session else {return;};
@@ -78,6 +87,7 @@ impl Desk {
         let text=s.flow.note(at).map_or("",|(n,_)|n.attr("text"));
         t.inline.note.update(cx,|v,cx|v.set(text,w,cx));
         self.writer_prompt(Dialog::Footnote,w,cx);
+        self.resize_writer_note(interface::size(13.) * 1.55 * 6. + 2., cx);
         self.studio().inline.note.focus_handle(cx).focus(w,cx);
     }
 
@@ -85,8 +95,9 @@ impl Desk {
         let value=self.studio().inline.note.read(cx).content.to_string();
         self.writer_edit(w,cx,move|s,r|{
             let mut root=s.current().content.clone();
+            let inserting = !remove && s.flow.note(r.start).is_none();
             let after=s.flow.footnote(&mut root,r,(!remove).then_some(value.as_str()))?;
-            s.edited(root,after)
+            s.edited(root, if inserting { after.end..after.end } else { after })
         });
     }
 

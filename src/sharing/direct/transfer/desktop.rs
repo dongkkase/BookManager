@@ -31,7 +31,7 @@ impl Progress {
 
 pub(in crate::sharing::direct) fn jobs(state:&Value,tracking:Option<&Transfers>)->Vec<Progress> {
     let issues=tracking.and_then(|t|t.failed.lock().ok());
-    array(&state["jobs"]).iter().rev().map(|j|{
+    array(&state["jobs"]).iter().map(|j|{
         let id=string(j,"id");
         let count=issues.as_ref().and_then(|f|f.get(id)).map_or(0,HashSet::len);
         Progress{id:id.into(),device:string(j,"deviceId").into(),title:string(j,"title").into(),state:string(j,"state").into(),

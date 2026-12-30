@@ -18,6 +18,10 @@ fn save_key(all: bool) -> &'static str {
     }
 }
 
+pub(super) fn search_heading() -> &'static str {
+    ["메타데이터 검색", "Metadata search", "メタデータ検索"][interface::current()]
+}
+
 impl Desk {
     pub(crate) fn metadata_strip(&self, strip: Strip) -> ScrollHandle {
         let state = &self.work.metadata;
@@ -37,8 +41,7 @@ impl Desk {
         let mut bar = row().w_full().flex_none().gap(px(10.)).px(px(layout.padding))
             .py(px(if layout.compact { 7. } else { 14. })).border_b_1().border_color(rgb(c.line));
         if !layout.narrow {
-            let name = ["메타데이터 검색", "Metadata search", "メタデータ検索"][interface::current()];
-            bar = bar.child(label(name.to_owned(), 12., interface::list_weight(680.), c.ink));
+            bar = bar.child(label(search_heading().to_owned(), 12., interface::list_weight(680.), c.ink));
         }
         let width = self.provider_width(media, w).max(if layout.narrow { 105. } else { 145. });
         let selector = row().h(px(layout.control.max(32.))).w(px(width))
@@ -104,7 +107,7 @@ impl Desk {
                 let node = button(node, ("meta-prev", usize::from(d == 1)), c, cx, move |s,w,cx| {
                     s.metadata_select(Row::File(i), false, w, cx);
                 });
-                bar = bar.child(explain(node, if d < 0 { "이전 권" } else { "다음 권" }, c));
+                bar = bar.child(title_hint(node, if d < 0 { "이전 권" } else { "다음 권" }, c));
             } else { bar = bar.child(node.opacity(0.48)); }
         }
         bar
@@ -219,17 +222,22 @@ impl Desk {
             bar = bar.child(explain(self.bar_button(node,target,cx), series_hint(hint), c));
         }
         bar = bar.child(grow().min_w_0());
+        let unsupported = file.and_then(|f| tags::supported(&f.path, f.stamp.size));
         for all in [false, true] {
-            let enabled = if all { q.checked > 0 } else { file.is_some_and(|f| tags::supported(&f.path, f.stamp.size).is_none()) };
+            let enabled = if all { q.checked > 0 } else { file.is_some() && unsupported.is_none() };
             let title = if all { interface::translated!("모두 저장 · {}", number(q.checked)) } else { interface::tr("저장").to_owned() };
             let tone = if all { Tone::Primary } else { Tone::Neutral };
             let key = save_key(all);
             let target = Metadata("save",usize::from(all));
             let node = action_at(layout, c, tone, "Save", title, key, if enabled { self.bar_hover.amount(target) } else { 0. });
-            if !enabled { bar = bar.child(node.opacity(0.48)); continue; }
+            if !enabled {
+                let node = node.opacity(0.48).id(("meta-save-disabled", usize::from(all)));
+                bar = bar.child(if !all && let Some(reason) = unsupported { title_hint(node, reason, c) } else { node });
+                continue;
+            }
             let node = click(node, ("meta-save", usize::from(all)), cx, move |s,w,cx| s.metadata_save(all, w, cx));
             let hint = if all { key.to_owned() } else { interface::translated!("현재 책 저장 · {}", key) };
-            bar = bar.child(explain(self.bar_button(node,target,cx), hint, c));
+            bar = bar.child(title_hint(self.bar_button(node,target,cx), hint, c));
         }
         card(c).w_full().px(px(layout.padding)).py(px(if layout.compact { 7. } else { 10. }))
             .child(self.horizontal_strip(Strip::MetadataFooter, bar, cx))

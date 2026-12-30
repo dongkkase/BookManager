@@ -27,7 +27,7 @@ impl Toolbar {
                 cx.notify();
             }
         }).detach();
-        Self{controls:(0..72).map(|_|cx.focus_handle()).collect(),count:Cell::new(0),return_to:None,query,tab_help:true,
+        Self{controls:(0..72).map(|_|cx.focus_handle().tab_stop(true)).collect(),count:Cell::new(0),return_to:None,query,tab_help:true,
             rack:ScrollHandle::new(),reveal:Rc::default(),
             #[cfg(feature="visual-checks")] state:(None,false)}
     }
@@ -56,7 +56,7 @@ impl Toolbar {
             .active(move |n| n.bg(rgb(c.tint)));
         if index >= self.controls.len() { return item; }
         self.count.set(index+1);
-        item.focus(move|v|v.bg(rgb(c.tint)))
+        item
     }
 
     pub fn active(&self,w:&Window)->Option<usize> {
@@ -66,7 +66,7 @@ impl Toolbar {
     pub fn save(&mut self,w:&Window,cx:&App) {self.return_to=w.focused(cx);}
     pub fn take(&mut self)->Option<FocusHandle> {self.return_to.take()}
 
-    pub(super) fn focus(&self,index:usize,w:&mut Window,cx:&mut Context<Desk>) {
+    pub(in crate::work::tools::writer) fn focus(&self,index:usize,w:&mut Window,cx:&mut Context<Desk>) {
         if index == 0 || index + 1 == self.count.get() {
             let y = if index == 0 { px(0.) } else { -self.rack.max_offset().y };
             self.rack.set_offset(point(px(0.), y));
@@ -84,8 +84,8 @@ impl Toolbar {
         let next=match e.keystroke.key.as_str() {
             "home"=>0,
             "end"=>count-1,
-            "left"|"up"=>(i+count-1)%count,
-            "right"|"down"=>(i+1)%count,
+            "left"=>(i+count-1)%count,
+            "right"=>(i+1)%count,
             _=>return false,
         };
         self.focus(next,w,cx);

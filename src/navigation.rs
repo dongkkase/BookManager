@@ -316,12 +316,6 @@ impl Desk {
         if origin.is_some() { self.navigation.origin = origin; }
     }
 
-    pub fn list_origin(&self)->Option<Route> {
-        let (location,root)=self.navigation.origin.as_ref()?;
-        if let Route::Folder(i)=self.browser.route
-            && self.lib.folders[i].path.starts_with(root) {location.resolve(&self.lib)} else {None}
-    }
-
     pub(crate) fn can_go_up(&self) -> bool {
         let route = self.browser.route;
         match route {

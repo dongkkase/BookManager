@@ -1,5 +1,5 @@
 use super::*;
-use super::view::{move_check, path_text};
+use super::view::path_text;
 use crate::shell::BarButton;
 
 fn caption(text: &str, face: Lettering, w: &Window) -> Div {
@@ -26,7 +26,9 @@ impl Desk {
         let height = (self.height * 0.28).clamp(120., 240.);
         let picture = if let Some(image) = face.and_then(|f| f.image.clone()) {
             center().w(px(200.)).max_w_full().h(px(height)).child(img(image).size_full().object_fit(ObjectFit::Contain))
-        } else { self.file_art(200., height, face.is_some_and(|f| f.folder)).max_w_full() };
+        } else {
+            self.file_art(200., height, face.is_some_and(|f| f.folder)).max_w_full().rounded(px(0.)).border_0()
+        };
         let small = Lettering::listing(11., 400., c.muted);
         let fact = |label_text, value: &str| col().items_center().gap(px(4.))
             .child(caption(interface::tr(label_text), small, w))
@@ -39,7 +41,7 @@ impl Desk {
         col().min_w_0().flex_1().items_center().p(px(14.)).gap(px(12.)).rounded(px(4.))
             .border_1().border_color(rgb(c.line)).bg(rgb(c.panel))
             .child(caption(interface::tr(title), Lettering::listing(12., 700., if source { c.accent } else { c.ink }), w))
-            .child(picture.flex_none()).child(facts.flex_none()).child(explain(full_path, path, c))
+            .child(picture.flex_none()).child(facts.flex_none()).child(title_hint(full_path, path, c))
     }
 
     pub(super) fn conflict_view(&self, d: &MoveDialog, w: &Window, cx: &Context<Self>) -> Div {
@@ -73,7 +75,8 @@ impl Desk {
                 if measured != metrics(&check) { w.on_next_frame(move |_, cx| cx.notify(entity)); }
             })
             .child(body).child(self.scroll_thumb(scroll, measured.0.into(), 77, cx));
-        let check = row().w_full().gap(px(10.)).rounded(px(4.)).child(move_check(d.apply_all, c))
+        let check = row().group("checkbox-label").w_full().gap(px(10.)).rounded(px(4.))
+            .child(native_checkbox(interface::size(15.), d.apply_all, c))
             .child(paragraph(interface::tr("이번 이동의 모든 중복 항목에 같은 작업 적용"),
                 Lettering::listing(12., 400., c.ink), inner - 10. - interface::size(15.), w));
         let check = click(check, "move-all", cx, |s, _, cx| {
@@ -105,7 +108,8 @@ impl Desk {
                 .child(col().items_center().flex_none().children(lines.into_iter()
                     .map(|line| shaped_caption(line, leading(small.size, 1.4)))));
             if enabled {
-                let action = click(task, id, cx, move |s, w, cx| s.choose_move(choice, w, cx));
+                let focus = (choice == Choice::Skip).then_some(&d.skip_focus);
+                let action = keyboard::click_with_focus(task, id.into(), focus, cx, move |s, w, cx| s.choose_move(choice, w, cx));
                 actions = actions.child(self.bar_button(action, key, cx));
             } else { actions = actions.child(task.opacity(0.45)); }
         }

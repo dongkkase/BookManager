@@ -5,12 +5,18 @@ impl Desk {
         let t=self.txt();
         let data=t.session.as_ref();
         serde_json::json!({"dirty":t.dirty(cx),"backup":t.backup,"presets":t.prefs.presets.len(),
+            "presetName":t.name.read(cx).content.as_ref(),"presetSelected":t.preset,
+            "presetMessage":t.preset_status.as_ref().map(|s| s.text),
+            "presetFocused":t.name.focus_handle(cx).is_focused(w),
+            "settingsScroll":f32::from(-self.cleaner_scroll(25).offset().y),
+            "trimLeading":t.prefs.options.trim_leading_whitespace,
+            "optionFocus":(0..6usize).find(|&i|self.keys.page_focus(w) == Some(("txt-option", i).into())),
             "recent":t.prefs.recent.len(),"count":data.map(|d|d.count),"quotes":data.map(|d|d.review.total),
             "hits":t.searches.each_ref().map(|f|f.total),"failed":t.searches[1].error,
             "quote":data.map(|s|s.quote),"at":data.map(|s|s.active_index()),"changes":data.map(|s|s.items()),
             "picker":matches!(self.menu, Menu::TxtSymbols(_)).then(|| t.symbols.report(w)),
             "expanded":if self.menu == Menu::TxtFind { t.dialog_replace } else { t.replace },
-            "searchFocus":t.search_focus,"searchIndex":t.searches[1].current,
+            "searchFocus":t.search_focus,"searchButton":t.search_button,"searchIndex":t.searches[1].current,
             "marked":t.searches[1].term.read(cx).marked_range.is_some(),
             "manual":data.is_some_and(|d|d.manual),
             "findButton":self.keys.page_focus(w).is_some_and(|id|id == ElementId::from("txt-find")),
@@ -31,6 +37,14 @@ impl Desk {
                 self.txt().name.update(cx,|v,cx|v.set("문단 정리",w,cx));
                 self.txt_save_preset(w,cx);
             }
+            "preset-name" => {
+                assert!(self.txt().presets && self.txt().name.focus_handle(cx).is_focused(w));
+                self.txt().name.update(cx, |input, cx| input.set("  문단 정리  ", w, cx));
+            }
+            "focus-option" => self.focus_tool_control(("txt-option", 0usize).into(), w, cx),
+            "focus-query" => self.txt().searches[1].term.focus_handle(cx).focus(w, cx),
+            "focus-defaults" => self.focus_tool_control(("txt-preset", 2usize).into(), w, cx),
+            "focus-preset" => self.focus_tool_control(("txt-choice", 2usize).into(), w, cx),
             "focus-join" => self.focus_tool_control(("txt-choice", 0usize).into(), w, cx),
             "focus-backup" => self.focus_tool_control("txt-backup".into(), w, cx),
             "row"=>self.txt_row(0,w,cx),
@@ -62,11 +76,16 @@ impl Desk {
                 field.replace_text_in_range(None, "바다", w, cx);
             }),
             "next"=>self.txt_find_move(1,true,w,cx),
+            "previous"=>self.txt_find_move(1,false,w,cx),
             "find"=>self.txt_find_dialog(w,cx),
             "one"=>self.replace_txt(false,w,cx),
             "all"=>self.replace_txt(true,w,cx),
             "undo"=>self.txt_history(false,w,cx),
             "redo"=>self.txt_history(true,w,cx),
+            "symbol-jamo" => self.character_query("ㅁ+한자", w, cx),
+            "symbol-query" => self.character_query("말줄임표", w, cx),
+            "symbol-empty" => self.character_query("!no-such-character!", w, cx),
+            "symbol-smile" => self.character_query("U+1F600", w, cx),
             "emoji" => self.show_symbols(true, w, cx),
             "symbols"=>self.show_symbols(false,w,cx),
             "focus-symbols" => self.focus_tool_control(("txt-pick", 0usize).into(), w, cx),
@@ -82,7 +101,7 @@ impl Desk {
                     m.insert("글\n",w,cx);
                 });
             }
-            "reset"=>self.request_txt(Request::Reanalyze(txt::Options::default()),w,cx),
+            "reset"=>self.request_txt(Request::Reanalyze(txt::Options::default(), PresetAction::Reset),w,cx),
             "save"=>self.save_txt(w,cx),
             "back"=>self.request_txt(Request::Home,w,cx),
             "close"=>self.tool_back(w,cx),

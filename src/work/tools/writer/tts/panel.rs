@@ -1,32 +1,48 @@
 use super::*;
 
 fn hint(text: impl interface::Caption, color: u32) -> Div {
-    label(text, 11., 400., color).w_full().line_height(px(interface::size(18.7))).whitespace_normal()
+    label(text, 11., 400., color).w_full().line_height(px(interface::size(11.) * 1.7)).whitespace_normal()
 }
 
 fn heading(text: impl interface::Caption, c: Colors) -> Div {
-    label(text, 13., 650., c.ink).line_height(px(interface::size(20.))).min_w_0().whitespace_normal()
+    label(text, 13., interface::list_weight(700.), c.ink).line_height(px((interface::size(13.) * 1.44).round())).min_w_0().whitespace_normal()
+}
+
+fn caption_height() -> f32 {
+    (interface::size(12.) * 1.44).round()
 }
 
 fn caption(text: impl interface::Caption, c: Colors) -> Div {
-    label(text, 11., 400., c.muted).line_height(px(interface::size(17.))).w_full().whitespace_normal()
+    label(text, 12., 550., c.muted).line_height(px(caption_height())).w_full().whitespace_normal()
 }
 
 fn small(text: &'static str, active: bool, c: Colors) -> Div {
-    center().min_h(px(interface::row_height(32.))).py(px(4.)).px(px(11.)).rounded(px(7.)).flex_none()
+    center().min_h(px((caption_height() + 14.).max(32.))).py(px(6.)).px(px(11.)).rounded(px(7.)).flex_none()
         .border_1().border_color(rgb(if active { c.accent } else { c.line }))
         .when(active, |n| n.bg(rgb(c.tint)))
-        .child(label(text, 12., 400., if active { c.accent } else { c.ink }))
+        .child(label(editor_label(text), 12., 400., if active { c.accent } else { c.ink }))
 }
 
 fn input(field: &Entity<TextInput>, c: Colors, w: &Window, cx: &App) -> Div {
-    row().w_full().h(px(interface::row_height(38.))).px(px(11.)).bg(rgb(c.card))
+    row().w_full().h(px(38.)).px(px(11.)).bg(rgb(c.card))
         .rounded(px(7.)).border_1().border_color(rgb(c.edge))
         .when(field.focus_handle(cx).is_focused(w), |n| n.shadow(crate::style::choice_ring(c, false, true)))
         .child(field.clone())
 }
 
 impl Desk {
+    pub(crate) fn resize_writer_voice(&mut self, index: usize, height: f32, cx: &mut Context<Self>) {
+        if self.menu != Menu::Writer || self.studio().dialog != Dialog::Pronunciation { return; }
+        let minimum = if index == 2 { self.writer_insets().2 } else { 140. };
+        let height = height.clamp(minimum, self.height);
+        let voice = &mut self.studio_mut().voice;
+        voice.heights[index] = Some(height);
+        if index == 2 {
+            voice.replacement.update(cx, |f, cx| f.textarea(height - 2., interface::size(13.) * 1.55, cx));
+        }
+        cx.notify();
+    }
+
     fn voice_selection(&self, span: &Span, w: &Window, cx: &Context<Self>) -> Div {
         let v = &self.studio().voice;
         let c = self.c;
@@ -52,8 +68,10 @@ impl Desk {
         };
         part = part.child(modes).child(hint(message, c.muted));
         if v.mode == "replace" {
-            part = part.child(col().w_full().gap(px(6.)).child(caption("대체할 낭독 문장", c))
-                .child(input(&v.replacement, c, w, cx).h(px(80.))));
+            let height = v.heights[2].unwrap_or(interface::size(13.) * 1.55 * 3. + 2.);
+            part = part.child(col().w_full().gap(px(7.)).child(caption("대체할 낭독 문장", c))
+                .child(input(&v.replacement, c, w, cx).relative().h(px(height))
+                    .child(crate::controls::textarea_grip(c, move |y| crate::Drag::WriterVoice(2, y, height), cx))));
         }
         part
     }
@@ -63,29 +81,32 @@ impl Desk {
         let c = self.c;
         let selected = if span.range.is_empty() { "현재 장 본문" } else { "선택 영역" };
         let title = format!("{} · {}", interface::tr("미리보기 범위"), interface::tr(selected));
-        let height = (self.height * 0.24).clamp(140., 175.);
+        let default_height = (self.height * 0.24).clamp(140., 175.);
         let pane = |text: &'static str, editor: &Entity<Manuscript>, placeholder: bool| {
+            let index = usize::from(placeholder);
+            let height = v.heights[index].unwrap_or(default_height);
             let field = div().relative().w_full().h(px(height)).rounded(px(7.)).bg(rgb(c.card)).overflow_hidden()
                 .border_1().border_color(rgb(c.edge))
                 .when(editor.focus_handle(cx).is_focused(w), |n| n.shadow(crate::style::choice_ring(c, false, true)))
                 .when(placeholder && editor.read(cx).text().len_bytes() == 0, |n| n.child(
                     div().absolute().left(px(11.)).top(px(4.)).child(label("읽을 내용이 없습니다.", 13., 400., c.muted))))
-                .child(editor.clone());
-            col().min_w_0().flex_1().gap(px(6.)).child(caption(text, c)).child(field)
+                .child(editor.clone())
+                .child(crate::controls::textarea_grip(c, move |y| crate::Drag::WriterVoice(index, y, height), cx));
+            col().min_w_0().flex_1().gap(px(7.)).child(caption(editor_label(text), c)).child(field)
         };
         let fields = row().w_full().items_start().gap(px(12.))
             .child(pane("원문", &v.original, false)).child(pane("실제 낭독할 내용", &v.spoken, true));
-        let mut part = col().w_full().flex_none().child(heading(title, c)).child(fields);
+        let mut part = col().w_full().flex_none().child(heading(title, c).mb(px(10.))).child(fields);
         if v.limit {
             part = part.child(hint(interface::tr("화면에는 처음 {count}자까지 표시합니다.").replace("{count}", "12,000"), c.muted).mt(px(8.)));
         }
         let listen = small(if v.speaking { "미리 듣기 정지" } else { "시스템 음성으로 미리 듣기" }, false, c);
-        let mut line = row().w_full().mt(px(11.)).gap(px(8.)).flex_wrap();
+        let mut line = row().w_full().mt(px(10.)).gap(px(8.)).flex_wrap();
         line = if !v.busy() && v.invalid.is_none() && !v.spoken_text.is_empty() {
             line.child(button(listen, "voice-listen", c, cx, |s, _, cx| s.listen_voice(cx)))
         } else { line.child(listen.opacity(0.42)) };
         if v.speaking { line = line.child(label("시스템 음성으로 읽는 중", 11., 400., c.muted)); }
-        part = part.child(line).child(hint("이 미리 듣기는 시스템 음성을 사용합니다. 다른 TTS 음성은 설정 적용 후 북매니저 뷰어에서 확인하세요.", c.muted).mt(px(12.)));
+        part = part.child(line).child(hint("이 미리 듣기는 시스템 음성을 사용합니다. 다른 TTS 음성은 설정 적용 후 북매니저 뷰어에서 확인하세요.", c.muted).mt(px(8.)));
         if v.speech_limit {
             part = part.child(hint(interface::tr("미리 듣기는 처음 {count}자까지 재생합니다.").replace("{count}", "4,000"), c.muted).mt(px(8.)));
         }
@@ -102,34 +123,34 @@ impl Desk {
         let title = if v.entries.len() < 500 { title.child(button(add, "voice-add", c, cx, Self::add_voice_word)) }
             else { title.child(add.opacity(0.42)) };
         let part = col().w_full().flex_none().pt(px(16.)).border_t_1().border_color(rgb(c.line))
-            .child(title).child(hint("일치하는 원문을 낭독할 때만 바꿉니다. 대소문자를 구분하며 긴 항목부터 적용합니다. 선택 영역의 읽기 설정이 사전보다 우선합니다.", c.muted).my(px(12.)));
+            .child(title).child(hint("일치하는 원문을 낭독할 때만 바꿉니다. 대소문자를 구분하며 긴 항목부터 적용합니다. 선택 영역의 읽기 설정이 사전보다 우선합니다.", c.muted).my(px(8.)));
         if v.entries.is_empty() {
             return part.child(col().w_full().rounded(px(6.)).p(px(12.)).bg(rgb(c.bg))
                 .child(hint("등록한 발음이 없습니다. 자주 나오는 이름이나 약어를 추가하세요.", c.muted)));
         }
-        let mut list = col().id("voice-words").size_full().overflow_y_scroll().pl(px(5.)).pr(px(10.));
+        let mut list = col().id("voice-words").h_full().overflow_y_scroll().ml(px(-7.)).p(px(7.));
         for (i, entry) in v.entries.iter().enumerate() {
-            let field = |name: &'static str, edit: &Entity<TextInput>| col().flex_1().min_w_0().gap(px(6.))
+            let field = |name: &'static str, edit: &Entity<TextInput>| col().flex_1().min_w_0().gap(px(7.))
                 .child(caption(format!("{} {}", interface::tr(name), i + 1), c))
                 .child(input(edit, c, w, cx));
-            let remove = small("발음 삭제", false, c).mb(px(1.));
+            let remove = small("삭제", false, c).mb(px(1.));
             list = list.child(row().w_full().flex_none().items_end().py(px(7.)).gap(px(10.))
                 .child(field("원문 단어·문구", &entry.source))
                 .child(field("읽을 발음", &entry.reading))
                 .child(button(remove, ("voice-remove", i), c, cx, move |s, w, cx| s.remove_voice_word(i, w, cx))));
         }
-        let row_height = interface::size(17.) + interface::row_height(38.) + 20.;
-        let height = (v.entries.len() as f32 * row_height).min(250.);
+        let row_height = caption_height() + 38. + 21.;
+        let height = (v.entries.len() as f32 * row_height + 14.).min(250.);
         part.child(self.scroll_region(list, &self.keys.inner, 57, cx).flex_none().h(px(height)))
     }
 
     pub(in crate::work::tools::writer) fn voice_panel(&self, w: &Window, cx: &Context<Self>) -> Div {
         let Some(span) = &self.studio().voice.span else { return div(); };
         col().w_full().p(px(self.writer_insets().0)).pr(px(self.writer_insets().0 + 10.))
-            .child(hint("책의 표시 문장은 유지하고 낭독할 내용을 설정합니다. 이 설정은 북매니저 뷰어에서 적용됩니다.", self.c.muted).mb(px(12.)))
+            .child(hint("책의 표시 문장은 유지하고 낭독할 내용을 설정합니다. 이 설정은 북매니저 뷰어에서 적용됩니다.", self.c.muted).mb(px(8.)))
             .child(self.voice_selection(span, w, cx))
-            .child(self.voice_preview(span, w, cx).mt(px(29.)))
-            .child(self.voice_dictionary(w, cx).mt(px(29.)))
+            .child(self.voice_preview(span, w, cx).mt(px(26.)))
+            .child(self.voice_dictionary(w, cx).mt(px(26.)))
     }
 
     pub(in crate::work::tools::writer) fn voice_footer(&self, cx: &Context<Self>) -> Div {
@@ -137,25 +158,26 @@ impl Desk {
         let pad = self.writer_insets().0;
         let v = &self.studio().voice;
         let dirty = v.dirty(cx);
-        let action = |text: &'static str, primary: bool| center().min_h(px(interface::row_height(36.))).px(px(13.)).py(px(6.))
-            .rounded(px(9.)).border_1().border_color(rgb(if primary { c.accent } else { c.line }))
-            .when(primary, |n| n.bg(rgb(c.accent)))
-            .child(label(text, 13., if primary { 650. } else { 400. }, if primary { c.button } else { c.ink }));
+        let accent = if v.invalid.is_some() { mix(c.card, c.accent, 0.42) } else { c.accent };
+        let action = |text: &'static str, primary: bool| center().min_h(px(dialog_action_height())).px(px(13.)).py(px(6.))
+            .rounded(px(9.)).border_1().border_color(rgb(if primary { accent } else { c.line }))
+            .when(primary, |n| n.bg(rgb(accent)))
+            .child(label(text, 13., if primary { interface::list_weight(650.) } else { 400. }, if primary { c.button } else { c.ink }));
         let mut bar = row().w_full().flex_wrap().gap(px(8.));
         let viewer = action("북매니저 뷰어에서 확인", false);
         bar = if dirty { bar.child(viewer.opacity(0.42)) }
             else { bar.child(button(viewer, "voice-view", c, cx, Self::view_voice)) };
         bar = bar.child(grow()).child(button(action("취소", false), "voice-cancel", c, cx, Self::close_writer_prompt));
         let apply = action("적용", true);
-        bar = if v.invalid.is_some() { bar.child(apply.opacity(0.42)) }
+        bar = if v.invalid.is_some() { bar.child(apply) }
             else { bar.child(click(apply, "voice-apply", cx, Self::apply_voice).hover(|n| n.opacity(0.9)).active(|n| n.opacity(0.78))) };
-        let mut footer = col().w_full().flex_none().gap(px(10.)).px(px(pad)).py(px(if pad == 22. { 14. } else { 10. }))
+        let mut footer = col().w_full().flex_none().px(px(pad)).py(px(if pad == 22. { 14. } else { 10. }))
             .border_t_1().border_color(rgb(c.line));
-        if let Some(alert) = v.invalid {
-            footer = footer.child(hint(alert, c.danger));
-        } else if !v.warning.is_empty() {
-            footer = footer.child(hint(v.warning.clone(), c.danger));
+        if let Some(alert) = v.invalid.or_else(|| (!v.warning.is_empty()).then_some(v.warning.as_str())) {
+            footer = footer.child(label(interface::tr(alert).to_owned(), 12., 400., c.danger)
+                .w_full().line_height(px(interface::size(12.) * 1.6)).whitespace_normal());
         }
-        footer.child(bar).when(dirty, |n| n.child(hint("변경한 설정을 적용한 뒤 뷰어에서 확인할 수 있습니다.", c.muted)))
+        footer.child(bar).when(dirty, |n| n.child(hint("변경한 설정을 적용한 뒤 뷰어에서 확인할 수 있습니다.", c.muted)
+            .mt(px(6.)).line_height(px(interface::size(11.) * 1.5))))
     }
 }

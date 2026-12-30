@@ -13,6 +13,15 @@ fn project_tile(i: usize, compact: bool, horizontal: bool, amount: f32, c: Color
         ("에세이", "프롤로그부터 에필로그까지", 0x76634f, 0xf2e6d5, 0x99836b, 0xad9680, 0xe1d9ce),
         ("가이드북", "개념과 실전을 차근차근", 0x395268, 0xf3efe6, 0x597489, 0x9bafbd, 0xd5dee4),
     ][i];
+    let cover_title = interface::tr(title);
+    let lettering = |s: &'static str| label(s, 10., 500., ink).font_family("Georgia")
+        .line_height(px(interface::size(10.) * 1.4));
+    let heading = if cover_title.is_ascii() {
+        row().flex_wrap().gap_x(px(interface::size(2.5))).items_start()
+            .children(cover_title.split_whitespace().map(|word| lettering(word).flex_none().whitespace_nowrap()))
+    } else {
+        lettering(cover_title).whitespace_normal()
+    };
     let book = col().w(px(if horizontal { 52. } else { 58. })).h(px(80.))
         .bg(rgb(paper)).border_l(px(3.)).border_color(rgb(edge))
         .shadow(vec![
@@ -20,8 +29,7 @@ fn project_tile(i: usize, compact: bool, horizontal: bool, amount: f32, c: Color
             BoxShadow { offset: point(px(8.), px(12.)), blur_radius: px(18.), spread_radius: px(0.), inset: false, color: rgba(0x00000022).into() },
         ])
         .px(px(9.)).py(px(12.)).justify_between()
-        .child(label(title, 10., 500., ink).font_family("Georgia").line_height(px(interface::size(10.) * 1.4))
-            .whitespace_normal().overflow_hidden())
+        .child(heading)
         .child(div().w(relative(0.8)).h(px(12.)).flex_none().border_t_1().border_b_1().border_color(rgb(mix(paper, ink, 0.5))));
     let art = center().bg(rgb(back)).min_h(px(100.)).py(px(10.)).child(book)
         .when_else(horizontal, |n| n.w(px(72.)).flex_none().rounded_l(px(9.)), |n| n.w_full().flex_1().rounded_t(px(9.)));

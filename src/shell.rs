@@ -51,7 +51,7 @@ impl Desk {
             self.bar_button(trigger, BarButton::Commands, cx), format!("{} · {shortcut}", interface::tr("화면 찾기")), c));
         for (i, (name, description, active)) in [
             ("RefreshCw", ["새로고침", "Refresh", "再読み込み"][interface::current()], false),
-            ("Palette", "화면 꾸미기", false),
+            ("Palette", "화면 꾸미기", self.menu == Menu::Palette),
             if c.dark { ("Sun", "라이트 모드로 전환", false) } else { ("Moon", "다크 모드로 전환", false) },
             ("Keyboard", interface::workspace_shortcuts(), false),
             ("Languages", "언어", self.menu == Menu::Language),
@@ -78,7 +78,7 @@ impl Desk {
                 _ => s.pop(Menu::Preferences, w, cx),
             });
             let node = self.bar_button(node, BarButton::Utility(i), cx);
-            controls = controls.child(if i == 4 && active || i == 1 && self.menu == Menu::Palette { node } else { explain(node, hint, c) });
+            controls = controls.child(if matches!(i, 1 | 4) && active { node } else { explain(node, hint, c) });
         }
         row()
             .w_full()
@@ -122,7 +122,7 @@ impl Desk {
         let c = self.c;
         let section = ["모아보기", "라이브러리", interface::folder_section()][i];
         let title = interface::format(if self.sections[i] { "{} 접기" } else { "{} 펼치기" }, &[interface::tr(section)]);
-        let text = Lettering::workspace(11., 650., c.muted);
+        let text = Lettering::listing(11., 650., c.muted);
         let natural = f32::from(text.shape(interface::tr(section), w).width);
         let small = interface::size(24.).clamp(24., 30.);
         // Keep the folder shortcuts together while the heading contracts.
@@ -212,14 +212,14 @@ impl Desk {
         let mut edge = 0.;
         let mut reading = |key, name, title: &str, active, count: Option<usize>, missing: bool| {
             let ink = if active { c.ink } else { c.muted };
-            let count = count.map(|n| Lettering::workspace(11., if active { 600. } else { 500. }, ink)
+            let count = count.map(|n| Lettering::listing(11., if active { 600. } else { 500. }, ink)
                 .shape(&n.to_string(), w));
             let room = text_width - count.as_ref().map_or(0., |n| f32::from(n.width) + 3. + if missing { 11. } else { 0. });
-            let text = Lettering::workspace(12., if active { 680. } else { 500. }, c.ink);
+            let text = Lettering::listing(12., if active { 680. } else { 500. }, c.ink);
             let lines = text.normal_lines(title, px(room.max(1.)), None, w);
             let step = leading(text.size, 1.35);
             let height = snapped_height(&mut edge, (lines.len() as f32 * step + 4.).max(link_height), w.scale_factor());
-            row().w_full().flex_none().h(px(height)).rounded(px(6.)).gap(px(3.)).pl(px(10.)).pr(px(9.))
+            row().w_full().flex_none().h(px(height)).rounded(c.round(6.)).gap(px(3.)).pl(px(10.)).pr(px(9.))
                 .bg(if active { rgb(mix(c.panel, c.tint, 0.72)) } else { self.bar_colors(key, false).1 })
                 .child(row().flex_1().min_w_0().gap(px(9.))
                     .child(icon(name, 15., if active { c.accent } else { c.muted }))
@@ -372,7 +372,7 @@ impl Desk {
             let metadata = interface::format("폴더: {} · items: {} · {}", &[&number(dir.children.len()), &number(count), &time]);
             let tooltip = format!("{}\n{}", dir.path.display(), metadata);
             let key = BarButton::Library(id);
-            let face = Lettering::workspace(12., if active { 670. } else { 500. }, if active { c.accent } else { c.ink });
+            let face = Lettering::listing(12., if active { 670. } else { 500. }, if active { c.accent } else { c.ink });
             let name = face.ellipsis(dir.name.clone(), name_height).w_full().flex_none().id(("library-name", id));
             let item = col().relative().flex_1().min_w_0().pl(px(25.)).py(px(3.)).gap(px(2.)).justify_center()
                 .min_h(px(row_height))
@@ -778,7 +778,8 @@ impl Desk {
         let available = self.width - 28. - 12. - standby - version_width
             - if audio { if self.width <= 1260. { 332. } else { 352. } } else { 0. };
         let (named, support_named) = support::footer_labels(w, self.width, available, show_support);
-        let busy = self.work_busy() || self.pending || self.saving_catalog || self.find.index.busy();
+        let job = self.job_footer(cx);
+        let busy = job.is_some() || self.pending || self.saving_catalog || self.find.index.busy();
         let mut status = row().flex_1().min_w_0().overflow_hidden().gap(px(10.));
         if !services.is_empty() {
             let text = services.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(" · ");
@@ -799,7 +800,7 @@ impl Desk {
             indicator.child(spinner)
         };
         status = status.child(title_hint(indicator, if busy { "작업을 진행 중입니다..." } else { "대기 중..." }, c));
-        if let Some((message, progress)) = self.job_footer(cx) {
+        if let Some((message, progress)) = job {
             status = status.child(line(message, 11., 500., c.muted))
                 .child(div().w(px(150.)).min_w_0().h(px(10.)).rounded_full().overflow_hidden().bg(rgb(c.line))
                     .child(div().w(relative(progress)).h_full().rounded_full().bg(rgb(c.accent))));
@@ -832,18 +833,23 @@ impl Desk {
         }
         row().h(px(self.footer_height())).w_full().flex_none()
             .bg(c.surface(c.panel)).border_t_1().border_color(rgb(c.line)).px(px(14.)).gap(px(12.))
-            .child(status).child(support).when(audio, |n| n.child(self.audio_bar(cx)))
+            .child(status).child(support).when(audio, |n| n.child(self.audio_bar(w, cx)))
     }
 }
 
-fn thumb_metrics(handle: &ScrollHandle, height: f32, max: f32) -> (f32, f32) {
+pub(crate) fn thumb_metrics(y: Pixels, height: f32, max: f32) -> (f32, f32) {
     let h = ((height - 4.) * height / (height + max).max(1.)).clamp(11., (height - 4.).max(11.));
-    let offset = (-f32::from(handle.offset().y) / max.max(1.)).clamp(0., 1.);
+    let offset = (-f32::from(y) / max.max(1.)).clamp(0., 1.);
     (2. + (height - h - 4.).max(0.) * offset, h)
 }
 
 impl Desk {
     pub(crate) fn scroll_region(&self, body:Stateful<Div>, scroll:&ScrollHandle, index:usize, cx:&Context<Self>)->Div {
+        let body = body.track_scroll(scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
+        self.scroll_layer(body, scroll, index, cx)
+    }
+
+    pub(crate) fn scroll_layer(&self, body: impl IntoElement, scroll: &ScrollHandle, index: usize, cx: &Context<Self>) -> Div {
         let geometry=|s:&ScrollHandle|(s.bounds().size.height,s.max_offset().y,s.offset().y);
         let measured=geometry(scroll);
         let check=scroll.clone();
@@ -852,7 +858,7 @@ impl Desk {
             .on_children_prepainted(move|_,w,_|{
                 if geometry(&check)!=measured {w.on_next_frame(move|_,cx|cx.notify(entity));}
             })
-            .child(body.track_scroll(scroll).on_scroll(cx.listener(|_,_,_,cx|cx.notify())))
+            .child(body)
             .child(self.scroll_thumb(scroll,f32::from(measured.0),index,cx))
     }
 
@@ -864,7 +870,7 @@ impl Desk {
         } else {
             f32::from(handle.max_offset().y).max(0.)
         };
-        let (top, h) = thumb_metrics(handle, height, max);
+        let (top, h) = thumb_metrics(handle.offset().y, height, max);
         let c = self.c;
         let scroll = handle.clone();
         let visible = max > 0. && height > 12.;
@@ -911,12 +917,13 @@ impl Desk {
                                 22 => Drag::CatalogThumb(grab),
                                 23 => Drag::WelcomeThumb(grab),
                                 24..=30 => Drag::CleanerThumb(grab, index),
-                                31..=66 | 80..=81 | 85..=86 | 88 => Drag::ToolThumb(grab, index),
+                                31..=66 | 80..=81 | 85..=86 | 88 | 91..=93 => Drag::ToolThumb(grab, index),
                                 67..=71 => Drag::DailyThumb(grab, index),
                                 72 => Drag::NotesThumb(grab),
                                 73..=75 => Drag::TagThumb(grab, index - 73),
                                 76 => Drag::HistoryThumb(grab),
-                                77 | 87 => Drag::DialogThumb(grab, index),
+                                77 | 87 | 90 => Drag::DialogThumb(grab, index),
+                                89 => Drag::AuthorDirectoryThumb(grab),
                                 _ => Drag::TreeThumb(grab),
                             });
                             cx.stop_propagation();
@@ -929,7 +936,7 @@ impl Desk {
     // An occluding panel owns pointer motion even while the mouse is held.
     // Only forward drags originating in these panels to the window handler.
     pub(crate) fn drag_in_panel(&mut self, e: &MouseMoveEvent, w: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.drag, Some(Drag::Shortcut { .. } | Drag::LayoutColumn { .. } | Drag::LayoutThumb(_) | Drag::EpubQuality(..) | Drag::WriterStyle(..) | Drag::HistoryThumb(_) | Drag::DialogThumb(..) | Drag::TagThumb(..) | Drag::NotesThumb(_) | Drag::DailyThumb(..) | Drag::ToolThumb(..) | Drag::CleanerThumb(..) | Drag::SearchResultsThumb(..) | Drag::SearchResultsSize(..) |
+        if matches!(self.drag, Some(Drag::OmittedThumb(..) | Drag::Shortcut { .. } | Drag::LayoutColumn { .. } | Drag::LayoutThumb(_) | Drag::EpubQuality(..) | Drag::WriterStyle(..) | Drag::WriterNote(..) | Drag::WriterVoice(..) | Drag::HistoryThumb(_) | Drag::DialogThumb(..) | Drag::TagThumb(..) | Drag::NotesThumb(_) | Drag::DailyThumb(..) | Drag::ToolThumb(..) | Drag::CleanerThumb(..) | Drag::SearchResultsThumb(..) | Drag::SearchResultsSize(..) |
             Drag::PreferenceSlider(_) | Drag::PreferenceRules(..) | Drag::AuthorBiography(..) | Drag::MetadataField(..) | Drag::AppearanceSlider(..) | Drag::AppearanceThumb(_) |
             Drag::Horizontal(Strip::Pages | Strip::Sections, ..) | Drag::PreferenceThumb(_) | Drag::PreferencePagesThumb(_))) {
             self.dragging(e, w, cx);
@@ -950,6 +957,7 @@ impl Desk {
         let x = f32::from(e.position.x);
         let y = f32::from(e.position.y);
         match drag {
+            Drag::OmittedThumb(grab, slot) => self.drag_omitted(slot, y, grab),
             Drag::Mini(id,bounds,_)=>self.preview_mini(id,bounds,e.position.x),
             Drag::ToolHeight(start,height)=>self.resize_tool_height(height+y-start),
             Drag::RenameWidth(slot,start,width)=>self.files.resize(slot,width+x-start),
@@ -987,12 +995,15 @@ impl Desk {
             Drag::WriterStyle(field, left, width) => self.slide_writer_style(field, (x - left) / width, w, cx),
             Drag::EpubQuality(left, width) => self.epub_quality_slide(x, left, width, cx),
             Drag::PreferenceSlider(slider) => self.slide_preference(slider, x, w, cx),
+            Drag::WriterNote(start, height) => self.resize_writer_note(height + y - start, cx),
+            Drag::WriterVoice(index, start, height) => self.resize_writer_voice(index, height + y - start, cx),
             Drag::PreferenceRules(start, height) => self.resize_preference_rules(height + y - start, cx),
             Drag::AuthorBiography(start, height) => self.resize_biography(height + y - start, cx),
             Drag::MetadataField(key, bulk, start, height) => self.resize_metadata_field(key, bulk, height + y - start, cx),
             Drag::AppearanceSlider(control, left, width) => self.appearance_slide(control, x, left, width, w, cx),
-            Drag::HistoryThumb(grab) | Drag::DialogThumb(grab, _) | Drag::TagThumb(grab, _) | Drag::NotesThumb(grab) | Drag::DailyThumb(grab, _) | Drag::ToolThumb(grab, _) | Drag::CleanerThumb(grab, _) | Drag::WelcomeThumb(grab) | Drag::CatalogThumb(grab) | Drag::ArchiveThumb(grab, _) | Drag::SearchResultsThumb(grab, _) | Drag::LayoutThumb(grab) | Drag::SidebarThumb(grab) | Drag::CommandThumb(grab) | Drag::LibraryThumb(grab) | Drag::WriterToolbarThumb(grab) | Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::DetailThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::VersionThumb(grab) | Drag::MetadataThumb(grab, _) | Drag::GuideThumb(grab) | Drag::PreferenceThumb(grab) | Drag::PreferencePagesThumb(grab) | Drag::ResultThumb(grab) => {
+            Drag::AuthorDirectoryThumb(grab) | Drag::HistoryThumb(grab) | Drag::DialogThumb(grab, _) | Drag::TagThumb(grab, _) | Drag::NotesThumb(grab) | Drag::DailyThumb(grab, _) | Drag::ToolThumb(grab, _) | Drag::CleanerThumb(grab, _) | Drag::WelcomeThumb(grab) | Drag::CatalogThumb(grab) | Drag::ArchiveThumb(grab, _) | Drag::SearchResultsThumb(grab, _) | Drag::LayoutThumb(grab) | Drag::SidebarThumb(grab) | Drag::CommandThumb(grab) | Drag::LibraryThumb(grab) | Drag::WriterToolbarThumb(grab) | Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::DetailThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::VersionThumb(grab) | Drag::MetadataThumb(grab, _) | Drag::GuideThumb(grab) | Drag::PreferenceThumb(grab) | Drag::PreferencePagesThumb(grab) | Drag::ResultThumb(grab) => {
                 let scroll = match drag {
+                    Drag::DialogThumb(_, 90) => self.keys.inner.clone(),
                     Drag::DialogThumb(_, 77) if self.menu == Menu::Rename => self.files.rename_scroll(),
                     Drag::DialogThumb(..) if self.menu == Menu::MoveFiles =>
                         self.move_preview_scroll().unwrap_or_else(|| self.keys.scroll.clone()),
@@ -1017,6 +1028,7 @@ impl Desk {
                     Drag::TagThumb(_, index) => self.find.tags.scroll[index].clone(),
                     Drag::HistoryThumb(_) => self.keys.scroll.clone(),
                     Drag::NotesThumb(_) => self.notebook.scroll.clone(),
+                    Drag::AuthorDirectoryThumb(_) => self.author_directory_scroll(),
                     Drag::SearchResultsThumb(_, preview) => self.metadata_results_scroll(preview),
                     Drag::GuideThumb(_)=>self.guide_scroll(),
                     Drag::PreferenceThumb(_)=>self.preference_scroll(false),
@@ -1029,14 +1041,14 @@ impl Desk {
                 let mut height = f32::from(scroll.bounds().size.height);
                 if matches!(drag, Drag::GridThumb(_)) && self.browser.shelf_view() == View::Table {
                     height += columns::table::header_height() - 1.;
-                } else if matches!(drag, Drag::DialogThumb(..)) && self.menu == Menu::MoveFiles {
+                } else if matches!(drag, Drag::DialogThumb(_, 77)) && self.menu == Menu::MoveFiles {
                     height += self.move_preview_header();
                 } else if matches!(drag, Drag::DialogThumb(_, 77)) && self.menu == Menu::Rename {
                     height += self.rename_preview_header();
                 } else if let Drag::ArchiveThumb(_, index @ 20..=21) = drag {
                     height = height.max(f32::from(self.renamer_strip(index == 21).bounds().size.height));
                 }
-                let (_, h) = thumb_metrics(&scroll, height, f32::from(scroll.max_offset().y).max(0.));
+                let (_, h) = thumb_metrics(scroll.offset().y, height, f32::from(scroll.max_offset().y).max(0.));
                 let pct =
                     ((y - grab - 2. - f32::from(scroll.bounds().origin.y)) / (height - h - 4.).max(1.)).clamp(0., 1.);
                 let max = scroll.max_offset().y;

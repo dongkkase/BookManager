@@ -49,6 +49,7 @@ HTTPS 사용	Use HTTPS	HTTPSを使用
 검색	Search	検索
 선택	Select	選択
 번역	Translate	翻訳
+번역 중...	Translating...	翻訳中...
 원문	Original	原文
 이전	Previous	前へ
 다음	Next	次へ
@@ -486,6 +487,8 @@ Rust 앱에만 저장	Save to the Rust app only	Rust アプリにのみ保存
 그룹 제외	Exclude group	グループを除外
 시리즈 초기화	Reset series	シリーズをリセット
 작업을 진행 중입니다...	Processing...	処理中です...
+[{}/{}] 처리 중: {}	[{}/{}] Processing: {}	[{}/{}] 処理中: {}
+[{}/{}] 이름 변경 중: {}	[{}/{}] Renaming: {}	[{}/{}] 名前変更中: {}
 사용자에 의해 작업이 중단되었습니다.	Process cancelled by user.	ユーザーによって作業が中断されました。
 총 {}건 성공, {}건 실패.	{} succeeded, {} failed.	すべて保存完了！ 成功: {} / 失敗: {}
 ComicInfo.xml 저장 성공.	Saved ComicInfo.xml successfully.	保存しました。
@@ -761,6 +764,7 @@ BookManager 정보	About BookManager	BookManager について
 그룹 {}개	{} groups	{} グループ
 {}개	{} items	{} 件
 폴더 {}개	{} folders	{} フォルダー
+폴더 {}개 · 파일 {}개	{} folders · {} files	フォルダー {} 件 · ファイル {} 件
 저자 {}명	{} authors	著者 {} 人
 파일 {}개	{} files	{} ファイル
 선택 용량 {}	Selected size {}	選択サイズ {}
@@ -890,7 +894,7 @@ DeepL은 브라우저에서 번역합니다. 열면 위 문장이 번역 서비�
 조회	Look up	検索する
 다시 조회	Retry	再検索
 목차	Contents	目次
-북마크	Bookmarks	しおり
+북마크	Bookmarks	ブックマーク
 검색결과	Search results	検索結果
 목차가 없습니다.	No table of contents.	目次がありません。
 하이라이트가 없습니다.	No highlights.	ハイライトがありません。
@@ -954,7 +958,7 @@ TTS 도구 모음이 열려 있을 때 재생과 일시 정지를 전환합니�
 슬라이드 바	Navigation strip	ナビゲーションバー
 쪽 미리보기를 펼치고 원하는 쪽을 누릅니다.	Show previews and select a page.	プレビューを開いて目的のページを押します。
 읽던 위치를 표시합니다. 같은 위치에서 다시 누르면 해제됩니다.	Mark your place. Select again in the same place to remove the mark.	読んでいる位置に印を付けます。同じ位置で再度押すと解除します。
-전체 화면	Full screen	全画面
+전체 화면	Fullscreen	フルスクリーン
 현재 창을 화면 전체에 표시합니다.	Expand the current window to full screen.	現在のウィンドウを全画面表示にします。
 현재 형식의 보기 설정을 바꿉니다.	Change view settings for this format.	現在の形式の表示設定を変更します。
 목소리와 속도를 고르고 선택한 부분 또는 이어지는 본문을 읽습니다.	Choose a voice and speed to read a selection or continue through the text.	音声と速度を選んで、選択範囲または続きの本文を読み上げます。
@@ -1222,7 +1226,8 @@ BookManager 화면을 표시하지 못했습니다.	Unable to display BookManage
 오류 보고 서비스만 연결되어 있습니다.	Only error reporting is connected.	エラー報告のみ接続されています。
 사용 통계 서비스만 연결되어 있습니다.	Only usage statistics are connected.	利用統計のみ接続されています。
 오류 보고와 사용 통계 서비스가 연결되어 있습니다.	Error reporting and usage statistics are connected.	エラー報告と利用統計の送信先が設定されています。
-두 앱은 설정을 공유합니다. 앱 버전·운영체제·기능 식별자가 포함될 수 있습니다. 책 제목·본문·파일 경로·검색어·API 키와 오류 원문은 보내지 않습니다.	Both apps share these settings. Reports may include the app version, operating system and feature identifiers. Book titles, text, file paths, search terms, API keys and raw errors are excluded.	両アプリで設定を共有します。アプリのバージョン・OS・機能識別子が含まれる場合があります。書名、本文、ファイルパス、検索語、APIキー、エラーの原文は送信しません。
+앱 버전·운영체제·기능 식별자가 포함될 수 있습니다. 책 제목·본문·파일 경로·검색어는 보내지 않습니다.	Reports may include the app version, operating system and feature identifiers. Book titles, contents, file paths and search terms are not sent.	アプリのバージョン・OS・機能識別子が含まれる場合があります。本のタイトル・本文・ファイルパス・検索語は送信しません。
+두 앱은 설정을 공유합니다. API 키와 오류 원문은 보내지 않습니다.	Both apps share these settings. API keys and raw error messages are not sent.	両アプリで設定を共有します。APIキーとエラーの原文は送信しません。
 사용 통계에는 무작위 설치 ID가 포함됩니다. 끄고 적용하면 Rust의 ID를 삭제하고 전송 대기열을 비웁니다.	Usage statistics include a random installation ID. Turning them off and applying removes the Rust ID and clears queued statistics.	利用統計にはランダムなインストールIDを含みます。オフにして適用するとRust版のIDと送信待ちの統計を削除します。
 EPUB 제작	EPUB Studio	EPUB 制作
 공유	Share	共有
@@ -1233,6 +1238,30 @@ EPUB 제작	EPUB Studio	EPUB 制作
 지원하지 않는 형식	Unsupported format	未対応の形式
 링크 또는 특수 파일	Link or special file	リンクまたは特殊ファイル
 경로를 읽을 수 없음	Cannot read path	パスを読み込めません
+읽을 수 없는 압축 형식입니다.	Cannot read this archive format.	この圧縮形式は読み込めません。
+같은 이름의 압축 항목이 있습니다.	The archive contains duplicate entry names.	圧縮ファイル内に同名の項目があります。
+내부 압축을 확인하세요.	Check the nested archive.	内部の圧縮ファイルを確認してください。
+선택한 항목이 너무 큽니다.	The selected entry is too large.	選択した項目が大きすぎます。
+선택한 항목이 폴더입니다.	The selected entry is a folder.	選択した項目はフォルダーです。
+암호화 또는 링크 항목이 있습니다.	The archive contains an encrypted entry or a link.	暗号化された項目またはリンクが含まれています。
+암호화 또는 특수 7z 항목이 있습니다.	The 7z archive contains an encrypted or special entry.	7z ファイルに暗号化された項目または特殊な項目が含まれています。
+압축 내부 항목이 변경됐습니다.	An entry in the archive changed.	圧縮ファイル内の項目が変更されました。
+압축 스트림이 누락됐습니다.	An archive stream is missing.	圧縮ストリームが見つかりません。
+압축 크기가 일치하지 않습니다.	Archive size mismatch.	圧縮サイズが一致しません。
+압축 항목이 너무 많습니다.	The archive contains too many entries.	圧縮ファイル内の項目が多すぎます。
+압축 해제 한도를 넘었습니다.	Extraction limit exceeded.	展開の上限を超えました。
+중복 압축 스트림입니다.	Duplicate archive stream.	圧縮ストリームが重複しています。
+중첩 압축의 크기가 잘못됐습니다.	The nested archive has an invalid size.	内部の圧縮ファイルのサイズが不正です。
+파일이 손상됐습니다.	The file is damaged.	ファイルが破損しています。
+경로가 너무 많습니다. 폴더를 나누어 추가하세요.	Too many paths. Add folders in smaller batches.	パスが多すぎます。フォルダーを分けて追加してください。
+내부 항목이 너무 많습니다. 폴더를 나누어 추가하세요.	Too many archive entries. Add folders in smaller batches.	内部の項目が多すぎます。フォルダーを分けて追加してください。
+파일이 너무 많습니다. 폴더를 나누어 추가하세요.	Too many files. Add folders in smaller batches.	ファイルが多すぎます。フォルダーを分けて追加してください。
+내부에 다른 압축 파일이 있음	Contains a nested archive	内部に別の圧縮ファイルがあります
+분석 중 원본이 변경됨	Source changed during analysis	分析中に元ファイルが変更されました
+이미지 없음	No images	画像がありません
+파일을 찾을 수 없음	File not found	ファイルが見つかりません
+원본 폴더를 확인하세요.	Check the source folder.	元のフォルダーを確認してください。
+이미지나 내부 압축 파일이 없습니다.	No images or nested archives.	画像も内部の圧縮ファイルもありません。
 여러 항목 중 첫 번째 파일을 엽니다.	Opening the first file in the selection.	先頭のファイルを開きます。
 도서 {}개 · 폴더 {}개 · 제외 {}개	Books {} · Folders {} · Skipped {}	書籍 {} 冊・フォルダー {} 件・除外 {} 件
 첫 번째 파일 열기	Open first file	先頭のファイルを開く
@@ -1243,6 +1272,7 @@ GitHub의 요청 한도에 도달했습니다. 잠시 후 다시 시도하세요
 이 실행 환경에서는 자동으로 업데이트를 조회하지 않습니다.	Automatic update checks are off in this environment.	この実行環境では更新情報を自動取得しません。
 허용되지 않은 외부 주소입니다.	This external address isn’t allowed.	この外部アドレスは許可されていません。
 검사 중에는 외부 페이지를 열지 않습니다.	External pages stay closed during tests.	検証中は外部ページを開きません。
+외부 링크를 열 수 없습니다.	Could not open the external link.	外部リンクを開けません。
 브라우저를 열지 못했습니다. 기본 브라우저와 주소를 확인하세요.	Couldn’t open the page. Check your default browser and the address.	ページを開けません。既定のブラウザーとアドレスを確認してください。
 원본 이미지 열기	Open original image	元の画像を開く
 사전 공개	Pre-release	プレリリース
@@ -1282,6 +1312,7 @@ BookManager의 앱 식별자나 버전, 프로세서 종류가 일치하지 않�
 업데이트 가능  {} → {}	Update available  {} → {}	更新あり  {} → {}
 현재 버전  {}	Current version  {}	現在のバージョン  {}
 업데이트 준비	Preparing update	更新を準備中
+앱이 종료되면 업데이트가 진행됩니다.	The update will continue after the app closes.	アプリの終了後に更新が続行されます。
 업데이트를 준비하고 있습니다.	Preparing the update.	更新の準備中です。
 설치 위치 확인	Checking installation folder	インストール先を確認中
 배포 서명 확인	Verifying release signature	配布署名を確認中
@@ -1857,16 +1888,16 @@ YouTube에서 보기	Watch on YouTube	YouTube で視聴
 {}만 보기    {}권	{} only    {} books	{} のみ表示    {} 冊
 {}초	{}s	{} 秒
 오디오북을 불러오는 중입니다.	Loading audiobook…	オーディオブックを読み込んでいます。
-현재 위치에 북마크 추가	Bookmark this position	現在の位置にブックマークを追加
-저장된 북마크가 없습니다.	No bookmarks yet.	ブックマークがありません。
+현재 위치에 북마크 추가	Add bookmark at current position	現在位置にブックマークを追加
+저장된 북마크가 없습니다.	No bookmarks saved.	保存されたブックマークはありません。
 북마크 {}	Bookmark {}	ブックマーク {}
-트랙 종료 후 다음 트랙 자동 재생	Automatically play the next track	次のトラックを自動再生
+트랙 종료 후 다음 트랙 자동 재생	Play the next track automatically	終了後に次のトラックを自動再生
 음량 · {}%	Volume · {}%	音量 · {}%
 취침 타이머	Sleep timer	スリープタイマー
-현재 트랙 끝	End of track	現在のトラックの終了時
-재생목록	Playlist	再生リスト
+현재 트랙 끝	End of track	現在のトラック終了時
+재생목록	Playlist	プレイリスト
 {} 후 정지	Stop in {}	{} 後に停止
-트랙 {}/{}	Track {}/{}	トラック {} / {}
+트랙 {}/{}	Track {}/{}	トラック {}/{}
 {} · 오디오북	{} · Audiobook	{} · オーディオブック
 오디오북 창을 열지 못했습니다.	Could not open the audiobook window.	オーディオブックのウィンドウを開けません。
 재생 작업을 확인하세요.	Check playback status.	再生状態を確認してください。
@@ -1999,7 +2030,7 @@ Esc   닫기	Esc   Close	Esc   閉じる
 출력 예정 이름만 변경  ·  변경 {}개  ·  제외 {}개	Output names only  ·  {} changed  ·  {} excluded	出力予定名のみ  ·  変更 {} 件  ·  除外 {} 件
 총 {}개  ·  변경 {}개  ·  변경 없음 {}개  ·  제외 {}개	{} total  ·  {} changed  ·  {} unchanged  ·  {} excluded	合計 {} 件  ·  変更 {} 件  ·  変更なし {} 件  ·  除外 {} 件
 {}개 되돌리기	Undo {} changes	{} 件を元に戻す
-{}개 변경	Rename {} items	{} 件変更
+{}개 변경	{} to rename	{} 件を変更
 새 이름을 확인하세요.	Check the new name.	新しい名前を確認してください。
 미리보기 {} × {}	Preview {} × {}	プレビュー {} × {}
 등록 루트를 제외한 항목을 선택하세요.	Select items other than library roots.	登録ルート以外の項目を選択してください。
@@ -2111,15 +2142,15 @@ Esc   닫기	Esc   Close	Esc   閉じる
 누락된 권·화가 있는 시리즈 {}개를 찾았습니다.	Found {} series with missing volumes or chapters.	欠けている巻・話があるシリーズを {} 件見つけました。
 {}{} 누락	{}{} missing	{}{} 欠番
 현재 표시된 누락 목록을 복사했습니다.	Copied the visible list of missing volumes.	表示中の欠番一覧をコピーしました。
-재생목록을 불러오지 못했습니다.	Could not load the playlist.	再生リストを読み込めません。
-같은 폴더에 다른 오디오 파일이 없습니다.	No other audio files in this folder.	同じフォルダーに他の音声ファイルがありません。
+재생목록을 불러오지 못했습니다.	Could not load the playlist.	プレイリストを読み込めませんでした。
+같은 폴더에 다른 오디오 파일이 없습니다.	There are no other audio files in this folder.	同じフォルダーに他のオーディオファイルがありません。
 비트율	Bitrate	ビットレート
 샘플링 주파수	Sample rate	サンプリング周波数
 컨테이너	Container	コンテナ
 파일 크기	File size	ファイルサイズ
-되감기 간격	Skip back	巻き戻し間隔
-앞으로 감기 간격	Skip forward	早送り間隔
-사용 안 함	Off	使用しない
+되감기 간격	Rewind interval	巻き戻し間隔
+앞으로 감기 간격	Forward interval	早送り間隔
+사용 안 함	Off	オフ
 재생 설정	Playback settings	再生設定
 북마크  B	Bookmark  B	ブックマーク  B
 이전 트랙  [	Previous track  [	前のトラック  [
@@ -2610,7 +2641,7 @@ CBR은 RAR로 저장합니다. 7Z 변환 시 압축 파일 주석은 제외됩�
 표지로 제목 추정	Identify by cover	表紙から書名推定
 검색  S	Search  S	検索  S
 검색원에 연결하지 못했습니다.	Cannot connect to the search source.	検索元に接続できません。
-모든 결과가 제외되었습니다.	All results were excluded.	すべての結果が除外されました。
+설정한 조건으로 이 페이지의 결과가 모두 숨겨졌습니다.	Your filters hid all results on this page.	除外設定によりこのページのすべての結果が非表示です。
 검색어를 입력하세요.	Enter a search term.	検索語を入力してください。
 검색 결과  {}	Results  {}	検索結果  {}
 ·   제외 {}	·   {} excluded	·   除外 {}
@@ -2849,6 +2880,7 @@ https://, http://, mailto: 또는 책 안의 장을 선택하세요.	Use https:/
 다른 파일 열기	Open another file	別のファイルを開く
 {}   ·   보호 {}행   ·   원본 {}자   ·   결과 {}자	{}   ·   {} protected lines   ·   {} original chars   ·   {} output chars	{}   ·   保護{}行   ·   元{}文字   ·   結果{}文字
 저장 대기	Unsaved	保存待ち
+수정 중	Unsaved	編集中
 결과가 너무 길어 반영하지 못했습니다. 저장 한도는 256 MiB입니다.	Result too long. The save limit is 256 MiB.	結果が長すぎます。保存上限は256 MiBです。
 따옴표 검사 중	Checking quotes	引用符を確認中
 {}건 생략	{} omitted	{}件省略
@@ -2943,6 +2975,10 @@ DB 표지  {}	DB cover  {}	DB表紙  {}
 이미지를 여기에 놓으세요	Drop an image here	画像をここにドロップ
 이미지 선택	Choose image	画像選択
 표지 검색 예시	Cover search example	表紙検索例
+{} 검색 실패. 다른 출처의 결과는 선택할 수 있습니다.	Search failed for {}. Results from other sources are still available.	{} の検索に失敗しました。他の検索元の結果は選択できます。
+표지 검색에 실패했습니다. 다시 시도하세요.	Cover search failed. Please try again.	表紙の検索に失敗しました。もう一度お試しください。
+사용 가능한 메타데이터 검색 API가 없습니다. 설정에서 소스 활성화 상태와 필요한 API 키를 확인하세요.	No metadata search APIs are available. Check enabled sources and required API keys in Settings.	利用できるメタデータ検索APIがありません。設定でソースの有効状態と必要なAPIキーを確認してください。
+환경설정에서 API 키를 입력해주세요.	API key is required. Please set it in Settings.	環境設定でAPIキーを入力してください。
 {} 외 {}곳 응답 실패	No response from {} and {} others	{}ほか{}件の応答なし
 {} 응답 실패	No response from {}	{}の応答なし
 검색어는 1~300자로 입력하세요.	Use 1–300 characters.	1〜300文字で入力してください。
@@ -3916,6 +3952,8 @@ Google 서비스 계정 JSON 또는 JSON 파일의 전체 경로를 사용하세
 파일 17개를 모두 확인했습니다.	Verified all 17 files.	17件すべてのファイルを確認しました。
 크기나 SHA-256이 일치하지 않습니다. 다시 시도하세요.	Size or SHA-256 mismatch. Try again.	サイズまたはSHA-256が一致しません。再試行してください。
 모델 검증 중	Verifying model	モデル検証中
+모델 다운로드	Downloading model	モデルをダウンロード中
+모델 파일 확인	Checking model files	モデルファイルを確認中
 모델 내려받기	Download model	モデルのダウンロード
 압축 해제 및 파일 검증	Extract and verify files	展開とファイル検証
 설치 마무리	Finishing installation	インストール完了処理
@@ -4142,7 +4180,7 @@ JPEG 압축과 WebP 변환에 적용할 품질입니다. 권장 범위는 80~85%
 재압축 강도	Re-archive Strength	再圧縮の強度
 내부 파일명 변경에서 다시 압축할 때만 적용됩니다. 빠름은 속도 우선, 최대 압축은 용량 우선입니다.	Applies only when re-archiving in Inner Renamer. Fast prioritizes speed; maximum compression prioritizes file size.	内部ファイル名変更で再圧縮する場合にのみ適用されます。高速は速度優先、最大圧縮は容量優先です。
 이미지를 WebP로 일괄 변환	Convert images to WebP	画像をWebPに一括変換
-변환 후 용량이 줄어드는 이미지만 WebP로 바꿉니다. 움직이는 이미지와 고색심도 이미지는 그대로 둡니다.	Convert only images that become smaller. Animated and high bit depth images keep their original format.	サイズが小さくなる画像だけをWebPに変換します。アニメーションと高ビット深度の画像はそのままにします。
+용량이 줄어드는 이미지만 바꿉니다. 애니메이션과 고색심도 이미지는 제외합니다.	Only if smaller. Excludes animated and high bit depth images.	容量が減る画像だけを変換します。アニメーションと高ビット深度の画像は除きます。
 처리 성능	Processing performance	処理性能
 다중 스레드 (Threads)	Multi-threads	マルチスレッド (Threads)
 동시에 처리할 작업 수입니다. 값을 높이면 CPU 사용량이 늘어납니다. 이 기기에서는 시스템 여유를 남기도록 최대 {}개까지 사용할 수 있습니다.	The number of tasks to process at the same time. Higher values increase CPU usage. This device allows up to {} to leave capacity for the system.	同時に処理する作業数です。値を上げるとCPU使用率が増えます。この端末では、システムの余裕を残すために最大{}件まで使用できます。
@@ -4299,6 +4337,7 @@ AI 표지 제목 검색	AI Cover Title Search	AI表紙タイトル検索
 파일 이름 변경	Rename File	ファイル名変更
 평점 수정	Edit rating	評価を編集
 폴더 삭제	Delete Folder	フォルダーを削除
+폴더 삭제 (Del)	Delete Folder (Del)	フォルダーを削除 (Del)
 컬렉션에서 제외	Remove from Collection	コレクションから削除
 읽고 싶은 책 추가	Add to Want to Read	読みたい本に追加
 읽고 싶은 책 삭제	Remove from Want to Read	読みたい本から削除
@@ -4839,12 +4878,14 @@ PDF 문서	PDF Document	PDF 文書
 검색 캐시를 비웠습니다.	Search cache cleared.	検索キャッシュを消去しました。
 EPUB 이미지 로드 중...	Loading EPUB images…	EPUB の画像を読み込み中…
 검색 중...	Searching...	検索中...
+일부 API 검색에 실패했습니다: {}	Some API searches failed: {}	一部のAPI検索に失敗しました: {}
 모든 API 검색에 실패했습니다.	All API searches failed.	すべてのAPI検索に失敗しました。
 검색 소스	Search source	検索先
 AI 원제 찾기	Find Original Title	AIで原題を検索
 {} 페이지	Page {}	{} ページ
 ↑ ↓ 결과 이동 · 선택한 정보는 일괄 편집에만 채웁니다.	↑ ↓ Navigate · Selection fills the batch editor only.	↑ ↓ 結果の移動 · 選択した情報は一括編集にのみ反映されます。
-검색 결과와 표지는 앱 실행 중 최대 1시간 동안 캐시에 보관합니다.	Search results and covers are cached for up to an hour while the app is open.	検索結果と表紙はアプリの実行中、最大1時間キャッシュされます。
+빠른 표시를 위해 검색 결과는 7일간 캐싱됩니다.	Results are cached for 7 days.	高速表示のため検索結果は7日間キャッシュされます。
+검색 캐시를 비우지 못했습니다.	Failed to clear search cache.	検索キャッシュをクリアできませんでした。
 표지 사용	Use cover	表紙を使用
 클릭하면 적용할 때만 제외됩니다.	Click a tag to omit it when applying metadata.	クリックしたタグは適用時のみ除外します。
 숨김 {}건	{} hidden	非表示 {}件
@@ -4917,6 +4958,9 @@ UTF-8 BOM으로 저장	Save as UTF-8 with BOM	UTF-8 BOM 付きで保存
 단어 사이 띄우기	Keep words separated	単語の間に空白を入れる
 끊긴 낱말 붙이기	Rejoin split words	分断された単語をつなぐ
 저장된 설정 선택	Select a saved preset	保存済みプリセットを選択
+설정 이름	Preset name	プリセット名
+설정 이름을 1~40자로 입력하세요.	Enter a preset name between 1 and 40 characters.	プリセット名を1〜40文字で入力してください。
+설정 묶음은 최대 20개까지 저장할 수 있습니다.	You can save up to 20 presets.	プリセットは最大20件まで保存できます。
 설정 묶음을 삭제했습니다.	Preset deleted.	プリセットを削除しました。
 일반 글은 단어 사이를 띄웁니다. 낱말 중간에서 줄이 끊긴 스캔본은 끊긴 낱말 붙이기를 선택하세요. 원래 줄 앞뒤에 공백이 있으면 띄어쓰기를 유지합니다.	For ordinary text, keep words separated. For scanned text with line breaks inside words, choose Rejoin split words. Existing spaces at line boundaries are preserved.	通常の文章では単語の間に空白を入れます。単語の途中で改行されたスキャン原稿では「分断された単語をつなぐ」を選択してください。元の行末や次の行頭にある空白は保持します。
 공백·탭만 있는 줄도 삭제합니다. 문장이 있는 줄의 줄바꿈과 코드 블록 안의 빈 줄은 유지합니다.	Also removes lines containing only spaces or tabs. Keeps line breaks between non-empty lines and blank lines inside code blocks.	空白・タブのみの行も削除します。本文のある行の改行とコードブロック内の空行は保持します。
@@ -4924,7 +4968,7 @@ UTF-8 BOM으로 저장	Save as UTF-8 with BOM	UTF-8 BOM 付きで保存
 따옴표로 시작하는 문단에는 들여쓰기를 추가하지 않습니다. 기존 공백 정리 규칙은 그대로 적용합니다.	Do not add indentation to paragraphs starting with quotation marks. Other whitespace cleanup rules still apply.	引用符で始まる段落には字下げを追加しません。他の空白整理ルールは適用されます。
 행 앞 공백·탭 제거	Remove leading spaces and tabs	行頭の空白・タブを削除
 따옴표 제외	Exclude quotations	引用を除外
-맞춤법 교정 · 준비 중	Spell check · Coming soon	スペルチェック · 準備中
+맞춤법 교정 · 준비 중	Spelling correction · Coming soon	スペルチェック · 準備中
 결과를 직접 편집할 수 있습니다. 저장하면 원본을 {}에 보관합니다.	Edit the result directly. Saving keeps the original in {}.	結果を直接編集できます。保存時に原本を {} に残します。
 백업이 꺼져 있습니다. 저장하면 원본을 바로 덮어씁니다.	Backup is off. Saving overwrites the original.	バックアップは無効です。保存すると原本を上書きします。
 검사 중…	Checking…	確認中…
@@ -5769,6 +5813,7 @@ OCR/암호 등 제외	OCR/encrypted skipped	OCR・暗号などを除外
 폴더 스캔 준비 중...	Preparing folder scan...	フォルダーのスキャン準備中...
 최근 검색어가 없습니다.	No recent searches.	最近の検索はありません。
 검색 기록 삭제	Delete search history item	検索履歴を削除
+검색 지우기	Clear search	検索をクリア
 저장 경로 복사	Copy storage path	保存先のパスをコピー
 즐겨찾기가 없습니다	No favorites	お気に入りがありません
 등록 라이브러리 검색 중...	Searching registered libraries...	登録ライブラリを検索中...
@@ -6005,3 +6050,8 @@ MIME	MIME	MIME
 클릭하면 메타데이터 적용에 이 태그를 포함합니다.	Click to include this tag when applying metadata.	クリックするとメタデータ適用時にこのタグを含めます。
 클릭하면 메타데이터 적용에서 이 태그를 제외합니다.	Click to exclude this tag when applying metadata.	クリックするとメタデータ適用時にこのタグを除外します。
 선택한 책의 표지를 AI로 분석해 원제·영문명·한글명을 찾습니다.	Analyze the selected book cover with AI to find its original, English, and Korean titles.	選択した本の表紙をAIで分析し、原題・英語名・韓国語名を検索します。
+뒤로 가기	Go back	戻る
+앞으로 가기	Go forward	進む
+표시할 열과 목록 레이아웃을 관리합니다.	Manage visible columns and list layouts.	表示する列と一覧のレイアウトを管理します。
+보기 옵션 및 CSV 내보내기	View options and CSV export	表示オプションとCSV出力
+드래그하거나 ↑/↓ 키로 순서를 변경하세요.	Drag or use the ↑/↓ keys to reorder.	ドラッグまたは↑/↓キーで順序を変更します。

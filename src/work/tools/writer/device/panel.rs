@@ -1,4 +1,5 @@
 use super::*;
+use crate::shell::BarButton;
 
 impl Device {
     fn zoom_levels(&self) -> Vec<u16> {
@@ -51,21 +52,30 @@ impl Desk {
         let chooser = |pick: Choice, width: f32, id, hint| {
             let menu = Menu::ToolChoice(ToolChoice::Writer(pick));
             let current = d.view_selected(pick).unwrap_or_default();
-            let control = row().flex_none().w(px(width)).min_h(px(height)).rounded(px(6.))
-                .bg(rgb(c.soft)).border_1().border_color(rgb(if self.menu == menu { c.accent } else { c.line }))
+            let control = row().flex_none().w(px(width)).min_h(px(height)).rounded(px(5.))
+                .bg(rgb(c.soft)).border_1().border_color(rgb(c.line))
+                .when(self.menu == menu, |n| n.shadow(crate::style::choice_ring(c, false, true)))
                 .px(px(6.)).gap(px(3.))
                 .child(label(d.view_label(pick, current), 11., 400., c.ink).min_w_0().flex_1().overflow_hidden())
                 .child(icon("ChevronDown", 13., c.ink));
-            explain(button(control, id, c, cx, move |s, w, cx| s.pop(menu, w, cx)), hint, c)
+            let control = click(control, id, cx, move |s, w, cx| s.pop(menu, w, cx));
+            if pick == Choice::Device { control } else { style::title_hint(control, hint, c) }
         };
         let fields = |i: usize, name: &'static str| {
-            let input = center().w(px(70.)).h(px(height)).border_1().rounded(px(6.)).bg(rgb(c.soft))
-                .border_color(rgb(if d.typing == Some(i) { c.accent } else { c.line }))
-                .text_size(px(interface::size(11.))).child(d.fields[i].clone());
+            let spinner = self.number_spinner(&d.fields[i], d.typing == Some(i), cx, move |desk, _, up, w, cx| {
+                desk.studio().device.step_dimension(i, up, w, cx);
+            });
+            let input = center().track_focus(&d.committed[i]).group("epub-number").w(px(70.)).h(px(height)).px(px(6.)).border_1().rounded(px(5.)).bg(rgb(c.soft))
+                .border_color(rgb(c.line))
+                .when(d.typing == Some(i), |n| n.shadow(crate::style::choice_ring(c, false, true)))
+                .text_size(px(interface::size(11.))).child(d.fields[i].clone()).child(spinner);
             let text = format!("{} · 240–3840 px", interface::tr(name));
-            explain(input.id(("preview-size", i)), text, c)
+            style::title_hint(input.id(("preview-size", i)), text, c)
         };
-        let rotate = center().w(px(29.)).h(px(interface::size(24.).max(29.))).rounded(px(6.)).child(icon("ToolRotateRight", interface::size(15.), c.ink));
+        let rotate_key = BarButton::ToolAction("proof-rotate", 0);
+        let rotate = center().w(px(29.)).h(px(editor_icon_height())).flex_none().rounded(px(5.))
+            .bg(rgb(mix(c.card, c.tint, self.bar_hover.amount(rotate_key))))
+            .child(icon("ToolRotateRight", interface::size(14.), c.ink));
         let mut theme = row().gap(px(2.)).rounded(px(6.)).border_1().border_color(rgb(c.line)).p(px(2.));
         for dark in [false, true] {
             let active = dark == d.dark;
@@ -74,7 +84,7 @@ impl Desk {
             let option = center().flex_none().gap(px(6.)).h(px(height - 6.)).px(px(if active { 7. } else { 8. })).rounded(px(4.))
                 .when(active, |n| n.bg(rgb(c.tint)).border_1().border_color(rgb(c.accent)))
                 .child(dot).child(label(if dark { "다크" } else { "라이트" }, 11., 400., if active { c.ink } else { c.muted }));
-            theme = theme.child(explain(button(option, ("proof-theme", usize::from(dark)), c, cx, move |s, _, cx| {
+            theme = theme.child(style::title_hint(click(option, ("proof-theme", usize::from(dark)), cx, move |s, _, cx| {
                 s.studio_mut().device.dark = dark;
                 cx.notify();
             }), "미리보기의 읽기 테마를 전환합니다. 라이트는 원래 책 서식을 표시하며 저장·내보내기에는 영향을 주지 않습니다.", c));
@@ -82,10 +92,10 @@ impl Desk {
         row().w_full().flex_none().flex_wrap().justify_center().gap_x(px(12.)).gap_y(px(8.))
             .py(px(8.)).px(px(12.)).bg(rgb(c.card)).border_b_1().border_color(rgb(c.line))
             .child(row().gap(px(7.)).child(label("화면", 11., 400., c.muted))
-                .child(chooser(Choice::Device, 200., "proof-sizes", "미리보기 기기")))
+                .child(chooser(Choice::Device, 200., "proof-sizes", "")))
             .child(row().gap(px(7.)).child(fields(0, "미리보기 너비")).child(label("×", 11., 420., c.muted))
                 .child(fields(1, "미리보기 높이")).child(label("px", 11., 400., c.muted)))
-            .child(explain(button(rotate, "proof-rotate", c, cx, |s, w, cx| s.device_size(0, true, w, cx)), "가로·세로 전환", c))
+            .child(style::title_hint(self.bar_button(click(rotate, "proof-rotate", cx, |s, w, cx| s.device_size(0, true, w, cx)), rotate_key, cx), "가로·세로 전환", c))
             .child(chooser(Choice::PreviewZoom, 134., "proof-zoom", "설정한 화면 크기와 줄바꿈을 유지하며 표시 배율만 조절합니다. Ctrl/⌘+휠로도 확대·축소할 수 있습니다."))
             .child(theme)
     }
@@ -152,12 +162,12 @@ impl Desk {
         let camera=d.camera();
         let [left,top]=camera.origin(d.position);
         let [width,height]=camera.size;
-        if inline || camera.overflow != [0., 0.] { stage = stage.overflow_hidden(); }
+        let padding = if inline { 0. } else { 12. };
         let paper=if d.dark {0x202124} else {0xffffff};
-        let mut surface=div().absolute().left(px(left)).top(px(top)).w(px(width)).h(px(height))
+        let mut surface=div().absolute().left(px(left + padding)).top(px(top + padding)).w(px(width)).h(px(height))
             .overflow_hidden().bg(rgb(paper)).when(!inline, |n| {
-                let mut layers = shadow(0x00000033, 3., 20.);
-                layers.push(BoxShadow::new(px(0.), px(0.), rgb(c.line).into()).spread_radius(px(1.)));
+                let mut layers = shadow(0x00000033, 3., 10.);
+                layers.push(BoxShadow::new(px(0.), px(0.), rgb(c.edge).into()).spread_radius(px(1.)));
                 n.shadow(layers)
             });
         for i in d.visible(p) {
@@ -173,14 +183,17 @@ impl Desk {
             let y=(height-thumb)*d.position.top/camera.limit;
             surface=surface.child(div().absolute().right(px(1.)).top(px(y)).h(px(thumb)).w(px(4.)).rounded_full().bg(rgba(0x86969aa0)));
         }
-        stage=stage.child(surface);
+        // The canvas scrolls through its padding. Only the scrollbar gutters
+        // and the viewport's outer edge clip the paper.
+        stage = stage.child(div().absolute().left(px(-padding)).top(px(-padding))
+            .w(px(camera.space[0] + 2. * padding)).h(px(camera.space[1] + 2. * padding))
+            .overflow_hidden().child(surface));
         for i in 0..2 {
-            if camera.overflow[i]<=0. {continue;}
-            let length=camera.space[i]*camera.space[i]/camera.size[i];
-            let offset=(camera.space[i]-length)*d.position.pan[i]/camera.overflow[i];
-            let thumb=div().absolute().bg(rgba(0x627179b0)).rounded_full();
-            stage=stage.child(if i==0 {thumb.bottom_0().left(px(offset)).w(px(length)).h(px(5.))}
-                else {thumb.right_0().top(px(offset)).h(px(length)).w(px(5.))});
+            let Some((offset, length)) = camera.thumb(i, d.position, padding) else { continue; };
+            let thumb = div().absolute().bg(rgb(c.edge)).rounded_full();
+            let inset = px(2. - padding);
+            stage = stage.child(if i == 0 { thumb.bottom(inset).left(px(offset)).w(px(length)).h(px(6.)) }
+                else { thumb.right(inset).top(px(offset)).h(px(length)).w(px(6.)) });
         }
         stage
     }
@@ -192,17 +205,21 @@ impl Desk {
         if let Some(ch) = other { title.push_str(" · "); title.push_str(ch.name()); }
         let hint = if forward { "맨 아래에서 잠깐 멈춘 뒤 다시 아래로 스크롤하면 다음 장으로 이동합니다" }
             else { "맨 위에서 잠깐 멈춘 뒤 다시 위로 스크롤하면 이전 장으로 이동합니다" };
-        let node = center().flex_1().w_full().gap(px(12.)).py(px(8.)).px(px(12.))
-            .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).rounded(px(6.))
-            .child(icon(if forward { "ChevronDown" } else { "ChevronUp" }, interface::size(14.), c.muted))
-            .child(col().min_w_0().gap(px(5.)).child(line(title, 12., 500., c.muted))
-                .child(label(hint, 10., 400., c.muted).whitespace_normal()
+        let key = BarButton::ToolAction("proof-turn", usize::from(forward));
+        let amount = if other.is_some() { self.bar_hover.amount(key) } else { 0. };
+        let ink = mix(c.muted, c.ink, amount);
+        let node = center().flex_1().w_full().max_w(px(760.)).gap(px(12.)).py(px(8.)).px(px(12.))
+            .border_1().border_color(rgb(mix(c.line, c.accent, amount))).bg(rgb(mix(c.card, c.tint, amount))).rounded(px(6.))
+            .child(icon(if forward { "ToolAngleDown" } else { "ToolAngleUp" }, interface::size(14.), ink))
+            .child(col().min_w_0().gap(px(5.)).child(line(title, 12., 500., ink))
+                .child(label(hint, 10., 400., ink).whitespace_normal()
                     .line_height(px((interface::size(10.) * 1.48).round())).opacity(0.8)));
         let cell = div().flex().flex_col().flex_1().min_w_0();
-        if other.is_none() { return cell.child(node.opacity(0.4)); }
-        let action = button(node, ("proof-turn", usize::from(forward)), c, cx, move |s, w, cx| s.device_move(forward, w, cx))
-            .hover(move |n| n.border_color(rgb(c.accent)).bg(rgb(c.tint)));
-        cell.child(explain(action, hint, c))
+        let focus = self.studio().device.turn[usize::from(forward)].clone().tab_stop(other.is_some());
+        if other.is_none() { return cell.child(node.opacity(0.4).track_focus(&focus)); }
+        let action = keyboard::click_with_focus(node, ("proof-turn", usize::from(forward)).into(), Some(&focus), cx,
+            move |s, w, cx| s.device_move(forward, w, cx));
+        cell.child(self.bar_button(action, key, cx))
     }
 
     pub(in crate::work::tools::writer) fn device_area(&self, s: &Session, cx: &Context<Self>) -> Div {
@@ -210,16 +227,24 @@ impl Desk {
         let d = &self.studio().device;
         let [width, height] = d.size;
         let caption = format!("{width} × {height} px · {:.0}%", d.camera().scale * 100.);
-        let note = center().h(px(8. + (interface::size(11.) * 1.44).round())).w_full().pt(px(8.)).flex_none().gap(px(16.))
-            .child(label(caption, 11., 450., c.muted))
-            .child(if let Some(error) = d.sound.error() { line(error, 11., 450., c.danger) }
-                else { line("독서 앱 설정에 따라 글꼴과 줄바꿈이 달라질 수 있습니다.", 11., 450., c.muted) });
+        let hint = if let Some(error) = d.sound.error() { label(error, 11., 400., c.danger) }
+            else { label("독서 앱 설정에 따라 글꼴과 줄바꿈이 달라질 수 있습니다.", 11., 400., c.muted) };
+        let note = center().w_full().pt(px(8.)).flex_none().flex_wrap().gap_x(px(16.)).gap_y(px(4.))
+            .child(label(caption, 11., 400., c.muted).flex_none())
+            .child(hint.min_w_0().whitespace_normal().text_center()
+                .when(interface::current() == 2, |n| n.line_height(px((interface::size(11.) * 1.56).round()))));
         let stage = col().min_h_0().flex_1().w_full().p(px(18.)).bg(rgb(c.soft))
             .on_scroll(cx.listener(Self::device_scroll))
-            .child(col().w_full().flex_1().min_h_0().p(px(12.)).overflow_hidden().child(self.proof_stage(false, cx)))
+            .child(col().w_full().flex_1().min_h_0().p(px(12.)).overflow_hidden().id("chapter-preview")
+                .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
+                    s.studio().device.frame.focus(w, cx);
+                })).child(self.proof_stage(false, cx)))
             .child(note)
             .child(row().w_full().items_stretch().flex_none().gap(px(12.)).mt(px(12.))
-                .child(self.preview_boundary(s, false, cx)).child(self.preview_boundary(s, true, cx)));
+                .child(self.preview_boundary(s, false, cx))
+                // The reading frame is between the chapter actions in the editor's tab order.
+                .child(div().absolute().size_0().track_focus(&d.frame))
+                .child(self.preview_boundary(s, true, cx)));
         col().flex_1().min_h_0().w_full().child(self.device_toolbar(cx)).child(stage)
     }
 }

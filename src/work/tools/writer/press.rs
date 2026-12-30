@@ -13,10 +13,12 @@ pub(super) struct Press {
     report:Report,
     checked:Option<(String,u64)>,
     pub source:Option<(usize,u64)>,
-    pane:Entity<Manuscript>,
+    pub(super) pane:Entity<Manuscript>,
     pub(super) proof: device::Device,
     styles: source::Styles,
     pub(super) proof_focus: FocusHandle,
+    pub(super) scroll: ScrollHandle,
+    tabs: [FocusHandle; 6],
     compare: bool,
     results: checks::Results,
     exported: Option<PathBuf>,
@@ -25,7 +27,8 @@ pub(super) struct Press {
 impl Press {
     pub fn new(cx:&mut Context<Desk>)->Self {
         Self{report:Report::default(),checked:None,source:None,
-            proof: device::Device::new(cx), styles: Default::default(), compare: true,
+            proof: device::Device::new(cx), styles: Default::default(), scroll: ScrollHandle::new(), compare: true,
+            tabs: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             proof_focus: cx.focus_handle().tab_stop(true), pane: cx.new(Manuscript::source_view),
             results: checks::Results::new(cx), exported: None}
     }
@@ -35,6 +38,7 @@ impl Press {
         self.checked = None;
         self.exported = None;
         self.results.clear();
+        self.scroll = ScrollHandle::new();
         self.compare = true;
         self.styles = Default::default();
         self.proof.reset(w, cx);
@@ -44,6 +48,7 @@ impl Press {
 
     pub(super) fn close(&mut self, w: &mut Window, cx: &mut Context<Desk>) {
         self.source = None;
+        self.scroll.set_offset(Point::default());
         self.proof.close(w, cx);
         self.pane.update(cx,|m,cx|m.markup(Default::default(),Default::default(),w,cx));
     }
@@ -97,6 +102,8 @@ impl Desk {
     }
 
     fn load_source(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        let trigger = self.keys.page_focus(w).filter(|id| matches!(id,
+            ElementId::NamedInteger(name, _) if name == "writer-mode" || name == "writer-source"));
         let t=self.studio_mut();
         let Some(s)=&t.session else {return;};
         if s.composing {return;}
@@ -115,7 +122,17 @@ impl Desk {
             if t.session.as_ref().is_none_or(|s|s.i!=i || s.project().revision!=revision) {return;}
             t.press.source=Some((i,revision));
             t.press.pane.update(cx,|m,cx|m.markup(doc,code,w,cx));
-            t.press.pane.focus_handle(cx).focus(w,cx);
+            if let Some(id) = trigger {
+                // Keep the initiating tab across the temporary removal of the source pane.
+                if let ElementId::NamedInteger(name, index) = &id && name == "writer-source"
+                    && let Some(tab) = t.press.tabs.get(*index as usize) {
+                    tab.focus(w, cx);
+                } else {
+                    d.focus_tool_control(id, w, cx);
+                }
+            } else {
+                t.press.pane.focus_handle(cx).focus(w,cx);
+            }
         });
     }
 
@@ -141,7 +158,8 @@ impl Desk {
         if s.composing {return;}
         let book=s.work.book.clone();
         let owner=(s.work.id.clone(),book.project.revision);
-        self.run_job("원고 검사",w,cx,move|p|{
+        let task = if export { WriterTask::Output } else { WriterTask::Check };
+        self.run_writer_job(task, w, cx, move|p|{
             let report=book.inspect(&p)?;
             ensure!(p.finish(),"중단");
             Ok(report)
@@ -160,18 +178,12 @@ impl Desk {
         let home=s.work.saved_path.as_deref().and_then(Path::parent).map(Path::to_path_buf)
             .or_else(std::env::home_dir).unwrap_or_else(std::env::temp_dir);
         let name=persistence::safe_name(s.project().meta("title"));
-        let choice=cx.prompt_for_new_path(&home,Some(&format!("{name}.epub")));
-        cx.spawn_in(w,async move|view,cx|{
-            if let Ok(Ok(Some(mut path)))=choice.await {
-                if intake::ext(&path)!="epub" {path.as_mut_os_string().push(".epub");}
-                let _=view.update_in(cx,|s,w,cx|{
-                    if s.menu == Menu::None && s.work.tab == Tab::Tools && s.work.tools.current == Tool::Writer
-                        && s.studio().press.checked == owner && !s.work_busy() {
-                        s.publication_target(path, w, cx);
-                    }
-                });
+        self.writer_output_path(home, format!("{name}.epub"), w, cx, move |s, mut path, w, cx| {
+            if intake::ext(&path) != "epub" { path.as_mut_os_string().push(".epub"); }
+            if s.in_studio() && s.studio().press.checked == owner {
+                s.publication_target(path, w, cx);
             }
-        }).detach();
+        });
     }
 
     fn publication_target(&mut self,path:PathBuf,w:&mut Window,cx:&mut Context<Self>) {
@@ -182,7 +194,7 @@ impl Desk {
         }
         let t=self.studio();
         if !t.session.as_ref().is_some_and(|s|t.press.ready(s)) {self.message("최신 원고를 다시 검사하세요.",cx);return;}
-        self.run_job("EPUB 저장 위치 확인",w,cx,move|p|{
+        self.run_writer_job(WriterTask::Output, w, cx, move|p|{
             let target=Target::read(&path,&||p.stopped())?;
             ensure!(p.finish(),"중단");
             Ok(target)
@@ -201,7 +213,7 @@ impl Desk {
         let book=s.work.book.clone();
         let link=self.lib.shared.clone();
         let path = target.path.clone();
-        self.run_job("EPUB 3 내보내기",w,cx,move|p|{
+        self.run_writer_job(WriterTask::Output, w, cx, move|p|{
             crate::telemetry::Activity::start(crate::telemetry::Feature::Export,Some(crate::telemetry::Format::Epub))
                 .result(book.export(&target,&p),p.stopped())?;
             let update=if let Some(link)=link {
@@ -240,32 +252,29 @@ impl Desk {
             self.writer_choose(i, w, cx);
             if !self.studio().session.as_ref().is_some_and(|s| s.i == i) { return; }
         }
-        let narrow=self.width<980.;
-        let t=self.studio_mut();
-        t.focus=false;
-        if narrow {t.left=None;}
-        match spot {
-            Spot::Css(local,at)=>{
+        let panel = match spot {
+            Spot::Css(local, at) => {
                 self.source_tab(Some(local.is_some()), w, cx);
-                self.studio().css.update(cx,|m,cx|m.show(at..at,true,w,cx));
+                self.studio().css.update(cx, |m, cx| m.show(at..at, true, w, cx));
+                return;
             }
-            Spot::Body(_,path)=>{
-                t.right = Some(if code == "FONT_MISSING" { Panel::Styles } else { Panel::Properties });
-                if path.is_empty() { cx.notify(); return; }
-                if let Some(s)=&t.session && let Some(row)=s.flow.rows.iter().find(|r|r.path.starts_with(&path) || path.starts_with(&r.path)) {
-                    t.body.update(cx,|m,cx|m.show(row.start..row.end,true,w,cx));
-                    t.body.focus_handle(cx).focus(w,cx);
+            Spot::Body(_, path) => {
+                let t = self.studio();
+                if !path.is_empty() && let Some(s) = &t.session
+                    && let Some(row) = s.flow.rows.iter().find(|r| r.path.starts_with(&path) || path.starts_with(&r.path)) {
+                    t.body.update(cx, |m, cx| m.show(row.start..row.end, true, w, cx));
                 }
+                if code == "FONT_MISSING" { Panel::Styles } else { Panel::Properties }
             }
-            Spot::Title(_)=>{t.right=Some(Panel::Properties);t.title.focus_handle(cx).focus(w,cx);}
+            Spot::Title(_) => Panel::Properties,
             Spot::Toc => {
-                t.left = Some(Panel::Chapters);
-                t.right = (!narrow).then_some(Panel::Properties);
+                self.show_writer_panel(Panel::Chapters, w, cx);
+                Panel::Properties
             }
-            Spot::Style=>t.right=Some(Panel::Styles),
-            Spot::Assets=>{t.left=Some(Panel::Assets);if narrow {t.right=None;}}
-            Spot::Cover|Spot::Book=>t.right=Some(Panel::Book),
-        }
-        cx.notify();
+            Spot::Style => Panel::Styles,
+            Spot::Assets => Panel::Assets,
+            Spot::Cover | Spot::Book => Panel::Book,
+        };
+        self.show_writer_panel(panel, w, cx);
     }
 }

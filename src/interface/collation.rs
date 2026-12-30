@@ -50,7 +50,7 @@ fn preferred_language() -> Option<String> {
 
 static SYSTEM_LOCALE: LazyLock<Option<Locale>> = LazyLock::new(|| preferred_language()?.parse().ok());
 
-pub(super) fn system_language() -> Option<usize> {
+pub(crate) fn system_language() -> Option<usize> {
     let language = SYSTEM_LOCALE.as_ref()?.id.language.as_str();
     super::LANGUAGES.iter().position(|(code, _)| *code == language)
 }

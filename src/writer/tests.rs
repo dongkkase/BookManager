@@ -40,6 +40,23 @@ fn sample()->Result<Book> {
 }
 
 #[test]
+fn new_chapters_keep_distinct_paragraph_anchors_in_source()->Result<()> {
+    let mut project=Project::new("guide","ko");
+    project.add_chapter(1,"새 장")?;
+    let mut ids=std::collections::HashSet::new();
+    for (index,chapter) in project.chapters.iter().enumerate() {
+        let first=&chapter.content.content[0];
+        let id=first.attr("id");
+        assert_eq!(first.kind,"paragraph");
+        assert!(id.starts_with("n_") && ids.insert(id));
+        let html=output::source(&project,index)?;
+        assert!(html.contains(&format!("<p id=\"{id}\"><br /></p>")));
+        assert_eq!(output::source(&project,index)?,html);
+    }
+    Ok(())
+}
+
+#[test]
 fn templates_ids_language_and_safe_marks()->Result<()> {
     let a=Book::new("guide","en");
     assert_eq!(a.project.chapters[0].name(),"Introduction");
@@ -342,6 +359,23 @@ fn a_late_checkpoint_does_not_acknowledge_a_new_package_path()->Result<()> {
     let reopened=store.resume(&store.list()?.0[0],&||false)?;
     assert_eq!(reopened.saved_path,work.saved_path);
     assert!(!reopened.dirty() && !reopened.pending());
+    Ok(())
+}
+
+#[test]
+fn inserting_before_an_anchored_paragraph_keeps_links_on_the_original_text() -> Result<()> {
+    for text in ["", "하늘을 걷는 밤"] {
+        let mut original = Node::paragraph(text);
+        Arc::make_mut(&mut original).attrs["id"] = json!("n_target");
+        let mut root = Node::doc(vec![original, Node::paragraph("다음 문단")]);
+        let image = Node::leaf("image", json!({"id":"n_picture","assetId":"photo"}));
+        let range = Flow::new(&root).insert_at(&mut root, Insertion::Caret(0), vec![image])?;
+        assert_eq!(root.content.len(), 3);
+        assert_eq!(root.content[0].kind, "image");
+        assert_eq!(Flow::new(&root).row(range.start).node.attr("assetId"), "photo");
+        assert_eq!(root.content[1].attr("id"), "n_target");
+        assert_eq!(root.content[1].flatten(), text);
+    }
     Ok(())
 }
 

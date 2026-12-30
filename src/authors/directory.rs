@@ -30,7 +30,7 @@ impl Desk {
         let photo = self.lib.profiles.current(name).map(|p| p.photo.as_str()).unwrap_or_default();
         let image = self.portraits.cache.get(photo).and_then(Option::as_ref);
         let profile = height > width;
-        let radius = if profile { c.round(9.) } else { px(width / 2.) };
+        let radius = if profile { px(9.) } else { px(width / 2.) };
         let mut node = center().relative().w(px(width)).h(px(height)).rounded(radius)
             .overflow_hidden().flex_none();
         if let Some(image) = image {
@@ -85,10 +85,10 @@ impl Desk {
                 .rounded(px(12.)).bg(rgb(c.panel))
                 .child(center().absolute().inset(px(3.)).rounded(px(10.)).bg(rgb(c.accent)))
                 .child(label(number(*count), 10., 600., c.button).mx(px(3.))));
-        let node = card(c).relative().w(px(width)).h(px(height)).items_center().rounded(c.round(13.))
+        let node = card(c).relative().w(px(width)).h(px(height)).items_center().rounded(px(13.))
             .pt(px(16.)).px(px(5.)).gap(px(12.)).child(portrait).child(caption)
             .bg(rgb(mix(c.card, c.tint, hover))).border_color(rgb(mix(c.line, c.accent, hover)))
-            .when(focused, |n| n.child(keyboard_ring(c, f32::from(c.round(13.)) + 5., 5.)))
+            .when(focused, |n| n.child(keyboard_ring(c, 18., 5.)))
             .id(("author", id)).cursor_pointer()
             .on_click(cx.listener(move |s, _, w, cx| {
                 cx.stop_propagation();

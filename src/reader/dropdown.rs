@@ -43,8 +43,9 @@ impl Reader {
         let button = button.w_full().h(px(which.height())).px(px(5.)).gap(px(8.)).flex_none()
             .rounded(px(8.)).border_1().border_color(rgb(mix(c.line, c.edge, t)))
             .bg(rgb(mix(c.card, c.hover, t))).child(icon("ToolCaretDown", 11., c.ink));
-        let button = key.watch(tap(cx, which.trigger(), action, button), cx)
-            .when(which == Dropdown::Paper, |n| explain(n, "용지 판형", c));
+        let trigger = Controls::bordered_target(button, which.trigger(), 8., cx);
+        let button = key.watch(activate(trigger, action, cx), cx)
+            .when(which == Dropdown::Paper, |n| title_hint(n, "용지 판형", c));
         let field = div().relative().w_full().flex_none().h(px(which.height())).child(button);
         let Some(frame) = self.chrome_motion.menus.dropdown(which) else { return field; };
         let live = open && !crate::keyboard::is_passive();
@@ -82,12 +83,13 @@ impl Reader {
             for (i, &name) in layout::PAPER_LABELS.iter().enumerate() {
                 let selected = self.prefs.paper == i;
                 let key = Button::Panel("paper", i);
-                let color = if selected { c.accent } else { mix(c.ink, c.accent, key.amount(self)) };
+                let hover = key.amount(self);
+                let color = if selected { c.accent } else { mix(c.ink, c.accent, hover) };
                 let cell = row().flex_none().w_full().h(px(54.)).px(px(6.)).gap(px(10.)).rounded(px(6.))
                     .when(selected, |n| n.bg(rgb(c.tint))).child(paper_icon(i, true, selected))
                     .child(label(name,13.,450.,color).whitespace_normal().flex_1().min_w_0())
                     .child(center().w(px(16.)).when(selected, |n| n.child(icon("Check",13.,color))));
-                let cell = cell.when(!selected, |n| n.bg(rgb(mix(c.card, c.hover, key.amount(self)))));
+                let cell = cell.when(!selected && hover > 0., |n| n.bg(rgb(mix(c.card, c.hover, hover))));
                 list = list.child(key.watch(tap(cx, ("paper", i), Action::Paper(i), cell), cx));
             }
         } else {
@@ -105,13 +107,14 @@ impl Reader {
                 }
                 let selected = name.eq_ignore_ascii_case(active);
                 let key = Button::Panel("typeface", i);
-                let color = if selected { c.accent } else { mix(c.ink, c.accent, key.amount(self)) };
+                let hover = key.amount(self);
+                let color = if selected { c.accent } else { mix(c.ink, c.accent, hover) };
                 let cell = row().w_full().h(px(35.)).px(px(10.)).gap(px(10.)).flex_none().rounded(px(6.))
                     .when(selected, |n| n.bg(rgb(c.tint)))
                     .when(menu.keyboard && menu.cursor == i, |n| n.border_2().border_color(rgb(c.accent)))
                     .child(line(name.clone(),13.,450.,color).flex_1())
                     .when(selected, |n| n.child(icon("Check",13.,color)));
-                let cell = cell.when(!selected, |n| n.bg(rgb(mix(c.card, c.hover, key.amount(self)))));
+                let cell = cell.when(!selected && hover > 0., |n| n.bg(rgb(mix(c.card, c.hover, hover))));
                 list = list.child(key.watch(tap(cx, ("typeface", i), Action::Typeface(i), cell), cx));
             }
             if let Some(bottom) = menu.edges.get(rows.end) {

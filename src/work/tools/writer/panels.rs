@@ -45,6 +45,8 @@ const RIGHT: [(Panel, &str); 3] = [(Panel::Properties, "장·요소"), (Panel::S
 
 impl Desk {
     pub(crate) fn writer_panel_scroll(&self, index: usize) -> ScrollHandle {
+        if index == 93 { return self.studio().press.check_scroll(); }
+        if index == 92 { return self.studio().press.scroll.clone(); }
         if index == 86 { return self.studio().presets.details.clone(); }
         if index == 85 { return self.studio().press.issue_scroll(); }
         if index == 54 { return self.studio().scroll.0.borrow().base_handle.clone(); }
@@ -106,7 +108,7 @@ impl Desk {
         let mut tabs = row().w_full().flex_none().items_stretch().min_h(px(43.)).border_b_1().border_color(rgb(c.line));
         let entries = if right { RIGHT } else { LEFT };
         let space = (width - if t.compact { 30. } else { 0. }) / entries.len() as f32;
-        for (i, (panel, title)) in entries.into_iter().enumerate() {
+        for (panel, title) in entries {
             let selected = panel == active;
             let face = Lettering::listing(11., if selected { 650. } else { 400. }, if selected { c.ink } else { c.muted });
             let lines = face.normal_lines(editor_label(title), px(space), None, w);
@@ -119,15 +121,11 @@ impl Desk {
                 Some(&t.panels.tabs[panel as usize]), cx, move |d, w, cx| d.show_writer_panel(panel, w, cx))
                 .hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint)))
                 .on_key_down(cx.listener(move |s, e: &KeyDownEvent, w, cx| {
-                    if e.keystroke.modifiers.modified() { return; }
-                    let next = match e.keystroke.key.as_str() {
-                        "left" => (i + 2) % 3, "right" => (i + 1) % 3,
-                        "home" => 0, "end" => 2,
-                        "escape" => { s.toggle_writer_panel(right, w, cx); cx.stop_propagation(); return; }
-                        _ => return,
-                    };
-                    s.show_writer_panel(entries[next].0, w, cx);
-                    cx.stop_propagation();
+                    if right && e.keystroke.key == "escape" && s.studio().mode() == header::View::Edit {
+                        s.restore_writer_focus(w, cx);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
                 }));
             tabs = tabs.child(tab);
         }
@@ -152,14 +150,14 @@ impl Desk {
         let panel = match active {
             Panel::Chapters => panel.child(self.chapter_panel(s, width.round() - 2., w, cx)),
             Panel::Elements => panel.child(self.element_list(s, cx)),
-            Panel::Assets => panel.child(self.writer_assets(s, cx)),
+            Panel::Assets => panel.child(self.writer_assets(s, width - 2., w, cx)),
             _ => panel.child(self.writer_inspector(s, width - 2., w, cx)),
         };
         let panel = panel.when(!right, |panel| {
             let book = row().w_full().min_h(px(45.)).gap(px(8.)).p(px(12.)).rounded(px(6.)).border_1().border_color(rgb(c.line))
-                .child(icon("ToolBook", 18., c.ink))
+                .child(icon("ToolBook", 14. * interface::scale(), c.ink))
                 .child(label(editor_label("책 정보"), 13., 400., c.ink).flex_1().min_w_0().whitespace_normal().text_center())
-                .child(icon("ToolChevronRight", 14., c.ink));
+                .child(icon("ToolChevronRight", 10. * interface::scale(), c.ink));
             panel.child(div().w_full().flex_none().p(px(10.)).child(button(book, "write-book-info", c, cx,
                 |s, w, cx| s.show_writer_panel(Panel::Book, w, cx))))
         });

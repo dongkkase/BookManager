@@ -176,10 +176,10 @@ fn last_visible(visible: &std::ops::Range<usize>, count: usize, gap: Pixels) -> 
 }
 
 #[cfg(feature = "visual-checks")]
-fn capture_moving(s: &Desk) -> bool {
-    s.drag_cards_moving() || s.popup_transition.running() || s.shelf_effects.fading() || s.details_motion.running() || s.sidebar_motion.running()
-        || matches!(s.menu, Menu::Search | Menu::Scope | Menu::Target
-            | Menu::PickCollection | Menu::NewCollection | Menu::MoveFiles) && s.bar_hover.running()
+fn capture_moving(s: &Desk, cx: &App) -> bool {
+    s.writer_boundary_moving(cx) || s.drag_cards_moving() || s.files.selector_moving() || s.popup_transition.running() || s.shelf_effects.fading() || s.details_motion.running() || s.sidebar_motion.running()
+        || (s.in_studio() || matches!(s.menu, Menu::Search | Menu::Scope | Menu::Target
+            | Menu::PickCollection | Menu::NewCollection | Menu::MoveFiles)) && s.bar_hover.running()
         || matches!(s.menu, Menu::Rating(_)) && s.rating.moving()
         || s.browser.route == Route::Dashboard && s.work.folder()
             && (!s.lib.suggestions.is_empty() && s.daily.moving() || s.journey.moving())
@@ -196,7 +196,7 @@ impl Probe {
     #[cfg(feature = "visual-checks")]
     fn capture(self: Arc<Self>, i: usize, since: Instant, s: &mut Desk, w: &mut Window, cx: &mut Context<Desk>) {
         let name = self.stages[i];
-        if !s.loads.is_empty() || actual::dashboard_pending(s) || capture_moving(s) {
+        if !s.loads.is_empty() || actual::dashboard_pending(s) || capture_moving(s, cx) {
             assert!(since.elapsed() < Duration::from_secs(10), "waiting for {name} to settle");
             cx.notify();
             cx.on_next_frame(w, move |s, w, cx| self.capture(i, since, s, w, cx));

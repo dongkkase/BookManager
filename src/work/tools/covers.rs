@@ -65,6 +65,7 @@ pub(super) struct Editor {
     sources: ScrollHandle,
     gallery_scroll: ScrollHandle,
     help_scroll: ScrollHandle,
+    names_scroll: ScrollHandle,
     help_focus: Option<usize>,
     queue_focus: FocusHandle,
     split_focus: FocusHandle,
@@ -72,6 +73,7 @@ pub(super) struct Editor {
     drop_ring: bool,
     drop_scroll: ScrollHandle,
     queue_ring: bool,
+    query_ring: bool,
     queue_button: Option<(usize, usize)>,
     split_ring: bool,
     group_selected: bool,
@@ -106,15 +108,19 @@ impl Editor {
             groups:Groups::default(),revision:None,by_group:true,candidates:HashMap::new(),missing:0,
             panel_height: Default::default(), table_chrome: Default::default(),
             anchors: Default::default(), body: ScrollHandle::new(), table: ScrollHandle::new(), sources: ScrollHandle::new(),
-            gallery_scroll: ScrollHandle::new(), help_scroll: ScrollHandle::new(), help_focus: None, queue_focus: cx.focus_handle().tab_stop(true),
+            gallery_scroll: ScrollHandle::new(), help_scroll: ScrollHandle::new(), names_scroll: ScrollHandle::new(), help_focus: None, queue_focus: cx.focus_handle().tab_stop(true),
             drop_focus: cx.focus_handle().tab_stop(true), drop_ring: false, drop_scroll: ScrollHandle::new(),
-            split_focus: cx.focus_handle().tab_stop(true), queue_ring: false, queue_button: None, split_ring: false,
+            split_focus: cx.focus_handle().tab_stop(true), queue_ring: false, query_ring: false, queue_button: None, split_ring: false,
             group_selected: false, archive: false, gallery_error: String::new(),
             capability: Default::default(), origins: HashMap::new(),
             prefs:preferences::Prefs::default(),
             options:Options{backup:true,..Default::default()},old:Preview::default(),new:Preview::default(),
             current:None,scope:None,gallery:Gallery::default(),gallery_job:Progress::default(),fetching:false,
-            report:None,picker:cx.new(|cx|TextInput::new("표지 검색어",cx)),search_book:None,search:Default::default(),
+            report:None,picker:cx.new(|cx| {
+                let mut input = TextInput::new("표지 검색어", cx);
+                input.max_length = Some(300);
+                input
+            }),search_book:None,search:Default::default(),
             hidden_search:Default::default(),transfer:Default::default(),
         }
     }
@@ -206,6 +212,7 @@ impl Desk {
     pub(super) fn cover_tool_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let active=self.work.tab==Tab::Tools && self.work.tools.current==Tool::Cover;
         self.cover_options_tick(active,cx);
+        let clear = active && self.toolbar_target(w).is_some_and(|(name, _)| name == "art-source-clear");
         let editor=&mut self.work.tools.covers;
         let q=&self.work.queues[SLOT];
         if !active {
@@ -215,6 +222,7 @@ impl Desk {
         editor.sync(q);
         editor.drop_ring = self.keys.focus_visible(&editor.drop_focus, w);
         editor.queue_ring = self.keys.focus_visible(&editor.queue_focus, w);
+        editor.query_ring = clear || editor.picker.focus_handle(cx).is_focused(w);
         editor.split_ring = self.keys.focus_visible(&editor.split_focus, w);
         if !editor.queue_focus.is_focused(w) { editor.queue_button = None; }
         let hidden = editor.archive || editor.search.catalog || self.menu != Menu::None || editor.report.is_some()

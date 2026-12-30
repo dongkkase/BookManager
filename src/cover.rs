@@ -6,7 +6,7 @@ mod resample;
 pub(crate) use resample::Thumbnails;
 mod cache;
 pub use cache::Cache;
-pub(crate) use raster::{Halo, journey_art, journey_height, page_ambient};
+pub(crate) use raster::{Halo, journey_art, journey_height, page_ambient, strip_ambient};
 
 #[derive(Clone,Copy,PartialEq,Eq)]
 pub enum Source { Shelf, Daily, Book }

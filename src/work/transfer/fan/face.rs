@@ -91,9 +91,10 @@ pub(super) fn raster(i: usize, active: bool, status: &str, skin: &Skin, w: &Wind
         write!(svg, r##"<g filter="url(#art)"><g transform="translate({} {y}) scale({scale})">{drawing}</g></g>"##, -54. * scale).ok()?;
     }
     let top = y + art_height + 5.5;
-    caption(&mut svg, family, &titles, top, title, line_height);
-    let strong = if active && family == "Noto Sans KR" { "BM Reader 500" } else { family };
-    caption(&mut svg, strong, &states, top + titles.len() as f32 * line_height + 5., detail, state_height);
+    let strong = if family == "Noto Sans KR" { "BM Reader 500" } else { family };
+    caption(&mut svg, strong, &titles, top, title, line_height);
+    caption(&mut svg, if active { strong } else { family }, &states,
+        top + titles.len() as f32 * line_height + 5., detail, state_height);
     svg.push_str("</g></g></svg>");
     let options = usvg::Options { font_family: "Noto Sans KR".to_owned(), fontdb: crate::art::caption_fonts(skin.language == 2), ..Default::default() };
     let tree = usvg::Tree::from_str(&svg, &options).ok()?;

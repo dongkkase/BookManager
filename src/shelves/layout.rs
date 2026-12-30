@@ -2,6 +2,7 @@
 use super::*;
 
 pub(super) const PADDING: f32 = 18.;
+pub(super) const GROUP_STEP: f32 = 36.;
 const GAP: f32 = 16.;
 pub(super) const RAIL: f32 = 36.;
 const SCROLLBAR: f32 = 10.;
@@ -72,7 +73,7 @@ impl Grid {
     // An incomplete line never continues across a heading. Avoid walking
     // the entire catalog just to decide whether the scrollbar needs space.
     fn overflows(self, count: usize, groups: &[(usize, String, usize)]) -> bool {
-        let room = self.height - PADDING * 2. - groups.len() as f32 * interface::row_height(36.);
+        let room = self.height - PADDING * 2. - groups.len() as f32 * GROUP_STEP;
         if room < count.div_ceil(self.cols) as f32 * self.step {
             return true;
         }

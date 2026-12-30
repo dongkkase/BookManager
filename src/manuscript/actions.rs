@@ -30,14 +30,14 @@ impl Manuscript {
             self.drag=Some(Drag::Video(hit));
             return;
         }
-        if self.select_picture(e.position,w,cx) {return;}
+        if self.select_movie(e.position,w,cx) || self.select_picture(e.position,w,cx) {return;}
         if let Some(f)=self.table_edge(e.position) {
             self.drag=Some(Drag::Column{at:f.range.start,col:f.column.unwrap_or_default(),start:e.position.x,width:f.width});
             return;
         }
         let at=self.doc.clip(self.layout.hit(e.position));
         self.handle=None;
-        if self.start_move(e.position,at,w,cx) {return;}
+        if self.start_move(e.position,at,false,w,cx) {return;}
         let gutter=self.text_style == TextStyle::Numbered && self.sheet.is_none() && e.position.x<self.layout.left-px(5.);
         if e.click_count>=2 || gutter {
             let r=self.doc.span(at,e.click_count>=3 || gutter);
@@ -52,7 +52,8 @@ impl Manuscript {
     pub(super) fn motion(&mut self,e:&MouseMoveEvent,w:&mut Window,cx:&mut Context<Self>) {
         if !e.dragging() {
             self.drag=None;
-            if self.text_style != TextStyle::Numbered {
+            self.hover_block(e.position, cx);
+            if self.text_style != TextStyle::Numbered || self.sheet.is_some() {
                 let hovered = self.layout.bar.size.height > px(0.) && self.layout.bar.contains(&e.position);
                 if hovered != self.over_scrollbar {
                     self.over_scrollbar = hovered;
@@ -77,9 +78,10 @@ impl Manuscript {
         }
         cx.stop_propagation();
     }
-    pub(super) fn release(&mut self,e:&MouseUpEvent,_:&mut Window,cx:&mut Context<Self>) {
+    pub(super) fn release(&mut self,e:&MouseUpEvent,w:&mut Window,cx:&mut Context<Self>) {
         let drag=self.drag.take();
         if let Some(Drag::Video(hit))=drag && self.clip_control(e.position)==Some(hit) {
+            self.focus_video_button(hit, w, cx);
             cx.emit(Signal::Quick(Quick::Video{at:hit.at,open:hit.open}));
         }
         if let Some(Drag::Image(grip))=drag {grip.release(e.position.x,cx);}
@@ -99,7 +101,15 @@ impl Manuscript {
     pub(super) fn wheel(&mut self,e:&ScrollEvent,_:&mut Window,cx:&mut Context<Self>) {
         if self.navigation.is_some() && self.chapter_wheel(e,cx) {cx.stop_propagation();return;}
         self.over_video=None;
-        self.delta-=e.delta.pixel_delta(px(48.)).y;
+        let dy = e.delta.pixel_delta(px(48.)).y;
+        if self.code.is_some() {
+            let view = &self.layout;
+            if view.bar.size.height <= px(0.) || dy > px(0.) && view.bar.top() <= view.bounds.top()
+                || dy < px(0.) && view.bar.bottom() >= view.bounds.bottom() {
+                return;
+            }
+        }
+        self.delta-=dy;
         self.sync=true;
         self.jump=Jump::None;
         cx.stop_propagation();

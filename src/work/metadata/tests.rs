@@ -2,6 +2,20 @@ use super::*;
 use anyhow::Result;
 use tree::Row;
 
+#[::core::prelude::v1::test]
+fn queue_titles_keep_volume_suffixes_separate_from_the_truncated_stem() {
+    for (stem, head, tail) in [
+        ("여행 제 01권", "여행", " 제 01권"),
+        ("Winter Vol. 12.5", "Winter", " Vol. 12.5"),
+        ("산책 [111화]", "산책 [", "111화]"),
+        ("기록_02", "기록", "_02"),
+        ("03.5", "", "03.5"),
+        ("제5장 후기", "제5장 후기", ""),
+    ] {
+        assert_eq!(rules::display_stem(stem), (head, tail));
+    }
+}
+
 pub(super) fn setup(dir:&Path)->Result<(Queue,tree::Tree)> {
     let mut q=Queue::default();
     for name in ["서재/첫 책 02권.txt","서재/첫 책 03권.txt","둘/산책.txt","서재/끝.pdf"] {
@@ -24,6 +38,37 @@ pub(super) fn setup(dir:&Path)->Result<(Queue,tree::Tree)> {
     let mut tree=tree::Tree::default();
     tree.build(&mut q);
     Ok((q,tree))
+}
+
+#[::core::prelude::v1::test]
+fn loading_and_applying_series_metadata_use_distinct_filename_rules() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut q, _) = setup(dir.path())?;
+    let book = &mut q.files[0];
+    interface::with_language(interface::language("en"), || {
+        book.path = dir.path().join("Saved_2.cbz");
+        let initial = rules::infer(book, false);
+        assert_eq!(get(&initial, "title"), "Saved_2");
+        assert_eq!(get(&initial, "series"), "Saved_");
+        assert_eq!(get(&initial, "volume"), "");
+        assert_eq!(get(&initial, "format"), "Manga");
+        assert_eq!(get(&initial, "language"), "ko");
+        let completed = rules::infer(book, true);
+        assert_eq!(get(&completed, "title"), "Saved_2");
+        assert_eq!(get(&completed, "volume"), "");
+
+        book.path = dir.path().join("[스캔] 여행 - 02.cbz");
+        let completed = rules::infer(book, true);
+        assert_eq!(get(&completed, "title"), "여행 Vol. 02");
+        assert_eq!(get(&completed, "volume"), "2");
+        book.path = dir.path().join("여행 Vol.03.40.epub");
+        let initial = rules::infer(book, false);
+        assert_eq!(get(&initial, "language"), "en");
+        assert_eq!(get(&initial, "series"), "여행");
+        assert_eq!(get(&initial, "volume"), "3.4");
+        assert_eq!(get(&rules::infer(book, true), "volume"), "3.40");
+    });
+    Ok(())
 }
 
 #[::core::prelude::v1::test]

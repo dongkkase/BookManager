@@ -14,6 +14,18 @@ pub(super) struct Menu {
     pub edges: Vec<f32>,
 }
 
+fn order_system_fonts(names: &mut [String]) {
+    let locale = crate::interface::collation::current();
+    names.sort_by(|a, b| locale.lexical.compare(a, b));
+    // The macOS viewer falls back to this group if the font profiler times out.
+    // Keep its installed entries first without hiding other available families.
+    #[cfg(target_os = "macos")]
+    {
+        const COMMON: [&str; 6] = ["Apple SD Gothic Neo", "Arial", "Helvetica Neue", "Hiragino Sans", "Menlo", "SF Pro Text"];
+        names.sort_by_key(|name| !COMMON.contains(&name.as_str()));
+    }
+}
+
 impl Menu {
     fn build(&mut self,book:&[String],active:&str) {
         self.items.clear();
@@ -81,8 +93,7 @@ impl Reader {
         let task=cx.background_spawn(async {leaf::epub::installed_families()});
         cx.spawn(async move |view,cx|{
             let mut names = task.await;
-            let locale = crate::interface::collation::current();
-            names.sort_by(|a, b| locale.lexical.compare(a, b));
+            order_system_fonts(&mut names);
             let _=view.update(cx,|s,cx|{
                 s.typefaces.loading=false;
                 s.typefaces.system=Some(names);
@@ -124,6 +135,14 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn common_families_only_appear_when_available() {
+        let mut names = ["Zebra", "Menlo", "Arial", "Academy Engraved LET", "Apple SD Gothic Neo"].map(String::from);
+        order_system_fonts(&mut names);
+        assert_eq!(names, ["Apple SD Gothic Neo", "Arial", "Menlo", "Academy Engraved LET", "Zebra"]);
+    }
+
     #[test]
     fn groups_skip_repeated_families_and_headers() {
         let mut menu=Menu{system:Some(vec!["Other".into(),"JUA".into()]),..Default::default()};

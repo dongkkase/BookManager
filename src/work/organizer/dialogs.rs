@@ -20,6 +20,14 @@ fn choices(menu: Menu) -> &'static [(&'static str, &'static str)] {
     if menu == Menu::OrgFolders { &FOLDER_RULES } else { &FILE_RULES }
 }
 
+fn row_height() -> f32 {
+    interface::size(28.).max(35.)
+}
+
+fn menu_height(menu: Menu) -> Pixels {
+    px(10. + row_height() * choices(menu).len() as f32)
+}
+
 impl Desk {
     pub(in crate::work) fn organizer_report(&self)->Option<crate::work::results::Report>{
         use crate::work::results::{LogEntry,Outcome,Report};
@@ -42,10 +50,25 @@ impl Desk {
 
     pub(in crate::work) fn retire_organizer_result(&mut self){self.work.organizer.result=None;}
 
-    pub(crate) fn organizer_menu_width(menu: Menu, w: &Window) -> f32 {
+    pub(crate) fn organizer_menu_position(&self, menu: Menu) -> (bool, Pixels) {
+        if self.keys.organizer_group_menu() && let Some(button) = self.keys.anchor() {
+            // The native tree scrolls below its fixed header. Keep the action panel clear.
+            let body = self.archive_scroll(19).bounds();
+            let above = button.top() - body.top();
+            let below = body.bottom() - button.bottom();
+            let up = below < menu_height(menu) + px(4.) && above > below;
+            let available = if up { above } else { below };
+            (up, (available - px(4.)).max(px(36.)))
+        } else {
+            (false, px(self.height * 0.55))
+        }
+    }
+
+    pub(crate) fn organizer_menu_width(&self, menu: Menu, w: &Window) -> f32 {
         let label = choices(menu).iter().map(|(_, title)| caption_width(w, title, 13., 450.)).fold(0., f32::max);
+        let gutter = if menu_height(menu) + px(2.) > self.organizer_menu_position(menu).1 { 10. } else { 0. };
         // Frame, pane padding, row padding, icon and gap.
-        (2. + 10. + 20. + 16. + 8. + label).max(interface::size(150.))
+        (2. + 10. + 20. + 16. + 8. + label + gutter).max(interface::size(150.))
     }
 
     pub(crate) fn organizer_dialog(&self, menu: Menu, cx: &Context<Self>) -> Div {
@@ -55,7 +78,7 @@ impl Desk {
         for (i, &(symbol, title)) in choices(menu).iter().enumerate() {
             let key = shell::BarButton::Context(menu, "org-choice", i);
             let t = self.bar_hover.amount(key);
-            let option = row().w_full().h(px(interface::size(28.).max(35.))).flex_none()
+            let option = row().w_full().h(px(row_height())).flex_none()
                 .bg(rgb(mix(c.card, c.hover, t)))
                 .px(px(10.)).gap(px(8.)).rounded(px(6.))
                 .child(icon(symbol, 16., mix(c.muted, c.accent, t)))

@@ -50,8 +50,9 @@ pub(crate) struct State {
     keyboard: bool,
     pub scroll: ScrollHandle,
     reveal: std::rc::Rc<std::cell::Cell<bool>>,
+    hint_bounds: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     #[cfg(feature = "visual-checks")]
-    glow_track: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    targets: probe::Targets,
     wallpaper: Option<(Paint, Picture)>,
     previews: Option<(Preview, Vec<Picture>)>,
     drawing: bool,
