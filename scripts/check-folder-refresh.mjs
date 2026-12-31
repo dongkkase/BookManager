@@ -19,11 +19,26 @@ export async function checkFolderRefresh({ step, folder, db, library }) {
         await library.upsertFileInfo({ path, size, mtime: mtimeMs, title: path === retained ? 'f5-keep' : 'f5-leave' });
     }
     await key('all');
-    await step('organize-rescan');
+    const catalog = await step('organize-rescan');
+    // These entries only exist on disk. Browsing must not register them.
+    const live = join(here, 'f5-live.txt');
+    const preview = join(here, 'preview');
+    writeFileSync(live, 'live');
+    mkdirSync(preview);
+    writeFileSync(join(preview, '.hidden'), '123');
+    writeFileSync(join(preview, 'other.bin'), '45');
     const initial = await key('refresh-folder');
-    assert.equal(initial.count, 2);
+    assert.equal(initial.count, 4);
     assert.ok(initial.controls.inFolder);
-    assert.equal((await key('ctrl-a')).controls.selection, 2);
+    assert.deepEqual(initial.folderTotals, [1, 5, 21]);
+    assert.equal(initial.stats[0], catalog.stats[0]);
+    assert.equal(saved(live), undefined);
+    assert.equal(listed(live), undefined);
+    assert.equal((await key('refresh-search')).count, 3);
+    assert.equal((await key('refresh-folder')).count, 4);
+    assert.equal((await key('ctrl-a')).controls.selection, 4);
+    renameSync(live, join(here, '.gone'));
+    renameSync(preview, join(here, '.old-preview'));
 
     mkdirSync(child);
     writeFileSync(deep, 'new');
@@ -53,5 +68,5 @@ export async function checkFolderRefresh({ step, folder, db, library }) {
     assert.equal(listed(renamed), 6);
     assert.equal(saved(deep), 3);
     await key('dashboard');
-    console.log('폴더 갱신 · 경로 옆 새로고침과 F5, 선택과 검색 복원, 사라진 책의 복귀와 하위 경로 범위를 확인했습니다.');
+    console.log('폴더 갱신 · 등록 전 목록·집계·검색, 경로 옆 새로고침과 F5, 선택 복원, 사라진 책의 복귀와 하위 경로 범위를 확인했습니다.');
 }

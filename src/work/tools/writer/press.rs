@@ -13,6 +13,7 @@ pub(super) struct Press {
     report:Report,
     checked:Option<(String,u64)>,
     pub source:Option<(usize,u64)>,
+    pub(super) refresh: Option<gpui::Task<()>>,
     pub(super) pane:Entity<Manuscript>,
     pub(super) proof: device::Device,
     styles: source::Styles,
@@ -21,21 +22,25 @@ pub(super) struct Press {
     tabs: [FocusHandle; 6],
     compare: bool,
     results: checks::Results,
+    pub(super) export_origin: FocusHandle,
+    export_from_header: bool,
     exported: Option<PathBuf>,
 }
 
 impl Press {
     pub fn new(cx:&mut Context<Desk>)->Self {
-        Self{report:Report::default(),checked:None,source:None,
+        Self{report:Report::default(),checked:None,source:None, refresh: None,
             proof: device::Device::new(cx), styles: Default::default(), scroll: ScrollHandle::new(), compare: true,
             tabs: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             proof_focus: cx.focus_handle().tab_stop(true), pane: cx.new(Manuscript::source_view),
-            results: checks::Results::new(cx), exported: None}
+            results: checks::Results::new(cx), export_origin: cx.focus_handle().tab_stop(false),
+            export_from_header: false, exported: None}
     }
 
     pub fn reset(&mut self, w: &mut Window, cx: &mut Context<Desk>) {
         self.report = Report::default();
         self.checked = None;
+        self.export_from_header = false;
         self.exported = None;
         self.results.clear();
         self.scroll = ScrollHandle::new();
@@ -43,16 +48,19 @@ impl Press {
         self.styles = Default::default();
         self.proof.reset(w, cx);
         self.source = None;
+        self.refresh = None;
         self.pane.update(cx, |m, cx| m.markup(Default::default(), Default::default(), w, cx));
     }
 
     pub(super) fn close(&mut self, w: &mut Window, cx: &mut Context<Desk>) {
         self.source = None;
+        self.refresh = None;
         self.scroll.set_offset(Point::default());
         self.proof.close(w, cx);
         self.pane.update(cx,|m,cx|m.markup(Default::default(),Default::default(),w,cx));
     }
 
+    #[cfg(feature = "visual-checks")]
     pub(super) fn source_focused(&self, w: &Window, cx: &App) -> bool {
         self.pane.focus_handle(cx).is_focused(w) || self.proof_focus.is_focused(w)
     }
@@ -85,20 +93,45 @@ impl Desk {
         cx.notify();
     }
 
-    pub(super) fn source_tick(&mut self,w:&mut Window,cx:&mut Context<Self>)->bool {
+    pub(super) fn source_tick(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let t = self.studio_mut();
-        if t.press.source.is_none() { return false; }
-        if let Some(s) = &t.session && !t.leaving && t.press.source != Some((s.i, s.project().revision)) {
+        let Some(previous) = t.press.source else { return; };
+        let Some(s) = &t.session else { return; };
+        let current = (s.i, s.project().revision);
+        if !t.leaving && previous != current {
             if let Some(local) = t.press.styles.local {
-                if t.css.read(cx).composing() { return false; }
-                t.load_style(local, w, cx);
-            } else if self.menu == Menu::None {
-                self.load_source(w, cx);
-                return true;
+                if !t.css.read(cx).composing() { t.load_style(local, w, cx); }
+            } else if !s.composing && t.press.refresh.is_none() {
+                // Keep the source view mounted while typing into the inspector.
+                // A newer revision will be picked up on the next tick.
+                let project = s.project().clone();
+                let old = t.press.pane.read(cx).text().clone();
+                let prepare = cx.background_spawn(async move {
+                    let html = output::source(&project, current.0)?;
+                    Ok::<_, anyhow::Error>((old != html.as_str()).then(|| (ropey::Rope::from_str(&html), Code::markup(&html))))
+                });
+                t.press.refresh = Some(cx.spawn_in(w, async move |view, cx| {
+                    let result = prepare.await;
+                    let _ = view.update_in(cx, |desk, w, cx| {
+                        let t = desk.studio_mut();
+                        t.press.refresh = None;
+                        cx.notify();
+                        if t.leaving || t.press.source != Some(previous) || t.press.styles.local.is_some()
+                            || t.session.as_ref().is_none_or(|s| (s.i, s.project().revision) != current) {
+                            return;
+                        }
+                        t.press.source = Some(current);
+                        let (doc, code) = match result {
+                            Ok(None) => return,
+                            Ok(Some(markup)) => markup,
+                            Err(error) => (ropey::Rope::from_str(&error.to_string()), Code::default()),
+                        };
+                        t.press.pane.update(cx, |pane, cx| pane.markup(doc, code, w, cx));
+                    });
+                }));
             }
         }
         if self.studio().press.compare { self.comparison_tick(w, cx); }
-        false
     }
 
     fn load_source(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -158,6 +191,10 @@ impl Desk {
         if s.composing {return;}
         let book=s.work.book.clone();
         let owner=(s.work.id.clone(),book.project.revision);
+        let from_export = export && self.keys.page_focus(w) == Some(("writer-head", 5usize).into());
+        // Save dialogs and the export job can run back to back. Restore the same Tab
+        // position even when the header button disappears during the operation.
+        if from_export { t.notice_origin.focus(w, cx); }
         let task = if export { WriterTask::Output } else { WriterTask::Check };
         self.run_writer_job(task, w, cx, move|p|{
             let report=book.inspect(&p)?;
@@ -166,6 +203,7 @@ impl Desk {
         },move|d,report,w,cx|{
             let errors = report.errors;
             if !d.show_writer_checks(owner, report, export, cx) { return; }
+            d.studio_mut().press.export_from_header = from_export;
             if export && errors == 0 { d.pick_publication(w, cx); }
         });
     }
@@ -234,8 +272,10 @@ impl Desk {
                 Some(true)=>"EPUB을 내보내고 서재에 반영했습니다.",
                 None=>"EPUB을 내보냈습니다.",
             }.into();
+            let from_header = t.press.export_from_header;
             d.work_sound();
-            d.restore_writer_focus(w,cx);
+            if from_header { d.studio().notice_origin.focus(w, cx); }
+            else { d.restore_writer_focus(w,cx); }
             if update==Some(true) {d.rescan(w,cx);}
         });
     }

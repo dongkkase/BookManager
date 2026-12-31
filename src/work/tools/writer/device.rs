@@ -2,7 +2,7 @@
 use super::*;
 use crate::writer::wheel::Gesture;
 use geometry::{Camera,Position,dimension};
-use std::{cell::Cell,rc::Rc,sync::Mutex};
+use std::{cell::{Cell, RefCell}, rc::Rc, sync::Mutex};
 
 mod geometry;
 mod load;
@@ -39,6 +39,7 @@ pub(super) struct Device {
     size:[u16;2],
     zoom:Option<f32>,
     dark:bool,
+    theme_transition: RefCell<style::Visibility>,
     pub(super) fields:[Entity<TextInput>;2],
     pub(super) frame: FocusHandle,
     turn: [FocusHandle; 2],
@@ -66,6 +67,7 @@ impl Device {
             v
         });
         Self{open:false,preset:0,size:SIZES[0].1,zoom:None,dark:false,fields,frame:cx.focus_handle().tab_stop(true),typing:None,
+            theme_transition: RefCell::default(),
             committed: std::array::from_fn(|_| cx.focus_handle()),
             turn: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             bounds:Rc::new(Cell::new(Bounds::default())),position:Position::default(),positions:HashMap::new(),entry:None,
@@ -118,6 +120,7 @@ impl Device {
     pub fn close(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
         self.unload(w,cx);
         self.open=false;
+        *self.theme_transition.get_mut() = style::Visibility::new(self.dark);
         self.entry=None;
         self.typing=None;
         self.zooming=Gesture::default();
@@ -125,11 +128,11 @@ impl Device {
     }
 
     pub fn reset(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
+        self.dark=false;
         self.close(w,cx);
         self.preset=0;
         self.size=SIZES[0].1;
         self.zoom=None;
-        self.dark=false;
         self.positions.clear();
         self.position=Position::default();
     }
@@ -138,7 +141,21 @@ impl Device {
         let old=self.camera();
         self.zoom=zoom;
         let next=self.camera();
-        old.rescale(&mut self.position,next,pointer);
+        if zoom.is_none() {
+            next.clamp(&mut self.position);
+            return;
+        }
+        let mut anchor = old.point(self.position, pointer);
+        // The raster worker holds this lock while drawing a tile. Never wait
+        // for it during a wheel gesture. The location on the paper still works.
+        if let Some(pages) = &self.pages && let Ok(doc) = pages.source.try_lock() {
+            let y = self.position.top + anchor[1];
+            let index = pages.offsets.partition_point(|v| *v <= y).saturating_sub(1).min(pages.offsets.len() - 2);
+            let top = pages.offsets[index];
+            let [x, local] = doc.screen_zoom_anchor(index, [anchor[0], y - top]);
+            anchor = [x, local + top - self.position.top];
+        }
+        old.rescale(&mut self.position, next, anchor);
     }
 
     fn sync(&self,w:&mut Window,cx:&mut Context<Desk>) {

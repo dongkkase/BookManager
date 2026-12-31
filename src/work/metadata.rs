@@ -71,6 +71,9 @@ pub(super) struct Editor {
     bound:Option<PathBuf>,
     field:Entity<TextInput>,
     query:Entity<TextInput>,
+    query_series: String,
+    query_title: String,
+    dialog_query: Entity<TextInput>,
     search_focus:bool,
     summary: [fields::SummaryHeight; 2],
     field_heights: HashMap<(Key, bool), f32>,
@@ -84,10 +87,16 @@ pub(super) struct Editor {
     picking:Option<(Key,bool)>,
     editing:Option<Edit>,
     apply_empty:bool,
-    section:usize,
+    section: Key,
+    section_offset: Pixels,
+    align_summary: bool,
     scroll:ScrollHandle,
     tree_panel: FocusHandle,
     tree_focus: FocusHandle,
+    pub(super) remove_anchor: FocusHandle,
+    volume_anchor: FocusHandle,
+    removed_chip: keywords::RemovedChip,
+    resume_file: bool,
     action_scroll: ScrollHandle,
     bottom_scroll: ScrollHandle,
     tab_scroll: ScrollHandle,
@@ -99,6 +108,7 @@ impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
         let field=cx.new(|cx|TextInput::new("",cx));
         let query=cx.new(|cx|TextInput::new("도서명 검색",cx));
+        let dialog_query = cx.new(|cx| TextInput::new("", cx));
         let filter=cx.new(|cx|TextInput::new("검색 또는 직접 입력",cx));
         cx.observe(&field,|s,_,cx|{s.flush_metadata(cx);}).detach();
         cx.observe(&filter,|s,_,cx|{
@@ -108,8 +118,10 @@ impl Editor {
                 cx.notify();
             }
         }).detach();
-        Self{tree:Default::default(),bound:None,field,query,search_focus:false,summary:Default::default(),field_heights:HashMap::new(),filter,picks:Default::default(),lookup:Default::default(),status:String::new(),explorer:Default::default(),covers:Default::default(),
-            history:Default::default(),picking:None,editing:None,apply_empty:false,section:0,scroll:Default::default(),result:None,
+        Self{tree:Default::default(),bound:None,field,query,query_series:String::new(),query_title:String::new(),dialog_query,search_focus:false,summary:Default::default(),field_heights:HashMap::new(),filter,picks:Default::default(),lookup:Default::default(),status:String::new(),explorer:Default::default(),covers:Default::default(),
+            history:Default::default(),picking:None,editing:None,apply_empty:false,
+            section: "title", section_offset: px(0.), align_summary: false, scroll:Default::default(), result:None,
+            remove_anchor: cx.focus_handle(), volume_anchor: cx.focus_handle(), removed_chip: Default::default(), resume_file: false,
             tree_panel: cx.focus_handle().tab_stop(true), tree_focus: cx.focus_handle().tab_stop(true), action_scroll: Default::default(),
             bottom_scroll: Default::default(), tab_scroll: Default::default(), travel: None }
     }
@@ -151,6 +163,7 @@ impl Desk {
         if self.work_busy() {return;}
         self.discovery_tick(w,cx);
         self.metadata_artwork_tick(w,cx);
+        self.sync_metadata_options(w, cx);
         if self.work.metadata.editing.is_some() && !self.work.metadata.field.focus_handle(cx).is_focused(w) {
             self.finish_metadata_input(w, cx);
         }
@@ -168,22 +181,41 @@ impl Desk {
         if state.tree.invalid || state.tree.len!=q.files.len() {state.tree.build(q);}
         let current=q.active.and_then(|i|q.files.get(i));
         if self.menu == Menu::MetaPick {state.refresh_choices(current,cx);}
-        if state.bound.as_ref()!=current.map(|v|&v.path) {
+        let switched = state.bound.as_ref() != current.map(|v| &v.path);
+        state.removed_chip.clear_unfocused(w);
+        if switched {
+            state.removed_chip = Default::default();
             state.editing=None;
             state.lookup.cancel();
-            state.scroll=ScrollHandle::new();
+            // Switching books replaces the editor inside the same scroll area.
+            // The group placeholder has its own, non-scrollable form.
+            if current.is_none() || state.bound.is_none() {
+                state.scroll = ScrollHandle::new();
+                state.section = "title";
+                state.section_offset = px(0.);
+                state.align_summary = false;
+            } else {
+                state.align_summary = true;
+                cx.on_next_frame(w, |_, _, cx| cx.notify());
+            }
             state.travel = None;
             state.field_heights.clear();
-            state.section=0;
             state.bound=current.map(|f|f.path.clone());
-            let value = current.map(discovery::query_for).unwrap_or_default();
-            // A folder selection clears the document, not the search.
-            if let Some(i) = q.active {
-                state.query.update(cx, |f,cx| f.set(&value,w,cx));
-                state.tree.show(i);
-            }
+            if let Some(i) = q.active { state.tree.show(i); }
         }
         if let Some(file) = current {
+            // Follow the active book's own Series and Title. A batch draft
+            // or a folder selection leaves the user's search text intact.
+            let series = get(&file.fields, "series");
+            let title = get(&file.fields, "title");
+            if switched || state.query_series != series || state.query_title != title {
+                series.clone_into(&mut state.query_series);
+                title.clone_into(&mut state.query_title);
+                let value = discovery::query_for(file);
+                if switched || state.query.read(cx).content.as_ref() != value {
+                    state.query.update(cx, |f,cx| f.set(&value,w,cx));
+                }
+            }
             for (i,summary) in state.summary.iter_mut().enumerate() {
                 summary.measure(get(file.values(i==1),"summary"),input_width,cx);
             }
@@ -245,7 +277,7 @@ impl Desk {
             input.placeholder = "".into();
             input.set_centered(numeric);
             input.lines(rows,cx);
-            if rows > 1 { input.follow_paragraph(&state.scroll); }
+            if rows > 1 { input.follow_paragraph_caret(&state.scroll); }
             input.set(&start,w,cx);
         });
         state.field.focus_handle(cx).focus(w,cx);

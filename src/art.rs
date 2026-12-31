@@ -16,7 +16,7 @@ impl Icons {
         let mut icons: HashMap<String, String> = serde_json::from_str(include_str!("../assets/icons.json")).unwrap();
         icons.extend(serde_json::from_str::<HashMap<String,String>>(include_str!("../assets/viewer-icons.json")).unwrap());
         icons.extend(serde_json::from_str::<HashMap<String,String>>(include_str!("../assets/support-icons.json")).unwrap());
-        for key in ["Folder", "Bookmark", "Star", "BookOpen"] {
+        for key in ["Folder", "Bookmark", "Star", "PathFavorite", "BookOpen"] {
             let icon = icons[key].replace("fill=\"none\"", "fill=\"black\"");
             icons.insert(format!("{key}Fill"), icon);
         }
@@ -202,7 +202,7 @@ pub fn full_cover(path: &Path) -> Option<Picture> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CoverUse { Shelf, Catalog, Large, Poster, Artwork }
+pub(crate) enum CoverUse { Shelf, Catalog, Large, Poster }
 
 #[derive(Default)]
 pub(crate) struct CoverPreview {

@@ -1,9 +1,8 @@
 use super::*;
 
-const VIRTUAL_LIMIT: usize = 250;
-
 fn row_height(plain: bool) -> f32 {
-    if plain { interface::size(18.6).max(22.) } else { interface::size(56.4).max(61.) }
+    let em = interface::size(12.);
+    if plain { (em * 1.55).max(22.) } else { (em * 4.7).max(61.) }
 }
 
 impl Desk {
@@ -67,7 +66,7 @@ impl Desk {
         let p = &self.work.results;
         let h = px(style::header_hit());
         let field = row().min_w_0().flex_1().flex_basis(px(156.)).gap(px(8.)).rounded(c.round(8.)).bg(rgb(c.panel))
-            .border_1().border_color(rgb(if p.focus == Control::Search { c.accent } else { c.line })).h(h).px(px(10.))
+            .border_1().border_color(rgb(if p.focus == Control::Search { c.accent } else { c.line })).h(h + px(2.)).px(px(10.))
             .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| s.focus_result(Control::Search, w, cx)))
             .when(p.focus == Control::Search, |n| n.shadow(vec![style::outline_ring(c.tint, 2.)]))
             .child(icon("Search", 15., c.muted))
@@ -80,7 +79,7 @@ impl Desk {
             (Control::Copy, "Files", "전체 복사"),
         ] {
             let ink = if action == Control::Format && p.plain { c.accent } else { c.ink };
-            let node = outline(c).h(h).px(px(12.)).gap(px(8.)).child(icon(glyph, 15., ink))
+            let node = outline(c).h(h).px(px(12.)).gap(px(7.)).child(icon(glyph, 15., ink))
                 .child(label(title, 12., 580., ink));
             if r.entries.is_empty() { tools = tools.child(node.opacity(0.45)); continue; }
             let button = self.result_control(action, node, cx);
@@ -94,14 +93,24 @@ impl Desk {
         let p = &self.work.results;
         let virtualized = p.filtered.size(p.plain) > VIRTUAL_LIMIT;
         let h = px(row_height(p.plain));
-        let selected = p.all_selected;
+        let selected = p.all_selected && p.focus == Control::Rows;
         let area = Passage::ResultLog(p.serial);
         if p.plain {
             let text = p.filtered.lines.get(index)?.clone();
-            let entry = div().text_size(px(interface::size(12.))).font_family(if cfg!(windows) { "Consolas" } else { "Menlo" })
+            let entry = div().text_size(px(interface::size(12.))).font_family(interface::code_family())
                 .font_weight(FontWeight::NORMAL).text_color(rgb(c.ink)).line_height(h).whitespace_nowrap();
-            let row = row().h(h).flex_none().min_w_full().px(px(12.)).when(selected, |n| n.bg(rgb(c.tint)))
-                .child(self.selectable(entry, area, index, text, cx));
+            let content = if selected && !virtualized && !text.is_empty() {
+                let selection = HighlightStyle {
+                    color: Some(rgb(c.button).into()), background_color: Some(rgb(c.accent).into()), ..Default::default()
+                };
+                let marks = vec![(0..text.len(), selection)];
+                let (field, text) = self.selectable_rich(entry, area, index, text.into(), marks, cx);
+                field.child(text)
+            } else {
+                self.selectable(entry, area, index, text, cx)
+            };
+            let row = row().h(h).flex_none().min_w_full().px(px(12.))
+                .when(selected && virtualized, |n| n.bg(rgb(c.tint))).child(content);
             return Some((row, f32::from(h)));
         }
         let r = p.report.as_ref()?;
@@ -125,7 +134,7 @@ impl Desk {
             let weight = if part == 0 { interface::list_weight(630.) } else { 450. };
             let ink = if part == 0 { c.ink } else { c.muted };
             let block = if virtualized {
-                let style = style::text_style(12., weight, ink).w_full().line_height(px(interface::size(18.))).truncate();
+                let style = style::text_style(12., weight, ink).w_full().line_height(px(interface::size(12.) * 1.5)).truncate();
                 self.selectable(style, area, index * 2 + part, text.replace('\n', " "), cx)
             } else {
                 let face = Lettering::workspace(12., weight, ink);
@@ -157,18 +166,19 @@ impl Desk {
         let c = self.c;
         let len = p.filtered.size(p.plain);
         let handle = self.result_scroll();
-        let mut panel = col().w_full().flex_1().relative().overflow_hidden().max_h(px(if p.plain { 320. } else { 366. }))
-            .when(p.plain, |n| n.border_1().border_color(rgb(c.line)).bg(rgb(c.panel)).rounded(c.round(8.)))
-            .when(p.keyboard && p.focus == Control::Rows, |n| n.border_1().border_color(rgb(c.accent)))
-            .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
-                s.work.results.all_selected = false;
-                s.focus_result(Control::Rows, w, cx);
-            }));
+        let plain = p.plain && len > 0;
+        let mut panel = col().w_full().flex_1().relative().overflow_hidden().max_h(px(366.))
+            .when(plain, |n| n.border_1().border_color(rgb(if p.textarea() && p.focus == Control::Rows { c.accent } else { c.line }))
+                .bg(rgb(c.panel)).rounded(c.round(8.)))
+            .when(p.keyboard && p.focus == Control::Rows, |n| n.shadow(style::choice_ring(c, false, true)))
+            .when(len > 0, |n| n.cursor_text().on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
+                s.select_result_text(w, cx);
+            })));
         if len == 0 {
             let text = if p.pending { "검색 중…" } else if p.query.trim().is_empty() { "작업 내역이 없습니다" } else { "일치하는 내역이 없습니다" };
             let glyph = if p.query.trim().is_empty() { "FileText" } else { "Search" };
-            return (panel.child(col().size_full().items_center().justify_center().gap(px(8.))
-                .child(icon(glyph, 24., c.muted)).child(label(text, 12., 540., c.muted))), 126.);
+            return (panel.child(col().size_full().items_center().justify_center().gap(px(10.))
+                .child(icon(glyph, 24., c.muted)).child(label(text, 12., 450., c.muted).line_height(px(interface::size(12.) * 1.5)))), 126.);
         }
         if len <= VIRTUAL_LIMIT {
             // Use the painted lines for dialog height and drag selection, including long paths.
@@ -237,9 +247,9 @@ impl Desk {
         let summary = (interface::size(14.) + interface::size(12.)) * 1.5
             + report.warnings.len() as f32 * (interface::size(17.) + 4.)
             + if compact { 22. } else { 32. };
-        let fixed = cap + footer + 2. * (inset + gap) + summary + interface::size(28.).max(30.) + 2.;
+        let fixed = cap + footer + 2. * (inset + gap) + summary + style::header_hit() + 4.;
         let (rows, measured) = self.result_list(width - 2. * (inset + 1.), w, cx);
-        let list = if report.entries.len() >= 6 && (!panel.plain || panel.filtered.rows.is_empty()) { 366. } else { measured };
+        let list = if report.entries.len() >= 6 { 366. } else { measured };
         let height = (if epub { 740. } else { fixed + list }).min(self.height - 32.);
         let title = if epub || meta { report.title } else { "상세 작업 결과 로그" };
         let header = row().w_full().flex_none().px(px(inset)).h(px(cap)).border_b_1().border_color(rgb(c.line))

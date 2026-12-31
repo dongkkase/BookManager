@@ -102,17 +102,22 @@ impl Desk {
 
     pub fn save_goal(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.pending || self.saving_catalog || !self.editing_goal { return; }
-        let books = self.goal_inputs[0].read(cx).content.trim().parse::<usize>().ok().filter(|n| *n <= 1000);
-        let hours = self.goal_inputs[1].read(cx).content.trim().parse::<f64>().ok().filter(|n| (0.0..=744.).contains(n));
-        let (Some(books), Some(hours)) = (books, hours) else {
-            self.goal_error = Some("0~1,000권, 0~744시간 범위로 입력하세요.".into());
-            self.goal_inputs[usize::from(books.is_some())].focus_handle(cx).focus(w, cx);
-            cx.notify();
-            return;
+        let goal = match goal::goal_values(&self.goal_inputs[0].read(cx).content, &self.goal_inputs[1].read(cx).content) {
+            Ok(goal) => goal,
+            Err(index) => {
+                self.goal_error = Some("0~1,000권, 0~744시간 범위로 입력하세요.".into());
+                self.goal_inputs[index].focus_handle(cx).focus(w, cx);
+                self.show_goal_input(false, w, cx);
+                cx.notify();
+                return;
+            }
         };
-        let goal = [books, (hours * 60.).round() as usize];
-        let month = format!("{:04}-{:02}", self.year, self.month);
+        let submitted = (self.year, self.month);
+        let month = format!("{:04}-{:02}", submitted.0, submitted.1);
         let expected = self.lib.activity.goals.get(&month).copied();
+        for field in &self.goal_inputs {
+            field.update(cx, |input, _| input.set_read_only(true));
+        }
         let shared = self.lib.shared.clone();
         self.saving_catalog = true;
         let task = cx.background_spawn(async move {
@@ -123,17 +128,23 @@ impl Desk {
             let result = task.await;
             let _ = desk.update_in(cx, |s, w, cx| {
                 s.saving_catalog = false;
+                for field in &s.goal_inputs {
+                    field.update(cx, |input, _| input.set_read_only(false));
+                }
+                // The month controls and the rest of the workspace remain available during the write.
+                let current = (s.year, s.month) == submitted;
                 match result {
                     Ok(month) => {
-                        s.goals = goal;
+                        if current { s.goals = goal; }
                         s.lib.activity.goals.insert(month.clone(), goal);
                         if s.lib.local && s.lib.shared.is_none() {
                             s.workspace.precise_goals.insert(month, goal);
                             s.workspace.changed = true;
                         }
-                        s.finish_goal(w, cx);
+                        if current && s.editing_goal { s.finish_goal(w, cx); }
                     }
-                    Err(error) => s.goal_error = Some(error.to_string()),
+                    Err(error) if current && s.editing_goal => s.goal_error = Some(error.to_string()),
+                    Err(error) => s.message(error.to_string(), cx),
                 }
                 cx.notify();
             });
@@ -555,6 +566,7 @@ impl Desk {
                 node.child(self.bar_button(click(shuffle, "shuffle", cx, Self::shuffle_daily), key, cx))
             });
         let mut panel = card(c).id("today-recommendation").track_focus(&self.daily.focus)
+            .hover_listener_mode(gpui::HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(|s,hover:&bool,_,_|s.daily.hover(*hover)))
             .when(self.daily.focus.is_focused(w),|d|d.border_color(rgb(c.accent)))
             .w(px(width))
@@ -599,7 +611,7 @@ impl Desk {
         // The text column precedes the jacket in the tab sequence.
         let pic = if self.has_picture(id) {
             click(poster, "rec-book", cx, move |s, w, cx| s.preview_cover(id, cover::Source::Daily, w, cx))
-        } else { poster.id("rec-placeholder") }.on_hover(cx.listener(|s, hover: &bool, _, cx| {
+        } else { poster.id("rec-placeholder") }.hover_listener_mode(gpui::HoverListenerMode::InputModalityIndependent).on_hover(cx.listener(|s, hover: &bool, _, cx| {
             s.daily.cover_hover = *hover;
             cx.notify();
         }));

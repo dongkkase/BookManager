@@ -39,7 +39,7 @@ impl Desk {
                 s.focus.focus(w,cx);
                 if !yes {return;}
                 match question {
-                    Question::Install if !p.speech.choosing && p.speech.can_install()=>s.run_install(true,cx),
+                    Question::Install if !p.speech.choosing && p.speech.can_install()=>s.run_install(cx),
                     Question::Search if p.search.as_ref().is_some_and(|state|!state.active())=>s.clear_search_cache(cx),
                     Question::Duplicates if p.editing_folders() && !s.pending=>{
                         s.pop(Menu::ClearDuplicates,w,cx);

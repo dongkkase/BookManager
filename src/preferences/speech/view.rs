@@ -6,8 +6,9 @@ impl Desk {
         let c=self.c;
         let notice=form::notice("모델 설치는 확인 후 시작되며, 하단의 ‘적용’ 버튼과 별개로 진행됩니다.",c);
         let mut local=form::fieldset(c,(self.width*0.015).clamp(14.,22.)).gap(px(14.))
-            .child(row().flex_none().gap(px(7.)).mb(px(2.)).child(icon("AudioLines",17.,c.muted))
-                .child(label("Supertonic 3 (로컬)",13.,700.,c.ink).line_height(px(interface::size(13.)*1.5)).whitespace_normal()))
+            .child(row().flex_none().gap(px(7.)).mb(px(2.)).min_h(px(21.)).child(icon("AudioLines",17.,c.ink))
+                .child(label("Supertonic 3 (로컬)",13.,interface::list_weight(700.),c.ink)
+                    .line_height(px(interface::size(13.)*1.5)).whitespace_normal()))
             .child(col().flex_none()
                 .when(!p.speech.model.as_ref().is_some_and(|m|m.valid),|n|n.child(notice))
                 .child(form::copy("낭독할 텍스트를 외부로 보내지 않고 기기에서 음성을 생성합니다. 최초 모델 설치에는 인터넷 연결이 필요합니다.",c)));
@@ -33,17 +34,15 @@ impl Desk {
                 if let Some(index)=p.form.slot(action) {
                     let stop=p.form.mark(center().relative().rounded(px(4.)).px(px(6.)).h(height)
                         .child(label("중단",11.,500.,c.muted)),index)
-                        .when(p.keyboard_nav && p.focus==Focus::Body(index),|n|n.child(keyboard_ring(c,8.,4.)));
+                        .when(p.keyboard_nav && p.focus==Focus::Body(index),|n|n.child(visible_ring(c.accent,8.,4.)));
                     line=line.child(self.form_button(stop,action,cx));
                 }
                 local=local.child(col().gap(px(9.)).flex_none().child(line
                     .child(label(format!("{}%",model.percent),12.,700.,c.ink).line_height(height))).child(meter));
             } else if model.valid {
-                let status=center().py(px(5.)).px(px(10.)).rounded(px(6.)).bg(rgb(mix(c.bg,c.good,0.10)))
+                let status=center().py(px(5.)).px(px(10.)).rounded(px(6.)).bg(rgb(mix(c.card,c.good,0.10)))
                     .child(label("설치됨",11.,650.,c.good).line_height(px(interface::size(11.)*1.65)));
-                local=local.child(row().flex_none().child(explain(click(status,"speech-installed",cx,move|s,_,cx|{
-                    s.run_install(false,cx);
-                }).hover(|n|n.bg(rgb(mix(c.bg,c.good,0.16)))),"설치 파일 확인",c)));
+                local=local.child(row().flex_none().child(status));
                 if let Some(path)=&model.directory {
                     local=local.child(form::copy(path.display().to_string(),c));
                 }
@@ -78,17 +77,12 @@ impl Desk {
         let p=&self.prefs;
         let node=outline(c).min_h(px(interface::size(28.).max(36.))).h_auto().py(px(8.)).px(px(12.))
             .rounded(px(6.)).border_color(rgb(c.edge))
-            .when(primary,|n|n.bg(rgb(c.accent)).border_color(rgb(c.accent)))
+            .when(primary,|n|n.bg(rgb(c.accent)))
             .child(label(title,12.,500.,if primary {c.button}else{c.ink}).line_height(px(interface::size(12.)*1.25)).whitespace_normal());
         let Some(index)=p.form.slot(action) else {return node.opacity(0.55);};
         let node=p.form.mark(node,index)
-            .when(p.keyboard_nav && p.focus==Focus::Body(index),|n|n.child(keyboard_ring(c,11.,6.)));
-        if !primary {return self.form_button(node,action,cx);}
-        let install=click(node,"speech-install",cx,move|s,w,cx|{
-            s.prefs.keyboard_nav=false;
-            s.preference_action(action,1,w,cx);
-        }).hover(|n|n.bg(rgb(c.accent))).active(|n|n.opacity(0.85));
-        col().child(install)
+            .when(p.keyboard_nav && p.focus==Focus::Body(index),|n|n.child(visible_ring(c.accent,11.,6.)));
+        self.form_button(node, action, cx)
     }
 
     pub(in crate::preferences) fn speech_question(&self,yes:bool,cx:&Context<Self>)->Div {

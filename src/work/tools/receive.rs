@@ -30,7 +30,11 @@ impl Desk {
             else {self.message("대기 중인 파일 요청이 많습니다. 작업이 끝난 뒤 다시 시도하세요.",cx);}
             return;
         }
-        self.select_tab(Tab::Tools,w,cx);
+        // A file picker opened by this toolbar returns to its trigger.
+        // Reselecting Tools first would erase it before the job can restore it.
+        let from_toolbar = !launch.folder && self.queue_tool_open() && self.work.tools.current == launch.tool
+            && self.menu == Menu::None && self.toolbar_target(w).is_some_and(|(id, _)| matches!(id, "work-add-dir" | "work-add-file"));
+        if !from_toolbar { self.select_tab(Tab::Tools, w, cx); }
         if self.work.tools.current==Tool::Writer && self.work.tools.writer.active() {
             self.writer_transfer(launch,w,cx);
             return;
@@ -48,6 +52,7 @@ impl Desk {
 
     pub(super) fn enter_tool(&mut self,launch:Launch,w:&mut Window,cx:&mut Context<Self>) {
         if self.work.tools.current!=launch.tool {
+            if launch.tool == Tool::Home { self.remember_tool_card(); }
             self.clear_tool_workspace(w,cx);
             self.work.tools.welcome = ScrollHandle::new();
             self.work.tools.current=launch.tool;

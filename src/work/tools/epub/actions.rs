@@ -9,7 +9,7 @@ fn collect(paths:Vec<PathBuf>,p:&Progress)->Result<Vec<PathBuf>> {
         if path.is_symlink() && path.is_file() && intake::ext(&path)=="epub" {direct.push(path);}
         else {roots.push(path);}
     }
-    direct.extend(intake::walk(roots,p,|path|intake::ext(path)=="epub",&mut vec![])?);
+    direct.extend(intake::walk_book_files(roots,p,|path|intake::ext(path)=="epub",&mut vec![])?);
     let paths=intake::unique(direct,false);
     ensure!(!paths.is_empty(),"추가할 EPUB을 찾지 못했습니다. 기존 목록을 유지합니다.");
     Ok(paths)
@@ -32,36 +32,74 @@ fn inspect(paths:Vec<PathBuf>,p:&Progress)->Result<Vec<Book>> {
 }
 
 impl Editor {
-    fn reset_rows(&mut self,selected:Option<PathBuf>,w:&mut Window,cx:&mut Context<Desk>) {
-        self.body.set_offset(Point::default());
-        self.queue_panel.set_offset(Point::default());
-        self.anchor=None;
+    fn update_queue(&mut self, was_table: bool, w: &mut Window, cx: &mut Context<Desk>) {
+        self.queue_button = None;
+        self.remove_bounds.set(None);
+        if self.books.is_empty() {
+            self.clear_books(w, cx);
+            return;
+        }
+        if was_table != (self.count() > 4) {
+            self.filters.condition = 0;
+            self.filters.sort = 0;
+            self.filters.books.update(cx, |field, cx| field.set("", w, cx));
+            self.queue_panel.set_offset(Point::default());
+            self.compare_table.set_offset(Point::default());
+            self.anchor = None;
+        }
         self.filter(cx);
-        self.active=None;
-        if self.books.is_empty() {self.clear(w,cx);return;}
-        let i=self.books.iter().position(|b|Some(&b.path)==selected.as_ref())
-            .or_else(||self.visible.first().copied()).unwrap_or(0);
-        self.activate(i,w,cx);
+        // BookResources is keyed by path. A surviving book keeps the query,
+        // per-resource fields and scroll position even if its index changes.
+        if self.active.is_none() { self.select_book(0, w, cx); }
     }
 
-    pub(super) fn exclude(&mut self,one:Option<usize>,w:&mut Window,cx:&mut Context<Desk>) {
-        let path=self.selected().map(|v|v.path.clone());
-        if let Some(i)=one {
-            if i<self.count() {self.books.remove(i);}
-        } else {self.books.retain(|b|!b.checked);}
-        self.reset_rows(path,w,cx);
+    pub(super) fn exclude(&mut self, one: Option<usize>, w: &mut Window, cx: &mut Context<Desk>) {
+        let was_table = self.count() > 4;
+        let Some(i) = one else {
+            let survivor = |id: usize| {
+                let book = self.books.get(id)?;
+                (!book.checked).then(|| self.books[..id].iter().filter(|b| !b.checked).count())
+            };
+            self.active = self.active.and_then(survivor);
+            self.anchor = self.anchor.and_then(survivor);
+            self.books.retain(|book| !book.checked);
+            self.update_queue(was_table, w, cx);
+            return;
+        };
+        let Some(slot) = self.visible.iter().position(|&id| id == i) else { return; };
+        let remounted = matches!(self.count(), 1 | 5);
+        let survivor = |id: usize| (id != i).then_some(id - usize::from(id > i));
+        self.books.remove(i);
+        self.active = self.active.and_then(survivor);
+        self.anchor = self.anchor.and_then(survivor);
+        self.update_queue(was_table, w, cx);
+        self.leave_queue_row((!remounted).then_some(slot), w, cx);
+    }
+
+    pub(super) fn toggle_button(&mut self, id: usize, shift: bool, w: &mut Window, cx: &mut Context<Desk>) {
+        // Under Checked or Unchecked, changing a checkbox removes its row.
+        // Another Space must not also toggle the selected book.
+        let slot = if matches!(self.filters.condition, 1 | 2) && self.count() > 4 {
+            self.visible.iter().position(|&i| i == id)
+        } else { None };
+        self.toggle(id, shift, cx);
+        if slot.is_some() { self.leave_queue_row(slot, w, cx); }
+    }
+
+    fn leave_queue_row(&mut self, slot: Option<usize>, w: &mut Window, cx: &mut Context<Desk>) {
+        self.queue_button = None;
+        self.remove_bounds.set(None);
+        self.removed_row = slot;
+        self.removed_origin.focus(w, cx);
     }
 
     fn receive(&mut self,new:Vec<Book>,replace:bool,w:&mut Window,cx:&mut Context<Desk>)->usize {
         if new.is_empty() {return 0;}
-        let mut known=HashSet::new();
-        let selected=if replace {self.clear(w,cx);None} else {
-            known.extend(self.books.iter().map(|b|intake::key(&b.path)));
-            self.selected().map(|b|b.path.clone())
-        };
-        let old=self.count();
-        self.books.extend(new.into_iter().filter(|b|known.insert(intake::key(&b.path))));
-        self.reset_rows(selected,w,cx);
+        if replace { self.clear_books(w, cx); }
+        let mut known = self.books.iter().map(|b| intake::key(&b.path)).collect::<HashSet<_>>();
+        let old = self.count();
+        self.books.extend(new.into_iter().filter(|b| known.insert(intake::key(&b.path))));
+        if self.count() != old { self.update_queue(old > 4, w, cx); }
         self.count()-old
     }
 

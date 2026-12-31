@@ -30,6 +30,7 @@ struct Gallery {
     item: Option<Entry>,
     picture: Option<usize>,
     count: usize,
+    dialog: FocusHandle,
     controls: [FocusHandle; 3],
     at:usize,
     opened: Option<Instant>,
@@ -217,7 +218,7 @@ impl Desk {
         };
         let now=Instant::now();
         self.preview.gallery=Some(Gallery {
-            source:Origin::Library(source), item:Some(item), picture:Some(id), at, count, controls:Gallery::controls(w, cx),
+            source:Origin::Library(source), item:Some(item), picture:Some(id), at, count, dialog: cx.focus_handle(), controls:Gallery::controls(w, cx),
             opened:Some(now),closing:None,last:now,loading:true,owned:false,
             image:None,halo:None,tilted:None,busy:false,tilt:Spring::default(),zoom:Spring::default(),frame:[0.,0.],
         });
@@ -232,7 +233,7 @@ impl Desk {
         let now = Instant::now();
         self.preview.gallery = Some(Gallery {
             source: Origin::Search { title, author },
-            item: None, picture: None, controls: Gallery::controls(w, cx), count: 1, at: 0, opened: Some(now), closing: None, last: now, loading: true,
+            item: None, picture: None, dialog: cx.focus_handle(), controls: Gallery::controls(w, cx), count: 1, at: 0, opened: Some(now), closing: None, last: now, loading: true,
             image: Some(image.clone()), owned: false, halo: None, tilted: None, busy: false,
             tilt: Spring::default(), zoom: Spring::default(), frame: [0.,0.],
         });
@@ -336,18 +337,21 @@ impl Desk {
         let Some(g) = self.preview.gallery.as_ref() else { return; };
         let mods = event.keystroke.modifiers;
         if mods.control || mods.alt || mods.platform || event.prefer_character_input || g.closing.is_some() { return; }
-        let current = g.controls.iter().position(|handle| handle.is_focused(w)).unwrap_or(0);
+        let current = g.controls.iter().position(|handle| handle.is_focused(w));
         match event.keystroke.key.as_str() {
             "tab" => {
                 w.prevent_default();
-                let direction = if mods.shift { 2 } else { 1 };
-                for i in 1..=3 {
-                    let next = (current + i * direction) % 3;
-                    if next == 0 || g.destination(if next == 1 { -1 } else { 1 }).is_some() {
-                        g.controls[next].focus(w, cx);
-                        break;
-                    }
-                }
+                // A native dialog receives focus between the last and first
+                // enabled button, even when the close button is the only one.
+                let mut buttons = g.controls.iter().enumerate().filter(|(i, _)| {
+                    *i == 0 || g.destination(if *i == 1 { -1 } else { 1 }).is_some()
+                });
+                let next = if mods.shift {
+                    buttons.rfind(|(i, _)| current.is_none_or(|at| *i < at))
+                } else {
+                    buttons.find(|(i, _)| current.is_none_or(|at| *i > at))
+                };
+                next.map_or(&g.dialog, |(_, handle)| handle).focus(w, cx);
             }
             _ if mods.shift => {}
             "left" | "up" => self.step_cover(-1, w, cx),
@@ -357,9 +361,10 @@ impl Desk {
                 w.prevent_default();
                 if event.is_held { return; }
                 match current {
-                    0 => self.close_cover(w, cx),
-                    1 => self.step_cover(-1, w, cx),
-                    _ => self.step_cover(1, w, cx),
+                    Some(0) => self.close_cover(w, cx),
+                    Some(1) => self.step_cover(-1, w, cx),
+                    Some(_) => self.step_cover(1, w, cx),
+                    None => {}
                 }
             }
             _ => {}

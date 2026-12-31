@@ -137,7 +137,7 @@ impl Desk {
         };
         let min_width = if matches!(menu, Menu::Scope | Menu::Target) { 0. } else { 172. };
         let anchor = self.keys.anchor().map_or(0., |r| f32::from(r.size.width));
-        width.max(anchor).max(min_width).min((self.browse_width() - 16.).max(1.))
+        width.max(anchor).max(min_width).min((self.width - self.left() - 16.).max(1.))
     }
 
     pub(super) fn more_options(&self, cx: &Context<Self>) -> Div {
@@ -149,10 +149,21 @@ impl Desk {
             action: fn(&mut Desk, &mut Window, &mut Context<Desk>)| {
             let key = BarButton::Browse("more-item", id);
             let (ink, bg) = self.option_colors(key, checked);
-            let color = if enabled { ink } else { c.disabled };
+            let color = if enabled { ink } else { c.ink };
+            let busy = (id == 4 && self.checking_matches()) || (id == 5 && self.lib.detecting_gaps);
+            let symbol = center().size(px(16.)).flex_none();
+            let symbol = if busy && !cx.global::<settings::Motion>().reduced(cx) {
+                symbol.child(icon("SupportSpinner", 15., color).with_animation(("more-check", id),
+                    Animation::new(Duration::from_millis(800)).repeat().with_max_fps(30.),
+                    |n,t| n.with_transformation(Transformation::rotate(radians(t * std::f32::consts::TAU)))))
+            } else if busy {
+                symbol.child(icon("SupportSpinner", 15., color))
+            } else {
+                symbol.child(icon(glyph, 16., color))
+            };
             let item = row().w_full().h(list_item_height()).px(px(9.)).gap(px(9.)).flex_none()
-                .rounded(px(7.)).when(enabled, |n| n.bg(bg))
-                .child(icon(glyph, 16., color))
+                .rounded(px(7.)).when_else(enabled, |n| n.bg(bg), |n| n.opacity(0.5))
+                .child(symbol)
                 .child(menu_face(13., 450., color).ellipsis(interface::tr(labels[id]).to_owned(), 1.4 * interface::size(13.)).flex_1());
             let next = std::mem::replace(&mut body, div());
             let entry = if enabled {

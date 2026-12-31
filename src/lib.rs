@@ -230,6 +230,10 @@ pub trait Source {
     fn meta(&self) -> Meta;
     /// Viewer navigation can use page labels without replacing the document's structural headings.
     fn navigation_meta(&self) -> Meta { self.meta() }
+    /// Keyboard entry points on other sheets of a paginated original chapter.
+    fn chapter_links(&self) -> Vec<epub::ChapterLink> { Vec::new() }
+    /// Title of the spine item shown in the thumbnail strip, independent of navigation anchors.
+    fn chapter_title(&self, _page: usize) -> Option<&str> { None }
     fn prepare_image(&mut self,_index:usize,_priority:comic::Priority,_stop:&dyn Fn()->bool)->Result<bool> {Ok(true)}
     fn release_image(&mut self) {}
     fn measure(&mut self, _index: usize) -> Result<Option<Size>> { Ok(None) }

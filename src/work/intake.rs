@@ -135,12 +135,19 @@ pub struct Batch {
     pub duplicates:usize,
 }
 
-pub fn walk(roots:Vec<PathBuf>,signal:&Progress,accept:impl Fn(&Path)->bool,
+pub fn walk_book_files(roots:Vec<PathBuf>,signal:&Progress,accept:impl Fn(&Path)->bool,
     omitted:&mut Vec<(PathBuf,String)>)->Result<Vec<PathBuf>> {
-    walk_files(roots,signal,|path,_|accept(path),omitted)
+    walk_files(roots,signal,true,|path,_|accept(path),omitted)
 }
 
-fn walk_files(roots:Vec<PathBuf>,signal:&Progress,mut accept:impl FnMut(&Path,u64)->bool,
+fn book_order(left: &Path, right: &Path) -> std::cmp::Ordering {
+    let a = left.file_name().unwrap_or_default().to_string_lossy();
+    let b = right.file_name().unwrap_or_default().to_string_lossy();
+    crate::interface::collation::KOREAN.base.compare(&a, &b)
+        .then_with(|| a.encode_utf16().cmp(b.encode_utf16()))
+}
+
+fn walk_files(roots:Vec<PathBuf>,signal:&Progress,books_first:bool,mut accept:impl FnMut(&Path,u64)->bool,
     omitted:&mut Vec<(PathBuf,String)>)->Result<Vec<PathBuf>> {
     let mut paths=Vec::new();
     let mut visited=HashSet::new();
@@ -162,17 +169,33 @@ fn walk_files(roots:Vec<PathBuf>,signal:&Progress,mut accept:impl FnMut(&Path,u6
             if depth>=128 {omitted.push((path,"폴더 깊이 초과".into()));continue;}
             let Ok(children)=fs::read_dir(&path) else {omitted.push((path,"폴더 접근 실패".into()));continue;};
             let mut list=Vec::new();
+            let mut directories = Vec::new();
             for child in children {
                 ensure!(!signal.stopped(),"작업 중단");
-                ensure!(list.len()+visited.len()+pending.len()<=MAX_PATHS,"파일이 너무 많습니다. 폴더를 나누어 추가하세요.");
+                ensure!(list.len()+directories.len()+visited.len()+pending.len()<=MAX_PATHS,"파일이 너무 많습니다. 폴더를 나누어 추가하세요.");
                 let Ok(child)=child else {omitted.push((path.clone(),"일부 항목을 읽을 수 없음".into()));continue;};
                 let name=child.file_name();
                 let label=name.to_string_lossy();
-                if label.starts_with('.') || label.eq_ignore_ascii_case("__MACOSX")
+                if books_first {
+                    if label.contains('\\') {continue;}
+                    if child.file_type().is_ok_and(|f| f.is_dir()) {
+                        if !label.starts_with('.') && !label.eq_ignore_ascii_case("bak") {
+                            directories.push(child.path());
+                        }
+                        continue;
+                    }
+                } else if label.starts_with('.') || label.eq_ignore_ascii_case("__MACOSX")
                     || (label.eq_ignore_ascii_case("bak") && child.file_type().is_ok_and(|f|f.is_dir())) {continue;}
                 list.push(child.path());
             }
-            list.sort();
+            if books_first {
+                // coverEditorFolderPaths visits a folder's books before its subfolders.
+                list.sort_unstable_by(|a, b| book_order(a, b));
+                directories.sort_unstable_by(|a, b| book_order(a, b));
+                pending.extend(directories.into_iter().rev().map(|p| (p, depth + 1)));
+            } else {
+                list.sort();
+            }
             pending.extend(list.into_iter().rev().map(|p|(p,depth+1)));
         } else if meta.is_file() && accept(&path,meta.len()) {
             paths.push(path);
@@ -190,7 +213,7 @@ pub(super) fn organizer_order(left: &Path, right: &Path) -> std::cmp::Ordering {
 pub fn collect(tab:Tab,roots:Vec<PathBuf>,known:HashSet<String>,signal:Progress,threads:usize)->Result<Batch> {
     let mut batch=Batch::default();
     let mut heavy=false;
-    let mut files=walk_files(roots,&signal,|path,size|{
+    let mut files=walk_files(roots,&signal,tab==Tab::Tools,|path,size|{
         let e=ext(path);
         if !accepts(tab,&e) {return false;}
         heavy|=size>64<<20 || matches!(e.as_str(),"7z"|"cb7"|"rar"|"cbr"|"pdf");

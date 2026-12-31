@@ -4,18 +4,19 @@ use image::{DynamicImage,ImageDecoder,ImageFormat,ImageReader,RgbaImage};
 use std::{fs::File,io::{Cursor,Read},path::Path};
 
 pub const MAX:u64=16*1024*1024;
+pub const FILE_HINT: &str = "16MB 이하의 이미지 파일 하나를 선택해 주세요.";
 
 pub fn bytes(path:&Path)->Result<Vec<u8>> {
     let info=path.symlink_metadata()?;
-    ensure!(info.is_file() && info.len()<=MAX,"16 MB 이하의 사진 한 장을 선택하세요.");
+    ensure!(info.is_file() && (1..=MAX).contains(&info.len()), FILE_HINT);
     let mut data=Vec::new();
     File::open(path)?.take(MAX+1).read_to_end(&mut data)?;
-    ensure!(data.len()<=MAX as usize,"16 MB 이하의 사진을 선택하세요.");
+    ensure!(data.len()<=MAX as usize,FILE_HINT);
     Ok(data)
 }
 
 pub fn decode(bytes:&[u8],size:u32)->Result<RgbaImage> {
-    ensure!(bytes.len()<=MAX as usize,"16 MB 이하의 사진을 선택하세요.");
+    ensure!(bytes.len()<=MAX as usize,FILE_HINT);
     let mut reader=ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
     ensure!(matches!(reader.format(), Some(ImageFormat::Jpeg|ImageFormat::Png|ImageFormat::WebP|ImageFormat::Gif|ImageFormat::Bmp)),
         "JPG, PNG, WebP, GIF 또는 BMP 파일을 선택하세요.");
@@ -51,9 +52,16 @@ pub struct Edit {
     pub image: Picture,
     pub png: Vec<u8>,
     pub modified: bool,
+    pub file_name: Option<String>,
 }
 
 impl Edit {
+    pub fn from_file(path: &Path) -> Result<Self> {
+        let mut photo = Self::new(&bytes(path)?)?;
+        photo.file_name = path.file_name().map(|name| name.to_string_lossy().into_owned());
+        Ok(photo)
+    }
+
     pub fn new(bytes: &[u8]) -> Result<Self> {
         let png = normalized(bytes)?;
         let asset = crate::publication::artwork::Candidate::new(bytes)?;
@@ -67,7 +75,7 @@ impl Edit {
 
     fn preview(asset: crate::publication::artwork::Candidate, png: Vec<u8>, modified: bool) -> Result<Self> {
         let image = art::texture(decode(&png, 512)?);
-        Ok(Self { asset, image, png, modified })
+        Ok(Self { asset, image, png, modified, file_name: None })
     }
 }
 
@@ -103,10 +111,14 @@ mod tests {
         let folder=tempfile::tempdir()?;
         let path=folder.path().join("bytes.png");
         let file=File::create(&path)?;
+        assert_eq!(bytes(&path).unwrap_err().to_string(), FILE_HINT);
         file.set_len(MAX)?;
         assert_eq!(bytes(&path)?.len(),MAX as usize);
         file.set_len(MAX+1)?;
-        assert!(bytes(&path).is_err());
+        assert_eq!(bytes(&path).unwrap_err().to_string(), FILE_HINT);
+        image.save(&path)?;
+        let photo = Edit::from_file(&path)?;
+        assert_eq!(photo.file_name.as_deref(), Some("bytes.png"));
         assert!(Edit::new(b"invalid").is_err());
         Ok(())
     }

@@ -83,11 +83,12 @@ impl Walk {
                     stage.progress.searching(&folder, searched, tree.files.len());
                 }
                 searched += 1;
-                if item.file_name().as_encoded_bytes().starts_with(b".") {continue;}
                 let ty=item.file_type()?;
                 if ty.is_symlink() {continue;}
                 let path=item.path();
                 if ty.is_dir() {
+                    // The legacy scan skips hidden directories, not books with a leading dot.
+                    if item.file_name().as_encoded_bytes().starts_with(b".") {continue;}
                     let child=PathBuf::from(key(&path)?);
                     if excluded.contains(&child) {continue;}
                     if recursive {todo.push(child);}

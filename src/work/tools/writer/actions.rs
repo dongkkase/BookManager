@@ -63,7 +63,7 @@ impl Desk {
     fn open_manuscript(&mut self,source:Source,w:&mut Window,cx:&mut Context<Self>) {
         if self.studio().active() || self.work_busy() {return;}
         let store=self.writer_store();
-        let new_project = matches!(source, Source::Blank(_));
+        let from_start_page = matches!(source, Source::Blank(_) | Source::Resume(_));
         let lang=interface::LANGUAGES[interface::current()].0;
         self.run_job("EPUB 제작 프로젝트를 준비하고 있습니다",w,cx,move|p|{
             let stop=||p.stopped();
@@ -97,7 +97,7 @@ impl Desk {
             t.left=(!narrow).then_some(Panel::Chapters);
             t.right=(!narrow).then_some(Panel::Properties);
             t.focus=false;
-            if new_project { t.project_origin.focus(w, cx); }
+            if from_start_page { t.project_origin.focus(w, cx); }
             else { t.body.focus_handle(cx).focus(w, cx); }
             s.writer_sync(w,cx);
             if s.studio().report.is_some() {s.writer_prompt(Dialog::Imported,w,cx);}

@@ -3,6 +3,22 @@ use anyhow::Result;
 use tree::Row;
 
 #[::core::prelude::v1::test]
+fn metadata_editor_uses_full_field_names_without_changing_list_headings() {
+    use super::fields::editor_label;
+    interface::with_language(1, || {
+        assert_eq!(editor_label(Media::Comic, "volume"), "Volume");
+        assert_eq!(editor_label(Media::Comic, "number"), "Chapter");
+        assert_eq!(interface::tr("권"), "Vol");
+        assert_eq!(editor_label(Media::Book, "volume"), "Series No.");
+    });
+    interface::with_language(2, || {
+        assert_eq!(editor_label(Media::Comic, "number"), "話数");
+        assert_eq!(editor_label(Media::Comic, "writer"), "ストーリー");
+        assert_eq!(editor_label(Media::Audio, "writer"), "アーティスト");
+    });
+}
+
+#[::core::prelude::v1::test]
 fn queue_titles_keep_volume_suffixes_separate_from_the_truncated_stem() {
     for (stem, head, tail) in [
         ("여행 제 01권", "여행", " 제 01권"),
@@ -36,7 +52,7 @@ pub(super) fn setup(dir:&Path)->Result<(Queue,tree::Tree)> {
     q.checked=q.files.len();
     q.active=Some(0);
     let mut tree=tree::Tree::default();
-    tree.build(&mut q);
+    tree.build(&q);
     Ok((q,tree))
 }
 
@@ -131,6 +147,45 @@ fn series_reset_only_discards_txt_artwork_drafts() -> Result<()> {
     assert_eq!(actions::apply(&mut q, &tree, Action::Reset, false), 1);
     assert!(q.files[3].meta.as_ref().unwrap().change.changed());
     assert_eq!(get(&q.files[3].fields, "publisher"), "keep");
+    Ok(())
+}
+
+#[::core::prelude::v1::test]
+fn removing_checked_books_keeps_the_original_list_position_and_drafts() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut q, mut tree) = setup(dir.path())?;
+    let paths = q.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
+    q.check_all(false);
+    q.toggle(0);
+    q.toggle(1);
+    q.files[3].fields.insert("publisher", "edited".into());
+    tree.select(&mut q, Row::File(1), false);
+    q.remove_checked(Tab::Metadata);
+    tree.build(&q);
+    assert_eq!(q.active, Some(1));
+    assert_eq!(q.checked, 0);
+    assert_eq!(q.files[1].path, paths[3]);
+    assert_eq!(get(&q.files[1].fields, "publisher"), "edited");
+    q.toggle(0);
+    q.remove_checked(Tab::Metadata);
+    assert_eq!(q.active, Some(0));
+    assert_eq!(q.files[0].path, paths[3]);
+    assert!(paths.iter().all(|p| p.exists()));
+    Ok(())
+}
+
+#[::core::prelude::v1::test]
+fn removing_a_selected_group_leaves_no_implicit_target_for_edits() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut q, mut tree) = setup(dir.path())?;
+    tree.select(&mut q, Row::Group(0), true);
+    tree.remove(&mut q, Row::Group(0));
+    assert_eq!(q.files.len(), 1);
+    assert!(q.active.is_none() && tree.selected.is_none());
+    tree.step(&mut q, 1);
+    assert_eq!(tree.selected, Some(0));
+    tree.step(&mut q, 1);
+    assert_eq!(q.active, Some(0));
     Ok(())
 }
 

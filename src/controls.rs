@@ -196,12 +196,15 @@ impl Desk {
             };
             if enabled {
                 let hint = ["뒤로 가기", "앞으로 가기", "상위 폴더로 이동"][i];
-                let nav = button(square(name, c).size(px(hit)).rounded(px(6.)), ("nav", i), c, cx, move |s, w, cx| match i {
+                let key = BarButton::Browse("nav", i);
+                let area = square(name, c).size(px(hit)).rounded(px(6.))
+                    .bg(rgba((c.hover << 8) | (255. * self.bar_hover.amount(key)).round() as u32));
+                let nav = click(area, ("nav", i), cx, move |s, w, cx| match i {
                     0 => s.browse_history(false, w, cx),
                     1 => s.browse_history(true, w, cx),
                     _ => s.go_up(w, cx),
                 });
-                bar = bar.child(title_hint(nav, hint, c));
+                bar = bar.child(title_hint(self.bar_button(nav, key, cx), hint, c));
             } else {
                 bar = bar.child(square(name, c).size(px(hit)).opacity(0.4));
             }
@@ -209,14 +212,15 @@ impl Desk {
         bar = bar.child(rule(c.line, hit).ml(px(if tight_path { 3. } else { 4. }))
             .mr(px(if tight_path || floating { 4. } else { 6. })));
         let editing = self.menu == Menu::Address && (!floating || self.address.focus_handle(cx).is_focused(w));
-        let mut path = row().relative().h(px(hit.max(34.))).ml(px(2.)).flex_1().min_w_0().rounded(px(7.)).border_1()
-            .border_color(if editing { rgb(c.accent) } else { rgba(0) })
-            .when(editing, |n| n.bg(rgb(c.card)).shadow(vec![BoxShadow {
+        let path_focused = editing || matches!(route, Route::Folder(_)) && keyboard::was_focused("fav", w);
+        let mut path = row().relative().h(px(hit.max(34.))).flex_1().min_w_0().rounded(px(7.)).border_1()
+            .border_color(if path_focused { rgb(c.accent) } else { rgba(0) })
+            .when(path_focused, |n| n.bg(rgb(c.card)).shadow(vec![BoxShadow {
                 color: rgb(c.accent).opacity(0.18).into(), inset: false, offset: point(px(0.), px(0.)),
                 blur_radius: px(0.), spread_radius: px(3.),
             }]));
         if editing {
-            path = path.child(self.address_field(cx));
+            path = path.child(self.address_field(w, cx));
         } else {
             let (hidden, parts) = virtual_path.as_deref().map(path_trail).unwrap_or_else(|| self.crumbs(route));
             let last = parts.len().saturating_sub(1);
@@ -234,27 +238,33 @@ impl Desk {
                     |n| {
                         let favorite = matches!(route, Route::Folder(_));
                         n.child(row().w(px(if favorite { 28. } else { 30. })).pr(px(if favorite { 9. } else { 10. }))
-                            .justify_end().flex_none().child(icon("ChevronDown", interface::size(10.), c.muted)))
+                            .justify_end().flex_none().child(icon("ToolAngleDown", 10. * interface::scale(), c.muted)))
                     },
                     |n| n.pr(px(30.)));
             let field = click(target, "choose-path", cx, Self::focus_folder_address).cursor_text();
             let key = BarButton::Browse("choose-path", 0);
-            let hover = self.bar_hover.amount(key);
-            path = path.bg(rgba((c.hover << 8) | (255. * hover).round() as u32))
+            let mut hover = self.bar_hover.amount(key);
+            if matches!(route, Route::Folder(_)) { hover = hover.max(self.bar_hover.amount(BarButton::Browse("fav", 0))); }
+            path = path.when(!path_focused, |n| n.bg(rgba((c.hover << 8) | (255. * hover).round() as u32)))
                 .child(self.bar_button(field, key, cx));
         }
         if let Route::Folder(i) = route {
             let fav = self.lib.favorites.contains(&i);
+            let key = BarButton::Browse("fav", 0);
             let star = center().size(px(24.)).flex_none().mr(px(3.)).rounded(px(3.))
-                .child(icon(if fav { "StarFill" } else { "Star" }, 15., if fav { 0xde9c16 } else { c.muted }));
-            let button = button(star, "fav", c, cx, move |s,_,cx| s.toggle_favorite(i, cx));
+                .bg(rgba((c.hover << 8) | (255. * self.bar_hover.amount(key)).round() as u32))
+                .child(icon(if fav { "PathFavoriteFill" } else { "PathFavorite" }, 16., if fav { c.gold } else { c.muted }));
+            let button = self.bar_button(click(star, "fav", cx, move |s,_,cx| s.toggle_favorite(i, cx)), key, cx);
             let button = title_hint(button, if fav { "즐겨찾기 제거" } else { "즐겨찾기 추가" }, c);
             path = path.child(button.when(editing, |n| n.absolute().right_0().w(px(0.)).overflow_hidden().opacity(0.)));
+            if let Some((position, _)) = &self.keys.favorite_return && position.is_focused(w) {
+                path = path.child(div().absolute().size(px(0.)).track_focus(position));
+            }
         }
         bar = bar.child(path);
         if list {
             let refresh = button(center().size(px(hit)).flex_none().rounded(px(6.)).ml(px(if tight_path { 4. } else { 6. })).when(!floating && !tight_path, |n| n.mr(px(1.)))
-                .child(icon("ToolRotateRight", interface::size(12.), c.muted)), "rescan", c, cx, Self::rescan);
+                .child(icon("ToolRotateRight", 12. * interface::scale(), c.muted)), "rescan", c, cx, Self::rescan);
             bar = bar.child(title_hint(refresh, format!("{} (F5)", interface::tr("새로고침")), c));
             if floating { return bar; }
             if route == Route::Notes {
@@ -274,7 +284,7 @@ impl Desk {
             let hint = self.changed_folder().map(|(_, state)| format!("{} · {refresh_label}", interface::tr(state)))
                 .unwrap_or(refresh_label);
             let refresh = button(center().size(px(hit)).flex_none().rounded(px(6.)).ml(px(if tight_path { 4. } else { 6. })).when(!tight_path, |n| n.mr(px(1.)))
-                .child(icon("ToolRotateRight", interface::size(12.), c.muted)), "rescan", c, cx, Desk::refresh_listing);
+                .child(icon("ToolRotateRight", 12. * interface::scale(), c.muted)), "rescan", c, cx, Desk::refresh_listing);
             bar = bar.child(title_hint(refresh, hint, c));
         }
         let collection_action = (collections && self.lib.local).then_some({
@@ -616,7 +626,10 @@ impl Desk {
             let node = center().flex_none().w(px(header_hit())).h(px(header_hit().max(31.)))
                 .rounded(if menu == Menu::Layouts { c.round(7.) } else { px(7.) })
                 .bg(if active { rgb(c.tint) } else { rgba((c.hover << 8) | (255. * hover) as u32) })
-                .child(icon(name, 16., ink));
+                .child(icon(name, 16., ink))
+                .when(menu == Menu::More && (self.checking_matches() || self.lib.detecting_gaps), |n| {
+                    n.relative().child(div().absolute().top(px(3.)).right(px(3.)).size(px(6.)).rounded_full().bg(rgb(c.accent)))
+                });
             let trigger = click(node, id, cx, move |s, w, cx| s.pop(menu, w, cx));
             self.bar_button(trigger, key, cx)
         };
@@ -678,17 +691,24 @@ impl Desk {
     }
 
     pub(crate) fn context_row(&mut self,ix:usize,w:&mut Window,cx:&mut Context<Self>) {
-        if ix>=self.browser.entries.len() {return;}
-        if self.browser.selection.indices.contains(&ix) {
-            self.browser.selection.active=Some(ix);
-        } else {
-            self.choose(ix,false,false,w,cx);
+        let Some(&target) = self.browser.entries.get(ix) else { return; };
+        if !self.browser.selection.indices.contains(&ix) {
+            self.choose(ix, false, false, w, cx);
+        } else if !self.shelf_tab_stop() {
+            self.browser.selection.active = Some(ix);
         }
-        self.show_context(w,cx);
+        // The clicked file determines the available commands, even when a
+        // different item remains active in a multi-selection.
+        self.entry_context(Some(target), w, cx);
     }
 
     pub fn show_context(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        match self.browser.selection.active.map(|ix| self.browser.entries[ix]) {
+        let target = self.browser.selection.active.and_then(|ix| self.browser.entries.get(ix)).copied();
+        self.entry_context(target, w, cx);
+    }
+
+    fn entry_context(&mut self, target: Option<Entry>, w: &mut Window, cx: &mut Context<Self>) {
+        match target {
             Some(Entry::Book(i)) => self.pop(Menu::Context(i), w, cx),
             Some(Entry::Note(i)) => self.pop(Menu::Note(i), w, cx),
             Some(Entry::Collection(i)) if self.lib.local => self.pop(Menu::Collection(i), w, cx),
@@ -725,7 +745,7 @@ impl Desk {
         let c = self.c;
         let bg = if active { rgb(mix(c.tint, c.hover, hover)) } else { rgba((c.hover << 8) | (255. * hover) as u32) };
         let ink = if active { c.accent } else { mix(c.muted, c.accent, hover) };
-        let height = if matches!(name, "detail" | "toggle-side") { footer_hit().max(30.) } else { 30. };
+        let height = footer_hit().max(30.);
         let node = center().w(px(30.)).h(px(height)).flex_none().rounded(px(7.)).bg(bg)
             .child(icon(symbol, if symbol == "X" { 16. } else { 17. }, ink));
         self.bar_button(click(node, name, cx, action), key, cx)

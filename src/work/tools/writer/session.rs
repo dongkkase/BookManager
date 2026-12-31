@@ -39,9 +39,16 @@ impl Session {
 
     pub(super) fn history(&mut self,redo:bool,structure:bool)->Result<bool> {
         let scope=if structure {Scope::Structure} else {self.history.selected(&self.current().id,redo)};
+        // A reorder leaves the active manuscript open. A merge or split restores its snapshot.
+        let keep = (scope == Scope::Structure && self.history.order_only(redo)).then(|| self.current().id.clone());
         let Some((i,selection))=self.history.step(&mut self.work.book.project,&scope,redo)? else {return Ok(false);};
         self.bump();
-        self.choose(i,Some(selection));
+        if let Some(id) = keep {
+            self.selections.insert(id.clone(), self.select.clone());
+            self.choose(self.project().chapter(&id).unwrap_or(0), None);
+        } else {
+            self.choose(i,Some(selection));
+        }
         Ok(true)
     }
 
@@ -104,7 +111,10 @@ impl Desk {
             Signal::Resize(at,col,width)=>s.resize_column(*at,*col,*width).map(|_|true),
             Signal::Element(at,op)=>{s.select=t.body.read(cx).range();s.move_element(*at,*op).map(|_|true)}
             Signal::Revision(v)=>s.input(v).map(|_|true),
-            Signal::History(redo)=>s.history(*redo,false),
+            Signal::History(redo) => {
+                s.select = t.body.read(cx).range();
+                s.history(*redo,false)
+            }
             Signal::Limit=>Err(anyhow::anyhow!("편집 가능한 장 크기를 넘습니다.")),
             Signal::Committed=>{s.composing=false;Ok(false)}
             Signal::Scroll(_)|Signal::Edited(_)=>return,
@@ -120,6 +130,9 @@ impl Desk {
     pub(super) fn writer_sync(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let t=self.studio_mut();
         let Some(s)=&mut t.session else {return;};
+        // A frame may run between an input change and its observer. Only push
+        // values back into the fields when the project has actually changed.
+        if !s.reload && s.painted == Some(s.project().revision) { return; }
         let same_chapter = t.displayed.as_ref() == Some(&s.current().id);
         if s.reload && !same_chapter
             && let Some(previous)=t.displayed.replace(s.current().id.clone()) {
@@ -187,6 +200,7 @@ impl Desk {
     pub(super) fn writer_history(&mut self,redo:bool,structure:bool,w:&mut Window,cx:&mut Context<Self>) {
         let t=self.studio_mut();
         let Some(s)=&mut t.session else {return;};
+        s.select = t.body.read(cx).range();
         match s.history(redo,structure) {
             Ok(true)=>{t.changed();self.writer_sync(w,cx);}
             Ok(false)=>self.message("이 영역에는 변경 이력이 없습니다.",cx),

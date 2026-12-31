@@ -1,6 +1,11 @@
 use super::*;
 
 impl Desk {
+    pub(crate) fn cleaner_quote_center(&self, w: &Window, cx: &App, last: bool) -> gpui::Point<gpui::Pixels> {
+        self.txt().doc(1).expect("result editor").read(cx).quote_center(w, if last { 5 } else { 0 })
+            .expect("visible selection toolbar")
+    }
+
     pub(in crate::work::tools) fn cleaner_report(&self,w:&Window,cx:&App)->serde_json::Value {
         let t=self.txt();
         let data=t.session.as_ref();
@@ -11,6 +16,9 @@ impl Desk {
             "settingsScroll":f32::from(-self.cleaner_scroll(25).offset().y),
             "trimLeading":t.prefs.options.trim_leading_whitespace,
             "optionFocus":(0..6usize).find(|&i|self.keys.page_focus(w) == Some(("txt-option", i).into())),
+            "loadError": data.is_none() && !t.error.is_empty(),
+            "fileError": !t.error.is_empty(), "settingsError": t.settings_error,
+            "afterSave": t.after_save.is_focused(w),
             "recent":t.prefs.recent.len(),"count":data.map(|d|d.count),"quotes":data.map(|d|d.review.total),
             "hits":t.searches.each_ref().map(|f|f.total),"failed":t.searches[1].error,
             "quote":data.map(|s|s.quote),"at":data.map(|s|s.active_index()),"changes":data.map(|s|s.items()),
@@ -21,6 +29,8 @@ impl Desk {
             "manual":data.is_some_and(|d|d.manual),
             "findButton":self.keys.page_focus(w).is_some_and(|id|id == ElementId::from("txt-find")),
             "docFocus":t.focused,
+            "resultBytes":data.map(|s| s.docs[1].read(cx).text().len_bytes()),
+            "quoteToolbar":t.doc(1).is_some_and(|doc| doc.read(cx).quote_center(w, 0).is_some()),
             "symbolButton":self.keys.page_focus(w).is_some_and(|id|id == ElementId::from(("txt-pick", 0usize))),
             "confirm":t.pending.is_some(),"open":data.is_some(),"menu":format!("{:?}",self.menu)})
     }
@@ -30,6 +40,7 @@ impl Desk {
         match op.trim_start_matches("organize-tool-txt-") {
             "home"=>self.open_tool(Tool::Cleaner,vec![],w,cx),
             "open"=>self.open_tool(Tool::Cleaner,vec![path],w,cx),
+            "invalid" => self.active_tool_files(vec![folder.join("Fifth.pdf")], false, w, cx),
             "double"=>self.active_tool_files(vec![folder.join("Fifth.pdf"),path,folder.join("First 3.txt")],true,w,cx),
             "mixed"=>self.active_tool_files(vec![folder.join("Fifth.pdf"),path,folder.join("First 3.txt")],false,w,cx),
             "preset"=>{
@@ -102,7 +113,7 @@ impl Desk {
                 });
             }
             "reset"=>self.request_txt(Request::Reanalyze(txt::Options::default(), PresetAction::Reset),w,cx),
-            "save"=>self.save_txt(w,cx),
+            "save" => self.save_txt(true, w, cx),
             "back"=>self.request_txt(Request::Home,w,cx),
             "close"=>self.tool_back(w,cx),
             _=>panic!("unknown text tool operation"),

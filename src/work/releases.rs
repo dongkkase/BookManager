@@ -36,6 +36,13 @@ pub(super) struct Releases {
 }
 
 impl Releases {
+    fn can_refresh(&self) -> bool {
+        if !self.initialized || self.feed.busy { return false; }
+        #[cfg(feature="visual-checks")]
+        if self.visibility.is_some() { return true; }
+        self.enabled
+    }
+
     fn begin_refresh(&mut self, reason: Request) -> Option<u64> {
         let ticket = self.feed.begin(reason, Instant::now())?;
         if self.feed.error.is_none() && !self.feed.notes.is_empty() {
@@ -96,6 +103,12 @@ impl Desk {
     }
 
     pub(crate) fn refresh_releases(&mut self,cx:&mut Context<Self>){
+        #[cfg(feature="visual-checks")]
+        if self.work.releases.visibility.is_some() && !self.work.releases.enabled {
+            // Keep the real focus order. Only the fixture can supply a result.
+            if self.work.releases.begin_refresh(Request::Manual).is_some() { cx.notify(); }
+            return;
+        }
         self.fetch_releases(Request::Manual,cx);
     }
 

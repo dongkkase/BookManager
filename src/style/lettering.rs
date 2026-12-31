@@ -25,6 +25,20 @@ pub(crate) struct Lettering {
     pub(crate) ink: u32,
 }
 
+// A fallback face can extend below the default baseline even when the
+// requested font is the same for every character in the field or button.
+pub(crate) fn shaped_height(line: &ShapedLine, w: &Window) -> f32 {
+    let mut ascent = line.ascent.round();
+    let mut descent = line.descent.round();
+    for run in &line.runs {
+        let top = w.text_system().ascent(run.font_id, line.font_size);
+        let bottom = w.text_system().descent(run.font_id, line.font_size).abs();
+        if top > line.ascent { ascent = ascent.max(top.ceil()); }
+        if bottom > line.descent { descent = descent.max(bottom.ceil()); }
+    }
+    f32::from(ascent + descent)
+}
+
 pub(crate) fn shaped_caption(line: ShapedLine, height: f32) -> Div {
     let width = line.width;
     let height = px(height);
@@ -37,7 +51,10 @@ impl Lettering {
     // AppAppearance.css computes the spacing once on .app-container.
     // Smaller keycaps and larger headings inherit that same pixel value.
     pub(crate) fn workspace(points: f32, weight: f32, ink: u32) -> Self {
-        let size = interface::size(points);
+        Self::workspace_at_size(interface::size(points), weight, ink)
+    }
+
+    pub(crate) fn workspace_at_size(size: f32, weight: f32, ink: u32) -> Self {
         Self { size, weight, ink, spacing: -0.018 * interface::size(13.) / size }
     }
 
@@ -66,6 +83,19 @@ impl Lettering {
     // For surfaces using the variable UI face, the weight changes the advance.
     pub(crate) fn shape_weighted(self, text: &str, w: &Window) -> ShapedLine {
         self.shape_with(text, interface::ui_font(self.weight), None, w)
+    }
+
+    // ToolbarDropdown uses the variable face at weight 450. Its menu
+    // takes the max-content width, including locale-specific advances.
+    pub(super) fn option_width(text: &str, w: &Window) -> Pixels {
+        static FACE: std::sync::LazyLock<Option<rustybuzz::Face<'static>>> = std::sync::LazyLock::new(|| viewer_face(450.));
+        let locale = interface::LANGUAGES[interface::current()].0;
+        if interface::uses_bundled_face() && let Some(face) = FACE.as_ref()
+            && let Some((layout, units)) = font_metrics(text, locale, face) {
+            let width: i32 = layout.glyph_positions().iter().map(|g| g.x_advance).sum();
+            return px(width as f32 * 13. / units);
+        }
+        Self { size: 13., weight: 450., ink: 0, spacing: 0. }.shape_weighted(text, w).width
     }
 
     pub(crate) fn system(self, text: &str, w: &Window) -> ShapedLine {
@@ -98,10 +128,15 @@ impl Lettering {
             layout.runs.iter().flat_map(|r| r.glyphs.iter().map(|g| g.index))
                 .eq(line.runs.iter().flat_map(|r| r.glyphs.iter().map(|g| g.index)))
         }).unwrap_or(&line);
+        *line = Self::spaced_layout(&line, &line.text, metrics, step);
+        line
+    }
+
+    pub(crate) fn spaced_layout(line: &LineLayout, text: &str, metrics: &LineLayout, step: Pixels) -> Arc<LineLayout> {
         let mut origins = metrics.runs.iter().flat_map(|r| r.glyphs.iter().map(|g| g.position.x));
         // GPUI shares shaped layouts across elements. Keep its cache intact,
         // and space clusters in paint order without moving combining marks.
-        let clusters: Vec<_> = line.text.grapheme_indices(true).map(|(i, _)| i).collect();
+        let clusters: Vec<_> = text.grapheme_indices(true).map(|(i, _)| i).collect();
         let mut previous = None;
         let mut offset = px(0.);
         let runs = line.runs.iter().map(|run| {
@@ -114,11 +149,10 @@ impl Lettering {
             }).collect();
             ShapedRun { font_id: run.font_id, glyphs }
         }).collect();
-        *line = Arc::new(LineLayout {
+        Arc::new(LineLayout {
             font_size: line.font_size, width: metrics.width + offset + step,
-            ascent: line.ascent, descent: line.descent, runs, len: line.len(),
-        });
-        line
+            ascent: line.ascent, descent: line.descent, runs, len: line.len,
+        })
     }
 }
 
@@ -169,6 +203,24 @@ impl Lettering {
         Self::measured_lines(text, width, px(0.), max, wrap, |s| self.shape(s, w))
     }
 
+    pub(crate) fn shortcut_lines(self, text: &str, width: Pixels, w: &Window) -> Vec<ShapedLine> {
+        Self::measured_lines(text, width, px(0.), None, shortcut_break, |s| self.shape(s, w))
+    }
+
+    pub(crate) fn wrap_with_font(self, text: &str, width: Pixels, max: Option<usize>, face: Font, w: &Window) -> Vec<ShapedLine> {
+        let face = Self::spaced_font(face);
+        Self::measured_lines(text, width, px(0.), max, wrap, |s| self.shape_with(s, face.clone(), None, w))
+    }
+
+    pub(crate) fn viewer_heading(self, text: &str, width: Pixels, w: &Window) -> ShapedLine {
+        let mut line = self.shape_weighted(text, w);
+        if interface::uses_bundled_face() {
+            let locale = interface::LANGUAGES[interface::current()].0;
+            apply_metrics(&mut line, heading_metrics(text, locale), px(self.size * self.spacing));
+        }
+        if line.width > width { self.truncate(text, width, w) } else { line }
+    }
+
     pub(crate) fn viewer_toast_lines(self, text: &str, width: Pixels, w: &Window) -> Vec<ShapedLine> {
         let face = interface::ui_font(self.weight);
         let locale = interface::LANGUAGES[interface::current()].0;
@@ -204,9 +256,21 @@ impl Lettering {
         Self::measured_lines(text, width, px(0.), max, normal_break, |s| self.shape_with(s, face.clone(), None, w))
     }
 
+    pub(crate) fn centered_lines(self, text: &str, width: f32, w: &Window) -> Div {
+        let lines = self.normal_lines(text, px(width.max(1.)), None, w);
+        div().flex().flex_col().flex_none().items_center().w_full().children(lines.into_iter().map(|line| {
+            let height = f32::from(line.ascent.round() + line.descent.round());
+            shaped_caption(line, height)
+        }))
+    }
+
     pub(crate) fn normal_lines(self, text: &str, width: Pixels, max: Option<usize>, w: &Window) -> Vec<ShapedLine> {
+        self.indented_lines(text, width, px(0.), max, w)
+    }
+
+    pub(crate) fn indented_lines(self, text: &str, width: Pixels, indent: Pixels, max: Option<usize>, w: &Window) -> Vec<ShapedLine> {
         let korean = interface::uses_bundled_face() && interface::current() == 0;
-        self.paragraph_lines(text, width, px(0.), max, korean.then_some("ko"), w)
+        self.paragraph_lines(text, width, indent, max, korean.then_some("ko"), w)
     }
 
     pub(crate) fn settings_lines(self, text: &str, width: Pixels, indent: Pixels, w: &Window) -> Vec<ShapedLine> {
@@ -217,13 +281,22 @@ impl Lettering {
     }
 
     fn paragraph_lines(self, text: &str, width: Pixels, indent: Pixels, max: Option<usize>, locale: Option<&str>, w: &Window) -> Vec<ShapedLine> {
-        Self::measured_lines(text, width, indent, max, normal_break, |s| {
-            let mut line = self.shape(s, w);
-            if let Some(locale) = locale && s.contains([' ', '·']) {
-                apply_metrics(&mut line, paragraph_metrics(s, locale), px(self.size * self.spacing));
-            }
-            line
-        })
+        Self::measured_lines(text, width, indent, max, normal_break, |s| self.paragraph_row(s, locale, w))
+    }
+
+    // Dashboard instructions use the same glyph advances as their captions,
+    // but keep words together until one exceeds the entire line.
+    pub(crate) fn keep_all_lines(self, text: &str, width: Pixels, w: &Window) -> Vec<ShapedLine> {
+        let korean = interface::uses_bundled_face() && interface::current() == 0;
+        Self::measured_lines(text, width, px(0.), None, wrap, |s| self.paragraph_row(s, korean.then_some("ko"), w))
+    }
+
+    fn paragraph_row(self, text: &str, locale: Option<&str>, w: &Window) -> ShapedLine {
+        let mut line = self.shape(text, w);
+        if let Some(locale) = locale && text.contains([' ', '·']) {
+            apply_metrics(&mut line, paragraph_metrics(text, locale), px(self.size * self.spacing));
+        }
+        line
     }
 
     // A path may wrap inside a long component. Slashes must not force
@@ -341,9 +414,18 @@ impl Lettering {
         self.shape_with(text, self.mono_face(), None, w)
     }
 
-    pub(crate) fn code_lines(self, text: &str, width: Pixels, w: &Window) -> Vec<ShapedLine> {
-        let mono = self.mono_face();
-        Self::measured_lines(text, width, px(0.), None, code_break, |s| self.shape_with(s, mono.clone(), None, w))
+    pub(crate) fn code_lines(self, text: &str, width: Pixels, w: &Window) -> (Vec<ShapedLine>, f32) {
+        // Chromium resolves the generic monospace family by document language.
+        let (face, step) = if cfg!(target_os = "macos") && interface::current() == 2 {
+            let mut face = font("Hiragino Kaku Gothic ProN");
+            face.fallbacks = Some(FontFallbacks::from_fonts(vec!["Apple SD Gothic Neo".into()]));
+            face.weight = FontWeight(self.weight);
+            (face, (self.size * 1.5).round())
+        } else {
+            (self.mono_face(), leading(self.size, 1.2))
+        };
+        let lines = Self::measured_lines(text, width, px(0.), None, code_break, |s| self.shape_with(s, face.clone(), None, w));
+        (lines, step)
     }
 
     fn measured_lines(text: &str, width: Pixels, indent: Pixels, max: Option<usize>, split: fn(&str, usize) -> usize,
@@ -371,15 +453,22 @@ impl Lettering {
     }
 }
 
-// The viewer uses BookManager UI at weight 550. Its language-specific
-// advances (including Korean spaces) differ from the static drawing face.
-fn toast_metrics(text: &str, locale: &str) -> Option<(rustybuzz::GlyphBuffer, f32)> {
+// BookManager UI uses 550 for viewer notifications and 700 for help titles.
+// The localized advances differ from those of the static drawing faces.
+fn viewer_face(weight: f32) -> Option<rustybuzz::Face<'static>> {
     use rustybuzz::{Face, Variation, ttf_parser::Tag};
-    static FACE: std::sync::LazyLock<Option<Face<'static>>> = std::sync::LazyLock::new(|| {
-        let mut face = Face::from_slice(include_bytes!("../../assets/NotoSansKR.ttf"), 0)?;
-        face.set_variations(&[Variation { tag: Tag::from_bytes(b"wght"), value: 550. }]);
-        Some(face)
-    });
+    let mut face = Face::from_slice(include_bytes!("../../assets/NotoSansKR.ttf"), 0)?;
+    face.set_variations(&[Variation { tag: Tag::from_bytes(b"wght"), value: weight }]);
+    Some(face)
+}
+
+fn toast_metrics(text: &str, locale: &str) -> Option<(rustybuzz::GlyphBuffer, f32)> {
+    static FACE: std::sync::LazyLock<Option<rustybuzz::Face<'static>>> = std::sync::LazyLock::new(|| viewer_face(550.));
+    font_metrics(text, locale, FACE.as_ref()?)
+}
+
+fn heading_metrics(text: &str, locale: &str) -> Option<(rustybuzz::GlyphBuffer, f32)> {
+    static FACE: std::sync::LazyLock<Option<rustybuzz::Face<'static>>> = std::sync::LazyLock::new(|| viewer_face(700.));
     font_metrics(text, locale, FACE.as_ref()?)
 }
 
@@ -450,13 +539,28 @@ fn character_break(text: &str, fit: usize) -> usize {
     boundary(text, fit).max(text.graphemes(true).next().map_or(0, str::len))
 }
 
+const WORD_ENDS: [char; 9] = [' ', '-', '‐', '、', '。', '，', '！', '？', '・'];
+
 fn wrap(text: &str, fit: usize) -> usize {
     // word-break: keep-all still allows a break after CJK punctuation.
     // Split an unbroken word only when it would overflow an empty line.
     let end = boundary(text, fit);
     if text[end..].starts_with(char::is_whitespace) { return end; }
-    text[..end].rmatch_indices([' ', '-', '‐', '、', '。', '，', '！', '？', '・']).next().map(|(i, ch)| i + ch.len())
+    text[..end].rmatch_indices(WORD_ENDS).next().map(|(i, ch)| i + ch.len())
         .unwrap_or_else(|| if end > 0 { end } else { text.graphemes(true).next().map_or(0, str::len) })
+}
+
+// The help list can break before a plus introducing the next CJK key name
+// and after a percentage, even with word-break: keep-all.
+fn shortcut_break(text: &str, fit: usize) -> usize {
+    let end = boundary(text, fit);
+    if text[end..].starts_with(char::is_whitespace) { return end; }
+    text[..end].char_indices().rev().find_map(|(i, ch)| match ch {
+        '+' if i > 0 && text[i + 1..].starts_with(|c: char| !c.is_ascii()) => Some(i),
+        '%' => Some(i + 1),
+        _ if WORD_ENDS.contains(&ch) => Some(i + ch.len_utf8()),
+        _ => None,
+    }).unwrap_or_else(|| character_break(text, end))
 }
 
 // A long file path may wrap inside a component instead of moving the
@@ -566,6 +670,29 @@ mod tests {
         let width = metrics.glyph_positions().iter().map(|p| p.x_advance).sum::<i32>() as f32 * 17. / units
             - text.chars().count() as f32 * 0.36;
         assert!((width - 748.936).abs() < 0.01, "{width}");
+    }
+
+    #[test]
+    fn viewer_shortcuts_keep_the_modifier_and_percentage_boundaries() {
+        let text = "マウスボタン+ホイールはページ上のポインターを基準に拡大・縮小します。100%未満への縮小";
+        let until = |s: &str| super::shortcut_break(text, text.find(s).unwrap());
+        assert_eq!(&text[..until("拡大")], "マウスボタン");
+        assert!(text[..until("への")].ends_with("100%"));
+        assert_eq!(super::shortcut_break("A+wheel or mouse", 6), 6);
+    }
+
+    #[test]
+    fn viewer_help_titles_fit_the_icon_column_by_localized_width() {
+        for (locale, text, expected) in [
+            ("ko", "이 페이지를 단독장으로 분리", 151.516),
+            ("ja", "コンテキストメニューを開く", 166.078),
+            ("en", "Open Context Menu", 121.844),
+        ] {
+            let (metrics, units) = super::heading_metrics(text, locale).unwrap();
+            let width = metrics.glyph_positions().iter().map(|p| p.x_advance).sum::<i32>() as f32 * 13. / units
+                - text.chars().count() as f32 * 0.195;
+            assert!((width - expected).abs() < 0.2, "{locale} {width}");
+        }
     }
 
     #[test]

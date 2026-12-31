@@ -10,6 +10,8 @@ pub(super) struct Find {
     pub open:bool,
     pub(super) buttons: [FocusHandle; 8],
     pub(super) active: Option<usize>,
+    action_origin: FocusHandle,
+    action_position: usize,
     notice: String,
     pub whole:bool,
     pub regex:bool,
@@ -34,6 +36,7 @@ impl Find {
         let term = input("찾을 내용");
         let fill = input("바꿀 내용");
         Self{term,fill,open:false,buttons:std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            action_origin: cx.focus_handle(), action_position: 0,
             active:None,notice:String::new(),whole:false,regex:false,
             case:false,key:None,stop:Arc::new(AtomicBool::new(false)),result:None,select:false,pending:false,error:String::new()}
     }
@@ -57,6 +60,10 @@ impl Find {
         self.whole = false;
         self.term.update(cx, |f, cx| f.set("", w, cx));
         self.fill.update(cx, |f, cx| f.set("", w, cx));
+    }
+
+    pub(super) fn tab_position(&self, w: &Window) -> Option<usize> {
+        if self.action_origin.is_focused(w) { Some(self.action_position) } else { self.active }
     }
 
     pub(super) fn live(&self)->Option<&Results> {
@@ -114,7 +121,7 @@ impl Desk {
         if f.term.read(cx).placeholder.as_ref() != term {
             f.term.update(cx, |v, _| v.placeholder = term.into());
         }
-        let placeholder = if f.regex { "바꿀 내용 · $1, $2로 그룹 사용" } else { editor_label("바꿀 내용") };
+        let placeholder = if f.regex { interface::tr("바꿀 내용 · $1, $2로 그룹 사용") } else { editor_label("바꿀 내용") };
         if f.fill.read(cx).placeholder.as_ref() != placeholder {
             f.fill.update(cx, |v, _| v.placeholder = placeholder.into());
         }
@@ -176,7 +183,7 @@ impl Desk {
             s.choose(i,Some(span));
             s.history.chapter(&s.work.book.project.chapters[s.i].id);
             self.writer_sync(w,cx);
-        } else {t.body.update(cx, |m, cx| m.reveal_match(span, w, cx));}
+        } else {t.body.update(cx, |m, cx| m.select_search_result(span, w, cx));}
         cx.notify();
     }
     pub(super) fn writer_find_move(&mut self,next:bool,w:&mut Window,cx:&mut Context<Self>) {
@@ -198,6 +205,7 @@ impl Desk {
         let hits=hits.clone();
         let one=(!all).then(||range.clone());
         let text=t.find.fill.read(cx).content.to_string();
+        let from_button = t.find.action_origin.is_focused(w);
         self.run_job("본문 바꾸기",w,cx,move|p|{
             let changes=search::replace(&project,&hits,text,one,p.flag())?;
             ensure!(p.finish(),"중단했습니다.");
@@ -210,13 +218,18 @@ impl Desk {
             let chapters = out.chapters.len();
             match doc.apply_rows(out.revision,out.chapters,book,range,after) {
                 Ok(())=>{
+                    let position = t.body.read(cx).position_after_replacement(&doc.flow.text);
                     t.changed();
-                    t.find.notice = if book {
-                        crate::interface::translated!("{}개 장에서 {}개를 바꿨습니다. 실행 취소로 한 번에 되돌릴 수 있습니다.", number(chapters), number(out.changed))
-                    } else { crate::interface::translated!("{}개를 바꿨습니다.", number(out.changed)) };
+                    t.find.notice = if book && interface::current() == 1 {
+                        format!("Replaced {} matches in {chapters} chapters. Undo restores the entire operation.", out.changed)
+                    } else if book {
+                        crate::interface::translated!("{}개 장에서 {}개를 바꿨습니다. 실행 취소로 한 번에 되돌릴 수 있습니다.", chapters, out.changed)
+                    } else { crate::interface::translated!("{}개를 바꿨습니다.", out.changed) };
                     t.find.select = !all;
-                    t.find.fill.focus_handle(cx).focus(w,cx);
+                    if from_button { t.find.action_origin.focus(w, cx); }
+                    else { t.find.fill.focus_handle(cx).focus(w, cx); }
                     s.writer_sync(w,cx);
+                    s.studio().body.update(cx, |m, cx| m.restore_position(position, cx));
                 }
                 Err(e)=>s.message(e.to_string(),cx),
             }

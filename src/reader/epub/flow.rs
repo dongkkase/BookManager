@@ -49,13 +49,45 @@ impl Illustration {
     }
 }
 
-#[derive(Clone,Copy)]
+#[derive(Clone,Copy,Default)]
 struct PageItems {
     pictures:usize,
     glyphs:usize,
     links:usize,
     furniture:usize,
     decor:usize,
+}
+
+impl Page {
+    // A long scrolling chapter is rendered in bounded pieces. Only the first
+    // and last piece own the frame padding. Shift hit targets with the ink
+    // before splitting internal links, checkboxes and media controls.
+    pub(super) fn optimized_section(&mut self, layout: Layout, first: bool, last: bool) -> Size {
+        if !first {
+            PageItems::default().shift_to(PageItems::at(self), self, -layout.pad_y);
+        }
+        let size = layout.chapter_size((self.consumed - layout.pad_y).max(1.), first, last);
+        self.decor.push((layout.divider(size, last), Surface::Solid(0x303030)));
+        size
+    }
+
+    pub(super) fn original_scroll_height(&mut self, layout: Layout, first: bool, last: bool) -> f32 {
+        if let Some(frame) = self.frame {
+            return frame.h + 2. * layout.pad_y;
+        }
+        let bottom = self.pictures.iter().map(|p| p.rect.y + p.rect.h)
+            .chain(self.glyphs.iter().map(|g| g.y + 0.28 * g.size))
+            .chain(self.decor.iter().map(|(r, _)| r.y + r.h))
+            .fold(self.consumed, f32::max);
+        let mut height = (bottom - layout.pad_y).ceil().max(1.);
+        if first {
+            height += layout.pad_y;
+        } else {
+            PageItems::default().shift_to(PageItems::at(self), self, -layout.pad_y);
+        }
+        if last { height += layout.pad_y; }
+        if first && last { height.max(layout.height) } else { height }
+    }
 }
 
 impl PageItems {
@@ -231,6 +263,7 @@ struct Flow<'a,'b,'c> {
     continued:Option<usize>,
     deferred:Vec<boxes::PendingFloat>,
     fragment:Option<Style>,
+    chapters: Option<super::typography::ChapterBudget>,
     fixed:Option<Rect>,
     measure:f32,
 }
@@ -267,7 +300,7 @@ impl Typesetter<'_,'_> {
     pub fn section(&mut self, n:usize, section:&Section, body:ElementRef<'_>, sheet:&Sheet,sounds:&super::sound::Map,labels:&super::checks::Labels)->Result<()> {
         let layout=self.layout;
         let path=section.path.as_str();
-        let width=(layout.width-2.*layout.pad_x).floor();
+        let width=(layout.text_width()-2.*layout.pad_x).floor();
         let mut style=Style::root(layout);
         if let Some(root)=body.parent().and_then(ElementRef::wrap) {
             style=sheet.compute(root,style,layout,width);
@@ -280,8 +313,9 @@ impl Typesetter<'_,'_> {
         let mut flow=Flow {
             fixed:sheet.fixed.then_some(Rect{x:0.,y:0.,w:layout.width,h:layout.height}),
             engine:self,section:n,offset:0,path,sheet,sounds,labels,numbers:&numbers,revealed:false,page:Page::new(n,0,paper),
-            y: layout.pad_y + layout.heading(),
-            margin: layout.typesetting().filter(|t| t.header).map_or(0., |t| 14. * t.unit),
+            chapters: super::typography::ChapterBudget::new(layout),
+            y: layout.pad_y + if layout.continuous() { 0. } else { layout.heading() },
+            margin: layout.typesetting().filter(|t| !layout.continuous() && t.header).map_or(0., |t| 14. * t.unit),
             paper,pending:vec![path.to_string()],
             spoken:spoken::Voice::default(),declared:section.html.contains("data-bm-tts"),
             para:Paragraph::default(),nodes:0,glyphs:vec![],lines:vec![],spacing:vec![],breaks:vec![],
@@ -305,6 +339,9 @@ impl Typesetter<'_,'_> {
         if flow.page.empty() && flow.page.wall.is_some() && flow.engine.pages.last().is_none_or(|p|p.loc.0!=n) {
             let rect=Rect{x:layout.pad_x,y:layout.pad_y,w:width,h:layout.height-2.*layout.pad_y};
             flow.page.decor.push((rect,flow.page.wall.take().unwrap()));
+        }
+        if layout.continuous() && !layout.optimized {
+            flow.y += flow.margin.max(0.);
         }
         flow.finish()?;
         if !flow.page.empty() {flow.finish()?;}
@@ -335,7 +372,8 @@ impl Flow<'_,'_,'_> {
         if blank || !self.page.empty() {
             let mut next=Page::new(self.section,self.offset,self.paper);
             next.wall=self.page.wall;
-            self.page.consumed=if explicit {self.engine.layout.height} else {self.y};
+            self.page.consumed = if self.chapters.is_some() { self.y + self.margin.max(0.) }
+                else if explicit { self.engine.layout.height } else { self.y };
             self.engine.pages.push(std::mem::replace(&mut self.page,next));
             ensure!(self.engine.pages.len()<80_000,"EPUB 쪽수 제한을 넘었습니다.");
         }
@@ -350,6 +388,11 @@ impl Flow<'_,'_,'_> {
 
     fn bottom(&self) -> f32 {
         let layout=self.engine.layout;
+        // Retain the original viewport for CSS media queries and vh units.
+        // Only extend the space available for continuous column composition.
+        if layout.continuous() && self.fragment.is_none() && self.fixed.is_none() {
+            return layout.pad_y + (layout.height - 2. * layout.pad_y).floor().max(1792.);
+        }
         layout.pad_y+(layout.height-2.*layout.pad_y).floor()-layout.folio()
     }
 
@@ -421,6 +464,10 @@ impl Flow<'_,'_,'_> {
     fn contents(&mut self,el:ElementRef<'_>,parent:Block,mut s:Style,mut link:Option<usize>,depth:usize,inherited:Style)->Result<()> {
         let layout=self.engine.layout;
         let tag=el.value().name();
+        if layout.continuous() {
+            s.break_before = false;
+            s.break_after = false;
+        }
         // The last child and the closing padding of its containers belong
         // to the same fragment. Do not spend that space on earlier siblings.
         if s.block && inherited.block && self.fixed.is_none() && s.float==Float::None {
@@ -496,6 +543,11 @@ impl Flow<'_,'_,'_> {
         }
         if s.block || s.break_before {self.flush(parent)?;}
         if s.break_before {self.finish()?;}
+        if s.block && inherited.figure_container && !s.figure_container && !replaced
+            && let Some(budget) = self.chapters.as_mut()
+            && budget.add(budget.text(el), false) {
+            self.finish()?;
+        }
         if let Some(id)=el.attr("id").or_else(||el.attr("name")) && !id.is_empty() && id.len()<1024 {
             self.pending.push(format!("{}#{}",self.path,id).nfc().collect());
         }
@@ -526,7 +578,8 @@ impl Flow<'_,'_,'_> {
                     self.finish()?;
                     self.y+=parent.style.padding[0]+parent.style.border[0].width;
                 }
-                self.advance(metrics.height())?;
+                let line = self.advance(metrics.height())?;
+                self.page.last_blank_line = Some(line);
                 self.para.space=None;
             } else {
                 let more=el.next_siblings().any(|n|n.value().is_element() ||
@@ -555,7 +608,15 @@ impl Flow<'_,'_,'_> {
                 if figure {
                     self.flush(parent)?;
                     s.block = true;
+                    if let Some(budget) = self.chapters.as_mut() {
+                        if budget.add(budget.picture(s, size), true) { self.finish()?; }
+                        self.margin = collapse(self.margin, 12. * layout.unit());
+                        s.align = Align::Center;
+                        let window = layout.scroll.map_or(layout.height, |v| v.screen_height);
+                        s.max_height = (window * 0.7).min(720. * layout.unit());
+                    }
                 }
+                let start = PageItems::at(&self.page);
                 self.image(parent, s, (index, size, recovered), link, alt)?;
                 if figure && let Some(alt)=el.attr("alt").filter(|a|!a.trim().is_empty()) {
                     self.margin = 8. * layout.unit();
@@ -571,6 +632,14 @@ impl Flow<'_,'_,'_> {
                     let left = parent.left + align(s.align, parent.width - width);
                     self.flush(Block{style:caption,left,width,..parent})?;
                     self.margin = if layout.typesetting().is_some() { 0. } else { 25. };
+                }
+                if figure && self.chapters.is_some() && let Some(image) = self.page.pictures.get(start.pictures) {
+                    // Center the illustration and its caption together in the
+                    // 260px minimum box, including the eight-pixel caption gap.
+                    let extra = (260. * layout.unit() - (self.y - image.rect.y)).max(0.);
+                    start.shift_to(PageItems::at(&self.page), &mut self.page, extra * 0.5);
+                    self.y += extra;
+                    self.margin = 18. * layout.unit();
                 }
             } else if let Some(alt)=el.attr("alt").filter(|a|!a.trim().is_empty()) {
                 self.para.push(alt,s,link);
@@ -613,11 +682,11 @@ impl Flow<'_,'_,'_> {
             if s.width>0. {
                 // A fixed-size child can occupy its parent's right margin, but
                 // must stay inside the visible column (never spill into its neighbour).
-                let visible=layout.width-layout.pad_x-parent.left-s.margin[3]-inset;
+                let visible=layout.text_width()-layout.pad_x-parent.left-s.margin[3]-inset;
                 width=(s.width-sizing).min(if self.fragment.is_none() && !s.cell {visible.max(available)}else{available});
             }
             if s.max_width>0. {width=width.min(s.max_width-sizing);}
-            width=width.max((s.min_width-sizing).min(available)).clamp(1.,layout.width);
+            width=width.max((s.min_width-sizing).min(available)).clamp(1.,layout.text_width());
             let auto=auto_margins(s,(available-width).max(0.));
             let left=parent.left+s.margin[3]+dx+auto;
             let left=if self.fixed.is_some() {left}else{left.clamp(0.,layout.width-1.)};

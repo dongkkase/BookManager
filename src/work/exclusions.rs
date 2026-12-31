@@ -43,7 +43,76 @@ impl Queue {
     }
 }
 
+pub(super) fn nested(reason: &str) -> bool {
+    reason.contains("내부 압축") || reason.contains("중첩") || reason.contains("다른 압축")
+}
+
+fn warnings(tab: Tab, entries: &[(PathBuf, String)]) -> Option<Vec<String>> {
+    // The platform alert has no scrolling list. Use the virtual table for long reports.
+    if entries.len() > 7 { return None; }
+    let mut groups = [String::new(), String::new()];
+    for (path, reason) in entries {
+        let index = usize::from(!nested(reason));
+        let group = &mut groups[index];
+        if group.is_empty() {
+            group.push_str(interface::tr(if index == 0 { "다음 파일은 내부에 압축파일이 포함되어 제외되었습니다:" }
+                else if tab == Tab::Organizer { "실패" }
+                else { "다음 파일은 지원하지 않는 형식이므로 제외되었습니다:" }));
+        }
+        group.push_str(&format!("\n{} ({})", filename(path), interface::tr(reason)));
+        if group.chars().count() > 512 { return None; }
+    }
+    Some(groups.into_iter().filter(|s| !s.is_empty()).collect())
+}
+
 impl Desk {
+    pub(super) fn show_analysis_warnings(&mut self, tab: Tab, first: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let entries = &self.work.queues[tab.slot().unwrap()].omitted[first..];
+        if self.automated || !matches!(tab, Tab::Organizer | Tab::Renamer | Tab::Metadata) {
+            self.pop(Menu::WorkReport, w, cx);
+            return;
+        }
+        let Some(messages) = warnings(tab, entries) else {
+            self.pop(Menu::WorkReport, w, cx);
+            return;
+        };
+        let generation = self.generation;
+        cx.spawn_in(w, async move |weak, cx| {
+            for message in messages {
+                let Ok(Some(answer)) = weak.update_in(cx, |s, w, cx| {
+                    if s.generation != generation || s.work.tab != tab || s.menu != Menu::None { return None; }
+                    let (title, detail) = if cfg!(target_os = "macos") { (message.as_str(), None) }
+                        else { (interface::tr("경고"), Some(message.as_str())) };
+                    Some(w.prompt(PromptLevel::Warning, title, detail, &[interface::tr("확인")], cx))
+                }) else { return; };
+                if answer.await.is_err() { return; }
+            }
+        }).detach();
+    }
+
+    pub(crate) fn archive_analysis_status(&self) -> Option<String> {
+        let slot = match self.work.tab { Tab::Organizer => 0, Tab::Renamer => 1, _ => return None };
+        let queue = &self.work.queues[slot];
+        if !queue.omitted.is_empty() && (slot == 0 || queue.files.is_empty()) {
+            let mut message = interface::tr(if slot == 0 { "실패" } else { "지원하지 않는 형식" }).to_owned();
+            // The single-line footer truncates at the edge. Don't format thousands
+            // of hidden errors on every frame. The list contains every reason.
+            for (index, (path, reason)) in queue.omitted.iter().enumerate() {
+                if message.len() >= 512 {
+                    message.push('…');
+                    break;
+                }
+                message.push_str(if index == 0 { ": " } else { ", " });
+                message.push_str(&filename(path));
+                message.push_str(" (");
+                message.push_str(interface::tr(reason));
+                message.push(')');
+            }
+            return Some(message);
+        }
+        (!queue.files.is_empty()).then(|| interface::tr("분석 완료").to_owned())
+    }
+
     fn omitted_rows(&self, slot: usize, state: &ListState, height: f32, cx: &Context<Self>) -> impl IntoElement + use<> {
         let (size, line_height) = row_size(slot == 0);
         let height = height.max(line_height);
@@ -175,5 +244,25 @@ impl Desk {
             _ => return false,
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PathBuf, Tab, interface, warnings};
+
+    #[test]
+    fn warnings_group_new_failures_and_keep_large_reports_scrollable() {
+        let broken = (PathBuf::from("dir/형식.cbz"), "읽을 수 없는 압축 형식입니다.".to_owned());
+        let inside = (PathBuf::from("중첩.zip"), "내부에 다른 압축 파일이 있음".to_owned());
+        interface::with_language(1, || {
+            assert_eq!(warnings(Tab::Renamer, &[broken.clone(), inside]).unwrap(), [
+                "Skipped due to nested archives:\n중첩.zip (Contains a nested archive)",
+                "Unsupported files skipped:\n형식.cbz (Cannot read this archive format.)",
+            ]);
+            assert!(warnings(Tab::Organizer, std::slice::from_ref(&broken)).unwrap()[0].starts_with("Failed\n"));
+            assert!(warnings(Tab::Metadata, &vec![broken; 8]).is_none());
+            assert!(warnings(Tab::Organizer, &[(PathBuf::from("x"), "a".repeat(600))]).is_none());
+        });
     }
 }

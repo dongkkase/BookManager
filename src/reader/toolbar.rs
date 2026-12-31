@@ -3,6 +3,8 @@
 use super::*;
 
 pub(super) const ZOOM: usize = 3;
+// The native thumb paints a 15px circle inside a 16px input thumb.
+pub(super) const ZOOM_INSET: f32 = 1. + 12. + 8.;
 pub(super) const MARKS: usize = 10;
 
 #[derive(Clone, Copy, Default)]
@@ -117,9 +119,29 @@ impl Reader {
         ((slot.x + slot.w - 323.).clamp(8., (self.viewport.w - 328.).max(8.)), slot.y + 37.)
     }
 
+    pub(super) fn zoom_track(&self, w: &Window) -> (f32, f32) {
+        // Use the fractional button advance before GPUI rounds element bounds.
+        // A rounded track can shift a comic zoom level by a full five percent.
+        let (x, _) = self.zoom_origin();
+        let reset = 18. + f32::from(view::zoom_reset_label(w).width);
+        let start = 7. + 48. + 8.;
+        let width = 320. - start - 8. - reset - 7.;
+        (x + start + ZOOM_INSET, width - 2. * ZOOM_INSET)
+    }
+
+    pub(super) fn start_zoom(&mut self, x: f32, w: &mut Window, cx: &mut Context<Self>) {
+        let (start, width) = self.zoom_track(w);
+        self.controls.focus("zoom-range", w, cx);
+        let center = start + width * (self.current_zoom() as f32 - 10.) / 490.;
+        let grab = ((x - center).abs() <= position_bar::KNOB_RADIUS).then_some(x);
+        if grab.is_none() { self.set_zoom_at(x, w, cx); }
+        self.drag = Some(Drag::Zoom(grab));
+        cx.notify();
+    }
+
     pub(super) fn set_zoom_at(&mut self, x: f32, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(bounds) = self.controls.bounds("zoom-range") else { return; };
-        let value = zoom_level(x - f32::from(bounds.left()) - 8., f32::from(bounds.size.width) - 16., self.session.kind == "comic");
+        let (start, width) = self.zoom_track(w);
+        let value = zoom_level(x - start, width, self.session.kind == "comic");
         if f64::from(value) != self.prefs.zoom || self.strip_width().is_some() && !self.facing.manual {
             self.change_zoom(value, None, w, cx);
         }

@@ -35,6 +35,7 @@ impl Press {
     pub(in crate::work::tools::writer) fn invalidate_checks(&mut self, session: Option<&Session>) {
         if self.checked.is_none() || session.is_some_and(|s| self.current(s)) { return; }
         self.checked = None;
+        self.export_from_header = false;
         self.report = Report::default();
         self.exported = None;
         self.results.clear();
@@ -104,7 +105,7 @@ impl Desk {
         true
     }
 
-    pub(in crate::work::tools::writer) fn writer_checks(&self, s: &Session, cx: &Context<Self>) -> Div {
+    pub(in crate::work::tools::writer) fn writer_checks(&self, s: &Session, w: &Window, cx: &Context<Self>) -> Div {
         let p = &self.studio().press;
         if !p.results.visible || !p.current(s) {
             // A closed list is skipped but keeps the next Tab at the end of the editor.
@@ -117,28 +118,38 @@ impl Desk {
             editor_label("자료"), project.assets.len());
         let count = check.issues.len();
         let hint = "기본 구조·참조 검사입니다. EPUBCheck는 실행하지 않았습니다.";
-        let status = if count == 0 {
-            label("기본 검사를 통과했습니다.", 12., 550., c.good)
-        } else {
-            label(format!("{} {} · {} {}", interface::tr("오류"), check.errors,
-                editor_label("확인"), check.warnings), 12., interface::list_weight(700.), c.ink)
+        let caption = |text: &str, weight, ink| {
+            let face = Lettering::workspace(12., weight, ink);
+            shaped_caption(face.shape(text, w), (face.size * 1.4).round())
         };
-        let title = style::title_hint(label(editor_label("검사"), 12., interface::list_weight(700.), c.ink).id("writer-checks-heading"), hint, c);
+        let bold = interface::list_weight(700.);
+        let status = if count == 0 {
+            caption(interface::tr("기본 검사를 통과했습니다."), 550., c.good)
+        } else {
+            caption(&format!("{} {} · {} {}", interface::tr("오류"), check.errors,
+                editor_label("확인"), check.warnings), bold, c.ink)
+        };
+        let title = style::title_hint(caption(editor_label("검사"), bold, c.ink).id("writer-checks-heading"), hint, c);
         let close_h = editor_icon_height();
         let mut heading = row().w_full().min_h(px(close_h.max(30.))).gap(px(12.)).flex_none()
-            .child(title).child(label(info, 12., 400., c.muted)).child(status);
+            .child(title).child(caption(&info, 400., c.muted)).child(status);
         if self.width > 920. {
-            heading = heading.child(line(hint, 10., 400., c.muted).min_w_0());
+            let detail = Lettering::workspace(10., 400., c.muted);
+            heading = heading.child(detail.ellipsis(interface::tr(hint).to_owned(), (detail.size * 1.4).round()).min_w_0().flex_1());
         }
-        let close = center().w(px(29.)).h(px(close_h)).flex_none().rounded(px(5.)).child(icon("ToolXmark", 14. * interface::scale(), c.ink));
+        let key = crate::shell::BarButton::ToolAction("writer-checks-close", 0);
+        let close = center().w(px(29.)).h(px(close_h)).flex_none().rounded(px(5.))
+            .bg(rgb(mix(c.card, c.tint, self.bar_hover.amount(key))))
+            .child(icon("ToolXmark", 14. * interface::scale(), c.ink));
         let close = click(close, "writer-checks-close", cx, |d, w, cx| {
             let results = &mut d.studio_mut().press.results;
             results.clear();
             results.focus.focus(w, cx);
             cx.notify();
-        }).hover(move |n| n.bg(rgb(c.tint)));
+        });
+        let close = self.bar_button(close, key, cx);
         let mut panel = col().w_full().flex_none().px(px(18.)).py(px(6.)).bg(rgb(c.card))
-            .border_t_1().border_color(rgb(c.line)).child(heading.child(grow()).child(close));
+            .border_t_1().border_color(rgb(c.line)).child(heading.when(self.width <= 920., |n| n.child(grow())).child(close));
         if count == 0 { return panel; }
         let height = interface::size(34.).max(42.);
         let limit = (self.height * 0.21 - 49.).clamp(height, height.max(106.));
@@ -156,12 +167,16 @@ impl Desk {
                     _ => &item.message,
                 });
                 let focused = t.press.results.current == i && d.keys.focus_visible(focus, w);
+                let tone = if item.error { c.danger } else { c.gold };
+                let severity = if item.error { interface::tr("오류") } else { editor_label("확인") };
+                let face = Lettering::workspace(11., 400., c.ink);
+                let text_h = (face.size * 1.35).round();
                 let entry = row().w_full().h(px(height)).pr(px(10.)).child(row().size_full().px(px(10.))
                     .border_1().border_color(rgb(c.line)).gap(px(18.)).rounded(px(4.))
                     .when(focused, |n| n.border_2().border_color(rgb(c.accent)).px(px(9.)))
-                    .child(label(if item.error { "오류" } else { editor_label("확인") }, 11., 400., if item.error { c.danger } else { c.gold }))
-                    .child(line(title.to_owned(), 11., interface::list_weight(700.), c.ink).w(relative(0.19)).min_w_0())
-                    .child(line(message.to_owned(), 11., 400., c.ink).flex_1().min_w_0())
+                    .child(shaped_caption(Lettering { ink: tone, ..face }.shape(severity, w), text_h))
+                    .child(Lettering { weight: bold, ..face }.ellipsis(title.to_owned(), text_h).w(relative(0.19)).min_w_0())
+                    .child(face.ellipsis(message.to_owned(), text_h).flex_1().min_w_0())
                     .child(icon("ToolChevronRight", 10. * interface::scale(), c.ink))
                     .id(("writer-check-row", i)).cursor_pointer()
                     .on_mouse_down(MouseButton::Left, cx.listener(move |d, _, w, cx| {
@@ -187,26 +202,32 @@ impl Desk {
             .child(self.scroll_thumb(&outer, max_height, 93, cx))
     }
 
-    pub(in crate::work::tools::writer) fn export_result(&self, s: &Session, cx: &Context<Self>) -> Option<Div> {
+    pub(in crate::work::tools::writer) fn export_result(&self, s: &Session, w: &Window, cx: &Context<Self>) -> Option<Div> {
         let p = &self.studio().press;
         let file = p.exported.as_ref().filter(|_| p.current(s))?;
         let c = self.c;
-        let open = center().flex_none().px(px(12.)).h(px(interface::row_height(32.))).rounded(px(7.))
-            .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).child(label("뷰어로 열기", 12., 400., c.ink));
-        let close = center().size(px(30.)).flex_none().rounded(px(6.)).child(icon("X", 15., c.ink));
-        let open = button(open, "writer-export-open", c, cx, |d, w, cx| {
+        let face = Lettering::workspace(12., 400., c.ink);
+        let open = center().flex_none().px(px(11.)).h(px(interface::row_height(32.))).rounded(px(6.))
+            .border_1().border_color(rgb(c.line))
+            .child(shaped_caption(face.shape(interface::tr("뷰어로 열기"), w), (face.size * 1.4).round()));
+        let close = center().w(px(29.)).h(px(editor_icon_height())).flex_none().rounded(px(5.))
+            .child(icon("ToolXmark", 14. * interface::scale(), c.ink));
+        let open = click(open, "writer-export-open", cx, |d, w, cx| {
             let t = d.studio();
             if let Some(path) = t.press.exported.clone() && t.session.as_ref().is_some_and(|s| t.press.current(s)) {
                 d.open_internal_file(path, w, cx);
             }
         });
-        let close = button(close, "writer-export-close", c, cx, |d, w, cx| {
-            d.studio_mut().press.exported = None;
-            d.restore_writer_focus(w, cx);
+        let close = click(close, "writer-export-close", cx, |d, w, cx| {
+            let p = &mut d.studio_mut().press;
+            p.exported = None;
+            p.export_origin.focus(w, cx);
+            cx.notify();
         });
         Some(row().w_full().flex_none().gap(px(15.)).bg(rgb(c.tint)).px(px(18.)).py(px(if self.height <= 790. { 4. } else { 8. }))
-            .child(line(file.to_string_lossy().into_owned(), 11., 400., c.ink).min_w_0().flex_1())
-            .child(open).child(explain(close, "닫기", c)))
+            .child(Lettering::workspace(11., 400., c.ink)
+                .ellipsis(file.to_string_lossy().into_owned(), (interface::size(11.) * 1.4).round()).min_w_0().flex_1())
+            .child(open).child(style::title_hint(close, "닫기", c)))
     }
 }
 

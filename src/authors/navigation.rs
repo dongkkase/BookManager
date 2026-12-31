@@ -39,11 +39,13 @@ impl Desk {
             let mut bounds = edit.positions[i].get();
             if i == 4 {
                 // Keep the first caret visible without pulling the entire textarea into view.
-                let font = crate::interface::size(13.);
-                let line = leading(font, 1.7);
-                bounds.size.height = px((crate::interface::size(12.) * 1.44).round() + 8. + 11. + (line + font) * 0.5);
+                let face = Lettering::workspace(13., 400., self.c.ink);
+                let line = face.shape("M", w);
+                let caret = line.ascent.round() + line.descent.round();
+                bounds.origin.y = bounds.bottom() - px(edit.biography_height) + px(11.);
+                bounds.size.height = (px(leading(face.size, 1.7)) + caret) * 0.5;
             }
-            reveal(&edit.scroll, bounds);
+            crate::keyboard::reveal_navigation(&edit.scroll, bounds);
         }
     }
 

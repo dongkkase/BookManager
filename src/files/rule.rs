@@ -95,7 +95,7 @@ fn normal(text:&str)->(String,HashMap<String,usize>) {
     let mut groups=HashMap::new();
     for token in PARTS.find_iter(text) {
         if pos==0 {expression.push('^');}
-        expression.push_str(&regex::escape(&text[pos..token.start()]));
+        escape_literal(&text[pos..token.start()], &mut expression);
         pos=token.end();
         match token.as_str() {
             "*"=>expression.push_str(".*?"),
@@ -107,23 +107,64 @@ fn normal(text:&str)->(String,HashMap<String,usize>) {
             }
         }
     }
-    expression.push_str(&regex::escape(&text[pos..]));
+    escape_literal(&text[pos..], &mut expression);
     if pos>0 {expression.push('$');}
     (expression,groups)
 }
 
+// Keep the source and replacement independent. Editing one field while in
+// regex mode does not make the other fields safe to reconstruct from syntax.
+pub(super) struct Conversion {
+    regex: bool,
+    before: [String; 3],
+    after: [String; 3],
+}
+
+static CAPTURES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\(\.\*\??\)|\(\\d\+\)").unwrap());
+static BACKREF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\([0-9]+)").unwrap());
+
+fn escape_literal(text: &str, output: &mut String) {
+    for c in text.chars() {
+        if r".*+?^${}()|[]\".contains(c) { output.push('\\'); }
+        output.push(c);
+    }
+}
+
+fn normal_replacement(value: &str, groups: &HashMap<String, usize>) -> String {
+    VARIABLES.replace_all(&value.replace('$', "$$"), |c: &Captures| {
+        groups.get(variable(&c[1])).map_or_else(|| c[0].to_owned(), |i| format!(r"\{i}"))
+    }).into_owned()
+}
+
 impl Rule {
-    pub fn as_regex(&self)->(String,String) {
-        let (source,groups)=normal(&self.old);
-        let new=VARIABLES.replace_all(&self.new.replace('$',"$$"),|c:&Captures| {
-            groups.get(variable(&c[1])).map_or_else(||c[0].to_owned(),|i|format!(r"\{i}"))
-        }).into_owned();
-        (source,new)
+    pub(super) fn switch_mode(&self, original: &mut Option<Conversion>, folder: &mut Option<String>) -> (String, String) {
+        let before = [self.old.clone(), self.new.clone(), folder.clone().unwrap_or_default()];
+        let mut after = if self.regex {
+            let mut index = 0;
+            let source = CAPTURES.replace_all(&self.old, |_: &Captures| {
+                index += 1;
+                format!("%{index}")
+            }).into_owned();
+            let to_normal = |s: &str| BACKREF.replace_all(s, "%$1").into_owned();
+            [source, to_normal(&before[1]), to_normal(&before[2])]
+        } else {
+            let (source, groups) = normal(&self.old);
+            [source, normal_replacement(&before[1], &groups), normal_replacement(&before[2], &groups)]
+        };
+        if let Some(saved) = original.take() && saved.regex != self.regex {
+            for (i, previous) in saved.before.into_iter().enumerate() {
+                if before[i] == saved.after[i] { after[i] = previous; }
+            }
+        }
+        *original = Some(Conversion { regex: self.regex, before, after: after.clone() });
+        let [old, new, saved] = after;
+        if folder.is_some() { *folder = Some(saved); }
+        (old, new)
     }
 
     pub fn use_parent(&self,folder:&str)->String {
         let pattern=&self.new;
-        let group=if self.regex {REFS.find(pattern)} else {VARIABLES.find(pattern)};
+        let group=if self.regex {BACKREF.find(pattern)} else {VARIABLES.find(pattern)};
         if let Some(m)=group {return format!("{folder} {}",&pattern[m.start()..]);}
         let (stem,ext)=split(pattern);
         let suffix=if stem==folder {None} else {SUFFIX.find(stem)};
@@ -222,12 +263,57 @@ impl Pattern {
 mod tests {
     use super::*;
     #[test]
+    fn switching_modes_preserves_each_untouched_field_and_the_hidden_folder_pattern() {
+        let mut rule = Rule {
+            old: "A-#&~ [%04] %1.cbz".into(),
+            new: "cost $ %04 %1".into(),
+            ..Rule::default()
+        };
+        let mut saved = None;
+        let mut folder = Some("series $ %04".to_owned());
+        (rule.old, rule.new) = rule.switch_mode(&mut saved, &mut folder);
+        assert_eq!(rule.old, r"^A-#&~ \[(.*?)\] (.*?)\.cbz$");
+        assert_eq!(rule.new, r"cost $$ \1 \2");
+        assert_eq!(folder.as_deref(), Some(r"series $$ \1"));
+        rule.regex = true;
+        rule.new = r"vol \2".into();
+        (rule.old, rule.new) = rule.switch_mode(&mut saved, &mut folder);
+        assert_eq!(rule.old, "A-#&~ [%04] %1.cbz");
+        assert_eq!(rule.new, "vol %2");
+        assert_eq!(folder.as_deref(), Some("series $ %04"));
+        rule.regex = false;
+        rule.old = "new %2".into();
+        (rule.old, rule.new) = rule.switch_mode(&mut saved, &mut folder);
+        assert_eq!(rule.old, "^new (.*?)$");
+        assert_eq!(rule.new, r"vol \2");
+        assert_eq!(folder.as_deref(), Some(r"series $$ \1"));
+    }
+
+    #[test]
+    fn an_edited_expression_survives_a_second_round_trip_and_parent_names_skip_literal_dollars() {
+        let mut rule = Rule { old: "%1 %2.%3".into(), new: "%1 %2.%3".into(), ..Rule::default() };
+        let mut saved = None;
+        (rule.old, rule.new) = rule.switch_mode(&mut saved, &mut None);
+        rule.regex = true;
+        rule.old = r"(?i)^part\.(\d+)$".into();
+        (rule.old, rule.new) = rule.switch_mode(&mut saved, &mut None);
+        assert_eq!(rule.old, r"(?i)^part\.%1$");
+        assert_eq!(rule.new, "%1 %2.%3");
+        rule.regex = false;
+        (rule.old, rule.new) = rule.switch_mode(&mut saved, &mut None);
+        assert_eq!(rule.old, r"(?i)^part\.(\d+)$");
+        rule.regex = true;
+        rule.new = r"cost $$ old \1.cbz".into();
+        assert_eq!(rule.use_parent("Series"), r"Series \1.cbz");
+    }
+
+    #[test]
     fn repeated_numbered_groups_and_wildcards_keep_their_values_in_both_modes() {
         let r=Rule{old:"시리즈 * %02.%1.%2?".into(),new:"%01 $ %2 %88".into(),..Default::default()};
         let name="시리즈 바다 왼쪽.가.끝권.cbz";
         let expected="가 $ 끝 %88.cbz";
         assert_eq!(r.compile().unwrap().name(name,0),expected);
-        let (old,new)=r.as_regex();
+        let (old,new)=r.switch_mode(&mut None, &mut None);
         assert_eq!(Rule{old,new,regex:true,..r}.compile().unwrap().name(name,0),expected);
     }
 
@@ -238,7 +324,7 @@ mod tests {
         let mut r=Rule{old:p,new:"가 %1.cbz".into(),sequence:true,start:7,..Default::default()};
         assert_eq!(r.compile().unwrap().name("테스트 01권.완결.cbz",1),"008_가 01.cbz");
         assert_eq!(r.use_parent("나"),"나 %1.cbz");
-        let (old,new)=r.as_regex();
+        let (old,new)=r.switch_mode(&mut None, &mut None);
         r.old=old;r.new=new;r.regex=true;
         assert_eq!(r.compile().unwrap().name("테스트 01권.완결.cbz",1),"008_가 01.cbz");
         r.new=r"\9".into();

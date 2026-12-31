@@ -44,8 +44,14 @@ impl Desk {
         let input_height = (leading(interface::size(12.), 1.3) + 12.).max(32.);
         let input = row().w_full().flex_none().h(px(input_height)).px(px(10.))
             .text_size(px(interface::size(12.))).font(interface::ui_font(400.))
-            .border_1().border_color(rgb(if error.is_some() { c.danger } else { c.line }))
+            .border_1().border_color(rgb(c.line))
             .rounded(px(4.)).bg(rgb(c.panel)).child(field.clone())
+            .when(self.menu == Menu::SaveLayout, |n| n.on_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
+                if e.keystroke.key == "enter" && !e.prefer_character_input && !s.exit.active() && !s.work_busy() {
+                    cx.stop_propagation();
+                    if !e.is_held { s.finish_preset(w, cx); }
+                }
+            })))
             .when(focused, |n| n.relative().child(canvas(|_, _, _| (), move |bounds, _, w, _| {
                 w.paint_quad(gpui::outline(bounds.inset(px(-5.)), rgb(c.accent), BorderStyle::default())
                     .corner_radii(px(8.)).border_widths(px(2.)));
@@ -55,7 +61,11 @@ impl Desk {
                 Lettering::listing(12., 400., c.ink).normal_lines(interface::tr(message), px(386.), None, w),
                 386., leading(interface::size(12.), 1.5)))
             .child(input)
-            .when_some(error, |n, value| n.child(label(value.to_owned(), 12., 500., c.danger).whitespace_normal()));
+            .when_some(error, |n, value| {
+                let face = Lettering::listing(11., 400., c.danger);
+                n.child(shaped_paragraph(face.normal_lines(value, px(386.), None, w),
+                    386., leading(face.size, 1.5)))
+            });
         let footer = row().w_full().min_h(px(63.)).flex_none().rounded_b(px(13.)).px(px(20.)).py(px(14.))
             .gap(px(8.)).bg(rgb(c.panel)).border_t_1().border_color(rgb(c.line)).child(grow())
             .child(self.folder_action(("entry-cancel", "취소"), FolderAction::Normal, true, w, cx, Self::close_folder_dialog))

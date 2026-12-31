@@ -1,5 +1,4 @@
 use super::*;
-use crate::work::panel::archive_check;
 use crate::writer::{elements::Change, illustration};
 
 fn note(text: &'static str, c: Colors) -> Div {
@@ -24,9 +23,9 @@ impl Desk {
     fn element_toggle(&self, title: &'static str, id: &'static str, on: bool, cx: &Context<Self>,
         action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) -> impl IntoElement {
         let c = self.c;
-        let node = row().gap(px(7.)).w_full().rounded(px(4.)).child(archive_check(usize::from(on), 1, c))
+        let node = row().gap(px(7.)).w_full().rounded(px(4.)).child(style::native_checkbox(interface::size(15.).max(15.), on, c))
             .child(label(title, 11., 400., c.ink).line_height(px(inspector_step())).flex_1().whitespace_normal());
-        let control = button(node, id, c, cx, action);
+        let control = click(node, id, cx, action);
         keyboard::checked(on);
         control
     }
@@ -36,12 +35,16 @@ impl Desk {
         let f = &self.studio().illustration;
         let decorative = node.attrs["decorative"] == true;
         let menu = Menu::ToolChoice(ToolChoice::Writer(Choice::ImageUnit));
-        let unit = row().w(px(65.)).h(px(interface::size(28.).max(34.))).px(px(9.)).rounded(px(5.))
+        let unit = row().w(px(65.)).h(px(interface::size(28.).max(34.))).pl(px(13.)).pr(px(3.)).rounded(px(5.))
             .bg(rgb(c.soft)).border_1().border_color(rgb(c.line))
             .when(self.menu == menu, |n| n.shadow(crate::style::choice_ring(c, false, true)))
             .child(label(if node.attr("widthUnit") == "px" { "px" } else { "%" }, 11., 460., c.ink))
-            .child(grow()).child(icon("ChevronDown", 13., c.ink));
-        let size = row().w_full().gap(px(8.)).child(detail_input(&f.fields[2], false, c, w, cx).w(px(85.)))
+            .child(grow()).child(icon("ToolAngleDown", 12., c.ink));
+        let width = &f.fields[2];
+        let spin = self.number_stepper(width, inspector_step(), width.focus_handle(cx).is_focused(w), cx,
+            |s, up, w, cx| s.step_image_width(up, w, cx));
+        let size = row().w_full().gap(px(8.))
+            .child(detail_input(width, false, c, w, cx).group("number-input").w(px(85.)).child(spin))
             .child(click(unit, "image-unit", cx, move |s, w, cx| s.pop(menu, w, cx)));
         let alt = if decorative {
             div().w_full().h(px(property_height(5))).border_1().border_color(rgb(c.line)).bg(rgb(c.soft)).rounded(px(6.)).opacity(0.55)

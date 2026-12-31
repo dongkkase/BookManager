@@ -113,7 +113,7 @@ impl Desk {
         let action = Action::Link(i + LINKS.len());
         let item = item.when(guide.highlight == Some(action), |node| {
             // The guide keeps a single focus handle. Measure the active link
-            // after revealing it, including when the buttons wrap.
+            // after revealing it, including after horizontal scrolling.
             let anchor = guide.link_bounds.clone();
             let entity = cx.entity_id();
             node.child(canvas(move |bounds, w, _| {
@@ -313,7 +313,11 @@ impl Desk {
             "f" if cmd && page==Page::Keys=>self.focus_guide(Action::Search,w,cx),
             "tab"=>{
                 let items=g.order(page,dialog);
-                let at=items.iter().position(|a|Some(*a)==current);
+                // The legacy dialog trap treats native summary elements as
+                // outside its button list. The embedded page uses DOM order.
+                let at=if dialog && matches!(current, Some(Action::Question(_))) {
+                    None
+                } else { items.iter().position(|a|Some(*a)==current) };
                 if !dialog && (mods.shift && at == Some(0) || !mods.shift && at == Some(items.len() - 1)) {
                     self.clear_guide_highlight();
                     self.focus_beside_guide(mods.shift, w, cx);
@@ -329,13 +333,31 @@ impl Desk {
             "space"|"enter" if !in_search && current.is_some_and(|a|!matches!(a,Action::Region|Action::Results))=>{
                 if !event.is_held && let Some(a)=current {self.activate_guide(a,w,cx);}
             }
-            "up"|"down"|"pageup"|"pagedown"|"home"|"end"|"space" if !in_search=>{
+            "left"|"right"|"up"|"down"|"pageup"|"pagedown"|"home"|"end"|"space" if !in_search=>{
+                let inside = match page {
+                    Page::Keys => current == Some(Action::Results),
+                    Page::Support => matches!(current, Some(Action::Region | Action::Manage | Action::Shortcut |
+                        Action::History | Action::Question(_) | Action::Follow(_) | Action::Link(_))),
+                    Page::News => false,
+                };
+                if !inside { return true; }
                 let scroll=self.guide_scroll();
-                let max=f32::from(scroll.max_offset().y).max(0.);
-                let step = f32::from(crate::keyboard::page_step(scroll.bounds().size.height));
-                let pos=-f32::from(scroll.offset().y);
-                let target=match key{"home"=>0.,"end"=>max,"up"=>pos-40.,"down"=>pos+40.,"pageup"=>pos-step,"space" if mods.shift=>pos-step,_=>pos+step};
-                scroll.set_offset(point(px(0.),px(-target.clamp(0.,max))));
+                let mut offset = scroll.offset();
+                let max = scroll.max_offset();
+                let step = crate::keyboard::page_step(scroll.bounds().size.height);
+                match key {
+                    "left" | "right" if page != Page::Support || max.x == px(0.) => return true,
+                    "left" => offset.x += px(40.),
+                    "right" => offset.x -= px(40.),
+                    "home" => offset.y = px(0.),
+                    "end" => offset.y = -max.y,
+                    "up" => offset.y += px(40.),
+                    "down" => offset.y -= px(40.),
+                    "pageup" => offset.y += step,
+                    "space" if mods.shift => offset.y += step,
+                    _ => offset.y -= step,
+                }
+                scroll.set_offset(point(offset.x.clamp(-max.x, px(0.)), offset.y.clamp(-max.y, px(0.))));
             }
             _=>return true,
         }

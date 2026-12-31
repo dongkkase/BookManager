@@ -140,13 +140,24 @@ impl Desk {
     }
 
     pub(in crate::work::tools) fn optimizer_key(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
-        let checkbox = self.toolbar_target(w).is_some_and(|(id, _)| matches!(id, "name-options" | "opt-check"));
+        let control = self.toolbar_target(w).map(|(id, _)| id);
+        let options = matches!(control, Some("name-options" | "tool-choice"));
+        let checkbox = matches!(control, Some("name-options" | "opt-check"));
+        let in_table = matches!(control, Some("opt-folder" | "opt-folder-drop" | "opt-name" | "opt-check" | "opt-drop"));
         let tool=&mut self.work.tools.optimizer;
         let key=e.keystroke.key.as_str();
         let mods=e.keystroke.modifiers;
         let cmd=mods.platform || mods.control;
         if self.menu != Menu::None { return false; }
-        if tool.table_focus.is_focused(w) && !cmd && layout::scroll_key(&tool.scroll, key) {
+        let table = tool.table_focus.is_focused(w);
+        let scroll_key = if table && key == "space" { if mods.shift { "pageup" } else { "pagedown" } } else { key };
+        if !cmd && !mods.alt && (table || in_table) && Self::scroll_area_key(&tool.scroll, scroll_key) {
+            cx.stop_propagation();
+            cx.notify();
+            return true;
+        }
+        if !cmd && !mods.alt && options
+            && Self::scroll_area_key(&tool.options, key) {
             cx.stop_propagation();
             cx.notify();
             return true;
@@ -165,28 +176,10 @@ impl Desk {
                 _ if checkbox && matches!(key, "enter" | "backspace" | "delete") => {},
                 "k" if cmd=>return false,
                 "o" if cmd=>self.choose_work_files(false,w,cx),
-                "escape" if !e.is_held=>self.focus.focus(w,cx),
                 "f5" if !e.is_held=>self.start_name_scan(vec![],false,w,cx),
                 _ if tool.modified() || tool.checking => {},
                 "a" if cmd && !e.is_held=>tool.select(None),
-                "space" if !e.is_held=>if let Some(i)=tool.active {tool.select(Some(Line::Item(i)));},
                 "backspace"|"delete" if !e.is_held=>tool.exclude(None),
-                "enter" if !e.is_held=>if let Some(i)=tool.active {self.rename_one(i,w,cx);},
-                "pagedown"=>tool.show(tool.page+1),
-                "pageup"=>tool.show(tool.page.saturating_sub(1)),
-                "up"|"down"|"home"|"end"=>{
-                    let lines=&tool.lines;
-                    let reverse=matches!(key,"up"|"end");
-                    let mut index=tool.active.and_then(|active|lines.iter().position(|v|matches!(v,Line::Item(i) if *i==active)));
-                    if key=="home" || key=="end" {index=None;}
-                    let next=if reverse {(0..index.unwrap_or(lines.len())).rev().find(|n|matches!(lines[*n],Line::Item(_)))}
-                        else {(index.map_or(0,|i|i+1)..lines.len()).find(|n|matches!(lines[*n],Line::Item(_)))};
-                    if let Some(n)=next && let Line::Item(i)=lines[n] {
-                        tool.active=Some(i);
-                        tool.page = tool.pages.partition_point(|start| *start <= n) - 1;
-                        tool.scroll.scroll_to_item(n - tool.pages[tool.page]);
-                    }
-                }
                 _=>{}
             }
         }

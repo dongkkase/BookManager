@@ -264,7 +264,7 @@ impl Desk {
             None => "배포 페이지 열기",
         };
         let focus = |node: Div, choice, radius| node.relative()
-            .when(choice == r.choice, |n| n.child(keyboard_ring(c, radius, 4.)));
+            .when(choice == r.choice && self.workspace_focus_visible(), |n| n.child(visible_ring(c.accent, radius, 4.)));
         let key = shell::BarButton::Update(Choice::Dismiss as usize);
         let radius = f32::from(c.round(8.));
         let close = focus(self.bar_icon("X", key, false), Choice::Dismiss, if radius > 0. { radius + 4. } else { 0. });
@@ -284,7 +284,7 @@ impl Desk {
             footer = footer.child(self.bar_button(pick, key, cx));
         }
         let backdrop = dialog.backdrop().on_click(cx.listener(|s, _, w, cx| s.answer_update(false, w, cx)));
-        dialog.render(backdrop, header, dialog.body(phase, r.issue, w), Some(footer))
+        dialog.render(backdrop, header, dialog.body(phase, r.issue, w), Some(footer), false)
     }
 
     #[cfg(feature="visual-checks")]

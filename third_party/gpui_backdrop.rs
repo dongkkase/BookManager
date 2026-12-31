@@ -24,6 +24,16 @@ pub fn paint(bounds: Bounds<Pixels>, tint: Rgba, sigma: f32, window: &mut Window
     window.paint_quad(quad);
 }
 
+/// Blur the edges of a full-width scene, keeping its center and the title bar clear.
+pub fn edges(bounds: Bounds<Pixels>, sigma: f32, window: &mut Window) {
+    if sigma <= 0. || bounds.size.height <= Pixels::ZERO { return; }
+    let mut quad = fill(bounds, hsla(0., 0., 0., f32::EPSILON));
+    let radius = (sigma * window.scale_factor()).clamp(0., MAX_SIGMA);
+    quad.border_style = BorderStyle::Dashed;
+    quad.border_color = hsla(0.875, 1., radius / MAX_SIGMA, 0.);
+    window.paint_quad(quad);
+}
+
 /// Fade the blur into the bottom band of a view. The same mask is applied
 /// to the tint by the caller, independently of the Gaussian kernel.
 pub fn bottom(bounds: Bounds<Pixels>, sigma: f32, window: &mut Window) {
@@ -41,6 +51,7 @@ pub(crate) struct Filter {
     pub top: f32,
     pub fade: f32,
     pub bottom: f32,
+    pub edges: bool,
 }
 
 pub(crate) fn filter(quad: &Quad) -> Option<Filter> {
@@ -50,10 +61,10 @@ pub(crate) fn filter(quad: &Quad) -> Option<Filter> {
     let (top, fade, bottom) = match marker.h {
         0.5 => (0., 0., 0.),
         0.625 => (quad.bounds.origin.y.0, quad.bounds.size.height.0 * 0.45, 0.),
-        0.75 => (quad.bounds.origin.y.0, 0., quad.bounds.bottom().0),
+        0.75 | 0.875 => (quad.bounds.origin.y.0, 0., quad.bounds.bottom().0),
         _ => return None,
     };
-    Some(Filter { sigma: (marker.l * MAX_SIGMA).clamp(0.5, MAX_SIGMA), top, fade, bottom })
+    Some(Filter { sigma: (marker.l * MAX_SIGMA).clamp(0.5, MAX_SIGMA), top, fade, bottom, edges: marker.h == 0.875 })
 }
 
 // One float4 header (pair count, center weight, mask top and fade height), followed by paired offsets
@@ -64,7 +75,7 @@ pub(crate) struct Kernel {
 }
 
 impl Kernel {
-    pub(crate) fn new(Filter { sigma, top, fade, bottom }: Filter, horizontal: bool) -> Self {
+    pub(crate) fn new(Filter { sigma, top, fade, bottom, edges }: Filter, horizontal: bool) -> Self {
         let mut coefficients = [[0.; 4]; MAX_PAIRS + 1];
         let pairs = ((1.5 * sigma).ceil() as usize).min(MAX_PAIRS);
         let weight = |x: f32| (-0.5 * (x / sigma).powi(2)).exp();
@@ -80,6 +91,13 @@ impl Kernel {
         coefficients[0] = [pairs as f32, 1. / total, top, fade];
         // The spare component of the first pair clips full-width editor overlays.
         coefficients[1][3] = bottom;
+        // Negative on the first pass to include the vertical kernel's halo.
+        // The second pass blends with the original, unfiltered layer only once.
+        if edges && bottom > top {
+            coefficients[2][3] = if horizontal {
+                -(pairs as f32 * 2. * std::f32::consts::SQRT_2 / (bottom - top))
+            } else { 1. };
+        }
         for pair in &mut coefficients[1..=pairs] { pair[2] /= total; }
         Self { coefficients }
     }

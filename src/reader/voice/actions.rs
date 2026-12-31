@@ -67,31 +67,46 @@ impl Reader {
         }
     }
 
-    fn import_style(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
-        if self.automated {return;}
-        self.stop_reading();
-        self.voice.import+=1;
-        let token=self.voice.import;
-        let select=cx.prompt_for_paths(PathPromptOptions{files:true,directories:false,multiple:false,
-            prompt:Some("음성 스타일 JSON 선택".into())});
-        cx.spawn_in(w,async move|weak,cx|{
-            let Ok(Ok(Some(files)))=select.await else {return;};
-            let Some(path)=files.into_iter().next() else {return;};
-            let result=cx.background_spawn(async move{Custom::read(&path)}).await;
-            let _=weak.update_in(cx,|s,_,cx|{
-                if s.saved || token!=s.voice.import || !s.voice.open {return;}
-                match result {
-                    Ok(v)=>{
-                        s.stop_reading();
-                        role(&mut Arc::make_mut(&mut s.voice.settings).supertonic_reading,i).custom_style=Some(v);
-                        s.save_voice(cx);
-                        s.notify_message(Tone::Success, "사용자 음성 스타일을 불러왔습니다.",cx);
-                    }
-                    Err(e)=>s.notify_message(Tone::Error, e.to_string(),cx),
-                }
+    fn import_style(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if self.automated || self.voice.style_import == StyleImport::Reading { return; }
+        self.voice.import += 1;
+        let token = self.voice.import;
+        let select = cx.prompt_for_paths(PathPromptOptions {
+            files: true, directories: false, multiple: false,
+            prompt: Some(crate::interface::tr("음성 스타일 JSON 선택").into()),
+        });
+        cx.spawn_in(w, async move |weak, cx| {
+            let Ok(Ok(Some(files))) = select.await else { return; };
+            let Some(path) = files.into_iter().next() else { return; };
+            if weak.update_in(cx, |s, _, cx| {
+                if !s.accepts_style(token) { return false; }
+                s.voice.style_import = StyleImport::Reading;
                 cx.notify();
+                true
+            }).ok() != Some(true) { return; }
+            let result = cx.background_spawn(async move { Custom::read(&path) }).await;
+            let _ = weak.update_in(cx, |s, _, cx| {
+                if s.accepts_style(token) { s.apply_imported_style(i, result, cx); }
             });
         }).detach();
+    }
+
+    fn accepts_style(&self, token: u64) -> bool {
+        !self.saved && token == self.voice.import && self.voice.open
+            && self.panel == Panel::Speech && self.voice.sheet == Sheet::Style
+    }
+
+    pub(in crate::reader) fn apply_imported_style(&mut self, i: usize, result: Result<Arc<Custom>>, cx: &mut Context<Self>) {
+        match result {
+            Ok(style) => {
+                self.stop_reading();
+                self.voice.style_import = StyleImport::Ready;
+                role(&mut Arc::make_mut(&mut self.voice.settings).supertonic_reading, i).custom_style = Some(style);
+                self.save_voice(cx);
+            }
+            Err(_) => self.voice.style_import = StyleImport::Failed,
+        }
+        cx.notify();
     }
 
     fn voice_start(&mut self,cmd:Cmd,w:&mut Window,cx:&mut Context<Self>)->Result<()> {
@@ -145,7 +160,12 @@ impl Reader {
 
     pub(in crate::reader) fn voice_cmd(&mut self,cmd:Cmd,w:&mut Window,cx:&mut Context<Self>) {
         self.scroller.stop();
-        if !matches!(cmd, Cmd::StyleMenu(_)) { self.voice.dropdown = None; }
+        if let Cmd::PickStyle(field, index) = cmd {
+            self.close_style_menu(cx);
+            if self.voice.style_index(field) == index { return; }
+        } else if !matches!(cmd, Cmd::StyleMenu(_)) {
+            self.voice.dropdown = None;
+        }
         // After closing a speech sheet, keyboard users can still activate
         // its trigger. A pointer action on the transport returns Space to
         // playback instead of reopening that previously focused sheet.
@@ -195,9 +215,17 @@ impl Reader {
                 if let Err(e)=self.voice_start(cmd,w,cx) {self.notify_message(Tone::Error, e.to_string(),cx);}
             }
             Cmd::Sheet(sheet)=>{
+                self.voice.import += 1;
+                self.voice.style_import = StyleImport::Ready;
+                self.voice.cleared_role = None;
                 self.panel=if self.voice.sheet==sheet && self.panel==Panel::Speech {Panel::None} else {Panel::Speech};
                 self.panel_scroll=ScrollHandle::new();
                 self.voice.sheet=sheet;
+                // The disclosure rows belong to the mounted style panel.
+                // Resetting synthesis preferences keeps the rows open.
+                if self.panel == Panel::Speech && sheet == Sheet::Style {
+                    self.voice.advanced = [false; 3];
+                }
                 self.voice.focus_selected = self.panel == Panel::Speech && sheet == Sheet::Voices;
                 if self.voice.focus_selected { self.refresh_voice_choices(cx); }
                 self.controls.focus(match sheet {
@@ -205,21 +233,15 @@ impl Reader {
                 }, w, cx);
                 if self.voice.preview.is_some() {self.stop_reading();}
             }
-            Cmd::StyleMenu(id) => {
-                self.controls.focus_index("role-field", id, w, cx);
-                if let Some((field, i)) = self.voice.dropdown && id == field {
-                    self.voice.dropdown = None;
-                    if w.last_input_was_keyboard() && i <= option_limit(field) {
-                        self.voice_cmd(Cmd::PickStyle(field, i), w, cx);
-                    }
-                } else {
-                    self.voice.dropdown = Some((id, self.voice.style_index(id)));
-                }
-            }
+            Cmd::StyleMenu(id) => self.toggle_style_menu(id, w, cx),
             Cmd::Advanced(i)=>self.voice.advanced[i] = !self.voice.advanced[i],
             Cmd::Import(i)=>self.import_style(i,w,cx),
             _=>{
                 self.voice.import+=1;
+                if self.voice.style_import == StyleImport::Reading || cmd == Cmd::Reset
+                    || matches!(cmd, Cmd::PickStyle(id, _) if id.is_multiple_of(2)) {
+                    self.voice.style_import = StyleImport::Ready;
+                }
                 let rate=matches!(cmd,Cmd::Value(_));
                 let keep=rate && self.voice.settings.engine!=Engine::System;
                 let resume=(rate || cmd==Cmd::Auto) && !keep
@@ -235,7 +257,7 @@ impl Reader {
                         self.controls.focus("tts-voices", w, cx);
                         self.panel=Panel::None;
                     }
-                    Cmd::Reset=>{*s=Settings::read(&Value::Null);self.voice.advanced=[false;3];}
+                    Cmd::Reset=>*s=Settings::read(&Value::Null),
                     Cmd::Allow(1)=>s.dialogue_enabled = !s.dialogue_enabled,
                     Cmd::Allow(_)=>s.thought_enabled = !s.thought_enabled,
                     Cmd::PickStyle(field, i) => {
@@ -249,7 +271,11 @@ impl Reader {
                         self.controls.focus_index("role-field", field, w, cx);
                     }
                     Cmd::Adjust(option, value) => option.apply(s, value),
-                    Cmd::Clear(i)=>role(s,i).custom_style=None,
+                    Cmd::Clear(i) => {
+                        role(s, i).custom_style = None;
+                        self.voice.cleared_role = Some(i);
+                        w.focus(&self.focus, cx);
+                    }
                     Cmd::Effects(i) => {
                         s.effects_mode = ["original", "shorten", "skip"][i].into();
                         cx.on_next_frame(w, |r, w, cx| {

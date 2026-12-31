@@ -58,6 +58,13 @@ export async function checkProviderPreferences({ run, source, config }) {
         const dismissed=await run('escape');
         assert.equal(dismissed.search.active,false);
         assert.equal(dismissed.form.focus,'Body(0)');
+        const client=await run('press-tab');
+        assert.ok(client.credentialFocused);
+        assert.ok((await run('press-enter')).credentialFocused);
+        const moved=await run('press-pagedown');
+        assert.ok(moved.credentialFocused && moved.scrollY < client.scrollY);
+        assert.equal((await run('press-pageup')).scrollY,client.scrollY);
+        assert.equal((await run('press-shift-tab')).form.focus,'Body(0)');
         assert.equal((await search('yes24')).active,true);
         await run('tab');
         assert.equal((await run('escape')).search.active,false);
@@ -189,7 +196,16 @@ export async function checkProviderPreferences({ run, source, config }) {
         const removed=await search('remove-term');
         assert.equal(removed.termDraft,draft.termDraft);
         assert.deepEqual(removed.filters[0],[41,0,0]);
-        assert.deepEqual((await run('press-enter')).search.filters[0],[43,0,0]);
+        const committed=await run('press-enter');
+        assert.deepEqual(committed.search.filters[0],[43,0,0]);
+        assert.equal(committed.form.focus,'Body(44)');
+        assert.equal((await run('press-shift-tab')).form.focus,'Body(43)');
+        const deletion=await run('press-enter');
+        assert.deepEqual(deletion.search.filters[0],[42,0,0]);
+        assert.equal(deletion.form.focus,'Dialog');
+        assert.deepEqual((await run('press-enter')).search.filters[0],[42,0,0]);
+        assert.equal((await run('press-tab')).form.focus,'Dismiss');
+        assert.equal((await run('press-shift-tab')).form.focus,'Apply');
         assert.equal((await run('press-escape')).open,false);
         assert.deepEqual(config().metadata_search_settings,live.metadata_search_settings);
     } finally {

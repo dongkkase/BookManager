@@ -429,7 +429,7 @@ fn seasons_independent_inner_archives_and_same_name_wrapper_keep_all_attachments
     assert_eq!(layout.rows.len(),4);
     let max_bytes = q.files[0].stamp.size;
     assert_eq!((layout.max_count, layout.max_bytes), (3, max_bytes));
-    assert!(layout.selected.is_empty());
+    assert_eq!(layout.selected_count(), 0);
     for metrics in [tree::Metrics::new(808.,590.),tree::Metrics::new(1440.,875.)] {
         for i in 0..4 {
             let top = metrics.top(&layout,i);
@@ -439,12 +439,62 @@ fn seasons_independent_inner_archives_and_same_name_wrapper_keep_all_attachments
     }
     layout.select(1,false,false);
     layout.select(3,true,false);
-    assert_eq!(layout.selected.len(),3);
+    assert_eq!(layout.selected_count(),3);
     layout.expand(None,false);
     assert_eq!(layout.rows.len(),1);
     assert_eq!((layout.max_count, layout.max_bytes), (3, max_bytes));
     layout.rebuild(&mut Queue::default(), true);
     assert_eq!((layout.max_count, layout.max_bytes), (0, 0));
+    Ok(())
+}
+
+#[test]
+fn folding_groups_preserves_the_selection_order_and_exclusion_follows_the_nearest_group() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    let names = ["봄 1권.cbz", "여름 1권.cbz", "봄 2권.cbz", "가을 1권.cbz"];
+    let files = names.iter().map(|name| source(&dir, name, &[("page.png", b"one")])).collect::<Result<_>>()?;
+    let mut q = Queue::default();
+    q.receive(Batch { items: files, ..Default::default() }, true);
+    let mut tree = layout::Layout::default();
+    tree.rebuild(&mut q, true);
+    assert_eq!(tree.groups.len(), 3);
+    let second = tree.groups[1].start;
+    let third = tree.groups[2].start;
+    tree.select(second, false, false);
+    tree.select(0, false, true);
+    tree.select(third, false, true);
+    tree.select(third, false, true);
+    assert_eq!(tree.active(), 0);
+    tree.expand_selected(false);
+    assert_eq!(tree.selected_count(), 2);
+    assert_eq!(tree.groups[2].start, 2);
+    assert_eq!(tree.rows.len(), 4);
+    tree.expand(None, true);
+    tree.select(third + 1, false, false);
+    tree.select(1, false, true);
+    assert_eq!(tree.selected_volumes().collect::<Vec<_>>(), [(3, 0), (0, 0)]);
+    tree.expand(Some(0), false);
+    assert_eq!(tree.selected_count(), 1);
+    assert_eq!(tree.selected_volumes().collect::<Vec<_>>(), [(3, 0)]);
+    tree.expand(None, false);
+    assert_eq!(tree.selected_count(), 0);
+    tree.expand(None, true);
+    assert_eq!(tree.selected_count(), 2);
+    assert_eq!(tree.active(), 1);
+    tree.select(second + 1, true, false);
+    assert_eq!(tree.selected_volumes().collect::<Vec<_>>(), [(0, 0), (2, 0), (1, 0)]);
+    assert!(tree.remove(&mut q, &[0].into()));
+    assert!(tree.is_selected(tree.groups[1].start));
+    assert_eq!(q.active, Some(1));
+    assert_eq!(q.checked, 3);
+    assert!(tree.remove(&mut q, &tree.selected_files()));
+    assert!(tree.is_selected(tree.groups[1].start));
+    assert!(tree.remove(&mut q, &tree.selected_files()));
+    assert!(tree.is_selected(0));
+    assert!(tree.remove(&mut q, &tree.selected_files()));
+    assert_eq!((q.active, q.checked, tree.selected_count()), (None, 0, 0));
+    assert!(names.iter().all(|name| dir.join(name).is_file()));
     Ok(())
 }
 
@@ -524,6 +574,29 @@ fn current_file_and_reserved_names_are_not_overwritten()->Result<()> {
     assert_eq!(outputs[&(0,1)].path,dir.join("book_2.zip"));
     assert!(outputs[&(0,0)].conflict && outputs[&(0,1)].conflict);
     assert_eq!(fs::read(dir.join("book.zip"))?,b"existing");
+    Ok(())
+}
+
+#[test]
+fn retained_queue_rechecks_a_moved_or_replaced_source_before_staging() -> Result<()> {
+    use super::engine::{Input, build};
+    use crate::{files::output::Batch as Outputs, work::renamer::Options};
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    let file = source(&dir, "series.zip", &[("chapter/page.png", b"page")])?;
+    let input = Input { file, paths: vec![dir.join("volume.cbz")] };
+    let opts = Options::default();
+    let progress = Progress::default();
+    let mut batch = Outputs::default();
+    fs::rename(&input.file.path, &input.paths[0])?;
+    let original = fs::read(&input.paths[0])?;
+    assert!(build(&input, &opts, &mut batch, &progress).is_err());
+    let replacement = zipped(&[("chapter/page.png", b"a different book")])?;
+    fs::write(&input.file.path, &replacement)?;
+    assert!(build(&input, &opts, &mut batch, &progress).is_err());
+    assert!(batch.outputs.is_empty());
+    assert_eq!(fs::read(&input.paths[0])?, original);
+    assert_eq!(fs::read(&input.file.path)?, replacement);
     Ok(())
 }
 

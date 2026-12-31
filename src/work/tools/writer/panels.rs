@@ -6,6 +6,9 @@ pub(super) struct Panels {
     scrolls: [ScrollHandle; 3],
     row_top: Rc<Cell<Pixels>>,
     pub(super) outline: RefCell<Option<outline::Index>>,
+    #[cfg(feature = "visual-checks")]
+    pub(super) selection_moving: Cell<bool>,
+    selection: RefCell<HashMap<String, style::Visibility>>,
     counts: RefCell<HashMap<String, (Weak<Node>, usize)>>,
 }
 
@@ -14,6 +17,9 @@ impl Panels {
         Self {
             tabs: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             scrolls: std::array::from_fn(|_| ScrollHandle::new()),
+            #[cfg(feature = "visual-checks")]
+            selection_moving: Cell::default(),
+            selection: RefCell::default(),
             counts: RefCell::default(),
             row_top: Rc::default(),
             outline: RefCell::default(),
@@ -21,10 +27,26 @@ impl Panels {
     }
 
     pub fn reset(&mut self) {
+        self.selection.get_mut().clear();
         self.counts.get_mut().clear();
         self.outline.take();
         self.row_top.set(px(0.));
         for scroll in &self.scrolls { scroll.set_offset(Point::default()); }
+    }
+
+    // Keep transitions with the chapter across reordering, without animating newly mounted rows.
+    pub fn selection(&self, chapter: &Chapter, active: bool, w: &mut Window, cx: &App) -> f32 {
+        let mut cache = self.selection.borrow_mut();
+        if cache.len() > 256 { cache.clear(); }
+        let effect = if let Some(effect) = cache.get_mut(&chapter.id) {
+            effect
+        } else {
+            cache.entry(chapter.id.clone()).or_insert_with(|| style::Visibility::new(active))
+        };
+        let amount = effect.ease_out(active, 300., cx.global::<settings::Motion>().reduced(cx), w);
+        #[cfg(feature = "visual-checks")]
+        if effect.running() { self.selection_moving.set(true); }
+        amount
     }
 
     pub fn count(&self, chapter: &Chapter) -> usize {
@@ -97,8 +119,7 @@ impl Desk {
             return self.show_writer_panel(target, w, cx);
         }
         if right { t.right = None; } else { t.left = None; }
-        if t.mode() == header::View::Edit { t.body.focus_handle(cx).focus(w, cx); }
-        else { self.focus.focus(w, cx); }
+        self.focus_tool_without_scrolling(("writer-toggle", usize::from(right)).into(), w, cx);
         cx.notify();
     }
 
@@ -116,10 +137,12 @@ impl Desk {
                 .border_color(if selected { rgb(c.accent) } else { rgba(0) })
                 .when(selected, |n| n.bg(rgb(c.tint)))
                 .child(col().items_center().children(lines.into_iter()
-                    .map(|line| shaped_caption(line, (face.size * 1.44).round()))));
+                    .map(|line| {
+                        let height = style::shaped_height(&line, w);
+                        shaped_caption(line, height)
+                    })));
             let tab = keyboard::click_with_focus(node, ("writer-panel", panel as usize).into(),
                 Some(&t.panels.tabs[panel as usize]), cx, move |d, w, cx| d.show_writer_panel(panel, w, cx))
-                .hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint)))
                 .on_key_down(cx.listener(move |s, e: &KeyDownEvent, w, cx| {
                     if right && e.keystroke.key == "escape" && s.studio().mode() == header::View::Edit {
                         s.restore_writer_focus(w, cx);
@@ -149,7 +172,7 @@ impl Desk {
             .child(self.writer_panel_tabs(active, right, width - 2., w, cx));
         let panel = match active {
             Panel::Chapters => panel.child(self.chapter_panel(s, width.round() - 2., w, cx)),
-            Panel::Elements => panel.child(self.element_list(s, cx)),
+            Panel::Elements => panel.child(self.element_list(s, width - 2., w, cx)),
             Panel::Assets => panel.child(self.writer_assets(s, width - 2., w, cx)),
             _ => panel.child(self.writer_inspector(s, width - 2., w, cx)),
         };

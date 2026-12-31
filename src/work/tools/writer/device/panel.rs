@@ -45,7 +45,7 @@ impl Desk {
         }
     }
 
-    fn device_toolbar(&self, cx: &Context<Self>) -> Div {
+    fn device_toolbar(&self, w: &Window, cx: &Context<Self>) -> Div {
         let d = &self.studio().device;
         let c = self.c;
         let height = interface::size(28.).max(30.);
@@ -54,20 +54,21 @@ impl Desk {
             let current = d.view_selected(pick).unwrap_or_default();
             let control = row().flex_none().w(px(width)).min_h(px(height)).rounded(px(5.))
                 .bg(rgb(c.soft)).border_1().border_color(rgb(c.line))
-                .when(self.menu == menu, |n| n.shadow(crate::style::choice_ring(c, false, true)))
-                .px(px(6.)).gap(px(3.))
+                .when(self.menu == menu, |n| n.child(style::visible_ring(c.accent, 9., 5.)))
+                .pl(px(10.)).pr(px(3.)).gap(px(2.))
                 .child(label(d.view_label(pick, current), 11., 400., c.ink).min_w_0().flex_1().overflow_hidden())
-                .child(icon("ChevronDown", 13., c.ink));
+                .child(icon("ToolAngleDown", 12., c.ink));
             let control = click(control, id, cx, move |s, w, cx| s.pop(menu, w, cx));
             if pick == Choice::Device { control } else { style::title_hint(control, hint, c) }
         };
         let fields = |i: usize, name: &'static str| {
-            let spinner = self.number_spinner(&d.fields[i], d.typing == Some(i), cx, move |desk, _, up, w, cx| {
+            let spinner = self.number_stepper(&d.fields[i], crate::style::leading(interface::size(11.), 1.45), d.typing == Some(i), cx, move |desk, up, w, cx| {
                 desk.studio().device.step_dimension(i, up, w, cx);
+                true
             });
-            let input = center().track_focus(&d.committed[i]).group("epub-number").w(px(70.)).h(px(height)).px(px(6.)).border_1().rounded(px(5.)).bg(rgb(c.soft))
+            let input = center().track_focus(&d.committed[i]).group("number-input").w(px(70.)).h(px(height)).px(px(6.)).border_1().rounded(px(5.)).bg(rgb(c.soft))
                 .border_color(rgb(c.line))
-                .when(d.typing == Some(i), |n| n.shadow(crate::style::choice_ring(c, false, true)))
+                .when(d.typing == Some(i), |n| n.child(style::visible_ring(c.accent, 9., 5.)))
                 .text_size(px(interface::size(11.))).child(d.fields[i].clone()).child(spinner);
             let text = format!("{} · 240–3840 px", interface::tr(name));
             style::title_hint(input.id(("preview-size", i)), text, c)
@@ -77,18 +78,24 @@ impl Desk {
             .bg(rgb(mix(c.card, c.tint, self.bar_hover.amount(rotate_key))))
             .child(icon("ToolRotateRight", interface::size(14.), c.ink));
         let mut theme = row().gap(px(2.)).rounded(px(6.)).border_1().border_color(rgb(c.line)).p(px(2.));
+        // The preview loader can also tick outside a render pass.
+        let reduced = cx.global::<settings::Motion>().reduced(cx);
+        let dark_amount = d.theme_transition.borrow_mut().ease_out(d.dark, 300., reduced, w);
         for dark in [false, true] {
-            let active = dark == d.dark;
+            let amount = if dark { dark_amount } else { 1. - dark_amount };
             let dot = div().size(px(11.)).flex_none().rounded_full().border_1().border_color(rgb(0x88928c))
                 .bg(rgb(if dark { 0x202124 } else { 0xffffff }));
-            let option = center().flex_none().gap(px(6.)).h(px(height - 6.)).px(px(if active { 7. } else { 8. })).rounded(px(4.))
-                .when(active, |n| n.bg(rgb(c.tint)).border_1().border_color(rgb(c.accent)))
-                .child(dot).child(label(if dark { "다크" } else { "라이트" }, 11., 400., if active { c.ink } else { c.muted }));
+            let option = center().relative().flex_none().gap(px(6.)).h(px(height - 6.)).px(px(8.)).rounded(px(4.))
+                .bg(rgb(mix(c.card, c.tint, amount)))
+                .when(amount > 0., |n| n.child(div().absolute().inset_0().rounded(px(4.))
+                    .border_1().border_color(rgba((c.accent << 8) | (amount * 255.).round() as u32))))
+                .child(dot).child(label(if dark { "다크" } else { "라이트" }, 11., 400., mix(c.muted, c.ink, amount)));
             theme = theme.child(style::title_hint(click(option, ("proof-theme", usize::from(dark)), cx, move |s, _, cx| {
                 s.studio_mut().device.dark = dark;
                 cx.notify();
             }), "미리보기의 읽기 테마를 전환합니다. 라이트는 원래 책 서식을 표시하며 저장·내보내기에는 영향을 주지 않습니다.", c));
         }
+        let theme = crate::keyboard::Controls::segment_outline(theme, "proof-theme", 4., 8., 0.);
         row().w_full().flex_none().flex_wrap().justify_center().gap_x(px(12.)).gap_y(px(8.))
             .py(px(8.)).px(px(12.)).bg(rgb(c.card)).border_b_1().border_color(rgb(c.line))
             .child(row().gap(px(7.)).child(label("화면", 11., 400., c.muted))
@@ -104,7 +111,6 @@ impl Desk {
         let c = self.c;
         col().min_w_0().flex_1().h_full().border_1().border_color(rgb(c.line)).bg(rgb(c.card))
             .rounded(px(8.)).overflow_hidden().track_focus(&self.studio().press.proof_focus)
-            .focus(move |n| n.border_color(rgb(c.accent)))
             .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
                 s.studio().press.proof_focus.focus(w, cx);
             }))
@@ -222,7 +228,7 @@ impl Desk {
         cell.child(self.bar_button(action, key, cx))
     }
 
-    pub(in crate::work::tools::writer) fn device_area(&self, s: &Session, cx: &Context<Self>) -> Div {
+    pub(in crate::work::tools::writer) fn device_area(&self, s: &Session, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let d = &self.studio().device;
         let [width, height] = d.size;
@@ -245,6 +251,6 @@ impl Desk {
                 // The reading frame is between the chapter actions in the editor's tab order.
                 .child(div().absolute().size_0().track_focus(&d.frame))
                 .child(self.preview_boundary(s, true, cx)));
-        col().flex_1().min_h_0().w_full().child(self.device_toolbar(cx)).child(stage)
+        col().flex_1().min_h_0().w_full().child(self.device_toolbar(w, cx)).child(stage)
     }
 }

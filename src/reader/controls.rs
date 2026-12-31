@@ -12,6 +12,12 @@ pub(super) enum Button {
     Tray(&'static str, usize),
     Panel(&'static str, usize),
     HelpClose,
+    ScrollThumb,
+}
+
+struct SelectionColor {
+    transition: Visibility,
+    mounted: bool,
 }
 
 #[derive(Default)]
@@ -23,9 +29,29 @@ pub(super) struct ButtonMotion {
     #[cfg(feature = "visual-checks")]
     pub(super) thumbnail_frames: usize,
     changes: Vec<(Button, Visibility, f32)>,
+    selections: std::cell::RefCell<HashMap<(&'static str, usize), SelectionColor>>,
+    animate_selections: bool,
+    #[cfg(feature = "visual-checks")]
+    pub(super) setting_frames: usize,
+    #[cfg(feature = "visual-checks")]
+    pub(super) navigation_frames: usize,
 }
 
 impl ButtonMotion {
+    // Tabs and settings can disappear when the reading mode changes. A newly
+    // mounted control starts at its selected color, just like a new CSS box.
+    pub(super) fn selection(&self, id: &'static str, index: usize, selected: bool, w: &Window) -> f32 {
+        if !self.animate_selections || crate::keyboard::is_passive() {
+            return u8::from(selected) as f32;
+        }
+        let mut entries = self.selections.borrow_mut();
+        let state = entries.entry((id, index)).or_insert_with(|| SelectionColor {
+            transition: Visibility::new(selected), mounted: true,
+        });
+        state.mounted = true;
+        state.transition.ease_out(selected, 300., false, w)
+    }
+
     fn track(&mut self, button: Button, initial: bool) {
         if !self.changes.iter().any(|v| v.0 == button) {
             self.changes.push((button, Visibility::new(initial), u8::from(initial) as f32));
@@ -36,7 +62,19 @@ impl ButtonMotion {
 impl Reader {
     pub(super) fn advance_buttons(&mut self, toolbar: bool, tray: bool, focused_thumb: Option<usize>, reduced: bool, w: &mut Window) {
         let selected = (tray && self.count() > 0).then(|| self.first_of(self.page));
+        let scrolling = self.scrolling() && self.scroll_limit() > 0.;
         let buttons = &mut self.chrome_motion.buttons;
+        let navigation = self.sides.navigation != Panel::None;
+        buttons.animate_selections = (self.sides.settings || navigation) && !reduced;
+        #[cfg(feature = "visual-checks")]
+        if buttons.animate_selections && buttons.selections_moving() {
+            if self.sides.settings { buttons.setting_frames += 1; }
+            if navigation { buttons.navigation_frames += 1; }
+        }
+        buttons.selections.get_mut().retain(|&(name, _), state| {
+            let visible = if name == "nav-tab" || name == "chapter" { navigation } else { self.sides.settings };
+            visible && !reduced && std::mem::take(&mut state.mounted)
+        });
         if let Some(index) = selected {
             // The active thumbnail is already lit when the strip first appears.
             buttons.track(Button::Tray("tray", index), buttons.selected_thumb.is_none());
@@ -53,7 +91,10 @@ impl Reader {
             Button::Speech(_) => toolbar && speech,
             Button::Tray("collapse", _) => toolbar,
             Button::Tray("scroll-tray", _) => true,
+            Button::ScrollThumb => scrolling,
             Button::Tray(..) => tray,
+            Button::Panel("nav-tab", _) | Button::Panel("list-thumb", 2) => navigation,
+            Button::Panel("list-thumb", 3) => self.sides.settings,
             Button::Panel("epub-photo-close", _) => photo.is_some(),
             Button::Panel("epub-photo-minus" | "epub-photo-plus", _) => photo.is_some_and(|zoom| zoom > 1.),
             Button::Panel(..) | Button::HelpClose => panel == buttons.panel,
@@ -82,8 +123,12 @@ impl Reader {
 
 #[cfg(feature = "visual-checks")]
 impl ButtonMotion {
+    fn selections_moving(&self) -> bool {
+        self.selections.borrow().values().any(|state| state.mounted && state.transition.running())
+    }
+
     pub(super) fn running(&self) -> bool {
-        self.changes.iter().any(|(_, effect, _)| effect.running())
+        self.selections_moving() || self.changes.iter().any(|(_, effect, _)| effect.running())
     }
 }
 
@@ -107,7 +152,10 @@ impl Button {
 
     pub(super) fn watch(self, node: gpui::Stateful<gpui::Div>, cx: &Context<Reader>) -> gpui::Stateful<gpui::Div> {
         if crate::keyboard::is_passive() { return node; }
-        node.on_hover(cx.listener(move |reader, over: &bool, _, cx| {
+        node.on_hover(cx.listener(move |reader, over: &bool, w, cx| {
+            if reader.voice.open && !w.last_input_was_keyboard() {
+                reader.controls.hints().dismiss(w, cx);
+            }
             let state = &mut reader.chrome_motion.buttons;
             if *over {
                 state.over = Some(self);
@@ -127,13 +175,30 @@ impl Reader {
         let Some((name, rect)) = self.controls.current(w) else { return; };
         if name == "paper" || name == "typeface" {
             let list = if name == "paper" { &self.paper_scroll } else { &self.typefaces.scroll };
-            crate::keyboard::reveal(list, rect);
+            let dy = crate::keyboard::reveal_navigation(list, rect);
+            // A tall popup has its own scrollport inside the settings panel.
+            // Bring its newly focused option into view in both scrollports.
+            let mut moved = rect;
+            moved.origin.y += dy;
+            let scroll = &self.sides.right;
+            let mut panel = scroll.bounds();
+            panel.origin.y = px(self.page_top_in_window());
+            panel.size.height = scroll.bounds().bottom() - panel.top();
+            crate::keyboard::reveal_navigation_in(scroll, moved, panel, px(0.));
+            return;
+        }
+        if self.panel == Panel::Speech && self.voice.sheet == voice::Sheet::Voices {
+            if matches!(name, "voice-select" | "voice-preview" | "voice-manage") {
+                crate::keyboard::reveal_navigation(&self.panel_scroll, rect);
+            }
             return;
         }
         if self.panel == Panel::Speech && self.voice.sheet == voice::Sheet::Style {
             if !matches!(name, "dismiss" | "style-reset") && !name.starts_with("tts-")
                 && !(name == "role-try" && self.controls.index(w) == Some(3)) {
                 crate::keyboard::reveal_navigation(&self.panel_scroll, rect);
+                let offset = self.panel_scroll.offset();
+                self.panel_scroll.set_offset(point(offset.x, offset.y.round()));
             }
             return;
         }
@@ -158,7 +223,7 @@ impl Reader {
                     panel.size.height = viewport.bottom() - panel.top();
                 }
                 crate::keyboard::reveal_navigation_in(scroll, rect, panel, px(0.));
-            } else if self.panel.navigation() {
+            } else if self.panel.navigation() || matches!(self.panel, Panel::BookmarkMenu | Panel::BookmarkEditor) {
                 crate::keyboard::reveal_navigation(scroll, rect);
             } else {
                 crate::keyboard::reveal(scroll, rect);
@@ -191,8 +256,12 @@ impl Reader {
                 "end" => self.change_zoom(500, None, w, cx),
                 "left" | "down" => self.step_zoom(-10, None, w, cx),
                 "right" | "up" => self.step_zoom(10, None, w, cx),
-                "pageup" => self.step_zoom(50, None, w, cx),
-                "pagedown" => self.step_zoom(-50, None, w, cx),
+                // Page keys move a tenth of the full range, also on comics
+                // where individual arrow presses are five percentage points.
+                "pageup" | "pagedown" => {
+                    let delta = if key == "pageup" { 50. } else { -50. };
+                    self.change_zoom((self.current_zoom() + delta).clamp(10., 500.), None, w, cx);
+                }
                 _ => {}
             },
             _ => {}
@@ -206,47 +275,43 @@ impl Reader {
         }
     }
 
-    fn bookmark_key(&self, key: &str, reverse: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn bookmark_tab(&mut self, reverse: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let current = self.controls.current(w).map(|b| b.0);
         let count = self.session.marks.len();
-        let editor = self.panel == Panel::BookmarkEditor;
-        let last = if editor { count } else { count + 2 };
-        let slot = match current {
-            Some("remove-bookmark") if editor => self.controls.index(w).map(|i| i + 1),
-            Some("dismiss") if editor => Some(0),
-            Some("bookmark-menu") if !editor => self.controls.index(w),
-            _ => None,
-        };
-        let next = match key {
-            "tab" if reverse => match slot {
-                Some(i) if i > 0 => i - 1,
-                _ if editor => last,
-                Some(0) => {
-                    self.controls.focus("bookmark", w, cx);
-                    return true;
-                }
-                _ => return false,
-            },
-            "tab" => match slot {
-                Some(i) if i < last => i + 1,
-                Some(_) if !editor => {
-                    self.controls.focus("bookmark", w, cx);
-                    w.focus_next(cx);
-                    return true;
-                }
-                _ => 0,
-            },
-            "home" => 0,
-            "end" => last,
-            "up" => slot.filter(|i| *i > 0).map_or(last, |i| i - 1),
-            "down" => slot.filter(|i| *i < last).map_or(0, |i| i + 1),
-            _ => return false,
-        };
-        if editor && next == 0 {
-            self.controls.focus("dismiss", w, cx);
-        } else if editor {
-            self.controls.focus_index("remove-bookmark", next - 1, w, cx);
+        if self.panel == Panel::BookmarkEditor {
+            if !self.focus.is_focused(w) { return false; }
+            // The editor is last in document order. When its menu item or
+            // a saved row disappears, resume from the preceding tab stop.
+            match self.removed_bookmark.take().map(|i| i.min(count)) {
+                Some(0) => self.controls.focus("close-editor", w, cx),
+                Some(i) => self.controls.focus_index("remove-bookmark", i - 1, w, cx),
+                None => self.controls.focus("bookmark", w, cx),
+            };
+            if !reverse { w.focus_next(cx); }
         } else {
+            let last = count + 2;
+            let next = match (current, reverse) {
+                (Some("fullscreen"), true) => last,
+                (Some("bookmark-menu"), true) => {
+                    let index = self.controls.index(w).unwrap_or(0);
+                    if index == 0 {
+                        self.controls.focus("bookmark", w, cx);
+                        return true;
+                    }
+                    index - 1
+                }
+                (Some("bookmark-menu"), false) => {
+                    let index = self.controls.index(w).unwrap_or(0);
+                    if index >= last {
+                        self.controls.focus("bookmark", w, cx);
+                        w.focus_next(cx);
+                        return true;
+                    }
+                    index + 1
+                }
+                (None | Some("bookmark"), false) => 0,
+                _ => return false,
+            };
             self.controls.focus_index("bookmark-menu", next, w, cx);
         }
         self.reveal_control(w, cx);
@@ -261,9 +326,12 @@ impl Reader {
         let field = [&self.search, &self.page_input, &self.scroll_input].into_iter()
             .find(|field| field.focus_handle(cx).is_focused(w));
         if field.is_some_and(|f| f.read(cx).marked_range.is_some()) { return true; }
-        if self.facing.menu.is_some() {
-            if !cmd && !mods.alt && matches!(key, "tab" | "up" | "down") {
-                self.controls.focus("comic-single", w, cx);
+        // The comic menu is last in the document's tab order. Suppress
+        // page shortcuts while it is open, preserving the native form keys.
+        if self.facing.menu.is_some() && key != "tab" {
+            if field.is_some() { return false; }
+            if self.controls.current(w).is_some_and(|(id, _)| id == "scrubber") {
+                self.range_key(true, key, w, cx);
             }
             return key != "escape";
         }
@@ -272,7 +340,7 @@ impl Reader {
             return true;
         }
         if key == "f" && cmd && !mods.alt && !self.voice.open && self.session.kind != "comic"
-            && !matches!(self.panel, Panel::BookmarkEditor | Panel::Help) {
+            && self.panel != Panel::Help {
             if self.panel != Panel::Find {
                 self.action(Action::Panel(Panel::Find), w, cx);
             }
@@ -283,20 +351,17 @@ impl Reader {
         }
         let typing = field.is_some();
         if !typing && !cmd && !mods.alt && matches!(self.panel, Panel::BookmarkEditor | Panel::BookmarkMenu)
-            && self.bookmark_key(key, mods.shift, w, cx) {
+            && key == "tab" && self.bookmark_tab(mods.shift, w, cx) {
             return true;
         }
-        if !typing && !cmd && !mods.alt && self.panel == Panel::Contents && self.chapter_key(key, mods.shift, w, cx) {
-            return true;
-        }
-        if !cmd && !mods.alt && self.style_key(key, w, cx) { return true; }
+        if !cmd && self.style_key(e, w, cx) { return true; }
         if !cmd && !mods.alt && self.scrolling() && self.scroll_control_key(key, w, cx) { return true; }
-        if !typing && !cmd && !mods.alt && self.panel == Panel::None
-            && self.controls.current(w).is_some_and(|(id, _)| id == "tray")
-            && self.thumbnail_key(key, mods.shift, w, cx) {
+        let current = self.controls.current(w).map(|(name, _)| name);
+        if current == Some("tray") && !cmd && !mods.alt && matches!(key, "left" | "right") {
+            self.move_strip(if key == "left" { 40. } else { -40. }, 0.);
+            cx.notify();
             return true;
         }
-        let current = self.controls.current(w).map(|(name, _)| name);
         let in_bar = current.is_some_and(|name| matches!(name, "scrubber" | "collapse" | "tray"
             | "tray-first" | "tray-prev" | "tray-next" | "tray-last"));
         let scroll_tool = current.is_some_and(|name| matches!(name, "scroll-field" | "scroll-method"
@@ -306,8 +371,9 @@ impl Reader {
             let value = match key {
                 "left" | "up" => Some(rate + 10),
                 "right" | "down" => Some(rate - 10),
+                // A tenth of the range is 0.15. Blink snaps ties to the higher step.
                 "pageup" => Some(rate + 20),
-                "pagedown" => Some(rate - 20),
+                "pagedown" => Some(rate - 10),
                 "home" => Some(50),
                 "end" => Some(200),
                 _ => None,
@@ -320,6 +386,29 @@ impl Reader {
         if key == "tab" {
             if cmd || mods.alt { return true; }
             if self.panel == Panel::Help { return false; }
+            if let Some(index) = self.lookup.dismissed_choices.take()
+                && self.panel == Panel::Selection(Lookup::Menu) && self.focus.is_focused(w) {
+                // An escaped submenu leaves the tab position after its trigger.
+                self.controls.focus_index("selection-action", index, w, cx);
+                if !mods.shift { w.focus_next(cx); }
+                cx.notify();
+                return true;
+            }
+            if let Some(index) = self.sides.removed_row.take()
+                && matches!(self.panel, Panel::Highlights | Panel::Bookmarks) && self.focus.is_focused(w) {
+                // The removed row no longer has a tab stop. Start at its
+                // predecessor so forward Tab can also leave the list.
+                if index == 0 {
+                    self.controls.focus_index("nav-tab", 2, w, cx);
+                } else {
+                    self.controls.focus_index("remove", index - 1, w, cx);
+                }
+                if !mods.shift { w.focus_next(cx); }
+                self.focus_target_side(w, cx);
+                self.reveal_control(w, cx);
+                cx.notify();
+                return true;
+            }
             if self.panel == Panel::Zoom {
                 let next = match (current, mods.shift) {
                     (Some("zoom-menu") | None, false) => Some("zoom-range"),
@@ -336,11 +425,26 @@ impl Reader {
                 }
             }
             if self.panel == Panel::Speech {
+                if let Some(i) = self.voice.cleared_role.take()
+                    && self.voice.sheet == voice::Sheet::Style && self.focus.is_focused(w) {
+                    // The file input precedes the removed action in document order.
+                    self.controls.focus_index("role-import", i, w, cx);
+                    if mods.shift { w.focus_prev(cx); }
+                    self.reveal_control(w, cx);
+                    cx.notify();
+                    return true;
+                }
+                if self.voice.sheet == voice::Sheet::Voices
+                    && self.controls.step_list_edge(("tts-voices", "tts-auto"),
+                        &["voice-select", "voice-preview", "voice-manage"], mods.shift, w, cx) {
+                    self.reveal_control(w, cx);
+                    cx.notify();
+                    return true;
+                }
                 let target = match (self.voice.sheet, current, mods.shift) {
                     (voice::Sheet::Rate, Some("tts-rate"), false) | (voice::Sheet::Rate, Some("tts-voices"), true) => Some("tts-rate-range"),
                     (voice::Sheet::Rate, Some("tts-rate-range"), true) => Some("tts-rate"),
                     (voice::Sheet::Rate, Some("tts-rate-range"), false) => Some("tts-voices"),
-                    (voice::Sheet::Voices, Some("voice-preview"), false) if self.controls.index(w) == Some(0) => Some("tts-auto"),
                     _ => None,
                 };
                 if let Some(name) = target {
@@ -360,31 +464,36 @@ impl Reader {
                 && !self.soundtrack.menu && self.facing.menu.is_none() {
                 if !e.is_held { self.action(Action::Toolbar, w, cx); }
             } else {
-                let leaving_bar = current == Some("toolbar-auto") && !mods.shift;
                 if self.scroller.editing.is_some() && self.scroll_input.focus_handle(cx).is_focused(w) {
                     self.commit_amount(cx);
                 }
-                self.typefaces.keyboard = false;
                 if let Some((option, _)) = self.scroller.menu.take() {
                     option.change(self.scroller.cursor, &mut self.prefs);
                     self.save();
-                }
-                if leaving_bar {
-                    w.focus(&self.focus, cx);
-                    return true;
                 }
                 let menu = self.paper_open && self.controls.step_menu("paper-select", "paper", mods.shift, w, cx)
                     || self.typefaces.open && self.controls.step_menu("font-select", "typeface", mods.shift, w, cx);
                 if !menu {
                     if mods.shift { w.focus_prev(cx); } else { w.focus_next(cx); }
+                    if self.search.focus_handle(cx).is_focused(w) {
+                        self.search.update(cx, |input, cx| input.highlight_all(w, cx));
+                    }
                 }
+                self.reveal_chapter_link(w);
                 self.focus_target_side(w, cx);
+                self.reveal_thumbnail(w);
                 self.reveal_control(w, cx);
                 if let Some((name @ ("settings-amount" | "toolbar-amount"), _)) = self.controls.current(w) {
                     self.edit_amount(name == "settings-amount", w, cx);
                 }
                 cx.notify();
             }
+            return true;
+        }
+        // Escape stops scrolling from the page. The floating controls and
+        // slide navigation keep their own focus while the page moves.
+        if key == "escape" && self.panel == Panel::None && self.scrolling()
+            && self.scroller.menu.is_none() && (scroll_tool || in_bar) {
             return true;
         }
         if typing || key == "escape" { return false; }

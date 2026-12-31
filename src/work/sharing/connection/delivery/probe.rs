@@ -5,6 +5,7 @@ impl Desk {
         let d=&self.work.share.direct;
         let Some(dialog)=&d.shipment else{return Value::Null;};
         let dest=&dialog.destination;
+        let last = dialog.selected.len().checked_sub(1).and_then(|i| dialog.rows.bounds(i));
         let job=d.jobs.iter().find(|j|Some(&j.id)==dialog.job.as_ref());
         json!({"summary":dialog.summary,"device":dialog.device.as_ref().map(|v|&v.id),
             "failed":dest.failed,"waiting":dest.request.is_some(),"ready":dialog.block(d.running()).is_none(),
@@ -12,6 +13,13 @@ impl Desk {
             "error":dialog.error.is_some(),"large":dialog.large,
             "bodyOverflow": f32::from(dialog.body.max_offset().y),"bodyOffset": f32::from(-dialog.body.offset().y),
             "filesVisible":dialog.show_files,"sources":dialog.sources,"row":dialog.review_row,"choice":dialog.picker.cursor,
+            "destinationRow":dialog.dest_row,
+            "selectedChars":self.passages.count(),
+            "lastFileBottom": last.map(|r| f32::from(r.bottom() - dialog.rows.scroll.bounds().bottom())),
+            "fileOverflow": f32::from(dialog.rows.scroll.max_offset().y),
+            "destinationOverflow": f32::from(dest.rows.scroll.max_offset().y),
+            "fileOffset": f32::from(-dialog.visible_scroll(61).offset().y),
+            "destinationOffset": f32::from(-dialog.visible_scroll(62).offset().y),
             "job":dialog.job,"state":job.map(|j|&j.state),"saved":job.map(|j|j.saved),"failedFiles":job.map(|j|j.failed)})
     }
 
@@ -37,7 +45,7 @@ impl Desk {
             "close"=>self.dismiss_delivery(w, cx),
             "cancel"=>{
                 let job=d.jobs.iter().find(|j|d.shipment.as_ref().is_some_and(|t|t.job.as_ref()==Some(&j.id))).unwrap().clone();
-                self.cancel_delivery(job,cx);
+                self.cancel_delivery(job, w, cx);
             }
             _=>panic!("unknown delivery command"),
         }

@@ -10,7 +10,7 @@ pub(crate) struct Entry {
     read_only: bool,
     field: Rc<Cell<Option<Bounds<Pixels>>>>,
     popup: Rc<Cell<Option<Bounds<Pixels>>>>,
-    scroll: ScrollHandle,
+    pub(crate) scroll: ScrollHandle,
 }
 
 impl Entry {
@@ -61,6 +61,7 @@ impl Desk {
         let state = &mut self.navigation.address;
         if state.location == Some((self.generation, self.browser.route)) && state.draft == self.address.read(cx).content {
             self.navigation.cursor = None;
+            state.scroll = ScrollHandle::new();
             state.showing = true;
             self.menu = Menu::Address;
             self.address.focus_handle(cx).focus(w, cx);
@@ -121,6 +122,7 @@ impl Desk {
             }
             "escape" => {
                 self.navigation.address.showing = false;
+                self.navigation.address.scroll = ScrollHandle::new();
                 self.navigation.cursor = None;
                 self.navigation.checking += 1;
             }
@@ -136,15 +138,20 @@ impl Desk {
         cx.notify();
     }
 
-    pub(crate) fn address_field(&self, cx: &Context<Self>) -> Stateful<Div> {
+    pub(crate) fn address_field(&self, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let field = self.navigation.address.field.clone();
         let entity = cx.entity_id();
         row().id("folder-address").size_full().cursor_text().text_size(px(interface::size(12.)))
             .child(center().w(px(29.)).flex_none().child(icon("FolderOpen", 16., c.muted)))
-            .child(div().flex_1().min_w_0().px(px(10.)).child(self.address.clone()))
-            .when(!self.navigation.address.read_only, |n| n.child(center().flex_none().h(px(16.)).px(px(5.)).mr(px(8.)).rounded(px(3.)).border_1()
-                .border_color(rgb(c.line)).child(label("Enter", 10., 500., c.muted))))
+            .child(div().flex_1().min_w_0().pl(px(10.))
+                .pr(px(if self.navigation.address.read_only { 30. } else { 10. })).child(self.address.clone()))
+            .when(!self.navigation.address.read_only, |n| {
+                let key = Lettering::workspace(10., 500., c.muted);
+                n.child(center().flex_none().h(px(key.size + 6.)).px(px(5.)).mr(px(8.)).rounded(px(3.))
+                    .border_1().border_color(rgb(c.line)).bg(rgb(c.bg))
+                    .child(shaped_caption(key.shape("Enter", w), key.size)))
+            })
             .child(canvas(move |bounds, w, _| {
                 if field.replace(Some(bounds)) != Some(bounds) {
                     w.on_next_frame(move |_,cx| cx.notify(entity));
@@ -165,29 +172,43 @@ impl Desk {
             }))
     }
 
-    pub(crate) fn address_history(&self, cx: &Context<Self>) -> Div {
+    pub(crate) fn address_history(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let state = &self.navigation.address;
         let Some(field) = state.field.get().filter(|_| state.showing) else { return div(); };
         let field = self.content_bounds(field);
         let history = self.path_history();
         let popup = state.popup.clone();
-        let mut items = col().id("address-items").w_full().max_h(px((self.height - 198.).clamp(42., 372.)))
-            .overflow_y_scroll().track_scroll(&state.scroll)
-            .child(row().flex_none().h(px(interface::row_height(33.))).px(px(8.))
-                .child(label("최근 이동 경로", 12., 650., c.muted)));
+        // The history is a single scroll container including its padding. A
+        // fixed inset would leave the last keyboard-selected row too high.
+        let heading = popup::menu_face(12., 650., c.muted);
+        let title_height = leading(heading.size, 1.4);
+        let name_height = leading(interface::size(13.), 1.4);
+        let path_height = leading(interface::size(11.), 1.4);
+        let row_height = name_height + path_height + 14.;
+        let limit = (self.height - 182.).clamp(42., 388.);
+        let overflow = 32. + title_height + row_height * history.len() as f32 > limit;
+        let mut items = col().id("address-items").w_full().max_h(px(limit))
+            .overflow_y_scroll().p(px(8.)).when(overflow, |v| v.pr(px(18.)))
+            .child(row().flex_none().h(px(16. + title_height)).px(px(8.))
+                .child(heading.ellipsis(interface::tr("최근 이동 경로").to_owned(), title_height).flex_1()));
         if history.is_empty() {
-            items = items.child(center().w_full().h(px(interface::row_height(43.))).flex_none()
-                .child(label("최근 이동 경로가 없습니다.", 12., 450., c.muted)));
+            let text = popup::menu_face(12., 450., c.muted);
+            items = items.child(center().w_full().py(px(13.)).px(px(8.)).flex_none()
+                .child(text.centered_lines(interface::tr("최근 이동 경로가 없습니다."), f32::from(field.size.width) - 32., w)));
         }
+        let mut edge = title_height + 24.;
         for (i, path) in history.into_iter().enumerate() {
             let active = self.navigation.cursor == Some(i);
             let short = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
             let full = path.to_string_lossy().into_owned();
-            let item = col().id(("address-path", i)).w_full().flex_none().py(px(5.)).px(px(9.)).gap(px(2.))
-                .rounded(px(8.)).cursor_pointer().when(active, |n| n.bg(rgb(c.tint)))
-                .child(line(short, 13., 600., if active { c.accent } else { c.ink }).w_full())
-                .child(line(full, 11., 450., if active { c.accent } else { c.muted }).w_full())
+            let name = popup::menu_face(13., 600., if active { c.accent } else { c.ink });
+            let path_text = popup::menu_face(11., 450., if active { c.accent } else { c.muted });
+            let height = snapped_height(&mut edge, row_height, w.scale_factor());
+            let item = col().id(("address-path", i)).w_full().flex_none().h(px(height)).justify_center().px(px(9.)).gap(px(2.))
+                .rounded(px(7.)).cursor_pointer().when(active, |n| n.bg(rgb(c.tint)))
+                .child(name.ellipsis(short, name_height).w_full().flex_none())
+                .child(path_text.ellipsis(full.clone(), path_height).w_full().flex_none())
                 .on_mouse_down(MouseButton::Left, |_,w,cx| { w.prevent_default(); cx.stop_propagation(); })
                 .on_mouse_move(cx.listener(move |s,_,_,cx| {
                     if s.navigation.cursor != Some(i) { s.navigation.cursor = Some(i); cx.notify(); }
@@ -196,12 +217,13 @@ impl Desk {
                     s.navigation.cursor = None;
                     s.goto(path.clone(), w, cx);
                 }));
-            items = items.child(item);
+            items = items.child(title_hint(item, full, c));
         }
         div().absolute().inset_0().size_full().child(col().id("address-menu").absolute().occlude().left(field.left() - px(1.)).top(field.bottom() + px(7.))
             .w(field.size.width + px(2.)).rounded(c.round(10.).min(px(16.))).bg(rgb(c.card))
-            .border_1().border_color(rgb(c.line)).shadow(c.floating_shadow()).p(px(8.))
-            .child(items).child(canvas(move |bounds,_,_| popup.set(Some(bounds)), |_,_,_,_| {})
+            .border_1().border_color(rgb(c.line)).shadow(crate::style::dropdown_shadow()).overflow_hidden()
+            .child(self.scroll_region(items, &state.scroll, 77, cx).flex_initial().flex().flex_col())
+            .child(canvas(move |bounds,_,_| popup.set(Some(bounds)), |_,_,_,_| {})
                 .absolute().size_full().top_0().left_0())
             .on_hover(cx.listener(|s,over: &bool,_,cx| {
                 if !over && s.navigation.cursor.take().is_some() { cx.notify(); }

@@ -220,7 +220,9 @@ impl Desk {
         if !self.prefs.editing_folders(){return;}
         let state=self.prefs.folders.as_mut().unwrap();
         state.remove(i,cx);
-        self.prefs.focus=Focus::Body(usize::from(!state.rows.is_empty()));
+        // The focused remove button disappears. Restart Tab at the dialog
+        // boundary, even when there are other folders in the same group.
+        self.prefs.focus = Focus::Dialog;
         self.prefs.changed();
         self.focus.focus(w,cx);
         cx.notify();
@@ -230,8 +232,17 @@ impl Desk {
         if !self.prefs.editing_folders(){return;}
         let state=self.prefs.folders.as_mut().unwrap();
         state.sync(cx);
+        // A mouse press on the handle has already closed the editor. Alt+Arrow
+        // keeps editing the same folder even when another row moves past it.
+        let editing = state.active.map(|i| state.rows[i].path.clone());
         if let Some(next)=order::move_to(&mut state.rows,from,whole,slot,after) {
-            state.active=None;
+            state.active = editing.and_then(|path| state.rows.iter().position(|row| row.path == path));
+            if !whole && state.active == Some(next) {
+                let group = &state.rows[next].group;
+                if state.fields[1].read(cx).content.as_ref() != group.as_str() {
+                    state.fields[1].update(cx, |field, cx| field.set(group, w, cx));
+                }
+            }
             state.cursor=next;
             state.part=if whole {Part::Group}else{Part::Grip};
             if whole && let Some(i)=state.rows.iter().position(|r|r.group==state.rows[next].group) {state.cursor=i;}

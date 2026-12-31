@@ -24,11 +24,13 @@ impl Desk {
         width: f32, w: &Window) -> Div {
         let c = self.c;
         let height = (self.height * 0.28).clamp(120., 240.);
-        let picture = if let Some(image) = face.and_then(|f| f.image.clone()) {
-            center().w(px(200.)).max_w_full().h(px(height)).child(img(image).size_full().object_fit(ObjectFit::Contain))
-        } else {
-            self.file_art(200., height, face.is_some_and(|f| f.folder)).max_w_full().rounded(px(0.)).border_0()
-        };
+        let directory = face.is_some_and(|f| f.folder);
+        let image = face.and_then(|f| f.image.clone());
+        let picture = center().w(px(200.)).max_w_full().h(px(height)).bg(rgb(c.bg))
+            .when(image.is_none(), |n| n.bg(shelves::placeholder::surface(c)))
+            .when_some(image.or_else(|| self.placeholders.picture(directory)), |n, image| {
+                n.child(img(image).size_full().object_fit(ObjectFit::Contain))
+            });
         let small = Lettering::listing(11., 400., c.muted);
         let fact = |label_text, value: &str| col().items_center().gap(px(4.))
             .child(caption(interface::tr(label_text), small, w))

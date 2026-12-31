@@ -7,6 +7,7 @@ pub(crate) struct Paragraph {
     text: SharedString,
     rows: Vec<(usize, ShapedLine)>,
     step: Pixels,
+    ends: Option<Box<[Pixels]>>,
     centered: bool,
     face: Lettering,
 }
@@ -20,17 +21,17 @@ impl Paragraph {
     pub(crate) fn preformatted(text: &'static str, face: Lettering, family: &'static str,
         width: f32, step: f32, w: &Window) -> Self {
         let rows = face.preformatted(text, family, px(width.max(1.)), w);
-        Self { bounds: Cell::default(), text: text.into(), rows, step: px(step), centered: false, face }
+        Self { bounds: Cell::default(), text: text.into(), rows, step: px(step), ends: None, centered: false, face }
     }
 
     pub(crate) fn file_lines(text: &str, face: Lettering, width: f32, step: f32, w: &Window) -> Self {
         let rows = face.file_lines(text, px(width.max(1.)), w);
-        Self { bounds: Cell::default(), text: text.to_owned().into(), rows, step: px(step), centered: false, face }
+        Self { bounds: Cell::default(), text: text.to_owned().into(), rows, step: px(step), ends: None, centered: false, face }
     }
 
     pub(crate) fn quotation(text: &str, face: Lettering, width: f32, step: f32, strike: Option<u32>, w: &Window) -> Self {
         let rows = face.quotation(text, px(width.max(1.)), strike, w);
-        Self { bounds: Cell::default(), text: text.to_owned().into(), rows, step: px(step), centered: false, face }
+        Self { bounds: Cell::default(), text: text.to_owned().into(), rows, step: px(step), ends: None, centered: false, face }
     }
 
     pub(crate) fn from_lines(text: &str, face: Lettering, step: f32, lines: Vec<ShapedLine>) -> Self {
@@ -43,7 +44,24 @@ impl Paragraph {
             rest = &rest[line.text.len()..];
             (start, line)
         }).collect();
-        Self { bounds: Cell::default(), text: text.to_owned().into(), rows, step: px(step), centered: false, face }
+        Self { bounds: Cell::default(), text: text.to_owned().into(), rows, step: px(step), ends: None, centered: false, face }
+    }
+
+    // A path can wrap from Latin into a taller fallback font. Selection
+    // and paint must use the same per-line baselines as the surrounding row.
+    pub(crate) fn natural(text: &str, face: Lettering, width: f32, w: &Window) -> Self {
+        let lines = face.normal_lines(text, px(width.max(1.)), None, w);
+        let mut edge = px(0.);
+        let ends: Box<[_]> = lines.iter().map(|line| {
+            edge += px(crate::style::shaped_height(line, w));
+            edge
+        }).collect();
+        let step = ends.first().copied().unwrap_or(px(1.));
+        let mut paragraph = Self::from_lines(text, face, step.into(), lines);
+        if ends.iter().enumerate().any(|(i, y)| *y != step * (i + 1) as f32) {
+            paragraph.ends = Some(ends);
+        }
+        paragraph
     }
 
     pub(crate) fn centered(mut self, centered: bool) -> Self {
@@ -55,14 +73,28 @@ impl Paragraph {
         if self.centered { bounds.center().x - line.width * 0.5 } else { bounds.left() }
     }
 
+    fn top(&self, row: usize) -> Pixels {
+        match &self.ends {
+            Some(ends) if row > 0 => ends[row - 1],
+            _ => self.step * row as f32,
+        }
+    }
+
+    fn row_at(&self, y: Pixels) -> usize {
+        match &self.ends {
+            Some(ends) => ends.partition_point(|&end| end <= y),
+            None => (y / self.step).max(0.) as usize,
+        }
+    }
+
     pub(crate) fn height(&self) -> f32 {
-        f32::from(self.step) * self.rows.len() as f32
+        self.top(self.rows.len()).into()
     }
 
     pub(super) fn index(&self, at: Point<Pixels>) -> usize {
         let bounds = self.bounds.get();
         if at.y < bounds.top() { return 0; }
-        let row = ((at.y - bounds.top()) / self.step) as usize;
+        let row = self.row_at(at.y - bounds.top());
         let Some((start, line)) = self.rows.get(row) else { return self.text.len(); };
         start + line.closest_index_for_x(at.x - self.left(bounds, line))
     }
@@ -83,13 +115,13 @@ impl Desk {
         let node = div().w_full().flex_none().h(px(paragraph.height())).child(canvas(
             move |bounds, _, _| measure.bounds.set(bounds),
             move |bounds, _, w, cx| {
-                let step = paragraph.step;
                 let mut origin = bounds.origin;
                 let clip = w.content_mask().bounds;
-                let first = ((clip.top() - bounds.top()) / step).floor().max(0.) as usize;
-                origin.y += step * first as f32;
-                for (start, line) in paragraph.rows.iter().skip(first) {
+                let first = paragraph.row_at(clip.top() - bounds.top());
+                origin.y += paragraph.top(first);
+                for (i, (start, line)) in paragraph.rows.iter().enumerate().skip(first) {
                     if origin.y >= clip.bottom() { break; }
+                    let step = paragraph.ends.as_ref().map_or(paragraph.step, |ends| ends[i] - paragraph.top(i));
                     origin.x = paragraph.left(bounds, line);
                     let _ = line.paint(origin, step, TextAlign::Left, None, w, cx);
                     if let Some(range) = &selected && range.end > *start && range.start < start + line.len() {

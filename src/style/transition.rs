@@ -1,3 +1,4 @@
+use gpui::ElementId;
 use std::time::Instant;
 
 // Like CSS cubic-bezier(), solve for the time coordinate before reading the value.
@@ -16,6 +17,50 @@ pub(crate) fn bezier(x: f32, [x1, y1, x2, y2]: [f32; 4]) -> f32 {
 
 pub(crate) fn ease(x: f32) -> f32 {
     bezier(x, [0.25, 0.1, 0.25, 1.])
+}
+
+// Only hovered or fading controls need state, including in virtual lists.
+#[derive(Default)]
+pub(crate) struct ButtonHover {
+    over: Option<ElementId>,
+    changes: Vec<(ElementId, Visibility, f32)>,
+}
+
+impl ButtonHover {
+    pub(crate) fn update(&mut self, id: &ElementId, over: bool) -> bool {
+        if over {
+            if self.over.as_ref() == Some(id) { return false; }
+            self.over = Some(id.clone());
+            if !self.changes.iter().any(|item| &item.0 == id) {
+                self.changes.push((id.clone(), Visibility::default(), 0.));
+            }
+        } else if self.over.as_ref() == Some(id) {
+            self.over = None;
+        } else {
+            return false;
+        }
+        true
+    }
+
+    pub(crate) fn advance(&mut self, w: &gpui::Window, cx: &gpui::App) {
+        if self.changes.is_empty() { return; }
+        let reduced = cx.global::<crate::settings::Motion>().reduced(cx);
+        self.changes.retain_mut(|(id, effect, amount)| {
+            let over = self.over.as_ref() == Some(id);
+            *amount = effect.ease_out(over, 300., reduced, w);
+            over || effect.running()
+        });
+    }
+
+    pub(crate) fn hover(&self, id: &ElementId) -> (bool, f32) {
+        let amount = self.changes.iter().find(|entry| &entry.0 == id).map_or(0., |entry| entry.2);
+        (self.over.as_ref() == Some(id), amount)
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn running(&self) -> bool {
+        self.changes.iter().any(|(_, effect, _)| effect.running())
+    }
 }
 
 #[derive(Default)]
@@ -62,7 +107,7 @@ impl Visibility {
         value
     }
 
-    pub(crate) fn ease_out(&mut self, open: bool, ms: f32, reduced: bool, w: &mut gpui::Window) -> f32 {
+    pub(crate) fn ease_out(&mut self, open: bool, ms: f32, reduced: bool, w: &gpui::Window) -> f32 {
         let value = self.interpolate(open, ms, reduced, Instant::now(), |t| bezier(t, [0., 0., 0.58, 1.]));
         if self.running() { w.request_animation_frame(); }
         value

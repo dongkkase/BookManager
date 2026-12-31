@@ -1,7 +1,7 @@
 //! Tag categories are independent. A keyword in a PDF is not a generic book tag.
 use crate::{Library,metadata::Field};
 use crate::interface::collation::KOREAN;
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 use unicode_normalization::UnicodeNormalization;
 
 const PAGE_SIZE: usize = 120;
@@ -20,7 +20,13 @@ pub(super) fn category_label(category: usize) -> &'static str {
     }
 }
 
-fn key(text:&str) -> String {
+fn key(text: &str) -> String {
+    if text.is_ascii() {
+        return text.trim().to_ascii_lowercase();
+    }
+    if unicode_normalization::is_nfkc_quick(text.chars()) == unicode_normalization::IsNormalized::Yes {
+        return text.trim().to_lowercase();
+    }
     text.nfkc().collect::<String>().trim().to_lowercase()
 }
 
@@ -44,7 +50,9 @@ fn raw(lib: &Library, i: usize, category: usize) -> &str {
         12 => lib.field(i,Field::Format),
         13 => lib.field(i,Field::Characters),
         14 => lib.field(i,Field::Published),
-        15 => book.format.trim_start_matches('.'),
+        15 if book.format.is_empty() => book.file.as_deref().and_then(|p| p.extension())
+            .and_then(|ext| ext.to_str()).unwrap_or(""),
+        15 => book.format.trim().trim_start_matches('.'),
         _ => "",
     }
 }
@@ -84,7 +92,7 @@ impl Filter {
         for v in &self.selected {
             let field = raw(lib,i,v.category);
             let yes = values(v.category,field).any(|s| {
-                if v.category == 15 { s.eq_ignore_ascii_case(&v.normalized) }
+                if v.category == 15 && s.is_ascii() { s.eq_ignore_ascii_case(&v.normalized) }
                 else { s == v.name || key(s) == v.normalized }
             });
             if yes == self.any { return yes; }
@@ -93,38 +101,75 @@ impl Filter {
     }
 }
 
+// Only copy one batch of tag fields while the UI owns the library. Splitting,
+// normalization, counting and comparison all run on the background executor.
+pub(super) struct BookTags {
+    series_or_title: String,
+    path: String,
+    fields: [String; LABELS.len()],
+}
+
+impl BookTags {
+    pub(super) fn read(lib: &Library, id: usize) -> Self {
+        Self {
+            series_or_title: lib.series_title(id).to_owned(),
+            path: lib.path(id).map(|path| path.to_string_lossy().into_owned()).unwrap_or_default(),
+            fields: std::array::from_fn(|category| raw(lib, id, category).to_owned()),
+        }
+    }
+}
+
+// listTagMetadata orders by series/title and then full path, both with SQLite
+// NOCASE (ASCII only). Keep just the earliest source for each distinct tag.
+type Source = Arc<(String, String, usize)>;
+
 struct Occurrences {
     name: String,
     count: usize,
     last: usize,
-    order: usize,
+    first: Source,
+    position: usize,
 }
 
 #[derive(Default)]
 pub struct Counts {
     values: [HashMap<String, Occurrences>; LABELS.len()],
     total: usize,
+    source: Source,
 }
 
 impl Counts {
-    fn record(&mut self, id: usize, category:usize, text:&str) {
-        for name in values(category,text) {
+    fn record(&mut self, id: usize, category: usize, text: &str) {
+        for (position, name) in values(category, text).enumerate() {
             let normalized = key(name);
             if normalized.is_empty() { continue; }
-            let order = self.values[category].len();
-            let row = self.values[category].entry(normalized).or_insert_with(|| {
-                let name = if category == 15 { name.to_lowercase() } else { name.to_owned() };
-                Occurrences { name, count: 0, last: usize::MAX, order }
+            let display = || if category == 15 { name.to_lowercase() } else { name.to_owned() };
+            let row = self.values[category].entry(normalized).or_insert_with(|| Occurrences {
+                name: display(), count: 0, last: usize::MAX, first: self.source.clone(), position,
             });
-            if row.last != id { row.count += 1; row.last = id; }
+            if row.last == id { continue; }
+            row.count += 1;
+            row.last = id;
+            if self.source < row.first {
+                row.name = display();
+                row.first.clone_from(&self.source);
+                row.position = position;
+            }
         }
     }
 
-    pub fn add(&mut self, lib: &Library, id: usize) {
+    pub(super) fn add(&mut self, mut book: BookTags) {
+        let id = self.total;
         self.total += 1;
-        for category in 0..LABELS.len() {
-            let text = raw(lib,id,category);
-            if !text.is_empty() { self.record(id,category,text); }
+        book.path.make_ascii_lowercase();
+        if book.series_or_title.is_empty() {
+            book.series_or_title.clone_from(&book.path);
+        } else {
+            book.series_or_title.make_ascii_lowercase();
+        }
+        self.source = Arc::new((book.series_or_title, book.path, id));
+        for (category, text) in book.fields.iter().enumerate() {
+            if !text.is_empty() { self.record(id, category, text); }
         }
     }
 
@@ -134,7 +179,8 @@ impl Counts {
             // Build the original, stable name order on the worker. Equal numeric
             // names keep their first occurrence instead of the hash table order.
             let mut rows = map.into_iter().collect::<Vec<_>>();
-            rows.sort_unstable_by(|(_, a), (_, b)| KOREAN.base.compare(&a.name, &b.name).then(a.order.cmp(&b.order)));
+            rows.sort_unstable_by(|(_, a), (_, b)| KOREAN.base.compare(&a.name, &b.name)
+                .then_with(|| a.first.cmp(&b.first)).then(a.position.cmp(&b.position)));
             out.values[category] = rows.into_iter().map(|(normalized, row)|
                 (Value { category, name: row.name, normalized }, row.count)).collect();
         }
@@ -158,6 +204,7 @@ pub struct Panel {
     pub category: usize,
     pub matches: [Vec<usize>;LABELS.len()],
     pub shown: usize,
+    pub(super) removed_pick: Option<usize>,
     pub order: usize,
     pub desc: [bool;2],
     pub query: String,
@@ -166,7 +213,7 @@ pub struct Panel {
 impl Default for Panel {
     fn default() -> Self {
         Self { ticket:0, scroll:Default::default(), waiting:false, revision:None, catalog:Catalog::default(), draft:Filter::default(),
-            category:0, matches:Default::default(),shown:PAGE_SIZE,order:0,desc:[true,false],query:String::new() }
+            category:0, matches:Default::default(),shown:PAGE_SIZE,removed_pick:None,order:0,desc:[true,false],query:String::new() }
     }
 }
 
@@ -215,6 +262,7 @@ impl Panel {
     }
 
     pub(super) fn show_more(&mut self) -> bool {
+        self.removed_pick = None;
         self.shown += PAGE_SIZE;
         self.shown >= self.matches[self.category].len()
     }
@@ -227,6 +275,7 @@ impl Panel {
 
     pub fn sort(&mut self) {
         self.scroll[1].set_offset(Default::default());
+        self.removed_pick = None;
         self.shown = PAGE_SIZE;
         if self.order == 1 && !self.desc[1] {
             self.matches[self.category].sort_unstable();
@@ -313,6 +362,39 @@ mod tests {
         assert!(panel.waiting && panel.catalog.values[0].is_empty());
         panel.open(Filter::default(), 8, 0);
         assert!(panel.waiting);
+    }
+
+    #[test]
+    fn normalized_keys_and_files_without_an_extension_column_match_the_catalog() {
+        for input in [" Plain TEXT ", "소설", "Ｃｏｍｉｃ", "ÅÄÖ", "딸", "月刊誌　12", "ΣΟΣ", "①"] {
+            assert_eq!(key(input), input.nfkc().collect::<String>().trim().to_lowercase());
+        }
+        let mut lib = Library::default();
+        lib.folders.push(Default::default());
+        lib.books.push(crate::library::Book { file: Some("File.CbZ".into()), ..Default::default() });
+        let mut counts = Counts::default();
+        counts.add(BookTags::read(&lib, 0));
+        let catalog = counts.finish();
+        let (ext, count) = &catalog.values[15][0];
+        assert_eq!(ext.name, "cbz");
+        assert_eq!(*count, 1);
+        assert!(Filter { selected: vec![ext.clone()], any: false }.matches(&lib, 0));
+    }
+
+    #[test]
+    fn first_spelling_and_numeric_ties_follow_database_order_across_batches() {
+        let source = |series: &str, path: &str, genre: &str| {
+            let mut fields = <[String; LABELS.len()]>::default();
+            fields[0] = genre.to_owned();
+            BookTags { series_or_title: series.into(), path: path.into(), fields }
+        };
+        let mut counts = Counts::default();
+        counts.add(source("B", "a", "ａｂｃ, Study 01, Drama, DRAMA"));
+        counts.add(source("a", "Z", "Abc"));
+        counts.add(source("A", "b", "ABC, Study 1, DRAMA, Drama"));
+        let catalog = counts.finish();
+        let values = catalog.values[0].iter().map(|(v, n)| (v.name.as_str(), *n)).collect::<Vec<_>>();
+        assert_eq!(values, [("ABC", 3), ("DRAMA", 2), ("Study 1", 1), ("Study 01", 1)]);
     }
 
     #[test]

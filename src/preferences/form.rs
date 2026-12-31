@@ -89,6 +89,8 @@ pub(super) fn immediate(c:Colors)->Div {
 #[derive(Clone, Copy, PartialEq)]
 enum CaptionLayout {
     Plain,
+    Legend,
+    Preview,
     Provider(usize),
     WithIcon,
 }
@@ -103,7 +105,10 @@ impl CaptionLayout {
 struct Description(SharedString, CaptionLayout);
 
 impl Description {
-    fn lines(text: &str, face: Lettering, width: Pixels, layout: CaptionLayout, w: &Window) -> Vec<ShapedLine> {
+    fn lines(text: &str, face: Lettering, width: Pixels, layout: CaptionLayout, font: &Font, w: &Window) -> Vec<ShapedLine> {
+        if layout == CaptionLayout::Preview {
+            return face.wrap_with_font(text, width, None, font.clone(), w);
+        }
         text.split_terminator('\n').enumerate().flat_map(|(index, part)| {
             if part.trim().is_empty() {
                 vec![face.shape(" ", w)]
@@ -127,12 +132,14 @@ impl Element for Description {
         let step = style.line_height.to_pixels(style.font_size, w.rem_size());
         let size_px = f32::from(style.font_size.to_pixels(w.rem_size()));
         let face = Lettering {
-            size: size_px, weight: 400., spacing: -0.018 * interface::size(13.) / size_px,
+            size: size_px, weight: style.font_weight.0,
+            spacing: if self.1 == CaptionLayout::Legend { -0.015 } else { -0.018 * interface::size(13.) / size_px },
             ink: u32::from(Rgba::from(style.color)) >> 8,
         };
         let text = self.0.clone();
         let mode = self.1;
-        let key = (text.clone(), style.font(), face.size, face.spacing, step, interface::current(), mode);
+        let font = style.font();
+        let key = (text.clone(), font.clone(), face.size, face.spacing, step, interface::current(), mode, w.scale_factor());
         let layout = w.request_keyed_measured_layout(Style::default(), key, move |known, space, w, _| {
             let width = known.width.unwrap_or_else(|| match space.width {
                 AvailableSpace::Definite(value) => value,
@@ -140,15 +147,14 @@ impl Element for Description {
                 AvailableSpace::MinContent => px(0.),
             });
             if width <= px(0.) { return size(px(0.), step); }
-            let lines = Self::lines(&text, face, width, mode, w);
+            let lines = Self::lines(&text, face, width, mode, &font, w);
             let measured = lines.iter().enumerate().map(|(index, line)| line.width + mode.indent(index)).max().unwrap_or_default();
-            let mut height = step * lines.len() as f32;
-            if let CaptionLayout::Provider(row) = mode {
-                // Snap the repeated line boxes as a sequence. Rounding each
-                // provider up separately moves focus farther down every page.
-                let mut edge = f32::from(step) * row as f32;
-                height = px(crate::style::snapped_height(&mut edge, f32::from(height), w.scale_factor()));
-            }
+            // Round the block once, keeping adjacent provider rows on the
+            // same text grid. Ceil on each caption accumulates down the form.
+            let mut edge = if let CaptionLayout::Provider(row) = mode {
+                f32::from(step) * row as f32
+            } else { 0. };
+            let height = px(crate::style::snapped_height(&mut edge, f32::from(step) * lines.len() as f32, w.scale_factor()));
             size(known.width.unwrap_or(measured.ceil().min(width)), height)
         });
         (layout, (face, step))
@@ -163,7 +169,7 @@ impl Element for Description {
         let (face, step) = *state;
         let style = w.text_style();
         let mut origin = bounds.origin;
-        for (index, line) in Self::lines(&self.0, face, bounds.size.width, self.1, w).into_iter().enumerate() {
+        for (index, line) in Self::lines(&self.0, face, bounds.size.width, self.1, &style.font(), w).into_iter().enumerate() {
             let start = origin + point(self.1.indent(index), px(0.));
             let _ = line.paint(start, step, TextAlign::Left, None, w, cx);
             if let Some(mut underline) = style.underline {
@@ -178,6 +184,19 @@ impl Element for Description {
 
 pub(super) fn copy(text:impl crate::interface::Caption,c:Colors)->Div {
     description(text,c,CaptionLayout::Plain)
+}
+
+pub(super) fn field_label(text: impl crate::interface::Caption, c: Colors) -> Div {
+    let size = interface::size(12.);
+    copy(text, c).text_size(px(size)).font(interface::ui_font(500.)).text_color(rgb(c.ink))
+        .line_height(px(leading(size, 1.5)))
+}
+
+pub(super) fn preview(family: &str, scale: u16, c: Colors, cx: &App) -> Div {
+    let size = (13. * scale as f32 / 100.).round().max(8.);
+    description("가나다 ABC 123 · 편안한 책 관리", c, CaptionLayout::Preview)
+        .font(interface::preview(family, cx)).text_size(px(size))
+        .line_height(px(leading(size, 1.65))).text_color(rgb(c.ink))
 }
 
 pub(super) fn icon_copy(name:&'static str,text:&'static str,c:Colors)->Div {
@@ -227,7 +246,7 @@ impl Desk {
         let p=&self.prefs;
         let focused=p.keyboard_nav && matches!(p.focus,Focus::Body(i) if p.form.at(i)==Some(action));
         effect.sized(self.c, on, 40., interface::size(24.).max(24.), false).rounded_full()
-            .when(focused, |n| n.child(keyboard_ring(self.c, 25., 5.)))
+            .when(focused, |n| n.child(visible_ring(self.c.accent, 25., 5.)))
     }
 
     pub(super) fn form_page(&self)->Div {
@@ -236,7 +255,9 @@ impl Desk {
 
     pub(super) fn form_group(&self,title:&'static str)->Div {
         fieldset(self.c,(self.width*0.015).clamp(14.,22.)).gap(px(12.))
-            .child(label(title,13.,700.,self.c.ink).line_height(px(interface::size(13.) * 1.5)).whitespace_normal().mb(px(4.)))
+            .child(description(title, self.c, CaptionLayout::Legend).text_color(rgb(self.c.ink))
+                .font(interface::ui_font(interface::list_weight(700.))).text_size(px(interface::size(13.)))
+                .line_height(px(interface::size(13.) * 1.5)).mb(px(4.)))
     }
 
     pub(super) fn form_field(&self,field:Div,action:PrefAction,border:bool)->Div {
@@ -253,14 +274,38 @@ impl Desk {
         if let Some(i)=index {p.form.mark(field,i)}else{field}
     }
 
+    pub(super) fn preference_action_button(&self, node: Div, id: (&'static str, usize),
+        action: PrefAction, cx: &Context<Self>) -> Stateful<Div> {
+        let c = self.c;
+        let key = shell::BarButton::Preference(id.0, id.1);
+        let hover = match action {
+            PrefAction::Association(associations::Action::Apply)
+            | PrefAction::Speech(speech::Action::Install)
+            | PrefAction::Folder(library::Action::Add) => None,
+            PrefAction::Folder(library::Action::Clear)
+            | PrefAction::Service(services::Action::Clear) => Some(mix(c.card, c.danger, 0.11)),
+            _ => Some(c.hover),
+        };
+        let node = node.when_some(hover, |node, color| {
+            node.bg(rgb(mix(c.card, color, self.bar_hover.amount(key))))
+        });
+        let button = click(node, id, cx, move |s, w, cx| {
+            s.prefs.keyboard_nav &= s.prefs.focus == Focus::Body(id.1);
+            s.preference_action(action, 1, w, cx);
+        });
+        if hover.is_some() { self.bar_button(button, key, cx) } else { button }
+    }
+
     pub(super) fn form_button(&self,node:Div,action:PrefAction,cx:&Context<Self>)->Div {
         let Some(i)=self.prefs.form.slot(action) else {return node.opacity(0.55);};
+        if matches!(action, PrefAction::Speech(_) | PrefAction::Service(services::Action::Clear)) {
+            return col().flex_none().child(self.preference_action_button(node, ("prefs-row", i), action, cx));
+        }
         let button=click(node,("prefs-row",i),cx,move|s,w,cx|{
-            s.prefs.keyboard_nav=false;
+            s.prefs.keyboard_nav &= s.prefs.focus == Focus::Body(i);
             s.preference_action(action,1,w,cx);
         });
-        let button=if matches!(action,PrefAction::Library|PrefAction::AuthorLookup|PrefAction::Notice(_)|PrefAction::Speech(_)
-            |PrefAction::Service(services::Action::Help(_)|services::Action::Clear)) {
+        let button=if matches!(action,PrefAction::Library|PrefAction::AuthorLookup|PrefAction::Notice(_)) {
             let c=self.c;
             button.hover(move|n|n.bg(rgb(c.hover)))
         }else{button};
@@ -277,13 +322,16 @@ impl Desk {
         } else { interface::tr(title).to_owned() };
         let height = (interface::size(12.) * 1.5).ceil() + 16.;
         let mut control=row().flex_1().min_w_0().min_h(px(height.max(38.))).pr(px(2.)).gap(px(7.))
-            .child(line(text,12.,400.,c.ink).flex_1().text_right()).child(icon("ChevronDown",15.,c.ink))
+            .child(Lettering::workspace(12., 400., c.ink)
+                .aligned(text, leading(interface::size(12.), 1.5), TextAlign::Right).flex_1())
+            .child(icon("ChevronDown",15.,c.ink))
             .when(list==List::Sound && !p.draft.archive.play_sound,|n|n.opacity(0.55));
         if let Some(index)=p.form.slot(action) {
             control=Layout::track(control,index,p.form.choices.clone());
         }
         let node=row().min_h(px((height + 2.).max(40.))).pl(px(12.)).gap(px(8.))
-            .child(label(title,12.,500.,c.ink).whitespace_normal().max_w(relative(0.54))).child(control);
+            .child(field_label(title, c).max_w(relative(0.40)).py(px(6.)))
+            .child(control);
         let field=self.form_field(node,action,true);
         if list==List::Sound && !p.draft.archive.play_sound {field}else{self.form_button(field,action,cx)}
     }
@@ -292,7 +340,7 @@ impl Desk {
         let c=self.c;
         let description=description.caption();
         let words = col().flex_1().gap(px(4.))
-            .child(label(title,12.,500.,c.ink).line_height(px(interface::size(12.) * 1.5)).whitespace_normal())
+            .child(field_label(title, c))
             .when(!description.is_empty(), |n| n.child(copy(description,c).line_height(px(interface::size(11.) * 1.6))));
         let toggle = self.preference_toggle(action, on);
         let index = self.prefs.form.slot(action);

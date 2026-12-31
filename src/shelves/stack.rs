@@ -130,10 +130,13 @@ impl Desk {
             center().w(px(width)).h(px(height)).bg(rgb(self.c.card))
                 .child(img(image).w(px(w)).h(px(h)).rounded(px(3.)).object_fit(ObjectFit::Contain)
                     .opacity(self.shelf_effects.opacity(id)))
+        } else if self.lib.local {
+            // The table cover and its placeholder share the same frame.
+            self.file_art(width, height, false)
         } else {
-            self.picture(entry, width, height, false, CoverSlot::Tile, 0.)
+            self.picture(entry, width, height, false, CoverSlot::Table, 0.)
         };
-        card.rounded(px(4.)).border_1().border_color(rgba(0xffffff24)).shadow(shadow(0x00000033, 2., 4.))
+        card.rounded(px(4.)).border_1().border_color(rgba(0xffffff24)).shadow(css_shadow(0x00000033, 2., 4.))
     }
 
     pub(super) fn folder_picture(&self, entry: Entry, width: f32, height: f32, view: View, light: f32) -> Div {
@@ -163,7 +166,7 @@ impl Desk {
                 shadows[0].spread_radius = px(-stack.inset * 2.6);
                 shadows
             }
-            View::Table => shadow(0x00000033, 2., 4.),
+            View::Table => css_shadow(0x00000033, 2., 4.),
         };
         let front = if let Some(&id) = ids.first() {
             let radius = if table { 4. } else { stack.radius };

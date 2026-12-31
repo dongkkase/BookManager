@@ -8,20 +8,34 @@ impl Desk {
         let t = &mut self.work.tools.covers;
         if !t.queue_focus.is_focused(w) { return false; }
         let q = &self.work.queues[SLOT];
+        let handle = q.scroll.0.borrow().base_handle.clone();
+        let top = -f32::from(handle.offset().y);
+        let height = f32::from(handle.bounds().size.height);
+        let header = interface::row_height(34.);
+        let geometry = t.groups.geometry();
         let count = t.groups.rows.len() * 3;
         let pos = t.queue_button.map_or(0, |(r, i)| r * 3 + i + 1);
         let mut target = if entering { if reverse { count } else { 0 } }
             else if reverse { if pos == 0 { return false; } pos - 1 } else { pos + 1 };
         while target > 0 {
             if target > count { return false; }
-            let (r, col) = ((target - 1) / 3, (target - 1) % 3);
+            let row = (target - 1) / 3;
+            let Some(r) = geometry.tab_row(row, reverse, top, height + header) else {
+                if reverse { break; }
+                return false;
+            };
+            if r != row { target = r * 3 + if reverse { 3 } else { 1 }; }
+            let col = (target - 1) % 3;
             let file = if let Row::File(i) = t.groups.rows[r] { Some(&q.files[i]) } else { None };
             if col == 1 && file.is_some_and(|f| !t.can_preview(f)) {
                 target = if reverse { target - 1 } else { target + 1 };
                 continue;
             }
             t.queue_button = Some((r, col));
-            t.groups.reveal_row(q, r);
+            if height > 0. {
+                let offset = geometry.reveal_control(r, col, top, height, header);
+                handle.set_offset(point(px(0.), px(-offset)));
+            }
             let right = col == 2 || col == 1 && file.is_some();
             t.table.set_offset(point(if right { -t.table.max_offset().x } else { px(0.) }, px(0.)));
             return true;
@@ -116,13 +130,8 @@ impl Desk {
                         let x = (t.table.offset().x + dx).clamp(-t.table.max_offset().x, px(0.));
                         t.table.set_offset(point(x, px(0.)));
                     }
-                    "up" | "down" | "home" | "end" => {
-                        layout::scroll_key(&q.scroll.0.borrow().base_handle, key);
-                    }
-                    "pageup" | "pagedown" => {
-                        let scroll = q.scroll.0.borrow().base_handle.clone();
-                        let dy = scroll.bounds().size.height * if key == "pageup" { 0.85 } else { -0.85 };
-                        scroll.set_offset(point(px(0.), (scroll.offset().y + dy).clamp(-scroll.max_offset().y, px(0.))));
+                    "up" | "down" | "home" | "end" | "pageup" | "pagedown" => {
+                        Self::scroll_area_key(&q.scroll.0.borrow().base_handle, key);
                     }
                     _ => return true,
                 }

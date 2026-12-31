@@ -43,6 +43,10 @@ pub(super) fn replace(tab:Tab,y:f32,top:f32,height:f32)->bool {
 }
 
 impl Transfer {
+    pub(super) fn file_toolbar_height(&self) -> Pixels {
+        self.file_toolbar.get().map_or(px(0.), |bounds| bounds.size.height)
+    }
+
     #[cfg(feature="visual-checks")]
     pub(super) fn fan_probe(&self) -> serde_json::Value {
         self.selection.as_ref().map(|s| serde_json::json!({
@@ -123,7 +127,7 @@ impl Desk {
         let badge=canvas(move |b,_,_|cell.set(Some(b)),|_,_,_,_|{}).absolute().size_full();
         let item=item.child(badge).when(self.dragging_over_tab(tab),|e|e.child(
             div().absolute().inset_0().rounded(c.round(8.)).border_1().border_color(rgb(c.accent))));
-        click(item,("tabs",i),cx,move |s,w,cx|s.select_tab(tab,w,cx))
+        click(item,("tabs",i),cx,move |s,w,cx|s.open_workspace_tab(tab,w,cx))
     }
 
     pub(crate) fn selected_work_paths(&self,one:Option<usize>)->Vec<PathBuf> {

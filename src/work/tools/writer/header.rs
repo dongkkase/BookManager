@@ -42,14 +42,21 @@ impl Desk {
         let header = row().w_full().flex_none().min_h(px(if short { 53. } else { 65. }))
             .py(px(if short { 6. } else { 12. }))
             .px(px(pad)).gap(px(if small { 6. } else { 12. })).bg(rgb(c.card)).border_b_1().border_color(rgb(c.line));
-        let back = center().w(px(29.)).h(px(editor_icon_height())).rounded(px(7.)).child(icon("ToolChevronLeft", 14. * interface::scale(), c.ink));
+        let home = BarButton::ToolAction("write-home", 0);
+        let back = center().w(px(29.)).h(px(editor_icon_height())).rounded(px(5.))
+            .bg(rgb(mix(c.card, c.tint, self.bar_hover.amount(home))))
+            .child(icon("ToolChevronLeft", 14. * interface::scale(), c.ink));
+        let back = self.bar_button(click(back, "write-home", cx, Self::tool_back), home, cx);
+        let title_face = Lettering::listing(18., 700., c.ink);
+        let status_face = Lettering::workspace(10., 400., c.muted);
         let identity = row().flex_1().min_w_0().gap(px(11.))
-            .when(!small, |n| n.child(center().flex_none().w(px(35.)).h(px(39.)).rounded(px(6.))
+            .when(!small, |n| n.child(center().flex_none().w(px(35.)).h(px(39.)).rounded(px(5.))
                 .bg(rgb(c.tint)).child(icon("ToolBookOpen", 18. * interface::scale(), c.accent))))
             .child(col().min_w_0().flex_1().gap(px(5.))
-                .child(line(if title.is_empty() { interface::tr("제목 없는 책") } else { title }.to_owned(), 18., interface::list_weight(700.), c.ink))
+                .child(title_face.ellipsis(if title.is_empty() { interface::tr("새 책") } else { title }.to_owned(),
+                    (title_face.size * 1.44).round()).w_full())
                 .child(row().w_full().gap(px(5.)).child(div().flex_none().size(px(5.)).rounded_full().bg(rgb(color)))
-                    .child(line(note, 10., 400., c.muted).line_height(px(interface::size(10.) * 1.5)).min_w_0())));
+                    .child(status_face.ellipsis(note, (status_face.size * 1.5).round()).flex_1())));
         let mut actions = row().flex_none().gap(px(if compact { 4. } else { 7. }));
         for (i, (title, glyph, command)) in [
             ("단축키·명령", Some("ToolKeyboard"), Some(Command::Shortcuts)),
@@ -63,11 +70,14 @@ impl Desk {
             let primary = i == 5;
             let only_icon = i == 3 || (tight && matches!(i, 0 | 2 | 4));
             let ink = if primary { c.button } else { c.ink };
-            let node = center().gap(px(7.)).rounded(px(7.)).h(px(interface::row_height(32.)))
+            let key = BarButton::ToolAction("writer-head", i);
+            let hover = self.bar_hover.amount(key);
+            let fill = if primary { mix(c.accent, c.ink, hover * 0.14) } else { mix(c.card, c.tint, hover) };
+            let node = center().gap(px(7.)).rounded(px(if i == 3 { 5. } else { 6. })).h(px(interface::row_height(32.)))
                 .when(only_icon, |n| n.w(px(29.)).h(px(editor_icon_height())))
                 .when(!only_icon, |n| n.px(px(if compact { 9. } else { 11. })))
                 .when(i != 3, |n| n.border_1().border_color(rgb(if primary { c.accent } else { c.line })))
-                .when(primary, |n| n.bg(rgb(c.accent))).children(glyph.map(|name| {
+                .bg(rgb(fill)).children(glyph.map(|name| {
                     let size = if i == 0 { 14. } else { 14. * interface::scale() };
                     center().size(px(if i == 0 { 16. } else { size })).flex_none().child(icon(name, size, ink))
                 }))
@@ -80,12 +90,12 @@ impl Desk {
                 1 => d.writer_leave(Exit::Home, w, cx),
                 2 | 3 => d.writer_save(i == 3, w, cx),
                 _ => d.check_publication(primary, w, cx),
-            }).hover(move |n| n.bg(rgb(if primary { mix(c.accent, c.ink, 0.13) } else { c.hover })))
-                .active(move |n| n.bg(rgb(if primary { mix(c.accent, c.ink, 0.23) } else { c.tint })));
+            });
+            let item = self.bar_button(item, key, cx);
             let tooltip = command.and_then(|cmd| if i == 3 { Some(hint(cmd, title)) } else { shortcuts::shortcut(cmd) });
             actions = actions.child(if let Some(text) = tooltip { style::title_hint(item, text, c) } else { item });
         }
-        header.child(style::title_hint(button(back, "write-home", c, cx, Self::tool_back), "도구 목록", c))
+        header.child(style::title_hint(back, "도구 목록", c))
             .child(identity).child(actions)
     }
 
@@ -131,12 +141,14 @@ impl Desk {
             let key = BarButton::ToolAction("writer-mode", i);
             let (ink, bg) = self.bar_colors(key, false);
             let ink = if selected || linked { c.accent } else { ink };
+            let weight = if linked || selected { interface::list_weight(650.) } else { 400. };
+            let face = Lettering::workspace(11., weight, ink);
             let node = center().flex_none().gap(px(6.)).h(px(interface::row_height(28.))).rounded(px(4.)).bg(bg)
                 .px(px(if dense { 5. } else if small { 6. } else { 10. }))
                 .when(matches!(i, 0 | 1 | 4 | 5), |n| n.mr(px(3.)))
                 .when(selected, |n| n.bg(rgb(c.tint)))
                 .children(glyph.map(|name| center().size(px(16.)).flex_none().child(icon(name, 14., ink))))
-                .when(!dense || glyph.is_none(), |n| n.child(label(name, 11., if linked || selected { interface::list_weight(650.) } else { 400. }, ink)
+                .when(!dense || glyph.is_none(), |n| n.child(shaped_caption(face.shape(name, w), (face.size * 1.45).round())
                     .when(linked, |n| n.border_b_1().border_color(rgb(c.accent)))));
             let control = self.bar_button(click(node, ("writer-mode", i), cx, move |s, w, cx| {
                 if let Some(view) = view { s.writer_mode(view, w, cx); }
@@ -147,17 +159,20 @@ impl Desk {
                 style::title_hint(control, hint(Command::PreviewViewer, "현재 편집 내용을 북매니저 뷰어에서 미리봅니다. 다시 누르면 최신 내용으로 열립니다."), c)
             } else { control });
         }
-        let focus = center().h(px(focus_height)).gap(px(7.)).rounded(px(7.)).px(px(11.)).flex_none()
+        let key = BarButton::ToolAction("write-focus", 0);
+        let face = Lettering::workspace(11., 400., c.ink);
+        let title = interface::tr(if t.focus { "집중 모드 종료" } else { "집중 모드" });
+        let focus = center().h(px(focus_height)).gap(px(7.)).rounded(px(6.)).px(px(11.)).flex_none()
             .border_1().border_color(rgb(if t.focus { c.accent } else { c.line }))
-            .when(t.focus, |n| n.bg(rgb(c.tint)))
+            .bg(rgb(if t.focus { c.tint } else { mix(c.card, c.tint, self.bar_hover.amount(key)) }))
             .child(center().size(px(16.)).flex_none().child(icon(if t.focus { "ToolCompress" } else { "ToolExpand" }, 14., c.ink)))
-            .when(!dense, |n| n.child(label(if t.focus { "집중 모드 종료" } else { "집중 모드" }, 11., 400., c.ink)));
-        let focus = button(focus, "write-focus", c, cx, |s, _, cx| {
+            .when(!dense, |n| n.child(shaped_caption(face.shape(title, w), (face.size * 1.45).round())));
+        let focus = click(focus, "write-focus", cx, |s, _, cx| {
             s.studio_mut().focus = !s.studio().focus;
             cx.notify();
         });
         bar.child(modes).when(mode == View::Edit, |n| n.child(self.chapter_zoom_bar(w, cx)))
-            .child(style::title_hint(focus, hint(Command::FocusMode, "양쪽 패널을 접고 본문에 집중합니다. 다시 누르면 이전 배치를 복원합니다."), c))
+            .child(style::title_hint(self.bar_button(focus, key, cx), hint(Command::FocusMode, "양쪽 패널을 접고 본문에 집중합니다. 다시 누르면 이전 배치를 복원합니다."), c))
             .child(toggle(true))
     }
 }

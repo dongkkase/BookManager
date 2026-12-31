@@ -93,6 +93,28 @@ impl Panel {
             }
             return;
         }
+        if self.sheet == Sheet::Bookmarks && let Some(time) = self.removed_mark.take() {
+            // Navigate relative to the removed row even if the playback
+            // worker has not sent the shorter list yet.
+            let marks = &self.now.status.marks;
+            let next = if reverse {
+                marks.partition_point(|&t| t < time).checked_sub(1).map(|i| i * 2 + 1)
+            } else {
+                let i = marks.partition_point(|&t| t <= time);
+                (i < marks.len()).then_some(i * 2)
+            };
+            if let Some(i) = next {
+                self.queue_focus.focus(w, cx);
+                self.mark_focus = Some(i);
+                self.reveal_mark(i / 2);
+            } else if reverse {
+                self.controls.focus("add-mark", w, cx);
+                self.settings.set_offset(Point::default());
+            } else {
+                self.dialog_focus.focus(w, cx);
+            }
+            return;
+        }
         let was_list = self.queue_focus.is_focused(w);
         let marks = self.now.status.marks.len() * 2;
         if self.sheet == Sheet::Bookmarks && was_list && let Some(i) = self.mark_focus
@@ -121,18 +143,6 @@ impl Panel {
     pub(in crate::audio) fn control_key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let key = e.keystroke.key.as_str();
         let reverse = e.keystroke.modifiers.shift;
-        if let Some((choice, i)) = self.choice {
-            if key == "escape" {
-                self.choice = None;
-            } else if key == "tab" {
-                self.act(Action::Apply(choice, i), w, cx);
-                self.move_tab(reverse, w, cx);
-            } else if let Some(j) = step(key, i, choice.len() - 1) {
-                self.choice = Some((choice, j));
-            }
-            // Enter and Space activate the focused button on keyup.
-            return true;
-        }
         if key == "escape" { return false; }
         if key == "tab" {
             self.move_tab(reverse, w, cx);
@@ -156,11 +166,20 @@ impl Panel {
                 return true;
             }
             let list = &self.now.playlist;
-            let last = list.queue.len().saturating_sub(1);
+            if matches!(key, "pageup" | "pagedown") {
+                // Native listbox paging moves the viewport independently
+                // of the selected row. An arrow reveals the selection again.
+                let scroll = &self.active_list().0.borrow().base_handle;
+                let step = crate::keyboard::page_step(scroll.bounds().size.height);
+                let delta = if key == "pageup" { step } else { -step };
+                let y = (scroll.offset().y + delta).clamp(-scroll.max_offset().y, px(0.));
+                scroll.set_offset(point(px(0.), y));
+                return true;
+            }
             if matches!(key, "up" | "down" | "home" | "end") {
+                let last = list.queue.len().saturating_sub(1);
                 self.cursor = step(key, self.cursor, last).unwrap_or(self.cursor);
-                let handle = if self.sheet == Sheet::List { &self.list } else { &self.queue };
-                handle.scroll_to_item(self.cursor, ScrollStrategy::Nearest);
+                self.active_list().scroll_to_item(self.cursor, ScrollStrategy::Nearest);
                 return true;
             }
             if matches!(key, "space" | "enter") {
@@ -169,14 +188,16 @@ impl Panel {
                 }
                 return true;
             }
+            // The two lists share playback shortcuts. The header and all
+            // dialog form controls continue to consume their own keys.
+            if let Some(action) = self.playback_shortcut(key, e.is_held) {
+                self.act(action, w, cx);
+                return true;
+            }
         }
         if let Some((name, _)) = self.controls.current(w) {
             let status = &self.now.status;
-            if let Some(field) = [Choice::Speed, Choice::Back, Choice::Forward].into_iter().find(|c| c.name() == name) {
-                if let Some(i) = step(key, field.index(status.prefs), field.len()-1) {
-                    self.act(Action::Apply(field, i), w, cx);
-                }
-            } else if name == "position" && status.duration > 0. {
+            if name == "position" && status.duration > 0. {
                 if let Some(t) = range(key, status.position, status.duration, 0.1) {
                     self.act(Action::Send(Command::Seek(t)), w, cx);
                 }

@@ -122,6 +122,47 @@ impl Canvas {
         });
     }
 
+    fn blur_edges(&mut self, top: u32, bottom: u32, sigma: f32) {
+        let width = self.pixels.width();
+        if width == 0 { return; }
+        let height = bottom - top;
+        // Sample the moving wall at a fraction of the blur radius and blend
+        // the result only where the radial mask is visible.
+        let step = (sigma / 2.5).round().max(1.) as u32;
+        let crop = image::imageops::crop_imm(&self.pixels, 0, top, width, height);
+        let small = image::imageops::thumbnail(&*crop, width.div_ceil(step), height.div_ceil(step));
+        let layer = image::imageops::blur(&small, sigma / step as f32);
+        let axis = |span: u32, reduced: u32, i: u32| {
+            let fraction = (i as f32 + 0.5) / span as f32;
+            let pos = (fraction * reduced as f32 - 0.5).clamp(0., (reduced - 1) as f32);
+            let delta = fraction - 0.5;
+            (2. * delta * delta, pos as usize, (pos as usize + 1).min(reduced as usize - 1), pos.fract())
+        };
+        let columns: Vec<_> = (0..width).map(|x| axis(width, layer.width(), x)).collect();
+        let rows = self.pixels.rows_mut().skip(top as usize).take(height as usize);
+        let mut line = vec![[0f32; 4]; layer.width() as usize];
+        for (y, dest) in rows.enumerate() {
+            let (v, y0, y1, ty) = axis(height, layer.height(), y as u32);
+            for (x, color) in line.iter_mut().enumerate() {
+                let a = layer[(x as u32, y0 as u32)].0;
+                let b = layer[(x as u32, y1 as u32)].0;
+                *color = std::array::from_fn(|i| a[i] as f32 + ty * (b[i] as f32 - a[i] as f32));
+            }
+            for (target, &(u, x0, x1, tx)) in dest.zip(&columns) {
+                if u + v <= 0.25 { continue; }
+                let radius = (u + v).sqrt();
+                let fade = ((radius - 0.5) / 0.2).min(1.) * (4. / 15.)
+                    + ((radius - 0.7) / 0.22).clamp(0., 1.) * (11. / 15.);
+                let (a, b) = (line[x0], line[x1]);
+                target.0 = std::array::from_fn(|i| {
+                    let val = target.0[i] as f32;
+                    let sample = a[i] + (b[i] - a[i]) * tx;
+                    (val + (sample - val) * fade + 0.5) as u8
+                });
+            }
+        }
+    }
+
     pub fn draw(&mut self, scene: &Scene, tiles: &HashMap<AtlasTextureId, Bitmap>) {
         use PrimitiveBatch::*;
         for batch in scene.batches() {
@@ -133,7 +174,9 @@ impl Canvas {
                             let (width, height) = self.pixels.dimensions();
                             let top = blur.top.round() as u32;
                             let bottom = (blur.bottom.round() as u32).min(height);
-                            if bottom > top {
+                            if bottom > top && blur.edges {
+                                self.blur_edges(top, bottom, blur.sigma);
+                            } else if bottom > top {
                                 let region = image::imageops::crop_imm(&self.pixels, 0, top, width, bottom - top).to_image();
                                 let layer = image::imageops::fast_blur(&region, blur.sigma);
                                 image::imageops::replace(&mut self.pixels, &layer, 0, i64::from(top));

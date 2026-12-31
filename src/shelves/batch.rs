@@ -219,9 +219,8 @@ impl Desk {
                 .bg(rgb(c.panel)).rounded(px(4.)).border_1().border_color(rgb(c.line))
                 .child(shaped_caption(key, leading(interface::size(10.), 1.25)))));
         if !available { return node.opacity(0.5).into_any_element(); }
-        let node = click(node, ("batch", action as usize), cx, move |s,w,cx| action.apply(entry, s, w, cx))
-            .active(move |n| n.bg(rgb(if primary { mix(c.accent, 0, 0.23) } else { c.tint })));
-        explain(self.bar_button(node, key, cx), name, c).into_any_element()
+        let node = click(node, ("batch", action as usize), cx, move |s, w, cx| action.apply(entry, s, w, cx));
+        title_hint(self.bar_button(node, key, cx), name, c).into_any_element()
     }
 
     pub(super) fn selection_information(&mut self, side: bool, w: &mut Window, cx: &mut Context<Self>) -> Div {

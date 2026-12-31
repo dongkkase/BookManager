@@ -22,6 +22,30 @@ use super::*;
 use super::layout::{Layout, Tone, action_at, check};
 use crate::style::mix;
 
+// The input and search exclusions share the same deletion behavior. Keep a
+// non-tabbable spot where the button was, so another Enter cannot remove
+// its replacement and Tab can move in either direction from that spot.
+#[derive(Default)]
+pub(super) struct RemovedChip(Option<(usize, FocusHandle)>);
+
+impl RemovedChip {
+    pub(super) fn remember(&mut self, slot: usize, w: &mut Window, cx: &mut Context<Desk>) {
+        let focus = cx.focus_handle();
+        focus.focus(w, cx);
+        self.0 = Some((slot, focus));
+    }
+
+    pub(super) fn insert(&self, node: Stateful<Div>, slot: usize) -> Stateful<Div> {
+        if let Some((index, focus)) = &self.0 && slot == *index {
+            node.child(div().absolute().size(px(0.)).track_focus(focus))
+        } else { node }
+    }
+
+    pub(super) fn clear_unfocused(&mut self, w: &Window) {
+        if self.0.as_ref().is_some_and(|(_, focus)| !focus.is_focused(w)) { self.0 = None; }
+    }
+}
+
 pub(super) fn is_tag(key: Key) -> bool { matches!(key, "genre" | "tags" | "characters") }
 
 pub(super) fn choices(key: Key, combined: bool) -> Vec<&'static str> {
@@ -128,21 +152,31 @@ impl Desk {
             .content_start().gap(px(6.)).px(px(10.)).py(px(6.)).border_1().rounded(c.round(7.)).cursor_text()
             .border_color(rgb(c.line)).bg(rgb(if bulk { mix(c.card, c.accent, 0.035) } else { c.card }));
         for (index, tag) in items.iter().enumerate() {
+            node = state.removed_chip.insert(node, (index << 16) | id);
             let text = tag.clone();
             // Reserve the low bits for the column. Long lists must not alias
             // the next column's delete buttons during keyboard navigation.
             let key_id = ("meta-chip", (index << 16) | id);
             let close = click(center().size(px(interface::size(11.).max(16.))).flex_none().rounded_full().child(icon("X", 12., c.ink)),
-                key_id, cx, move |s,w,cx| s.toggle_keyword(key, bulk, &text, w, cx))
+                key_id, cx, move |s,w,cx| {
+                    let focused = s.keys.page_focus(w) == Some(key_id.into());
+                    s.toggle_keyword(key, bulk, &text, w, cx);
+                    if focused {
+                        s.work.metadata.removed_chip.remember(key_id.1, w, cx);
+                    }
+                })
                 .on_mouse_down(MouseButton::Left, |_,w,cx| { w.prevent_default(); cx.stop_propagation(); });
             node = node.child(row().rounded(px(5.)).min_h(px(24.)).min_w_0().max_w_full()
                 .bg(rgb(c.tint)).px(px(8.)).py(px(4.)).gap(px(6.))
                 .child(line(tag.clone(), 11., 900., c.ink).line_height(px(interface::size(11.) * 1.1))).child(close));
         }
-        let mut input = row().flex_1().min_w(px(90.)).flex_basis(px(120.)).min_h(px(24.)).cursor_text()
+        node = state.removed_chip.insert(node, (items.len() << 16) | id);
+        let mut input = row().flex_1().flex_shrink_0().min_w(px(90.)).flex_basis(px(120.))
+            .h(px(interface::size(28.).max(24.))).cursor_text()
             .font(interface::ui_font(800.)).text_size(px(interface::size(12.)));
         if editing {
-            return node.child(input.child(state.field.clone()))
+            let ring = div().absolute().inset(px(-4.)).border_2().rounded(px(8.)).border_color(rgb(c.accent));
+            return node.child(input.relative().child(ring).child(state.field.clone()))
                 .capture_action(cx.listener(|s, _: &crate::input::Backspace, w, cx| {
                     let input = s.work.metadata.field.read(cx);
                     if input.content.is_empty() && input.marked_range.is_none() {
@@ -152,12 +186,12 @@ impl Desk {
                 }))
                 .on_click(cx.listener(|s,_,w,cx|s.work.metadata.field.focus_handle(cx).focus(w,cx)));
         }
-        if items.is_empty() { input = input.child(line("입력 후 Enter...", 12., 450., c.muted)); }
+        if items.is_empty() { input = input.child(line("입력 후 Enter...", 12., 800., c.muted)); }
         let field = click(input, ("meta-edit", id), cx, move |s,w,cx| s.edit_metadata(key, bulk, 1, w, cx)).cursor_text();
         node.child(field).on_click(cx.listener(move |s,_,w,cx|s.edit_metadata(key, bulk, 1, w, cx)))
     }
 
-    pub(super) fn keyword_fields(&self, file: &Source, key: Key, index: usize, cx: &Context<Self>) -> Div {
+    pub(super) fn keyword_fields(&self, file: &Source, key: Key, index: usize, w: &Window, cx: &Context<Self>) -> Div {
         let layout = Layout::new(self);
         let c = self.c;
         let combined = lookup::pairs(file, key);
@@ -165,6 +199,7 @@ impl Desk {
             (Media::Comic, "characters") => "등장인물",
             (Media::Comic, "genre") => "장르",
             (Media::Comic, _) => "태그",
+            (Media::Pdf, _) if interface::current() == 1 => "PDF Keywords",
             (Media::Pdf, _) => "PDF 키워드",
             _ => "장르/키워드/카테고리",
         };
@@ -172,15 +207,21 @@ impl Desk {
         let width = (layout.form - layout.label - 6.).max(1.);
         let columns = ((width + 4.) / (interface::size(120.).max(138.) + 4.)).floor().max(1.) as usize;
         let choices = choices(key, combined);
+        // Keep fractional row heights across a long grid. GPUI snaps the
+        // text line to device pixels, but the checkbox also sets a minimum.
+        let line = px(interface::size(12.) * 1.25);
+        let mark = px(interface::size(15.));
+        let rounding = line.max(mark) - w.pixel_snap(line).max(mark);
         let mut grid = col().flex_1().min_w_0().gap(px(4.));
         for (i, chunk) in choices.chunks(columns).enumerate() {
+            let correction = w.pixel_snap(rounding * (i + 1) as f32) - w.pixel_snap(rounding * i as f32);
             let mut row = row().w_full().gap(px(4.));
             for (j, &tag) in chunk.iter().enumerate() {
                 let on = selected.iter().any(|item| item == tag);
-                let node = crate::style::row().flex_1().min_w_0().p(px(4.)).rounded(px(5.)).gap(px(6.))
+                let node = crate::style::row().flex_1().min_w_0().p(px(4.)).pb(px(4.) + correction).rounded(px(5.)).gap(px(6.))
                     .when(on, |n| n.bg(rgb(c.tint))).child(check(on, c))
                     .child(label(tag.to_owned(), 12., 500., if on { c.accent } else { c.ink })
-                        .line_height(px(interface::size(12.) * 1.25)).whitespace_normal().min_w_0().flex_1());
+                        .line_height(line).whitespace_normal().min_w_0().flex_1());
                 let node = click(node, ("meta-choice", index * 100 + i * columns + j), cx,
                     move |s,w,cx| s.toggle_keyword(key, false, tag, w, cx));
                 row = row.child(node.when(!on, |n| n.hover(move |v| v.bg(rgb(c.hover)))));

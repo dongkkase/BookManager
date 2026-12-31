@@ -28,26 +28,29 @@ pub(super) fn at(x:f32,y:f32,width:f32,height:f32)->Div {
     div().absolute().left(px(x)).top(px(y)).w(px(width)).h(px(height))
 }
 
+pub(super) fn zoom_reset_label(w: &Window) -> gpui::ShapedLine {
+    chrome_type(12., 400., chrome().ink).shape_weighted(crate::interface::tr("리셋"), w)
+}
+
+fn reader_range_input(body: Div, rail: Div, filled: Div, thumb: Div, pressed: bool) -> Div {
+    let normal = range_colors(chrome(), false, pressed);
+    let hover = range_colors(chrome(), true, pressed);
+    body.group("reader-range")
+        .child(rail.rounded_full().bg(rgb(normal.background)).border_1().border_color(rgb(normal.rim))
+            .group_hover("reader-range", |n| n.bg(rgb(hover.background)).border_color(rgb(hover.rim))))
+        .child(filled.rounded_full().bg(normal.accent).border_1().border_color(rgb(normal.filled_rim))
+            .group_hover("reader-range", |n| n.bg(hover.accent).border_color(rgb(hover.filled_rim))))
+        .child(thumb.rounded_full().bg(normal.accent).hover(|n| n.bg(hover.accent)))
+}
+
 fn page_shadow(r: Rect, pdf: bool, fading: bool) -> Div {
     let inset = if pdf { 12. } else { 0. };
     let shadow = if pdf { shadow(0x0000006b, 2., 14.) } else { shadow(0x0000008c, 1., 10.) };
     let node = at(inset, 0., (r.w - inset * 2.).max(1.), r.h);
     if !fading { return node.shadow(shadow); }
-    // GPUI also paints the shadow behind the fill. Unlike an opaque sheet,
-    // a fading image cannot hide that part of its own shadow.
     node.child(gpui::canvas(|_, _, _| (), move |frame, _, w, _| {
         let page = Bounds::new(frame.origin - point(px(inset), px(0.)), size(px(r.w), frame.size.height));
-        let outer = page.dilate(px(32.));
-        for bounds in [
-            Bounds::from_corners(outer.origin, point(outer.right(), page.top())),
-            Bounds::from_corners(point(outer.left(), page.bottom()), outer.bottom_right()),
-            Bounds::from_corners(point(outer.left(), page.top()), page.bottom_left()),
-            Bounds::from_corners(page.top_right(), point(outer.right(), page.bottom())),
-        ] {
-            w.with_content_mask(Some(gpui::ContentMask { bounds }), |w| {
-                w.paint_drop_shadows(frame, Default::default(), &shadow);
-            });
-        }
+        crate::style::paint_outer_shadows(w, frame, page, Default::default(), &shadow);
     }).size_full())
 }
 
@@ -77,9 +80,9 @@ fn activate(node: Stateful<Div>, action: Action, cx: &Context<Reader>) -> Statef
     }))
 }
 
-fn voice_spinner(id: &'static str, ink: u32, reduced: bool) -> gpui::AnyElement {
+fn voice_spinner(id: &'static str, size: f32, ink: u32, reduced: bool) -> gpui::AnyElement {
     use gpui::{AnimationExt, Transformation, radians};
-    let glyph = icon("ReaderSpinner", 14., ink);
+    let glyph = icon("ReaderSpinner", size, ink);
     if reduced { return glyph.into_any_element(); }
     glyph.with_animation(id, gpui::Animation::new(std::time::Duration::from_millis(900))
         .repeat().with_max_fps(30.), |n, t| {
@@ -101,10 +104,20 @@ impl Reader {
         let node = content(ink).w(px(size.0)).h(px(size.1)).flex_none()
             .rounded(px(if id == "pin" { 9. } else { 6. }))
             .bg(rgb(if active { c.tint } else { mix(c.bg, c.hover, amount) }));
-        button.watch(tap(cx, id, action, node), cx)
+        let node = node.when(self.scroller.auto && matches!(action, Action::Mode(Flow::Scroll)), |n| {
+            let mut outline = shadow(0x00000066, 0., 0.);
+            outline[0].spread_radius = px(1.);
+            n.relative().child(div().absolute().top(px(3.)).right(px(3.)).size(px(5.))
+                .rounded_full().bg(rgb(0xa2ecb6)).shadow(outline))
+        });
+        // ToolbarButton keeps the previous tab stop on a pointer press.
+        // Keyboard activation still returns to its triggering button.
+        let target = tap(cx, id, action, node)
+            .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default());
+        button.watch(target, cx)
     }
 
-    fn toolbar_view(&self, layers: voice::Layers, cx: &Context<Self>)->Div {
+    fn toolbar_view(&self, layers: voice::Layers, w: &Window, cx: &Context<Self>)->Div {
         let title=self.session.name();
         let count=self.count();
         let layout = self.tool_layout();
@@ -130,7 +143,7 @@ impl Reader {
         // Only the two control groups move. Keep the title and pin stationary.
         let layer = |x, alpha| at(x, 0., self.viewport.w, layout.height).opacity(alpha);
         let book = || self.book_controls(layer(-6. * (1. - layers.tools), layers.tools), cx);
-        let speech = || self.voice_toolbar(layer(6. * (1. - layers.speech), layers.speech), cx);
+        let speech = || self.voice_toolbar(layer(6. * (1. - layers.speech), layers.speech), w, cx);
         if self.voice.open {
             if layers.tools > 0. { bar = bar.child(crate::keyboard::passive(book)); }
             bar.child(speech())
@@ -249,10 +262,10 @@ impl Reader {
                 let number = if wide { 11. } else { 13. };
                 let preview = crate::interface::size(if wide { 9. } else { 10. });
                 pages = pages.child(col().flex_1().min_w_0().h(px(70.)).overflow_hidden()
-                    .px(px(if wide { 4. } else { 6. })).pt(px(if wide { 6. } else { 7. })).gap(px(if wide { 3. } else { 4. }))
+                    .px(px(if wide { 4. } else { 6. })).py(px(if wide { 6. } else { 7. })).gap(px(if wide { 3. } else { 4. }))
                     .child(label(format!("{}", j + 1), number, 700., 0xf2f2f2).flex_none()
                         .line_height(px(crate::interface::size(number))))
-                    .child(div().w_full().max_h(px(42.)).overflow_hidden().text_size(px(preview))
+                    .child(div().w_full().min_h_0().max_h(px(42.)).overflow_hidden().text_size(px(preview))
                         .line_height(px(preview * 1.2)).text_color(rgb(0xaaaaaa))
                         .child(self.tray_caption(j))));
             } else {
@@ -289,12 +302,12 @@ impl Reader {
             } else { node.opacity(0.3) }
         };
         let rtl=self.tray_rtl();
-        let (_, mut offset) = self.strip_start();
-        let cells=self.strip_cells().into_iter().map(|i|{
-            let width=self.tray_step(i)-10.;
-            let x=if rtl {self.tray_width()-offset-width}else{offset};
-            offset+=width+10.;
-            at(x + 24., 2.5, width, 86.).child(self.tray_cell(i, cx))
+        let cells = self.strip_cells(4).map(|(i, offset)| {
+            let width = self.tray_step(i) - 10.;
+            let x = if rtl { self.tray_width() - offset - width } else { offset };
+            // Center the strip on the inner 89px, then round half pixels
+            // down the screen as Chromium does for thumbnail borders.
+            at(x + 24., 3., width, 86.).child(self.tray_cell(i, cx))
         });
         let dir=if rtl {-1}else{1};
         let left=self.can_step(-dir);
@@ -332,13 +345,16 @@ impl Reader {
         let page=self.indicated_page(cx);
         let progress=self.progress_x(page);
         let radius = position_bar::KNOB_RADIUS;
-        let (track, border) = if chrome().dark { (chrome().line, chrome().edge) } else { (0xefefef, 0xb1b1b1) };
         let (offset,fill)=if self.tray_rtl() {(progress,width-progress)} else {(0.,progress)};
+        let slider = reader_range_input(div().relative().flex_none().w(px(width)).h(px(24.)),
+            at(1., 8., width - 2., 8.), at(offset.max(1.), 8., (fill - 1.).max(0.), 8.),
+            at(progress - radius, 12. - radius, radius * 2., radius * 2.),
+            matches!(self.drag, Some(Drag::Slider(..))));
         let percent=if self.can_seek() {
             format!("{}%",((page+1) as f32*100./self.count() as f32).round() as usize)
         }else{"–".to_owned()};
         let input=if !self.can_seek() {div().into_any_element()}
-            else if matches!(self.drag,Some(Drag::Slider(_))) {
+            else if matches!(self.drag,Some(Drag::Slider(..))) {
                 label((page+1).to_string(),12.,600.,chrome().ink).into_any_element()
             } else {self.page_input.clone().into_any_element()};
         row().tab_group().tab_index(2).tab_stop(false).w_full().h(px(42.)).flex_none().bg(rgb(chrome().bg)).border_t_1().border_color(rgb(chrome().line))
@@ -350,18 +366,15 @@ impl Reader {
                 .child(input))
             .child(row().flex_none().w(px(total)).pl(px(gap)).child(label(if self.can_seek(){format!("/ {}",self.count())}else{"/ –".into()},12.,500.,chrome().muted)))
             .child(if self.can_seek() && self.count() > 1 {
-                Controls::target(div().relative(), "scrubber", cx)
+                Controls::target(slider, "scrubber", cx)
             } else {
-                div().relative().id("scrubber")
-            }.flex_none().w(px(width)).h(px(32.))
+                slider.id("scrubber")
+            }
                 .when(self.can_seek() && self.count()>1,|node|node.cursor_pointer())
                 .on_mouse_down(MouseButton::Left,cx.listener(|s,e:&gpui::MouseDownEvent,w,cx|{
                     s.start_seek(e.position.x.into(),w,cx);
                     cx.stop_propagation();
-                }))
-                .child(at(0.,12.,width,8.).bg(rgb(track)).border_1().border_color(rgb(border)).rounded(px(5.)))
-                .child(at(offset,12.,fill,8.).bg(rgb(chrome().accent)).rounded(px(5.)))
-                .child(at(progress - radius, 16. - radius, radius * 2., radius * 2.).bg(rgb(chrome().accent)).rounded_full()))
+                })))
             .child(label(percent, 12., 700., chrome().accent).ml(px(gap + 10.)).flex_none())
             .child(grow())
             .child(button.watch(tap(cx, "collapse", Action::ToggleTray, center().flex_none().w(px(38.)).h(px(32.))
@@ -491,7 +504,7 @@ impl Reader {
             .on_mouse_up(MouseButton::Right, cx.listener(|s, e: &gpui::MouseUpEvent, w, cx| {
                 if !s.wheel_buttons.release(MouseButton::Right) { return; }
                 let point = (e.position.x.into(), f32::from(e.position.y) - s.titlebar);
-                if s.comic_menu(point.0, point.1) {
+                if s.comic_menu(point.0, point.1, w, cx) {
                     cx.notify();
                 } else if s.selection.is_some() && s.selected().is_some_and(|(_, _, _, text)| !text.trim().is_empty()) {
                     s.selection_point = point;
@@ -530,11 +543,17 @@ impl Reader {
             }
         } else {
             book=book.child(self.spread_layer(self.page,0.,1.));
-            book = self.picture_targets(book, cx);
+            book = self.body_targets(book, w, cx);
         }
         if self.scrolling() && self.scroll_limit()>0. {
             let (top,height)=self.thumb();
-            book=book.child(at(area.w-8.,top,6.,height).rounded(px(4.)).bg(rgb(chrome().edge)));
+            let button = Button::ScrollThumb;
+            let t = button.amount(self);
+            let inset = if button.hovered(self) { 0. } else { 2. };
+            let thumb = at(area.w - 10., top, 10., height).id("reader-scroll-thumb")
+                .child(at(inset, inset, 10. - 2. * inset, height - 2. * inset)
+                    .rounded_full().bg(rgb(mix(chrome().edge, chrome().disabled, t))));
+            book = book.child(button.watch(thumb, cx));
         }
         book
     }
@@ -550,25 +569,34 @@ impl Render for Reader {
                 #[cfg(feature="visual-checks")]
                 self.recovery.check();
                 let mut controls = std::mem::take(&mut self.controls);
+                let keyboard = controls.remember_focus(w, cx);
                 let active = controls.current(w);
                 let focused = active.is_some();
+                let speech_hint = keyboard && self.voice.open
+                    && active.is_some_and(|(id, _)| id.starts_with("tts-") || id == "voice-preview");
+                self.typefaces.focused = match active {
+                    Some(("typeface", _)) if self.typefaces.open => controls.index(w),
+                    _ => None,
+                };
+                self.sides.focused_chapter = match active {
+                    Some(("nav-entry", _)) if self.sides.navigation == Panel::Contents => controls.index(w),
+                    _ => None,
+                };
                 let focused_thumb = match active {
-                    Some(("tray", _)) if w.last_input_was_keyboard() => controls.index(w),
+                    Some(("tray", _)) if keyboard => controls.index(w),
                     _ => None,
                 };
                 self.chrome_motion.buttons.selection_focus = match active {
-                    Some(("mark", _)) if w.last_input_was_keyboard() => controls.index(w).map(|i| Button::Panel("mark", i)),
-                    Some(("selection-action", _)) if w.last_input_was_keyboard() => controls.index(w).map(|i| Button::Panel("selection-action", i)),
-                    Some(("lookup-choice", _)) if w.last_input_was_keyboard() => controls.index(w).map(|i| Button::Panel("lookup-choice", i)),
+                    Some(("mark", _)) if keyboard => controls.index(w).map(|i| Button::Panel("mark", i)),
+                    Some(("selection-action", _)) if keyboard => controls.index(w).map(|i| Button::Panel("selection-action", i)),
+                    Some(("lookup-choice", _)) if keyboard => controls.index(w).map(|i| Button::Panel("lookup-choice", i)),
                     _ => None,
                 };
-                if self.panel == Panel::BookmarkEditor && controls.bounds("dismiss").is_none() {
-                    cx.on_next_frame(w, |s, w, cx| {
-                        if s.panel == Panel::BookmarkEditor { s.controls.focus("dismiss", w, cx); }
-                    });
-                }
                 let mut content = controls.render(chrome().accent, || self.render_body(focused_thumb, w, cx));
-                if w.last_input_was_keyboard() && let Some((bounds, text)) = controls.hint(w) {
+                if let Some(menu) = self.style_popup(&controls, w, cx) {
+                    content = content.child(menu);
+                }
+                if (w.last_input_was_keyboard() || speech_hint) && let Some((bounds, text)) = controls.hint(w) {
                     content = content.child(gpui::deferred(placed_tooltip(bounds, text, chrome(), w)));
                 }
                 let content = content.into_any_element();
@@ -579,7 +607,9 @@ impl Render for Reader {
                         if s.panel == Panel::Speech && s.voice.sheet == voice::Sheet::Voices {
                             let row = s.voice.settings.engine as usize * 10000 + s.voice.voice_index();
                             s.controls.focus_index("voice-select", row, w, cx);
-                            s.reveal_control(w, cx);
+                            if let Some(bounds) = s.controls.indexed_bounds("voice-select", row) {
+                                crate::keyboard::reveal_nearest(&s.panel_scroll, bounds, px(0.));
+                            }
                             cx.notify();
                         }
                     });
@@ -661,23 +691,45 @@ impl Reader {
         let lookup_slide = self.chrome_motion.lookup.ease_out(lookup, 180., reduced || !lookup, w);
         let layers = self.voice.layers(Instant::now(), reduced);
         if self.voice.changed.is_some() { w.request_animation_frame(); }
+        let dragging_control = self.drag.as_ref().is_some_and(Drag::control);
+        let drag_move = |s: &mut Self, e: &gpui::MouseMoveEvent, w: &mut Window, cx: &mut Context<Self>| {
+            if !s.automated || s.check.as_ref().is_some_and(probe::Check::pointer_drag) {
+                s.mouse_move(e, w, cx);
+            }
+        };
+        let release = |s: &mut Self, e: &gpui::MouseUpEvent, w: &mut Window, cx: &mut Context<Self>| {
+            if !s.automated || s.check.as_ref().is_some_and(probe::Check::pointer_release) {
+                s.mouse_up(e, w, cx);
+            }
+        };
         let mut root=col().relative().size_full().overflow_hidden().bg(rgb(chrome().card))
             .font(crate::interface::ui_font(500.)).text_size(px(crate::interface::size(13.))).text_color(rgb(chrome().ink))
             .track_focus(&self.focus)
+            .capture_any_mouse_up(cx.listener(|s, e: &gpui::MouseUpEvent, _, cx| {
+                if e.button == MouseButton::Left { s.stop_number_repeat(cx); }
+            }))
+            .capture_any_mouse_down(cx.listener(|s, _, _, cx| {
+                s.voice.cleared_role = None;
+                s.stop_number_repeat(cx);
+                if s.controls.clear_keyboard_focus() { cx.notify(); }
+            }))
             .capture_key_down(cx.listener(|s, _, w, cx| s.controls.hints().dismiss(w, cx)))
             .on_scroll(cx.listener(|s, _, w, cx| s.controls.hints().dismiss(w, cx)))
             .on_key_down(cx.listener(Self::key))
-            // The OS can still send hover events to a click-through probe window.
-            // Only the probe's own pointer events should drive its gestures.
-            .when(!self.automated,|r|r
-                .on_mouse_move(cx.listener(Self::mouse_move))
-                .on_mouse_up(MouseButton::Left,cx.listener(Self::mouse_up))
-                .on_mouse_up_out(MouseButton::Left,cx.listener(Self::mouse_up)))
-            .when(self.automated, |r| r.on_mouse_up(MouseButton::Left, cx.listener(|s, e, w, cx| {
-                if s.check.as_ref().is_some_and(probe::Check::pointer_click) { s.mouse_up(e, w, cx); }
-            })))
+            // Floating panels occlude the reader hitbox. Capture an active
+            // slider or scrollbar drag across panel boundaries until release.
+            .when_else(dragging_control, |r| {
+                let listener = cx.listener(drag_move);
+                r.child(gpui::canvas(|_, _, _| (), move |_, _, w, _| {
+                    w.on_mouse_event(move |e, phase, w, cx| {
+                        if phase == gpui::DispatchPhase::Capture { listener(e, w, cx); }
+                    });
+                }).absolute().size_0())
+            }, |r| r.on_mouse_move(cx.listener(drag_move)))
+            .on_mouse_up(MouseButton::Left, cx.listener(release))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(release))
             .when(self.toolbar, |r| r.child(div().w_full().h(px(height)).flex_none()))
-            .child(book)
+            .child(book.tab_group().tab_index(1).tab_stop(false))
             .when(open, |r| r.child(div().w_full().h(px(116.)).flex_none()));
         let position = !self.scrolling() && self.toolbar;
         if open || tray_alpha > 0. {
@@ -688,13 +740,18 @@ impl Reader {
         if !self.toolbar && !self.scrolling() { root = self.tray_handle(root, tray_slide, cx); }
         if position { root = root.child(self.footer(cx)); }
         if self.scrolling() {root=self.scroll_controls(root,tray_slide,cx);}
+        // Bookmarks dim the document and position bar. The toolbar and
+        // side panels sit above the editor and remain in the tab order.
+        if self.editor_scroll.is_some() {
+            root = root.child(self.panel_view(Panel::BookmarkEditor, 1., w, cx).tab_group().tab_index(6).tab_stop(false));
+        }
         if bar_slide > 0. {
             let top = (height + 2.) * (bar_slide - 1.);
-            root = root.child(at(0., top, self.viewport.w, height).tab_group().tab_index(1).tab_stop(false).occlude()
+            root = root.child(at(0., top, self.viewport.w, height).tab_group().tab_index(0).tab_stop(false).occlude()
                 .opacity(bar_opacity)
                 .when(!self.toolbar, |r| r.shadow(chrome().floating_shadow()))
-                .child(if bar_visible { self.toolbar_view(layers, cx) } else {
-                    crate::keyboard::passive(|| self.toolbar_view(layers, cx))
+                .child(if bar_visible { self.toolbar_view(layers, w, cx) } else {
+                    crate::keyboard::passive(|| self.toolbar_view(layers, w, cx))
                 }));
         }
         if self.interaction.back() && self.panel==Panel::None && self.animation.is_none() {
@@ -705,7 +762,7 @@ impl Reader {
         }
         for (side, progress, tab) in [(self.chrome_motion.last_side, side_slide, 4), (Panel::Settings, settings_slide, 5)] {
             if progress <= 0. { continue; }
-            let live = self.sides.has(side) && self.panel.side();
+            let live = self.sides.has(side) && (self.panel.side() || self.panel == Panel::BookmarkEditor);
             let side_view = if live {
                 self.panel_view(side, progress, w, cx).tab_group().tab_index(tab).tab_stop(false)
                     .capture_any_mouse_down(cx.listener(move |s, _, _, _| s.focus_side(side)))
@@ -714,7 +771,10 @@ impl Reader {
             };
             root = root.child(side_view);
         }
-        if self.panel != Panel::None && !self.panel.side() {
+        if lookup {
+            root = root.child(self.panel_view(Panel::Selection(Lookup::Menu), 1., w, cx).tab_group().tab_index(4).tab_stop(false));
+        }
+        if !matches!(self.panel, Panel::None | Panel::BookmarkEditor) && !self.panel.side() {
             root = root.child(self.panel_view(self.panel, if lookup { lookup_slide } else { 1. }, w, cx)
                 .tab_group().tab_index(4).tab_stop(false));
         } else if let Some(panel) = self.chrome_motion.menus.closing() {
@@ -732,10 +792,10 @@ impl Reader {
                 if e.button == MouseButton::Right {
                     let y = f32::from(e.position.y) - s.titlebar;
                     if (s.top()..s.top() + s.stage().h).contains(&y) {
-                        s.comic_menu(e.position.x.into(), y);
+                        s.comic_menu(e.position.x.into(), y, w, cx);
                     }
                 }
-                s.focus.focus(w, cx);
+                if s.facing.menu.is_none() { s.focus.focus(w, cx); }
                 cx.stop_propagation();
                 cx.notify();
             };
@@ -748,6 +808,7 @@ impl Reader {
                     .hover(move |n| n.bg(rgb(c.tint)).text_color(rgb(c.accent)))
             } else { button.id("comic-single") };
             root = root.child(at(0., 0., self.viewport.w, self.viewport.h)
+                .tab_group().tab_index(6).tab_stop(false)
                 .when(open, |n| n.occlude().on_mouse_down(MouseButton::Left, cx.listener(dismiss))
                     .on_mouse_down(MouseButton::Right, cx.listener(dismiss)))
                 .child(at(left, top, width, 44.).rounded(c.round(8.)).opacity(frame.alpha).bg(rgb(c.card))

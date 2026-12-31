@@ -43,7 +43,7 @@ impl Desk {
                 let closed = tree.closed(g);
                 row().h(px(layout.control.max(36.))).w_full().gap(px(6.)).pl(px(7.)).pr(px(12.))
                     .rounded(px(6.)).bg(rgb(if selected { c.tint } else { c.panel }))
-                    .relative().when(focused, |n| n.child(div().absolute().inset_0().rounded(px(6.)).border_2().border_color(rgb(c.accent))))
+                    .relative().when(focused, |n| n.child(div().absolute().inset(px(-4.)).rounded(px(10.)).border_2().border_color(rgb(c.accent))))
                     .child(icon(if closed { "ChevronRight" } else { "ChevronDown" }, 12., c.muted))
                     .child(icon(if closed { "Folder" } else { "FolderOpen" }, 16., c.muted))
                     .child(line(group.name.clone(), 12., interface::list_weight(650.), if selected { c.accent } else { c.ink }).flex_1())
@@ -71,10 +71,9 @@ impl Desk {
                     .when_some(tags::supported(&file.path, file.stamp.size), |n, reason| {
                         n.child(title_hint(center().id(("meta-read-only", j)).child(icon("AlertCircle", 12., c.gold)), reason, c))
                     });
-                let box_node = check(file.checked, c).when(focused, |n| n.shadow(vec![BoxShadow {
-                    color: rgb(c.accent).into(), offset: point(px(0.), px(0.)),
-                    blur_radius: px(0.), spread_radius: px(2.), inset: false,
-                }]));
+                let box_node = check(file.checked, c).when(focused, |n| {
+                    n.relative().child(div().absolute().inset(px(-4.)).border_2().border_color(rgb(c.accent)))
+                });
                 let checkbox = row_action(box_node, ("meta-check", j), cx, move |s, w, cx| {
                     s.work.metadata.tree.focus(i);
                     s.work.queues[2].toggle(j);
@@ -94,12 +93,8 @@ impl Desk {
         let selected = match entry { Row::Group(g) => tree.selected == Some(g), Row::File(j) => queue.active == Some(j) };
         let row = row_action(content, ("meta-file", i), cx, move |s,w,cx| {
             s.metadata_select(entry, true, w, cx);
-            // A file label focuses the list. Only a checkbox or folder button
-            // takes a Tab stop where Space can change the queue.
-            match entry {
-                Row::Group(_) => s.work.metadata.tree_focus.focus(w, cx),
-                Row::File(_) => s.work.metadata.tree_panel.focus(w, cx),
-            }
+            // Both file labels and group buttons move focus back to the tree.
+            s.work.metadata.tree_panel.focus(w, cx);
         }).when(!selected, |n| n.hover(move |v| v.bg(rgb(c.hover))));
         div().w_full().child(title_hint(row, hint, c))
     }
@@ -206,10 +201,10 @@ impl Desk {
             .id("meta-tasks").track_focus(&state.tree_focus).overflow_y_scroll().child(rows);
         let body = self.scroll_region(list, &tree.scroll, 82, cx).overflow_hidden();
         card(c).w(px(layout.sidebar)).h_full().min_h_0().overflow_hidden()
-            .child(toggle).child(self.metadata_summary(layout))
+            .child(title_hint(toggle, "전체 선택/해제", c)).child(self.metadata_summary(layout))
             .child(col().relative().flex_1().min_h_0().track_focus(&state.tree_panel).child(body)
                 .when(state.tree_panel.is_focused(w) && w.last_input_was_keyboard(), |n| {
-                    n.child(div().absolute().inset_0().border_2().border_color(rgb(c.accent)))
+                    n.child(div().absolute().inset(px(-4.)).border_2().border_color(rgb(c.accent)))
                 }))
     }
 }

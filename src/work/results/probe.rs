@@ -16,10 +16,11 @@ impl Desk{
         let Some(report)=&p.report else{return Value::Null;};
         let scroll=self.result_scroll();
         json!({
-            "plain":p.plain,"allSelected":p.all_selected,"counts":report.counts(),"entries":report.entries.len(),
+            "plain":p.plain,"allSelected":p.all_selected && p.focus == Control::Rows,"counts":report.counts(),"entries":report.entries.len(),
             "rows":p.filtered.rows.len(),"lines":p.filtered.lines.len(),"copies":p.copies,
             "next":report.next.as_ref().map(|(_,items)|items.len()),"error":p.notice==Some("이어갈 파일이 없습니다. 저장 위치를 확인하세요."),
             "focus":format!("{:?}",p.focus),"bottom":scroll.max_offset().y>px(0.) && scroll.offset().y+scroll.max_offset().y<=px(1.),
+            "scroll": [-scroll.offset().x, -scroll.offset().y], "height": scroll.bounds().size.height,
             "pending":self.result_waiting(),
         })
     }

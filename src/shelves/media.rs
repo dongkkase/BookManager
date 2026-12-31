@@ -5,6 +5,11 @@ use crate::shell::BarButton;
 
 mod directory;
 
+// Text selection spans are ordered by ID within the entire detail panel.
+const CAPTION_START: usize = 128;
+const DUPLICATE_HEADING: usize = CAPTION_START + 3;
+const DUPLICATE_FIELDS: usize = 4;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Kind { Book, Comic, Pdf, Audio }
 
@@ -271,15 +276,31 @@ impl Panel<'_, '_> {
         self.desk.selectable(node, Passage::Detail(self.entry), index, text, self.cx)
     }
 
-    fn field_name(self, index: usize, name: &str, face: Lettering, width: f32) -> Div {
-        let step = (face.size * 1.44).round();
+    fn field_text(self, index: usize, value: &str, face: Lettering, width: f32, lines: Vec<ShapedLine>) -> Div {
+        // CSS normal line height includes fallback glyphs. Keep the total height
+        // identical when painting the panel, selecting text and drawing the overlay.
+        let height: f32 = lines.iter().map(|line| f32::from(line.ascent.round() + line.descent.round())).sum();
+        let step = (height / lines.len().max(1) as f32).max(1.);
         let node = if keyboard::is_passive() {
-            shaped_paragraph(face.normal_lines(name, px(width), None, self.window), width, step)
+            shaped_paragraph(lines, width, step)
         } else {
-            let paragraph = Paragraph::new(name, face, width, step, self.window);
+            let paragraph = Paragraph::from_lines(value, face, step, lines);
             self.desk.selectable_paragraph(Passage::Detail(self.entry), index, paragraph, self.cx)
         };
         node.w(px(width))
+    }
+
+    fn field_name(self, index: usize, name: &str, face: Lettering, width: f32) -> Div {
+        let label = face.shape(name, self.window);
+        // At a fallback font boundary Blink includes the inherited tracking
+        // in the span's fit. A uniform run still needs its entire advance.
+        let tracking = if label.runs.len() > 1 { face.spacing * face.size } else { 0. };
+        let lines = if label.width + px(tracking) <= px(width) {
+            vec![label]
+        } else {
+            face.normal_lines(name, px(width), None, self.window)
+        };
+        self.field_text(index, name, face, width, lines)
     }
 
     fn hover(self, node: Stateful<Div>, key: BarButton) -> Stateful<Div> {
@@ -298,7 +319,8 @@ impl Panel<'_, '_> {
                 continue;
             }
             let tip = interface::translated!("저자에서 {} 검색", name);
-            let button = click(wrapped(12., 570., c.accent).child(name.clone()), (key, i), self.cx, move |s,w,cx| {
+            let weight = if heading { 500. } else { 570. };
+            let button = click(wrapped(12., weight, c.accent).child(name.clone()), (key, i), self.cx, move |s,w,cx| {
                 s.go(Route::Authors, w, cx);
                 s.apply_search(name.clone(), w, cx);
             }).hover(|n| n.underline()).focus_visible(|n| n.underline());
@@ -307,22 +329,27 @@ impl Panel<'_, '_> {
         names
     }
 
+    fn title(self, index: usize, text: &str, width: f32) -> Div {
+        let c = self.desk.c;
+        let face = Lettering { size: interface::size(if self.side { 20. } else { 18. }), weight: 740., spacing: -0.025, ink: c.ink };
+        let lines = face.normal_lines(text, px(width.max(1.)), None, self.window);
+        let step = leading(face.size, 1.32);
+        if keyboard::is_passive() {
+            col().flex_none().when(self.side, |n| n.items_center())
+                .children(lines.into_iter().map(|line| shaped_caption(line, step)))
+        } else {
+            let paragraph = Paragraph::from_lines(text, face, step, lines).centered(self.side);
+            self.desk.selectable_paragraph(Passage::Detail(self.entry), index, paragraph, self.cx)
+        }
+    }
+
     fn heading(self, media: &Media, width: f32) -> Div {
         let c = self.desk.c;
         let mut head = col().w_full().flex_none().when(self.side, |n| n.items_center().text_center());
         if !media.series.is_empty() {
             head = head.child(self.text(wrapped(11., 500., c.muted).mb(px(3.)), 0, media.series.clone()));
         }
-        let face = Lettering { size: interface::size(if self.side { 20. } else { 18. }), weight: 740., spacing: -0.025, ink: c.ink };
-        let lines = face.normal_lines(&media.title, px(width.max(1.)), None, self.window);
-        let step = leading(face.size, 1.32);
-        let title = if keyboard::is_passive() {
-            col().flex_none().when(self.side, |n| n.items_center())
-                .children(lines.into_iter().map(|line| shaped_caption(line, step)))
-        } else {
-            let paragraph = Paragraph::from_lines(&media.title, face, step, lines).centered(self.side);
-            self.desk.selectable_paragraph(Passage::Detail(self.entry), 1, paragraph, self.cx)
-        };
+        let title = self.title(1, &media.title, width);
         let mut byline = row().w_full().mt(px(6.)).gap_x(px(7.)).gap_y(px(4.)).flex_wrap()
             .when(self.side, |n| n.justify_center());
         if !media.byline.is_empty() { byline = byline.child(self.authors(&media.byline, true)); }
@@ -390,11 +417,14 @@ impl Panel<'_, '_> {
             else if seconds > 0 { format_date(seconds, true) } else { "-".into() }
         };
         let mut captions = col().w_full().flex_none().when(self.side, |n| n.text_center().items_center());
+        let first = if self.side {
+            DUPLICATE_HEADING + 1 + self.duplicate_count() * DUPLICATE_FIELDS
+        } else { CAPTION_START };
         let resolution = (kind == Kind::Comic).then(|| self.desk.item_value(self.id, "resolution", Field::Resolution));
         for (i, caption) in [detail_caption(&b.name(), self.desk.lib.displayed_size(self.id), resolution.as_deref()),
             stamp("created", b.created_ms / 1000), stamp("modified", b.modified_ms / 1000)].into_iter().enumerate() {
             captions = captions.child(self.text(wrapped(10., 500., self.desk.c.muted)
-                .line_height(px(leading(interface::size(10.), if self.side { 1.55 } else { 1.4 }))), 128 + i, caption));
+                .line_height(px(leading(interface::size(10.), if self.side { 1.55 } else { 1.4 }))), first + i, caption));
         }
         captions
     }
@@ -404,27 +434,25 @@ impl Panel<'_, '_> {
         let c = self.desk.c;
         let id = self.id;
         let face = Lettering::workspace(12., 500., c.muted);
-        let symbol_size = face.size;
+        let symbol_size = 12. * interface::scale();
         let width = (label_width - symbol_size - 7.).max(1.);
         let title = row().w(px(label_width)).flex_none().gap(px(7.))
             .child(icon(symbol, symbol_size, c.muted))
             .child(self.field_name(i * 2 + 4, interface::tr(name), face, width));
         let path = *name == "전체 경로";
+        let directory = matches!(self.entry, Entry::Folder(_));
         let mut data = row().flex_1().min_w_0().gap(px(5.))
-            .when(!two && (!path || self.side), |n| n.pl(px(10.))).when(two, |n| n.pr(px(12.)));
-        if path {
+            .when(!two && (!directory || self.side), |n| n.pl(px(10.))).when(two, |n| n.pr(px(12.)));
+        if directory {
             let room = (field_width - label_width - if two { 20. } else if self.side { 10. } else { 0. }).max(1.);
             let face = Lettering::workspace(12., 570., c.ink);
-            let step = (face.size * 1.44).round();
             let indent = if two || self.side { 0. } else { 10. };
-            let lines = face.path_lines(value, px(room), px(indent), self.window);
-            let text = if keyboard::is_passive() {
-                shaped_paragraph(lines, room, step)
+            let lines = if path || indent > 0. {
+                face.path_lines(value, px(room), px(indent), self.window)
             } else {
-                let paragraph = Paragraph::from_lines(value, face, step, lines);
-                self.desk.selectable_paragraph(Passage::Detail(self.entry), i * 2 + 5, paragraph, self.cx)
+                face.normal_lines(value, px(room), None, self.window)
             };
-            data = data.child(text);
+            data = data.child(self.field_text(i * 2 + 5, value, face, room, lines));
         } else if matches!(*name, "작가" | "제작진" | "아티스트") {
             data = data.child(self.authors(value, false));
         } else if *name == "링크" && let Some(link) = inspect::external_link(value) {
@@ -434,14 +462,14 @@ impl Panel<'_, '_> {
             data = data.child(self.text(wrapped(12., 570., c.ink).flex_1(), i * 2 + 5, fallback(value, "-")));
         }
         if *name == "평점" && self.desk.lib.path(id).is_some() {
-            let key = BarButton::Browse("detail-rating", id);
-            let a = self.desk.bar_hover.amount(key);
             let edit = center().flex_none().border_1().rounded(px(4.))
-                .border_color(rgb(mix(c.line, c.accent, a))).bg(rgba((c.tint << 8) | (a * 255.) as u32))
+                .border_color(rgb(c.line))
                 .h(px(interface::size(24.))).px(px(8.)).child(shaped_caption(
                     Lettering::workspace(11., 400., c.accent).shape(interface::tr("수정"), self.window), leading(interface::size(11.), 1.25)));
+            let outlined = keyboard::was_focus_visible("detail-rating", self.window);
             let edit = click(edit, "detail-rating", self.cx, move |s,w,cx| s.rate_book(id, w, cx));
-            data = data.child(self.hover(edit, key));
+            data = data.child(edit.when(outlined, |n| n.on_mouse_down(MouseButton::Left,
+                self.cx.listener(|s, _, w, cx| s.keys.keyboard_focus = w.focused(cx).map(|f| f.downgrade())))));
         }
         let data = data.id(("detail-field", i));
         let data = if matches!(*name, "작가" | "제작진" | "아티스트") && value != "-" {
@@ -511,18 +539,16 @@ impl Panel<'_, '_> {
     }
 }
 
-impl Desk {
-    pub(super) fn short_media_panel(&self, id: usize) -> bool {
-        let b = &self.lib.books[id];
-        if let Some(info) = self.shelf_caption(Entry::Book(id)) {
-            return info.series_or(&b.title) == info.title;
-        }
-        matches!(b.format.as_ref(), "EPUB" | "TXT" | "TEXT" | "MD" | "HTML")
-            && self.lib.field(id, Field::Series).is_empty()
-            && self.inspector.get(Entry::Book(id), "series").is_empty()
-            && matches!(self.inspector.get(Entry::Book(id), "title"), title if title.is_empty() || title == b.title)
-    }
+// The panel is a single non-shrinking section plus optional duplicate details.
+// Reuse its measured bounds, including title and path wraps, without shaping twice.
+pub(super) fn content_height(scroll: &ScrollHandle) -> Option<f32> {
+    let first = scroll.bounds_for_item(0)?;
+    let last = scroll.bounds_for_item(1).unwrap_or(first);
+    let height = f32::from(last.bottom() - first.top());
+    (height > 0.).then_some(height)
+}
 
+impl Desk {
     pub(super) fn media_panel(&self, entry: Entry, size: f32, side: bool, scroll: &ScrollHandle, w: &Window, cx: &Context<Self>) -> Div {
         let id = match entry {
             Entry::Folder(id) => id,
@@ -530,7 +556,7 @@ impl Desk {
         };
         let panel = Panel { desk: self, window: w, id, entry, side, cx };
         let pad = if side { (self.width * 0.0135).clamp(16., 25.) } else { f32::from(self.browse_padding()) };
-        let gutter = if side || size <= 184. || scroll.max_offset().y > px(0.) { 10. } else { 0. };
+        let gutter = if side || scroll.max_offset().y > px(0.) { 10. } else { 0. };
         let width = if side { size } else { self.grid.width };
         let inner = (width - pad * 2. - if side { 0. } else { gutter }).max(1.);
         let poster_width = if side { (self.height * 0.15).clamp(108., 166.).min(inner) }
@@ -545,8 +571,8 @@ impl Desk {
             .pr(px(pad + if side { 0. } else { gutter })).when_else(keyboard::is_passive(), |n| n.overflow_hidden().relative().top(scroll.offset().y),
                 |n| n.overflow_y_scroll().track_scroll(scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify())))
             .child(sections.flex_none());
-        if let Entry::Book(_) = entry && let Some(&count) = self.lib.duplicate_counts.get(&id).filter(|&&n| n > 0) {
-            content = content.child(panel.duplicate_details(count, inner));
+        if !side && let Some(duplicates) = panel.duplicate_details(inner) {
+            content = content.child(duplicates);
         }
         let layer = if keyboard::is_passive() {
             col().relative().w_full().flex_1().child(content)
@@ -554,11 +580,29 @@ impl Desk {
             self.scroll_layer(content, scroll, 8, cx)
         };
         col().size_full().child(layer.overflow_hidden()).children(footer)
+            .when(!side && !self.manual_detail_height && !keyboard::is_passive(), |n| {
+                // A fitting panel can change height while the scroll range stays zero.
+                let measured = content_height(scroll);
+                let check = scroll.clone();
+                let id = cx.entity_id();
+                n.on_children_prepainted(move |_, w, _| {
+                    if content_height(&check) != measured {
+                        w.on_next_frame(move |_, cx| cx.notify(id));
+                    }
+                })
+            })
     }
 }
 
 impl Panel<'_, '_> {
-    fn duplicate_details(self, count: usize, panel_width: f32) -> Div {
+    fn duplicate_count(self) -> usize {
+        if !matches!(self.entry, Entry::Book(_)) { return 0; }
+        self.desk.lib.duplicate_counts.get(&self.id).copied().unwrap_or(0)
+    }
+
+    fn duplicate_details(self, panel_width: f32) -> Option<Div> {
+        let count = self.duplicate_count();
+        if count == 0 { return None; }
         let c = self.desk.c;
         let width = (panel_width - 30.).max(1.);
         let score_width = if self.side { 40. } else { 58. };
@@ -581,11 +625,11 @@ impl Panel<'_, '_> {
             paragraph(index, value, face, width, step, face.normal_lines(value, px(width), None, self.window))
         };
         let heading = interface::translated!("중복 파일 검사 완료 (중복 {}건 발견)", count);
-        let mut list = col().w_full().flex_none().mt(px(10.)).mb(px(16.)).py(px(10.)).px(px(14.))
+        let mut list = col().w_full().flex_none().mt(px(10.)).when(!self.side, |n| n.mb(px(16.))).py(px(10.)).px(px(14.))
             .bg(rgb(c.soft)).border_1().border_color(rgb(c.line)).rounded(px(6.))
-            .child(text(128, &heading, Lettering { ink: c.gold, ..title }, width).mb(px(8.)));
+            .child(text(DUPLICATE_HEADING, &heading, Lettering { ink: c.gold, ..title }, width).mb(px(8.)));
         for (index, (path, bytes, value)) in self.desk.tracking.matches(self.id).enumerate() {
-            let first = 129 + index * 4;
+            let first = DUPLICATE_HEADING + 1 + index * DUPLICATE_FIELDS;
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             let ratio = format!("{}%", duplicates::percentage(value));
             let size = if bytes == 0 { "0 B".to_owned() } else { detail_size(bytes) };
@@ -598,13 +642,13 @@ impl Panel<'_, '_> {
                 .child(paragraph(first, &ratio, score, score_width, step, vec![score.shape(&ratio, self.window)]))
                 .child(meta);
             let path = path.to_string_lossy();
-            let lines = location.code_lines(&path, px(path_width), self.window);
-            let path = paragraph(first + 3, &path, location, path_width, leading(location.size, 1.2), lines);
+            let (lines, step) = location.code_lines(&path, px(path_width), self.window);
+            let path = paragraph(first + 3, &path, location, path_width, step, lines);
             let item = if self.side { col().gap(px(8.)).child(head).child(path) }
                 else { head.child(path) };
             list = list.child(item.w_full().flex_none().py(px(5.)).border_t_1().border_color(rgb(c.line)));
         }
-        list
+        Some(list)
     }
 
     fn document(self, inner: f32, poster_width: f32, width: f32, pad: f32, footer: &mut Option<Div>) -> Div {
@@ -619,11 +663,15 @@ impl Panel<'_, '_> {
         let audio = media.kind == Kind::Audio;
         let poster = panel.poster(poster_width, audio);
         if self.side {
+            // Controls register in construction order, including the byline.
+            let heading = panel.heading(&media, inner);
             let data = panel.info(&media, inner, false);
             *footer = Some(row().w_full().flex_none().border_t_1().border_color(rgb(self.desk.c.line))
                 .py(px(12.)).px(px(pad)).child(panel.actions(audio)));
             col().items_center().w_full().gap(px(16.)).pt(px(7.)).pb(px(18.))
-                .child(poster).child(panel.heading(&media, inner)).child(data).child(panel.captions(media.kind))
+                .child(poster).child(heading).child(data)
+                .children(panel.duplicate_details(inner))
+                .child(panel.captions(media.kind))
         } else {
             let compact = width < 1080.;
             let stacked = width <= 610.;

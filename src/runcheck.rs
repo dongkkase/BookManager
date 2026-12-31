@@ -177,7 +177,7 @@ fn last_visible(visible: &std::ops::Range<usize>, count: usize, gap: Pixels) -> 
 
 #[cfg(feature = "visual-checks")]
 fn capture_moving(s: &Desk, cx: &App) -> bool {
-    s.writer_boundary_moving(cx) || s.drag_cards_moving() || s.files.selector_moving() || s.popup_transition.running() || s.shelf_effects.fading() || s.details_motion.running() || s.sidebar_motion.running()
+    s.writer_moving(cx) || s.drag_cards_moving() || s.files.selector_moving() || s.popup_transition.running() || s.shelf_effects.fading() || s.details_motion.running() || s.sidebar_motion.running()
         || (s.in_studio() || matches!(s.menu, Menu::Search | Menu::Scope | Menu::Target
             | Menu::PickCollection | Menu::NewCollection | Menu::MoveFiles)) && s.bar_hover.running()
         || matches!(s.menu, Menu::Rating(_)) && s.rating.moving()

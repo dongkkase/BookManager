@@ -7,7 +7,7 @@ pub(super) fn tab_text(text: String, ink: u32) -> Div {
 }
 
 impl Session {
-    fn scroll(&self,from:usize,fraction:f64,cx:&mut Context<Desk>) {
+    fn paired_fraction(&self,from:usize,fraction:f64,cx:&App) -> f64 {
         let mut next=fraction;
         if !self.manual && !self.changes.is_empty() && fraction>0. && fraction<1. {
             let text=self.docs[from].read(cx).text();
@@ -25,7 +25,21 @@ impl Session {
             let mapped=prev.1+(end.1.saturating_sub(prev.1) as f64*ratio) as usize;
             next=other.byte_to_char(mapped.min(other.len_bytes())) as f64/other.len_chars().max(1) as f64;
         }
+        next
+    }
+
+    fn scroll(&self, from: usize, fraction: f64, cx: &mut Context<Desk>) {
+        let next = self.paired_fraction(from, fraction, cx);
         self.docs[1-from].update(cx,|m,cx|m.scroll_to(next,cx));
+    }
+
+    fn center_pair(&self, from: usize, at: usize, cx: &mut Context<Desk>) {
+        let text = self.docs[from].read(cx).text();
+        let fraction = text.byte_to_char(at.min(text.len_bytes())) as f64 / text.len_chars().max(1) as f64;
+        let next = self.paired_fraction(from, fraction, cx);
+        let other = self.docs[1 - from].read(cx).text();
+        let offset = other.char_to_byte((other.len_chars() as f64 * next).round() as usize);
+        self.docs[1 - from].update(cx, |m, cx| m.center_text(offset, cx));
     }
 }
 
@@ -37,7 +51,6 @@ impl Desk {
             Signal::Scroll(f)=>{session.scroll(i,*f,cx);return;}
             Signal::Edited(e)=>{
                 session.manual=true;
-                t.status.clear();
                 for change in &mut session.changes {
                     let r=&mut change.result;
                     if r.end<e.at {continue;}
@@ -84,7 +97,6 @@ impl Desk {
                 match data {
                     Ok(review)=>{
                         session.review=review;
-                        session.highlight(cx);
                         session.cursor[1] = 0;
                     }
                     Err(error)=>s.message(error.to_string(),cx),
@@ -114,13 +126,24 @@ impl Desk {
         session.cursor[usize::from(session.quote)] = n;
         if session.quote {
             let range = session.review.issues[n].range.clone();
-            session.docs[1].update(cx, |m, cx| m.show(range, true, w, cx));
+            session.center_pair(1, range.start, cx);
+            session.docs[1].focus_handle(cx).focus(w, cx);
+            session.docs[1].update(cx, |m, cx| {
+                m.highlight(Rc::default(), cx);
+                m.show(range, false, w, cx);
+            });
         } else {
             let change = &session.changes[n];
-            let spans = [change.source.clone(), change.result.clone()];
-            for (i, r) in spans.into_iter().enumerate() {
-                session.docs[i].update(cx, |m, cx| m.show(r, false, w, cx));
-            }
+            let focus = usize::from(!session.manual);
+            session.docs[focus].focus_handle(cx).focus(w, cx);
+            session.docs[0].update(cx, |m, cx| m.show(change.source.clone(), false, w, cx));
+            session.docs[1].update(cx, |m, cx| {
+                if session.manual {
+                    m.center_text(change.result.start, cx);
+                } else {
+                    m.show(change.result.clone(), false, w, cx);
+                }
+            });
         }
         cx.notify();
     }

@@ -162,7 +162,7 @@ impl Reader {
     }
 
     pub(super) fn selection_key(&self, place: Place) -> Option<super::Key> {
-        if !self.session.reflowable() || self.selection?.page != place.index { return None; }
+        if !self.session.reflowable() || self.lookup.range_replaced || self.selection?.page != place.index { return None; }
         let colors = super::chrome();
         let palette = if self.session.kind == "epub" && !self.prefs.optimized {
             *self.original_selection.get_or_init(crate::style::document_selection)
@@ -197,7 +197,7 @@ impl Reader {
             && let Some(hit) = self.found.and_then(|i| self.results.get(i)).filter(|h| h.page == page) {
             add(hit.start, hit.end, 0xffb52296);
         }
-        if !self.session.reflowable() && let Some(range) = self.selection_range(page, text) {
+        if !self.session.reflowable() && !self.lookup.range_replaced && let Some(range) = self.selection_range(page, text) {
             add(range.start, range.end, 0x3498db73);
         }
         marks

@@ -56,6 +56,76 @@ fn segment(text:&Rope,at:usize)->(usize,usize,Option<usize>,Option<usize>) {
     (text.char_to_byte(start),text.char_to_byte(end),after,(start==a).then_some(row+1))
 }
 
+// Search hits are sorted byte ranges. Only visit hits intersecting this
+// segment, and merge the selection with them before shaping the line.
+fn cleaner_runs(span: Range<usize>, selection: Range<usize>, hits: &[Range<usize>], run: TextRun, c: Colors) -> Vec<TextRun> {
+    if span.is_empty() { return vec![run]; }
+    let start = hits.partition_point(|hit| hit.end <= span.start);
+    let hits = &hits[start..];
+    let end = hits.partition_point(|hit| hit.start < span.end);
+    let (before, after) = hits[..end].split_at(hits[..end].partition_point(|hit| hit.start <= selection.start));
+    let mut runs = Vec::new();
+    let mut at = span.start;
+    for hit in before.iter().chain(std::iter::once(&selection)).chain(after) {
+        let left = at.max(hit.start);
+        let right = span.end.min(hit.end);
+        if left >= right { continue; }
+        if left > at { runs.push(TextRun { len: left - at, ..run.clone() }); }
+        runs.push(TextRun {
+            len: right - left,
+            color: rgb(c.button).into(),
+            background_color: Some(rgb(c.accent).into()),
+            ..run.clone()
+        });
+        at = right;
+    }
+    if at < span.end { runs.push(TextRun { len: span.end - at, ..run }); }
+    runs
+}
+
+// Keep CodeMirror's inherited tracking in the layout used for selection,
+// hit testing and wrapping. Only the visible rope segments reach this path.
+fn codemirror_line(mut line: WrappedLine, width: Pixels, code: bool) -> WrappedLine {
+    use gpui::{WrapBoundary, WrappedLineLayout};
+    use unicode_segmentation::UnicodeSegmentation;
+    if line.text.is_empty() { return line; }
+    let source = &line.unwrapped_layout;
+    let layout = crate::style::Lettering::spaced_layout(source, &line.text, source, source.font_size * -0.018);
+    let mut result = WrappedLineLayout {
+        unwrapped_layout: layout, wrap_width: Some(width), ..Default::default()
+    };
+    if result.unwrapped_layout.width > width {
+        let mut breaks: Vec<_> = unicode_linebreak::linebreaks(&line.text).map(|(index, _)| index).collect();
+        if code {
+            // Chromium keeps slash-separated paths intact and permits wrapping
+            // between adjacent XHTML tags. Oversized tokens still break below.
+            breaks.retain(|&index| !line.text[..index].ends_with(['/', '\\']));
+            breaks.extend(line.text.match_indices("><").map(|(index, _)| index + 1));
+            breaks.sort_unstable();
+        }
+        let clusters: Vec<_> = line.text.grapheme_indices(true).map(|(index, _)| index).collect();
+        let mut glyphs = result.unwrapped_layout.runs.iter().enumerate().flat_map(|(run_ix, run)| {
+            run.glyphs.iter().enumerate().map(move |(glyph_ix, glyph)| (WrapBoundary { run_ix, glyph_ix }, glyph))
+        }).peekable();
+        let mut left = px(0.);
+        let mut available = None;
+        while let Some((boundary, glyph)) = glyphs.next() {
+            let x = glyph.position.x;
+            if x > left && breaks.binary_search(&glyph.index).is_ok() { available = Some((boundary, x)); }
+            let cluster = clusters.partition_point(|&i| i <= glyph.index);
+            while glyphs.next_if(|(_, g)| clusters.partition_point(|&i| i <= g.index) == cluster).is_some() {}
+            let right = glyphs.peek().map_or(result.unwrapped_layout.width, |(_, next)| next.position.x);
+            if x > left && right - left > width {
+                let (cut, start) = available.take().unwrap_or((boundary, x));
+                result.wrap_boundaries.push(cut);
+                left = start;
+            }
+        }
+    }
+    *line = std::sync::Arc::new(result);
+    line
+}
+
 impl Part {
     fn new(editor:&Manuscript,at:usize,width:Pixels,w:&mut Window)->Self {
         let text=editor.text();
@@ -70,15 +140,28 @@ impl Part {
             page.format(start..end,width*(1./scale),run,editor.is_template()).magnified(scale)
         } else {
             paper::Format{indent:px(0.),width,align:0.,step:editor.line_step(),gap:px(0.),before:px(0.),size:style.font_size.to_pixels(w.rem_size()),
-                runs:editor.code_runs(start..end,run),marker:String::new(),object:None,metrics:vec![],first:px(0.),justify:false}
+                runs:if editor.text_style == TextStyle::Cleaner {
+                    cleaner_runs(start..end, editor.visible_selection(), &editor.matches, run, crate::style::frame_colors())
+                } else { editor.code_runs(start..end,run) },
+                marker:String::new(),object:None,metrics:vec![],first:px(0.),justify:false}
         };
         if let Some(obj) = &mut fmt.object && let Some(movie) = &mut obj.movie {
             obj.height = movie.measure(obj.width, fmt.size, fmt.step, editor, start, w);
         }
-        let rich=(!fmt.metrics.is_empty() && fmt.object.is_none()).then(||typeset::Typeset::new(&content, &fmt, start, &editor.matches, w));
+        let rich = (!fmt.metrics.is_empty() && fmt.object.is_none()).then(|| {
+            let mut selection = editor.visible_selection();
+            if selection.start >= end || selection.end <= start
+                || editor.matches.binary_search_by_key(&selection.start, |hit| hit.start).is_ok_and(|i| editor.matches[i] == selection)
+                || editor.page.as_ref().is_some_and(|page| page.flow.crosses_cells(&page.root, &selection)) {
+                selection = 0..0;
+            }
+            typeset::Typeset::new(&content, &fmt, start, &editor.matches, selection, w)
+        });
         let shape=if rich.is_some() {WrappedLine::default()} else {
-            w.text_system().shape_text(content,fmt.size,&fmt.runs,Some(fmt.width),None)
-                .unwrap_or_default().into_iter().next().unwrap_or_default()
+            let codemirror = editor.text_style == TextStyle::Cleaner || editor.code.is_some();
+            let line = w.text_system().shape_text(content,fmt.size,&fmt.runs,(!codemirror).then_some(fmt.width),None)
+                .unwrap_or_default().into_iter().next().unwrap_or_default();
+            if codemirror { codemirror_line(line, fmt.width, editor.code.is_some()) } else { line }
         };
         let caption = fmt.object.as_ref().and_then(|obj| picture::Caption::new(obj, fmt.size, w));
         let (used,height)=if let Some(obj)=&fmt.object {
@@ -128,9 +211,10 @@ impl Layout {
     }
 
     pub fn new(editor: &Manuscript, bounds: Bounds<Pixels>, w: &mut Window) -> Self {
-        if editor.sheet.is_some() && matches!(editor.jump, Jump::Reveal) {
-            // New input can put the caret past the last byte of the previous layout.
-            // Measure the changed chapter at its current position before scrolling.
+        let cleaner_edit = editor.text_style == TextStyle::Cleaner && editor.layout.revision != editor.doc.revision;
+        if (editor.sheet.is_some() || cleaner_edit) && matches!(editor.jump, Jump::Reveal) {
+            // Inserting delimiters can move the new head into a different line
+            // of the old layout. Check the edited text at the current scroll first.
             let view = Self::measure(editor, bounds, Jump::None, w);
             let head = editor.doc.selection().head;
             if let Some(part) = view.selected_picture(&editor.range()).or_else(|| view.selected_movie(&editor.range())) {
@@ -360,4 +444,78 @@ fn long_lines_and_empty_tail_have_bidirectional_segments() {
         pos=n;
     }
     assert_eq!(visited,vec![(3072,Some(1)),(3072,None),(0,Some(2)),(4,Some(3)),(0,Some(4))]);
+}
+
+#[test]
+fn cleaner_wraps_and_hit_tests_the_spaced_graphemes_in_the_same_layout() {
+    use gpui::{FontId, GlyphId, LineLayout, ShapedGlyph, ShapedRun, WrappedLineLayout};
+    use std::sync::Arc;
+    let mut line = WrappedLine::default();
+    line.text = "e\u{301}가나다".into();
+    let glyphs = [(0, 0.), (1, 0.), (3, 10.), (6, 20.), (9, 30.)].into_iter().map(|(index, x)| {
+        ShapedGlyph { id: GlyphId(1), index, position: point(px(x), px(0.)), is_emoji: false }
+    }).collect();
+    let source = Arc::new(LineLayout {
+        font_size: px(20.), width: px(40.), len: line.text.len(),
+        runs: vec![ShapedRun { font_id: FontId(0), glyphs }], ..Default::default()
+    });
+    *line = Arc::new(WrappedLineLayout { unwrapped_layout: source.clone(), ..Default::default() });
+    let line = codemirror_line(line, px(29.), false);
+    assert_eq!(source.width, px(40.));
+    assert_eq!(line.wrap_boundaries.len(), 1);
+    assert_eq!(line.wrap_boundaries[0].glyph_ix, 4);
+    assert_eq!(line.runs()[0].glyphs[1].position.x, px(0.));
+    assert_eq!(line.unwrapped_layout.index_for_x(px(19.5)), Some(6));
+    assert!((f32::from(line.unwrapped_layout.width) - 38.56).abs() < 0.001);
+}
+
+#[test]
+fn source_wraps_at_spaces_and_tag_boundaries_before_splitting_long_urls() {
+    use gpui::{FontId, GlyphId, LineLayout, ShapedGlyph, ShapedRun, WrappedLineLayout};
+    use std::sync::Arc;
+
+    let text = r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="en" xml:lang="en"><head><meta charset="utf-8" /><title>First chapter</title>"#;
+    let mut line = WrappedLine::default();
+    line.text = text.into();
+    let glyphs = (0..text.len()).map(|index| ShapedGlyph {
+        id: GlyphId(1), index, position: point(px(index as f32 * 12.04), px(0.)), is_emoji: false
+    }).collect();
+    let unwrapped_layout = Arc::new(LineLayout {
+        font_size: px(20.), width: px(text.len() as f32 * 12.04), len: text.len(),
+        runs: vec![ShapedRun { font_id: FontId(0), glyphs }], ..Default::default()
+    });
+    *line = Arc::new(WrappedLineLayout { unwrapped_layout, ..Default::default() });
+    let line = codemirror_line(line, px(329.), true);
+    let mut start = 0;
+    let rows: Vec<_> = line.wrap_boundaries.iter().map(|cut| cut.glyph_ix).chain([text.len()]).map(|end| {
+        let row = &text[start..end];
+        start = end;
+        row
+    }).collect();
+    assert_eq!(rows, [
+        "<html ", r#"xmlns="http://www.w3.org/199"#, r#"9/xhtml" "#,
+        r#"xmlns:epub="http://www.idpf."#, r#"org/2007/ops" lang="en" "#,
+        r#"xml:lang="en"><head><meta "#, r#"charset="utf-8" />"#, "<title>First chapter</title>"
+    ]);
+}
+
+#[test]
+fn cleaner_highlights_only_the_intersecting_utf8_bytes() {
+    let c = Colors::new(false, 5);
+    let text = "가나다라🍀마";
+    let run = TextRun { len: text.len(), font: gpui::font("Arial"), color: rgb(c.ink).into(),
+        background_color: None, underline: None, strikethrough: None };
+    let hits = [0..3, 6..12, 15..18, 21..25, 40..43];
+    let runs = cleaner_runs(9..9 + text.len(), 15..21, &hits, run, c);
+    let mut bytes = 0;
+    let mut selected = String::new();
+    for run in runs {
+        if run.background_color.is_some() {
+            selected.push_str(&text[bytes..bytes + run.len]);
+            assert_eq!(run.color, gpui::Hsla::from(rgb(c.button)));
+        }
+        bytes += run.len;
+    }
+    assert_eq!(bytes, text.len());
+    assert_eq!(selected, "가다라🍀");
 }

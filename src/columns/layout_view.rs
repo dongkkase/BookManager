@@ -60,7 +60,7 @@ impl Editor {
 }
 
 impl Desk {
-    fn layout_picker(&self, field: LayoutField, cx: &Context<Self>) -> Stateful<Div> {
+    fn layout_picker(&self, field: LayoutField, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let editor = &self.table.editor;
         let current = if field == LayoutField::Target {
@@ -69,12 +69,13 @@ impl Desk {
             editor.choices(field, &self.table.saved).into_iter().find(|v| v.2)
                 .map_or_else(|| interface::tr(self.browser.sort_label()).to_owned(), |v| v.1)
         };
+        let caption = Lettering::listing(11., 400., c.muted);
         let body = row().min_w_0().h(px(picker_height())).gap(px(8.)).pl(px(10.)).pr(px(2.))
             .when_else(field == LayoutField::Target, |n| n.w_full().flex_none(), |n| n.flex_1().flex_basis(px(0.)))
             .rounded(px(4.)).border_1().border_color(rgb(c.line)).bg(rgb(c.panel))
-            .child(label(field.title(), 11., 400., c.muted).flex_none())
+            .child(shaped_caption(caption.shape(interface::tr(field.title()), w), leading(caption.size, 1.5)))
             .child(Lettering::listing(12., 400., c.ink).ellipsis(current, leading(interface::size(12.), 1.5)).flex_1().min_w_0())
-            .child(icon("ChevronDown", 14., c.ink));
+            .child(icon("ToolAngleDown", 12., c.ink));
         button(body, field.id(), c, cx, move |s, w, cx| s.pop(Menu::LayoutChoice(field), w, cx))
     }
 
@@ -137,8 +138,10 @@ impl Desk {
                     cx.notify();
                 }));
             let toggle = self.menu_switch(id, column.visible, true);
-            let mut field = row().relative().w_full().flex_none().h(px(column_height())).pl(px(6.)).pr(px(10.)).gap(px(10.))
-                .when(i + 1 < columns.len(), |n| n.border_b_1().border_color(rgb(c.line)))
+            let last = i + 1 == columns.len();
+            let height = if last { (footer_hit() + 8.).max(38.) } else { column_height() };
+            let mut field = row().relative().w_full().flex_none().h(px(height)).pl(px(6.)).pr(px(10.)).gap(px(10.))
+                .when(!last, |n| n.border_b_1().border_color(rgb(c.line)))
                 .when(drag.is_some_and(|(from, _)| from == i), |n| n.opacity(0.45))
                 .child(title_hint(self.bar_button(grip, key, cx), "드래그하거나 ↑/↓ 키로 순서를 변경하세요.", c))
                 .child(Lettering::listing(12., 400., if column.visible { c.ink } else { c.muted })
@@ -171,10 +174,10 @@ impl Desk {
             - hint_height - if error.is_some() { 28. } else { 0. }).max(48.);
         let card = self.folder_card("레이아웃 편집", 680., cx).h(px(height));
         let options = col().w_full().flex_1().min_h_0().p(px(16.)).gap(px(10.))
-            .child(self.layout_picker(LayoutField::Target, cx))
+            .child(self.layout_picker(LayoutField::Target, w, cx))
             .child(row().w_full().flex_none().gap(px(8.))
-                .child(self.layout_picker(LayoutField::Group, cx)).child(self.layout_picker(LayoutField::Sort, cx))
-                .child(self.layout_picker(LayoutField::Order, cx)))
+                .child(self.layout_picker(LayoutField::Group, w, cx)).child(self.layout_picker(LayoutField::Sort, w, cx))
+                .child(self.layout_picker(LayoutField::Order, w, cx)))
             .child(hint.ellipsis(interface::tr("왼쪽 핸들로 순서를 바꾸고, 오른쪽 스위치로 표시 여부를 설정하세요.").to_owned(),
                 hint_height).w_full().flex_none())
             .child(self.layout_columns(list_height, cx))

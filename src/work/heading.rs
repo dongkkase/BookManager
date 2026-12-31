@@ -125,7 +125,10 @@ impl Desk {
                 })
                 .when(tab == Tab::Releases && unread.is_some(), |n| n.child(dot(6., c.danger)))
                 .when(active, |n| n.child(div().absolute().bottom_0().left(px(9.)).right(px(9.)).h(px(2.)).bg(rgb(c.accent))));
-            let node = self.tab_target(item, tab, i, cx);
+            // A catalog link disappears on navigation. Resume Tab on either
+            // side of the active tab without outlining or activating it.
+            let node = self.tab_target(item, tab, i, cx)
+                .when(active && tab != Tab::Tools && self.work.from_catalog.is_focused(w), |n| n.track_focus(&self.work.from_catalog));
             let tip = match (tab, unread) {
                 (Tab::Releases, Some(date)) => interface::translated!("새 업데이트 · {}", date),
                 _ => interface::tr(tab.full_caption()).to_owned(),

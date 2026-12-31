@@ -21,6 +21,10 @@ pub(super) const MOVES: [Field; 4] = [Field::Top, Field::Up, Field::Down, Field:
 const PAGES: [Field; 6] = [Field::Delete, Field::Name, Field::Top, Field::Up, Field::Down, Field::Bottom];
 
 impl Field {
+    pub(super) fn checkbox(self) -> bool {
+        matches!(self, Self::Check | Self::Optimize | Self::Strip | Self::Delete)
+    }
+
     fn target(self, row: usize, last: usize) -> Option<usize> {
         match self {
             Self::Top => Some(0),
@@ -73,17 +77,41 @@ impl Editor {
         self.show_focus = w.last_input_was_keyboard() && table.is_some();
     }
 
-    pub(super) fn focused_cell(&self, node: Div, field: Field, selected: bool, c: Colors) -> Div {
-        if !selected || !self.show_focus || self.field != Some(field) { return node; }
+    pub(super) fn focused_cell(&self, node: Div, field: Field, row: usize, c: Colors) -> Div {
+        if !self.show_focus || self.field != Some((row, field)) { return node; }
         let radius = if MOVES.contains(&field) { 10. } else { 6. };
         node.relative().child(div().absolute().inset(px(-4.)).rounded(px(radius)).border_2().border_color(rgb(c.accent)))
     }
 }
 
 impl Desk {
-    fn reveal_renamer_field(&self, inner: bool, field: Field) {
+    // The sticky table header is inside the DOM viewport but outside the native list.
+    // A selection change scrolls the row into view with one pixel below that header.
+    pub(super) fn reveal_renamer_row(&self, inner: bool, row: usize) {
+        let scroll = self.archive_scroll(if inner { 21 } else { 20 });
+        let bounds = scroll.bounds();
+        let header = bounds.top() - self.renamer_strip(inner).bounds().top();
+        let inset = if header > px(panel::header_height()) { px(2.) } else { px(1.) };
+        let height = px(panel::row_height(self.width <= 1200. || self.height <= 810.));
+        let top = height * row as f32;
+        let old = scroll.offset();
+        let next = if top < -old.y + inset { inset - top }
+            else { old.y.min(bounds.size.height - top - height) };
+        scroll.set_offset(point(old.x, next.clamp(-scroll.max_offset().y, px(0.))));
+    }
+
+    fn reveal_renamer_field(&self, inner: bool, row: usize, field: Field) {
         let strip = self.renamer_strip(inner);
-        let viewport = f32::from(strip.bounds().size.width);
+        let scroll = self.archive_scroll(if inner { 21 } else { 20 });
+        let view = strip.bounds();
+        let height = px(panel::row_height(self.width <= 1200. || self.height <= 810.));
+        let control = if field.checkbox() { interface::size(15.) } else { interface::size(24.).max(27.) };
+        // Inline checkboxes sit above the row midpoint on the text baseline.
+        let baseline = if field.checkbox() { (interface::size(12.) * 0.14).round() } else { 0. };
+        let y = scroll.bounds().top() + scroll.offset().y + height * (row as f32 + 0.5) - px(baseline);
+        let bounds = Bounds::new(point(view.left(), y - px(control * 0.5)), size(view.size.width, px(control)));
+        keyboard::reveal_navigation_in(&scroll, bounds, view, px(0.));
+        let viewport = f32::from(view.size.width);
         let max = f32::from(strip.max_offset().x);
         if max <= 0. || viewport <= 0. { return; }
         let x = -f32::from(strip.offset().x);
@@ -92,7 +120,7 @@ impl Desk {
         if target != x { strip.set_offset(point(px(-target), strip.offset().y)); }
     }
 
-    pub(super) fn focus_renamer_table(&mut self, inner: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn focus_renamer_table(&mut self, inner: bool, w: &mut Window, cx: &mut Context<Self>) {
         if w.last_input_was_keyboard() {
             keyboard::reveal(&self.work.queues[1].viewport, self.archive_scroll(if inner { 21 } else { 20 }).bounds());
         }
@@ -105,15 +133,17 @@ impl Desk {
     }
 
     pub(super) fn select_renamer_field(&mut self, inner: bool, row: usize, field: Field, w: &mut Window, cx: &mut Context<Self>) {
-        self.reveal_renamer_field(inner, field);
+        if w.last_input_was_keyboard() { self.reveal_renamer_field(inner, row, field); }
         if field == Field::Name {
             self.edit_page(row, w, cx);
             self.work.rename.input.update(cx, |input, cx| input.highlight_all(w, cx));
             return;
         }
-        if inner { self.focus_page(row, w, cx); }
+        // Only input fields select their row. Tabbing onto an action must not switch previews.
+        if !field.checkbox() { self.focus_renamer_table(inner, w, cx); }
+        else if inner { self.focus_page(row, w, cx); }
         else { self.focus_source(row, w, cx); }
-        self.work.rename.field = Some(field);
+        self.work.rename.field = Some((row, field));
         cx.notify();
     }
 
@@ -126,6 +156,7 @@ impl Desk {
         let input = editor.input.focus_handle(cx).is_focused(w);
         if input && editor.input.read(cx).marked_range.is_some() { return true; }
         let pages = &q.files[active].pages;
+        let after_pages = if q.omitted.is_empty() { "archive-info" } else { "archive-skipped" };
         let (in_pages, current) = if input && matches!(editor.editing, Some(Edit::Page { .. })) {
             (true, Some((pages.active, Field::Name)))
         } else if source && editor.field.is_none() {
@@ -133,11 +164,11 @@ impl Desk {
             return self.focus_archive_control("archive-all", w, cx);
         } else if source || inner {
             if inner && reverse && editor.field.is_none() { (false, None) }
-            else { (inner, editor.field.map(|f| (if inner { pages.active } else { active }, f))) }
+            else { (inner, editor.field) }
         } else if control == "archive-all" {
             if reverse { self.focus_renamer_table(false, w, cx); return true; }
             (false, None)
-        } else if control == "archive-info" && reverse {
+        } else if reverse && (control == after_pages || q.omitted.is_empty() && self.work.after_queue.is_focused(w)) {
             (true, None)
         } else { return false; };
         let count = if in_pages { pages.rows.len() } else { q.files.len() };
@@ -146,7 +177,7 @@ impl Desk {
         } else if in_pages == reverse {
             self.focus_renamer_table(true, w, cx);
         } else {
-            self.focus_archive_control(if in_pages { "archive-info" } else { "archive-all" }, w, cx);
+            self.focus_archive_control(if in_pages { after_pages } else { "archive-all" }, w, cx);
         }
         true
     }
@@ -155,18 +186,21 @@ impl Desk {
         match control {
             "archive-custom" => self.focus_custom_pattern(w, cx),
             "archive-start" => {
-                let n = self.work.rename.opts.start;
-                self.start_edit(Edit::Start(n), &n.to_string(), w, cx);
+                self.start_edit(Edit::Start, &self.work.rename.start_text(), w, cx);
             }
             _ => {}
         }
     }
 
-    pub(super) fn activate_renamer_field(&mut self, field: Field, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn activate_renamer_field(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let editor = &self.work.rename;
+        let Some((row, field)) = editor.field else { return; };
         let q = &mut self.work.queues[1];
-        let Some(i) = q.active else { return; };
-        let pages = &mut q.files[i].pages;
-        let row = pages.active;
+        let Some(active) = q.active else { return; };
+        let i = if editor.inside { active } else { row };
+        let Some(file) = q.files.get_mut(i) else { return; };
+        let pages = &mut file.pages;
+        if editor.inside && row >= pages.rows.len() { return; }
         match field {
             Field::Check => q.toggle(i),
             Field::Optimize => pages.optimize = !pages.optimize,

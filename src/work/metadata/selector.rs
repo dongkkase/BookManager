@@ -35,10 +35,53 @@ impl Desk {
         }
     }
 
+    // A searchable select remains an editable input after Escape or a choice.
+    // Only changing the text or pressing Down shows its candidates again.
+    pub(super) fn close_metadata_options(&mut self, accept: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let Some((key, bulk)) = self.work.metadata.picking.filter(|(key, _)| lookup::searchable(key)) else {
+            self.dismiss_metadata_picker(accept, w, cx);
+            return;
+        };
+        if accept { self.update_custom_choice(cx); }
+        let Some(file) = self.metadata_active() else { return; };
+        let value = get(file.values(bulk), key);
+        let caption = lookup::option_label(key, value).to_owned();
+        let state = &mut self.work.metadata;
+        if state.filter.read(cx).content.as_ref() != caption {
+            state.filter.update(cx, |input, cx| input.set(&caption, w, cx));
+        }
+        state.picks.collapsed = Some(state.filter.read(cx).content.clone());
+        self.menu = Menu::None;
+        state.filter.focus_handle(cx).focus(w, cx);
+        cx.notify();
+    }
+
+    pub(super) fn sync_metadata_options(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let state = &mut self.work.metadata;
+        let Some(caption) = &state.picks.collapsed else { return; };
+        let queue = &self.work.queues[2];
+        let file = queue.active.and_then(|i| queue.files.get(i));
+        if self.work.tab != Tab::Metadata || self.menu != Menu::None || !state.filter.focus_handle(cx).is_focused(w)
+            || state.bound.as_ref() != file.map(|f| &f.path) {
+            if let Some((key, bulk)) = state.picking.take() && let Some(file) = file
+                && state.bound.as_ref() == Some(&file.path) {
+                state.history.remember(key, get(file.values(bulk), key));
+            }
+            state.picks.collapsed = None;
+            state.lookup.cancel();
+        } else if &state.filter.read(cx).content != caption && state.filter.read(cx).marked_range.is_none() {
+            state.picks.collapsed = None;
+            self.update_custom_choice(cx);
+            self.menu = Menu::MetaPick;
+            cx.notify();
+        }
+    }
+
     fn finish_metadata_picker(&mut self, accept: bool, advance: Option<bool>, w: &mut Window, cx: &mut Context<Self>) {
         if accept { self.update_custom_choice(cx); }
         let state = &mut self.work.metadata;
         let Some((key, bulk)) = state.picking.take() else { return; };
+        state.picks.collapsed = None;
         state.lookup.cancel();
         self.menu = Menu::None;
         let queue = &mut self.work.queues[2];
@@ -47,6 +90,16 @@ impl Desk {
         let path = file.path.clone();
         let target = file.media().sections().iter().enumerate().find_map(|(j,(_,fields))|
             fields.iter().position(|&k| k == key).map(|i| j*200 + i*2 + usize::from(bulk)));
+        // In SearchableSelect a forward Tab targets the first option. Blur
+        // unmounts that button, leaving the next Tab relative to the input.
+        if advance == Some(false) && lookup::searchable(key) && !state.picks.visible.is_empty()
+            && let Some(index) = target {
+            let position = cx.focus_handle();
+            position.focus(w, cx);
+            state.picks.after_options = Some((index, position));
+            cx.notify();
+            return;
+        }
         self.focus.focus(w,cx);
         if let Some(index) = target {
             cx.on_next_frame(w,move |s,w,cx| {
@@ -82,15 +135,13 @@ impl Desk {
             "end" if !editing => self.work.metadata.picks.focus(usize::MAX),
             "pageup" if !editing => self.work.metadata.picks.focus(current.saturating_sub(10)),
             "pagedown" if !editing => self.work.metadata.picks.focus(current + 10),
-            "escape" => self.dismiss_metadata_picker(true,w,cx),
+            "escape" => self.close_metadata_options(true,w,cx),
             "tab" => self.finish_metadata_picker(true,Some(mods.shift),w,cx),
             "space" if editing => return true,
             "enter" | "space" if !event.is_held => {
                 if let Some(&index) = state.picks.visible.get(current) {
                     let value = state.picks.choices[index].clone();
                     self.metadata_pick(&value,w,cx);
-                } else if lookup::custom(key) {
-                    self.dismiss_metadata_picker(true,w,cx);
                 }
             }
             _ => return true,
@@ -162,7 +213,7 @@ impl Desk {
                 .track_scroll(&self.keys.scroll).child(content);
             (anchor, width, col().w_full().child(options), max_height)
         };
-        let pane = card(c).w(width).p(px(5.)).rounded(c.card_radius().min(px(16.)))
+        let pane = card(c).w(width).p(px(5.)).rounded(c.round(10.).min(px(16.)))
             .border_color(rgb(c.edge)).shadow(dropdown_shadow()).bg(rgb(c.card)).occlude().child(content)
             .on_mouse_down_out(cx.listener(move |s, e: &MouseDownEvent, w, cx| {
                 if s.menu != menu || !nested && anchor.contains(&e.position) { return; }
@@ -170,6 +221,14 @@ impl Desk {
                 else if menu == Menu::MetaPictures { s.close_epub_images(w,cx); }
                 else { s.close_discovery(w,cx); }
             }));
+        if menu == Menu::MetaPick && self.work.metadata.picking.is_some_and(|(key, _)| lookup::searchable(key)) {
+            // Search suggestions belong to the scrolling form. Keep the search
+            // toolbar and save buttons visible when the input is near an edge.
+            let view = self.work.metadata.scroll.bounds();
+            let viewport = div().relative().w(view.size.width).h(view.size.height).overflow_hidden()
+                .child(pane.absolute().left(anchor.left() - view.left()).top(anchor.bottom() - view.top() + px(4.)));
+            return layer.child(anchored().position(view.origin).child(viewport));
+        }
         let (room, below) = self.room_around(anchor);
         let above = menu != Menu::MetaSources && px(estimated + 8.) > below && room > below;
         let attach = if above {

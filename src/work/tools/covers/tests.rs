@@ -42,6 +42,26 @@ fn similarly_named_groups_and_nested_folders_are_independent()->Result<()> {
 }
 
 #[::core::prelude::v1::test]
+fn removing_cover_groups_keeps_the_selected_path_or_uses_the_first_survivor() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut q = queue(tmp.path())?;
+    let mut groups = Groups::default();
+    groups.build(&q);
+    q.active = Some(3);
+    let last = q.files[3].path.clone();
+    groups.remove(&mut q, 1);
+    assert_eq!(q.active, Some(2));
+    assert_eq!(q.files[2].path, last);
+    groups.remove(&mut q, 1);
+    assert!(last.exists());
+    assert_eq!(q.active, Some(0));
+    groups.remove(&mut q, 0);
+    assert_eq!(q.active, None);
+    assert_eq!(q.checked, 0);
+    Ok(())
+}
+
+#[::core::prelude::v1::test]
 fn cover_table_pins_each_folder_and_reveals_the_row_below_it() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let q = queue(tmp.path())?;
@@ -61,6 +81,8 @@ fn cover_table_pins_each_folder_and_reveals_the_row_below_it() -> Result<()> {
     assert_eq!((heading, position), (0, 2. * f));
     let (heading, position, _) = layout.window(g + 2. * f, view).unwrap();
     assert_eq!((heading, position), (3, g + 2. * f));
+    assert_eq!(layout.reveal_control(0, 0, position, view, 34.), position);
+    assert_eq!(layout.reveal_control(3, 2, position, view, 34.), position);
     groups.fold(0);
     let layout = groups.geometry();
     assert_eq!(layout.offset(1), g);

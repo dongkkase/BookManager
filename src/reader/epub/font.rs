@@ -497,6 +497,11 @@ impl Shaper<'_> {
         if let Some(lang)=lang && let Ok(value)=lang.parse() {self.buffer.set_language(value);}
         if straight {self.buffer.set_direction(rustybuzz::Direction::TopToBottom);}
         self.buffer.guess_segment_properties();
+        // Spaces and punctuation measured alone have no script. Use the
+        // Korean localized advances that the same glyphs get inside a line.
+        if lang == Some("ko") && self.buffer.script() == rustybuzz::script::UNKNOWN {
+            self.buffer.set_script(rustybuzz::script::HANGUL);
+        }
         let shaped=rustybuzz::shape(face,&[],std::mem::take(&mut self.buffer));
         let factor=s.size/(face.units_per_em().max(1) as f32);
         let synthetic_bold=s.weight>=600 && !matches!(font,4|5) && !face.is_bold() && face.weight().to_number()<600;

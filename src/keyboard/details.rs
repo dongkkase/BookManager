@@ -1,9 +1,31 @@
 use super::*;
 
 impl Desk {
+    pub(crate) fn pointer_on_detail_actions(&self, w: &Window) -> bool {
+        if !self.right_detail || !self.detail { return false; }
+        let pointer = w.mouse_position();
+        let button = if self.menu == Menu::None {
+            self.keys.groups[Area::Details as usize].active(w)
+        } else if self.menu.context_parent() && !self.keys.context_bounds.get().is_some_and(|r| r.contains(&pointer)) {
+            // A tall context menu can shift up over the button that opened it.
+            self.keys.history.last().and_then(|back| self.keys.trigger(&back.id))
+        } else { None };
+        button.is_some_and(|b| b.name() == "side-actions" && b.bounds.get().is_some_and(|r| r.contains(&pointer)))
+    }
+
     fn scrolls_with_content(&self, button: &Button) -> bool {
         !matches!(button.name(), "side-clear" | "side-actions" | "detail-handle")
             && !(self.right_detail && matches!(button.name(), "detail-open" | "detail-more"))
+    }
+
+    pub(super) fn scroll_sidebar_key(&self, key: &str, w: &Window) -> bool {
+        let Some(button) = self.keys.groups[Area::Sidebar as usize].active(w) else { return false; };
+        if matches!(button.name(), "help" | "manage") { return false; }
+        if matches!(button.name(), "root" | "root-menu" | "scan-root")
+            && Self::scroll_area_key(&self.libs_scroll, key) {
+            return true;
+        }
+        Self::scroll_area_key(&self.sidebar_scroll, key)
     }
 
     pub(super) fn scroll_detail_key(&self, key: &str, w: &Window) -> bool {
@@ -17,7 +39,10 @@ impl Desk {
         let calendar = self.calendar_focus.is_focused(w);
         if calendar && matches!(key, "up" | "down") { return false; }
         let button = self.keys.groups[Area::Toolbar as usize].active(w);
-        if button.is_none() && !calendar && !self.journal_focus.is_focused(w) && !self.focus.is_focused(w) {
+        // On first launch the document has focus outside the scrollable
+        // welcome panel. Page keys reach it once its settings button has focus.
+        let in_dashboard = self.focus.is_focused(w) && !(self.lib.local && self.lib.roots.is_empty());
+        if button.is_none() && !calendar && !self.journal_focus.is_focused(w) && !in_dashboard {
             return false;
         }
         if button.is_some_and(|b| b.name() == "day-book") && Self::scroll_area_key(&self.day_scroll, key) {
@@ -46,13 +71,24 @@ impl Desk {
 
     // The splitter is painted above the content but precedes it in the Tab order.
     // In the bottom layout the primary actions come before the author links.
-    fn step_detail(&self, back: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn step_detail(&mut self, back: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let cleared = std::mem::take(&mut self.keys.cleared_detail);
         let area = &self.keys.groups[Area::Details as usize];
         let Some(toggle) = area.entries.iter().find(|b| b.name() == "detail-handle" && b.present()) else { return false; };
         let shelf = &self.keys.groups[Area::ShelfStatus as usize];
         let footer = &self.keys.groups[Area::Footer as usize];
         let before = shelf.entries.iter().rev().find(|b| b.present());
         let after = footer.entries.iter().find(|b| b.present());
+        // Clearing removes the focused button. Continue from its old position
+        // between the splitter and the footer, while arrows still use the shelf.
+        if cleared && self.right_detail && self.focus.is_focused(w) && self.browser.selection.indices.is_empty() {
+            if back {
+                toggle.focus.focus(w, cx);
+            } else if let Some(next) = after {
+                next.focus.focus(w, cx);
+            } else { return false; }
+            return true;
+        }
         if !back && before.is_some_and(|b| b.focus.is_focused(w)) {
             toggle.focus.focus(w, cx);
             return true;
@@ -83,13 +119,19 @@ impl Desk {
     }
 
     pub(super) fn workspace_tab(&mut self, back: bool, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.step_author(back, w, cx) {
+        if back && self.keys.favorite_return.as_ref().is_some_and(|(position, keyboard)| *keyboard && position.is_focused(w)) {
+            // Shift+Tab after keyboard activation steps past the star to the path field.
+            w.focus_prev(cx);
+        }
+        let context = self.step_context(back, w, cx);
+        if !context && !self.step_author(back, w, cx) {
             if !self.step_detail(back, w, cx) {
                 if back { w.focus_prev(cx); } else { w.focus_next(cx); }
             }
             self.enter_author_tab(back, w, cx);
         }
-        if self.menu == Menu::None && self.query_field().focus_handle(cx).is_focused(w) {
+        self.focus_context_command(!context && !back, w, cx);
+        if (self.menu == Menu::None || self.keys.pointer_context) && self.query_field().focus_handle(cx).is_focused(w) {
             self.query_field().update(cx, |field, cx| field.highlight_all(w, cx));
             if self.browser.route != Route::Notes || !self.lib.searches.is_empty() {
                 self.start_search(w, cx);
@@ -105,22 +147,17 @@ impl Desk {
         if let Some(target) = self.keys.groups[Area::Sections as usize].active(w)
             && let ElementId::NamedInteger(_, index) = &target.id {
             let rows = self.shelf_rows();
-            if let Some(group) = rows.group_range(*index as usize) {
-                let handle = &self.grid_scroll.0.borrow().base_handle;
-                let top = rows.offset(handle);
-                let height = self.grid.height;
-                let next = top.min(group.start).max(group.end - f64::from(height));
-                if next != top { rows.set_offset(handle, next, height); }
+            let handle = &self.grid_scroll.0.borrow().base_handle;
+            let sticky = if self.browser.shelf_view() == View::Table { columns::table::header_height() - 1. } else { 0. };
+            if let Some(next) = rows.focus_group(*index as usize, rows.offset(handle), self.grid.height, sticky) {
+                rows.set_offset(handle, next, self.grid.height);
             }
         }
         if let Some(target) = self.keys.groups[Area::Details as usize].active(w)
             && self.scrolls_with_content(target) && let Some(bounds) = target.bounds.get() {
-            let scroll = &self.detail_scroll;
-            let view = scroll.bounds();
-            if view.size.height > px(0.) && (bounds.top() < view.top() || bounds.bottom() > view.bottom()) {
-                let delta = view.center().y - bounds.center().y;
-                scroll.set_offset(point(px(0.), (scroll.offset().y + delta).clamp(-scroll.max_offset().y, px(0.))));
-            }
+            // The tracking canvas is inside the rating button's 1px border.
+            let rect = if target.name() == "detail-rating" { bounds.inset(px(-1.)) } else { bounds };
+            dialog::reveal_navigation(&self.detail_scroll, rect);
         }
         if self.tree_focus.is_focused(w) {
             self.focus_visible_folder();

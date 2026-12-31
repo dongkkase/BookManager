@@ -1,6 +1,6 @@
 use crate::*;
 use crate::shell::BarButton;
-use super::{COLORS, NAMES};
+use super::{COLORS, NAMES, feed::{link_label, note_text, scaled}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind { Style, Color, Book, Group }
@@ -34,10 +34,19 @@ impl Kind {
         }
     }
 
-    pub(crate) fn width(self) -> f32 {
+    pub(crate) fn width(self, w: &Window) -> f32 {
         match self {
             Self::Book => 310.,
-            Self::Group => 172.,
+            Self::Group => {
+                // ToolbarDropdown uses max-content with a 172px minimum. Title
+                // padding and the checkmark column contribute different widths.
+                let heading = popup::menu_face(12., 650., 0);
+                let row = popup::menu_face(13., 450., 0);
+                let title = heading.shape(interface::tr(self.title()), w).width + px(34.);
+                let widest = GROUPS.iter().map(|name| row.shape(interface::tr(name), w).width)
+                    .fold(px(0.), Pixels::max);
+                f32::from(title.max(widest + px(58.))).max(172.)
+            }
             _ => 196.,
         }
     }
@@ -85,7 +94,7 @@ impl Desk {
         let border = if active { mix(c.line, c.accent, 0.55) } else { mix(c.line, c.edge, t) };
         let bg = if active { c.tint } else { mix(c.card, c.panel, t) };
         let caption = kind.caption(value, self);
-        let face = if small { Lettering::workspace(12., 440., ink) } else { super::feed::scaled(12.5, 440., ink) };
+        let face = if small { note_text(12., 440., ink) } else { scaled(12.5, 440., ink) };
         let gap = if kind == Kind::Group { 6. } else { 11. };
         let limit = if small { 140_f32.min(width * 0.38) } else { 240_f32.min(width * 0.32) };
         let space = limit - gap - if small { 27. } else { 31. };
@@ -104,7 +113,7 @@ impl Desk {
         let small = width <= 950.;
         let gap = px(if small { 5. } else { 8. });
         let reset = row().h(px(32.)).gap(px(6.)).rounded(px(7.)).child(icon("RotateCcw", 14., c.accent))
-            .child(label("초기화", 12., 500., c.accent).group_hover("notes-link", |v| v.underline()));
+            .child(link_label("초기화", note_text(12., 500., c.accent), w));
         let filters = row().flex_wrap().min_w_0().gap(gap)
             .child(self.note_trigger(Kind::Style, small, width, w, cx))
             .child(self.note_trigger(Kind::Color, small, width, w, cx))
@@ -123,7 +132,7 @@ impl Desk {
         let compact = self.notebook.compact;
         let density = row().gap(px(6.)).h(px(32.)).rounded(px(7.)).group("notes-link")
             .child(icon(if compact { "SquareCheck" } else { "Square" }, 15., c.accent))
-            .child(label("간결하게 보기", 12., 500., c.accent).group_hover("notes-link", |v| v.underline()));
+            .child(link_label("간결하게 보기", note_text(12., 500., c.accent), w));
         let view = row().gap(gap).ml_auto().flex_wrap()
             .child(self.note_trigger(Kind::Group, small, width, w, cx))
             .child(explain(sort, if oldest { "오래된순" } else { "최신순" }, c))
@@ -172,8 +181,12 @@ impl Desk {
         let title = if kind == Kind::Book {
             interface::translated!("주석을 남긴 도서 · {}권", number(catalog.books.len()))
         } else { interface::tr(kind.title()).to_owned() };
-        let mut pane = col().w_full().flex_none().child(label(title, 12., 650., c.muted)
-            .w_full().flex_none().p(px(8.)).line_height(px(interface::size(12.) * 1.4)).whitespace_normal());
+        let font = popup::menu_face(12., 650., c.muted);
+        let max_title = kind.width(w) - 34.;
+        let title = font.normal_lines(&title, px(max_title), None, w);
+        let mut pane = col().w_full().flex_none().child(
+            div().flex_none().w_full().p(px(8.)).child(shaped_paragraph(title, max_title, leading(font.size, 1.4)))
+        );
         if kind == Kind::Book {
             pane = pane.child(row().gap(px(7.)).mt(px(2.)).mx(px(4.)).mb(px(8.)).px(px(9.)).rounded(c.round(8.))
                 .h(px(hit_size() + 2.)).flex_none().bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
@@ -184,12 +197,12 @@ impl Desk {
         }
         if kind != Kind::Group {
             let total = if kind == Kind::Book { catalog.books.len() } else { catalog.styles.iter().sum() };
-            pane = pane.child(self.note_option(kind, None, total, cx));
+            pane = pane.child(self.note_option(kind, None, total, w, cx));
         }
         if kind == Kind::Book {
             let list = n.matching_books(&self.lib, &n.book_query.read(cx).content);
             for &(id, count) in list.iter().take(n.more_books) {
-                pane = pane.child(self.note_option(kind, Some(id), count, cx));
+                pane = pane.child(self.note_option(kind, Some(id), count, w, cx));
             }
             if list.is_empty() {
                 pane = pane.child(label("검색한 도서가 없습니다.", 13., 450., c.muted).m(px(12.)));
@@ -206,14 +219,14 @@ impl Desk {
             };
             for (id, &count) in counts.iter().enumerate() {
                 if id < COLORS.len() || count > 0 {
-                    pane = pane.child(self.note_option(kind, Some(id), count, cx));
+                    pane = pane.child(self.note_option(kind, Some(id), count, w, cx));
                 }
             }
         }
         pane
     }
 
-    fn note_option(&self, kind: Kind, value: Option<usize>, count: usize, cx: &Context<Self>) -> AnyElement {
+    fn note_option(&self, kind: Kind, value: Option<usize>, count: usize, w: &Window, cx: &Context<Self>) -> AnyElement {
         let c = self.c;
         let active = value == kind.selected(self);
         let id = value.unwrap_or(usize::MAX);
@@ -235,16 +248,21 @@ impl Desk {
                 else if id == super::STRIKE { center().child(icon("Strikethrough", 11., c.muted)) }
                 else { dot(10., COLORS[id]) });
         }
-        let mut words = col().flex_1().min_w_0().child(line(kind.caption(value, self), 13., 450., ink));
+        let text = popup::menu_face(13., 450., ink);
+        let secondary = popup::menu_face(12., 450., c.muted);
+        let mut words = col().flex_1().min_w_0()
+            .child(text.ellipsis(kind.caption(value, self), leading(text.size, 1.4)).w_full());
         if book {
             item = item.child(self.note_cover(id, 26.));
             let author = &self.lib.books[id].author;
-            if !author.is_empty() { words = words.child(line(author.clone(), 12., 450., c.muted)); }
+            if !author.is_empty() { words = words.child(secondary.ellipsis(author.clone(), leading(secondary.size, 1.4)).w_full()); }
         }
         item = item.child(words);
-        if kind != Kind::Group { item = item.child(label(number(count), 12., 450., c.muted)); }
+        if kind != Kind::Group {
+            item = item.child(shaped_caption(secondary.shape(&number(count), w), leading(secondary.size, 1.4)));
+        }
         item = item.child(center().size(px(15.)).ml(px(-2.)).flex_none().when(active, |n| n.child(icon("Check", 15., ink))));
-        if count == 0 && !active { return item.opacity(0.45).into_any_element(); }
+        if count == 0 && !active { return item.opacity(0.5).into_any_element(); }
         let button = click(item, (name, id), cx, move |s,w,cx| {
             match kind {
                 Kind::Style => s.notebook.filter.style = value,

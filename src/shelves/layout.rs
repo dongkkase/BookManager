@@ -24,12 +24,12 @@ pub(super) fn panel_width(area: f32, manual: Option<f32>) -> f32 {
 
 // Keep the first row visible in automatic mode. A dragged height is
 // independent of the selected item and still leaves 64 px for the list.
-pub(super) fn panel_height(area: f32, manual: Option<f32>, single: bool, first: f32) -> f32 {
+pub(super) fn panel_height(area: f32, manual: Option<f32>, content: Option<f32>, first: f32) -> f32 {
     let limit = (area - 65.).clamp(112., 420.);
     if let Some(height) = manual {
         return height.round().clamp(112., limit);
     }
-    let preferred = (area * 0.35).round().min(if single { 171. } else { 184. });
+    let preferred = (area * 0.35).round().min(184.).min(content.unwrap_or(184.).ceil());
     preferred.min((area - 1. - first).floor()).clamp(112., limit)
 }
 
@@ -141,14 +141,16 @@ mod tests {
 
     #[test]
     fn panel_reserves_both_wrapped_tools_and_the_first_row() {
-        assert_eq!(panel_height(723., None, false, 252.), 184.);
-        assert_eq!(panel_height(723., None, true, 252.), 171.);
-        assert_eq!(panel_height(513., None, false, 254.), 180.);
-        assert_eq!(panel_height(430., None, false, 254.), 151.);
-        assert_eq!(panel_height(430., None, false, 291.), 138.);
-        assert_eq!(panel_height(430., Some(184.), true, 291.), 184.);
-        assert_eq!(panel_height(300., Some(340.), false, 400.), 235.);
-        assert_eq!(panel_height(148., None, false, 240.), 112.);
+        assert_eq!(panel_height(723., None, None, 252.), 184.);
+        assert_eq!(panel_height(723., None, Some(170.7), 252.), 171.);
+        assert_eq!(panel_height(723., None, Some(177.5), 252.), 178.);
+        assert_eq!(panel_height(723., None, Some(199.), 252.), 184.);
+        assert_eq!(panel_height(513., None, None, 254.), 180.);
+        assert_eq!(panel_height(430., None, None, 254.), 151.);
+        assert_eq!(panel_height(430., None, Some(176.), 291.), 138.);
+        assert_eq!(panel_height(430., Some(184.), Some(144.), 291.), 184.);
+        assert_eq!(panel_height(300., Some(340.), None, 400.), 235.);
+        assert_eq!(panel_height(148., None, None, 240.), 112.);
     }
 
     #[test]

@@ -2,6 +2,31 @@ use super::*;
 use serde_json::json;
 
 #[test]
+fn voice_style_import_preserves_the_filename_and_checks_json_before_use() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("voice-example.json");
+    let style = json!({
+        "style_ttl": {"dims": [1, 50, 256], "data": vec![vec![0.; 256]; 50]},
+        "style_dp": {"dims": [1, 8, 16], "data": vec![0.; 128]},
+    });
+    let mut bytes = vec![0xef, 0xbb, 0xbf];
+    serde_json::to_writer(&mut bytes, &style).unwrap();
+    bytes.resize(1_048_576, b' ');
+    std::fs::write(&path, &bytes).unwrap();
+    let custom = Custom::read(&path).unwrap();
+    assert_eq!(custom.name, "voice-example.json");
+    let settings = Settings::read(&json!({"dialogue": {"voice": "F2", "customStyle": custom}}));
+    assert_eq!(settings.dialogue.custom_style.as_ref().unwrap().name, custom.name);
+    assert_eq!(settings.dialogue.preset(), None);
+    assert!(settings.narration.custom_style.is_none());
+    bytes.push(b' ');
+    std::fs::write(&path, &bytes).unwrap();
+    assert!(Custom::read(&path).is_err());
+    std::fs::write(&path, "{}").unwrap();
+    assert!(Custom::read(&path).is_err());
+}
+
+#[test]
 fn leading_quotes_and_tail_pause_follow_turns_across_pages() {
     let s=Settings::read(&json!({"dialogue":{"voice":"F1"}}));
     let mut q=Quotes::default();

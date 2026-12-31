@@ -60,7 +60,7 @@ impl Desk {
             let t=self.studio_mut();
             t.toolbar.state=(t.toolbar.active(w),t.body.focus_handle(cx).is_focused(w));
         }
-        if self.source_tick(w,cx) {return;}
+        self.source_tick(w, cx);
         self.device_tick(w,cx);
         self.chapter_tick(w,cx);
         self.voice_tick(w,cx);

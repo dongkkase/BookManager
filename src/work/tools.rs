@@ -74,6 +74,7 @@ pub(super) struct Bench {
     receive:Option<(Batch,Option<PathBuf>)>,
     height:f32,
     welcome: ScrollHandle,
+    file_actions: [FocusHandle; 3],
     covers:covers::Editor,
     optimizer:optimizer::Optimizer,
     tags:tags::Editor,
@@ -85,6 +86,7 @@ pub(super) struct Bench {
 impl Bench {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
         Self{current:Tool::Home,queue:VecDeque::new(),receive:None,height:0.,welcome:ScrollHandle::new(),
+            file_actions: std::array::from_fn(|_| cx.focus_handle()),
             covers:covers::Editor::new(cx),optimizer:optimizer::Optimizer::new(cx),tags:tags::Editor::new(cx),epub:epub::Editor::new(cx),cleaner:cleaner::Editor::new(cx),
             writer:Box::new(writer::Editor::new(cx))}
     }

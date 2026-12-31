@@ -11,36 +11,50 @@ impl Desk {
             return;
         }
         self.keys.catalog_focus = self.keys.groups[Area::Catalog as usize].active(w)
-            .filter(|_| w.last_input_was_keyboard())
+            .filter(|button| self.keys.focus_visible(&button.focus, w))
             .and_then(|button| match &button.id {
                 ElementId::NamedInteger(_, index) => Some(*index as usize),
                 _ => None,
             });
         if self.menu!=Menu::None || self.work_busy() {return;}
-        if let Some(id)=self.keys.return_card.take() {
+        if let Some((id, toolbar)) = self.keys.return_card.take() {
+            let origin = w.focused(cx);
             cx.on_next_frame(w,move|s,w,cx|{
-                if !s.catalog_open() || s.menu!=Menu::None || !s.focus.is_focused(w) {return;}
+                if !s.catalog_open() || s.menu!=Menu::None || w.focused(cx) != origin {return;}
                 let area=&s.keys.groups[Area::Catalog as usize];
                 if let Some(button)=area.entries.iter().find(|b|b.id==id && b.present()) {
                     button.focus.focus(w,cx);
-                    s.reveal_card(w);
+                    s.reveal_card(w, toolbar);
                     cx.notify();
                 }
             });
         }
     }
 
+    pub(crate) fn focus_tool_without_scrolling(&self, id: ElementId, w: &mut Window, cx: &mut Context<Self>) -> Option<(&str, Bounds<Pixels>)> {
+        let button = self.keys.groups[Area::Toolbar as usize].entries.iter().find(|b| b.id == id)?;
+        button.focus.focus(w, cx);
+        Some((button.name(), button.bounds.get()?))
+    }
+
     pub(crate) fn focus_tool_control(&self, id: ElementId, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(button) = self.keys.groups[Area::Toolbar as usize].entries.iter().find(|b| b.id == id) {
-            button.focus.focus(w, cx);
-            if let Some(bounds) = button.bounds.get() {
-                if self.work.folder() && self.browser.route == Route::Dashboard { dialog::reveal(&self.home_scroll, bounds); }
-                else if self.cleaning_text() { self.reveal_txt_control(button.name(), bounds); }
-                else if self.queue_tool_open() { self.reveal_tool_control(Some((button.id.clone(), bounds)), w, cx); }
-                else if self.work.tab == work::Tab::Sharing { dialog::reveal(&self.service_scroll(58), bounds); }
-                else { dialog::reveal(self.welcome_scroll(), bounds); }
-            }
-        }
+        let Some((name, bounds)) = self.focus_tool_without_scrolling(id.clone(), w, cx) else { return; };
+        if self.work.folder() && self.browser.route == Route::Dashboard { dialog::reveal(&self.home_scroll, bounds); }
+        else if self.cleaning_text() { self.reveal_txt_control(name, bounds); }
+        else if self.queue_tool_open() { self.reveal_tool_control(Some((id, bounds)), w, cx); }
+        else if self.work.tab == work::Tab::Sharing { dialog::reveal(&self.service_scroll(58), bounds); }
+        else { dialog::reveal(self.welcome_scroll(), bounds); }
+    }
+
+    pub(crate) fn recent_file_anchor(&self) -> Option<(Pixels, Pixels)> {
+        let scroll = self.welcome_scroll();
+        let offset = scroll.offset().y;
+        if offset >= px(0.) { return None; }
+        let open = self.keys.groups[Area::Toolbar as usize].entries.iter().find(|b| b.name() == "txt-open");
+        // Clipped buttons have no measured bounds. Anchor only when the
+        // error will be inserted above the visible part of the list.
+        if open.and_then(|b| b.bounds.get()).is_some_and(|r| r.bottom() > scroll.bounds().top()) { return None; }
+        Some((offset, scroll.max_offset().y))
     }
 
     pub(crate) fn active_writer_record(&self, w: &Window) -> Option<usize> {
@@ -50,47 +64,28 @@ impl Desk {
         }
     }
 
-    fn reveal_card(&self,w:&Window) {
-        if let Some(bounds)=self.keys.groups[Area::Catalog as usize].active(w).and_then(|b|b.bounds.get()) {
-            // The 1px top border is outside the registered button bounds.
-            // Keep adjacent cards at the edge when moving down the column.
+    fn reveal_card(&self, w: &Window, toolbar: Pixels) {
+        if let Some(bounds) = self.keys.active(w)
+            .filter(|b| matches!(b.name(), "tool-entry" | "tool-settings"))
+            .and_then(|b| b.bounds.get()) {
+            // A row that starts at the bottom edge is adjacent to the
+            // previous one. Returning to a hidden row above centers it.
             let scroll = &self.keys.catalog_scroll;
-            dialog::reveal_navigation_in(scroll, bounds, scroll.bounds(), px(2.));
+            let mut view = scroll.bounds();
+            view.size.height -= toolbar;
+            let gap = if bounds.top() >= view.top() { px(2.) } else { px(0.) };
+            dialog::reveal_navigation_in(scroll, bounds, view, gap);
         }
     }
 
     pub(super) fn catalog_key(&mut self,key:&str,shift:bool,w:&mut Window,cx:&mut Context<Self>)->bool {
-        let cards=&self.keys.groups[Area::Catalog as usize];
-        let active=cards.active(w);
-        if key=="tab" {
-            if shift {w.focus_prev(cx);} else {w.focus_next(cx);}
-        } else if active.is_none() && !self.focus.is_focused(w) {return false;}
-        else if key=="escape" && active.is_some() {
-            self.focus.focus(w,cx);
-        } else if matches!(key,"up"|"down"|"left"|"right"|"home"|"end") {
-            let forward=matches!(key,"right"|"down"|"home");
-            let edge=match key {
-                "home"=>Edge::First,"end"=>Edge::Last,
-                _ if active.is_none()=>if forward {Edge::First} else {Edge::Last},
-                _=>if forward {Edge::Next} else {Edge::Previous},
-            };
-            let horizontal=matches!(key,"left"|"right");
-            let nearest=active.and_then(|b|b.bounds.get()).filter(|_|horizontal).and_then(|r|{
-                cards.entries.iter().filter(|b|b.present()).filter_map(|b|{
-                    let target=b.bounds.get()?.center();
-                    let dx=target.x-r.center().x;
-                    if (forward && dx<=px(1.)) || (!forward && dx>=px(-1.)) {return None;}
-                    let score=f32::from(dx).abs()+f32::from(target.y-r.center().y).abs();
-                    Some((score,b))
-                }).min_by(|a,b|a.0.total_cmp(&b.0))
-            });
-            if let Some((_,card))=nearest {card.focus.focus(w,cx);}
-            else {cards.focus(edge,w,cx);}
-        } else {return false;}
-        if key == "home" {
-            self.keys.catalog_scroll.set_offset(point(px(0.), px(0.)));
+        if key == "tab" {
+            if shift { w.focus_prev(cx); } else { w.focus_next(cx); }
+            self.reveal_card(w, px(0.));
         } else {
-            self.reveal_card(w);
+            // Ordinary buttons keep focus while the containing list scrolls.
+            let in_list = self.keys.active(w).is_some_and(|b| matches!(b.name(), "tool-entry" | "tool-settings"));
+            if !in_list || !Self::scroll_area_key(&self.keys.catalog_scroll, key) { return false; }
         }
         w.prevent_default();
         cx.stop_propagation();

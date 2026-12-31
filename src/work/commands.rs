@@ -87,7 +87,7 @@ impl Desk {
         self.menu = Menu::None;
         self.focus.focus(w, cx);
         match command.action {
-            Action::Tab(t) => self.select_tab(t, w, cx),
+            Action::Tab(t) => self.open_workspace_tab(t, w, cx),
             Action::Tool(t) => self.open_tool(t, vec![], w, cx),
             Action::Go(to) => self.go(to, w, cx),
             Action::Preference(page) => self.open_preference_page(page, w, cx),

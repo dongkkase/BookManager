@@ -4,27 +4,68 @@ use super::*;
 use super::rail::{Card,Mode};
 use image::AnimationDecoder;
 
+#[derive(Clone)]
+struct WorkingFrame {
+    picture: art::Picture,
+    shadow: Option<art::Picture>,
+}
+
+impl WorkingFrame {
+    // CSS drop-shadow follows the opaque pixels of the GIF. Build its soft
+    // mask at one third of the display size, with three sigma of padding.
+    const PAD: u32 = 22;
+    const SIDE: u32 = 50;
+
+    fn moving(pixels: image::RgbaImage) -> Self {
+        let size = Self::SIDE + Self::PAD * 2;
+        let thumb = image::imageops::thumbnail(&pixels, Self::SIDE, Self::SIDE);
+        let mut mask = image::GrayImage::new(size, size);
+        for (x, y, p) in thumb.enumerate_pixels() {
+            mask.put_pixel(x + Self::PAD, y + Self::PAD, image::Luma([p[3]]));
+        }
+        let blurred = image::imageops::fast_blur(&mask, Self::PAD as f32 / 3.);
+        let shade = image::RgbaImage::from_fn(size, size, |x, y| {
+            let alpha = blurred.get_pixel(x, y)[0];
+            image::Rgba([0, 0, 0, (f32::from(alpha) * 0.52).round() as u8])
+        });
+        Self { picture: art::texture(pixels), shadow: Some(art::texture(shade)) }
+    }
+}
+
 struct Animation {
-    frames:Vec<(Duration,art::Picture)>,
+    frames:Vec<(Duration,WorkingFrame)>,
     period:Duration,
 }
 
 impl Animation {
-    fn load(reduced:bool)->Option<Self>{
-        let mut frames=Vec::new();
-        let mut period=Duration::ZERO;
-        if reduced {
-            frames.push((period, art::render_mark(300)?));
-        }else{
-            let bytes=include_bytes!("../../../assets/working.gif");
-            let gif=image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
-            for frame in gif.into_frames(){
-                let f=frame.ok()?;
-                period+=Duration::from(f.delay()).max(Duration::from_millis(16));
-                frames.push((period,art::texture(f.into_buffer())));
-            }
+    const GIF: &'static [u8] = include_bytes!("../../../assets/working.gif");
+
+    fn initial(reduced: bool) -> Option<Self> {
+        // Keep a single image ready for each mode. Short tasks never need
+        // the rest of the animation, even when the first frame is visible.
+        use std::sync::LazyLock;
+        static LOGO: LazyLock<Option<WorkingFrame>> = LazyLock::new(|| {
+            Some(WorkingFrame { picture: art::render_mark(300)?, shadow: None })
+        });
+        static FIRST: LazyLock<Option<WorkingFrame>> = LazyLock::new(|| {
+            let gif = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(Animation::GIF)).ok()?;
+            Some(WorkingFrame::moving(gif.into_frames().next()?.ok()?.into_buffer()))
+        });
+        let picture = if reduced { &LOGO } else { &FIRST };
+        Some(Self { frames: vec![(Duration::ZERO, picture.as_ref()?.clone())], period: Duration::ZERO })
+    }
+
+    fn animated(first: WorkingFrame) -> Option<Self> {
+        let gif = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(Self::GIF)).ok()?;
+        let mut period = Duration::ZERO;
+        let mut frames = Vec::new();
+        for frame in gif.into_frames() {
+            let frame = frame.ok()?;
+            period += Duration::from(frame.delay()).max(Duration::from_millis(16));
+            let picture = if frames.is_empty() { first.clone() } else { WorkingFrame::moving(frame.into_buffer()) };
+            frames.push((period, picture));
         }
-        (!frames.is_empty()).then_some(Self{frames,period})
+        (!frames.is_empty()).then_some(Self { frames, period })
     }
 
     fn at(&self,time:Duration)->usize{
@@ -95,6 +136,16 @@ pub(super) enum Kind {
     Update(releases::UpdateDialog),
 }
 
+impl Kind {
+    fn has_stop_button(&self) -> bool {
+        match self {
+            Self::Update(_) => false,
+            Self::Tags(task) => task.cancellable(),
+            _ => true,
+        }
+    }
+}
+
 pub(super) struct Panel{
     kind: Kind,
     signal:Progress,
@@ -135,25 +186,27 @@ impl Panel{
         if let Kind::Tags(task) = self.kind { Some(task.progress(&self.status)) } else { None }
     }
 
-    fn has_stop_button(&self) -> bool {
-        !matches!(self.kind, Kind::Tags(task) if !task.cancellable())
-    }
-
     pub(super) fn preparing_install(&self) -> bool { matches!(self.kind, Kind::Update(_)) }
 
     pub fn new(kind:Kind,signal:Progress,theme:Colors,placeholder:Option<art::Picture>,w:&mut Window,cx:&mut Context<Self>)->Self{
         let reduced=cx.global::<settings::Motion>().reduced(cx);
         let start=Instant::now();
         let files = matches!(kind, Kind::Files(_) | Kind::Tags(_));
-        let has_stop = !matches!(kind, Kind::Tags(task) if !task.cancellable());
-        cx.spawn_in(w,async move|weak,cx|{
-            if !files { return; }
-            // Very short tasks finish without allocating a set of GIF frames.
-            cx.background_executor().timer(Duration::from_millis(80)).await;
-            if weak.upgrade().is_none(){return;}
-            let loaded=cx.background_spawn(async move{Animation::load(reduced)}).await;
-            let _=weak.update(cx,|p,cx|if !p.closed{p.animation=loaded;cx.notify();});
-        }).detach();
+        let animation = if files { Animation::initial(reduced) } else { None };
+        if !reduced && let Some(still) = &animation {
+            let first = still.frames[0].1.clone();
+            cx.spawn_in(w, async move |weak, cx| {
+                cx.background_executor().timer(Duration::from_millis(80)).await;
+                if weak.upgrade().is_none() { return; }
+                let Some(loaded) = cx.background_spawn(async move { Animation::animated(first) }).await else { return; };
+                let _ = weak.update(cx, |p, cx| {
+                    if !p.closed {
+                        p.animation = Some(loaded);
+                        cx.notify();
+                    }
+                });
+            }).detach();
+        }
         cx.spawn_in(w,async move|weak,cx|loop{
             cx.background_executor().timer(Duration::from_millis(if reduced{90}else{32})).await;
             let active=weak.update_in(cx,|p,w,cx|{
@@ -166,11 +219,11 @@ impl Panel{
         let status=signal.snapshot();
         let mut footer = FooterProgress::default();
         footer.update(status.fraction(), start, reduced);
-        let focused = files && has_stop && !status.finishing && !status.stopped;
-        let focus_visible = focused && w.last_input_was_keyboard();
+        let focused = files && kind.has_stop_button() && !status.finishing && !status.stopped;
+        let focus_visible = (focused || matches!(kind, Kind::Update(_))) && w.last_input_was_keyboard();
         Self{kind,signal,start,changed:start,reduced,mode:Mode::Files,status,footer,cards:vec![],
             theme, placeholder, stop_hovered: false, stop_effect: style::Visibility::new(focus_visible),
-            animation:None,index:0,decoding:false,closed:false,focused,focus_visible}
+            animation,index:0,decoding:false,closed:false,focused,focus_visible}
     }
 
     pub fn close(&mut self,w:&mut Window,cx:&mut Context<Self>){
@@ -180,14 +233,24 @@ impl Panel{
             if let Some(pic)=tile.texture{cx.drop_image(pic,Some(w));}
         }
         if let Some(animation)=self.animation.take(){
-            for (_,pic) in animation.frames{cx.drop_image(pic,Some(w));}
+            for (_, frame) in animation.frames {
+                cx.drop_image(frame.picture, Some(w));
+                if let Some(shade) = frame.shadow { cx.drop_image(shade, Some(w)); }
+            }
+        }
+    }
+
+    pub(super) fn show_dialog_focus(&mut self, cx: &mut Context<Self>) {
+        if !self.focus_visible {
+            self.focus_visible = true;
+            cx.notify();
         }
     }
 
     pub(super) fn tab(&mut self, cx: &mut Context<Self>) {
-        if !self.has_stop_button() || matches!(self.kind, Kind::Writer(WriterTask::Check, _)) { return; }
+        if !self.kind.has_stop_button() || matches!(self.kind, Kind::Writer(WriterTask::Check, _)) { return; }
         // A file lock cycles between the dialog and its single button.
-        self.focused = self.preparing_install() || !self.focused;
+        self.focused = !self.focused;
         self.focus_visible = self.focused;
         cx.notify();
     }
@@ -206,7 +269,7 @@ impl Panel{
         if self.status == latest { return false; }
         self.footer.update(latest.fraction(), Instant::now(), self.reduced);
         if self.signal.feed.is_none() { self.mode = latest.mode; }
-        if latest.finishing || latest.stopped {
+        if (latest.finishing || latest.stopped) && !self.preparing_install() {
             self.focused = false;
             self.focus_visible = false;
         }
@@ -272,7 +335,7 @@ impl Panel{
     }
 
     pub(super) fn footer(&self) -> Option<(String, f32)> {
-        if matches!(self.kind, Kind::Writer(..)) { return None; }
+        if matches!(self.kind, Kind::Writer(..) | Kind::Update(_)) { return None; }
         Some((self.message(), self.footer.at(Instant::now())))
     }
 
@@ -349,8 +412,15 @@ impl Panel{
             let size=150f32.min(width*0.38).min(height*0.21);
             let mut box_=center().size(px(size));
             if let Some((_,frame))=self.animation.as_ref().and_then(|a|a.frames.get(self.index)){
-                box_=box_.when(self.reduced, |el| el.bg(rgb(0xfcf9f2)).rounded(px(size * 0.2)))
-                    .child(img(frame.clone()).size_full().object_fit(ObjectFit::Contain));
+                let scan = self.mode != Mode::Files;
+                box_ = box_.relative().when(self.reduced, |el| el.bg(rgb(0xfcf9f2)).rounded(px(size * 0.2))
+                    .when(scan, |el| el.shadow(shadow(0x00000085, 12., 22.))));
+                if scan && let Some(mask) = &frame.shadow {
+                    let pad = size * WorkingFrame::PAD as f32 / WorkingFrame::SIDE as f32;
+                    box_ = box_.child(img(mask.clone()).absolute().size(px(size + 2. * pad))
+                        .left(px(-pad)).top(px(12. - pad)));
+                }
+                box_ = box_.child(img(frame.picture.clone()).size_full().object_fit(ObjectFit::Contain));
             }else{
                 box_=box_.child(icon("FolderSync",42.,0xd2ecff));
             }
@@ -382,7 +452,8 @@ impl Panel{
             let x=start+i as f32*stride+offset;
             if x+card<=0. || x>=stage{continue;}
             let name: SharedString = intake::filename(&tile.item.key).into();
-            let face = Lettering::workspace(11., 800., 0xffffff);
+            let weight = if scan && cfg!(target_os = "macos") && interface::uses_bundled_face() { 600. } else { 800. };
+            let face = Lettering::workspace(11., weight, 0xffffff);
             let label = face.truncate(&name, px(card - 20.), w);
             let top = (stage_height - h) * 0.5;
             let fade = (stage * if scan { 0.07 } else { 0.12 }).round();
@@ -422,37 +493,23 @@ impl Panel{
         area
     }
 
-    fn preparing_update(&self, dialog: &releases::UpdateDialog, w: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn preparing_update(&self, dialog: &releases::UpdateDialog, w: &mut Window) -> Div {
         let c = dialog.c;
-        let n = &self.status;
         let mut body = dialog.body(releases::UpdatePhase::Preparing, None, w);
         if !self.reduced {
-            let mut rail = div().relative().w_full().h(px(7.)).mt(px(14.)).bg(rgb(c.line)).rounded_full().overflow_hidden();
-            let bar = div().h_full().rounded_full().bg(rgb(c.accent));
-            if let Some(fraction) = n.fraction() {
-                rail = rail.child(bar.w(relative(fraction)));
-            } else {
-                w.request_animation_frame();
-                let t = self.start.elapsed().as_secs_f32() % 1.6 / 1.6;
-                rail = rail.child(bar.absolute().left(relative(t * 1.25 - 0.25)).w(relative(0.25)));
-            }
-            body = body.child(rail);
+            // The dialog shows an indeterminate progress element even when the file size is known.
+            let t = self.start.elapsed().as_secs_f32() / 1.25 % 2.;
+            let left = (1. - (t - 1.).abs()) * 0.8;
+            let em = interface::size(13.);
+            let rail = div().relative().w_full().h(px((em * 0.5).round())).rounded_full().overflow_hidden()
+                .bg(rgb(if c.dark { 0x3b3b3b } else { 0xefefef }))
+                .child(div().absolute().inset_0().rounded_full().border_1()
+                    .border_color(rgb(if c.dark { 0x858585 } else { 0xd0d0d0 })))
+                .child(div().absolute().left(relative(left)).w(relative(0.2)).h_full().rounded_full().bg(rgb(c.accent)));
+            body = body.child(col().mt(px(14.)).h(px(em)).mb(px(em * 0.1)).justify_center().child(rail));
+            w.request_animation_frame();
         }
-        if !n.phase.is_empty() {
-            body = body.child(row().mt(px(10.)).flex_wrap().gap(px(8.)).justify_between()
-                .child(label(interface::tr(&n.phase).to_owned(), 12., 500., c.muted).whitespace_normal())
-                .when(n.bytes, |r| r.child(label(n.current.clone(), 12., 600., c.ink))));
-        }
-        let footer = if n.stopped {
-            Some(dialog.footer().child(label("중단을 기다리고 있습니다…", 12., 600., c.muted)))
-        } else if !n.finishing {
-            let stop = dialog.button("중단", false, 0., w).relative()
-                .when(self.focused, |s| s.child(keyboard_ring(c, 7., 4.)))
-                .id("stop-work").cursor_pointer().hover(move |n| n.bg(rgb(c.hover)))
-                .on_click(cx.listener(|s, _, _, cx| s.cancel(cx)));
-            Some(dialog.footer().child(stop))
-        } else { None };
-        dialog.render(dialog.backdrop(), dialog.header(w), body, footer)
+        dialog.render(dialog.backdrop(), dialog.header(w), body, None, self.focus_visible)
     }
 
     fn meter(&self, width: f32, w: &mut Window) -> Div {
@@ -581,7 +638,7 @@ impl Render for Panel {
             return self.writer_progress(task, footer, w, cx);
         }
         if let Kind::Update(dialog) = &self.kind {
-            return self.preparing_update(dialog, w, cx);
+            return self.preparing_update(dialog, w);
         }
         let size=crate::titlebar::viewport(w);
         let width=f32::from(size.width);
@@ -605,7 +662,7 @@ impl Render for Panel {
         }
         let mut body = col().items_center().w_full().child(main)
             .child(self.meter(320f32.min(width * 0.6).max(12.), w).mt(px(12.)));
-        if self.has_stop_button() && (!self.status.finishing || self.status.stopped) {
+        if self.kind.has_stop_button() && (!self.status.finishing || self.status.stopped) {
             body = body.child(self.stop_button(w, cx).mt(px(14.)));
         }
         center().absolute().top_0().left_0().size_full().occlude()
@@ -656,13 +713,19 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn artwork_respects_the_original_loop_and_reduced_mode(){
-        let animated=Animation::load(false).unwrap();
+        let initial = Animation::initial(false).unwrap();
+        assert_eq!(initial.frames.len(), 1);
+        let first = &initial.frames[0].1;
+        let animated = Animation::animated(first.clone()).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&animated.frames[0].1.picture, &first.picture));
+        assert!(animated.frames.iter().all(|(_, frame)| frame.shadow.is_some()));
         assert!(animated.frames.len()>1);
         assert_eq!(animated.at(Duration::ZERO),0);
         assert_eq!(animated.at(animated.frames[0].0),1);
         assert_eq!(animated.at(animated.period),0);
-        let still=Animation::load(true).unwrap();
+        let still=Animation::initial(true).unwrap();
         assert_eq!(still.frames.len(),1);
+        assert!(still.frames[0].1.shadow.is_none());
         assert_eq!(still.at(Duration::from_secs(60)),0);
     }
 }

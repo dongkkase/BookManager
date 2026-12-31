@@ -24,7 +24,7 @@ impl Render for Explanation {
     }
 }
 
-fn tooltip_body(text: &str, c: Colors, w: &Window) -> (Div, Pixels) {
+fn tooltip_body(text: &str, c: Colors, w: &Window) -> (Div, Size<Pixels>) {
     // TooltipLayer is mounted outside .app-container. It preserves explicit
     // newlines, uses the target's font size and has no inherited tracking.
     let face = Lettering { size: crate::interface::size(11.), weight: 500., spacing: 0., ink: c.card };
@@ -44,8 +44,8 @@ fn tooltip_body(text: &str, c: Colors, w: &Window) -> (Div, Pixels) {
             lines.extend(face.wrap_lines(part, room, Some(limit - lines.len()), w));
         }
     }
-    let height = step * lines.len() as f32 + px(14.);
-    let body = div().flex_none().w(width + px(20.)).h(height)
+    let bubble = size(width + px(20.), step * lines.len() as f32 + px(14.));
+    let body = div().flex_none().w(bubble.width).h(bubble.height)
         .rounded(px(6.)).bg(rgb(c.ink)).shadow(shadow(0x0000003d, 4., 6.))
         .child(canvas(|_, _, _| (), move |bounds, _, w, cx| {
             let mut origin = bounds.origin;
@@ -55,7 +55,25 @@ fn tooltip_body(text: &str, c: Colors, w: &Window) -> (Div, Pixels) {
                 origin.y += step;
             }
         }).size_full());
-    (body, height)
+    (body, bubble)
+}
+
+// GPUI's snap margin applies only once a bubble crosses the edge. TooltipLayer
+// also reserves the inset when the text would fit flush against the window.
+fn tooltip_origin(
+    target: Bounds<Pixels>, bubble: Size<Pixels>, viewport: Size<Pixels>, titlebar: Pixels,
+) -> Point<Pixels> {
+    let margin = px(8.);
+    let top = titlebar + margin;
+    let left = (target.center().x - bubble.width / 2.)
+        .min(viewport.width - bubble.width - margin).max(margin);
+    let above = target.top() - bubble.height - margin;
+    let y = if above >= top {
+        above
+    } else {
+        (target.bottom() + margin).min(viewport.height - bubble.height - margin).max(top)
+    };
+    point(left, y)
 }
 
 pub(crate) fn placed_tooltip(bounds:Bounds<Pixels>,text:SharedString,c:Colors,w:&Window)->Anchored {
@@ -74,14 +92,9 @@ pub(crate) fn placed_tooltip(bounds:Bounds<Pixels>,text:SharedString,c:Colors,w:
         path.close();
         if let Ok(path)=path.build() {w.paint_path(path,rgb(c.ink));}
     }).absolute().size_full().left_0().top_0();
-    let top = crate::titlebar::height(w);
-    let (body, height) = tooltip_body(&text, c, w);
-    let placement = if bounds.top() < top + height + px(16.) {
-        anchored().anchor(Anchor::TopCenter).attach(bounds,Anchor::BottomCenter).offset(point(px(0.),px(8.)))
-    } else {
-        anchored().anchor(Anchor::BottomCenter).attach(bounds,Anchor::TopCenter).offset(point(px(0.),px(-8.)))
-    };
-    placement.snap_to_window_with_margin(Edges { top: top + px(8.), ..Edges::all(px(8.)) })
+    let (body, bubble) = tooltip_body(&text, c, w);
+    let origin = tooltip_origin(bounds, bubble, w.viewport_size(), crate::titlebar::height(w));
+    anchored().position(origin).snap_to_window()
         .child(body.relative().child(arrow))
 }
 
@@ -116,4 +129,21 @@ pub(crate) fn explain(mut node:Stateful<Div>,text:impl crate::interface::Caption
     node.tooltip_show_delay(Duration::ZERO).tooltip(move|_,cx|{
         cx.new(|_|Explanation{text:content.clone(),colors:c,anchor:target.get(),window_fonts}).into()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tooltip_origin;
+    use gpui::{Bounds, point, px, size};
+
+    #[test]
+    fn hints_keep_the_inset_even_when_the_bubble_barely_fits() {
+        let origin = |x, y| tooltip_origin(
+            Bounds::new(point(px(x), px(y)), size(px(30.), px(30.))),
+            size(px(64.), px(30.)), size(px(1280.), px(752.)), px(32.),
+        );
+        assert_eq!(origin(1232., 101.), point(px(1208.), px(63.)));
+        assert_eq!(origin(19., 77.), point(px(8.), px(115.)));
+        assert_eq!(origin(300., 78.), point(px(283.), px(40.)));
+    }
 }

@@ -55,18 +55,22 @@ impl Button {
         matches!(self.name(), "daily-library" | "daily-genre" | "daily-format")
     }
 
-    fn leading_checkbox(&self) -> bool {
-        matches!(self.name(), "name-case" | "name-regex" | "name-parent" | "name-pad" | "name-sequence" | "rename-keep" | "archive-all"
-            | "txt-option" | "txt-backup" | "name-options" | "opt-check" | "art-switch"
-            | "tag-path" | "tag-auto" | "tag-backup")
+    pub(super) fn writer_checkbox(&self) -> bool {
+        matches!(self.name(), "write-toc" | "image-decor" | "element-controls" | "element-loop")
             || matches!(&self.id, ElementId::NamedInteger(name, 6 | 7) if name == "chapter-search")
+    }
+
+    fn leading_checkbox(&self) -> bool {
+        matches!(self.name(), "name-case" | "name-regex" | "name-parent" | "name-pad" | "name-sequence" | "rename-keep" | "archive-all" | "archive-confirm-bak" | "archive-confirm-cbr"
+            | "txt-option" | "txt-backup" | "name-options" | "opt-check" | "art-switch"
+            | "tag-path" | "tag-auto" | "tag-backup" | "send-large") || self.writer_checkbox()
     }
 
     fn epub_checkbox(&self) -> bool {
         matches!(self.name(), "compact-all" | "compact-backup" | "epub-set-option" | "epub-item-remove" | "epub-item-convert")
     }
 
-    fn metadata_checkbox(&self) -> bool {
+    pub(super) fn metadata_checkbox(&self) -> bool {
         matches!(self.name(), "meta-choice" | "meta-empty")
     }
 
@@ -92,7 +96,7 @@ impl Button {
             "view-options"=>"레이아웃 관리",
             "view"=>["표 보기","격자 보기","타일 보기"].get(index as usize).copied()?,
             "more"=>interface::more_actions(),
-            "actions"|"info-context"=>"도서 작업",
+            "info-context"=>"도서 작업",
             "detail"=>"상세 패널",
             "close"=>"닫기",
             _=>return None,
@@ -103,8 +107,8 @@ impl Button {
     pub fn opens_list(&self) -> bool {
         matches!(&self.id,ElementId::NamedInteger(name,4) if name=="toolbar") ||
             matches!(&self.id,ElementId::NamedInteger(name,1 | 2) if name=="org-action") ||
-            matches!(self.name(), "notes-filter"|"txt-choice"|"tool-choice"|"write-picker"|"write-zoom"|"chapter-indent"|"proof-sizes"|"proof-zoom"|"writer-asset-filter"|"book-font"|"book-cover-mode"|"book-cover-image"|"image-unit"|"rename-pattern"|"org-folder"|"org-batch"|"meta-art-images"|"meta-pick"|"meta-sources"|"api-source"|"filters"|"groups"|"sort"|"more"|"initial"|"view-options"|"actions"|"search-scope"|
-            "info-context"|"detail-more"|"root-actions"|"root-menu"|"section-more"|"author-sort"|"recent-filter"|"layout-target"|"layout-group"|"layout-sort"|"layout-order")
+            matches!(self.name(), "notes-filter"|"txt-choice"|"tool-choice"|"write-picker"|"write-zoom"|"chapter-indent"|"proof-sizes"|"proof-zoom"|"writer-asset-filter"|"book-font"|"book-cover-mode"|"book-cover-image"|"image-unit"|"rename-pattern"|"org-folder"|"org-batch"|"meta-art-images"|"meta-pick"|"meta-sources"|"api-source"|"filters"|"groups"|"sort"|"more"|"initial"|"view-options"|"search-scope"|
+            "info-context"|"detail-more"|"root-actions"|"section-more"|"author-sort"|"recent-filter"|"layout-target"|"layout-group"|"layout-sort"|"layout-order")
     }
 
     pub fn present(&self) -> bool {
@@ -242,7 +246,8 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     let Some((button, accent, outline)) = button else { return (node, None); };
     let bounds=button.bounds.clone();
     let target=button.focus.clone();
-    let writer_option = button.name() == "writer-option";
+    let writer_option = matches!(button.name(), "writer-option" | "proof-theme" | "book-day" | "book-adjacent" | "book-period"
+        | "book-month" | "book-period-month" | "book-clear-date" | "book-today");
     let writer_focus = matches!(button.name(), "writer-menu" | "writer-manage-format" | "merge-range" | "blank-scope"
         | "import-select" | "range-audio" | "link-select" | "css-options" | "preset-options")
         || handle.is_some() && matches!(button.name(), "write-dismiss" | "write-accept");
@@ -251,9 +256,8 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     let metadata = button.name().starts_with("meta-art-") || matches!(button.name(), "meta-action" | "meta-settings" | "meta-query" | "meta-search" | "meta-prev"
         | "meta-copy" | "meta-save" | "meta-number" | "meta-auto" | "meta-all" | "meta-sources" | "api-source"
         | "query-close-top" | "query-image" | "identify-local" | "query-close" | "query-apply" | "meta-preferences"
-        | "api-tag" | "translate-selection" | "api-view" | "api-page" | "cover-candidate" | "meta-filter-apply"
+        | "translate-selection" | "api-view" | "api-page" | "cover-candidate" | "meta-filter-apply"
         | "meta-filter-cancel" | "meta-filter-type" | "meta-purge");
-    let setup = button.name() == "welcome-action";
     let journey = button.journey();
     let stat = button.name() == "count";
     let shelf = button.name() == "shelf";
@@ -269,6 +273,7 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     let batch_border = batch_chip || matches!(button.name(), "tag-apply" | "tag-clear" | "tag-history" | "tag-journal"
         | "tag-journal-page" | "tag-preview" | "tag-recover" | "tag-result-page" | "tag-show-backup"
         | "tag-scope-add" | "tag-scope-all" | "tag-scope-scan" | "tag-scope-recover" | "tag-scope-switch");
+    let tag_token = button.name() == "tag-token";
     let batch_tag = batch_border || button.name().starts_with("tag-scope-")
         || matches!(button.name(), "tag-issues" | "tag-remove" | "tag-token");
     let column_sort = button.name() == "column-sort";
@@ -289,12 +294,18 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     let metadata_check = button.metadata_checkbox();
     let choice = button.name() == "meta-choice";
     let leading_check = button.leading_checkbox();
+    let transfer_check = button.name() == "send-large";
+    let focus_rect = move |r: Bounds<Pixels>| {
+        if !transfer_check { return r; }
+        // The label may wrap. Only its top-aligned checkbox receives focus.
+        let side = px(interface::size(15.));
+        Bounds::new(point(r.left(), r.top() + px(2.)), size(side, side))
+    };
     let rename_position = button.name() == "name-position";
     let missing_summary = button.name() == "gap-expand";
     let parent_folder = button.name() == "move-parent";
-    let shuffle = matches!(button.name(), "shuffle-close" | "shuffle-dismiss");
     let cover = button.name() == "detail-pic";
-    let accent = if missing_summary { style::frame_colors().danger } else if button.name() == "rating-value" { 0xf6bf43 } else if journey { 0xffffff } else if shuffle { 0xead7b0 } else { accent };
+    let accent = if missing_summary { style::frame_colors().danger } else if button.name() == "rating-value" { 0xf6bf43 } else if journey { 0xffffff } else { accent };
     let address_picker = matches!(button.name(), "network-list" | "readive-address");
     let catalog = button.name() == "tool-entry";
     let find_dialog = DRAWING.with_borrow(|frame| frame.as_ref().is_some_and(|f| f.menu == Menu::TxtFind));
@@ -305,12 +316,20 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     // ReleaseTab.css draws its focus outline inside each button. The two
     // workspace bars leave a 2px gap between the control and the outline.
     let library_main = button.name() == "root";
-    let list_item = matches!(button.name(), "option" | "toggle-sort" | "more-item" | "edit-layout" | "save-layout" | "apply-preset")
-        && DRAWING.with_borrow(|frame| frame.as_ref().is_some_and(|f| matches!(f.menu,
-            Menu::Sort | Menu::Group | Menu::More | Menu::Layouts)));
+    let list_item = match button.name() {
+        "note-style" | "note-ink" | "note-book" | "note-group" => true,
+        "option" | "toggle-sort" | "more-item" | "edit-layout" | "save-layout" | "apply-preset" =>
+            DRAWING.with_borrow(|frame| frame.as_ref().is_some_and(|f| matches!(f.menu,
+                Menu::Sort | Menu::Group | Menu::More | Menu::Layouts))),
+        _ => false,
+    };
+    let dashboard_ring = |normal, distance| {
+        let r = f32::from(style::frame_colors().round(normal));
+        Some((distance, if r > 0. { r + 4. } else { 0. }))
+    };
     let workspace = match button.name() {
         _ if cleaner_search => Some((0., if find_dialog { 5. } else { 0. })),
-        _ if list_item => Some((0., 7.)),
+        _ if list_item || button.name() == "notes-more-books" => Some((0., 7.)),
         "tag-path" | "tag-auto" | "tag-backup" => Some((3., 0.)),
         "cover-report" => Some((4., 0.)),
         "cover-reset" => Some((4., 12.)),
@@ -327,6 +346,9 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         "opt-page" => Some((4., 9.)),
         "symbol-pair" => Some((4., 11.)),
         "symbol-done" => Some((4., 13.)),
+        "txt-open" => Some((4., 14.)),
+        "txt-recent" => Some((4., 9.)),
+        "txt-forget" => Some((4., 10.)),
         "txt-pick" | "txt-quote" | "txt-newline" |
         "txt-preset" | "txt-choice" | "txt-summary" => Some((4., 4. + f32::from(style::frame_colors().round(4.).min(px(10.))))),
         "edit-preset" | "remove-preset" => Some((0., 7.)),
@@ -335,11 +357,15 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         "rec-settings" | "shuffle" | "prev" | "next" | "page-dot" | "play" => Some((4., 11.)),
         "read-rec" => Some((4., 0.)),
         "rec-book" => Some((4., 10.)),
-        "today" | "prev-month" | "next-month" => Some((4., 12.)),
-        "goal" | "goal-cancel" => Some((4., 11.)),
-        "goal-save" | "retry-activity" => Some((4., 13.)),
+        "welcome-action" => dashboard_ring(11., 5.),
+        "today" => dashboard_ring(8., 5.),
+        "prev-month" | "next-month" => Some((4., 12.)),
+        "goal" | "goal-cancel" => dashboard_ring(7., 4.),
+        "goal-save" | "retry-activity" => dashboard_ring(9., 4.),
         "weekday" => Some((4., 9.)),
         "day-book" => Some((0., 0.)),
+        "shuffle-close" => Some((7., 28.)),
+        "shuffle-dismiss" => Some((7., 12.)),
         "tracking" => Some((5., 0.)),
         "notes-filter" => Some((4., 13.)),
         "note-title" | "note-month" | "note-all-months" | "back-notes" | "sort-notes" | "compact-notes" | "reset-notes"
@@ -350,6 +376,10 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         "section" | "section-more" | "library-add" | "scan-root" | "root-menu" | "folders-tools" => Some((4., 9.)),
         "manage" | "recent-filter" | "clear-list" => Some((4., 10.)),
         "author-avatar" | "author-more" => Some((5., 13.)),
+        "author-search" | "author-source" | "author-web" | "author-use" | "cancel-author" |
+        "author-current" | "author-edit-photo" | "author-edit-result" | "author-result" | "author-pick" |
+        "author-choice-cancel" | "author-keep-photo" | "author-new-photo" | "profile-more" => Some((5., 11.)),
+        "author-source-link" | "profile-credit" | "profile-link" => Some((4., 0.)),
         "edit-author" | "author-clear" | "author-restore" => Some((5., 11.)),
         "author-reference" | "photo-reference" => Some((5., 5.)),
         "author-grid" | "author-list" => Some((5., 9.)),
@@ -364,7 +394,8 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         "search-scope" | "search-go" | "search-clear" | "search-db" | "search-history" |
         "remove-search" | "clear-searches" => Some((0., 6.)),
         "column-sort" => Some((3., 6.)),
-        "detail-more" | "detail-open" | "detail-rating" => Some((4., 8.)),
+        "detail-more" | "detail-open" => Some((4., 8.)),
+        "detail-rating" => Some((5., 8.)),
         "detail-byline" | "detail-writer" => Some((1., 4.)),
         "detail-web" => Some((4., 0.)),
         "batch" | "reset-search" | "empty-parent" => Some((4., 11.)),
@@ -375,13 +406,26 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         _ if leading_check => Some((4., 0.)),
         "chapter-search" => Some((4., if matches!(button.id, ElementId::NamedInteger(_, 5)) { 9. } else { 11. })),
         "name-preset" | "name-cancel" | "name-apply" => Some((4., 11.)),
+        "api-tag" => Some((4., 34.)),
         "move-parent" | "move-all" | "meta-choice" | "meta-empty" | "metadata-search-errors" => Some((4., 0.)),
+        "org-expand" | "org-group" => Some((4., 0.)),
+        "org-action" | "org-folder" | "org-batch" | "org-dir-op" | "org-remove" |
+        "work-add-dir" | "work-add-file" | "work-btn" | "archive-run" =>
+            Some((4., f32::from(style::frame_colors().round(8.)) + 3.)),
+        "org-conflicts" => Some((4., 9.)),
+        "archive-confirm-bak" | "archive-confirm-cbr" => Some((3., 0.)),
+        "archive-confirm-run" => Some((4., 11.)),
+        "archive-name-close" | "archive-source-go" => Some((4., 8.)),
+        "archive-cancel" => DRAWING.with_borrow(|frame| {
+            Some((4., if frame.as_ref()?.menu == Menu::ArchiveName { 8. } else { 11. }))
+        }),
         "rename-step" => Some((0., 6.)),
         "rename-pattern" | "archive-batch" => Some((4., 10.)),
         "pick-list" => Some((4., 0.)),
         "close" => DRAWING.with_borrow(|frame| {
             let menu = frame.as_ref()?.menu;
             if matches!(menu, Menu::Columns | Menu::SaveLayout | Menu::MoveFiles | Menu::Genres | Menu::Index) { Some((4., 8.)) }
+            else if matches!(menu, Menu::AuthorEdit(_)) { Some((5., 11.)) }
             else if menu == Menu::Rename { Some((4., 11.)) }
             else { (menu.collection_dialog() || menu == Menu::MissingVolumes).then_some((4., 8.)) }
         }),
@@ -435,17 +479,23 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         "dest-up" | "dest-refresh" | "dest-more" => Some((5., f32::from(style::frame_colors().round(8.)) + 5.)),
         "network-help" | "show-password" | "copy-link" | "direct-tip" | "unpair" | "unpair-cancel" | "unpair-ok" =>
             Some((4., f32::from(style::frame_colors().round(8.)) + 4.)),
-        "writer-new" => Some((4., 14.)),
-        "writer-epub-home" | "writer-open" => Some((4., 13.)),
+        "writer-new" => Some((5., 14.)),
+        "writer-recovery" => Some((4., 9.)),
+        "writer-continue" => Some((4., 11.)),
+        "writer-duplicate" | "writer-remove" | "welcome-open" | "welcome-back" => Some((5., 11.)),
+        "writer-epub-home" | "writer-open" => Some((5., 13.)),
         "write-home" | "write-zoom" => Some((4., 10.)),
-        "writer-toggle" | "writer-checks-close" => Some((4., 9.)),
-        "writer-mode" | "proof-theme" => Some((4., 8.)),
-        "proof-turn" => Some((4., 10.)),
+        "writer-toggle" | "writer-checks-close" | "writer-export-close" | "writer-notice-close" => Some((4., 9.)),
+        "writer-mode" => Some((4., 8.)),
+        "proof-sizes" | "proof-zoom" => Some((5., 9.)),
+        "proof-turn" => Some((5., 10.)),
         "table-grid" => Some((3., 6.)),
         "separator" | "link-apply" | "link-remove" | "merge-range" | "blank-scope" | "import-select"
         | "range-audio" | "link-select" | "preset-options" => Some((4., 11.)),
         "insert-matrix" | "inline-x" | "inline-apply" => Some((4., 13.)),
-        "writer-head" | "write-focus" | "writer-source" | "css-browse" | "css-seed" => Some((4., 11.)),
+        "writer-head" if matches!(button.id, ElementId::NamedInteger(_, 3)) => Some((4., 9.)),
+        "writer-head" | "write-focus" | "write-chapter-action" | "writer-export-open" => Some((5., 10.)),
+        "writer-source" | "css-browse" | "css-seed" => Some((4., 11.)),
         "write-command" | "write-picker" => Some((4., 8.)),
         "css-pick" => Some((0., 5.)),
         "css-options" | "css-new-item" | "css-reload" => Some((4., 11.)),
@@ -454,13 +504,12 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         "writer-panel" | "book-preset" => Some((4., 0.)),
         "book-range" => Some((4., 8.)),
         "book-published" | "book-font" | "book-cover-mode" | "book-cover-image" | "inspector-color" | "image-unit"
-        | "proof-sizes" | "proof-zoom" | "proof-rotate"
+        | "proof-rotate"
         | "writer-asset-filter" | "asset-title" | "asset-preview" => Some((4., 9.)),
-        "book-import-font" | "book-import-image" | "book-common" | "write-local" | "writer-import-assets" => Some((4., 11.)),
+        "book-import-font" | "book-import-image" | "book-common" | "write-local" | "write-to-format" | "writer-import-assets" => Some((4., 11.)),
         "chapter-context" => Some((4., 8.)),
         "chapter-indent" => Some((4., 11.)),
         "chapter-quick-insert" | "write-structure" | "write-add" => Some((4., 9.)),
-        "write-chapter-action" => Some((4., 11.)),
         "write-book-info" | "writer-menu" => Some((4., 10.)),
         "write-dismiss" | "write-accept" => Some((4., 13.)),
         "writer-manage-format" => Some((4., 8.)),
@@ -474,11 +523,12 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     };
     let node = node.track_focus(&button.focus)
         .when(list_item && outline, |n| n.bg(rgb(style::frame_colors().tint)))
-        .child(canvas(move |r,_,_|bounds.set(Some(r)),move |r,_,w,_|{
+        .child(canvas(move |r,_,_|bounds.set(Some(focus_rect(r))),move |r,_,w,_|{
             if !catalog && !cover && !rename_position && !address_picker && !writer_option && target.is_focused(w) && (destination || writer_focus || outline || w.last_input_was_keyboard()) {
                 if let Some((distance, radius)) = workspace {
                     // The library marker and padding are clickable, outside the focused button.
-                    let rect = if leading_check {
+                    let rect = if transfer_check { focus_rect(r) }
+                    else if leading_check {
                         let side = px(interface::size(15.).max(15.));
                         let x = r.left() + if opt_checkbox { px(15.) } else { px(0.) };
                         Bounds::new(point(x, r.center().y - side * 0.5), size(side, side))
@@ -506,15 +556,16 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
                 else if batch_tag || epub_button { r.inset(px(-3.)) } else if scale {
                     Bounds::new(point(r.left() - px(4.), r.center().y - px(6.)), size(r.size.width + px(8.), px(12.)))
                 } else if mini { r.inset(px(-5.)) } else if seek { r.inset(px(-4.)) }
-                else if detail_toggle { r.inset(px(-3.)) } else if shuffle { r.inset(px(-7.)) } else if preference_option {
+                else if detail_toggle { r.inset(px(-3.)) } else if preference_option {
                     let side = px(interface::size(15.) + 10.);
                     Bounds::new(point(r.left() + px(6.), r.center().y - side * 0.5), size(side, side))
-                } else if preference { r.inset(px(-5.)) } else if tab || stat || support {r.inset(px(1.))} else if profile_tab || destination || metadata || hit || tag || setup || dashboard {r.inset(px(-4.))} else {r};
+                } else if preference { r.inset(px(-5.)) } else if tab || stat || support {r.inset(px(1.))} else if profile_tab || destination || metadata || hit || tag || dashboard {r.inset(px(-4.))} else {r};
                 let radius = if tab || profile_tab || preference_option || stat || seek || epub_checkbox { 0. }
-                    else if support { 4. } else if mini { 17. } else if shelf { 10. }
+                    else if support { 4. } else if mini { 17. } else if shelf || detail_toggle { 10. }
                     else if preference { preference_radius } else if hit { 14. }
-                    else if metadata || tag { 12. } else if batch_chip { 11. } else if batch_tag { 10. }
-                    else if shuffle { 28. } else if setup { 26. } else { 6. };
+                    else if metadata || tag { 12. } else if batch_chip { 11. } else if tag_token { 28. }
+                    else if batch_tag { 10. }
+                    else { 6. };
                 paint_focus(w, frame, accent, 2., radius);
             }
         }).absolute().size_full().left_0().top_0());
@@ -621,7 +672,7 @@ pub(crate) fn click_with_focus(
                 "f4" if picker => Edge::Selected,
                 "up" if keyboard.opens_list()=>Edge::Last,
                 "down" if keyboard.opens_list()=>Edge::First,
-                "right" if keyboard.branch() && desk.menu.context_parent() => Edge::First,
+                "right" if !desk.keys.pointer_context && keyboard.branch() && desk.menu.context_parent() => Edge::First,
                 // Native checkboxes toggle on Space. Let the dialog handle Enter.
                 "enter" if keyboard.recommendation_checkbox() || keyboard.leading_checkbox() || keyboard.move_checkbox()
                     || keyboard.metadata_checkbox() || keyboard.epub_checkbox() || keyboard.name() == "org-group" => return,
@@ -643,11 +694,23 @@ pub(crate) fn click_with_focus(
 /// Buttons outside the library window use native Tab order and keyboard clicks.
 /// Retain their focus handles across frames and expose bounds for scrollable lists.
 #[derive(Default)]
-pub(crate) struct Controls(Group, Hints);
+pub(crate) struct Controls(Group, Hints, Option<WeakFocusHandle>);
 
 impl Controls {
+    pub(crate) fn remember_focus(&mut self, w: &Window, cx: &App) -> bool {
+        super::remember_focus(&mut self.2, w, cx);
+        self.2.is_some()
+    }
+
+    pub(crate) fn clear_keyboard_focus(&mut self) -> bool { self.2.take().is_some() }
+
+    pub(crate) fn focus_visible(focus: &FocusHandle, w: &Window) -> bool {
+        focus.is_focused(w) && (w.last_input_was_keyboard() || DRAWING.with_borrow(|current|
+            current.as_ref().and_then(|frame| frame.keyboard_focus.as_ref()).is_some_and(|saved| saved == focus)))
+    }
+
     pub(crate) fn render<T>(&mut self, accent: u32, draw: impl FnOnce() -> T) -> T {
-        self.0.render(accent, true, None, Menu::None, draw)
+        self.0.render(accent, true, self.2.clone(), Menu::None, draw)
     }
 
     pub(crate) fn current(&self, w: &Window) -> Option<(&str, Bounds<Pixels>)> {
@@ -692,6 +755,25 @@ impl Controls {
         }
     }
 
+    // A floating list renders outside the toolbar. Connect both ends of its
+    // tab order even when a row contains a second button (e.g. voice preview).
+    pub(crate) fn step_list_edge(&self, (before, after): (&str, &str), items: &[&str],
+        reverse: bool, w: &mut Window, cx: &mut App) -> bool {
+        let Some(active) = self.0.active(w) else { return false; };
+        let mut list = self.0.entries.iter().filter(|b| items.contains(&b.name()) && b.present());
+        let (entry, exit) = if reverse { (after, before) } else { (before, after) };
+        if active.name() == entry {
+            let edge = if reverse { list.next_back() } else { list.next() };
+            let Some(button) = edge else { return false; };
+            button.focus.focus(w, cx);
+        } else {
+            let last = if reverse { list.next() } else { list.next_back() };
+            if last.is_none_or(|b| !b.focus.is_focused(w)) { return false; }
+            self.focus(exit, w, cx);
+        }
+        true
+    }
+
     // Deferred menus paint after their siblings. Keep their tab stops next to the trigger.
     pub(crate) fn step_menu(&self, trigger: &str, option: &str, reverse: bool, w: &mut Window, cx: &mut App) -> bool {
         let entries = &self.0.entries;
@@ -716,6 +798,27 @@ impl Controls {
         Self::outlined_target(node, id, ring.then_some((3., 8.)), cx)
     }
 
+    // Paint above both neighbours so their backgrounds cannot cover the
+    // focus outline. The group's clipping still applies at its outer edges.
+    pub(crate) fn segment_outline(group: Div, name: &'static str, outset: f32, radius: f32, divider: f32) -> Div {
+        if is_passive() { return group; }
+        let selected = DRAWING.with_borrow(|current| {
+            let frame = current.as_ref()?;
+            let focus = frame.keyboard_focus.as_ref()?;
+            let button = frame.buttons.entries.iter().rev().take_while(|b| b.name() == name)
+                .find(|b| focus == &b.focus)?;
+            Some((button.bounds.clone(), frame.accent))
+        });
+        let Some((bounds, accent)) = selected else { return group; };
+        group.relative().child(canvas(|_, _, _| (), move |_, _, w, _| {
+            if let Some(mut rect) = bounds.get() {
+                // CSS includes the divider in the preceding button's box.
+                rect.size.width += px(divider);
+                paint_focus(w, rect.inset(px(-outset)), accent, 2., radius);
+            }
+        }).absolute().inset_0())
+    }
+
     pub(crate) fn inset_target(node: Div, id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
         // A 2px outline at offset -3px is entirely inside the button.
         Self::outlined_target(node, id, Some((-1., 0.)), cx)
@@ -731,14 +834,24 @@ impl Controls {
     }
 
     fn outlined_target(node: Div, id: impl Into<ElementId>, ring: Option<(f32, f32)>, cx: &App) -> Stateful<Div> {
+        Self::control_target(node, id, ring, false, cx)
+    }
+
+    // These fields have a 1px border and a 2px outline at a 2px offset.
+    // In Chromium the select also shows its focus outline after a pointer click.
+    pub(crate) fn spaced_target(node: Div, id: impl Into<ElementId>, radius: f32, select: bool, cx: &App) -> Stateful<Div> {
+        Self::control_target(node, id, Some((5., radius + 4.)), select, cx)
+    }
+
+    fn control_target(node: Div, id: impl Into<ElementId>, ring: Option<(f32, f32)>, pointer: bool, cx: &App) -> Stateful<Div> {
         let id = id.into();
         if is_passive() { return node.id(id); }
-        let Some((button, accent, _)) = register(&id, None, cx) else { return node.id(id); };
+        let Some((button, accent, outline)) = register(&id, None, cx) else { return node.id(id); };
         let focus = button.focus;
         node.id(id).track_focus(&focus).child(canvas(
             move |rect, _, _| button.bounds.set(Some(rect)),
             move |rect, _, w, _| {
-                if let Some((outset, radius)) = ring && focus.is_focused(w) && w.last_input_was_keyboard() {
+                if let Some((outset, radius)) = ring && focus.is_focused(w) && (pointer || outline || w.last_input_was_keyboard()) {
                     paint_focus(w, rect.inset(px(-outset)), accent, 2., radius);
                 }
             },

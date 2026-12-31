@@ -34,15 +34,24 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
         const empty = await run('folders-remove');
         assert.equal(empty.folders.count,0);
         assert.equal(empty.form.hints,1);
-        assert.equal((await key('tab')).focus,'Body(2)');
-        assert.equal((await key('shift-tab')).focus,'Body(0)');
+        assert.equal((await key('tab')).focus, 'Dismiss');
+        for (const focus of ['Apply', 'Close', 'Body(3)', 'Body(2)', 'Body(0)']) {
+            assert.equal((await key('shift-tab')).focus, focus);
+        }
         await run('cancel');
         assert.equal((await open()).count,1);
         const stops=['Panel','Body(0)','Group','Grip','Name','Remove','Preview','Body(2)','Body(3)','Close'];
         for (const focus of stops) assert.equal((await key('tab')).focus,focus);
         for (const focus of stops.slice(0,-1).reverse()) assert.equal((await key('shift-tab')).focus,focus);
         for (const focus of stops.slice(1,5)) assert.equal((await key('tab')).focus,focus);
-        assert.equal((await key('space')).focus,'FolderInput(0)');
+        assert.equal((await key('backspace')).count, 1);
+        const editor = await key('space');
+        assert.equal(editor.focus, 'FolderInput(0)');
+        assert.equal(editor.selectedText[0], false);
+        assert.equal((await key('enter')).focus, 'FolderInput(0)');
+        assert.equal((await key('tab')).selectedText[1], true);
+        assert.equal((await key('enter')).focus, 'FolderInput(1)');
+        assert.equal((await key('shift-tab')).selectedText[0], true);
         assert.equal((await key('shift-tab')).focus,'FolderClose');
         assert.equal((await key('enter')).active,null);
         const added=await run('folders-add');
@@ -70,6 +79,29 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
         await state('focus-alias');
         assert.equal((await key('escape')).active,null);
         assert.equal((await state('preview')).active,1);
+        const lastHandle = async () => {
+            const stops = ['FolderClose', 'Body(3)', 'Body(2)', ...Array(4).fill('Preview'), 'Remove', 'Name', 'Grip'];
+            for (const stop of stops) assert.equal((await key('shift-tab')).focus, stop);
+        };
+        await lastHandle();
+        const keepEditor = await key('alt-up');
+        assert.equal(keepEditor.active, 1);
+        assert.equal(keepEditor.cursor, 2);
+        assert.ok(keepEditor.editorMatches);
+        assert.equal((await key('alt-down')).cursor, 3);
+        assert.equal((await key('tab')).focus, 'Name');
+        assert.equal((await key('space')).active, 3);
+        await lastHandle();
+        assert.equal((await key('alt-up')).active, 2);
+        const regrouped = await key('alt-up');
+        assert.equal(regrouped.active, 1);
+        assert.equal(regrouped.edited, 2);
+        assert.ok(regrouped.editorMatches);
+        assert.equal((await key('alt-down')).active, 2);
+        const restored = await key('alt-down');
+        assert.ok(restored.active === 3 && restored.editorMatches);
+        assert.equal((await key('escape')).focus, 'Panel');
+        assert.equal((await state('preview')).active,1);
         await state('group-span');
         assert.equal((await state('group-span-release')).edited,0);
         assert.equal((await key('alt-up')).edited,1);
@@ -83,6 +115,8 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
         await run('privacy');
         assert.equal((await run('libraries')).folders.edited,2);
         assert.equal((await state('remove')).count,3);
+        assert.equal((await key('tab')).focus, 'Dismiss');
+        assert.equal((await key('shift-tab')).focus, 'Apply');
         assert.ok(!(await run('cancel')).open);
         assert.deepEqual(config(),original);
 
@@ -120,6 +154,13 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
         assert.ok(db.prepare('SELECT path FROM files WHERE path=?').get(library.normalizeFilePath(book)));
         const indexed=scans();
         await state('second');
+        const typing = await key('alt-up');
+        assert.equal(typing.focus, 'FolderInput(0)');
+        assert.equal(typing.edited, 1);
+        assert.equal((await key('escape')).focus, 'Panel');
+        for (const target of ['Body(0)', 'Group', 'Grip', 'Name', 'Remove', 'Group']) {
+            assert.equal((await key('tab')).focus, target);
+        }
         const reordered=await run('folders-press-alt-shift-up');
         assert.equal(reordered.folders.edited,0);
         assert.equal(reordered.form.hints,0);
@@ -155,14 +196,16 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
             assert.equal(shifted.focus,focus);
             if (focus==='Preview') assert.ok(shifted.visible);
         }
-        const last=await key('end');
-        assert.ok(last.active===3 && last.visible);
-        assert.equal(last.focus,'Preview');
-        const previous=await key('up');
-        assert.ok(previous.active===2 && previous.visible && previous.focus==='Preview');
-        const top=await key('home');
-        assert.ok(top.active===0 && top.visible);
-        assert.equal(top.focus,'Preview');
+        const bottomPage = await run('folders-press-end');
+        assert.equal(bottomPage.scrollY, -bottomPage.scrollMax);
+        assert.ok(bottomPage.folders.active === 0 && bottomPage.folders.cursor === 3);
+        const previous = await run('folders-press-up');
+        assert.equal(previous.scrollY, bottomPage.scrollY + 40);
+        assert.equal(previous.folders.focus, 'Preview');
+        assert.equal(previous.folders.cursor, 3);
+        const top = await run('folders-press-home');
+        assert.equal(top.scrollY, 0);
+        assert.ok(top.folders.active === 0 && top.folders.focus === 'Preview');
         await state('minimum');
         const minimum = (await run('inspect')).folders;
         assert.deepEqual(minimum.frame,[1280,720]);
@@ -170,7 +213,7 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
         assert.equal(minimum.listScroll,0);
         assert.equal(minimum.previewScroll,0);
         const bottom = await key('end');
-        assert.ok(bottom.active===3 && bottom.focus==='Preview' && bottom.visible);
+        assert.ok(bottom.active===0 && bottom.focus==='Preview' && bottom.cursor===3);
         for (const index of [2,3]) {
             const step = await run('folders-press-tab');
             assert.equal(step.folders.focus,'Body('+index+')');
@@ -178,12 +221,12 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
         }
         await key('shift-tab');
         const returned = await key('shift-tab');
-        assert.ok(returned.focus==='Preview' && returned.active===3 && returned.visible);
+        assert.ok(returned.focus==='Preview' && returned.active===0 && returned.cursor===3 && returned.visible);
         await state('wide');
         await run('cancel');
         write({...config(),language:'ko',font_scale:100});
         await open();
-        await state('first');
+        for (const target of ['Panel', 'Body(0)', 'Group']) assert.equal((await key('tab')).focus, target);
         await key('alt-shift-down');
         for (const count of [3,2,1]) assert.equal((await state('remove')).count,count);
         p=await run('apply');

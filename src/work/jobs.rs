@@ -211,10 +211,13 @@ impl Desk {
         if mods.platform || mods.control || mods.alt{return;}
         job.panel.update(cx,|panel,cx|{
             let state=job.signal.snapshot();
+            if panel.preparing_install() {
+                panel.show_dialog_focus(cx);
+                return;
+            }
             if state.stopped || state.finishing{return;}
             match key{
                 "tab" => panel.tab(cx),
-                "escape" if panel.preparing_install() => panel.cancel(cx),
                 "space"|"enter" if panel.focused=>panel.cancel(cx),
                 _=>{}
             }

@@ -11,7 +11,7 @@ impl Desk {
             .child(div().w(px(72.)).h(px(7.)).rounded_full().bg(rgb(c.line)));
         let title = interface::tr("선택한 항목이 없습니다");
         let hint = interface::tr("폴더나 책을 선택하면 상세 정보와 파일 작업이 표시됩니다.");
-        let heading = Lettering { size: interface::size(15.), weight: 680., ink: c.ink, spacing: -0.025 };
+        let heading = Lettering { spacing: -0.025, ..Lettering::listing(15., 680., c.ink) };
         let caption = Lettering { size: interface::size(13.), weight: 450., ink: c.muted, spacing: -0.015 };
         let available = if side { size - 40. } else { self.grid.width - 162. };
         let width = available.min(f32::from(heading.shape(title, w).width)
@@ -35,16 +35,10 @@ impl Desk {
         let c = self.c;
         let b = &self.browser;
         let center_box = col().size_full().items_center().justify_center().gap(px(10.));
+        let message = |title| Lettering::workspace(12., 500., c.muted)
+            .centered_lines(interface::tr(title), self.grid.width, w);
         if b.needs_results(&self.lib) {
-            let spinner = icon("SupportSpinner", 22., c.muted);
-            let node = if cx.global::<settings::Motion>().reduced(cx) {
-                center_box.child(spinner)
-            } else {
-                center_box.child(spinner.with_animation("search-busy",
-                    Animation::new(Duration::from_millis(900)).repeat().with_max_fps(30.),
-                    |n,t| n.with_transformation(Transformation::rotate(radians(t * std::f32::consts::TAU)))))
-            };
-            return node.child(label("등록 라이브러리 검색 중...", 12., 500., c.muted));
+            return center_box.child(message("등록 라이브러리 검색 중..."));
         }
         let warning = self.search_result().and_then(|r| r.warning);
         let filtered = !b.query.trim().is_empty() || b.route.browse_filters() && b.filter_on() || warning.is_some();
@@ -56,7 +50,7 @@ impl Desk {
                 _ => "목록에 파일이나 폴더가 없습니다.",
             };
             let glyph = if b.route == Route::Favorites { "SupportStar" } else { "ReaderBookOpen" };
-            return center_box.child(icon(glyph, 22., c.muted)).child(label(title, 12., 500., c.muted));
+            return center_box.child(icon(glyph, 22. * interface::scale(), c.muted)).child(message(title));
         }
 
         let (glyph, size, title, details) = if filtered {
@@ -67,19 +61,12 @@ impl Desk {
             ("FolderOpen", 34., "스캔할 폴더를 선택하세요", String::new())
         };
         let width = (self.grid.width - 40.).max(1.);
-        let block = |face: Lettering, text: &str, limit: f32| {
-            let lines = face.normal_lines(text, px(limit), None, w);
-            col().flex_none().items_center().w_full().children(lines.into_iter().map(|line| {
-                let height = f32::from(line.ascent.round() + line.descent.round());
-                shaped_caption(line, height)
-            }))
-        };
         let mut panel = col().min_h_full().w_full().items_center().justify_center().flex_none().gap(px(12.)).p(px(20.))
             .child(center().flex_none().size(px(size + 32.)).rounded(px(18.)).bg(rgb(c.tint))
                 .child(icon(glyph, size, c.accent)))
-            .child(block(Lettering::listing(16., 680., c.ink), interface::tr(title), width));
+            .child(Lettering::listing(16., 680., c.ink).centered_lines(interface::tr(title), width, w));
         if !details.is_empty() {
-            panel = panel.child(block(Lettering::listing(12., 500., c.muted), &details, width * 0.8));
+            panel = panel.child(Lettering::listing(12., 500., c.muted).centered_lines(&details, width * 0.8, w));
         }
         let action = |name: &'static str| {
             let face = Lettering::listing(12., 620., c.button);

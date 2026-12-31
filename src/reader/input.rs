@@ -4,14 +4,14 @@ use gpui::{Focusable,KeyDownEvent,MouseDownEvent,MouseUpEvent,MouseMoveEvent,Scr
 #[derive(Clone,Copy)]
 pub(super) enum Action {
     Move(i32),Page(usize),Boundary(bool),Adjacent(i32),Panel(Panel),CloseSide(Panel),NavTab(Panel),Navigation,Help(usize),Dismiss,Fit(Fit),Zoom(i32),ResetZoom,
-    Mode(Flow),ToggleTray,Bookmark,ClearBookmarks,FullScreen,Effect(Effect),Direction,Arrows(bool),Cover,SingleSheet(usize),
+    Mode(Flow),ToggleTray,Bookmark,ClearBookmarks,CloseEditor,FullScreen,Effect(Effect),Direction,Arrows(bool),Cover,SingleSheet(usize),
     Optimized(bool),PaperList,Paper(usize),Theme(usize),Background(usize),Adjust(typesetting::Range,i32),
     Choose(typesetting::Choice),Fonts,Typeface(usize),Reset,Find,Result(usize),SelectMark(bool,usize),
-    RemoveMark(bool,usize),Copy,FindSelected,ReadLookup,OpenLookup,CopyLookup,Highlight(usize),Toolbar,Immersive(bool),
+    RemoveMark(bool,usize),Copy,FindSelected,ReadLookup,PreviousLookup,OpenLookup,CopyLookup,Highlight(usize),Toolbar,Immersive(bool),
     Voice(voice::Cmd),
     Interact(interactions::Cmd),
     Sound(sound::Cmd),
-    ScrollMenu(scroll::Field, bool),EditAmount(bool),ScrollSet(scroll::Field,usize),AutoScroll,
+    ScrollMenu(scroll::Field, bool),EditAmount(bool),ScrollSet(scroll::Field,usize),AutoScroll,StopScroll,
 }
 
 #[derive(Default)]
@@ -88,14 +88,8 @@ impl Reader {
             let scroll = &self.sides.right;
             self.sides.dropdown_bottom = self.controls.bounds(name)
                 .map(|b| f32::from(b.bottom() - scroll.bounds().top() - scroll.offset().y));
-            if let Some(bottom) = self.sides.dropdown_bottom {
-                let max = f32::from(scroll.bounds().size.height) - bottom - 126.;
-                if f32::from(scroll.offset().y) > max {
-                    scroll.set_offset(point(px(0.), px(max).max(-scroll.max_offset().y)));
-                }
-            }
         }
-        if !matches!(action,Action::Fonts) {self.typefaces.open=false;}
+        if !matches!(action, Action::Fonts | Action::Typeface(_)) { self.typefaces.open = false; }
         if !matches!(action,Action::PaperList) {self.paper_open=false;}
         let scroll_menu = self.scroller.menu;
         if !matches!(action,Action::ScrollMenu(..)) {self.scroller.menu=None;}
@@ -130,16 +124,15 @@ impl Reader {
                 self.auto_scroll(cx);
             }
             Action::Move(n)=>self.navigate(n,w,cx),
-            Action::Page(i)=>self.jump(i,w,cx),
+            Action::Page(i) => self.jump_to(i, scroll::Destination::Section, w, cx),
             Action::Boundary(end) => {
                 let page = if end { self.count().saturating_sub(1) } else { 0 };
                 self.jump_at(page, if end { 1. } else { 0. }, w, cx);
             }
             Action::Adjacent(n)=>self.adjacent(n,w,cx),
-            Action::Help(i)=>{
-                self.help_topic=i.min(4);
-                self.panel_scroll=ScrollHandle::new();
-            }
+            // Help topics share one scrollport. A shorter topic clamps its
+            // offset, and opening a new dialog creates a fresh handle below.
+            Action::Help(i) => self.help_topic = i.min(4),
             Action::NavTab(panel) => {
                 if self.panel != panel { self.action(Action::Panel(panel), w, cx); }
                 return;
@@ -157,7 +150,7 @@ impl Reader {
                 return;
             }
             Action::Panel(panel)=>{
-                self.scroller.stop();
+                if !matches!(panel, Panel::Settings | Panel::Zoom) { self.scroller.stop(); }
                 self.lookup.clear();
                 if panel==Panel::Help {
                     self.help_topic=0;
@@ -170,7 +163,13 @@ impl Reader {
                     return;
                 }
                 self.panel=if panel==self.panel {Panel::None}else{panel};
-                self.panel_scroll=ScrollHandle::new();
+                if panel == Panel::BookmarkEditor {
+                    self.panel = panel;
+                    self.editor_scroll.get_or_insert_with(ScrollHandle::new);
+                    self.removed_bookmark = None;
+                } else {
+                    self.panel_scroll = ScrollHandle::new();
+                }
                 let active = self.controls.current(w).map(|b| b.0);
                 // Keep a toolbar origin across navigation tabs. A shortcut from
                 // the book must return to the book, even after a previous panel.
@@ -184,16 +183,23 @@ impl Reader {
                 match (previous, self.panel) {
                     (_, Panel::BookmarkMenu) if active == Some("bookmark") => {}
                     (_, Panel::Zoom) if active == Some("zoom-menu") => {}
+                    (from, Panel::Settings) if from.navigation() || active == Some("settings") => {}
+                    (Panel::BookmarkEditor, Panel::Settings) => {
+                        if active.is_none() { w.focus(&self.body_origin, cx); }
+                    }
+                    (Panel::Settings, to) if to.navigation() && self.settings_focus.contains_focused(w, cx) => {}
+                    (_, to) if to.navigation() && active == Some("find") => {}
                     (from, to) if from.navigation() && to.navigation() && active == Some("nav-tab") => {}
                     (_, Panel::Find) => w.focus(&self.search.focus_handle(cx), cx),
                     (Panel::Selection(from), Panel::Selection(to)) if !matches!(to, Lookup::Preview(_)) => {
-                        if let Some(index) = from.choice_index() {
+                        if matches!(from, Lookup::Preview(_)) && to == Lookup::Menu {
+                            w.focus(&self.focus, cx);
+                        } else if let Some(index) = from.choice_index() {
                             cx.on_next_frame(w, move |s, w, cx| {
                                 if s.panel == Panel::Selection(to) { s.controls.focus_index("lookup-choice", index, w, cx); }
                             });
                         } else if active == Some("lookup-choice") {
-                            if let Some(index) = from.tool_index() { self.controls.focus_index("selection-action", index, w, cx); }
-                        } else if active != Some("selection-action") {
+                            self.lookup.dismissed_choices = from.tool_index();
                             w.focus(&self.focus, cx);
                         }
                     }
@@ -201,16 +207,20 @@ impl Reader {
                 }
                 if self.panel.side() { self.open_side(self.panel, self.chrome_motion.panel_trigger); }
             }
+            Action::CloseEditor => {
+                self.editor_scroll = None;
+                self.removed_bookmark = None;
+                if matches!(self.panel, Panel::BookmarkEditor | Panel::BookmarkMenu) {
+                    self.panel = Panel::None;
+                }
+                w.focus(&self.focus, cx);
+            }
             Action::Dismiss=>{
                 self.lookup.clear();
                 let origin = self.chrome_motion.panel_trigger.take();
-                let keep_toolbar_focus = self.panel.side() && !self.settings_focus.contains_focused(w, cx)
-                    && self.controls.current(w).is_some_and(|(name, bounds)| {
-                        !matches!(name, "nav-entry" | "remove") && bounds.center().y < px(self.page_top_in_window())
-                    });
-                let return_to = if matches!(self.panel, Panel::BookmarkMenu | Panel::BookmarkEditor) {
-                    Some("bookmark")
-                } else if self.panel == Panel::Zoom {
+                let keep_focus = self.panel.side() && self.focused_side(w, cx).is_none()
+                    && self.controls.current(w).is_some();
+                let return_to = if self.panel == Panel::Zoom {
                     Some("zoom-menu")
                 } else if self.panel == Panel::Speech {
                     if self.voice.preview.is_some() { self.stop_reading(); }
@@ -226,7 +236,7 @@ impl Reader {
                 if self.panel.side() { self.sides.close(Panel::None); }
                 self.panel=Panel::None;
                 self.selection=None;
-                if !keep_toolbar_focus {
+                if !keep_focus {
                     if let Some(name) = return_to { self.controls.focus(name, w, cx); }
                     else { w.focus(&self.focus, cx); }
                 }
@@ -234,6 +244,8 @@ impl Reader {
             Action::Voice(cmd)=>self.voice_cmd(cmd,w,cx),
             Action::Immersive(b)=>{self.prefs.immersive=b;self.save();}
             Action::FullScreen=>w.toggle_fullscreen(),
+            Action::StopScroll => self.scroller.stop(),
+            Action::Mode(Flow::Scroll) if self.prefs.mode == Flow::Scroll => {}
             Action::Mode(m)=>{self.prefs.set_mode(m);changed=true;}
             Action::SingleSheet(i)=>self.toggle_single(i,w,cx),
             Action::Fit(f)=>{
@@ -247,7 +259,14 @@ impl Reader {
             }
             Action::Zoom(n) => self.step_zoom(n, None, w, cx),
             Action::ResetZoom => self.change_zoom(100, None, w, cx),
-            Action::ToggleTray=>{self.prefs.tray = !self.prefs.tray;changed=true;}
+            Action::ToggleTray => {
+                self.prefs.tray = !self.prefs.tray;
+                if self.scrolling() {
+                    self.scroll_tray_changed(w, cx);
+                } else {
+                    changed = true;
+                }
+            }
             Action::Toolbar => {
                 self.chrome_motion.hide_after = None;
                 self.peek = false;
@@ -269,7 +288,17 @@ impl Reader {
                 changed=true;
             }
             Action::Arrows(ltr)=>{self.prefs.arrows_ltr=ltr;changed=true;}
-            Action::Direction=>{self.prefs.rtl = !self.prefs.rtl;changed=true;}
+            Action::Direction => {
+                self.prefs.rtl = !self.prefs.rtl;
+                if self.scrolling() {
+                    // Reading direction reverses the tray and the arrows,
+                    // leaving the vertical scroll position and clock alone.
+                    self.follow_tray();
+                    self.save();
+                } else {
+                    changed = true;
+                }
+            }
             Action::Cover=>{self.prefs.cover_alone = !self.prefs.cover_alone;changed=true;}
             Action::Optimized(true) if self.original_only=>{
                 self.message("이 책은 원본 스타일로만 볼 수 있습니다.",cx);
@@ -287,22 +316,33 @@ impl Reader {
                 self.prefs.paper=i.min(layout::PAPER.len()-1);
                 changed=true;
             }
-            Action::Theme(i)=>{
-                self.prefs.theme=i;
-                if !self.session.reflowable() {
-                    self.prefs.immersive=false;
-                    self.prefs.background=layout::BACKGROUNDS.len()+i;
+            Action::Theme(i) => {
+                self.prefs.theme = i;
+                if self.session.reflowable() {
+                    changed = true;
+                } else {
+                    self.prefs.immersive = false;
+                    self.prefs.background = layout::theme_background(i);
+                    self.save();
                 }
-                changed=true;
             }
-            Action::Background(i)=>{self.prefs.background=i;changed=true;}
+            Action::Background(i) => {
+                // Rebuilding the page here would reset its pan and stop playback.
+                self.prefs.background = i;
+                self.save();
+            }
             Action::Adjust(field,value)=>{field.apply(value,&mut self.prefs);changed=true;}
             Action::Choose(option)=>{option.apply(&mut self.prefs);changed=true;}
             Action::Fonts=>{
                 self.toggle_fonts(cx);
                 self.controls.focus("font-select", w, cx);
             }
-            Action::Typeface(index)=>changed=self.pick_font(index),
+            Action::Typeface(index) => {
+                // The label enclosing the font picker activates its trigger again
+                // after selection. The paper picker, on its own, closes normally.
+                changed = self.pick_font(index);
+                if self.typefaces.open { self.typefaces.scroll.set_offset(point(px(0.), px(0.))); }
+            }
             Action::Reset=>{
                 self.prefs.reset_reader(self.session.kind);
                 changed=true;
@@ -312,7 +352,7 @@ impl Reader {
             Action::SelectMark(highlight,i)=>{
                 if self.panel == Panel::BookmarkMenu {
                     self.panel = Panel::None;
-                    self.controls.focus("bookmark", w, cx);
+                    w.focus(&self.focus, cx);
                 }
                 let index = if highlight { self.session.marks.len() + i } else { i };
                 if highlight || i < self.session.marks.len() { self.follow_mark(index, w, cx); }
@@ -322,14 +362,14 @@ impl Reader {
                 if i < list.len() {
                     list.remove(i);
                     if highlight { self.notes_version += 1; }
-                    if let Some((name @ ("remove" | "remove-bookmark"), _)) = self.controls.current(w) {
-                        if list.is_empty() {
-                            if name == "remove-bookmark" { self.controls.focus("dismiss", w, cx); }
-                            else { self.controls.focus_index("nav-tab", 1, w, cx); }
-                        } else {
-                            let target = if name == "remove" { "remove" } else { "remove-bookmark" };
-                            self.controls.focus_index(target, i.min(list.len() - 1), w, cx);
-                        }
+                    if !highlight && self.panel == Panel::BookmarkEditor {
+                        // The button disappears with its row. Enter must not
+                        // delete the item that moved into the same slot.
+                        self.removed_bookmark = Some(i);
+                        w.focus(&self.focus, cx);
+                    } else if matches!(self.panel, Panel::Highlights | Panel::Bookmarks) {
+                        self.sides.removed_row = Some(i);
+                        w.focus(&self.focus, cx);
                     }
                     self.save();
                 }
@@ -345,6 +385,12 @@ impl Reader {
                         self.search.update(cx, |s, cx| s.highlight_all(w, cx));
                     }
                 }
+            }
+            Action::PreviousLookup => {
+                if let Panel::Selection(level) = self.panel && let Some(previous) = level.parent() {
+                    self.action(Action::Panel(Panel::Selection(previous)), w, cx);
+                }
+                return;
             }
             Action::ReadLookup=>self.lookup_text(cx),
             Action::CopyLookup=>{
@@ -397,7 +443,21 @@ impl Reader {
             _ => {}
         }
         self.restore_side();
-        if changed {self.relayout(w,cx);}
+        if changed {
+            // Changing image fit clears the subpixel zoom translation but
+            // keeps the scroll offset within the new page's bounds.
+            let keep = matches!(action, Action::Fit(_)) && !self.scrolling()
+                && matches!(self.session.kind, "comic" | "pdf") && !self.pdf_flipbook();
+            let (x, y) = self.pan;
+            if matches!(action, Action::Toolbar) && self.scrolling() {
+                self.resize_scroll_for_toolbar(w, cx);
+            } else {
+                self.relayout(w, cx);
+            }
+            if keep && (x < 0. || y < 0.) {
+                self.pan_by(x.min(0.).round(), y.min(0.).round());
+            }
+        }
         cx.notify();
     }
 
@@ -451,22 +511,25 @@ impl Reader {
         self.notes_version += 1;
         self.selection = None;
         self.open_side(Panel::Highlights, None);
-        self.sides.left = ScrollHandle::new();
         self.save();
         cx.notify();
     }
 
     fn scroll_panel_key(&self, key: &str, shift: bool, cx: &mut Context<Self>) -> bool {
         let scroll = self.scroll_for(self.panel);
-        Self::scroll_list_key(scroll, self.panel.navigation() || self.panel == Panel::Settings, key, shift, cx)
+        // Settings scroll as one element in the browser, including the sticky header.
+        let height = if self.panel == Panel::Settings {
+            scroll.bounds().bottom() - px(self.page_top_in_window())
+        } else { scroll.bounds().size.height };
+        let browser_step = self.panel.navigation() || matches!(self.panel, Panel::Settings | Panel::BookmarkMenu | Panel::BookmarkEditor);
+        Self::scroll_list_key(scroll, height, browser_step, key, shift, cx)
     }
 
-    fn scroll_list_key(scroll: &ScrollHandle, browser_step: bool, key: &str, shift: bool, cx: &mut Context<Self>) -> bool {
+    fn scroll_list_key(scroll: &ScrollHandle, height: gpui::Pixels, browser_step: bool, key: &str, shift: bool, cx: &mut Context<Self>) -> bool {
         let mut offset = scroll.offset();
         let extent = scroll.max_offset().y;
-        let height = scroll.bounds().size.height;
         let (line, page) = if browser_step {
-            (px(40.), (height - px(40.)).max(height * 0.875))
+            (px(40.), crate::keyboard::page_step(height))
         } else {
             (px(58.), (height * 0.9).max(px(58.)))
         };
@@ -492,7 +555,8 @@ impl Reader {
         let key=e.keystroke.key.as_str();
         let mods=e.keystroke.modifiers;
         let cmd=mods.platform || mods.control;
-        if cmd && key=="w" {
+        let photo = self.interaction.photo.is_some();
+        if cmd && key == "w" || photo && key == "escape" && !e.is_held {
             self.finish();
             w.remove_window();
             return;
@@ -500,29 +564,39 @@ impl Reader {
         if self.interaction.modal() {
             use interactions::Cmd;
             cx.stop_propagation();
-            let photo = self.interaction.photo.as_ref();
             let op = match key {
                 "escape" if !e.is_held => Cmd::Close,
                 "tab" if !cmd && !mods.alt => {
-                    let controls: &[&str] = match photo {
-                        Some(p) if p.zoom > 1. => &["epub-photo-close", "epub-photo-minus", "epub-photo-fit", "epub-photo-plus"],
-                        Some(_) => &["epub-photo-close"],
-                        None => &["site-cancel", "site-open"],
-                    };
-                    let active = self.controls.current(w).map(|(id, _)| id);
-                    let next = controls.iter().position(|id| Some(*id) == active)
-                        .map(|i| (i + if mods.shift { controls.len() - 1 } else { 1 }) % controls.len())
-                        .unwrap_or(if mods.shift { controls.len() - 1 } else { 0 });
-                    self.controls.focus(controls[next], w, cx);
+                    if photo {
+                        // The lightbox keeps the book's normal document order.
+                        if mods.shift { w.focus_prev(cx); } else { w.focus_next(cx); }
+                        self.reveal_control(w, cx);
+                    } else {
+                        let current = self.controls.current(w).map(|(id, _)| id);
+                        let open = current.map_or(mods.shift, |id| id == "site-cancel");
+                        self.controls.focus(if open { "site-open" } else { "site-cancel" }, w, cx);
+                    }
                     cx.notify();
                     return;
                 }
-                "+" | "=" if photo.is_some() => Cmd::Zoom(1),
-                "-" if photo.is_some() => Cmd::Zoom(-1),
-                "0" if photo.is_some() => Cmd::Zoom(0),
+                "+" | "=" if photo => Cmd::Zoom(1),
+                "-" if photo => Cmd::Zoom(-1),
+                "0" if photo => Cmd::Zoom(0),
                 _ => return,
             };
             self.interaction_cmd(op,w,cx);
+            return;
+        }
+        if key == "escape" && self.editor_scroll.is_some() {
+            cx.stop_propagation();
+            if !e.is_held {
+                if self.page_input.focus_handle(cx).is_focused(w) {
+                    self.reset_position_bar(w, cx);
+                    w.focus(&self.body_origin, cx);
+                } else {
+                    self.action(Action::CloseEditor, w, cx);
+                }
+            }
             return;
         }
         if self.control_key(e, w, cx) {
@@ -532,7 +606,16 @@ impl Reader {
         if matches!(self.panel, Panel::BookmarkEditor | Panel::BookmarkMenu) {
             cx.stop_propagation();
             if key == "escape" && !e.is_held { self.action(Action::Dismiss, w, cx); }
-            else if !cmd && !mods.alt { self.scroll_panel_key(key, mods.shift, cx); }
+            else if !cmd && !mods.alt {
+                // Only the saved rows are inside the scrollport. The menu
+                // actions and the editor close button sit above the list.
+                let on_row = match self.controls.current(w).map(|(name, _)| name) {
+                    Some("bookmark-menu") => self.controls.index(w).is_some_and(|i| i >= 3),
+                    Some("remove-bookmark") => true,
+                    _ => false,
+                };
+                if on_row { self.scroll_panel_key(key, mods.shift, cx); }
+            }
             return;
         }
         if self.panel==Panel::Help {
@@ -565,10 +648,21 @@ impl Reader {
             return;
         }
         if let Panel::Selection(level)=self.panel {
+            if key == "escape" && (self.page_input.focus_handle(cx).is_focused(w)
+                || self.controls.current(w).is_some_and(|(id, _)| id == "scrubber")) {
+                self.reset_position_bar(w, cx);
+                w.focus(&self.body_origin, cx);
+                cx.stop_propagation();
+                return;
+            }
             if key=="escape" {
                 cx.stop_propagation();
                 if !e.is_held {
-                    self.action(level.parent().map_or(Action::Dismiss,|parent|Action::Panel(Panel::Selection(parent))),w,cx);
+                    if matches!(level, Lookup::Preview(_)) {
+                        self.action(Action::Dismiss, w, cx);
+                    } else {
+                        self.action(level.parent().map_or(Action::Dismiss, |parent| Action::Panel(Panel::Selection(parent))), w, cx);
+                    }
                 }
                 return;
             }
@@ -581,20 +675,46 @@ impl Reader {
                 return;
             }
         }
-        // A focused dropdown option is a button. Arrow and page keys scroll
-        // its list while Tab moves focus and Enter activates the option.
-        if !cmd && !mods.alt && self.panel == Panel::Settings && (self.paper_open || self.typefaces.open)
-            && let Some((name, _)) = self.controls.current(w)
-            && matches!(name, "paper" | "typeface") {
-            let scroll = if name == "paper" { &self.paper_scroll } else { &self.typefaces.scroll };
-            if Self::scroll_list_key(scroll, true, key, mods.shift, cx) {
-                cx.stop_propagation();
-                return;
-            }
-        }
-        if self.typefaces.open && self.font_key(key,w,cx) {
+        if self.voice.sheet == voice::Sheet::Style && self.panel == Panel::Speech
+            && self.focus.is_focused(w) && !cmd && !mods.alt && !matches!(key, "enter" | "space")
+            && Self::scroll_list_key(&self.panel_scroll, self.panel_scroll.bounds().size.height, true, key, mods.shift, cx) {
             cx.stop_propagation();
             return;
+        }
+        // A focused dropdown option is a button. Arrow and page keys scroll
+        // its list while Tab moves focus and Enter activates the option.
+        if !cmd && !mods.alt && let Some((name, _)) = self.controls.current(w) {
+            let list = match (self.panel, name) {
+                (Panel::Settings, "paper") if self.paper_open => Some(&self.paper_scroll),
+                (Panel::Settings, "typeface") if self.typefaces.open => Some(&self.typefaces.scroll),
+                (Panel::Speech, "role-field" | "role-adv" | "role-import" | "role-clear" | "role-try"
+                    | "role-on" | "fx-soften" | "effects") if self.voice.sheet == voice::Sheet::Style
+                    && !(name == "role-try" && self.controls.index(w) == Some(3))
+                    && !matches!(key, "space" | "enter") => Some(&self.panel_scroll),
+                (Panel::Speech, "voice-select" | "voice-preview" | "voice-manage")
+                    if self.voice.sheet == voice::Sheet::Voices => Some(&self.panel_scroll),
+                _ => None,
+            };
+            if let Some(scroll) = list {
+                let before = scroll.offset().y;
+                if self.panel == Panel::Speech && self.voice.sheet == voice::Sheet::Style
+                    && matches!(key, "pageup" | "pagedown") {
+                    let step = crate::keyboard::page_step(scroll.bounds().size.height);
+                    let delta = if key == "pageup" { step } else { -step };
+                    let y = (before + delta).clamp(-scroll.max_offset().y, px(0.));
+                    scroll.set_offset(point(px(0.), y));
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
+                if Self::scroll_list_key(scroll, scroll.bounds().size.height, true, key, mods.shift, cx) {
+                    if self.panel == Panel::Settings && scroll.offset().y == before {
+                        self.scroll_panel_key(key, mods.shift, cx);
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
+            }
         }
         if self.soundtrack.menu && key=="escape" {
             self.soundtrack.menu=false;
@@ -606,8 +726,12 @@ impl Reader {
         if self.scroller.editing.is_some() && self.scroll_input.focus_handle(cx).is_focused(w) {
             if self.scroll_input.read(cx).marked_range.is_some() { return; }
             if matches!(key, "escape" | "enter") {
-                if key == "escape" { self.scroller.editing = None; } else { self.commit_amount(cx); }
-                w.focus(&self.focus, cx);
+                self.commit_amount(cx);
+                if key == "escape" && self.panel.side() {
+                    self.action(Action::Dismiss, w, cx);
+                } else {
+                    w.focus(&self.focus, cx);
+                }
                 cx.notify();
                 cx.stop_propagation();
             }
@@ -621,7 +745,7 @@ impl Reader {
             if jump && matches!(key,"enter"|"escape") {
                 if key=="enter" && self.can_seek() && let Some(page)=self.typed_page(cx) {self.jump(page,w,cx);}
                 self.reset_position_bar(w,cx);
-                w.focus(&self.focus,cx);
+                w.focus(if self.facing.menu.is_some() { &self.body_origin } else { &self.focus }, cx);
                 cx.stop_propagation();
                 return;
             }
@@ -632,7 +756,7 @@ impl Reader {
         }
         if key != "escape" && (self.panel != Panel::None || self.facing.menu.is_some()
             || self.scroller.menu.is_some() || self.soundtrack.menu) {
-            if (self.panel.navigation() || self.panel == Panel::Settings && !self.paper_open && !self.typefaces.open)
+            if (self.panel.navigation() || self.panel == Panel::Settings)
                 && !mods.alt && !cmd {
                 self.scroll_panel_key(key, mods.shift, cx);
             }
@@ -669,7 +793,7 @@ impl Reader {
             return;
         }
         if self.scrolling() && (matches!(key,"pageup"|"up"|"pagedown"|"down"|"space"|"g")
-            || key=="escape" && (self.scroller.menu.is_some() || self.scroller.auto)) {
+            || key=="escape" && (self.scroller.menu.is_some() || self.scroller.auto && !self.panel.side())) {
             match key {
                 "escape" if self.scroller.menu.is_some()=>self.scroller.menu=None,
                 "escape" if self.scroller.auto=>self.scroller.stop(),
@@ -685,7 +809,9 @@ impl Reader {
         let action=match key {
             "escape" if self.facing.menu.is_some() => {
                 self.facing.menu = None;
-                self.focus.focus(w, cx);
+                if self.controls.current(w).is_some_and(|(id, _)| id == "comic-single") {
+                    w.focus(&self.body_origin, cx);
+                }
                 cx.stop_propagation();
                 cx.notify();
                 return;
@@ -754,6 +880,22 @@ impl Reader {
         ((x-r.x)*size.w/r.w,(y-r.y)*size.h/r.h)
     }
 
+    fn start_selection(&mut self, places: &[Place], x: f32, y: f32) -> bool {
+        for &place in places {
+            if !place.rect.contains(x, y) { continue; }
+            let Some(text) = self.text_at(place.index) else { continue; };
+            let (u, v) = self.logical_point(place, x, y);
+            if let Some(first) = text.hit(u, v) {
+                self.original_selection.take();
+                self.lookup.range_replaced = false;
+                let anchor = Selection::caret(&text, first, u, v);
+                self.drag = Some(Drag::Select { page: place.index, anchor, x, y });
+                return true;
+            }
+        }
+        false
+    }
+
     pub(super) fn mouse_down(&mut self,e:&MouseDownEvent,w:&mut Window,cx:&mut Context<Self>) {
         w.focus(&self.focus,cx);
         if self.soundtrack.menu {
@@ -767,8 +909,15 @@ impl Reader {
             return;
         }
         if self.scroller.auto { self.scroller.stop(); cx.notify(); }
+        let x=f32::from(e.position.x);
+        let y=f32::from(e.position.y)-self.page_top_in_window();
         if self.panel!=Panel::None && !self.panel.side() {
+            let replace = matches!(self.panel, Panel::Selection(_)) && !e.modifiers.alt
+                && self.animation.is_none() && !self.reflowing;
             self.action(Action::Dismiss,w,cx);
+            // The same press can start a new text range. A click outside the
+            // old toolbar still dismisses it without a page turn or link.
+            if replace { self.start_selection(&self.places(self.page), x, y); }
             return;
         }
         if self.panel.side() {
@@ -778,12 +927,8 @@ impl Reader {
         }
         if self.animation.is_some() || self.reflowing {return;}
         self.selection=None;
-        let x=f32::from(e.position.x);
-        let y=f32::from(e.position.y)-self.page_top_in_window();
         if self.scrolling() && x>=self.stage().w-10. {
-            let (top,height)=self.thumb();
-            let grab=if (top..=top+height).contains(&y) {y-top}else{height*0.5};
-            self.drag_thumb(y,grab,w,cx);
+            self.press_track(y, w, cx);
             return;
         }
         let places=self.places(self.page);
@@ -806,20 +951,7 @@ impl Reader {
                 }
             }
         }
-        if !e.modifiers.alt {
-            for place in &places {
-                if !place.rect.contains(x,y) {continue;}
-                if let Some(text)=self.text_at(place.index) {
-                    let (u,v)=self.logical_point(*place,x,y);
-                    if let Some(first)=text.hit(u,v) {
-                        self.original_selection.take();
-                        let anchor = Selection::caret(&text, first, u, v);
-                        self.drag = Some(Drag::Select { page: place.index, anchor, x, y });
-                        return;
-                    }
-                }
-            }
-        }
+        if !e.modifiers.alt && self.start_selection(&places, x, y) { return; }
         // Open side panels permit text selection but block page-turn gestures.
         if self.panel.side() { return; }
         // Interior swipes also work on scanned pages and illustration areas.
@@ -845,8 +977,7 @@ impl Reader {
     pub(super) fn mouse_move(&mut self,e:&MouseMoveEvent,w:&mut Window,cx:&mut Context<Self>) {
         self.hover_toolbar(f32::from(e.position.y) - self.titlebar, cx);
         if e.pressed_button.is_none() { self.wheel_buttons = WheelButtons::default(); }
-        if e.pressed_button != Some(MouseButton::Left)
-            && matches!(self.drag, Some(Drag::Slider(_) | Drag::Zoom | Drag::SpeechRate | Drag::SpeechStyle(..) | Drag::PanelThumb(_) | Drag::OptionThumb(..) | Drag::ScrollAmount(_))) {
+        if e.pressed_button != Some(MouseButton::Left) && self.drag.as_ref().is_some_and(Drag::control) {
             self.drag=None;
             cx.notify();
         }
@@ -858,13 +989,15 @@ impl Reader {
                 self.drag = Some(Drag::SpeechStyle(range, bounds, range.at(x, bounds)));
                 cx.notify();
             }
-            Some(Drag::SpeechRate) => {
+            Some(drag @ Drag::SpeechRate(Some(start))) if start == f32::from(e.position.y) => self.drag = Some(drag),
+            Some(Drag::SpeechRate(_)) => {
                 self.set_speech_rate(self.rate_at(e.position.y.into()), w, cx);
-                self.drag = Some(Drag::SpeechRate);
+                self.drag = Some(Drag::SpeechRate(None));
             }
-            Some(Drag::Zoom) => {
+            Some(drag @ Drag::Zoom(Some(start))) if start == x => self.drag = Some(drag),
+            Some(Drag::Zoom(_)) => {
                 self.set_zoom_at(x, w, cx);
-                self.drag = Some(Drag::Zoom);
+                self.drag = Some(Drag::Zoom(None));
             }
             Some(Drag::OptionThumb(grab, scale)) => {
                 if !self.paper_open && !self.typefaces.open { return; }
@@ -874,9 +1007,11 @@ impl Reader {
                 self.drag = Some(Drag::OptionThumb(grab, scale));
                 cx.notify();
             }
-            Some(Drag::PanelThumb(grab)) => {
-                self.move_panel_thumb(f32::from(e.position.y - self.scroll_for(self.panel).bounds().origin.y), grab);
-                self.drag = Some(Drag::PanelThumb(grab));
+            Some(Drag::ListThumb(scroll, grab, scale)) => {
+                let y = f32::from(e.position.y - scroll.bounds().top());
+                let offset = px(((y - grab) * scale).round()).clamp(px(0.), scroll.max_offset().y);
+                scroll.set_offset(point(px(0.), -offset));
+                self.drag = Some(Drag::ListThumb(scroll, grab, scale));
                 cx.notify();
             }
             Some(Drag::ScrollAmount(_)) => {
@@ -896,9 +1031,12 @@ impl Reader {
                     self.drag=Some(Drag::Pan(x,y));
                 }
             }
-            Some(Drag::Setting(option,left,width,_))=>{
-                self.drag=Some(Drag::Setting(option,left,width,option.at(x,left,width)));
-                cx.notify();
+            Some(Drag::Setting(mut change)) => {
+                if change.move_to(x) {
+                    self.preview_setting(change, w, cx);
+                } else {
+                    self.drag = Some(Drag::Setting(change));
+                }
             }
             Some(Drag::Volume(left,width))=>{
                 self.drag=Some(Drag::Volume(left,width));
@@ -922,7 +1060,8 @@ impl Reader {
                 if started {self.drag_turn((start,sy),(x,y),left,w,cx);}
                 self.drag=Some(Drag::Edge{start,y:sy,left,started});
             }
-            Some(Drag::Slider(_))=>self.preview_seek(x,cx),
+            Some(drag @ Drag::Slider(_, Some(start))) if start == x => self.drag = Some(drag),
+            Some(Drag::Slider(..)) => self.preview_seek(x, cx),
             Some(Drag::Select { page, anchor, x: sx, y: sy }) => {
                 if (x - sx).abs().max((y - sy).abs()) >= 4.
                     && let Some(place)=self.places(self.page).into_iter().find(|p|p.index==page)
@@ -968,24 +1107,38 @@ impl Reader {
     }
 
     pub(super) fn mouse_up(&mut self,e:&MouseUpEvent,w:&mut Window,cx:&mut Context<Self>) {
+        if self.drag.as_ref().is_some_and(Drag::control) { cx.notify(); }
         match self.drag.take() {
             Some(Drag::SpeechStyle(range, bounds, _)) => {
                 self.voice_cmd(voice::Cmd::Adjust(range, range.at(e.position.x.into(), bounds)), w, cx);
             }
-            Some(Drag::SpeechRate) => self.set_speech_rate(self.rate_at(e.position.y.into()), w, cx),
-            Some(Drag::Zoom) => self.set_zoom_at(e.position.x.into(), w, cx),
+            Some(Drag::SpeechRate(start)) => {
+                if start != Some(e.position.y.into()) { self.set_speech_rate(self.rate_at(e.position.y.into()), w, cx); }
+            }
+            Some(Drag::Zoom(start)) => {
+                if start != Some(e.position.x.into()) { self.set_zoom_at(e.position.x.into(), w, cx); }
+            }
             Some(Drag::ScrollAmount(_)) => {
                 self.action(Action::ScrollSet(scroll::Field::Keyboard, self.amount_at(e.position.x.into())), w, cx);
             }
-            Some(Drag::Slider(_))=>self.finish_seek(e.position.x.into(),w,cx),
-            Some(Drag::Setting(option,left,width,_))=>{
-                self.action(Action::Adjust(option,option.at(e.position.x.into(),left,width)),w,cx);
+            Some(Drag::Slider(_, start)) => {
+                if start != Some(e.position.x.into()) { self.finish_seek(e.position.x.into(), w, cx); }
+            }
+            Some(Drag::Setting(mut change)) => {
+                change.move_to(e.position.x.into());
+                if change.option.read(&self.prefs) != change.value {
+                    self.action(Action::Adjust(change.option, change.value), w, cx);
+                }
             }
             Some(Drag::Volume(..))=>self.save(),
             Some(Drag::Illustration{page,asset,x,y})=>{
                 let dx=f32::from(e.position.x)-x;
                 let dy=f32::from(e.position.y)-self.page_top_in_window()-y;
-                if dx.abs().max(dy.abs())<8. {self.enlarge(page,asset,cx);}
+                if dx.abs().max(dy.abs()) < 8. {
+                    let origin = self.controls.current(w).filter(|(id, _)| *id == "epub-illustration")
+                        .and_then(|_| self.controls.index(w));
+                    self.enlarge(page, asset, origin, cx);
+                }
             }
             Some(Drag::Edge{start,y,left,started:true})=>{
                 let point=(f32::from(e.position.x),f32::from(e.position.y)-self.page_top_in_window());
@@ -998,6 +1151,7 @@ impl Reader {
             Some(Drag::Select { .. }) if self.selection.is_some() => {
                 if self.selected().is_some_and(|s| !s.3.trim().is_empty()) {
                     self.panel = Panel::Selection(Lookup::Menu);
+                    w.focus(&self.body_origin, cx);
                 } else {
                     self.selection = None;
                 }

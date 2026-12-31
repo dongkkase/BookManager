@@ -70,8 +70,9 @@ impl Desk {
         let h = if series { series_row_height() } else { header.max(34.) };
         let viewport = (height - 2. - header).max(1.);
         let scroll = d.scroll.0.borrow().base_handle.clone();
-        let overflow = d.rows() as f32 * h > viewport;
-        let mut list = col().w_full().flex_none().relative().rounded(px(4.)).border_1().border_color(rgb(c.line))
+        let empty_height = line + 40.;
+        let overflow = if d.rows() == 0 { empty_height > viewport } else { d.rows() as f32 * h > viewport };
+        let mut list = col().w_full().flex_none().relative().rounded(px(if series { 4. } else { 8. })).border_1().border_color(rgb(c.line))
             .overflow_hidden().bg(rgb(c.panel)).when(overflow, |n| n.pr(px(10.)));
         if !series {
             let column = |title| div().flex_1().min_w_0().px(px(10.))
@@ -83,12 +84,28 @@ impl Desk {
         if let Some(msg) = &d.error {
             return list.child(center().h(px(viewport)).p(px(12.)).child(label(msg.clone(),12.,480.,c.danger).whitespace_normal()));
         }
-        if d.rows() == 0 {
+        let content = if d.rows() == 0 {
             let msg = if d.loading { "라이브러리 이동 준비 중..." } else { "이동할 수 있는 항목이 없습니다. 다른 위치를 선택하세요." };
             let message = Lettering::listing(12., 400., c.muted).aligned(interface::tr(msg).to_owned(), line, TextAlign::Center);
-            return list.child(div().h(px(viewport)).pt(px(20.)).px(px(20.)).child(message));
-        }
-        let content = uniform_list("move-preview-list", d.rows(), cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
+            div().id("move-empty").w_full().h(px(viewport)).overflow_y_scroll().track_scroll(&scroll)
+                .child(div().h(px(empty_height)).p(px(20.)).child(message)).into_any_element()
+        } else {
+            self.move_preview_rows(d, series, h, cx).w_full().h(px(viewport)).track_scroll(&d.scroll).into_any_element()
+        };
+        let extent = scroll.max_offset().y;
+        let check = scroll.clone();
+        let entity = cx.entity_id();
+        list.child(content).when(overflow, |n| n
+            .on_children_prepainted(move |_, w, _| {
+                if extent != check.max_offset().y { w.on_next_frame(move |_, cx| cx.notify(entity)); }
+            })
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+            .child(self.scroll_thumb(&scroll, viewport + header, 77, cx).h(px(viewport + header))))
+    }
+
+    fn move_preview_rows(&self, d: &MoveDialog, series: bool, h: f32, cx: &Context<Self>) -> UniformList {
+        let c = self.c;
+        uniform_list("move-preview-list", d.rows(), cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
             range.filter_map(|i| {
                 let d = s.files.movement.as_ref()?;
                 let (from, to) = d.preview(i)?;
@@ -113,16 +130,7 @@ impl Desk {
                 };
                 Some(item.id(("move-row", i)).when(!series, |n| s.bar_button(n, key, cx)))
             }).collect::<Vec<_>>()
-        })).w_full().h(px(viewport)).track_scroll(&d.scroll);
-        let extent = scroll.max_offset().y;
-        let check = scroll.clone();
-        let entity = cx.entity_id();
-        list.child(content).when(overflow, |n| n
-            .on_children_prepainted(move |_, w, _| {
-                if extent != check.max_offset().y { w.on_next_frame(move |_, cx| cx.notify(entity)); }
-            })
-            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
-            .child(self.scroll_thumb(&scroll, viewport + header, 77, cx).h(px(viewport + header))))
+        }))
     }
 
     pub(crate) fn move_preview_header(&self) -> f32 {
@@ -139,7 +147,7 @@ impl Desk {
         let stacked = self.width <= 680.;
         let (header, option_height, preview) = field_heights(height, d.folder, stacked);
         let summary = |title, value: String, ink| {
-            col().gap(px(5.)).h(px(header)).py(px(10.)).px(px(12.)).rounded(px(4.)).bg(rgb(c.panel))
+            col().gap(px(5.)).h(px(header)).py(px(10.)).px(px(12.)).rounded(px(9.)).bg(rgb(c.panel))
                 .border_1().border_color(rgb(c.line)).min_w_0()
                 .when(stacked, |n| n.w_full()).when(!stacked, |n| n.flex_1())
                 .child(text(interface::tr(title).to_owned(), 11., 400., c.muted).flex_none())
@@ -174,7 +182,8 @@ impl Desk {
                 let reason = if d.draft.excluded.iter().all(|(_,why)| why == "같은 위치 또는 자기 하위 경로") {
                     interface::translated!("동일한 경로나 하위 경로 {}개 제외",number(excluded))
                 } else { interface::translated!("{}개 제외",number(excluded)) };
-                n.child(line(reason, 11., 400., c.gold).mr(px(5.)))
+                let face = Lettering::listing(11., 400., c.gold);
+                n.child(shaped_caption(face.shape(&reason, w), leading(face.size, 1.5)).mr(px(5.)))
             })
             .child(label(interface::translated!("{}개 경로",number(d.rows())),11.,500.,c.muted));
         body.child(col().gap(px(8.)).w_full().flex_none().child(summary).child(self.move_rows(d,preview,cx)))

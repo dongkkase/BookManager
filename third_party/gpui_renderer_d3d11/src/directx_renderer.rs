@@ -657,9 +657,12 @@ impl D3D11Renderer {
             ] {
                 update_buffer(context, params, &[Kernel::new(blur, horizontal)])?;
                 context.OMSetRenderTargets(Some(slice::from_ref(to)), None);
+                let original = if horizontal || nested { from } else { &targets.layer.input };
                 context.PSSetShaderResources(0, Some(slice::from_ref(from)));
+                context.PSSetShaderResources(2, Some(slice::from_ref(original)));
                 context.Draw(4, 0);
                 context.PSSetShaderResources(0, Some(&[None]));
+                context.PSSetShaderResources(2, Some(&[None]));
             }
             context.PSSetConstantBuffers(2, Some(&[None]));
             context.ClearDepthStencilView(depth, D3D11_CLEAR_DEPTH.0, 0.0, 0);

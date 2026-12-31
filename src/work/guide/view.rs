@@ -13,7 +13,7 @@ impl Desk {
         let key = if action == Action::Close { BarButton::GuideClose } else { BarButton::Guide(g.dialog, id) };
         let item = node.relative()
             .when(card, |n| n.border_color(rgb(mix(c.line, c.accent, self.bar_hover.amount(key)))))
-            .when(active, |n| {
+            .when(active && self.workspace_focus_visible(), |n| {
                 if !g.dialog {
                     let radius = match action {
                         Action::Question(_) => 0.,
@@ -21,10 +21,10 @@ impl Desk {
                         _ if card => 12.,
                         _ => 7.,
                     };
-                    n.child(keyboard_ring(c, radius, 0.))
+                    n.child(visible_ring(c.accent, radius, 0.))
                 } else if matches!(action, Action::Question(_)) { n.child(crate::style::disclosure_ring(c)) }
-                else if matches!(action, Action::Link(2..)) { n.child(keyboard_ring(c, 4., -1.)) }
-                else { n.child(keyboard_ring(c, if card { 16. } else { 11. }, 4.)) }
+                else if matches!(action, Action::Link(2..)) { n.child(visible_ring(c.accent, 4., -1.)) }
+                else { n.child(visible_ring(c.accent, if card { 16. } else { 11. }, 4.)) }
             });
         let item = if active && g.reveal.get() == Some(action) && !matches!(action, Action::Close | Action::Page(_)) {
             let show = g.reveal.clone();
@@ -44,7 +44,15 @@ impl Desk {
                     if moved { scroll.set_offset(offset); }
                     moved
                 } else {
-                    crate::keyboard::reveal_navigation(&scroll, *b) != px(0.)
+                    let moved = crate::keyboard::reveal_navigation(&scroll, *b) != px(0.);
+                    let viewport = scroll.bounds();
+                    let end = viewport.right() - if scroll.max_offset().y > px(0.) { px(10.) } else { px(0.) };
+                    if b.left() >= end || b.right() <= viewport.left() {
+                        let offset = scroll.offset();
+                        let x = (offset.x + viewport.center().x - b.center().x).clamp(-scroll.max_offset().x, px(0.));
+                        scroll.set_offset(point(x, offset.y));
+                        moved || x != offset.x
+                    } else { moved }
                 };
                 if moved { w.on_next_frame(move |_, cx| cx.notify(entity)); }
             })
@@ -64,9 +72,12 @@ impl Desk {
     pub(super) fn guide_scroller(&self, g: &Guide, body: Stateful<Div>, cx: &Context<Self>) -> Div {
         let results = g.page == Page::Keys;
         let scroll = if results { &g.results } else { &g.support };
-        let active = g.highlight == Some(if results { Action::Results } else { Action::Region });
+        let area = if results { Action::Results } else { Action::Region };
+        let body = body.capture_any_mouse_down(cx.listener(move |s, e: &MouseDownEvent, w, cx| {
+            if e.button == MouseButton::Left { s.focus_guide(area, w, cx); }
+        }));
         self.scroll_region(body, scroll, 4, cx)
-            .when(active, |n| n.child(keyboard_ring(self.c, 0., 4.)))
+            .when(g.highlight == Some(area) && self.workspace_focus_visible(), |n| n.child(visible_ring(self.c.accent, 0., 4.)))
     }
 
     fn guide_content(&self, g: &Guide, width: f32, w: &Window, cx: &Context<Self>) -> Div {
@@ -77,7 +88,7 @@ impl Desk {
                 .pt(px(if g.dialog { 4. } else { 0. })).pb(px(if g.dialog { 20. } else { 12. }))
                 .child(self.shortcuts_view(g, inner, w, cx));
         }
-        self.guide_scroller(g, self.help_view(g, inner, w, cx), cx)
+        self.help_view(g, inner, w, cx)
     }
 
     pub(in crate::work) fn guide_header(&self, w: &Window, cx: &Context<Self>) -> Div {
@@ -127,6 +138,7 @@ impl Desk {
         let left = ((self.width - width) * 0.5 * w.scale_factor()).round() / w.scale_factor();
         let pane = card(c).absolute().left(px(left)).top(px((self.height * 0.11).clamp(18., 112.)))
             .w(px(width)).h(px(height)).overflow_hidden().occlude()
+            .on_mouse_move(cx.listener(Self::drag_in_panel))
             .bg(rgb(c.card)).shadow(c.floating_shadow()).child(bar)
             .child(self.guide_content(g, width - 2., w, cx))
             .when_some(self.status.as_deref(), |n, text| n.child(line(interface::tr(text).to_owned(), 12.5, 620., c.accent)

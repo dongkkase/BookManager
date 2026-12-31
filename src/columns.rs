@@ -1,7 +1,7 @@
 //! Column IDs are the public names used by the existing folder layouts.
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 pub(crate) mod sort;
 pub(crate) mod table;
@@ -64,6 +64,9 @@ pub struct Preset {
     pub group_key: String,
 }
 
+// The layout menu and editor both enumerate the saved JSON object in order.
+pub type NamedLayouts = indexmap::IndexMap<String, Preset>;
+
 pub fn normalize(value: &Value) -> Vec<Column> {
     let mut seen = HashSet::new();
     let column = |index: usize, src: &Value| Column {
@@ -84,21 +87,17 @@ pub fn normalize(value: &Value) -> Vec<Column> {
     for i in 2..FIELDS.len() {
         if !seen.contains(&i) { layout.push(column(i, &Value::Null)); }
     }
-    if !layout.iter().any(|c| c.visible)
-        && let Some(name) = layout.iter_mut().find(|c| c.key == "name") {
-        name.visible = true;
-    }
     layout
 }
 
 pub fn import(raw: &Value, out: &mut Value) {
     out["folder_column_layout"] = json!(normalize(&raw["folder_column_layout"]));
-    let mut saved = BTreeMap::new();
+    let mut saved = NamedLayouts::new();
     for (key, val) in raw["folder_saved_layouts"].as_object().into_iter().flatten().take(128) {
         if key.trim().is_empty() || key.len() > 512 || !val["columns"].is_array() { continue; }
         let option = |name: &str, default: &str| val[name].as_str().filter(|s| s.len() <= 64)
             .unwrap_or(default).to_owned();
-        saved.insert(key, Preset {
+        saved.insert(key.clone(), Preset {
             columns: normalize(&val["columns"]),
             sort_key: option("sortKey", "name"),
             sort_order: option("sortOrder", "asc"),
@@ -111,6 +110,30 @@ pub fn import(raw: &Value, out: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn importing_layouts_keeps_menu_and_editor_in_the_same_order() {
+        let input = json!({"folder_saved_layouts":{
+            "Z": {"columns":[]}, "A": {"columns":[]}, "가나다": {"columns":[]}
+        }});
+        let mut out = json!({});
+        import(&input, &mut out);
+        let named: NamedLayouts = serde_json::from_value(out["folder_saved_layouts"].take()).unwrap();
+        assert_eq!(named.keys().map(String::as_str).collect::<Vec<_>>(), ["Z", "A", "가나다"]);
+    }
+
+    #[test]
+    fn importing_a_fully_hidden_table_keeps_the_saved_choices() {
+        let mut columns = normalize(&Value::Null);
+        columns.iter_mut().for_each(|column| column.visible = false);
+        let mut out = json!({});
+        import(&json!({"folder_column_layout": columns, "folder_saved_layouts": {
+            "Grid": {"columns": columns}
+        }}), &mut out);
+        assert_eq!(normalize(&out["folder_column_layout"]), columns);
+        assert_eq!(normalize(&out["folder_saved_layouts"]["Grid"]["columns"]), columns);
+        assert!(normalize(&json!([])).iter().any(|column| column.visible));
+    }
 
     #[test]
     fn old_columns_restore_status_fields_and_keep_the_saved_order() {

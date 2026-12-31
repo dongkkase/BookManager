@@ -163,7 +163,7 @@ impl Desk {
             let text = interface::translated!("제외 {}", number(q.omitted.len() + q.duplicates));
             n.child(button(chip("AlertCircle", &text, c), "work-excluded", c, cx, |s, w, cx| s.pop(Menu::WorkReport, w, cx)))
         });
-        let bar = self.file_toolbar(state, Some(extra), cx, |s, i, w, cx| {
+        let bar = self.file_toolbar(state, Some(extra), window, cx, |s, i, w, cx| {
             let q = &mut s.work.queues[SLOT];
             if i == 0 { q.check_all(q.checked != q.files.len()); }
             else {

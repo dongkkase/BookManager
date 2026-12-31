@@ -71,21 +71,33 @@ impl Layout {
         group.w_full().gap(px(if self.compact { compact_gap } else { 24. }))
     }
 
+    fn column(self, width: f32, compact_gap: f32) -> f32 {
+        let gap = if self.compact { compact_gap } else { 24. };
+        if self.stack { width } else { (width - 2. * gap) / 3. }
+    }
+
     fn item(self) -> Div {
         row().items_start().min_w_0().when(!self.stack, |n| n.flex_1()).when(self.stack, |n| n.w_full())
     }
 }
 
-fn text(value: &'static str, size: f32, weight: f32, color: u32, leading: f32) -> Div {
-    label(value, size, weight, color).whitespace_normal().line_height(px(interface::size(size) * leading))
+// The dashboard sets the letter spacing on the container. The small
+// reassurance and step captions inherit that same length in pixels.
+fn text(value: &'static str, size: f32, weight: f32, color: u32, width: f32, w: &Window) -> Div {
+    let size = interface::size(size);
+    let style = Lettering { size, weight: interface::list_weight(weight), spacing: -0.02 * interface::size(13.) / size, ink: color };
+    let lines = style.normal_lines(interface::tr(value), px(width.max(1.)), None, w);
+    lettering::paragraph(lines, width, leading(size, 1.6))
 }
 
 pub(super) fn prose(value: &'static str, style: Lettering, width: f32, leading: f32, w: &Window) -> Div {
-    let lines = style.wrap_lines(interface::tr(value), px(width.max(1.)), None, w);
+    let lines = style.keep_all_lines(interface::tr(value), px(width.max(1.)), w);
     lettering::paragraph(lines, width, style.size * leading)
 }
 
-fn steps(layout: Layout, c: Colors) -> Div {
+fn steps(layout: Layout, pad: f32, c: Colors, w: &Window) -> Div {
+    let gap = if layout.compact { 8. } else { 12. };
+    let width = layout.column(layout.width - 2. * pad, 16.) - 32. - gap;
     let mut steps = layout.group(16.).py(px(24.)).border_t_1().border_color(rgb(c.line));
     for (i, (name, hint)) in [
         ("폴더 선택", "책을 보관한 폴더를 추가하세요."),
@@ -96,17 +108,17 @@ fn steps(layout: Layout, c: Colors) -> Div {
             .border_color(rgb(if i == 0 { mix(c.card, c.accent, 0.4) } else { c.line }))
             .when(i == 0, |n| n.bg(rgb(mix(c.card, c.accent, 0.12))))
             .child(label(format!("0{}", i+1), 11., 450., if i == 0 { c.accent } else { c.muted }));
-        steps = steps.child(layout.item().gap(px(if layout.compact { 8. } else { 12. })).child(number)
-            .child(col().min_w_0().flex_1().gap(px(3.)).child(text(name, 13., 600., c.ink, 1.6))
-                .child(text(hint, 11., 450., c.muted, 1.6))));
+        steps = steps.child(layout.item().gap(px(gap)).child(number)
+            .child(col().min_w_0().flex_1().gap(px(3.)).child(text(name, 13., 600., c.ink, width, w))
+                .child(text(hint, 11., 450., c.muted, width, w))));
     }
     steps
 }
 
 fn features(layout: Layout, c: Colors, w: &Window) -> Div {
-    let gap = if layout.compact { 18. } else { 24. };
-    let column = if layout.stack { layout.width } else { (layout.width - 2. * gap) / 3. };
-    let style = Lettering { size: interface::size(12.), weight: 450., spacing: -0.02, ink: c.muted };
+    let width = layout.column(layout.width, 18.) - 56.;
+    let size = interface::size(12.);
+    let style = Lettering { size, weight: 450., spacing: -0.02 * interface::size(13.) / size, ink: c.muted };
     let mut features = layout.group(18.);
     for (glyph, name, hint) in [
         ("ToolShuffle", "오늘의 추천", "읽지 않은 첫 권이나 단독권을 매일 최대 8권씩 만나보세요."),
@@ -116,8 +128,8 @@ fn features(layout: Layout, c: Colors, w: &Window) -> Div {
         features = features.child(layout.item().gap(px(14.)).py(px(4.))
             .child(center().flex_none().size(px(42.)).rounded(px(12.)).border_1().border_color(rgb(c.line))
                 .bg(rgb(c.soft)).child(icon(glyph, 18. * interface::scale(), c.good)))
-            .child(col().min_w_0().flex_1().gap(px(5.)).child(text(name, 13., 600., c.ink, 1.6))
-                .child(prose(hint, style, column - 56., 1.7, w))));
+            .child(col().min_w_0().flex_1().gap(px(5.)).child(text(name, 13., 600., c.ink, width, w))
+                .child(prose(hint, style, width, 1.7, w))));
     }
     features
 }
@@ -160,16 +172,16 @@ impl Desk {
         let title = if layout.stack { interface::size(28.) } else { (layout.container * 0.03).clamp(24., 34.) };
         let art_column = if layout.stack { 0. } else if layout.compact { 234. } else { 304. };
         let copy_width = layout.width - 2. * pad - art_column;
-        let headline = Lettering { size: title, weight: 600., spacing: -0.035, ink: c.ink };
+        let headline = Lettering { size: title, weight: interface::list_weight(600.), spacing: -0.035, ink: c.ink };
         let description = Lettering { size: interface::size(13.), weight: 450., spacing: -0.02, ink: c.muted };
         let intro = col().min_w_0().flex_1().items_start()
             .child(prose("BookManager 시작하기", Lettering { size: interface::size(11.), spacing: 0.06,
-                weight: 600., ink: c.accent }, copy_width, 1.5, w).mb(px(13.)))
+                weight: interface::list_weight(600.), ink: c.accent }, copy_width, 1.5, w).mb(px(13.)))
             .child(prose("책이 있는 폴더부터 연결해 보세요", headline, copy_width.min(520.), 1.4, w))
             .child(prose("책이 있는 폴더를 라이브러리에 추가하면 도서와 읽기 기록을 이곳에서 살펴볼 수 있습니다.",
                 description, copy_width.min(460.), 1.8, w).mt(px(14.)).mb(px(26.)))
             .child(self.setup_action(w, cx))
-            .child(text("원본 파일은 옮기지 않고, 폴더 위치만 등록합니다.", 11., 450., c.muted, 1.6).mt(px(12.)));
+            .child(text("원본 파일은 옮기지 않고, 폴더 위치만 등록합니다.", 11., 450., c.muted, copy_width, w).mt(px(12.)));
         let scale = interface::scale();
         if self.welcome_art.as_ref().is_some_and(|a| a.accent != c.accent || a.compact != layout.compact || a.scale != scale)
             && let Some(old) = self.welcome_art.take() { old.release(w, cx); }
@@ -178,13 +190,13 @@ impl Desk {
             .child(img(art.light.clone()).absolute().inset_0().size_full().object_fit(ObjectFit::Fill).rounded(c.card_radius()))
             .child(row().w_full().items_start().gap(px(24.)).child(intro)
                 .when(!layout.stack, |n| n.child(art.illustration().self_center())))
-            .child(steps(layout, c));
-        let heading = interface::size(28.);
+            .child(steps(layout, pad, c, w));
+        let heading = Lettering { size: interface::size(13.), weight: 500., spacing: -0.035, ink: c.muted };
         let body = col().w(px(layout.width)).flex_none().pt(px((layout.container * 0.02).clamp(16.,30.))).pb(px(32.))
-            .child(c.heading("대시보드", 28., 770.).line_height(px(heading * 1.3))
+            .child(lettering::title(if layout.container <= 420. { 23. } else { 28. }, c, w)
                 .mb(px((layout.container * 0.0165).clamp(14.,24.))))
             .child(hero)
-            .child(text("책장이 준비되면 이곳에서", 13., 500., c.muted, 1.4).mt(px(30.)).mb(px(18.)))
+            .child(prose("책장이 준비되면 이곳에서", heading, layout.width, 1.4, w).mt(px(30.)).mb(px(18.)))
             .child(features(layout, c, w));
         let page = col().id("onboarding").size_full().items_center().pr(px(gutter)).overflow_y_scroll().child(body);
         self.scroll_region(page, &self.home_scroll, 0, cx).h_full()

@@ -18,7 +18,7 @@ impl Matrix {
         let limit = self.layout.as_ref().map_or(LIMITS[i % 2], |table| [table.grid.rows, table.grid.columns][i % 2]);
         let n = self.num(i, cx).unwrap_or_default().saturating_add_signed(if up { 1 } else { -1 }).clamp(1, limit);
         let input = &self.fields[i];
-        input.update(cx, |f, cx| f.set(&n.to_string(), w, cx));
+        input.update(cx, |f, cx| f.set_step(&n.to_string(), w, cx));
         input.focus_handle(cx).focus(w, cx);
     }
 }
@@ -101,14 +101,15 @@ impl Desk {
         let c = self.c;
         let field = &self.studio().matrix.fields[i];
         let active = field.focus_handle(cx).is_focused(w);
-        let spin = self.number_spinner(field, active, cx, move |s, _, up, w, cx| {
+        let spin = self.number_stepper(field, crate::style::leading(interface::size(13.), 1.4), active, cx, move |s, up, w, cx| {
             s.studio().matrix.step(i, up, w, cx);
+            true
         });
         let (_, _, height) = self.writer_insets();
         let input = row().flex_1().min_w_0().h(px(height.max(interface::size(13.) * 1.4 + 2.)))
             .px(px(11.)).rounded(px(7.)).bg(rgb(c.card)).border_1().border_color(rgb(c.edge))
             .when(active, |n| n.shadow(crate::style::choice_ring(c, false, true)))
-            .child(field.clone()).child(spin).id(("table-field", i)).group("epub-number");
+            .child(field.clone()).child(spin).id(("table-field", i)).group("number-input");
         let title = if self.studio().matrix.layout.is_some() { ["시작 행", "시작 열", "끝 행", "끝 열"][i] } else { ["행", "열"][i] };
         row().flex_1().min_w_0().gap(px(12.)).child(label(editor_label(title), 12., 480., c.ink)).child(input)
     }

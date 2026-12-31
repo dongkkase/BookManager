@@ -86,18 +86,21 @@ impl<'a, 'app> Items<'a, 'app> {
                     .child(shaped_caption(key, interface::size(11.) * 1.25))))
         }.when(more, |n| n.child(icon("ContextChevronRight", chevron, ink)));
         if !enabled { self.push(item.opacity(0.5)); return; }
-        let hover = if danger { mix(c.card, c.danger, 0.11) } else if root { c.hover } else { c.tint };
+        let hover = if root { c.hover } else if danger { mix(c.card, c.danger, 0.11) } else { c.tint };
         let item = item.when(t > 0., |n| n.bg(rgba((hover << 8) | (255. * t).round() as u32)));
         let command = click(item, id, self.cx, move |s, w, cx| {
-            s.menu = Menu::None;
-            s.focus.focus(w, cx);
+            if !more || !s.keys.pointer_context {
+                s.menu = Menu::None;
+                s.focus.focus(w, cx);
+            }
             action(s, w, cx);
         });
         self.push(if keyboard::is_passive() { command } else { self.desk.bar_button(command, button, self.cx) });
     }
 
-    fn submenu(&mut self, id: usize, symbol: &'static str, title: &'static str, menu: Menu) {
-        self.add(id, (symbol, title, "›"), true, false, move |s, w, cx| s.pop(menu, w, cx));
+    fn submenu(&mut self, id: usize, symbol: &'static str, title: &'static str) {
+        let menu = self.menu.shelf_branch(id).expect("submenu on a shelf command");
+        self.add(id, (symbol, title, "›"), true, false, move |s, _, _| s.menu = menu);
     }
 
     fn progress(&mut self, target: Entry, single: bool, enabled: bool) {
@@ -158,8 +161,8 @@ impl Desk {
         items.separator();
         items.add(3, ("SlidersHorizontal", "라이브러리 관리", ""), true, false, Self::open_library_settings);
         items.separator();
-        items.submenu(8, "Plus", "추가", Menu::RootLists(id));
-        items.submenu(9, "FileText", "파일 도구", Menu::RootTools(id));
+        items.submenu(8, "Plus", "추가");
+        items.submenu(9, "FileText", "파일 도구");
         items.add(6, ("FolderOpen", "탐색기에서 열기", ""), self.lib.local, false,
             move |s, w, cx| s.folder_in_explorer(id, false, w, cx));
         items.separator();
@@ -223,7 +226,7 @@ impl Desk {
         let imported = list.imported() && self.lib.shared.is_none();
         items.add(0, ("ContextFolderOpen", "컬렉션 열기", ""), true, false, move |s, w, cx| s.go(Route::Collection(i), w, cx));
         items.add(1, ("", "이름 변경", ""), true, false, move |s, w, cx| s.edit_collection(Some(i), w, cx));
-        let label = if imported { "가져온 상태로 복원" } else { "삭제" };
+        let label = super::collections::delete_label(imported);
         items.add(2, ("", label, ""), !imported || list.original.is_some(), true,
             move |s, w, cx| s.prompt_collection_delete(i, w, cx));
     }
@@ -267,7 +270,7 @@ impl Desk {
         let local = self.lib.local;
         let list = self.browser.route.reading_list();
         let folder = matches!(target, Entry::Folder(_));
-        items.submenu(8, "SidebarPlus", "추가", Menu::AddTo(target, single));
+        items.submenu(8, "SidebarPlus", "추가");
         items.separator();
         items.add(101_014, ("", "리디브로 전송", ""), shared, false, move |s, w, cx| {
             let paths = s.work_target_paths(target, single);
@@ -317,12 +320,12 @@ impl Desk {
         if local && (folder || !list) {
             self.work_destinations(target, single, items);
         }
-        if local { items.submenu(100_003, "ContextFileLines", "파일 도구", Menu::SendTo(target, single)); }
+        if local { items.submenu(100_003, "ContextFileLines", "파일 도구"); }
         match target {
             Entry::Folder(id) => {
                 items.separator();
                 let multiple = !single && self.browser.selection.indices.len() > 1;
-                let editable = shared && !self.lib.folders[id].transient && !self.lib.roots.contains(&id);
+                let editable = shared && self.can_trash_folder(id, single);
                 let favorites = self.browser.route == Route::Favorites && !single;
                 let title = if multiple { "선택한 항목 삭제" }
                     else if favorites { "폴더 삭제" } else { "폴더 삭제 (Del)" };

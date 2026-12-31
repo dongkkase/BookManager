@@ -25,7 +25,7 @@ struct PresetMessage {
 }
 
 enum Request {
-    Open(PathBuf),
+    Open(PathBuf, Option<usize>),
     Reanalyze(txt::Options, PresetAction),
     Home,
     Switch(Launch),
@@ -47,15 +47,14 @@ struct Session {
 impl Session {
     fn active_index(&self) -> usize { self.cursor[usize::from(self.quote)] }
     fn items(&self) -> usize { if self.quote { self.review.issues.len() } else { self.changes.len() } }
-
-    fn highlight(&self,cx:&mut Context<Desk>) {
-        let ranges=self.review.issues.iter().map(|i|i.range.clone()).collect();
-        self.docs[1].update(cx,|m,cx|m.issues(ranges,cx));
-    }
 }
 
 pub(super) struct Editor {
     prefs:txt::Preferences,
+    recent_gap: layout::RowGap,
+    failed_recent: Option<(usize, FocusHandle)>,
+    recent_anchor: Option<(Pixels, Pixels)>,
+    after_save: FocusHandle,
     loaded:bool,
     name:Entity<TextInput>,
     backup:bool,
@@ -75,7 +74,8 @@ pub(super) struct Editor {
     replace:bool,
     dialog_replace: bool,
     symbols:symbols::Picker,
-    status:String,
+    error: String,
+    settings_error: bool,
 }
 
 fn stop(token:&mut Option<Arc<AtomicBool>>) {
@@ -90,10 +90,11 @@ impl Editor {
             input
         });
         cx.observe(&name,|_,_,cx|cx.notify()).detach();
-        Self{prefs:txt::Preferences::default(),loaded:false,name,backup:true,presets:false,preset:None,preset_status:None,
+        Self{prefs:txt::Preferences::default(),recent_gap:layout::RowGap::default(),failed_recent:None,recent_anchor:None,
+            after_save:cx.focus_handle().tab_stop(false),loaded:false,name,backup:true,presets:false,preset:None,preset_status:None,
             scroll:std::array::from_fn(|_| ScrollHandle::new()),focused:None,search_focus:None,search_button:None,session:None,pending:None,asking:false,
             review:None,inspect:false,searches:std::array::from_fn(|_|search::Search::new(cx)),replace:true,dialog_replace:true,
-            symbols:symbols::Picker::new(cx),status:String::new()}
+            symbols:symbols::Picker::new(cx),error:String::new(),settings_error:false}
     }
     pub(super) fn active(&self)->bool {self.session.is_some()}
     pub(super) fn waiting(&self)->bool {self.inspect || self.review.is_some() || self.searches.iter().any(search::Search::busy)}
@@ -103,10 +104,13 @@ impl Editor {
     pub(super) fn clear(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
         stop(&mut self.review);
         self.inspect=false;
+        self.recent_gap = layout::RowGap::default();
+        self.failed_recent = None;
+        self.recent_anchor = None;
         self.session=None;
         self.pending=None;
         self.asking=false;
-        self.status.clear();
+        self.error.clear();
         self.replace = true;
         self.presets = false;
         self.preset = None;
@@ -148,7 +152,29 @@ impl Desk {
             self.load_cleaner_prefs(w,cx);
             return;
         }
-        self.txt_mut().focused = self.txt().session.as_ref().and_then(|s| s.docs.iter().position(|doc| doc.focus_handle(cx).is_focused(w)));
+        if let Some((offset, extent)) = self.txt_mut().recent_anchor.take() {
+            let scroll = self.welcome_scroll().clone();
+            // The new message height is available after this layout pass.
+            cx.on_next_frame(w, move |s, _, cx| {
+                if !s.tool_welcome_open() || scroll.offset().y != offset { return; }
+                let delta = scroll.max_offset().y - extent;
+                if delta != px(0.) {
+                    scroll.set_offset(point(scroll.offset().x, offset - delta));
+                    cx.notify();
+                }
+            });
+        }
+        let focused = self.txt().session.as_ref().and_then(|s| s.docs.iter().position(|doc| doc.focus_handle(cx).is_focused(w)));
+        if focused != self.txt().focused {
+            // The two editors share the browser's visible selection. Moving
+            // to a button keeps it visible until the other editor gets focus.
+            if let Some(i) = focused && let Some(session) = &self.txt().session {
+                for (side, doc) in session.docs.iter().enumerate() {
+                    doc.update(cx, |m, cx| m.display_selection(side == i, cx));
+                }
+            }
+            self.txt_mut().focused = focused;
+        }
         if self.txt().preset_status.as_ref().is_some_and(|status| status.name != self.txt().name.read(cx).content) {
             self.txt_mut().preset_status = None;
         }

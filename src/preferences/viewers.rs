@@ -42,10 +42,9 @@ impl Desk {
         let p=&mut self.prefs;
         if p.choosing_viewer {return;}
         p.draft.viewer_paths.remove(TYPES[index]);
-        let selected=p.viewer_actions().position(|a|a==PrefAction::Viewer(index));
-        if let Some(i)=selected {
-            p.focus=Focus::Body(i);
-        }
+        // The cleared field disables its own remove button. Resume the
+        // dialog's Tab cycle at Close (or Apply when moving backwards).
+        p.focus = Focus::Dialog;
         p.changed();
     }
 
@@ -147,6 +146,20 @@ impl Desk {
             .font(interface::ui_font(400.)).text_size(px(interface::size(12.))).text_color(rgb(c.ink))
             .when_some(p.viewer_fields.as_ref(),|node,fields|node.child(fields[index].clone()));
         let path = p.form.mark(path,path_index).id(("viewer-path",index))
+            // Leave selection and copying to the read-only field. Plain
+            // navigation keys scroll the settings pane without editing it.
+            .capture_action(cx.listener(|s, _: &crate::input::Home, _, cx| {
+                s.prefs.page_scroll("home", false);
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .capture_action(cx.listener(|s, _: &crate::input::End, _, cx| {
+                s.prefs.page_scroll("end", false);
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .capture_action(|_: &crate::input::Left, _, cx| cx.stop_propagation())
+            .capture_action(|_: &crate::input::Right, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Left,focus_path());
         let path = if let Some(value)=current {
             let full=value.clone();

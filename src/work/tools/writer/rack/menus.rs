@@ -60,7 +60,7 @@ impl Desk {
 
     pub(in crate::work::tools) fn writer_custom_menu(&self, pick: Choice, w: &Window, cx: &Context<Self>) -> Option<Div> {
         if let Choice::Ink(i) = pick { return Some(self.book_ink(i, cx)); }
-        if pick == Choice::Date { return Some(self.book_calendar(cx)); }
+        if pick == Choice::Date { return Some(self.book_calendar(w, cx)); }
         if !matches!(pick, Choice::Paragraph | Choice::Style | Choice::Marker) { return None; }
         let c = self.c;
         let t = self.studio();

@@ -50,6 +50,10 @@ impl State {
 }
 
 impl Desk {
+    pub(crate) fn preference_term_scroll(&self, group: usize) -> ScrollHandle {
+        self.prefs.form.terms[group].clone()
+    }
+
     fn preference_terms(&self,state:&State,group:usize,cx:&Context<Self>)->Div {
         let c=self.c;
         let p=&self.prefs;
@@ -57,19 +61,19 @@ impl Desk {
         let slot=p.form.slot(edit).unwrap();
         let focused=p.focus==Focus::Body(slot) || matches!(p.focus,Focus::Body(i)
             if matches!(p.form.at(i),Some(PrefAction::Service(Action::Remove(g,_))) if g==group));
-        let mut chips=exclusions::field(focused,c).id(("preference-terms",group))
-            .overflow_y_scroll().track_scroll(&p.form.terms[group]);
+        let scroll=&p.form.terms[group];
+        let mut chips=exclusions::field(focused,scroll,c).id(("preference-terms",group));
         for (i,value) in state.terms()[group].iter().enumerate() {
             let action=PrefAction::Service(Action::Remove(group,i));
             let index=p.form.slot(action).unwrap();
             let hover=shell::BarButton::Preference("remove-term",index);
             let tint=mix(c.accent,c.danger,self.bar_hover.amount(hover));
             let remove=center().relative().size(px(interface::size(11.).max(16.))).rounded_full().flex_none().child(icon("X",12.,tint))
-                .when(p.keyboard_nav && p.focus==Focus::Body(index),|n|n.child(keyboard_ring(c,16.,5.)));
-            let close=explain(click(p.form.mark(remove,index),("pref-term-remove",index),cx,move|s,w,cx|{
+                .when(p.keyboard_nav && p.focus==Focus::Body(index),|n|n.child(visible_ring(c.accent,16.,5.)));
+            let close=click(p.form.mark(remove,index),("pref-term-remove",index),cx,move|s,w,cx|{
                 s.prefs.keyboard_nav=false;
                 s.preference_action(action,-1,w,cx);
-            }),interface::translated!("{} 삭제",value),c);
+            }).on_mouse_down(MouseButton::Left, |_, w, cx| { w.prevent_default(); cx.stop_propagation(); });
             chips=chips.child(exclusions::chip(value,self.bar_button(close,hover,cx),c));
         }
         let field=state.fields[group+3].clone();
@@ -88,9 +92,8 @@ impl Desk {
             cx.stop_propagation();
             cx.notify();
         }));
-        let inset=(self.width*0.015).clamp(14.,22.);
-        let width=self.width.min(1240.)-self.preference_sidebar()-2.*(self.preference_inset()+inset)-12.;
-        exclusions::rule(group,width,p.form.mark(div().w_full().child(chips),slot),c)
+        let width = self.preference_fieldset_width();
+        exclusions::rule(group,width,p.form.mark(self.exclusion_list(chips,scroll,group,cx),slot),c)
     }
 
     pub(super) fn service_filters(&self,state:&State,cx:&Context<Self>)->Div {

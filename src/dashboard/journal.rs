@@ -205,7 +205,8 @@ impl Desk {
         let t = self.bar_hover.amount(today_key);
         let current = center().min_h(px(30.)).px(px(10.)).py(px(3.)).border_1().border_color(rgb(c.line))
             .rounded(c.round(8.)).bg(rgba((c.soft << 8) | (t * 255.) as u32))
-            .child(label("이번 달", 13., 480., mix(c.ink, c.accent, t)).line_height(px(interface::size(13.) * 1.5)));
+            .child(shaped_caption(Lettering::workspace(13., 480., mix(c.ink, c.accent, t))
+                .shape(interface::tr("이번 달"), w), leading(interface::size(13.), 1.5)));
         let mut controls = row().ml_auto().gap(px(if available <= 520. { 3. } else { 8. }))
             .child(self.bar_button(click(current, "today", cx, |s, _, _| s.today()), today_key, cx));
         let prev_button = nav(prev_key, "ChevronLeft", previous.year() >= 2000);
@@ -232,41 +233,48 @@ impl Desk {
                 .child(button(label("다시 시도", 12., 560., c.accent), "retry-activity", c, cx, Self::retry_activity)
                     .when(self.lib.activity.stats.retrying, |n| n.opacity(0.5))));
         }
-        let calendar = self.calendar_grid(&month, pad, w, cx).w(px(left));
+        let calendar = self.calendar_grid(&month, left, pad, w, cx).w(px(left));
         let panels = col().w(px(right)).flex_none().gap(px(gap))
-            .child(self.day_panel(&month, pad, wide, cx))
-            .child(self.goal_card(month.completed, month.total, pad, w, cx));
+            .child(self.day_panel(&month, pad, wide, w, cx))
+            .child(self.goal_card(month.completed, month.total, right, pad, w, cx));
+        let tracking = lettering::control(11., 450., c.muted);
         let body = if wide { row().items_stretch() } else { col() };
         view.child(body.w_full().flex_none().gap(px(gap)).child(calendar).child(panels))
             .child(row().mt(px(13.)).child(click(row().gap(px(6.)).py(px(3.))
-                .child(icon("Info", 14., c.muted)).child(label("기록 안내", 11., 450., c.muted).line_height(px(interface::size(16.5))))
+                .child(icon("Info", 14., c.muted))
+                .child(shaped_caption(tracking.shape(interface::tr("기록 안내"), w), leading(tracking.size, 1.5)))
                 .child(label(if self.journal_details { "−" } else { "+" }, 11., 450., c.muted).ml(px(2.))),
                 "tracking", cx, |s, _, _| s.journal_details = !s.journal_details)))
             .when(self.journal_details, |node| node.child(self.tracking_details(&month, width, w)))
     }
 
-    fn calendar_grid(&self, month: &Month, pad: f32, w: &Window, cx: &Context<Self>) -> Div {
+    fn calendar_grid(&self, month: &Month, width: f32, pad: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let available = self.width - self.left();
         let compact = available <= 520.;
         let stat = if compact { interface::size(16.) } else { (available * 0.0165).clamp(18., 25.) * interface::scale() };
         let inset = if compact { 6. } else if available <= 960. { 10. } else { (available * 0.02).clamp(14., 40.) };
         let ratios = if available <= 960. { [1., 1.5, 1.] } else { [1., 1.3, 1.] };
+        let inner = width - 2. * (1. + if available <= 400. { 10. } else { pad });
+        let edges = [inset, 2. * inset + 1., inset + 1.];
+        let figure = Lettering { size: stat, weight: interface::list_weight(625.), spacing: -0.038, ink: c.ink };
         let mut summary = row().w_full().items_stretch().mb(px(19.)).flex_none();
         for (i, (symbol, caption, value)) in [
             ("CalendarCheck", "독서 일수", if interface::current() == 2 { format!("{}日", month.active) } else { translated!("{}일", month.active) }),
             ("Clock3", "독서 시간", elapsed(month.total)),
             ("BookCheck", "완독", book_count(month.completed)),
         ].into_iter().enumerate() {
-            summary = summary.child(col().w(relative(ratios[i] / (2. + ratios[1]))).gap(px(8.))
+            let fraction = ratios[i] / (2. + ratios[1]);
+            let space = (inner * fraction - edges[i]).max(1.);
+            let lines = figure.normal_lines(&value, px(space), None, w);
+            summary = summary.child(col().w(relative(fraction)).gap(px(8.))
                 .when(i > 0, |n| n.border_l_1().border_color(rgb(c.line)).pl(px(inset)))
                 .when(i < 2, |n| n.pr(px(inset)))
                 .child(row().gap(px(if compact { 4. } else { 8. }))
                     .when(available > 400., |n| n.child(icon(symbol, 14., c.accent)))
                     .child(label(caption, if compact { 11. } else { 12. }, 455., c.muted).whitespace_normal()
                         .line_height(px(leading(interface::size(if compact { 11. } else { 12. }), 1.5)))))
-                .child(div().font(interface::ui_font(625.)).text_color(rgb(c.ink)).text_size(px(stat))
-                    .line_height(px(leading(stat, 1.25))).whitespace_normal().child(value)));
+                .child(lettering::paragraph(lines, space, leading(stat, 1.25))));
         }
         let gap = if compact { 3. } else { 6. };
         let mut weekdays = row().w_full().h(px(27.)).flex_none().gap(px(gap));
@@ -352,17 +360,23 @@ impl Desk {
         grid.child(key.child(label("길게", 11., 450., c.muted)))
     }
 
-    fn day_panel(&self, month: &Month, pad: f32, wide: bool, cx: &Context<Self>) -> Div {
+    fn day_panel(&self, month: &Month, pad: f32, wide: bool, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let selected = month.selected;
         let day = &month.days[selected - 1];
         let date = month.first.with_day(selected as u32).unwrap();
         let available = self.width - self.left();
+        let title = Lettering { spacing: -0.035, ..lettering::control(16., 630., c.ink) };
+        let mut weekday_face = lettering::control(13., 425., c.muted);
+        weekday_face.spacing = title.spacing * title.size / weekday_face.size;
+        let duration = lettering::control(15., 595., c.accent);
         let mut panel = card(c).p(px(pad)).w_full().when(wide, |n| n.flex_grow(1.))
             .child(row().w_full().gap(px(8.)).mb(px(15.)).flex_wrap().justify_between()
-                .child(row().gap(px(6.)).child(label(date_caption(date), 16., 630., c.ink)
-                    .line_height(px(leading(interface::size(16.), 1.3)))).child(label(weekday(date), 13., 425., c.muted)))
-                .child(label(elapsed(day.seconds), 15., 595., c.accent).line_height(px(leading(interface::size(15.), 1.5)))));
+                .child(row().gap(px(6.))
+                    .child(shaped_caption(title.shape(&date_caption(date), w), leading(title.size, 1.3)))
+                    .child(shaped_caption(weekday_face.shape(&weekday(date), w), leading(weekday_face.size, 1.3))
+                        .mt(px((title.size - weekday_face.size) * 0.75))))
+                .child(shaped_caption(duration.shape(&elapsed(day.seconds), w), leading(duration.size, 1.5))));
         let mut entries = self.lib.activity.entries_for_day(&day.date);
         let mut sync = self.lib.activity.stats.synced.get(&day.date).map(|s| (s.seconds,s.books,s.turns));
         if !self.lib.local && day.seconds>0 {

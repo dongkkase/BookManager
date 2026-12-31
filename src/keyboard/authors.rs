@@ -37,8 +37,34 @@ impl Desk {
         else { self.reveal(index, ScrollStrategy::Nearest); }
     }
 
+    fn author_control(&self, w: &Window) -> Option<(&str, Bounds<Pixels>)> {
+        self.toolbar_target(w).filter(|(name, _)| matches!(*name,
+            "edit-author" | "author-avatar" | "author-clear" | "author-restore" | "author-reference"
+            | "photo-reference" | "author-sort" | "author-grid" | "author-list" | "author-more"))
+    }
+
+    fn scroll_author_profile(&self, key: &str, w: &Window, cx: &App) -> bool {
+        if !self.work.folder() || self.menu != Menu::None || !matches!(self.browser.route, Route::Author(_))
+            || !matches!(key, "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown") {
+            return false;
+        }
+        if self.author_book_search.focus_handle(cx).is_focused(w) {
+            if !matches!(key, "pageup" | "pagedown") || self.author_book_search.read(cx).marked_range.is_some() {
+                return false;
+            }
+        } else if let Some((name, _)) = self.author_control(w) {
+            if name == "author-sort" && matches!(key, "up" | "down") { return false; }
+        } else if !self.focus.is_focused(w) {
+            return false;
+        }
+        // The heading also receives focus when opening a profile. At either
+        // edge keep its navigation keys from selecting a book underneath.
+        Self::scroll_area_key(&self.grid_scroll.0.borrow().base_handle, key);
+        true
+    }
+
     pub(super) fn author_cursor_key(&mut self, key: &str, held: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(directory) = self.author_cursor(w) else { return false; };
+        let Some(directory) = self.author_cursor(w) else { return self.scroll_author_profile(key, w, cx); };
         let index = self.author_focus.index;
         if matches!(key, "enter" | "space") {
             if held { return true; }
@@ -58,23 +84,13 @@ impl Desk {
         if !matches!(key, "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown") {
             return false;
         }
-        let Some(last) = self.author_cursor_count(directory).checked_sub(1) else { return false; };
-        let next = if directory {
-            let page = self.author_directory_page();
-            match key {
-                "home" => 0,
-                "end" => last,
-                "up" => index.saturating_sub(1),
-                "down" => index + 1,
-                "pageup" => index.saturating_sub(page),
-                "pagedown" => index + page,
-                _ => return true,
-            }.min(last)
+        // Author cards and books are individual buttons. Navigation keys
+        // scroll their own pane, even when the focused row leaves the viewport.
+        if directory {
+            Self::scroll_area_key(&self.author_directory_scroll(), key);
         } else {
-            self.shelf_rows().target(Some(index.min(last)), key, self.browser.shelf_view(), self.grid.height)
-                .unwrap_or(index.min(last))
-        };
-        self.show_author_cursor(directory, next);
+            Self::scroll_area_key(&self.grid_scroll.0.borrow().base_handle, key);
+        }
         true
     }
 
@@ -86,6 +102,9 @@ impl Desk {
             if let Some(button) = self.keys.groups[Area::Toolbar as usize].entries.iter()
                 .find(|b| b.name() == name && b.present()) {
                 button.focus.focus(w, cx);
+                if let Some(rect) = button.bounds.get() {
+                    dialog::reveal_navigation(&self.grid_scroll.0.borrow().base_handle, rect);
+                }
                 return true;
             }
         }
@@ -103,15 +122,12 @@ impl Desk {
             }
         } else if matches!(self.browser.route, Route::Author(_)) && self.work.folder() {
             let scroll = &self.grid_scroll.0.borrow().base_handle;
-            if let Some((name, rect)) = self.toolbar_target(w) {
-                if matches!(name, "edit-author" | "author-avatar" | "author-clear" | "author-restore"
-                    | "author-reference" | "photo-reference" | "author-sort" | "author-grid" | "author-list" | "author-more") {
-                    dialog::reveal(scroll, rect);
-                }
+            if let Some((_, rect)) = self.author_control(w) {
+                dialog::reveal_navigation(scroll, rect);
             } else if self.author_book_search.focus_handle(cx).is_focused(w)
                 && let Some(rect) = self.keys.groups[Area::Toolbar as usize].entries.iter()
                     .find(|b| b.name() == "author-sort").and_then(|b| b.bounds.get()) {
-                dialog::reveal(scroll, rect);
+                dialog::reveal_navigation(scroll, rect);
             }
         }
     }

@@ -31,40 +31,43 @@ impl Desk {
     fn font_sample(&self,cx:&Context<Self>)->Div {
         let v=&self.prefs.draft;
         let c=self.c;
-        let size=13.*v.font_scale as f32/100.;
         let name=&v.font_family;
-        let sample=div().font(interface::preview(name,cx)).text_size(px(size))
-            .line_height(px(size*1.65)).text_color(rgb(c.ink))
-            .child(interface::tr("가나다 ABC 123 · 편안한 책 관리"));
+        let sample=form::preview(name,v.font_scale,c,cx);
         let missing=!interface::fonts(cx).iter().any(|f|f.eq_ignore_ascii_case(name));
         col().flex_none().gap(px(8.)).p(px(16.)).my(px(6.)).rounded(px(6.)).border_1()
-            .border_color(rgb(c.line)).child(sample).child(form::copy("선택한 글꼴과 크기의 미리보기",c).line_height(px(interface::size(16.5))))
+            .border_color(rgb(c.line)).child(sample).child(form::copy("선택한 글꼴과 크기의 미리보기",c).line_height(px(interface::size(11.) * 1.5)))
             .when(missing,|n|n.child(form::copy("설치되지 않은 글꼴입니다. 기본 글꼴로 표시합니다.",c)
                 .text_color(rgb(c.gold))))
     }
 
-    fn data_location(&self,cx:&Context<Self>)->Div {
+    fn data_location(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c=self.c;
         let p=&self.prefs;
         let path=p.data.to_string_lossy().into_owned();
-        let mut hint=format!("{}\n{path}",interface::tr("폴더 열기"));
+        let mut hint=interface::tr("폴더 열기").to_owned();
         if p.data!=profile::root() {
-            hint.push_str(&format!("\nShift · {}\n{}",interface::tr("Rust 앱 데이터"),profile::root().display()));
+            hint.push_str(&format!("\n{path}\nShift · {}\n{}",interface::tr("Rust 앱 데이터"),profile::root().display()));
         }
-        let text=div().flex_1().min_w_0().whitespace_normal().text_color(rgb(c.ink))
-            .font(interface::ui_font(400.)).text_size(px(interface::size(12.))).line_height(px(interface::size(19.2)));
-        let text=self.selectable(text,Passage::DataPath,0,path,cx);
-        let open=center().flex_none().size(px(interface::size(28.).max(36.))).child(icon("FolderOpen",16.,c.ink));
-        let open=self.form_field(open,PrefAction::Data,true);
-        let line=row().flex_none().gap(px(12.)).child(text);
-        if p.opening_folder.is_some() {return line.child(open.opacity(0.55));}
-        line.child(explain(button(open,"pref-data",c,cx,|s,w,cx|{
-            s.prefs.keyboard_nav=false;
-            s.preference_action(if w.modifiers().shift {PrefAction::Native}else{PrefAction::Data},1,w,cx);
-        }),hint,c))
+        let size = interface::size(28.).max(36.);
+        let width = self.preference_fieldset_width() - size - 12.;
+        let face = Lettering::listing(12., 400., c.ink);
+        let path = Paragraph::file_lines(&path, face, width, leading(face.size, 1.6), w);
+        let text = self.selectable_paragraph(Passage::DataPath, 0, path, cx).flex_1().min_w_0();
+        let target = shell::BarButton::Preference("data", 0);
+        let hover = self.bar_hover.amount(target);
+        let open = center().flex_none().size(px(size))
+            .bg(rgb(mix(c.card, c.hover, hover))).child(icon("FolderOpen", 17., c.ink));
+        let open = self.form_field(open, PrefAction::Data, true).rounded(px(6.)).border_color(rgb(c.edge));
+        let line = row().flex_none().gap(px(12.)).child(text);
+        if p.opening_folder.is_some() { return line.child(open.opacity(0.55)); }
+        let open = click(open, "pref-data", cx, |s, w, cx| {
+            s.prefs.keyboard_nav = false;
+            s.preference_action(if w.modifiers().shift { PrefAction::Native } else { PrefAction::Data }, 1, w, cx);
+        });
+        line.child(title_hint(self.bar_button(open, target, cx), hint, c))
     }
 
-    pub(super) fn preference_general(&self,cx:&Context<Self>)->Div {
+    pub(super) fn preference_general(&self, w: &Window, cx: &Context<Self>)->Div {
         use PrefAction::*;
         let c=self.c;
         let p=&self.prefs;
@@ -84,8 +87,8 @@ impl Desk {
             .child(form::copy(if self.lib.shared.is_some() {
                 "설정, 라이브러리 정보, 썸네일과 캐시 등이 저장되는 BookManagerData 폴더입니다."
             }else{"Rust에서 사용하는 창 위치, 화면 배치와 문서 주석을 보관합니다."},c).mt(px(12.)))
-            .child(label("현재 저장 경로",12.,500.,c.ink).line_height(px(interface::size(18.))))
-            .child(self.data_location(cx));
+            .child(form::field_label("현재 저장 경로", c))
+            .child(self.data_location(w, cx));
         self.form_page().child(display).child(sound).child(data)
     }
 }

@@ -8,6 +8,8 @@ pub(super) struct Sides {
     pub(super) navigation: Panel,
     pub(super) settings: bool,
     pub(super) left: ScrollHandle,
+    pub(super) focused_chapter: Option<usize>,
+    pub(super) removed_row: Option<usize>,
     pub(super) snippets: std::cell::RefCell<snippets::Snippets>,
     pub(super) right: ScrollHandle,
     pub(super) dropdown_bottom: Option<f32>,
@@ -41,6 +43,7 @@ impl Sides {
         }
         if target.navigation() || target == Panel::None {
             self.navigation = Panel::None;
+            self.removed_row = None;
             self.nav_trigger = None;
         }
     }
@@ -54,14 +57,16 @@ impl Reader {
     pub(super) fn scroll_for(&self, panel: Panel) -> &ScrollHandle {
         if panel.navigation() { &self.sides.left }
         else if panel == Panel::Settings { &self.sides.right }
+        else if panel == Panel::BookmarkEditor { self.editor_scroll.as_ref().unwrap_or(&self.panel_scroll) }
         else { &self.panel_scroll }
     }
 
     pub(super) fn open_side(&mut self, target: Panel, trigger: Option<&'static str>) {
         if target.navigation() {
-            if self.chrome_motion.last_side != target { self.sides.left = ScrollHandle::new(); }
+            // All navigation tabs share one list. Shorter content clamps the current offset.
             if self.sides.navigation == Panel::None { self.sides.nav_trigger = trigger; }
             self.sides.navigation = target;
+            self.sides.removed_row = None;
         } else {
             if !self.sides.settings { self.sides.settings_trigger = trigger; }
             self.sides.settings = true;
@@ -77,17 +82,31 @@ impl Reader {
     }
 
     pub(super) fn restore_side(&mut self) {
-        if self.panel == Panel::None { self.focus_side(self.sides.active()); }
+        if self.panel == Panel::None {
+            if self.editor_scroll.is_some() { self.panel = Panel::BookmarkEditor; }
+            else { self.focus_side(self.sides.active()); }
+        }
+    }
+
+    pub(super) fn focused_side(&self, w: &Window, cx: &Context<Self>) -> Option<Panel> {
+        if self.sides.navigation != Panel::None && (self.search.focus_handle(cx).is_focused(w)
+            || matches!(self.controls.current(w), Some(("close-panel" | "nav-tab" | "nav-entry" | "remove", _)))) {
+            Some(self.sides.navigation)
+        } else if self.sides.settings && self.settings_focus.contains_focused(w, cx) {
+            Some(Panel::Settings)
+        } else { None }
     }
 
     pub(super) fn focus_target_side(&mut self, w: &Window, cx: &Context<Self>) {
-        if !self.panel.side() || self.sides.navigation == Panel::None || !self.sides.settings { return; }
-        if self.search.focus_handle(cx).is_focused(w) {
-            self.focus_side(self.sides.navigation);
-        } else if self.settings_focus.contains_focused(w, cx) {
-            self.focus_side(Panel::Settings);
-        } else if let Some(("close-panel" | "nav-tab" | "nav-entry" | "remove", _)) = self.controls.current(w) {
-            self.focus_side(self.sides.navigation);
+        if self.editor_scroll.is_some() && (self.panel.side() || self.panel == Panel::BookmarkEditor) {
+            if let Some(side) = self.focused_side(w, cx) {
+                self.focus_side(side);
+            } else {
+                self.panel = Panel::BookmarkEditor;
+            }
+        } else if self.panel.side() && self.sides.navigation != Panel::None && self.sides.settings
+            && let Some(side) = self.focused_side(w, cx) {
+            self.focus_side(side);
         }
     }
 
@@ -97,6 +116,18 @@ impl Reader {
         self.panel = Panel::None;
         self.chrome_motion.panel_trigger = None;
         self.restore_side();
+        if self.editor_scroll.is_some() {
+            if self.controls.current(w).is_none_or(|(id, _)| matches!(id, "dismiss" | "close-panel"))
+                || self.search.focus_handle(cx).is_focused(w) || self.settings_focus.contains_focused(w, cx) {
+                w.focus(&self.body_origin, cx);
+            }
+            cx.notify();
+            return;
+        }
+        if self.focused_side(w, cx).is_some() {
+            cx.notify();
+            return;
+        }
         if let Some(name) = trigger.filter(|name| self.controls.bounds(name).is_some()) {
             self.controls.focus(name, w, cx);
         } else {

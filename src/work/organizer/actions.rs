@@ -62,8 +62,7 @@ impl Desk {
     pub(super) fn organizer_names(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let state=&self.work.organizer;
         let q=&self.work.queues[0];
-        let targets=state.layout.rows.iter().enumerate().filter(|(i,_)|state.layout.selected.contains(i))
-            .filter_map(|(_,row)|row.at).map(|(i,j)|{
+        let targets=state.layout.selected_volumes().map(|(i,j)|{
                 let org=&q.files[i].org;
                 let volume=&org.volumes[j];
                 let suffix=volume.extension(&self.work.rename.opts.format);
@@ -86,9 +85,9 @@ impl Desk {
                 count+=1;
             }
         }
+        self.work.organizer.layout.clear_selection();
         self.work.organizer.invalidate();
-        self.menu=Menu::None;
-        self.focus.focus(w,cx);
+        self.close_folder_dialog(w, cx);
         self.message(crate::interface::translated!("{}개 출력 예정 이름을 변경했습니다.",number(count)),cx);
     }
 
@@ -120,10 +119,9 @@ impl Desk {
                 let sources = s.work.queues[0].files.iter().filter(|f| f.checked)
                     .map(|f| f.path.clone()).collect::<Vec<_>>();
                 let changed = result.skipped < sources.len();
-                s.work.queues[0].remove(false);
-                s.work.queues[1]=Queue::default();
-                s.work.queues[2]=Queue::default();
-                s.work.rename.clear();
+                // Keep the analyzed rows and their checks. The invalidated plan
+                // rechecks the output paths, and execution revalidates each input.
+                s.reset_other_tasks(Tab::Organizer, cx);
                 if changed {
                     s.files.completed=Some(result.map.clone());
                     s.rescan(w,cx);

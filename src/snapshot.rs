@@ -66,7 +66,7 @@ pub struct Browse {
     pub folder_search_history: Vec<String>,
     pub folder_goto_history: Vec<PathBuf>,
     pub folder_column_layout: Vec<crate::columns::Column>,
-    pub folder_saved_layouts: BTreeMap<String, crate::columns::Preset>,
+    pub folder_saved_layouts: crate::columns::NamedLayouts,
     pub folder_group_key: String,
     pub folder_search_scope: String,
 }
@@ -334,7 +334,9 @@ fn init_folders(db: &Connection, prefs: &Preferences, lib: &mut Library) -> Resu
     let mut query = db.prepare("SELECT folder_path FROM library_folders")?;
     let mut rows = query.query([])?;
     while let Some(row) = rows.next()? {
-        folder(lib, &mut index, Path::new(row.get_ref(0)?.as_str()?));
+        if let Some(id) = folder(lib, &mut index, Path::new(row.get_ref(0)?.as_str()?)) {
+            lib.folders[id].in_folder_index = true;
+        }
     }
     Ok(index)
 }

@@ -173,6 +173,16 @@ impl Desk {
                 #[cfg(not(target_os="macos"))]
                 self.receive_portrait(crate::work::image_address(&html).unwrap(),cx);
             }
+            "organize-author-local-photo" => {
+                assert!(self.automated && profile::source().is_none() && std::env::var_os("BM_NATIVE_PROFILE").is_some());
+                let path = profile::root().join("저자 사진 1.png");
+                RgbaImage::from_pixel(260, 190, Rgba([71, 109, 162, 255])).save(&path).unwrap();
+                self.author_drop(&[path], cx);
+            }
+            "organize-author-file-name" => {
+                let photo = self.portraits.editor.as_ref().unwrap().photo_edit.as_ref().unwrap();
+                assert_eq!(photo.file_name.as_deref(), Some("저자 사진 1.png"));
+            }
             "organize-author-crop" => {
                 let photo = self.portraits.editor.as_ref().unwrap().photo_edit.as_ref().unwrap();
                 assert_eq!(photo.asset.dimensions(), (260, 190));

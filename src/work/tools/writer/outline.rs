@@ -56,7 +56,7 @@ impl Index {
 }
 
 impl Desk {
-    pub(super) fn element_list(&self, s: &Session, cx: &Context<Self>) -> Div {
+    pub(super) fn element_list(&self, s: &Session, width: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let chapter = s.current();
         let entries = {
@@ -69,8 +69,15 @@ impl Desk {
         let mut panel = col().flex_none().w_full().px(px(13.)).py(px(16.)).gap(px(15.))
             .child(line(chapter.name().to_owned(), 11., 610., c.ink).w_full());
         if entries.is_empty() {
-            panel = panel.child(label("제목·이미지·표 등을 추가하면 이곳에서 바로 이동할 수 있습니다.", 12., 460., c.muted)
-                .w_full().whitespace_normal().text_center().line_height(px(interface::size(21.6))).px(px(10.)).py(px(22.)));
+            let face = Lettering::workspace(12., 400., c.muted);
+            let text = interface::tr("제목·이미지·표 등을 추가하면 이곳에서 바로 이동할 수 있습니다.");
+            let lines = face.normal_lines(text, px(width - 46.), None, w);
+            let height = leading(face.size, 1.8);
+            let mut y = 0.;
+            panel = panel.child(col().w_full().flex_none().items_center().px(px(10.)).py(px(22.))
+                .children(lines.into_iter().map(|line| {
+                    shaped_caption(line, snapped_height(&mut y, height, w.scale_factor()))
+                })));
         } else {
             let height = interface::row_height(35.);
             let (mut list, visible) = self.writer_rows(entries.len(), height, cx);

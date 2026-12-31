@@ -38,30 +38,30 @@ impl Reader {
 
     pub(super) fn tray_pages(&self)->Vec<usize> {
         if !self.prefs.tray { return vec![]; }
-        self.strip_cells()
+        self.strip_cells(0).map(|(page, _)| page).collect()
     }
 
-    pub(super) fn strip_start(&self) -> (usize, f32) {
-        let first = self.first_of(self.strip.first);
-        // Account for the 24px fades independently of the scroll anchor and the 10px gap.
-        if self.strip.offset < 14. && let Some(prev) = self.neighbor(first, -1) {
-            (prev, -self.strip.offset - self.tray_step(prev))
-        } else {
-            (first, -self.strip.offset)
+    // Match SlideThumbWindow's four extra tab stops on either side. Captions
+    // and image requests still use only the items intersecting the fades.
+    pub(super) fn strip_cells(&self, extra: usize) -> impl Iterator<Item = (usize, f32)> + '_ {
+        let mut page = self.first_of(self.strip.first);
+        let mut x = -self.strip.offset;
+        let end = self.tray_width() + 24.;
+        for _ in 0..extra + usize::from(x > -24.) {
+            let Some(prev) = self.neighbor(page, -1) else { break; };
+            page = prev;
+            x -= self.tray_step(page);
         }
-    }
-
-    pub(super) fn strip_cells(&self) -> Vec<usize> {
-        if self.count()==0 {return vec![];}
-        let (mut i, mut x) = self.strip_start();
-        let mut pages=vec![];
-        while x < self.tray_width() + 24. {
-            pages.push(i);
-            x+=self.tray_step(i);
-            let Some(next)=self.neighbor(i,1) else {break;};
-            i=next;
-        }
-        pages
+        let first = (self.count() != 0).then_some((page, x));
+        let mut remaining = extra;
+        std::iter::successors(first, |&(i, x)| {
+            self.neighbor(i, 1).map(|next| (next, x + self.tray_step(i)))
+        }).take_while(move |&(_, x)| {
+            if x <= end { return true; }
+            if remaining == 0 { return false; }
+            remaining -= 1;
+            true
+        }).filter(move |&(i, x)| extra != 0 || (x + self.tray_step(i) - 10. > -24. && x < end))
     }
 
     fn clamp_strip(&mut self) {
@@ -98,37 +98,18 @@ impl Reader {
         self.clamp_strip();
     }
 
-    pub(super) fn thumbnail_key(&mut self, key: &str, reverse: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !self.prefs.tray || self.count() == 0 { return false; }
-        let Some(page) = self.controls.index(w) else { return false; };
-        let next = match key {
-            "home" => Some(0),
-            "end" => Some(self.first_of(self.count() - 1)),
-            "left" | "right" => self.neighbor(page, if (key == "right") != self.tray_rtl() { 1 } else { -1 }),
-            "tab" => self.neighbor(page, if reverse { -1 } else { 1 }),
-            _ => return false,
-        };
-        let Some(next) = next else { return key != "tab"; };
-        let width = self.tray_width();
-        let step = self.tray_step(next) - 10.;
-        if let Some(bounds) = self.controls.indexed_bounds("tray", next) {
-            let (left, right) = self.tray_inset();
-            let start = left + 110.;
-            let end = self.viewport.w - right - 110.;
-            let delta = (start - f32::from(bounds.left())).max(0.) + (end - f32::from(bounds.right())).min(0.);
-            self.move_strip(if self.tray_rtl() { -delta } else { delta }, 0.);
-            self.controls.focus_index("tray", next, w, cx);
-        } else {
-            self.strip.first = next;
-            self.strip.offset = 0.;
-            if next > page { self.move_strip(0., (width - step).max(0.)); }
-            else { self.clamp_strip(); }
-            cx.on_next_frame(w, move |s, w, cx| {
-                if s.prefs.tray && s.panel == Panel::None { s.controls.focus_index("tray", next, w, cx); }
-            });
+    pub(super) fn reveal_thumbnail(&mut self, w: &Window) {
+        let Some(("tray", bounds)) = self.controls.current(w) else { return; };
+        let (left, right) = self.tray_inset();
+        let start = left + 86.;
+        let end = self.viewport.w - right - 86.;
+        let left_edge = f32::from(bounds.left());
+        let right_edge = f32::from(bounds.right());
+        // Tab keeps even a partially visible thumbnail in place. Only center
+        // a new tab stop when it lies entirely outside the scrollport.
+        if right_edge <= start || left_edge >= end {
+            self.move_strip((start + end - left_edge - right_edge) * 0.5, 0.);
         }
-        cx.notify();
-        true
     }
 
     pub(super) fn follow_tray(&mut self) {
@@ -166,10 +147,6 @@ impl Reader {
     }
 
     pub(super) fn tray_caption(&self,page:usize)->String {
-        if self.session.kind == "epub"
-            && let Some(title) = self.meta.toc.iter().find(|c| c.page == page && !c.title.trim().is_empty()) {
-            return excerpt(&title.title);
-        }
         match self.strip.captions.get(&page) {
             None=>String::new(),
             Some(text) if text.is_empty()=>crate::interface::tr("내용 없음").to_owned(),

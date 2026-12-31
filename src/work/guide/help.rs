@@ -86,7 +86,7 @@ impl Desk {
         block
     }
 
-    pub(super) fn help_view(&self, g: &Guide, width: f32, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
+    pub(super) fn help_view(&self, g: &Guide, width: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let inset = if g.dialog { 22. } else { 2. };
         let scrollbar = if g.support.max_offset().y > px(0.) { 10. } else { 0. };
@@ -112,7 +112,8 @@ impl Desk {
         }
         let left = if small { width } else { (width - gap) * 1.55 / 2.55 };
         let right = if small { width } else { width - gap - left };
-        let edge = if g.dialog { (self.height * 0.11).clamp(18., 112.).fract() } else { 0. };
+        // Scroll height is rounded relative to the content, independent of the dialog's origin.
+        let edge = if g.dialog && scrollbar == 0. { (self.height * 0.11).clamp(18., 112.).fract() } else { 0. };
         let mut column = Column { inner: left - 42., edge, w };
         let mut questions = view::section(c).child(column.heading("자주 묻는 질문", c.ink).mb(px(12.)));
         for i in 0..FAQ.len() {
@@ -133,14 +134,24 @@ impl Desk {
             contact = contact.child(self.faq(&mut column, g, i, cx));
         }
         let bar = if g.dialog { SupportBar::Dialog } else { SupportBar::Page };
-        contact = contact.child(row().w_full().mt(px(12.)).border_t_1().border_color(rgb(c.line)).pt(px(12.))
+        // The final paragraph and support block share one vertical margin.
+        let space = if g.expanded.last() == Some(&true) { 0. } else { 12. };
+        contact = contact.child(row().w_full().mt(px(space)).border_t_1().border_color(rgb(c.line)).pt(px(12.))
             .child(self.support_actions(true, bar, w, cx).ml(px(10.)).mb(px(4.))
-                .pl(px(8.)).border_l_1().border_color(rgb(c.line)).flex_wrap().flex_shrink(1.)));
-        let grid = if small { col().child(questions.w_full()).child(contact.w_full()) } else {
-            row().items_start().child(questions.w(px(left))).child(contact.flex_1())
+                .pl(px(8.)).border_l_1().border_color(rgb(c.line))));
+        // The support bar stays on one line. Only the part extending past
+        // the card and the guide's right padding expands the scroll area.
+        let bar_width = 10. + 1. + 8. + shell::support::support_actions_width(w);
+        let overflow = (bar_width - column.inner - 21. - inset).round().max(0.);
+        let grid = if small { col().child(questions.w(px(width))).child(contact.w(px(width))) } else {
+            row().items_start().child(questions.w(px(left))).child(contact.w(px(right)).flex_none())
         };
-        col().id(if g.dialog { "guide-help-dialog" } else { "guide-help" }).size_full().min_h_0().overflow_y_scroll()
+        let body = col().id(if g.dialog { "guide-help-dialog" } else { "guide-help" }).size_full().min_h_0().overflow_scroll()
             .pl(px(inset)).pr(px(inset + scrollbar)).pt(px(if g.dialog { 4. } else { 0. }))
-            .pb(px(if g.dialog { 20. } else { 12. })).child(shortcuts).child(grid.w_full().flex_none().gap(px(gap)))
+            .pb(px(if g.dialog { 20. } else { 12. })).child(shortcuts)
+            .child(grid.w(px(width + overflow)).flex_none().gap(px(gap)));
+        self.guide_scroller(g, body, cx).when(overflow > 0., |n| {
+            n.pb(px(10.)).child(self.horizontal_bar(shell::Strip::Support, &g.support, width + inset * 2., overflow, cx))
+        })
     }
 }

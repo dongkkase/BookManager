@@ -107,13 +107,13 @@ impl Desk {
         groups.when(empty, |n| n.child(text(tag_label("표시할 항목이 없습니다."), c).mb(px(8.))))
     }
 
-    fn tag_input(&self, i: usize, cx: &Context<Self>) -> Div {
+    fn tag_input(&self, i: usize, w: &Window, cx: &Context<Self>) -> Div {
         let t = &self.work.tools.tags;
         let c = self.c;
         let mut tokens = row().flex_wrap().items_start().gap(px(6.)).w_full();
         for (j, name) in t.raw[i].split(", ").filter(|s| !s.is_empty()).enumerate() {
             let hint = interface::translated!("{} 제거", name);
-            let close = center().size(px(interface::size(11.).max(16.))).flex_none().rounded_full().child(icon("X", 12., c.ink));
+            let close = center().size(px(interface::size(13.).max(16.))).flex_none().rounded_full().child(icon("X", 12., c.ink));
             let remove = click(close, ("tag-token", j * 2 + i), cx, move |s, w, cx| {
                 let t = &mut s.work.tools.tags;
                 t.raw[i] = t.raw[i].split(", ").enumerate().filter_map(|(n, v)| (n != j).then_some(v)).collect::<Vec<_>>().join(", ");
@@ -123,13 +123,14 @@ impl Desk {
                 .hover(move |n| n.bg(rgb(c.hover)));
             tokens = tokens.child(row().gap(px(6.)).max_w_full().min_w_0().min_h(px(24.)).px(px(8.)).py(px(4.))
                 .bg(rgb(c.tint)).rounded(px(5.))
-                .child(line(name.to_owned(), 11., 900., c.ink).line_height(px(interface::size(12.1))))
+                .child(line(name.to_owned(), 11., interface::list_weight(900.), c.ink).line_height(px(interface::size(12.1))))
                 .child(explain(remove, hint, c)));
         }
         tokens = tokens.child(row().flex_1().flex_basis(px(120.)).min_w(px(90.)).h(px(interface::size(28.).max(24.)))
             .text_size(px(interface::size(12.))).font_weight(FontWeight(800.)).child(t.values[i].clone())
-            .id(("tag-input-focus", i)).rounded(px(5.)).track_focus(&t.values[i].focus_handle(cx))
-            .focus(move |n| n.shadow(vec![style::outline_ring(c.accent, 3.), style::outline_ring(c.panel, 1.)])));
+            .rounded(px(5.)).when(t.values[i].focus_handle(cx).is_focused(w), |n| {
+                n.shadow(vec![style::outline_ring(c.accent, 3.), style::outline_ring(c.panel, 1.)])
+            }));
         let field = t.values[i].clone();
         let list = col().id(("tag-editor", i)).size_full().overflow_y_scroll().p(px(10.)).cursor_text().child(tokens)
             .capture_action(cx.listener(move |s, _: &crate::input::Backspace, _, cx| {
@@ -167,7 +168,7 @@ impl Desk {
             .child(label(title, 13., interface::list_weight(700.), c.ink).text_center()).child(content);
         let columns = if narrow { col() } else { row().items_start() };
         col().flex_none().gap(px(12.)).child(label(tag_label(KEYS[i]), 13., interface::list_weight(670.), c.ink))
-            .child(columns.gap(px(16.)).child(column("현재 목록의 항목", existing)).child(column("일괄 추가할 항목", self.tag_input(i, cx))))
+            .child(columns.gap(px(16.)).child(column("현재 목록의 항목", existing)).child(column("일괄 추가할 항목", self.tag_input(i, w, cx))))
     }
 
     fn tag_copy(&self, message: impl interface::Caption, w: &Window) -> Div {

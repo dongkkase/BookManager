@@ -52,7 +52,10 @@ impl Desk {
         let reveal = |section, mut bounds: Bounds<Pixels>| {
             if section == 44 {
                 bounds.origin.x += keyboard::reveal_column(&t.table, bounds);
-                bounds.origin.y += keyboard::reveal(&t.assets, bounds);
+                let mut viewport = t.table.bounds();
+                viewport.origin.y += px(36.);
+                viewport.size.height -= px(36.);
+                bounds.origin.y += keyboard::reveal_navigation_in(&t.assets, bounds, viewport, px(0.));
             }
             let scope = match section {
                 41 => Some(&t.settings), 42 => Some(&t.summary), 43 | 44 => Some(&t.resource_pane), _ => None,
@@ -192,27 +195,31 @@ impl Desk {
         let title = if ready == 0 { epub_label("최적화 실행").into() } else { format!("{} ({ready})", epub_label("최적화 실행")) };
         let run = center().flex_none().gap(px(6.)).px(px(16.)).h(px(style::header_hit().max(36.)))
             .rounded(px(8.)).bg(rgb(c.accent)).child(icon("Play", 16., c.button)).child(label(title, 12., interface::list_weight(630.), c.button));
-        if ready == 0 { foot.child(run.opacity(0.45)) }
-        else { foot.child(self.epub_button(run, "compact-save", None, false, cx, Self::save_epubs)) }
+        let foot = if ready == 0 { foot.child(run.opacity(0.45)) }
+            else { foot.child(self.epub_button(run, "compact-save", None, false, cx, Self::save_epubs)) };
+        foot.child(div().absolute().size_0().track_focus(&t.after_result))
     }
 
     pub(in crate::work::tools) fn epub_workspace(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c=self.c;
         let t=&self.work.tools.epub;
         let state = layout::FileActions { has_files: t.count() > 0, eligible: t.count(), checked: t.checked, busy: false };
-        let bar = self.file_toolbar(state, None, cx, |s, i, w, cx| {
+        let bar = self.file_toolbar(state, None, w, cx, |s, i, w, cx| {
             let t = &mut s.work.tools.epub;
             match i {
                 0 => t.check_all(false, false, cx),
                 1 => t.exclude(None, w, cx),
-                _ => t.clear(w, cx),
+                _ => t.clear_books(w, cx),
             }
         });
-        let full = col().size_full().min_h_0().bg(c.surface(c.panel));
+        // Switching from the table to cards, or to an empty list, replaces
+        // the whole queue. Keyboard navigation resumes just after the toolbar.
+        let full = col().size_full().min_h_0().bg(c.surface(c.panel)).child(bar)
+            .when(t.removed_row.is_none(), |n| n.child(div().absolute().size_0().track_focus(&t.removed_origin)));
         if t.books.is_empty() {
             let empty = self.tool_empty("EPUB 용량 최적화", "EPUB 파일이나 폴더를 끌어오거나 상단 도구 모음에서 추가하세요.",
                 "", true, false, cx);
-            return full.child(bar).child(col().flex_1().min_h_0().px(px(if self.tool_compact() { 12. } else { 20. })).pb(px(12.))
+            return full.child(col().flex_1().min_h_0().px(px(if self.tool_compact() { 12. } else { 20. })).pb(px(12.))
                 .child(layout::surface(c).flex_1().min_h_0().overflow_hidden().child(empty)));
         }
         let l = Layout::new(self);
@@ -225,7 +232,7 @@ impl Desk {
             content = content.child(self.epub_selection(l, w, cx));
             body = body.child(self.scroll_region(content, &t.body, 40, cx).h_full().overflow_hidden());
         }
-        full.child(bar).child(col().flex_1().min_h_0().w_full().gap(px(l.gap))
+        full.child(col().flex_1().min_h_0().w_full().gap(px(l.gap))
             .px(px((self.width - l.width) * 0.5)).pb(px(if l.short { 8. } else { 12. }))
             .child(body).child(self.epub_footer(l, cx)))
     }

@@ -7,12 +7,37 @@ impl Desk {
         else {&self.search}
     }
 
+    pub(crate) fn query_history_open(&self) -> bool {
+        self.menu == Menu::Search || self.keys.context_queries.is_some()
+    }
+
+    fn close_query_history(&mut self) {
+        if self.menu == Menu::Search { self.menu = Menu::None; }
+        self.keys.context_queries = None;
+    }
+
+    // The history can be behind a still-open shelf menu. Its rows and
+    // scroll position must not replace the menu's keyboard targets.
+    fn query_options(&self) -> &Group {
+        if self.keys.context_queries.is_some() {
+            &self.keys.groups[Area::ContextQueries as usize]
+        } else { self.keys.options() }
+    }
+
+    fn reveal_query(&self, w: &Window) {
+        if let Some(scroll) = &self.keys.context_queries {
+            if let Some(rect) = self.query_options().active(w).and_then(|b| b.bounds.get()) {
+                dialog::reveal(scroll, rect);
+            }
+        } else { self.keys.reveal_focus(w); }
+    }
+
     fn focus_query(&mut self,index:Option<usize>,w:&mut Window,cx:&mut Context<Self>) {
-        let button=index.and_then(|i|self.keys.options().entries.iter()
+        let button=index.and_then(|i|self.query_options().entries.iter()
             .find(|b|b.id==ElementId::named_usize("option",i)));
         if let Some(button)=button {
             button.focus.focus(w,cx);
-            self.keys.reveal_focus(w);
+            self.reveal_query(w);
         } else {
             self.query_field().focus_handle(cx).focus(w,cx);
         }
@@ -21,12 +46,12 @@ impl Desk {
 
     pub(crate) fn begin_query_history(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.lib.searches.is_empty() {return;}
-        if self.menu==Menu::Search {
+        if self.query_history_open() {
             self.focus_query(Some(0),w,cx);
         } else {
             self.start_search(w,cx);
             cx.on_next_frame(w,|s,w,cx| {
-                if s.menu==Menu::Search && s.query_field().focus_handle(cx).is_focused(w) {
+                if s.query_history_open() && s.query_field().focus_handle(cx).is_focused(w) {
                     s.focus_query(Some(0),w,cx);
                 }
             });
@@ -48,16 +73,16 @@ impl Desk {
             }
         }
         let before_list = order.len();
-        order.extend(self.keys.options().entries.iter().map(|b| b.focus.clone()));
+        order.extend(self.query_options().entries.iter().map(|b| b.focus.clone()));
         if let Some(i) = order.iter().position(|b| b.is_focused(w))
             && let Some(to) = i.checked_add_signed(if back { -1 } else { 1 }).filter(|&n| n < order.len()) {
             order[to].focus(w, cx);
             if field.is_focused(w) {
                 self.query_field().update(cx, |field, cx| field.highlight_all(w, cx));
             }
-            if to >= before_list { self.keys.reveal_focus(w); }
+            if to >= before_list { self.reveal_query(w); }
         } else {
-            self.menu = Menu::None;
+            self.close_query_history();
             if !back && before_list > 0 { order[before_list - 1].focus(w, cx); }
             self.workspace_tab(back, w, cx);
         }
@@ -67,7 +92,7 @@ impl Desk {
         let key=e.keystroke.key.as_str();
         let m=e.keystroke.modifiers;
         if self.query_field().read(cx).marked_range.is_some() { return false; }
-        let active=self.keys.options().active(w);
+        let active=self.query_options().active(w);
         if m.platform || m.control || m.alt {
             if key=="f" && !m.alt {
                 self.focus_query(None,w,cx);
@@ -83,7 +108,7 @@ impl Desk {
         });
         match key {
             "escape"=>{
-                self.menu=Menu::None;
+                self.close_query_history();
                 self.focus_query(None,w,cx);
             }
             "down"|"up" if active.is_some()=>{
@@ -122,7 +147,7 @@ impl Desk {
     }
 
     pub(crate) fn query_focused(&self, w: &Window, cx: &Context<Self>) -> bool {
-        matches!(self.menu, Menu::Search | Menu::Scope | Menu::Target)
+        self.query_history_open() || matches!(self.menu, Menu::Scope | Menu::Target)
             || self.query_field().focus_handle(cx).is_focused(w)
             || (0..2).any(|i: usize| buttons::was_focused(("search-scope", i), w))
             || ["search-clear", "search-go", "search-history", "search-db", "notes-search", "clear-note-query"]
@@ -145,7 +170,7 @@ impl Desk {
 
     pub(crate) fn query_form(&self, form: Div, cx: &Context<Self>) -> Div {
         let bounds = self.find.query_bounds.clone();
-        let opened = self.menu == Menu::Search;
+        let opened = self.query_history_open();
         let entity = cx.entity_id();
         form.relative().child(canvas(move |rect,w,_| {
             if bounds.replace(Some(rect)) != Some(rect) && opened {
@@ -162,7 +187,7 @@ impl Desk {
         self.focus_query(None, w, cx);
         self.edit_history(shared::recents::Edit::forget(values), cx);
         cx.on_next_frame(w, move |s,w,cx| {
-            if s.menu == Menu::Search && s.query_field().focus_handle(cx).is_focused(w) {
+            if s.query_history_open() && s.query_field().focus_handle(cx).is_focused(w) {
                 let next = s.lib.searches.len().checked_sub(1).map(|last| index.unwrap_or(0).min(last));
                 s.focus_query(next, w, cx);
             }
@@ -172,7 +197,8 @@ impl Desk {
     pub(crate) fn query_history(&mut self, w: &Window, cx: &Context<Self>) -> Div {
         let Some(field) = self.find.query_bounds.get() else { return div(); };
         let c = self.c;
-        let content = self.controls(Area::Options, |s| s.recent_queries(w, cx));
+        let area = if self.keys.context_queries.is_some() { Area::ContextQueries } else { Area::Options };
+        let content = self.controls(area, |s| s.recent_queries(w, cx));
         let width = if self.browser.route == Route::Notes && self.notebook.feed {
             px((self.width - self.left() - 40.).clamp(1., 320.))
         } else { field.size.width.min(px(320.)) };
@@ -180,9 +206,10 @@ impl Desk {
             .rounded(px(10.)).p(px(6.)).bg(rgb(c.card)).border_1().border_color(rgb(c.line))
             .shadow(c.floating_shadow()).child(content)
             .on_mouse_down_out(cx.listener(move |s,e: &MouseDownEvent,w,cx| {
-                if s.menu == Menu::Search && !field.contains(&e.position) {
-                    s.menu = Menu::None;
-                    if s.keys.options().active(w).is_some() || s.query_field().focus_handle(cx).is_focused(w) {
+                if s.query_history_open() && !field.contains(&e.position) {
+                    let active = s.query_options().active(w).is_some();
+                    s.close_query_history();
+                    if active || s.query_field().focus_handle(cx).is_focused(w) {
                         s.focus.focus(w,cx);
                     }
                     cx.notify();
@@ -193,8 +220,24 @@ impl Desk {
             .snap_to_window_with_margin(self.popup_margin(8.)).child(pane))
     }
 
+    pub(crate) fn query_button_at(&self, position: Point<Pixels>) -> Option<shell::BarButton> {
+        if !self.query_history_open() { return None; }
+        let scroll = self.keys.context_queries.as_ref().unwrap_or(&self.keys.scroll);
+        let in_list = scroll.bounds().contains(&position);
+        let button = self.query_options().entries.iter().find(|button| {
+            (in_list || button.name() == "clear-searches")
+                && button.bounds.get().is_some_and(|r| r.contains(&position))
+        })?;
+        Self::query_button_key(button)
+    }
+
     pub(crate) fn query_button_focus(&self, w: &Window) -> Option<shell::BarButton> {
-        let button = self.keys.options().active(w)?;
+        let button = self.query_options().active(w)?;
+        if !self.keys.focus_visible(&button.focus, w) { return None; }
+        Self::query_button_key(button)
+    }
+
+    fn query_button_key(button: &Button) -> Option<shell::BarButton> {
         let (name, index) = match &button.id {
             ElementId::NamedInteger(name, i) if name == "option" => ("option", *i as usize),
             ElementId::NamedInteger(name, i) if name == "remove-search" => ("remove-search", *i as usize),
@@ -234,8 +277,9 @@ impl Desk {
         let row_h = (leading(text.size, 1.25) + 18.).max(hit);
         let overflow = row_h * count as f32 > limit;
         let mut edge = 0.;
+        let scroll = self.keys.context_queries.as_ref().unwrap_or(&self.keys.scroll);
         let mut list = col().id("recent-queries").w_full().max_h(px(limit)).overflow_y_scroll()
-            .when(overflow, |n| n.pr(px(10.))).track_scroll(&self.keys.scroll)
+            .when(overflow, |n| n.pr(px(10.))).track_scroll(scroll)
             .on_scroll(cx.listener(|_,_,_,cx| cx.notify()));
         for (i, query) in self.lib.searches.iter().enumerate() {
             let choose = key("option", i);
@@ -254,6 +298,6 @@ impl Desk {
                 .child(title_hint(self.bar_button(delete, remove, cx), "검색 기록 삭제", c)));
         }
         body.child(div().relative().w_full().child(list)
-            .when(overflow, |n| n.child(self.scroll_thumb(&self.keys.scroll, limit, 76, cx))))
+            .when(overflow, |n| n.child(self.scroll_thumb(scroll, limit, 76, cx))))
     }
 }

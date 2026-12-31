@@ -44,16 +44,29 @@ impl Reader {
             .rounded(px(8.)).border_1().border_color(rgb(mix(c.line, c.edge, t)))
             .bg(rgb(mix(c.card, c.hover, t))).child(icon("ToolCaretDown", 11., c.ink));
         let trigger = Controls::bordered_target(button, which.trigger(), 8., cx);
-        let button = key.watch(activate(trigger, action, cx), cx)
-            .when(which == Dropdown::Paper, |n| title_hint(n, "용지 판형", c));
+        let button = key.watch(activate(trigger, action, cx), cx);
+        let button = if which == Dropdown::Paper {
+            explain(button, "용지 판형", c)
+        } else { explain(button, self.active_font().to_owned(), c) };
         let field = div().relative().w_full().flex_none().h(px(which.height())).child(button);
         let Some(frame) = self.chrome_motion.menus.dropdown(which) else { return field; };
         let live = open && !crate::keyboard::is_passive();
         let draw = || self.dropdown_list(which, frame, live, cx);
         let menu = if live { draw() } else { crate::keyboard::passive(draw) };
-        field.child(at(0., which.height() + 6. + frame.y, which.width(self.settings_end()), 0.).child(gpui::deferred(
-            gpui::anchored().snap_to_window().child(menu)
-        )))
+        let width = which.width(self.settings_end());
+        let offset = which.height() + 6. + frame.y;
+        // The list stays attached to its field while the settings pane scrolls.
+        // Clip the part above the pane, without moving the menu over the toolbar.
+        let scroll = &self.sides.right;
+        let top = self.sides.dropdown_bottom.map_or(0., |bottom| {
+            bottom + 6. + frame.y + f32::from(scroll.bounds().top() + scroll.offset().y) - self.page_top_in_window()
+        });
+        let clip = (-top).max(0.);
+        let menu = if clip > 0. {
+            div().relative().w(px(width)).h(px((360. - clip).max(0.))).overflow_hidden()
+                .child(at(0., -clip, width, 360.).child(menu))
+        } else { menu };
+        field.child(at(0., offset + clip, width, 0.).child(gpui::deferred(menu.flex_none())))
     }
 
     fn dropdown_list(&self, which: Dropdown, frame: MenuFrame, live: bool, cx: &Context<Self>) -> Div {
@@ -62,13 +75,7 @@ impl Reader {
         let handle = if paper { &self.paper_scroll } else { &self.typefaces.scroll };
         let total = if paper { layout::PAPER.len() as f32 * 54. }
             else { self.typefaces.edges.last().copied().unwrap_or(35.) };
-        // Keep the trigger visible when part of the menu would fall
-        // outside a short window. The list has its own scroll handle.
-        let scroll = &self.sides.right;
-        let room = self.sides.dropdown_bottom.map_or(self.viewport.h - 12., |bottom| {
-            f32::from(scroll.bounds().size.height - scroll.offset().y) - bottom - 6.
-        });
-        let height = (total + 12.).min(360.).min(room.max(75.));
+        let height = (total + 12.).min(360.);
         let width = which.width(self.settings_end());
         let max = (total + 12. - height).max(0.);
         let mut list = col().size_full().px(px(5.)).py(px(5.)).when(max > 0., |n| n.pr(px(15.)))
@@ -95,10 +102,12 @@ impl Reader {
         } else {
             let menu = &self.typefaces;
             let active = self.active_font();
-            let rows = menu.visible();
-            let origin = menu.edges.get(rows.start).copied().unwrap_or_default();
-            list = list.child(div().flex_none().h(px(origin)));
-            for i in rows.clone() {
+            let mut next = 0;
+            for i in menu.rows() {
+                if i > next {
+                    list = list.child(div().flex_none().h(px(menu.edges[i] - menu.edges[next])));
+                }
+                next = i + 1;
                 let (name, header) = &menu.items[i];
                 if *header {
                     list = list.child(row().w_full().h(px(25.)).pt(px(4.)).px(px(7.)).flex_none()
@@ -111,14 +120,13 @@ impl Reader {
                 let color = if selected { c.accent } else { mix(c.ink, c.accent, hover) };
                 let cell = row().w_full().h(px(35.)).px(px(10.)).gap(px(10.)).flex_none().rounded(px(6.))
                     .when(selected, |n| n.bg(rgb(c.tint)))
-                    .when(menu.keyboard && menu.cursor == i, |n| n.border_2().border_color(rgb(c.accent)))
                     .child(line(name.clone(),13.,450.,color).flex_1())
                     .when(selected, |n| n.child(icon("Check",13.,color)));
                 let cell = cell.when(!selected && hover > 0., |n| n.bg(rgb(mix(c.card, c.hover, hover))));
                 list = list.child(key.watch(tap(cx, ("typeface", i), Action::Typeface(i), cell), cx));
             }
-            if let Some(bottom) = menu.edges.get(rows.end) {
-                list = list.child(div().flex_none().h(px(total - *bottom)));
+            if next < menu.items.len() {
+                list = list.child(div().flex_none().h(px(total - menu.edges[next])));
             }
         }
         let mut surface = div().relative().w(px(width)).h(px(height)).opacity(frame.alpha).rounded(px(10.))
@@ -140,6 +148,7 @@ impl Reader {
                         let list = if paper { &s.paper_scroll } else { &s.typefaces.scroll };
                         let grab = f32::from(e.position.y - list.bounds().top()) - top + 1.;
                         s.drag = Some(Drag::OptionThumb(grab, scale));
+                        cx.notify();
                         cx.stop_propagation();
                     }))));
         }

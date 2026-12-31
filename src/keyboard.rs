@@ -13,11 +13,21 @@ mod flyout;
 #[cfg(feature="visual-checks")]
 mod probe;
 pub(crate) use buttons::{Controls, checked, click, click_with_focus, describe, focusable, focusable_with_handle, inline_link, is_passive, passive, pointer_hints_enabled, was_focus_visible, was_focused};
-pub(crate) use dialog::{Dialog as FocusLoop, reveal, reveal_column, reveal_in_padded_view, reveal_navigation, reveal_navigation_above, reveal_navigation_in};
+pub(crate) use dialog::{Dialog as FocusLoop, reveal, reveal_column, reveal_in_padded_view, reveal_nearest, reveal_navigation, reveal_navigation_above, reveal_navigation_in};
 
 use super::*;
 use buttons::{Button,Group};
 use std::{cell::Cell,rc::Rc};
+
+// GPUI switches to pointer mode on hover. The browser keeps a keyboard
+// outline until a press or a change of focus.
+fn remember_focus(saved: &mut Option<WeakFocusHandle>, w: &Window, cx: &App) {
+    if w.last_input_was_keyboard() {
+        *saved = w.focused(cx).map(|f| f.downgrade());
+    } else if let Some(previous) = saved.as_ref() && w.focused(cx).is_none_or(|f| previous != &f) {
+        *saved = None;
+    }
+}
 
 // Match the overlap of a browser scroll region for both short and tall panes.
 pub(crate) fn page_step(height: Pixels) -> Pixels {
@@ -69,7 +79,7 @@ impl Menu {
 }
 
 #[derive(Clone,Copy)]
-pub(crate) enum Area { Header, Sidebar, Toolbar, Sections, ShelfStatus, Details, Catalog, Footer, Options, Parent, ChapterTools, SharingDialog }
+pub(crate) enum Area { Header, Sidebar, Toolbar, Sections, ShelfStatus, Details, Catalog, Footer, Options, Parent, ChapterTools, SharingDialog, ContextQueries }
 
 struct Back {
     id:ElementId,
@@ -116,14 +126,21 @@ impl Hints {
 pub(crate) struct Keys {
     pub(crate) hints: Hints,
     pub(crate) keyboard_focus: Option<WeakFocusHandle>,
-    groups:[Group;12],
+    pub(crate) cleared_detail: bool,
+    groups:[Group;13],
     pub(crate) context_bounds:Rc<Cell<Option<Bounds<Pixels>>>>,
+    pub(crate) pointer_context: bool,
+    pub(crate) context_queries: Option<ScrollHandle>,
+    pub(crate) context_position: Option<FocusHandle>,
+    pub(crate) shelf_return: Option<FocusHandle>,
+    pub(crate) favorite_return: Option<(FocusHandle, bool)>,
+    pub(crate) rename_step_return: Option<FocusHandle>,
     close_flyout:Option<Instant>,
     closed_trigger: Option<Bounds<Pixels>>,
     select_prefix: Option<(Instant, String)>,
     display_offsets: Option<[Point<Pixels>; 6]>,
     resume_scroll:Option<ScrollHandle>,
-    return_card:Option<ElementId>,
+    pub(crate) return_card: Option<(ElementId, Pixels)>,
     pub catalog_scroll:ScrollHandle,
     pub catalog_hover: Option<usize>,
     pub catalog_focus: Option<usize>,
@@ -166,7 +183,8 @@ impl Keys {
 
     pub(crate) fn anchor(&self)->Option<Bounds<Pixels>> {
         let last=self.history.last()?;
-        if last.previous==Menu::None {
+        // Shelf menus keep the opening coordinates while the list scrolls.
+        if last.previous==Menu::None && !self.pointer_context {
             self.trigger(&last.id).and_then(|b| b.bounds.get())
         } else {last.bounds}
     }
@@ -178,6 +196,13 @@ impl Keys {
     pub(crate) fn focused(&self, w: &Window) -> bool {
         // A dismissed dialog can still own focus until the next frame.
         self.groups[..Area::Options as usize].iter().any(|group| group.active(w).is_some())
+    }
+
+    // A new view replaces its group toggles and column headers. Only
+    // controls outside the list can keep their original position in Tab order.
+    pub(crate) fn keep_view_focus(&self, w: &Window) -> bool {
+        [Area::Header, Area::Sidebar, Area::Toolbar, Area::ShelfStatus, Area::Details, Area::Footer]
+            .iter().any(|&area| self.groups[area as usize].active(w).is_some_and(|button| button.name() != "column-sort"))
     }
 
     pub(crate) fn sidebar_row_focus(&self, w: &Window) -> Option<shell::BarButton> {
@@ -206,6 +231,16 @@ impl Keys {
             ElementId::Name(name) if name == "clear-list" => Some(shell::BarButton::Browse("clear-list", 0)),
             _ => None,
         }
+    }
+
+    pub(crate) fn library_pointer_focus(&self, id: usize, w: &Window) -> Option<FocusHandle> {
+        let group = &self.groups[Area::Sidebar as usize];
+        let target = group.entries.iter().find(|b| {
+            matches!(&b.id, ElementId::NamedInteger(name, index) if *index as usize == id
+                && matches!(name.as_ref(), "root" | "root-menu" | "scan-root"))
+                && b.bounds.get().is_some_and(|r| r.contains(&w.mouse_position()))
+        });
+        target.or_else(|| self.trigger(&("root", id).into())).map(|b| b.focus.clone())
     }
 
     pub(crate) fn root_menu_source(&self) -> Option<shell::BarButton> {
@@ -271,12 +306,17 @@ impl Keys {
         Some((author, *slot as usize, b.bounds.get()?.center()))
     }
 
-    pub(crate) fn metadata_settings_focused(&self, w: &Window) -> bool {
-        self.active(w).is_some_and(|button| button.name() == "meta-settings")
+    pub(crate) fn metadata_header_focused(&self, w: &Window) -> bool {
+        self.active(w).is_some_and(|button| button.name() == "meta-select-all")
     }
 
-    pub(crate) fn author_photo_focused(&self, w: &Window) -> bool {
-        self.active(w).is_some_and(|button| button.name() == "author-avatar")
+    pub(crate) fn metadata_input_focused(&self, w: &Window) -> bool {
+        self.active(w).is_some_and(|button| button.metadata_checkbox()
+            || matches!(button.name(), "meta-pick" | "meta-sources" | "meta-art-images"))
+    }
+
+    pub(crate) fn metadata_settings_focused(&self, w: &Window) -> bool {
+        self.active(w).is_some_and(|button| button.name() == "meta-settings")
     }
 
     pub(crate) fn profile_focused(&self, w: &Window) -> bool {
@@ -413,15 +453,21 @@ impl Desk {
         } else if self.service_overlay_visible() {
             matches!(area, Area::SharingDialog)
         } else {
-            self.menu == Menu::None || matches!(area, Area::Options | Area::Parent)
+            self.menu == Menu::None || self.keys.pointer_context || matches!(area, Area::Options | Area::Parent)
         };
-        let view=group.render(self.c.accent,pointer_hints,self.keys.keyboard_focus.clone(),self.menu,||draw(self));
+        let owner = match area {
+            Area::ContextQueries => Menu::Search,
+            Area::Parent => self.parent_menu().map_or(self.menu, |p| p.menu),
+            _ => self.menu,
+        };
+        let view=group.render(self.c.accent,pointer_hints,self.keys.keyboard_focus.clone(),owner,||draw(self));
         self.keys.groups[area as usize]=group;
         view
     }
 
     pub(crate) fn control_hint(&self,w:&Window)->Option<Anchored> {
-        if !w.last_input_was_keyboard() || self.work_busy() || self.exit.active() || self.saving_catalog || self.lifting() {return None;}
+        let shelf_hint = self.keys.pointer_context && self.keys.active(w).is_some_and(|b| self.keys.focus_visible(&b.focus, w));
+        if !(w.last_input_was_keyboard() || shelf_hint) || self.work_busy() || self.exit.active() || self.saving_catalog || self.lifting() {return None;}
         if matches!(self.menu, Menu::Recommendations | Menu::Redraw | Menu::Search | Menu::Address) { return None; }
         if self.menu == Menu::Palette && self.focus.is_focused(w) && self.keys.hints.allows(&self.focus) {
             return self.appearance_hint(w);
@@ -439,9 +485,9 @@ impl Desk {
                 .filter(|b| matches!(b.name(), "write-picker" | "chapter-indent"))?;
             return Some(placed_tooltip(button.bounds.get()?, button.explanation()?, self.c, w));
         }
-        let button=if self.menu==Menu::None {self.keys.active(w)} else {self.keys.options().active(w)}?;
+        let button=if self.menu==Menu::None || shelf_hint {self.keys.active(w)} else {self.keys.options().active(w)}?;
         if !self.keys.hints.allows(&button.focus) || (button.name() == "close"
-            && (self.menu.collection_dialog() || matches!(self.menu, Menu::Columns | Menu::SaveLayout | Menu::Index | Menu::Genres | Menu::MoveFiles | Menu::Rename))) {
+            && (self.menu.collection_dialog() || matches!(self.menu, Menu::Columns | Menu::SaveLayout | Menu::Index | Menu::Genres | Menu::MoveFiles | Menu::Rename | Menu::MissingVolumes))) {
             return None;
         }
         if matches!(button.name(), "tag-remove-value" | "tag-existing" | "tag-example" | "tag-token") { return None; }
@@ -452,7 +498,11 @@ impl Desk {
 
     fn invoke_control(&mut self,button:&Button,edge:Option<Edge>,action:&buttons::Action,w:&mut Window,cx:&mut Context<Self>) {
         if self.exit.active() || self.work_busy() || self.saving_catalog {return;}
-        if edge.is_none() && self.toggle_flyout(button, w, cx) { return; }
+        if (edge.is_none() || self.keys.pointer_context && matches!(edge, Some(Edge::Selected)))
+            && self.toggle_flyout(button, w, cx) { return; }
+        if self.keys.pointer_context && edge.is_some() && self.keys.focused(w) {
+            self.close_pointer_context();
+        }
         self.activate_parent(button);
         let menu=self.menu;
         let mut bounds = button.bounds.get();
@@ -466,32 +516,63 @@ impl Desk {
         } else { self.popup_origin };
         let route=self.browser.route;
         let tab=self.work.tab;
-        if button.name()=="tool-entry" {
-            self.keys.return_card=Some(button.id.clone());
-        }
         let editor_tab = matches!(&button.id,
             ElementId::NamedInteger(name, 0 | 1 | 5) if name == "writer-mode")
             || matches!(button.name(), "writer-source" | "writer-panel" | "write-focus");
         if editor_tab { button.focus.focus(w, cx); }
         action(self,w,cx);
+        if menu == Menu::None && matches!(button.name(), "actions" | "side-actions" | "root-menu")
+            && matches!(self.menu, Menu::Context(_) | Menu::FolderContext(_, false) | Menu::Collection(_) | Menu::Root(_)) {
+            // A shelf or library command menu leaves Tab on its opening button.
+            self.keys.pointer_context = true;
+            button.focus.focus(w, cx);
+        }
         let mouse=edge.is_none();
         // Navigating rebuilds the shelf but leaves these controls mounted.
         // Continue Tab from the originating button, including after a click.
-        let navigation = editor_tab || matches!(button.name(), "tabs" | "panel" | "section" | "shortcut" | "root" | "folders-tools" | "column-sort" | "archive-skipped"
-            | "rename-step" | "archive-batch" | "archive-all" | "detail-handle" | "section-toggle" | "clear-list" | "sharing-switch"
-            | "meta-tab" | "meta-prev" | "meta-action" | "meta-number" | "meta-copy" | "meta-empty" | "meta-choice" | "meta-all" | "meta-auto"
-            | "writer-import-assets" | "book-import-image" | "book-import-font" | "book-preset"
+        let list_navigation = button.name() == "nav" && self.work.folder() && self.menu == Menu::None
+            && matches!(route, Route::Collection(_) | Route::Folder(_));
+        let file_action = self.queue_tool_open() && matches!(button.name(), "work-btn" | "work-add-dir" | "work-add-file");
+        let navigation = editor_tab || file_action || button.writer_checkbox() || list_navigation && matches!(self.browser.route, Route::Collection(_))
+            || matches!(button.name(), "tabs" | "panel" | "section" | "shortcut" | "root" | "folders-tools" | "view" | "column-sort" | "archive-skipped"
+            | "author-grid" | "author-list" | "rename-step" | "archive-batch" | "archive-all" | "detail-handle" | "section-toggle" | "clear-list" | "sharing-switch"
+            | "network-list" | "readive-address" | "network-help" | "show-password" | "https" | "copy-link" | "direct-tip" | "send-history" | "send-devices"
+            | "send-files" | "send-include" | "send-roots" | "send-large"
+            | "meta-select-all" | "meta-tab" | "meta-action" | "meta-number" | "meta-copy" | "meta-empty" | "meta-choice" | "meta-all" | "meta-auto"
+            | "write-add" | "writer-import-assets" | "book-import-image" | "book-import-font" | "book-preset"
             | "proof-theme" | "proof-rotate" | "proof-turn");
         let dashboard = self.work.folder() && self.browser.route == Route::Dashboard
             && (button.recommendation() || matches!(button.name(), "shelf-move"));
         let news = matches!(button.name(), "guide" | "version") && self.release_news_visible();
-        if (navigation || news || dashboard && self.menu == menu && self.browser.route == route) && self.menu == Menu::None
+        if button.name() == "rename-step" {
+            self.keys.rename_step_return = Some(button.focus.clone());
+        }
+        if let ElementId::NamedInteger(name, index) = &button.id && name == "meta-prev" {
+            self.focus_metadata_volume(*index != 0, &button.focus, w, cx);
+        } else if button.name() == "fav" && self.menu == Menu::None {
+            // Saving temporarily disables the star in FolderPathBar. It loses
+            // focus, so a second Enter must not toggle the registration again.
+            let position = cx.focus_handle().tab_stop(true);
+            position.focus(w, cx);
+            self.keys.favorite_return = Some((position, !mouse));
+        } else if list_navigation && matches!(self.browser.route, Route::Collections | Route::Favorites) {
+            // Once the navigation button disappears, Tab continues just after the list.
+            let position = cx.focus_handle().tab_stop(true);
+            position.focus(w, cx);
+            self.keys.shelf_return = Some(position);
+        } else if (navigation || news || dashboard && self.menu == menu && self.browser.route == route) && self.menu == Menu::None
             || self.menu == Menu::Columns && menu == self.menu && button.name() == "toggle-column" {
             button.focus.focus(w,cx);
-        } else if mouse && self.menu==Menu::None && button.focus.is_focused(w) && !button.journey() && button.name() != "rename-keep" {
+        } else if mouse && self.menu==Menu::None && button.focus.is_focused(w) && !button.journey() && !matches!(button.name(), "rename-keep" | "writer-toggle") {
             self.focus.focus(w,cx);
         }
         if self.menu!=menu {
+            let unpinned = matches!(menu, Menu::FolderContext(_, false)) && route == Route::Favorites
+                && button.id == ElementId::from(("option", 1usize));
+            if mouse && self.keys.pointer_context && (matches!(menu, Menu::Collection(_)) || unpinned)
+                && self.keys.options().entries.iter().any(|item| item.focus == button.focus) {
+                self.keys.context_position = Some(button.focus.clone());
+            }
             if self.menu==Menu::None {
                 if (!mouse || menu.toolbar_dropdown() || menu == Menu::LibraryDisplay || button.name()=="close") && self.work.tab==tab && route==self.browser.route && (self.focus.is_focused(w) || button.focus.is_focused(w)) {
                     self.restore_control(matches!(button.name(),"close"|"cancel-details"|"cancel-layout"),w,cx);
@@ -530,6 +611,12 @@ impl Desk {
         cx.notify();
     }
 
+    // Tabs are measured before the brand, but the home button is first in the window.
+    fn header_home(&self) -> Option<&Button> {
+        self.keys.groups[Area::Header as usize].entries.iter()
+            .find(|b| b.name() == "brand-home" && b.present())
+    }
+
     /// The sidebar display menus follow the footer in the tab order.
     pub(crate) fn leave_display_menu(&mut self, reverse: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.menu = Menu::None;
@@ -538,10 +625,7 @@ impl Desk {
         if reverse {
             self.keys.groups[Area::Footer as usize].focus(Edge::Last, w, cx);
         } else {
-            // Tabs are measured before the brand, but the home button is first in the window.
-            let home = self.keys.groups[Area::Header as usize].entries.iter()
-                .find(|b| b.name() == "brand-home" && b.present());
-            home.map_or(&self.focus, |b| &b.focus).focus(w, cx);
+            self.header_home().map_or(&self.focus, |b| &b.focus).focus(w, cx);
         }
         cx.notify();
     }
@@ -581,6 +665,7 @@ impl Desk {
         self.popup_origin=back.origin;
         self.menu=back.previous;
         if back.previous.dropdown() { self.keys.resume_scroll = Some(back.scroll); }
+        if self.keys.pointer_context && self.menu.context_parent() { return; }
         if self.menu==Menu::None {
             let target = self.keys.trigger(&back.id);
             target.map_or(&self.focus,|b|&b.focus).focus(w,cx);
@@ -596,14 +681,19 @@ impl Desk {
         }
     }
 
+    // Dialogs and panes that share the workspace focus handle keep their
+    // own active item. Pointer movement alone must not clear its outline.
+    pub(crate) fn workspace_focus_visible(&self) -> bool {
+        self.keys.keyboard_focus.as_ref().is_some_and(|saved| saved == &self.focus)
+    }
+
     pub(crate) fn control_frame(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        // A mouse move enables hover in GPUI. CSS :focus-visible keeps the
-        // keyboard outline until a press or a change of focus.
-        if w.last_input_was_keyboard() {
-            self.keys.keyboard_focus = w.focused(cx).map(|f| f.downgrade());
-        } else if let Some(previous) = &self.keys.keyboard_focus && w.focused(cx).is_none_or(|f| previous != &f) {
-            self.keys.keyboard_focus = None;
-        }
+        // A pointer click on the already outlined edit button leaves the
+        // keyboard ring on the radio button that receives focus on open.
+        let rating_outline = matches!(self.menu, Menu::Rating(_)) && self.keys.shown != Some(self.menu)
+            && self.keys.trigger(&"detail-rating".into()).is_some_and(|button|
+                self.keys.keyboard_focus.as_ref().is_some_and(|last| last == &button.focus));
+        remember_focus(&mut self.keys.keyboard_focus, w, cx);
         if !self.work.folder() || self.browser.groups.is_empty() || !self.browser.route.browse_filters() {
             self.keys.groups[Area::Sections as usize] = Group::default();
         }
@@ -675,9 +765,33 @@ impl Desk {
             self.keys.dialog.as_ref().is_some_and(|d|d.contains(w,cx))) {
             self.focus.focus(w,cx);
         }
+        // The main context menu precedes the footer in the document.
+        // Keep that position after the focused command has disappeared.
+        if menu == Menu::None {
+            if let Some(position) = &self.keys.context_position { position.focus(w, cx); }
+        } else if menu != Menu::NewCollection || !matches!(self.keys.shown, Some(Menu::Collection(_))) {
+            self.keys.context_position = None;
+        }
         let nested_layout = matches!(menu, Menu::LayoutChoice(_) | Menu::SaveLayout | Menu::RemoveLayout) && self.keys.opened_by_layout_editor()
             || menu == Menu::Columns && matches!(self.keys.shown, Some(Menu::LayoutChoice(_) | Menu::SaveLayout | Menu::RemoveLayout));
+        if self.keys.pointer_context && self.keys.shown.is_some_and(|last|
+            last.context_parent() && menu.flyout() || last.flyout() && menu.context_parent()) {
+            // The parent is redrawn in the other layer while a flyout is open.
+            self.keys.groups.swap(Area::Parent as usize, Area::Options as usize);
+        }
+        if self.keys.pointer_context && menu.context_parent() && !self.keys.shown.is_some_and(Menu::flyout) {
+            // A tall menu can be clamped under the pointer without a mouse move.
+            cx.on_next_frame(w, move |s, w, cx| {
+                if s.menu == menu && s.keys.pointer_context && !w.last_input_was_keyboard() {
+                    s.open_pointed_branch(w, cx);
+                }
+            });
+        }
         self.keys.shown=Some(menu);
+        if !menu.shelf_popup() && menu != Menu::ArchiveSource || matches!(menu, Menu::DetailActions(_)) {
+            self.keys.pointer_context = false;
+            self.keys.context_queries = None;
+        }
         self.keys.scroll=self.keys.resume_scroll.take().unwrap_or_default();
         self.keys.close_flyout = None;
         if !menu.context_parent() { self.keys.closed_trigger = None; }
@@ -701,8 +815,16 @@ impl Desk {
                         s.focus_popup_option("move-destination", w, cx);
                     } else if matches!(menu, Menu::Rating(_)) {
                         s.focus_popup_option("rating-value", w, cx);
+                        if rating_outline {
+                            s.keys.keyboard_focus = w.focused(cx).map(|f| f.downgrade());
+                        }
                     } else if matches!(menu, Menu::Scan(..)) {
                         s.focus_popup_option(("choose-index", 1usize), w, cx);
+                    } else if menu == Menu::WorkReport {
+                        s.focus_popup_option("work-report-ok", w, cx);
+                    } else if menu == Menu::ArchiveConfirm {
+                        let valid = s.keys.options().entries.iter().any(|b| b.name() == "archive-confirm-run");
+                        s.focus_popup_option(if valid { "archive-confirm-run" } else { "archive-cancel" }, w, cx);
                     } else if menu == Menu::ClearHistory {
                         s.focus_popup_option("history-no", w, cx);
                     } else if menu == Menu::DeleteFiles {
@@ -718,7 +840,7 @@ impl Desk {
                     cx.notify();
                 }
             });
-        } else if menu.dropdown() {
+        } else if menu.dropdown() && !self.keys.pointer_context {
             cx.on_next_frame(w,move |s,w,cx| {
                 if s.menu==menu && menu == Menu::NoteFilter(notes::Kind::Book) {
                     s.focus_note_query(w, cx);
@@ -810,6 +932,12 @@ impl Desk {
             if self.metadata_type_input(key, on_type, w, cx) { return true; }
         }
         if self.menu.common_dialog() || self.writer_tab_dialog() {
+            if self.menu == Menu::WorkReport && plain && Self::scroll_area_key(&self.keys.inner, key) {
+                w.prevent_default();
+                cx.stop_propagation();
+                cx.notify();
+                return true;
+            }
             if self.menu == Menu::PickCollection && plain && matches!(key, "up" | "down" | "left" | "right")
                 && let Some(index) = self.result_option_index("pick-list", w)
                 && index < self.lib.collections.len() {
@@ -871,7 +999,13 @@ impl Desk {
                 && name == "column-move"
                 && let Some(from) = self.table.editor.active().columns.iter().position(|col| col.index() == id as usize) {
                 self.reorder_layout_column(from, from.saturating_add_signed(if key == "up" { -1 } else { 1 }));
-                cx.on_next_frame(w, |s, w, cx| { s.keys.reveal_focus(w); cx.notify(); });
+                cx.on_next_frame(w, |s, w, cx| {
+                    if s.menu == Menu::Columns && let Some(button) = s.keys.options().active(w)
+                        && button.name() == "column-move" && let Some(bounds) = button.bounds.get() {
+                        dialog::reveal_nearest(&s.keys.inner, bounds, px(0.));
+                        cx.notify();
+                    }
+                });
                 cx.stop_propagation();
                 cx.notify();
                 return true;
@@ -889,22 +1023,36 @@ impl Desk {
                     return true;
                 }
                 if self.menu == Menu::Genres && self.keys.dialog_focused(w)
-                    && let Some(index) = self.find.tags.revealed_edge(mods.shift) {
-                    self.focus_popup_option(("choose-tag", index), w, cx);
+                    && let Some(target) = self.tag_tab_target(mods.shift) {
+                    self.focus_popup_option(target, w, cx);
                 } else {
                     let Some(dialog) = &self.keys.dialog else { return true; };
-                    let include_root = self.menu.collection_dialog() || matches!(self.menu, Menu::Recommendations | Menu::MetaFilters);
+                    // The modal's tab order omits <summary> and unselected
+                    // results, even if an arrow key left focus on one of them.
+                    if (self.menu == Menu::MissingVolumes
+                        && self.keys.options().active(w).is_some_and(|button| button.name() == "gap-expand"))
+                        || (self.menu == Menu::MetaSearch && self.unselected_result_focused(w)) {
+                        self.keys.focus_dialog_root(w, cx);
+                    }
+                    let include_root = self.menu.collection_dialog() || matches!(self.menu, Menu::Recommendations | Menu::Redraw | Menu::MetaFilters);
                     dialog.advance(mods.shift, include_root, w, cx);
                 }
                 if symbols { self.symbol_tab(mods.shift, true, w); }
+                if self.menu.collection_dialog() && self.editor.focus_handle(cx).is_focused(w) {
+                    self.editor.update(cx, |field, cx| field.highlight_all(w, cx));
+                }
                 if self.menu == Menu::Writer { self.reveal_writer_input(w, cx); }
-                if self.menu == Menu::Rename && let Some(bounds) = self.files.focused_name_input(w, cx) {
-                    dialog::reveal_navigation(&self.keys.scroll, bounds);
+                if self.menu == Menu::Rename {
+                    self.files.select_tabbed_name(w, cx);
+                    if let Some(bounds) = self.files.focused_name_input(w, cx) {
+                        dialog::reveal_navigation(&self.keys.scroll, bounds);
+                    }
                 }
                 if self.menu == Menu::MetaSearch {
                     self.select_tabbed_query(w, cx);
-                    if let Some((scroll, bounds)) = self.focused_results(w) {
-                        reveal(&scroll, bounds);
+                    if let Some((scroll, bounds)) = self.focused_results(w)
+                        && dialog::reveal_navigation(&scroll, bounds) != px(0.) {
+                        self.keys.hints.dismiss(w, cx);
                     }
                 } else if self.menu == Menu::MetaFilters {
                     if let Some(button) = self.keys.options().active(w) && button.name() == "meta-filter-type"
@@ -981,8 +1129,44 @@ impl Desk {
                 return true;
             }
         }
+        if self.menu == Menu::ArchiveSource {
+            // RenamerTab keeps the popup open until a click. The underlying
+            // archive table retains focus, including for arrows and Tab.
+            if plain && key == "tab" {
+                self.archive_tab(mods.shift, w, cx);
+                cx.stop_propagation();
+            } else {
+                self.archive_key(e, w, cx);
+            }
+            return true;
+        }
         if self.menu.dropdown() {
             cx.stop_propagation();
+            // Selection menus opened from a shelf item or action button
+            // keep focus in the workspace. Explicit menu navigation uses the options.
+            if self.keys.pointer_context {
+                if self.keys.context_queries.is_some() && self.query_history_key(e, w, cx) { return true; }
+                if self.query_field().focus_handle(cx).is_focused(w) && matches!(key, "down" | "enter") {
+                    return false;
+                }
+                if !plain { return true; }
+                if self.tree_focus.is_focused(w) && self.tree_key(key, w, cx) { return true; }
+                if !mods.shift && (self.scale_key(key, w, cx) || self.scroll_sidebar_key(key, w) || self.scroll_detail_key(key, w)) {
+                    cx.notify();
+                } else if !e.is_held {
+                    match key {
+                        "tab" => self.workspace_tab(mods.shift, w, cx),
+                        "escape" => {
+                            self.keys.context_position = self.context_commands().active(w).map(|b| b.focus.clone());
+                            self.close_pointer_context();
+                        }
+                        _ => return true,
+                    }
+                    cx.notify();
+                }
+                w.prevent_default();
+                return true;
+            }
             let select = self.menu.writer_select();
             if select && ((!mods.control && !mods.platform && mods.alt && key == "up") || key == "f4") {
                 if !e.is_held {
@@ -993,6 +1177,10 @@ impl Desk {
                 return true;
             }
             if !plain {return true;}
+            if matches!(self.menu, Menu::ToolChoice(kind) if kind.writer_calendar()) {
+                let active = self.keys.options().active(w).map(|b| b.id.clone());
+                if self.book_calendar_key(e, active, w, cx) { return true; }
+            }
             if select && key.chars().count() == 1 && let Menu::ToolChoice(kind) = self.menu {
                 let mut prefix = self.keys.select_prefix.take()
                     .filter(|(at, _)| at.elapsed() < Duration::from_millis(800))
@@ -1005,12 +1193,9 @@ impl Desk {
                 self.keys.select_prefix = Some((Instant::now(), prefix));
                 return true;
             }
-            if let Some(name) = self.keys.options().active(w).map(Button::name) {
-                if name == "book-ink" && matches!(key, "up" | "down") {
-                    self.keys.show_option(Edge::InitialRow { down: key == "down" }, w, cx);
-                    return true;
-                }
-                if name == "book-day" && self.book_date_key(key, w, cx) { return true; }
+            if matches!(key, "up" | "down") && self.keys.options().active(w).is_some_and(|b| b.name() == "book-ink") {
+                self.keys.show_option(Edge::InitialRow { down: key == "down" }, w, cx);
+                return true;
             }
             let edge=match key {
                 "left" if self.menu.flyout() => {
@@ -1045,7 +1230,9 @@ impl Desk {
                         let advance=key=="tab" && (self.menu.toolbar_dropdown() || self.menu.archive_dropdown() || matches!(self.menu, Menu::ToolChoice(_))) && self.keys.anchor().is_some();
                         self.menu=Menu::None;
                         self.restore_control(true,w,cx);
-                        if detail { self.keys.hints.dismiss(w, cx); }
+                        if detail || self.keys.active(w).is_some_and(|b| b.name() == "side-actions") {
+                            self.keys.hints.dismiss(w, cx);
+                        }
                         if advance && !self.archive_tab(mods.shift,w,cx) {
                             if mods.shift {w.focus_prev(cx);} else {w.focus_next(cx);}
                         }
@@ -1099,10 +1286,10 @@ impl Desk {
         if self.menu!=Menu::None {return false;}
         if self.queue_tool_open() && plain && key == "tab" {
             if !self.tool_can_tab(cx) { return true; }
-            if !self.epub_queue_tab(mods.shift, false, w) && !self.art_queue_tab(mods.shift, false, w) {
+            if !self.epub_queue_tab(mods.shift, false, w, cx) && !self.art_queue_tab(mods.shift, false, w) {
                 if mods.shift { w.focus_prev(cx); } else { w.focus_next(cx); }
                 self.skip_inactive_epub_mode(mods.shift, w, cx);
-                self.epub_queue_tab(mods.shift, true, w);
+                self.epub_queue_tab(mods.shift, true, w, cx);
                 self.art_queue_tab(mods.shift, true, w);
                 self.select_tabbed_cover_query(w, cx);
                 self.select_tabbed_epub_field(w, cx);
@@ -1126,14 +1313,19 @@ impl Desk {
             cx.notify();
             return true;
         }
+        if self.tool_welcome_open() && plain && key != "tab"
+            && self.toolbar_target(w).is_some_and(|(name, _)| name.starts_with("writer-") || name.starts_with("txt-"))
+            && Self::scroll_area_key(self.welcome_scroll(), key) {
+            w.prevent_default();
+            cx.stop_propagation();
+            cx.notify();
+            return true;
+        }
         if self.tool_welcome_open() && plain && key == "tab" {
             if mods.shift { w.focus_prev(cx); } else { w.focus_next(cx); }
-            if let Some(button) = self.keys.groups[Area::Toolbar as usize].active(w) {
-                if matches!(button.name(), "welcome-back" | "welcome-open") {
-                    self.welcome_scroll().set_offset(point(px(0.), px(0.)));
-                } else if let Some(bounds) = button.bounds.get() {
-                    dialog::reveal(self.welcome_scroll(), bounds);
-                }
+            if let Some((name, bounds)) = self.toolbar_target(w)
+                && (name.starts_with("writer-") || name.starts_with("txt-")) {
+                dialog::reveal_navigation(self.welcome_scroll(), bounds);
             }
             cx.stop_propagation();
             cx.notify();
@@ -1162,7 +1354,8 @@ impl Desk {
             cx.notify();
             return true;
         }
-        if plain && !mods.shift && (self.scale_key(key, w, cx) || self.scroll_detail_key(key, w) || self.scroll_dashboard_key(key, w)) {
+        if plain && !mods.shift && (self.scale_key(key, w, cx) || self.scroll_sidebar_key(key, w)
+            || self.scroll_detail_key(key, w) || self.scroll_dashboard_key(key, w)) {
             cx.stop_propagation();
             cx.notify();
             return true;
@@ -1184,6 +1377,7 @@ impl Desk {
             self.workspace_tab(mods.shift, w, cx);
             if self.keys.active(w).is_some_and(|b| b.name() == "choose-path") {
                 self.focus_folder_address(w, cx);
+                self.address.update(cx, |field, cx| field.select_from_end(w, cx));
             }
             if self.browser.route == Route::Notes && self.notebook.feed {
                 if let Some((_, rect)) = self.toolbar_target(w) {
@@ -1207,7 +1401,18 @@ impl Desk {
         } else if plain && key == "down" && button.is_some_and(|b| b.name() == "search-history") {
             self.begin_query_history(w, cx);
         } else if key=="escape" && button.is_some() {
-            if self.status.is_none() && self.keys.groups[Area::Details as usize].active(w).is_some() {
+            if self.work.folder() && self.menu == Menu::None && matches!(self.browser.route, Route::Authors | Route::Author(_))
+                && self.keys.groups[Area::Toolbar as usize].active(w).is_some() {
+                return true;
+            }
+            if self.shelf_tab_stop() && [Area::ShelfStatus, Area::Toolbar].into_iter()
+                .any(|area| self.keys.groups[area as usize].active(w).is_some()) {
+                // The slider consumes Escape like a range input. On a button
+                // the shelf clears its selection and leaves that button focused.
+                if self.item_scale_focused(w) || e.is_held { return true; }
+                if !button.is_some_and(|b| b.name() == "actions") { return false; }
+                self.browser.selection = Selection::default();
+            } else if self.status.is_none() && self.keys.groups[Area::Details as usize].active(w).is_some() {
                 self.browser.selection = Selection::default();
             }
             self.focus.focus(w,cx);

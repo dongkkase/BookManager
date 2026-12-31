@@ -19,7 +19,8 @@ pub(crate) use layout::row_gap;
 #[derive(Clone, Copy)]
 enum CoverSlot<'a> {
     Grid(&'a Window),
-    Tile,
+    Tile(&'a Window),
+    Table,
     Detail,
 }
 
@@ -86,14 +87,12 @@ impl Desk {
             let width = self.width - self.left();
             let area = self.detail_area_height();
             if self.manual_detail_height {
-                return layout::panel_height(area, Some(self.detail_size), false, 0.);
+                return layout::panel_height(area, Some(self.detail_size), None, 0.);
             }
-            let single = width >= 1080. && b.selection.indices.len() == 1
-                && b.selection.active.and_then(|i| b.entries.get(i)).is_some_and(|entry| match entry {
-                    &Entry::Book(id) => self.short_media_panel(id),
-                    _ => false,
-                });
-            let preferred = layout::panel_height(area, None, single, 0.);
+            let content = b.selection.active.filter(|_| b.selection.indices.len() == 1)
+                .and_then(|ix| b.entries.get(ix).copied()).filter(|entry| Some(*entry) == self.detail_entry)
+                .and_then(|_| media::content_height(&self.detail_scroll));
+            let preferred = layout::panel_height(area, None, content, 0.);
             if b.view == View::Table || b.entries.is_empty() || matches!(b.route, Route::Author(_)) {
                 return preferred;
             }
@@ -101,7 +100,7 @@ impl Desk {
                 .arrange(b.view, self.scales[b.view as usize], self.index_width(), b.entries.len(), &b.groups);
             let heading = if b.groups.is_empty() { 0. } else { layout::GROUP_STEP };
             let first = layout::PADDING + heading + grid.step - row_gap(b.view);
-            layout::panel_height(area, None, single, first)
+            layout::panel_height(area, None, content, first)
         }
     }
     fn extra_bar(&self) -> bool {
@@ -114,8 +113,16 @@ impl Desk {
         } else if self.extra_bar() { 35. } else { 0. };
         workspace_header_height() + self.path_bar_height() + filters + note
     }
-    fn has_table_header(&self) -> bool {
+    fn shows_table(&self) -> bool {
         self.browser.shelf_view() == View::Table && (!self.browser.entries.is_empty() || !self.browser.groups.is_empty())
+    }
+
+    pub(crate) fn table_without_columns(&self) -> bool {
+        self.shows_table() && !self.table.saved.columns.iter().any(|column| column.visible)
+    }
+
+    fn has_table_header(&self) -> bool {
+        self.shows_table() && !self.table_without_columns()
     }
 
     pub fn measure_grid(&mut self) -> Grid {
@@ -231,6 +238,7 @@ impl Desk {
         let scroll = self.grid_scroll.0.borrow().base_handle.clone();
         self.set_profile_focus(self.keys.profile_focused(w));
         let is_table = self.has_table_header();
+        let no_columns = !is_table && self.shows_table();
         let focused_control = self.keys.page_focus(w);
         let (mut body, author_detail, empty_panel, header) = self.controls(keyboard::Area::Toolbar, |s| {
             let body = col().relative().h_full().flex_1().child(s.path_bar(w, cx));
@@ -250,20 +258,29 @@ impl Desk {
         // Match view-container's tabIndex before the column and index controls.
         let mut contents = col().relative().flex_1().w_full()
             .when(self.shelf_tab_stop(), |n| n.track_focus(&self.focus.clone().tab_stop(true)))
+            .when_some(self.keys.shelf_return.as_ref().filter(|p| p.is_focused(w)), |n, position| {
+                n.child(div().absolute().size(px(0.)).track_focus(position))
+            })
             .when(is_table, |n| n.border_b_1().border_r_1().border_color(rgb(c.line))
                 .pt(px(columns::table::header_height())));
         let authors = self.browser.route == Route::Authors;
         let n = self.browser.entries.len();
         let rows = n.div_ceil(g.cols);
         let mut list=col().relative().flex_1().w_full().overflow_hidden().id("content-area")
-            .when(authors, |n| n.bg(c.surface(c.panel)))
+            .when(authors || is_table || no_columns, |n| n.bg(c.surface(c.panel)))
             .when(authors && n > 0, |n| n.track_focus(&self.author_focus.shelf))
-            .when(n > 0 && !authors && !matches!(self.browser.route, Route::Author(_)), |n| n.cursor_crosshair())
-            .when(!matches!(self.browser.route, Route::Authors | Route::Author(_)), |n| n.on_mouse_down(MouseButton::Left,cx.listener(Self::begin_area)));
+            .when(n > 0 && !no_columns && !authors && !matches!(self.browser.route, Route::Author(_)), |n| n.cursor_crosshair())
+            .when(!no_columns && !matches!(self.browser.route, Route::Authors | Route::Author(_)), |n| n.on_mouse_down(MouseButton::Left,cx.listener(Self::begin_area)));
         if is_table { list = list.on_scroll(cx.listener(Self::table_wheel)); }
         let profile = author_detail.is_some();
         if let Some(detail) = author_detail {
             list = list.child(detail);
+        } else if no_columns {
+            // An explicitly empty layout has no row hit targets. Leave the
+            // toolbar, status and character index available to change views.
+            self.visible = 0..0;
+            list = list.border_1().border_color(rgb(c.line))
+                .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| s.focus.focus(w, cx)));
         } else if rows==0 && let Some(notice)=self.directory_notice(false,cx) {
             self.visible=0..0;
             list=list.child(notice);
@@ -428,7 +445,7 @@ impl Desk {
                     self.table_row(item, self.table.viewport(g.width) + 1., g.cover, paint, cx)
                 }
             };
-            let hint = if view == View::Table { None } else {
+            let hint = if view == View::Table || self.menu.shelf_popup() { None } else {
                 Some(match entry {
                     Entry::Book(i) => self.lib.books[i].name(),
                     _ => self.display_title(entry),
@@ -437,6 +454,7 @@ impl Desk {
             let item = child
                 .id(("result", ix))
                 .cursor(item.cursor)
+                .hover_listener_mode(gpui::HoverListenerMode::InputModalityIndependent)
                 .on_hover(cx.listener(move |s, over, _, cx| {
                     if !s.marquee_active() {
                         s.shelf_effects.hover(ix, entry, view, *over);
@@ -450,6 +468,7 @@ impl Desk {
                     cx.listener(move |s, _, w, cx| {
                         cx.stop_propagation();
                         s.context_row(ix,w,cx);
+                        s.keys.pointer_context = matches!(s.menu, Menu::Context(_) | Menu::FolderContext(_, false) | Menu::Collection(_));
                     }),
                 )
                 .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
@@ -477,21 +496,26 @@ impl Desk {
 
     pub(crate) fn shelf_jacket(&self, id: usize, width: f32, height: f32, light: f32) -> Div {
         let edge = rgba((self.c.ink << 8) | 23);
-        let image = if self.lib.local && !self.has_picture(id) {
+        self.framed_cover(id, width, height, light, 4.)
+            .rounded(px(5.)).rounded_l(px(3.)).border_color(edge).shadow(thumbnail_shadow())
+    }
+
+    fn framed_cover(&self, id: usize, width: f32, height: f32, light: f32, radius: f32) -> Div {
+        if self.lib.local && !self.has_picture(id) {
             self.lit_art(width, height, false, light)
         } else {
-            let cover = self.shelf_photo(id, (width - 2.).max(1.), (height - 2.).max(1.), 4., light);
+            let cover = self.shelf_photo(id, (width - 2.).max(1.), (height - 2.).max(1.), radius, light);
             div().flex_none().w(px(width)).h(px(height)).bg(rgb(self.c.bg)).border_1()
                 .child(cover.opacity(self.shelf_effects.opacity(id)))
-        };
-        image.rounded(px(5.)).rounded_l(px(3.)).border_color(edge).shadow(thumbnail_shadow())
+        }
     }
 
     fn picture(&self, entry: Entry, width: f32, height: f32, selected: bool, slot: CoverSlot<'_>, light: f32) -> Div {
         let thumbnail = if let CoverSlot::Grid(w) = slot { Some(w) } else { None };
         let show_count = thumbnail.is_some();
         let detail = matches!(slot, CoverSlot::Detail);
-        let radius = if detail { 5. } else { 3. };
+        let tile = matches!(slot, CoverSlot::Tile(_));
+        let radius = if tile || detail { 5. } else { 3. };
         if let Entry::Author(id)=entry {
             return center().w(px(width)).h(px(height)).child(self.author_avatar(id,width.min(height)));
         }
@@ -507,21 +531,24 @@ impl Desk {
             let b = &self.lib.books[id];
             pic = pic.child(if show_count {
                 self.shelf_jacket(id, width, height, light)
+            } else if tile {
+                self.framed_cover(id, width, height, light, radius).rounded(px(radius))
+                    .border_color(rgb(effects::bright(c.line, light)))
             } else if self.lib.local && !self.has_picture(id) {
                 self.lit_art(width, height, false, light)
-                    .when(light > 0. || self.browser.view == View::Tile, |n| n.rounded(px(5.))
-                        .border_color(rgb(effects::bright(c.line, light))))
+                    .when(detail, |n| n.rounded(px(radius)).border_color(rgb(c.line)))
             } else {
                 self.shelf_photo(id, width, height, radius, light).opacity(self.shelf_effects.opacity(id))
             });
-            if width >= 50. && (detail || show_count || self.browser.view == View::Tile || width > 66.) {
+            if width >= 50. && !matches!(slot, CoverSlot::Table) {
                 let font = interface::size(11.);
                 let badge_height = (font + 6.).max(18.);
                 let pill = || center().px(px(5.)).h(px(badge_height)).rounded(px(7.)).bg(rgba(0x11181fdc))
                     .border_1().border_color(rgba(0xffffff29));
+                let scale = interface::scale();
                 let symbol = |name, color| pill().flex_none().px_0()
                     .when_else(detail, |n| n.size(px(21.)).rounded(px(5.25)), |n| n.w(px(20.)).h(px(18.)))
-                    .child(icon(name, if detail { 12. } else { 10. }, color));
+                    .child(icon(name, (if detail { 12. } else { 10. }) * scale, color));
                 let pages = if self.show_pages && show_count { self.shelf_pages(id) } else { None };
                 let row_height = if pages.is_some() { badge_height } else { 18. };
                 let inset = if detail { 6. } else { 5. };
@@ -547,20 +574,26 @@ impl Desk {
                     } else { tags.child(mark) };
                 }
                 pic = pic.child(tags);
-                if !detail && let Some(text) = self.last_read_label(entry) {
+                if let CoverSlot::Grid(w) | CoverSlot::Tile(w) = slot && let Some(text) = self.last_read_label(entry) {
+                    let face = Lettering::listing(11., 650., 0xffffff);
+                    let clock = 9. * scale;
+                    let limit = (width - 10.).min(104.);
+                    let caption = face.shape(&text, w).width.min(px((limit - 16. - clock).max(0.)));
                     pic = pic.child(pill().absolute().right(px(5.)).top(px(9. + row_height))
-                        .max_w(px((width - 10.).min(104.))).gap(px(4.))
-                        .child(icon("DetailClock", 9., 0xffffff))
-                        .child(line(text, 11., 650., 0xffffff).line_height(px(font))));
+                        .max_w(px(limit)).gap(px(4.))
+                        .child(icon("DetailClock", clock, 0xffffff))
+                        .child(face.ellipsis(text, font).w(caption)));
                 }
                 if self.show_progress && b.percent > 0 {
                     let color = if b.percent < 100 { c.gold } else { c.muted };
                     let pages = self.shelf_caption(entry).and_then(|info| info.pages);
                     let progress = self.lib.cover_progress(id, pages);
                     let edge = if detail { 0. } else { 1. };
+                    let radius = px(5. - edge);
                     let bar = div().absolute().bottom(px(edge)).left(px(edge)).w(px(width - edge * 2.)).h(px(4.))
-                        .rounded_b(px(5. - edge)).bg(rgb(c.bg)).overflow_hidden()
-                        .child(div().h_full().w(relative(f32::from(progress) / 100.)).bg(rgb(color)));
+                        .rounded_b(radius).bg(rgb(c.bg)).overflow_hidden()
+                        .child(div().h_full().w(relative(f32::from(progress) / 100.)).bg(rgb(color))
+                            .rounded_bl(radius).when(progress == 100, |n| n.rounded_br(radius)));
                     let name = if detail { "detail-progress" } else { "cover-progress" };
                     pic = pic.child(title_hint(bar.id((name, id)), self.lib.progress_hint(id, pages, progress), c));
                 }
@@ -678,7 +711,7 @@ impl Desk {
                 .filter(|s| !s.trim().is_empty()).unwrap_or_else(|| interface::tr("줄거리 정보가 없습니다.").to_owned())
         } else {
             let (kind, description) = match entry {
-                Entry::Folder(i) => (interface::tr("폴더"), self.lib.folders[i].path.display().to_string()),
+                Entry::Folder(i) => (entry.format(&self.lib), self.lib.folders[i].path.display().to_string()),
                 Entry::Collection(_) => (interface::tr("컬렉션"), entry.info(&self.lib)),
                 _ => (entry.format(&self.lib), entry.size_label(&self.lib)),
             };
@@ -699,7 +732,7 @@ impl Desk {
                 .rounded((radius - px(1.)).max(px(0.))).border_2().border_color(rgb(c.accent)).opacity(paint.selected)))
             .when(paint.current > 0. && state.preview.is_none(), |n| n.child(div().absolute().inset(px(2.))
                 .rounded((radius - px(3.)).max(px(0.))).border_1().border_color(rgba(0xffffff8c)).opacity(paint.current)))
-            .child(state.handle(self.picture(entry, cover, height, selected, CoverSlot::Tile, hover), cx))
+            .child(state.handle(self.picture(entry, cover, height, selected, CoverSlot::Tile(w), hover), cx))
             .child(details);
         state.mark(tile, c)
     }
@@ -708,12 +741,10 @@ impl Desk {
 pub(crate) fn format_date(seconds: i64, with_seconds: bool) -> String {
     let date = DateTime::from_timestamp(seconds, 0).unwrap_or_default().with_timezone(&Local);
     let (d, t) = if with_seconds { ("%Y. %m. %d.", "%I:%M:%S") } else { ("%Y. %m. %d.", "%I:%M") };
-    format!(
-        "{} {} {}",
-        date.format(d),
-        interface::tr(if date.format("%p").to_string() == "PM" { "오후" } else { "오전" }),
-        date.format(t)
-    )
+    let period = if date.format("%p").to_string() == "PM" { "오후" } else { "오전" };
+    // FileTableView fixes its date formatter to ko-KR even in translated sessions.
+    let period = if with_seconds { interface::tr(period) } else { period };
+    format!("{} {} {}", date.format(d), period, date.format(t))
 }
 impl Desk {
     pub fn set_sort(&mut self, sort: Sort, w: &mut Window, cx: &mut Context<Self>) {
@@ -727,8 +758,8 @@ impl Desk {
         let base = if preview == Some(false) { c.panel } else { mix(c.card, c.soft, paint.hover) };
         let ink = mix(c.ink, c.accent, paint.fill);
         let muted = mix(if preview == Some(false) { c.ink } else { c.muted }, c.accent, paint.fill);
-        let mut item = row().relative().ml(px(1. - self.table.offset)).h(px(self.grid.step - 1.)).flex_none()
-            .bg(rgb(mix(base, c.tint, paint.fill)))
+        let mut item = row().relative().ml(px(1. - self.table.offset)).h(px(self.grid.step)).flex_none()
+            .bg(rgb(mix(base, c.tint, paint.fill))).border_b_1().border_color(rgba(0xffffff0f))
             .when(paint.selected > 0., |e| e.child(div().absolute().left_0().top_0().bottom_0()
                 .w(px(3.)).bg(rgb(c.accent)).opacity(paint.selected)));
         if paint.current > 0. {
@@ -765,8 +796,9 @@ impl Desk {
                         hint = Some(self.lib.progress_hint(id, pages, percent));
                         field = field.justify_center().child(col().w(px(track)).gap(px(5.))
                             .child(center().gap(px(3.))
-                                .child(icon(if done { "DetailBook" } else { "ReaderBookOpen" }, 11., color))
-                                .child(label(format!("{percent}%"), 10., 400., color)))
+                                .child(icon(if done { "DetailBook" } else { "ReaderBookOpen" }, 11. * interface::scale(), color))
+                                .child(label(format!("{percent}%"), 10., 400., color)
+                                    .line_height(px(interface::size(10.) * 1.35)).flex_none()))
                             .child(percentage(percent, track, 3., color, (c.soft << 8) | 255)));
                     }
                 }
@@ -774,7 +806,7 @@ impl Desk {
                     if let Some(b) = book.filter(|b| b.marks > 0) {
                         hint = Some(interface::translated!("책갈피 {}개", b.marks));
                         field = field.justify_center().child(center().size(px(24.)).rounded(px(5.)).bg(rgba(0xf5c84b14))
-                            .child(icon("ReaderBookmark", 11., 0xf5c84b)));
+                            .child(icon("ReaderBookmark", 11. * interface::scale(), 0xf5c84b)));
                     }
                 }
                 2 => {
@@ -839,7 +871,7 @@ impl Desk {
                             let caption = Lettering::workspace(10., 400., c.muted);
                             let small = leading(caption.size, 1.2);
                             let scale = ((self.grid.step - 3.) / (height + small)).min(1.);
-                            let secondary = row().gap(px(4.)).child(icon("DetailClock", interface::size(9.), c.muted))
+                            let secondary = row().gap(px(4.)).child(icon("DetailClock", 9. * interface::scale(), c.muted))
                                 .child(caption.ellipsis(time.clone(), small * scale).flex_1());
                             field = field.child(col().w_full().gap(px(2.)).child(face.ellipsis(text, height * scale).w_full())
                                 .child(title_hint(secondary.id("read-time"), time, c)));
@@ -899,8 +931,9 @@ impl Desk {
         let heading = if batch { "선택한 항목" } else if matches!(selected, Some(Entry::Folder(_))) {
             "폴더 상세"
         } else { "상세 정보" };
+        let face = Lettering { spacing: -0.025, ..Lettering::listing(15., 700., c.ink) };
         let mut bar = row().w_full().flex_none().h(px(55.)).px(px((self.width * 0.0135).clamp(16., 25.))).gap(px(2.))
-            .child(shaped_caption(Lettering::workspace(15., 700., c.ink).shape(interface::tr(heading), w), 40.)).child(grow());
+            .child(shaped_caption(face.shape(interface::tr(heading), w), leading(face.size, 1.4))).child(grow());
         if selected.is_some() || batch {
             if !matches!(self.browser.route, Route::Author(_)) {
                 bar = bar.child(explain(self.detail_button("side-actions", "Ellipsis", false, cx,
@@ -908,6 +941,7 @@ impl Desk {
             }
             bar = bar.child(explain(self.detail_button("side-clear", "X", false, cx, |s, w, cx| {
                 s.browser.selection = Selection::default();
+                s.keys.cleared_detail = true;
                 s.focus.focus(w, cx);
             }), "선택 해제", c));
         }

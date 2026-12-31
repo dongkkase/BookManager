@@ -35,11 +35,11 @@ impl Desk {
     pub(in crate::work::metadata::discovery) fn sync_title_choices(&mut self, w: &Window, cx: &App) {
         let state = &self.work.metadata;
         if state.explorer.titles.is_empty() { return; }
-        let field = state.query.focus_handle(cx).is_focused(w);
+        let field = state.dialog_query.focus_handle(cx).is_focused(w);
         let inside = self.menu == Menu::MetaSearch && (field || self.result_button_focused("cover-candidate", w));
         let state = &mut self.work.metadata;
         let titles = &mut state.explorer.titles;
-        let query = &state.query.read(cx).content;
+        let query = &state.dialog_query.read(cx).content;
         if !inside || titles.query.as_ref().is_some_and(|old|old != query) {
             titles.query = None;
         } else if field && !titles.focused {
@@ -55,7 +55,7 @@ impl Desk {
         let state = &self.work.metadata;
         let titles = &state.explorer.titles;
         if titles.query.is_none() || titles.is_empty() { return false; }
-        let field = state.query.focus_handle(cx);
+        let field = state.dialog_query.focus_handle(cx);
         let index = if let Some(i) = self.result_option_index("cover-candidate", w) {
             if back && i == 0 {
                 field.focus(w,cx);
@@ -79,7 +79,7 @@ impl Desk {
         let titles = &mut state.explorer.titles;
         let Some(candidate) = titles.items.get(i) else { return; };
         titles.query = None;
-        state.query.update(cx, |input,cx|input.set(&candidate.title,w,cx));
+        state.dialog_query.update(cx, |input,cx|input.set(&candidate.title,w,cx));
         self.discover(1,false,w,cx);
         cx.notify();
     }
@@ -94,7 +94,7 @@ impl Desk {
             "escape" => {
                 titles.query = None;
                 titles.focused = true;
-                state.query.focus_handle(cx).focus(w,cx);
+                state.dialog_query.focus_handle(cx).focus(w,cx);
             }
             "up" | "down" => {
                 let len = titles.items.len();

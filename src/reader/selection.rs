@@ -32,6 +32,42 @@ impl Layout {
     }
 }
 
+// The PDF text spans start one em above the baseline. Chrome positions
+// the menu at the caret's ascent, including half the font's extra leading.
+// Keep selection and annotation rectangles aligned with the PDF glyphs.
+fn pdf_caret_top(top: f32, height: f32) -> f32 {
+    let font = height.max(6.);
+    (top + 0.81 * height - font).max(0.) - (font * 0.23).ceil()
+}
+
+// The transparent PDF text layer lays out each span in the viewer's UI font.
+// Only the popup follows this caret. Keep the actual PDF geometry for marks.
+fn pdf_caret_left(w: &Window, text: &Text, last: usize, forward: bool, scale: f32) -> f32 {
+    let letter = &text.letters[last];
+    let r = letter.rect;
+    let fallback = (r.x + if forward { r.w } else { 0. }) * scale;
+    let font = (r.h * scale).max(6.);
+    let mut first = last;
+    while first > 0 {
+        let prev = &text.letters[first - 1];
+        let next = &text.letters[first];
+        if prev.end != next.start || (prev.rect.h - r.h).abs() > r.h * 0.05
+            || (prev.rect.y - r.y).abs() > r.h * 0.1
+            || (next.rect.x - prev.rect.x - prev.rect.w).abs() > r.h * 0.19
+            || text.orientation(prev.start) != leaf::TextOrientation::Horizontal {
+            break;
+        }
+        if last - first >= 256 { return fallback; }
+        first -= 1;
+    }
+    let start = &text.letters[first];
+    let end = if forward { letter.end } else { letter.start };
+    let Some(prefix) = text.value.get(start.start..end) else { return fallback };
+    if prefix.len() > 1024 || !(6.0..=512.0).contains(&font) { return fallback; }
+    let x = start.rect.x * scale + plain_width(w, prefix, font, 400.);
+    if (x - fallback).abs() <= font.max(12.) { x } else { fallback }
+}
+
 fn show(level: Lookup) -> Action { Action::Panel(Panel::Selection(level)) }
 
 fn choices_for(level: Lookup) -> Option<(usize, Vec<(&'static str, Action)>)> {
@@ -51,6 +87,7 @@ fn tool(cx: &Context<Reader>, id: (&'static str, usize), action: Action, cell: D
     // The open submenu already tints its trigger. Other buttons retain their outline.
     let expanded = matches!(action, Action::Panel(Panel::Selection(Lookup::Menu)));
     let button = Controls::focus_target(cell, id, !expanded, cx).cursor_pointer()
+        .on_mouse_down(MouseButton::Left, |_, w, cx| { w.prevent_default(); cx.stop_propagation(); })
         .focus_visible(move |n| n.bg(rgb(c.tint)).text_color(rgb(c.accent)))
         .on_click(cx.listener(move |r, _, w, cx| {
             cx.stop_propagation();
@@ -90,7 +127,7 @@ fn colors(reader: &Reader, cx: &Context<Reader>) -> Div {
 }
 
 impl Reader {
-    fn selection_anchor(&self) -> Option<(f32, f32)> {
+    fn selection_anchor(&self, w: &Window) -> Option<(f32, f32)> {
         // The original document sends the pointer position from its own viewport.
         if self.session.kind == "epub" && !self.prefs.optimized { return None; }
         let selection = self.selection?;
@@ -108,12 +145,20 @@ impl Reader {
             leaf::TextOrientation::CounterClockwise => (r.x, if forward { r.y } else { r.y + r.h }),
             _ => (r.x, if forward { r.y + r.h } else { r.y }),
         };
-        Some((place.rect.x + x * place.rect.w / size.w.max(1.),
-            self.top() + place.rect.y + y * place.rect.h / size.h.max(1.)))
+        let sx = place.rect.w / size.w.max(1.);
+        let sy = place.rect.h / size.h.max(1.);
+        let (dx, dy) = if self.session.kind == "pdf" && direction == leaf::TextOrientation::Horizontal {
+            // A single canvas is centered inside a wrapper with a 24px gutter.
+            let inset = if self.page_number_visible() && self.first_of(self.page) == self.end_of(self.page) {
+                (24. - (self.stage().w - place.rect.w) * 0.5).max(12.)
+            } else { 0. };
+            (inset + pdf_caret_left(w, &text, last, forward, sy), pdf_caret_top(y * sy, r.h * sy))
+        } else { (x * sx, y * sy) };
+        Some((place.rect.x + dx, self.top() + place.rect.y + dy))
     }
 
-    pub(super) fn selection_bar(&self, menu: Lookup, cx: &Context<Self>) -> Div {
-        let layout = Layout::new(self.viewport, self.selection_anchor().unwrap_or(self.selection_point));
+    pub(super) fn selection_bar(&self, menu: Lookup, w: &Window, cx: &Context<Self>) -> Div {
+        let layout = Layout::new(self.viewport, self.selection_anchor(w).unwrap_or(self.selection_point));
         let c = chrome();
         let toggle = |next| show(if next == menu { Lookup::Menu } else { next });
         let open = !crate::keyboard::is_passive();
@@ -133,7 +178,7 @@ impl Reader {
         ].into_iter().enumerate() {
             let t = if active { 1. } else { Button::Panel("selection-action", i).amount(self) };
             let ink = mix(c.ink, c.accent, t);
-            let image = if i == 0 && waiting { voice_spinner("selection-preparing", c.accent, self.reduce(cx)) }
+            let image = if i == 0 && waiting { voice_spinner("selection-preparing", 14., c.accent, self.reduce(cx)) }
                 else { icon(name, 14., ink).into_any_element() };
             let button = col().flex_1().h_full().items_center().justify_center().px(px(2.)).py(px(3.)).gap(px(6.)).rounded(px(5.))
                 .text_color(rgb(ink)).bg(rgb(mix(c.card, c.tint, t)))
@@ -180,6 +225,15 @@ impl Reader {
 mod tests {
     use super::{Action, HEIGHT, Layout, Lookup, Provider, Size, choices_for};
     use crate::reader::Panel;
+
+    #[test]
+    fn large_pdf_title_uses_the_caret_height_to_place_the_toolbar() {
+        let view = Size { w: 1280., h: 900. };
+        let caret = 80. + super::pdf_caret_top(90.45, 54.95);
+        let palette = Layout::new(view, (718., caret));
+        assert!((palette.top - 159.).abs() < 0.1);
+        assert!((Layout::new(view, (718., caret + 40.)).top - 46.).abs() < 0.1);
+    }
 
     #[test]
     fn palette_and_dropdown_clear_the_page_edges() {

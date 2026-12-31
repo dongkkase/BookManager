@@ -83,7 +83,7 @@ impl BarHover {
         self.amount(BarButton::CommandSelected(index))
     }
 
-    fn advance(&mut self, menu: Menu, parent: Option<Menu>, tab: work::Tab, focus: [Option<BarButton>; 2], w: &mut Window, cx: &App) {
+    fn advance(&mut self, menu: Menu, layers: [Option<Menu>; 2], tab: work::Tab, focus: [Option<BarButton>; 2], w: &mut Window, cx: &App) {
         let reduced = cx.global::<settings::Motion>().reduced(cx);
         // A popup can disappear without receiving a mouse leave. Keep its parent live for flyouts.
         let visible = |button| match button {
@@ -99,7 +99,7 @@ impl BarHover {
             BarButton::Archive(..) => matches!(tab, work::Tab::Organizer | work::Tab::Renamer) && menu == Menu::None,
             BarButton::Preference(..) => menu == Menu::Preferences,
             BarButton::Metadata(..) => tab == work::Tab::Metadata && menu == Menu::None,
-            BarButton::Context(owner, ..) => owner == menu || Some(owner) == parent,
+            BarButton::Context(owner, ..) => owner == menu || layers.contains(&Some(owner)),
             BarButton::Result(owner, _) => owner == menu,
             BarButton::CommandRow(_) | BarButton::CommandSelected(_) => menu == Menu::Commands,
             BarButton::GuideClose if menu == Menu::Commands => true,
@@ -114,6 +114,13 @@ impl BarHover {
         self.changes.retain_mut(|(button, effect, amount)| {
             if !visible(*button) { return false; }
             let hovered = self.command == Some(*button) || self.target == Some(*button) || self.row == Some(*button) || focus.contains(&Some(*button));
+            // The annotation feed and its dropdowns change colour immediately.
+            if matches!(button, BarButton::Browse("back-notes" | "sort-notes" | "notes-filter"
+                | "note-title" | "note-month" | "note-read" | "note-copy" | "note-trash"
+                | "note-style" | "note-ink" | "note-book" | "note-group", _)) {
+                *amount = if hovered { 1. } else { 0. };
+                return hovered;
+            }
             if matches!(button, BarButton::ToolAction("art-grip", _)) {
                 *amount = effect.frame(hovered, 120., reduced, w);
                 return hovered || effect.running();
@@ -172,8 +179,11 @@ impl Desk {
                 self.bar_hover.target = None;
             }
         }
-        let focused = if self.menu == Menu::Search && w.last_input_was_keyboard() {
+        let focused = if self.query_history_open() {
             self.query_button_focus(w)
+        } else if self.keys.pointer_context {
+            self.context_highlight(parent.unwrap_or(self.menu), true, w)
+                .or_else(|| self.keys.sidebar_row_focus(w).filter(|_| sidebar))
         } else if self.menu == Menu::Preferences && w.last_input_was_keyboard() {
             self.preference_pointer_button(w)
         } else if matches!(self.menu, Menu::Root(_) | Menu::Scope | Menu::Target) && w.last_input_was_keyboard() {
@@ -191,11 +201,18 @@ impl Desk {
         let trigger = match self.menu {
             Menu::None if self.work.tab == work::Tab::Renamer && w.last_input_was_keyboard() && self.keys.over_rename_pattern(w) =>
                 Some(BarButton::Archive("rename-pattern", 0)),
-            Menu::Root(_) | Menu::RootLists(_) | Menu::RootTools(_) if sidebar => self.keys.root_menu_source(),
+            Menu::Root(_) | Menu::RootLists(_) | Menu::RootTools(_) if sidebar && !self.keys.pointer_context => self.keys.root_menu_source(),
             Menu::Scope | Menu::Target => Some(BarButton::Browse("search-scope", usize::from(self.menu == Menu::Target))),
+            // Tab can open the history beneath a stationary pointer.
+            _ if self.query_history_open() && (self.menu == Menu::Search
+                || !self.keys.context_bounds.get().is_some_and(|r| r.contains(&w.mouse_position()))) =>
+                self.query_button_at(w.mouse_position()),
+            _ if self.pointer_on_detail_actions(w) => Some(BarButton::Browse("side-actions", 0)),
+            _ if self.keys.pointer_context => self.context_highlight(parent.unwrap_or(self.menu), false, w),
             _ => None,
         };
-        self.bar_hover.advance(self.menu, parent, self.work.tab, [focused, trigger], w, cx);
+        let history = self.keys.context_queries.is_some().then_some(Menu::Search);
+        self.bar_hover.advance(self.menu, [parent, history], self.work.tab, [focused, trigger], w, cx);
     }
 
     pub(crate) fn track_bar_hover(&mut self, button: BarButton, over: bool) {
@@ -204,7 +221,7 @@ impl Desk {
         let slot = match button {
             BarButton::Reading(_) | BarButton::Library(_) | BarButton::Folder(_)
             | BarButton::Archive("root-row" | "volume-row" | "file-row" | "page-row", _)
-            | BarButton::ToolAction("art-file-row", _)
+            | BarButton::ToolAction("art-file-row" | "opt-row", _)
             | BarButton::Preference("folder-entry", _) => &mut hover.row,
             _ => &mut hover.target,
         };
@@ -218,7 +235,8 @@ impl Desk {
 
     pub(crate) fn bar_button(&self, node: Stateful<Div>, button: BarButton, cx: &Context<Self>) -> Stateful<Div> {
         if keyboard::is_passive() { return node; }
-        node.on_hover(cx.listener(move |s, over: &bool, _, cx| {
+        // The pointer and keyboard can highlight different controls at once.
+        node.hover_listener_mode(gpui::HoverListenerMode::InputModalityIndependent).on_hover(cx.listener(move |s, over: &bool, _, cx| {
             s.track_bar_hover(button, *over);
             cx.notify();
         }))

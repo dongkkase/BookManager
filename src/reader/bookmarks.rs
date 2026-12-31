@@ -57,10 +57,11 @@ impl Reader {
         extra.insert("flowMode".into(), self.prefs.mode.name().into());
         if self.scrolling() {
             extra.insert("scrollPercent".into(), json!(self.scroll_percent() * 100.));
+            let (origin, fraction) = self.scroll_checkpoint();
             if self.session.kind == "comic" {
-                extra.insert("comicScrollPosition".into(), json!({"pageIndex": self.page, "offsetRatio": self.scroll_fraction()}));
-            } else if self.scroll >= 0. {
-                extra.insert("nativeScrollFraction".into(), json!(self.scroll_fraction()));
+                extra.insert("comicScrollPosition".into(), json!({"pageIndex": origin, "offsetRatio": fraction}));
+            } else if origin == self.page {
+                extra.insert("nativeScrollFraction".into(), json!(fraction));
             }
         }
         self.session.marks.insert(0, Mark {
@@ -74,6 +75,8 @@ impl Reader {
         let Some(mark) = self.session.marks.iter().chain(&self.session.highlights).nth(index) else { return false; };
         let is_bookmark = index < self.session.marks.len();
         let page = mark.page_index;
+        let comic_page = mark.extra.get("comicScrollPosition").and_then(|v| v["pageIndex"].as_u64())
+            .and_then(|p| usize::try_from(p).ok());
         let fraction = mark.extra.get("comicScrollPosition").and_then(|v| v["offsetRatio"].as_f64())
             .or_else(|| mark.extra.get("nativeScrollFraction").and_then(Value::as_f64));
         let percent = mark.extra.get("scrollPercent").and_then(Value::as_f64);
@@ -89,6 +92,9 @@ impl Reader {
         let (page, offset) = if self.scrolling() && is_bookmark && fraction.is_none() && let Some(p) = percent {
             self.scroll_target(p / 100.)
         } else {
+            let page = if is_bookmark && self.scrolling() && self.session.kind == "comic" {
+                comic_page.unwrap_or(page)
+            } else { page };
             (page, fraction.unwrap_or_default().clamp(0., 1.) as f32)
         };
         if self.prefs.mode == Flow::Auto && self.facing.decided.is_none() && self.session.kind == "comic" {

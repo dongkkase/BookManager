@@ -134,7 +134,7 @@ impl Desk {
         let rail = col().id("letters").size_full().overflow_y_scroll().track_scroll(&self.letters)
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .child(div().relative().w_full().flex_none().h(px(rows.top(n))).children(buttons));
-        let scrollbar = if self.shelf_rows().limit(g.height) > 0. { 10. } else { 0. };
+        let scrollbar = if !self.table_without_columns() && self.shelf_rows().limit(g.height) > 0. { 10. } else { 0. };
         let right = 6. + scrollbar + self.index_width() - layout::RAIL;
         div().absolute().right(px(right)).top(px((area - height) * 0.5)).child(index.child(rail))
     }

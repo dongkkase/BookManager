@@ -1,5 +1,12 @@
 use super::*;
 
+// GPUI snaps each padding, gap and size to the device grid before layout.
+// Round shared edges once so the accumulated error doesn't change how many
+// tracks are visible or how far Page Down moves.
+fn snap(value: f32, scale: f32) -> f32 {
+    (value * scale - 0.5).ceil() / scale
+}
+
 impl Panel {
     fn toolbar(&self, width: f32, fullscreen: bool, cx: &Context<Self>) -> Div {
         let c = self.c;
@@ -57,7 +64,7 @@ impl Panel {
                 .child(icon(if s.muted || self.value(true) == 0. { "ReaderVolumeXmark" } else { "ReaderVolumeHigh" }, 16., c.muted))), if s.muted { "음소거 해제" } else { "음소거" }, c))
             .child(div().w(px((width*0.06).clamp(68., 120.))).child(self.slider("volume", true, w, cx)))
             .child(label(format!("{:.0}%", self.value(true)*100.), 12., 400., c.muted).min_w(px(39.6)).text_right());
-        let rate = self.select(Choice::Speed, cx);
+        let rate = self.select(Choice::Speed, w, cx);
         let row = row().w_full().justify_between();
         if width > 1250. {
             row.child(div().flex_1().child(rate)).child(buttons).child(div().flex_1().flex().justify_end().child(volume))
@@ -81,7 +88,7 @@ impl Panel {
             .child(img(cover.clone()).rounded(px(6.)).size_full().object_fit(ObjectFit::Contain)))
     }
 
-    fn stage(&self, width: f32, height: f32, w: &Window, cx: &Context<Self>) -> Div {
+    fn stage(&self, width: f32, height: f32, gap: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let s = &self.now.status;
         let info = &self.now.details;
@@ -89,6 +96,12 @@ impl Panel {
         let inset = if small { 16. } else { (width*0.06).clamp(22., 100.) };
         let padding = if small { 16. } else { (height*0.04).clamp(24., 52.) };
         let cover_width = if small { (width*0.22).min(170.) } else { (width*0.24).min(height*0.27).clamp(160., 300.) };
+        let scale = w.scale_factor();
+        let gaps = snap(2. * gap, scale);
+        let above = snap(gap + padding, scale) - snap(gap, scale);
+        let cover_height = 1.5 * cover_width;
+        let below = snap(2. * (gap + padding) + cover_height, scale) - gaps - above - snap(cover_height, scale);
+        let available = height - 55. - gaps - snap(gap, scale) - 160.;
         let title = (width * 0.032).clamp(20., 48.);
         let caption = |text: String, face: Lettering, height: f32| {
             div().min_w_0().h(px(height)).overflow_hidden()
@@ -119,35 +132,40 @@ impl Panel {
         if s.sleep != Sleep::Off {
             let text = s.sleep.remaining(Instant::now()).map_or_else(||crate::interface::tr("현재 트랙 끝").to_owned(),
                 |n| crate::interface::translated!("{} 후 재생이 멈춥니다.", clock(n as f64)));
-            player = player.child(center().mt(px(10.)).gap(px(6.)).child(icon("ReaderClock", 13., c.accent))
+            player = player.child(center().mt(px(8.)).gap(px(6.)).child(icon("ReaderClock", 13., c.accent))
                 .child(label(text, 13., 400., c.accent)));
         }
         let right = col().flex_1().min_w_0().min_h(px(1.5 * cover_width)).justify_end().gap(px(14.))
             .child(identity).child(player);
-        row().relative().w_full().flex_none().overflow_hidden().rounded(c.card_radius()).border_1().border_color(rgb(c.line))
+        // The grid reserves 160px for the playlist before allocating the
+        // stage. Keep its inner rows at their natural height on short windows.
+        col().relative().w_full().flex_none().max_h(px(available)).overflow_hidden().rounded(c.card_radius()).border_1().border_color(rgb(c.line))
             .bg(linear_gradient(120., linear_color_stop(rgb(c.soft), 0.), linear_color_stop(rgb(mix(c.card,c.accent,0.05)), 1.)))
             .when_some(info.artwork.as_ref(), |node, art| node.child(self.backdrop.view(art, c.card_radius())))
-            .px(px(inset)).py(px(padding)).gap(px(if small { 20. } else { (width*0.055).min(92.) }))
-            .child(self.cover(cover_width, w.scale_factor())).child(right)
+            .px(px(inset)).pt(px(above)).pb(px(below))
+            .child(row().flex_none().w_full().gap(px(if small { 20. } else { (width*0.055).min(92.) }))
+                .child(self.cover(cover_width, w.scale_factor())).child(right))
     }
 
     fn player(&self, width: f32, height: f32, w: &Window, cx: &Context<Self>) -> Div {
         let gap = (height * 0.025).clamp(12., 28.);
+        let outer = snap(gap, w.scale_factor());
+        let between = snap(2. * gap, w.scale_factor()) - outer;
         let inset = (width*0.03).max((width-1220.)/2.);
         let c = self.c;
         let list = &self.now.playlist;
         let tracks = col().flex_grow(1.).flex_shrink_0().min_h(px(160.)).rounded(c.card_radius()).border_1().border_color(rgb(c.line))
             .bg(rgb(c.bg)).overflow_hidden().px(px(14.)).pb(px(10.)).shadow(c.card_shadow())
             .child(row().w_full().flex_none().pt(px(16.)).pb(px(10.)).px(px(10.)).justify_between()
-                .child(label("재생목록", 16., 700., c.ink))
+                .child(label("재생목록", 16., 700., c.ink).line_height(px(24.)))
                 .when(list.ready && !list.queue.is_empty(), |n| n.child(label(
                     crate::interface::translated!("트랙 {}/{}", list.index+1, list.queue.len()), 13., 400., c.muted))))
             .child(self.playlist(false, w, cx));
         let content = col().size_full().id("audio-page").overflow_y_scroll().track_scroll(&self.page)
             .on_scroll(cx.listener(|_,_,_,cx| cx.notify()))
             .child(self.toolbar(width, w.is_fullscreen(), cx))
-            .child(col().flex_grow(1.).flex_shrink_0().w_full().py(px(gap)).px(px(inset)).gap(px(gap))
-                .child(self.stage(width, height, w, cx)).child(tracks));
+            .child(col().flex_grow(1.).flex_shrink_0().w_full().py(px(outer)).px(px(inset)).gap(px(between))
+                .child(self.stage(width, height, gap, w, cx)).child(tracks));
         self.with_bar(col().size_full().child(content), &self.page, "page-thumb", cx)
     }
 

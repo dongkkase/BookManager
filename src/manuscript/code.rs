@@ -91,9 +91,8 @@ impl Manuscript {
         self.code=Some(code);
     }
 
-    pub(super) fn code_runs(&self,span:Range<usize>,mut run:TextRun)->Vec<TextRun> {
+    pub(super) fn code_runs(&self,span:Range<usize>,run:TextRun)->Vec<TextRun> {
         let Some(code)=&self.code else {return vec![run];};
-        run.font.family=if cfg!(windows) {"Consolas"} else {"Menlo"}.into();
         if span.is_empty() {return vec![run];}
         let at=self.head();
         let pair=code.pairs.iter().find(|&&(a,b)|a==at || b==at)

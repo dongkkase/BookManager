@@ -61,7 +61,7 @@ impl Desk {
         let radius = if group && column < 2 { 3. } else { 6. };
         let node = if check { node.group("checkbox-label") } else { node.rounded(px(radius)) };
         let (edge, outset) = if check { (0., 4.) } else if group { (radius, 0.) } else { (radius + 4., 4.) };
-        let control = node.relative().when(on, |n| n.child(style::keyboard_ring(c, edge, outset)))
+        let control = node.relative().when(on, |n| n.child(style::visible_ring(c.accent, edge, outset)))
             .id(("art-row-button", index)).cursor_pointer().when(!check, |n| n.bg(background))
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
             .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
@@ -163,6 +163,8 @@ impl Desk {
             .bg(rgb(c.panel)).child(label(total, 11., 550., c.muted));
         let panel = box_panel(c).w_full().child(self.art_options(l, window, cx));
         if q.files.is_empty() {
+            // Keep the former table position for Tab without adding a stop to an empty list.
+            let panel = panel.child(div().absolute().size_0().track_focus(&t.queue_origin));
             return panel.child(self.tool_empty("표지 추가 및 교체", "상단에서 파일·폴더를 추가하거나 여기에 파일을 놓으세요.",
                 "만화책 · EPUB · TXT · PDF · 오디오북", false, false, cx)).child(count);
         }

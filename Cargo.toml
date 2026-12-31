@@ -36,7 +36,8 @@ subtle = "2.6"
 md-5 = "0.11"
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
 serde = { version = "1", features = ["derive", "rc"] }
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+indexmap = { version = "2", features = ["serde"] }
 unicode-normalization = "0.1"
 unicode-script = "0.5"
 icu_locale_core = { version = "2", features = ["alloc"] }

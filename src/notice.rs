@@ -168,12 +168,20 @@ impl Notice {
             Surface::Viewer => Lettering { size: 14., weight: 600., ink: c.card, spacing: 0. },
         };
         let mut lines = Vec::new();
+        let mut width = 0_f32;
         for paragraph in interface::tr(text).split('\n') {
+            let start = lines.len();
             if paragraph.trim().is_empty() { lines.push(face.shape("", w)); }
             else if matches!(surface, Surface::Viewer) { lines.extend(face.viewer_toast_lines(paragraph, px(available), w)); }
             else { lines.extend(face.wrap_lines(paragraph, px(available), None, w)); }
+            // The flex item reaches its maximum width before it wraps. An
+            // explicit newline alone still sizes to the longest paragraph.
+            match &lines[start..] {
+                [] => (),
+                [line] => width = width.max(f32::from(line.width)).min(available),
+                _ => width = available,
+            }
         }
-        let width = lines.iter().map(|line| f32::from(line.width)).fold(0_f32, f32::max).min(available);
         let message = shaped_paragraph(lines, width, leading(face.size, 1.5));
         let mut layers = shadow(0x0b1a2821, 4., 16.);
         layers.extend(shadow(0x0b1a2812, 1., 3.));

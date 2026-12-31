@@ -44,6 +44,25 @@ impl Sheet {
 }
 
 impl Manuscript {
+    // The title is painted inside the sheet, but precedes the text in the tab order.
+    pub(super) fn leave_text(&mut self, reverse: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let title = self.sheet.as_ref().and_then(|sheet| sheet.title.clone());
+        if reverse {
+            if let Some(title) = title {
+                self.scroll_to(0., cx);
+                title.focus_handle(cx).focus(w, cx);
+                title.update(cx, |field, cx| field.highlight_all(w, cx));
+            } else {
+                w.focus_prev(cx);
+            }
+        } else {
+            w.focus_next(cx);
+            if title.is_some_and(|field| field.focus_handle(cx).is_focused(w)) {
+                w.focus_next(cx);
+            }
+        }
+    }
+
     pub fn chapter_sheet(&mut self, project: &Project, index: usize, show_title: bool, title: Entity<TextInput>) {
         let neighbors = [-1, 1].map(|offset| index.checked_add_signed(offset)
             .and_then(|i| project.chapters.get(i)).map(|ch| ch.name().to_owned()));

@@ -140,7 +140,13 @@ impl Desk {
             cx.background_executor().timer(BACKGROUND_DELAY).await;
             let _=view.update_in(cx,|s,w,cx|{
                 if s.volumes.serial==check && s.generation==generation && !s.work_busy() && !s.pending {
-                    s.find_volumes(w,cx);
+                    // A manual check may have completed while this timer was pending.
+                    // Announce the cached count without resetting an open results dialog.
+                    if s.lib.gaps.is_some() {
+                        s.announce_volumes(cx);
+                    } else {
+                        s.find_volumes(w,cx);
+                    }
                 }
             });
         }).detach();
@@ -188,11 +194,6 @@ impl Desk {
             self.message(crate::interface::translated!("누락 {}개 시리즈 · 연결되지 않은 항목 {}개", count, skipped), cx);
         }
         if manual && count > 0 && self.menu == crate::Menu::None {
-            if skipped == 0 && !self.volumes.announced {
-                self.notice(crate::notice::Tone::Warning,
-                    crate::interface::translated!("누락된 권/화가 있는 시리즈가 {}건 있습니다.", count), cx);
-            }
-            self.volumes.announced = true;
             self.pop(crate::Menu::MissingVolumes, w, cx);
         } else if manual && count == 0 && skipped == 0 {
             let message = crate::interface::tr("누락된 권수가 없습니다.");
@@ -203,11 +204,19 @@ impl Desk {
                 let ok = crate::interface::tr("확인");
                 drop(w.prompt(gpui::PromptLevel::Info, title, Some(message), &[ok], cx));
             }
-        } else if skipped == 0 && count > 0 && (manual || (!self.volumes.announced && self.menu == crate::Menu::None && !self.work_busy())) {
-            self.volumes.announced = true;
-            self.message(crate::interface::translated!("누락된 권/화가 있는 시리즈가 {}건 있습니다.", count), cx);
+        } else if !manual {
+            self.announce_volumes(cx);
         }
         cx.notify();
+    }
+
+    fn announce_volumes(&mut self, cx: &mut Context<Self>) {
+        if self.volumes.announced || self.volumes.warning.is_some() || self.work_busy()
+            || !matches!(self.menu, crate::Menu::None | crate::Menu::MissingVolumes) { return; }
+        let Some(count) = self.lib.gaps.as_ref().map(BTreeMap::len).filter(|n| *n > 0) else { return; };
+        self.volumes.announced = true;
+        self.notice(crate::notice::Tone::Warning,
+            crate::interface::translated!("누락된 권/화가 있는 시리즈가 {}건 있습니다.", count), cx);
     }
 
     fn run_volume_check(&mut self,manual:bool,w:&mut Window,cx:&mut Context<Self>) {

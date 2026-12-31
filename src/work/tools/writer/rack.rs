@@ -150,9 +150,14 @@ impl Desk {
                 .child(center().size(px(16.)).flex_none().child(icon(glyph, 14., ink)));
             if show {
                 let text = if cmd == ParagraphFormat { self.paragraph_name(s, at) } else { interface::tr(title).to_owned() };
-                node = node.child(line(text, 12., 400., ink).when(menu, |n| n.max_w(px(160.))));
+                let face = Lettering::workspace(12., 400., ink);
+                let text = if menu { face.truncate(&text, px(160.), w) } else { face.shape(&text, w) };
+                node = node.child(shaped_caption(text, (face.size * 1.44).round()));
             }
-            if menu { node = node.child(label("▾", 9., 400., ink).opacity(0.7).ml_auto().flex_none()); }
+            if menu {
+                let face = Lettering::workspace(9., 400., ink);
+                node = node.child(shaped_caption(face.shape("▾", w), (face.size * 1.44).round()).opacity(0.7).ml_auto());
+            }
             if matches!(cmd, Color | TextBackground) {
                 let key = if cmd == Color { "color" } else { "backgroundColor" };
                 let swatch = typography::attr(&marks, key);
@@ -187,7 +192,8 @@ impl Desk {
             }
             row().w_full().items_start().gap(px(8.)).py(px(2.)).flex_none()
                 .when(insert, |n| n.mt(px(2.)).pt(px(5.)).border_t_1().border_color(rgb(c.line)))
-                .child(label(if insert { "삽입" } else { "서식" }, 11., 490., c.muted).min_w(px(30.)).pt(px(5.))).child(panel)
+                .child(shaped_caption(Lettering::workspace(11., 400., c.muted).shape(interface::tr(if insert { "삽입" } else { "서식" }), w),
+                    (interface::size(11.) * 1.44).round()).min_w(px(30.)).mt(px(5.))).child(panel)
         };
         col().w_full().flex_none().bg(rgb(c.card)).py(px(4.)).px(px(15.))
             .border_b_1().border_color(rgb(c.line)).child(section(false)).child(section(true))

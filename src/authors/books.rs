@@ -17,6 +17,8 @@ pub(super) struct Directory {
     focused: bool,
     hovered: bool,
     photo_hovered: bool,
+    #[cfg(feature = "visual-checks")]
+    photo_opacity: f32,
     actions: Option<Visibility>,
     photo: Option<Visibility>,
     measured: Rc<Cell<[f32; 2]>>,
@@ -177,6 +179,18 @@ impl Desk {
         }
     }
 
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn author_profile_fading(&self) -> bool {
+        let dir = &self.portraits.directory;
+        matches!(self.browser.route, Route::Author(_)) && self.work.folder() && self.menu == Menu::None
+            && [dir.actions.as_ref(), dir.photo.as_ref()].into_iter().flatten().any(Visibility::running)
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn author_photo_opacity(&self) -> f32 {
+        self.portraits.directory.photo_opacity
+    }
+
     fn prepare_directory(&mut self, id: usize) {
         let list = &mut self.portraits.directory;
         let source = (self.generation, self.lib.authors.len(), interface::current());
@@ -204,11 +218,6 @@ impl Desk {
         self.portraits.directory.scroll.0.borrow().base_handle.clone()
     }
 
-    pub(crate) fn author_directory_page(&self) -> usize {
-        let height = self.author_directory_scroll().bounds().size.height;
-        (f32::from(height) / (interface::size(12.) * 3.).max(46.)).max(1.) as usize
-    }
-
     pub(crate) fn reveal_directory_author(&self, index: usize) {
         self.portraits.directory.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
     }
@@ -223,20 +232,22 @@ impl Desk {
                 let id = *list.ids.get(i)?;
                 let (name, count) = s.lib.authors.get(id)?;
                 let active = Some(id) == list.current;
-                let focused = s.author_focus.index == i && s.author_focus.directory.is_focused(w);
+                let focused = s.author_focus.index == i && s.keys.focus_visible(&s.author_focus.directory, w);
                 let initials = Lettering::workspace(11., 400., c.accent);
                 let letters = initials.normal_lines(&directory::initials(name), px(28.), Some(2), w);
                 let key = BarButton::Browse("author-directory", id);
-                let shade = mix(c.card, c.hover, s.bar_hover.amount(key));
+                let hover = s.bar_hover.amount(key);
                 let item = row().h(px((interface::size(12.) * 3.).max(46.))).w_full().rounded(px(8.)).px(px(9.)).gap(px(10.))
-                    .bg(rgb(if active { c.tint } else { shade }))
+                    // A transparent row leaves the adjacent author's outline visible.
+                    .when(active, |n| n.bg(rgb(c.tint)))
+                    .when(!active && hover > 0., |n| n.bg(rgba((c.hover << 8) | (255. * hover) as u32)))
                     .child(center().size(px(30.)).flex_none().rounded_full().border_1().border_color(rgb(c.line))
                         .bg(rgb(c.card)).flex_col().when(letters.len() > 1, |n| n.justify_start())
                         .children(letters.into_iter().map(|line| shaped_caption(line, leading(initials.size, 1.25)))))
                     .child(Lettering::listing(12., 600., if active { c.accent } else { c.ink })
                         .ellipsis(name.clone(), leading(interface::size(12.), 1.5)).flex_1())
                     .child(label(number(*count), 11., 450., c.muted))
-                    .relative().when(focused, |n| n.child(keyboard_ring(c, 12., 4.)))
+                    .relative().when(focused, |n| n.child(visible_ring(c.accent, 12., 4.)))
                     .id(("directory-author", id)).cursor_pointer()
                     .on_click(cx.listener(move |s, _, w, cx| {
                         cx.stop_propagation();
@@ -288,7 +299,7 @@ impl Desk {
                 .child(icon(name, interface::size(12.).min(22.), if active { c.accent } else { c.muted }));
             let button = click(item, if is_list { "author-list" } else { "author-grid" }, cx,
                 move |s, w, cx| s.set_author_layout(is_list, w, cx));
-            switch = switch.child(explain(button, caption, c));
+            switch = switch.child(title_hint(button, caption, c));
         }
         let controls = row().flex_wrap().gap(px(8.)).when(compact, |n| n.w_full()).child(search).child(sort).child(switch);
         row().w_full().flex_none().flex_wrap().gap(px(12.)).justify_between().child(heading).child(controls)
@@ -301,7 +312,9 @@ impl Desk {
         let opacity = dir.actions.get_or_insert_with(|| Visibility::new(false))
             .frame(dir.hovered || dir.focused, 160., reduced, w);
         let photo = dir.photo.get_or_insert_with(|| Visibility::new(false))
-            .frame(dir.photo_hovered || self.keys.author_photo_focused(w), 160., reduced, w);
+            .frame(dir.photo_hovered || crate::keyboard::was_focused("author-avatar", w), 160., reduced, w);
+        #[cfg(feature = "visual-checks")]
+        { dir.photo_opacity = photo; }
         let added = dir.last_added;
         let (name, count) = &self.lib.authors[id];
         let profile = self.lib.profiles.current(name);
@@ -310,12 +323,15 @@ impl Desk {
         let (pw, ph, padding, gap, title_size) = if m.width <= 480. { (80., 100., 16., 16., 22.) }
             else if m.width <= 600. { (96., 120., 18., 18., 24.) }
             else { (112., 136., 22., 24., 28.) };
-        let portrait = self.author_portrait(id, pw, ph, Some(cx))
-            .when(photo > 0., |n| n.child(center().flex_col().gap(px(9.)).absolute().inset_0().bg(rgba(0x00000099)).opacity(photo)
-                .rounded(px(9.)).child(icon("ToolCamera", if pw == 80. { 24. } else { 28. }, 0xffffff))
+        let portrait = div().relative().w(px(pw)).h(px(ph)).flex_none()
+            .child(self.author_portrait(id, pw, ph, Some(cx)))
+            .when(photo > 0., |n| n.child(center().flex_col().gap(px(if pw == 80. { 6. } else { 9. }))
+                .absolute().inset_0().bg(rgba(0x00000099)).opacity(photo).rounded(px(9.))
+                .child(icon("ToolCamera", if pw == 80. { 24. } else { interface::size(28.) }, 0xffffff))
                 .child(label("사진 변경", if pw == 80. { 11. } else { 12. }, 500., 0xffffff).whitespace_normal().text_center())));
-        let avatar = explain(click(portrait, "author-avatar", cx,
-            move |s, w, cx| s.edit_author(id, Tab::Pictures, w, cx)), "사진 변경", c)
+        let avatar = click(portrait, "author-avatar", cx,
+            move |s, w, cx| s.edit_author(id, Tab::Pictures, w, cx))
+            .hover_listener_mode(gpui::HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(|s, hover: &bool, _, cx| {
                 s.portraits.directory.photo_hovered = *hover;
                 cx.notify();
@@ -333,6 +349,7 @@ impl Desk {
         };
         let (edit, button_key) = action("edit-author", "ToolUser", "프로필 변경");
         let mut actions = row().flex_wrap().max_w_full().gap(px(5.)).opacity(opacity)
+            .when(pw != 80., |n| n.ml_auto().justify_end())
             .child(self.bar_button(click(edit, "edit-author", cx,
                 move |s, w, cx| s.edit_author(id, Tab::Find, w, cx)), button_key, cx));
         if profile.is_some() {
@@ -374,7 +391,8 @@ impl Desk {
                 let link = p.image_source_url.clone();
                 let credit = [p.image_artist.as_str(), p.image_license.as_str()].into_iter()
                     .filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
-                labels = labels.child(row().mt(px(8.)).flex_wrap().gap(px(8.)).child(button(label("사진 출처", 11., 500., c.muted).underline(),
+                let source = if interface::current() == interface::language("ja") { "画像の出典" } else { "사진 출처" };
+                labels = labels.child(row().mt(px(8.)).flex_wrap().gap(px(8.)).child(button(label(source, 11., 500., c.muted).underline(),
                     "photo-reference", c, cx, move |_, _, cx| cx.open_url(&link))).child(label(credit, 11., 400., c.muted).whitespace_normal()));
             }
         }
@@ -402,6 +420,7 @@ impl Desk {
         card(c).w_full().items_start().p(px(padding)).rounded(px(13.))
             .when_else(compact, |n| n.gap(px(if pw == 112. { 20. } else { gap })), |n| n.flex_row().gap(px(24.)))
             .child(info).child(stats).id("author-profile")
+            .hover_listener_mode(gpui::HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(|s, hover: &bool, _, cx| {
                 s.portraits.directory.hovered = *hover;
                 cx.notify();
@@ -434,8 +453,8 @@ impl Desk {
     fn author_book(&self, ix: usize, id: usize, g: Grid, step: f32, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let selected = self.browser.selection.active == Some(ix);
-        let focused = selected && self.focus.is_focused(w)
-            || self.author_focus.index == ix && self.author_focus.shelf.is_focused(w);
+        let focused = selected && self.keys.focus_visible(&self.focus, w)
+            || self.author_focus.index == ix && self.keys.focus_visible(&self.author_focus.shelf, w);
         let entry = Entry::Book(id);
         let title = &self.lib.books[id].title;
         let list = self.browser.author_list;
@@ -462,7 +481,7 @@ impl Desk {
                 .child(cover.rounded(px(4.)).shadow(shadow(0x00000022, 2., 3.))).child(description)
                 .when(!compact, |n| n.child(icon("ToolAngleRight", interface::size(12.), if selected { c.accent } else { c.muted })))
                 .when(selected, |n| n.child(div().absolute().left_0().top_0().w(px(3.)).h_full().bg(rgb(c.accent))))
-                .when(focused, |n| n.child(keyboard_ring(c, 0., 0.)))
+                .when(focused, |n| n.child(visible_ring(c.accent, 0., 0.)))
         } else {
             let (lift, light) = self.shelf_effects.values(ix, entry);
             let face = Lettering::listing(12., 650., if selected { c.accent } else { c.ink });
@@ -474,7 +493,7 @@ impl Desk {
                     .border_2().border_color(rgb(c.accent))));
             col().w(px(g.cover)).relative().flex_none().rounded(px(4.))
                 .when(selected, |n| n.bg(rgb(c.tint)).shadow(vec![outline_ring(c.tint, 5.)])).child(card)
-                .when(focused, |n| n.child(keyboard_ring(c, 9., 5.)))
+                .when(focused, |n| n.child(visible_ring(c.accent, 9., 5.)))
         };
         let item = content.id(("author-book", ix)).cursor_pointer()
             .on_mouse_down(MouseButton::Right, cx.listener(move |s, _, w, cx| {
@@ -491,7 +510,7 @@ impl Desk {
                 }
             }));
         if list { self.bar_button(item, key, cx) }
-        else { item.on_hover(cx.listener(move |s, over: &bool, _, cx| {
+        else { item.hover_listener_mode(gpui::HoverListenerMode::InputModalityIndependent).on_hover(cx.listener(move |s, over: &bool, _, cx| {
             s.shelf_effects.hover(ix, entry, crate::View::Grid, *over);
             cx.notify();
         })) }

@@ -24,14 +24,19 @@ impl Desk {
         let saving = self.saving_catalog;
         let width = (self.width - 48.).min(440.);
         let book = &self.lib.books[id];
-        let series = [Field::Series, Field::Album].into_iter().map(|field| self.lib.field(id, field))
-            .find(|s| !s.is_empty()).unwrap_or_else(|| interface::tr("시리즈 없음"));
+        let caption = self.cover_cache.shelf_caption(id);
+        let title = caption.map_or(book.title.as_str(), |item| &item.title);
+        let filename = title.is_empty().then(|| book.name());
+        let title = filename.as_deref().unwrap_or(title);
+        let series = caption.map(|item| item.series_or(&book.title)).filter(|s| !s.is_empty())
+            .or_else(|| [Field::Series, Field::Album].into_iter().map(|field| self.lib.field(id, field)).find(|s| !s.is_empty()))
+            .unwrap_or_else(|| interface::tr("시리즈 없음"));
         let artwork = book.cover.and_then(|i| self.art.covers.get(i)).or_else(|| {
             if self.cover_cache.rendered_page(id) { return None; }
             self.pictures.get(&id)?.as_ref()
         });
         let cover = if let Some(image) = artwork {
-            cover_photo(image.clone(), 64., 90., 5.)
+            cover_photo(self.thumbnails.fit(image.clone(), 64., 90., false), 64., 90., 5.)
         } else { self.file_art(64., 90., false).flex_none() };
         let text_width = (width - 66. - 82.).max(1.);
         let paragraph = |text: &str, size: f32, weight: f32, color| {
@@ -42,7 +47,7 @@ impl Desk {
         let header = row().gap(px(18.)).w_full().flex_none().pb(px(24.)).border_b_1().border_color(rgb(c.line))
             .child(cover).child(col().flex_1().gap(px(8.))
                 .child(paragraph(series, 12., 500., c.muted))
-                .child(paragraph(&book.title, 16., 600., c.ink)));
+                .child(paragraph(title, 16., 600., c.ink)));
         let cross = Lettering::workspace(24., 400., c.ink);
         let close = || center().absolute().right(px(10.)).top(px(8.))
             .child(shaped_caption(cross.shape("×", w), leading(cross.size, 1.25)));
@@ -68,7 +73,10 @@ impl Desk {
             preview: if draft.hover == 0 { score } else { draft.hover },
             score, hover: draft.hover, pressed: draft.pressed, flash: draft.flash,
         };
-        if state.reduced { self.rating.flash = None; }
+        if state.reduced {
+            self.rating.flash = None;
+            self.rating.label_reveal = None;
+        }
         for i in 0u8..5 {
             let mut star = self.rating.stars[i as usize].star(side, i, &state, w);
             for value in (2 * i + 1)..=(2 * i + 2) {
@@ -102,7 +110,8 @@ impl Desk {
             stars = stars.child(star);
         }
         let label_text = ["평점 없음","매우나쁨","나쁨","보통","좋음","매우좋음"][score.div_ceil(2) as usize];
-        let reveal = state.flash.filter(|_| !state.reduced).map_or(1., |start| bezier(start.elapsed().as_secs_f32() / 0.22, [0., 0., 0.58, 1.]));
+        let reveal = self.rating.label_reveal.map_or(1., |start| bezier(start.elapsed().as_secs_f32() / 0.22, [0., 0., 0.58, 1.]));
+        if reveal < 1. { w.request_animation_frame(); }
         let description = if score > 0 { Lettering::workspace(16., 600., c.gold) } else { Lettering::workspace(16., 500., c.muted) };
         let points = Lettering::workspace(13., 500., c.muted);
         // The description uses a fixed 24px line box, even at large UI sizes.
@@ -117,11 +126,13 @@ impl Desk {
         }
         let retry = draft.source.is_none() && draft.error.is_some();
         let title = if saving { "저장 중…" } else if retry { "다시 확인" } else { "평가하기" };
-        let submit = Lettering::workspace(14., 700., 0x2b210e);
-        let save = center().w_full().flex_none().py(px(12.)).rounded(px(9.)).bg(rgb(0xf6bf43))
+        let disabled = saving || draft.waiting() || (score == 0 && !retry);
+        let tint = |color| if disabled { mix(c.card, color, 0.45) } else { color };
+        let submit = Lettering::workspace(14., 700., tint(0x2b210e));
+        let save = center().w_full().flex_none().py(px(12.)).rounded(px(9.)).bg(rgb(tint(0xf6bf43)))
             .child(shaped_caption(submit.shape(interface::tr(title), w), leading(submit.size, 1.25)));
-        panel = if saving || draft.waiting() || (score == 0 && !retry) {
-            panel.child(save.opacity(0.45))
+        panel = if disabled {
+            panel.child(save)
         } else {
             panel.child(click(save, "rating-save", cx, move |s,w,cx| s.save_rating(id, w, cx)))
         };

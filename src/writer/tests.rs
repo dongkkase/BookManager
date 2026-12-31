@@ -409,6 +409,23 @@ fn asset_guides_respect_object_boundaries_and_korean_text()->Result<()> {
 }
 
 #[test]
+fn removing_the_current_chapter_opens_the_first_surviving_chapter() -> Result<()> {
+    let mut project = sample()?.project;
+    let first = project.chapters[0].id.clone();
+    project.add_chapter(project.chapters.len(), "마지막 장")?;
+    assert_eq!(project.remove_chapter(1)?, 0);
+    assert_eq!(project.chapters[0].id, first);
+    while project.chapters.len() > 1 {
+        let next = project.chapters[1].id.clone();
+        assert_eq!(project.remove_chapter(0)?, 0);
+        assert_eq!(project.chapters[0].id, next);
+    }
+    assert!(project.remove_chapter(0).is_err());
+    assert_eq!(project.chapters.len(), 1);
+    Ok(())
+}
+
+#[test]
 fn text_undo_crosses_an_import_and_keeps_reordering_separate() -> Result<()> {
     use history::{History, Point, Scope};
     let mut project = sample()?.project;
@@ -423,6 +440,7 @@ fn text_undo_crosses_an_import_and_keeps_reordering_separate() -> Result<()> {
     let first = snapshot(&project);
     replace(&mut project, "가져온 문장");
     history.push_structure(first, snapshot(&project), true);
+    assert!(!history.order_only(false));
     let typed = Point::capture(&text, &project, 0, 0..0);
     replace(&mut project, "가져온 문장👍🏽");
     history.push(text.clone(), typed, Point::capture(&text, &project, 0, 0..0), false);
@@ -438,5 +456,9 @@ fn text_undo_crosses_an_import_and_keeps_reordering_separate() -> Result<()> {
     history.push_structure(order, Point::capture(&Scope::Structure, &project, 1, 0..0), false);
     history.chapter(&chapter);
     assert_eq!(history.selected(&chapter, false), text);
+    assert!(history.order_only(false));
+    history.step(&mut project, &Scope::Structure, false)?;
+    assert!(!history.order_only(false));
+    assert!(history.order_only(true));
     Ok(())
 }

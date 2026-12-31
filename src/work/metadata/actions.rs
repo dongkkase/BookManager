@@ -75,9 +75,9 @@ impl Desk {
         if n==0 && covers>0 {self.message(crate::interface::translated!("같은 그룹 TXT {}권의 표지를 변경했습니다. 저장 전에 확인하세요.", covers),cx);return;}
         if n == 0 { self.message("복사할 일괄 편집 데이터가 없습니다.", cx); return; }
         let note = match action {
-            Action::CopyToBatch => { cx.notify(); return; }
+            Action::CopyToBatch | Action::Field(_) => { cx.notify(); return; }
             Action::Reset => "시리즈 데이터가 초기화되었습니다.",
-            Action::ApplyCurrent | Action::Field(_) => "입력된 값이 시리즈에 일괄 적용되었습니다.",
+            Action::ApplyCurrent => "입력된 값이 시리즈에 일괄 적용되었습니다.",
             Action::ApplySeries => "일괄 편집 결과가 시리즈에 일괄 적용되었습니다.",
             Action::Infer("volume") => "시리즈의 자동 권수가 입력되었습니다.",
             Action::Infer("number") => "시리즈의 자동 화가 입력되었습니다.",

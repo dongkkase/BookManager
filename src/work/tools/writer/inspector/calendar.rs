@@ -4,16 +4,74 @@ use chrono::{Datelike, Days, Local, Months, NaiveDate};
 const MENU: Menu = Menu::ToolChoice(ToolChoice::Writer(Choice::Date));
 
 fn shift(value: NaiveDate, key: &str) -> Option<NaiveDate> {
-    let day = value.weekday().num_days_from_sunday() as u64;
     let next = match key {
         "left" => value.pred_opt(), "right" => value.succ_opt(),
         "up" => value.checked_sub_days(Days::new(7)), "down" => value.checked_add_days(Days::new(7)),
-        "home" => value.checked_sub_days(Days::new(day)), "end" => value.checked_add_days(Days::new(6 - day)),
+        "home" => value.with_day(1), "end" => Some(month_end(value)),
         "pageup" => value.checked_sub_months(Months::new(1)),
         "pagedown" => value.checked_add_months(Months::new(1)),
         _ => return None,
     };
     Some(next.filter(|n| (1..=9999).contains(&n.year())).unwrap_or(value))
+}
+
+mod panel;
+use panel::year_top;
+
+#[derive(Default)]
+pub(super) struct Calendar {
+    start: NaiveDate,
+    cursor: NaiveDate,
+    preview: bool,
+    period: Option<NaiveDate>,
+}
+
+impl Calendar {
+    fn open(value: Option<NaiveDate>, today: NaiveDate) -> Self {
+        let start = value.unwrap_or(today);
+        Self { start, cursor: start, ..Self::default() }
+    }
+
+    fn show(&mut self, date: NaiveDate) {
+        self.cursor = date;
+        self.preview = true;
+        self.period = None;
+    }
+
+    fn cancel(&mut self) -> bool {
+        if self.period.take().is_some() { return true; }
+        if !self.preview { return false; }
+        self.cursor = self.start;
+        self.preview = false;
+        true
+    }
+
+    fn next_control(&self, active: Option<&ElementId>, reverse: bool) -> ElementId {
+        let controls: [ElementId; 6] = [
+            ("book-day", self.cursor.day() as usize).into(), "book-clear-date".into(),
+            "book-today".into(), "book-period".into(), ("book-month", 0usize).into(),
+            ("book-month", 1usize).into(),
+        ];
+        let at = controls.iter().position(|v| Some(v) == active).unwrap_or(0);
+        controls[(at + if reverse { controls.len() - 1 } else { 1 }) % controls.len()].clone()
+    }
+}
+
+fn month_end(date: NaiveDate) -> NaiveDate {
+    let next = date.with_day(1).unwrap().checked_add_months(Months::new(1)).unwrap();
+    next.pred_opt().unwrap()
+}
+
+fn shift_period(date: NaiveDate, key: &str) -> Option<NaiveDate> {
+    let delta: i32 = match key {
+        "left" => -1, "right" => 1, "up" => -4, "down" => 4,
+        "home" => -(date.month0() as i32), "end" => 11 - date.month0() as i32,
+        "pageup" => -12, "pagedown" => 12,
+        _ => return None,
+    };
+    let step = Months::new(delta.unsigned_abs());
+    let next = if delta < 0 { date.checked_sub_months(step) } else { date.checked_add_months(step) };
+    Some(next.filter(|n| (1..=9999).contains(&n.year())).unwrap_or(date))
 }
 
 // Store only complete ISO dates in the project. Each field keeps its own draft
@@ -118,13 +176,20 @@ impl Desk {
         let inspector = &self.studio().inspector;
         let input = &inspector.publication;
         let handle = inspector.fields[4].focus_handle(cx);
-        let focused = handle.is_focused(w);
+        let open = self.menu == MENU;
+        let focused = open || handle.is_focused(w);
+        let mut preview = DateInput::default();
+        let text = if open && inspector.calendar.preview {
+            preview.load(&inspector.calendar.cursor.to_string());
+            &preview
+        } else { input };
         let korean = DateInput::language() == 0;
         let mut field = row().w_full().h(px(interface::size(28.).max(34.))).px(px(9.))
-            .rounded(px(5.)).border_1().border_color(rgb(c.line)).bg(rgb(c.soft)).cursor_text();
+            .rounded(px(5.)).border_1().border_color(rgb(c.line)).bg(rgb(c.soft)).cursor_text()
+            .when(open, |n| n.shadow(crate::style::choice_ring(c, false, true)));
         for (index, part) in DateInput::order().into_iter().enumerate() {
             let selected = focused && part == input.part();
-            let segment = label(input.caption(part), 11., 400., c.ink)
+            let segment = label(text.caption(part), 11., 400., c.ink)
                 .when(selected, |n| n.bg(rgb(mix(c.soft, c.danger, 0.24))))
                 .id(("book-date-part", index)).on_mouse_down(MouseButton::Left,
                     cx.listener(move |d, _, w, cx| {
@@ -179,14 +244,10 @@ impl Desk {
     }
 
     fn open_book_calendar(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let value = &self.studio().inspector.fields[4].read(cx).content;
-        let date = NaiveDate::parse_from_str(value, "%Y-%m-%d").ok().filter(|n| (1..=9999).contains(&n.year()))
-            .unwrap_or_else(|| Local::now().date_naive());
-        self.studio_mut().inspector.date = date;
+        let value = self.studio().inspector.publication.date();
+        self.studio_mut().inspector.calendar = Calendar::open(value, Local::now().date_naive());
         self.open_toolbar_menu("book-published", MENU, &self.writer_panel_scroll(55), w, cx);
-        cx.on_next_frame(w, move |s, w, cx| {
-            if s.menu == MENU { s.focus_book_day(date.day(), w, cx); }
-        });
+        self.focus_calendar_day(w, cx);
     }
 
     fn commit_date(&mut self, date: Option<NaiveDate>, w: &mut Window, cx: &mut Context<Self>) {
@@ -200,59 +261,67 @@ impl Desk {
         cx.notify();
     }
 
-    pub(crate) fn book_date_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.menu != MENU { return false; }
-        let current = self.studio().inspector.date;
-        let Some(next) = shift(current, key) else { return false; };
-        self.studio_mut().inspector.date = next;
-        cx.on_next_frame(w, move |s, w, cx| {
-            if s.menu == MENU { s.focus_book_day(next.day(), w, cx); }
+    fn focus_calendar_day(&self, w: &mut Window, cx: &mut Context<Self>) {
+        cx.on_next_frame(w, |s, w, cx| {
+            if s.menu == MENU && s.studio().inspector.calendar.period.is_none() {
+                s.focus_book_day(s.studio().inspector.calendar.cursor.day(), w, cx);
+            }
         });
         cx.notify();
-        true
     }
 
-    pub(in crate::work::tools::writer) fn book_calendar(&self, cx: &Context<Self>) -> Div {
-        let c = self.c;
-        let cursor = self.studio().inspector.date;
-        let today = Local::now().date_naive();
-        let mut header = row().w_full().h(px(34.)).child(label(
-            interface::translated!("{}년 {}월", cursor.year(), cursor.month()), 13., 620., c.ink)).child(grow());
-        for next in [false, true] {
-            let node = center().size(px(28.)).rounded(px(5.)).child(icon(
-                if next { "ChevronRight" } else { "ChevronLeft" }, 14., c.ink));
-            header = header.child(explain(button(node, ("book-month", usize::from(next)), c, cx, move |d, w, cx| {
-                d.book_date_key(if next { "pagedown" } else { "pageup" }, w, cx);
-            }), if next { "다음 달" } else { "이전 달" }, c));
+    fn move_calendar_month(&mut self, forward: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let cal = &mut self.studio_mut().inspector.calendar;
+        let key = if forward { "pagedown" } else { "pageup" };
+        if let Some(next) = shift(cal.cursor, key) { cal.show(next); }
+        self.focus_popup_option(("book-month", usize::from(forward)), w, cx);
+        cx.notify();
+    }
+
+    fn show_calendar_period(&mut self, date: NaiveDate, w: &mut Window, cx: &mut Context<Self>) {
+        let cal = &mut self.studio_mut().inspector.calendar;
+        let changed = cal.period.is_none_or(|p| p.year() != date.year());
+        cal.period = date.with_day(1);
+        if changed {
+            self.keys.inner.set_offset(point(px(0.), px(-year_top(date.year()))));
         }
-        let mut names = row().w_full().h(px(25.));
-        for day in 0..7 {
-            names = names.child(center().flex_1().child(label(interface::weekday(day).to_owned(), 11., 500., c.muted)));
-        }
-        let mut grid = col().w_full().p(px(6.)).child(header).child(names);
-        let first = cursor.with_day(1).unwrap();
-        let offset = first.weekday().num_days_from_sunday();
-        for y in 0..6u32 {
-            let mut week = row().w_full().h(px(interface::row_height(30.)));
-            for x in 0..7u32 {
-                let Some(day) = (7 * y + x).checked_sub(offset).and_then(|i| first.with_day(i + 1)) else {
-                    week = week.child(div().flex_1());
-                    continue;
-                };
-                let selected = cursor == day;
-                let cell = center().flex_1().h_full().rounded(px(5.))
-                    .when(selected, |n| n.bg(rgb(c.tint)))
-                    .when(today == day, |n| n.border_1().border_color(rgb(c.accent)))
-                    .child(label(day.day().to_string(), 12., 500., if selected { c.accent } else { c.ink }));
-                week = week.child(button(cell, ("book-day", day.day() as usize), c, cx, move |s, w, cx| s.commit_date(Some(day), w, cx)));
-                keyboard::checked(selected);
+        cx.on_next_frame(w, |s, w, cx| {
+            if s.menu == MENU && let Some(month) = s.studio().inspector.calendar.period {
+                s.focus_popup_option(("book-period-month", month.month() as usize), w, cx);
             }
-            grid = grid.child(week);
+        });
+        cx.notify();
+    }
+
+    fn pick_calendar_period(&mut self, date: NaiveDate, w: &mut Window, cx: &mut Context<Self>) {
+        let cal = &mut self.studio_mut().inspector.calendar;
+        let day = cal.cursor.day().min(month_end(date).day());
+        cal.show(date.with_day(day).unwrap());
+        self.focus_calendar_day(w, cx);
+    }
+
+    pub(crate) fn book_calendar_key(
+        &mut self, event: &KeyDownEvent, active: Option<ElementId>, w: &mut Window, cx: &mut Context<Self>,
+    ) -> bool {
+        let key = event.keystroke.key.as_str();
+        let calendar = &self.studio().inspector.calendar;
+        if key == "escape" {
+            if event.is_held { return true; }
+            if !self.studio_mut().inspector.calendar.cancel() { return false; }
+            self.focus_calendar_day(w, cx);
+        } else if let Some(period) = calendar.period {
+            if let Some(next) = shift_period(period, key) {
+                self.show_calendar_period(next, w, cx);
+            }
+        } else if key == "tab" {
+            let target = calendar.next_control(active.as_ref(), event.keystroke.modifiers.shift);
+            self.focus_popup_option(target, w, cx);
+        } else if matches!(&active, Some(ElementId::NamedInteger(name, _)) if name == "book-day")
+            && let Some(next) = shift(calendar.cursor, key) {
+            self.studio_mut().inspector.calendar.show(next);
+            self.focus_calendar_day(w, cx);
         }
-        let action = |title| center().h(px(30.)).px(px(7.)).rounded(px(5.)).child(label(title, 12., 500., c.accent));
-        grid.child(row().w_full().mt(px(4.))
-            .child(button(action("지우기"), "book-clear-date", c, cx, |s, w, cx| s.commit_date(None, w, cx)))
-            .child(grow()).child(button(action("오늘"), "book-today", c, cx, move |s, w, cx| s.commit_date(Some(today), w, cx))))
+        true
     }
 }
 
@@ -290,11 +359,49 @@ mod tests {
     }
 
     #[::core::prelude::v1::test]
+    fn calendar_navigation_keeps_the_original_value_until_confirmation() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+        let mut calendar = Calendar::open(None, today);
+        assert!(!calendar.preview);
+        let next = shift(today, "down").unwrap();
+        calendar.show(next);
+        assert_eq!(next, NaiveDate::from_ymd_opt(2027, 1, 6).unwrap());
+        calendar.period = Some(shift_period(next.with_day(1).unwrap(), "up").unwrap());
+        assert_eq!(calendar.period, NaiveDate::from_ymd_opt(2026, 9, 1));
+        assert!(calendar.cancel());
+        assert_eq!(calendar.cursor, next);
+        assert!(calendar.preview);
+        assert!(calendar.cancel());
+        assert_eq!(calendar.cursor, today);
+        assert!(!calendar.preview);
+        assert!(!calendar.cancel());
+    }
+
+    #[::core::prelude::v1::test]
+    fn calendar_tabs_wrap_in_both_directions_and_dates_respect_the_iso_limits() {
+        let day = NaiveDate::from_ymd_opt(2024, 2, 29).unwrap();
+        let cal = Calendar::open(Some(day), day);
+        let first = ("book-day", 29usize).into();
+        let mut active = cal.next_control(Some(&first), false);
+        assert_eq!(active, "book-clear-date".into());
+        for _ in 1..6 { active = cal.next_control(Some(&active), false); }
+        assert_eq!(active, first);
+        assert_eq!(cal.next_control(Some(&active), true), ("book-month", 1usize).into());
+        let first = NaiveDate::from_ymd_opt(1, 1, 1).unwrap();
+        let last = NaiveDate::from_ymd_opt(9999, 12, 31).unwrap();
+        assert_eq!(shift(first, "left"), Some(first));
+        assert_eq!(shift(last, "right"), Some(last));
+        assert_eq!(shift_period(first, "pageup"), Some(first));
+        assert_eq!(shift_period(last, "pagedown"), Some(last));
+        assert_eq!(month_end(last), last);
+    }
+
+    #[::core::prelude::v1::test]
     fn keyboard_moves_by_week_and_clamps_the_day_in_short_months() {
         let march = NaiveDate::from_ymd_opt(2024, 3, 31).unwrap();
         assert_eq!(shift(march, "pageup"), NaiveDate::from_ymd_opt(2024, 2, 29));
         assert_eq!(shift(march, "down"), NaiveDate::from_ymd_opt(2024, 4, 7));
-        assert_eq!(shift(march, "end"), NaiveDate::from_ymd_opt(2024, 4, 6));
-        assert_eq!(shift(march, "home"), Some(march));
+        assert_eq!(shift(march, "end"), Some(march));
+        assert_eq!(shift(march, "home"), NaiveDate::from_ymd_opt(2024, 3, 1));
     }
 }

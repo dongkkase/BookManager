@@ -70,13 +70,31 @@ impl Manuscript {
         ChapterPosition{anchor:self.layout.anchor,scale:self.chapter_zoom()}
     }
 
+    pub(crate) fn select_search_result(&mut self, range: Range<usize>, w: &mut Window, cx: &mut Context<Self>) {
+        self.reveal_match(range, w, cx);
+        // The find panel owns focus. Moving the selection in the document
+        // should not bring an off-screen match into view.
+        self.jump = Jump::None;
+    }
+
+    pub(crate) fn position_after_replacement(&self, next: &Rope) -> ChapterPosition {
+        let mut position = self.chapter_position();
+        // A replacement above the viewport can change the byte length even
+        // when the number of lines is unchanged. Anchor to the same line.
+        let row = self.text().byte_to_line(self.doc.clip(position.anchor.at));
+        position.anchor.at = next.line_to_byte(row.min(next.len_lines() - 1));
+        position
+    }
+
     pub fn reload_chapter(&mut self, text: Rope, selection: Range<usize>, w: &mut Window, cx: &mut Context<Self>) {
         let anchor = self.layout.anchor;
+        let whole = self.whole_chapter && selection == (0..text.len_bytes()) && !selection.is_empty();
         self.load(text, selection, w, cx);
+        self.whole_chapter = whole;
         // The text may have changed length. Keep just the viewport anchor
         // until the new lines have been shaped and the caret can be revealed.
         self.layout = Rc::new(Layout { anchor, ..Layout::default() });
-        self.jump = Jump::Reveal;
+        self.jump = if whole { Jump::None } else { Jump::Reveal };
     }
 
     pub fn restore_position(&mut self,position:ChapterPosition,cx:&mut Context<Self>) {

@@ -96,7 +96,9 @@ impl Desk {
         panel = panel.child(label("변경 예시 (최대 20개)", 12., interface::list_weight(700.), c.ink).mb(px(4.)));
         let narrow = self.width <= 900.;
         let t = &self.work.tools.tags;
-        let mut samples = col().id("tag-samples").w_full().max_h(px(380.)).px(px(12.))
+        // The CSS height includes the frame. Keep the values out of the scrollbar gutter.
+        let gutter = if t.samples.max_offset().y > px(0.) { 10. } else { 0. };
+        let mut samples = col().id("tag-samples").w_full().max_h(px(378.)).pl(px(12.)).pr(px(12. + gutter))
             .track_scroll(&t.samples).overflow_y_scroll()
             .when(t.samples.max_offset().y > px(0.), |n| n.track_focus(&t.samples_focus)
                 .focus(move |n| n.bg(rgb(mix(c.soft, c.tint, 0.4)))));

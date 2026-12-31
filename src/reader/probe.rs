@@ -11,15 +11,23 @@ pub(super) struct Check {
 }
 
 impl Check {
-    pub(super) fn pointer_click(&self) -> bool {
-        cfg!(feature = "visual-checks") && self.stage.starts_with("viewer-pointer-click-")
+    pub(super) fn pointer_release(&self) -> bool {
+        cfg!(feature = "visual-checks") && (self.stage.starts_with("viewer-pointer-click-")
+            || self.stage.starts_with("viewer-pointer-release-"))
+    }
+
+    pub(super) fn pointer_drag(&self) -> bool {
+        cfg!(feature = "visual-checks") && self.stage.starts_with("viewer-pointer-drag-")
     }
 
     fn transitioning(&self, _reader: &Reader) -> bool {
         #[cfg(feature = "visual-checks")]
         {
             let motion = &_reader.chrome_motion;
-            motion.lookup.running()
+            (self.stage == "viewer-setting-preview"
+                && matches!(&_reader.drag, Some(Drag::Setting(change)) if change.option.read(&_reader.prefs) != change.value))
+                || motion.lookup.running()
+                || _reader.voice.dropdown.as_ref().is_some_and(|p| p.motion.running())
                 || (self.stage.starts_with("snapshot-") || self.stage.starts_with("viewer-"))
                     && (motion.side.running() || motion.settings_slide.running() || motion.slide.running()
                         || motion.menus.running() || motion.buttons.running()
@@ -67,23 +75,39 @@ impl Reader {
             _ if op.starts_with("viewer-key-") => {
                 let key = &op["viewer-key-".len()..];
                 let button = self.controls.current(w).is_some_and(|(id, _)| matches!(id,
-                    "dismiss" | "lookup-go" | "help" | "help-tab" | "find" | "nav-tab" | "nav-entry" | "remove" | "mark" | "close-panel" | "setting-mode" | "background-kind" | "paper-select"
+                    "dismiss" | "close-editor" | "lookup-go" | "help" | "help-tab" | "find" | "nav-tab" | "nav-entry" | "remove" | "mark" | "close-panel" | "setting-mode" | "background-kind" | "background" | "theme" | "turn" | "paper-select"
                     | "paper" | "font-select" | "typeface" | "reset-zoom" | "settings" | "bookmark" | "bookmark-menu" | "remove-bookmark" | "comic-single" | "zoom-menu" | "collapse"
+                    | "epub-link" | "epub-site" | "epub-toggle" | "epub-sound"
                     | "epub-illustration" | "epub-photo-close" | "epub-photo-fit" | "epub-photo-minus" | "epub-photo-plus"
-                    | "role-field" | "role-adv" | "role-on" | "style-reset" | "effects" | "fx-soften"
+                    | "role-field" | "role-adv" | "role-on" | "role-clear" | "style-reset" | "effects" | "fx-soften"
                     | "speech" | "tts-rate" | "tts-voices" | "tts-auto" | "tts-close" | "voice-select" | "voice-manage" | "tts-styles"
-                    | "scroll-method" | "scroll-field" | "toolbar-auto" | "settings-auto"
+                    | "scroll-method" | "scroll-field" | "toolbar-auto" | "settings-auto" | "direction" | "arrow-keys"
+                    | "read_mode_scroll"
                     | "first" | "prev" | "next" | "last" | "tray" | "tray-first" | "tray-prev" | "tray-next" | "tray-last")
                     || id == "selection-action" && self.controls.index(w).is_some_and(|i| i >= 2)
                     || id == "lookup-choice" && self.panel == Panel::Selection(Lookup::Search) && self.controls.index(w) == Some(0));
                 let submit = key == "enter" && self.panel.navigation()
                     && gpui::Focusable::focus_handle(&self.search, cx).is_focused(w);
+                let removed = self.focus.is_focused(w)
+                    && (self.sides.removed_row.is_some() || self.lookup.dismissed_choices.is_some());
                 let allowed = ["tab", "shift-tab", "ctrl-f", "pageup", "pagedown", "right", "left", "up", "down",
                     "2", "ctrl-2", "alt-s", "7", "8", "9", "0", "-", "=", "l", "end", "home",
                     "escape", "enter", "space"];
-                if let Some(key) = allowed.into_iter().find(|&k| k == key)
-                    && (key != "escape" || self.panel != Panel::None || self.voice.open || self.facing.menu.is_some() || self.interaction.modal())
-                    && (!matches!(key, "enter" | "space") || button || submit || key == "space" && !self.voice.open) {
+                let style_keys = ["a", "f4", "alt-up", "alt-down"].into_iter()
+                    .filter(|_| self.controls.current(w).is_some_and(|(id, _)| id == "role-field"));
+                if let Some(key) = allowed.into_iter().chain(style_keys).find(|&k| k == key)
+                    && (key != "escape" || self.panel != Panel::None || self.voice.open || self.facing.menu.is_some()
+                        || self.interaction.modal() || self.scrolling() && (self.scroller.menu.is_some()
+                            || self.scroller.editing.is_some() || self.scroller.auto))
+                    && (!matches!(key, "enter" | "space") || button || submit || removed || self.panel == Panel::BookmarkEditor || key == "space" && !self.voice.open) {
+                    if key == "escape" && self.interaction.photo.is_some() {
+                        // Closing the window leaves no next frame to report the key.
+                        cx.on_release(|reader, _| {
+                            if let Some(check) = reader.check.take() {
+                                notify(json!({"stage":check.stage,"closed":true,"page":reader.page}));
+                            }
+                        }).detach();
+                    }
                     let key = gpui::Keystroke::parse(key).unwrap();
                     w.defer(cx, move |w, cx| {
                         w.dispatch_event(gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
@@ -127,6 +151,32 @@ impl Reader {
                     let (x, y) = (f32::from(x), self.titlebar + f32::from(y));
                     if action == Some("click") {
                         book_gesture(w, x, y, gpui::MouseButton::Left, 0.);
+                    } else if let Some(wheel @ ("wheelup" | "wheeldown")) = action
+                        && let Some(distance) = parts.next().and_then(|s| s.parse::<u16>().ok()) {
+                        let delta = f32::from(distance) * if wheel == "wheelup" { 1. } else { -1. };
+                        w.defer(cx, move |w, cx| {
+                            w.dispatch_event(gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                                position: point(px(x), px(y)),
+                                delta: gpui::ScrollDelta::Pixels(point(px(0.), px(delta))),
+                                ..Default::default()
+                            }), cx);
+                        });
+                    } else if let Some(action @ ("press" | "drag" | "release")) = action {
+                        use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
+                        let position = point(px(x), px(y));
+                        let button = MouseButton::Left;
+                        let event = match action {
+                            "press" => PlatformInput::MouseDown(MouseDownEvent {
+                                position, button, modifiers: Default::default(), click_count: 1, first_mouse: false,
+                            }),
+                            "drag" => PlatformInput::MouseMove(MouseMoveEvent {
+                                position, pressed_button: Some(button), ..Default::default()
+                            }),
+                            _ => PlatformInput::MouseUp(MouseUpEvent {
+                                position, button, modifiers: Default::default(), click_count: 1,
+                            }),
+                        };
+                        w.on_next_frame(move |w, cx| { w.dispatch_event(event, cx); });
                     } else {
                         w.on_next_frame(move |w, cx| w.simulate_mouse_move(point(px(x), px(y)), cx));
                     }
@@ -141,6 +191,8 @@ impl Reader {
                     "help-active" => self.controls.indexed_bounds("help-tab", 0).expect("first help topic").center(),
                     "help-other" => self.controls.indexed_bounds("help-tab", 1).expect("next help topic").center(),
                     "paper-other" => self.controls.indexed_bounds("paper", 3).expect("fourth paper option").center(),
+                    "background-immersive" => self.controls.indexed_bounds("background-kind", 1).expect("immersive option").center(),
+                    "background-white" => self.controls.indexed_bounds("background", 2).expect("white swatch").center(),
                     "font-other" => self.controls.indexed_bounds("typeface", 2).expect("second font").center(),
                     "fit-width" => self.controls.indexed_bounds("fit-mode", 0).expect("fit width option").center(),
                     "fit-page" => self.controls.indexed_bounds("fit-mode", 2).expect("fit page option").center(),
@@ -154,14 +206,31 @@ impl Reader {
                 None
             }
             #[cfg(feature="visual-checks")]
-            "viewer-show-font" => {
+            "viewer-setting-preview" => None,
+            #[cfg(feature="visual-checks")]
+            "viewer-show-font" | "viewer-show-scale" => {
                 let handle = &self.sides.right;
-                let target = self.controls.bounds("font-select").expect("font trigger");
+                let target = if op == "viewer-show-scale" {
+                    self.controls.indexed_bounds("type-range", 0).expect("text scale")
+                } else {
+                    self.controls.bounds("font-select").expect("font trigger")
+                };
                 handle.set_offset(point(px(0.), handle.offset().y + px(self.page_top_in_window() + (self.viewport.h - self.top()) * 0.5) - target.center().y));
                 None
             }
             #[cfg(feature = "visual-checks")]
             "viewer-theme-sepia" => Some(Action::Theme(4)),
+            #[cfg(feature = "visual-checks")]
+            "viewer-query-blank" | "viewer-query-padded" | "viewer-query-other" | "viewer-query-title" => {
+                let term = match op {
+                    "viewer-query-padded" => " 이 ",
+                    "viewer-query-other" => "다",
+                    "viewer-query-title" => "제1장",
+                    _ => "  ",
+                };
+                self.search.update(cx, |s, cx| s.set(term, w, cx));
+                None
+            }
             #[cfg(feature = "visual-checks")]
             "viewer-query" => {
                 self.search.update(cx, |s, cx| s.set("이", w, cx));
@@ -245,11 +314,44 @@ impl Reader {
                 None
             }
             #[cfg(feature="visual-checks")]
+            "speech-import-invalid" | "speech-import-style" | "speech-import-long" | "speech-import-large"
+                if self.panel == Panel::Speech && self.voice.sheet == voice::Sheet::Style && self.voice.advanced[0] => {
+                // Exercise the real size limit and JSON reader without opening an OS file picker.
+                let load = || -> Result<Arc<leaf::neural::Custom>> {
+                    let dir = tempfile::tempdir()?;
+                    let name = if op == "speech-import-long" { "BookManager - narration style 2026 test.json" }
+                        else { "voice-example.json" };
+                    let path = dir.path().join(name);
+                    let bytes = match op {
+                        "speech-import-invalid" => b"{}".to_vec(),
+                        "speech-import-large" => vec![b' '; 1_048_577],
+                        _ => serde_json::to_vec(&json!({
+                            "style_ttl":{"dims":[1,50,256], "data":vec![0;12800]},
+                            "style_dp":{"dims":[1,8,16], "data":vec![0;128]},
+                        }))?,
+                    };
+                    std::fs::write(&path, bytes)?;
+                    leaf::neural::Custom::read(&path)
+                };
+                if self.controls.current(w).is_some_and(|(id, _)| id == "role-import") {
+                    w.focus(&self.focus, cx);
+                }
+                self.apply_imported_style(0, load(), cx);
+                None
+            }
+            #[cfg(feature="visual-checks")]
             "speech-style" => {
                 self.voice.available[2] = true;
                 Some(Action::Voice(voice::Cmd::Pick(crate::narration::options::Engine::Supertonic, 0)))
             }
             "scroll"=>Some(Action::Mode(Flow::Scroll)),
+            #[cfg(feature="visual-checks")]
+            _ if op.starts_with("viewer-scroll-to-") => {
+                if let Ok(top) = op["viewer-scroll-to-".len()..].parse::<u32>() {
+                    self.reposition(top as f32 - self.scroll_position() as f32, 0., w, cx);
+                }
+                None
+            }
             "scroll-by"=>{self.reposition(self.stage().h*0.55,0.,w,cx);None}
             "smooth"=>Some(Action::ScrollSet(scroll::Field::Behavior,1)),
             "instant"=>Some(Action::ScrollSet(scroll::Field::Behavior,0)),
@@ -268,7 +370,7 @@ impl Reader {
             "scroll-half"=>Some(Action::ScrollSet(scroll::Field::Wheel,1)),
             "scroll-max"=>{self.jump_at(self.count().saturating_sub(1),1.,w,cx);None}
             "scroll-thumb"=>{
-                self.drag_thumb(self.stage().h*0.5,self.thumb().1*0.5,w,cx);
+                self.drag_thumb(self.scroll_viewport().h*0.5,self.thumb().1*0.5,w,cx);
                 self.drag=None;
                 None
             }
@@ -280,8 +382,8 @@ impl Reader {
             "hover-toolbar" => { self.hover_toolbar(16., cx); None }
             "leave-toolbar" => { self.hover_toolbar(200., cx); None }
             "zoom-mid" => {
-                let (left, _) = self.zoom_origin();
-                self.set_zoom_at(left + 164., w, cx);
+                let (left, span) = self.zoom_track(w);
+                self.set_zoom_at(left + span * 0.5, w, cx);
                 None
             }
             "zoom"=>Some(Action::Zoom(10)),
@@ -366,7 +468,7 @@ impl Reader {
             "comic-right"|"comic-left"=>{
                 let places=self.places(self.page);
                 if let Some(p)=if op=="comic-right" {places.last()}else{places.first()} {
-                    self.comic_menu(p.rect.x+p.rect.w*0.5,p.rect.y+self.top()+p.rect.h*0.5);
+                    self.comic_menu(p.rect.x+p.rect.w*0.5,p.rect.y+self.top()+p.rect.h*0.5, w, cx);
                 }
                 None
             }
@@ -473,6 +575,7 @@ impl Reader {
             }
             "select-dictionary"=>Some(Action::Panel(Panel::Selection(Lookup::Dictionary))),
             "select-translate"=>Some(Action::Panel(Panel::Selection(Lookup::Translation))),
+            "lookup-previous" => Some(Action::PreviousLookup),
             "lookup-read"=>Some(Action::ReadLookup),
             "select-google-translate"=>Some(Action::Panel(Panel::Selection(Lookup::Preview(lookup::Provider::Translate)))),
             "select-deepl"=>Some(Action::Panel(Panel::Selection(Lookup::Preview(lookup::Provider::DeepL)))),
@@ -484,7 +587,12 @@ impl Reader {
                 let place = self.places(self.page).into_iter().find(|p| p.index == self.page).unwrap();
                 let text = self.text_at(self.page).unwrap();
                 let size = self.meta.sizes[self.page];
-                let (word, extra) = if op == "viewer-drag-again" { ("잔잔한", 8) } else { ("아직 가게들이", 9) };
+                let (word, extra) = match (self.session.kind, op) {
+                    ("pdf", "viewer-drag-again") => ("THE COAST", 8),
+                    ("pdf", _) => ("NORTH SEA", 8),
+                    (_, "viewer-drag-again") => ("잔잔한", 8),
+                    _ => ("아직 가게들이", 9),
+                };
                 let offset = text.value.find(word).unwrap_or(0);
                 let first = text.letters.iter().position(|ch| ch.start >= offset).unwrap();
                 let point_at = |i: usize| {
@@ -675,7 +783,7 @@ impl Reader {
         let pages=self.places(self.page);
         let epub=self.session.reflowable();
         let page=pages.first().map(|place|json!({
-            "type":self.session.kind,"index":self.page,"width":place.key.w,"height":place.key.h,
+            "type":self.session.kind,"index":self.page,"visible":place.index,"width":place.key.w,"height":place.key.h,
             "rect":place.rect,"area":self.stage(),"numberVisible":self.page_number_visible(),
             "original":self.session.kind=="epub" && !self.prefs.optimized,"originalOnly":self.original_only,"broken":self.invalid.len(),
             "images":self.text_at(place.index).map_or(0,|s|s.images)
@@ -745,6 +853,7 @@ impl Reader {
                 else if self.scroll_input.focus_handle(cx).is_focused(_w) { Some("scroll-number") } else { None }
             }));
             report["controlY"] = json!(self.controls.current(_w).map(|(_, r)| f32::from(r.center().y) - self.titlebar));
+            report["controlX"] = json!(self.controls.current(_w).map(|(_, r)| f32::from(r.center().x)));
             report["panelY"] = json!(f32::from(self.scroll_for(self.panel).offset().y));
             report["sides"] = json!({
                 "left": self.sides.navigation != Panel::None, "right": self.sides.settings,
@@ -761,6 +870,8 @@ impl Reader {
             report["dropdownY"] = json!(f32::from(if self.paper_open { &self.paper_scroll } else { &self.typefaces.scroll }.offset().y));
             report["controlIndex"] = json!(self.controls.index(_w));
             report["thumbnailFrames"] = json!(self.chrome_motion.buttons.thumbnail_frames);
+            report["settingFrames"] = json!(self.chrome_motion.buttons.setting_frames);
+            report["navigationFrames"] = json!(self.chrome_motion.buttons.navigation_frames);
             report["litThumbnails"] = json!(self.tray_pages().into_iter()
                 .filter(|&index| controls::Button::Tray("tray", index).amount(self) >= 1.)
                 .collect::<Vec<_>>());
@@ -768,19 +879,47 @@ impl Reader {
                 "speed":self.panel==Panel::Speech && self.voice.sheet==voice::Sheet::Rate,
                 "list":self.panel==Panel::Speech && self.voice.sheet==voice::Sheet::Voices,
                 "advance":self.voice.settings.auto_advance,"selected":self.voice.voice_index(),
-                "advanced": self.voice.advanced, "preset":self.voice.style_index(0), "menu":self.voice.dropdown,
+                "advanced": self.voice.advanced, "preset":self.voice.style_index(0), "menu":self.voice.active_style(),
+                "menuBounds":self.voice.dropdown.as_ref().map(|p| p.position(_w)), "voice0":self.voice.style_index(1),
                 "speed0":self.voice.role(0).speed, "pause0":self.voice.role(0).pause,
                 "effects":self.voice.settings.supertonic_reading.effects_mode,
-                "dialogue":self.voice.settings.supertonic_reading.dialogue_enabled});
+                "dialogue":self.voice.settings.supertonic_reading.dialogue_enabled,
+                "ranges":voice::StyleRange::ALL.map(|range| range.read(&self.voice)),
+                "importError": self.voice.style_import == voice::StyleImport::Failed,
+                "custom": self.voice.role(0).custom_style.is_some(),
+                "thought":self.voice.settings.supertonic_reading.thought_enabled,
+                "soften":self.voice.settings.supertonic_reading.effects_soften});
             report["scrollSelected"] = json!(self.scroll_input.read(cx).selected_all());
+            report["scrollDraft"] = json!(self.scroll_input.read(cx).content.parse::<usize>().ok());
+            report["scrollStepping"] = json!(self.repeat().as_ref().map(|(_, up, _)| *up));
             report["wheelIndex"] = json!(self.prefs.wheel);
+            if self.panel == Panel::Help {
+                report["helpScroll"] = json!({
+                    "offset": -f32::from(self.panel_scroll.offset().y),
+                    "max": f32::from(self.panel_scroll.max_offset().y),
+                    "height": f32::from(self.panel_scroll.bounds().size.height),
+                });
+            }
             report["paper"] = json!(self.prefs.paper);
+            if self.panel == Panel::Zoom { report["zoomTrack"] = json!(self.zoom_track(_w)); }
+            if self.panel == Panel::BookmarkMenu || self.editor_scroll.is_some() {
+                let panel = if self.panel == Panel::BookmarkMenu { self.panel } else { Panel::BookmarkEditor };
+                let list = self.scroll_for(panel);
+                let max = f32::from(list.max_offset().y);
+                let (y, h) = document_thumb(f32::from(list.bounds().size.height), f64::from(max),
+                    -f32::from(list.offset().y) / max.max(1.));
+                report["bookmarkScroll"] = json!({
+                    "offset": -f32::from(list.offset().y), "max": f32::from(list.max_offset().y),
+                    "x": (f32::from(list.bounds().right()) - 5.).round() as i32,
+                    "y": (f32::from(list.bounds().top()) - self.titlebar + y + h * 0.5).round() as i32,
+                });
+            }
             report["paperOpen"] = json!(self.paper_open);
             report["margins"] = json!([self.prefs.pad_x, self.prefs.pad_y]);
             report["searchSelected"] = json!(self.search.read(cx).selected_all());
         }
         report["bookmarkMenu"] = json!(self.panel == Panel::BookmarkMenu);
-        report["bookmarkEditor"] = json!(self.panel == Panel::BookmarkEditor);
+        report["bookmarkEditor"] = json!(self.editor_scroll.is_some());
         report["navigationArt"] = json!(self.navigation_art.is_some());
         report["amountEditing"] = json!(self.scroller.editing.is_some());
         report["keyboardAmount"] = json!(self.prefs.keyboard);
@@ -793,6 +932,8 @@ impl Reader {
         let (pending,failed)=self.writer.save_status();
         report["ambient"] = json!({
             "enabled": self.prefs.immersive,
+            "color": self.prefs.backdrop(),
+            "selectedTheme": self.prefs.active_theme(self.session.reflowable()),
             "glows": self.light_sources(self.page).iter().filter(|p| self.cache.get(&p.key).is_some_and(|tile| tile.ambient.is_some())).count(),
             "cached": self.cache.values().filter(|tile| tile.ambient.is_some()).count(),
         });

@@ -134,7 +134,7 @@ impl Reader {
         let copy = chrome_type(12., 400., c.ink);
         for &(keys, description) in SHORTCUTS {
             let mut keys_width = 0.;
-            let mut keys_view = row().flex_none().flex_wrap().gap(px(5.)).justify_end()
+            let mut keys_view = row().flex_none().gap(px(5.)).justify_end()
                 .max_w(px(key_limit));
             for &key in keys {
                 let name = if key == WHEEL && crate::interface::current() == 1 {
@@ -146,9 +146,12 @@ impl Reader {
                     .rounded(c.round(5.)).border_1().border_b_2().border_color(rgb(c.line)).bg(rgb(c.soft))
                     .child(shaped_caption(caption, 15.95)));
             }
+            // A fractional advance can round up when the badge is laid out.
+            // Only allow wrapping when the whole group exceeds the CSS limit.
+            if keys_width > key_limit { keys_view = keys_view.flex_wrap(); }
             let keys_width = if compact { row_width } else { keys_width.min(key_limit) };
             let room = if compact { row_width } else { row_width - 9. - keys_width };
-            let lines = copy.wrap_lines(crate::interface::tr(description), px(room), None, w);
+            let lines = copy.shortcut_lines(crate::interface::tr(description), px(room), w);
             card = card.child(row().w_full().flex_none().gap(px(9.)).py(px(9.))
                 .when(compact, |n| n.flex_col().items_start())
                 .when(keys[0] != "Tab", |n| n.border_t_1().border_color(rgb(c.line)))
@@ -196,7 +199,11 @@ impl Reader {
             let room = if compact { content - 22. } else { columns - first };
             for &(symbol, title, explanation) in self.guide_rows() {
                 let title_width = if compact { room } else { first };
-                let caption = row().gap(px(9.)).flex_none().flex_wrap().w(px(title_width))
+                let heading = chrome_type(13., 850., c.accent)
+                    .viewer_heading(panels::panel_text(title), px(title_width), w);
+                let stacked = !symbol.is_empty() && heading.width + px(32. + 9.) > px(title_width);
+                let caption = row().gap(px(9.)).flex_none().w(px(title_width))
+                    .when(stacked, |n| n.flex_col().items_start())
                     .when(!symbol.is_empty(), |n| n.child(center().size(px(32.)).flex_none()
                         .rounded(c.round(5.)).bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
                         .map(|n| {
@@ -206,8 +213,7 @@ impl Reader {
                                 n.child(icon(symbol, if symbol.starts_with("Reader") { 14. } else { 18. }, c.ink))
                             }
                         })))
-                    .child(line(panels::panel_text(title), 13., 850., c.accent)
-                        .line_height(px(17.55)).flex_none().max_w(px(title_width)));
+                    .child(shaped_caption(heading, 17.55));
                 body = body.child(row().w_full().items_start().gap(px(14.)).p(px(10.)).flex_none()
                     .bg(rgb(c.bg)).border_1().border_color(rgb(c.hover)).rounded(c.round(6.))
                     .when(compact, |n| n.flex_col().gap(px(7.)))

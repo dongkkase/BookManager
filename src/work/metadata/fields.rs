@@ -1,5 +1,35 @@
 use super::*;
-use crate::style::{mix,outline_ring};
+use crate::style::mix;
+
+// The editor spells out field names that the file list abbreviates.
+pub(super) fn editor_label(media: Media, key: Key) -> Key {
+    match (interface::current(), media, key) {
+        (1, Media::Comic, "volume") => "Volume",
+        (1, Media::Comic, "number") => "Chapter",
+        (1, Media::Comic, "cover_artist") => "Cover Artist",
+        (1, Media::Comic, "story_arc") => "Story arc",
+        (1, Media::Comic, "age_rating") => "Age Rating",
+        (2, Media::Comic, "volume") => "巻数",
+        (2, Media::Comic, "number") => "話数",
+        (2, Media::Comic, "inker") => "インク",
+        (2, Media::Comic, "colorist") => "カラー",
+        (2, Media::Comic, "letterer") => "文字入れ",
+        (2, Media::Comic, "cover_artist") => "表紙",
+        (2, Media::Comic, "editor") => "編集",
+        (2, Media::Comic, "age_rating") => "年齢制限",
+        (2, Media::Comic | Media::Book | Media::Text | Media::Pdf, "writer") => "ストーリー",
+        _ => interface::tr(media.label(key)),
+    }
+}
+
+// The same tab can occupy different slots for a PDF, comic and book.
+// The first field identifies it, except for the two variants of Other.
+pub(super) fn section_id(keys: &[Key]) -> Key {
+    match keys[0] {
+        "age_rating" => "language",
+        key => key,
+    }
+}
 
 pub(super) fn long(k:Key)->bool {matches!(k,"summary"|"notes"|"review"|"scan_info"|"rights"|"web")}
 
@@ -46,13 +76,31 @@ impl SummaryHeight {
 impl Desk {
     pub(super) fn metadata_no_file(&self, layout: layout::Layout, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let mut grid = col().px(px(layout.padding)).py(px(12.)).gap(px(8.)).opacity(0.12);
+        // Match the 87% selection overlay without registering hidden controls.
+        let mut grid = col().px(px(layout.padding)).py(px(12.)).gap(px(8.)).opacity(0.13);
         for &key in Media::Comic.sections()[0].1 {
-            let cell = || div().h(px(layout.field())).flex_1().border_1().border_color(rgb(c.line)).rounded(c.round(8.));
+            let cell = |bulk| {
+                let mut field = row().h(px(layout.field())).flex_1().border_1().border_color(rgb(c.line))
+                    .rounded(c.round(8.)).bg(rgb(if bulk { c.panel } else { c.card })).child(grow());
+                if rules::numeric(Media::Comic, key) {
+                    field = field.pr(px(2.));
+                    for glyph in ["Minus", "Plus"] {
+                        field = field.child(center().w(px(28.)).child(icon(glyph, 15., c.muted)));
+                    }
+                } else if lookup::options(Media::Comic, key) {
+                    field = field.pr(px(9.)).child(icon("ChevronDown", 13., c.muted));
+                }
+                field
+            };
+            let mut copy = center().flex_none().gap(px(2.)).opacity(0.48);
+            for glyph in ["ArrowLeft", "ArrowRight"] {
+                copy = copy.child(center().w(px(26.)).h(px(interface::size(24.).max(26.))).rounded(px(6.)).bg(rgb(c.panel))
+                    .child(icon(glyph, 14., c.accent)));
+            }
             grid = grid.child(row().w_full().flex_none().gap(px(6.))
-                .child(line(Media::Comic.label(key), 12., 550., c.muted).w(px(layout.label)).text_right())
-                .child(cell()).child(center().gap(px(14.)).w(px(54.)).child(icon("ArrowLeft", 14., c.accent))
-                    .child(icon("ArrowRight", 14., c.accent))).child(cell()));
+                .child(label(editor_label(Media::Comic, key), 12., 550., c.muted).whitespace_normal()
+                    .line_height(px(interface::size(12.) * 1.42)).w(px(layout.label)).flex_none().text_right())
+                .child(cell(false)).child(copy).child(cell(true)));
         }
         let note = "왼쪽 리스트에서 작업할 책을 선택해주세요.";
         let select = click(center().absolute().inset_0().child(label(note, 13., interface::list_weight(670.), c.ink)), "meta-select-prompt", cx,
@@ -77,6 +125,18 @@ impl Desk {
         let handle = &state.scroll;
         if handle.bounds().size.height <= px(0.) { state.travel = None; return; }
         let section_top = |i| handle.bounds_for_item(i).map(|bounds| f32::from(bounds.top() - handle.bounds().top()));
+        // Chromium anchors visible rows as the newly mounted Summary shrinks
+        // from the default textarea height or grows to fit its contents.
+        if std::mem::take(&mut state.align_summary) && state.travel.is_none()
+            && let Some(next) = section_top(1) {
+            let height = state.summary[0].height.max(state.summary[1].height);
+            let delta = height - 86.;
+            let top = -f32::from(handle.offset().y);
+            if top >= next - 16. - delta {
+                let target = (top + delta).clamp(0., f32::from(handle.max_offset().y).max(0.));
+                handle.set_offset(point(px(0.), px(-target)));
+            }
+        }
         if let Some((start, from, index)) = state.travel {
             let Some(top) = section_top(index) else { state.travel = None; return; };
             let target = (top - 8.).clamp(0., f32::from(handle.max_offset().y).max(0.));
@@ -86,11 +146,16 @@ impl Desk {
             handle.set_offset(point(px(0.), px(-y)));
             if t >= 1. { state.travel = None; } else { cx.on_next_frame(w, |_, _, cx| cx.notify()); }
         }
-        let count = self.work.queues[2].active.and_then(|i| self.work.queues[2].files.get(i))
-            .map_or(0, |file| file.media().sections().len());
-        if count != 0 {
-            let threshold = -f32::from(handle.offset().y) + 90.;
-            state.section = (0..count).rev().find(|&i| section_top(i).is_some_and(|y| y <= threshold)).unwrap_or(0);
+        // The section button changes on a scroll event. If swapping formats
+        // leaves scrollTop unchanged, the selected tab keeps its identity.
+        let queue = &self.work.queues[2];
+        if state.section_offset != handle.offset().y
+            && let Some(file) = queue.active.and_then(|i| queue.files.get(i)) {
+            state.section_offset = handle.offset().y;
+            let sections = file.media().sections();
+            let threshold = -f32::from(state.section_offset) + 90.;
+            let index = (0..sections.len()).rev().find(|&i| section_top(i).is_some_and(|y| y <= threshold)).unwrap_or(0);
+            state.section = section_id(sections[index].1);
         }
     }
 
@@ -111,7 +176,8 @@ impl Desk {
         let lines = input_lines(key);
         let height = if lines > 1 { state.multiline_height(key, bulk) } else { layout.field() };
         let select = lookup::options(file.media(), key);
-        let open = select && self.menu == Menu::MetaPick && state.picking == Some((key,bulk));
+        let open = select && state.picking == Some((key,bulk))
+            && (self.menu == Menu::MetaPick || state.picks.collapsed.is_some());
         let numeric = rules::numeric(file.media(), key);
         let left = if numeric {
             let width = layout.input_width();
@@ -120,7 +186,8 @@ impl Desk {
         let mut field = row().relative().w_full().min_w_0().pl(px(left)).pr(px(3.)).h(px(height))
             .rounded(c.round(7.)).border_1().bg(rgb(if bulk { mix(c.card, c.accent, 0.035) } else { c.card }))
             .border_color(rgb(if active.is_some() || open { c.accent } else { c.line }))
-            .when(active.is_some() || open, |n|n.shadow(vec![outline_ring(c.tint,2.)]));
+            .when(active.is_some() || open, |n| n.child(div().absolute().inset(px(-5.))
+                .rounded(c.round(7.) + px(4.)).border_2().border_color(rgb(c.tint))));
         let input = div().flex_1().min_w_0().overflow_hidden().pr(px(if numeric { 3. } else { 6. }))
             .font(interface::ui_font(400.)).text_size(px(interface::size(13.)));
         if open && lookup::searchable(key) {
@@ -136,13 +203,20 @@ impl Desk {
         }
         if numeric {
             for (j, up) in [false, true].into_iter().enumerate() {
-                let node = center().h(px(height - 6.)).w(px(28.)).flex_none().rounded(px(6.))
-                    .child(icon(if up { "Plus" } else { "Minus" }, 15., c.muted));
-                if rules::step(file.media(), key, value, up).is_none() {
-                    field = field.child(node.opacity(0.48));
+                let index = id * 2 + j;
+                let hover = shell::BarButton::Metadata("step", index);
+                let enabled = rules::step(file.media(), key, value, up).is_some();
+                let amount = if enabled { self.bar_hover.amount(hover) } else { 0. };
+                let node = center().h(px((height - 6.).max(interface::size(24.)))).w(px(28.)).flex_none().rounded(px(6.))
+                    .bg(rgba((c.hover << 8) | (255. * amount).round() as u32))
+                    .child(icon(if up { "Plus" } else { "Minus" }, 15., mix(c.muted, c.accent, amount)));
+                if enabled {
+                    let step = click(node, ("meta-number", index), cx, move |s,w,cx| {
+                        s.metadata_step(key, bulk, up, w, cx);
+                    });
+                    field = field.child(self.bar_button(step, hover, cx));
                 } else {
-                    field = field.child(button(node, ("meta-number", id * 2 + j), c, cx,
-                        move |s,w,cx| s.metadata_step(key, bulk, up, w, cx)));
+                    field = field.child(node.opacity(0.48).cursor(CursorStyle::Arrow));
                 }
             }
         } else if select {
@@ -183,8 +257,8 @@ impl Desk {
             let action = if to_bulk { "원본 값을 일괄 편집으로 복사" } else { "일괄 편집 값을 원본으로 복사" };
             let text = format!("{}: {}", interface::tr(title), interface::tr(action));
             let hover = shell::BarButton::Metadata("copy", index * 2 + j);
-            let node = center().size(px(26.)).rounded(px(6.)).bg(rgb(mix(c.panel,c.hover,self.bar_hover.amount(hover))))
-                .child(icon(if to_bulk { "ArrowRight" } else { "ArrowLeft" }, 15., c.accent));
+            let node = center().w(px(26.)).h(px(interface::size(24.).max(26.))).rounded(px(6.)).bg(rgb(mix(c.panel,c.hover,self.bar_hover.amount(hover))))
+                .child(icon(if to_bulk { "ArrowRight" } else { "ArrowLeft" }, 14., c.accent));
             let node = click(node, ("meta-copy", index * 2 + j), cx, move |s,w,cx| s.metadata_copy(key, to_bulk, w, cx));
             controls = controls.child(title_hint(self.bar_button(node,hover,cx), text, c));
         }
@@ -192,32 +266,37 @@ impl Desk {
     }
 
     fn metadata_field(&self, file: &Source, key: Key, i: usize, cx: &Context<Self>) -> Div {
-        if keywords::is_tag(key) { return self.keyword_fields(file, key, i, cx); }
         let c = self.c;
-        let name = file.media().label(key);
+        let name = editor_label(file.media(), key);
         let layout = layout::Layout::new(self);
         let title = label(name, 12., 550., c.muted).whitespace_normal().line_height(px(interface::size(12.) * 1.42))
             .text_right().w(px(layout.label)).flex_none().when(long(key), |n| n.pt(px(7.)));
         let column = |bulk| {
             let id = i * 2 + usize::from(bulk);
-            col().flex_1().min_w_0().when(long(key), |n| n.self_center()).child(self.metadata_input(file, key, id, bulk, cx))
+            // An inline textarea leaves space below its baseline. The copy
+            // buttons are centered on the full grid row, including this space.
+            col().flex_1().min_w_0().when(long(key), |n| n.self_center().pb(px((interface::size(12.) * 0.25).round())))
+                .child(self.metadata_input(file, key, id, bulk, cx))
         };
-        row().w_full().flex_none().gap(px(6.)).when(long(key), |n| n.items_start().pb(px(3.)))
+        row().w_full().flex_none().gap(px(6.)).when(long(key), |n| n.items_start())
             .child(title).child(column(false))
             .child(self.metadata_copy_buttons(key, i, name, cx).when(long(key), |n| n.self_center()))
             .child(column(true))
     }
 
-    pub(super) fn metadata_fields(&self, file: &Source, cx: &Context<Self>) -> Div {
+    pub(super) fn metadata_fields(&self, file: &Source, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let layout = layout::Layout::new(self);
+        let mut after_tags = false;
         let mut scroll = col().id("metadata-fields").overflow_y_scroll().size_full()
             .pl(px(layout.padding)).pr(px(layout.padding + 10.)).pt(px(12.)).pb(px(20.))
             .on_scroll(cx.listener(|s,_,_,_| s.work.metadata.travel = None));
         for (j, &(name, keys)) in file.media().sections().iter().enumerate() {
             let mut group = col().w_full().flex_none().gap(px(8.));
             if j != 0 {
-                group = group.mt(px(16.)).border_t_1().border_color(rgb(c.line)).pt(px(15.))
+                // The last tag editor's 20px margin collapses with the
+                // following heading's 16px margin.
+                group = group.mt(px(if after_tags { 8. } else { 16. })).border_t_1().border_color(rgb(c.line)).pt(px(15.))
                     .child(label(name, 13., interface::list_weight(680.), c.ink).mb(px(4.)));
             }
             if j == 0 && matches!(file.media(), Media::Book | Media::Text | Media::Audio) {
@@ -229,7 +308,13 @@ impl Desk {
             }
             for (i, &key) in keys.iter().enumerate() {
                 if key == "tags" && lookup::pairs(file, key) { continue; }
-                group = group.child(self.metadata_field(file, key, j * 100 + i, cx));
+                after_tags = keywords::is_tag(key);
+                let index = j * 100 + i;
+                group = group.child(if after_tags {
+                    self.keyword_fields(file, key, index, w, cx)
+                } else {
+                    self.metadata_field(file, key, index, cx)
+                });
             }
             scroll = scroll.child(group);
         }

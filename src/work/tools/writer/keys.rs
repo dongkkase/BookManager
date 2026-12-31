@@ -52,7 +52,11 @@ impl Desk {
             }
         } else if reverse {
             w.focus_prev(cx);
-            if from_title && body.is_focused(w) { w.focus_prev(cx); }
+            if from_title && body.is_focused(w) {
+                w.focus_prev(cx);
+            } else if title.is_focused(w) {
+                body.focus(w, cx);
+            }
         } else {
             w.focus_next(cx);
             // The title input is a child of the manuscript on the native sheet.
@@ -84,11 +88,13 @@ impl Desk {
             self.toolbar_target(w).map(|(_, bounds)| (55, bounds))
         } else if let Some(f) = fields.into_iter().find(|f| active(f)) {
             if t.inspector.fields.iter().enumerate().any(|(i, field)| !matches!(i, 4 | 5) && field == f)
+                || t.inspector.details.fields.contains(f)
                 || [&t.title, &t.toc, &t.illustration.fields[2], &t.illustration.fields[3]].contains(&f) {
                 f.update(cx, |input, cx| input.highlight_all(w, cx));
             }
             t.inspector.focus_bounds(f, f == &t.illustration.fields[1], self.writer_panel_scroll(55).bounds(), cx).map(|b| (55, b))
         } else if let Some(f) = [&t.filter, &t.resources.query].into_iter().find(|f| active(f)) {
+            f.update(cx, |input, cx| input.highlight_all(w, cx));
             f.read(cx).rendered_bounds().map(|b| (53, b))
         } else {
             self.toolbar_target(w).and_then(|(name, bounds)| {
@@ -118,11 +124,16 @@ impl Desk {
         if self.menu==Menu::None && self.studio().session.is_some() {
             if self.studio().body.read(cx).composing() || self.studio().css.read(cx).composing() || event.prefer_character_input {return true;}
             let t = self.studio();
+            // Both sidebar searches remain mounted in source and preview modes.
+            if key == "escape" && let Some(input) = [&t.filter, &t.resources.query].into_iter()
+                .find(|f| f.focus_handle(cx).is_focused(w)) {
+                if input.read(cx).marked_range.is_some() { return true; }
+                if !input.read(cx).content.is_empty() { input.update(cx, |f, cx| f.set("", w, cx)); }
+                cx.stop_propagation();
+                return true;
+            }
             if t.chapter_focus.is_focused(w) && !k.modifiers.modified() && matches!(key, "enter" | "space") {
-                if !event.is_held && let Some(&i) = t.visible.get(t.chapter_cursor.get()) {
-                    self.activate_chapter_row(i, w, cx);
-                    if self.width >= 980. { self.studio().chapter_focus.focus(w, cx); }
-                }
+                if !event.is_held { self.activate_chapter_row(t.chapter_cursor.get(), w, cx); }
                 cx.stop_propagation();
                 cx.notify();
                 return true;
@@ -143,9 +154,9 @@ impl Desk {
                     return true;
                 }
             }
-            if key == "tab" && !cmd && !alt && t.find.open && t.find.active.is_some()
-                && !matches!((t.find.active, shift), (Some(0), true) | (Some(9), false)) {
-                self.writer_search_tab(shift, w, cx);
+            if key == "tab" && !cmd && !alt && t.find.open && let Some(position) = t.find.tab_position(w)
+                && !matches!((position, shift), (0, true) | (9, false)) {
+                self.writer_search_tab(position, shift, w, cx);
                 cx.stop_propagation();
                 return true;
             }
@@ -172,9 +183,6 @@ impl Desk {
             if source && self.inspector_key(event, w, cx) { return true; }
             match key {
                 "w" if cmd && alt && shift && !event.is_held=>self.proof_reader(w,cx),
-                "escape" if source && !device && self.keys.page_focus(w).is_none()
-                    && !self.studio().css.focus_handle(cx).is_focused(w)
-                    && !self.studio().press.source_focused(w, cx) => self.writer_source(w, cx),
                 // The capture handler already dispatched commands that are valid at the current focus.
                 "u" | "w" | "e" | "v" | "s" if cmd && alt => return true,
                 "s" if source && cmd && !event.is_held=>self.writer_save(shift,w,cx),
@@ -234,14 +242,11 @@ impl Desk {
                 "m" if cmd && alt && shift && !event.is_held=>self.writer_prompt(Dialog::Merge,w,cx),
                 "s" if cmd && !event.is_held=>self.writer_save(shift,w,cx),
                 "o" if cmd && !event.is_held=>self.pick_project(w,cx),
-                "escape" if t.resources.query.focus_handle(cx).is_focused(w) && !t.resources.query.read(cx).content.is_empty() => {
-                    t.resources.query.update(cx, |input, cx| input.set("", w, cx));
-                }
-                "escape"|"enter" if field.is_some()=>t.body.focus_handle(cx).focus(w,cx),
+                "escape" if field.is_some_and(|input| input == &t.title || input == &t.toc) =>
+                    t.body.focus_handle(cx).focus(w, cx),
                 _ if field.is_some()=>return true,
                 "k" if cmd=>{}
                 "enter" if cmd && !event.is_held=>self.writer_chapter(chapters::Change::Split,w,cx),
-                "escape" if t.focus=>self.studio_mut().focus=false,
                 "f" if cmd && shift=>self.studio_mut().focus = !t.focus,
                 "b"|"i"|"u" if cmd && t.body.focus_handle(cx).is_focused(w) => {
                     let kind=match key {"b"=>"bold","i"=>"italic",_=>"underline"};
@@ -255,18 +260,10 @@ impl Desk {
                 _=>return true,
             }
         } else {
-            let i=t.active_record;
             match key {
-                "o" if cmd=>self.pick_project(w,cx),
-                "k" if cmd=>return false,
-                "up"|"down"|"home"|"end" if !t.records.is_empty()=>{
-                    let max=t.records.len()-1;
-                    let next=match key {"home"=>0,"end"=>max,"up"=>i.saturating_sub(1),_=>(i+1).min(max)};
-                    self.focus_writer_record(next, w, cx);
-                }
-                "enter" if !event.is_held && !t.records.is_empty()=>self.writer_resume(i,w,cx),
-                "escape"=>self.tool_back(w,cx),
-                _=>return true,
+                "o" if cmd && !event.is_held => self.pick_project(w, cx),
+                "k" if cmd => return false,
+                _ => return true,
             }
         }
         cx.stop_propagation();

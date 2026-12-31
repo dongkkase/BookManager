@@ -53,6 +53,7 @@ impl Desk {
         col().gap(px(8.)).w_full().px(px(16.)).py(px(14.)).flex_none().rounded(px(8.))
             .border_1().border_color(rgb(mix(c.line,c.edge,edge))).bg(rgb(mix(c.card,c.panel,bg)))
             .opacity(1.-bg*0.1).id(("provider-card",source.map_or(0,|p|p as usize+1)))
+            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(move|s,over:&bool,_,cx|{
                 if let Some(state)=&mut s.prefs.search && let Some(card)=state.cards.get_mut(&source) {
                     card.hovered = *over;
@@ -69,7 +70,7 @@ impl Desk {
         let target=shell::BarButton::Preference("provider-help",i);
         let (ink,bg)=self.bar_colors(target,false);
         let node=center().relative().w(px(32.)).h(px(interface::size(24.).max(32.))).rounded(px(6.)).bg(bg)
-            .when(p.keyboard_nav && p.focus==Focus::Body(i),|n|n.child(keyboard_ring(c,11.,5.)))
+            .when(p.keyboard_nav && p.focus==Focus::Body(i),|n|n.child(visible_ring(c.accent,11.,5.)))
             .child(icon("CircleHelp",16.,ink));
         let button=click(p.form.mark(node,i),("pref-provider-help",i),cx,move|s,w,cx|{
             s.prefs.keyboard_nav=false;
@@ -77,6 +78,6 @@ impl Desk {
         });
         let name=interface::tr(source.map_or("네이버 이미지 검색",Provider::display_name));
         let tip=format!("{name} · {}",interface::tr("검색 소스 설정 안내"));
-        explain(self.bar_button(button,target,cx),tip,c)
+        title_hint(self.bar_button(button,target,cx),tip,c)
     }
 }

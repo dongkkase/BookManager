@@ -40,7 +40,17 @@ export async function checkDesktopTransfer({source, folder, original, home, txn,
     assert.equal((await press('space')).direct.delivery.choice, 0);
     assert.equal((await press('down')).direct.delivery.choice, 1);
     assert.equal((await press('escape')).direct.delivery.choice, null);
-    assert.equal((await press('tab')).modal, 'send-rescan');
+    for (const [key, choice] of [['up', 0], ['up', 0], ['pagedown', 2], ['down', 2], ['pageup', 0],
+        ['f4', null], ['f4', 0], ['alt-up', null], ['down', 0], ['end', 2]]) {
+        const { delivery } = (await press(key)).direct;
+        assert.equal(delivery.choice, choice);
+        assert.equal(delivery.device, null);
+        assert.ok(!delivery.waiting);
+    }
+    const rescan = await press('tab');
+    assert.equal(rescan.modal, 'send-rescan');
+    assert.equal(rescan.direct.delivery.choice, null);
+    assert.equal(rescan.direct.delivery.device, null);
     assert.equal((await press('tab')).modal, 'send-files');
     assert.ok(!(await press('space')).direct.delivery.filesVisible);
     assert.ok((await press('enter')).direct.delivery.filesVisible);
@@ -49,6 +59,15 @@ export async function checkDesktopTransfer({source, folder, original, home, txn,
     const firstRow = (await press('tab')).direct.delivery;
     assert.equal(firstRow.row, 0);
     assert.equal(Math.abs(firstRow.bodyOffset), 0);
+    const down = (await press('down')).direct.delivery;
+    assert.equal(down.row, 0);
+    assert.equal(Math.abs(down.fileOffset), 0);
+    assert.equal(Math.abs(down.bodyOffset), Math.min(40, firstRow.bodyOverflow));
+    assert.equal(Math.abs((await press('up')).direct.delivery.bodyOffset), 0);
+    const end = (await press('end')).direct.delivery;
+    assert.equal(Math.abs(end.bodyOffset), end.bodyOverflow);
+    assert.equal(Math.abs((await press('home')).direct.delivery.bodyOffset), 0);
+    assert.equal((await press('enter')).direct.delivery.summary.files, 2);
     assert.equal((await press('space')).direct.delivery.summary.files, 0);
     assert.equal((await press('tab')).modal, 'send-roots');
     assert.ok((await press('enter')).direct.delivery.sources);
@@ -148,7 +167,10 @@ export async function checkDesktopTransfer({source, folder, original, home, txn,
 
     assert.equal((await send('large')).summary.files,101);
     assert.equal((await root()).ready,false);
-    assert.ok((await send('confirm')).ready);
+    assert.equal((await press('shift-tab')).modal, 'send-done');
+    assert.equal((await press('shift-tab')).modal, 'send-large');
+    assert.equal((await press('enter')).direct.delivery.large, false);
+    assert.ok((await press('space')).direct.delivery.ready);
     assert.ok(!(await send('refresh')).large);
     await root();
     assert.ok((await send('confirm')).ready);
@@ -156,6 +178,62 @@ export async function checkDesktopTransfer({source, folder, original, home, txn,
     assert.ok(bulk.job && bulk.state==='queued');
     assert.equal((await api('jobs/'+bulk.job)).job.fileCount,101);
     assert.equal((await send('cancel')).state,'cancelled');
+    await send('close');
+    // Check variable-height paths, keyboard scrolling and invalidation after
+    // a file changes. All paths below are in the temporary server fixture.
+    for (let i = 0; i < 12; i++) {
+        writeFileSync(join(dir, 'series-' + i + '-' + 'volume_'.repeat(12) + '.txt'), 'chapter');
+    }
+    await send('launch');
+    const longPage = await request();
+    const folders = Array.from({ length: 9 }, (_, i) => ({
+        ...entry, id: 'part-' + i, name: 'Collection '.repeat(9) + i,
+    }));
+    await api('destinations/' + longPage.id, { ...page, entries: folders, nextCursor: null });
+    const wrapped = await wait(t => t.ready && t.fileOverflow > 0 && t.destinationOverflow > 0);
+    assert.equal(wrapped.summary.files, 14);
+    assert.ok(wrapped.destinationOverflow > folders.length * 36 - 188);
+    assert.ok(wrapped.fileOverflow > 16 * 36 - 124);
+    assert.equal((await press('tab')).modal, 'send-devices');
+    assert.equal((await press('tab')).modal, 'dest-refresh');
+    assert.equal((await press('tab')).direct.delivery.destinationRow, 0);
+    const last = (await press('end')).direct.delivery;
+    assert.equal(last.destinationOffset, last.destinationOverflow);
+    const top = (await press('home')).direct.delivery;
+    assert.equal(Math.abs(top.destinationOffset), 0);
+    for (let i = 1; i < folders.length; i++) {
+        assert.equal((await press('tab')).direct.delivery.destinationRow, i);
+    }
+    for (const modal of ['send-rescan', 'send-files', 'send-include', 'send-include']) {
+        assert.equal((await press('tab')).modal, modal);
+    }
+    const firstFile = (await press('tab')).direct.delivery;
+    assert.equal(firstFile.row, 0);
+    assert.equal(Math.abs(firstFile.fileOffset), 0);
+    const fileEnd = (await press('end')).direct.delivery;
+    assert.equal(fileEnd.fileOffset, fileEnd.fileOverflow);
+    assert.ok(fileEnd.lastFileBottom != null && Math.abs(fileEnd.lastFileBottom) <= 1);
+    assert.equal(Math.abs((await press('home')).direct.delivery.fileOffset), 0);
+    for (const modal of ['send-include', 'send-include', 'send-files', 'send-rescan']) {
+        assert.equal((await press('shift-tab')).modal, modal);
+    }
+    for (let i = folders.length - 1; i >= 1; i--) {
+        assert.equal((await press('shift-tab')).direct.delivery.destinationRow, i);
+    }
+    assert.equal((await press('enter')).direct.delivery.ready, false);
+    const sub = await request();
+    assert.equal(sub.parentId, folders[1].id);
+    await api('destinations/' + sub.id, { error: 'destination_unavailable' });
+    await wait(t => t.failed);
+    assert.equal((await press('tab')).modal, 'send-close');
+    assert.equal((await press('shift-tab')).modal, 'send-done');
+    await send('up');
+    await root();
+    writeFileSync(join(dir, 'A.txt'), 'changed after review');
+    const failed = await send('send');
+    assert.ok(failed.error && failed.waiting && !failed.ready && !failed.job);
+    assert.ok((await root()).ready);
+    assert.ok(!(await send('rescan')).error);
     await send('close');
     assert.ok((await control('jobs')).jobs>=3);
     await control('top');

@@ -8,6 +8,10 @@ fn changed(old: &str, new: &str) -> std::ops::Range<usize> {
     start..new.len() - suffix
 }
 
+pub(super) fn heading_height() -> Pixels { px(style::header_hit().max(36.)) }
+
+fn file_height() -> Pixels { px((style::header_hit() + 4.).max(39.)) }
+
 fn cell(i: usize) -> Div {
     row().min_w_0().h_full().px(px(6.)).overflow_hidden()
         .when(i < 2, |n| n.flex_1())
@@ -24,6 +28,8 @@ impl Desk {
         let folded = t.folded.contains(&group.folder);
         let c = self.c;
         let path = group.folder.to_string_lossy().into_owned();
+        let folder_key = shell::BarButton::ToolAction("opt-folder", i);
+        let remove_key = shell::BarButton::ToolAction("opt-folder-drop", i);
         let entry = row().flex_1().min_w_0().h(px((interface::size(17.) + 6.).max(26.))).rounded(px(3.))
             .px(px(5.)).gap(px(6.)).child(icon(if folded { "ToolAngleRight" } else { "ToolAngleDown" }, 11. * interface::scale(), c.ink))
             .child(icon("ContextFolderOpen", 13. * interface::scale(), c.ink))
@@ -31,20 +37,22 @@ impl Desk {
             .child(line(path.clone(), 11., 530., c.muted).flex_1());
         let count = interface::translated!("{}/{}개 선택", number(group.checked), number(group.files.len()));
         let remove = center().w(px((interface::size(11.) + 10.).max(26.))).h(px(26.)).rounded(px(3.)).child(icon("ContextTrash", 11. * interface::scale(), c.danger));
-        row().w_full().h(px(style::header_hit().max(36.))).flex_none().bg(rgb(c.panel))
+        let entry = entry.bg(rgb(mix(c.panel, c.hover, self.bar_hover.amount(folder_key))));
+        let remove = remove.bg(rgb(mix(c.panel, mix(c.card, c.danger, 0.11), self.bar_hover.amount(remove_key))));
+        row().w_full().h(heading_height()).flex_none().bg(rgb(c.panel)).occlude()
             .border_b_1().border_color(rgb(c.line)).gap(px(7.)).px(px(8.))
-            .child(title_hint(button(entry, ("opt-folder", i), c, cx, move |s, _, cx| {
+            .child(title_hint(self.bar_button(click(entry, ("opt-folder", i), cx, move |s, _, cx| {
                 s.commit_name_edit(cx);
                 let t = &mut s.work.tools.optimizer;
                 let path = t.groups[i].folder.clone();
                 if !t.folded.remove(&path) { t.folded.insert(path); }
                 t.layout();
-            }), path.clone(), c))
+            }), folder_key, cx), path.clone(), c))
             .child(label(count, 11., 530., c.muted))
-            .child(title_hint(button(remove, ("opt-folder-drop", i), c, cx, move |s, _, cx| {
+            .child(title_hint(self.bar_button(click(remove, ("opt-folder-drop", i), cx, move |s, w, cx| {
                 s.commit_name_edit(cx);
-                s.work.tools.optimizer.exclude(Some(Line::Folder(i)));
-            }), interface::translated!("{} 그룹을 목록에서 제거", path), c))
+                s.work.tools.optimizer.exclude_row(Line::Folder(i), w, cx);
+            }), remove_key, cx), interface::translated!("{} 그룹을 목록에서 제거", path), c))
     }
 
     fn new_name_cell(&self, i: usize, cx: &Context<Self>) -> Div {
@@ -80,7 +88,7 @@ impl Desk {
             .child(title_hint(self.bar_button(edit, key, cx), file.next.clone(), c))
     }
 
-    fn name_entry(&self, i: usize, cx: &Context<Self>) -> Div {
+    fn name_entry(&self, i: usize, slot: usize, cx: &Context<Self>) -> Div {
         let t = &self.work.tools.optimizer;
         let file = &t.list.rows[i];
         let c = self.c;
@@ -115,19 +123,21 @@ impl Desk {
         let key = shell::BarButton::ToolAction("opt-drop", i);
         let over = self.bar_hover.amount(key);
         let remove = center().w(px(24.)).h(px(interface::size(24.).max(24.))).rounded(px(4.)).border_1()
-            .bg(rgb(mix(c.card, c.danger, over * if c.dark { 0.22 } else { 0.1 })))
+            .bg(rgb(mix(c.card, c.danger, 0.11 * over)))
             .border_color(rgb(mix(c.edge, c.danger, over)))
             .child(icon("ContextTrash", 11. * interface::scale(), c.danger));
-        let remove = click(remove, ("opt-drop", i), cx, move |s, _, cx| {
+        let remove = click(remove, ("opt-drop", i), cx, move |s, w, cx| {
             s.commit_name_edit(cx);
-            s.work.tools.optimizer.exclude(Some(Line::Item(i)));
+            s.work.tools.optimizer.exclude_row(Line::Item(i), w, cx);
         });
-        div().w_full().flex_none().child(row().id(("opt-row", i)).w_full().h(px((style::header_hit() + 4.).max(39.)))
-            .border_b_1().border_color(rgb(c.line)).hover(move |n| n.bg(rgb(c.hover)))
+        let row_key = shell::BarButton::ToolAction("opt-row", i);
+        let entry = row().id(("opt-row", i)).w_full().h(file_height())
+            .border_b_1().border_color(rgb(c.line)).bg(rgb(mix(c.card, c.hover, self.bar_hover.amount(row_key))))
             .child(first).child(self.new_name_cell(i, cx))
             .child(cell(2).child(title_hint(line(name_label(reason), 12., 530., c.ink).id(("opt-reason", i)), name_label(reason), c)))
             .child(cell(3).child(title_hint(badge.id(("opt-status", i)), hint, c)))
-            .child(cell(4).child(title_hint(self.bar_button(remove, key, cx), "목록에서 제거", c))))
+            .child(cell(4).child(title_hint(self.bar_button(remove, key, cx), "목록에서 제거", c)));
+        div().w_full().flex_none().children(t.removed.before(slot)).child(self.bar_button(entry, row_key, cx))
     }
 
     pub(super) fn name_table(&self, cx: &Context<Self>) -> Div {
@@ -136,12 +146,31 @@ impl Desk {
         let mut head = row().w_full().h(px(interface::row_height(34.))).flex_none().bg(rgb(c.panel))
             .border_b_1().border_color(rgb(c.line));
         for (i, title) in ["이전 파일 이름", "새 파일 이름", "변경 사유", "상태", "제거"].iter().enumerate() {
-            head = head.child(cell(i).px(px(if i == 4 { 2. } else { 8. })).when(i == 0, |n| n.pl(px(16.))).when(i == 1, |n| n.justify_center()).child(line(*title, 11., interface::list_weight(600.), c.muted)));
+            let name = label(*title, 11., interface::list_weight(600.), c.muted);
+            let column = cell(i).px(px(8.)).when(i == 0, |n| n.pl(px(16.)))
+                .when(i == 1, |n| n.justify_center());
+            head = head.child(column.child(name.flex_none()));
         }
-        let rows = col().id("name-list").size_full().overflow_y_scroll().children(t.visible().iter().map(|entry| match *entry {
-            Line::Folder(i) => self.name_heading(i, cx),
-            Line::Item(i) => self.name_entry(i, cx),
-        }));
+        // Keep each folder button in the normal Tab order. Slide the files
+        // under it until the next folder pushes the heading out of view.
+        let mut rows = col().id("name-list").size_full().overflow_y_scroll();
+        let mut top = t.scroll.offset().y;
+        let mut slot = 0;
+        for group in t.visible().chunk_by(|_, next| matches!(next, Line::Item(_))) {
+            let [Line::Folder(index), files @ ..] = group else { continue; };
+            let height = file_height() * files.len() as f32;
+            let shift = (-top).clamp(px(0.), height);
+            let body = col().relative().w_full().flex_none().h(height).top(-shift)
+                .children(files.iter().enumerate().filter_map(|(j, entry)| match *entry {
+                    Line::Item(i) => Some(self.name_entry(i, slot + j + 1, cx)),
+                    Line::Folder(_) => None,
+                }));
+            rows = rows.child(col().w_full().flex_none().h(heading_height() + height).pt(shift)
+                .children(t.removed.before(slot)).child(self.name_heading(*index, cx))
+                .child(div().w_full().min_h_0().flex_1().overflow_hidden().child(body)));
+            slot += group.len();
+            top += heading_height() + height;
+        }
         let focus = t.table_focus.clone();
         let table = col().id("name-table").relative().min_h_0().flex_1().track_focus(&t.table_focus)
             .child(head).child(self.scroll_region(rows, &t.scroll, 32, cx))
@@ -150,18 +179,21 @@ impl Desk {
                     w.paint_quad(gpui::outline(bounds, rgb(0x2f93dc), BorderStyle::default()).border_widths(px(1.)));
                 }
             }).absolute().inset_0());
-        let mut body = col().flex_1().min_h_0().child(table);
+        let mut body = col().flex_1().min_h_0().child(table).children(t.removed.before(slot));
         if t.pages() > 1 {
-            let mut nav = center().h(px(style::header_hit())).gap(px(14.)).flex_none()
+            let mut nav = center().h(px(style::header_hit() + 1.)).gap(px(14.)).flex_none()
                 .bg(rgb(c.panel)).border_t_1().border_color(rgb(c.line));
             for (i, title) in ["이전", "다음"].iter().enumerate() {
                 if i == 1 { nav = nav.child(label(format!("{} / {}", t.page + 1, t.pages()), 11., 530., c.muted)); }
                 let page = if i == 0 { t.page.saturating_sub(1) } else { (t.page + 1).min(t.pages() - 1) };
-                let action = label(*title, 11., 600., c.accent).px(px(6.)).py(px(3.)).rounded(px(5.));
-                nav = if t.page == page { nav.child(action.opacity(0.5)) }
-                    else { nav.child(button(action, ("opt-page", i), c, cx, move |s, _, cx| {
+                let action = center().flex_none().h(px(style::header_hit())).px(px(10.)).rounded(px(7.))
+                    .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).child(label(*title, 11., 530., c.ink));
+                nav = if t.page == page { nav.child(action.opacity(0.5).track_focus(&t.page_origin)) }
+                    else { nav.child(button(action, ("opt-page", i), c, cx, move |s, w, cx| {
                         s.commit_name_edit(cx);
-                        s.work.tools.optimizer.show(page);
+                        let tool = &mut s.work.tools.optimizer;
+                        tool.show(page);
+                        if page == 0 || page + 1 == tool.pages() { tool.page_origin.focus(w, cx); }
                     })) };
             }
             body = body.child(nav);

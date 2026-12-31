@@ -28,26 +28,42 @@ pub(super) struct Metrics {
 }
 
 impl Typeset {
-    pub fn new(text: &str, format: &paper::Format, base: usize, hits: &[Range<usize>], w: &Window) -> Self {
+    pub fn new(text: &str, format: &paper::Format, base: usize, hits: &[Range<usize>], selection: Range<usize>, w: &Window) -> Self {
         // Shaping a single line with separate foreground runs keeps the glyph
         // positions and line breaks stable while a search is active.
+        let c = crate::style::frame_colors();
         let shape_text = |text: SharedString, size: Pixels, run: TextRun, offset: usize, note: bool| {
             let start = base + offset;
             let end = start + run.len;
             let first = hits.partition_point(|hit| hit.end <= start);
-            if note || hits.get(first).is_none_or(|hit| hit.start >= end) {
+            let mut hits = &hits[first..];
+            let selected = !selection.is_empty() && start < selection.end && selection.start < end;
+            let highlight = |len| TextRun {
+                len, color: rgb(c.button).into(), background_color: Some(rgb(c.accent).into()), ..run.clone()
+            };
+            if note {
+                let run = if selected { highlight(run.len) } else { run };
+                return w.text_system().shape_line(text, size, &[run], None);
+            }
+            if !selected && hits.first().is_none_or(|hit| hit.start >= end) {
                 return w.text_system().shape_line(text, size, &[run], None);
             }
             let mut runs = Vec::new();
             let mut at = start;
-            for hit in hits[first..].iter().take_while(|hit| hit.start < end) {
-                if hit.is_empty() { continue; }
-                if at < hit.start { runs.push(TextRun { len: hit.start - at, ..run.clone() }); }
-                let len = hit.end.min(end) - hit.start.max(start);
-                runs.push(TextRun { len, color: rgb(0x292515).into(), ..run.clone() });
-                at = hit.end;
+            while at < end {
+                while hits.first().is_some_and(|hit| hit.end <= at) { hits = &hits[1..]; }
+                let next = hits.first();
+                let mut stop = next.map_or(end, |hit| if at < hit.start { hit.start } else { hit.end }).min(end);
+                if selection.contains(&at) {
+                    stop = stop.min(selection.end);
+                    runs.push(highlight(stop - at));
+                } else {
+                    if at < selection.start { stop = stop.min(selection.start); }
+                    let color = if next.is_some_and(|hit| hit.contains(&at)) { rgb(0x292515).into() } else { run.color };
+                    runs.push(TextRun { len: stop - at, color, ..run.clone() });
+                }
+                at = stop;
             }
-            if at < end { runs.push(TextRun { len: end - at, ..run }); }
             w.text_system().shape_line(text, size, &runs, None)
         };
         let mut out=Self::default();

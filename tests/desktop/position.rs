@@ -34,21 +34,22 @@ fn position_strip_preserves_independent_drafts_record_and_visible_excerpts()->an
             assert!(away["comic"]["tray"][0].as_u64().unwrap()>0);
             assert_eq!(away["comic"]["position"]["captions"],away["comic"]["position"]["requested"]);
             assert!(away["comic"]["position"]["requested"].as_u64().unwrap()<count);
-            app.operation("viewer-focus-tray");
-            let start = app.operation("viewer-key-home");
-            assert_eq!(start["activeControl"], "tray");
-            assert_eq!(start["controlIndex"], 0);
-            let end = app.operation("viewer-key-end");
-            assert_eq!(end["controlIndex"], count - 1);
-            assert_eq!(end["saved"], 0);
-            assert_eq!(app.operation("viewer-key-left")["controlIndex"], count - 2);
-            assert_eq!(app.operation("viewer-key-tab")["controlIndex"], count - 1);
-            assert_eq!(app.operation("viewer-key-shift-tab")["controlIndex"], count - 2);
-            app.operation("viewer-key-home");
-            let second = app.operation("viewer-key-right");
-            assert_eq!(second["controlIndex"], 1);
-            assert_eq!(second["saved"], 0);
-            assert_eq!(app.operation("viewer-key-enter")["saved"], 1);
+            let focused = app.operation("viewer-focus-tray");
+            let index = focused["controlIndex"].as_u64().unwrap();
+            assert!(index > 0 && index < count - 1);
+            for key in ["home", "end", "down", "up", "pageup", "pagedown"] {
+                let still = app.operation(&format!("viewer-key-{key}"));
+                assert_eq!(still["activeControl"], "tray");
+                assert_eq!(still["controlIndex"], index);
+                assert_eq!(still["comic"]["position"]["first"], away["comic"]["position"]["first"]);
+                assert_eq!(still["comic"]["position"]["offset"], away["comic"]["position"]["offset"]);
+                assert_eq!(still["saved"], 0);
+            }
+            assert_eq!(app.operation("viewer-key-left")["controlIndex"], index);
+            assert_eq!(app.operation("viewer-key-tab")["controlIndex"], index + 1);
+            assert_eq!(app.operation("viewer-key-shift-tab")["controlIndex"], index);
+            assert_eq!(app.operation("viewer-key-right")["saved"], 0);
+            assert_eq!(app.operation("viewer-key-enter")["saved"], index);
             app.operation("first");
         }
         if kind!="pdf" {
@@ -153,6 +154,50 @@ fn epub_restores_the_nearest_quote_in_the_named_chapter_then_keeps_the_newer_rec
 
 #[test]
 #[ignore = "requires a desktop session"]
+fn thumbnail_tabs_reveal_only_hidden_groups_in_both_reading_directions() {
+    for rtl in [false, true] {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = launch_reader_samples_with(&home, "comic.cbz", 40, |c| {
+            c.env("BM_READER_SIZE", "820x560");
+        });
+        for op in ["", "sample-cbz", "reduce", "first"] { app.operation(op); }
+        if rtl {
+            app.operation("spread");
+            app.operation("direction");
+        }
+        let start = app.operation("viewer-focus-tray");
+        assert_eq!(start["comic"]["position"]["rtl"], rtl);
+        assert_eq!(start["comic"]["position"]["width"], 576.);
+        assert_eq!(start["controlIndex"], 0);
+        let arrow = if rtl { "viewer-key-left" } else { "viewer-key-right" };
+        let scrolled = app.operation(arrow);
+        assert_eq!(scrolled["comic"]["position"]["offset"], 40.);
+        assert_eq!(scrolled["controlIndex"], 0);
+        for n in 1..=12 {
+            let moved = app.operation("viewer-key-tab");
+            let pos = &moved["comic"]["position"];
+            assert_eq!(moved["controlIndex"], if rtl { n * 2 - 1 } else { n }, "Tab {n}, rtl {rtl}");
+            assert_eq!(moved["page"]["index"], 0);
+            let (first, offset) = match (rtl, n) {
+                (true, 10..) => (15, 7.),
+                (true, 6..) => (7, 7.),
+                (false, 9..) => (5, 58.),
+                _ => (0, 40.),
+            };
+            assert_eq!(pos["first"], first, "Tab {n}, rtl {rtl}");
+            assert_eq!(pos["offset"], offset, "Tab {n}, rtl {rtl}");
+        }
+        let prior = if rtl { 21 } else { 11 };
+        assert_eq!(app.operation("viewer-key-shift-tab")["controlIndex"], prior);
+        let selected = app.operation("viewer-key-enter");
+        assert_eq!(selected["page"]["index"], prior);
+        assert!(selected["activeControl"].is_null());
+        app.operation("close");
+    }
+}
+
+#[test]
+#[ignore = "requires a desktop session"]
 fn thumbnail_highlights_follow_page_and_keyboard_focus_independently() -> anyhow::Result<()> {
     let home = tempfile::tempdir()?;
     let mut app = launch_reader_samples(&home);
@@ -168,7 +213,10 @@ fn thumbnail_highlights_follow_page_and_keyboard_focus_independently() -> anyhow
     let same = app.operation("viewer-key-tab");
     assert_eq!(same["litThumbnails"], json!([1]));
     let reduced = app.operation("reduce");
-    let moved = app.operation("viewer-key-right");
+    let scrolled = app.operation("viewer-key-right");
+    assert_eq!(scrolled["controlIndex"], 1);
+    assert_eq!(scrolled["litThumbnails"], json!([1]));
+    let moved = app.operation("viewer-key-tab");
     assert_eq!(moved["litThumbnails"], json!([1, 2]));
     assert_eq!(moved["thumbnailFrames"], reduced["thumbnailFrames"]);
     assert_eq!(app.operation("viewer-key-shift-tab")["litThumbnails"], json!([1]));

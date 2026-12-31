@@ -7,8 +7,10 @@ pub(super) const KNOB_RADIUS: f32 = 7.5;
 
 // The range input inherits 12 px of horizontal padding and a 1 px border.
 // Leave a usable travel distance even when the track is at its 36 px minimum.
+pub(super) const RANGE_INSET: f32 = 12. + 1. + KNOB_RADIUS;
+
 fn knob_inset(width: f32) -> f32 {
-    (12. + 1. + KNOB_RADIUS).min(width * 0.25)
+    RANGE_INSET.min(width * 0.25)
 }
 
 pub(super) struct Bar {
@@ -77,6 +79,13 @@ impl Reader {
     // activation event. Reconcile once per transition, also before drawing.
     pub(super) fn sync_position_bar(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let focused=self.page_input.focus_handle(cx).is_focused(w);
+        // Selecting the page number replaces the visible browser range.
+        // Keep its text available to the open selection toolbar.
+        if self.selection.is_none() || matches!(self.drag, Some(Drag::Select { .. })) {
+            self.lookup.range_replaced = false;
+        } else if focused {
+            self.lookup.range_replaced = true;
+        }
         if focused==self.position_focused {return;}
         self.position_focused=focused;
         if focused {
@@ -105,7 +114,7 @@ impl Reader {
     }
 
     pub(super) fn indicated_page(&self,cx:&App)->usize {
-        if let Some(Drag::Slider(page))=self.drag {return page;}
+        if let Some(Drag::Slider(page, _))=self.drag {return page;}
         if self.position_focused {self.typed_page(cx).unwrap_or(self.page)}else{self.page}
     }
 
@@ -133,11 +142,17 @@ impl Reader {
         if !self.can_seek() || self.count()<2 {return;}
         self.cancel_motion(w,cx);
         w.focus(&self.focus,cx);
-        self.preview_seek(x,cx);
+        let center = self.slider_bounds().0 + self.progress_x(self.page);
+        if (x - center).abs() <= KNOB_RADIUS {
+            self.drag = Some(Drag::Slider(self.page, Some(x)));
+            cx.notify();
+        } else {
+            self.preview_seek(x, cx);
+        }
     }
 
     pub(super) fn preview_seek(&mut self,x:f32,cx:&mut Context<Self>) {
-        self.drag=Some(Drag::Slider(self.target_at(x)));
+        self.drag=Some(Drag::Slider(self.target_at(x), None));
         cx.notify();
     }
 

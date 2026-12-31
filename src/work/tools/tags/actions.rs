@@ -217,30 +217,52 @@ impl Desk {
         }
     }
 
+    fn scroll_tags(&self, key: &str, shift: bool, w: &Window) -> bool {
+        let t = &self.work.tools.tags;
+        let targets = t.targets_focus.is_focused(w);
+        let samples = t.plan.is_some() && t.samples_focus.is_focused(w);
+        let key = if key == "space" && (targets || samples) {
+            if shift { "pageup" } else { "pagedown" }
+        } else { key };
+        if targets { return Self::scroll_area_key(&t.targets, key); }
+        if samples { return Self::scroll_area_key(&t.samples, key); }
+        let id = self.keys.page_focus(w);
+        let (name, field) = match &id {
+            Some(ElementId::NamedInteger(name, i)) => (name.as_ref(), *i as usize % 2),
+            Some(ElementId::Name(name)) => (name.as_ref(), 0),
+            _ => return false,
+        };
+        let nested = |region: &ScrollHandle| region.max_offset().y > px(0.)
+            && region.bounds().top() < t.body.bounds().bottom() && region.bounds().bottom() > t.body.bounds().top();
+        let area = match name {
+            "tag-path" | "tag-remove" => &t.targets,
+            "tag-existing" if nested(&t.existing[field]) => &t.existing[field],
+            "tag-token" if nested(&t.additions[field]) => &t.additions[field],
+            "tag-apply" => return false,
+            _ if name.starts_with("tag-scope") => &t.scope,
+            _ if name.starts_with("tag-") => &t.body,
+            _ => return false,
+        };
+        Self::scroll_area_key(area, key)
+    }
+
     pub(in crate::work::tools) fn cbz_key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let key = e.keystroke.key.as_str();
         let cmd = e.keystroke.modifiers.platform || e.keystroke.modifiers.control;
         if self.menu != Menu::None || cmd && key == "k" { return false; }
         let t = &self.work.tools.tags;
         let focus = [&t.search, &t.query, &t.values[0], &t.values[1]].iter().position(|f| f.focus_handle(cx).is_focused(w));
-        if t.targets_focus.is_focused(w) && !cmd {
-            let scroll = if key == "space" { if e.keystroke.modifiers.shift { "pageup" } else { "pagedown" } } else { key };
-            if layout::scroll_key(&t.targets, scroll) {
-                cx.stop_propagation();
-                cx.notify();
-                return true;
-            }
+        if self.tag_composing(cx) { return true; }
+        if focus.is_none() && !cmd && !e.keystroke.modifiers.alt && self.scroll_tags(key, e.keystroke.modifiers.shift, w) {
+            cx.stop_propagation();
+            cx.notify();
+            return true;
         }
-        if self.tag_composing(cx) || e.is_held && !t.samples_focus.is_focused(w) { return true; }
+        if e.is_held || t.samples_focus.is_focused(w) && key != "f" { return true; }
+        if matches!(key, "enter" | "backspace" | "delete")
+            && (t.targets_focus.is_focused(w) || self.toolbar_target(w).is_some_and(|(name, _)|
+                matches!(name, "tag-path" | "tag-backup" | "tag-auto"))) { return true; }
         let t = &mut self.work.tools.tags;
-        if t.plan.is_some() && t.samples_focus.is_focused(w) {
-            if layout::scroll_key(&t.samples, key) {
-                cx.stop_propagation();
-                cx.notify();
-                return true;
-            }
-            if !matches!(key, "escape" | "f") { return true; }
-        }
         if key == "escape" && let Some(i @ 0..=1) = focus {
             let field = if i == 0 { &t.search } else { &t.query };
             if !field.read(cx).content.is_empty() { field.update(cx, |input, cx| input.reset(w, cx)); }
@@ -249,12 +271,10 @@ impl Desk {
             match key {
                 "enter" | "," | "comma" => t.commit_field(slot, w, cx),
                 "backspace" if t.values[slot].read(cx).content.is_empty() => t.pop_label(slot),
-                "escape" => self.focus.focus(w, cx),
                 _ => return true,
             }
         } else {
             match key {
-                "escape" => self.focus.focus(w, cx),
                 "f" if cmd && !t.add && t.scan.is_some() => t.query.focus_handle(cx).focus(w, cx),
                 "f" if cmd && !t.folded => t.search.focus_handle(cx).focus(w, cx),
                 _ if focus.is_some() => return true,

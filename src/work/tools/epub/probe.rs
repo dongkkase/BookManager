@@ -19,9 +19,16 @@ impl Desk {
             "queueHeight":f32::from(t.scroll.0.borrow().base_handle.bounds().size.height),
             "queueVisible":t.scroll.0.borrow().base_handle.bounds().top() < t.queue_panel.bounds().bottom(),
             "queueScrolled":t.compare_table.offset().x < px(0.),
-            "tableWide":t.table.max_offset().x > px(0.),"tableHorizontal":t.table.offset().x < px(0.),"queueFocus":t.queue_button, "kind":t.filters.kind, "overrides":t.overrides.len(),
+            "tableWide":t.table.max_offset().x > px(0.),"tableHorizontal":t.table.offset().x < px(0.),"queueFocus":t.mounted_button().filter(|_| t.queue_focus.is_focused(w)), "kind":t.filters.kind, "overrides":t.overrides.len(),
             "showResources":t.show_resources,"matches":t.visible.len(),
             "rows":t.resources.len(),"exception":t.selected().and_then(|b|b.settings.resources.get("inside.png")).and_then(|v|v.dimension),"logs":t.logs.len(),"ok":t.logs.iter().filter(|l|l.good).count()});
+        report["stepping"] = self.number_repeat.as_ref().map(|(_, up, _)| *up).into();
+        report["queueOffset"] = f32::from(-t.scroll.0.borrow().base_handle.offset().y).into();
+        report["queueUnit"] = t.queue_row_height().into();
+        report["assetsOffset"] = f32::from(-t.assets.offset().y).into();
+        report["assetsLimit"] = f32::from(t.assets.max_offset().y).into();
+        report["assetsLeft"] = f32::from(-t.table.offset().x).into();
+        report["assetPage"] = t.page.into();
         report["backup"] = t.backup.into();
         report["manual"] = t.selected().is_some_and(|b| b.settings.general.manual).into();
         report["bookQueryFocus"] = t.filters.books.focus_handle(cx).is_focused(w).into();
@@ -47,6 +54,10 @@ impl Desk {
             "slider" => {
                 t.quality.focus(w, cx);
                 self.reveal_epub_control(None, w, cx);
+            }
+            "step-press" | "step-back" | "step-release" => {
+                let (input, _) = t.focused_number(w, cx).unwrap();
+                Self::exercise_number_step(op, input.read(cx).rendered_bounds().unwrap(), w);
             }
             "edge" => {
                 t.dimension.focus_handle(cx).focus(w, cx);
@@ -75,7 +86,12 @@ impl Desk {
                 let field = t.overrides.values().find(|pair| pair[1].focus_handle(cx).is_focused(w)).unwrap();
                 field[1].update(cx, |v, cx| v.set("256", w, cx));
             }
-            "more"=>self.active_tool_files(vec![folder.join("Compare")],false,w,cx),
+            "more" => self.active_tool_files(vec![folder.join("Compare")], false, w, cx),
+            "add-dir" | "add-more" => {
+                self.focus_tool_control("work-add-dir".into(), w, cx);
+                let name = if op.ends_with("-add-dir") { "Optimize" } else { "Compare" };
+                self.active_tool_files(vec![folder.join(name)], false, w, cx);
+            }
             "compare"=>t.compare_books(!t.compare),
             "file-query" => t.filters.assets.update(cx, |v, cx| v.set("inside", w, cx)),
             "filter"=>t.filters.books.update(cx,|v,cx|v.set("Compare",w,cx)),

@@ -10,8 +10,7 @@ impl Desk {
                 if self.work.metadata.explorer.saving {return true;}
                 self.work.metadata.lookup.cancel();
                 self.work.metadata.explorer.discard(w,cx);
-                self.menu=Menu::None;
-                self.restore_control(false,w,cx);
+                self.return_from_results(w, cx);
             }
             _=>return false,
         }
@@ -19,8 +18,13 @@ impl Desk {
         true
     }
 
+    pub(crate) fn unselected_result_focused(&self, w: &Window) -> bool {
+        let Some(index) = self.result_option_index("api-hit", w) else { return false; };
+        self.work.metadata.explorer.session.as_ref().is_some_and(|session| session.selected != index)
+    }
+
     pub(crate) fn select_tabbed_query(&self,w:&mut Window,cx:&mut Context<Self>) {
-        let query=&self.work.metadata.query;
+        let query = self.metadata_query();
         if query.focus_handle(cx).is_focused(w) && query.read(cx).marked_range.is_none() {
             query.update(cx,|input,cx|input.highlight_all(w,cx));
         }
@@ -37,8 +41,8 @@ impl Desk {
         if self.menu == Menu::MetaFilters {
             return self.metadata_filter_input(event, w, cx);
         }
-        let query=state.query.focus_handle(cx).is_focused(w);
-        if query && state.query.read(cx).marked_range.is_some() {return true;}
+        let query=state.dialog_query.focus_handle(cx).is_focused(w);
+        if query && state.dialog_query.read(cx).marked_range.is_some() {return true;}
         if self.menu==Menu::MetaSearch && self.assist_key(key,w,cx) {cx.stop_propagation();return true;}
         if key=="escape" {
             if !event.is_held {self.close_discovery(w,cx);}
@@ -48,18 +52,19 @@ impl Desk {
         if self.menu!=Menu::MetaSearch {return true;}
         let state=&self.work.metadata;
         let d=&state.explorer;
-        if cmd && key=="f" && !mods.alt && !mods.shift {
-            state.query.focus_handle(cx).focus(w,cx);
+        if cmd && key=="f" && !mods.alt && !mods.shift && !event.is_held {
+            state.dialog_query.focus_handle(cx).focus(w,cx);
         } else if !cmd && !mods.alt && self.result_button_focused("metadata-search-errors", w)
             && let Some(session) = &d.session
             && (Self::scroll_area_key(&session.notice_scroll, key) || matches!(key, "up" | "down")) {
             cx.notify();
         } else if matches!(key,"up"|"down") && query {
-            state.query.update(cx,|input,cx|input.vertical(key=="down",mods.shift,w,cx));
-        } else if !cmd && !mods.alt && !event.is_held && matches!(key,"up"|"down") {
+            state.dialog_query.update(cx,|input,cx|input.vertical(key=="down",mods.shift,w,cx));
+        } else if !event.is_held && matches!(key,"up"|"down") {
+            if self.result_button_focused("metadata-search-errors", w) { return true; }
             if self.result_button_focused("api-source",w) {
-                self.choose_source(w,cx);
-            } else if let Some(session)=d.session.as_ref() {
+                if !cmd { self.choose_source(w,cx); }
+            } else if !state.lookup.pending && let Some(session)=d.session.as_ref() {
                 let at=session.selected.saturating_add_signed(if key=="down" {1} else {-1});
                 if at != session.selected && at < session.visible.len() {
                     self.inspect_hit(at,w,cx);
@@ -82,7 +87,7 @@ impl Desk {
     pub(super) fn hit_page(&mut self,next:bool,w:&mut Window,cx:&mut Context<Self>) {
         let Some(session)=&self.work.metadata.explorer.session else {return;};
         if next && !session.results.next || !next && session.page<=1 {return;}
-        let page=if session.choice != session.source || self.work.metadata.query.read(cx).content.trim()!=session.term {1}
+        let page=if session.choice != session.source || self.work.metadata.dialog_query.read(cx).content.trim()!=session.term {1}
             else if next {session.page+1} else {session.page-1};
         self.discover(page,false,w,cx);
     }

@@ -231,12 +231,17 @@ impl Desk {
     pub(super) fn epub_number(&self, input: &Entity<TextInput>, resource: bool, quality: bool, cx: &Context<Self>) -> Div {
         let c = self.c;
         let focused = self.work.tools.epub.number_focus == Some(input.entity_id());
-        let spinner = self.number_spinner(input, focused, cx, move |_, target, up, w, cx| {
-            Self::step_epub_number(target, quality, up, w, cx);
+        let size = interface::size(if resource { 11. } else { 12. });
+        let id = input.entity_id();
+        let spinner = self.number_stepper(input, style::leading(size, 1.45), focused, cx, move |s, up, w, cx| {
+            let Some((target, _)) = s.work.tools.epub.focused_number(w, cx) else { return false; };
+            if target.entity_id() != id || s.work_busy() { return false; }
+            Self::step_epub_number(&target, quality, up, w, cx);
+            true
         });
-        field(c).group("epub-number").flex_none().gap_0().bg(rgb(c.card))
+        field(c).group("number-input").flex_none().gap_0().bg(rgb(c.card))
             .px(px(if resource { 3. } else { 5. })).w(px(if resource { 59. } else { 82. }))
-            .text_size(px(interface::size(if resource { 11. } else { 12. })))
+            .text_size(px(size))
             .when(resource, |n| n.h(px(interface::size(28.))).rounded(px(6.)))
             .when(focused, |n| n.shadow(vec![style::outline_ring(c.accent, 4.), style::outline_ring(c.card, 2.)]))
             .child(input.clone()).child(spinner)

@@ -49,12 +49,12 @@ impl Desk {
         }
     }
 
-    pub(in crate::preferences) fn folder_preference_report(&self)->Value {
+    pub(in crate::preferences) fn folder_preference_report(&self, cx: &App)->Value {
         let Some(state)=self.prefs.folders.as_ref() else {return Value::Null;};
         let groups=order::groups(&state.rows);
         let tokens:Vec<_>=groups.iter().flat_map(|g|g.rows.iter().copied()).collect();
         let cursor_visible=state.cursor_target().is_some_and(|(list,i)|{
-            let Some(bounds)=list.bounds_for_item(i) else {return false;};
+            let Some(bounds)=list.bounds_for_item(i).map(|b| state.part.focus_bounds(b)) else {return false;};
             let y=list.offset().y;
             let outer=self.prefs.scroll.bounds();
             bounds.top()+y>=outer.top().max(list.bounds().top()) && bounds.bottom()+y<=(outer.bottom()-self.folder_scroll_padding()).min(list.bounds().bottom())
@@ -62,6 +62,11 @@ impl Desk {
         let focus = if self.prefs.folder_cursor() {format!("{:?}", state.part)} else {format!("{:?}",self.prefs.focus)};
         json!({
             "visible":cursor_visible, "focus":focus,
+            "editorMatches":state.active.is_some_and(|i| {
+                let row = &state.rows[i];
+                [row.alias.as_str(), row.group.as_str()].into_iter().zip(&state.fields)
+                    .all(|(value, field)| field.read(cx).content.trim().nfc().eq(value.chars()))
+            }),
             "count":state.rows.len(),"saved":state.saved.len(),"changed":state.dirty(),
             "order":tokens,"groups":groups.len(),"cursor":state.cursor,"active":state.active,
             "warning":state.warning.is_some(),"clear":self.menu==Menu::ClearDuplicates,

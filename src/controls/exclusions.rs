@@ -10,6 +10,19 @@ pub(crate) fn type_label(name: &str) -> &str {
     }
 }
 
+pub(crate) fn reveal_remove(scroll: &ScrollHandle, index: usize) {
+    let Some(mut button) = scroll.bounds_for_item(index) else {
+        scroll.scroll_to_item(index);
+        return;
+    };
+    // Focus belongs to the small button in the middle of the chip.
+    let height = px(interface::size(11.).max(16.));
+    button.origin += scroll.offset();
+    button.origin.y += (button.size.height - height) * 0.5;
+    button.size.height = height;
+    keyboard::reveal_in_padded_view(scroll, button, px(1.));
+}
+
 pub(crate) fn entry() -> Div {
     row().min_h(px((interface::size(12.) * 1.5).max(24.))).flex_grow_1().flex_shrink_0()
         .flex_basis(px(120.)).min_w(px(90.)).px(px(4.)).line_height(px(interface::size(12.) * 1.3))
@@ -21,9 +34,10 @@ pub(crate) fn chip(text: &str, remove: Stateful<Div>, c: Colors) -> Div {
         .child(line(text.to_owned(), 12., 550., c.accent).line_height(px(interface::size(12.) * 1.1))).child(remove)
 }
 
-pub(crate) fn field(focused: bool, c: Colors) -> Div {
+pub(crate) fn field(focused: bool, scroll: &ScrollHandle, c: Colors) -> Div {
+    let gutter = if scroll.max_offset().y > px(0.) { 10. } else { 0. };
     row().relative().w_full().min_w_0().flex_wrap().gap(px(6.)).min_h(px(39.)).max_h(px(130.))
-        .px(px(7.)).py(px(6.)).border_1().rounded(px(8.)).cursor_text().bg(rgb(c.card))
+        .pl(px(7.)).pr(px(7. + gutter)).py(px(6.)).border_1().rounded(px(8.)).cursor_text().bg(rgb(c.card))
         .border_color(rgb(if focused { c.accent } else { c.edge }))
         .when(focused, |n| n.shadow(vec![outline_ring(c.tint, 2.)]))
         .font(interface::ui_font(450.)).text_size(px(interface::size(12.)))
@@ -46,6 +60,10 @@ pub(crate) fn hint(text: &'static str, c: Colors) -> Div {
 }
 
 impl Desk {
+    pub(crate) fn exclusion_list(&self, chips: Stateful<Div>, scroll: &ScrollHandle, group: usize, cx: &Context<Self>) -> Div {
+        self.scroll_region(chips.overflow_y_scroll(), scroll, 94 + group, cx).flex_none()
+    }
+
     pub(crate) fn search_exclusions(&self, mut rule: impl FnMut(usize) -> Div) -> Div {
         let c = self.c;
         let small = self.height <= 740.;

@@ -14,6 +14,48 @@ impl Desk {
                     cx.set_global(if cmd == "motion-full" { settings::Motion::Full } else { settings::Motion::Reduced });
                     None
                 }
+                "over-option-last" | "click-option-first" => {
+                    let Some(choice) = panel.choice.as_ref() else {
+                        println!("BM {}", json!({"stage":op,"error":true}));
+                        return;
+                    };
+                    let click = cmd == "click-option-first";
+                    let at = choice.option_point(w, !click);
+                    let changed = panel.active_choice().is_some_and(|(field, _)| field.index(panel.now.status.prefs) != 0);
+                    w.on_next_frame(move |w, cx| {
+                        if click {
+                            crate::runcheck::click_at(at.x.into(), at.y.into(), 1, Default::default(), w, cx);
+                        } else {
+                            w.dispatch_event(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                                position: at, ..Default::default()
+                            }), cx);
+                        }
+                    });
+                    if click && changed { return; }
+                    None
+                }
+                "focus-rate" => {
+                    panel.controls.focus("rate", w, cx);
+                    None
+                }
+                "click-back-label" | "click-front-label" | "click-rate-label" | "click-volume-label" | "click-continuous-label" |
+                "click-skip-back" | "click-skip-front" | "click-rate" => {
+                    let field = match cmd {
+                        "click-back-label" => "skip-back",
+                        "click-front-label" => "skip-front",
+                        "click-rate-label" => "rate",
+                        "click-volume-label" => "settings-volume",
+                        "click-continuous-label" => "continuous",
+                        _ => &cmd[6..],
+                    };
+                    let mut at = panel.controls.bounds(field).expect("visible audio control").center();
+                    if cmd.ends_with("-label") { at.x -= px(172.); }
+                    w.on_next_frame(move |w, cx| {
+                        crate::runcheck::click_at(at.x.into(), at.y.into(), 1, Default::default(), w, cx);
+                    });
+                    if field == "continuous" { return; }
+                    None
+                }
                 "click-position" | "click-volume" | "click-settings-volume" | "click-continuous" => {
                     let at = panel.controls.bounds(&cmd[6..]).expect("visible audio control").center();
                     w.on_next_frame(move |w, cx| {
@@ -21,12 +63,14 @@ impl Desk {
                     });
                     return;
                 }
+                "hold-settings-volume" | "move-settings-volume" | "release-settings-volume" |
                 "hold-volume" | "move-volume" | "release-volume" |
                 "hold-position" | "move-position" | "release-position" => {
                     use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
                     let (phase, name) = cmd.split_once('-').unwrap();
                     let bounds = panel.controls.bounds(name).expect("visible slider");
-                    let x = bounds.left() + px(7.) + (bounds.size.width - px(14.)) * match phase {
+                    let radius = px(if name == "settings-volume" { 7.5 } else { 7. });
+                    let x = bounds.left() + radius + (bounds.size.width - radius * 2.) * match phase {
                         "hold" => 0.25, "move" => 0.75, _ => 0.4,
                     };
                     let position = point(x, bounds.center().y);
@@ -46,6 +90,47 @@ impl Desk {
                     if phase == "release" { return; }
                     None
                 }
+                _ if cmd.starts_with("bar-") => {
+                    use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
+                    let scroll = &panel.active_list().0.borrow().base_handle;
+                    let bounds = scroll.bounds();
+                    assert!(scroll.max_offset().y > px(0.) && px(number as f32) < bounds.size.height);
+                    let position = point(bounds.right() + px(5.), bounds.top() + px(number as f32));
+                    let button = MouseButton::Left;
+                    let phase = cmd[4..].split('-').next().unwrap();
+                    let input = match phase {
+                        "hold" => PlatformInput::MouseDown(MouseDownEvent {
+                            position, button, modifiers: Default::default(), click_count: 1, first_mouse: false,
+                        }),
+                        "release" => PlatformInput::MouseUp(MouseUpEvent {
+                            position, button, modifiers: Default::default(), click_count: 1,
+                        }),
+                        "hover" | "drag" => PlatformInput::MouseMove(MouseMoveEvent {
+                            position, pressed_button: (phase == "drag").then_some(button), ..Default::default()
+                        }),
+                        _ => panic!("unexpected audio scrollbar gesture"),
+                    };
+                    w.on_next_frame(move |w, cx| { w.dispatch_event(input, cx); });
+                    None
+                }
+                "over-current" | "click-current" => {
+                    let scroll = &panel.active_list().0.borrow().base_handle;
+                    let bounds = scroll.bounds();
+                    let y = bounds.top() + scroll.offset().y + px(44. * panel.now.playlist.index as f32 + 22.);
+                    let position = point(bounds.center().x, y);
+                    assert!(bounds.contains(&position), "current audio row is not visible");
+                    let click = cmd == "click-current";
+                    w.on_next_frame(move |w, cx| {
+                        if click {
+                            crate::runcheck::click_at(position.x.into(), position.y.into(), 1, Default::default(), w, cx);
+                        } else {
+                            w.dispatch_event(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                                position, ..Default::default()
+                            }), cx);
+                        }
+                    });
+                    None
+                }
                 _ if cmd.starts_with("over-") => {
                     let position = match &cmd[5..] {
                         "none" => point(px(4.), crate::titlebar::height(w) + px(64.)),
@@ -57,6 +142,13 @@ impl Desk {
                             position, ..Default::default()
                         }), cx);
                     });
+                    None
+                }
+                _ if cmd.starts_with("size-") => {
+                    if let Some((width, height)) = cmd[5..].split_once('x')
+                        && let (Ok(x @ 820..=1920), Ok(y @ 560..=1080)) = (width.parse::<u16>(), height.parse::<u16>()) {
+                        crate::runcheck::resize_workspace(w, f32::from(x), f32::from(y));
+                    }
                     None
                 }
                 "compact" | "wide" => {
@@ -71,18 +163,25 @@ impl Desk {
                     let activation = matches!(key, "enter" | "space");
                     let movement = matches!(key, "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown");
                     let queue = panel.queue_focus.is_focused(w) && panel.sheet != Sheet::Bookmarks;
-                    let safe = matches!(key, "tab" | "shift-tab")
-                        || key == "escape" && (panel.choice.is_some() || panel.sheet != Sheet::None)
-                        || activation && (select || queue || matches!(active, "close-sheet" | "continuous" | "settings"
+                    let playback = queue && matches!(key, "left" | "right" | "m" | "b");
+                    let mark = panel.queue_focus.is_focused(w) && panel.sheet == Sheet::Bookmarks
+                        && panel.mark_focus.is_some_and(|i| i / 2 < panel.now.status.marks.len());
+                    let opened = panel.active_choice();
+                    let safe = playback || matches!(key, "tab" | "shift-tab")
+                        || key == "escape" && (opened.is_some() || panel.sheet != Sheet::None)
+                        || key == "f4" && select
+                        || opened.is_some() && matches!(key, "alt-up" | "3" | "6" | "1" | "2" | "5" | ".")
+                        || activation && (select || queue || mark || panel.removed_mark.is_some() || matches!(active, "close-sheet" | "continuous" | "settings"
                             | "playlist" | "bookmarks" | "info" | "add-mark" | "timer"))
                         || movement && (queue || select || matches!(active, "position" | "settings-volume" | "volume")
                             || panel.sheet != Sheet::None);
                     if !safe { println!("BM {}",json!({"stage":op,"error":true})); return; }
-                    let ack = (activation && (panel.choice.is_some() || matches!(active, "continuous" | "add-mark" | "timer")
+                    let changed = opened.is_some_and(|(field, i)| field.index(panel.now.status.prefs) != i);
+                    let ack = playback || (activation && (mark || changed || matches!(active, "continuous" | "add-mark" | "timer")
                         || queue && panel.cursor != panel.now.playlist.index))
-                        || movement && panel.choice.is_none() && (select || matches!(active, "position" | "settings-volume" | "volume"))
-                        || key.ends_with("tab") && panel.choice.is_some();
-                    let key = ["enter", "space", "escape", "tab", "shift-tab", "up", "down", "left", "right", "home", "end", "pageup", "pagedown"]
+                        || movement && opened.is_none() && matches!(active, "position" | "settings-volume" | "volume");
+                    let key = ["enter", "space", "escape", "tab", "shift-tab", "up", "down", "left", "right", "home", "end", "m", "b",
+                        "pageup", "pagedown", "f4", "alt-up", "3", "6", "1", "2", "5", "."]
                         .into_iter().find(|&k| k == key).unwrap();
                     let key = gpui::Keystroke::parse(key).unwrap();
                     w.defer(cx, move |w, cx| {
@@ -136,7 +235,8 @@ impl Panel {
         cx.on_next_frame(w,move|s,w,cx|{
             let list=&s.now.playlist;
             let details=&s.now.details;
-            if ((!list.ready || details.version.is_none() || op.starts_with("audio-still") && s.buttons.running())
+            let moving = s.buttons.running() || s.choice.as_ref().is_some_and(|p| p.motion.running());
+            if ((!list.ready || details.version.is_none() || op.starts_with("audio-still") && moving)
                 && start.elapsed()<Duration::from_secs(4)) || start.elapsed()<Duration::from_millis(70) {
                 s.after_frame(op,start,w,cx);
                 return;
@@ -154,13 +254,21 @@ impl Panel {
                 f32::from(r.left()), f32::from(r.top()), f32::from(r.size.width), f32::from(r.size.height),
             ]);
             println!("BM {}",json!({"stage":op,"tracks":list.queue.len(),"index":list.index,"list":list.ready,
-                "motion":s.buttons.running(), "toggleRect":rect("toggle"), "seekRect":rect("position"), "dragging":s.drag.is_some(),
+                "motion":moving, "toggleRect":rect("toggle"), "seekRect":rect("position"), "dragging":s.drag.is_some(),
                 "field":s.controls.current(w).map(|(n,_)|n).or_else(||s.queue_focus.is_focused(w).then_some("queue"))
                     .or_else(||s.dialog_focus.is_focused(w).then_some("dialog")),
                 "scroll":f32::from(-s.settings.offset().y), "maxScroll":f32::from(s.settings.max_offset().y), "markFocus":s.mark_focus,
-                "slot":s.choice.map(|(_,i)|i),"cursor":s.cursor,"timer":s.controls.index(w),
+                "slot":s.active_choice().map(|(_,i)|i),"cursor":s.cursor,"timer":s.controls.index(w),
+                "playerQueueOffset": f32::from(s.queue.0.borrow().base_handle.offset().y),
+                "playerQueueBounds": {
+                    "top": f32::from(s.queue.0.borrow().base_handle.bounds().top()) - f32::from(crate::titlebar::height(w)),
+                    "height": f32::from(s.queue.0.borrow().base_handle.bounds().size.height),
+                },
+                "playerMaxScroll": f32::from(s.page.max_offset().y),
+                "back":status.prefs.back,"forward":status.prefs.forward,"rate":SPEEDS[status.prefs.speed],
+                "continuous":status.prefs.continuous,
                 "offset":f32::from(s.settings.offset().y),"queueOffset":f32::from(s.list.0.borrow().base_handle.offset().y),
-                "bookmarks":status.marks.as_ref(),"position":status.position,"volume":status.prefs.volume,
+                "bookmarks":status.marks.as_ref(),"position":status.position,"volume":status.prefs.volume,"muted":status.muted,
                 "duration":status.duration,"paused":!status.playing,"sheet":s.sheet!=Sheet::None,"codec":details.fields.contains_key("codec"),
                 "info":details.version.is_some(),"cover":details.artwork.is_some(),"seconds":status.sleep.remaining(Instant::now())}));
         });

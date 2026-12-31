@@ -13,7 +13,7 @@ impl Desk {
                     .collect::<Vec<_>>(),
             })
         });
-        serde_json::json!({
+        let mut result = serde_json::json!({
             "layout": layout,
             "tab":self.work.tab.id(),
             "commands": self.command_report(cx),
@@ -62,7 +62,13 @@ impl Desk {
             "active":self.browser.selection.active,
             "visible":self.visible.clone().last(),
             "cursor":self.work.cursor,
-        })
+        });
+        result["archiveStatus"] = self.archive_analysis_status().into();
+        if self.menu == Menu::WorkReport {
+            let list = &self.keys.inner;
+            result["reportScroll"] = serde_json::json!([-f32::from(list.offset().y), f32::from(list.max_offset().y)]);
+        }
+        result
     }
 
     pub fn exercise_work(&mut self,op:&str,pdf:usize,epub:usize,w:&mut Window,cx:&mut Context<Self>) {
@@ -135,8 +141,8 @@ impl Desk {
             "organize-work-just"=>self.apply_scope(false,w,cx),
             "organize-work-parents"=>self.apply_scope(true,w,cx),
             "organize-work-cancel"=>{self.menu=Menu::None;self.focus.focus(w,cx);}
-            "organize-work-exclude"=>self.work.queues[self.work.tab.slot().unwrap()].remove(false),
-            "organize-work-clear"=>self.pop(Menu::ClearWork,w,cx),
+            "organize-work-exclude" if self.work.tab == Tab::Organizer => self.organizer_remove_checked(cx),
+            "organize-work-exclude"=>self.work.queues[self.work.tab.slot().unwrap()].remove_checked(self.work.tab),
             "organize-work-stop"=>{
                 let paths=self.selected_work_paths(None);
                 self.add_work(Tab::Organizer,paths,true,w,cx);
@@ -208,6 +214,22 @@ impl Desk {
                 "over" => vec![movement(at)],
                 "drop" => vec![up(at)],
                 _ => panic!("unknown drag target"),
+            };
+        }
+        if let Some(gesture) = op.strip_prefix("organize-gesture-org-") {
+            let bounds = self.archive_scroll(19).bounds();
+            let blank = point(bounds.left() + px(92.), bounds.bottom() - px(7.));
+            let last = self.organizer_title_point(7) + point(px(235.), px(0.));
+            let first = self.organizer_title_point(1);
+            return match gesture {
+                "item" => vec![down(first), up(first)],
+                "double" => vec![PlatformInput::MouseDown(MouseDownEvent {
+                    position: first, button: MouseButton::Left, click_count: 2, first_mouse: false, modifiers,
+                }), up(first)],
+                "blank" => vec![down(blank), up(blank)],
+                "hold" => vec![down(blank), movement(last)],
+                "release" => vec![up(last)],
+                _ => panic!("unknown organizer selection gesture"),
             };
         }
         if let Some(gesture) = op.strip_prefix("organize-gesture-page-") {

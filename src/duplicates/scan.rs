@@ -1,5 +1,5 @@
 use super::compare::{Title, numbers, stem, title};
-use crate::library::EXTENSIONS;
+use crate::shared::scan::supported;
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -60,10 +60,6 @@ pub(super) fn key(path: &Path) -> PathBuf {
     { path.to_owned() }
 }
 
-fn valid(file: &Path) -> bool {
-    file.extension().and_then(|s| s.to_str()).is_some_and(|ext| EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
-}
-
 // Group equal queries and share their results. Keep the bigram index on
 // the requested files only, even when the reference library is very large.
 #[derive(Default)]
@@ -85,7 +81,7 @@ impl Queries {
         for (id, path) in targets {
             progress.check()?;
             let Some(name) = stem(&path) else { continue };
-            if !valid(&path) || !path.symlink_metadata().is_ok_and(|m|m.is_file()) { continue; }
+            if !supported(&path) || !path.symlink_metadata().is_ok_and(|m|m.is_file()) { continue; }
             let units = title(name);
             if units.len() < 2 { continue; }
             let std::collections::hash_map::Entry::Vacant(source) = index.sources.entry(key(&path)) else { continue };
@@ -165,18 +161,19 @@ pub(super) fn check(
                 report.unavailable += 1;
                 continue;
             };
-            if entry.file_name().to_string_lossy().starts_with('.') { continue; }
             let Ok(kind) = entry.file_type() else {
                 report.unavailable += 1;
                 continue;
             };
             if kind.is_dir() {
+                // The folder scanner skips hidden directories, but accepts dot-prefixed book names.
+                if entry.file_name().as_encoded_bytes().starts_with(b".") { continue; }
                 roots.push(entry.path());
                 continue;
             }
             if !kind.is_file() { continue; }
             let path = entry.path();
-            if !valid(&path) { continue; }
+            if !supported(&path) { continue; }
             let Some(name) = stem(&path) else { continue };
             report.checked += 1;
             progress.checked.store(report.checked, Relaxed);
@@ -221,6 +218,29 @@ pub(super) fn check(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duplicate_targets_and_candidates_follow_the_catalog_scan_formats() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let source = root.join("01 Coast.pdf");
+        let hidden = root.join(".01 Coast.EpUb");
+        let mut targets = vec![(0, source.clone())];
+        fs::write(&source, []).unwrap();
+        fs::write(&hidden, []).unwrap();
+        for ext in ["md", "log", "text", "ape", "mka"] {
+            let path = root.join(format!("01 Coast.{ext}"));
+            fs::write(&path, []).unwrap();
+            targets.push((targets.len(), path));
+        }
+        let report = check(targets, vec![root.to_owned()], &Progress::default()).unwrap();
+        assert_eq!(report.checked, 2);
+        assert_eq!(report.skipped, 5);
+        assert_eq!(report.subjects.len(), 1);
+        let candidates = report.matches(&report.subjects[0]).collect::<Vec<_>>();
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].0.path, hidden);
+    }
 
     #[test]
     fn directory_listing_is_fresh_filtered_and_does_not_read_books() {

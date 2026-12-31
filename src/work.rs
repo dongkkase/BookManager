@@ -113,10 +113,17 @@ struct Queue {
 }
 
 impl Queue {
+    fn select_row(&mut self, index: usize) -> bool {
+        if index >= self.files.len() || self.active == Some(index) { return false; }
+        self.detail = UniformListScrollHandle::new();
+        self.files[index].pages.active = 0;
+        self.active = Some(index);
+        true
+    }
+
     fn activate(&mut self,index:usize) {
         if index>=self.files.len() {return;}
-        if self.active!=Some(index) {self.detail=UniformListScrollHandle::new();}
-        self.active=Some(index);
+        self.select_row(index);
         self.scroll.scroll_to_item(index,ScrollStrategy::Nearest);
     }
 
@@ -199,6 +206,8 @@ pub struct Work {
     image_menu: Option<images::menu::MenuState>,
     job:Option<jobs::Job>,
     results:results::Results,
+    from_catalog: FocusHandle,
+    after_queue: FocusHandle,
     incoming:Option<Incoming>,
     command:Entity<TextInput>,
     command_query:SharedString,
@@ -231,6 +240,8 @@ impl Work {
         }).detach();
         Self {tab:Tab::Folder,queues:Default::default(),tools:tools::Bench::new(cx),imaging:None,image_menu:None,job:None,incoming:None,command,
             command_query:SharedString::default(),cursor:0,commands:ScrollHandle::new(),transfer:Default::default(),drops:Default::default(),results:results::Results::new(cx),
+            from_catalog: cx.focus_handle().tab_stop(false),
+            after_queue: cx.focus_handle().tab_stop(false),
             previews:Default::default(),rename:renamer::Editor::new(cx),organizer:organizer::Editor::new(cx),metadata:metadata::Editor::new(cx),
             share:sharing::Service::new(cx),releases:Default::default(),guide:guide::Guide::new(false,cx),
             guide_dialog:guide::Guide::new(true,cx)}
@@ -292,12 +303,30 @@ impl Desk {
     pub(crate) fn reset_task_queues(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         self.clear_previews(w,cx);
         self.work.incoming=None;
-        self.work.organizer.invalidate();
-        self.work.metadata.changed();
-        self.work.rename.clear();
-        for queue in &mut self.work.queues[..3] {*queue=Queue::default();}
-        self.work.organizer=organizer::Editor::new(cx);
-        self.work.metadata=metadata::Editor::new(cx);
+        for tab in TARGETS { self.reset_task_queue(tab, cx); }
+    }
+
+    fn reset_other_tasks(&mut self, completed: Tab, cx: &mut Context<Self>) {
+        // A successful file operation invalidates the other tabs' previews, drafts and cached group rows.
+        for tab in TARGETS {
+            if tab != completed { self.reset_task_queue(tab, cx); }
+        }
+    }
+
+    fn reset_task_queue(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        match tab {
+            Tab::Organizer => {
+                self.work.organizer.invalidate();
+                self.work.organizer = organizer::Editor::new(cx);
+            }
+            Tab::Renamer => self.work.rename.clear(),
+            Tab::Metadata => {
+                self.work.metadata.changed();
+                self.work.metadata = metadata::Editor::new(cx);
+            }
+            _ => return,
+        }
+        self.work.queues[tab.slot().unwrap()] = Queue::default();
     }
 
     pub(crate) fn preview_waiting(&self)->bool {
@@ -311,6 +340,18 @@ impl Desk {
         let id=self.workspace.tab_id.as_deref().or_else(||old.map(|p|p.last_tab_id.as_str())).unwrap_or_default();
         let saved=Tab::resolve(id,old.and_then(|p|p.last_tab_index));
         if saved.available() {self.work.tab=saved;}
+    }
+
+    fn open_workspace_tab(&mut self, tab: Tab, w: &mut Window, cx: &mut Context<Self>) {
+        // Reselecting File Tools from the EPUB editor exits via its recovery
+        // checkpoint. Switching back from another tab resumes the open draft.
+        if tab == Tab::Tools && self.work.tab == tab && self.work.tools.current == tools::Tool::Writer {
+            if !self.work_busy() && !self.saving_catalog && !self.find.index.busy() {
+                self.tool_back(w, cx);
+            }
+        } else {
+            self.select_tab(tab, w, cx);
+        }
     }
 
     fn select_tab(&mut self,tab:Tab,w:&mut Window,cx:&mut Context<Self>) {
@@ -365,10 +406,14 @@ impl Desk {
                 }
                 if tab==Tab::Metadata && !batch.items.is_empty() {s.work.metadata.changed();}
                 let queue=&mut s.work.queues[slot];
-                let rejected = !batch.omitted.is_empty();
+                let rejected = batch.omitted.len();
                 let added = queue.receive_analysis(tab, batch, replace);
-                if rejected || queue.duplicates > 0 || (tab == Tab::Metadata && !queue.omitted.is_empty()) {
-                    s.pop(Menu::WorkReport,w,cx);
+                if rejected > 0 || (tab == Tab::Metadata && !queue.omitted.is_empty()) {
+                    let first = if tab == Tab::Renamer { queue.omitted.len().saturating_sub(rejected) } else { 0 };
+                    s.show_analysis_warnings(tab, first, w, cx);
+                } else if queue.duplicates > 0 && matches!(tab, Tab::Organizer | Tab::Renamer) {
+                    // Already queued paths keep their drafts and are not failed analyses.
+                    cx.notify();
                 } else if added == 0 {
                     s.message("추가할 파일이 없어 기존 목록을 유지합니다.", cx);
                 } else if !matches!(tab, Tab::Organizer | Tab::Renamer | Tab::Metadata) {
@@ -487,7 +532,7 @@ impl Desk {
             "o" if cmd=>self.choose_work_files(false,w,cx),
             "a" if cmd=>queue.check_all(true),
             "escape"=>queue.check_all(false),
-            "backspace"|"delete" if queue.checked>0=>queue.remove(false),
+            "backspace"|"delete" if queue.checked>0=>queue.remove_checked(self.work.tab),
             _ if n==0=>return,
             "home"=>queue.activate(0),
             "end"=>queue.activate(n-1),

@@ -169,7 +169,7 @@ impl Desk {
 
     // Use the same cache validation and override priority as the shelf.
     // Either side of a move can be outside the index.
-    pub(crate) fn comparison_cover(&self, path: &Path) -> impl FnOnce() -> Option<Picture> + Send + 'static {
+    pub(crate) fn comparison_cover(&self, path: &Path) -> impl FnOnce() -> art::CoverPreview + Send + 'static {
         let indexed = self.lib.lookup(path).map(|id| {
             let source = Source::new(&self.lib, id);
             let previous = self.previous_cover(id, &source);
@@ -177,8 +177,11 @@ impl Desk {
         });
         let path = path.to_owned();
         move || match indexed {
-            Some((source, previous)) => source.load_with(previous, art::CoverUse::Artwork)?.1,
-            None => art::cover_preview(&path, art::CoverUse::Artwork).picture,
+            Some((source, previous)) => source.load_with(previous, art::CoverUse::Catalog)
+                .map(|(stamp, picture)| art::CoverPreview {
+                    picture, caption: stamp.caption, epub_page: stamp.epub_page,
+                }).unwrap_or_default(),
+            None => art::cover_preview(&path, art::CoverUse::Catalog),
         }
     }
 
@@ -213,7 +216,7 @@ impl Desk {
                 if let Some((mut stamp,image))=result && s.cover_cache.requested.contains(&id)
                     && source==Source::new(&s.lib,id) {
                     if let Some(book) = &stamp.book {
-                        s.browser.measured_file(&mut s.lib, id, book.size);
+                        s.browser.measured_file(&mut s.lib, id, book.size, s.visible.clone());
                     }
                     if stamp.caption.is_some() && (s.lib.snapshot.as_ref().is_some_and(|db| db.document_overrides.contains(&id))
                         || !source.file.as_deref().is_some_and(|file| filename_title(file, &s.lib.books[id].title))) {
@@ -323,7 +326,7 @@ mod tests {
     }
 
     #[test]
-    fn pdf_without_an_embedded_image_uses_a_placeholder_only_in_the_catalog() {
+    fn pdf_without_an_embedded_image_keeps_the_catalog_placeholder_and_a_readable_opening_page() {
         use crate::art::CoverUse;
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/books/01 Coast.pdf");
         let source = Source { saved: None, file: Some(file), overridden: false, size: 0, mtime: 0 };
@@ -366,7 +369,7 @@ mod tests {
         let mut source = Source {
             saved: Some(saved.clone()), file: Some(file), overridden: false, size: bytes.len() as u64, mtime: 0,
         };
-        let has_cover = |source: &Source| source.load_with(None, crate::art::CoverUse::Artwork).unwrap().1.is_some();
+        let has_cover = |source: &Source| source.load_with(None, crate::art::CoverUse::Catalog).unwrap().1.is_some();
         assert!(!has_cover(&source));
         let (stamp, image) = source.load(None).unwrap();
         assert!(stamp.epub_page && image.is_some());

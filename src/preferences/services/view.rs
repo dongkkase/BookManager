@@ -74,7 +74,8 @@ impl Desk {
                 form.child(group.child(form::copy("선택한 값은 메타데이터 관리의 검색 API 드롭다운 기본값으로 사용됩니다.",c)))
             }
             1=>{
-                let group_title=|title:Key|label(title,13.,700.,c.ink).line_height(px(interface::size(13.)*1.5)).whitespace_normal().flex_none();
+                let group_title = |title: Key| label(title, 13., interface::list_weight(700.), c.ink)
+                    .line_height(px(leading(interface::size(13.), 1.5))).whitespace_normal().flex_none();
                 let incomplete=[4,5].into_iter().any(|i|{
                     let key=api::API_FIELDS[i].0;
                     !state.draft.staged(key).unwrap_or(state.draft.current.keys_present.contains(key))
@@ -115,7 +116,8 @@ impl Desk {
                 let action=PrefAction::Service(Action::Clear);
                 let focused=p.keyboard_nav && p.focus==Focus::Body(0);
                 let node=outline(c).relative().w_full().h(px(interface::size(28.).max(36.))).rounded(px(6.)).gap(px(6.))
-                    .when(focused,|n|n.child(keyboard_ring(c,11.,5.)))
+                    .border_color(rgb(c.edge))
+                    .when(focused,|n|n.child(visible_ring(c.accent,11.,5.)))
                     .child(icon("Trash2Outline",14.,c.danger)).child(label("검색 캐시 비우기",12.,500.,c.danger));
                 form.child(self.form_group("검색 캐시")
                     .child(form::immediate(c))
@@ -142,7 +144,7 @@ impl Desk {
         let focused=p.keyboard_nav && p.focus==Focus::Body(0);
         let editor=col().relative().flex_none().w_full().h(px(height)).rounded(px(6.)).border_1()
             .border_color(rgb(c.edge)).bg(rgb(c.card)).px(px(10.)).py(px(8.)).text_size(px(interface::size(12.)))
-            .when(focused,|n|n.child(keyboard_ring(c,10.,4.)))
+            .when(focused,|n|n.child(visible_ring(c.accent,10.,4.)))
             .child(field.clone()).cursor_text()
             .on_mouse_down(MouseButton::Left,cx.listener(move|s,_,w,cx|{
                 s.prefs.keyboard_nav=false;
@@ -157,7 +159,8 @@ impl Desk {
     fn provider_name(&self,title:Key,incomplete:bool)->Div {
         let c=self.c;
         col().min_w_0().flex_1()
-            .child(label(title,12.,700.,c.ink).line_height(px(interface::size(12.)*1.5)).whitespace_normal())
+            .child(label(title, 12., interface::list_weight(700.), c.ink)
+                .line_height(px(leading(interface::size(12.), 1.5))).whitespace_normal())
             .when(incomplete,|n|n.child(label("설정 필요",11.,400.,c.gold).line_height(px(interface::size(13.)*1.45))))
     }
 
@@ -200,7 +203,7 @@ impl Desk {
 }
 
 impl Desk {
-    fn service_manual(&self,source:Option<Provider>,index:usize,cx:&Context<Self>)->Div {
+    fn service_manual(&self,source:Option<Provider>,index:usize,w:&Window,cx:&Context<Self>)->Div {
         let c=self.c;
         let p=&self.prefs;
         let title=source.map_or("네이버 이미지 검색",Provider::display_name);
@@ -209,11 +212,19 @@ impl Desk {
         let urls=links(source);
         let last=urls.len()+1;
         let focus=|node:Div,slot|node.when(index==slot && p.keyboard_nav,|n|n.relative()
-            .child(keyboard_ring(c,if slot==0 || slot==last {11.}else{0.},5.)));
-        let header=row().w_full().flex_none().px(px(24.)).py(px(20.)).gap(px(16.))
-            .child(col().flex_1().gap(px(4.)).child(label("검색 소스 설정 안내",11.,400.,c.muted).line_height(px(interface::size(11.)*1.5)))
-                .child(label(title,16.,700.,c.ink).line_height(px(interface::size(16.)*1.5))))
-            .child(button(focus(square("X",c).w(px(32.)).h(px(interface::size(24.).max(32.))).rounded(px(6.)),0),"pref-help-x",c,cx,|s,_,cx|s.service_dialog_select(0,cx)));
+            .child(visible_ring(c.accent,if slot==0 || slot==last {11.}else{0.},5.)));
+        let target = shell::BarButton::Preference("provider-dismiss", 0);
+        let (ink, bg) = self.bar_colors(target, false);
+        let dismiss = center().flex_none().w(px(32.)).h(px(interface::size(24.).max(32.)))
+            .rounded(px(6.)).bg(bg).child(icon("X", 18., ink));
+        let dismiss = click(focus(dismiss, 0), "pref-help-x", cx, |s, _, cx| s.service_dialog_select(0, cx));
+        let header = row().w_full().flex_none().px(px(24.)).py(px(20.)).gap(px(16.))
+            .child(col().min_w_0().flex_1().gap(px(4.))
+                .child(form::copy("검색 소스 설정 안내", c).line_height(px(leading(interface::size(11.), 1.5))))
+                .child(form::copy(title, c).font(interface::ui_font(interface::list_weight(700.)))
+                    .text_color(rgb(c.ink)).text_size(px(interface::size(16.)))
+                    .line_height(px(leading(interface::size(16.), 1.5)))))
+            .child(self.bar_button(dismiss, target, cx));
         let mut body=col().w_full().min_h_0().gap(px(14.)).px(px(24.)).py(px(20.)).child(form::copy(text,c).flex_none());
         if source.is_none() {
             let mut steps=col().w_full().flex_none().gap(px(8.));
@@ -223,12 +234,16 @@ impl Desk {
                 "Application → 등록에서 NAVER 검색의 이미지를 선택합니다.",
                 "이름을 BookManager로 등록한 뒤 인증 정보에서 Client ID·Client Secret을 확인합니다.",
             ].into_iter().enumerate() {
+                let marker = Lettering::workspace(11., 400., c.muted);
+                let number = marker.shape(&format!("{}. ", i + 1), w);
                 steps=steps.child(row().items_start()
-                    .child(row().w(px(24.)).flex_none().justify_end().pr(px(interface::size(3.)))
-                        .child(form::copy(format!("{}.",i+1),c).flex_none()))
+                    .child(row().w(px(24.)).flex_none().justify_end()
+                        .child(shaped_caption(number, leading(marker.size, 1.65))))
                     .child(form::copy(step,c).flex_1()));
             }
-            body=body.child(label("NAVER API HUB 키 발급 방법",12.,700.,c.ink).line_height(px(interface::size(12.)*1.7)).flex_none()).child(steps);
+            body = body.child(form::field_label("NAVER API HUB 키 발급 방법", c)
+                .font(interface::ui_font(interface::list_weight(700.)))
+                .line_height(px(leading(interface::size(12.), 1.7))).flex_none()).child(steps);
         }
         for (i,(title,_)) in urls.into_iter().enumerate() {
             let pos=i+1;
@@ -236,10 +251,11 @@ impl Desk {
                 .text_color(rgb(c.accent)).text_size(px(interface::size(12.)))
                 .line_height(px(interface::size(12.)*1.7)).underline()).child(icon("ArrowUpRight",14.,c.accent));
             body=body.child(row().flex_none().child(click(focus(anchor,pos),("pref-help-link",pos),cx,
-                move|s,_,cx|s.service_dialog_select(pos,cx)).hover(|n|n.opacity(0.82))));
+                move|s,_,cx|s.service_dialog_select(pos,cx))));
         }
+        let face = Lettering::listing(12., 600., c.ink);
         let close=outline(c).min_w(px(76.)).px(px(16.)).h(px(interface::size(28.).max(36.))).rounded(px(6.)).bg(rgb(c.tint)).border_color(rgb(c.accent))
-            .child(label("닫기",12.,600.,c.ink));
+            .child(shaped_caption(face.shape(interface::tr("닫기"), w), leading(face.size, 1.25)));
         let footer=row().w_full().flex_none().justify_end().py(px(14.)).px(px(24.))
             .child(click(focus(close,last),"pref-help-end",cx,|s,_,cx|s.service_dialog_select(0,cx)));
         let dialog=card(c).rounded(px(10.)).w(px(640.)).max_w_full().max_h_full().overflow_hidden().occlude()
@@ -254,11 +270,11 @@ impl Desk {
             }))).child(dialog)
     }
 
-    pub(in crate::preferences) fn service_dialog(&self,cx:&Context<Self>)->Option<Div> {
+    pub(in crate::preferences) fn service_dialog(&self,w:&Window,cx:&Context<Self>)->Option<Div> {
         let c=self.c;
         let dialog=self.prefs.search.as_ref()?.dialog?;
         let (title,copy,options,selected)=match dialog {
-            Dialog::Guide(provider,index)=>return Some(self.service_manual(provider,index,cx)),
+            Dialog::Guide(provider,index)=>return Some(self.service_manual(provider,index,w,cx)),
             Dialog::Clear(yes)=>("검색 캐시 비우기",Question::Search.message(),["아니오","예"],usize::from(yes)),
         };
         let mut buttons=row().flex_none().flex_wrap().justify_end().gap(px(8.));

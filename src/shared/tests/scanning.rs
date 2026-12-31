@@ -249,6 +249,29 @@ fn registry_keeps_unrelated_fields_rejects_duplicates_and_can_reopen_empty_catal
 }
 
 #[test]
+fn library_and_folder_scans_include_dot_books_but_skip_hidden_directories() -> Result<()> {
+    let (f, root) = setup(None)?;
+    let book = root.join(".volume.txt");
+    fs::write(&book, "본문")?;
+    let scan = Scope::Library { root: root.clone(), priority: None, metadata: false, force: false };
+    let progress = Progress::default();
+    assert_eq!(f.link.scan(scan, &progress)?.total, 3);
+    let library = f.link.load()?;
+    assert!(library.lookup(&book).is_some());
+    assert!(library.lookup(&root.join(".cache/감춤.pdf")).is_none());
+
+    let next = root.join(".next.txt");
+    fs::write(&next, "다음 권")?;
+    let folder = Scope::Folder { root: root.clone(), dir: root.clone(), recursive: false };
+    let report = f.link.scan(folder, &Progress::default())?;
+    assert_eq!((report.added, report.removed), (1, 0));
+    let library = f.link.load()?;
+    assert!(library.lookup(&book).is_some() && library.lookup(&next).is_some());
+    assert!(library.directory(&root.join(".cache")).is_none());
+    Ok(())
+}
+
+#[test]
 fn recursive_refresh_stops_at_a_separately_registered_root()->Result<()> {
     let (f,root)=setup(None)?;
     let lib=&f.link;

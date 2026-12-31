@@ -5,6 +5,9 @@ use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
+const GROUP_BUTTON: f32 = 25.;
+const GROUP_GAP: f32 = 4.;
+
 #[derive(PartialEq)]
 struct Key {
     generation:usize,
@@ -227,13 +230,34 @@ impl Rows {
 
     pub(crate) fn offset(&self,scroll:&ScrollHandle)->f64 {
         let height=f64::from(f32::from(scroll.bounds().size.height));
-        -f64::from(f32::from(scroll.offset().y))*self.scale(height)
+        self.restore_offset(scroll.offset().y, height)
+    }
+
+    pub(crate) fn restore_offset(&self, y: Pixels, height: f64) -> f64 {
+        -f64::from(f32::from(y)) * self.scale(height)
     }
 
     pub(crate) fn set_offset(&self,scroll:&ScrollHandle,y:f64,view:f32) {
         let height=f64::from(view.max(1.));
         let value=y.clamp(0.,(self.height-height).max(0.))/self.scale(height);
         scroll.set_offset(point(px(0.),px(-value as f32)));
+    }
+
+    // Include the headings in the legacy overscan window in Tab order, without
+    // mounting the books or reading their covers beyond the normal data range.
+    fn heading_window(&self, top: f64, view: f64, table: bool) -> Range<usize> {
+        let (start, end) = if table {
+            if self.len <= 60 && self.runs.len() <= 60 { return 0..self.runs.len(); }
+            let span = ((view / self.step).ceil() + 24.) * self.step;
+            let start = ((top / self.step).floor() - 12.) * self.step;
+            let start = start.clamp(0., (self.height - span).max(0.));
+            (start, start + span)
+        } else {
+            (top - 2. * self.step, top + view + 2. * self.step)
+        };
+        let first = self.runs.partition_point(|run| run.top + self.heading < start);
+        let end = self.runs.partition_point(|run| run.top <= end);
+        first..end
     }
 
     pub(crate) fn group_range(&self, i: usize) -> Option<std::ops::Range<f64>> {
@@ -243,13 +267,45 @@ impl Rows {
             .map(|run| run.top..run.top + self.heading)
     }
 
-    // On a view change, move only far enough to show the selected item.
-    // Space after the row belongs to the gap and can remain offscreen.
-    pub(crate) fn initial_offset(&self, i: usize, height: f32, view: View) -> f64 {
-        if i >= self.len { return 0.; }
-        let top = self.top(i);
-        let bottom = top + self.for_entry(i).step - f64::from(row_gap(view));
-        (bottom - f64::from(height.max(1.))).clamp(0., top)
+    pub(crate) fn focus_group(&self, i: usize, top: f64, view: f32, sticky: f32) -> Option<f64> {
+        let row = self.group_range(i)?;
+        let gap = if sticky > 0. { 1. } else { GROUP_GAP };
+        let start = row.start + (self.heading - f64::from(gap + GROUP_BUTTON)) * 0.5;
+        let end = start + f64::from(GROUP_BUTTON);
+        let height = f64::from(view);
+        let header = f64::from(sticky);
+        // Chromium centers the button only if it is entirely outside the scroll
+        // container. Keep a reverse Tab target clear of the sticky headings.
+        let next = if end <= top - header || start >= top + height {
+            (start + end - height + header) * 0.5
+        } else if start < top {
+            start - if sticky > 0. { 4. } else { 0. }
+        } else if end > top + height {
+            end - height
+        } else {
+            return None;
+        };
+        Some(next.round().clamp(0., self.limit(view)))
+    }
+
+    // The table's sticky header overlaps the first mounted file. Grid and
+    // tile gutters never count as a visible file, even between groups.
+    pub(crate) fn first_visible(&self, offset: f64, height: f32, view: View) -> Option<usize> {
+        if height <= 0. { return None; }
+        let start = if view == View::Table {
+            offset - f64::from(columns::table::header_height() - 1.)
+        } else { offset };
+        let end = offset + f64::from(height);
+        let gap = f64::from(row_gap(view));
+        self.overlap(start, end, 0.).find_map(|row| {
+            let index = self.range(row).next()?;
+            let top = self.top(index);
+            (top < end && top + self.for_entry(index).step - gap > start).then_some(index)
+        })
+    }
+
+    pub(crate) fn initial_offset(&self, i: usize, height: f32, view: View, current: f64) -> f64 {
+        self.selection_offset(i, height, view, current, false).unwrap_or(current)
     }
 
     // Direction keys reveal the item's actual box, excluding the gap below it.
@@ -294,7 +350,10 @@ impl Rows {
             ScrollStrategy::Bottom if i+1==self.len && self.height-y-r.step<=18.=>self.height-height,
             ScrollStrategy::Bottom=>y+r.step-height,
             ScrollStrategy::Center=>y-(height-r.step)*0.5,
-            ScrollStrategy::Nearest if start<current=>start,
+            // Tabbing back to a card outside the viewport centers the button.
+            // A clipped card only needs to move to the nearest edge.
+            ScrollStrategy::Nearest if bottom <= current || y >= current + height => (y + bottom - height) * 0.5,
+            ScrollStrategy::Nearest if y < current => y,
             ScrollStrategy::Nearest if bottom > current + height => bottom - height,
             ScrollStrategy::Nearest=>return,
         };
@@ -319,19 +378,20 @@ impl Desk {
         let title = interface::translated!("{} ({} 항목)", name, number(*n));
         let color = mix(c.ink, c.accent, self.bar_hover.amount(key));
         let font = Lettering::listing(12., 650., color);
-        let content = row().w_full().flex_none().h(px(25.)).gap(px(8.))
+        let content = row().w_full().flex_none().h(px(GROUP_BUTTON)).gap(px(8.))
             .px(px(6.)).min_w_0()
             .child(icon(if closed { "ChevronRight" } else { "ChevronDown" }, 14., c.accent))
             .child(icon("Layers", 15., c.accent)).child(font.ellipsis(title, leading(font.size, 1.25)).flex_1());
         let toggle = click(content, ("section-toggle", i), cx, move |s,w,cx| {
             s.fold_groups(Some(i), !closed, w, cx);
         }).on_mouse_down(MouseButton::Left, |_,_,cx| cx.stop_propagation());
-        let head = row().w_full().flex_none().h(px(rows.heading as f32 - if table { 0. } else { 4. }))
+        let head = row().w_full().flex_none().h(px(rows.heading as f32 - if table { 0. } else { GROUP_GAP }))
             .bg(rgb(c.panel)).border_color(rgb(c.line))
             .when_else(table, |n| {
                 let width = self.table.viewport(self.grid.width) + self.table.max(self.grid.width) - self.index_width();
                 n.w(px(width.max(1.))).ml(px(1. - self.table.offset)).px(px(12.)).border_b_1()
-            }, |n| n.rounded(px(6.)).border_1())
+            }, |n| n.relative().rounded(px(6.)).px(px(1.)).pt(px(1.))
+                .child(div().absolute().inset_0().rounded(px(6.)).border_1().border_color(rgb(c.line))))
             .child(self.bar_button(toggle, key, cx));
         let rail = !self.browser.letters.is_empty() && self.grid.height > 92.;
         let trailing = if rail { 36. } else { 0. } + if rows.height > self.grid.height as f64 { 10. } else { 0. };
@@ -352,8 +412,13 @@ impl Desk {
         let runs = &rows.runs[start..];
         block = self.controls(keyboard::Area::Sections, |s| {
             let mut block = block;
-            for run in runs.iter().take_while(|r| r.top < bottom) {
-                if let Some(group) = run.group && run.top + rows.heading > y {
+            let headings = if s.browser.route == Route::Authors {
+                start..rows.runs.partition_point(|run| run.top < bottom)
+            } else {
+                rows.heading_window(y, view, s.browser.shelf_view() == View::Table)
+            };
+            for run in &rows.runs[headings] {
+                if let Some(group) = run.group && (s.browser.route != Route::Authors || run.top + rows.heading > y) {
                     block = block.child(s.shelf_heading(group, rows, cx).absolute().left_0()
                         .top(px((run.top - y + pixel) as f32)));
                 }
@@ -421,16 +486,25 @@ mod tests {
     fn changing_views_preserves_the_first_visible_row_and_skips_the_final_gap() {
         let mut tiles = Rows::new(8, &[], 1, 171., 36.);
         tiles.runs[0].top = 18.;
-        assert_eq!(tiles.initial_offset(0, 278., View::Tile), 0.);
-        assert_eq!(tiles.initial_offset(1, 278., View::Tile), 70.);
-        assert_eq!(tiles.initial_offset(2, 278., View::Tile), 241.);
-        assert_eq!(tiles.initial_offset(1, 80., View::Tile), 189.);
-        assert_eq!(tiles.initial_offset(8, 278., View::Tile), 0.);
+        assert_eq!(tiles.first_visible(0., 278., View::Tile), Some(0));
+        assert_eq!(tiles.first_visible(176., 278., View::Tile), Some(0));
+        assert_eq!(tiles.first_visible(177., 278., View::Tile), Some(1));
+        assert_eq!(tiles.initial_offset(0, 278., View::Tile, 376.), 18.);
+        assert_eq!(tiles.initial_offset(2, 278., View::Tile, 300.), 300.);
+        assert_eq!(tiles.initial_offset(0, 278., View::Tile, 0.), 0.);
+        assert_eq!(tiles.initial_offset(1, 278., View::Tile, 0.), 70.);
+        assert_eq!(tiles.initial_offset(2, 278., View::Tile, 0.), 241.);
+        assert_eq!(tiles.initial_offset(1, 80., View::Tile, 0.), 189.);
+        assert_eq!(tiles.initial_offset(8, 278., View::Tile, 0.), 0.);
         let list = Rows::new(8, &[], 1, 68., 33.);
-        assert_eq!(list.initial_offset(1, 243., View::Table), 0.);
-        assert_eq!(list.initial_offset(6, 243., View::Table), 233.);
+        assert_eq!(list.first_visible(276., 278., View::Table), Some(3));
+        assert_eq!(list.initial_offset(0, 278., View::Table, 276.), 0.);
+        assert_eq!(list.initial_offset(1, 243., View::Table, 0.), 0.);
+        assert_eq!(list.initial_offset(6, 243., View::Table, 0.), 233.);
         let grouped = sections(2, &[4], 2);
-        assert_eq!(grouped.initial_offset(2, 190., View::Grid), 30.);
+        assert_eq!(grouped.first_visible(90., 190., View::Grid), Some(2));
+        assert_eq!(grouped.initial_offset(2, 190., View::Grid, 0.), 30.);
+        assert_eq!(Rows::new(0, &[], 2, 171., 36.).first_visible(0., 278., View::Tile), None);
     }
 
     fn sections(prefix:usize,counts:&[usize],cols:usize)->Rows {
@@ -441,6 +515,22 @@ mod tests {
             line
         }).collect::<Vec<_>>();
         Rows::new(ix,&groups,cols,100.,40.)
+    }
+
+    #[test]
+    fn tab_scrolls_to_the_toggle_and_keeps_the_previous_heading_reachable() {
+        let groups = [(0, "epub".into(), 1), (1, "pdf".into(), 1), (2, "txt".into(), 8)];
+        for (step, height, expected) in [(246., 314., 15.), (267., 301., 187.)] {
+            let mut rows = Rows::new(10, &groups, 7, step, 36.);
+            for run in &mut rows.runs { run.top += 18.; }
+            let next = rows.focus_group(1, 0., height, 0.).unwrap();
+            assert_eq!(next, expected);
+            assert_eq!(rows.heading_window(next, height.into(), false), 0..3);
+            assert_eq!(rows.focus_group(0, next, height, 0.), if next == 15. { None } else { Some(0.) });
+        }
+        let table = Rows::new(10, &groups, 1, 68., 68.);
+        assert_eq!(table.focus_group(2, 0., 268., 34.), Some(189.));
+        assert_eq!(table.focus_group(1, 189., 268., 34.), Some(153.));
     }
 
     #[test]
@@ -520,10 +610,16 @@ mod tests {
         assert_eq!(rows.offset(&handle), 92.);
         rows.reveal(3, ScrollStrategy::Nearest, &handle, 460.);
         assert_eq!(rows.offset(&handle), 92.);
+        // The next row starts 18px below the viewport, entirely out of view.
         rows.reveal(4, ScrollStrategy::Nearest, &handle, 460.);
-        assert_eq!(rows.offset(&handle), 362.);
+        assert_eq!(rows.offset(&handle), 466.);
         rows.reveal(0, ScrollStrategy::Nearest, &handle, 460.);
         assert_eq!(rows.offset(&handle), 300.);
+        rows.set_offset(&handle, 800., 460.);
+        rows.reveal(0, ScrollStrategy::Nearest, &handle, 460.);
+        assert_eq!(rows.offset(&handle), 196.);
+        rows.reveal(8, ScrollStrategy::Nearest, &handle, 460.);
+        assert_eq!(rows.offset(&handle), 736.);
     }
 
     #[test]

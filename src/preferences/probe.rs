@@ -25,7 +25,12 @@ impl Desk {
             "accel":p.draft.hardware_acceleration,"logging":a.logging,"detail":a.detailed,"webp":a.webp,"backup":a.backup,
             "quality":a.quality,"threads":a.max_threads,"source":self.lib.shared.is_some() &&
                 p.data==crate::profile::source().unwrap_or_default(),"licenses":notices::all().len()});
+        if p.page == 1 {
+            result["tracks"] = json!(p.form.tracks.each_ref().map(|mark| mark.get().map(|r|
+                [f32::from(r.left()), f32::from(r.center().y - self.titlebar), f32::from(r.size.width)])));
+        }
         result["edits"]=json!(p.secrets.editing());
+        result["credentialFocused"]=json!(p.focused_credential(w,cx).is_some());
         result["expanded"]=json!(p.expanded.last());
         result["notices"]=json!(p.expanded);
         if p.page==7 && p.expanded.contains(&0) {
@@ -41,7 +46,17 @@ impl Desk {
             "running":cx.try_global::<settings::Motion>(),"local":p.draft.local_motion.is_some()});
         result["form"]=json!({"focus":format!("{:?}",p.focus),"viewerPath":p.active_viewer_path(w,cx),"selection":p.selected.map(|(_,i)|i),"visible":visible,"limit":Slider::Threads.limit(),"hints":self.apply_notes().len(),
             "dragging":matches!(self.drag,Some(Drag::PreferenceSlider(_) | Drag::PreferenceRules(..)))});
-        result["folders"]=self.folder_preference_report();
+        let choices = &p.choices;
+        result["form"]["choiceY"] = json!(-f32::from(choices.offset().y));
+        result["form"]["choiceMax"] = json!(f32::from(choices.max_offset().y));
+        result["form"]["choiceHeight"] = json!(f32::from(choices.bounds().size.height));
+        if let Some(fields) = &p.viewer_fields {
+            result["form"]["selectedPaths"] = json!(fields.each_ref().map(|f| f.read(cx).selected_all()));
+        }
+        result["folders"]=self.folder_preference_report(cx);
+        if let Some(fields) = p.folder_inputs() {
+            result["folders"]["selectedText"] = json!(fields.each_ref().map(|f| f.read(cx).selected_all()));
+        }
         result["search"]=self.service_report(cx);
         result["speech"]=self.speech_report();
         result["rendering"]=json!({"cpu":startup::graphics::using_cpu(),
@@ -63,6 +78,20 @@ impl Desk {
         let moved=|position|PlatformInput::MouseMove(MouseMoveEvent{
             position,pressed_button:Some(MouseButton::Left),modifiers:Default::default()});
         let events=match op {
+            op if op.starts_with("quality-at-") => {
+                let (gesture, x) = op[11..].split_once('-').expect("quality gesture");
+                let at = point(px(x.parse::<u16>().unwrap() as f32), track.center().y);
+                assert!(track.contains(&at) && p.scroll.bounds().contains(&at));
+                match gesture {
+                    "hover" => vec![PlatformInput::MouseMove(MouseMoveEvent {
+                        position: at, pressed_button: None, modifiers: Default::default(),
+                    })],
+                    "down" => vec![press(at)],
+                    "drag" => vec![moved(at)],
+                    "up" => vec![release(at)],
+                    _ => panic!("unknown quality gesture"),
+                }
+            }
             "quality-low"|"threads-low"=>vec![press(position(0.)),release(position(0.))],
             "quality-drag"|"threads-drag"=>vec![press(position(0.1)),moved(position(0.65)),moved(position(1.04)),release(position(1.04))],
             "quality-mid"=>vec![press(position(0.8)),release(position(0.8))],
@@ -166,6 +195,22 @@ impl Desk {
     pub(crate) fn exercise_preferences(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>){
         assert!(self.automated && runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap_or(false));
         match op {
+            op if op.starts_with("hover-") => {
+                let (x, y) = op[6..].split_once('-').expect("hover position");
+                let position = point(px(x.parse::<u16>().unwrap() as f32), self.titlebar + px(y.parse::<u16>().unwrap() as f32));
+                assert!(self.menu == Menu::Preferences && self.prefs.ready && w.viewport_size().width >= position.x
+                    && w.viewport_size().height >= position.y);
+                self.preference_pointer(position, "hover", w, cx);
+            }
+            op if op.starts_with("choicehit-") => {
+                let p = &self.prefs;
+                assert!(self.menu == Menu::Preferences && p.page == 0 && !p.saving);
+                let (gesture, coords) = op[10..].split_once('-').expect("choice gesture");
+                let (x, y) = coords.split_once('-').expect("choice position");
+                let position = point(px(x.parse::<u16>().unwrap() as f32), self.titlebar + px(y.parse::<u16>().unwrap() as f32));
+                assert!(p.scroll.bounds().contains(&position) || p.selected.is_some() && p.choices.bounds().contains(&position));
+                self.preference_pointer(position, gesture, w, cx);
+            }
             op if op.starts_with("providerhit-")=>self.provider_pointer(&op[12..],w,cx),
             op if op.starts_with("viewhit-")=>self.viewer_pointer(&op[8..],w,cx),
             op if op.starts_with("slide-")=>self.exercise_processing(&op[6..],w,cx),
@@ -198,8 +243,14 @@ impl Desk {
             "english"=>self.preference_choose(List::Language,1),
             "japanese"=>self.preference_choose(List::Language,2),
             "korean"=>self.preference_choose(List::Language,0),
-            "jua"=>self.preference_choose(List::Font,2),
-            "normal"=>{self.preference_choose(List::Scale,4);self.preference_choose(List::Font,1);}
+            "jua" | "normal" => {
+                let name = if op == "jua" { "Jua" } else {
+                    self.preference_choose(List::Scale, 4);
+                    "Noto Sans KR"
+                };
+                let index = self.prefs.fonts.iter().position(|f| f == name).expect("bundled font");
+                self.preference_choose(List::Font, index);
+            }
             "large"=>self.preference_choose(List::Scale,15),
             "small"=>self.preference_choose(List::Scale,0),
             "snapshot"|"english-saved"|"japanese-saved"|"general-large"|"english-home"=>{},
@@ -211,7 +262,8 @@ impl Desk {
             }
             "open"=>self.pop(Menu::Preferences,w,cx),
             op if op.starts_with("press-")=>{
-                let name=["tab","shift-tab","home","end","up","down","enter","space","pageup","pagedown","escape"]
+                let name=["tab","shift-tab","home","end","up","down","left","right","enter","space","pageup","pagedown","escape",
+                    "f4","alt-up","alt-down","e","n","k","a","b","s","1","5"]
                     .into_iter().find(|name|*name==&op[6..]).expect("preference key");
                 let stroke=Keystroke::parse(name).unwrap();
                 w.on_next_frame(move|w,cx|{w.dispatch_keystroke(stroke,cx);});
@@ -226,19 +278,30 @@ impl Desk {
                 self.preference_action(PrefAction::Usage,1,w,cx);
             }
             _ if op.starts_with("search-")=>self.exercise_services(&op[7..],w,cx),
-            "privacy"|"processing"|"libraries"|"services"|"general"|"licenses"=>{
-                self.prefs.set_page(match op{"privacy"=>6,"processing"=>1,"libraries"=>2,"services"=>4,"licenses"=>7,_=>0},cx);
+            "privacy-hit" => {
+                assert!(self.menu == Menu::Preferences && self.prefs.page == 5 && !self.preference_compact());
+                let nav = &self.prefs.navigation;
+                let position = nav.bounds_for_item(6).expect("privacy page").center() + nav.offset();
+                assert!(nav.bounds().contains(&position));
+                self.preference_pointer(position, "click", w, cx);
+            }
+            "privacy" | "processing" | "libraries" | "services" | "general" | "licenses" | "voice" | "reader" => {
+                let page = match op {
+                    "processing" => 1, "libraries" => 2, "reader" => 3, "services" => 4,
+                    "voice" => 5, "privacy" => 6, "licenses" => 7, _ => 0,
+                };
+                self.click_preference_page(page, w, cx);
+                if page == 3 { self.ensure_associations(cx); }
             }
             "data"=>self.preference_action(PrefAction::Data,1,w,cx),
             "platform"=>self.preference_action(PrefAction::Native,1,w,cx),
-            "reader"=>{self.prefs.set_page(3,cx);self.ensure_associations(cx);}
             op if op.starts_with("assoc-")=>self.exercise_association(&op[6..],w,cx),
             "viewer-comic"|"viewer-epub"|"viewer-pdf"|"viewer-text"=>{
                 let index=launch::viewer::TYPES.iter().position(|&t|t==&op[7..]).unwrap();
                 let path=profile::root().parent().unwrap().join(format!("{} Reader.app",launch::viewer::TYPES[index]));
                 self.set_viewer(index,launch::viewer::validate(&path));
             }
-            "clear-pdf"=>self.preference_action(PrefAction::Viewer(2),-1,w,cx),
+            "clear-pdf"=>self.preference_action(PrefAction::ClearViewer(2),1,w,cx),
             "open-pdf"|"open-comic"|"open-text"|"open-epub"=>{
                 assert!(!self.prefs.opened && !self.saving_catalog);
                 let name=match op {
@@ -253,7 +316,6 @@ impl Desk {
                 assert!(self.external_viewer(&file).is_some());
                 self.open_file(file,Vec::new(),w,cx);
             }
-            "voice"=>self.prefs.set_page(5,cx),
             _ if op.starts_with("tts-")=>self.exercise_speech(&op[4..],w,cx),
             "sound"=>self.preference_action(PrefAction::Play,1,w,cx),
             "sounds"=>self.preference_action(PrefAction::Show(List::Sound),1,w,cx),

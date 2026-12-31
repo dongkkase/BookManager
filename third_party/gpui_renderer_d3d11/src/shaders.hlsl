@@ -17,6 +17,7 @@ Texture2D<float4> t_sprite: register(t0);
 SamplerState s_sprite: register(s0);
 
 // BookManager filters the previous layer before drawing the modal scrim.
+Texture2D<float4> t_backdrop: register(t2);
 cbuffer BackdropKernel: register(b2) {
     float4 backdrop_taps[37];
 };
@@ -27,17 +28,35 @@ float4 backdrop_vertex(uint id: SV_VertexID): SV_Position {
 
 float4 backdrop_fragment(float4 pixel: SV_Position): SV_Target {
     float2 uv = pixel.xy / global_viewport_size;
-    float4 original = t_sprite.SampleLevel(s_sprite, uv, 0);
+    float4 center = t_sprite.SampleLevel(s_sprite, uv, 0);
+    float4 original = center;
     float bottom = backdrop_taps[1].w;
     if (bottom > 0.0 && (pixel.y < backdrop_taps[0].z || pixel.y >= bottom)) return original;
     float fade = backdrop_taps[0].w > 0.0 ? saturate((pixel.y - backdrop_taps[0].z) / backdrop_taps[0].w) : 1.0;
+    float edge = backdrop_taps[2].w;
+    if (edge != 0.0) {
+        float y = (pixel.y - backdrop_taps[0].z) / (bottom - backdrop_taps[0].z);
+        float radius = length(float2(uv.x, y) - 0.5) * 1.41421356;
+        if (edge < 0.0 && radius <= 0.5 + edge) return original;
+        if (edge > 0.0) {
+            fade = saturate((radius - 0.5) / 0.2) * (4.0 / 15.0)
+                 + saturate((radius - 0.7) / 0.22) * (11.0 / 15.0);
+            original = t_backdrop.SampleLevel(s_sprite, uv, 0);
+        }
+    }
     if (fade <= 0.0) return original;
-    float4 value = original * backdrop_taps[0].y;
+    float4 value = center * backdrop_taps[0].y;
     [loop]
     for (uint i = 1; i <= uint(backdrop_taps[0].x); ++i) {
         float2 delta = backdrop_taps[i].xy / global_viewport_size;
-        value += (t_sprite.SampleLevel(s_sprite, uv - delta, 0)
-                + t_sprite.SampleLevel(s_sprite, uv + delta, 0)) * backdrop_taps[i].z;
+        float2 before = uv - delta;
+        float2 after = uv + delta;
+        if (edge > 0.0) {
+            before.y = max(before.y, (backdrop_taps[0].z + 0.5) / global_viewport_size.y);
+            after.y = min(after.y, (bottom - 0.5) / global_viewport_size.y);
+        }
+        value += (t_sprite.SampleLevel(s_sprite, before, 0)
+                + t_sprite.SampleLevel(s_sprite, after, 0)) * backdrop_taps[i].z;
     }
     return lerp(original, value, fade);
 }

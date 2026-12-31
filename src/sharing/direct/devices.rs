@@ -53,9 +53,10 @@ impl Overview {
         Ok(Self{settings,choices:networks(),devices,jobs})
     }
 
-    pub fn revoke(link:&Shared,device:&Device)->Result<()> {
+    pub fn revoke(link:&Shared,device:&Device)->Result<Vec<Progress>> {
         let db=Store::open(link.readive_home()?,false)?.context("연결 정보가 없습니다.")?;
-        remove(&db,device)
+        remove(&db,device)?;
+        Ok(transfer::jobs(db.snapshot()?.as_ref(), None))
     }
 }
 

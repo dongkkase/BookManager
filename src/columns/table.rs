@@ -1,17 +1,16 @@
 use crate::*;
-use super::{Column, Preset, normalize, sort, FIELDS};
+use super::{Column, NamedLayouts, normalize, sort, FIELDS};
 use serde::{Serialize, Deserialize};
-use std::collections::BTreeMap;
 
 #[derive(Clone, Serialize, Deserialize, Eq, PartialEq)]
 pub struct Layouts {
     pub columns: Vec<Column>,
-    pub named: BTreeMap<String, Preset>,
+    pub named: NamedLayouts,
 }
 
 impl Default for Layouts {
     fn default() -> Self {
-        Self { columns: normalize(&serde_json::Value::Null), named: BTreeMap::new() }
+        Self { columns: normalize(&serde_json::Value::Null), named: NamedLayouts::new() }
     }
 }
 
@@ -20,6 +19,7 @@ pub struct Table {
     pub saved: Layouts,
     pub editor: super::editor::Editor,
     pub removing: Option<String>,
+    pub name_error: Option<&'static str>,
     pub confirming: bool,
     pub offset: f32,
     pub(crate) header: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
@@ -82,8 +82,8 @@ impl Table {
         for column in self.saved.columns.iter().filter(|c| c.visible) {
             let right = left + f32::from(column.width);
             if column.index() == index {
-                // Chromium centers a fully hidden focus target. If the
-                // heading is partly visible, scroll only the remaining edge.
+                // Tab focuses the button inside the padded heading. Chromium
+                // scrolls only when the button has left the viewport entirely.
                 let start = left + 18.;
                 let end = right - 10.;
                 self.offset = if right - left > available {
@@ -91,7 +91,7 @@ impl Table {
                 } else if start >= self.offset + available || end <= self.offset {
                     ((start + end - available) * 0.5).round()
                 } else {
-                    self.offset.max(right - available).min(left)
+                    self.offset
                 }.clamp(0., self.max(width));
                 return;
             }
@@ -208,7 +208,7 @@ pub fn text(lib: &Library, entry: Entry, i: usize, csv: bool, route: Route) -> S
         17 if let Entry::Folder(id) = entry => return lib.folders[id].path.parent()
             .map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
         18 | 23 if !csv && matches!(entry, Entry::Folder(_) | Entry::Collection(_)) => {
-            return interface::tr(if matches!(entry, Entry::Folder(_)) { "폴더" } else { "컬렉션" }).to_owned();
+            return entry.format(lib).to_owned();
         }
         18 => return b.map(|b| format!(".{}", b.format.to_lowercase())).unwrap_or_default(),
         22 => return id.and_then(|i| lib.page_count_label(i)).unwrap_or_default(),
@@ -342,16 +342,22 @@ impl Desk {
         let Drag::ColumnOrder { slot, position, start, .. } = self.drag? else { return None; };
         let column = self.table.saved.columns.get(slot)?;
         let bounds = self.content_bounds(self.table.column_bounds(slot)?);
-        let origin = bounds.origin + (position - start);
+        // The browser pane is the containing block of the fixed drag preview.
+        // Keep the drop indicator visible and clip the preview to the table.
+        let viewport = self.content_bounds(self.table.header.get());
+        let pane = point(px(self.left()), px(workspace_header_height()));
+        let origin = bounds.origin - viewport.origin + (position - start) + pane;
         let label = self.table_heading(column.index());
         let c = self.c;
         let face = Lettering::workspace(12., 800., c.ink);
-        Some(row().absolute().left(origin.x).top(origin.y).w(bounds.size.width).h(bounds.size.height)
+        let preview = row().absolute().left(origin.x).top(origin.y).w(bounds.size.width).h(bounds.size.height)
             .pl(px(16.)).pr(px(22.)).bg(rgb(c.soft)).border_1().border_color(rgb(c.accent))
             .rounded(px(4.)).shadow(shadow(0x00000073, 8., 18.)).opacity(0.9).cursor_grabbing()
             .child(center().absolute().left(px(4.)).w(px(11.)).h(px(18.))
                 .child(icon("ToolGripVertical", 10. * interface::scale(), c.muted)))
-            .child(face.ellipsis(interface::tr(label).to_owned(), leading(face.size, 1.15)).w_full()))
+            .child(face.ellipsis(interface::tr(label).to_owned(), leading(face.size, 1.15)).w_full());
+        Some(div().absolute().left(viewport.left()).top(viewport.top()).w(px(self.grid.width - 1.))
+            .h(viewport.size.height + px(self.grid.height)).overflow_hidden().child(preview))
     }
 
     pub fn table_header(&self, focus: Option<ElementId>, w: &Window, cx: &Context<Self>) -> Div {
@@ -361,6 +367,10 @@ impl Desk {
         let mut x = 0.;
         let mut before = 0.;
         let resizing = matches!(self.drag, Some(Drag::ColumnWidth(..)));
+        let viewport = self.table.header.get();
+        let pointer = w.mouse_position();
+        let pointer_x = (self.menu == Menu::None && viewport.contains(&pointer))
+            .then_some(f32::from(pointer.x - viewport.left()) + self.table.offset);
         let (source, target) = match self.drag {
             Some(Drag::ColumnOrder { slot, target, .. }) => (Some(slot), target),
             _ => (None, None),
@@ -383,9 +393,12 @@ impl Desk {
                     .border_1().border_dashed().border_color(rgb(c.accent))))
                 .when(target == Some(slot), |n| n.child(div().absolute().bg(rgb(0x31a8ff))
                     .when_else(dragging, |n| n.bottom_0().w_full().h(px(2.)), |n| n.left_0().w(px(3.)).h_full())));
+            // The last four pixels of a resize handle overlap the next cell.
+            let at_end = pointer_x.is_some_and(|p| p >= x + width - 5. && p < x + width + 4.);
+            let at_previous = x > 0. && pointer_x.is_some_and(|p| (x..x + 4.).contains(&p));
             let grip = center().w(px(11.)).h(px(24.)).absolute().left(px(4.)).id(("column-grip", i))
-                .cursor_grab().active(|n| n.cursor_grabbing()).child(center().when(!focused, |n| n.opacity(0.35))
-                    .group_hover("table-column", |n| n.opacity(1.))
+                .cursor_grab().active(|n| n.cursor_grabbing()).child(center().when(!focused && !at_end, |n| n.opacity(0.35))
+                    .when(!at_previous, |n| n.group_hover("table-column", |n| n.opacity(1.)))
                     .child(icon("ToolGripVertical", 10. * interface::scale(), c.muted)))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |s,e:&MouseDownEvent,_,cx| {
                     s.drag = Some(Drag::ColumnOrder { slot, start: e.position, position: e.position, target: None });
@@ -480,12 +493,26 @@ mod tests {
         let mut table = Table::default();
         table.saved.columns[2].visible = false;
         table.reveal(3, 160.);
-        assert_eq!(table.offset, 56. + 56. + 80. - 158.);
+        assert_eq!(table.offset, 0.);
         table.reveal(8, 160.);
         let start: f32 = table.saved.columns[..8].iter().filter(|c| c.visible).map(|c| c.width as f32).sum();
         assert_eq!(table.offset, start);
         table.reveal(0, 160.);
         assert_eq!(table.offset, 0.);
+    }
+
+    #[test]
+    fn tab_centers_hidden_sort_buttons_and_leaves_partial_ones_in_place() {
+        let mut table = Table::default();
+        let mut grid = crate::Grid { width: 668., height: 279., ..Default::default() };
+        table.measure(&mut grid, 680., 36.);
+        assert_eq!(table.viewport(grid.width), 656.);
+        for (i, expected) in [(6, 0.), (7, 0.), (8, 598.), (9, 598.), (10, 598.),
+            (11, 978.), (12, 978.), (13, 978.), (14, 978.), (13, 978.), (10, 978.),
+            (8, 978.), (7, 378.), (6, 378.), (5, 378.), (4, 0.), (3, 0.)] {
+            table.reveal(i, grid.width);
+            assert_eq!(table.offset, expected, "column {i}");
+        }
     }
 
     #[test]

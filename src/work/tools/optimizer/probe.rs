@@ -15,6 +15,7 @@ impl Desk {
                 && (self.width > panel::STACK_AT || bounds.top() >= options.top() && bounds.bottom() <= options.bottom())
         });
         serde_json::json!({"tableFocused":t.table_focus.is_focused(w),"tableScrolled":t.scroll.offset().y < px(0.),
+            "tableOffset":f32::from(-t.scroll.offset().y),
             "editorVisible":editor_visible,"editing":t.editing,"headers":headers,"visible":files,"conflicts":t.conflicts,
             "invalid":t.list.rows.iter().filter(|r|r.state==State::Invalid).count(),
             "scope":format!("{:?}",t.rules.scope),"extensionsFocused":t.custom.focus_handle(cx).is_focused(w),

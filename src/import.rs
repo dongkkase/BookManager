@@ -45,20 +45,30 @@ pub(crate) fn identity(file: &Path) -> Result<Option<Identity>> {
     }))
 }
 
+pub(crate) fn favorite_key(path: &str) -> String {
+    path.trim().trim_end_matches(['/', '\\']).to_lowercase()
+}
+
 pub(crate) fn settings(config: &Path, source: &Path) -> Result<Value> {
     let attrs = identity(config)?.context("기존 앱의 설정 파일이 없습니다.")?;
     ensure!(attrs.size <= 64 * 1024 * 1024, "기존 설정 파일이 너무 큽니다.");
     let raw: Value = serde_json::from_slice(&fs::read(config)?)?;
     let mut out = json!({});
     let mut names = serde_json::Map::new();
-    for field in ["libraries", "folder_favorites", "favorites"] {
-        out[field] = Value::Array(raw[field].as_array().into_iter().flatten().filter_map(|v| {
+    // The legacy config manager picks one list before passing it to the UI.
+    // An explicitly empty favorites array is authoritative too.
+    let favorites = raw["favorites"].as_array().or_else(|| raw["folder_favorites"].as_array());
+    let mut seen = std::collections::HashSet::new();
+    for (field, list) in [("libraries", raw["libraries"].as_array()), ("favorites", favorites)] {
+        out[field] = Value::Array(list.into_iter().flatten().filter_map(|v| {
             let s = v.as_str().or_else(|| {
                 if field == "libraries" { None } else { v["path"].as_str() }
             })?;
+            let s = if field == "favorites" { s.trim() } else { s };
             let path = Path::new(s);
             if !path.is_absolute() || path.components().any(|c| c == std::path::Component::ParentDir) { return None; }
-            if let Some(name) = v["name"].as_str().or_else(|| v["alias"].as_str())
+            if field == "favorites" && !seen.insert(favorite_key(s)) { return None; }
+            if let Some(name) = v["name"].as_str()
                 .map(str::trim).filter(|name| !name.is_empty() && name.len() <= 4096) {
                 names.entry(s).or_insert_with(|| Value::String(name.to_owned()));
             }

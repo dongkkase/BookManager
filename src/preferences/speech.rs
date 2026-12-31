@@ -92,10 +92,10 @@ impl Desk {
         }).detach();
     }
 
-    pub(super) fn run_install(&mut self,download:bool,cx:&mut Context<Self>) {
+    pub(super) fn run_install(&mut self,cx:&mut Context<Self>) {
         self.prefs.speech.confirm=None;
         if self.automated || installer::busy() {return;}
-        if let Err(e)=installer::start(download) {self.prefs.status=Some(e.to_string());}
+        if let Err(e)=installer::start(true) {self.prefs.status=Some(e.to_string());}
         self.prefs.speech.set_model(installer::Status{busy:true,..Default::default()},&mut self.prefs.focus);
         self.preference_speech_tick(cx);
     }
@@ -149,6 +149,6 @@ impl Desk {
     }
 
     pub(super) fn speech_confirm(&mut self,yes:bool,cx:&mut Context<Self>) {
-        if self.prefs.speech.confirm.take().is_some() && yes {self.run_install(true,cx);}
+        if self.prefs.speech.confirm.take().is_some() && yes {self.run_install(cx);}
     }
 }

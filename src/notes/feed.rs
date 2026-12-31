@@ -2,11 +2,28 @@ use crate::*;
 use crate::shell::BarButton;
 use super::{Kind, day, filters::hit_size, index::{Feedback, Filter, PAGE}};
 
-// Headings and a few labels use calc(px * --font-scale) in AnnotationsBrowser.css.
-// Keep fractional sizes here, unlike the rounded base font tokens.
+// The page inherits -.025em from the 14px annotations browser. Only the
+// calc() captions keep fractional sizes when the interface scale changes.
+fn face(size: f32, weight: f32, ink: u32) -> Lettering {
+    let weight = if cfg!(target_os = "macos") && weight < 600. && interface::uses_bundled_face() {
+        400.
+    } else { weight };
+    Lettering { size, weight, ink, spacing: -0.025 * interface::size(14.) / size }
+}
+
 pub(super) fn scaled(points: f32, weight: f32, ink: u32) -> Lettering {
-    let size = points * interface::scale();
-    Lettering { size, weight, ink, spacing: -0.018 * interface::size(13.) / size }
+    face(points * interface::scale(), weight, ink)
+}
+
+pub(super) fn note_text(points: f32, weight: f32, ink: u32) -> Lettering {
+    face(interface::size(points), weight, ink)
+}
+
+pub(super) fn link_label(label: &'static str, font: Lettering, w: &Window) -> Div {
+    let line = font.shape(interface::tr(label), w);
+    let width = f32::from(line.width);
+    shaped_paragraph(vec![line], width, leading(font.size, 1.35))
+        .w(px(width)).text_color(rgb(font.ink)).group_hover("notes-link", |v| v.underline())
 }
 
 fn expand_caption(expanded: bool) -> &'static str {
@@ -124,21 +141,26 @@ impl Desk {
         }
         if results.is_empty() {
             let empty = self.lib.annotation_count == 0;
+            let title = if empty { "기억하고 싶은 문장을 모아보세요" } else { "조건에 맞는 주석이 없습니다" };
+            let hint = if empty {
+                "텍스트·EPUB 뷰어에서 문장을 선택하고 하이라이트·밑줄·취소선을 남기면 이곳에 표시됩니다."
+            } else { "상단 검색어나 색상·도서 필터를 바꿔보세요." };
+            let room = width - 2. * pad;
             page = page.child(center().flex_col().py(px(32.)).w_full()
                 .child(icon("BookOpenText", 32., c.muted))
-                .child(label(if empty { "기억하고 싶은 문장을 모아보세요" } else { "조건에 맞는 주석이 없습니다" }, 15., 700., c.ink)
+                .child(note_text(15., 700., c.ink).centered_lines(interface::tr(title), room, w)
                     .mt(px(12.)).mb(px(6.)))
-                .child(text_style(13., 450., c.muted).whitespace_normal().text_center().child(interface::tr(if empty {
-                    "텍스트·EPUB 뷰어에서 문장을 선택하고 하이라이트·밑줄·취소선을 남기면 이곳에 표시됩니다."
-                } else { "상단 검색어나 색상·도서 필터를 바꿔보세요." }).to_owned())));
+                .child(note_text(13., 450., c.muted).centered_lines(interface::tr(hint), room, w)));
         }
         for group in n.catalog.groups.iter().take_while(|r| r.start < end) {
             let (id, note) = &self.lib.notes[results[group.start]];
             let name = if n.filter.by_book { self.lib.books[*id].title.clone() } else { date_label(note.time()) };
-            let header = row().w_full().flex_none().mt(px(20.)).mb(px(9.)).gap(px(8.)).h(px(leading(interface::size(14.), 1.22)))
-                .child(line(name, 14., 630., mix(c.ink, c.muted, 0.41))
-                    .line_height(px(leading(interface::size(14.), 1.22))))
-                .child(label(count_label(group.len()), 12., 450., c.muted).flex_none());
+            let total = note_text(12., 450., c.muted).shape(&count_label(group.len()), w);
+            let room = (px(width - 2. * pad - 8.) - total.width).max(px(1.));
+            let name = note_text(14., 630., mix(c.ink, c.muted, 0.41)).truncate(&name, room, w);
+            let header = row().w_full().flex_none().mt(px(20.)).mb(px(9.)).gap(px(8.))
+                .child(shaped_caption(name, leading(interface::size(14.), 1.22)))
+                .child(shaped_caption(total, leading(interface::size(12.), 1.22)));
             page = page.child(header);
             for (i, &ix) in results[group.start..group.end.min(end)].iter().enumerate() {
                 page = page.child(self.passage_card(ix, width - 2. * pad, small, tight, w, cx).when(i > 0, |v| v.mt(px(10.))));
@@ -177,17 +199,16 @@ impl Desk {
         let n = &self.notebook;
         let key = BarButton::Browse("back-notes", 0);
         let ink = mix(c.muted, c.accent, self.bar_hover.amount(key));
-        let back = row().gap(px(6.)).min_h(px(28.)).rounded(px(7.)).group("notes-back")
+        let back = row().gap(px(6.)).min_h(px(28.)).rounded(px(7.)).group("notes-link")
             .child(icon("ArrowLeft", 15., ink))
-            .child(label("서재로 돌아가기", 12.5, 550., ink)
-                .text_size(px(12.5 * interface::scale())).group_hover("notes-back", |v| v.underline()));
+            .child(link_label("서재로 돌아가기", scaled(12.5, 550., ink), w));
         let back = click(back, "back-notes", cx, |s,w,cx| {
             if s.browser.back.is_empty() { s.go(Route::Dashboard, w, cx) } else { s.history(false, w, cx) }
         });
         let field_width = if width > 950. { 239. } else { 189_f32.max(interface::size(14.) * 11.) };
         let space = if small { content } else { content - field_width - 16. };
         let title = Lettering { spacing: -0.045, ..scaled(25., 690., c.ink) };
-        let body = Lettering::workspace(13., 400., c.muted);
+        let body = note_text(13., 400., c.muted);
         let description = interface::tr("책을 읽으며 남긴 하이라이트, 밑줄과 취소선을 모았습니다.");
         let lines = body.normal_lines(description, px(space), None, w);
         let head = col().gap(px(7.)).when_else(small, |v| v.w_full(), |v| v.flex_1().min_w_0())
@@ -196,7 +217,7 @@ impl Desk {
         let focused = self.query_focused(w, cx);
         let mut field = row().flex_none().h(px(interface::size(28.).max(37.))).px(px(6.))
             .when_else(small, |v| v.w_full(), |v| v.w(px(field_width)))
-            .bg(rgb(if focused { c.card } else { c.soft })).rounded(px(9.)).border_1().border_color(rgb(if focused { c.accent } else { c.line }))
+            .bg(rgb(if focused { c.card } else { c.soft })).rounded(c.round(9.)).border_1().border_color(rgb(if focused { c.accent } else { c.line }))
             .when(focused, |n| n.shadow(vec![BoxShadow {
                 color: rgb(c.accent).opacity(0.18).into(), inset: false, offset: point(px(0.), px(0.)),
                 blur_radius: px(0.), spread_radius: px(3.),
@@ -234,32 +255,42 @@ impl Desk {
         let pad = if width <= 950. { 12. } else { 18. };
         let gap = if width <= 950. { 2. } else { 8. };
         let year = &months[0].0[..4];
-        let title = if months.iter().map(|m| m.1).sum::<usize>() < catalog.before_month {
+        let title_text = if months.iter().map(|m| m.1).sum::<usize>() < catalog.before_month {
             interface::tr("전체 주석").to_owned()
         } else if months[11].0.starts_with(year) {
             interface::translated!("{}년 주석", year)
         } else { interface::tr("최근 12개월").to_owned() };
         let legend_width = ((content - 2. * pad - 2. - 12. * gap) * 1.6 / 13.6).max(112.);
         let mut legend = if small { row().w_full().flex_wrap().gap(px(8.)) }
-            else { col().w(px(legend_width)).flex_none().items_start().gap(px(6.)) };
-        let count_size = if small { 16. } else { 21. };
+            else { col().w(px(legend_width)).flex_none().items_start() };
         let period = format!("{} – {}", month_period(&months[0].0), month_period(&months[11].0));
-        let heading = label(title, 12.5, 560., c.muted).whitespace_normal().id("notes-period");
-        legend = legend.child(title_hint(heading, period, c))
-            .child(label(count_label(catalog.before_month), count_size, 700., c.ink)
-                .text_size(px(count_size * interface::scale()))
-                .line_height(px(leading(count_size * interface::scale(), 1.25))).max_w_full().whitespace_normal());
+        let title = scaled(12.5, 560., c.muted);
+        let room = if small { content - 2. * pad - 2. } else { legend_width };
+        let mut heading = col().flex_none().max_w_full().id("notes-period");
+        for line in title.normal_lines(&title_text, px(room), None, w) {
+            let height = f32::from(line.ascent.round() + line.descent.round());
+            heading = heading.child(shaped_caption(line, height));
+        }
+        let total = if small { note_text(16., 700., c.ink) } else { scaled(21., 700., c.ink) };
+        let mut count = col().flex_none().max_w_full().when(!small, |v| v.mt(px(6.)));
+        for line in total.normal_lines(&count_label(catalog.before_month), px(room), None, w) {
+            count = count.child(shaped_caption(line, leading(total.size, 1.25)));
+        }
+        legend = legend.child(title_hint(heading, period, c)).child(count);
         if self.notebook.filter.month.is_some() {
-            legend = legend.when(small, |n| n.child(grow()))
-                .child(click(label(if interface::current() == 1 { "All months" } else { "전체 기간" }, 12., 550., c.accent), "note-all-months", cx, |s,_,_| {
-                    s.notebook.filter.month = None;
-                    s.notebook.change();
-                }).hover(|n| n.underline()));
+            let caption = if interface::current() == 1 { "All months" } else { "전체 기간" };
+            let link = row().group("notes-link").rounded(px(7.)).min_h(px(interface::size(24.)))
+                .when_else(small, |v| v.ml_auto(), |v| v.mt(px(5.)))
+                .child(link_label(caption, note_text(12., 550., c.accent), w));
+            legend = legend.child(click(link, "note-all-months", cx, |s,_,_| {
+                s.notebook.filter.month = None;
+                s.notebook.change();
+            }));
         }
         let peak = months.iter().map(|m| m.1).max().unwrap_or_default().max(1);
         let mut chart = row().w_full().flex_none().p(px(pad)).mb(px(19.)).border_1().border_color(rgb(c.line))
             .rounded(c.card_radius_or(15.)).bg(rgb(c.card)).gap(px(gap))
-            .when(small, |v| v.flex_col()).child(legend);
+            .when(small, |v| v.flex_col().gap(px(8.))).child(legend);
         let height = if tight { 59. } else { 78_f32.max(interface::size(14.) * 5.5) };
         let text = leading(interface::size(12.), 1.33);
         for (block, slice) in months.chunks(if tight { 6 } else { 12 }).enumerate() {
@@ -271,7 +302,7 @@ impl Desk {
                 let button = BarButton::Browse("note-month", ix);
                 let t = if active { 1. } else { self.bar_hover.amount(button) };
                 let color = if *count == 0 { c.line } else { mix(c.card, c.accent, 0.55) };
-                let face = Lettering::workspace(12., if selected { 700. } else { 500. }, mix(c.muted, c.accent, t));
+                let face = note_text(12., if selected { 700. } else { 500. }, mix(c.muted, c.accent, t));
                 let caption = face.shape(&month_name(month), w);
                 let width = (f32::from(caption.width).max(26.) * 0.8).min(26.);
                 let bar = div().h(px(((height - text - 18.) * *count as f32 / peak as f32).max(3.)))
@@ -315,27 +346,34 @@ impl Desk {
         let id = *book_id;
         let book = &self.lib.books[id];
         let gap = if small { 8. } else { 15. };
-        let mut byline = col().min_w_0().gap(px(4.)).child(line(book.title.clone(), 14., 650., c.ink)
-            .line_height(px(interface::size(14.) * 1.3)).group_hover("note-title", move |n| n.text_color(rgb(c.accent))));
+        let key = BarButton::Browse("note-title", ix);
+        let title = note_text(14., 650., mix(c.ink, c.accent, self.bar_hover.amount(key)));
+        let secondary = note_text(12., 430., c.muted);
         let credit = book.credit();
-        if !credit.is_empty() { byline = byline.child(line(credit, 12., 430., c.muted).line_height(px(leading(interface::size(12.), 1.33)))); }
-        let link = row().rounded(px(7.)).gap(px(if small { 8. } else { 12. })).group("note-title")
+        let natural = title.shape(&book.title, w).width.max(secondary.shape(&credit, w).width);
+        let mut byline = col().w(natural).gap(px(4.))
+            .child(title.ellipsis(book.title.clone(), leading(title.size, 1.3)).w_full());
+        if !credit.is_empty() {
+            byline = byline.child(secondary.ellipsis(credit, leading(secondary.size, 1.33)).w_full());
+        }
+        let link = row().rounded(px(7.)).gap(px(if small { 8. } else { 12. }))
             .child(self.note_cover(id, 34.)).child(byline);
         let open = click(link, ("note-title", ix), cx, move |s,w,cx| s.read(id,w,cx));
+        let open = self.bar_button(open, key, cx);
         let mut heading = row().gap(px(gap)).when(tight, |n| n.flex_wrap())
             .child(title_hint(open, format!("{}: {}", interface::tr("도서 열기"), book.title), c));
         if note.page > 0 {
             heading = heading.child(row().flex_none().pl(px(if tight { 42. } else { gap }))
                 .when(!tight, |v| v.border_l_1().border_color(rgb(c.line)))
-                .child(label(interface::translated!("{}쪽", number(note.page as usize)), 12., 430., c.muted)
-                    .line_height(px(leading(interface::size(12.), 1.33)))));
+                .child(shaped_caption(secondary.shape(&interface::translated!("{}쪽", number(note.page as usize)), w),
+                    leading(secondary.size, 1.33))));
         }
         let copied = n.feedback() == Some(Feedback::Copied(ix));
         let mut actions = row().flex_none().gap(px(if tight { 0. } else { 4. }));
         let items = [
             ("note-read", "BookOpen", "도서 열기"),
             ("note-copy", if copied { "Check" } else { "Copy" }, super::actions::copy_label(copied)),
-            ("note-trash", "Trash2", "주석 삭제"),
+            ("note-trash", "Trash2Outline", "주석 삭제"),
         ];
         for (i, (name, glyph, tip)) in items.into_iter().enumerate() {
             let key = BarButton::Browse(name, ix);
@@ -347,7 +385,7 @@ impl Desk {
                 .bg(rgba((hover << 8) | (255. * t).round() as u32))
                 .child(icon(glyph, 16., ink));
             if i == 2 && !self.lib.local {
-                actions = actions.child(target.opacity(0.45));
+                actions = actions.child(target.opacity(0.5));
                 continue;
             }
             let action = click(target, (name, ix), cx, move |s,w,cx| match i {
@@ -362,14 +400,15 @@ impl Desk {
         let color = [0xe7ac27, 0x449858, 0x4b8fe3, 0xdf78a4, 0x9762d9, 0xeb8631,
             0xdf5454, 0xa8b95f, 0x269c9b, 0x8c95a5].get(note.marker()).copied().unwrap_or(c.muted);
         let time = note.time();
-        let date = label(date_label(time), 12., 430., c.muted).id(("note-time", ix));
+        let meta_label = |caption: &str| shaped_caption(secondary.shape(caption, w), leading(secondary.size, 1.33));
+        let date = meta_label(&date_label(time)).id(("note-time", ix));
         let date = if let Some(at) = time.and_then(chrono::DateTime::from_timestamp_millis) {
             title_hint(date, interface::local_time(at.with_timezone(&chrono::Local)), c)
         } else { date };
-        let kind = label(note.kind(), 12., 430., c.muted).id(("note-kind", ix));
-        let meta = row().gap(px(11.)).h(px(interface::size(12.) * 1.33))
+        let kind = meta_label(interface::tr(note.kind())).id(("note-kind", ix));
+        let meta = row().gap(px(11.))
             .child(title_hint(kind, super::filters::color_caption(note.marker()), c))
-            .child(label("·", 12., 430., c.muted))
+            .child(meta_label("·"))
             .child(date);
         let expanded = n.expanded.contains(&ix);
         let short = if n.compact { preview(&note.text) } else { None };
@@ -385,7 +424,7 @@ impl Desk {
         let layout = quotes.get(&ix).filter(|q| q.width == line_width && q.size == size && q.ink == c.ink
             && q.strike == strike && q.shortened == shortened);
         let paragraph = if let Some(layout) = layout { layout.paragraph.clone() } else {
-            let face = Lettering { size, weight: 400., ink: c.ink, spacing: -0.025 * interface::size(14.) / size };
+            let face = face(size, 400., c.ink);
             let paragraph = std::rc::Rc::new(Paragraph::quotation(text, face, line_width, leading(size, 1.65), strike, w));
             quotes.insert(ix, QuoteLayout { width: line_width, size, ink: c.ink, strike, shortened, paragraph: paragraph.clone() });
             paragraph
@@ -395,13 +434,12 @@ impl Desk {
             .when(!small, |v| v.pr(px(14.))).child(meta)
             .child(quote);
         if short.is_some() {
-            let more = row().min_h(px(interface::size(24.))).mt(px(7.)).rounded(px(7.))
-                .child(label(expand_caption(expanded), 12., 550., c.accent)
-                    .line_height(px(leading(interface::size(12.), 1.35))));
+            let more = row().group("notes-link").min_h(px(interface::size(24.))).mt(px(7.)).rounded(px(7.))
+                .child(link_label(expand_caption(expanded), note_text(12., 550., c.accent), w));
             body = body.child(click(more,
                 ("note-expand", ix), cx, move |s,_,_| {
                     if !s.notebook.expanded.remove(&ix) { s.notebook.expanded.insert(ix); }
-                }).hover(|n| n.underline()));
+                }));
         }
         let mut shade = shadow(0x10182806, 1., 1.);
         shade.extend(shadow(0x10182804, 3., 6.));

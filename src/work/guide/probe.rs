@@ -23,6 +23,8 @@ impl Desk{
             "limit":f32::from(self.guide_scroll().max_offset().y),
             "height":f32::from(self.guide_scroll().bounds().size.height),
             "topics":f32::from(-g.topics.offset().x),
+            "supportLeft":f32::from(-g.support.offset().x),
+            "supportWidth":f32::from(g.support.max_offset().x),
         })
     }
 

@@ -22,8 +22,30 @@ impl ToolChoice {
         else { interface::row_height(30.) }
     }
 
+    pub(crate) fn writer_calendar(self) -> bool {
+        matches!(self, Self::Writer(writer::Choice::Date))
+    }
+
     pub(crate) fn writer_format(self) -> bool {
         matches!(self, Self::Writer(writer::Choice::Paragraph | writer::Choice::Style | writer::Choice::Marker))
+    }
+}
+
+// A removed row leaves the browser's sequential navigation position
+// between the surviving siblings, even when their numeric IDs shift.
+#[derive(Default)]
+pub(super) struct RowGap(Option<(usize, FocusHandle)>);
+
+impl RowGap {
+    pub(super) fn leave_at(&mut self, index: usize, w: &mut Window, cx: &mut Context<Desk>) {
+        let position = cx.focus_handle().tab_stop(false);
+        position.focus(w, cx);
+        self.0 = Some((index, position));
+    }
+
+    pub(super) fn before(&self, index: usize) -> Option<Div> {
+        self.0.as_ref().filter(|(i, _)| *i == index)
+            .map(|(_, position)| div().absolute().size_0().track_focus(position))
     }
 }
 
@@ -57,29 +79,6 @@ pub(super) fn surface(c: Colors) -> Div {
 }
 
 impl Desk {
-    pub(super) fn number_spinner(&self, input: &Entity<TextInput>, focused: bool, cx: &Context<Self>,
-        change: impl Fn(&mut Desk, &Entity<TextInput>, bool, &mut Window, &mut Context<Desk>) + Copy + 'static,
-    ) -> Div {
-        let c = self.c;
-        let step = |up: bool| {
-            let target = input.clone();
-            let name = if up { "epub-step-up" } else { "epub-step-down" };
-            center().size_full().min_h_0().flex_1().id((name, target.entity_id().as_u64() as usize))
-                .cursor_default().hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint)))
-                .child(icon("ToolCaretDown", 8., c.ink).when(up, |n| n.with_transformation(
-                    Transformation::rotate(radians(std::f32::consts::PI)))))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |desk, _: &MouseDownEvent, w, cx| {
-                    target.focus_handle(cx).focus(w, cx);
-                    change(desk, &target, up, w, cx);
-                    cx.stop_propagation();
-                    cx.notify();
-                }))
-        };
-        col().w(px(15.)).h(px(16.)).flex_none().bg(rgb(c.panel)).rounded(px(2.))
-            .when(!focused, |n| n.opacity(0.).group_hover("epub-number", |n| n.opacity(1.)))
-            .child(step(true)).child(step(false))
-    }
-
     // Match ToolArtwork. A file row only reuses a picture already held by the shelf.
     pub(super) fn tool_artwork(&self, book: Option<usize>, width: f32, height: f32, fallback: &'static str, size: f32) -> Div {
         let c = self.c;
@@ -237,10 +236,10 @@ impl Desk {
         let tags = kind == ToolChoice::TagField;
         let epub = matches!(kind, ToolChoice::Epub(_));
         let value = self.tool_option(kind, index);
-        let caption = if source || epub {
-            label(value, 12., if epub { 400. } else { 460. }, c.ink).min_w_0().overflow_hidden().whitespace_nowrap()
+        let caption = if cover || epub {
+            label(value, 12., if source { 460. } else { 400. }, c.ink).min_w_0().overflow_hidden().whitespace_nowrap()
         } else {
-            line(value, 12., if tags || cover { 400. } else { interface::list_weight(600.) }, c.ink)
+            line(value, 12., if tags { 400. } else { interface::list_weight(600.) }, c.ink)
         };
         let entry = row().w_full().px(px(7.)).gap(px(5.)).rounded(px(7.)).border_1()
             .when(cover, |n| n.pl(px(if source { 10. } else { 9. })).pr(px(3.)).gap(px(2.)).rounded(px(8.)))
@@ -260,7 +259,7 @@ impl Desk {
         self.width <= 1150. || self.height <= 760.
     }
 
-    pub(super) fn file_toolbar(&self, state: FileActions, extra: Option<Div>, cx: &Context<Self>,
+    pub(super) fn file_toolbar(&self, state: FileActions, extra: Option<Div>, w: &Window, cx: &Context<Self>,
         handle: impl Fn(&mut Desk, usize, &mut Window, &mut Context<Desk>) + Copy + 'static) -> Div {
         let c = self.c;
         let compact = self.tool_compact();
@@ -287,10 +286,10 @@ impl Desk {
             .children(extra).child(grow());
         if state.busy {
             for (name, title) in [("FolderPlus", "폴더 추가"), ("FilePlus2", "파일 추가")] {
-                bar = bar.child(self.work_button(name, title, false, false).opacity(0.4));
+                bar = bar.child(self.queue_button(name, title, false, Some(w), None).opacity(0.4));
             }
         } else {
-            bar = bar.child(self.add_work_buttons(false, cx));
+            bar = bar.child(self.add_work_buttons(Some(w), cx));
         }
         let all = state.has_files && state.checked == state.eligible;
         let check = if all { "SquareCheck" } else if state.checked > 0 { "SquareMinus" } else { "Square" };
@@ -300,14 +299,22 @@ impl Desk {
             ("X", "전체 비우기", state.has_files),
         ].into_iter().enumerate() {
             let enabled = !state.busy && enabled;
-            let child = self.queue_button(name, title, false, false, enabled.then_some(i + 2));
-            if !enabled { bar = bar.child(child.opacity(0.4)); continue; }
-            let hint = if i == 1 { "체크한 파일을 목록에서 제거합니다" } else { title };
-            let action = click(child, ("work-btn", i), cx, move |s, w, cx| handle(s, i, w, cx))
-                .active(move |v| v.bg(rgb(c.tint)).border_color(rgb(c.tint)));
-            bar = bar.child(explain(self.bar_button(action, shell::BarButton::Queue(i + 2), cx), hint, c));
+            let child = self.queue_button(name, title, false, Some(w), enabled.then_some(i + 2));
+            // A command can disable itself. Keep its position for the next
+            // Tab without registering a disabled command or a new tab stop.
+            let focus = self.work.tools.file_actions[i].clone().tab_stop(enabled);
+            if !enabled {
+                bar = bar.child(child.opacity(0.4).when(focus.is_focused(w) && !keyboard::is_passive(), |n| {
+                    n.child(div().absolute().size_0().track_focus(&focus))
+                }));
+                continue;
+            }
+            let action = keyboard::click_with_focus(child, ("work-btn", i).into(), Some(&focus), cx,
+                move |s, w, cx| handle(s, i, w, cx));
+            bar = bar.child(self.queue_action(action, i, cx));
         }
-        self.drop_boundary(bar)
+        // The shared file toolbar precedes the content that replaces the catalog.
+        self.drop_boundary(bar.child(div().absolute().size_0().track_focus(&self.work.from_catalog)))
     }
 
     pub(super) fn tool_empty(&self, title: &'static str, prompt: &'static str, note: &'static str,
@@ -319,12 +326,12 @@ impl Desk {
             .child(label(title, 16., interface::list_weight(690.), c.ink).whitespace_normal().text_center())
             .child(label(prompt, 13., 520., c.muted).whitespace_normal().text_center().mt(px(6.)));
         if actions && self.work.tools.current == Tool::Epub {
-            let add = |name, title, primary| self.work_button(name, title, primary, true).h(px(interface::row_height(30.)));
+            let add = |name, title, primary| self.queue_button(name, title, primary, None, None).h(px(interface::row_height(30.)));
             content = content.child(row().gap(px(8.)).mt(px(14.))
                 .child(click(add("FilePlus2", "파일 추가", true), "compact-add", cx, |s, w, cx| s.choose_work_files(false, w, cx))
                     .hover(move |v| v.bg(rgb(mix(c.accent, c.ink, 0.13)))))
                 .child(button(add("FolderPlus", "폴더 추가", false), "compact-folder", c, cx, |s, w, cx| s.choose_work_files(true, w, cx))));
-        } else if actions { content = content.child(self.add_work_buttons(true, cx).mt(px(14.))); }
+        } else if actions { content = content.child(self.add_work_buttons(None, cx).mt(px(14.))); }
         if !note.is_empty() { content = content.child(label(note, 11., 520., c.muted).mt(px(12.)).whitespace_normal().text_center()); }
         center().min_h_0().w_full().flex_1().when(top, |n| n.items_start())
             .child(div().id("file-tool-empty").max_h_full().overflow_y_scroll().child(content))

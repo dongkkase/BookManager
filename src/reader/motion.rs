@@ -9,15 +9,23 @@ pub(super) enum Drag {
     Illustration{page:usize,asset:usize,x:f32,y:f32},
     Enlarge(f32,f32),
     Volume(f32,f32),
-    Setting(typesetting::Range,f32,f32,i32),
-    Slider(usize),
-    Zoom,
-    SpeechRate,
+    Setting(typesetting::Adjustment),
+    Slider(usize, Option<f32>),
+    Zoom(Option<f32>),
+    SpeechRate(Option<f32>),
     SpeechStyle(voice::StyleRange, Bounds<gpui::Pixels>, i32),
-    PanelThumb(f32),
+    ListThumb(ScrollHandle, f32, f32),
     OptionThumb(f32, f32),
     ScrollAmount(usize),
     Thumb(f32),
+}
+
+impl Drag {
+    pub(super) fn control(&self) -> bool {
+        matches!(self, Self::Setting(..) | Self::Slider(..) | Self::Zoom(_) | Self::SpeechRate(_)
+            | Self::SpeechStyle(..) | Self::ListThumb(..) | Self::OptionThumb(..)
+            | Self::ScrollAmount(_) | Self::Volume(..))
+    }
 }
 
 struct Sheets {
@@ -218,6 +226,7 @@ impl Reader {
         self.last_turn_ms=self.anim_start.take().map_or(0.,|s|s.elapsed().as_secs_f32()*1000.);
         self.animation=None;
         if complete {
+            self.interaction.frame = None;
             self.page=target;
             self.pan=(0.,0.);
             self.scroll=0.;

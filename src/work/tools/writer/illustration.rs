@@ -164,6 +164,20 @@ impl Desk {
         });
     }
 
+    pub(super) fn step_image_width(&self, up: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.in_studio() || self.menu != Menu::None { return false; }
+        let state = &self.studio().illustration;
+        let Some(selected) = state.current.as_ref() else { return false; };
+        let input = &state.fields[2];
+        if input.read(cx).marked_range.is_some() { return false; }
+        let value = input.read(cx).content.parse::<f64>().ok().filter(|n| n.is_finite());
+        let max = if selected.node.attr("widthUnit") == "px" { 8192. } else { 100. };
+        let next = (value.unwrap_or_default() + if up { 1. } else { -1. }).clamp(1., max);
+        if value == Some(next) { return false; }
+        input.update(cx, |v, cx| v.set(&next.to_string(), w, cx));
+        true
+    }
+
     pub(super) fn illustration_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
         let t=self.studio();
         if self.menu!=Menu::None || t.illustration.current.is_none() {return false;}
@@ -177,10 +191,7 @@ impl Desk {
             "up" | "down" if !cmd && (input == &t.illustration.fields[0] || input == &t.illustration.fields[1]) =>
                 input.update(cx, |v, cx| v.vertical(k.key == "down", k.modifiers.shift, w, cx)),
             "up" | "down" if !cmd && input == &t.illustration.fields[2] => {
-                let value = input.read(cx).content.parse::<f64>().unwrap_or(1.);
-                let px = t.illustration.current.as_ref().is_some_and(|s| s.node.attr("widthUnit") == "px");
-                let next = (value + if k.key == "up" { 1. } else { -1. }).clamp(1., if px { 8192. } else { 100. });
-                input.update(cx, |v, cx| v.set(&next.to_string(), w, cx));
+                self.step_image_width(k.key == "up", w, cx);
             }
             "enter" if !cmd && (input == &t.illustration.fields[0] || input == &t.illustration.fields[1]) =>
                 input.update(cx, |v, cx| v.newline(w, cx)),

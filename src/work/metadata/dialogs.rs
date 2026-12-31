@@ -48,7 +48,6 @@ impl Desk {
             Menu::MetaReset => self.metadata_action(Action::Reset,w,cx),
             Menu::MetaRemove(g) if self.work.metadata.tree.selected == Some(g) => {
                 self.metadata_remove(tree::Row::Group(g),w,cx);
-                self.work.metadata.tree_focus.focus(w,cx);
             }
             _ => (),
         }

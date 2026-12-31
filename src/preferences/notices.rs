@@ -50,9 +50,10 @@ impl Desk {
         let name = lines.next().unwrap_or("MIT License");
         let copyright = lines.find(|line|line.starts_with("Copyright")).unwrap_or_default();
         let badge = row().flex_none().gap(px(7.)).rounded(px(6.)).py(px(5.)).px(px(9.))
+            .min_h(px(31.))
             .bg(rgb(c.soft)).border_1().border_color(rgb(c.edge))
             .child(icon("FileCheck",17.,c.accent)).child(label(name,12.,600.,c.accent)
-                .line_height(px((interface::size(12.)*1.42).round())));
+                .line_height(px((interface::size(12.)*1.45).round())));
         let app = self.form_group("BookManager")
             .child(row().flex_wrap().gap(px(10.)).child(badge).child(form::copy(copyright.to_owned(),c)))
             .child(form::copy("BookManager는 MIT 라이선스로 제공됩니다.",c).my(px(2.)))
@@ -82,7 +83,7 @@ impl Desk {
             if let Ok(path) = shape.build() {w.paint_path(path,rgb(c.ink));}
         }).size(px(size)).flex_none();
         let trigger = row().relative().w_full().rounded(px(5.)).gap(px(interface::size(5.))).px(px(12.)).py(px(11.))
-            .when(focused,|n|n.child(keyboard_ring(c,9.,4.)))
+            .when(focused,|n|n.child(visible_ring(c.accent,9.,4.)))
             .child(marker).child(label(title,12.,400.,c.ink).min_w_0().whitespace_normal().flex_1()
                 .line_height(px(interface::size(12.)*1.5)));
         let heading = self.form_button(self.prefs.form.mark(trigger,index),action,cx);

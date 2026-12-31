@@ -54,7 +54,7 @@ impl Desk {
                 .when(selected, |n| n.child(icon("ToolCheck", glyph_size(12.), c.accent)));
         }
         let holder = if photos { div().w(px(width)).flex_none() } else { div().w_full().flex_none() };
-        if edit.busy { return holder.child(frame.opacity(0.55)); }
+        if edit.busy { return holder.child(frame.opacity(0.6)); }
         let mut card = click(frame, ("author-result", i), cx, move |s, w, cx| s.use_candidate(i, w, cx))
             .hover(move |n| n.bg(rgb(mix(c.card, c.accent, 0.09))).border_color(rgb(c.accent)));
         if edit.google() {
@@ -89,7 +89,7 @@ impl Desk {
             }
             if report.items.len() > edit.shown || report.next.is_some() {
                 let title = if edit.searching { "검색 중…" } else if photos { "사진 더 보기" } else { "더 보기" };
-                body = body.child(control(self, "profile-more", title, "", !edit.busy, cx, |s, _, cx| s.more_authors(cx)));
+                body = body.child(control(self, w, "profile-more", (title, ""), !edit.busy, cx, |s, _, cx| s.more_authors(cx)));
             }
         } else {
             let text = if edit.searching { "검색 중…" } else if report.is_some() { "검색 결과가 없습니다. 다른 검색어를 입력해 보세요." }
@@ -115,17 +115,17 @@ impl Desk {
         let mut details = col().gap(px(16.)).py(px(20.)).border_t_1().border_b_1().border_color(rgb(c.line));
         let works = if p.top_work.is_empty() { p.works.join(", ") } else { p.top_work.clone() };
         let mut show = false;
-        for (title, data) in [("출생", &p.birth_date), ("사망", &p.death_date), ("대표작", &works)] {
+        for (index, data) in [(1, &p.birth_date), (2, &p.death_date), (3, &works)] {
             if !data.is_empty() {
                 show = true;
                 details = details.child(row().items_start().gap(px(12.))
-                    .child(label(title, 13., 400., c.muted).w(px(75.)).flex_none())
+                    .child(label(field_label(index), 13., 400., c.muted).w(px(75.)).flex_none())
                     .child(label(data.clone(), 13., 400., c.ink).whitespace_normal().flex_1().min_w_0()));
             }
         }
         if show { contents = contents.child(details); }
         if !p.description.is_empty() {
-            contents = contents.child(col().gap(px(10.)).child(label("소개", 12., 650., c.muted))
+            contents = contents.child(col().gap(px(10.)).child(label(field_label(4), 12., 650., c.muted))
                 .child(label(p.description.clone(), 13., 400., c.ink).whitespace_normal().line_height(px(interface::size(23.4)))));
         }
         if search::reference(&p.image_source_url) {

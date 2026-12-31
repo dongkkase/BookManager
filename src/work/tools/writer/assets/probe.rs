@@ -43,6 +43,7 @@ impl Desk {
             "gain":p.gain,"failed":!p.warning.is_empty(),
         }));
         json!({"imported":r.imported,"rejected":r.rejected.len(),"unsupported":r.rejected.iter().any(|(_,s)|s=="지원하지 않는 이미지, 글꼴 또는 오디오입니다."),
+            "querySelected":r.query.read(cx).selected_all(),
             "count":r.results(s.project(),cx).len(),"thumbnails":r.thumbs.iter().filter(|(_,pic)|pic.is_some()).count(),
             "blocks":s.current().content.content.iter().take(6).map(|n|n.kind.as_str()).collect::<Vec<_>>(),
             "images":images,"selection":t.body.read(cx).range().start,"preview":preview})

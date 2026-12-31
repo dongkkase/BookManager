@@ -43,18 +43,18 @@ impl Desk {
         let c = self.c;
         let f = &self.studio().inspector;
         let height = property_height(i);
-        let input = row().min_w_0().flex_1().gap(px(6.)).px(px(9.)).rounded(px(5.))
+        let input = row().relative().min_w_0().flex_1().gap(px(6.)).px(px(9.)).rounded(px(5.))
             .h(px(height)).bg(rgb(c.soft)).text_size(px(interface::size(11.)))
-            .when(matches!(i, 9 | 10 | 16..19), |v| v.font_family(if cfg!(target_os = "macos") { "Menlo" } else { "Consolas" }))
+            .when(matches!(i, 9 | 10 | 16..19), |v| v.font_family(interface::code_family()).font_weight(FontWeight::NORMAL))
             .border_1().border_color(rgb(if f.invalid[i] { c.danger } else { c.line }))
             .child(f.fields[i].clone()).id(("book-property", i))
-            .when(f.fields[i].focus_handle(cx).is_focused(w), |n| n.shadow(crate::style::choice_ring(c, false, true)));
+            .when(f.fields[i].focus_handle(cx).is_focused(w), |n| n.child(style::visible_ring(c.accent, 9., 4.)));
         let mut line = row().w_full().gap(px(7.)).flex_none();
         if matches!(i, 9 | 10 | 16..19) {
             let sample = color(read(p, i), c.ink);
-            let swatch = center().w(px(38.)).h(px(height)).flex_none().p(px(5.)).rounded(px(5.))
+            let swatch = center().w(px(38.)).h(px(height)).flex_none().px(px(5.)).py(px(7.)).rounded(px(5.))
                 .bg(rgb(c.soft)).border_1().border_color(rgb(c.line))
-                .child(div().size_full().border_1().border_color(rgb(c.edge)).bg(rgb(sample)));
+                .child(div().size_full().border_1().border_color(rgb(if c.dark { c.edge } else { 0x8f8f8f })).bg(rgb(sample)));
             line = line.child(button(swatch, ("inspector-color", i), c, cx, move |d, w, cx| {
                 let owner = d.studio().inspector.owner.clone();
                 let panel = d.studio().right;

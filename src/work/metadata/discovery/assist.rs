@@ -189,7 +189,7 @@ impl Desk {
             match answer {
                 Ok(answer) if approval.task==Request::Identify=>{
                     state.explorer.titles=Titles::new(answer.candidates,answer.references);
-                    if self.menu==Menu::MetaSearch {state.query.focus_handle(cx).focus(w,cx);}
+                    if self.menu==Menu::MetaSearch {state.dialog_query.focus_handle(cx).focus(w,cx);}
                 }
                 Ok(answer)=>{
                     if let Some(mut hit)=approval.original {

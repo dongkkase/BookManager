@@ -1,12 +1,19 @@
 use super::*;
 use gpui::Bounds;
-use std::{cell::Cell, rc::Rc};
+use std::{cell::{Cell, RefCell}, rc::Rc, time::Instant};
+
+struct Popup {
+    motion: MenuMotion,
+    cursor: usize,
+    anchor: Option<Bounds<Pixels>>,
+}
 
 pub(super) struct Picker {
     pub(super) focus: FocusHandle,
     pub(super) cursor: Option<usize>,
     pub(super) bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     pub(super) scroll: UniformListScrollHandle,
+    popup: RefCell<Option<Popup>>,
 }
 
 impl Picker {
@@ -16,12 +23,54 @@ impl Picker {
             cursor: None,
             bounds: Default::default(),
             scroll: UniformListScrollHandle::new(),
+            popup: RefCell::default(),
         }
     }
 
     pub(super) fn highlight(&mut self, index: usize) {
+        if self.cursor.is_none() {
+            *self.popup.get_mut() = Some(Popup {
+                motion: MenuMotion::new(Instant::now(), true),
+                cursor: index,
+                anchor: self.bounds.get(),
+            });
+        }
         self.cursor = Some(index);
         self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+    }
+
+    pub(super) fn dismiss(&mut self) {
+        self.cursor = None;
+        *self.popup.get_mut() = None;
+    }
+
+    pub(super) fn sync_anchor(&mut self, w: &Window) {
+        if self.popup.get_mut().as_ref().is_some_and(|p| p.anchor != self.bounds.get()) {
+            self.dismiss();
+        } else if !self.focus.is_focused(w) {
+            self.cursor = None;
+        }
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(super) fn moving(&self) -> bool {
+        self.popup.borrow().as_ref().is_some_and(|p| p.motion.running() || p.motion.closing == self.cursor.is_some())
+    }
+
+    pub(super) fn frame(&self, w: &Window, cx: &App) -> Option<(usize, MenuFrame)> {
+        let mut popup = self.popup.borrow_mut();
+        let p = popup.as_mut()?;
+        if let Some(i) = self.cursor { p.cursor = i; }
+        let reduced = cx.global::<settings::Motion>().reduced(cx);
+        if reduced {
+            if self.cursor.is_none() { *popup = None; }
+            else { p.motion = MenuMotion::new(Instant::now(), false); }
+            return self.cursor.map(|i| (i, MenuFrame::OPEN));
+        }
+        p.motion.advance(self.cursor.is_some(), Instant::now());
+        if p.motion.running() { w.request_animation_frame(); }
+        else if p.motion.closing { *popup = None; return None; }
+        Some((p.cursor, p.motion.frame))
     }
 }
 
@@ -102,7 +151,25 @@ impl Desk {
         true
     }
 
-    pub(in crate::work::sharing) fn sharing_address_picker(&self, value: String, direct: bool, enabled: bool, cx: &Context<Self>) -> AnyElement {
+    fn toggle_service_address(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let m = &mut self.work.share;
+        if m.address_count() == 0 { return; }
+        m.direct.picker.focus.focus(w, cx);
+        if m.direct.picker.cursor.take().is_none() {
+            m.direct.picker.highlight(m.active_address(cx));
+        }
+        cx.notify();
+    }
+
+    pub(in crate::work::sharing) fn address_caption(&self, caption: Div, enabled: bool, cx: &Context<Self>) -> AnyElement {
+        if !enabled { return caption.into_any_element(); }
+        caption.id("service-address-label").on_click(cx.listener(|s, _, w, cx| {
+            s.toggle_service_address(w, cx);
+            cx.stop_propagation();
+        })).into_any_element()
+    }
+
+    pub(in crate::work::sharing) fn sharing_address_picker(&self, value: String, direct: bool, enabled: bool, w: &Window, cx: &Context<Self>) -> AnyElement {
         let c = self.c;
         let picker = &self.work.share.direct.picker;
         let id = if direct { "readive-address" } else { "network-list" };
@@ -119,42 +186,37 @@ impl Desk {
             .child(icon("ChevronDown", 13., ink));
         if !enabled { return field.into_any_element(); }
         let bounds = picker.bounds.clone();
-        let focus = picker.focus.clone();
-        let field = field.relative().child(canvas(move |b, _, _| bounds.set(Some(b)), move |b, _, w, _| {
-            if !open && focus.is_focused(w) && w.last_input_was_keyboard() {
-                w.paint_quad(gpui::outline(b.inset(px(-5.)), rgb(c.accent), gpui::BorderStyle::default())
-                    .border_widths(px(2.)).corner_radii(c.round(8.) + px(4.)));
-            }
-        }).absolute().inset_0());
-        keyboard::click_with_focus(field, id.into(), Some(&picker.focus), cx, |s, w, cx| {
-            let m = &mut s.work.share;
-            if m.address_count() == 0 { return; }
-            m.direct.picker.focus.focus(w, cx);
-            m.direct.picker.highlight(m.active_address(cx));
-        }).when(!open, |n| n.hover(move |n| n.bg(rgb(c.soft)).border_color(rgb(c.edge))))
-            .active(move |n| n.bg(rgb(c.tint))).into_any_element()
+        let field = field.relative().child(canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {}).absolute().inset_0())
+            .when(!open && self.keys.focus_visible(&picker.focus, w), |n| {
+                n.child(visible_ring(c.accent, f32::from(c.round(8.)) + 4., 5.))
+            });
+        keyboard::click_with_focus(field, id.into(), Some(&picker.focus), cx, Self::toggle_service_address)
+            .when(!open, |n| self.sharing_hover(n, id, Hover::Service, cx)).into_any_element()
     }
 
     pub(in crate::work::sharing) fn service_address_options(&self, w: &Window, cx: &Context<Self>) -> Option<Div> {
         let c = self.c;
         let m = &self.work.share;
         let d = &m.direct;
-        let cursor = d.picker.cursor?;
+        let (cursor, frame) = d.picker.frame(w, cx)?;
+        let open = d.picker.cursor.is_some();
         let count = m.address_count();
         if count == 0 { return None; }
-        let rect = d.picker.bounds.get()?;
+        let rect = d.picker.bounds.get()?.inset(px(-1.));
         let viewport = self.service_scroll(58).bounds();
         let selected = m.active_address(cx);
         let line_h = px(interface::row_height(33.));
         let header = 16. + 1.4 * interface::size(12.);
-        let above = rect.top() - viewport.top() - px(14.);
-        let below = viewport.bottom() - rect.bottom() - px(14.);
-        let height = (line_h * count as f32 + px(18. + header)).min(above.max(below).max(px(1.)));
-        let y = if below >= height { rect.bottom() + px(6.) } else { rect.top() - height - px(6.) };
+        let above = rect.top() - self.titlebar - px(14.);
+        let below = self.titlebar + px(self.height) - rect.bottom() - px(14.);
+        let full = line_h * count as f32 + px(18. + header);
+        let up = below < full && above > below;
+        let height = full.min(above.max(below).max(px(1.))) * frame.scale;
+        let y = if up { rect.top() - height - px(6.) } else { rect.bottom() + px(6.) };
         let width = (0..count).map(|i| px(plain_width(w, &m.address_label(i), 13., 450.) + 58.))
-            .fold(rect.size.width.max(px(172.)), |a, b| a.max(b)).min(viewport.size.width - px(16.));
+            .fold(rect.size.width.max(px(172.)), |a, b| a.max(b)).min(viewport.size.width - px(16.)) * frame.scale;
         let left = (rect.right() - viewport.left() - width).max(px(8.));
-        let keyboard = w.last_input_was_keyboard();
+        let keyboard = self.keys.focus_visible(&d.picker.focus, w);
         let rows = uniform_list("service-addresses", count, cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
             range.map(|i| {
                 row().relative().id(("address-option", i)).group("address-option")
@@ -164,24 +226,28 @@ impl Desk {
                     .child(line(s.work.share.address_label(i), 13., 450., if i == selected { c.accent } else { c.ink })
                         .flex_1().min_w_0().group_hover("address-option", move |n| n.text_color(rgb(c.accent))))
                     .child(center().w(px(15.)).flex_none().when(i == selected, |n| n.child(icon("Check", 15., c.accent))))
-                    .when(keyboard && cursor == i, |n| n.child(keyboard_ring(c, 7., 0.)))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {
+                    .when(keyboard && cursor == i, |n| n.child(visible_ring(c.accent, 7., 0.)))
+                    .when(open, |n| n.on_click(cx.listener(move |s, _, w, cx| {
                         s.select_address(i, w, cx);
                         cx.stop_propagation();
-                    }))
+                    })))
             }).collect::<Vec<_>>()
         })).size_full().track_scroll(&d.picker.scroll);
-        let surface = col().absolute().left(left).top(y - viewport.top()).w(width).h(height).p(px(8.)).occlude()
+        let surface = col().absolute().left(left).top(y - viewport.top() + px(frame.y)).w(width).h(height)
+            .p(px(8.)).opacity(frame.alpha).overflow_hidden().when(open, |n| n.occlude())
             .border_1().border_color(rgb(c.line)).rounded(px(10.)).shadow(dropdown_shadow()).bg(rgb(c.card))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .when(open, |n| n.on_mouse_down(MouseButton::Left, |_, w, cx| {
+                w.prevent_default();
+                cx.stop_propagation();
+            }))
             .child(row().flex_none().h(px(header)).px(px(8.))
                 .child(label(if d.open { "IP 주소" } else { "서버 주소" }, 12., 650., c.muted)))
             .child(div().flex_1().min_h_0().child(rows));
-        Some(div().absolute().inset_0().occlude()
-            .on_mouse_down(MouseButton::Left, cx.listener(|s, _, _, cx| {
-                s.work.share.direct.picker.cursor = None;
-                cx.stop_propagation();
-                cx.notify();
-            })).child(surface))
+        if !open { return Some(surface); }
+        Some(surface.on_mouse_down_out(cx.listener(move |s, e: &MouseDownEvent, _, cx| {
+            if rect.contains(&e.position) { return; }
+            s.work.share.direct.picker.cursor = None;
+            cx.notify();
+        })))
     }
 }

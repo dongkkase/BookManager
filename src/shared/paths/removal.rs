@@ -9,12 +9,18 @@ struct Journal {
 }
 
 fn prune_settings(config:&mut Value,gone:&Removed) {
-    let keep=|v:&Value|!v.as_str().or_else(||v.get("path")?.as_str()).is_some_and(|p|gone.includes(Path::new(p)));
-    for key in ["folder_favorites","favorites","dup_check_folders","folder_goto_history"] {
-        if let Some(entries)=config.get_mut(key).and_then(Value::as_array_mut) {entries.retain(keep);}
+    let keep = |v: &Value, trim: bool| {
+        !v.as_str().or_else(|| v.get("path")?.as_str())
+            .is_some_and(|p| gone.includes(Path::new(if trim { p.trim() } else { p })))
+    };
+    for key in ["libraries", "library_entries", "folder_favorites", "favorites", "dup_check_folders", "folder_goto_history"] {
+        if let Some(entries) = config.get_mut(key).and_then(Value::as_array_mut) {
+            let trim = matches!(key, "favorites" | "folder_favorites");
+            entries.retain(|v| keep(v, trim));
+        }
     }
     for key in ["folder_last_path","last_folder_path","last_selected_folder_path","last_selected_library","last_library_move_target"] {
-        if config.get(key).is_some_and(|v|!keep(v)) {config[key]=Value::String(String::new());}
+        if config.get(key).is_some_and(|v| !keep(v, false)) {config[key]=Value::String(String::new());}
     }
 }
 
@@ -31,7 +37,7 @@ fn cleanup(db:&Connection,items:&[Item],gone:&Removed)->Result<()> {
     let recursive=items.iter().any(|i|i.version.folder);
     for (table,col) in [("files","path"),("reading_list_members","path"),("reading_wishlist","path"),
             ("reading_collection_items","path"),("text_metadata_paths","path"),("reading_file_activity","path"),
-            ("dup_target_index","full_path"),("library_folders","folder_path"),("reading_states","file_path"),
+            ("dup_target_index","full_path"),("library_folders","folder_path"),("library_scan_state","library_path"),("reading_states","file_path"),
             ("content.documents","path"),("catalog.members","path")] {
         if !has(db,table,col)? {continue;}
         if recursive {
@@ -99,11 +105,20 @@ impl Shared {
         ensure!(path.try_exists()?==recovery,"남은 삭제 기록을 먼저 확인하세요.");
         ensure!(!batch.items.is_empty() && batch.action!=Action::Report,"삭제 대상이 없습니다.");
         let roots=roots(&settings.value)?.into_iter().map(|p|snapshot::key(&p)).collect::<Vec<_>>();
+        let favorites = settings.value["favorites"].as_array().or_else(|| settings.value["folder_favorites"].as_array());
         for item in &batch.items {
             let p=snapshot::key(&item.path);
-            ensure!(item.path.is_absolute() && item.path.file_name().is_some()
-                && !item.path.components().any(|c|c==std::path::Component::ParentDir)
-                && roots.iter().any(|r|p.starts_with(r)) && !roots.iter().any(|r|r.starts_with(&p)),
+            // Check the live registration again after the confirmation dialog.
+            // A normal child that became a root must not inherit this exception.
+            let in_scope = if item.favorite_root {
+                item.version.folder && (recovery || batch.action == Action::Trash && roots.contains(&p)
+                    && favorites.into_iter().flatten().filter_map(|v| v.as_str().or_else(|| v["path"].as_str()))
+                        .any(|s| snapshot::key(Path::new(s.trim())) == p))
+            } else {
+                roots.iter().any(|r| p.starts_with(r)) && !roots.iter().any(|r| r.starts_with(&p))
+            };
+            ensure!(in_scope && item.path.is_absolute() && item.path.file_name().is_some()
+                && !item.path.components().any(|c|c==std::path::Component::ParentDir),
                 "등록 루트나 상위 폴더를 삭제할 수 없습니다. 라이브러리 관리에서 연결을 확인하세요.");
             for protected in [root,&self.0.source,&self.0.backup] {
                 let (a,b)=(crate::files::engine::folded(&p),crate::files::engine::folded(protected));
@@ -133,7 +148,8 @@ impl Shared {
                 cleanup(&tx,&success,&gone)?;
                 prune_settings(&mut settings.value,&gone);
                 let changed=success.iter().map(|v|v.path.as_path()).collect::<Vec<_>>();
-                tree::refresh(&tx,&roots,&changed,"delete")?;
+                let remaining = roots.into_iter().filter(|root| !gone.includes(root)).collect::<Vec<_>>();
+                tree::refresh(&tx, &remaining, &changed, "delete")?;
                 self.verify_paths()?;
                 settings.commit(||Ok(tx.commit()?))?;
             }

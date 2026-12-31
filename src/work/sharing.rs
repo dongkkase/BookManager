@@ -6,6 +6,72 @@ mod panel;
 mod logs;
 mod connection;
 
+#[derive(Clone, Copy)]
+enum Hover {
+    Primary,
+    Outline,
+    Service,
+    Stop,
+    Icon,
+    HelpOpen,
+    Unlink,
+    Revoke,
+    Transparent,
+    Row,
+    Summary,
+}
+
+impl Desk {
+    // A GPUI animation frame must be requested by the rendering view.
+    // The service polling path can run with no view on the render stack.
+    pub(crate) fn animate_sharing(&mut self, w: &Window, cx: &App) {
+        if self.work.tab == Tab::Sharing || self.direct_overlay_open() {
+            self.work.share.hover.advance(w, cx);
+        }
+    }
+
+    pub(crate) fn sharing_overlay(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+        let focused = self.sharing_target(w).is_some();
+        let layer = self.controls(keyboard::Area::SharingDialog, |s|
+            s.direct_prompt(cx).or_else(|| s.delivery_view(w, cx)).or_else(|| s.sharing_confirm(cx)));
+        // A disabled or removed control no longer receives events. Leave the
+        // next Tab or Escape with the window's dialog key handler.
+        if focused && self.sharing_target(w).is_none() { self.focus.focus(w, cx); }
+        layer
+    }
+
+    fn sharing_button(&self, node: Div, id: impl Into<ElementId>, kind: Hover, cx: &Context<Self>,
+        action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static) -> Stateful<Div> {
+        let id = id.into();
+        self.sharing_hover(click(node, id.clone(), cx, action), id, kind, cx)
+    }
+
+    fn sharing_hover(&self, node: Stateful<Div>, id: impl Into<ElementId>, kind: Hover, cx: &Context<Self>) -> Stateful<Div> {
+        if keyboard::is_passive() { return node; }
+        let id = id.into();
+        let c = self.c;
+        let (_, amount) = self.work.share.hover.hover(&id);
+        let fade = |color| rgba((color << 8) | (amount * 255.).round() as u32);
+        let node = match kind {
+            Hover::Primary => node.bg(rgb(mix(c.accent, c.ink, 0.14 * amount))),
+            Hover::Outline => node.bg(rgb(mix(c.card, c.hover, amount))).border_color(rgb(mix(c.line, c.edge, amount))),
+            Hover::Transparent => node.bg(fade(c.hover)).border_color(fade(c.edge)),
+            Hover::Service => node.bg(rgb(mix(c.card, c.soft, amount))).border_color(rgb(mix(c.line, c.edge, amount))),
+            Hover::Stop => node.bg(rgb(mix(c.card, c.soft, amount))).border_color(rgb(mix(c.line, c.danger, amount)))
+                .text_color(rgb(mix(c.ink, c.danger, amount))),
+            Hover::Icon => node.bg(fade(c.soft)).border_color(fade(c.edge)),
+            Hover::HelpOpen => node.bg(rgb(mix(c.tint, c.soft, amount))),
+            Hover::Unlink => node.bg(rgb(mix(c.card, c.danger, 0.10 * amount))).text_color(rgb(mix(c.accent, c.danger, amount))),
+            Hover::Revoke => node.border_color(rgb(mix(c.line, c.edge, amount))),
+            Hover::Row => node.bg(fade(c.hover)),
+            Hover::Summary => node.text_color(rgb(mix(c.muted, c.ink, amount))),
+        };
+        node.on_hover(cx.listener(move |s, over: &bool, _, cx| {
+            if s.work.share.hover.update(&id, *over) { cx.notify(); }
+        }))
+    }
+}
+
 // Capture the queue length once. Requests arriving during a clear belong
 // to the next batch, and a busy server cannot keep the UI draining forever.
 fn received_logs<T>(rx:&crossbeam_channel::Receiver<T>)->impl Iterator<Item=T> + '_ {
@@ -32,7 +98,8 @@ pub(super) struct Service {
     focus: Option<usize>,
     gate: keyboard::FocusLoop,
     https: style::SwitchEffect,
-    logs:VecDeque<(String,String,bool)>,
+    hover: style::ButtonHover,
+    logs:VecDeque<logs::Entry>,
     lines:ListState,
     omitted:usize,
     log_focus:FocusHandle,
@@ -53,10 +120,10 @@ impl Service {
             entry
         });
         let urls = std::array::from_fn(|_| cx.new(TextInput::read_only));
-        Self{urls,https:style::SwitchEffect::new(false),base:None,direct:connection::Panel::new(cx),draft:Options::read(&serde_json::Value::Null),fields,
+        Self{urls,https:style::SwitchEffect::new(false),hover:style::ButtonHover::default(),base:None,direct:connection::Panel::new(cx),draft:Options::read(&serde_json::Value::Null),fields,
             devices:vec![],started:[None,None,None],loading:false,saving:false,busy:None,launch:None,confirm:None,
             error:None,did_enter:false,visible:false,help:false,focus:None,gate:keyboard::FocusLoop::new(cx),logs:VecDeque::new(),
-            lines:ListState::new(0,ListAlignment::Top,px(125.)),omitted:0,log_focus:cx.focus_handle().tab_stop(true),
+            lines:ListState::new(0,ListAlignment::Top,px(1100.)),omitted:0,log_focus:cx.focus_handle().tab_stop(true),
             scroll:ScrollHandle::new(),watch:false,tx,rx,debounce:0,pending:false}
     }
 
@@ -167,7 +234,15 @@ impl Desk {
             return;
         };
         m.loading=true;
-        let get=cx.background_spawn(async move {(link.sharing_options(),sharing::interfaces())});
+        let automated = self.automated;
+        let get = cx.background_spawn(async move {
+            let devices = if automated {
+                vec![Interface { ip: std::net::Ipv4Addr::LOCALHOST, name: "Loopback".into() }]
+            } else {
+                sharing::interfaces()
+            };
+            (link.sharing_options(), devices)
+        });
         cx.spawn_in(w,async move|s,cx|{
             let (options,devices)=get.await;
             let _=s.update_in(cx,|s,w,cx|{
@@ -194,6 +269,7 @@ impl Desk {
     pub(super) fn sharing_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let tab=self.work.tab==Tab::Sharing;
         let m=&mut self.work.share;
+        if !tab && m.did_enter { m.hover = style::ButtonHover::default(); }
         if !tab && !m.did_enter {return;}
         let enter=tab && !m.did_enter;
         m.did_enter=tab;
@@ -355,32 +431,19 @@ impl Desk {
     }
 
     pub(crate) fn service_key(&mut self,key:&str,shift:bool,w:&mut Window,cx:&mut Context<Self>) {
-        if self.work.share.log_key(key, w) { cx.stop_propagation(); cx.notify(); return; }
+        if self.log_key(key, shift, w) { cx.stop_propagation(); cx.notify(); return; }
         if key == "tab" {
             self.service_tab(shift, w, cx);
             cx.stop_propagation();
             cx.notify();
             return;
         }
-        if self.work.share.direct.open {
-            if !matches!(key, "escape" | "enter") { return; }
-            self.work.share.direct.dismiss();
-            self.focus.focus(w, cx);
-            cx.stop_propagation();
-            cx.notify();
-            return;
-        }
-        let m=&mut self.work.share;
-        if key=="escape" {
-            m.help=false;
-            m.confirm=None;
-            m.mask(false,cx);
-            self.focus.focus(w,cx);
-        } else if key=="enter" {
-            m.capture(w,cx,true);
-            self.focus.focus(w,cx);
-            self.save_services(cx);
-        } else {return;}
+        let m = &mut self.work.share;
+        // The address menu and approval dialogs handle Escape in capture.
+        // An inline note, password toggle or ordinary field keeps its state.
+        if m.direct.open || key != "enter" { return; }
+        m.capture(w, cx, true);
+        self.save_services(cx);
         cx.stop_propagation();
         cx.notify();
     }
@@ -429,8 +492,19 @@ impl Desk {
     #[cfg(feature="visual-checks")]
     pub(super) fn sharing_probe(&self, w: &Window)->serde_json::Value {
         let m=&self.work.share;
+        let scroll = self.service_scroll(58);
+        let log = m.lines.viewport_bounds();
+        let top = m.lines.logical_scroll_top();
+        let log_row = m.lines.bounds_for_item(top.item_ix);
+        let last_log = m.lines.item_count().checked_sub(1).and_then(|i| m.lines.bounds_for_item(i));
         serde_json::json!({"ready":m.enabled(),"started":m.count(),"running":self.running_services(),"masked":!m.visible,"events":m.logs.len(),"queuedEvents":m.rx.len(),
             "control":self.toolbar_target(w).map(|(id, _)| id),"modal":self.sharing_target(w).map(|(id, _)| id),
+            "scroll": f32::from(-scroll.offset().y), "overflow": f32::from(scroll.max_offset().y),
+            "console": { "focused":m.log_focus.is_focused(w), "first":top.item_ix, "within":f32::from(top.offset_in_item),
+                "top": f32::from(log.top() - self.titlebar), "height": f32::from(log.size.height), "width": f32::from(log.size.width),
+                "row":log_row.map(|r| f32::from(r.size.height)), "offset":f32::from(-m.lines.scroll_px_offset_for_scrollbar().y),
+                "lastBottom": last_log.map(|r| f32::from(r.bottom() - log.bottom())),
+                "overflow":f32::from(m.lines.max_offset_for_scrollbar().y) },
             "focus":m.focus,"help":m.help,"omitted":m.omitted,"error":m.error.is_some(),"confirm":m.confirm.is_some(),"waiting":m.waiting(),"direct":self.direct_probe(w)})
     }
 
@@ -440,6 +514,42 @@ impl Desk {
         assert!(self.automated && m.draft.address.is_loopback() && m.enabled() && self.work.tab==Tab::Sharing);
         match command {
             op if op.starts_with("direct-")=>self.exercise_direct(&op[7..],w,cx),
+            op if op.starts_with("pointer-") => {
+                assert!(runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap_or(false));
+                let mut parts = op[8..].split('-');
+                let event = parts.next().unwrap();
+                let position = match parts.next().unwrap() {
+                    "current" => self.toolbar_target(w).unwrap().1.center(),
+                    x => point(px(f32::from(x.parse::<u16>().unwrap())),
+                        self.titlebar + px(f32::from(parts.next().unwrap().parse::<u16>().unwrap()))),
+                };
+                let m = &self.work.share;
+                if matches!(event, "down" | "drag" | "up") && !m.direct.reviewing() {
+                    let log = m.lines.viewport_bounds();
+                    assert!(!m.logs.is_empty() && position.x >= log.right() && position.x <= log.right() + px(10.));
+                    assert!(position.y >= log.top() && position.y <= log.bottom());
+                }
+                let overlay = self.direct_overlay_open();
+                let viewport = gpui::Bounds::new(point(px(0.), self.titlebar), size(px(self.width), px(self.height)));
+                assert!(if overlay { viewport } else { self.service_scroll(58).bounds() }.contains(&position));
+                let button = MouseButton::Left;
+                let modifiers = Modifiers::default();
+                let input = match event {
+                    "click" => None,
+                    "over" | "drag" => Some(PlatformInput::MouseMove(MouseMoveEvent {
+                        position, pressed_button: (event == "drag").then_some(button), ..Default::default()
+                    })),
+                    "down" => Some(PlatformInput::MouseDown(MouseDownEvent {
+                        position, button, modifiers, click_count: 1, first_mouse: false,
+                    })),
+                    "up" => Some(PlatformInput::MouseUp(MouseUpEvent { position, button, modifiers, click_count: 1 })),
+                    _ => panic!("unknown pointer action"),
+                };
+                w.on_next_frame(move |w, cx| {
+                    if let Some(input) = input { w.dispatch_event(input, cx); }
+                    else { runcheck::click_at(position.x.into(), position.y.into(), 1, modifiers, w, cx); }
+                });
+            }
             "credentials"=>{
                 m.set(3,"qa-reader",w,cx);
                 m.set(4,"fixture only",w,cx);
@@ -449,6 +559,22 @@ impl Desk {
             "web"|"web-off"=>self.toggle_service(Protocol::Web,w,cx),
             "opds"|"opds-off"=>self.toggle_service(Protocol::Opds,w,cx),
             "reset"=>m.clear_logs(),
+            "focus-log" => {
+                if let Some((_, rect)) = self.focus_tool_without_scrolling("service-log".into(), w, cx) {
+                    keyboard::reveal_navigation(&self.service_scroll(58), rect);
+                }
+            }
+            "one-log" | "many-logs" | "later-log" | "latest-log" => {
+                let range = match command {
+                    "one-log" => 0..=0, "many-logs" => 1..=36, "later-log" => 37..=37, _ => 38..=38,
+                };
+                for i in range {
+                    let text = if i % 5 == 0 { "One two     three\nSecond line".to_owned() }
+                        else if i % 3 == 0 { "폴더 탐색을 마쳤습니다. ".repeat(7) + "마지막 폴더" }
+                        else { "BookManager".to_owned() };
+                    m.note(format!("Log {i:02} · {text}"), i % 4 == 0);
+                }
+            }
             "info"=>m.help=true,
             "address" => self.focus_tool_control("network-list".into(), w, cx),
             "help" => self.focus_tool_control("network-help".into(), w, cx),

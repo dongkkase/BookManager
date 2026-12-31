@@ -78,14 +78,18 @@ impl Camera {
         (x..=x+self.size[0]).contains(&at[0]) && (y..=y+self.size[1]).contains(&at[1])
     }
 
-    pub fn rescale(self,p:&mut Position,next:Self,at:Option<[f32;2]>) {
-        let pointer=at.unwrap_or_else(||self.space.map(|d|d/2.));
-        let old=self.origin(*p);
+    pub fn point(self, p: Position, at: Option<[f32; 2]>) -> [f32; 2] {
+        let pointer = at.unwrap_or_else(|| self.space.map(|d| d / 2.));
+        let old = self.origin(p);
+        std::array::from_fn(|i| (pointer[i] - old[i]).clamp(0., self.size[i]) / self.scale)
+    }
+
+    pub fn rescale(self, p: &mut Position, next: Self, anchor: [f32; 2]) {
+        let origin = self.origin(*p);
         for i in 0..2 {
-            let relative=(pointer[i]-old[i]).clamp(0.,self.size[i])/self.scale;
-            let desired=next.start[i]+relative*next.scale-pointer[i];
-            p.pan[i]=desired.clamp(0.,next.overflow[i]);
-            if i==1 {p.top+=(desired-p.pan[i])/next.scale;}
+            let desired = next.start[i] - origin[i] + anchor[i] * (next.scale - self.scale);
+            p.pan[i] = desired.clamp(0., next.overflow[i]);
+            if i == 1 { p.top += (desired - p.pan[i]) / next.scale; }
         }
         next.clamp(p);
     }
@@ -129,6 +133,22 @@ mod tests {
     }
 
     #[test]
+    fn zoom_preserves_the_caret_even_when_the_pointer_is_in_blank_space() {
+        let view = [768, 1024];
+        let fit = Camera::canvas([738., 291.], view, 1024., None);
+        let wide = Camera::canvas([738., 291.], view, 1024., Some(200.));
+        let mut pos = Position::default();
+        fit.rescale(&mut pos, wide, [384., 188.21875]);
+        assert!((pos.pan[0] - 399.).abs() < 1.);
+        assert!((pos.pan[1] - 322.).abs() < 1.);
+        assert_eq!(pos.top, 0.);
+        pos = Position::default();
+        fit.rescale(&mut pos, wide, [115., 214.]);
+        assert_eq!(pos.pan[0], 0.);
+        assert!((pos.pan[1] - 367.).abs() < 1.);
+    }
+
+    #[test]
     fn responsive_bounds_fit_and_two_distinct_scroll_regions() {
         assert_eq!(["","0","826.7","7000","NaN","-2","-inf"].map(|v|dimension(v,961)),[961,240,827,3840,961,240,961]);
         let landscape = Camera::new([1194., 637.], [667, 375], 375., None);
@@ -141,7 +161,8 @@ mod tests {
         fit.scroll(&mut p,120.,false);
         assert_eq!(p.top,240.);
         let wide=Camera::new(fit.space,view,2024.,Some(100.));
-        fit.rescale(&mut p,wide,None);
+        let center = fit.point(p, None);
+        fit.rescale(&mut p, wide, center);
         assert_eq!(p.top+p.pan[1]+256.,240.+512.);
         wide.scroll(&mut p,800.,true);
         assert_eq!(p.top,1000.);

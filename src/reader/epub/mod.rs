@@ -48,10 +48,20 @@ use scraper::Selector;
 use std::{collections::HashMap,sync::Arc};
 use tiny_skia::{Pixmap,Paint,Color,Transform};
 
+/// Continuous reading keeps the window height and the width of the HTML
+/// article separate from the page frame used to estimate section breaks.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ScrollLayout {
+    pub width: f32,
+    pub screen_height: f32,
+    pub height_fit: bool,
+}
+
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub struct Layout {
     pub width:f32,
     pub height:f32,
+    pub scroll: Option<ScrollLayout>,
     pub pad_x:f32,
     pub pad_y:f32,
     pub font_size:f32,
@@ -67,7 +77,7 @@ pub struct Layout {
 
 impl Default for Layout {
     fn default()->Self {
-        Self{width:526.,height:779.,pad_x:40.,pad_y:40.,font_size:16.,leading:1.2,
+        Self{width:526.,height:779.,scroll:None,pad_x:40.,pad_y:40.,font_size:16.,leading:1.2,
             typeface:Typeface::default(),typography:None,sans:false,optimized:false,tint:false,paper:0xffffff,ink:0}
     }
 }
@@ -86,6 +96,7 @@ struct Page {
     pictures:Vec<PlacedPicture>,
     tall_artwork:bool,
     consumed:f32,
+    last_blank_line:Option<f32>,
     decor:Vec<(Rect,decor::Surface)>,
     wall:Option<decor::Surface>,
     glyphs:Vec<Glyph>,
@@ -99,9 +110,18 @@ struct Page {
     voice:Vec<Passage>,
 }
 
+/// An internal hyperlink reachable from the same source document, even
+/// when its line is in another column of the paginated chapter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChapterLink {
+    pub page: usize,
+    pub slot: usize,
+    pub target: usize,
+}
+
 impl Page {
     fn new(section:usize,offset:usize,paper:u32)->Self {
-        Self{shared_text:Default::default(),loc:(section,offset),frame:None,paper,pictures:vec![],tall_artwork:false,consumed:0.,decor:vec![],wall:None,glyphs:vec![],shadows:vec![],furniture:vec![],value:String::new(),links:vec![],sites:vec![],cues:vec![],toggles:vec![],voice:vec![]}
+        Self{shared_text:Default::default(),loc:(section,offset),frame:None,paper,pictures:vec![],tall_artwork:false,consumed:0.,last_blank_line:None,decor:vec![],wall:None,glyphs:vec![],shadows:vec![],furniture:vec![],value:String::new(),links:vec![],sites:vec![],cues:vec![],toggles:vec![],voice:vec![]}
     }
 
     fn empty(&self)->bool {self.glyphs.is_empty() && self.pictures.is_empty() && self.decor.is_empty() && self.links.is_empty()}
@@ -145,6 +165,7 @@ pub struct Document {
     pictures:Pictures,
     painter:Painter,
     pages:Vec<Page>,
+    headings:Arc<[Chapter]>,
     meta:Meta,
     layout:Layout,
 }
@@ -172,13 +193,16 @@ impl Document {
     fn with_package(mut package: Package, layout: Layout) -> Result<Self> {
         let fonts=Fonts::new(&mut package);
         let mut doc=Self {package,changed:Default::default(),fonts,pictures:Pictures::default(),painter:Painter::default(),
-            pages:vec![],meta:Meta{sizes:Arc::from([]),toc:Arc::from([]),locators:Arc::from([]),added_cover:false},layout};
+            pages:vec![],headings:Arc::from([]),meta:Meta{sizes:Arc::from([]),toc:Arc::from([]),locators:Arc::from([]),added_cover:false},layout};
         doc.reflow(layout)?;
         Ok(doc)
     }
 
     pub fn reflow(&mut self,layout:Layout)->Result<()> {
-        let original=Layout{width:layout.width,height:layout.height,pad_x:layout.pad_x,pad_y:layout.pad_y,..Layout::default()};
+        let original = Layout {
+            width: layout.width, height: layout.height, pad_x: layout.pad_x, pad_y: layout.pad_y,
+            scroll: layout.scroll.map(|s| ScrollLayout { width: layout.width, ..s }), ..Layout::default()
+        };
         if !self.compose(layout,original)? {self.compose(original,original)?;}
         Ok(())
     }
@@ -200,6 +224,7 @@ impl Document {
             pages:vec![],targets:HashMap::new(),links:vec![],glyph_count:0,layout,
             fonts:&mut shaper,images:&mut self.pictures,archive:&mut self.package.archive,
         };
+        let mut sizes = Vec::new();
         let mut headings=vec![];
         let mut chapter_names = HashMap::new();
         for (path, title, _) in &self.package.toc {
@@ -282,6 +307,14 @@ impl Document {
                 if let Some(v)=viewport {
                     for page in &mut flow.pages[start..] {page.fit_viewport(v,mode);}
                 }
+                let pages = &mut flow.pages[start..];
+                let count = pages.len();
+                for (index, page) in pages.iter_mut().enumerate() {
+                    let h = if mode.continuous() && !mode.optimized {
+                        page.original_scroll_height(mode, index == 0, index + 1 == count)
+                    } else { physical.height };
+                    sizes.push(Size { w: physical.width, h });
+                }
                 if restore {
                     restored.extend(start..flow.pages.len());
                 } else if !empty && (i!=0 || !self.package.added_cover) {
@@ -297,7 +330,7 @@ impl Document {
                     section.path.rsplit('/').next().unwrap_or_default()
                 } else { title.trim() };
                 let name = name.chars().take(128).collect::<String>();
-                if layout.heading()>0. && !restore && !name.is_empty() {
+                if !layout.continuous() && layout.heading()>0. && !restore && !name.is_empty() {
                     flow.add_label(start, &name, true);
                 }
                 headings.push(Chapter{title:if name.is_empty(){format!("{}장",i+1)}else{name},depth:0,page:start});
@@ -308,12 +341,19 @@ impl Document {
         }
         ensure!(!flow.pages.is_empty(),EmptyContent);
         let count=flow.pages.len();
+        if physical.continuous() && physical.optimized {
+            for (index, page) in flow.pages.iter_mut().enumerate() {
+                if !restored.contains(&index) {
+                    sizes[index] = page.optimized_section(physical, index == 0, index + 1 == count);
+                }
+            }
+        }
         if physical.vertical() {
             for (i,page) in flow.pages.iter_mut().enumerate() {
                 if !restored.contains(&i) {page.vertical_positions(physical.width);}
             }
         }
-        if physical.folio()>0. {
+        if !physical.continuous() && physical.folio()>0. {
             flow.layout=physical;
             for page in 0..count {
                 if restored.contains(&page) {continue;}
@@ -347,12 +387,13 @@ impl Document {
                 false
             });
         }
-        let mut toc:Vec<_>=self.package.toc.iter().filter_map(|(path,name,depth)|{
+        let toc:Vec<_>=self.package.toc.iter().filter_map(|(path,name,depth)|{
             Some(Chapter{page:target(path)?,title:name.clone(),depth:*depth})
         }).collect();
-        if toc.is_empty(){toc=headings;}
+        self.headings = headings.into();
+        let toc = if toc.is_empty() { self.headings.clone() } else { toc.into() };
         self.meta=Meta {
-            sizes:vec![Size{w:physical.width,h:physical.height};count].into(),toc:toc.into(),
+            sizes: sizes.into(),toc,
             locators:flow.pages.iter().map(|p|p.loc).collect(),
             added_cover:self.package.added_cover,
         };
@@ -372,6 +413,38 @@ impl Source for Document {
         self.pictures.navigation_art(picture.asset)
     }
     fn meta(&self)->Meta {self.meta.clone()}
+
+    fn chapter_links(&self) -> Vec<ChapterLink> {
+        if self.layout.optimized || self.layout.continuous() { return Vec::new(); }
+        let mut links = Vec::new();
+        for (page, sheet) in self.pages.iter().enumerate() {
+            if sheet.links.is_empty() { continue; }
+            let chapter = |p: &Page| p.loc.0 == sheet.loc.0;
+            if !(page > 0 && chapter(&self.pages[page - 1]) || self.pages.get(page + 1).is_some_and(chapter)) {
+                continue;
+            }
+            // The active sheet already exposes all its controls. Only the
+            // first and last links can receive Tab across a page boundary.
+            let entries = sheet.links.iter().take(512).enumerate();
+            let order = |(a, (r, _)): &(usize, &(Rect, usize)), (b, (s, _)): &(usize, &(Rect, usize))| {
+                r.y.total_cmp(&s.y).then(r.x.total_cmp(&s.x)).then(a.cmp(b))
+            };
+            if let Some((slot, &(_, target))) = entries.clone().min_by(order) {
+                links.push(ChapterLink { page, slot, target });
+                if let Some((last, &(_, target))) = entries.max_by(order) && last != slot {
+                    links.push(ChapterLink { page, slot: last, target });
+                }
+            }
+        }
+        links
+    }
+
+    fn chapter_title(&self, page: usize) -> Option<&str> {
+        if page >= self.pages.len() { return None; }
+        let end = self.headings.partition_point(|chapter| chapter.page <= page);
+        self.headings[..end].last().map(|chapter| chapter.title.as_str())
+    }
+
     fn families(&self)->Vec<String> {self.fonts.choices()}
 
     fn text(&mut self,index:usize)->Result<Arc<Text>> {
@@ -433,18 +506,19 @@ impl Source for Document {
 
     fn selection_layer(&mut self, index: usize, bounds: Size, paper: u32, ink: u32) -> Option<Raster> {
         let page = self.pages.get(index)?;
-        page.selection_layer(self.layout, bounds, paper, ink, &mut self.painter, &self.fonts)
+        page.selection_layer(self.meta.sizes[index], bounds, paper, ink, &mut self.painter, &self.fonts)
     }
 
     fn render_marked(&mut self, index: usize, bounds: Size, marks: &[crate::TextMark]) -> Result<Raster> {
         let page=self.pages.get(index).context("범위를 벗어난 쪽입니다.")?;
         let (w,h)=bounds.raster();
-        let scale=(w as f32/self.layout.width).min(h as f32/self.layout.height);
+        let size = self.meta.sizes[index];
+        let scale = (w as f32 / size.w).min(h as f32 / size.h);
         let mut pix=Pixmap::new(w,h).context("쪽을 그릴 수 없습니다.")?;
         pix.fill(color(page.paper));
         if let Some(wall)=page.wall {
             let rect=page.frame.unwrap_or(Rect{x:self.layout.pad_x,y:self.layout.pad_y,
-                w:self.layout.width-2.*self.layout.pad_x,h:self.layout.height-2.*self.layout.pad_y});
+                w:size.w-2.*self.layout.pad_x,h:size.h-2.*self.layout.pad_y});
             wall.paint(&mut pix,rect,scale,&self.pictures);
         }
         for &(rect,surface) in &page.decor {surface.paint(&mut pix,rect,scale,&self.pictures);}

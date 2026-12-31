@@ -142,7 +142,7 @@ fn existing_index_matches_the_existing_catalog() -> Result<()> {
     assert_eq!(info.len(),lib.resolve_many(&info).len());
     let total = eligible(&lib).len();
     let mut tags = super::tags::Counts::default();
-    for i in 0..lib.registered().len() { tags.add(&lib,i); }
+    for i in 0..lib.registered().len() { tags.add(super::tags::BookTags::read(&lib, i)); }
     let counts = tags.finish();
     assert_eq!(counts.total,lib.registered().len());
     assert_eq!(counts.values[15].iter().map(|v| v.1).sum::<usize>(),lib.registered().len());

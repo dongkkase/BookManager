@@ -1,5 +1,4 @@
 use super::*;
-use order::Slot;
 
 impl Panel {
     pub(in crate::preferences) fn folder_stop(&self, action: PrefAction) -> bool {
@@ -52,13 +51,15 @@ impl Desk {
         let padding = self.folder_scroll_padding();
         let outer=p.scroll.clone();
         let list=list.clone();
-        if let Some(bounds)=list.bounds_for_item(index) {
+        let part=state.part;
+        let cursor_bounds = move || list.bounds_for_item(index).map(|b| part.focus_bounds(b));
+        if let Some(bounds)=cursor_bounds() {
             crate::keyboard::reveal_navigation_above(&outer, bounds, padding);
         }
-        // A reorder can change both the item position and the scroll range.
+        // Closing the editor can change both the item position and the scroll range.
         let entity=cx.entity();
         w.on_next_frame(move|_,cx|{
-            if let Some(bounds)=list.bounds_for_item(index)
+            if let Some(bounds)=cursor_bounds()
                 && crate::keyboard::reveal_navigation_above(&outer, bounds, padding)!=px(0.) {
                 entity.update(cx,|_,cx|cx.notify());
             }
@@ -95,15 +96,17 @@ impl Desk {
             if matches!(key,"w"|"q") {self.close_preferences(w,cx);return true;}
             return false;
         }
-        let cursor=state.cursor;
-        let len=state.rows.len();
         match key {
             "escape" if state.active.is_some()=>self.dismiss_folder_editor(w,cx),
-            "up"|"down" if alt && (browse || focused.is_some())=>{
-                let down=key=="down";
-                let whole=shift || browse && state.part==Part::Group;
-                if let Some(slot)=order::adjacent(&state.rows,cursor,whole,down) {
-                    self.move_preference_folder(cursor,whole,slot,down,w,cx);
+            "up" | "down" if alt && browse && matches!(state.part, Part::Group | Part::Grip) => {
+                let down = key == "down";
+                let whole = state.part == Part::Group;
+                let cursor = state.cursor;
+                if let Some(slot) = order::adjacent(&state.rows, cursor, whole, down) {
+                    self.move_preference_folder(cursor, whole, slot, down, w, cx);
+                    // Reordering restores focus with preventScroll. The next Tab
+                    // reveals the destination after the list has settled.
+                    self.prefs.keyboard_nav = true;
                 }
             }
             "tab" if focused.is_some()=>{
@@ -111,27 +114,12 @@ impl Desk {
                 self.focus.focus(w,cx);
                 return false;
             }
-            "enter" if focused.is_some()=>{
-                if focused==Some(1) {self.dismiss_folder_editor(w,cx);}
-                else{
-                    p.focus=Focus::FolderInput(1);
-                    state.fields[1].focus_handle(cx).focus(w,cx);
-                }
-            }
-            _ if focused.is_some()=>return false,
-            "backspace"|"delete" if browse && len>0=>self.remove_preference_folder(cursor,w,cx),
-            "up"|"down"|"home"|"end" if browse && len>0=>{
-                let slot=match key {
-                    "home"=>order::groups(&state.rows).first().map(|g|Slot::Entry(g.rows[0])),
-                    "end"=>order::groups(&state.rows).last().and_then(|g|g.rows.last().copied().map(Slot::Entry)),
-                    _=>order::adjacent(&state.rows,cursor,false,key=="down"),
-                };
-                if let Some(Slot::Entry(i))=slot {
-                    let preview=state.part==Part::Preview;
-                    if state.active.is_some(){state.select(i,w,cx);}
-                    else{state.cursor=i;}
-                    state.part=if preview {Part::Preview}else{Part::Name};
-                }
+            // The single-line fields keep focus on Enter. Tab moves to
+            // the next field, while Esc closes just the editor.
+            "enter" if focused.is_some() => return true,
+            _ if focused.is_some() => return false,
+            "up" | "down" if cfg!(target_os = "macos") && alt && browse => {
+                p.page_scroll(if key == "down" { "pagedown" } else { "pageup" }, shift);
             }
             _=>return false,
         }

@@ -162,6 +162,7 @@ pub(super) struct Editor {
     loaded:bool,
     active_record:usize,
     project_origin: FocusHandle,
+    notice_origin: FocusHandle,
     recent_heading: FocusHandle,
     dialog_action: FocusHandle,
     expanded_warnings: std::collections::BTreeSet<crate::writer::incoming::Notice>,
@@ -179,6 +180,7 @@ pub(super) struct Editor {
     input:Entity<TextInput>,
     visible:Vec<usize>,
     chapter_focus: FocusHandle,
+    chapter_actions: [FocusHandle; 6],
     chapter_cursor: std::cell::Cell<usize>,
     scroll:UniformListScrollHandle,
     dialog:Dialog,
@@ -227,12 +229,13 @@ impl Editor {
         cx.subscribe(&css, |s, _, event, cx| s.css_signal(event, cx)).detach();
         cx.subscribe(&body,|s,_,event,cx|s.writer_signal(event,cx)).detach();
         cx.observe(&body,|s,_,cx|{if s.work.tools.current==Tool::Writer {cx.notify();}}).detach();
+        let filter = cx.new(|cx| TextInput::clipped_search("장 제목 검색", cx));
+        cx.observe(&filter, |_, _, cx| cx.notify()).detach();
         let mut field=|name:&str|{
             let input=cx.new(|cx|TextInput::new(name,cx));
             cx.observe(&input,|_,_,cx|cx.notify()).detach();
             input
         };
-        let filter=field("장 제목 검색");
         let title=field(editor_label("장 제목"));
         let paper_title=field(editor_label("장 제목"));
         let toc=field("목차 표시 이름");
@@ -248,8 +251,10 @@ impl Editor {
                 s.writer_title(is_title,f.read(cx).content.to_string(),cx);
             }).detach();
         }
-        Self{cover: Default::default(),records:vec![],missing:0,loaded:false,active_record:0,project_origin:cx.focus_handle().tab_stop(false),recent_heading:cx.focus_handle(),
+        Self{cover: Default::default(),records:vec![],missing:0,loaded:false,active_record:0,project_origin:cx.focus_handle().tab_stop(false),
+            notice_origin: cx.focus_handle().tab_stop(false), recent_heading:cx.focus_handle(),
             chapter_focus: cx.focus_handle().tab_stop(true),
+            chapter_actions: std::array::from_fn(|_| cx.focus_handle()),
             chapter_cursor: std::cell::Cell::new(0),
             dialog_action: cx.focus_handle().tab_stop(true),
             expanded_warnings: Default::default(),
@@ -274,7 +279,7 @@ impl Editor {
         // Composition deliberately defers autosave until the next IME input.
         let saving=self.due.is_some() && !self.session.as_ref().is_some_and(|s|s.composing);
         self.device.waiting() || self.press.proof.waiting() || self.voice.busy() || self.inspector.waiting() || self.writing || self.leaving
-            || self.find.pending || saving || self.session.as_ref().is_some_and(|v|v.reload)
+            || self.press.refresh.is_some() || self.find.pending || saving || self.session.as_ref().is_some_and(|v|v.reload)
     }
     pub(super) fn remap(&mut self,map:&crate::files::engine::Remap) {
         if let Some(s)=&mut self.session && let Some(path)=&mut s.work.saved_path {map.update(path);}
@@ -319,7 +324,9 @@ impl Editor {
         let term=self.filter.read(cx).content.trim().to_lowercase();
         self.visible=s.project().chapters.iter().enumerate()
             .filter_map(|(i,c)|(term.is_empty() || c.name().to_lowercase().contains(&term)).then_some(i)).collect();
-        if let Some(n)=self.visible.iter().position(|&i|i==s.i) {self.scroll.scroll_to_item(n,ScrollStrategy::Nearest);}
+        if !term.is_empty() && let Some(n) = self.visible.iter().position(|&i| i == s.i) {
+            self.scroll.scroll_to_item(n, ScrollStrategy::Nearest);
+        }
     }
 
     fn changed(&mut self) {

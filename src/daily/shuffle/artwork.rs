@@ -81,6 +81,44 @@ impl Cover {
     }
 }
 
+// All wall tiles share a single soft shadow, including the two copies used
+// for scrolling. Project the selected book's shadow with the same angles as
+// its cover, so the transparent corners of a tilted book never cast a box.
+pub(super) struct Shade {
+    mask: Cover,
+    span: f32,
+}
+
+impl Shade {
+    pub fn new(width: f32, y: f32, blur: f32, opacity: u8) -> Option<Self> {
+        const SPAN: u32 = 64;
+        if width < 32. { return None; }
+        let scale = SPAN as f32 / width;
+        let sigma = blur * 0.5 * scale;
+        let offset = (y * scale).round() as u32;
+        let pad = (3. * sigma).ceil() as u32 + offset;
+        let w = SPAN + 2 * pad;
+        let h = SPAN * 3 / 2 + 2 * pad;
+        let rect = image::GrayImage::from_fn(w, h, |x, y| {
+            let inside = (pad..w - pad).contains(&x) && (pad + offset..h - pad + offset).contains(&y);
+            image::Luma([if inside { opacity } else { 0 }])
+        });
+        let alpha = image::imageops::blur(&rect, sigma);
+        let mut mask = Pixmap::new(w, h)?;
+        for (pixel, alpha) in mask.data_mut().as_chunks_mut::<4>().0.iter_mut().zip(alpha.as_raw()) {
+            pixel[3] = *alpha;
+        }
+        Some(Self { mask: Cover(mask), span: w as f32 / SPAN as f32 })
+    }
+
+    pub fn project(&self, tilt: f32) -> Option<Projection> {
+        let mut layer = self.mask.project(tilt)?;
+        layer.width *= self.span;
+        layer.height *= self.span;
+        Some(layer)
+    }
+}
+
 pub(super) fn vignette() -> Picture {
     let pixels = RgbaImage::from_fn(256, 192, |x, y| {
         let x = x as f32 / 255.;

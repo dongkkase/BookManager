@@ -1,36 +1,43 @@
 use super::*;
 
 impl Panel {
-    fn choice_key(&mut self,list:List,i:usize,k:&str)->Option<usize> {
-        let size=self.titles(list).len();
-        if size==0 {return None;}
-        let n=match k {
-            "down"|"right"=>(i+1).min(size-1),
-            "up"|"left"=>i.saturating_sub(1),
-            "pagedown"=>(i+8).min(size-1),
-            "pageup"=>i.saturating_sub(8),
-            "home"=>0,
-            "end"=>size-1,
-            _ if k.chars().count()==1=>{
-                let now=std::time::Instant::now();
-                let mut prefix=self.typeahead.take().filter(|(at,_)|now.duration_since(*at).as_millis()<750)
-                    .map(|(_,word)|word).unwrap_or_default();
-                let key=k.to_lowercase();
-                if prefix!=key {prefix.push_str(&key);}
-                let values=self.titles(list);
-                let first=if prefix==key {i+1}else{i};
-                let found=(0..size).map(|offset|(first+offset)%size)
-                    .find(|n|view::choice_name(list,values[*n]).to_lowercase().starts_with(&prefix));
-                self.typeahead=Some((now,prefix));
-                return found;
-            }
-            _=>return None,
-        };
-        self.typeahead=None;
-        Some(n)
+    fn choice_key(&mut self, list: List, i: usize, key: &str) -> Option<usize> {
+        let open = self.selected.is_some();
+        let size = self.titles(list).len();
+        if size == 0 { return None; }
+        // On macOS a collapsed select leaves Home/End and page keys to the
+        // scrolling pane. Opening it replaces native select key handling.
+        if key.chars().count() != 1 {
+            if !open && cfg!(target_os = "macos") { return None; }
+            let next = match key {
+                "down" => (i + 1).min(size - 1),
+                "up" => i.saturating_sub(1),
+                "right" if !open => (i + 1).min(size - 1),
+                "left" if !open => i.saturating_sub(1),
+                "pagedown" => (i + 8).min(size - 1),
+                "pageup" => i.saturating_sub(8),
+                "home" => 0,
+                "end" => size - 1,
+                _ => return None,
+            };
+            if !open { self.typeahead = None; }
+            return Some(next);
+        }
+        let now = std::time::Instant::now();
+        let timeout = if open { 800 } else { 1000 };
+        let mut prefix = self.typeahead.take().filter(|(at, _)| now.duration_since(*at).as_millis() < timeout)
+            .map(|(_, word)| word).unwrap_or_default();
+        let key = key.to_lowercase();
+        if open || prefix != key { prefix.push_str(&key); }
+        let first = if open { 0 } else if prefix == key { i + 1 } else { i };
+        let values = self.titles(list);
+        let found = (0..size).map(|offset| (first + offset) % size)
+            .find(|n| view::choice_name(list, values[*n]).to_lowercase().starts_with(&prefix));
+        self.typeahead = Some((now, prefix));
+        found
     }
 
-    fn page_scroll(&self,k:&str,shift:bool)->bool {
+    pub(super) fn page_scroll(&self,k:&str,shift:bool)->bool {
         let mut pos=self.scroll.offset();
         let range=self.scroll.max_offset().y.max(px(0.));
         let page=crate::keyboard::page_step(self.scroll.bounds().size.height);
@@ -70,7 +77,7 @@ impl Desk {
         let action=actions.get(index).copied();
         match action {
             Some(PrefAction::Service(services::Action::Remove(group,item)))=>{
-                self.prefs.form.terms[group].scroll_to_item(item);
+                crate::controls::exclusions::reveal_remove(&self.prefs.form.terms[group], item);
                 let edit=PrefAction::Service(services::Action::Edit(group+3));
                 outer=actions.iter().position(|v|*v==edit).unwrap_or(index);
             }
@@ -82,6 +89,7 @@ impl Desk {
             Some(PrefAction::Service(action @ services::Action::Edit(_)))=>self.service_action(action,w,cx),
             Some(PrefAction::ViewerPath(i))=>if let Some(fields)=&self.prefs.viewer_fields {
                 fields[i].focus_handle(cx).focus(w,cx);
+                fields[i].update(cx, |input, cx| input.highlight_all(w, cx));
             },
             Some(PrefAction::Credential(slot))=>self.credential_action(PrefAction::Credential(slot),slot,w,cx),
             _=>{}
@@ -92,8 +100,20 @@ impl Desk {
         let k=event.keystroke.key.as_str();
         let mods=event.keystroke.modifiers;
         if event.prefer_character_input {return;}
+        if self.prefs.selected.is_some() && mods.alt && k == "up" {
+            self.prefs.selected = None;
+            self.prefs.typeahead = None;
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if self.prefs.active_viewer_path(w,cx).is_some() &&
             !matches!(k,"tab"|"escape"|"f5") && !((mods.control || mods.platform) && matches!(k,"w"|"q"|"s"|"enter")) {
+            if !mods.modified() && matches!(k, "up" | "down" | "pageup" | "pagedown" | "home" | "end") {
+                self.prefs.page_scroll(k, false);
+                cx.stop_propagation();
+                cx.notify();
+            }
             return;
         }
         if let Some(slot)=self.prefs.focused_credential(w,cx) {
@@ -114,7 +134,7 @@ impl Desk {
             if self.folder_field(w,cx).is_some() {return;}
             self.preference_command(k,mods.shift,mods.platform||mods.control,w,cx);
         }
-        self.reveal_folder_cursor(w,cx);
+        if k == "tab" { self.reveal_folder_cursor(w, cx); }
         cx.stop_propagation();
         cx.notify();
     }
@@ -144,15 +164,15 @@ impl Desk {
             return;
         }
         if let Some((list,i))=p.selected {
+            if cmd && k != "tab" {return;}
             p.keyboard_nav=true;
             match k {
-                "escape"=>{p.selected=None;return;}
-                "tab"=>p.selected=None,
-                "enter"|"space"=>{self.preference_choose(list,i);return;}
+                "escape" | "f4" => { p.selected = None; p.typeahead = None; return; }
+                "tab" => p.selected = None,
+                "enter" | "space" => { self.accept_preference_choice(list, i); return; }
                 _=>{
-                    if !cmd && let Some(next)=p.choice_key(list,i,k) {
+                    if let Some(next)=p.choice_key(list,i,k) {
                         p.selected=Some((list,next));
-                        p.choices.scroll_to_item(next,ScrollStrategy::Nearest);
                     }
                     return;
                 }
@@ -202,16 +222,22 @@ impl Desk {
             if let Focus::Body(i)=p.focus {self.reveal_preference(i,w,cx);}
             else if let Focus::FolderInput(i)=p.focus && let Some(fields)=p.folder_inputs() {
                 fields[i].focus_handle(cx).focus(w,cx);
+                fields[i].update(cx, |input, cx| input.highlight_all(w, cx));
             }else{p.reveal_navigation(compact);}
             return;
         }
         if p.focus==Focus::Panel {p.page_scroll(k,shift);return;}
         if let Focus::Body(i)=p.focus {
             if let Some(&action)=actions.get(i){
-                if let PrefAction::Show(list)=action && !cmd && !matches!(k,"enter"|"space")
-                    && let Some(n)=p.choice_key(list,p.index(list),k) {
-                    self.preference_choose(list,n);
-                    return;
+                if let PrefAction::Show(list) = action && !cmd {
+                    if matches!(k, "up" | "down" | "enter" | "space" | "f4") {
+                        self.preference_action(action, 1, w, cx);
+                        return;
+                    }
+                    if let Some(n) = p.choice_key(list, p.index(list), k) {
+                        if n != p.index(list) { self.preference_choose(list, n); }
+                        return;
+                    }
                 }
                 if action==PrefAction::Data && shift && matches!(k,"enter"|"space") {
                     self.preference_action(PrefAction::Native,1,w,cx);
@@ -226,7 +252,6 @@ impl Desk {
                     }
                     "enter"|"space" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>return,
                     "enter"|"space"=>1,
-                    "delete"|"backspace" if matches!(action,PrefAction::Viewer(_))=>-1,
                     "left"|"down"|"-" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>if shift {-5}else{-1},
                     "right"|"up"|"+" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>if shift {5}else{1},
                     "home" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>-10000,

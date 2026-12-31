@@ -2,19 +2,107 @@ use super::*;
 use super::super::interactions::Cmd;
 
 impl Reader {
-    pub(super) fn picture_targets(&self, mut book: Div, cx: &Context<Self>) -> Div {
-        if self.session.kind != "epub" || !self.layout.optimized || self.animation.is_some() || self.reflowing {
+    fn chapter_links(&self, page: usize) -> &[leaf::epub::ChapterLink] {
+        let links = &self.interaction.links;
+        let Some((chapter, _)) = self.loc(page) else { return &[]; };
+        if links.is_empty() { return &[]; }
+        let section = |a: &leaf::epub::ChapterLink| self.meta.locators[a.page].0;
+        &links[links.partition_point(|a| section(a) < chapter)..links.partition_point(|a| section(a) <= chapter)]
+    }
+
+    fn chapter_edges(&self, page: usize, visible: &[Place], before: bool, cx: &Context<Self>) -> Div {
+        let links = self.chapter_links(page);
+        let mut stops = div().absolute().size_0();
+        let Some((chapter, _)) = self.loc(page) else { return stops; };
+        // Only expose the ends of each gap in the current chapter. Once a
+        // link receives focus its own sheet takes over the remaining stops.
+        let same = |p: usize| self.loc(p).is_some_and(|(c, _)| chapter == c);
+        let (from, to) = if before {
+            if visible.iter().any(|p| p.index < page && same(p.index)) { return stops; }
+            (0, page)
+        } else {
+            let end = visible.iter().filter(|p| p.index > page && same(p.index)).map(|p| p.index)
+                .min().unwrap_or(usize::MAX);
+            (page + 1, end)
+        };
+        let range = &links[links.partition_point(|a| a.page < from)..links.partition_point(|a| a.page < to)];
+        for link in range.first().into_iter().chain(range.last().filter(|_| range.len() > 1)) {
+            let id = ("epub-link", link.page * 512 + link.slot);
+            let target = link.target;
+            stops = stops.child(Controls::focus_target(div().size_0(), id, false, cx)
+                .on_click(cx.listener(move |s, e: &gpui::ClickEvent, w, cx| {
+                    let gpui::ClickEvent::Keyboard(key) = e else { return; };
+                    if matches!(key.button, gpui::KeyboardButton::Space) || !s.allow_link() { return; }
+                    cx.stop_propagation();
+                    s.follow_link(target, w, cx);
+                    w.focus(&s.body_origin, cx);
+                })));
+        }
+        stops
+    }
+
+    pub(super) fn body_targets(&self, mut book: Div, w: &Window, cx: &Context<Self>) -> Div {
+        // Start Tab at the reading area after a selection, a link or a
+        // comic menu. The area itself is not a tab stop.
+        book = book.child(div().h_0().track_focus(&self.body_origin));
+        if self.session.kind != "epub" || self.animation.is_some() || self.reflowing {
             return book;
         }
         let area = self.stage();
         let stage = Rect { x: 0., y: 0., w: area.w, h: area.h };
-        for place in self.places(self.page) {
+        let places = self.places(self.page);
+        for &place in &places {
             let page = place.index;
+            let frames = !self.chapter_links(page).is_empty();
+            if frames { book = book.child(self.chapter_edges(page, &places, true, cx)); }
             let Some(text) = self.text_at(page) else { continue; };
             let size = self.meta.sizes[page];
             let dx = place.rect.w / size.w;
             let dy = place.rect.h / size.h;
-            for (slot, &(r, asset)) in text.illustrations.iter().take(512).enumerate() {
+            let mut targets = Vec::new();
+            let links = text.links.iter().map(|(r, _)| ("epub-link", *r))
+                .chain(text.sites.iter().map(|(r, _)| ("epub-site", *r)))
+                .chain(text.toggles.iter().map(|(r, _)| ("epub-toggle", *r)))
+                .chain(text.cues.iter().filter(|c| c.button).map(|c| ("epub-sound", c.rect)));
+            for (slot, (name, r)) in links.take(512).enumerate() {
+                let x = place.rect.x + r.x * dx;
+                let y = place.rect.y + r.y * dy;
+                let (width, height) = (r.w * dx, r.h * dy);
+                if page_intersection(stage, Rect { x, y, w: width, h: height }).is_none() { continue; }
+                let anchor = matches!(name, "epub-link" | "epub-site");
+                let id = (name, page * 512 + slot);
+                let target = if anchor && !self.layout.optimized {
+                    // Original documents use the platform outline around
+                    // inline glyphs. Keep the whole line box clickable.
+                    let mut node = div().size_full();
+                    if !crate::keyboard::is_passive() && crate::keyboard::was_focus_visible(id, w) {
+                        let (top, bottom) = text.letters.iter().map(|letter| letter.rect)
+                            .filter(|g| r.contains(g.x + g.w * 0.5, g.y + g.h * 0.5))
+                            .fold((r.y + r.h, r.y), |(a, b), g| (a.min(g.y), b.max(g.y + g.h)));
+                        let (offset, extent) = if bottom > top {
+                            ((top - r.y) * dy, (bottom - top) * dy)
+                        } else { (0., height) };
+                        let color = native_focus_color(self.layout.paper, chrome().accent);
+                        node = node.child(at(0., offset, width, extent).child(visible_ring(color, 3., 1.)));
+                    }
+                    Controls::focus_target(node, id, false, cx)
+                } else {
+                    Controls::rounded_target(div().size_full(), id, if anchor { 0. } else { 8. }, cx)
+                };
+                let target = target.cursor_pointer()
+                    .on_click(cx.listener(move |s, e: &gpui::ClickEvent, w, cx| {
+                        let gpui::ClickEvent::Keyboard(key) = e else { return; };
+                        if anchor && matches!(key.button, gpui::KeyboardButton::Space) { return; }
+                        if !s.allow_link() || s.panel == Panel::BookmarkEditor && name != "epub-link" { return; }
+                        cx.stop_propagation();
+                        let previous = s.page;
+                        s.interact(&[place], x + width * 0.5, y + height * 0.5, w, cx);
+                        if s.page != previous { w.focus(&s.body_origin, cx); }
+                    }));
+                targets.push((y, x, at(x, y, width, height).child(target)));
+            }
+            let illustrations = if self.layout.optimized { text.illustrations.as_slice() } else { &[] };
+            for (slot, &(r, asset)) in illustrations.iter().take(512).enumerate() {
                 let x = place.rect.x + r.x * dx;
                 let y = place.rect.y + r.y * dy;
                 let (width, height) = (r.w * dx, r.h * dy);
@@ -29,21 +117,30 @@ impl Reader {
                 let halo = at(-6., -6., width + 12., height + 12.)
                     .border(px(6.)).border_color(rgba(0x3498db2e)).rounded(px(9.));
                 let gutter = (x - place.rect.x - self.layout.pad_x * dx).clamp(0., 6.);
-                let target = Controls::focus_target(at(gutter, 0., width, height), ("epub-illustration", index), false, cx)
-                    .cursor_pointer().opacity(0.).hover(|n| n.opacity(1.)).focus_visible(|n| n.opacity(1.))
+                let id = ("epub-illustration", index);
+                let outlined = !crate::keyboard::is_passive() && crate::keyboard::was_focus_visible(id, w);
+                let target = Controls::focus_target(at(gutter, 0., width, height), id, false, cx)
+                    .cursor_pointer().opacity(if outlined { 1. } else { 0. }).hover(|n| n.opacity(1.)).focus_visible(|n| n.opacity(1.))
                     .child(halo).child(outline)
-                    .on_click(cx.listener(move |s, e: &gpui::ClickEvent, w, cx| {
-                        if !matches!(e, gpui::ClickEvent::Keyboard(_)) || s.interaction.modal() || s.panel != Panel::None { return; }
+                    .on_click(cx.listener(move |s, e: &gpui::ClickEvent, _, cx| {
+                        if !matches!(e, gpui::ClickEvent::Keyboard(_)) || s.interaction.modal()
+                            || s.panel != Panel::None && !s.panel.side() { return; }
                         cx.stop_propagation();
-                        s.enlarge(page, asset, cx);
-                        if s.interaction.photo.is_some() {
-                            s.interaction.return_picture = Some(index);
-                            w.focus(&s.focus, cx);
-                        }
+                        s.enlarge(page, asset, Some(index), cx);
                     }));
-                book = book.child(at(x - gutter, y, width + gutter * 2., height + 6.).overflow_hidden()
-                    .child(crate::style::title_hint(target, "이미지 크게 보기", chrome())));
+                let picture = at(x - gutter, y, width + gutter * 2., height + 6.).overflow_hidden()
+                    .child(crate::style::title_hint(target, "이미지 크게 보기", chrome()));
+                targets.push((y, x, picture));
             }
+            if !self.layout.optimized && !frames && targets.is_empty() && page_intersection(stage, place.rect).is_some() {
+                // A document with no focusable children receives Tab itself.
+                book = book.child(Controls::focus_target(div().absolute().size_0(), ("epub-document", page), false, cx));
+            }
+            // The document stores links and pictures separately. Interleave
+            // their tab stops in reading order within each displayed page.
+            targets.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
+            book = book.children(targets.into_iter().map(|(_, _, node)| node));
+            if frames { book = book.child(self.chapter_edges(page, &places, false, cx)); }
         }
         book
     }

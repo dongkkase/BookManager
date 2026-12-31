@@ -14,18 +14,21 @@ impl Desk {
         &self.work.tools.welcome
     }
 
-    pub(super) fn welcome_header(&self, open: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static, cx: &Context<Self>) -> Div {
+    pub(super) fn welcome_header(&self, open: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let writer = self.work.tools.current == Tool::Writer;
         let title = if writer { "EPUB 에디터" } else { "텍본 정리기" };
         let action = if writer { "프로젝트 열기" } else { "TXT 파일 열기" };
         let header_button = |icon_name, text: &'static str, size| {
+            let caption = style::Lettering::workspace(12., 400., c.ink).shape(interface::tr(text), w);
+            let height = style::shaped_height(&caption, w);
             center().flex_none().gap(px(7.)).px(px(11.)).py(px(6.)).min_h(px(32.))
                 .border_1().border_color(rgb(c.line)).rounded(px(if writer { 7. } else { 6. }))
-                .child(icon(icon_name, size * interface::scale(), c.ink)).child(label(text, 12., 400., c.ink))
+                .child(icon(icon_name, size * interface::scale(), c.ink)).child(style::shaped_caption(caption, height))
         };
         row().w_full().flex_none().min_h(px(65.)).px(px(18.)).py(px(12.))
             .gap(px(12.)).justify_between().border_b_1().border_color(rgb(c.line))
+            .child(div().absolute().size_0().track_focus(&self.work.from_catalog))
             .child(click(header_button("ToolChevronLeft", "도구 목록", if writer { 14. } else { 12. }), "welcome-back", cx, Self::tool_back)
                 .hover(move |n| n.bg(rgb(c.tint))))
             .child(row().gap(px(10.)).child(icon(if writer { "ReaderBookOpen" } else { "ContextFileLines" }, if writer { 14. } else { 16. } * interface::scale(), c.ink))

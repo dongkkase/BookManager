@@ -158,20 +158,27 @@ impl Shared {
     }
 
     pub fn favorites(&self, targets: &[&Path], add: bool) -> Result<()> {
-        let edit = targets.iter().map(|p| key(p)).collect::<Result<std::collections::BTreeSet<_>>>()?;
+        let edit = targets.iter().map(|p| {
+            let path = key(p)?;
+            Ok((import::favorite_key(&path), path))
+        }).collect::<Result<std::collections::BTreeMap<_,_>>>()?;
         if edit.is_empty() { return Ok(()); }
         self.patch(|raw| {
             let mut entries = Vec::<Value>::new();
             let mut seen = std::collections::HashMap::<String,usize>::new();
-            for name in ["folder_favorites", "favorites"] {
-                if let Some(list) = raw.get(name) {
+            let mut older = Vec::new();
+            for name in ["favorites", "folder_favorites"] {
+                let fallback = name == "folder_favorites" && raw["favorites"].is_array();
+                if let Some(list) = raw.get(name).filter(|v| !v.is_null()) {
                     for value in list.as_array().context("기존 즐겨찾기를 확인해 주세요.")? {
                         let path = value.as_str().or_else(||value["path"].as_str())
                             .context("기존 즐겨찾기 경로를 확인해 주세요.")?;
-                        let id = key(Path::new(path))?;
-                        if !add && edit.contains(&id) { continue; }
+                        let id = import::favorite_key(&key(Path::new(path.trim()))?);
+                        if !add && edit.contains_key(&id) { continue; }
                         if let Some(&slot) = seen.get(&id) {
                             if value.is_object() && entries[slot].is_string() { entries[slot] = value.clone(); }
+                        } else if fallback && !edit.contains_key(&id) {
+                            older.push(value.clone());
                         } else {
                             seen.insert(id,entries.len());
                             entries.push(value.clone());
@@ -180,13 +187,13 @@ impl Shared {
                 }
             }
             if add {
-                for item in edit {
-                    if !seen.contains_key(&item) { entries.push(Value::String(item)); }
+                for (id, item) in edit {
+                    if !seen.contains_key(&id) { entries.push(Value::String(item)); }
                 }
             }
-            // The config manager normalizes both keys from the first nonempty one.
-            // Keep names and other legacy fields intact even on its next save.
+            // Preserve older registrations without reviving them on an unrelated edit.
             raw["favorites"] = Value::Array(entries.clone());
+            entries.extend(older);
             raw["folder_favorites"] = Value::Array(entries);
             Ok(())
         })

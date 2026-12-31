@@ -275,7 +275,7 @@ impl Desk {
                 "s" if k.modifiers.platform || k.modifiers.control => return false,
                 "z" | "y" if k.modifiers.platform || k.modifiers.control =>
                     self.writer_history(k.modifiers.shift || k.key == "y", false, w, cx),
-                "enter" | "escape" => t.body.focus_handle(cx).focus(w, cx),
+                "escape" => t.body.focus_handle(cx).focus(w, cx),
                 _ => return true,
             }
         }

@@ -160,6 +160,9 @@ impl Desk {
                 self.directories.queue.request(id,self.directories.current==Some(id));
                 self.start_directories(w,cx);
             }
+        } else if open {
+            if self.lib.visible_children(id).is_empty() { self.directories.indexed.insert(id); }
+            self.check_directory(id, w, cx);
         }
         cx.notify();
     }

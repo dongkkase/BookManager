@@ -48,6 +48,15 @@ pub(crate) fn inspect(link:&Shared,paths:Vec<PathBuf>,stop:&AtomicBool)->Result<
     })
 }
 
+impl Overview {
+    pub fn cancel_transfer(link: &Shared, device: &Device, job: &Progress) -> Result<Vec<Progress>> {
+        ensure!(job.device == device.id, "전송 기기가 변경되었습니다.");
+        let db = Store::open(link.readive_home()?, false)?.context("연결 정보가 없습니다.")?;
+        db.cancel_job(device, &job.id)?;
+        Ok(jobs(db.snapshot()?.as_ref(), None))
+    }
+}
+
 impl Server {
     pub fn send_plan(&self,plan:&Plan,device:&Device,exclude:&HashSet<usize>,dest:&Value,large:bool)->Result<String> {
         guard!(plan.scope.is_null(),409,"invalid_roots");
@@ -57,10 +66,10 @@ impl Server {
         Ok(string(&result,"id").to_owned())
     }
 
-    pub fn cancel_transfer(&self,job:&Progress)->Result<()> {
-        let devices=self.devices()?;
-        let owner=devices.iter().find(|dev|dev.id==job.device).ok_or(MISSING)?;
-        self.inner.cancel_job(owner,&job.id)
+    pub fn cancel_transfer(&self, device: &Device, job: &Progress) -> Result<Vec<Progress>> {
+        ensure!(job.device == device.id, "전송 기기가 변경되었습니다.");
+        self.inner.cancel_job(device, &job.id)?;
+        self.history()
     }
 
     pub fn history(&self)->Result<Vec<Progress>> {

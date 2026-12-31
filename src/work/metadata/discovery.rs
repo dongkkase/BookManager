@@ -26,6 +26,7 @@ pub(super) struct Explorer {
     backdrop: crate::style::Visibility,
     size:Option<(f32,f32)>,
     pending_page:Option<usize>,
+    return_focus: Option<FocusHandle>,
     session:Option<Session>,
     titles:assist::Titles,
     error:String,
@@ -194,6 +195,30 @@ impl Desk {
         }).detach();
     }
 
+    pub(super) fn metadata_query(&self) -> &Entity<TextInput> {
+        let state = &self.work.metadata;
+        if self.discovery_present() { &state.dialog_query } else { &state.query }
+    }
+
+    fn open_metadata_results(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        // The results dialog has its own editable query. Preserve the text,
+        // selection and edit history of the field behind it.
+        let state = &mut self.work.metadata;
+        let Some(session) = &state.explorer.session else { return; };
+        state.dialog_query.update(cx, |input, cx| input.set(&session.term, w, cx));
+        state.explorer.return_focus = if w.last_input_was_keyboard() { w.focused(cx) } else { None };
+        self.pop(Menu::MetaSearch, w, cx);
+    }
+
+    fn return_from_results(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.menu = Menu::None;
+        self.restore_control(false, w, cx);
+        if let Some(previous) = self.work.metadata.explorer.return_focus.take()
+            && self.focus.is_focused(w) {
+            previous.focus(w, cx);
+        }
+    }
+
     pub(super) fn discover(&mut self,page:usize,auto:bool,w:&mut Window,cx:&mut Context<Self>) {
         self.finish_metadata_input(w, cx);
         let file = self.metadata_active();
@@ -208,7 +233,7 @@ impl Desk {
         let term = if auto {
             let Some(file) = file else { return; };
             query_for(file)
-        } else { self.work.metadata.query.read(cx).content.trim().to_string() };
+        } else { self.metadata_query().read(cx).content.trim().to_string() };
         if term.is_empty() {self.message("검색할 제목을 입력하세요.",cx);return;}
         if !self.automated && self.menu == Menu::MetaSearch && let Some(session) = &d.session
             && session.choice != source {
@@ -248,8 +273,12 @@ impl Desk {
         }
         let (id,cancelled)=state.lookup.begin();
         state.explorer.session=Some(Session::new(media,source,query,page));
-        if self.menu!=Menu::MetaSearch {self.pop(Menu::MetaSearch,w,cx);}
-        self.focus.focus(w,cx);
+        if self.menu != Menu::MetaSearch {
+            self.open_metadata_results(w, cx);
+            self.focus.focus(w,cx);
+        } else if !state.dialog_query.focus_handle(cx).is_focused(w) {
+            self.focus.focus(w,cx);
+        }
         let worker=cx.background_spawn(async move { fetch(&cancelled) });
         cx.spawn_in(w,async move |view,cx|{
             let result=worker.await;
@@ -438,12 +467,13 @@ impl Desk {
         } else {None};
         state.lookup.cancel();
         d.discard(w,cx);
-        self.menu=Menu::None;
         state.status = "검색 결과를 일괄 편집창에 불러왔습니다.".into();
-        self.restore_control(false, w, cx);
+        self.return_from_results(w, cx);
         self.metadata_merge(&data);
         if let Some(input)=image {self.import_artwork(input,w,cx);}
-        self.notice(crate::notice::Tone::Success, "검색 결과를 일괄 편집창에 불러왔습니다.", cx);
+        // The legacy success toast uses the same message as Apply Current.
+        // The status bar describes the actual destination of the draft.
+        self.notice(crate::notice::Tone::Success, "입력된 값이 시리즈에 일괄 적용되었습니다.", cx);
         cx.notify();
     }
 

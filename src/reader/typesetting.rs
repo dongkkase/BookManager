@@ -1,10 +1,56 @@
-//! Shared slider limits match the stored readerSettings fields. Commit on
-//! release so dragging does not repeatedly paginate a long book.
+//! Shared slider limits match the stored readerSettings fields.
 use super::*;
 
 #[derive(Clone,Copy,PartialEq)]
 pub(super) enum Range {
     Scale,Leading,Spacing,Horizontal,Vertical,Paragraph,
+}
+
+pub(super) struct Adjustment {
+    pub option: Range,
+    pub value: i32,
+    left: f32,
+    width: f32,
+    grab: Option<f32>,
+    preview: Option<gpui::Task<()>>,
+}
+
+impl Adjustment {
+    pub fn start(option: Range, left: f32, width: f32, x: f32, ratio: f32, value: i32) -> Self {
+        // Pressing anywhere on the thumb keeps its value until it moves.
+        let grab = ((x - (left + width * ratio)).abs() <= 7.5).then_some(x);
+        let value = if grab.is_some() { value } else { option.at(x, left, width) };
+        Self { option, value, left, width, grab, preview: None }
+    }
+
+    pub fn move_to(&mut self, x: f32) -> bool {
+        if self.grab == Some(x) { return false; }
+        self.grab = None;
+        let next = self.option.at(x, self.left, self.width);
+        if next == self.value { return false; }
+        self.value = next;
+        true
+    }
+}
+
+impl Reader {
+    pub(super) fn preview_setting(&mut self, mut change: Adjustment, w: &mut Window, cx: &mut Context<Self>) {
+        // Dropping the previous task cancels a pending pagination. A release
+        // commits immediately, including a final move outside the panel.
+        let option = change.option;
+        let value = change.value;
+        change.preview = (option.read(&self.prefs) != value).then(|| cx.spawn_in(w, async move |view, cx| {
+            cx.background_executor().timer(Duration::from_millis(120)).await;
+            let _ = view.update_in(cx, |s, w, cx| {
+                if matches!(&s.drag, Some(Drag::Setting(d)) if d.option == option && d.value == value)
+                    && option.read(&s.prefs) != value {
+                    s.action(input::Action::Adjust(option, value), w, cx);
+                }
+            });
+        }));
+        self.drag = Some(Drag::Setting(change));
+        cx.notify();
+    }
 }
 
 #[derive(Clone,Copy)]

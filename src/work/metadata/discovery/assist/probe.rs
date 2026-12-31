@@ -46,7 +46,7 @@ impl Desk {
             "query"=>{
                 let state=&self.work.metadata;
                 let v=state.explorer.session.as_ref().unwrap();
-                assert_eq!(state.query.read(cx).content,"Song of the Sea");
+                assert_eq!(state.dialog_query.read(cx).content,"Song of the Sea");
                 assert_eq!(v.term,"Song of the Sea");
                 assert_eq!(v.page,1);
                 assert_eq!(v.source, Provider::Library);

@@ -1,11 +1,15 @@
 use super::*;
 
 impl Device {
+    pub(in crate::work::tools::writer) fn theme_moving(&self) -> bool {
+        self.open && self.theme_transition.borrow().running()
+    }
+
     pub(in crate::work::tools::writer) fn report(&self)->serde_json::Value {
         if !self.open {return serde_json::Value::Null;}
         let c=self.camera();
         json!({"view":self.size,"preset":self.preset,"dark":self.dark,"zoom":self.zoom,
-            "scale":c.scale,"overflow":c.overflow,"height":c.limit,"top":self.position.top,
+            "scale":c.scale,"overflow":c.overflow,"pan":self.position.pan,"height":c.limit,"top":self.position.top,
             "audible":self.sound.count(),
             "edge":[c.edge(self.position,false),c.edge(self.position,true)],
             "tiles":self.pages.as_ref().map(|p|p.pictures.len()),"error":self.error.is_some()})

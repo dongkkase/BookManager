@@ -14,10 +14,18 @@ impl Desk {
                 p.changed();
             }
             Action::Remove(group,index)=>{
+                // Mouse removal leaves the current editor (and its draft) in place.
+                // Removing the focused button returns Tab to the modal's boundary.
+                if let Focus::Body(current) = p.focus
+                    && let Some(slot) = p.form.slot(PrefAction::Service(action)) {
+                    if current == slot {
+                        p.focus = Focus::Dialog;
+                        self.focus.focus(w, cx);
+                    } else if current > slot {
+                        p.focus = Focus::Body(current - 1);
+                    }
+                }
                 state.remove_term(group,index);
-                state.fields[group+3].focus_handle(cx).focus(w,cx);
-                let target=PrefAction::Service(Action::Edit(group+3));
-                p.focus=Focus::Body(p.actions().iter().position(|a|*a==target).unwrap());
                 p.changed();
             }
             Action::Help(provider)=>{
@@ -96,7 +104,6 @@ impl Desk {
             let group=i-3;
             if !cmd && matches!(k,"enter"|","|"comma") {
                 state.commit_terms(group,w,cx);
-                p.form.terms[group].scroll_to_bottom();
                 p.focus=Focus::Body(p.actions().iter().position(|a|*a==action).unwrap());
                 p.changed();
                 self.reveal_service_field();

@@ -1,8 +1,12 @@
 use super::*;
 
 impl Desk {
-    pub(crate) fn writer_boundary_moving(&self, cx: &App) -> bool {
-        self.in_studio() && self.studio().mode() == header::View::Edit && self.studio().body.read(cx).boundary_moving()
+    pub(crate) fn writer_moving(&self, cx: &App) -> bool {
+        if !self.in_studio() { return false; }
+        let t = self.studio();
+        (t.mode() == header::View::Edit && t.body.read(cx).boundary_moving())
+            || t.device.theme_moving()
+            || (t.active() && t.left == Some(Panel::Chapters) && !t.focus && t.panels.selection_moving.get())
     }
 
     pub(in crate::work) fn chapter_drag_points(&self) -> [Point<Pixels>; 3] {
@@ -13,6 +17,7 @@ impl Desk {
         let start = point(x, (first + px(chapter_height() * 0.4)).max(rect.top() + px(6.)));
         let end = point(x, (first + px(chapter_height() * 1.75)).min(rect.bottom() - px(5.)));
         assert!(rect.contains(&start) && rect.contains(&end) && start.y < first + px(chapter_height() - 4.));
+        assert!(self.writer_panel_scroll(53).bounds().contains(&start), "first chapter is outside the panel");
         [start, end, point(rect.right() + px(26.), end.y)]
     }
 
@@ -27,12 +32,25 @@ impl Desk {
     pub(crate) fn writer_tool_point(&self, name: &str, cx: &App) -> Point<Pixels> {
         use shortcuts::Command::*;
         let area = keyboard::Area::Toolbar;
+        let panel_point = |index, pos| {
+            assert!(self.writer_panel_scroll(index).bounds().contains(&pos), "off-screen editor control: {name}");
+            pos
+        };
         match name {
             "title" => self.studio().paper_title.read(cx).rendered_bounds().unwrap().center(),
-            "body" => self.studio().body.read(cx).code_bounds().center(),
+            "body" => {
+                let body = self.studio().body.read(cx);
+                point(body.code_bounds().center().x, body.code_caret().center().y)
+            }
             "template-over" | "template" => self.control_center(area, ("writer-new", 0usize)),
             "essay-over" | "essay" => self.control_center(area, ("writer-new", 1usize)),
             "guide-over" | "guide" => self.control_center(area, ("writer-new", 2usize)),
+            "continue" | "continue-over" => self.control_center(area, "writer-continue"),
+            "recent" | "recent-over" => self.control_center(area, ("writer-recovery", 0usize)),
+            "commands-over" => self.control_center(area, ("writer-head", 0usize)),
+            "projects-over" => self.control_center(area, ("writer-head", 1usize)),
+            "save-over" => self.control_center(area, ("writer-head", 2usize)),
+            "save-as-over" => self.control_center(area, ("writer-head", 3usize)),
             "back-over" => self.control_center(area, "write-home"),
             "zoom" => self.control_center(area, "write-zoom"),
             "asset-import" | "asset-import-over" => self.control_center(area, ("writer-import-assets", 0usize)),
@@ -50,10 +68,14 @@ impl Desk {
                 point(list.bounds().center().x, list.bounds().top() + list.offset().y + px(row * interface::size(34.).max(42.)))
             }
             "device-zoom" => self.control_center(area, "proof-zoom"),
-            "device-width" => self.studio().device.fields[0].read(cx).rendered_bounds().unwrap().center(),
+            "device-width" | "device-width-over" => self.studio().device.fields[0].read(cx).rendered_bounds().unwrap().center(),
             "width-up" | "width-up-over" | "width-down" => {
                 let rect = self.studio().device.fields[0].read(cx).rendered_bounds().unwrap();
                 point(rect.right() + px(7.), rect.center().y + px(if name == "width-down" { 4. } else { -4. }))
+            }
+            "image-width-up" | "image-width-down" | "image-width-down-over" => {
+                let rect = self.studio().illustration.fields[2].read(cx).rendered_bounds().unwrap();
+                point(rect.right() + px(7.), rect.center().y + px(if name == "image-width-up" { -4. } else { 4. }))
             }
             "image-grip" | "image-grip-over" => self.studio().body.read(cx).grip_point(),
             "image-caption" | "image-caption-over" => self.studio().illustration.fields[0].read(cx).rendered_bounds().unwrap().center(),
@@ -69,9 +91,37 @@ impl Desk {
                 };
                 self.control_center(area, ("writer-source", i))
             }
-            "source-mode" => self.control_center(area, ("writer-mode", 1usize)),
+            "find-prev" | "find-prev-over" => self.control_center(area, ("chapter-search", 0usize)),
+            "find-next" | "find-next-over" => self.control_center(area, ("chapter-search", 1usize)),
+            "find-close" | "find-close-over" => self.control_center(area, ("chapter-search", 2usize)),
+            "find-one" | "find-one-over" => self.control_center(area, ("chapter-search", 3usize)),
+            "find-all" | "find-all-over" => self.control_center(area, ("chapter-search", 4usize)),
+            "find-scope" => self.control_center(area, ("chapter-search", 5usize)),
+            "find-case" | "find-case-over" => self.control_center(area, ("chapter-search", 6usize)),
+            "find-regex" | "find-regex-over" => self.control_center(area, ("chapter-search", 7usize)),
+            "result-open-over" => self.control_center(area, "writer-export-open"),
+            "result-close" | "result-close-over" => self.control_center(area, "writer-export-close"),
+            "chapter-first-over" => self.chapter_drag_points()[0],
+            "add" | "add-over" => panel_point(53, self.control_center(area, "write-add")),
+            "import-over" => self.control_center(area, ("write-chapter-action", 0usize)),
+            "split-over" => self.control_center(area, ("write-chapter-action", 1usize)),
+            "format-link" | "format-link-over" => panel_point(55, self.control_center(area, "write-to-format")),
+            "toc" | "toc-over" => panel_point(55, self.control_center(area, "write-toc")),
+            "chapter-search" => panel_point(53, self.studio().filter.read(cx).rendered_bounds().unwrap().center()),
+            "style-size" | "style-size-over" => panel_point(55, self.control_center(area, ("book-range", 0usize))),
+            "style-line" | "style-line-over" => panel_point(55, self.control_center(area, ("book-range", 1usize))),
+            "chapters" | "chapters-over" => self.control_center(area, ("writer-panel", 0usize)),
+            "outline" | "outline-over" => self.control_center(area, ("writer-panel", 1usize)),
+            "properties" | "properties-over" => self.control_center(area, ("writer-panel", 3usize)),
+            "defaults" | "defaults-over" => self.control_center(area, ("writer-panel", 4usize)),
+            "structure" | "structure-over" => self.control_center(area, ("writer-toggle", 0usize)),
+            "inspector" | "inspector-over" => self.control_center(area, ("writer-toggle", 1usize)),
+            "assets" | "assets-over" => self.control_center(area, ("writer-mode", 2usize)),
+            "book" | "book-over" => self.control_center(area, ("writer-mode", 3usize)),
+            "styles" | "styles-over" => self.control_center(area, ("writer-mode", 4usize)),
+            "source-mode" | "source-mode-over" => self.control_center(area, ("writer-mode", 1usize)),
             "edit-mode" => self.control_center(area, ("writer-mode", 0usize)),
-            "focus" => self.control_center(area, "write-focus"),
+            "focus" | "focus-over" => self.control_center(area, "write-focus"),
             "family" | "size" | "indent" => self.control_center(area, ("write-picker",
                 match name { "family" => 0usize, "size" => 1, _ => 2 })),
             _ => {
@@ -123,12 +173,19 @@ impl Desk {
         report["status"] = json!(t.status);
         report["chapterDrag"] = json!(matches!(self.drag, Some(Drag::Chapter { active: true, .. })));
         report["displayedCharacters"] = json!(doc.map(|s| t.panels.count(s.current())));
+        report["welcomeOffset"] = f32::from(-self.welcome_scroll().offset().y).into();
+        report["welcomeLimit"] = f32::from(self.welcome_scroll().max_offset().y).into();
         report["origin"] = json!(t.project_origin.is_focused(w));
         report["sourceFocus"] = json!(t.press.source_focused(w, cx));
         report["comparisonFocus"] = json!(t.press.proof_focus.is_focused(w));
         report["cssFocus"] = json!(t.css.focus_handle(cx).is_focused(w));
         report["chapterCursor"] = json!(t.chapter_focus.is_focused(w).then(|| t.chapter_cursor.get()));
         report["titleFocus"] = json!(t.paper_title.focus_handle(cx).is_focused(w));
+        report["bookRanges"] = self.book_ranges();
+        report["chapterField"] = json!([&t.paper_title, &t.filter, &t.title, &t.toc, &t.resources.query]
+            .iter().position(|f| f.focus_handle(cx).is_focused(w)));
+        report["inToc"] = json!(doc.map(|s| s.current().in_toc));
+        report["chapterQuery"] = json!(t.filter.read(cx).content.as_ref());
         report["firstChapters"] = json!(doc.map(|s| s.project().chapters.iter().take(4).map(|ch| &ch.title).collect::<Vec<_>>()));
         report["expanded"] = json!(t.expanded_warnings.len());
         report["whole"] = json!(t.blank.as_ref().map(|p| p.all));
@@ -153,6 +210,10 @@ impl Desk {
         report["rightScroll"] = json!([f32::from(-inspector.offset().y), f32::from(inspector.max_offset().y)]);
         report["datePart"] = json!(t.inspector.publication.part());
         report["deviceFocus"] = json!(t.device.fields.iter().position(|f| f.focus_handle(cx).is_focused(w)));
+        if t.device.open {
+            report["deviceFields"] = json!(t.device.fields.each_ref().map(|f| f.read(cx).content.to_string()));
+            report["deviceFrame"] = json!(t.device.frame.is_focused(w));
+        }
         report["frameFocus"] = json!(t.device.frame.is_focused(w));
         report["pictureFocus"] = json!(t.illustration.fields.iter().position(|f| f.focus_handle(cx).is_focused(w)));
         report["inspectorFocus"] = json!(t.inspector.fields.iter().position(|f| f.focus_handle(cx).is_focused(w)));
@@ -192,6 +253,17 @@ impl Desk {
             next if next.starts_with("voice-")=>self.exercise_voice(next,folder,w,cx),
             next if next.starts_with("asset-")=>self.exercise_assets(next,folder,w,cx),
             next if next.starts_with("clip-")=>self.exercise_media(next,folder,w,cx),
+            "motion-full" | "motion-reduced" => {
+                let mode = if op.ends_with("-reduced") { settings::Motion::Reduced } else { settings::Motion::Full };
+                cx.set_global(mode);
+                cx.notify();
+            }
+            "chapter-reveal" => {
+                let mut row = self.writer_panel_scroll(54).bounds();
+                row.size.height = px(chapter_height() - 4.);
+                keyboard::reveal_navigation(&self.writer_panel_scroll(53), row);
+                cx.notify();
+            }
             "pane-chapters" => self.show_writer_panel(Panel::Chapters, w, cx),
             "pane-assets" => self.show_writer_panel(Panel::Assets, w, cx),
             "pane-elements" => self.show_writer_panel(Panel::Elements, w, cx),

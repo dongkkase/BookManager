@@ -73,7 +73,7 @@ Supertonic 3 (로컬)	Supertonic 3 (Local)	Supertonic 3（ローカル）
 문피아	Munpia	Munpia
 한국웹툰	Korean Webtoons	韓国ウェブトゥーン
 장르·태그	Genres & Tags	ジャンル・タグ
-원본	Original	元に戻す
+원본	Original	原本
 일괄 편집	Batch Edit	一括編集
 시리즈 자동 매칭 중...	Auto matching series...	シリーズ自動マッチング中...
 자동 매칭에 실패했습니다.	Auto match failed.	自動マッチングに失敗しました。
@@ -527,6 +527,8 @@ EPUB 분석 확인사항	EPUB analysis notes	EPUB 解析の確認事項
 표지 검색원	Cover sources	表紙の検索先
 표지 저장 결과	Cover save results	表紙の保存結果
 분석에서 제외한 항목	Items skipped during analysis	解析で除外した項目
+다음 파일은 내부에 압축파일이 포함되어 제외되었습니다:	Skipped due to nested archives:	内部にアーカイブが含まれているためスキップされました:
+다음 파일은 지원하지 않는 형식이므로 제외되었습니다:	Unsupported files skipped:	サポートされていない形式のためスキップされました:
 작업 목록을 비울까요?	Clear the task list?	作業一覧をクリアしますか？
 정렬	Sort	並べ替え
 그룹 이동	Go to group	グループに移動
@@ -886,8 +888,9 @@ EPUB 표시 방식	EPUB display style	EPUBの表示スタイル
 뷰어 설정 초기화	Reset reader settings	ビューア設定をリセット
 DeepL은 브라우저에서 번역합니다. 열면 위 문장이 번역 서비스에 전달됩니다.	DeepL opens in a browser. The passage above will be sent to the translation service.	DeepL はブラウザで翻訳します。開くと上の文章が翻訳サービスに送信されます。
 조회하거나 브라우저에서 열면 위 문장이 선택한 서비스에 전달됩니다.	Looking up or opening this passage in the browser sends it to the selected service.	検索またはブラウザで開くと上の文章が選択したサービスに送信されます。
-검색 결과를 불러오는 중입니다.	Loading results…	検索結果を読み込み中です。
-이 창에 결과를 표시할 수 없습니다. 다시 시도하거나 브라우저에서 열어 보세요.	Cannot display the results here. Retry or open in your browser.	ここに結果を表示できません。再試行するかブラウザで開いてください。
+검색 창을 여는 중입니다.	Opening search window.	検索ウィンドウを開いています。
+검색 창을 열 수 없습니다.	Could not open the search window.	検索ウィンドウを開けません。
+다시 시도하거나 브라우저에서 열어 보세요.	Retry or open in your browser.	再試行するか、ブラウザで開いてください。
 조회 결과	Results	検索結果
 서비스에서 제공하는 텍스트만 표시합니다. 전체 내용은 브라우저에서 확인하세요.	Only text from the service is shown. Open in your browser for the full page.	提供されたテキストのみ表示します。全体はブラウザでご確認ください。
 브라우저에서 열기	Open in browser	ブラウザで開く
@@ -1201,7 +1204,6 @@ BookManager 시작하기	Getting started with BookManager	BookManager をはじ�
 등록 해제	Remove	登録解除
 왼쪽 손잡이는 폴더, 오른쪽 이름은 그룹 이동입니다. Alt + ↑↓에 Shift를 더하면 그룹을 옮깁니다.	Drag the left handle for a folder or the name on the right for a group. Use Alt + ↑↓ for folders and add Shift for groups.	左のハンドルでフォルダー、右の名前でグループを移動します。Alt + ↑↓ に Shift を加えるとグループが移動します。
 원본은 현재 위치에 유지됩니다. 새 폴더를 등록한 뒤 라이브러리 갱신으로 도서를 불러오세요.	Files stay in place. Refresh the library after adding a folder to find your books.	原本は移動しません。フォルダーを登録したらライブラリを更新してください。
-폴더 {}개의 등록을 해제합니다. 원본 파일과 독서 기록은 유지됩니다.	Remove {} folders. Original files and reading history will be preserved.	フォルダー{}件の登録を解除します。元のファイルと読書履歴は保持されます。
 원본은 현재 위치에 유지됩니다. 폴더를 추가하면 책과 표지를 자동으로 찾습니다.	Original files stay in place. Adding a folder automatically finds books and covers.	元のファイルは移動しません。フォルダーを追加すると本と表紙を自動的に検索します。
 BookManager 종료	Quit BookManager	BookManagerを終了
 30초 안에 작업이 끝나지 않아 종료를 취소했습니다. 작업 상태를 확인하세요.	The task did not finish within 30 seconds. BookManager will stay open. Please check its progress.	30秒以内に処理が終わらなかったため、終了を取り消しました。進捗状況を確認してください。
@@ -1920,7 +1922,8 @@ YouTube에서 보기	Watch on YouTube	YouTube で視聴
 미리보기 실패	Preview failed	プレビュー失敗
 출처	Source	出典
 사진 열기	Open photo	写真を開く
-사진 파일 선택	Choose image file	画像ファイルを選択
+16MB 이하의 이미지 파일 하나를 선택해 주세요.	Choose one image file up to 16MB.	16MB以下の画像ファイルを1つ選択してください。
+사진 파일 선택	Choose photo	写真ファイルを選択
 클립보드에서 붙여넣기	Paste from clipboard	クリップボードから貼り付け
 편집 적용	Apply edits	編集を適用
 여기에 사진 한 장을 끌어 놓으세요.	Drop one photo here.	ここに写真を 1 枚ドロップしてください。
@@ -2183,12 +2186,12 @@ Esc   닫기	Esc   Close	Esc   閉じる
 사진을 조정하고 편집 적용을 누르세요.	Adjust the photo, then click Apply edits.	写真を調整し、「編集を適用」を押してください。
 사진을 적용했습니다. 이 정보 사용을 누르면 저장됩니다.	Photo applied. Select Use this profile to save it.	写真を適用しました。「この情報を使用」で保存します。
 프로필 편집	Edit profile	プロフィール編集
-프로필 찾기	Find profile	プロフィール検索
+프로필 찾기	Find profile	プロフィールを探す
 사진 찾기	Find photo	写真検索
 사진 업로드	Upload photo	写真のアップロード
 이 정보 사용	Use this profile	この情報を使用
 정보 출처	Profile source	情報の出典
-사진 출처	Photo source	写真の出典
+사진 출처	Image source	写真の出典
 저장하면 선택한 저자의 프로필을 숨깁니다. 도서의 저자명은 유지됩니다.	Saving hides this profile. The author name on books stays the same.	保存すると選択した著者のプロフィールを非表示にします。本の著者名はそのままです。
 저장하면 직접 입력한 정보가 해제됩니다. 자동 정보가 없으면 빈 프로필이 표시됩니다.	Saving clears manual edits. The profile will be empty if there is no automatic information.	保存すると手動で入力した情報を解除します。自動取得情報がなければ空のプロフィールになります。
 브라우저에서 검색	Search in browser	ブラウザで検索
@@ -2835,10 +2838,11 @@ HTTP로 전송되며 연결이 암호화되지 않습니다.	HTTP transfers are 
 AI 이미지 확대	AI upscaling	AI画像拡大
 작업할 도구를 선택하세요. 다른 탭을 다녀와도 현재 작업은 유지됩니다.	Choose a tool. Your work is kept when you switch tabs.	ツールを選択します。タブを移動しても作業は維持されます。
 설정을 저장하지 못했습니다. {}	Could not save settings. {}	設定を保存できません。{}
-TXT 파일 한 개만 선택하세요.	Choose one TXT file.	TXTファイルを1つ選択してください。
-저장 완료 · 기존 백업을 날짜별로 보관했습니다.	Saved · Previous backup kept by date	保存済み · 以前のバックアップを日付別に保存
-저장 완료 · 원본 백업 {}	Saved · Original backed up to {}	保存済み · 元ファイルを{}にバックアップ
-저장 완료 · 원본 백업 안 함	Saved · No backup	保存済み · バックアップなし
+TXT 파일만 선택할 수 있습니다.	Only TXT files can be selected.	TXTファイルのみ選択できます。
+UTF-8로 저장했습니다. 원본 백업: {}	Saved as UTF-8. Original backup: {}	UTF-8で保存しました。元ファイルのバックアップ: {}
+UTF-8로 저장했습니다.	Saved as UTF-8.	UTF-8で保存しました。
+파일을 연 뒤 원본이 변경되었습니다. 다시 열어 확인해 주세요.	The source changed after it was opened. Open it again before saving.	ファイルを開いた後に原本が変更されました。もう一度開いて確認してください。
+설정을 저장하지 못했습니다. 현재 작업에는 적용되지만 다음 실행 시 유지되지 않을 수 있습니다.	Could not save settings. They apply to the current session but may not be kept for the next launch.	設定を保存できませんでした。現在の作業には適用されますが、次回起動時には保持されない場合があります。
 빈 일치	Empty match	空の一致
 {}행  ·  {}	Line {}  ·  {}	{}行  ·  {}
 현재 일치	Current match	現在の一致
@@ -3915,7 +3919,8 @@ JPEG·PNG 이외의 이미지는 유지합니다.	Keep images other than JPEG an
 저장할 {} 값을 다시 읽을 수 없습니다.	Cannot reread value for {}.	{}の保存値を再読込できません。
 CBZ 파일 이름을 확인하세요.	Check the CBZ filename.	CBZファイル名を確認してください。
 확장자를 찾지 못했습니다.	Extension unavailable.	拡張子がありません。
-화면당 {}초	{}s per screen	1画面{}秒
+화면당 {}초	{} s/screen	1画面{}秒
+화면의 {}%	{}% of the screen	画面の{}%
 즐겨찾기 저장 실패 · {}	Favorites save failed · {}	お気に入り保存失敗 · {}
 즐겨찾기에 추가했습니다.	Added to favorites.	お気に入りに追加しました。
 즐겨찾기에서 제거했습니다.	Removed from favorites.	お気に入りから削除しました。
@@ -4004,7 +4009,6 @@ Google은 서비스 계정 JSON 또는 해당 파일 경로를 사용합니다. 
 이 도구에서 사용할 수 있는 파일이 없습니다.	No compatible files for this tool.	このツールに対応するファイルがありません。
 선택한 한 권만 열고 나머지 {}개는 제외했습니다.	Opened the selected book and skipped {} other items.	選択した1冊だけを開き、他の{}件は除外しました。
 이 도구에서 지원하지 않는 항목 {}개를 제외했습니다.	Skipped {} items this tool does not support.	このツールに対応しない{}件を除外しました。
-첫 TXT 파일을 열고 나머지 {}개는 제외했습니다.	Opened the first TXT file and skipped {} other items.	最初のTXTファイルを開き、他の{}件は除外しました。
 바탕화면	Desktop	デスクトップ
 이 폴더만 탐색	Browse this folder	このフォルダーのみ参照
 이 폴더의 시스템 경로를 확인하지 못했습니다.	Could not locate this system folder.	このシステムフォルダーが見つかりませんでした。
@@ -4190,12 +4194,12 @@ JPEG 압축과 WebP 변환에 적용할 품질입니다. 권장 범위는 80~85%
 압축 파일 구조 정리, 내부 파일명 변경, 메타데이터 관리의 변경 내역을 작업한 파일 폴더의 BookManager.operations.bmlog 하나에 계속 추가합니다. 텍스트 편집기로 열 수 있습니다.	Append changes from Archive Organizer, Inner Renamer, and Metadata Manager to one BookManager.operations.bmlog file in each processed file’s folder. Open it with a text editor.	圧縮ファイルの構造整理、内部ファイル名変更、メタデータ管理の変更履歴を、処理したファイルのフォルダーごとに1つのBookManager.operations.bmlogへ追記します。テキストエディターで開けます。
 내부 파일명과 메타데이터 항목의 변경 전후 값을 자세히 기록합니다. 끄면 변경한 항목과 수치만 간단히 기록합니다.	Record detailed before-and-after values for internal filenames and metadata fields. When off, briefly record only changed items and figures.	内部ファイル名とメタデータ項目の変更前後の値を詳しく記録します。オフの場合は変更した項目と数値のみを簡潔に記録します。
 100% 미만은 손실 압축을 사용합니다. 용량이 줄지 않으면 원본 이미지를 유지합니다.	Values below 100% use lossy compression. The original image is kept if the file size does not decrease.	100%未満では非可逆圧縮を使用します。容量が減らない場合は元の画像を保持します。
-등록한 폴더를 모두 해제하면 대시보드로 이동합니다.	Removing all library folders opens the dashboard.	登録したフォルダをすべて解除するとダッシュボードに移動します。
+적용하면 폴더 탭으로 이동합니다.	Applying opens the Folders tab.	適用するとフォルダタブに移動します。
 작업 목록 초기화	Clear task lists	作業一覧をクリア
 폴더 인덱스 갱신	Refresh index	索引を更新
 재시작 필요	Restart needed	再起動が必要
 대시보드로 이동	Open dashboard	ダッシュボードへ
-100% (무손실)	100% (lossless)	100%（ロスレス）
+100% (무손실)	100% (Lossless)	100% (ロスレス)
 {}개 동시 처리	{} concurrent tasks	{}件を同時処理
 변경 적용 시	On apply	適用時
 적용하면 압축 정리·파일명 변경·메타데이터 작업 목록이 비워집니다.	Applying clears the archive, renaming and metadata queues.	適用すると圧縮整理・ファイル名変更・メタデータの作業一覧が空になります。
@@ -4703,6 +4707,8 @@ Supertonic 3 모델 약 {}MB를 다운로드할까요? 모델은 Supertonic Open
 폴더명	Folder Name	フォルダ名
 전체 경로	Full Path	フルパス
 파일 {}개 · {}	{} files · {}	ファイル {} 件 · {}
+파일 수와 용량 집계 중…	Counting files and calculating size…	ファイル数とサイズを集計中…
+파일 수와 용량 확인 불가	File count and size unavailable	ファイル数とサイズを確認できません
 추가 방식 선택	Select Add Method	追加方法の選択
 파일이 선택되었습니다.	Files were dropped.	ファイルが選択されました。
 선택한 파일이 포함된 '폴더 전체(시리즈)'를 추가하시겠습니까?	Add the entire folder (Series)?	選択したファイルが含まれる「フォルダ全体(シリーズ)」を追加しますか？
@@ -4909,6 +4915,7 @@ Everything에서 폴더명 검색	Search folder name in Everything	Everythingで
 내부 파일 미리보기	Inner Preview	内部ファイルプレビュー
 EXIF 제거 일괄	Batch Del EXIF	EXIF削除一括
 이미지 압축 일괄	Batch Compress	画像圧縮一括
+설정한 화질로 이미지를 압축하고 용량이 줄어든 경우에만 적용합니다.	Compresses images at the selected quality and keeps the result only if the file is smaller.	設定した画質で画像を圧縮し、ファイルサイズが小さくなった場合のみ適用します。
 이미지의 메타데이터(촬영 정보, 프로파일 등) 및 시스템 더미 파일을 제거합니다.	Removes image metadata (EXIF, profiles) and system dummy files.	画像のメタデータ（撮影情報など）やシステムダミーファイルを削除します。
 대상 압축파일	Target archives	対象アーカイブ
 누락페이지	Missing Pages	抜けページ
@@ -4924,6 +4931,7 @@ EXIF 제거 일괄	Batch Del EXIF	EXIF削除一括
 경로 찾기	Find Path	パスを開く
 일부 경로를 확인하지 못했습니다	Some paths could not be checked	一部のパスを確認できませんでした
 정리할 TXT 파일을 선택하세요	Choose a TXT file to clean	整理するTXTファイルを選択してください
+처리할 수 있는 파일 크기를 초과했습니다.	The file exceeds the supported size.	対応可能なファイルサイズを超えています。
 한 번에 한 파일을 열어 자동 정리 결과를 비교하고 직접 수정할 수 있습니다.	Open one file at a time, compare the automatic result, and edit it directly.	ファイルを1つずつ開き、自動整理の結果を比較して直接修正できます。
 TXT 파일을 이 화면에 끌어다 놓아도 됩니다. 최대 128MB	You can also drop a TXT file here. Maximum size: 128 MB	TXTファイルをここにドロップすることもできます。最大128MB
 최근 작업	Recent work	最近の作業
@@ -5244,6 +5252,7 @@ EPUB 식별 파일의 ZIP 배치·압축 형식이 표준과 다릅니다. 결�
 메타데이터 관리 이어서 하기	Continue to Metadata Management	メタデータ管理を続ける
 작업 내역 검색	Search results	作業履歴を検索
 작업 완료 · {} / {}건	Completed · {} of {}	作業完了 · {} / {} 件
+작업 완료! (성공: {}건 / 스킵: {}건 / 오류: {}건)	Done! (Success: {} / Skip: {} / Error: {})	作業完了！ (成功: {}件 / スキップ: {}件 / エラー: {}件)
 {}개 저장 완료	Metadata saved · {}	{} 件を保存しました
 오류 발생 · {}건 중 {}건 성공	Errors occurred · {} of {} succeeded	エラー発生 · {} 件中 {} 件成功
 건너뛴 항목 있음 · {}건 중 {}건 성공	Items skipped · {} of {} succeeded	スキップあり · {} 件中 {} 件成功
@@ -5546,12 +5555,14 @@ PC에서 보내기	Sent from this computer	PC から送信
 전체 전송 용량	Total transfer size	転送サイズ合計
 수신 기기에서도 남은 공간과 전송 범위를 확인한 뒤 다운로드합니다.	The receiving device also checks available space and the transfer scope before downloading.	受信デバイスでも空き容量と転送範囲を確認してからダウンロードします。
 지원하지 않거나 접근할 수 없는 항목 {}개를 제외했습니다.	{} unsupported or inaccessible items excluded.	未対応またはアクセスできない項目{}件を除外しました。
+일부 항목은 형식·접근 권한·링크 또는 검사 한도 때문에 제외되었습니다. 파일 목록을 펼쳐 확인하세요.	Some items were excluded due to unsupported formats, access, links or inspection limits. Expand the file list to review them.	形式・アクセス・リンク・確認上限により一部の項目を除外しました。ファイル一覧を開いて確認してください。
 전송 상한을 넘었거나 전체 범위를 확인하지 못했습니다. 파일 1,000개·폴더 300개·10 GiB·깊이 20 이하로 선택 범위를 줄여 다시 검사하세요.	The transfer exceeds a limit or could not be fully inspected. Narrow the selection to at most 1,000 files, 300 folders, 10 GiB and depth 20, then inspect again.	転送上限を超えたか、全範囲を確認できませんでした。ファイル1,000件・フォルダー300件・10 GiB・深さ20以下に範囲を絞って再確認してください。
 제외됨	Excluded	除外
 대량 전송입니다. 파일 100개·폴더 30개·2 GiB 중 하나를 초과하는 이 전송을 진행합니다.	This is a large transfer. I confirm transferring more than 100 files, 30 folders or 2 GiB.	大量転送です。ファイル100件・フォルダー30件・2 GiBのいずれかを超える転送を承認します。
 리디브 앱을 열고 수신 요청을 확인하면 다운로드가 시작됩니다.	Open the Readive app and approve the incoming transfer to start downloading.	Readiveアプリを開き、受信要求を確認するとダウンロードが始まります。
 전체 전송 범위를 검사하지 못했습니다. 파일 접근 권한을 확인하고 다시 검사하세요.	Could not inspect the full transfer. Check file access and inspect again.	転送範囲を確認できませんでした。ファイルへのアクセスを確認して再試行してください。
 전송을 시작하지 못했습니다. 파일 변경, 만료된 검사 결과 또는 기기 연결을 확인한 후 다시 검사하세요.	Could not start the transfer. Check for changed files, expired inspection or device connection, then inspect again.	転送を開始できませんでした。ファイルの変更、確認結果の期限、デバイス接続を確認して再試行してください。
+처리하지 못했습니다. LAN 연결과 서버 상태를 확인한 후 다시 시도하세요.	The action failed. Check the LAN connection and server, then try again.	処理できませんでした。LAN接続とサーバーを確認して再試行してください。
 공유 서버 탭에서 리디브 연동을 켜고 기기를 등록해 주세요.	Enable Readive and register your device in the Sharing tab.	共有サーバータブでReadive連携を有効にし、デバイスを登録してください。
 전송 확인	Review transfer	転送確認
 연동 켜짐	Connection enabled	連携有効
@@ -6009,6 +6020,7 @@ EPUB/TXT 문단 사이 간격을 조절합니다.	Adjust spacing between EPUB/TX
 미리듣기	Preview	試聴
 전체 미리듣기	Preview all	すべて試聴
 스타일 가져오기	Import style	スタイルを読込
+1MB 이하의 올바른 Supertonic 3 스타일 JSON 파일을 선택하세요.	Choose a valid Supertonic 3 voice style JSON file under 1 MB.	1MB以下の有効なSupertonic 3音声スタイルJSONを選択してください。
 별도로 준비한 Supertonic 3 스타일 JSON이 있을 때만 가져오기를 사용하세요.	Import only if you already have a compatible Supertonic 3 voice style JSON.	互換性のあるSupertonic 3音声スタイルJSONをお持ちの場合のみ、読み込んでください。
 원문대로 읽기	Read as written	原文どおり
 짧고 작게 읽기	Shorter and quieter	短く小さく読む
@@ -6019,7 +6031,7 @@ EPUB/TXT 문단 사이 간격을 조절합니다.	Adjust spacing between EPUB/TX
 단계가 높을수록 생성 시간이 늘어납니다. 기본값은 8입니다.	More steps take longer to generate. The default is 8.	ステップを増やすと生成時間が長くなります。初期値は8です。
 일반 문장·대사·속마음·비명 미리듣기	Preview narration, dialogue, thoughts and screams	地の文・会話・心の声・悲鳴を試聴
 {}× · 쉼 {}초	{}× · Pause {}s	{}× · 間隔 {}秒
-기본 ({})	Default ({})	デフォルト ({})
+기본 ({})	Default ({})	標準音声 ({})
 오디오북 정보를 불러오지 못했습니다.	Could not load audiobook information.	オーディオブック情報を読み込めませんでした。
 이전 트랙	Previous track	前のトラック
 다음 트랙	Next track	次のトラック

@@ -59,6 +59,7 @@ fn paint_edges(bytes:&[u8],sw:u32,sh:u32,limit:f32)->RgbaImage {
     let (ew,eh)=(edge(sw),edge(sh));
     let (gw,gh)=((w*55).div_ceil(100),(h*55).div_ceil(100));
     RgbaImage::from_fn(w,h,|x,y|{
+        // viewerAmbient.js fills the canvas with #050505 before drawing the edges.
         let mut base=[5.,5.,5.];
         let mut blend=|sx:u32,sy:u32,weight:f32| {
             let i=((sy*sw+sx)*4) as usize;
@@ -204,6 +205,16 @@ mod tests {
         assert!(halo.width>1. && halo.height>1.);
         let result=tilt(picture,(1.,-0.5),620.).unwrap();
         assert_eq!(result.as_bytes(0).unwrap()[3],0);
-        assert_eq!(paint_edges(&[255,255,255,0],1,1,360.).get_pixel(0,0)[0],0);
+    }
+
+    #[test]
+    fn transparent_edges_keep_the_dark_canvas_behind_the_cover() {
+        let blank = RgbaImage::from_pixel(16, 16, Rgba([255, 255, 255, 0]));
+        let edges = paint_edges(blank.as_raw(), 16, 16, 360.);
+        assert!(edges.pixels().all(|pixel| pixel.0 == [0, 0, 0, 255]));
+        let partial = RgbaImage::from_pixel(16, 16, Rgba([255, 0, 0, 128]));
+        let edges = paint_edges(partial.as_raw(), 16, 16, 360.);
+        assert_eq!(edges.get_pixel(0, 0)[3], 255);
+        assert!(edges.get_pixel(0, 0)[0] > edges.get_pixel(0, 0)[1]);
     }
 }

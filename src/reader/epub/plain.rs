@@ -42,6 +42,16 @@ pub fn decode(bytes: Vec<u8>) -> Result<String> {
     Ok(text)
 }
 
+fn paragraph_ends(content: &str) -> bool {
+    content.split_once('\n').is_some_and(|(_, rest)| rest.contains('\n'))
+}
+
+fn text_style(layout: Layout) -> Style {
+    let mut style = Style::root(layout);
+    style.language = layout.typesetting().and_then(|t| t.language);
+    style
+}
+
 // The web reader estimates page turns from character counts, but a long
 // unbroken line can be wider than that estimate. Keep the measured rows too,
 // so a page break never cuts off text at the bottom of the paper.
@@ -49,6 +59,7 @@ struct Pagination {
     columns: usize,
     budget: f32,
     available: f32,
+    vertical: bool,
     estimated: f32,
     measured: f32,
     starts: Vec<u32>,
@@ -70,6 +81,7 @@ impl Pagination {
             columns: (across / advance.max(6. * unit)).floor().max(12.) as usize,
             budget: ((down / line.max(10. * unit)).floor() * 0.96).floor().max(8.),
             available: (height / line).max(1.),
+            vertical: layout.vertical(),
             estimated: 0.,
             measured: 0.,
             starts: vec![0],
@@ -84,26 +96,31 @@ impl Pagination {
         Ok(())
     }
 
-    fn add(&mut self, rows: Range<usize>, characters: usize, mut gap: f32) -> Result<()> {
-        let cost = characters.div_ceil(self.columns) as f32;
+    fn add(&mut self, rows: Range<usize>, cost: f32, mut gap: f32) -> Result<()> {
+        // The estimate charges for a blank line in either direction. In
+        // vertical text the actual top margin shortens columns instead.
+        let mut margin = if self.vertical { 0. } else { gap };
         let count = rows.len() as f32;
         if cost <= self.budget && count <= self.available + 0.001 {
-            if self.estimated + gap + cost > self.budget || self.measured + gap + count > self.available + 0.001 {
+            if self.estimated + gap + cost > self.budget || self.measured + margin + count > self.available + 0.001 {
                 self.next_page(rows.start)?;
                 gap = 0.;
+                margin = 0.;
             }
             self.estimated += gap + cost;
-            self.measured += gap + count;
+            self.measured += margin + count;
             return Ok(());
         }
         for row in rows {
-            if self.estimated + gap + 1. > self.budget || self.measured + gap + 1. > self.available + 0.001 {
+            if self.estimated + gap + 1. > self.budget || self.measured + margin + 1. > self.available + 0.001 {
                 self.next_page(row)?;
                 gap = 0.;
+                margin = 0.;
             }
             self.estimated += 1. + gap;
-            self.measured += 1. + gap;
+            self.measured += 1. + margin;
             gap = 0.;
+            margin = 0.;
         }
         Ok(())
     }
@@ -131,9 +148,9 @@ impl PlainText {
         layout.pad_y = layout.pad_y.clamp(0., (layout.height - 40.) * 0.5);
         let physical=layout;
         let layout=physical.logical();
-        let width = layout.width - layout.pad_x * 2.;
+        let width = layout.text_width() - layout.pad_x * 2.;
         let height = layout.height - layout.pad_y * 2. - if layout.typesetting().is_some() {layout.folio()}else{0.};
-        let style = Style::root(layout);
+        let style = text_style(layout);
         let mut shaper = self.fonts.shaper();
         let mut widths = vec![-1f32; 65_536];
         let mut glyphs = Vec::with_capacity(8);
@@ -148,8 +165,10 @@ impl PlainText {
             value
         };
         let mut rows = Vec::new();
-        let mut pagination = Pagination::new(layout, width, height);
-        let gap = layout.typesetting().map_or(0., |t| t.paragraph) / (layout.font_size * layout.leading);
+        let mut pagination = Pagination::new(layout, layout.width - layout.pad_x * 2., height);
+        let spacing = layout.typesetting().map_or(0., |t| t.paragraph);
+        let gap = spacing / (layout.font_size * layout.leading);
+        let mut inset = 0.;
         let mut toc = vec![];
         let mut base = 0;
         let mut separated = false;
@@ -171,6 +190,13 @@ impl PlainText {
                 });
             }
             let first = rows.len();
+            let cost = body.chars().count().div_ceil(pagination.columns) as f32;
+            let paragraph_gap = if separated { gap } else { 0. };
+            if pagination.vertical {
+                if separated { inset = spacing.min((width - layout.font_size).max(0.)); }
+                if pagination.estimated + paragraph_gap + cost > pagination.budget { inset = 0.; }
+            }
+            let width = width - inset;
             // Keep the original byte range, including blank lines and indentation,
             // for search, annotations and the saved UTF-16 reading position.
             rows.push(if first == 0 { 0 } else { base as u32 });
@@ -209,7 +235,8 @@ impl PlainText {
             }
             base += paragraph.len();
             ensure!(rows.len() <= 8_000_000, "텍스트의 쪽수가 너무 많습니다.");
-            pagination.add(first..rows.len(), body.chars().count(), if separated { gap } else { 0. })?;
+            pagination.add(first..rows.len(), cost, paragraph_gap)?;
+            if pagination.starts.last().is_some_and(|&row| row as usize >= first) { inset = 0.; }
             separated = false;
         }
         let mut pages = pagination.starts;
@@ -217,13 +244,27 @@ impl PlainText {
         for item in &mut toc {
             item.page=pages.partition_point(|&i|i as usize<=item.page).saturating_sub(1);
         }
-        self.meta = Meta {
-            sizes: vec![Size { w: physical.width, h: physical.height }; count].into(),
-            locators: pages.iter().map(|&i| (0,rows[i as usize] as usize)).collect(),
-            added_cover: false, toc: toc.into(),
-        };
         pages.push(rows.len() as u32);
         rows.push(self.text.len() as u32);
+        let sizes = if physical.continuous() {
+            // Use the row index we already measured. Shaping every section
+            // here would defeat lazy rendering on long text files.
+            pages.windows(2).enumerate().map(|(index, page)| {
+                let lines = &rows[page[0] as usize..page[1] as usize];
+                let gaps = lines.windows(2).filter(|row| {
+                    paragraph_ends(self.text[row[0] as usize..row[1] as usize].trim_start())
+                }).count();
+                let body = lines.len() as f32 * layout.scroll_leading() + gaps as f32 * spacing;
+                layout.chapter_size(body, index == 0, index + 1 == count)
+            }).collect()
+        } else {
+            vec![Size { w: physical.width, h: physical.height }; count].into()
+        };
+        self.meta = Meta {
+            sizes,
+            locators: pages[..count].iter().map(|&i| (0,rows[i as usize] as usize)).collect(),
+            added_cover: false, toc: toc.into(),
+        };
         self.lines = rows;
         self.layout = physical;
         self.page_starts = pages;
@@ -243,23 +284,29 @@ impl PlainText {
         let mut page = Page::new(0, self.lines[range.start] as usize, layout.paper);
         page.value = self.text[self.lines[range.start] as usize..self.lines[range.end] as usize].to_owned();
         let mut shaper = self.fonts.shaper();
-        let style = Style::root(layout);
-        let dy = layout.font_size * layout.leading;
-        let mut baseline = layout.pad_y + shaper.metrics(style).above;
+        let style = text_style(layout);
+        let dy = if layout.continuous() { layout.scroll_leading() } else { layout.font_size * layout.leading };
+        let top = if layout.continuous() && index > 0 { 0. } else { layout.pad_y };
+        let mut baseline = top + shaper.metrics(style).above;
         let mut separated = false;
+        let mut inset = 0.;
+        let width = layout.text_width() - 2. * layout.pad_x;
         for i in range {
-            if separated { baseline += layout.typesetting().map_or(0., |t| t.paragraph); }
+            if separated {
+                let spacing = layout.typesetting().map_or(0., |t| t.paragraph);
+                if layout.vertical() { inset = spacing.min((width - layout.font_size).max(0.)); }
+                else { baseline += spacing; }
+            }
             let offset = self.lines[i] as usize;
             let raw = &self.text[offset..self.lines[i + 1] as usize];
             let content = raw.trim_start();
-            separated = content.split_once('\n').is_some_and(|(_, rest)| rest.contains('\n'));
+            separated = paragraph_ends(content);
             let start = offset + raw.len() - content.len();
             let s = content.trim_end();
             let before = page.glyphs.len();
             shaper.shape(s, style, start - page.loc.1, &mut page.glyphs);
             let line=&mut page.glyphs[before..];
-            let width=layout.width-2.*layout.pad_x;
-            let free=(width-line.iter().map(|g|g.advance).sum::<f32>()).max(0.);
+            let free=(width-inset-line.iter().map(|g|g.advance).sum::<f32>()).max(0.);
             let wrapped = !content.contains('\n') && (self.lines[i + 1] as usize) < self.text.len();
             let visible=s.trim_end().len();
             let spaces=s[..visible].matches(' ').count();
@@ -267,7 +314,7 @@ impl PlainText {
             let cjk=spaces==0 && s.contains(|c:char|matches!(c,'\u{2e80}'..='\u{d7ff}'|'\u{f900}'..='\u{faff}'));
             let stretch=if !justify {0.}else if cjk {free/line.len().saturating_sub(1).max(1) as f32}
                 else {free/spaces.max(1) as f32};
-            let mut x=layout.pad_x+if style.align==super::css::Align::Right {free}else{0.};
+            let mut x=layout.pad_x+inset+if style.align==super::css::Align::Right {free}else{0.};
             let last=line.len().saturating_sub(1);
             for (j,g) in line.iter_mut().enumerate() {
                 let pos=g.offset as usize+page.loc.1-start;
@@ -282,7 +329,7 @@ impl PlainText {
         }
         let layout=self.layout;
         if layout.vertical() {page.vertical_positions(layout.width);}
-        if layout.typesetting().is_some() && layout.folio()>0. {
+        if layout.typesetting().is_some() && layout.folio()>0. && !layout.continuous() {
             page.furniture = super::typography::label(&mut shaper, layout, &(index + 1).to_string(), false);
         }
         self.cached = Some((index, page));
@@ -333,15 +380,20 @@ impl Source for PlainText {
     fn selection_layer(&mut self, index: usize, bounds: Size, paper: u32, ink: u32) -> Option<Raster> {
         self.prepare(index).ok()?;
         let page = &self.cached.as_ref()?.1;
-        page.selection_layer(self.layout, bounds, paper, ink, &mut self.painter, &self.fonts)
+        page.selection_layer(self.meta.sizes[index], bounds, paper, ink, &mut self.painter, &self.fonts)
     }
 
     fn render_marked(&mut self, index: usize, bounds: Size, marks: &[crate::TextMark]) -> Result<Raster> {
         self.prepare(index)?;
         let (w, h) = bounds.raster();
-        let scale = (w as f32 / self.layout.width).min(h as f32 / self.layout.height);
+        let size = self.meta.sizes[index];
+        let scale = (w as f32 / size.w).min(h as f32 / size.h);
         let mut pix = Pixmap::new(w, h).context("텍스트를 그릴 수 없습니다.")?;
         pix.fill(color(self.layout.paper));
+        if self.layout.continuous() {
+            let rule = self.layout.divider(size, index + 1 == self.meta.sizes.len());
+            super::rectangle(&mut pix, rule, 0x303030, scale);
+        }
         let page=&self.cached.as_ref().unwrap().1;
         let glyphs = page.marked_glyphs(&mut pix, scale, true, marks);
         for g in glyphs.iter().chain(&page.furniture) {

@@ -459,7 +459,7 @@ impl Desk {
             .track_scroll(&self.keys.scroll).p(px(padding)).gap(px(if compact { 12. } else { 16. }));
         if !p.emoji {
             let mut quotes = row().w_full().flex_wrap().gap(px(6.)).flex_none();
-            for i in [2, 3, 0, 1, 4, 5] {
+            for i in crate::manuscript::CLEANER_QUOTES {
                 let pair = QUOTES[i];
                 let title = interface::translated!("{} 따옴표로 감싸기", format!("{}{}", pair.0, pair.1));
                 let key = shell::BarButton::ToolAction("symbol-pair", i);

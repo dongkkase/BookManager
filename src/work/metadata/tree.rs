@@ -100,7 +100,7 @@ impl Group {
 }
 
 impl Tree {
-    pub fn build(&mut self,q:&mut Queue) {
+    pub fn build(&mut self,q:&Queue) {
         self.invalid=false;
         self.len=q.files.len();
         self.groups.clear();
@@ -121,7 +121,6 @@ impl Tree {
             self.groups[group].formats[format_index(file.media())] += 1;
         }
         self.collapsed.retain(|name|index.contains_key(name));
-        if q.active.is_none() && self.len!=0 {q.active=Some(0);}
         if let Some(&g)=q.active.and_then(|i|self.groups_by_file.get(i)) {
             self.collapsed.remove(&self.groups[g].name);
         }
@@ -170,7 +169,7 @@ impl Tree {
         self.reveal(Row::File(i));
     }
 
-    fn position(&self, row: Row) -> usize {
+    pub(super) fn position(&self, row: Row) -> usize {
         match row {
             Row::Group(g) => self.groups[g].row,
             Row::File(i) => self.groups[self.parent(i)].row + 1 + self.in_group[i],
@@ -184,7 +183,9 @@ impl Tree {
     }
 
     fn reveal(&mut self, target: Row) {
-        self.focus(self.position(target));
+        // The selected book and the Tab stop (group button or checkbox)
+        // are independent, including when a new book is bound to the editor.
+        Metrics::new().reveal(self, self.position(target));
     }
 
     pub fn select(&mut self,q:&mut Queue,row:Row,toggle:bool) {
@@ -205,8 +206,10 @@ impl Tree {
 
     pub fn step(&mut self,q:&mut Queue,direction:isize) {
         let current=self.selected.map(Row::Group).or_else(||q.active.map(Row::File));
-        let at = current.map_or(0, |row| self.position(row));
-        if let Some(&target)=self.rows.get(at.saturating_add_signed(direction).min(self.rows.len().saturating_sub(1))) {
+        let last = self.rows.len().saturating_sub(1);
+        let at = current.map_or_else(|| if direction < 0 { last } else { 0 },
+            |row| self.position(row).saturating_add_signed(direction).min(last));
+        if let Some(&target) = self.rows.get(at) {
             self.select(q,target,false);
         }
     }
@@ -217,23 +220,60 @@ impl Tree {
         files.get(at.checked_add_signed(direction)?).copied()
     }
 
-    pub fn remove(&mut self,q:&mut Queue,row:Row) {
-        let at = self.position(row);
-        let ids=match row {Row::Group(g)=>self.groups[g].files.clone(),Row::File(i)=>vec![i]};
-        let ids:HashSet<_>=ids.into_iter().collect();
-        let next=self.rows[at..].iter().chain(self.rows[..at].iter().rev()).find_map(|r|match r {
-            Row::File(i) if !ids.contains(i)=>Some(q.files[*i].path.clone()),_=>None,
+    pub fn remove(&mut self, q: &mut Queue, row: Row) {
+        q.remove_metadata_files(|i, _| match row {
+            Row::Group(g) => self.parent(i) == g,
+            Row::File(index) => i == index,
         });
-        let mut i=0;
-        q.files.retain(|_|{i+=1;!ids.contains(&(i-1))});
-        q.active=next.and_then(|path|q.files.iter().position(|v|v.path==path));
-        q.checked=q.files.iter().filter(|v|v.checked).count();
-        q.revision+=1;
         self.build(q);
     }
 }
 
+impl Queue {
+    // Follow the file list order, including files hidden by a folded group.
+    // A removed book leaves its ordinal selected. A group owns no book.
+    fn remove_metadata_files(&mut self, mut remove: impl FnMut(usize, &Source) -> bool) {
+        let selected = self.active;
+        let mut active = None;
+        let mut index = 0;
+        let mut retained = 0usize;
+        let mut checked = 0;
+        self.files.retain(|file| {
+            let keep = !remove(index, file);
+            if keep {
+                if Some(index) == selected { active = Some(retained); }
+                retained += 1;
+                checked += usize::from(file.checked);
+            }
+            index += 1;
+            keep
+        });
+        self.active = active.or_else(|| selected.zip(retained.checked_sub(1)).map(|(i, last)| i.min(last)));
+        self.checked = checked;
+        self.revision += 1;
+    }
+
+    pub(in crate::work) fn remove_checked(&mut self, tab: Tab) {
+        if tab == Tab::Metadata {
+            self.remove_metadata_files(|_, file| file.checked);
+        } else {
+            self.remove(false);
+        }
+    }
+}
+
 impl Desk {
+    pub(in crate::work) fn remove_metadata_checked(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let queue = &mut self.work.queues[2];
+        let retained = queue.active.filter(|&i| !queue.files[i].checked);
+        queue.remove_checked(Tab::Metadata);
+        // In the web tree, revealing a different book or position also moves
+        // the starting point for Tab. Otherwise it stays at the disabled button.
+        let state = &mut self.work.metadata;
+        state.resume_file = retained != queue.active;
+        state.remove_anchor.focus(w, cx);
+    }
+
     pub(super) fn metadata_select(&mut self,row:Row,toggle:bool,w:&mut Window,cx:&mut Context<Self>) {
         self.finish_metadata_input(w, cx);
         self.work.metadata.editing=None;
@@ -243,9 +283,21 @@ impl Desk {
     }
 
     pub(super) fn metadata_remove(&mut self,row:Row,w:&mut Window,cx:&mut Context<Self>) {
-        self.work.metadata.tree.remove(&mut self.work.queues[2],row);
-        self.work.metadata.editing=None;
-        self.focus.focus(w,cx);
+        let state = &mut self.work.metadata;
+        let button = state.tree_focus.is_focused(w);
+        let focused = button.then(|| state.tree.rows.get(state.tree.cursor)).flatten().and_then(|target| {
+            if let Row::Group(g) = target { Some(state.tree.groups[*g].name.clone()) } else { None }
+        });
+        state.tree.remove(&mut self.work.queues[2], row);
+        state.editing = None;
+        if state.tree.rows.is_empty() {
+            self.focus.focus(w, cx);
+        } else if let Some(name) = focused
+            && let Some(group) = state.tree.groups.iter().find(|g| g.name == name) {
+            state.tree.cursor = group.row;
+        } else if button || matches!(row, Row::Group(_)) {
+            state.tree_panel.focus(w, cx);
+        }
         cx.notify();
     }
 }

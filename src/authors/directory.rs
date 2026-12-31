@@ -73,8 +73,8 @@ impl Desk {
         let (name, count) = &self.lib.authors[id];
         let key = BarButton::Browse("author-card", id);
         let hover = self.bar_hover.amount(key);
-        let focused = self.browser.selection.active == Some(ix) && self.focus.is_focused(w)
-            || self.author_focus.index == ix && self.author_focus.shelf.is_focused(w);
+        let focused = self.browser.selection.active == Some(ix) && self.keys.focus_visible(&self.focus, w)
+            || self.author_focus.index == ix && self.keys.focus_visible(&self.author_focus.shelf, w);
         let face = Lettering::listing(12., 620., c.ink);
         let lines = face.normal_lines(name, px(width - 12.), Some(2), w);
         let caption = col().items_center().flex_none()
@@ -88,7 +88,7 @@ impl Desk {
         let node = card(c).relative().w(px(width)).h(px(height)).items_center().rounded(px(13.))
             .pt(px(16.)).px(px(5.)).gap(px(12.)).child(portrait).child(caption)
             .bg(rgb(mix(c.card, c.tint, hover))).border_color(rgb(mix(c.line, c.accent, hover)))
-            .when(focused, |n| n.child(keyboard_ring(c, 18., 5.)))
+            .when(focused, |n| n.child(visible_ring(c.accent, 18., 5.)))
             .id(("author", id)).cursor_pointer()
             .on_click(cx.listener(move |s, _, w, cx| {
                 cx.stop_propagation();

@@ -58,6 +58,11 @@ impl Desk {
         self.confirm_delete(target, self.tree_focus.is_focused(w), w, cx);
     }
 
+    pub(crate) fn can_trash_folder(&self, id: usize, single: bool) -> bool {
+        !self.lib.folders[id].transient && (!self.lib.roots.contains(&id)
+            || !single && self.browser.route == Route::Favorites && self.lib.favorites.contains(&id))
+    }
+
     pub(crate) fn confirm_delete(&mut self, target: Option<Entry>, single: bool, w: &mut Window, cx: &mut Context<Self>) {
         let Some(link)=self.lib.shared.clone() else {
             self.message("읽기 전용 서재에서는 파일을 삭제할 수 없습니다.",cx);
@@ -69,6 +74,7 @@ impl Desk {
         }
         let selection=self.browser.selection.active;
         let mut paths=Vec::new();
+        let mut favorite_roots = std::collections::HashSet::new();
         if let Some(entry)=target {
             let entries=if single {vec![entry]}
                 else {catalog::Picker::selected(entry,&self.browser,&self.lib)};
@@ -77,7 +83,11 @@ impl Desk {
                     Entry::Book(i) if i<self.lib.registered().len()=>{
                         if let Some(path)=self.lib.path(i) {paths.push(path);}
                     }
-                    Entry::Folder(i) if !self.lib.folders[i].transient && !self.lib.roots.contains(&i)=>paths.push(self.lib.folders[i].path.clone()),
+                    Entry::Folder(i) if self.can_trash_folder(i, single) => {
+                        let path = self.lib.folders[i].path.clone();
+                        if self.lib.roots.contains(&i) { favorite_roots.insert(path.clone()); }
+                        paths.push(path);
+                    }
                     _=>{self.message("등록 루트와 서재 밖 항목은 제외하고 선택하세요.",cx);return;}
                 }
             }
@@ -86,6 +96,9 @@ impl Desk {
             if let Some(batch)=link.pending_removals(&profile::root())? {return Ok(batch);}
             anyhow::ensure!(target.is_some(),"정리할 삭제 기록이 없습니다.");
             let mut batch=Batch::prepare(paths,&progress)?;
+            for item in &mut batch.items {
+                item.favorite_root = favorite_roots.contains(&item.path);
+            }
             batch.selection=selection;
             batch.folder_context = single && matches!(target, Some(Entry::Folder(_)));
             Ok(batch)

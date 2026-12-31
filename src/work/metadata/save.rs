@@ -114,10 +114,10 @@ impl Desk {
             }
             if report.saved>0 {
                 s.refresh_artwork(w,cx);
-                s.work.queues[0]=Queue::default();
-                s.work.queues[1]=Queue::default();
-                s.work.rename.clear();
+                s.reset_other_tasks(Tab::Metadata, cx);
                 s.rescan(w,cx);
+            }
+            if report.cancelled == 0 && !report.entries.is_empty() {
                 s.work_sound();
             }
             s.work.metadata.status.clear();
@@ -133,7 +133,7 @@ impl Desk {
             } else {
                 "메타데이터를 저장했습니다.".into()
             };
-            s.message(note, cx);
+            if report.cancelled == 0 || report.saved > 0 { s.message(note, cx); }
             s.work.metadata.result=Some(report);
             s.pop(Menu::MetaDone,w,cx);
         });

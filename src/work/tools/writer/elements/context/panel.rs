@@ -86,9 +86,9 @@ impl Desk {
         if action == Action::Indent {
             let name = self.writer_selected(Choice::First, cx).map(|i| self.writer_label(Choice::First, i))
                 .unwrap_or_else(|| interface::tr("첫 줄: 여러 설정").to_owned());
-            node = node.h(px(34.)).pl(px(11.)).pr(px(10.)).gap(px(10.)).rounded(px(7.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card))
+            node = node.h(px(34.)).pl(px(11.)).pr(px(11.)).gap(px(6.)).rounded(px(7.)).border_1().border_color(rgb(c.edge)).bg(rgb(c.card))
                 .when(state.indent_open, |n| n.shadow(style::choice_ring(c, false, true)))
-                .child(line(name, 13., 400., ink).min_w_0().flex_1()).child(icon("ChevronDown", 11., c.muted));
+                .child(Lettering::workspace(13., 400., ink).ellipsis(name, 32.).flex_1()).child(icon("ChevronDown", 12., c.muted));
         } else if glyph == "ToolAlt" {
             node = node.child(center().border_1().border_color(rgb(ink)).rounded(px(2.)).w(px(20.)).h(px(14.))
                 .child(label("ALT", 9., 680., ink)));
@@ -132,10 +132,12 @@ impl Desk {
         let stage = editor.tool_stage();
         let top = (anchor.top() - stage.top()).min(stage.size.height - px(38.)).max(px(8.));
         let open = tools.panel.is_some();
-        let node = center().w(px(28.)).h(px(interface::row_height(28.))).bg(rgb(if open { 0x3a5745 } else { c.card }))
-            .text_color(rgb(if open { 0xedf6f0 } else { c.ink })).text_size(px(22.))
-            .border_1().border_color(rgb(c.edge)).rounded(px(5.)).shadow(shadow(0x00000020, 2., 8.))
-            .child("+").occlude();
+        let size = 22. * interface::scale();
+        let node = center().items_start().w(px(28.)).h(px(interface::size(24.).max(28.)))
+            .bg(rgb(if open { 0x3a5745 } else { c.card }))
+            .text_color(rgb(if open { 0xedf6f0 } else { c.ink })).text_size(px(size))
+            .border_1().border_color(rgb(c.edge)).rounded(px(5.)).shadow(shadow(0x00000022, 2., 8.))
+            .child(div().flex_none().line_height(px((size * 1.45).round())).child("+")).occlude();
         let control = keyboard::click_with_focus(node, "chapter-quick-insert".into(), Some(tools.add()), cx, |d, w, cx|
             d.open_chapter_panel(Panel::Block, w, cx))
             .hover(|n| n.bg(rgb(0x3a5745)).text_color(rgb(0xedf6f0)));

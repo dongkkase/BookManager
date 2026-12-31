@@ -2,6 +2,10 @@ use super::*;
 use interface::size;
 use crate::shell::BarButton;
 
+pub(super) fn delete_label(imported: bool) -> &'static str {
+    if imported { "가져온 상태로 복원" } else { ["삭제", "Delete", "削除"][interface::current()] }
+}
+
 fn line_height() -> f32 { leading(size(12.), 1.5) }
 fn action_height() -> f32 { (line_height() + 12.).max(28.) }
 
@@ -22,8 +26,7 @@ impl Desk {
         let amount = self.bar_hover.amount(key);
         let danger = id == "confirm-delete-list";
         let color = if danger { mix(self.c.danger, self.c.ink, amount) } else { self.c.ink };
-        let title = if danger && title == "삭제" { ["삭제", "Delete", "削除"][interface::current()] } else { interface::tr(title) };
-        let caption = Lettering::listing(12., 400., color).shape(title, w);
+        let caption = Lettering::listing(12., 400., color).shape(interface::tr(title), w);
         (action(self.c, danger, amount).child(shaped_caption(caption, line_height())), key)
     }
 
@@ -120,6 +123,13 @@ impl Desk {
         self.collection_scroll(list, &self.keys.inner, 12, cx).mb(px(16.))
     }
 
+    fn dismiss_collection_action(&mut self, id: &'static str, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some((focus, _)) = self.keys.option_target(id) {
+            focus.focus(w, cx);
+            self.picker.dismissed = Some((id, focus));
+        }
+    }
+
     fn collection_form(&self, width: f32, height: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let editing = self.picker.editing.is_some();
@@ -137,12 +147,13 @@ impl Desk {
             } else {
                 interface::translated!("“{}” 컬렉션을 삭제할까요? 원본 파일과 폴더는 삭제되지 않습니다.", entry.name)
             };
-            let title = if imported { "가져온 상태로 복원" } else { "삭제" };
+            let title = delete_label(imported);
             let (remove, trash) = self.collection_action("confirm-delete-list", title, w);
             let delete = click(remove, "confirm-delete-list", cx, move |s, w, cx| s.clear_collection(i, w, cx));
             let (node, dismiss) = self.collection_action("cancel-delete-list", "취소", w);
             let cancel = click(node, "cancel-delete-list", cx, |s, w, cx| {
-                if let Some(i) = s.picker.deleting.take() { s.focus_popup_option(("delete-list", i), w, cx); }
+                s.picker.deleting = None;
+                s.dismiss_collection_action("cancel-delete-list", w, cx);
             });
             body = body.child(col().w_full().p(px(12.)).mb(px(14.)).rounded(px(4.)).flex_none()
                 .border_1().border_color(rgb(c.edge)).bg(rgb(mix(c.card, c.danger, 0.11)))
@@ -165,14 +176,25 @@ impl Desk {
         if editing {
             let (node, key) = self.collection_action("list-cancel", "취소", w);
             let cancel = click(node, "list-cancel", cx, |s, w, cx| {
-                if let Some(i) = s.picker.editing { s.focus_popup_option(("rename-list", i), w, cx); }
                 s.edit_collection(None, w, cx);
+                s.dismiss_collection_action("list-cancel", w, cx);
             });
             form = form.child(self.bar_button(cancel, key, cx));
         }
-        let caption = label(title, 12., 400., c.ink).line_height(px(line_height())).id("list-label").cursor_text()
-            .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| s.editor.focus_handle(cx).focus(w, cx)));
-        body.child(col().w_full().flex_none().gap(px(8.)).child(caption).child(form))
+        let caption = label(title, 12., 400., c.ink).line_height(px(line_height())).id("list-label")
+            .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
+                // The enclosing dialog would otherwise take focus on the same press.
+                w.prevent_default();
+                s.editor.focus_handle(cx).focus(w, cx);
+            }));
+        // Keep the removed button's position for one Tab or Shift+Tab, as
+        // the browser does when a focused element leaves the document.
+        let gap = |id: &str| self.picker.dismissed.as_ref()
+            .filter(|(name, focus)| *name == id && focus.is_focused(w))
+            .map(|(_, focus)| div().absolute().size(px(0.)).track_focus(focus));
+        body.children(gap("cancel-delete-list"))
+            .child(col().w_full().flex_none().gap(px(8.)).child(caption).child(form))
+            .children(gap("list-cancel"))
             .when_some(self.form_error.as_ref(), |n, text| n.child(label(interface::tr(text).to_owned(), 12., 400., c.danger).whitespace_normal()))
             .when_some(self.picker.notice.as_ref(), |n, text| n.child(label(text.clone(), 12., 400., c.ink).whitespace_normal()))
     }
@@ -206,7 +228,7 @@ impl Desk {
             .border_1().border_color(rgb(c.line)).shadow(c.floating_shadow()).child(heading)
             .child(self.collection_scroll(body, &self.keys.scroll, 77, cx))
             .child(footer)
-            .when(self.keys.dialog_focused(w), |n| n.child(style::native_ring(c, 14., 0.)))
+            .when(self.keys.dialog_focus_visible(w), |n| n.child(style::native_ring(c, 14., 0.)))
             .when(self.saving_catalog, |n| n.child(div().absolute().inset_0().occlude().bg(rgba((c.card << 8) | 88))))
     }
 }

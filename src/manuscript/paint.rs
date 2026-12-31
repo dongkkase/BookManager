@@ -74,19 +74,27 @@ impl Element for Area {
             // Let the chapter controls prepaint against this frame without committing the scroll position early.
             self.editor.read(cx).staged_sheet.replace(Rc::downgrade(&layout));
         }
-        let grip = reorder::prepaint_grip(&self.editor, &layout, w, cx);
-        (layout, sheet, grip)
+        let overlay = if self.editor.read(cx).text_style == TextStyle::Cleaner {
+            quotes::prepaint_toolbar(&self.editor, &layout, w, cx)
+        } else {
+            reorder::prepaint_grip(&self.editor, &layout, w, cx)
+        };
+        (layout, sheet, overlay)
     }
     fn paint(&mut self,_:Option<&GlobalElementId>,_:Option<&InspectorElementId>,bounds:Bounds<Pixels>,
         _:&mut (),state:&mut Self::PrepaintState,w:&mut Window,cx:&mut App) {
-        let (layout, sheet, grip) = state;
+        let (layout, sheet, overlay) = state;
         if let Some(node) = sheet { node.paint(w, cx); }
         let editor=self.editor.read(cx);
-        let focused=editor.focus.is_focused(w) && !editor.locked;
-        let selection=editor.range();
+        // CodeMirror also draws the caret when its read-only source has focus.
+        let focused = editor.focus.is_focused(w) && (!editor.locked || editor.code.is_some());
+        let selection=editor.visible_selection();
         let caption_input = editor.sheet.is_some() && !editor.locked;
         let resizing=matches!(editor.drag,Some(Drag::Column{..}));
         let target = editor.drop_target(layout);
+        let cleaner = editor.text_style == TextStyle::Cleaner;
+        let rich_text = editor.page.is_some();
+        let ends_at_blank_line = cleaner && editor.text().get_byte(selection.end).is_none_or(|b| b == b'\n');
         let plain=editor.page.is_none() && editor.text_style == TextStyle::Numbered;
         let template = editor.is_template();
         let code = editor.code.is_some();
@@ -149,7 +157,18 @@ impl Element for Area {
             }
         }
         let search = layout.paper.is_some() && !matches.is_empty();
-        if search {
+        if cleaner {
+            let accent = crate::style::frame_colors().accent;
+            for part in &layout.parts {
+                let origin = point(layout.left + part.dx, part.top);
+                let _ = part.shape.paint_background(origin, part.step, TextAlign::Left, None, w, cx);
+                if selection.contains(&part.end) && part.next == Some(part.end + 1)
+                    && !(ends_at_blank_line && part.next == Some(selection.end)) {
+                    let p = point(layout.left, part.top) + part.position(part.end);
+                    w.paint_quad(fill(Bounds::new(p, size(part.font_size * (0.6 - 0.018), part.step)), rgb(accent)));
+                }
+            }
+        } else if search {
             for part in &layout.parts {
                 if let Some(rich) = &part.rich {
                     rich.paint_matches(point(layout.left + part.dx, part.top), part.step, part.start..part.end,
@@ -160,8 +179,18 @@ impl Element for Area {
         layout.ranges(&issues,0xe9982ecc,true,w);
         let selected_hit = search && matches.binary_search_by_key(&selection.start, |hit| hit.start)
             .is_ok_and(|i| matches[i] == selection);
-        if cells.is_none() && !selection.is_empty() && !selected_hit && layout.selected_picture(&selection).is_none() && layout.selected_movie(&selection).is_none() {
-            layout.tint(&selection, if code { (c.accent << 8) | 0x3d } else if focused { 0x4a90e460 } else { 0x69a5dd42 }, false, w);
+        if !cleaner && cells.is_none() && !selection.is_empty() && !selected_hit && layout.selected_picture(&selection).is_none() && layout.selected_movie(&selection).is_none() {
+            if rich_text {
+                // The rich text runs cover the glyphs. Only the selected paragraph break
+                // extends beyond the last glyph, never to the edge of the sheet.
+                for part in &layout.parts {
+                    if part.object.is_some() || part.next != Some(part.end + 1) || !selection.contains(&part.end) { continue; }
+                    let p = point(layout.left, part.top) + part.position(part.end);
+                    w.paint_quad(fill(Bounds::new(p, size(part.font_size * 0.5, part.step)), rgb(crate::style::frame_colors().accent)));
+                }
+            } else {
+                layout.tint(&selection, if code { (c.accent << 8) | 0x3d } else if focused { 0x4a90e460 } else { 0x69a5dd42 }, false, w);
+            }
         }
         if let Some(mark)=marked.as_ref() {layout.tint(mark,0x498cfbff,true,w);}
         for part in &layout.parts {
@@ -195,7 +224,7 @@ impl Element for Area {
         }
         picture::paint(self.editor.read(cx), layout, crate::style::chrome(), w);
         reorder::markers(target,layout,c,w,cx);
-        if let Some(node) = grip { node.paint(w, cx); }
+        if let Some(node) = overlay { node.paint(w, cx); }
         if resizing {
             let x=w.mouse_position().x;
             w.paint_quad(fill(Bounds::new(point(x,bounds.top()),size(px(2.),bounds.size.height)),rgb(c.good)));
@@ -219,7 +248,7 @@ impl Element for Area {
                     old.height!=p.height || old.object.as_ref().is_none_or(|o|o.image.is_none()));
                 if changed || s.layout.bounds!=bounds {cx.notify();}
             }
-            if s.floating && s.sheet.is_none() && (s.layout.bounds!=bounds || s.layout.anchor.at!=layout.anchor.at ||
+            if s.floating && !cleaner && s.sheet.is_none() && (s.layout.bounds!=bounds || s.layout.anchor.at!=layout.anchor.at ||
                 s.layout.anchor.dy!=layout.anchor.dy) {cx.notify();}
             s.request_images(layout,w,cx);
             s.sync=false;

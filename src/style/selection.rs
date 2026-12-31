@@ -39,7 +39,10 @@ pub(crate) enum Passage {
     TagRecovery,
     TagIssue,
     ServiceLog,
+    ReadiveInstructions,
     TransferPaths,
+    TransferFiles,
+    TransferDestinations,
     DataPath,
     Detail(crate::Entry),
     Notice(usize),
@@ -161,8 +164,10 @@ impl Passages {
 impl Desk {
     pub(crate) fn passage_key(&mut self,e:&KeyDownEvent,w:&Window,cx:&mut Context<Self>)->bool {
         let mods=e.keystroke.modifiers;
-        if !(mods.platform || mods.control) || mods.alt || mods.shift || !self.focus.is_focused(w) {return false;}
+        if !(mods.platform || mods.control) || mods.alt || mods.shift {return false;}
         let Some(span)=&mut self.passages.span else{return false;};
+        // The file label leaves focus on its checkbox after a drag.
+        if !self.focus.is_focused(w) && !(span.area == Passage::TransferFiles && e.keystroke.key == "c") { return false; }
         if span.menu!=self.menu || span.lines.borrow().is_empty() {return false;}
         match e.keystroke.key.as_str() {
             "a" if matches!(span.area, Passage::ResultLog(_)) => return false,
@@ -229,7 +234,10 @@ impl Desk {
             if matches!(area, Passage::ResultLog(_)) { s.select_result_text(w, cx); }
             else { s.focus.focus(w,cx); }
             cx.notify();
-            cx.stop_propagation();
+            // A path is also the label of its checkbox or folder button.
+            if !matches!(area, Passage::TransferFiles | Passage::TransferDestinations) {
+                cx.stop_propagation();
+            }
         }))
     }
 

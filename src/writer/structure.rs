@@ -146,7 +146,7 @@ impl Project {
     pub fn remove_chapter(&mut self,i:usize)->Result<usize> {
         ensure!(self.chapters.len()>1 && i<self.chapters.len(),"마지막 장은 삭제할 수 없습니다.");
         self.chapters.remove(i);
-        Ok(i.min(self.chapters.len()-1))
+        Ok(0)
     }
 
     pub fn relocate(&mut self,i:usize,to:usize)->Result<usize> {

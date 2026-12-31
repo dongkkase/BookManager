@@ -131,6 +131,7 @@ pub(super) struct Editor {
     targets:ScrollHandle,
     removed_origin: FocusHandle,
     removed_slot: usize,
+    page_origin: layout::RowGap,
     visible:Vec<usize>,
     needle:String,
 }
@@ -157,7 +158,7 @@ impl Editor {
         Self{library:false,add:false,provided:vec![],libraries:vec![],folded:false,page:0,search,query,
             values,raw:Default::default(),auto:false,backup:true,filter:0,details:false, errors_open: false, pending_visible: false, result_page: 0,
             targets_focus: cx.focus_handle().tab_stop(true),
-            removed_origin: cx.focus_handle().tab_stop(false), removed_slot: 0,
+            removed_origin: cx.focus_handle().tab_stop(false), removed_slot: 0, page_origin: layout::RowGap::default(),
             filters: Default::default(),
             samples_focus: cx.focus_handle().tab_stop(false), samples: ScrollHandle::new(),
             scope: ScrollHandle::new(), existing: Default::default(), existing_height: Default::default(), additions: Default::default(), selection:Default::default(),

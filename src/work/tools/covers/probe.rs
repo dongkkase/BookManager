@@ -11,10 +11,10 @@ impl Desk {
 
     pub(in crate::work::tools) fn cover_status(&self, w: &Window, cx: &App)->serde_json::Value {
         let v=&self.work.tools.covers;
-        serde_json::json!({"groups":v.groups.items.len(),"active":self.work.queues[SLOT].active,
+        let mut report = serde_json::json!({"groups":v.groups.items.len(),"active":self.work.queues[SLOT].active,
             "zone":v.transfer.zone.is_some(),"origin":v.transfer.origin(),"catalog":v.search.catalog,
             "rows":v.groups.rows.len(),"missing":v.missing,"candidates":v.candidates.len(),
-            "source":if v.archive { 2 } else { usize::from(v.search.catalog) }, "queue":v.queue_button,
+            "queueFocus":v.queue_focus.is_focused(w),"source":if v.archive { 2 } else { usize::from(v.search.catalog) }, "queue":v.queue_button,
             "query":v.picker.read(cx).content, "queryFocus":v.picker.focus_handle(cx).is_focused(w),
             "querySelected":v.picker.read(cx).selected_all(), "helpFocus":v.help_focus, "group":v.by_group,
             "tableWide":v.table.max_offset().x > px(0.), "tableHorizontal":v.table.offset().x < px(0.),
@@ -27,7 +27,10 @@ impl Desk {
             "namesScroll":f32::from(v.names_scroll.max_offset().y),
             "append":v.policy().prepend,"canAppend":v.capability.append,"numbered":v.policy().renumber,"backup":v.options.backup,
             "range":self.art_search_range(),"hits":v.search.stats(),"size":v.new.content.as_ref().map(|(v,_)|v.dimensions()),"view":[v.old.content.is_some(),v.new.content.is_some()],"gallery":v.gallery.items.len(),
-            "results":v.report.as_ref().map(|r|[r.saved,r.failed,r.skipped])})
+            "results":v.report.as_ref().map(|r|[r.saved,r.failed,r.skipped])});
+        report["queueOutline"] = v.queue_ring.into();
+        report["helpOutline"] = (v.help_focus.is_some() && self.workspace_focus_visible()).into();
+        report
     }
 
     pub(in crate::work::tools) fn exercise_art(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {

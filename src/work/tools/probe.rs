@@ -24,6 +24,7 @@ impl Desk {
             key if key.starts_with("organize-tool-cbz-")=>self.exercise_cbz(op,folder,w,cx),
             key if key.starts_with("organize-tool-opt-")=>self.exercise_optimizer(op,folder,w,cx),
             "organize-tool-covers"=>self.open_tool(Tool::Cover,vec![],w,cx),
+            "organize-tool-art-many" => self.open_tool(Tool::Cover, vec![folder.join("Many")], w, cx),
             "organize-tool-offer"=>self.open_tool(Tool::Cover,vec![folder.join("First 3.txt"),folder.join("Fifth.pdf")],w,cx),
             "organize-tool-drop"=>self.active_tool_files(["Saved_2.cbz","Fourth.epub","sample.png"].map(|v|folder.join(v)).to_vec(),true,w,cx),
             "organize-tool-image"=>self.active_tool_files(vec![folder.join("sample.png")],true,w,cx),

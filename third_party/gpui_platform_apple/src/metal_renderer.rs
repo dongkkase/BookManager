@@ -810,11 +810,13 @@ impl MetalRenderer {
                         command_encoder.endEncoding();
                         layers.next();
                         let horizontal = begin(&targets.intermediate)?;
-                        self.blur_backdrop(&targets.layer, &horizontal, blur, true);
+                        self.blur_backdrop(&targets.layer, &targets.layer, &horizontal, blur, true);
                         horizontal.endEncoding();
                         let next = layers.peek().map(|v| v.0);
                         command_encoder = begin(if next.is_some() { &targets.layer } else { texture })?;
-                        self.blur_backdrop(&targets.intermediate, &command_encoder, blur, false);
+                        // A nested pass is writing back into layer, so it cannot sample that texture.
+                        let original = if next.is_some() { &targets.intermediate } else { &targets.layer };
+                        self.blur_backdrop(&targets.intermediate, original, &command_encoder, blur, false);
                         self.draw_opaque_quads(split..next.unwrap_or(scene.quads.len()), instance_bindings, &command_encoder);
                         command_encoder.setDepthStencilState(Some(&self.depth_test_state));
                         cursor = split;
@@ -910,16 +912,18 @@ impl MetalRenderer {
     fn blur_backdrop(
         &self,
         source: &ProtocolObject<dyn MTLTexture>,
+        original: &ProtocolObject<dyn MTLTexture>,
         encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
         blur: crate::backdrop::Filter,
         horizontal: bool,
     ) {
         let kernel = crate::backdrop::Kernel::new(blur, horizontal);
         encoder.setRenderPipelineState(&self.backdrop_pipeline);
-        // SAFETY: Metal copies the float4 array, retains the source texture and
-        // consumes exactly four generated vertices. Both shader slots are zero.
+        // SAFETY: Metal copies the float4 array and retains both source textures.
+        // Neither texture is the current render target.
         unsafe {
             encoder.setFragmentTexture_atIndex(Some(source), 0);
+            encoder.setFragmentTexture_atIndex(Some(original), 1);
             encoder.setFragmentBytes_length_atIndex(
                 ptr::NonNull::from(&kernel).cast(), mem::size_of_val(&kernel), 0,
             );

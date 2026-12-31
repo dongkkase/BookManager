@@ -29,7 +29,7 @@ fn input_outline(node: Div, focused: bool, c: Colors) -> Div {
 fn surface(c: Colors) -> u32 { mix(c.card, c.line, 0.32) }
 
 impl Desk {
-    fn pattern_field(&self, index: usize, enabled: bool, w: &Window, cx: &App) -> Div {
+    fn pattern_field(&self, index: usize, enabled: bool, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let field = &self.files.inputs[index];
         let focused = enabled && field.focus_handle(cx).is_focused(w);
@@ -41,8 +41,21 @@ impl Desk {
             2 => input.w(px((size(12.) * 6.).max(74.))),
             _ => input.w(px((size(12.) * 4.4).max(53.))),
         };
-        if enabled { input.child(field.clone()) }
-        else { input.opacity(0.5).child(line(field.read(cx).content.clone(), 12., 450., c.ink)) }
+        if !enabled {
+            return input.opacity(0.5).child(line(field.read(cx).content.clone(), 12., 450., c.ink));
+        }
+        let focus = field.focus_handle(cx);
+        let input = input.cursor_text().on_mouse_down(MouseButton::Left, cx.listener(move |_, _, w, cx| {
+            focus.focus(w, cx);
+            cx.notify();
+        }));
+        if index < 2 { return input.child(field.clone()); }
+        let line = leading(size(12.), 1.3);
+        input.group("number-input")
+            .child(div().flex_1().min_w_0().overflow_hidden().line_height(px(line)).child(field.clone()))
+            .child(self.number_stepper(field, line, focused, cx, move |s, up, w, cx| {
+                s.step_rename_number(index, up, w, cx)
+            }))
     }
 
     fn rename_flag(&self, index: usize, w: &Window, cx: &Context<Self>) -> Div {

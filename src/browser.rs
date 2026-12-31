@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use crate::library::{initial, Library};
 use crate::columns::sort::compare_names;
+use crate::columns::disk::TotalState;
 use rayon::slice::ParallelSliceMut;
 use unicode_normalization::UnicodeNormalization;
 
@@ -71,7 +72,7 @@ impl Entry {
     }
     pub fn format(self, lib: &Library) -> &str {
         match self {
-            Self::Folder(_) => crate::interface::tr("폴더"),
+            Self::Folder(_) => crate::interface::folder_item(),
             Self::Book(i) => &lib.books[i].format,
             Self::Note(i) => &lib.books[lib.notes[i].0].format,
             Self::Collection(_) => crate::interface::tr("컬렉션"),
@@ -118,7 +119,7 @@ impl Entry {
                 let note = &lib.notes[i].1;
                 format!("{} · {}", note.label(), note.snippet())
             }
-            Self::Folder(_) => crate::interface::tr("폴더").to_owned(),
+            Self::Folder(_) => crate::interface::folder_item().to_owned(),
             Self::Collection(i) => {
                 let list = &lib.collections[i];
                 crate::interface::translated!("폴더 {}개 · 파일 {}개", list.folders.len(), list.files.len())
@@ -371,7 +372,7 @@ pub struct Browser {
     pub back: Vec<Route>,
     pub forward: Vec<Route>,
     pub total: u64,
-    pub size_unknown: bool,
+    pub total_state: TotalState,
     pub files: usize,
     pub folders: usize,
 }
@@ -416,7 +417,7 @@ impl Default for Browser {
             back: Vec::new(),
             forward: Vec::new(),
             total: 0,
-            size_unknown: false,
+            total_state: TotalState::Ready,
             files: 0,
             folders: 0,
         }
@@ -536,7 +537,7 @@ impl Browser {
         let mut entries = std::mem::take(&mut self.entries);
         entries.clear();
         self.total = 0;
-        self.size_unknown = false;
+        self.total_state = TotalState::Ready;
         self.files = 0;
         self.folders = 0;
         self.groups.clear();
@@ -565,7 +566,18 @@ impl Browser {
             Route::All => entries.extend((0..lib.registered().len()).map(Entry::Book)),
             Route::Libraries => entries.extend(lib.roots.iter().copied().map(Entry::Folder)),
             Route::Folder(i) => {
-                if flatten && !lib.folders[i].transient {
+                if flatten && !lib.folders[i].transient && lib.listings.keys().any(|&dir| lib.under(dir, i)) {
+                    // Use the same rows as the open folders. Never descend into
+                    // an unvisited directory or another registered root on disk.
+                    let mut stack = vec![i];
+                    let mut seen = HashSet::new();
+                    while let Some(folder) = stack.pop() {
+                        if !seen.insert(folder) { continue; }
+                        books(lib.visible_files(folder));
+                        stack.extend(lib.visible_children(folder).iter().rev().copied()
+                            .filter(|&child| lib.folders[child].parent == Some(folder)));
+                    }
+                } else if flatten && !lib.folders[i].transient {
                     entries.extend(
                         lib.registered()
                             .iter()
@@ -574,8 +586,8 @@ impl Browser {
                             .map(|(j, _)| Entry::Book(j)),
                     );
                 } else {
-                    entries.extend(lib.folders[i].children.iter().copied().map(Entry::Folder));
-                    entries.extend(lib.folders[i].direct.iter().copied().map(Entry::Book));
+                    entries.extend(lib.visible_children(i).iter().copied().map(Entry::Folder));
+                    entries.extend(lib.visible_files(i).iter().copied().map(Entry::Book));
                 }
             }
             Route::Favorites => entries.extend(lib.favorites.iter().copied().map(Entry::Folder)),
@@ -754,6 +766,11 @@ impl Browser {
         }
     }
 
+    pub(crate) fn count_hidden_folders(&self) -> bool {
+        self.files_only && !self.recursive && self.query.is_empty() && !self.tags.active() && !self.missing_metadata
+            && self.initial_filter.is_none() && self.formats.is_empty() && self.filter == Filter::Off
+    }
+
     pub fn can_search_all(&self) -> bool {
         matches!(self.route, Route::All | Route::Libraries | Route::Folder(_))
     }
@@ -841,25 +858,22 @@ impl Browser {
             self.letters = self.initials.keys().copied().collect();
         }
         self.total = 0;
-        self.size_unknown = false;
+        self.total_state = TotalState::Ready;
         self.files = 0;
         self.folders = 0;
         // Virtual lists count their visible members. A favorite can point at a whole
         // library, but its contents are not additional rows in Favorites.
         let recursive = !self.route.reading_list();
         let hidden = if let Route::Folder(id) = self.route
-            && self.files_only && !self.recursive && !lib.folders[id].transient
-            && self.query.is_empty() && !self.tags.active() && !self.missing_metadata
-            && self.initial_filter.is_none() && self.formats.is_empty() && self.filter == Filter::Off {
-            lib.folders[id].children.as_slice()
+            && self.count_hidden_folders() && !lib.folders[id].transient {
+            lib.visible_children(id)
         } else { &[] };
         for entry in rows.iter().copied().chain(hidden.iter().copied().map(Entry::Folder)) {
             match entry {
                 Entry::Folder(j) => {
                     if !self.files_only { self.folders += 1; }
                     if !recursive { continue; }
-                    self.size_unknown |= entry.known_size(lib).is_none();
-                    if !lib.folders[j].transient { self.files += lib.folders[j].count; }
+                    self.files += lib.folders[j].file_count(&mut self.total_state);
                 }
                 Entry::Collection(_) => self.folders += 1,
                 _ => self.files += 1,

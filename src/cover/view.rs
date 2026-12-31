@@ -164,7 +164,7 @@ impl Desk {
         let zoom = if tilt { g.zoom.position[0] * 0.02 } else { 0. };
         let bh = interpolate(oh, h) * (1. + zoom);
         let bw = bh * ratio;
-        let mut area = div().id("cover-preview").absolute().size_full().occlude().overflow_hidden()
+        let mut area = div().id("cover-preview").track_focus(&g.dialog).absolute().size_full().occlude().overflow_hidden()
             .on_mouse_move(cx.listener(|_, _, _, cx| cx.notify())).on_hover(cx.listener(|_, _, _, cx| cx.notify()))
             .child(div().absolute().size_full().id("cover-backdrop")
                 .child(style::backdrop(rgba(0x00000080), 10.))
@@ -182,7 +182,11 @@ impl Desk {
                 layers[1].spread_radius = px(-3.);
                 let poster = div().absolute().left(px(x - bw / 2.)).top(px(y - bh / 2.))
                     .w(px(bw)).h(px(bh)).rounded_l(px(6.)).rounded_r(px(11.)).occlude()
-                    .shadow(layers).child(div().absolute().inset(px(-1.)).rounded_l(px(7.)).rounded_r(px(12.))
+                    .child(gpui::canvas(|_, _, _| (), move |frame, _, w, _| {
+                        let corners = gpui::Corners { top_left: px(6.), top_right: px(11.), bottom_left: px(6.), bottom_right: px(11.) };
+                        paint_outer_shadows(w, frame, frame, corners, &layers);
+                    }).absolute().size_full())
+                    .child(div().absolute().inset(px(-1.)).rounded_l(px(7.)).rounded_r(px(12.))
                         .border_1().border_color(rgba(0xffffff2e)))
                     .child(img(self.thumbnails.fit(image.clone(), h * ratio, h, true)).size_full().object_fit(ObjectFit::Contain)
                         .rounded_l(px(6.)).rounded_r(px(11.)));

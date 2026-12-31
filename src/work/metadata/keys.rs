@@ -11,16 +11,35 @@ fn reveal_horizontal(scroll: &ScrollHandle, target: Bounds<Pixels>) {
 }
 
 impl Desk {
+    pub(crate) fn focus_metadata_volume(&self, next: bool, button: &FocusHandle, w: &mut Window, cx: &mut Context<Self>) {
+        let state = &self.work.metadata;
+        let sibling = self.work.queues[2].active.and_then(|i| state.tree.sibling(i, if next { 1 } else { -1 }));
+        // At either end the navigation button disappears from the Tab order.
+        // The newly revealed file is then the starting point in the tree.
+        if sibling.is_some() { button.focus(w, cx); } else { state.volume_anchor.focus(w, cx); }
+    }
+
     pub(crate) fn metadata_can_tab(&self, cx: &App) -> bool {
         let state = &self.work.metadata;
         state.field.read(cx).marked_range.is_none() && state.query.read(cx).marked_range.is_none()
+            && state.filter.read(cx).marked_range.is_none()
     }
 
     // The tree uses one GPUI focus handle even for very large queues. Tab
     // visits the group buttons and file checkboxes without selecting a book.
     pub(crate) fn metadata_tree_tab(&mut self, reverse: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some((index, position)) = self.work.metadata.picks.after_options.take()
+            && position.is_focused(w) {
+            self.focus_metadata_select(index, None, w, cx);
+        }
         let state = &mut self.work.metadata;
         let tree = &mut state.tree;
+        if (state.volume_anchor.is_focused(w) || state.remove_anchor.is_focused(w) && state.resume_file)
+            && let Some(i) = self.work.queues[2].active.filter(|&i| i < tree.len) {
+            tree.focus(tree.position(Row::File(i)) - usize::from(reverse));
+            state.tree_focus.focus(w, cx);
+            return;
+        }
         if state.tree_focus.is_focused(w)
             && let Some(next) = tree.cursor.checked_add_signed(if reverse { -1 } else { 1 })
             && next < tree.rows.len() {
@@ -45,6 +64,12 @@ impl Desk {
             ElementId::NamedInteger(name, index) => (name.as_ref(), *index as usize),
             _ => return,
         };
+        let field = if matches!(name, "meta-edit" | "meta-pick") {
+            self.metadata_active().and_then(|file| file.media().sections().get(index / 200))
+                .and_then(|(_, fields)| fields.get((index / 2) % 100)).copied()
+        } else {
+            None
+        };
         let state = &mut self.work.metadata;
         if let Some(bounds) = bounds {
             match name {
@@ -53,7 +78,16 @@ impl Desk {
                 "meta-save" | "meta-auto" => reveal_horizontal(&state.bottom_scroll, bounds),
                 "meta-edit" | "meta-copy" | "meta-choice" | "meta-chip" | "meta-number" | "meta-pick" | "meta-all" => {
                     state.travel = None;
-                    keyboard::reveal_navigation(&state.scroll, bounds);
+                    // A textarea reveals the caret once its wrapped lines are laid out.
+                    if !field.is_some_and(fields::long) {
+                        let mut target = bounds;
+                        if name == "meta-choice" {
+                            // The label is clickable, but focus belongs to the checkbox.
+                            target.size.height = px(interface::size(15.));
+                            target.origin.y = bounds.center().y - target.size.height * 0.5;
+                        }
+                        keyboard::reveal_navigation(&state.scroll, target);
+                    }
                 }
                 name if name.starts_with("meta-art-") => {
                     state.travel = None;
@@ -62,9 +96,7 @@ impl Desk {
                 _ => {}
             }
         }
-        if matches!(name, "meta-edit" | "meta-pick") && let Some(file) = self.metadata_active()
-            && let Some((_, fields)) = file.media().sections().get(index / 200)
-            && let Some(&key) = fields.get((index / 2) % 100) {
+        if let Some(key) = field {
             let bulk = !index.is_multiple_of(2);
             if name == "meta-pick" {
                 if lookup::searchable(key) { self.metadata_picker(key,bulk,w,cx); }
@@ -84,16 +116,25 @@ impl Desk {
         let key=event.keystroke.key.as_str();
         let mods=event.keystroke.modifiers;
         let cmd=mods.platform || mods.control;
+        let shortcut = matches!(key, "f" | "s") && !mods.alt && mods.platform != mods.control && mods.secondary(cx);
         if self.work.queues[2].files.is_empty() {
             // Only the drop target is mounted until the first book is added.
-            if cmd && !mods.alt && matches!(key, "f" | "s") {
+            if shortcut {
                 cx.stop_propagation();
                 return true;
             }
             return false;
         }
+        if self.menu == Menu::MetaPick {
+            let state = &self.work.metadata;
+            if !shortcut || !state.picking.is_some_and(|(key, _)| lookup::searchable(key))
+                || state.filter.read(cx).marked_range.is_some() {
+                return self.metadata_option_key(event, w, cx);
+            }
+            if event.is_held { return true; }
+            self.dismiss_metadata_picker(true, w, cx);
+        }
         let state=&self.work.metadata;
-        if self.menu == Menu::MetaPick { return self.metadata_option_key(event, w, cx); }
         if matches!(self.menu,Menu::MetaReset|Menu::MetaRemove(_)) {
             if !event.is_held && matches!(key, "escape" | "enter" | "space") { self.cancel_metadata_question(w,cx); }
             cx.stop_propagation();
@@ -103,7 +144,9 @@ impl Desk {
         let query=state.query.focus_handle(cx).is_focused(w);
         let editing=state.field.focus_handle(cx).is_focused(w);
         if query && state.query.read(cx).marked_range.is_some() || editing && state.field.read(cx).marked_range.is_some() {return true;}
-        if cmd && !mods.alt && matches!(key,"f"|"s") {
+        let filter = state.picks.collapsed.is_some() && state.filter.focus_handle(cx).is_focused(w);
+        if filter && state.filter.read(cx).marked_range.is_some() { return true; }
+        if shortcut {
             if event.is_held {return true;}
             if key == "f" {
                 state.query.focus_handle(cx).focus(w,cx);
@@ -113,13 +156,34 @@ impl Desk {
             cx.stop_propagation();
             return true;
         }
+        if filter {
+            let state = &mut self.work.metadata;
+            match key {
+                "down" => {
+                    state.picks.collapsed = None;
+                    state.picks.focus(state.picks.cursor + 1);
+                    self.menu = Menu::MetaPick;
+                }
+                "up" => state.picks.focus(state.picks.cursor.saturating_sub(1)),
+                "escape" | "enter" => (),
+                _ => return true,
+            }
+            w.prevent_default();
+            cx.stop_propagation();
+            cx.notify();
+            return true;
+        }
         if query {
             if matches!(key,"up"|"down") {
                 state.query.update(cx,|f,cx|f.vertical(key=="down",mods.shift,w,cx));
                 cx.stop_propagation();
             }
-            if key=="enter" && !mods.shift && !event.is_held && !state.query.read(cx).content.trim().is_empty() {
-                self.metadata_lookup(false,w,cx);
+            if key == "enter" {
+                w.prevent_default();
+                cx.stop_propagation();
+                if !mods.shift && !event.is_held && !state.query.read(cx).content.trim().is_empty() {
+                    self.metadata_lookup(false, w, cx);
+                }
             }
             if key=="escape" {cx.stop_propagation();}
             return true;
@@ -154,6 +218,22 @@ impl Desk {
             return true;
         }
         if cmd || mods.alt {return false;}
+        // A file checkbox is an input. It keeps focus while the list scrolls
+        // and never forwards Delete or an unmodified letter to the editor.
+        let target = state.tree_focus.is_focused(w)
+            .then(|| state.tree.rows.get(state.tree.cursor).copied()).flatten();
+        let file_check = matches!(target, Some(Row::File(_)));
+        if file_check || self.keys.metadata_input_focused(w) {
+            if matches!(key, "delete" | "s" | "d" | "x" | "c") {
+                cx.stop_propagation();
+                return true;
+            }
+            if file_check && matches!(key, "up" | "down" | "left" | "right") {
+                if Self::scroll_area_key(&state.tree.scroll, key) { cx.notify(); }
+                cx.stop_propagation();
+                return true;
+            }
+        }
         if !mods.shift && matches!(key,"s"|"d"|"x"|"c") {
             if key == "s" && state.query.read(cx).content.trim().is_empty() {return false;}
             if key != "s" && self.metadata_active().is_none() {return false;}
@@ -178,7 +258,8 @@ impl Desk {
         // Keep the generic work queue from removing checked books with
         // Backspace or moving the selection while the form is active.
         let container = state.tree_panel.is_focused(w);
-        if mods.shift || !(container || state.tree_focus.is_focused(w)) {
+        let header_arrow = matches!(key, "up" | "down" | "left" | "right") && self.keys.metadata_header_focused(w);
+        if mods.shift || !(container || target.is_some() || header_arrow) {
             return matches!(key, "left" | "right" | "up" | "down" | "home" | "end" | "pageup" | "pagedown"
                 | "backspace" | "escape" | "space" | "enter");
         }
@@ -201,12 +282,19 @@ impl Desk {
             }
             "space" if container => state.tree.page("pagedown"),
             "enter" if container => (),
-            "enter" | "space" => match state.tree.rows.get(state.tree.cursor).copied() {
-                Some(row @ Row::Group(_)) => state.tree.select(q, row, true),
+            "enter" | "space" => match target {
+                Some(row @ Row::Group(_)) => {
+                    state.tree.select(q, row, true);
+                    state.tree_panel.focus(w, cx);
+                }
                 Some(Row::File(i)) if key == "space" => q.toggle(i),
                 _ => (),
             },
             _=>return false,
+        }
+        // Collapsing a different group can shift the focused button's row.
+        if let Some(Row::Group(g)) = target && matches!(key, "left" | "right") {
+            state.tree.cursor = state.tree.groups[g].row;
         }
         cx.stop_propagation();
         cx.notify();

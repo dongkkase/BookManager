@@ -8,7 +8,7 @@ mod transition;
 pub(super) use transition::Layers;
 mod choices;
 mod style;
-pub(super) use style::{Range as StyleRange, option_limit};
+pub(super) use style::Range as StyleRange;
 pub(super) use choices::{Choice, system_voices};
 
 pub(super) fn language() -> &'static str {
@@ -17,6 +17,14 @@ pub(super) fn language() -> &'static str {
 
 #[derive(Clone,Copy,PartialEq,Default)]
 pub(super) enum Sheet { #[default] Voices,Rate,Style }
+
+#[derive(Default, Clone, Copy, PartialEq)]
+pub(super) enum StyleImport {
+    #[default]
+    Ready,
+    Reading,
+    Failed,
+}
 
 #[derive(Clone,Copy,PartialEq)]
 pub(super) enum Cmd {
@@ -109,8 +117,7 @@ pub(super) struct Bar {
     pub listening: Option<(Engine, usize)>,
     request: u64,
     pub advanced:[bool;3],
-    pub dropdown: Option<(usize, usize)>,
-    pub switches: [SwitchEffect; 3],
+    pub dropdown: Option<SelectPopup<usize>>,
     pub changed: Option<transition::Transition>,
     pub preview:Option<Option<usize>>,
     loading:bool,
@@ -118,13 +125,16 @@ pub(super) struct Bar {
     current:Option<Pass>,
     saves:Option<crossbeam_channel::Sender<Arc<Options>>>,
     import:u64,
+    pub style_import: StyleImport,
+    pub cleared_role: Option<usize>,
 }
 
 impl Default for Bar {
     fn default()->Self {
         Self{open:false,sheet:Sheet::Voices,voices:vec![],settings:Arc::new(Options::parse(&Value::Null,100)),
             history:Default::default(),ready:false,available:[false;3],focus_selected:false,listening:None,request:0,
-            advanced:[false;3],dropdown:None,switches:std::array::from_fn(|_| SwitchEffect::new(true)),changed:None,preview:None,loading:false,epoch:0,current:None,saves:None,import:0}
+            advanced:[false;3],dropdown:None,changed:None,preview:None,loading:false,epoch:0,current:None,saves:None,import:0,
+            style_import:StyleImport::Ready,cleared_role:None}
     }
 }
 

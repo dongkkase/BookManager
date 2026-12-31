@@ -10,6 +10,7 @@ use sha2::{Sha256,Digest};
 use crate::shared::metadata::hex_digest;
 use std::{fs::File,io::{Read,Write}};
 
+const SOURCE_CHANGED: &str = "파일을 연 뒤 원본이 변경되었습니다. 다시 열어 확인해 주세요.";
 const BOM:&[u8]=b"\xef\xbb\xbf";
 
 fn score(text:&str)->f64 {
@@ -93,10 +94,10 @@ impl Drop for Rotation {
 
 impl Source {
     pub fn open(path:&Path)->Result<(Self,String)> {
-        ensure!(path.is_absolute() && extension(path)=="txt","TXT 파일 한 개를 선택하세요.");
-        ensure!(!path.is_symlink(),"심볼릭 링크는 정리할 수 없습니다.");
-        let stamp=identity(path)?.context("TXT 파일을 찾을 수 없습니다.")?;
-        ensure!(stamp.size<=MAX_INPUT as u64,"128 MiB 이하의 TXT 파일만 열 수 있습니다.");
+        ensure!(path.is_absolute() && extension(path)=="txt","TXT 파일만 선택할 수 있습니다.");
+        ensure!(!path.is_symlink(),"심볼릭 링크 파일은 정리할 수 없습니다.");
+        let stamp = identity(path)?.with_context(|| format!("ENOENT: no such file or directory, lstat '{}'", path.display()))?;
+        ensure!(stamp.size <= MAX_INPUT as u64, "처리할 수 있는 파일 크기를 초과했습니다.");
         let data=read(path,&stamp)?;
         let hash=hex_digest(&Sha256::digest(&data));
         let (mut text,encoding)=decode(data);
@@ -105,13 +106,14 @@ impl Source {
     }
 
     pub fn save(&self,text:&ropey::Rope,backup:bool,link:&Shared,p:&Progress)->Result<Saved> {
-        ensure!(text.len_bytes()<=MAX_OUTPUT,"저장할 결과는 BOM을 포함해 256 MiB 이하여야 합니다.");
+        ensure!(text.len_bytes()<=MAX_OUTPUT,"처리할 수 있는 파일 크기를 초과했습니다.");
         let path=&self.path;
         check_parent(path)?;
+        ensure!(identity(path)?.as_ref() == Some(&self.stamp), SOURCE_CHANGED);
         let mut hash=Sha256::new();
         let mut rotation=None;
         let mut file=Replacement::prepare(path,&self.stamp,false,|src,dest|{
-            ensure!(crate::shared::metadata::text_digest(src,&self.stamp,p)?==self.hash,"파일을 연 후 원본이 변경됐습니다.");
+            ensure!(crate::shared::metadata::text_digest(src,&self.stamp,p)?==self.hash,SOURCE_CHANGED);
             let mut out=std::io::BufWriter::new(File::create(dest)?);
             out.write_all(BOM)?;
             hash.update(BOM);
@@ -128,7 +130,7 @@ impl Source {
         let copy=file.rollback_path()?;
         let copy_stamp=identity(copy)?.context("원본 임시 복구본이 없습니다.")?;
         ensure!(crate::shared::metadata::text_digest(copy,&copy_stamp,p)?==self.hash,"임시 복구본이 원본과 다릅니다.");
-        ensure!(crate::shared::metadata::text_digest(path,&self.stamp,p)?==self.hash,"원본이 변경됐습니다.");
+        ensure!(crate::shared::metadata::text_digest(path,&self.stamp,p)?==self.hash,SOURCE_CHANGED);
         ensure!(p.finish(),"작업 중단");
         if backup {
             let mut backup=Rotation::begin(path)?;

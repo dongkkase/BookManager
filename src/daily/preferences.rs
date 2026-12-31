@@ -101,7 +101,7 @@ fn paragraph(text: &'static str, size: f32, width: f32, c: Colors, w: &Window) -
     let lines = face.normal_lines(interface::tr(text), px(width), None, w);
     if size == 12. { return shaped_paragraph(lines, width, leading(face.size, 1.6)); }
     col().flex_none().children(lines.into_iter().map(|line| {
-        let height = f32::from(line.ascent.round() + line.descent.round());
+        let height = shaped_height(&line, w);
         shaped_caption(line, height)
     }))
 }
@@ -331,7 +331,7 @@ impl Desk {
         let pad = if self.width <= 540. { 18. } else { 26. };
         let content_width = width - pad * 2. - 12.;
         let close = center().w(px(32.)).h(px(interface::size(24.).max(32.))).flex_none().border_1().border_color(rgb(c.line))
-            .bg(rgb(c.soft)).rounded(radius(c)).child(icon("X", interface::size(17.), c.ink));
+            .bg(rgb(c.soft)).rounded(radius(c)).child(icon("ToolXmark", 14. * interface::scale(), c.ink));
         let header = row().items_start().w_full().flex_none().gap(px(18.)).px(px(pad)).pt(px(24.)).pb(px(18.))
             .border_b_1().border_color(rgb(c.line))
             .child(col().flex_1().min_w_0().child(label("오늘의 추천", 11., 400., c.accent).line_height(px(normal(13.))))
@@ -349,7 +349,7 @@ impl Desk {
         let action = |name: &'static str, color| {
             let face = Lettering { size: interface::size(12.), weight: 400., ink: color, spacing: 0. };
             let line = face.shape(interface::tr(name), w);
-            let height = f32::from(line.ascent.round() + line.descent.round());
+            let height = shaped_height(&line, w);
             center().flex_none().px(px(14.)).py(px(8.))
                 .rounded(radius(c)).border_1().border_color(rgb(c.line)).bg(rgb(c.soft))
                 .child(shaped_caption(line, height))

@@ -6,6 +6,11 @@ mod view;
 mod address;
 mod delivery;
 
+enum ResumeRow {
+    Device(String),
+    Transfer(String),
+}
+
 pub(super) struct Panel {
     pub open:bool,
     pub busy:bool,
@@ -26,6 +31,8 @@ pub(super) struct Panel {
     attention: Option<Instant>,
     error:Option<String>,
     confirm:Option<Device>,
+    resume_row: Option<ResumeRow>,
+    row_anchor: FocusHandle,
     prompt:Option<Prompt>,
     approval: Option<Task<()>>,
     scroll:ScrollHandle,
@@ -41,9 +48,11 @@ impl Panel {
             field
         });
         Self{open:false,busy:false,fields,base:None,choices:vec![],manual:false,picker:address::Picker::new(cx),
-            help:false,qr:None,server:None,devices:vec![],jobs:vec![],history_open:false,history_scroll:ScrollHandle::new(),libraries:ScrollHandle::new(),shipment:None,attention:None,error:None,confirm:None,prompt:None,approval:None,scroll:ScrollHandle::new(),watcher:0,refresh_after_clear:false}
+            help:false,qr:None,server:None,devices:vec![],jobs:vec![],history_open:false,history_scroll:ScrollHandle::new(),libraries:ScrollHandle::new(),shipment:None,attention:None,error:None,confirm:None,
+            resume_row: None, row_anchor: cx.focus_handle(), prompt:None,approval:None,scroll:ScrollHandle::new(),watcher:0,refresh_after_clear:false}
     }
 
+    pub(super) fn reviewing(&self) -> bool { self.prompt.is_none() && self.shipment.is_some() }
     pub fn sending(&self)->bool {self.shipment.as_ref().is_some_and(delivery::Dialog::busy)}
     pub(super) fn cancel_preparation(&self){
         if let Some(dialog)=&self.shipment{dialog.cancel_preparation();}
@@ -64,14 +73,29 @@ impl Panel {
         self.fields[i].update(cx,|f,cx|f.set(text,w,cx));
     }
 
-    pub fn dismiss(&mut self) {self.picker.cursor = None; self.attention = None; self.confirm=None;self.help=false;}
+    pub fn dismiss(&mut self) {self.picker.dismiss(); self.attention = None; self.confirm=None;self.resume_row=None;self.help=false;}
+
+    // Replacing a button removes its focus handle. Resume Tab before the
+    // replacement actions in this row, without adding a new tab stop.
+    fn resume_from(&mut self, row: ResumeRow, w: &mut Window, cx: &mut App) {
+        self.resume_row = Some(row);
+        self.row_anchor.focus(w, cx);
+    }
+
+    fn unpair_controls(&mut self, device: Option<Device>, w: &mut Window, cx: &mut App) {
+        if let Some(d) = device.as_ref().or(self.confirm.as_ref()) {
+            self.resume_from(ResumeRow::Device(d.id.clone()), w, cx);
+        }
+        self.confirm = device;
+    }
 
     pub(super) fn focused_field(&self, w: &Window, cx: &App) -> Option<usize> {
         self.fields.iter().position(|f| f.focus_handle(cx).is_focused(w)).map(|i| 5 + i)
     }
 
     pub(super) fn update_picker(&mut self, w: &Window) {
-        if !self.picker.focus.is_focused(w) { self.picker.cursor = None; }
+        self.picker.sync_anchor(w);
+        if let Some(t) = &mut self.shipment { t.sync_picker(w); }
     }
 
     fn address(&self,cx:&App)->Option<Network> {
@@ -144,10 +168,11 @@ impl Desk {
     pub(in crate::work::sharing) fn show_direct(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let m=&mut self.work.share;
         m.mask(false,cx);
+        m.help = false;
         m.direct.open=true;
         m.direct.scroll.set_offset(Point::default());
         m.confirm=None;
-        m.direct.picker.cursor = None;
+        m.direct.picker.dismiss();
         self.focus.focus(w,cx);
         self.refresh_direct(w,cx);
     }
@@ -349,7 +374,11 @@ impl Desk {
         let server=d.server.clone();
         d.busy=true;
         let task=cx.background_spawn(async move {
-            let result=if let Some(active)=server {active.revoke(&device)}else{Overview::revoke(&link,&device)};
+            let result = if let Some(active) = server {
+                active.revoke(&device).and_then(|_| active.history())
+            } else {
+                Overview::revoke(&link, &device)
+            };
             (device,result)
         });
         cx.spawn(async move|s,cx|{
@@ -357,8 +386,10 @@ impl Desk {
             let _=s.update(cx,|s,cx|{
                 let m=&mut s.work.share;
                 m.direct.busy=false;
-                if result.is_ok() {
+                if let Ok(jobs) = result {
                     m.direct.confirm = None;
+                    m.direct.resume_row = None;
+                    m.direct.set_jobs(jobs);
                     m.direct.devices.retain(|item|item.id!=device.id);
                     m.note("기기 등록을 해제했습니다.".into(),false);
                 } else {m.direct.fail("등록 정보가 변경되었거나 해제에 실패했습니다. 다시 확인하세요.");}
@@ -423,7 +454,7 @@ impl Desk {
             }).or_else(|| self.toolbar_target(w).map(|(_, rect)| rect));
         if let Some(mut rect) = bounds {
             if let Some(("cancel-delivery", _)) = self.toolbar_target(w) {
-                rect.origin.y += keyboard::reveal(&m.direct.history_scroll, rect);
+                rect.origin.y += keyboard::reveal_navigation(&m.direct.history_scroll, rect);
             }
             keyboard::reveal_navigation(&self.service_scroll(58), rect);
         }
@@ -438,7 +469,7 @@ impl Desk {
                 cx.stop_propagation();
                 return;
             }
-            let delivery = self.work.share.direct.prompt.is_none() && self.work.share.direct.shipment.is_some();
+            let delivery = self.work.share.direct.reviewing();
             if delivery && self.passage_key(event, w, cx) { return; }
             if delivery && self.delivery_key(event, w, cx) {
                 cx.stop_propagation();
@@ -476,14 +507,21 @@ impl Desk {
 
 #[cfg(feature="visual-checks")]
 impl Desk {
-    pub(in crate::work::sharing) fn direct_probe(&self, _w: &Window)->serde_json::Value {
+    pub(crate) fn sharing_menu_moving(&self) -> bool {
+        let d = &self.work.share.direct;
+        self.work.share.hover.running() || d.picker.moving() || d.shipment.as_ref().is_some_and(|t| t.picker_moving())
+    }
+
+    pub(in crate::work::sharing) fn direct_probe(&self, w: &Window)->serde_json::Value {
         let d=&self.work.share.direct;
         #[cfg(target_os = "macos")]
-        let native_approval = crate::popup::sheet_attached(_w);
+        let native_approval = crate::popup::sheet_attached(w);
         #[cfg(not(target_os = "macos"))]
         let native_approval = d.approval.is_some();
         serde_json::json!({"open":d.open,"error":d.error.is_some(),"devices":d.devices.len(),"running":d.running(),
-            "picker":d.picker.cursor,"manual":d.manual,"delivery":self.delivery_probe(),"jobs":d.jobs.len(), "jobDevices":d.jobs.iter().map(|job| &job.device).collect::<Vec<_>>(), "historyOpen":d.history_open,"libraries":self.lib.registrations.len(),"qr":d.qr.is_some(),"confirm":d.confirm.is_some(),"nativeApproval":native_approval,"prompt":d.prompt.as_ref().map(|p|p.code.clone())})
+            "pickerOutline":self.keys.focus_visible(&d.picker.focus, w),
+            "picker":d.picker.cursor,"manual":d.manual,"delivery":self.delivery_probe(),"jobs":d.jobs.len(), "jobDevices":d.jobs.iter().map(|job| &job.device).collect::<Vec<_>>(),
+            "jobStates":d.jobs.iter().map(|job| &job.state).collect::<Vec<_>>(), "historyOpen":d.history_open,"libraries":self.lib.registrations.len(),"qr":d.qr.is_some(),"confirm":d.confirm.is_some(),"nativeApproval":native_approval,"prompt":d.prompt.as_ref().map(|p|p.code.clone())})
     }
 
     pub(in crate::work::sharing) fn exercise_direct(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
@@ -510,6 +548,10 @@ impl Desk {
             "approve"|"deny"=>{
                 let prompt=d.prompt.clone().expect("pending request");
                 self.decide_direct(&prompt,op=="approve",cx);
+            }
+            "unpair-last" => {
+                let index = d.devices.len() - 1;
+                self.focus_tool_control(("unpair", index).into(), w, cx);
             }
             "revoke"=>d.confirm=d.devices.last().cloned(),
             "cancel"=>d.confirm=None,

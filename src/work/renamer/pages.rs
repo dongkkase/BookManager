@@ -135,6 +135,11 @@ impl Pages {
         let row=&self.rows[index];
         if row.deleted {return String::new();}
         if let Some(name)=&row.manual {return name.clone();}
+        self.generated(index, offset, path, members, opts)
+    }
+
+    pub(super) fn generated(&self, index: usize, offset: usize, path: &Path, members: &[Member], opts: &Options) -> String {
+        let row=&self.rows[index];
         let old=base(&members[row.member].name);
         let (stem,suffix)=old.rsplit_once('.').unwrap_or((old,"jpg"));
         let suffix=if opts.webp {"webp"} else {suffix};

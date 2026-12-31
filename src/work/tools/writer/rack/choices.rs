@@ -39,7 +39,7 @@ impl Choice {
         let width = match self {
             Self::Paragraph | Self::Style | Self::Marker => return 300.,
             Self::Ink(_) => 250.,
-            Self::Date => 282.,
+            Self::Date => return 218.,
             _ => return trigger.max(146.),
         };
         trigger.max(interface::size(width))
@@ -157,22 +157,24 @@ impl Desk {
             else if first && let Some(indent) = node.attrs["firstLineIndent"].as_f64() {
                 format!("{}: {indent}em", interface::tr("첫 줄 들여쓰기·내어쓰기"))
             } else { interface::tr("첫 줄: 여러 설정").to_owned() };
+        let face = Lettering::workspace(if first { 10. } else { 11. }, 400., c.ink);
+        let caption = face.shape(&name, w);
         let width = match pick {
             Choice::First => {
-                let longest = FIRST.iter().map(|(_, key, _)| plain_width(w, editor_label(key), 10., 400.))
-                    .fold(plain_width(w, &name, 10., 400.), f32::max);
-                (longest + 29.).min(210.)
+                let longest = FIRST.iter().map(|(_, key, _)| face.shape(editor_label(key), w).width)
+                    .fold(caption.width, Pixels::max);
+                (f32::from(longest).ceil() + 34.).min(210.)
             }
             Choice::Family => 120.,
             _ => 90.,
         };
         let height = interface::size(28.).max(if first { 28. } else { 31. });
         let field = row().flex_none().w(px(width)).h(px(height))
-            .px(px(6.)).gap(px(3.)).rounded(px(6.)).border_1().bg(rgb(c.soft))
+            .pl(px(10.)).pr(px(4.)).gap(px(if first { 6. } else { 8. })).rounded(px(5.)).border_1().bg(rgb(c.soft))
             .border_color(rgb(c.line))
             .when(self.menu == menu && w.last_input_was_keyboard(), |n| n.shadow(style::choice_ring(c, false, true)))
-            .child(line(name, if first { 10. } else { 11. }, 480., c.ink).flex_1())
-            .child(icon("ChevronDown", 13., c.ink));
+            .child(div().min_w_0().flex_1().overflow_hidden().child(shaped_caption(caption, (face.size * 1.44).round())))
+            .child(icon("ToolAngleDown", 12., c.ink));
         if !enabled { return field.opacity(0.4); }
         let hint = if first { INDENT_HINT }
             else { "선택한 글자에 적용합니다. 기본을 선택하면 글꼴·크기 지정을 해제하고 문단과 책의 서식을 따릅니다." };

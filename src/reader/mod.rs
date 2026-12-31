@@ -55,7 +55,7 @@ mod view;
 mod probe;
 pub(crate) mod preview;
 
-use crate::{input::TextInput,snapshot::Snapshot,style::*};
+use crate::{input::{NumberStepper, TextInput},snapshot::Snapshot,style::*};
 use anyhow::{Context as _,Result};
 use gpui::{prelude::*,App,Context,Window,WindowHandle,WindowOptions,WindowBounds,Bounds,Entity,
     FocusHandle,RenderImage,ScrollHandle,Render,point,size,px};
@@ -459,6 +459,7 @@ struct Reader {
     last_active:Instant,
     automated:bool,
     focus:FocusHandle,
+    body_origin: FocusHandle,
     controls: crate::keyboard::Controls,
     search:Entity<TextInput>,
     page_input:Entity<TextInput>,
@@ -467,6 +468,8 @@ struct Reader {
     panel:Panel,
     paper_open:bool,
     panel_scroll:ScrollHandle,
+    editor_scroll: Option<ScrollHandle>,
+    removed_bookmark: Option<usize>,
     sides:sides::Sides,
     settings_focus: FocusHandle,
     paper_scroll:ScrollHandle,
@@ -578,6 +581,8 @@ impl Reader {
         cx.observe_window_activation(w,|s,w,cx|{
             if s.soundtrack.enabled {cx.notify();}
             if !w.is_window_active() {
+                s.stop_number_repeat(cx);
+                if !s.automated && s.voice.active_style().is_some() { s.close_style_menu(cx); }
                 s.wheel_buttons = Default::default();
                 if !s.automated && (s.scroller.auto || s.scroller.menu.is_some()) {
                     s.scroller.stop();
@@ -600,6 +605,9 @@ impl Reader {
         }).detach();
         Self{session,adjacent:Default::default(),page_events,prefs,writer,families:vec![],typefaces:Default::default(),facing,voice:voice::Bar::default(),interaction:interactions::State::default(),
             soundtrack:sound::Playlist::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,scroll_input,position_focused:false,
+            body_origin: cx.focus_handle().tab_stop(false),
+            editor_scroll: None,
+            removed_bookmark: None,
             controls: Default::default(),
             panel:Panel::None,sides:Default::default(),settings_focus:cx.focus_handle(),paper_open:false,paper_scroll:ScrollHandle::new(),panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,chrome_motion:toolbar::ChromeMotion::default(),author:String::new(),
             navigation_art: None, navigation_placeholder: Default::default(), art_requested: false, help_topic:0,lookup:Default::default(),viewport,scale:w.scale_factor(),
@@ -639,8 +647,10 @@ impl Reader {
                 if opening {self.restore_fraction=None;}
                 self.message("이 책은 원본 스타일로만 볼 수 있습니다.",cx);
             }
-            Event::Ready(id,meta,locations) if id==self.generation=>{
+            Event::Ready(id, meta, locations, links) if id == self.generation => {
                 self.meta=meta;
+                self.interaction.links = links;
+                self.interaction.frame = None;
                 self.positions=locations;
                 self.reflowing=false;
                 self.session.map_cover(self.meta.added_cover);
@@ -666,6 +676,7 @@ impl Reader {
                     resume["nativeScrollFraction"].as_f64()
                         .or_else(|| resume["locator"]["comicScrollPosition"]["offsetRatio"].as_f64())
                         .unwrap_or(0.) as f32);
+                let resume_auto = self.scroller.auto;
                 self.index_pairs();
                 self.index_scroll();
                 if self.prefs.mode==Flow::Auto && self.facing.decided.is_none() && self.session.kind=="comic" {
@@ -676,17 +687,18 @@ impl Reader {
                     let (page,local)=self.scroll_target(percent);
                     self.jump_at(page,local,w,cx);
                 } else { self.jump_at(i,fraction,w,cx); }
+                if resume_auto { self.auto_scroll(cx); }
             }
             Event::Measured(index, size, tiled) if index < self.count() => {
                 self.facing.known.insert(index);
                 if tiled {self.facing.tiled.insert(index);}
-                let fraction = self.scroll_fraction();
+                let checkpoint = self.scroll_checkpoint();
                 Arc::make_mut(&mut self.meta.sizes)[index] = size;
                 self.facing.measured(size);
                 if self.scrolling() {
-                    self.update_scroll_metrics(fraction);
-                    if let Some((target,offset))=self.facing.deferred && index==target {
-                        self.jump_at(target,offset,w,cx);
+                    self.update_scroll_metrics(checkpoint);
+                    if let Some((target, destination)) = self.facing.deferred && index == target {
+                        self.jump_to(target, destination, w, cx);
                     }
                 } else if self.spread() && size.w>size.h {
                     let follow=self.tray_pages().contains(&self.first_of(self.page));
@@ -740,19 +752,22 @@ impl Reader {
         if self.session.proof || self.count()==0 || self.saved || self.reflowing || self.fatal {return;}
         if self.facing.deferred.is_some() || (self.session.kind=="comic" && self.prefs.mode==Flow::Auto
             && self.facing.decided.is_none()) {return;}
-        let page=self.page;
+        let (origin, fraction) = self.scroll_checkpoint();
+        // Comic resume reads the page index directly. Text and EPUB use the
+        // native anchor, so their displayed page can stay on the active chapter.
+        let page = if self.session.kind == "comic" { origin } else { self.page };
         let complete=if self.scrolling() {self.scroll_position()+1.>=self.scroll_limit()}
             else {self.end_of(page)+1==self.count()};
         let mut state=json!({"pageIndex":page,"pageCount":self.count(),"completed":complete,
-            "nativeAddedCover":self.meta.added_cover,"nativeAnchor":self.loc(page),"nativeScrollFraction":self.scroll_fraction(),
+            "nativeAddedCover":self.meta.added_cover,"nativeAnchor":self.loc(origin),"nativeScrollFraction":fraction,
             "updatedAt":chrono::Local::now().timestamp_millis()});
         if self.scrolling() {
             state["scrollPercent"] = json!(self.scroll_percent() * 100.);
             // A PDF can become active before its top reaches the viewport.
             // Save the global percentage in that case, never a negative fraction.
-            if self.scroll < 0. { state["nativeScrollFraction"] = Value::Null; }
+            if self.session.kind == "pdf" && origin != page { state["nativeScrollFraction"] = Value::Null; }
         }
-        if let Some(loc)=positions::portable(&self.meta,&self.positions,page) {state["locator"]=loc;}
+        if let Some(loc)=positions::portable(&self.meta,&self.positions,origin) {state["locator"]=loc;}
         let elapsed=self.last_active.elapsed().as_secs_f64();
         self.last_active=Instant::now();
         let mut prefs=self.prefs.clone();

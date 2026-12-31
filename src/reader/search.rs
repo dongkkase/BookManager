@@ -68,10 +68,7 @@ pub(super) fn hits(page: usize, value: &str, query: &str, room: usize) -> Vec<Hi
 impl Reader {
     pub(super) fn schedule_find(&mut self,resume:bool) {
         self.query_id+=1;
-        if !resume {
-            self.found=None;
-            self.sides.left=ScrollHandle::new();
-        }
+        if !resume { self.found=None; }
         self.follow_hit=None;
         self.results.clear();
         self.finding= !self.submitted.is_empty();

@@ -13,11 +13,14 @@ struct Face {
 
 impl Face {
     fn load(db: Option<&rusqlite::Connection>, path: &Path, version: &engine::Version,
-        cover: impl FnOnce() -> Option<Picture>) -> Self {
+        cover: impl FnOnce() -> art::CoverPreview) -> Self {
         let mut fields=publication::info::Fields::new();
         if let Some(db)=db {let _=inspect::read_row(db,path,&mut fields);}
-        let image = (!version.folder).then(cover).flatten();
-        let dimensions = fields.remove("resolution").filter(|s| !s.is_empty()).unwrap_or_else(|| "-".into());
+        let preview = (!version.folder).then(cover).unwrap_or_default();
+        let image = preview.picture;
+        let dimensions = fields.remove("resolution").filter(|s| !s.is_empty())
+            .or_else(|| preview.caption?.resolution.map(|(w, h)| format!("{w}x{h}")))
+            .unwrap_or_else(|| "-".into());
         let mut amount = version.size() as f64;
         let mut unit = 0;
         while amount >= 1024. && unit < 4 { amount /= 1024.; unit += 1; }
@@ -26,6 +29,22 @@ impl Face {
         Self { folder: version.folder, image, dimensions, size }
     }
 
+}
+
+#[::core::prelude::v1::test]
+fn conflict_reads_original_dimensions_outside_the_index_and_leaves_a_missing_cover_empty() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/books/01 Coast.pdf");
+    let version = engine::Version::read(&path).unwrap();
+    let plain = Face::load(None, &path, &version, || art::cover_preview(&path, art::CoverUse::Catalog));
+    assert!(plain.image.is_none());
+    assert_eq!(plain.dimensions, "-");
+    assert_eq!(plain.size, "142.0 KB");
+    let illustrated = Face::load(None, &path, &version, || {
+        let mut preview = art::cover_preview(&path, art::CoverUse::Catalog);
+        Arc::get_mut(preview.caption.as_mut().unwrap()).unwrap().resolution = Some((1350, 2025));
+        preview
+    });
+    assert_eq!(illustrated.dimensions, "1350x2025");
 }
 
 pub struct MoveDialog {
@@ -229,7 +248,7 @@ impl Desk {
         let (count, waiting) = d.draft.counts();
         if waiting > 0 {
             d.reviewing = true;
-                d.skip_focus.focus(w, cx);
+            d.skip_focus.focus(w, cx);
             self.move_faces(cx);
             self.keys.scroll.set_offset(Point::default());
             cx.notify();

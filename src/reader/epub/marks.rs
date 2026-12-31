@@ -1,6 +1,6 @@
 //! Marks are painted on the page worker, below the glyphs. They must not
 //! change line breaks, selection offsets or the unmarked page in the cache.
-use super::{Color, Fonts, Glyph, Layout, Page, Paint, Painter, Pixmap, Raster, Rect, Size, Transform, vertical};
+use super::{Color, Fonts, Glyph, Page, Paint, Painter, Pixmap, Raster, Rect, Size, Transform, vertical};
 use std::borrow::Cow;
 use crate::{TextMark, TextPaint};
 
@@ -52,10 +52,10 @@ fn background(pix: &mut Pixmap, rect: Rect, horizontal: bool, optimized: bool, s
 }
 
 impl Page {
-    pub(super) fn selection_layer(&self, layout: Layout, bounds: Size, paper: u32, ink: u32,
+    pub(super) fn selection_layer(&self, size: Size, bounds: Size, paper: u32, ink: u32,
         painter: &mut Painter, fonts: &Fonts) -> Option<Raster> {
         let (w, h) = bounds.raster();
-        let scale = (w as f32 / layout.width).min(h as f32 / layout.height);
+        let scale = (w as f32 / size.w).min(h as f32 / size.h);
         let mut pix = Pixmap::new(w, h)?;
         pix.fill(super::color(paper));
         for glyph in &self.glyphs {

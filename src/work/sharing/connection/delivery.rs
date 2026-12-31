@@ -5,38 +5,62 @@ use serde_json::{Value,json};
 mod view;
 mod navigation;
 mod review;
+mod rows;
 #[cfg(feature="visual-checks")]
 mod probe;
+
+fn transfer_hint(text: &str, c: Colors) -> Div {
+    crate::work::sharing::panel::hint(text, c)
+        .line_height(px(leading(interface::size(12.), 1.6)))
+}
 
 #[derive(Default)]
 struct Destination {
     trail:Vec<(Option<String>,String)>,
     entries:Vec<FolderItem>,
+    positions: HashMap<String, usize>,
+    folders: std::collections::BTreeSet<usize>,
     cursors:HashSet<String>,
     revision:String,
     more:Option<String>,
     request:Option<Pending>,
     failed:bool,
-    scroll:UniformListScrollHandle,
+    rows: rows::Rows,
 }
 
 impl Destination {
     fn path(&self)->String {
         self.trail.iter().map(|(_,s)|s.as_str()).collect::<Vec<_>>().join(" / ")
     }
+    fn ready(&self) -> bool {
+        self.request.is_none() && !self.failed && !self.revision.is_empty() && !self.trail.is_empty()
+    }
+
+    fn selected_name(&self) -> String {
+        // The mobile protocol counts UTF-16 units, including both halves
+        // of each supplementary character.
+        let mut units = 0;
+        self.path().chars().take_while(|c| {
+            units += c.len_utf16();
+            units <= 512
+        }).collect()
+    }
+
     fn selection(&self)->Option<Value> {
-        if self.request.is_some() || self.failed || self.revision.is_empty(){return None;}
-        let name=self.path().chars().take(512).collect::<String>();
+        if !self.ready() { return None; }
+        let name = self.selected_name();
         Some(json!({"collectionId":self.trail.last()?.0,"name":name,"revision":self.revision}))
     }
     fn ask(&mut self,server:&Direct,device:&Device,cursor:Option<String>) {
         self.request=None;
         if cursor.is_none() {
             self.entries.clear();
+            self.positions.clear();
+            self.folders.clear();
             self.cursors.clear();
             self.more=None;
             self.revision.clear();
-            self.scroll=UniformListScrollHandle::new();
+            self.rows = rows::Rows::default();
         }
         if let Some(token)=&cursor {self.cursors.insert(token.clone());}
         let parent=self.trail.last().and_then(|t|t.0.clone());
@@ -47,16 +71,31 @@ impl Destination {
         if self.trail.last().and_then(|d|d.0.clone())!=page.parent_id ||
             (!self.revision.is_empty() && self.revision!=page.revision) ||
             page.next_cursor.as_ref().is_some_and(|c|self.cursors.contains(c)) ||
-            self.cursors.len()>=1000 || self.entries.len()+page.entries.len()>100000 {return false;}
+            self.cursors.len() > 1_000 { return false; }
+        // A later page can replace an existing item. The limit applies to
+        // the distinct entries, and a rejected page must leave them intact.
+        let additions = page.entries.iter().filter(|row| !self.positions.contains_key(&row.id)).count();
+        if self.entries.len() + additions > 100_000 { return false; }
         self.trail.pop();
         self.trail.push((page.parent_id,page.name));
         self.more=page.next_cursor;
         self.revision=page.revision;
-        let mut keys=self.entries.iter().enumerate().map(|(i,e)|(e.id.clone(),i)).collect::<HashMap<_,_>>();
+        let mut changed = self.entries.len().saturating_sub(1);
         for row in page.entries {
-            if let Some(&index)=keys.get(&row.id){self.entries[index]=row;}
-            else{keys.insert(row.id.clone(),self.entries.len());self.entries.push(row);}
+            let directory = row.kind == "directory";
+            let index = if let Some(&i) = self.positions.get(&row.id) {
+                self.entries[i] = row;
+                changed = changed.min(i);
+                i
+            } else {
+                let i = self.entries.len();
+                self.positions.insert(row.id.clone(), i);
+                self.entries.push(row);
+                i
+            };
+            if directory { self.folders.insert(index); } else { self.folders.remove(&index); }
         }
+        self.rows.invalidate_from(changed);
         true
     }
 }
@@ -71,13 +110,14 @@ pub(super) struct Dialog {
     summary:Summary,
     device:Option<Device>,
     destination:Destination,
-    list:UniformListScrollHandle,
+    rows: rows::Rows,
     sources:bool,
     source_list: ListState,
     show_files: bool,
     skipped: usize,
     body: ScrollHandle,
     picker: address::Picker,
+    device_prefix: Option<(Instant, String)>,
     close_focus: FocusHandle,
     review_focus: FocusHandle,
     dest_focus: FocusHandle,
@@ -101,9 +141,9 @@ impl Dialog {
         let source_list = ListState::new(paths.len(), ListAlignment::Top, px(100.));
         Self{paths,plan:None,scanning:false,stop:Arc::new(AtomicBool::new(false)),
             excluded:HashSet::new(),selected:vec![],summary:Summary::default(),device:None,
-            destination:Destination::default(),list:UniformListScrollHandle::new(),sources:false,
+            destination:Destination::default(),rows:rows::Rows::default(),sources:false,
             body: ScrollHandle::new(), source_list, show_files: true, skipped: 0,
-            picker: address::Picker::new(cx), close_focus: cx.focus_handle().tab_stop(true),
+            picker: address::Picker::new(cx), device_prefix: None, close_focus: cx.focus_handle().tab_stop(true),
             review_focus: cx.focus_handle().tab_stop(true),
             dest_focus: cx.focus_handle().tab_stop(true), review_row: 0, dest_row: 0,
             large:false,sending:false,error:None,job:None}
@@ -132,6 +172,15 @@ impl Dialog {
             self.destination.ask(server,device,None);
         }
     }
+    pub(super) fn sync_picker(&mut self, w: &Window) {
+        self.picker.sync_anchor(w);
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(super) fn picker_moving(&self) -> bool {
+        self.picker.moving()
+    }
+
     pub(super) fn sync_devices(&mut self,devices:&[Device]) {
         if self.device.as_ref().is_some_and(|v|!devices.iter().any(|d|d.same(v))){
             self.choose(None,None);
@@ -152,7 +201,7 @@ impl Dialog {
         if !on {return Some("공유 서버 탭에서 리디브 연동을 켜고 기기를 등록해 주세요.");}
         if self.device.is_none(){return Some("받을 기기를 선택하세요");}
         if self.destination.request.is_some(){return Some("보관함을 불러오는 중…");}
-        if self.destination.selection().is_none(){return Some("저장할 폴더를 선택해 주세요.");}
+        if !self.destination.ready(){return Some("저장할 폴더를 선택해 주세요.");}
         let Some(plan)=&self.plan else{return Some("전체 전송 범위를 검사하지 못했습니다. 파일 접근 권한을 확인하고 다시 검사하세요.");};
         if plan.blocked || self.summary.blocked(){return Some("전송 상한을 넘었거나 전체 범위를 확인하지 못했습니다. 파일 1,000개·폴더 300개·10 GiB·깊이 20 이하로 선택 범위를 줄여 다시 검사하세요.");}
         if self.summary.files==0{return Some("전송할 파일을 하나 이상 선택해 주세요.");}
@@ -188,6 +237,7 @@ impl Desk {
         dialog.choose(device.cloned(),d.server.as_deref());
         dialog.close_focus.focus(w, cx);
         d.shipment = Some(dialog);
+        self.work.share.hover = style::ButtonHover::default();
         self.inspect_delivery(w, cx);
     }
 
@@ -206,6 +256,7 @@ impl Desk {
         let (Some(link),Some(dialog))=(self.lib.shared.clone(),d.shipment.as_mut()) else{return;};
         if dialog.busy() || dialog.job.is_some(){return;}
         dialog.error=None;
+        self.passages.clear();
         dialog.scanning=true;
         dialog.plan=None;
         dialog.large=false;
@@ -223,7 +274,7 @@ impl Desk {
                     dialog.skipped = plan.items.iter().filter(|item| item.skip.is_some()).count();
                     dialog.plan=Some(Arc::new(plan));
                     dialog.change(None,true);
-                    dialog.list=UniformListScrollHandle::new();
+                    dialog.rows = rows::Rows::default();
                     dialog.sources = false;
                     dialog.show_files = true;
                     dialog.review_row = 0;
@@ -241,6 +292,7 @@ impl Desk {
         let d = &mut self.work.share.direct;
         if d.shipment.as_ref().is_some_and(|t| t.sending) { return; }
         d.shipment = None;
+        self.work.share.hover = style::ButtonHover::default();
         self.passages.clear();
         self.focus.focus(w, cx);
         if self.work.tab == Tab::Sharing && self.work.share.direct.open {
@@ -257,6 +309,7 @@ impl Desk {
                 self.workspace.readive_device = Some(peer.id.clone());
                 self.workspace.changed = true;
             }
+            self.passages.clear();
             dialog.choose(device, d.server.as_deref());
         }
     }
@@ -280,7 +333,10 @@ impl Desk {
             _=>return,
         }
         dialog.large=false;
-        if cursor.is_none() { dialog.dest_row = 0; }
+        if cursor.is_none() {
+            self.passages.clear();
+            dialog.dest_row = 0;
+        }
         dest.ask(server,device,cursor);
     }
 
@@ -313,28 +369,100 @@ impl Desk {
                     if d.prompt.is_none() { s.work.share.gate.root().focus(w, cx); }
                 }else{
                     dialog.error=Some("전송을 시작하지 못했습니다. 파일 변경, 만료된 검사 결과 또는 기기 연결을 확인한 후 다시 검사하세요.".into());
-                    dialog.destination.failed=true;
+                    // A failed enqueue invalidates the receiving device's
+                    // previous destination. Refresh it before allowing a retry.
+                    s.browse_device("refresh", None);
                 }
                 cx.notify();
             });
         }).detach();
     }
 
-    fn cancel_delivery(&mut self,job:Progress,cx:&mut Context<Self>) {
-        let d=&mut self.work.share.direct;
-        if d.busy || job.done(){return;}
-        let Some(server)=d.server.clone() else{return;};
-        d.busy=true;
-        let task=cx.background_spawn(async move {server.cancel_transfer(&job).and_then(|_|server.history())});
+    fn cancel_delivery(&mut self, job: Progress, w: &mut Window, cx: &mut Context<Self>) {
+        let d = &mut self.work.share.direct;
+        if d.busy || job.done() { return; }
+        let Some(device) = d.devices.iter().find(|dev| dev.id == job.device).cloned() else { return; };
+        let Some(link) = self.lib.shared.clone() else { return; };
+        let server = d.server.clone();
+        let dialog_token = if let Some(dialog) = &mut d.shipment {
+            if dialog.job.as_ref() != Some(&job.id) || dialog.sending { return; }
+            dialog.sending = true;
+            dialog.error = None;
+            Some(dialog.stop.clone())
+        } else {
+            d.resume_from(ResumeRow::Transfer(job.id.clone()), w, cx);
+            None
+        };
+        d.busy = true;
+        d.error = None;
+        let task = cx.background_spawn(async move {
+            if let Some(active) = server {
+                active.cancel_transfer(&device, &job)
+            } else {
+                Overview::cancel_transfer(&link, &device, &job)
+            }
+        });
         cx.spawn(async move|s,cx|{
             let result=task.await;
             let _=s.update(cx,|s,cx|{
                 let d=&mut s.work.share.direct;
                 d.busy=false;
-                if let Ok(list)=result {d.set_jobs(list);}
-                else{d.fail("전송 취소를 확인하지 못했습니다. 상태를 새로 고치세요.");}
+                if let (Some(dialog), Some(token)) = (&mut d.shipment, &dialog_token)
+                    && Arc::ptr_eq(&dialog.stop, token) {
+                    dialog.sending = false;
+                    if result.is_err() {
+                        dialog.error = Some("처리하지 못했습니다. LAN 연결과 서버 상태를 확인한 후 다시 시도하세요.".into());
+                    }
+                }
+                if let Ok(list) = result { d.set_jobs(list); }
+                else if dialog_token.is_none() { d.fail("전송 취소를 확인하지 못했습니다. 상태를 새로 고치세요."); }
                 cx.notify();
             });
         }).detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Destination, FolderItem, Page};
+
+    fn page(entries: Vec<FolderItem>) -> Page {
+        Page {
+            parent_id: None, name: "Shelf".into(), entries,
+            next_cursor: None, revision: "edition".into(),
+        }
+    }
+
+    fn item(i: usize, kind: &str) -> FolderItem {
+        FolderItem { id: i.to_string(), kind: kind.into(), name: format!("Item {i}"), size: None }
+    }
+
+    #[test]
+    fn later_pages_preserve_order_and_update_keyboard_targets() {
+        let mut shelf = Destination::default();
+        assert!(shelf.accept(page(vec![item(7, "directory"), item(9, "file")])));
+        assert!(shelf.accept(page(vec![item(9, "directory"), item(7, "file"), item(3, "directory")])));
+        assert_eq!(shelf.entries.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), ["7", "9", "3"]);
+        assert_eq!(shelf.folders.iter().copied().collect::<Vec<_>>(), [1, 2]);
+        assert!(!shelf.accept(Page { revision: "changed".into(), ..page(vec![item(9, "file")]) }));
+        assert_eq!(shelf.entries[1].kind, "directory");
+    }
+
+    #[test]
+    fn destination_limits_count_unique_rows_and_completed_cursors() {
+        let mut shelf = Destination::default();
+        for group in 0..1_000 {
+            let start = group * 100;
+            assert!(shelf.accept(page((start..start + 100).map(|i| item(i, "file")).collect())));
+            shelf.cursors.insert(group.to_string());
+        }
+        assert!(!shelf.accept(page(vec![item(11, "directory"), item(100_000, "file")])));
+        assert!(shelf.folders.is_empty());
+        assert!(shelf.accept(page(vec![item(11, "directory")])));
+        assert_eq!(shelf.folders.first(), Some(&11));
+        assert_eq!(shelf.entries.len(), 100_000);
+        shelf.cursors.insert("beyond".into());
+        assert!(!shelf.accept(page(vec![item(11, "file")])));
+        assert_eq!(shelf.entries[11].kind, "directory");
     }
 }

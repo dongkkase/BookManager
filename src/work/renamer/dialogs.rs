@@ -40,7 +40,7 @@ impl Desk {
     pub(super) fn cancel_archive_name(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.work.rename.editing = None;
         self.menu = Menu::None;
-        self.focus.focus(w, cx);
+        self.work.after_queue.focus(w, cx);
         cx.notify();
     }
 
@@ -58,20 +58,17 @@ impl Desk {
                 .child(icon("X", 17., c.ink));
             let input = row().w_full().h(px(height)).flex_none().px(px(9.)).pb(px(2.))
                 .rounded(px(4.)).border_1().border_color(rgb(c.edge)).bg(rgb(c.card))
-                .when(focused, |n| n.shadow(vec![BoxShadow {
-                    color: rgb(c.accent).into(), offset: point(px(0.), px(0.)), inset: false, blur_radius: px(0.), spread_radius: px(3.),
-                }, BoxShadow {
-                    color: rgb(c.card).into(), offset: point(px(0.), px(0.)), inset: false, blur_radius: px(0.), spread_radius: px(1.),
-                }])).child(s.work.rename.input.clone());
+                .when(focused, |n| n.relative().child(div().absolute().inset(px(-5.))
+                    .border_2().border_color(rgb(c.accent)).rounded(px(8.))))
+                .child(s.work.rename.input.clone());
             col().w_full().p(px(20.))
                 .child(row().w_full().mb(px(16.)).child(line("파일 이름 변경", 14., interface::list_weight(700.), c.ink)).child(grow())
-                    .child(button(close, "archive-name-close", c, cx, Self::cancel_archive_name)))
+                    .child(click(close, "archive-name-close", cx, Self::cancel_archive_name)))
                 .child(label("새로운 파일 이름을 입력하세요 (확장자 포함):", 13., 500., c.ink).mb(px(8.)).whitespace_normal())
                 .child(input)
                 .child(row().w_full().mt(px(16.)).gap(px(8.)).child(grow())
-                    .child(button(confirm(false), "archive-cancel", c, cx, Self::cancel_archive_name))
-                    .child(click(confirm(true), "archive-source-go", cx, Self::rename_archive)
-                        .hover(move |n| n.bg(rgb(crate::style::mix(c.accent,c.ink,0.13))))))
+                    .child(click(confirm(false), "archive-cancel", cx, Self::cancel_archive_name))
+                    .child(click(confirm(true), "archive-source-go", cx, Self::rename_archive)))
         });
         let card = col().relative().w(px(480f32.min(self.width-32.))).border_1().border_color(rgb(c.line))
             .bg(rgb(c.card)).rounded(px(14.)).shadow(shadow(0x00000066, 12., 32.)).occlude()
@@ -126,15 +123,13 @@ impl Desk {
                         .px(px(10.)).gap(px(8.)).rounded(px(4.)).child(icon(symbol, 15., c.ink))
                         .child(line(text, 13., 550., c.ink));
                     body = body.child(button(option, ("option", i), c, cx, move |s, w, cx| {
-                        s.menu = Menu::None;
+                        s.close_pointer_context();
                         s.focus.focus(w, cx);
+                        let Some(index) = s.archive_source_index() else { return; };
                         match i {
-                            0 => {
-                                let q = &s.work.queues[1];
-                                if let Some(f) = q.active.and_then(|i| q.files.get(i)) { s.reveal_book(f.path.clone(), w, cx); }
-                            }
+                            0 => s.reveal_book(s.work.queues[1].files[index].path.clone(), w, cx),
                             1 => s.edit_source(w, cx),
-                            _ => s.reload_archive(w, cx),
+                            _ => s.reload_archive(index, w, cx),
                         }
                     }));
                 }
@@ -150,17 +145,17 @@ impl Desk {
                 let size=selected.map(|f|f.pages.size).sum::<u64>();
                 body=body.child(label(crate::interface::translated!("압축 파일 {}개를 변경할까요?",number(q.checked)),15.,700.,c.ink))
                     .child(line(crate::interface::translated!("내부 이미지 {} · 삭제 예정 {}쪽",bytes(size),number(removed)),13.,590.,c.muted))
-                    .child(line("완료하면 평탄화와 메타데이터 작업 목록이 비워집니다.",12.,540.,c.muted))
+                    .child(label("완료하면 평탄화와 메타데이터 작업 목록이 비워집니다.",12.,540.,c.muted).whitespace_normal())
                     .child(button(flag("원본을 bak 폴더에 보관",opts.backup,c),"archive-confirm-bak",c,cx,
                         |s,_,_|s.work.rename.opts.backup = !s.work.rename.opts.backup))
-                    .when(!opts.backup,|n|n.child(line("저장이 끝나면 원본 파일은 남지 않습니다.",13.,650.,c.gold)))
+                    .when(!opts.backup,|n|n.child(label("저장이 끝나면 원본 파일은 남지 않습니다.",13.,650.,c.gold).whitespace_normal()))
                     .when(opts.format=="cbr",|n|n.child(button(flag("이번에만 CBR에 ZIP 사용 (기존 앱)",state.legacy_cbr,c),
                         "archive-confirm-cbr",c,cx,|s,_,_|s.work.rename.legacy_cbr = !s.work.rename.legacy_cbr))
                         .child(label(if state.legacy_cbr {"확장자는 .cbr, 내부 형식은 ZIP입니다."} else {"CBR은 RAR로 저장합니다."},
                             12.,550.,if state.legacy_cbr {c.gold} else {c.muted}).whitespace_normal()));
                 let mut footer=row().gap(px(8.)).mt(px(7.)).child(grow()).child(close("취소"));
-                if let Some(message)=invalid {body=body.child(line(message,12.,640.,c.gold));}
-                else if q.checked>0 {footer=footer.child(button(chip("Play","변경 시작",c),"archive-run",c,cx,|s,w,cx|s.run_renamer(w,cx)));}
+                if let Some(message)=invalid {body=body.child(label(message,12.,640.,c.gold).whitespace_normal());}
+                else if q.checked>0 {footer=footer.child(button(chip("Play","변경 시작",c),"archive-confirm-run",c,cx,|s,w,cx|s.run_renamer(w,cx)));}
                 body=body.child(footer);
             }
             _=>{}

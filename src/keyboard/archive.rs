@@ -143,6 +143,10 @@ impl Desk {
             self.renamer_option_tab(button.name(), w, cx);
         }
         if self.work.tab == work::Tab::Organizer && let Some(button) = self.keys.groups[Area::Toolbar as usize].active(w).cloned() {
+            if matches!(button.name(), "org-expand" | "org-group" | "org-dir" | "org-folder" | "org-batch" | "org-dir-op" | "org-remove")
+                && let Some(rect) = button.bounds.get() {
+                self.reveal_organizer_control(rect);
+            }
             if let ElementId::NamedInteger(name,g) = &button.id && name == "org-dir" {
                 self.edit_organizer_path(*g as usize,w,cx);
             } else {

@@ -11,6 +11,7 @@ pub struct Picker {
     pub editing: Option<usize>,
     pub deleting: Option<usize>,
     pub notice: Option<String>,
+    pub(crate) dismissed: Option<(&'static str, gpui::FocusHandle)>,
 }
 
 impl Picker {

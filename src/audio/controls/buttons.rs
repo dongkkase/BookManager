@@ -1,55 +1,25 @@
 use super::*;
-use crate::style::Visibility;
-
-/// Toolbar, playback and sheet buttons share the viewer's 300ms ease-out.
-/// Queue rows are list items and change color immediately.
-#[derive(Default)]
-pub(in crate::audio) struct Buttons {
-    over: Option<ElementId>,
-    changes: Vec<(ElementId, Visibility, f32)>,
-}
-
-impl Buttons {
-    pub(in crate::audio) fn advance(&mut self, w: &mut Window, cx: &App) {
-        let reduced = cx.global::<crate::settings::Motion>().reduced(cx);
-        self.changes.retain_mut(|(id, effect, amount)| {
-            let over = self.over.as_ref() == Some(id);
-            *amount = effect.ease_out(over, 300., reduced, w);
-            over || effect.running()
-        });
-    }
-
-    #[cfg(feature = "visual-checks")]
-    pub(in crate::audio) fn running(&self) -> bool {
-        self.changes.iter().any(|(_, effect, _)| effect.running())
-    }
-}
 
 impl Panel {
     pub(super) fn hover_button(&self, node: Stateful<Div>, id: ElementId, base: Option<u32>, cx: &Context<Self>) -> Stateful<Div> {
         if is_passive() { return node; }
         let c = self.c;
         let mut node = node;
-        if let Some((_, _, amount)) = self.buttons.changes.iter().find(|item| item.0 == id) {
+        let (_, amount) = self.buttons.hover(&id);
+        if amount > 0. {
             node = match base {
                 Some(color) if color == c.accent => node.bg(rgb(mix(color, c.ink, 0.14 * amount))),
-                Some(color) => node.bg(rgb(mix(color, c.hover, *amount))),
+                Some(color) => node.bg(rgb(mix(color, c.hover, amount))),
                 None => node.bg(rgba((c.hover << 8) | (amount * 255.).round() as u32)),
             };
         }
+        self.watch_hover(node, id, cx)
+    }
+
+    pub(super) fn watch_hover(&self, node: Stateful<Div>, id: ElementId, cx: &Context<Self>) -> Stateful<Div> {
+        if is_passive() { return node; }
         node.on_hover(cx.listener(move |s, over: &bool, _, cx| {
-            let state = &mut s.buttons;
-            if *over {
-                state.over = Some(id.clone());
-                if !state.changes.iter().any(|item| item.0 == id) {
-                    state.changes.push((id.clone(), Visibility::default(), 0.));
-                }
-            } else if state.over.as_ref() == Some(&id) {
-                state.over = None;
-            } else {
-                return;
-            }
-            cx.notify();
+            if s.buttons.update(&id, *over) { cx.notify(); }
         }))
     }
 

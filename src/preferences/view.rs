@@ -26,14 +26,9 @@ const PAGE_COPY: [(&str, &str); 8] = [
     ("오픈소스 · 저작권", "BookManager와 포함된 구성요소의 라이선스 정보를 확인합니다."),
 ];
 
-fn lettering(size: f32, weight: f32, ink: u32) -> Lettering {
-    let size = interface::size(size);
-    Lettering { size, weight, spacing: -0.018 * interface::size(13.) / size, ink }
-}
-
 // Match the inherited workspace spacing when measuring and painting a single line.
 pub(super) fn caption_line(text: String, size: f32, weight: f32, ink: u32, height: f32) -> Div {
-    let face = lettering(size, weight, ink);
+    let face = Lettering::listing(size, weight, ink);
     let text = text.replace(['\r', '\n'], " ");
     div().min_w_0().h(px(height)).overflow_hidden().child(canvas(|_, _, _| (), move |r, _, w, cx| {
         use unicode_segmentation::UnicodeSegmentation;
@@ -60,7 +55,7 @@ impl Panel {
         if self.nav_measure.as_ref().is_some_and(|cached| cached.key == key) { return; }
 
         // The sidebar uses the longest unwrapped caption, including the search disclosure.
-        let width = |text: &str, size, weight| f32::from(lettering(size, weight, 0).shape(interface::tr(text), w).width).ceil();
+        let width = |text: &str, size, weight| f32::from(Lettering::listing(size, weight, 0).shape(interface::tr(text), w).width).ceil();
         let mut pages = 0_f32;
         for (i, &(_, name)) in PAGES.iter().enumerate() {
             let copy = width(name, 12., 600.).max(width(PAGE_COPY[i].0, 11., 500.));
@@ -77,6 +72,12 @@ impl Desk {
         (self.width * 0.0225).clamp(16., 32.)
     }
 
+    pub(super) fn preference_fieldset_width(&self) -> f32 {
+        let padding = (self.width * 0.015).clamp(14., 22.);
+        // Reserve the content scrollbar and both borders of the fieldset.
+        self.width.min(1240.) - self.preference_sidebar() - 2. * (self.preference_inset() + padding) - 12.
+    }
+
     pub(super) fn preference_compact(&self) -> bool {
         self.width <= 760. || self.width < 540. + 232. * interface::scale().max(1.)
     }
@@ -86,6 +87,12 @@ impl Desk {
         let Some(nav) = &self.prefs.nav_measure else { return 280.; };
         let content = if self.prefs.page == 4 { nav.expanded } else { nav.pages };
         (content + self.preference_inset() + 16.).max(280.)
+    }
+
+    pub(super) fn click_preference_page(&mut self, page: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.focus.focus(w, cx);
+        self.prefs.keyboard_nav &= self.prefs.focus == Focus::Pages && self.prefs.page == page;
+        self.prefs.set_page(page, cx);
     }
 
     fn preference_nav(&self,compact:bool,cx:&Context<Self>)->Div {
@@ -110,11 +117,7 @@ impl Desk {
                 .bg(if on {rgb(c.tint)}else{self.bar_colors(hover,false).1}).child(icon(name,16.,ink)).child(copy)
                 .when(!compact,|n|n.w_full());
             let n=if i==4 {n.child(icon(if on{"ChevronDown"}else{"ChevronRight"},14.,ink))}else{n};
-            let item=click(n,("pref-page",i),cx,move |s,w,cx|{
-                s.focus.focus(w,cx);
-                s.prefs.keyboard_nav=false;
-                s.prefs.set_page(i,cx);
-            });
+            let item=click(n,("pref-page",i),cx,move |s,w,cx|s.click_preference_page(i, w, cx));
             list=list.child(self.bar_button(item,hover,cx));
             if i==4 && on && !compact {
                 list=list.child(self.preference_subnav(false,cx));
@@ -149,8 +152,8 @@ impl Desk {
                 .bg(if on {rgb(c.tint)}else{bg}).child(line(title,11.,500.,if on {c.accent}else{ink}));
             let item=click(node,("pref-section",i),cx,move|s,w,cx|{
                 s.focus.focus(w,cx);
+                s.prefs.keyboard_nav &= s.prefs.focus == Focus::Sections && s.prefs.section == i;
                 s.prefs.set_section(i,compact);
-                s.prefs.keyboard_nav=false;
             });
             tabs=tabs.child(self.bar_button(item,hover,cx));
         }
@@ -180,53 +183,6 @@ impl Desk {
             .child(self.form_button(field,PrefAction::Library,cx))
     }
 
-    fn preference_choices(&self,list:List,selected:usize,cx:&Context<Self>)->Div {
-        let p=&self.prefs;
-        let c=self.c;
-        let count=p.titles(list).len();
-        let anchor=p.actions().iter().position(|a|*a==PrefAction::Show(list))
-            .and_then(|i|p.form.choice_bounds(i).or_else(||p.form.bounds(i)));
-        let viewport=p.scroll.bounds();
-        let bounds=self.content_bounds(anchor.unwrap_or(viewport));
-        let screen_width=(self.width-16.).max(1.);
-        let width=f32::from(bounds.size.width).clamp(184_f32.min(screen_width),screen_width);
-        let x=(f32::from(bounds.right())-width).clamp(8.,self.width.max(width+16.)-width-8.);
-        let height=interface::row_height(29.);
-        let below=self.height-f32::from(bounds.bottom())-14.;
-        let above=f32::from(bounds.top())-14.;
-        let up=below<(height*count.min(7) as f32) && above>below;
-        let available=if up {above}else{below};
-        let size=(height*count as f32).min((height*12.).min(available-8.).max(height));
-        let at=if up {f32::from(bounds.top())-size-12.}else{f32::from(bounds.bottom())+2.};
-        let y=at.clamp(4.,(self.height-size-14.).max(4.));
-        let items=uniform_list("pref-choice-list",count,cx.processor(move|s,range:std::ops::Range<usize>,_,cx|{
-            let titles=s.prefs.titles(list);
-            let current=s.prefs.index(list);
-            range.map(|n|{
-                let active=n==selected;
-                let ink=if active {0xffffff}else{c.ink};
-                let row=row().h(px(height)).w_full().rounded(px(5.)).px(px(6.)).gap(px(5.))
-                    .when(active,|e|e.bg(rgb(c.accent)))
-                    .child(center().size(px(15.)).when(n==current,|e|e.child(icon("Check",14.,ink))))
-                    .child(line(choice_name(list,titles[n]),12.,450.,ink).flex_1());
-                click(row,("pref-choice",n),cx,move|s,_,_|s.preference_choose(list,n))
-                    .on_mouse_move(cx.listener(move|s,_,_,cx|{
-                        if let Some((open,index))=s.prefs.selected && open==list && n!=index {
-                            s.prefs.selected=Some((list,n));
-                            s.prefs.keyboard_nav=false;
-                            cx.notify();
-                        }
-                    }))
-            }).collect::<Vec<_>>()
-        })).w_full().h(px(size)).track_scroll(&p.choices);
-        let inner=card(c).absolute().left(px(x)).top(px(y)).w(px(width)).p(px(4.)).rounded(px(9.))
-            .shadow(shadow(0x00000033,6.,18.)).child(items);
-        div().absolute().inset_0().occlude()
-            .child(div().absolute().inset_0().on_mouse_down(MouseButton::Left,cx.listener(|s,_,_,cx|{
-                s.prefs.selected=None;cx.stop_propagation();cx.notify();
-            }))).child(inner.occlude())
-    }
-
     fn preference_body(&self,w:&Window,cx:&Context<Self>)->Div {
         let p=&self.prefs;
         p.form.prepare(p.actions());
@@ -234,8 +190,20 @@ impl Desk {
         let inset=self.preference_inset();
         let (symbol,name)=PAGES[p.page];
         let title=if p.page==4 {API[p.section]}else{name};
-        let heading=col().flex_1().gap(px(3.)).child(label(title,18.,750.,c.ink).line_height(px(interface::size(25.2))).whitespace_normal())
-            .when(p.page!=4,|n|n.child(help(PAGE_COPY[p.page].1,c)));
+        let width = (self.width.min(1240.) - self.preference_sidebar() - 2. * inset - 10. - 20. - 28.).max(1.);
+        let title_font = Lettering {
+            size: interface::size(18.), spacing: -0.035, ink: c.ink,
+            weight: if cfg!(target_os = "macos") && interface::uses_bundled_face() { 400. } else { 750. },
+        };
+        let paragraph = |value, face: Lettering, ratio| {
+            let lines = face.settings_lines(interface::tr(value), px(width), px(0.), w);
+            shaped_paragraph(lines, width, leading(face.size, ratio))
+        };
+        // The symbol spans both grid rows, including the gap above an
+        // empty subtitle on the metadata settings pages.
+        let heading = col().flex_1().min_w_0().gap(px(3.)).child(paragraph(title, title_font, 1.4))
+            .when(p.page == 4, |n| n.pb(px(3.)))
+            .when(p.page != 4, |n| n.child(paragraph(PAGE_COPY[p.page].1, Lettering::workspace(12., 400., c.muted), 1.6)));
         let header=row().w_full().flex_none().gap(px(20.)).child(heading).child(icon(symbol,28.,c.accent))
             .mb(px(if self.width<=760. {-6.}else{2.}));
         let mut body=col().w_full().h_full().gap(px(18.)).pl(px(inset)).pr(px(inset+10.)).pt(px(18.)).pb(px(24.)).child(header);
@@ -256,7 +224,7 @@ impl Desk {
             body=body.child(self.preference_viewers(w,cx)).child(self.association_panel(w,cx));
         }else{
             body=body.child(match p.page {
-                0=>self.preference_general(cx),
+                0=>self.preference_general(w, cx),
                 1=>self.preference_processing(cx),
                 2=>self.local_library(cx),
                 4=>self.preference_services(cx),
@@ -298,7 +266,7 @@ impl Desk {
             notes.push("적용하면 압축 정리·파일명 변경·메타데이터 작업 목록이 비워집니다.");
         }
         if let Some(empty) = p.folders.as_ref().and_then(library::State::roots_changed) {
-            notes.push(if empty { "등록한 폴더를 모두 해제하면 대시보드로 이동합니다." }
+            notes.push(if empty { "적용하면 폴더 탭으로 이동합니다." }
                 else { "라이브러리 변경 후 폴더 탭에서 인덱스를 갱신합니다." });
         }
         if p.saved.hardware_acceleration != p.draft.hardware_acceleration {
@@ -337,9 +305,12 @@ impl Desk {
         let dismiss=center().w(px(32.)).h(px(close_height)).rounded(px(8.)).bg(rgb(mix(c.soft,c.hover,progress)))
             .shadow(form::focus_ring(c, p.focus==Focus::Dismiss && p.keyboard_nav))
             .child(icon("X",18.,mix(c.muted,c.ink,progress)));
+        let face = Lettering::listing(16., 700., c.ink);
         let head=row().gap(px(14.)).h(px(close_height + if short {10.}else{20.})).px(px(inset)).flex_none()
-            .child(label("환경 설정",16.,700.,c.ink).flex_none())
-            .when(!narrow && !short,|n|n.child(line("앱 표시와 파일 작업 환경을 설정합니다.",12.,400.,c.muted)))
+            .child(shaped_caption(face.shape(interface::tr("환경 설정"), w), leading(face.size, 1.4)).flex_none())
+            .when(!narrow && !short, |n| n.child(caption_line(
+                interface::tr("앱 표시와 파일 작업 환경을 설정합니다.").into(), 12., 400., c.muted, leading(interface::size(12.), 1.5),
+            ).flex_1()))
             .child(grow())
             .child(self.bar_button(click(dismiss,"pref-dismiss",cx,Self::close_preferences),x_button,cx));
         let main=if narrow {col()}else{row().items_start()};
@@ -354,23 +325,30 @@ impl Desk {
         }else{
             bottom=bottom.child(self.preference_message());
         }
-        let apply_button=BarButton::Preference("apply",0);
-        let apply=center().min_w(px(76.)).bg(rgb(c.accent)).px(px(14.)).h(px(action_height)).rounded(px(6.))
-            .shadow(form::focus_ring(c, p.keyboard_nav && p.focus==Focus::Apply))
-            .child(label(if p.saving{"저장 중"}else if p.guiding_library(){"저장하고 시작"}else{"적용"},12.,600.,c.button));
-        let cancel_button=BarButton::Preference("cancel",0);
-        let cancel=center().min_w(px(76.)).h(px(action_height)).px(px(14.)).rounded(px(6.))
-            .bg(rgb(mix(c.bg,c.hover,self.bar_hover.amount(cancel_button))))
-            .shadow(form::focus_ring(c, p.keyboard_nav && p.focus==Focus::Close))
-            .child(label("취소",12.,600.,c.ink));
-        bottom=bottom.child(self.bar_button(click(cancel,"prefs-cancel",cx,Self::close_preferences),cancel_button,cx));
-        bottom=if p.can_apply(){
-            let node=click(apply.opacity(1.-0.15*self.bar_hover.amount(apply_button)),"prefs-apply",cx,Self::save_preferences);
-            bottom.child(self.bar_button(node,apply_button,cx))
-        }else{bottom.child(apply.opacity(0.48))};
+        let cancel_target = BarButton::Preference("cancel", 0);
+        let apply_target = BarButton::Preference("apply", 0);
+        let action = |caption: &'static str, focus, paper, ink, target, enabled| {
+            let hover = if enabled { self.bar_hover.amount(target) } else { 0. };
+            let font = Lettering::listing(12., 600., ink);
+            center().min_w(px(if self.width <= 760. { 62. } else { 76. })).px(px(13.)).h(px(action_height))
+                .bg(rgb(mix(paper, c.hover, hover))).rounded(px(6.)).relative().flex_none()
+                .child(shaped_caption(font.shape(interface::tr(caption), w), font.size))
+                .when(p.keyboard_nav && p.focus == focus, |n| n.child(visible_ring(c.accent, 11., 5.)))
+        };
+        let cancel = action("취소", Focus::Close, c.card, c.ink, cancel_target, !p.saving);
+        bottom = if p.saving {
+            bottom.child(cancel.opacity(0.5))
+        } else {
+            bottom.child(self.bar_button(click(cancel, "prefs-cancel", cx, Self::close_preferences), cancel_target, cx))
+        };
+        let caption = if p.saving { "저장 중" } else if p.guiding_library() { "저장하고 시작" } else { "적용" };
+        let apply = action(caption, Focus::Apply, c.accent, c.button, apply_target, p.can_apply());
+        bottom = if p.can_apply() {
+            bottom.child(self.bar_button(click(apply, "prefs-apply", cx, Self::save_preferences), apply_target, cx))
+        } else { bottom.child(apply.opacity(0.5)) };
         let dialog=col().w_full().max_w(px(1240.)).h_full().overflow_hidden()
             .child(head).child(hairline(c.line)).child(main).child(hairline(c.line)).child(bottom);
-        let mut mask=col().absolute().inset_0().occlude().pt(px(workspace_header_height()))
+        let mask=col().absolute().inset_0().occlude().pt(px(workspace_header_height()))
             .on_mouse_move(cx.listener(Self::drag_in_panel))
             .on_mouse_up(MouseButton::Left,cx.listener(Self::end_drag))
             .child(center().w_full().flex_1().min_h_0().bg(rgb(c.bg)).child(dialog)
@@ -384,9 +362,8 @@ impl Desk {
             return mask.child(div().absolute().inset_0().occlude());
         }
         if let Some(yes)=p.speech.confirm {return mask.child(self.speech_question(yes,cx));}
-        if let Some(modal)=self.service_dialog(cx) {return mask.child(modal);}
+        if let Some(modal)=self.service_dialog(w,cx) {return mask.child(modal);}
         if let Some(choice)=p.confirm_reset {return mask.child(self.reset_question(choice,cx));}
-        if let Some((list,n))=p.selected {mask=mask.child(self.preference_choices(list,n,cx));}
-        mask
+        mask.children(self.preference_choices(w, cx))
     }
 }

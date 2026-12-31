@@ -140,12 +140,18 @@ impl Desk {
                 tools.controls[0].focus(w, cx);
                 self.studio_mut().inline.tools.panel = None;
             } else {
-                if self.studio().body.read(cx).focused_video(w).is_none() {
+                let in_body = self.studio().body.focus_handle(cx).is_focused(w);
+                if !in_body && self.studio().body.read(cx).focused_video(w).is_none() {
                     self.restore_writer_focus(w, cx);
                 }
                 let tools = &mut self.studio_mut().inline.tools;
                 tools.panel = None;
                 tools.dismissed = true;
+                // The manuscript also uses Escape to let the next Tab leave the text.
+                if in_body {
+                    cx.notify();
+                    return false;
+                }
             }
         } else if let Some(i) = tools.active(w) {
             if self.keys.chapter_indent_focused(w) || tools.kind == Some(Kind::Block) && i == 0 {

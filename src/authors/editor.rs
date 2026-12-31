@@ -391,7 +391,7 @@ impl Desk {
         let Some(edit)=self.portraits.editor.as_ref() else {return;};
         let token=edit.task.clone();
         let paths=cx.prompt_for_paths(PathPromptOptions {
-            files:true,directories:false,multiple:false,prompt:Some("저자 사진 선택".into()),
+            files:true,directories:false,multiple:false,prompt:Some(crate::interface::tr("사진 파일 선택").into()),
         });
         cx.spawn_in(w,async move |view,cx|{
             if let Ok(Ok(Some(paths)))=paths.await && !token.load(Ordering::Relaxed) {
@@ -403,12 +403,12 @@ impl Desk {
     pub fn author_drop(&mut self,paths:&[PathBuf],cx:&mut Context<Self>) {
         if !self.portraits.editor.as_ref().is_some_and(Editor::accepts_drop) {return;}
         if paths.len()!=1 {
-            if let Some(e)=self.portraits.editor.as_mut() {e.notice=Some("사진 파일 한 장을 선택하세요.".into());}
+            if let Some(e)=self.portraits.editor.as_mut() {e.notice=Some(photo::FILE_HINT.into());}
             cx.notify();
             return;
         }
         let path=paths[0].clone();
-        self.read_portrait(None,move ||photo::bytes(&path),cx);
+        self.load_portrait(None, false, move || photo::Edit::from_file(&path), cx);
     }
 
     pub(super) fn receive_portrait(&mut self,input:crate::work::ImageInput,cx:&mut Context<Self>) {
@@ -436,7 +436,7 @@ impl Desk {
                 match item {
                     ClipboardEntry::Image(image)=>{
                         if image.bytes.len() as u64>photo::MAX {
-                            if let Some(edit)=self.portraits.editor.as_mut() {edit.notice=Some("16 MB 이하의 사진을 선택하세요.".into());}
+                            if let Some(edit)=self.portraits.editor.as_mut() {edit.notice=Some(photo::FILE_HINT.into());}
                             cx.notify();
                             return;
                         }
@@ -489,8 +489,13 @@ impl Desk {
         let Some(photo) = &edit.photo_edit else { return; };
         let asset = photo.asset.clone();
         let origin = edit.photo_source.clone();
+        let file_name = photo.file_name.clone();
         self.edit_picture(asset, true, w, cx, move |s, result, _, cx| {
-            s.load_portrait(origin, false, move || photo::Edit::edited(result), cx);
+            s.load_portrait(origin, false, move || {
+                let mut photo = photo::Edit::edited(result)?;
+                photo.file_name = file_name;
+                Ok(photo)
+            }, cx);
         });
     }
 
@@ -506,6 +511,7 @@ impl Desk {
                 let Some(edit) = s.portraits.editor.as_mut().filter(|edit| Arc::ptr_eq(&token, &edit.task)) else { return; };
                 edit.busy = false;
                 match result {
+                    Err(error) if error.to_string() == photo::FILE_HINT => edit.notice = Some(photo::FILE_HINT.into()),
                     Err(error) => edit.notice = Some(crate::interface::translated!("사진을 열지 못했습니다 · {}",
                         crate::interface::tr(&error.to_string()))),
                     Ok(photo) => {

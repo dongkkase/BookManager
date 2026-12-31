@@ -44,7 +44,7 @@ pub enum Event {
     NavigationArt(Option<Picture>),
     Families(Vec<String>),
     Captions(u64,Vec<(usize,String)>),
-    Ready(u64,Meta,leaf::Positions),
+    Ready(u64, Meta, leaf::Positions, Vec<epub::ChapterLink>),
     Located(bool, Vec<super::relocate::Located>),
     Measured(usize, Size, bool),
     Superseded,
@@ -150,7 +150,7 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
     locate(&mut doc,&positions,queries,events)?;
     let families=doc.families();
     if !families.is_empty() && events.send_blocking(Event::Families(families)).is_err() {return Ok(());}
-    if events.send_blocking(Event::Ready(0,doc.navigation_meta(),positions)).is_err(){return Ok(());}
+    if events.send_blocking(Event::Ready(0, doc.navigation_meta(), positions, doc.chapter_links())).is_err(){return Ok(());}
     let mut generation=0;
     let mut queue=VecDeque::new();
     let mut paint_plan = super::annotations::Plan::default();
@@ -217,7 +217,7 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
         }
         if let Some(s)=layout {
             if reflow(&mut doc,s)? && events.send_blocking(Event::OnlyOriginal(generation)).is_err() {break;}
-            if events.send_blocking(Event::Ready(generation,doc.navigation_meta(),doc.positions())).is_err(){break;}
+            if events.send_blocking(Event::Ready(generation, doc.navigation_meta(), doc.positions(), doc.chapter_links())).is_err(){break;}
         } else if let Some((key,priority))=queue.pop_front() {
             if key.generation!=generation {continue;}
             let painted=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<Event>{
@@ -269,7 +269,11 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
             let mut values=Vec::new();
             while values.len()<8 && rx.is_empty() && !events.is_closed() && let Some(page)=captions.pop_front() {
                 let text=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||{
-                    doc.search_text(page).map(|t|super::tray::excerpt(&t.value)).unwrap_or_default()
+                    if let Some(title) = doc.chapter_title(page) {
+                        super::tray::excerpt(title)
+                    } else {
+                        doc.search_text(page).map(|t|super::tray::excerpt(&t.value)).unwrap_or_default()
+                    }
                 })).unwrap_or_default();
                 values.push((page,text));
             }

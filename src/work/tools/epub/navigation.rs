@@ -1,5 +1,14 @@
 use super::*;
 
+// Match taskRows in the optimizer. The eight extra rows on each side are
+// keyboard targets even though the native list only paints visible books.
+fn mounted_rows(count: usize, top: f32, height: f32, unit: f32) -> std::ops::Range<usize> {
+    if count <= 100 { return 0..count; }
+    let size = ((height / unit).ceil() as usize + 16).min(count);
+    let start = ((top / unit).floor() as usize).saturating_sub(8).min(count - size);
+    start..start + size
+}
+
 impl Editor {
     pub(super) fn clear_query(&mut self, w: &mut Window, cx: &mut Context<Desk>) {
         self.filters.condition = 0;
@@ -19,7 +28,28 @@ impl Editor {
 
     pub(super) fn queue_row_height(&self) -> f32 {
         if self.compare { (style::header_hit() + 6.).max(40.) }
-        else { (interface::size(13.) * 1.35 + interface::size(11.) * 1.4 + 16.).ceil().max(47.) }
+        else { (3. * interface::size(12.) + 10.).max(47.) }
+    }
+
+    fn queue_viewport(&self, scroll: &ScrollHandle) -> Bounds<Pixels> {
+        let mut viewport = scroll.bounds();
+        if self.compare {
+            let header = (viewport.top() - self.compare_table.bounds().top()).max(px(0.));
+            viewport.origin.y -= header;
+            viewport.size.height += header;
+        }
+        viewport
+    }
+
+    fn queue_rows(&self, scroll: &ScrollHandle) -> std::ops::Range<usize> {
+        let height = self.queue_viewport(scroll).size.height;
+        mounted_rows(self.visible.len(), f32::from(-scroll.offset().y), f32::from(height), self.queue_row_height())
+    }
+
+    pub(super) fn mounted_button(&self) -> Option<(usize, bool)> {
+        let (id, remove) = self.queue_button?;
+        let scroll = self.scroll.0.borrow().base_handle.clone();
+        self.visible[self.queue_rows(&scroll)].contains(&id).then_some((id, remove))
     }
 
     fn focus_row(&mut self, pos: usize, w: &mut Window, cx: &mut Context<Desk>) {
@@ -34,20 +64,42 @@ impl Editor {
         }
     }
 
+    fn scroll_resources(&self, key: &str) -> bool {
+        match key {
+            "left" | "right" => {
+                let offset = self.table.offset();
+                let dx = if key == "left" { px(40.) } else { px(-40.) };
+                self.table.set_offset(point((offset.x + dx).clamp(-self.table.max_offset().x, px(0.)), offset.y));
+            }
+            "pageup" | "pagedown" => {
+                // The sticky table header has 36px of scroll-padding-top.
+                let page = keyboard::page_step(self.table.bounds().size.height - px(36.));
+                let offset = self.assets.offset();
+                let next = if key == "pageup" { offset.y + page } else { offset.y - page };
+                self.assets.set_offset(point(offset.x, next.clamp(-self.assets.max_offset().y, px(0.))));
+            }
+            _ => return Desk::scroll_area_key(&self.assets, key),
+        }
+        true
+    }
+
     fn queue_key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Desk>) {
         let key = event.keystroke.key.as_str();
-        if self.compare && key == "escape" {
+        if self.compare && key == "escape" && self.queue_button.is_none() {
             self.compare_books(false);
             return;
         }
-        if let Some((id, remove)) = self.queue_button {
+        if self.queue_button.is_some() {
+            let Some((id, remove)) = self.mounted_button() else { return; };
+            if self.count() > 4 && !event.keystroke.modifiers.alt {
+                let scroll = self.scroll.0.borrow().base_handle.clone();
+                if Desk::scroll_area_key(&scroll, key) { return; }
+            }
             if !event.is_held && (key == "space" || remove && key == "enter") {
                 if remove {
                     self.exclude(Some(id), w, cx);
-                    self.queue_button = None;
                 } else {
-                    self.toggle(id, event.keystroke.modifiers.shift, cx);
-                    if !self.visible.contains(&id) { self.queue_button = None; }
+                    self.toggle_button(id, event.keystroke.modifiers.shift, w, cx);
                 }
             }
             return;
@@ -101,7 +153,7 @@ impl Desk {
         let value = field.read(cx).content.parse::<u32>().unwrap_or_default();
         let value = if up { value.saturating_add(1) } else { value.saturating_sub(1) };
         let value = if quality { value.clamp(40, 100) } else { value.min(8192) };
-        field.update(cx, |v, cx| v.set(&value.to_string(), w, cx));
+        field.update(cx, |v, cx| v.set_step(&value.to_string(), w, cx));
     }
 
     pub(in crate::work::tools) fn epub_composing(&self, cx: &App) -> bool {
@@ -109,8 +161,6 @@ impl Desk {
         t.numbers().map(|(f, _)| f).chain([&t.filters.books, &t.filters.assets]).any(|f| f.read(cx).marked_range.is_some())
     }
 
-    // The queue only mounts visible rows. Keep its tab position by book, so
-    // a row leaving the viewport doesn't drop the keyboard target.
     pub(crate) fn skip_inactive_epub_mode(&self, reverse: bool, w: &mut Window, cx: &mut App) {
         if self.work.tools.current != Tool::Epub { return; }
         if let Some(ElementId::NamedInteger(name, index)) = self.keys.page_focus(w)
@@ -120,25 +170,52 @@ impl Desk {
         }
     }
 
-    pub(crate) fn epub_queue_tab(&mut self, reverse: bool, entering: bool, w: &Window) -> bool {
+    pub(crate) fn epub_queue_tab(&mut self, reverse: bool, entering: bool, w: &mut Window, cx: &mut App) -> bool {
         if self.work.tools.current != Tool::Epub { return false; }
         let t = &mut self.work.tools.epub;
-        if !t.queue_focus.is_focused(w) { return false; }
+        let gap = t.removed_row.filter(|_| !entering && t.removed_origin.is_focused(w));
+        if gap.is_none() && !t.queue_focus.is_focused(w) { return false; }
+        let scroll = t.scroll.0.borrow().base_handle.clone();
+        let rows = t.queue_rows(&scroll);
+        // Scrolling beyond the mounted rows drops the old button. Tab
+        // resumes at the first checkbox and Shift+Tab at the list itself.
         let pos = t.queue_button.and_then(|(id, remove)| {
-            t.visible.iter().position(|&i| i == id).map(|p| 1 + p * 2 + usize::from(remove))
+            t.visible[rows.clone()].iter().position(|&i| i == id)
+                .map(|p| 1 + (rows.start + p) * 2 + usize::from(remove))
         }).unwrap_or(0);
-        let end = 2 * t.visible.len();
-        let next = if entering { if reverse { end } else { 0 } }
-            else if reverse { if pos == 0 { return false; } pos - 1 }
-            else { if pos == end { return false; } pos + 1 };
+        let first = 2 * rows.start + 1;
+        let end = 2 * rows.end;
+        let next = if let Some(slot) = gap {
+            let boundary = slot.clamp(rows.start, rows.end);
+            if !reverse && boundary == rows.end { return false; }
+            t.queue_focus.focus(w, cx);
+            if !reverse { boundary * 2 + 1 } else if boundary == rows.start { 0 } else { boundary * 2 }
+        } else if entering {
+            if reverse { end } else { 0 }
+        } else if reverse {
+            if pos == 0 && t.queue_button.is_none() { return false; }
+            if pos <= first { 0 } else { pos - 1 }
+        } else {
+            if pos >= end { return false; }
+            if pos == 0 { first } else { pos + 1 }
+        };
         // Virtual rows share one focus handle. Tab still enters a new control
         // after the previous key dismissed its tooltip.
         self.keys.hints = Default::default();
         t.remove_bounds.set(None);
         t.queue_button = if next == 0 { None } else {
             let i = (next - 1) / 2;
-            if t.count() > 4 { t.scroll.scroll_to_item(i, ScrollStrategy::Nearest); }
-            else { t.cards.scroll_to_item(i); }
+            if t.count() > 4 {
+                let side = px(if next % 2 == 0 { 27. } else { interface::size(15.) });
+                let viewport = t.queue_viewport(&scroll);
+                let unit = t.queue_row_height();
+                let mut control = scroll.bounds();
+                control.origin.y += scroll.offset().y + px(unit * i as f32) + (px(unit) - side) * 0.5;
+                control.size.height = side;
+                keyboard::reveal_navigation_in(&scroll, control, viewport, px(0.));
+            } else {
+                t.cards.scroll_to_item(i);
+            }
             Some((t.visible[i], next % 2 == 0))
         };
         true
@@ -161,6 +238,10 @@ impl Desk {
             cx.notify();
             return true;
         }
+        let control = self.toolbar_target(w).map(|(id, _)| id);
+        let resource = control.is_some_and(|id| id.starts_with("epub-item-"));
+        let settings = control.is_some_and(|id| id.starts_with("epub-set-"));
+        let has_control = control.is_some();
         let t = &mut self.work.tools.epub;
         if let Some((field, quality)) = t.focused_number(w, cx) {
             match key {
@@ -189,33 +270,42 @@ impl Desk {
                 _ => return true,
             }.clamp(40, 100);
             t.changed(cx);
-        } else if t.table_focus.is_focused(w) && !cmd {
-            if matches!(key, "left" | "right") {
-                let offset = t.table.offset();
-                let dx = if key == "left" { px(36.) } else { px(-36.) };
-                t.table.set_offset(point((offset.x + dx).clamp(-t.table.max_offset().x, px(0.)), offset.y));
-            } else if !layout::scroll_key(&t.assets, key) {
-                return true;
-            }
+        } else if (t.table_focus.is_focused(w) || resource) && !cmd && !k.modifiers.alt {
+            let scroll = if !resource && key == "space" {
+                if k.modifiers.shift { "pageup" } else { "pagedown" }
+            } else { key };
+            if !t.scroll_resources(scroll) { return true; }
+        } else if settings && !cmd && !k.modifiers.alt && matches!(key, "home" | "end" | "pageup" | "pagedown" | "up" | "down") {
+            Self::scroll_area_key(&t.settings, key);
         } else if t.queue_focus.is_focused(w) && !cmd {
-            if matches!(key, "backspace" | "delete") && t.queue_button.is_none() && !event.is_held {
-                t.exclude(None, w, cx);
-            } else {
-                t.queue_key(event, w, cx);
-            }
+            t.queue_key(event, w, cx);
         } else if !event.is_held {
             match key {
                 "o" if cmd => self.choose_work_files(false, w, cx),
                 "a" if cmd => t.check_all(false, false, cx),
                 "f" if cmd && t.count() > 4 => t.filters.books.focus_handle(cx).focus(w, cx),
                 "f5" => self.inspect_epub(w, cx),
-                "escape" if t.compare => t.compare_books(false),
-                "escape" => self.focus.focus(w, cx),
+                "escape" if t.compare && !has_control => t.compare_books(false),
                 _ => return true,
             }
         }
         cx.stop_propagation();
         cx.notify();
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mounted_rows;
+
+    #[test]
+    fn optimizer_queue_tabs_follow_the_mounted_books_at_each_scale() {
+        assert_eq!(mounted_rows(0, 0., 365., 40.), 0..0);
+        assert_eq!(mounted_rows(100, 3210., 365., 40.), 0..100);
+        assert_eq!(mounted_rows(148, 5589., 365., 40.), 122..148);
+        assert_eq!(mounted_rows(148, 9721., 194., 67.), 129..148);
+        assert_eq!(mounted_rows(148, 7016., 278., 49.), 126..148);
+        assert_eq!(mounted_rows(148, 912., 365., 40.), 14..40);
     }
 }

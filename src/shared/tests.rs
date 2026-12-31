@@ -487,6 +487,49 @@ fn recent_includes_direct_files_without_adding_them_to_the_catalog() -> Result<(
 }
 
 #[test]
+fn favorites_prefer_the_primary_list_without_erasing_older_registrations() -> Result<()> {
+    let fixture = sandbox(None)?;
+    let link = &fixture.link;
+    let root = fixture.book.parent().unwrap();
+    let first = root.join("First");
+    let other = root.join("Other");
+    let old = json!({"path":other, "name":"이전 서가", "custom":123});
+    link.patch(|prefs| {
+        prefs["favorites"] = json!([
+            {"path":format!(" {} ",first.display()),"name":"첫 서가"},
+            {"path":root.join("FIRST/"),"name":"나중 이름"},
+            first,
+        ]);
+        prefs["folder_favorites"] = json!([old]);
+        Ok(())
+    })?;
+    let file = link.0.source.join("config.json");
+    let before = fs::read(&file)?;
+    let lib = link.load()?;
+    assert_eq!(lib.favorites.len(),1);
+    let id = lib.favorites[0];
+    assert_eq!(lib.folders[id].path, first);
+    assert_eq!(lib.favorite_names[&id], "첫 서가");
+    assert_eq!(fs::read(&file)?, before);
+
+    link.favorite(root,true)?;
+    assert_eq!(link.load()?.favorites.len(),2);
+    link.favorites(&[&first,root],false)?;
+    assert!(link.load()?.favorites.is_empty());
+    let saved: Value = serde_json::from_slice(&fs::read(&file)?)?;
+    assert_eq!(saved["favorites"],json!([]));
+    assert_eq!(saved["folder_favorites"],json!([old]));
+    link.patch(|prefs| {
+        prefs.as_object_mut().unwrap().remove("favorites");
+        Ok(())
+    })?;
+    let fallback = link.load()?;
+    assert_eq!(fallback.favorites.len(),1);
+    assert_eq!(fallback.favorite_names[&fallback.favorites[0]],"이전 서가");
+    Ok(())
+}
+
+#[test]
 fn named_favorites_survive_mixed_entries_and_multi_remove_only_touches_the_registration() -> Result<()> {
     let fixture = sandbox(None)?;
     let link = &fixture.link;
@@ -1002,6 +1045,93 @@ mod removal {
         assert!(done.includes(&f.book));
         assert!(!f.book.exists());
         assert!(file_key(&f.link.read()?,&f.book)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn favorite_root_requires_live_membership_and_never_offers_permanent_deletion() -> Result<()> {
+        let (f, root) = profiles()?;
+        let folder = f.book.parent().unwrap().to_owned();
+        let progress = Progress::default();
+        let mut batch = Batch::prepare(vec![folder.clone()], &progress)?;
+        f.link.patch(|raw| {
+            raw["folder_favorites"] = json!([folder]);
+            raw["favorites"] = json!([]);
+            Ok(())
+        })?;
+        batch.items[0].favorite_root = true;
+        assert!(f.link.remove_paths(&root, batch.clone(), &progress, |_| panic!("stale favorite")).is_err());
+        f.link.patch(|raw| {
+            raw["favorites"] = json!([{"path": folder, "name": "별칭"}]);
+            Ok(())
+        })?;
+        let mut unsafe_request = batch.clone();
+        unsafe_request.action = Action::Permanent;
+        assert!(f.link.remove_paths(&root, unsafe_request, &progress, |_| panic!()).is_err());
+        batch.items[0].favorite_root = false;
+        assert!(f.link.remove_paths(&root, batch.clone(), &progress, |_| panic!("no confirmation")).is_err());
+        batch.items[0].favorite_root = true;
+        let (report, removed) = f.link.remove_paths(&root, batch, &progress, |_| anyhow::bail!("offline"))?;
+        assert!(report.action == Action::Report && report.items.is_empty());
+        assert_eq!((report.count, report.errors.len()), (0, 1));
+        assert!(!removed.includes(&f.book));
+        assert_eq!(fs::read(&f.book)?, b"file");
+        assert!(file_key(&f.link.read()?, &f.book)?.is_some());
+        let config: Value = serde_json::from_slice(&fs::read(f.link.0.source.join("config.json"))?)?;
+        assert_eq!(config["libraries"], json!([folder]));
+        assert_eq!(config["favorites"], json!([{"path": folder, "name": "별칭"}]));
+        assert!(f.link.pending_removals(&root)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn recycling_a_favorite_root_prunes_nested_libraries_but_keeps_siblings() -> Result<()> {
+        let (f, root) = profiles()?;
+        let folder = f.book.parent().unwrap().to_owned();
+        let nested = folder.join("하위");
+        let sibling = folder.with_file_name("한글 자료2");
+        fs::create_dir(&nested)?;
+        fs::create_dir(&sibling)?;
+        f.link.patch(|raw| {
+            raw["libraries"] = json!([folder, nested, sibling]);
+            raw["library_entries"] = json!([{"path": folder}, {"path": nested}, {"path": sibling, "alias": "유지"}]);
+            raw["favorites"] = json!([{"path": format!(" {} ", folder.display()), "name": "별칭"}, nested, sibling]);
+            raw["folder_favorites"] = json!([folder, {"path": sibling, "name": "이전"}]);
+            raw["dup_check_folders"] = json!([nested, sibling]);
+            Ok(())
+        })?;
+        f.link.write(|tx| {
+            tx.execute_batch("CREATE TABLE library_scan_state(library_path TEXT)")?;
+            for entry in [&folder, &nested, &sibling] {
+                tx.execute("INSERT INTO library_scan_state VALUES(?1)", [key(entry)?])?;
+                tx.execute("INSERT INTO library_folders VALUES(?1)", [key(entry)?])?;
+            }
+            Ok(())
+        })?;
+        let progress = Progress::default();
+        let mut batch = Batch::prepare(vec![folder.clone(), nested.clone()], &progress)?;
+        assert_eq!(batch.items.len(), 1);
+        batch.items[0].favorite_root = true;
+        let basket = root.join("basket");
+        let (report, removed) = f.link.remove_paths(&root, batch, &progress, |item| Ok(fs::rename(&item.path, &basket)?))?;
+        assert_eq!(report.errors, Vec::<String>::new());
+        assert_eq!(report.count, 1);
+        assert!(removed.includes(&f.book) && removed.includes(&nested) && !removed.includes(&sibling));
+        assert_eq!(fs::read(basket.join(f.book.file_name().unwrap()))?, b"file");
+        assert!(!folder.exists() && sibling.is_dir());
+        let config: Value = serde_json::from_slice(&fs::read(f.link.0.source.join("config.json"))?)?;
+        for field in ["libraries", "favorites", "dup_check_folders"] {
+            assert_eq!(config[field], json!([sibling]));
+        }
+        assert_eq!(config["folder_favorites"], json!([{"path": sibling, "name": "이전"}]));
+        assert_eq!(config["library_entries"], json!([{"path": sibling, "alias": "유지"}]));
+        assert_eq!(config["untouched"], json!([1, "example"]));
+        let db = f.link.read()?;
+        assert!(file_key(&db, &f.book)?.is_none());
+        for query in ["SELECT library_path FROM library_scan_state", "SELECT folder_path FROM library_folders"] {
+            let paths = db.prepare(query)?.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            assert_eq!(paths, vec![key(&sibling)?]);
+        }
         Ok(())
     }
 

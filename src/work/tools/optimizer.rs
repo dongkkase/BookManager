@@ -40,7 +40,7 @@ struct Group {
     checked:usize,
 }
 
-#[derive(Clone,Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Line {Folder(usize),Item(usize)}
 
 use crate::work::results::{LogEntry, Outcome, Report};
@@ -64,6 +64,8 @@ pub(super) struct Optimizer {
     options: ScrollHandle,
     table_focus: FocusHandle,
     edit_origin: FocusHandle,
+    removed: layout::RowGap,
+    page_origin: FocusHandle,
     checked:usize,
     ready:usize,
     page:usize,
@@ -91,6 +93,7 @@ impl Optimizer {
         cx.observe(&edit,|_,_,cx|cx.notify()).detach();
         Self{paths:vec![],offer:None,rules:Rules::default(),previous:None,stale:false,list:Default::default(),groups:vec![],
             folded:HashSet::new(),ignored:HashSet::new(),lines:vec![],checked:0,ready:0,page:0,active:None,
+            removed: layout::RowGap::default(), page_origin: cx.focus_handle().tab_stop(false),
             scroll: ScrollHandle::new(), table_focus: cx.focus_handle().tab_stop(true), edit_origin: cx.focus_handle().tab_stop(false), custom, edit, undo: None, report: None, undo_notice: None,
             pages: vec![0], conflicts: 0, checking: false, revision: 0, editing: None, options: ScrollHandle::new() }
     }
@@ -103,6 +106,7 @@ impl Optimizer {
     }
 
     fn clear_preview(&mut self) {
+        self.removed = layout::RowGap::default();
         self.editing = None;
         self.scroll = ScrollHandle::new();
         self.paths.clear();
@@ -217,6 +221,30 @@ impl Optimizer {
         }
     }
 
+    fn exclude_row(&mut self, line: Line, w: &mut Window, cx: &mut Context<Desk>) {
+        let visible = self.visible();
+        let Some(mut slot) = visible.iter().position(|v| *v == line) else { return; };
+        let mut retained_group = None;
+        if matches!(line, Line::Item(_)) && slot > 0 && let Line::Folder(group) = visible[slot - 1] {
+            if self.groups[group].files.len() == 1 {
+                // The final file takes the group heading out of the tab order too.
+                slot -= 1;
+            } else {
+                retained_group = Some(Line::Folder(group));
+            }
+        }
+        let page = self.page;
+        self.exclude(Some(line));
+        let count = self.visible().len();
+        if self.page != page {
+            self.scroll = ScrollHandle::new();
+            // A group spanning pages retains its heading when the last
+            // page empties. Its new first row follows the old position.
+            slot = self.visible().iter().position(|v| Some(*v) == retained_group).map_or(count, |i| i + 1);
+        }
+        self.removed.leave_at(slot.min(count), w, cx);
+    }
+
     fn exclude(&mut self,line:Option<Line>) {
         self.editing = None;
         let range=line.map(|v|match v {Line::Item(i)=>i..i+1,Line::Folder(i)=>self.groups[i].files.clone()});
@@ -232,6 +260,7 @@ impl Optimizer {
     }
 
     fn show(&mut self,page:usize) {
+        self.removed = layout::RowGap::default();
         self.editing = None;
         self.page=page.min(self.pages()-1);
         self.scroll = ScrollHandle::new();

@@ -147,14 +147,14 @@ impl Desk {
                             w.prevent_default();
                         }
                         "h" if cmd=>self.txt_find_dialog(w,cx),
-                        "s" if cmd && self.menu==Menu::None=>self.save_txt(w,cx),
+                        "s" if cmd && self.menu==Menu::None=>self.save_txt(false, w, cx),
                         _=>return true,
                     }
                 } else if self.menu==Menu::None {
                     match key {
                         "k" if cmd=>return false,
                         "o" if cmd=>self.choose_txt(w,cx),
-                        "s" if cmd=>self.save_txt(w,cx),
+                        "s" if cmd=>self.save_txt(false, w, cx),
                         "h" if cmd && t.active()=>self.txt_find_dialog(w,cx),
                         "f" if cmd && t.active()=>{
                             let i=usize::from(!t.doc(0).is_some_and(|m|m.focus_handle(cx).is_focused(w)));

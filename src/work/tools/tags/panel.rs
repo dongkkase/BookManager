@@ -41,12 +41,12 @@ impl Desk {
         t.values.iter().chain([&t.search, &t.query]).any(|f| f.read(cx).marked_range.is_some())
     }
 
-    fn cbz_toolbar(&self, cx: &Context<Self>) -> Div {
+    fn cbz_toolbar(&self, w: &Window, cx: &Context<Self>) -> Div {
         let t = &self.work.tools.tags;
         let state = layout::FileActions {
             has_files: !t.rows().is_empty(), eligible: t.rows().len(), checked: t.checked(), busy: false,
         };
-        self.file_toolbar(state, None, cx, |s, i, _, _| {
+        self.file_toolbar(state, None, w, cx, |s, i, _, _| {
             let t = &mut s.work.tools.tags;
             match i {
                 0 => t.select(None, false),
@@ -147,30 +147,48 @@ impl Desk {
             .child(style::native_checkbox(interface::size(15.).max(15.), file.checked, c))
             .child(art).child(details);
         let checked = file.checked;
-        let height = (interface::row_height(19.) + interface::row_height(16.) + 3.).max(if t.library { 32. } else { 41. });
+        let height = ((interface::size(13.) * 1.45).round() + (interface::size(11.) * 1.45).round() + 3.)
+            .max(if t.library { 32. } else { 41. });
         let last = t.visible.iter().skip(t.page * PAGE).take(PAGE).next_back() == Some(&i);
         let mut entry = row().id(("tag-entry", i)).h(px(height + if last { 16. } else { 17. })).flex_none().px(px(8.)).gap(px(6.))
-            .when(!last, |n| n.border_b_1().border_color(rgb(c.hover)))
+            .when(!last, |n| n.border_b_1().border_color(rgb(if t.library { c.hover } else { c.line })))
             .when(checked, |n| n.bg(rgb(mix(c.card, c.tint, 0.55))))
             .hover(move |n| n.bg(rgb(if checked { c.tint } else { c.hover })))
             .child(style::title_hint(click(toggle, ("tag-path", i), cx,
                 move |s, _, _| s.work.tools.tags.select(Some(i), false)), path, c));
         if !t.library {
-            let remove = center().w(px(22.)).h(px(28.)).child(icon("ToolXmark", interface::size(13.), c.muted)).rounded(px(7.));
-            entry = entry.child(style::title_hint(button(remove, ("tag-remove", i), c, cx,
+            let key = shell::BarButton::ToolAction("tag-remove", i);
+            let over = self.bar_hover.amount(key);
+            let side = interface::size(12.);
+            let height = if self.height <= 760. { (side + 10.).max(27.) } else { style::header_hit().max(side + 10.) };
+            let remove = center().w(px(22.)).h(px(height)).rounded(px(7.))
+                .bg(rgba((c.hover << 8) | (255. * over).round() as u32))
+                .child(icon("ToolXmark", side, mix(c.muted, c.ink, over)));
+            let remove = click(remove, ("tag-remove", i), cx,
                 move |s, w, cx| {
                     let t = &mut s.work.tools.tags;
-                    t.removed_slot = t.visible.iter().position(|&id| id == i).unwrap_or_default() % PAGE;
+                    // Removing a path on a later page replaces every mounted row.
+                    t.removed_slot = if t.page == 0 {
+                        t.visible.iter().take(PAGE).position(|&id| id == i).unwrap_or_default()
+                    } else { 0 };
                     t.select(Some(i), true);
                     t.removed_origin.focus(w, cx);
-                }), tag_label("목록에서 제외"), c));
+                });
+            entry = entry.child(style::title_hint(self.bar_button(remove, key, cx), tag_label("목록에서 제외"), c));
         }
         div().flex_none().child(entry)
     }
 
+    fn tag_page_height(&self, scope: bool) -> f32 {
+        let small = scope && self.height <= 760.;
+        let padding = if small { 10. } else if scope { 12. } else { 16. };
+        let minimum = if small { 27. } else { style::header_hit() };
+        ((interface::size(13.) * 1.45).round() + padding).max(minimum)
+    }
+
     pub(super) fn tag_pages(&self, current: usize, pages: usize, scope: bool, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let mut nav = center().gap(px(6.)).flex_none().pt(px(6.));
+        let mut nav = row().w_full().justify_between().gap(px(6.)).flex_none().pt(px(8.));
         for (i, title) in ["이전", "다음"].into_iter().enumerate() {
             let page = if i == 0 { current.saturating_sub(1) } else { (current + 1).min(pages - 1) };
             if i == 1 { nav = nav.child(label(match interface::current() {
@@ -178,13 +196,17 @@ impl Desk {
                 2 => format!("{} / {}ページ", current + 1, pages),
                 _ => format!("{} / {}쪽", current + 1, pages),
             }, 12., 400., c.muted)); }
-            let child = action(c, false).h(px(28.)).child(label(title, 12., 630., c.ink));
+            let child = action(c, false).h(px(self.tag_page_height(scope))).px(px(if scope { 8. } else { 10. }))
+                .child(label(title, 13., interface::list_weight(630.), c.ink));
             let id = if scope { "tag-scope-page" } else { "tag-result-page" };
-            nav = if page == current { nav.child(child.opacity(0.45)) } else {
-                nav.child(self.tag_button(child, id, Some(i), cx, move |s, _, _| {
+            nav = if page == current {
+                nav.children(self.work.tools.tags.page_origin.before(usize::from(scope))).child(child.opacity(0.5))
+            } else {
+                nav.child(self.tag_button(child, id, Some(i), cx, move |s, w, cx| {
                     let t = &mut s.work.tools.tags;
                     if scope { t.page = page; t.targets.set_offset(Point::default()); }
                     else { t.result_page = page; t.body.set_offset(Point::default()); }
+                    if page == 0 || page + 1 == pages { t.page_origin.leave_at(usize::from(scope), w, cx); }
                 }))
             };
         }
@@ -205,7 +227,8 @@ impl Desk {
     fn tag_targets(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let t = &self.work.tools.tags;
-        let mut items = col().id("tag-targets").size_full().overflow_y_scroll();
+        let mut items = col().id("tag-targets").size_full().overflow_y_scroll()
+            .when(t.targets.max_offset().y > px(0.), |n| n.pr(px(10.)));
         // Tab continues at the checkbox that moved into the removed row's position.
         let rows = &t.visible[(t.page * PAGE).min(t.visible.len())..];
         let origin = t.removed_slot.min(rows.len().min(PAGE));
@@ -223,14 +246,23 @@ impl Desk {
                 .text_center().w_full().px(px(10.)).py(px(19.)));
         }
         let count = interface::translated!("{} / {}개", number(t.visible.len()), number(t.rows().len()));
-        let mut foot = row().flex_none().min_h(px(28.)).mt(px(6.)).child(label(count, 12., 400., c.muted)).child(grow());
+        let small = self.height <= 760.;
+        let foot_height = if small { 27. } else { style::header_hit() };
+        let mut foot = row().flex_none().min_h(px(foot_height)).mt(px(6.)).child(label(count, 12., 400., c.muted)).child(grow());
         if !t.library {
-            let trash = center().size(px(28.)).rounded(px(7.)).child(icon("ContextTrash", 12., c.ink));
+            let trash = center().w(px(16. + interface::size(11.))).h(px(foot_height))
+                .rounded(px(7.)).child(icon("ContextTrash", interface::size(11.), c.ink));
             foot = if t.provided.is_empty() { foot.child(trash.opacity(0.43)) }
-                else { foot.child(explain(self.tag_button(trash, "tag-scope-clear", None, cx,
-                    |s, _, _| s.work.tools.tags.update_targets(vec![], true)), "추가 목록 비우기", c)) };
+                else { foot.child(style::title_hint(self.tag_button(trash, "tag-scope-clear", None, cx,
+                    |s, w, cx| {
+                        let t = &mut s.work.tools.tags;
+                        t.update_targets(vec![], true);
+                        t.removed_origin.focus(w, cx);
+                    }), "추가 목록 비우기", c)) };
         }
-        col().flex_1().min_h(px(style::header_hit().max(33.) + 112. + if t.pages() > 1 { interface::row_height(36.) } else { 0. })).mt(px(8.))
+        let pages = if t.pages() > 1 { self.tag_page_height(true) + 8. } else { 0. };
+        let minimum = style::header_hit().max(33.) + 8. + 70. + 6. + foot_height + pages;
+        col().flex_1().min_h(px(minimum)).mt(px(8.))
             .child(self.tag_search(true, w, cx).flex_none().mb(px(8.)))
             .child(col().flex_1().min_h_0().rounded(px(7.)).bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
                 .track_focus(&t.targets_focus)
@@ -333,7 +365,7 @@ impl Desk {
 
     pub(in crate::work::tools) fn tag_workspace(&self, w: &Window, cx: &Context<Self>) -> Div {
         let gap = px(self.tag_gap());
-        col().size_full().bg(self.c.surface(self.c.panel)).child(self.cbz_toolbar(cx))
+        col().size_full().bg(self.c.surface(self.c.panel)).child(self.cbz_toolbar(w, cx))
             .child(row().flex_1().w_full().min_h_0().gap(gap).px(gap).pb(gap)
                 .child(self.tag_scope(w, cx)).child(self.cbz_body(w, cx)))
     }

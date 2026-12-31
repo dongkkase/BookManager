@@ -38,7 +38,7 @@ impl Manuscript {
     }
 
     pub(crate) fn tools_available(&self) -> bool {
-        self.drag.is_none() && !self.composing() && !self.locked && self.sheet.is_some()
+        !self.whole_chapter && self.drag.is_none() && !self.composing() && !self.locked && self.sheet.is_some()
     }
 
     pub(crate) fn tool_stage(&self) -> Bounds<Pixels> {

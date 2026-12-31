@@ -10,9 +10,9 @@ macro_rules! sounds {
     }
 }
 
-sounds!("Default.wav","complete.wav","Ara Ara.mp3","Demons slayer Cap.mp3","Infinity Castle Gate opening sound.mp3",
-    "Legend of Zelda - Rupee.mp3","MadeInAbyss.mp3","Omae wa mou shindeiru.mp3","Ppyu.mp3","Thank you, Onii chan.wav",
-    "Title Card I.mp3","Twinkle Sparkle.mp3","YOWAI MO!!!.mp3","meow-1.mp3","wow.mp3");
+sounds!("Default.wav","Ara Ara.mp3","complete.wav","Demons slayer Cap.mp3","Infinity Castle Gate opening sound.mp3",
+    "Legend of Zelda - Rupee.mp3","MadeInAbyss.mp3","meow-1.mp3","Omae wa mou shindeiru.mp3","Ppyu.mp3","Thank you, Onii chan.wav",
+    "Title Card I.mp3","Twinkle Sparkle.mp3","wow.mp3","YOWAI MO!!!.mp3");
 
 impl Desk {
     pub(crate) fn work_sound(&self) {

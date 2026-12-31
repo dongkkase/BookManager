@@ -82,9 +82,10 @@ impl Queue {
 }
 
 fn entry(dir:fs::DirEntry,files:bool)->io::Result<Option<Child>> {
-    if dir.file_name().to_string_lossy().starts_with('.') {return Ok(None);}
     let kind=dir.file_type()?;
-    if kind.is_symlink() {return Ok(None);}
+    if kind.is_symlink() || kind.is_dir() && dir.file_name().as_encoded_bytes().starts_with(b".") {
+        return Ok(None);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -188,6 +189,8 @@ mod tests {
         assert!(all.len()>=3 && matches!(all.last(),Some(Event::Complete(0))));
         let files=all.iter().filter_map(|e|if let Event::Batch(v)=e {Some(v)} else {None})
             .flatten().filter(|v|v.file.is_some_and(|f|f.0==3)).count();
-        assert_eq!(files,130);
+        assert_eq!(files,131);
+        assert!(all.iter().any(|e| matches!(e, Event::Batch(rows)
+            if rows.iter().any(|child| child.path == home.join(".숨김.pdf") && child.file.is_some()))));
     }
 }

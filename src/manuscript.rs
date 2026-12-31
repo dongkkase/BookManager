@@ -23,6 +23,7 @@ mod insertion;
 mod typeset;
 mod ime;
 mod actions;
+mod quotes;
 mod reorder;
 #[cfg(test)]
 mod tests;
@@ -31,6 +32,7 @@ pub(crate) use document::Edit;
 use layout::{Layout,Jump,STEP};
 
 pub(crate) const QUOTES:[(char,char);6]=[('"','"'),('\'','\''),('“','”'),('‘','’'),('「','」'),('『','』')];
+pub(crate) const CLEANER_QUOTES: [usize; 6] = [2, 3, 0, 1, 4, 5];
 
 fn pair(c:char)->Option<(char,char)> {
     match c {
@@ -82,6 +84,9 @@ pub(crate) struct Manuscript {
     grip_focus: FocusHandle,
     column:Option<Pixels>,
     floating:bool,
+    automated: bool,
+    selection_visible: bool,
+    whole_chapter: bool,
     matches:Rc<Vec<Range<usize>>>,
     issues:Rc<Vec<Range<usize>>>,
     dark:bool,
@@ -105,20 +110,20 @@ impl Focusable for Manuscript {
 impl Manuscript {
     pub fn new(text:Rope,locked:bool,dirty:bool,cx:&mut Context<Self>)->Self {
         Self{focus:cx.focus_handle(),doc:Document::new(text,dirty),locked,layout:Rc::default(),staged_sheet:Default::default(),
-            jump:Jump::None,delta:px(0.),sync:false,drag:None,handle:None,hovered_block:None,grip_focus:cx.focus_handle().tab_stop(true),column:None,floating:false,
+            jump:Jump::None,delta:px(0.),sync:false,drag:None,handle:None,hovered_block:None,grip_focus:cx.focus_handle().tab_stop(true),column:None,floating:false,automated:false,selection_visible:true,whole_chapter:false,
             matches:Rc::default(),issues:Rc::default(),dark:false,navigation:None,code:None,author:false,text_style:TextStyle::Numbered,over_scrollbar:false,escape_tab:false,at_divider:false,over_video:None,page:None,sheet:None,paired:None}
     }
     fn line_step(&self) -> Pixels {
         match self.text_style {
             TextStyle::Cleaner => px(crate::interface::size(13.) * 1.75),
             TextStyle::Preview => px(crate::interface::size(13.) * 1.55),
-            TextStyle::Numbered if self.code.is_some() => px(crate::interface::size(13.) * 1.7),
+            TextStyle::Numbered if self.code.is_some() => px(crate::style::leading(crate::interface::size(13.), 1.7)),
             TextStyle::Numbered => px(STEP),
         }
     }
 
-    pub(crate) fn cleaner(text: Rope, locked: bool, dirty: bool, cx: &mut Context<Self>) -> Self {
-        Self { text_style: TextStyle::Cleaner, focus: cx.focus_handle().tab_stop(true), ..Self::new(text, locked, dirty, cx) }
+    pub(crate) fn cleaner(text: Rope, locked: bool, dirty: bool, automated: bool, cx: &mut Context<Self>) -> Self {
+        Self { text_style: TextStyle::Cleaner, automated, focus: cx.focus_handle().tab_stop(true), ..Self::new(text, locked, dirty, cx) }
     }
 
     pub(crate) fn text_preview(text: Rope, cx: &mut Context<Self>) -> Self {
@@ -186,14 +191,23 @@ impl Manuscript {
         self.matches=hits;
         cx.notify();
     }
-    pub fn issues(&mut self,mut ranges:Vec<Range<usize>>,cx:&mut Context<Self>) {
-        ranges.sort_by_key(|r|r.start);
-        self.issues=Rc::new(ranges);
+    pub(crate) fn display_selection(&mut self, show: bool, cx: &mut Context<Self>) {
+        if self.selection_visible != show {
+            self.selection_visible = show;
+            cx.notify();
+        }
+    }
+    fn visible_selection(&self) -> Range<usize> {
+        if self.selection_visible { self.range() } else { 0..0 }
+    }
+    pub(crate) fn center_text(&mut self, at: usize, cx: &mut Context<Self>) {
+        self.jump = Jump::Position(at, (self.layout.bounds.size.height - self.line_step()).max(px(0.)) * 0.5);
+        self.sync = false;
         cx.notify();
     }
     pub fn show(&mut self,range:Range<usize>,sync:bool,w:&mut Window,cx:&mut Context<Self>) {
         self.doc.select(range.start,range.end);
-        self.moved(false,w,cx);
+        self.moved(self.text_style == TextStyle::Cleaner,w,cx);
         self.jump=Jump::Center;
         self.sync=sync;
     }
@@ -204,6 +218,7 @@ impl Manuscript {
     }
 
     fn moved(&mut self,popup:bool,w:&mut Window,cx:&mut Context<Self>) {
+        self.whole_chapter = false;
         self.column=None;
         self.floating=popup && !self.locked && !self.range().is_empty() && !self.composing();
         self.jump=Jump::Reveal;
@@ -215,7 +230,7 @@ impl Manuscript {
         self.matches=Rc::default();
         self.issues=Rc::default();
         self.parse_code();
-        self.moved(false,w,cx);
+        self.moved(self.text_style == TextStyle::Cleaner,w,cx);
         w.notify_text_input_changed(&self.focus);
         if self.author {
             cx.emit(Signal::Revision(Revision{edit,text:self.doc.text().clone(),range:self.range(),composing:self.composing(),
@@ -263,6 +278,7 @@ impl Manuscript {
 
     fn popup(&self,cx:&Context<Self>)->Option<Div> {
         if self.sheet.is_some() || !self.floating || self.locked || self.composing() || self.range().is_empty() {return None;}
+        if self.text_style == TextStyle::Cleaner { return None; }
         let bounds=self.layout.bounds;
         let pos=self.layout.position(self.head())?;
         if pos.y<bounds.top()-px(STEP) || pos.y>bounds.bottom() {return None;}
@@ -302,7 +318,8 @@ impl Manuscript {
 }
 
 impl Render for Manuscript {
-    fn render(&mut self,_:&mut Window,cx:&mut Context<Self>)->impl IntoElement {
+    fn render(&mut self,w:&mut Window,cx:&mut Context<Self>)->impl IntoElement {
+        if !self.focus.is_focused(w) { self.escape_tab = false; }
         div().relative().size_full().overflow_hidden().cursor(if self.over_scrollbar {CursorStyle::Arrow}
             else if self.over_video.is_some() {CursorStyle::PointingHand}
             else if self.at_divider {CursorStyle::ResizeLeftRight} else {CursorStyle::IBeam})
@@ -315,7 +332,7 @@ impl Render for Manuscript {
             .on_mouse_up_out(MouseButton::Left,cx.listener(Self::release))
             .on_scroll(cx.listener(Self::wheel))
             .text_size(px(if self.text_style == TextStyle::Numbered && self.code.is_none() { 14. } else { crate::interface::size(13.) })).line_height(self.line_step()).id("manuscript")
-            .when(self.code.is_some(), |n| n.font_family(if cfg!(windows) { "Consolas" } else { "Menlo" }))
+            .when(self.code.is_some(), |n| n.font_family(crate::interface::code_family()))
             .when(self.text_style == TextStyle::Cleaner, |n| n.font_family(if cfg!(windows) { "Consolas" } else { "Courier New" }))
             .when(self.text_style != TextStyle::Numbered || self.code.is_some() || self.sheet.is_some(), |n| n.on_hover(cx.listener(|s, over: &bool, _, cx| {
                     if !over && (s.over_scrollbar || s.hovered_block.is_some()) {

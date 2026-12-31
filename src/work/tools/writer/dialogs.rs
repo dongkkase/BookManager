@@ -101,7 +101,7 @@ impl Desk {
             else {self.restore_writer_focus(w,cx);}
         }
         else if let Dialog::Remove(i) = t.dialog {
-            self.focus_tool_control(("writer-remove", i).into(), w, cx);
+            self.focus_tool_without_scrolling(("writer-remove", i).into(), w, cx);
         }
         else if !t.records.is_empty() {
             let index = t.active_record;
@@ -219,13 +219,21 @@ impl Desk {
         }
         let (title, width) = self.writer_modal();
         let (padding, header, _) = self.writer_insets();
-        let header = if matches!(self.studio().dialog, Dialog::Remove(_) | Dialog::Delete) && padding == 22. { header.max(68.) } else { header };
+        let recent = matches!(self.studio().dialog, Dialog::Remove(_));
+        let title_height = leading(interface::size(18.), 1.4);
+        // The recent projects section also contributes its heading margin inside the dialog.
+        let header = if recent { title_height + if padding == 22. { 43. } else { 31. } } else { header };
         let c = self.c;
         let (bar, body, footer) = self.controls(keyboard::Area::Options, |s| {
-            let close = center().size(px(32.)).flex_none().rounded(px(7.)).child(icon("X", interface::size(20.), c.muted));
+            let close = center().w(px(32.)).h(px(interface::size(24.).max(32.))).flex_none()
+                .rounded(px(7.)).child(label("×", 20., 400., c.muted).line_height(px(interface::size(20.))));
             let close = button(close, "close", c, cx, Self::close_writer_prompt);
+            let heading = Lettering { spacing: -0.02, ..Lettering::listing(18., 680., c.ink) };
+            let available = width.min(s.width - 32.) - 2. * padding - 49.;
             let bar = row().w_full().h(px(header)).flex_none().px(px(padding)).gap(px(15.))
-                .border_b_1().border_color(rgb(c.line)).child(line(title, 18., interface::list_weight(680.), c.ink).flex_1())
+                .border_b_1().border_color(rgb(c.line))
+                .child(div().flex_1().when(recent, |d| d.mb(px(10.)))
+                    .child(shaped_caption(heading.truncate(interface::tr(title), px(available), w), title_height)))
                 .child(explain(close, format!("{} (Esc)", interface::tr("닫기")), c));
             let body = s.writer_dialog(w, cx);
             let footer = match s.studio().dialog {
@@ -240,15 +248,15 @@ impl Desk {
                 Dialog::Remove(_) | Dialog::Delete => Some(s.writer_remove_footer(cx)),
                 Dialog::Asset => {
                     let font = s.preview_is_font();
-                    Some(s.writer_form_footer(if font { "책에 적용" } else { editor_label("본문에 삽입") }, None, true, cx))
+                    Some(s.writer_form_footer(w, if font { "책에 적용" } else { editor_label("본문에 삽입") }, None, true, cx))
                 }
-                Dialog::Imported => Some(s.writer_form_footer("닫기", None, true, cx)),
-                Dialog::Leave => Some(s.writer_form_footer("기록 후 닫기", None, true, cx)),
-                Dialog::OverwriteEpub => Some(s.writer_form_footer("교체", None, true, cx)),
-                Dialog::Overwrite => Some(s.writer_form_footer("덮어쓰기", None, true, cx)),
-                Dialog::Merge => Some(s.writer_form_footer("선택한 장 합치기", Some("ToolLayerGroup"), s.studio().can_merge(cx), cx)),
-                Dialog::Plain => Some(s.writer_form_footer("본문으로 가져오기", None, s.studio().can_import_text(cx), cx)),
-                Dialog::Blank => Some(s.writer_form_footer("빈 줄 삭제", None, s.studio().blank.as_ref().is_some_and(|p| p.removed > 0), cx)),
+                Dialog::Imported => Some(s.writer_form_footer(w, "닫기", None, true, cx)),
+                Dialog::Leave => Some(s.writer_form_footer(w, "기록 후 닫기", None, true, cx)),
+                Dialog::OverwriteEpub => Some(s.writer_form_footer(w, "교체", None, true, cx)),
+                Dialog::Overwrite => Some(s.writer_form_footer(w, "덮어쓰기", None, true, cx)),
+                Dialog::Merge => Some(s.writer_form_footer(w, "선택한 장 합치기", Some("ToolLayerGroup"), s.studio().can_merge(cx), cx)),
+                Dialog::Plain => Some(s.writer_form_footer(w, "본문으로 가져오기", None, s.studio().can_import_text(cx), cx)),
+                Dialog::Blank => Some(s.writer_form_footer(w, "빈 줄 삭제", None, s.studio().blank.as_ref().is_some_and(|p| p.removed > 0), cx)),
                 _ => None,
             };
             (bar, body, footer)
@@ -275,9 +283,13 @@ impl Desk {
             .when(matches!(self.studio().dialog, Dialog::Media | Dialog::Merge | Dialog::Plain | Dialog::Blank | Dialog::Css(_) | Dialog::Presets(_)), |n| n.children(self.writer_options_menu(cx)))
     }
 
-    fn writer_form_footer(&self, title: &'static str, glyph: Option<&'static str>, enabled: bool, cx: &Context<Self>) -> Div {
+    fn writer_form_footer(&self, w: &Window, title: &'static str, glyph: Option<&'static str>, enabled: bool, cx: &Context<Self>) -> Div {
         let c = self.c;
         let pad = self.writer_insets().0;
+        let caption = |text: &'static str, weight, ink| {
+            let face = Lettering::workspace(13., weight, ink);
+            shaped_caption(face.shape(interface::tr(text), w), leading(face.size, 1.4))
+        };
         let action = || center().min_h(px(36.)).px(px(13.)).py(px(6.)).gap(px(7.)).rounded(px(9.))
             .border_1().border_color(rgb(c.line));
         let t = self.studio();
@@ -285,12 +297,12 @@ impl Desk {
             .border_t_1().border_color(rgb(c.line)).child(grow());
         if !matches!(t.dialog, Dialog::Blank | Dialog::Imported) {
             let focus = matches!(t.dialog, Dialog::Leave | Dialog::Overwrite | Dialog::OverwriteEpub | Dialog::Asset).then_some(&t.dialog_action);
-            let cancel = action().child(label(if t.dialog == Dialog::Asset { "닫기" } else { "취소" }, 13., 400., c.ink));
+            let cancel = action().child(caption(if t.dialog == Dialog::Asset { "닫기" } else { "취소" }, 400., c.ink));
             buttons = buttons.child(keyboard::click_with_focus(cancel, "write-dismiss".into(), focus, cx, Self::close_writer_prompt)
                 .hover(move |d| d.bg(rgb(c.tint))));
         }
         let submit = action().bg(rgb(c.accent)).border_color(rgb(c.accent))
-            .children(glyph.map(|name| icon(name, 14., c.button))).child(label(title, 13., 650., c.button));
+            .children(glyph.map(|name| icon(name, interface::size(14.), c.button))).child(caption(title, 650., c.button));
         if !enabled { return buttons.child(submit.opacity(0.42)); }
         let focus = (t.dialog == Dialog::Imported && t.report.as_ref().is_none_or(|r| r.issues.is_empty()))
             .then_some(&t.dialog_action);
@@ -304,13 +316,15 @@ impl Desk {
         let t = self.studio();
         let legacy = matches!(t.dialog, Dialog::Remove(i) if t.records.get(i).is_some_and(|r| r.origin == Origin::Legacy));
         let item = |text: &'static str, ink, border| center().min_h(px(36.)).px(px(13.)).py(px(6.))
-            .rounded(px(9.)).border_1().border_color(rgb(border)).child(label(text, 13., 400., ink));
+            .rounded(px(9.)).border_1().border_color(rgb(border))
+            .child(label(editor_label(text), 13., 400., ink).line_height(px(leading(interface::size(13.), 1.4))));
         row().w_full().flex_none().border_t_1().border_color(rgb(c.line)).gap(px(8.))
             .px(px(pad)).py(px(if pad == 22. { 14. } else { 10. })).child(grow())
             .child(keyboard::click_with_focus(item("취소", c.ink, c.line), "write-dismiss".into(),
                 Some(&t.dialog_action), cx, Self::close_writer_prompt).hover(move |d| d.bg(rgb(c.tint))))
-            .child(button(item(if legacy { "숨기기" } else { "삭제" }, c.danger, mix(c.card, c.danger, 0.32)),
-                "write-accept", c, cx, Self::apply_writer_prompt))
+            .child(click(item(if legacy { "숨기기" } else { "삭제" }, c.danger, mix(c.card, c.danger, 0.3)),
+                "write-accept", cx, Self::apply_writer_prompt)
+                .hover(move |d| d.bg(rgb(mix(c.card, c.danger, 0.1)))))
     }
 
     fn writer_import_result(&self, cx: &Context<Self>) -> Div {
@@ -360,7 +374,7 @@ impl Desk {
             }
             Dialog::Pronunciation=>return self.voice_panel(w, cx),
             Dialog::Media=>return self.media_dialog(w,cx),
-            Dialog::Asset=>return self.writer_asset_preview(cx),
+            Dialog::Asset=>return self.writer_asset_preview(w, cx),
             Dialog::Presets(_)=>return self.preset_panel(w, cx),
             Dialog::Typography(tab)=>return self.typeface_dialog(tab,cx),
             Dialog::Table(false) => return self.table_picker(cx),
@@ -372,27 +386,30 @@ impl Desk {
             Dialog::Leave=>{
                 form=form.child(muted("마지막 편집을 자동 복구 기록에 남기고 닫습니다. 저장된 프로젝트 파일은 그대로 유지됩니다.",c));
             }
-            Dialog::Remove(i) => {
-                let Some(item) = t.records.get(i) else { return form; };
-                let hint = if item.origin == Origin::Legacy {
-                    "이 앱의 목록에서만 숨깁니다. 기존 북매니저에서 계속 열 수 있습니다."
+            Dialog::Remove(_) | Dialog::Delete => {
+                let (name, date, hint) = if let Dialog::Remove(i) = t.dialog {
+                    let Some(item) = t.records.get(i) else { return form; };
+                    let hint = if item.origin == Origin::Legacy {
+                        "이 앱의 목록에서만 숨깁니다. 기존 북매니저에서 계속 열 수 있습니다."
+                    } else {
+                        "이 작업의 복구 기록과 자료를 삭제할까요? 삭제 후에는 되돌릴 수 없습니다. 별도로 저장한 .bmepub 프로젝트와 내보낸 EPUB 파일은 유지됩니다."
+                    };
+                    (&item.title, Some(home::when(&item.updated_at)), hint)
                 } else {
-                    "이 작업의 복구 기록과 자료를 삭제할까요? 삭제 후에는 되돌릴 수 없습니다. 별도로 저장한 .bmepub 프로젝트와 내보낸 EPUB 파일은 유지됩니다."
+                    let Some(s) = &t.session else { return form; };
+                    (&s.current().title, None, "이 장을 삭제할까요? 책 구성 되돌리기로 복원할 수 있습니다.")
                 };
-                return col().w_full().gap(px(24.)).p(px(self.writer_insets().0))
-                    .child(label(item.title.clone(), 13., 600., c.ink).w_full().whitespace_normal().line_height(px(interface::size(13.) * 1.8)))
-                    .child(label(home::when(&item.updated_at), 11., 400., c.muted).line_height(px(interface::size(11.) * 1.7)))
-                    .child(label(hint, 13., 400., c.ink).w_full().whitespace_normal().line_height(px(interface::size(13.) * 1.8)));
+                let padding = self.writer_insets().0;
+                let inner = 480_f32.min(self.width - 32.) - 2. - 2. * padding;
+                let paragraph = |text: &str, face: Lettering| {
+                    shaped_paragraph(face.normal_lines(text, px(inner), None, w), inner, leading(face.size, 1.8))
+                };
+                return col().w_full().gap(px(if date.is_some() { 24. } else { 12. })).p(px(padding))
+                    .child(paragraph(name, Lettering::listing(13., 600., c.ink)))
+                    .when_some(date, |n, text| n.child(label(text, 11., 400., c.muted).line_height(px(leading(interface::size(11.), 1.7)))))
+                    .child(paragraph(interface::tr(hint), Lettering::workspace(13., 400., c.ink)));
             }
             Dialog::Merge => return self.merge_options(cx),
-            Dialog::Delete => {
-                let Some(s) = &t.session else { return form; };
-                return col().w_full().gap(px(24.)).p(px(self.writer_insets().0))
-                    .child(label(s.current().title.clone(), 13., 600., c.ink).w_full().whitespace_normal()
-                        .line_height(px(interface::size(13.) * 1.8)))
-                    .child(label("이 장을 삭제할까요? 책 구성 되돌리기로 복원할 수 있습니다.", 13., 400., c.ink)
-                        .w_full().whitespace_normal().line_height(px(interface::size(13.) * 1.8)));
-            }
             Dialog::Overwrite=>{
                 if let Some(target)=&t.target {form=form.child(line(crate::files::engine::label(&target.path),14.,650.,c.ink).w_full());}
                 form=form.child(muted("이 위치의 기존 프로젝트를 현재 원고로 교체합니다.",c));

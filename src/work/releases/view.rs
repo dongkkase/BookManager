@@ -190,7 +190,7 @@ impl Desk {
     fn release_reload(&self,cx:&Context<Self>)->Stateful<Div>{
         let c=self.c;
         let r=&self.work.releases;
-        let inactive=r.feed.busy || !r.initialized || !r.enabled;
+        let inactive=!r.can_refresh();
         let key = shell::BarButton::Release("refresh", 0);
         let reload = self.bar_icon("RefreshCw", key, false);
         let button = if inactive {
@@ -270,7 +270,7 @@ impl Desk {
                     let retry = center().rounded(px(4.)).px(px(13.)).py(px(8.))
                         .bg(rgb(mix(c.card, c.hover, t)))
                         .child(shaped_caption(face.shape(caption, w), face.size * 1.25));
-                    if feed.busy || !r.enabled {
+                    if !r.can_refresh() {
                         state = state.child(retry.opacity(0.5));
                     } else {
                         state = state.child(self.bar_button(click(retry, "retry-releases", cx,

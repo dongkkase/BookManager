@@ -110,8 +110,12 @@ impl Desk {
         let mut totals = if b.folders == 0 { String::new() } else {
             format!("{} · ", interface::directory_totals(b.folders))
         };
-        let size = if b.size_unknown { "—".to_string() } else { bytes(b.total) };
-        totals.push_str(&interface::translated!("파일 {}개 · {}", number(b.files), size));
+        use crate::columns::disk::TotalState;
+        match b.total_state {
+            TotalState::Ready => totals.push_str(&interface::translated!("파일 {}개 · {}", number(b.files), bytes(b.total))),
+            TotalState::Pending => totals.push_str(interface::tr("파일 수와 용량 집계 중…")),
+            TotalState::Unavailable => totals.push_str(interface::tr("파일 수와 용량 확인 불가")),
+        }
         let face = Lettering::workspace(11., 500., c.muted);
         let height = leading(face.size, 1.35);
         let chosen = (!b.selection.indices.is_empty()).then(|| {

@@ -197,8 +197,9 @@ impl Desk {
             let (table, size) = self.art_names_body(i, max - cap - footer_h - 2., window, cx);
             (filename_preview_label(), table, 620_f32, (size + cap + footer_h + 2.).min(max))
         } else { ("표지 변경 안내", self.art_help_body(cx), 760., max) };
-        let ring = |n: Div, i, radius, outset| n.relative().when(t.help_focus == Some(i), |v| {
-            v.child(style::keyboard_ring(c, radius, outset))
+        let outline = self.workspace_focus_visible();
+        let ring = |n: Div, i, radius, outset| n.relative().when(outline && t.help_focus == Some(i), |v| {
+            v.child(style::visible_ring(c.accent, radius, outset))
         });
         let head = row().h(px(cap)).flex_none().w_full().px(px(22.)).gap(px(9.)).border_b_1().border_color(rgb(c.line))
             .when(!names, |n| n.child(icon("CircleHelp", 19., c.accent))).child(label(name, 18., interface::list_weight(680.), c.ink)).child(grow())

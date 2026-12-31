@@ -69,7 +69,7 @@ impl Desk {
         let entity=cx.entity_id();
         let rack=col().w_full().max_h(px(rack_height(self.height,t.find.open)))
             .child(self.writer_tools(s, w, cx))
-            .when(t.find.open,|r|r.child(self.writer_find_bar(cx)))
+            .when(t.find.open,|r|r.child(self.writer_find_bar(w, cx)))
             .id("writer-tool-rack").track_scroll(scroll).overflow_y_scroll()
             .on_scroll(cx.listener(|_,_,_,cx|cx.notify()));
         col().w_full().relative().flex_none().bg(rgb(self.c.card))
@@ -82,7 +82,7 @@ impl Desk {
 
     pub(in crate::work::tools) fn writer_workspace(&self,w:&Window,cx:&Context<Self>)->Div {
         let t=self.studio();
-        let Some(s)=&t.session else {return self.writer_home(cx);};
+        let Some(s)=&t.session else {return self.writer_home(w, cx);};
         let c=self.c;
         let mode = t.mode();
         let hp = if t.compact { 8. } else if self.width <= 1190. { 9. } else { 16. };
@@ -92,7 +92,7 @@ impl Desk {
         let content = match mode {
             header::View::Edit => self.writer_body(w, cx),
             header::View::Source => self.source_area(cx),
-            header::View::Preview => self.device_area(s, cx),
+            header::View::Preview => self.device_area(s, w, cx),
         };
         let center = col().h_full().flex_1().min_h_0().min_w_0().rounded(px(11.)).overflow_hidden()
             .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).child(content).child(self.writer_footer(s, cx));
@@ -101,10 +101,14 @@ impl Desk {
         main = main.children(self.writer_side(s, true, w, cx));
         let mut layout = col().size_full().relative().bg(rgb(c.panel))
             .child(div().absolute().size_0().track_focus(&t.project_origin))
-            .child(self.writer_top(s, w, cx)).children(self.writer_notice(cx))
+            .child(self.writer_top(s, w, cx))
+            .child(div().absolute().size_0().track_focus(&t.notice_origin))
+            .children(self.writer_notice(cx))
             .children(self.asset_import_result(cx)).child(self.writer_modes(w, cx));
         if mode == header::View::Edit { layout = layout.child(self.writer_rack(s, w, cx)); }
-        layout.child(main).child(self.writer_checks(s, cx)).children(self.export_result(s, cx))
+        layout.child(main).child(self.writer_checks(s, w, cx))
+            .child(div().absolute().size_0().track_focus(&t.press.export_origin))
+            .children(self.export_result(s, w, cx))
     }
 
     pub(super) fn writer_notice(&self, cx: &Context<Self>) -> Option<Div> {
@@ -121,20 +125,25 @@ impl Desk {
         } else {
             return None;
         };
-        let close = center().size(px(29.)).flex_none().rounded(px(6.)).child(icon("X", 14., ink));
+        let key = crate::shell::BarButton::ToolAction("writer-notice-close", 0);
+        let background = mix(c.card, ink, 0.09);
+        let close = center().w(px(29.)).h(px(editor_icon_height())).flex_none()
+            .bg(rgb(mix(background, c.tint, self.bar_hover.amount(key))))
+            .rounded(px(5.)).child(icon("ToolXmark", 14. * interface::scale(), ink));
         let close = click(close, "writer-notice-close", cx, move |s, w, cx| {
             let t = s.studio_mut();
             if error { t.error_hidden = true; }
             else if t.press.blocked() { t.press.dismiss_blocked(); }
             else { t.status.clear(); }
-            if t.active() { s.restore_writer_focus(w, cx); }
+            if t.active() { t.notice_origin.focus(w, cx); }
             else { s.focus_writer_record(s.studio().active_record, w, cx); }
             cx.notify();
-        }).hover(move |d| d.bg(rgb(c.tint)));
+        });
+        let close = self.bar_button(close, key, cx);
         Some(row().w_full().flex_none().px(px(16.)).py(px(5.)).gap(px(10.))
-            .bg(rgb(mix(c.card, ink, 0.09)))
+            .bg(rgb(background))
             .child(label(interface::tr(text).to_owned(), 12., 400., ink).flex_1().whitespace_normal())
-            .child(explain(close, interface::tr("닫기").to_owned(), c)))
+            .child(style::title_hint(close, "닫기", c)))
     }
 }
 

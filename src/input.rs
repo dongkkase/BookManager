@@ -4,6 +4,8 @@
 mod history;
 mod paragraph;
 mod placeholder;
+mod stepper;
+pub(crate) use stepper::{NumberRepeat, NumberStepper};
 use std::ops::Range;
 
 use gpui::{
@@ -35,6 +37,14 @@ actions!(
     ]
 );
 
+#[derive(Clone, Copy, PartialEq)]
+enum NumberMode {
+    Text,
+    Integer,
+    Decimal,
+    DecimalOrZero,
+}
+
 pub struct TextInput {
     focus_handle: FocusHandle,
     history: history::History,
@@ -55,11 +65,56 @@ pub struct TextInput {
     last_bounds: Option<Bounds<Pixels>>,
     scroll_x: Pixels,
     centered: bool,
-    item_number: bool,
+    number_mode: NumberMode,
     integer_limit: Option<usize>,
     pub(crate) inherit_line_height: bool,
     window_fonts: bool,
     is_selecting: bool,
+}
+
+impl NumberMode {
+    fn insertion<'a>(self, content: &str, range: &Range<usize>, value: &'a str) -> Option<std::borrow::Cow<'a, str>> {
+        if self == Self::DecimalOrZero && value.is_empty() && *range == (0..content.len()) {
+            return Some("0".into());
+        }
+        if self == Self::Text || value.bytes().all(|b| b.is_ascii_digit()) { return Some(value.into()); }
+        if self == Self::Integer { return None; }
+
+        // HTML number controls allow an unfinished decimal or exponent while
+        // typing. Only keep one decimal point in the mantissa, even on paste.
+        let (left, right) = (&content[..range.start], &content[range.end..]);
+        let mut point = left.contains('.') || right.contains('.');
+        let mut exponent = left.contains(['e', 'E']);
+        let mut filtered = String::new();
+        for ch in value.chars() {
+            match ch {
+                '0'..='9' | '-' | '+' => {}
+                '.' if !point && !exponent => point = true,
+                'e' | 'E' if !exponent && !right.contains(['e', 'E']) => exponent = true,
+                _ => continue,
+            }
+            filtered.push(ch);
+        }
+        if filtered.is_empty() { return None; }
+        Some(filtered.into())
+    }
+}
+
+// Keep leading zeroes in the start number field while the preview uses
+// the integer. Chromium filters a paste before replacing the selection.
+fn bounded_integer(text: &str, limit: usize) -> Option<String> {
+    if text.is_empty() { return Some("0".into()); }
+    let digits = text.split_once(['.', 'e', 'E']).map_or(text, |(whole, _)| whole);
+    let value = if digits.is_empty() || text.starts_with('-') || text.parse::<f64>().is_err() {
+        0
+    } else {
+        digits.parse::<usize>().unwrap_or(limit).min(limit)
+    };
+    if text.bytes().all(|b| b.is_ascii_digit()) && text.parse::<usize>().ok() == Some(value) {
+        None
+    } else {
+        Some(value.to_string())
+    }
 }
 
 fn limited_insertion<'a>(content: &str, range: &Range<usize>, value: &'a str, limit: Option<usize>) -> &'a str {
@@ -193,7 +248,7 @@ impl TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let entering_number = self.item_number && !self.focus_handle.is_focused(window);
+        let entering_number = self.number_mode == NumberMode::Integer && !self.focus_handle.is_focused(window);
         self.focus_handle.focus(window, cx);
         if entering_number {
             self.highlight_all(window, cx);
@@ -484,24 +539,28 @@ impl EntityInputHandler for TextInput {
         cx: &mut Context<Self>,
     ) {
         if self.read_only { return; }
+        // GPUI may forward Return as a text insertion after a key event.
+        // Ignore it before replacing the selection in a single-line field.
+        if self.paragraph.is_none() && matches!(new_text, "\n" | "\r" | "\r\n") { return; }
         let range = range_utf16
             .as_ref()
             .map(|range_utf16| self.range_from_utf16(range_utf16))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
 
-        if self.item_number && !new_text.bytes().all(|b| b.is_ascii_digit()) { return; }
-        let new_text = limited_insertion(&self.content, &range, new_text, self.max_length);
+        let mode = if self.integer_limit.is_some() { NumberMode::Decimal } else { self.number_mode };
+        let insert = match mode.insertion(&self.content, &range, new_text) {
+            Some(insert) => insert,
+            None if self.integer_limit.is_some() && !range.is_empty() => "".into(),
+            None => return,
+        };
+        let new_text = limited_insertion(&self.content, &range, &insert, self.max_length);
         let before = self.value();
         let mut text = self.content[..range.start].to_owned() + new_text + &self.content[range.end..];
         let mut caret = range.start + new_text.len();
-        if let Some(limit) = self.integer_limit {
-            let number = if text.is_empty() { 0 } else { text.parse::<usize>().unwrap_or(limit).min(limit) };
-            let bounded = number.to_string();
-            if text != bounded {
-                caret = bounded.len();
-                text = bounded;
-            }
+        if let Some(limit) = self.integer_limit && let Some(bounded) = bounded_integer(&text, limit) {
+            caret = bounded.len();
+            text = bounded;
         }
         self.content = text.into();
         if self.marked_range.is_some() {
@@ -533,8 +592,8 @@ impl EntityInputHandler for TextInput {
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
 
-        if self.item_number && !new_text.bytes().all(|b| b.is_ascii_digit()) { return; }
-        let new_text = limited_insertion(&self.content, &range, new_text, self.max_length);
+        let Some(insert) = self.number_mode.insertion(&self.content, &range, new_text) else { return; };
+        let new_text = limited_insertion(&self.content, &range, &insert, self.max_length);
         if self.marked_range.is_none() {self.history.begin_mark(self.value());}
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
@@ -685,7 +744,7 @@ impl Element for TextElement {
         let (display_text, text_color) = if placeholder {
             let native_hint = input.menu_search || input.folder_input && input.slide.is_none();
             let color = if input.slide.is_some() { gpui::rgb(crate::style::chrome().muted).into() }
-                else if native_hint && !crate::style::chrome().dark { gpui::rgb(0x757575).into() }
+                else if native_hint { gpui::rgb(0x757575).into() }
                 else { style.color.opacity(0.72) };
             (crate::interface::tr(&input.placeholder).to_owned().into(), color)
         } else {
@@ -887,13 +946,21 @@ impl Focusable for TextInput {
 }
 
 impl TextInput {
+    pub(crate) fn decimal(cx: &mut Context<Self>) -> Self {
+        Self { number_mode: NumberMode::Decimal, ..Self::new("", cx) }
+    }
+
+    pub(crate) fn folder_number(cx: &mut Context<Self>) -> Self {
+        Self { number_mode: NumberMode::DecimalOrZero, ..Self::folder_field("", cx) }
+    }
+
     pub(crate) fn item_number(cx: &mut Context<Self>) -> Self {
-        Self { item_number: true, ..Self::new("1", cx).centered() }
+        Self { number_mode: NumberMode::Integer, ..Self::new("1", cx).centered() }
     }
 
     pub(crate) fn set_integer_limit(&mut self, limit: Option<usize>) {
         self.integer_limit = limit;
-        self.item_number = limit.is_some();
+        self.number_mode = if limit.is_some() { NumberMode::Integer } else { NumberMode::Text };
         self.centered = limit.is_some();
     }
 
@@ -924,7 +991,7 @@ impl TextInput {
 
     pub fn new(placeholder: &str, cx: &mut Context<Self>) -> Self {
         Self {
-            focus_handle: cx.focus_handle().tab_stop(true), content: "".into(), item_number:false, integer_limit:None, masked:false, read_only:false, max_length:None,
+            focus_handle: cx.focus_handle().tab_stop(true), content: "".into(), number_mode:NumberMode::Text, integer_limit:None, masked:false, read_only:false, max_length:None,
             history: history::History::default(),
             window_fonts: crate::interface::using_window_fonts(),
             slide: None, menu_search: false, clip_hint: false, folder_input: false, placeholder: placeholder.to_string().into(), selected_range: 0..0,
@@ -953,6 +1020,14 @@ impl TextInput {
         self.move_to(value.len(), window, cx);
     }
 
+    pub(crate) fn set_step(&mut self, value: &str, w: &mut Window, cx: &mut Context<Self>) {
+        // The fixed-size input stays in place during a button hold. Keep its
+        // last painted box available to pointer events between repeat ticks.
+        let bounds = self.last_bounds;
+        self.set(value, w, cx);
+        self.last_bounds = bounds;
+    }
+
     pub fn select_name(&mut self,value:&str,folder:bool,w:&mut Window,cx:&mut Context<Self>) {
         self.set(value,w,cx);
         let end=if folder {value.len()} else {value.rfind('.').filter(|&i|i>0).unwrap_or(value.len())};
@@ -963,6 +1038,11 @@ impl TextInput {
     #[cfg(feature = "visual-checks")]
     pub(crate) fn selected_all(&self) -> bool {
         !self.content.is_empty() && self.selected_range == (0..self.content.len())
+    }
+
+    pub(crate) fn select_from_end(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.move_to(self.content.len(), window, cx);
+        self.select_to(0, window, cx);
     }
 
     pub fn highlight_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -998,6 +1078,37 @@ impl TextInput {
             KeyBinding::new("ctrl-cmd-space", ShowCharacterPalette, Some("TextInput")),
         ]);
     }
+}
+
+#[test]
+fn bounded_start_numbers_keep_zero_padding_and_clamp_pasted_values() {
+    for (text, expected) in [
+        ("0005", None), ("00", None), ("", Some("0")), ("-5", Some("0")),
+        ("6.2", Some("6")), ("3e4", Some("3")), ("9876543", Some("999999")),
+        ("999999999999999999999999999", Some("999999")),
+    ] {
+        assert_eq!(bounded_integer(text, 999999).as_deref(), expected, "{text}");
+    }
+}
+
+#[test]
+fn number_fields_filter_insertions_without_changing_plain_text_or_integer_fields() {
+    let insert = |text: &str, range, value: &str| {
+        NumberMode::Decimal.insertion(text, &range, value).map(|v| v.into_owned())
+    };
+    assert_eq!(insert("", 0..0, "1,a2.0.5").as_deref(), Some("12.05"));
+    assert_eq!(insert("7.1", 2..3, "2.3").as_deref(), Some("23"));
+    assert_eq!(insert("7.1", 1..3, ".8").as_deref(), Some(".8"));
+    assert_eq!(insert("3e", 2..2, "-4").as_deref(), Some("-4"));
+    assert_eq!(insert("3e2", 3..3, "."), None);
+    assert_eq!(insert("1", 1..1, "권"), None);
+    assert_eq!(insert("11", 1..2, "").as_deref(), Some(""));
+    assert_eq!(insert("11", 0..2, "a"), None);
+    assert_eq!(insert("11", 0..2, "").as_deref(), Some(""));
+    assert_eq!(NumberMode::DecimalOrZero.insertion("11", &(0..2), "").as_deref(), Some("0"));
+    assert_eq!(NumberMode::DecimalOrZero.insertion("11", &(1..2), "").as_deref(), Some(""));
+    assert_eq!(NumberMode::Integer.insertion("", &(0..0), "0.5"), None);
+    assert_eq!(NumberMode::Text.insertion("", &(0..0), "0.5시간").as_deref(), Some("0.5시간"));
 }
 
 #[test]

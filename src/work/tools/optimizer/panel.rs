@@ -43,8 +43,11 @@ impl Desk {
     pub(in crate::work::tools) fn reveal_name_control(&self, target: Option<(ElementId, Bounds<Pixels>)>, w: &Window, cx: &App) {
         let t = &self.work.tools.optimizer;
         let stacked = self.width <= STACK_AT;
-        let reveal = |mut bounds: Bounds<Pixels>| {
-            bounds.origin.y += keyboard::reveal(&t.scroll, bounds);
+        let reveal = |mut bounds: Bounds<Pixels>, inset: Pixels| {
+            let mut viewport = t.scroll.bounds();
+            viewport.origin.y += inset;
+            viewport.size.height -= inset;
+            bounds.origin.y += keyboard::reveal_navigation_in(&t.scroll, bounds, viewport, px(0.));
             if stacked { keyboard::reveal(&t.options, bounds); }
         };
         if let Some((id, bounds)) = target {
@@ -53,7 +56,8 @@ impl Desk {
                 _ => return,
             };
             match name {
-                "opt-check" | "opt-name" | "opt-drop" | "opt-folder" | "opt-folder-drop" => reveal(bounds),
+                "opt-check" | "opt-name" | "opt-drop" => reveal(bounds, table::heading_height()),
+                "opt-folder" | "opt-folder-drop" => reveal(bounds, px(0.)),
                 "name-options" | "tool-choice" => { keyboard::reveal(&t.options, bounds); }
                 "opt-check-all" | "name-errors" | "name-rescan" | "opt-page" if stacked => {
                     keyboard::reveal(&t.options, bounds);
@@ -65,7 +69,7 @@ impl Desk {
         } else if t.custom.focus_handle(cx).is_focused(w) && let Some(bounds) = t.custom.read(cx).rendered_bounds() {
             keyboard::reveal(&t.options, bounds);
         } else if t.edit.focus_handle(cx).is_focused(w) && let Some(bounds) = t.edit.read(cx).rendered_bounds() {
-            reveal(bounds);
+            reveal(bounds, table::heading_height());
         }
     }
 
@@ -126,7 +130,7 @@ impl Desk {
                     body = body.child(row().relative().h(px(interface::size(28.).max(28.))).w_full().bg(rgb(c.panel))
                         .border_1().border_color(rgb(if invalid { c.danger } else { c.line }))
                         .rounded(px(7.)).px(px(7.)).text_size(px(interface::size(12.))).font_weight(FontWeight(800.))
-                        .child(t.custom.clone()).when(focused, |n| n.child(style::keyboard_ring(c, 11., 4.))));
+                        .child(t.custom.clone()).when(focused, |n| n.child(style::visible_ring(c.accent, 11., 4.))));
                 }
             }
             for i in range { body = body.child(self.name_rule(i, width - gutter - 34., w, cx)); }
@@ -191,7 +195,7 @@ impl Desk {
             let message = if !valid { "확장자를 입력하세요. 예) txt, zip, cbz" }
                 else if stale { "변경한 설정으로 다시 검사하세요." }
                 else { "변경할 파일명이 없습니다." };
-            pane = pane.child(col().flex_1().min_h_0().items_center().justify_center().child(icon(name, 28., c.muted))
+            pane = pane.children(t.removed.before(0)).child(col().flex_1().min_h_0().items_center().justify_center().child(icon(name, 28., c.muted))
                 .child(label(name_label(message), 14., interface::list_weight(900.), c.muted).line_height(px(interface::size(14.) * 1.5)).whitespace_normal()));
         } else {
             pane = pane.child(self.name_table(cx));
@@ -221,7 +225,7 @@ impl Desk {
             if t.checking { return entry.opacity(0.45); }
             div().child(title_hint(button(entry, "opt-undo", c, cx, |s, w, cx| s.run_optimizer(true, w, cx)), "최근 이름 변경 취소", c))
         });
-        let bar = self.file_toolbar(state, undo, cx, |s, i, _, cx| {
+        let bar = self.file_toolbar(state, undo, w, cx, |s, i, _, cx| {
             s.commit_name_edit(cx);
             let t = &mut s.work.tools.optimizer;
             if t.checking || (i < 2 && t.modified()) { return; }

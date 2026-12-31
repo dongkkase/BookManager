@@ -422,7 +422,7 @@ impl Desk {
         if self.browser.route == Route::Favorites {
             self.browser.rebuild(&self.lib);
         }
-        self.message(if adding { "즐겨찾기에 추가했습니다." } else { "즐겨찾기에서 제거했습니다." }, cx);
+        cx.notify();
     }
 
     pub fn remove_favorites(&mut self, cx: &mut Context<Self>) {
@@ -445,7 +445,7 @@ impl Desk {
         self.lib.favorites.retain(|id| !ids.contains(id));
         self.lib.favorite_names.retain(|id,_| !ids.contains(id));
         self.browser.rebuild(&self.lib);
-        self.message(crate::interface::translated!("즐겨찾기에서 폴더 {}개를 제외했습니다.",ids.len()),cx);
+        cx.notify();
     }
 
     fn capture_settings(&mut self) {

@@ -15,6 +15,7 @@ mod processing;
 mod general;
 pub(crate) use processing::Slider;
 mod keys;
+mod choices;
 mod library;
 mod language;
 mod viewers;
@@ -104,7 +105,8 @@ pub(crate) struct Panel {
     subnavigation:ScrollHandle,
     scroll:ScrollHandle,
     form:form::Layout,
-    choices:UniformListScrollHandle,
+    choices: ScrollHandle,
+    popup: std::cell::RefCell<Option<choices::Popup>>,
     preview:Option<sound::Preview>,
     saved:Values,
     draft:Values,
@@ -127,24 +129,31 @@ impl Panel {
     }
     fn set_page(&mut self,n:usize,cx:&App){
         if let Some(state)=&mut self.folders {state.finish_edit(cx);}
-        if self.page!=n%PAGES.len() {self.expanded.clear();}
-        self.page=n%PAGES.len();
+        let changed = self.page != n % PAGES.len();
+        if changed { self.expanded.clear(); }
+        self.page = n % PAGES.len();
         self.navigation.scroll_to_item(self.page);
         if self.page==4 {self.section=0;self.subnavigation.scroll_to_item(0);}
         self.focus=Focus::Pages;
-        self.reset_body();
+        // Selecting the API tab always returns to its first section. Other
+        // selected tabs and sections retain their current scroll position.
+        self.finish_navigation(changed || self.page == 4);
     }
     fn set_section(&mut self,n:usize,compact:bool){
+        let changed = self.section != n % API.len();
         self.section=n%API.len();
         self.focus=Focus::Sections;
         self.reveal_navigation(compact);
-        self.reset_body();
+        self.finish_navigation(changed);
     }
-    fn reset_body(&mut self){
+    fn finish_navigation(&mut self, reset: bool) {
         self.selected=None;
+        self.popup.get_mut().take();
         self.preview=None;
-        self.scroll=ScrollHandle::new();
-        self.form=form::Layout::default();
+        if reset {
+            self.scroll = ScrollHandle::new();
+            self.form = form::Layout::default();
+        }
     }
     fn actions(&self)->Vec<PrefAction>{
         use PrefAction::*;
@@ -212,7 +221,12 @@ impl Panel {
     fn select(&mut self,list:List,index:usize){
         let a=&mut self.draft.archive;
         match list {
-            List::Search(choice)=>if let Some(s)=&mut self.search {choice.select(s,index);},
+            List::Search(choice)=>if let Some(s)=&mut self.search {
+                if choice==services::Choice::Media && choice.index(s)!=index {
+                    self.form.terms=Default::default();
+                }
+                choice.select(s,index);
+            },
             List::Font=>self.draft.font_family=self.fonts[index].clone(),
             List::Language=>{
                 self.draft.language=interface::LANGUAGES[index].0.to_owned();
@@ -396,6 +410,7 @@ impl Desk {
             self.notebook.invalidate();
         }
         if !self.prefs.opened {return;}
+        self.prefs.sync_choices(w, self.automated);
         self.prefs.measure_navigation(w);
         self.prefs.prepare_credentials(cx);
         if let Some(state)=&mut self.prefs.folders {state.animation(self.prefs.page==2,w,cx);}
@@ -434,6 +449,7 @@ impl Desk {
         let p=&mut self.prefs;
         if p.saving || p.question.is_some() || p.associations.busy(){return;}
         p.selected=None;
+        p.popup.get_mut().take();
         p.opened=false;
         p.folders=None;
         p.search=None;
@@ -594,6 +610,14 @@ impl Desk {
         }
     }
 
+    fn accept_preference_choice(&mut self, list: List, index: usize) {
+        let p = &mut self.prefs;
+        p.typeahead = None;
+        if p.selected.take().is_some_and(|(open, _)| open == list) && p.index(list) != index {
+            self.preference_choose(list, index);
+        }
+    }
+
     fn preference_choose(&mut self,list:List,n:usize){
         self.prefs.select(list,n);
         self.prefs.changed();
@@ -607,19 +631,15 @@ impl Desk {
             state.finish_terms(true,w,cx);
             self.focus.focus(w,cx);
         }
-        if let Some(i)=p.actions().iter().position(|v|*v==action){p.focus=Focus::Body(i);}
+        if !matches!(action, PrefAction::Service(services::Action::Remove(..)))
+            && let Some(i)=p.actions().iter().position(|v|*v==action) {
+            p.focus=Focus::Body(i);
+        }
         let v=&mut p.draft;
         use PrefAction::*;
         match action {
             Show(List::Sound) if !v.archive.play_sound => return,
-            Show(list)=>{
-                let i=p.index(list);
-                p.typeahead=None;
-                p.choices=UniformListScrollHandle::new();
-                p.choices.scroll_to_item(i,ScrollStrategy::Center);
-                p.selected=Some((list,i));
-                return;
-            }
+            Show(list) => { p.toggle_choices(list, w); return; }
             Play=>{v.archive.play_sound= !v.archive.play_sound;p.preview=None;}
             Credential(slot)|Reveal(slot)|Erase(slot)=>{self.credential_action(action,slot,w,cx);return;}
             Speech(command)=>{self.speech_action(command,w,cx);return;}
@@ -634,8 +654,7 @@ impl Desk {
             }
             Viewer(index)=>{
                 self.focus.focus(w,cx);
-                if delta<0 {self.clear_viewer(index);}
-                else {self.pick_viewer(index,w,cx);}
+                self.pick_viewer(index,w,cx);
                 return;
             }
             Data|Native=>{

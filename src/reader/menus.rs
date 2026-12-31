@@ -53,8 +53,7 @@ impl Menus {
     pub(super) fn sync(&mut self, panel: Panel, comic: Option<(usize, f32, f32)>, dropdown: Option<Dropdown>, reduced: bool, w: &mut Window) {
         let now = Instant::now();
         let parent = match panel {
-            Panel::Selection(Lookup::Menu | Lookup::Search | Lookup::Dictionary | Lookup::Translation) =>
-                Some(Panel::Selection(Lookup::Menu)),
+            Panel::Selection(_) => Some(Panel::Selection(Lookup::Menu)),
             Panel::BookmarkMenu | Panel::Zoom | Panel::Speech => Some(panel),
             _ => None,
         };

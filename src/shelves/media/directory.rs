@@ -47,22 +47,22 @@ impl Panel<'_, '_> {
         let gap = if stacked { 12. } else { 17. };
         let text_width = if self.side { inner } else if stacked { (inner - poster_width - gap).max(1.) }
             else { (inner * 0.2).clamp(165., 215.) };
-        let face = Lettering { size: interface::size(if self.side { 20. } else { 18. }), weight: 740., spacing: -0.025, ink: c.ink };
-        let mut heading = col().w_full().flex_none().gap(px(3.)).pb(px(6.))
+        let heading = col().w_full().flex_none().gap(px(3.)).pb(px(6.))
             .when(self.side, |n| n.text_center().items_center())
-            .child(label("폴더", 11., 500., c.muted).line_height(px(leading(interface::size(11.), 1.45))));
-        if self.side {
-            heading = heading.child(self.text(wrapped(20., 740., c.ink).line_height(px(leading(face.size, 1.32))), 0, dir.name.clone()));
-        } else {
-            heading = heading.child(self.directory_text(0, &dir.name, face, text_width, 1.32));
-        }
+            .child(label(interface::folder_item(), 11., 500., c.muted)
+                .line_height(px(leading(interface::size(11.), 1.45))))
+            .child(self.title(0, &dir.name, text_width));
         let cover = desk.loaded_covers(entry).first().copied();
-        let height = poster_width * 1.5;
+        // The automatic panel height includes the fractional bottom edge of the cover.
+        let height = if self.side { poster_width * 1.5 } else { (poster_width * 1.5).ceil() };
         let poster = if let Some(book) = cover {
             let frame = desk.book_cover(book, poster_width, height, 5.).relative()
                 .child(stack::folder_badge(c));
             self.preview_button(frame, book)
-        } else { desk.file_art(poster_width, height, true).flex_none().into_any_element() };
+        } else {
+            desk.file_art(poster_width, height, true).rounded(px(5.)).border_color(rgb(c.line))
+                .flex_none().into_any_element()
+        };
 
         let caption = Lettering::workspace(11., 500., c.muted);
         let mut captions = notes.iter().enumerate().map(|(i, note)| {

@@ -33,7 +33,7 @@ pub struct Dialog {
     serial:Arc<AtomicU64>,
     mode:Rule,
     last:Option<Rule>,
-    original:Option<(String,String,String,String)>,
+    original: Option<rule::Conversion>,
     inferred: Option<String>,
     before_folder: Option<String>,
     selector: Option<selector::Popup>,
@@ -48,9 +48,33 @@ pub struct Dialog {
     pub(crate) return_to_tree: bool,
 }
 
+// The number controls display 0 when cleared. The preview uses different
+// defaults for unpadded digits, the first sequence number and sequence width.
+fn rename_number(value: &str, zero: usize) -> usize {
+    match value.parse::<f64>() {
+        Ok(0.) => zero,
+        Ok(n) if n > 0. && n.fract() == 0. => n as usize,
+        _ => usize::MAX,
+    }
+}
+
+#[::core::prelude::v1::test]
+fn rename_numbers_keep_zero_defaults_and_never_truncate_a_fraction() {
+    assert_eq!(rename_number("0", 0), 0);
+    assert_eq!(rename_number("0", 1), 1);
+    assert_eq!(rename_number("0", 3), 3);
+    assert_eq!(rename_number("2.0", 3), 2);
+    assert_eq!(rename_number("1e2", 0), 100);
+    for value in ["-1", "1.7", "NaN", "1e", "inf"] {
+        assert_eq!(rename_number(value, 0), usize::MAX);
+    }
+}
+
 impl Dialog {
     pub fn new(cx:&mut Context<Desk>)->Self {
-        let inputs=["","","","",""].map(|place|cx.new(|cx|TextInput::folder_field(place,cx)));
+        let inputs = std::array::from_fn(|index| cx.new(|cx| {
+            if index < 2 { TextInput::folder_field("", cx) } else { TextInput::folder_number(cx) }
+        }));
         for input in &inputs {
             cx.observe(input,|s,_,cx|{
                 if s.menu==Menu::Rename {s.preview_names(cx);}
@@ -89,12 +113,12 @@ impl Dialog {
 
     fn current(&self,cx:&App)->Rule {
         let value=|i:usize|self.inputs[i].read(cx).content.nfc().collect::<String>();
-        let numeric = |index, enabled, default| if enabled { value(index).parse().unwrap_or(usize::MAX) } else { default };
+        let numeric = |index, enabled, default, zero| if enabled { rename_number(&value(index), zero) } else { default };
         Rule {
             old: value(0), new: value(1),
-            start: numeric(2, self.mode.sequence, 1),
-            digits: numeric(3, self.mode.pad, 3),
-            width: numeric(4, self.mode.sequence, 3),
+            start: numeric(2, self.mode.sequence, 1, 0),
+            digits: numeric(3, self.mode.pad, 3, 1),
+            width: numeric(4, self.mode.sequence, 3, 3),
             ..self.mode.clone()
         }
     }
@@ -109,6 +133,12 @@ impl Dialog {
     }
 
     fn multi(&self) -> bool { self.inferred.is_some() }
+
+    pub(crate) fn select_tabbed_name(&self, w: &mut Window, cx: &mut Context<Desk>) {
+        if self.multi() && let Some(field) = self.inputs.iter().find(|field| field.focus_handle(cx).is_focused(w)) {
+            field.update(cx, |input, cx| input.highlight_all(w, cx));
+        }
+    }
 
     pub(crate) fn focused_name_input(&self, w: &Window, cx: &App) -> Option<Bounds<Pixels>> {
         if !self.multi() { return None; }
@@ -414,11 +444,14 @@ impl Dialog {
     #[cfg(feature="visual-checks")]
     pub(crate) fn rename_probe(&self, w: &Window, cx: &App) -> serde_json::Value {
         let rule = self.current(cx);
+        let active = self.inputs.iter().position(|field| field.focus_handle(cx).is_focused(w));
         serde_json::json!({
             "patterns": self.multi(), "returnToTree": self.return_to_tree,
             "scroll": [-f32::from(self.rename_scroll().offset().y), f32::from(self.rename_scroll().max_offset().y)],
             "horizontal": [-f32::from(self.horizontal.offset().x), f32::from(self.horizontal.max_offset().x)],
-            "input": self.inputs.iter().position(|field|field.focus_handle(cx).is_focused(w)),
+            "value": active.map(|i| self.inputs[i].read(cx).content.to_string()),
+            "input": active, "selected": active.is_some_and(|i| self.inputs[i].read(cx).selected_all()),
+            "pad": rule.pad, "digits": rule.digits,
             "all": self.inputs[1].read(cx).selected_all(),
             "sequence": rule.sequence, "start": rule.start, "width": rule.width,
             "before": rule.before, "place": self.sequence_choice(),

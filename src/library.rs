@@ -208,9 +208,22 @@ impl Book {
     }
 }
 
+pub(crate) fn reparse_point(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_attributes() & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        metadata.is_symlink()
+    }
+}
+
 #[derive(Default)]
 pub struct Folder {
     pub transient: bool,
+    pub in_folder_index: bool,
     pub name: String,
     pub group: String,
     pub parent: Option<usize>,
@@ -225,12 +238,21 @@ pub struct Folder {
     pub modified_ms: i64,
     pub sample: Vec<usize>,
 }
+// A successful one-level disk read can differ from the saved index. Keep
+// display membership separate so opening a folder cannot rewrite the catalog.
+#[derive(Default, PartialEq, Eq)]
+pub(crate) struct DirectoryListing {
+    pub children: Vec<usize>,
+    pub files: Vec<usize>,
+}
+
 #[derive(Default)]
 pub struct Library {
     pub books: Vec<Book>,
     // Directly opened files have stable display IDs but are not part of the
     // registered collection. These records are appended after the catalog.
     pub outside: HashMap<PathBuf,usize>,
+    pub(crate) listings: HashMap<usize, DirectoryListing>,
     pub folders: Vec<Folder>,
     pub roots: Vec<usize>,
     pub favorites: Vec<usize>,
@@ -359,6 +381,14 @@ pub fn bytes(value: u64) -> String {
 impl Library {
     pub fn registered(&self) -> &[Book] {
         &self.books[..self.books.len()-self.outside.len()]
+    }
+
+    pub(crate) fn visible_children(&self, folder: usize) -> &[usize] {
+        self.listings.get(&folder).map_or(&self.folders[folder].children, |view| &view.children)
+    }
+
+    pub(crate) fn visible_files(&self, folder: usize) -> &[usize] {
+        self.listings.get(&folder).map_or(&self.folders[folder].direct, |view| &view.files)
     }
 
     pub fn recent_file(&self, path: &Path) -> Option<usize> {
@@ -737,15 +767,15 @@ impl Library {
             entries.sort_by_key(|f| f.file_name());
             for entry in entries {
                 let name = entry.file_name();
-                if name.to_string_lossy().starts_with('.') {
-                    continue;
-                }
                 let Ok(kind) = entry.file_type() else {
                     lib.unavailable += 1;
                     continue;
                 };
                 let file = entry.path();
                 if kind.is_dir() {
+                    if name.as_encoded_bytes().starts_with(b".") {
+                        continue;
+                    }
                     lib.add_folder(name.to_string_lossy().nfc().collect(), file, String::new(), Some(dir));
                     continue;
                 }

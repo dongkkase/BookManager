@@ -16,19 +16,20 @@ impl Find {
         let current = hits.at(range).map_or(0, |n| hits.counts[..hits.index].iter().map(|v| v.count).sum::<usize>() + n + 1);
         if self.whole {
             let chapters = hits.counts.iter().filter(|v| v.count > 0).count();
-            crate::interface::translated!("{} / {}개 · {}개 장", number(current), number(hits.total), number(chapters))
+            crate::interface::translated!("{} / {}개 · {}개 장", current, hits.total, chapters)
+        } else if interface::current() == 1 {
+            format!("{current} of {}", hits.total)
         } else {
-            crate::interface::translated!("{} / {}개", number(current), number(hits.total))
+            crate::interface::translated!("{} / {}개", current, hits.total)
         }
     }
 }
 
 impl Desk {
-    pub(in crate::work::tools::writer) fn writer_search_tab(&self, reverse: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::work::tools::writer) fn writer_search_tab(&self, mut next: usize, reverse: bool, w: &mut Window, cx: &mut Context<Self>) {
         let t = self.studio();
         let f = &t.find;
         if f.term.read(cx).marked_range.is_some() || f.fill.read(cx).marked_range.is_some() { return; }
-        let mut next = f.active.unwrap_or(0);
         loop {
             next = if reverse { next - 1 } else { next + 1 };
             if !matches!(next, 1 | 2 | 5 | 6) || f.enabled() { break; }
@@ -54,6 +55,13 @@ impl Desk {
         let hover = self.bar_hover.amount(key);
         let node = node.when(i <= 4, |n| n.bg(rgb(mix(c.panel, c.tint, hover))));
         let control = keyboard::click_with_focus(node, ("chapter-search", i).into(), Some(&f.buttons[i]), cx, move |d, w, cx| {
+            // These buttons briefly become disabled during a search. Tab still starts
+            // at the old button, while a second Enter must not repeat the action.
+            if matches!(i, 0 | 1 | 3 | 4) {
+                let f = &mut d.studio_mut().find;
+                f.action_position = if i < 2 { i + 1 } else { i + 2 };
+                f.action_origin.focus(w, cx);
+            }
             match i {
                 0 | 1 => d.writer_find_move(i == 1, w, cx),
                 2 => d.writer_find_close(w, cx),
@@ -69,7 +77,11 @@ impl Desk {
             0 => Some(format!("{} · Shift+Enter", interface::tr("이전 찾기"))),
             1 => Some(format!("{} · Enter", interface::tr("다음 찾기"))),
             2 => Some(format!("{} · Esc", interface::tr("닫기"))),
-            7 => Some(interface::tr("패턴으로 본문을 찾습니다.\n‘제(\\d+)장’으로 제1장과 제12장을 찾을 수 있습니다.").to_owned()),
+            7 => Some([
+                "패턴으로 본문을 찾습니다.\n‘제(\\d+)장’으로 제1장과 제12장을 찾을 수 있습니다.",
+                "Search with a pattern.\n“Chapter (\\d+)” finds Chapter 1 and Chapter 12.",
+                "パターンで本文を検索します。\n「第(\\d+)章」で第1章や第12章を検索できます。",
+            ][interface::current()].to_owned()),
             _ => None,
         };
         div().flex_none().child(match title {
@@ -79,23 +91,35 @@ impl Desk {
         })
     }
 
-    pub(in crate::work::tools::writer) fn writer_find_bar(&self, cx: &Context<Self>) -> Div {
+    pub(in crate::work::tools::writer) fn writer_find_bar(&self, w: &Window, cx: &Context<Self>) -> Div {
         let t = self.studio();
         let f = &t.find;
         let c = self.c;
         let height = px(interface::size(28.).max(32.));
+        let caption = |name: &'static str, size: f32, ink| {
+            let line = Lettering::workspace(size, 400., ink).shape(editor_label(name), w);
+            let height = style::shaped_height(&line, w);
+            shaped_caption(line, height)
+        };
         let field = |i: usize, name, input: &Entity<TextInput>| {
             let focus = f.active == Some(i);
-            let text = row().flex_1().min_w_0().h(height).rounded(px(5.)).px(px(9.))
+            let text = row().relative().flex_1().min_w_0().h(height).rounded(px(5.)).px(px(9.))
                 .text_size(px(interface::size(11.))).bg(rgb(c.soft)).border_1()
                 .border_color(rgb(if i == 0 && !f.error.is_empty() { c.danger } else { c.line }))
-                .when(focus, |n| n.shadow(crate::style::choice_ring(c, false, true)))
-                .child(input.clone());
-            row().gap(px(8.)).flex_1().min_w(px(160.)).child(label(editor_label(name), 11., 460., c.muted)).child(text)
+                .when(focus, |n| n.child(style::visible_ring(c.accent, 9., 4.)))
+                .child(input.clone()).id(("writer-search-field", i));
+            let text = if i == 4 && f.regex {
+                explain(text, [
+                    "괄호로 찾은 부분은 $1, $2로 다시 씁니다.\n$&는 일치한 전체, \\n은 줄바꿈입니다.",
+                    "Reuse captures with $1, $2.\n$& inserts the whole match and \\n adds a line break.",
+                    "括弧で囲んだ部分を $1、$2 で再利用します。\n$& は一致全体、\\n は改行です。",
+                ][interface::current()], c)
+            } else { text };
+            row().gap(px(8.)).flex_1().min_w(px(160.)).child(caption(name, 11., c.muted)).child(text)
         };
         let action = |i, name| {
             let node = center().h(px(((interface::size(12.) * 1.44).round() + 10.).max(32.))).px(px(7.)).border_1().border_color(rgb(c.line)).rounded(px(7.))
-                .child(label(name, 12., 470., c.ink));
+                .child(caption(name, 12., c.ink));
             self.search_control(i, node, cx)
         };
         let narrow = self.width <= 980.;
@@ -106,21 +130,24 @@ impl Desk {
             .child(action(4, if f.whole { "책 전체 모두 바꾸기" } else { "현재 장 모두 바꾸기" }));
         let options = row().w_full().flex_wrap().gap(px(12.));
         let popup = Menu::ToolChoice(ToolChoice::Writer(Choice::SearchScope));
-        let select = row().flex_none().min_w(px(96.)).h(px(interface::row_height(34.))).gap(px(12.))
-            .px(px(9.)).rounded(px(5.)).bg(rgb(c.soft)).border_1().border_color(rgb(c.line))
+        let face = Lettering::workspace(11., 400., c.ink);
+        let width = ["현재 장", "책 전체"].map(|label| face.shape(interface::tr(label), w).width)
+            .into_iter().fold(px(0.), Pixels::max);
+        let select = row().flex_none().w((width + px(40.)).ceil().max(px(96.))).h(px(interface::row_height(34.)))
+            .pl(px(12.)).pr(px(2.)).rounded(px(5.)).bg(rgb(c.soft)).border_1().border_color(rgb(c.line))
             .when(self.menu == popup, |n| n.shadow(style::choice_ring(c, false, true)))
-            .child(label(if f.whole { "책 전체" } else { "현재 장" }, 11., 470., c.ink))
+            .child(caption(if f.whole { "책 전체" } else { "현재 장" }, 11., c.ink))
             .child(grow()).child(icon("ChevronDown", 13., c.ink));
-        let scope = row().gap(px(6.)).child(label("검색 범위", 11., 460., c.muted)).child(self.search_control(5, select, cx));
+        let scope = row().gap(px(6.)).child(caption("검색 범위", 11., c.muted)).child(self.search_control(5, select, cx));
         let flag = |i, on: bool, name| {
             let check = row().gap(px(6.)).rounded(px(4.)).child(archive_check(usize::from(on), 1, c))
-                .child(label(editor_label(name), 11., 460., c.muted));
+                .child(caption(name, 11., c.muted));
             let control = self.search_control(i, check, cx);
             keyboard::checked(on);
             control
         };
         let error = !f.error.is_empty();
-        let status = label(f.status(&t.body.read(cx).range()), 11., 450., if error { c.danger } else { c.muted })
+        let status = label(f.status(&t.body.read(cx).range()), 11., 400., if error { c.danger } else { c.muted })
             .whitespace_normal().max_w_full();
         let options = options.child(scope).child(flag(6, f.case, "대소문자 구분")).child(flag(7, f.regex, "정규식"))
             .child(status).when(!f.notice.is_empty(), |n| n.child(label(f.notice.clone(), 11., 400., c.muted).ml_auto().whitespace_normal()));
@@ -128,6 +155,7 @@ impl Desk {
             .border_t_1().border_b_1().border_color(rgb(c.line))
             .child(row().w_full().gap(px(8.)).when(narrow, |n| n.flex_col()).child(find).child(replace))
             .child(options)
+            .child(div().absolute().size_0().track_focus(&f.action_origin))
     }
 
     pub(in crate::work::tools::writer) fn writer_find_key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {

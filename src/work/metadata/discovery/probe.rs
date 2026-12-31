@@ -10,6 +10,9 @@ impl Desk {
             "index":d.session.as_ref().map(|v|v.selected),
             "choice":d.session.as_ref().map(|v|v.choice.name()),
             "resultsTop":d.session.as_ref().map(|v| -f32::from(v.scroll.offset().y)),
+            "cardTop":d.session.as_ref().map(|v| -f32::from(v.card.offset().y)),
+            "cardLimit":d.session.as_ref().map(|v| f32::from(v.card.max_offset().y)),
+            "focusedTag":self.result_option_index("api-tag",w),
             "next":d.session.as_ref().is_some_and(|v|v.results.next),
             "assist":d.session.as_ref().map(|v|v.assist_status(&d.titles)),
             "draft":d.form.is_some(),"type":d.form.as_ref().map(|f| api::type_key(f.media)),"omitted":d.policy.filter(Media::Comic).0[2].len(),
@@ -44,7 +47,7 @@ impl Desk {
             assert!(self.menu == Menu::MetaSearch);
             let state=&mut self.work.metadata;
             state.explorer.titles=assist::Titles::new(Self::fixture_titles(),2);
-            state.query.focus_handle(cx).focus(w,cx);
+            state.dialog_query.focus_handle(cx).focus(w,cx);
             return;
         }
         if self.automated && op == "organize-meta-api-result-image" {
@@ -98,7 +101,7 @@ impl Desk {
                 session.filter(&policy);
             } else { session.filter(&state.explorer.policy); }
             state.explorer.session = Some(session);
-            self.pop(Menu::MetaSearch,w,cx);
+            self.open_metadata_results(w, cx);
             self.inspect_hit(0,w,cx);
             return;
         }
@@ -116,7 +119,7 @@ impl Desk {
                 state.query.update(cx,|f,cx|f.set("밤바다",w,cx));
                 v.filter(&state.explorer.policy);
                 state.explorer.session=Some(v);
-                self.pop(Menu::MetaSearch,w,cx);
+                self.open_metadata_results(w, cx);
                 self.inspect_hit(0,w,cx);
                 let data=include_bytes!("../../../../assets/app.png").to_vec();
                 let image=Candidate::new(&data).unwrap();
@@ -147,7 +150,7 @@ impl Desk {
                 state.query.update(cx,|f,cx|f.set("바다",w,cx));
                 v.filter(&state.explorer.policy);
                 state.explorer.session=Some(v);
-                self.pop(Menu::MetaSearch,w,cx);
+                self.open_metadata_results(w, cx);
                 self.inspect_hit(0,w,cx);
             }
             "organize-meta-api-tag"=>self.toggle_tag("모험",w,cx),

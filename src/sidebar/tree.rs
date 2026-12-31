@@ -50,7 +50,12 @@ impl Branch {
 impl Tree {
     pub fn can_expand(&self, lib: &Library, id: usize) -> bool {
         let dir = &lib.folders[id];
-        if !dir.transient { return !dir.children.is_empty(); }
+        if !dir.transient {
+            // Roots are preloaded. A child from a directory listing has no
+            // child count until first expanded, unlike a library_folders row.
+            return !lib.visible_children(id).is_empty()
+                || (dir.parent.is_some() && !dir.in_folder_index && self.unknown(id));
+        }
         self.unknown(id) || self.busy(id) || self.failed(id)
             || dir.children.iter().any(|&child| lib.folders[child].transient)
     }
@@ -71,7 +76,7 @@ impl Tree {
             let parent = Some(result.len() - 1);
             let depth = row.depth + 1;
             let mut last = true;
-            for &child in dir.children.iter().rev() {
+            for &child in lib.visible_children(id).iter().rev() {
                 if dir.transient && !lib.folders[child].transient { continue; }
                 if ancestors.contains(&child) { continue; }
                 pending.push(Branch::folder(child, depth, last, parent));
@@ -140,7 +145,7 @@ mod tests {
         lib.folders = vec![
             Folder { children: vec![1, 2], ..Default::default() },
             Folder { parent: Some(0), ..Default::default() },
-            Folder { parent: Some(0), ..Default::default() },
+            Folder { parent: Some(0), in_folder_index: true, ..Default::default() },
             Folder { transient: true, children: vec![0], ..Default::default() },
         ];
         lib.roots.push(0);
@@ -165,6 +170,7 @@ mod tests {
         assert_eq!(neighbor(&rows, 1, "right"), None);
         assert_eq!(neighbor(&rows, 0, "end"), Some(Route::Folder(3)));
         assert_eq!(neighbor(&rows, 4, "down"), None);
+        assert!(tree.can_expand(&lib, 1));
         assert!(!tree.can_expand(&lib, 2));
         assert!(tree.can_expand(&lib, 3));
         let closed = tree.rows(&lib, &HashSet::new());

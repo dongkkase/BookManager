@@ -15,7 +15,7 @@ impl Desk {
         if side {
             layout::panel_width(self.width - self.left(), Some(anchor - f32::from(at.x)))
         } else {
-            layout::panel_height(self.detail_area_height(), Some(anchor - f32::from(at.y)), false, 0.)
+            layout::panel_height(self.detail_area_height(), Some(anchor - f32::from(at.y)), None, 0.)
         }
     }
 

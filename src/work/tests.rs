@@ -87,6 +87,30 @@ fn duplicate_and_failed_replacements_leave_the_selection_and_source_intact()->Re
 }
 
 #[test]
+fn cover_folders_visit_books_before_each_numeric_subfolder_without_reordering_requests() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let base = dir.path().canonicalize()?;
+    for name in ["1", "2", "2/1", "10", ".hidden", "BaK"] {
+        fs::create_dir(base.join(name))?;
+        fs::write(base.join(name).join("1.txt"), b"one")?;
+    }
+    for name in ["10.txt", "02.txt", "2.txt", "1.txt", "B.txt", "a.txt", ".note.txt", "photo.jpg"] {
+        fs::write(base.join(name), b"two")?;
+    }
+    let files = vec![base.join("B.txt"), base.clone(), base.join("1.txt")];
+    let batch = intake::collect(Tab::Tools, files.clone(), HashSet::new(), Progress::default(), 2)?;
+    let paths: Vec<_> = batch.items.iter().map(|item| &item.path).collect();
+    let expected = ["B.txt", ".note.txt", "1.txt", "02.txt", "2.txt", "10.txt", "a.txt",
+        "1/1.txt", "2/1.txt", "2/1/1.txt", "10/1.txt"].map(|p| base.join(p));
+    assert_eq!(paths, expected.iter().collect::<Vec<_>>());
+    let walked = intake::walk_book_files(files, &Progress::default(),
+        |p| p.extension().is_some_and(|ext| ext == "txt"), &mut Vec::new())?;
+    assert_eq!(walked, expected);
+    assert!(batch.omitted.is_empty());
+    Ok(())
+}
+
+#[test]
 fn archive_omissions_follow_the_current_analysis_or_accumulate_in_the_page_editor() {
     let analysis = |names: &[&str]| intake::Batch {
         omitted: names.iter().map(|name| (PathBuf::from(name), "경로를 읽을 수 없음".into())).collect(),

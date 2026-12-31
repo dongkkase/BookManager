@@ -53,8 +53,10 @@ impl Desk {
             let size = interface::size(15.);
             let check = center().relative().flex_none().size(px(size))
                 .child(native_checkbox(size,checked,c))
-                .when(focused, |n| n.child(keyboard_ring(c,0.,5.)));
-            let badge = line(title, 10., 500., ink).line_height(px((interface::size(10.) * 1.45).ceil()))
+                .when(focused, |n| n.child(visible_ring(c.accent,0.,5.)));
+            let text = Lettering::workspace(10., 500., ink).shape(interface::tr(title), w);
+            let height = shaped_height(&text, w);
+            let badge = div().min_w_0().overflow_hidden().child(shaped_caption(text, height))
                 .px(px(6.)).py(px(2.)).rounded(px(10.)).border_1().border_color(rgb(edge)).bg(rgb(fill));
             let badge = title_hint(badge.id(("association-badge",index)), tip.unwrap_or_else(|| interface::tr(title).to_owned()), c);
             row().flex_1().group("checkbox-label").gap(px(7.)).p(px(10.)).border_1().rounded(px(6.))
@@ -82,20 +84,20 @@ impl Desk {
             let button = center().relative().flex_none().px(px(12.)).min_h(px(interface::size(28.).max(36.)))
                 .rounded(px(6.)).border_1().border_color(rgb(c.edge))
                 .bg(rgb(if primary { c.accent } else { c.card }))
-                .when(focused, |n| n.child(keyboard_ring(c, 11., 5.)))
+                .when(focused, |n| n.child(visible_ring(c.accent, 11., 5.)))
                 .child(shaped_caption(face.shape(interface::tr(title),w),face.size * 1.25));
             p.form.mark(button, index)
         };
         let id = ("association", index);
         let node = if enabled {
-            let button = click(body, id, cx, move |s,w,cx| {
-                s.prefs.keyboard_nav = false;
-                s.preference_action(PrefAction::Association(action),1,w,cx);
-            });
-            match action {
-                Action::Toggle(_) => button,
-                Action::Apply => button.hover(|n| n.opacity(0.86)),
-                _ => button.hover(move |n| n.bg(rgb(c.hover))),
+            let command = PrefAction::Association(action);
+            if matches!(action, Action::Toggle(_)) {
+                click(body, id, cx, move |s, w, cx| {
+                    s.prefs.keyboard_nav &= s.prefs.focus == Focus::Body(index);
+                    s.preference_action(command, 1, w, cx);
+                })
+            } else {
+                self.preference_action_button(body, id, command, cx)
             }
         } else {
             body.opacity(if matches!(action, Action::Toggle(_)) { 0.58 } else { 0.55 }).id(id)
@@ -128,8 +130,10 @@ impl Desk {
                 index += group.len();
                 continue;
             }
+            let heading = Lettering::workspace(11., 600., c.ink).shape(interface::tr(title), w);
+            let height = shaped_height(&heading, w);
             let mut section = col().w_full().flex_none().gap(px(6.))
-                .child(label(title, 11., 600., c.ink).mb(px(1.)));
+                .child(shaped_caption(heading, height).mb(px(1.)));
             for fields in group.chunks(if narrow { 1 } else { 2 }) {
                 let mut pair = row().w_full().gap(px(6.));
                 for ext in fields {

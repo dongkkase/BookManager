@@ -9,6 +9,9 @@ pub(super) struct State {
     pub site:Option<Arc<str>>,
     pub photo:Option<Photo>,
     pub return_picture: Option<usize>,
+    pub links: Vec<leaf::epub::ChapterLink>,
+    // Logical sheet and the column revealed by focus inside its document.
+    pub frame: Option<(usize, usize)>,
 }
 
 struct Spot {
@@ -93,10 +96,9 @@ impl Reader {
             }
             Cmd::Forget=>self.interaction.history.clear(),
         }
-        if matches!(cmd, Cmd::Zoom(_))
-            && let Some((name, _)) = self.controls.current(w)
-            && name.starts_with("epub-photo-") {
-            if self.interaction.photo.as_ref().is_some_and(|p| p.zoom == 1.) {
+        if matches!(cmd, Cmd::Zoom(_)) {
+            if self.controls.current(w).is_some_and(|(name, _)| name.starts_with("epub-photo-"))
+                && self.interaction.photo.as_ref().is_some_and(|p| p.zoom == 1.) {
                 self.controls.focus("epub-photo-close", w, cx);
             }
         } else {
@@ -106,6 +108,35 @@ impl Reader {
             }
         }
         cx.notify();
+    }
+
+    pub(super) fn allow_link(&self) -> bool {
+        !self.interaction.modal() && (matches!(self.panel, Panel::None | Panel::BookmarkEditor) || self.panel.side())
+    }
+
+    pub(super) fn reveal_chapter_link(&mut self, w: &Window) {
+        if self.interaction.links.is_empty()
+            || !matches!(self.controls.current(w), Some(("epub-link", _))) { return; }
+        let Some(page) = self.controls.index(w).map(|id| id / 512) else { return; };
+        let Some((chapter, _)) = self.loc(page) else { return; };
+        if self.places(self.page).iter().any(|p| p.index == page) { return; }
+        let origin = page.clamp(self.page, self.end_of(self.page));
+        if self.loc(origin).is_some_and(|(c, _)| c == chapter) {
+            // Focus scrolls the original document within its frame. Don't
+            // commit a page turn, move the tray or save a new reading spot.
+            self.interaction.frame = (origin != page).then_some((origin, page));
+        }
+    }
+
+    pub(super) fn follow_link(&mut self, target: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if self.first_of(target) == self.page && !self.scrolling() { return; }
+        let (page, fraction) = self.scroll_checkpoint();
+        let loc = if self.session.reflowable() { self.loc(page) } else { None };
+        let spot = Spot { page, loc, fraction, generation: self.generation };
+        let stack = &mut self.interaction.history;
+        if stack.len() == 100 { stack.pop_front(); }
+        stack.push_back(spot);
+        self.jump(target, w, cx);
     }
 
     pub(super) fn interact(&mut self,places:&[Place],x:f32,y:f32,w:&mut Window,cx:&mut Context<Self>)->bool {
@@ -123,14 +154,7 @@ impl Reader {
                 return true;
             }
             if let Some((_,target))=text.links.iter().find(|(r,_)|r.contains(u,v)) {
-                if self.first_of(*target)!=self.page || self.scrolling() {
-                    let loc=if self.session.reflowable() {self.loc(self.page)}else{None};
-                    let spot=Spot{page:self.page,loc,fraction:self.scroll_fraction(),generation:self.generation};
-                    let stack=&mut self.interaction.history;
-                    if stack.len()==100 {stack.pop_front();}
-                    stack.push_back(spot);
-                    self.jump(*target,w,cx);
-                }
+                self.follow_link(*target, w, cx);
                 return true;
             }
             if let Some((_,site))=text.sites.iter().find(|(r,_)|r.contains(u,v)) {
@@ -139,20 +163,24 @@ impl Reader {
                 cx.notify();
                 return true;
             }
-            if let Some((_,asset))=text.illustrations.iter().rev().find(|(r,_)|r.contains(u,v)) {
-                self.drag=Some(Drag::Illustration{page:place.index,asset:*asset,x,y});
+            if let Some((slot, &(_, asset))) = text.illustrations.iter().enumerate().rev().find(|(_, (r, _))| r.contains(u, v)) {
+                if self.layout.optimized && slot < 512 {
+                    self.controls.focus_index("epub-illustration", place.index * 512 + slot, w, cx);
+                }
+                self.drag = Some(Drag::Illustration { page: place.index, asset, x, y });
                 return true;
             }
         }
         false
     }
 
-    pub(super) fn enlarge(&mut self,page:usize,asset:usize,cx:&mut Context<Self>) {
+    pub(super) fn enlarge(&mut self, page: usize, asset: usize, origin: Option<usize>, cx: &mut Context<Self>) {
         self.interaction.token+=1;
         if self.sender.send(Task::Illustration(self.interaction.token,self.generation,page,asset)).is_err() {
             self.notify_message(Tone::Error, "그림을 열 수 없습니다.",cx);
             return;
         }
+        self.interaction.return_picture = origin;
         self.interaction.photo=Some(Photo{picture:None,natural:None,alt:String::new(),zoom:1.,pan:(0.,0.)});
         cx.notify();
     }

@@ -160,14 +160,23 @@ impl Manuscript {
             let pass = std::mem::replace(&mut self.escape_tab, key == "escape");
             if cmd && m.alt && m.shift {return;}
             if (pass || self.code.is_some() && self.locked) && key == "tab" && !cmd && !m.alt {
-                if m.shift {w.focus_prev(cx);} else {w.focus_next(cx);}
+                self.leave_text(m.shift, w, cx);
                 cx.stop_propagation();
                 return;
             }
         }
         let range=self.range();
         match (cmd,key) {
-            (true,"a")=>{self.doc.select(0,self.text().len_bytes());self.moved(false,w,cx);}
+            (true,"a")=>{
+                self.doc.select(0,self.text().len_bytes());
+                let cleaner = self.text_style == TextStyle::Cleaner;
+                self.moved(cleaner,w,cx);
+                self.whole_chapter = self.sheet.is_some() && !self.range().is_empty();
+                if cleaner || self.whole_chapter {
+                    self.jump = Jump::None;
+                    self.sync = false;
+                }
+            }
             (true,"c"|"x")=>{
                 if !range.is_empty() {
                     let text=self.text().byte_slice(range.clone()).to_string();

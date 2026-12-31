@@ -35,10 +35,10 @@ impl Desk {
         let z = self.studio().body.read(cx).chapter_zoom().round() as u16;
         let c = self.c;
         let menu = Menu::ToolChoice(ToolChoice::Writer(Choice::Zoom(z)));
-        let item = row().w(px(78.)).px(px(5.)).h(px(interface::size(28.).max(28.))).rounded(px(6.))
+        let item = row().w(px(78.)).pl(px(9.)).pr(px(4.)).h(px(interface::size(28.).max(28.))).rounded(px(6.))
             .when(self.menu == menu && w.last_input_was_keyboard(), |n| n
                 .shadow(style::choice_ring(c, false, true)).bg(rgb(c.card)))
-            .child(label(format!("{z}%"), 10., 400., c.ink)).child(grow()).child(icon("ChevronDown", 13., c.ink));
+            .child(label(format!("{z}%"), 10., 400., c.ink)).child(grow()).child(icon("ToolAngleDown", 12., c.ink));
         let b = button(item, "write-zoom", c, cx, move |s, w, cx| s.pop(menu, w, cx));
         div().flex_none().child(style::title_hint(b, "⌘(Mac) 또는 Ctrl 키를 누르고 위로 스크롤하면 확대, 아래로 스크롤하면 축소합니다. 편집: 50~200%, 미리보기: 5~200% 및 창에 맞춤.", c))
     }

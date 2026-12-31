@@ -170,8 +170,11 @@ pub(super) struct Editor {
     table_ring: bool,
     quality_ring: bool,
     queue_button: Option<(usize, bool)>,
+    removed_origin: FocusHandle,
+    removed_row: Option<usize>,
     book_reset_origin: FocusHandle,
     asset_reset_origin: FocusHandle,
+    after_result: FocusHandle,
     quality: FocusHandle,
     remove_bounds: ControlBounds<(usize, Bounds<Pixels>)>,
     number_focus: Option<EntityId>,
@@ -202,7 +205,9 @@ impl Editor {
             cards: ScrollHandle::new(), resource_pane: ScrollHandle::new(),
             table_focus: cx.focus_handle().tab_stop(true),
             queue_focus: cx.focus_handle().tab_stop(true), queue_button: None, focus_ring: false, table_ring: false, quality_ring: false,
+            removed_origin: cx.focus_handle().tab_stop(false), removed_row: None,
             book_reset_origin: cx.focus_handle().tab_stop(false), asset_reset_origin: cx.focus_handle().tab_stop(false),
+            after_result: cx.focus_handle().tab_stop(false),
             quality: cx.focus_handle().tab_stop(true), quality_bounds: Default::default(), remove_bounds: Default::default(), number_focus: None, dimension, overrides: HashMap::new(),
             logs:vec![],message:String::new(),stopped:false}
     }
@@ -210,12 +215,18 @@ impl Editor {
     pub(super) fn count(&self)->usize {self.books.len()}
 
     pub(super) fn clear(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
+        self.backup = true;
+        self.clear_books(w, cx);
+    }
+
+    // The backup choice belongs to the tool, not to the current list.
+    fn clear_books(&mut self, w: &mut Window, cx: &mut Context<Desk>) {
         self.books.clear();
-        self.backup=true;
         self.offer=None;
         self.anchor=None;
         self.active=None;
         self.queue_button = None;
+        self.removed_row = None;
         self.warnings = false;
         self.overrides.clear();
         self.body.set_offset(Point::default());

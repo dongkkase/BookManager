@@ -60,6 +60,7 @@ impl Desk {
         let t = self.studio_mut();
         if t.session.is_none() || t.body.read(cx).composing() { return; }
         if t.device.open { t.device.close(w, cx); }
+        t.press.refresh = None;
         t.press.styles.local = css;
         t.press.styles.applied = false;
         t.press.styles.last_edit = None;

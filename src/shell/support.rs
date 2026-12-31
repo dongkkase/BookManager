@@ -68,6 +68,15 @@ pub(super) fn footer_text(title: &'static str, weight: f32, ink: u32, w: &Window
     shaped_caption(face.shape(interface::tr(title), w), face.size * 1.45)
 }
 
+pub(crate) fn support_actions_width(w: &Window) -> f32 {
+    let face = Lettering::workspace(11., 550., 0);
+    let labels: f32 = ACTIONS[..2].iter()
+        .map(|a| f32::from(face.shape(interface::tr(a.title), w).width))
+        .sum();
+    // Four icons, two label insets and gaps, four flex gaps and the divider.
+    4. * footer_hit() + labels + 2. * (3. + 3. + 8.) + 4. * 5. + 7.
+}
+
 // Account for the mini player and the translated update prompt before hiding labels.
 pub(super) fn footer_labels(w: &Window, width: f32, available: f32, support: bool) -> (bool, bool) {
     let icons = 2. * (4. + 14.) + 15. + 15. * interface::scale();

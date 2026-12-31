@@ -153,6 +153,8 @@ mod results;
 #[derive(Default)]
 pub(super) struct Sheet {
     pub state:State,
+    pub(super) dismissed_choices: Option<usize>,
+    pub(super) range_replaced: bool,
     request:u64,
     owner:Option<(Provider,usize,super::Selection)>,
     cancel:Option<Arc<AtomicBool>>,
@@ -184,6 +186,7 @@ impl Sheet {
 
     pub(super) fn clear(&mut self) {
         self.cancel();
+        self.dismissed_choices = None;
         self.owner=None;
         self.request=self.request.wrapping_add(1);
         self.state=State::Preview;

@@ -98,14 +98,13 @@ impl Groups {
 
     pub fn remove(&mut self,q:&mut Queue,g:usize) {
         let Some(folder)=self.items.get(g) else {return;};
-        let target=q.active.and_then(|i|q.files.get(i)).map(|v|v.path.clone());
-        q.files.retain(|v|v.path.parent()!=Some(&folder.path));
-        q.checked=q.files.iter().filter(|v|v.checked).count();
-        q.active=q.files.iter().position(|v|Some(&v.path)==target.as_ref())
-            .or_else(||q.files.len().checked_sub(1).map(|n|q.active.unwrap_or(0).min(n)));
-        q.revision+=1;
+        let selected = q.active.and_then(|i| q.files.get(i)).map(|file| file.path.clone());
+        q.files.retain(|file| file.path.parent() != Some(&folder.path));
+        q.checked = q.files.iter().filter(|file| file.checked).count();
+        q.active = q.files.iter().position(|file| Some(&file.path) == selected.as_ref())
+            .or_else(|| (!q.files.is_empty()).then_some(0));
+        q.revision += 1;
         self.build(q);
-        if let Some(i)=q.active {self.reveal(q,i,false);}
     }
 }
 
@@ -155,6 +154,62 @@ impl Geometry<'_> {
         Some((header, pinned, first..next))
     }
 
+    // The legacy table mounts each folder with eight extra files at both
+    // edges. Tab skips over the spacers, including on reverse entry.
+    pub(super) fn tab_row(&self, mut row: usize, reverse: bool, top: f32, height: f32) -> Option<usize> {
+        let mut limit = self.rows.len();
+        if self.headers.len() > 64 {
+            let first = self.headers.partition_point(|&r| self.offset(r) < top - self.group * 3.).saturating_sub(1);
+            let end = self.headers.partition_point(|&r| self.offset(r) <= top + height + self.group * 3.);
+            limit = self.headers.get(end).copied().unwrap_or(limit);
+            if reverse {
+                if row < self.headers[first] { return None; }
+                row = row.min(limit.checked_sub(1)?);
+            } else {
+                row = row.max(self.headers[first]);
+            }
+        }
+        if row >= limit { return None; }
+        if let Row::Group(_) = self.rows[row] { return Some(row); }
+        let g = self.headers.partition_point(|&r| r <= row).checked_sub(1)?;
+        let header = self.headers[g];
+        let start = self.header_offset(g);
+        let next = self.headers.get(g + 1).copied().unwrap_or(limit);
+        let skip = (((top - start - self.group) / self.file).floor() - 8.).max(0.) as usize;
+        let take = (((top + height - start) / self.file).ceil() + 8.).max(0.) as usize;
+        let first = (header + 1 + skip).min(next);
+        let end = (header + 1 + take).min(next);
+        if reverse {
+            Some(if first >= end || row < first { header } else { row.min(end - 1) })
+        } else {
+            let target = if row >= end { next } else { row.max(first) };
+            (target < limit).then_some(target)
+        }
+    }
+
+    pub(super) fn reveal_control(&self, row: usize, column: usize, top: f32, height: f32, header: f32) -> f32 {
+        let start = self.offset(row);
+        let (unit, size) = match self.rows[row] {
+            // Earlier sticky headers remain in the Tab order under the visible one.
+            Row::Group(_) if start <= top => return top,
+            Row::Group(_) => (self.group, 26.),
+            Row::File(_) => (self.file, if column == 0 { interface::size(15.) } else { 27. }),
+        };
+        let center = start + (unit - 1.) * 0.5;
+        let above = center - size * 0.5;
+        let below = center + size * 0.5;
+        let next = if below <= top - header || above >= top + height {
+            center - (height - header) * 0.5
+        } else if above < top - header {
+            above + header
+        } else if below > top + height {
+            below - height
+        } else {
+            top
+        };
+        next.round().clamp(0., (self.offset(self.rows.len()) - height).max(0.))
+    }
+
     pub(super) fn reveal(&self, row: usize, top: f32, height: f32) -> f32 {
         let Some(entry) = self.rows.get(row) else { return top; };
         let start = self.offset(row);
@@ -163,6 +218,23 @@ impl Geometry<'_> {
         let next = if start < top + inset { (start - inset).max(0.) } else { top.max(bottom) };
         next.min((self.offset(self.rows.len()) - height).max(0.))
     }
+}
+
+#[cfg(test)]
+#[::core::prelude::v1::test]
+fn cover_tab_keeps_the_sticky_folder_and_uses_the_mounted_file_range() {
+    let rows: Vec<_> = std::iter::once(Row::Group(0)).chain((0..152).map(Row::File)).collect();
+    let geometry = Geometry { rows: &rows, headers: &[0], group: 36., file: 37. };
+    let top = 5528.;
+    let height = 132.;
+    let header = 34.;
+    assert_eq!(geometry.tab_row(0, false, top, height + header), Some(0));
+    assert_eq!(geometry.reveal_control(0, 2, top, height, header), top);
+    assert_eq!(geometry.tab_row(1, false, top, height + header), Some(141));
+    assert_eq!(geometry.tab_row(1, true, top, height + header), Some(0));
+    assert_eq!(geometry.reveal_control(141, 0, top, height, header), 5185.);
+    assert_eq!(geometry.tab_row(152, true, 0., height + header), Some(13));
+    assert_eq!(geometry.tab_row(152, false, 0., height + header), None);
 }
 
 impl Desk {
@@ -179,13 +251,20 @@ impl Desk {
         cx.notify();
     }
 
-    pub(super) fn remove_tool_group(&mut self,g:usize,w:&mut Window,cx:&mut Context<Self>) {
-        self.work.tools.covers.groups.remove(&mut self.work.queues[SLOT],g);
-        self.work.tools.covers.queue_focus.focus(w, cx);
-        self.work.tools.covers.queue_button = None;
-        self.work.tools.covers.group_selected = false;
-        self.work.tools.covers.report = None;
-        self.cover_tool_tick(w,cx);
+    pub(super) fn remove_tool_group(&mut self, g: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.work.tools.covers.groups.remove(&mut self.work.queues[SLOT], g);
+        self.after_cover_removal(w, cx);
+    }
+
+    fn after_cover_removal(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let t = &mut self.work.tools.covers;
+        t.report = None;
+        t.queue_button = None;
+        t.group_selected = false;
+        let target = if self.work.queues[SLOT].files.is_empty() { &t.queue_origin } else { &t.queue_focus };
+        target.focus(w, cx);
+        self.cover_tool_tick(w, cx);
+        cx.notify();
     }
 }
 
@@ -211,12 +290,6 @@ impl Desk {
             let active = q.active.unwrap_or_default();
             (active - usize::from(active > i)).min(last)
         });
-        let t = &mut self.work.tools.covers;
-        t.report = None;
-        t.queue_button = None;
-        t.group_selected = false;
-        t.queue_focus.focus(w, cx);
-        self.cover_tool_tick(w, cx);
-        cx.notify();
+        self.after_cover_removal(w, cx);
     }
 }

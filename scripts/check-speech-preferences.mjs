@@ -44,6 +44,21 @@ export async function checkSpeechPreferences({ run, source, config }) {
         assert.equal((await run('tab')).form.focus,'Body(0)');
         assert.equal((await run('tts-progress')).form.focus,'Body(1)');
         assert.equal((await run('tts-ready')).form.focus,'Body(0)');
+        assert.ok((await run('press-enter')).credentialFocused);
+        assert.ok((await run('press-pagedown')).credentialFocused);
+        assert.ok((await run('press-pageup')).credentialFocused);
+        const privacy = await run('privacy-hit');
+        assert.equal(privacy.page, 6);
+        assert.equal(privacy.credentialFocused, false);
+        assert.equal((await run('press-tab')).form.focus, 'Panel');
+        for (const focus of ['Body(0)', 'Body(1)', 'Body(2)', 'Close']) {
+            assert.equal((await run('press-tab')).form.focus, focus);
+        }
+        await run('voice');
+        // Leaving the page discards the simulated model status.
+        assert.equal((await run('tts-ready')).speech.valid, true);
+        assert.equal((await run('press-tab')).form.focus, 'Panel');
+        assert.ok((await run('press-tab')).credentialFocused);
         for (let i=1;i<installed.speech.count;i++) {
             const control=await run('tab');
             assert.equal(control.form.focus,'Body('+i+')');

@@ -15,7 +15,7 @@ impl Panel {
         }
         let handle = if dialog { &self.list } else { &self.queue };
         let scroll = handle.0.borrow().base_handle.clone();
-        let has_focus = !is_passive() && self.queue_focus.is_focused(w) && w.last_input_was_keyboard();
+        let has_focus = !is_passive() && Controls::focus_visible(&self.queue_focus, w);
         let rows = uniform_list(if dialog { "playlist-dialog" } else { "playlist-main" }, list.queue.len(), cx.processor(
             move |s, range: std::ops::Range<usize>, _, cx| {
                 // GPUI builds virtual rows after the viewer's font scope has ended.
@@ -37,7 +37,7 @@ impl Panel {
                         .child(line(title, 13., weight, fg).flex_1())
                         .when(here, |n| n.child(label("현재 재생 중", 13., weight, fg)))
                         .child(label(value, 12., weight, c.muted).min_w(px(60.)).text_right())
-                        .when(has_focus && s.cursor == i, |n| n.child(crate::style::keyboard_ring(c, 8., 0.)))
+                        .when(has_focus && s.cursor == i, |n| n.child(crate::style::visible_ring(c.accent, 8., 0.)))
                         .id(("track", i))
                         .when(!here && !s.now.busy, |n| n.cursor_pointer().hover(move |n| n.bg(rgb(c.soft))))
                         .on_click(cx.listener(move |p, _, w, cx| {
@@ -56,7 +56,7 @@ impl Panel {
             .when(scroll.max_offset().y > px(0.), |n| n.pr(px(10.))).child(rows);
         let list = self.with_bar(host, &scroll, if dialog { "list-thumb" } else { "queue-thumb" }, cx);
         col().relative().w_full().flex_1().min_h_0().child(list)
-            .when(has_focus, |n| n.child(crate::style::keyboard_ring(c, 12., 4.)))
+            .when(has_focus, |n| n.child(crate::style::visible_ring(c.accent, 12., 4.)))
             .into_any_element()
     }
 
@@ -80,7 +80,7 @@ impl Panel {
         if marks.is_empty() {
             return panel.child(center().h(px(75.)).child(label("저장된 북마크가 없습니다.", 13., 400., c.muted)));
         }
-        let focus = self.queue_focus.is_focused(w) && w.last_input_was_keyboard();
+        let focus = Controls::focus_visible(&self.queue_focus, w);
         // Only the heading sticks. Keep the add button in the same scroll
         // area as the marks, without laying out thousands of offscreen rows.
         let offset = f32::from(-self.settings.offset().y) - MARK_TOP;
@@ -92,7 +92,7 @@ impl Panel {
             let button = |node: Div, delete: bool| {
                 let id = i*2 + usize::from(delete);
                 let node = node.h(px(34.)).rounded(c.round(8.)).cursor_pointer()
-                    .when(focus && self.mark_focus == Some(id), |n| n.child(crate::style::keyboard_ring(c, 8., 3.)))
+                    .when(focus && self.mark_focus == Some(id), |n| n.child(crate::style::visible_ring(c.accent, 11., 3.)))
                     .id(("mark-action", id));
                 self.hover_button(node, ("mark-action", id).into(), None, cx)
                     .on_click(cx.listener(move |p, _, w, cx| {
@@ -136,10 +136,10 @@ impl Panel {
         let checked = status.prefs.continuous;
         let setting = || row().w_full().flex_none().min_h(px(52.)).py(px(10.)).gap(px(16.))
             .border_b_1().border_color(rgb(c.line)).justify_between();
-        let field = |name, choice| setting().child(label(name, 13., 600., c.ink)).child(self.select(choice, cx));
-        let check = center().size(px(15.)).flex_none().child(center().size_full().rounded(px(2.)).border_1()
-            .border_color(rgb(if checked { c.accent } else { c.muted }))
-            .when(checked, |n| n.bg(rgb(c.accent)).child(icon("Check", 14., c.button))));
+        let field = |name, choice: Choice| setting().id(choice.name())
+            .child(label(name, 13., 600., c.ink)).child(self.select(choice, w, cx))
+            .on_click(cx.listener(move |s, _, w, cx| s.act(Action::Choose(choice), w, cx)));
+        let check = center().size(px(15.)).flex_none().child(native_checkbox(15., checked, c));
         let mut timers = row().w_full().flex_none().gap(px(6.)).flex_wrap();
         for i in 0..state::MINUTES.len() + 2 {
             let (name, selected, action) = match i {
@@ -160,14 +160,16 @@ impl Panel {
         col().w_full().flex_none()
             .child(field("되감기 간격", Choice::Back))
             .child(field("앞으로 감기 간격", Choice::Forward))
-            .child(setting().child(label("트랙 종료 후 다음 트랙 자동 재생", 13., 600., c.ink))
+            .child(setting().group("checkbox-label").child(label("트랙 종료 후 다음 트랙 자동 재생", 13., 600., c.ink))
                 .child(tap(c, cx, "continuous", Action::Send(Command::Continuous), check))
                 .id("continuous-label").on_click(cx.listener(|s, _, w, cx| {
                     s.controls.focus("continuous", w, cx);
                     s.act(Action::Send(Command::Continuous), w, cx);
                 })))
             .child(field("재생 속도", Choice::Speed))
-            .child(setting().child(label(crate::interface::translated!("음량 · {}%", format_args!("{:.0}", self.value(true)*100.)), 13., 600., c.ink))
+            .child(setting().id("volume-label")
+                .on_click(cx.listener(|s, _, w, cx| s.controls.focus("settings-volume", w, cx)))
+                .child(label(crate::interface::translated!("음량 · {}%", format_args!("{:.0}", self.value(true)*100.)), 13., 600., c.ink))
                 .child(div().w(relative(0.42)).child(self.slider("settings-volume", true, w, cx))))
             .child(label("취침 타이머", 13., 600., c.ink).mt(px(20.)).mb(px(12.)))
             .child(timers)
@@ -194,8 +196,10 @@ impl Panel {
             .pl(px(22.)).pr(px(16.)).child(label(title, 16., 700., c.ink))
             .child(title_hint(self.button(cx, "close-sheet", close, center().size(px(34.)).rounded(c.round(8.))
                 .child(icon("ReaderXmark", 16., c.ink))), "닫기", c));
+        let outline = Controls::focus_visible(&self.dialog_focus, w);
+        let edge = if outline { crate::style::native_focus_color(c.card, c.accent) } else { c.line };
         let mut sheet = col().rounded(c.card_radius()).overflow_hidden().max_w(relative(0.92))
-            .w(px(width)).max_h(px(height*0.90)).border_1().border_color(rgb(c.line)).bg(rgb(c.card))
+            .w(px(width)).max_h(px(height*0.90)).border_1().border_color(rgb(edge)).bg(rgb(c.card))
             .shadow(c.floating_shadow()).track_focus(&self.dialog_focus).child(header);
         sheet = match self.sheet {
             Sheet::List => sheet.h(px(height*0.8)).child(col().flex_1().min_h_0().p(px(12.)).child(self.playlist(true, w, cx))),

@@ -1,6 +1,11 @@
 use super::*;
 
 impl Desk {
+    pub(in crate::work) fn return_from_epub_result(&self, w: &mut Window, cx: &mut Context<Self>) {
+        // The result dialog follows the run button in the tab order.
+        self.work.tools.epub.after_result.focus(w, cx);
+    }
+
     pub(in crate::work) fn compact_report(&self)->Option<crate::work::results::Report>{
         use crate::work::results::{LogEntry,Outcome,Report};
         let t=&self.work.tools.epub;

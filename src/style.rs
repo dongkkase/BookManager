@@ -7,11 +7,13 @@ use crate::appearance::{Theme, palette::TONES};
 mod chooser;
 pub(crate) use chooser::ColorChooser;
 mod lettering;
-pub(crate) use lettering::{Lettering, leading, shaped_caption, shaped_paragraph, snapped_height};
+pub(crate) use lettering::{Lettering, leading, shaped_caption, shaped_height, shaped_paragraph, snapped_height};
+mod select;
+pub(crate) use select::SelectPopup;
 mod selection;
 pub(crate) use selection::{Paragraph,Passage,Passages};
 mod transition;
-pub(crate) use transition::{MenuFrame, MenuMotion, Visibility, bezier, ease};
+pub(crate) use transition::{ButtonHover, MenuFrame, MenuMotion, Visibility, bezier, ease};
 
 #[derive(Clone)]
 pub(crate) struct SwitchEffect(std::rc::Rc<std::cell::RefCell<[Visibility; 2]>>);
@@ -225,9 +227,80 @@ pub(crate) fn control_accent(c: Colors, hover: bool, pressed: bool) -> Hsla {
     Hsla { l: (accent.l + change).clamp(0., 1.), ..accent }
 }
 
+pub(crate) struct RangeColors {
+    pub accent: Hsla,
+    pub background: u32,
+    pub rim: u32,
+    pub filled_rim: u32,
+}
+
+pub(crate) fn range_colors(c: Colors, hover: bool, down: bool) -> RangeColors {
+    let state = if down { 2 } else if hover { 1 } else { 0 };
+    let accent = control_accent(c, hover, down);
+    let (background, rim, filled_rim) = if c.dark {
+        let rim = [0x858585, 0xacacac, 0x6e6e6e][state];
+        (0x3b3b3b, rim, rim)
+    } else {
+        let bg = [0xefefef, 0xe5e5e5, 0xf5f5f5][state];
+        let edge = [0x757575, 0x4d4d4d, 0x8d8d8d][state];
+        (bg, mix(bg, edge, 0.5), mix(u32::from(accent.to_rgb()) >> 8, edge, 0.5))
+    };
+    RangeColors { accent, background, rim, filled_rim }
+}
+
+fn paint_slider(area: Bounds<Pixels>, fraction: f32, inset: f32, c: Colors, hover: bool, down: bool, w: &mut Window) {
+    let RangeColors { accent, background, rim, filled_rim } = range_colors(c, hover, down);
+    let center = area.center();
+    let x = px(inset) + (area.size.width - px(inset * 2.)).max(px(0.)) * fraction;
+    let rail = Bounds::new(point(area.left(), center.y - px(4.)), size(area.size.width, px(8.)));
+    let filled = Bounds::new(rail.origin, size(x, rail.size.height));
+    w.paint_quad(fill(rail, rgb(background)).corner_radii(px(4.)).border_widths(px(1.)).border_color(rgb(rim)));
+    w.paint_quad(fill(filled, accent).corner_radii(px(4.).min(x * 0.5)).border_widths(px(1.)).border_color(rgb(filled_rim)));
+}
+
+pub(crate) fn native_slider(
+    c: Colors, fraction: f32, pressed: bool, thumb_id: impl Into<ElementId>,
+    on_track: impl FnOnce(Bounds<Pixels>) + 'static,
+) -> Div {
+    inset_slider(c, fraction, pressed, thumb_id, 0., on_track)
+}
+
+// Some range inputs have horizontal CSS padding. The rail stays full width.
+pub(crate) fn inset_slider(
+    c: Colors, fraction: f32, pressed: bool, thumb_id: impl Into<ElementId>, padding: f32,
+    on_track: impl FnOnce(Bounds<Pixels>) + 'static,
+) -> Div {
+    let inset = 7.5 + padding;
+    let bar = canvas(move |area, w, _| {
+        let mut travel = area;
+        travel.origin.x += px(inset);
+        travel.size.width = (travel.size.width - px(inset * 2.)).max(px(0.));
+        on_track(travel);
+        w.insert_hitbox(area, HitboxBehavior::Normal)
+    }, move |area, hit, w, _| {
+        // A stationary pointer still highlights the range when a key moves
+        // the thumb. Hit testing excludes controls behind a modal.
+        let hover = hit.is_hovered(w) || (w.last_input_was_keyboard() && hit.should_handle_scroll(w));
+        paint_slider(area, fraction, inset, c, hover, pressed, w);
+    });
+    // Pressing the rail moves the thumb into its hover state, even if
+    // the value label changes width. A direct press has its own color.
+    let thumb = div().absolute().top(px(0.5)).left(relative(fraction)).ml(px(padding - inset * 2. * fraction))
+        .size(px(15.)).rounded_full().bg(control_accent(c, pressed, false))
+        .child(canvas(move |bounds, w, _| w.insert_hitbox(bounds, HitboxBehavior::Normal), move |bounds, hit, w, _| {
+            if !pressed && w.last_input_was_keyboard() && hit.should_handle_scroll(w) {
+                w.paint_quad(fill(bounds, control_accent(c, true, false)).corner_radii(px(7.5)));
+            }
+        }).size_full())
+        .id(thumb_id)
+        .hover(move |node| node.bg(control_accent(c, true, false)))
+        .active(move |node| node.bg(control_accent(c, false, true)));
+    center().relative().h(px(16.)).child(bar.size_full()).child(thumb)
+}
+
 pub(crate) fn native_checkbox(side: f32, selected: bool, c: Colors) -> Stateful<Div> {
     let paper = if c.dark { 0x3b3b3b } else { 0xffffff };
-    let check = center().size(px(side)).flex_none().border_1().rounded(px(2.5)).id("checkbox");
+    let check = center().size(px(side)).flex_none().border_1().rounded(px(3.)).id("checkbox");
     if selected {
         let accent = control_accent(c, false, false);
         let hover = control_accent(c, true, false);
@@ -235,10 +308,17 @@ pub(crate) fn native_checkbox(side: f32, selected: bool, c: Colors) -> Stateful<
         check.bg(accent).border_color(accent)
             .group_hover("checkbox-label", move |n| n.bg(hover).border_color(hover))
             .group_active("checkbox-label", move |n| n.bg(pressed).border_color(pressed))
-            .child(icon("ToolCheck", side * 0.8, paper))
+            .child(canvas(|_, _, _| (), move |bounds, _, w, _| {
+                let center = bounds.center();
+                let mut mark = PathBuilder::stroke(px(side / 6.));
+                mark.move_to(center + point(px(-0.3 * side), px(0.)));
+                mark.line_to(center + point(px(-0.1 * side), px(0.2 * side)));
+                mark.line_to(center + point(px(0.3 * side), px(-0.3 * side)));
+                if let Ok(path) = mark.build() { w.paint_path(path, rgb(paper)); }
+            }).size_full())
     } else {
         let (normal, hover, pressed) = if c.dark {
-            (0x858585, 0x858585, 0x6e6e6e)
+            (0x858585, 0xacacac, 0x6e6e6e)
         } else {
             (0x767676, 0x4f4f4f, 0x8d8d8d)
         };
@@ -246,6 +326,16 @@ pub(crate) fn native_checkbox(side: f32, selected: bool, c: Colors) -> Stateful<
             .group_hover("checkbox-label", move |n| n.border_color(rgb(hover)))
             .group_active("checkbox-label", move |n| n.border_color(rgb(pressed)))
     }
+}
+
+// Size the thumb against the complete scroll area. Its transparent
+// border belongs to the hit target and travels with it.
+pub(crate) fn document_thumb(viewport: f32, limit: f64, progress: f32) -> (f32, f32) {
+    let viewport = viewport.max(1.);
+    let total = f64::from(viewport) + limit.round();
+    let height = (f64::from(viewport).powi(2) / total).round() as f32;
+    let height = height.max(10.).min(viewport);
+    ((viewport - height) * progress, height)
 }
 
 pub fn grow() -> Div {
@@ -317,17 +407,40 @@ pub(crate) fn document_selection() -> Option<(u32, u32)> {
 pub(crate) fn document_selection() -> Option<(u32, u32)> { None }
 
 pub(crate) fn disclosure_ring(c: Colors) -> impl IntoElement {
-    native_ring(c, 3., 1.)
+    visible_ring(workspace_focus_color(c), 3., 1.)
 }
 
 pub(crate) fn native_ring(c: Colors, radius: f32, outset: f32) -> impl IntoElement {
+    visible_ring(workspace_focus_color(c), radius, outset)
+}
+
+fn workspace_focus_color(c: Colors) -> u32 {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::{NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua};
+        // The app's day/night setting can differ from the system appearance.
+        // AppKit provides both immutable appearance names.
+        let name = unsafe { if c.dark { NSAppearanceNameDarkAqua } else { NSAppearanceNameAqua } };
+        if let Some(appearance) = NSAppearance::appearanceNamed(name) {
+            let color = std::cell::Cell::new(c.accent);
+            appearance.performAsCurrentDrawingAppearance(&block2::RcBlock::new(|| {
+                color.set(native_focus_color(c.card, c.accent));
+            }));
+            return color.get();
+        }
+    }
+    native_focus_color(c.card, c.accent)
+}
+
+pub(crate) fn native_focus_color(paper: u32, fallback: u32) -> u32 {
     // The browser draws the native summary or dialog outline over its card.
     #[cfg(target_os = "macos")]
-    let c = match mac_rgb(&objc2_app_kit::NSColor::keyboardFocusIndicatorColor()) {
-        Some(color) => Colors { accent: mix(c.card, color, 0.65), ..c },
-        None => c,
-    };
-    keyboard_ring(c, radius, outset)
+    if let Some(color) = mac_rgb(&objc2_app_kit::NSColor::keyboardFocusIndicatorColor()) {
+        return mix(paper, color, 0.65);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = paper;
+    fallback
 }
 
 // GPUI quads need the CSS radius limit for pill-shaped focus outlines.
@@ -338,10 +451,17 @@ pub(crate) fn paint_focus(w: &mut Window, frame: Bounds<Pixels>, color: u32, bor
 }
 
 pub(crate) fn keyboard_ring(c: Colors, radius: f32, outset: f32) -> impl IntoElement {
+    focus_outline(c.accent, radius, outset, Window::last_input_was_keyboard)
+}
+
+// Use this after the control has already checked its saved keyboard focus.
+pub(crate) fn visible_ring(color: u32, radius: f32, outset: f32) -> impl IntoElement {
+    focus_outline(color, radius, outset, |_| true)
+}
+
+fn focus_outline(color: u32, radius: f32, outset: f32, visible: fn(&Window) -> bool) -> impl IntoElement {
     canvas(|_, _, _| (), move |bounds, _, w, _| {
-        if w.last_input_was_keyboard() {
-            paint_focus(w, bounds, c.accent, 2., radius);
-        }
+        if visible(w) { paint_focus(w, bounds, color, 2., radius); }
     }).absolute().inset(px(-outset))
 }
 
@@ -364,6 +484,24 @@ pub(crate) fn dialog_shadow() -> Vec<BoxShadow> {
     let mut layers = shadow(0x08152c26, 16., 30.);
     layers.extend(shadow(0x08152c12, 3., 6.));
     layers
+}
+
+// CSS outer shadows stop at the border. A transparent cover or a fading
+// page would otherwise show GPUI's filled shadow through the image.
+pub(crate) fn paint_outer_shadows(w: &mut Window, frame: Bounds<Pixels>, image: Bounds<Pixels>,
+    corners: Corners<Pixels>, shadows: &[BoxShadow]) {
+    let outer = w.content_mask().bounds.union(&image);
+    for bounds in [
+        Bounds::from_corners(outer.origin, point(outer.right(), image.top())),
+        Bounds::from_corners(point(outer.left(), image.bottom()), outer.bottom_right()),
+        Bounds::from_corners(point(outer.left(), image.top()), image.bottom_left()),
+        Bounds::from_corners(image.top_right(), point(outer.right(), image.bottom())),
+    ] {
+        if bounds.is_empty() { continue; }
+        w.with_content_mask(Some(ContentMask { bounds }), |w| {
+            w.paint_drop_shadows(frame, corners, shadows);
+        });
+    }
 }
 
 // CSS box-shadow blur is twice the Gaussian standard deviation used by GPUI.
@@ -461,7 +599,7 @@ pub fn cover_photo(data: crate::art::Picture, w: f32, h: f32, radius: f32) -> Di
         .h(px(h))
         .overflow_hidden()
         .rounded(px(radius))
-        .child(img(data).w(px(w)).h(px(h)).object_fit(ObjectFit::Cover).rounded(px(radius)))
+        .child(img(data).size_full().aspect_ratio(w / h.max(1.)).object_fit(ObjectFit::Cover).rounded(px(radius)))
 }
 pub fn percentage(pct: u8, width: f32, h: f32, bar: u32, track: u32) -> Div {
     div()

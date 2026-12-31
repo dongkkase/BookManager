@@ -19,9 +19,8 @@ impl Desk {
         true
     }
 
-    pub(super) fn reload_archive(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+    pub(super) fn reload_archive(&mut self, i: usize, w:&mut Window,cx:&mut Context<Self>) {
         let q=&self.work.queues[1];
-        let Some(i)=q.active else {return;};
         let old=&q.files[i];
         let (path,checked,optimize,strip)=(old.path.clone(),old.checked,old.pages.optimize,old.pages.strip);
         self.clear_previews(w,cx);
@@ -36,14 +35,15 @@ impl Desk {
             s.work.queues[1].files[i]=file;
             s.work.queues[1].revision += 1;
             s.work.queues[1].detail=UniformListScrollHandle::new();
-            s.focus_source(i,w,cx);
+            if s.work.queues[1].select_row(i) { s.reveal_renamer_row(false, i); }
+            s.work.after_queue.focus(w, cx);
             s.message("파일 구조를 다시 불러왔습니다.", cx);
         });
     }
 
     pub(super) fn edit_source(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let q=&self.work.queues[1];
-        let Some(f)=q.active.and_then(|i|q.files.get(i)) else {return;};
+        let Some(f)=self.archive_source_index().and_then(|i|q.files.get(i)) else {return;};
         let path=f.path.clone();
         let stamp=f.stamp.clone();
         self.run_job("원본 파일 확인",w,cx,move |p|{
@@ -52,7 +52,7 @@ impl Desk {
             Ok(path)
         },|s,path,w,cx|{
             let q=&s.work.queues[1];
-            if q.active.and_then(|i|q.files.get(i)).is_none_or(|file|file.path!=path) {return;}
+            if s.archive_source_index().and_then(|i|q.files.get(i)).is_none_or(|file|file.path!=path) {return;}
             s.pop(Menu::ArchiveName,w,cx);
             s.start_edit(Edit::Source,&filename(&path),w,cx);
         });
@@ -60,7 +60,8 @@ impl Desk {
 
     pub(super) fn rename_archive(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let q=&self.work.queues[1];
-        let Some(file)=q.active.and_then(|i|q.files.get(i)) else {return;};
+        let Some(index) = self.archive_source_index() else { return; };
+        let file = &q.files[index];
         let value=self.work.rename.input.read(cx).content.trim().to_string();
         if value.is_empty() || value == filename(&file.path) {
             self.cancel_archive_name(w,cx);
@@ -82,8 +83,9 @@ impl Desk {
             let map=link.rename_source_file(&profile::root(),&from,&to,&stamp,&p)?;
             let versions=import::identity(&to).ok().flatten().map(|v|(snapshot::key(&to),v)).into_iter().collect();
             Ok((map,versions))
-        },|s,(map,versions),w,cx|{
+        },move |s,(map,versions),w,cx|{
             s.work.remap(&map,&versions);
+            if s.work.queues[1].select_row(index) { s.reveal_renamer_row(false, index); }
             s.files.completed=Some(map);
             s.rescan(w,cx);
             s.message("압축 파일 이름을 변경했습니다.",cx);
@@ -119,8 +121,7 @@ impl Desk {
                 for (i,file) in result.changed.drain(..) {queue.files[i]=file;}
                 queue.revision += 1;
                 queue.detail=UniformListScrollHandle::new();
-                s.work.queues[0]=Queue::default();
-                s.work.queues[2]=Queue::default();
+                s.reset_other_tasks(Tab::Renamer, cx);
                 s.work.rename.inside=false;
                 if changed {
                     s.files.completed=Some(result.map.clone());

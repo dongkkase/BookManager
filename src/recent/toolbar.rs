@@ -206,7 +206,9 @@ impl Desk {
         let mut layout = ToolbarLayout::new(width);
         let mut fields = [0.; 6];
         let c = self.c;
-        let caret = if width <= 890. { 0. } else { layout.gap + 2. + interface::size(9.) };
+        // The narrow shelf hides UiIcon chevrons. Recent lists use a
+        // Font Awesome caret, which retains its gap at every width.
+        let caret = layout.gap + 2. + 9. * interface::scale();
         let normal = Lettering::listing(11., 550., c.ink);
         let muted = Lettering::listing(11., 500., c.muted);
         for (i, field) in Selector::ALL.into_iter().enumerate() {
@@ -246,9 +248,8 @@ impl Desk {
             }
             let key = BarButton::Browse("recent-filter", i);
             let open = self.menu == Menu::RecentOptions(field);
-            let node = button(i, open, key).when(self.browse_width() > 890., |n| {
-                n.child(icon("ToolCaretDown", interface::size(9.), if open { c.accent } else { c.ink }))
-            });
+            let node = button(i, open, key)
+                .child(icon("ToolCaretDown", 9. * interface::scale(), if open { c.accent } else { c.ink }));
             row_items = row_items.child(self.bar_button(click(node, ("recent-filter", i), cx, move |s, w, cx| {
                 s.pop(Menu::RecentOptions(field), w, cx);
             }).when(!open, |n| n.focus_visible(move |n| n.bg(rgb(c.hover)))), key, cx));

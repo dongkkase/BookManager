@@ -12,7 +12,7 @@ impl Desk {
             let inset = if pinned { filters.height } else { px(0.) };
             id == "tag-remove-value" && bounds.top() >= body.top() + inset && bounds.bottom() <= body.bottom()
         });
-        serde_json::json!({"add":t.add,"checked":t.checked(),"provided":t.provided.len(),"library":t.library,"visible":t.visible.len(),
+        let mut report = serde_json::json!({"add":t.add,"checked":t.checked(),"provided":t.provided.len(),"library":t.library,"visible":t.visible.len(),
             "found":scan.map(|v|v.found),"scanned":scan.map(|v|v.count()),"skips":scan.map(|v|v.errors.len()),
             "genres":scan.map(|v|v.labels[0].len()),"tags":scan.map(|v|v.labels[1].len()),"selected":t.selected(),
             "auto":t.auto,"backup":t.backup,"pages":t.pages(),"page":t.page,"preview":t.plan.as_ref().map(|v|v.len()),
@@ -22,11 +22,17 @@ impl Desk {
             "queryFocus":t.query.focus_handle(cx).is_focused(w),"query":t.query.read(cx).content,
             "scopeFocus":t.search.focus_handle(cx).is_focused(w),"scopeQuery":t.search.read(cx).content,
             "bodyOffset":f32::from(-t.body.offset().y),
+            "inputOffset":t.values[0].read(cx).rendered_bounds().map(|bounds| f32::from(bounds.center().y - body.center().y)),
+            "inputFocus":t.values[0].focus_handle(cx).is_focused(w),
             "targetsOffset": f32::from(-t.targets.offset().y), "targetsFocused": t.targets_focus.is_focused(w), "targetsScrolled": t.targets.offset().y < px(0.),
             "pinned":pinned, "focusedValueVisible":visible,
             "sampleScrollable":t.samples.max_offset().y > px(0.), "sampleFocused":t.samples_focus.is_focused(w),
             "sampleEnd":t.samples.max_offset().y > px(0.) && -t.samples.offset().y == t.samples.max_offset().y,
-            "pendingVisible":t.pending_visible, "pending":t.recovery.len()})
+            "pendingVisible":t.pending_visible, "pending":t.recovery.len()});
+        report["sampleOffset"] = f32::from(-t.samples.offset().y).into();
+        report["sampleLimit"] = f32::from(t.samples.max_offset().y).into();
+        report["sampleHeight"] = f32::from(t.samples.bounds().size.height).into();
+        report
     }
 
     pub(in crate::work::tools) fn exercise_cbz(&mut self,op:&str,folder:PathBuf,w:&mut Window,cx:&mut Context<Self>) {
@@ -47,7 +53,10 @@ impl Desk {
             "organize-tool-cbz-preview" => self.preview_cbz(w, cx),
             "organize-tool-cbz-apply" => self.apply_cbz(w, cx),
             "organize-tool-cbz-scope" => t.search.focus_handle(cx).focus(w, cx),
-            "organize-tool-cbz-focus" => t.values[0].focus_handle(cx).focus(w, cx),
+            "organize-tool-cbz-focus" => {
+                t.values[0].focus_handle(cx).focus(w, cx);
+                self.reveal_tag_control(None, w, cx);
+            }
             "organize-tool-cbz-draft" => t.values[0].update(cx, |v, cx| v.set("판타지, 액션, 판타지", w, cx)),
             "organize-tool-cbz-kind" => self.focus_tool_control(("tool-choice", 1usize).into(), w, cx),
             "organize-tool-cbz-filter"=>t.query.update(cx,|v,cx|v.set("태그",w,cx)),
@@ -62,6 +71,10 @@ impl Desk {
             "organize-tool-cbz-pending"=>self.cbz_pending(w,cx),
             "organize-tool-cbz-invalid"=>self.active_tool_files(vec![folder.join("Fifth.pdf")],true,w,cx),
             "organize-tool-cbz-many"=>self.active_tool_files((0..58).map(|i|folder.join("Boxes").join(format!("T{i}"))).collect(),true,w,cx),
+            "organize-tool-cbz-page-button" => {
+                let index = usize::from(t.page == 0);
+                self.focus_tool_control(("tag-scope-page", index).into(), w, cx);
+            }
             "organize-tool-cbz-next"=>t.page=(t.page+1).min(t.pages()-1),
             "organize-tool-cbz-search"=>t.search.update(cx,|v,cx|v.set("T55",w,cx)),
             "organize-tool-cbz-exclude"=>t.select(Some(t.visible[0]),true),

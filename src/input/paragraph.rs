@@ -12,6 +12,7 @@ pub(super) struct Layout {
     cursor:usize,
     max_scroll:Pixels,
     outer:Option<gpui::ScrollHandle>,
+    follow_caret: bool,
     lines:Rc<Vec<WrappedLine>>,
     text:SharedString,
     bounds:Bounds<Pixels>,
@@ -126,7 +127,7 @@ impl Element for Area {
         let previous=input.paragraph.as_ref().expect("paragraph input");
         let step=previous.step;
         let mut layout=Layout{text,height:previous.height,step,centered:input.centered,cursor:input.cursor_offset(),bounds,
-            lines:Rc::new(lines),scroll:px(0.),max_scroll:px(0.),outer:previous.outer.clone()};
+            lines:Rc::new(lines),scroll:px(0.),max_scroll:px(0.),outer:previous.outer.clone(),follow_caret:previous.follow_caret};
         let total=layout.lines.iter().fold(px(0.),|v,line|v+line.size(px(step)).height);
         layout.max_scroll=(total-bounds.size.height).max(px(0.));
         // Wheel scrolling must not snap back to an unchanged caret on redraw.
@@ -136,12 +137,14 @@ impl Element for Area {
             previous.scroll.min(cursor).max(cursor+px(step)-bounds.size.height)
         } else {previous.scroll}.clamp(px(0.),layout.max_scroll);
         if reveal && input.focus_handle.is_focused(window) && let Some(outer) = &layout.outer {
-            let target = if bounds.size.height + px(18.) <= outer.bounds().size.height {
-                bounds.dilate(px(6.))
+            let cursor = Bounds::new(layout.position(layout.cursor), size(px(1.), px(step)));
+            let change = if layout.follow_caret {
+                crate::keyboard::reveal_navigation(outer, cursor)
             } else {
-                Bounds::new(layout.position(layout.cursor), size(px(1.),px(step))).dilate(px(6.))
+                let target = if bounds.size.height + px(18.) <= outer.bounds().size.height { bounds } else { cursor };
+                crate::keyboard::reveal(outer, target.dilate(px(6.)))
             };
-            if crate::keyboard::reveal(outer, target) != px(0.) { window.request_animation_frame(); }
+            if change != px(0.) { window.request_animation_frame(); }
         }
         layout
     }
@@ -187,6 +190,11 @@ impl TextInput {
 
     pub(crate) fn follow_paragraph(&mut self, scroll: &gpui::ScrollHandle) {
         if let Some(layout) = &mut self.paragraph { layout.outer = Some(scroll.clone()); }
+    }
+
+    pub(crate) fn follow_paragraph_caret(&mut self, scroll: &gpui::ScrollHandle) {
+        self.follow_paragraph(scroll);
+        if let Some(layout) = &mut self.paragraph { layout.follow_caret = true; }
     }
 
     pub(crate) fn textarea(&mut self,height:f32,step:f32,cx:&mut Context<Self>) {

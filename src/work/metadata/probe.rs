@@ -1,13 +1,23 @@
 use super::*;
 
 impl Desk {
+    pub(crate) fn metadata_query_focused(&self, w: &Window, cx: &App) -> bool {
+        self.metadata_query().focus_handle(cx).is_focused(w)
+    }
+
+    pub(crate) fn metadata_option_input_focused(&self, w: &Window, cx: &App) -> bool {
+        self.work.metadata.filter.focus_handle(cx).is_focused(w)
+    }
+
     pub(crate) fn metadata_probe(&self, w: &Window, cx: &App)->serde_json::Value {
         let state=&self.work.metadata;
         let q=&self.work.queues[2];
         let mut result = serde_json::json!({
             "rows":state.tree.rows.len(),"current":q.active,"group":state.tree.selected,
             "source":self.provider_source(self.metadata_active().map_or(Media::Comic, Source::media)).name(),
-            "section":state.section,"results":self.visible_results(),"search":self.discovery_status(w),
+            "section":self.metadata_active().map_or(Media::Comic, Source::media).sections().iter()
+                .position(|(_, keys)| fields::section_id(keys) == state.section),
+            "results":self.visible_results(),"search":self.discovery_status(w),
             "coverCount":state.covers.images.len(),
             "coverLabel":self.metadata_active().map(|f|&f.meta.as_ref().unwrap().cover_label),
             "coverEntry":state.covers.current.as_ref().and_then(|(data,_)|data.entry()),
@@ -34,8 +44,8 @@ impl Desk {
             "rightsHeight":([false,true].map(|bulk|state.multiline_height("rights",bulk))),
             "fieldScroll":state.field.read(cx).paragraph_scroll(),
             "fieldFocused":state.field.focus_handle(cx).is_focused(w),
-            "queryFocused":state.query.focus_handle(cx).is_focused(w),
-            "querySelected":state.query.read(cx).selected_all(),
+            "queryFocused":self.metadata_query_focused(w, cx),
+            "querySelected":self.metadata_query().read(cx).selected_all(),
             "bulk":state.editing.as_ref().map(|e|e.bulk),
             "scroll":-f32::from(state.scroll.offset().y),
             "tags":self.metadata_active().map(|file|[false, true].map(|bulk| lookup::chips(file,"genre",bulk).len())),
@@ -44,6 +54,15 @@ impl Desk {
                 state.tree.groups[state.tree.parent(i)].targets(q.files[i].media())),
             "applyEmpty":state.apply_empty,
         });
+        result["queryText"] = serde_json::json!(self.metadata_query().read(cx).content.as_ref());
+        result["editorQuery"] = serde_json::json!(state.query.read(cx).content.as_ref());
+        result["optionFocus"] = self.metadata_option_input_focused(w, cx).into();
+        result["afterOptions"] = state.picks.after_options.as_ref().is_some_and(|(_, h)| h.is_focused(w)).into();
+        if self.menu == Menu::MetaPick && let Some(anchor) = state.picks.anchor.get() {
+            let list = state.picks.scroll.0.borrow().base_handle.bounds();
+            result["optionListOffset"] = serde_json::json!(f32::from(list.top() - anchor.bottom()));
+        }
+        result["optionInput"] = serde_json::json!(state.picking.map(|_| state.filter.read(cx).content.as_ref()));
         result["title"] = serde_json::json!(self.metadata_active().map(|file| get(&file.fields, "title")));
         result["batchWriter"] = serde_json::json!(self.metadata_active().map(|file| get(file.values(true), "writer")));
         result["editorTop"] = serde_json::json!(-f32::from(state.scroll.offset().y));
@@ -129,7 +148,7 @@ impl Desk {
             "organize-meta-genre"=>self.metadata_picker("genre",true,w,cx),
             "organize-meta-choice"=>self.metadata_pick("소설",w,cx),
             "organize-meta-type-query" => {
-                self.work.metadata.query.update(cx, |input,cx| input.set("Sample", w, cx));
+                self.metadata_query().update(cx, |input,cx| input.set("Sample", w, cx));
             }
             "organize-meta-query"=>self.metadata_lookup(false,w,cx),
             op if op.starts_with("organize-meta-api")=>self.exercise_discovery(op,w,cx),
@@ -166,7 +185,7 @@ impl Desk {
             }
             "organize-meta-keywords"=>{
                 let state=&mut self.work.metadata;
-                state.section=3;
+                state.section = "genre";
                 state.scroll.scroll_to_top_of_item(3);
             }
             "organize-meta-retry"=>{

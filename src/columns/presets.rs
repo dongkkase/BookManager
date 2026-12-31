@@ -40,7 +40,7 @@ impl Desk {
     }
 
     pub(in crate::columns) fn begin_preset(&mut self, remove: Option<String>, w: &mut Window, cx: &mut Context<Self>) {
-        self.form_error = None;
+        self.table.name_error = None;
         self.table.removing = remove;
         self.layout_name.update(cx, |field, cx| field.reset(w, cx));
         if self.table.removing.is_some() {
@@ -92,9 +92,9 @@ impl Desk {
         match self.menu {
             Menu::RemoveLayout => {
                 if let Some(name) = self.table.removing.take() {
-                    self.table.saved.named.remove(&name);
+                    self.table.saved.named.shift_remove(&name);
                     if editing {
-                        self.table.editor.named.remove(&name);
+                        self.table.editor.named.shift_remove(&name);
                         self.table.editor.target = None;
                         self.keys.inner.set_offset(Point::default());
                     }
@@ -109,7 +109,7 @@ impl Desk {
                 if editing && (name.is_empty() || self.table.saved.named.contains_key(&name)) {
                     let error = if name.is_empty() { "저장할 레이아웃 이름을 입력하세요:" }
                         else { "같은 이름의 레이아웃이 있습니다. 다른 이름을 입력하세요." };
-                    self.form_error = Some(interface::tr(error).to_owned());
+                    self.table.name_error = Some(interface::tr(error));
                     self.layout_name.focus_handle(cx).focus(w, cx);
                     cx.notify();
                     return;
@@ -122,13 +122,8 @@ impl Desk {
                 }
                 let old = (self.menu == Menu::ReplaceLayout).then_some(name.as_str());
                 let preset = if editing { self.table.editor.active().clone() } else { self.table.saved.preset(&self.browser) };
-                if !preset.columns.iter().any(|col| col.visible) {
-                    self.form_error = Some(interface::tr("표시할 열을 하나 이상 선택하세요.").to_owned());
-                    cx.notify();
-                    return;
-                }
                 if let Err(text) = self.table.saved.named_edit(old, &name, preset) {
-                    self.form_error = Some(interface::tr(text).to_owned());
+                    self.table.name_error = Some(interface::tr(text));
                     self.layout_name.focus_handle(cx).focus(w, cx);
                     cx.notify();
                     return;
@@ -141,6 +136,7 @@ impl Desk {
             _ => return,
         }
         self.persist_layout();
+        self.table.name_error = None;
         self.form_error = None;
         if editing {
             self.restore_control(true, w, cx);

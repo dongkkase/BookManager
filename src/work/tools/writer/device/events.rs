@@ -5,7 +5,7 @@ impl Device {
         let field = &self.fields[index];
         let value = dimension(&field.read(cx).content, self.size[index]);
         let next = (if up { value + 1 } else { value - 1 }).clamp(240, 3840);
-        field.update(cx, |input, cx| input.set(&next.to_string(), w, cx));
+        field.update(cx, |input, cx| input.set_step(&next.to_string(), w, cx));
     }
 
     pub(super) fn move_page(&mut self,x:f32,y:f32,pointer:[f32;2],zoom:bool,ignore:bool)->Option<bool> {

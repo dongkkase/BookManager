@@ -117,7 +117,11 @@ impl Desk {
         focus.focus(w, cx);
         let local = self.content_bounds(anchor);
         let face = option_face(0);
-        let widest = labels.iter().map(|name| f32::from(face.shape(name, w).width)).fold(0., f32::max);
+        // Use the same CJK word spacing for the menu width and its rows.
+        // Rounding down here can wrap the final syllable of a long path.
+        let widest = labels.iter().filter_map(|name| {
+            face.normal_lines(name, px(self.width), Some(1), w).first().map(|line| f32::from(line.width))
+        }).fold(0., f32::max).ceil();
         // Border and padding, then the check column, gap and horizontal padding.
         let min_width = f32::from(local.size.width).max(146.);
         let fit = |extra: f32| (widest + 56. + extra).max(min_width).min(self.width - 16.);

@@ -44,7 +44,7 @@ impl Desk {
             .is_some_and(|a| a.kind == "font")
     }
 
-    pub(in crate::work::tools::writer) fn writer_asset_preview(&self,cx:&Context<Self>)->Div {
+    pub(in crate::work::tools::writer) fn writer_asset_preview(&self, w: &Window, cx: &Context<Self>)->Div {
         let t=self.studio();
         let c=self.c;
         let Some(s)=&t.session else {return div();};
@@ -75,10 +75,12 @@ impl Desk {
             content=content.child(sound(p,c,cx));
         } else {content=content.child(icon("File",27.,c.muted));}
         let detail = format!("{} · {} B", a.mime, number(a.size));
+        let width = (620_f32.min(self.width - 32.) - 2. - 2. * pad).max(1.);
+        let name = Lettering::listing(13., 700., c.ink);
+        let meta = Lettering::workspace(11., 400., c.muted);
         let mut form = col().w_full().p(px(pad)).child(content)
-            .child(label(a.name.clone(), 13., 700., c.ink).w_full().whitespace_normal())
-            .child(label(detail, 11., 400., c.muted).mt(px(12.)).w_full().whitespace_normal()
-                .line_height(px(interface::size(11.) * 1.7)));
+            .child(shaped_paragraph(name.normal_lines(&a.name, px(width), None, w), width, (name.size * 1.44).round()))
+            .child(shaped_paragraph(meta.normal_lines(&detail, px(width), None, w), width, leading(meta.size, 1.7)).mt(px(12.)));
         if !p.warning.is_empty() {
             form = form.child(label(interface::tr(&p.warning).to_string(), 12., 400., c.danger).w_full().whitespace_normal());
         }
@@ -128,7 +130,8 @@ impl Desk {
             stamp = stamp.child(icon(if a.kind == "image" { "ToolImage" } else { "ToolMusic" }, 16., 0x26372d));
         }
         let node = col().size_full().gap(px(7.)).p(px(5.)).rounded(px(5.)).border_1().border_color(rgb(c.line))
-            .child(stamp).child(line(a.name.clone(), 9., 460., c.ink).w_full().text_center());
+            .child(stamp).child(Lettering::workspace(9., 400., c.ink)
+                .aligned(a.name.clone(), (interface::size(9.) * 1.44).round(), TextAlign::Center).w_full());
         let insert = a.id.clone();
         let mut tile = click(node, ("asset-title", i), cx, move |d, w, cx| d.use_writer_asset(&insert, w, cx))
             .hover(move |n| n.border_color(rgb(c.accent))).active(move |n| n.bg(rgb(c.tint)));
@@ -139,9 +142,10 @@ impl Desk {
             tile = tile.cursor_grab().on_drag(drag, |info, _, _, cx| cx.new(|_| info.clone()));
         }
         let id = a.id.clone();
-        let eye = center().absolute().right(px(5.)).top(px(5.)).size(px(26.)).rounded(px(5.))
+        let eye = center().absolute().right(px(5.)).top(px(5.)).w(px(26.)).h(px(interface::size(24.).max(26.)))
+            .p(px(5.)).overflow_hidden().rounded(px(5.))
             .bg(rgb(c.card)).border_1().border_color(rgb(c.line)).shadow(shadow(0x08152c14, 2., 7.))
-            .child(icon("ToolEye", 12., c.ink));
+            .child(icon("ToolEye", interface::size(12.), c.ink));
         let preview = click(eye, ("asset-preview", i), cx, move |d, w, cx| d.show_writer_asset(&id, w, cx))
             .hover(move |n| n.border_color(rgb(c.accent))).active(move |n| n.bg(rgb(c.tint)));
         div().flex_1().min_w_0().relative().h_full()
@@ -199,24 +203,12 @@ impl Desk {
             let indices = lib.results(s.project(), cx);
             let menu = Menu::ToolChoice(ToolChoice::Writer(Choice::AssetFilter));
             let height = (interface::size(13.) * 1.45).round() + 16.;
-            let search = row().w_full().min_w_0().h(px(height)).border_1().border_color(rgb(c.line)).rounded(px(5.))
-                .bg(rgb(c.soft)).px(px(9.)).text_size(px(interface::size(13.)))
-                .child(div().min_w_0().flex_1().child(lib.query.clone()))
-                .when(!lib.query.read(cx).content.is_empty(), |n| n.child(
-                    center().size(px(interface::size(16.))).flex_none().cursor_pointer().child(icon("X", 13., c.accent))
-                        .id("writer-clear-asset-query").hover(|n| n.bg(rgb(c.tint)))
-                        .on_mouse_down(MouseButton::Left, cx.listener(|d, _, w, cx| {
-                            cx.stop_propagation();
-                            let query = &d.studio().resources.query;
-                            query.update(cx, |f, cx| f.set("", w, cx));
-                            query.focus_handle(cx).focus(w, cx);
-                        }))))
-                .when(lib.query.focus_handle(cx).is_focused(w), |n| n.shadow(crate::style::choice_ring(c, false, true)));
+            let search = self.writer_search_box(&lib.query, 13., height, w, cx).w_full();
             let select = row().h_full().flex_1().min_w_0().border_1().border_color(rgb(c.line))
                 .when(self.menu == menu, |v| v.shadow(crate::style::choice_ring(c, false, true)))
-                .rounded(px(5.)).bg(rgb(c.soft)).px(px(9.)).gap(px(5.))
+                .rounded(px(5.)).bg(rgb(c.soft)).pl(px(13.)).pr(px(3.)).gap(px(5.))
                 .child(line(FILTERS[lib.filter].1, 13., 400., c.ink).flex_1())
-                .child(icon("ChevronDown", 13., c.ink));
+                .child(icon("ToolAngleDown", 12., c.ink));
             let filter = click(select, "writer-asset-filter", cx, move |d, w, cx| d.pop(menu, w, cx));
             body = body.child(col().w_full().gap(px(8.)).flex_none().child(search)
                 .child(row().w_full().h(px(height + 2.)).gap(px(8.)).flex_none()

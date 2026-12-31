@@ -23,10 +23,26 @@ pub const PAPER_LABELS:[&str;12]=[
     "사륙배판 (188 × 257 mm)","국배판 A4 (210 × 297 mm)","정사각판 (200 × 200 mm)","화면에 맞춤",
 ];
 
+// The PDF theme preview accepts all six themes, but the surrounding window
+// only accepts the eight background swatches. Other colors fall back to charcoal.
+pub(super) fn theme_background(theme: usize) -> usize {
+    THEMES.get(theme).and_then(|&(_, paper, _)| {
+        BACKGROUNDS.iter().position(|&(_, color)| color == paper)
+    }).unwrap_or_default()
+}
+
 impl Preferences {
-    pub(super) fn backdrop(&self)->u32 {
-        if let Some((_,color))=BACKGROUNDS.get(self.background) {return *color;}
-        THEMES.get(self.background-BACKGROUNDS.len()).map_or(BACKGROUNDS[0].1,|t|t.1)
+    pub(super) fn backdrop(&self) -> u32 {
+        // Older native profiles stored a theme offset here. Read it without
+        // rewriting the stored choice until the user picks a new background.
+        let index = self.background.checked_sub(BACKGROUNDS.len())
+            .map(theme_background).unwrap_or(self.background);
+        BACKGROUNDS[index].1
+    }
+
+    pub(super) fn active_theme(&self, reflowable: bool) -> Option<usize> {
+        let &(_, paper, _) = THEMES.get(self.theme)?;
+        (reflowable || !self.immersive && self.backdrop() == paper).then_some(self.theme)
     }
 
     fn spread(&self,v:Size)->bool {
@@ -34,7 +50,9 @@ impl Preferences {
     }
 
     fn content(&self, view: Size, top: f32) -> Size {
-        let bottom=if self.mode==Flow::Scroll {if self.tray {116.}else{0.}}else if top > 0. {42.}else{0.};
+        // The thumbnail tray overlays a scrolling document. Its height only
+        // affects how far we can scroll, never the size of each chapter.
+        let bottom = if self.mode != Flow::Scroll && top > 0. { 42. } else { 0. };
         Size{w:view.w,h:(view.h-top-bottom).max(120.)}
     }
 
@@ -46,7 +64,8 @@ impl Preferences {
         let columns=if spread {2.}else{1.};
         let ratio=PAPER[self.paper.min(PAPER.len()-1)].1;
         if self.mode==Flow::Scroll || ratio<=0. {
-            let available=(((v.w-28.).max(280.)-if spread {0.}else{10.})/columns).max(220.);
+            let viewport = if self.mode == Flow::Scroll { v.w - 10. } else { v.w };
+            let available=(((viewport-28.).max(280.)-if spread {0.}else{10.})/columns).max(220.);
             let w=if epub && self.fit==Fit::Width {available}else{available.min(if spread {680.}else{900.})};
             return Size{w,h:(v.h-28.).max(260.)};
         }
@@ -59,11 +78,27 @@ impl Preferences {
         let paper=self.paper_size(view,toolbar,epub);
         let zoom=self.zoom.clamp(10.,500.) as f32/100.;
         let (_,bg,ink)=THEMES[self.theme.min(THEMES.len()-1)];
+        // TXT wraps inside a CSS frame. Rounding even a fraction of a pixel
+        // before line breaking can move a full Hangul syllable to the next line.
+        let original = epub && !self.optimized;
+        let extent = |side: f32| if original || epub && self.mode != Flow::Scroll { (side / zoom).floor() } else { side / zoom };
+        let width = extent(paper.w).clamp(if original { 120. } else { 80. }, 8192.);
+        let height = extent(paper.h).clamp(if original { 160. } else { 100. }, 8192.);
+        let scroll = (self.mode == Flow::Scroll && (original || !self.text.vertical)).then(|| {
+            let available = view.w - 10.;
+            let article = if epub && self.fit == Fit::Width { available } else { available.min(900.) };
+            leaf::epub::ScrollLayout {
+                width: if original { width } else { (article / zoom).clamp(80., 8192.) },
+                screen_height: view.h / zoom,
+                height_fit: self.fit == Fit::Height,
+            }
+        });
         Layout{
-            width:(paper.w/zoom).floor().clamp(80.,8192.),height:(paper.h/zoom).floor().clamp(100.,8192.),
+            width, height, scroll,
             pad_x:self.pad_x.clamp(0,80) as f32/zoom,pad_y:self.pad_y.clamp(0,80) as f32/zoom,
             typography:self.optimized.then(||leaf::epub::Typography{
                 align:self.text.align,character_wrap:self.text.character_wrap,
+                language: (!epub).then(|| crate::interface::LANGUAGES[crate::interface::current()].0),
                 spacing:self.text.spacing.clamp(0,20) as f32/zoom,paragraph:self.text.paragraph.clamp(0,120) as f32/zoom,
                 vertical:self.text.vertical,header:self.text.header,footer:self.text.footer,unit:1./zoom,
             }),
@@ -150,6 +185,11 @@ impl Reader {
     pub(super) fn page_size(&self,i:usize)->Size {
         let area=self.stage();
         if self.session.reflowable() {
+            if self.scrolling() && self.layout.scroll.is_some() {
+                let size = self.meta.sizes[i];
+                let zoom = self.prefs.zoom.clamp(10., 500.) as f32 / 100.;
+                return Size { w: size.w * zoom, h: size.h * zoom };
+            }
             // The thumbnail tray scales the finished sheet, not its text columns.
             let sheet=self.prefs.paper_size(self.viewport,self.toolbar,self.session.kind=="epub");
             let k=if self.scrolling() {1.}else{((area.h-28.)/sheet.h).clamp(0.1,1.)};
@@ -205,7 +245,10 @@ impl Reader {
         } else { 0 };
         let key=Key{index,w:w.max(2),h:h.max(2),small:false,band:None,generation:self.generation,
             search,notes:self.notes_key(index),selection:None};
-        Place{index,key,rect:Rect{x:x.round(),y:y.round(),w:size.w,h:size.h}}
+        // Repeated zoom uses this origin as the next anchor. Centered PDF
+        // and comic sheets can begin between pixels even with integer sizes.
+        let (x, y) = if !self.scrolling() && !self.session.reflowable() { (x, y) } else { (x.round(), y.round()) };
+        Place{index,key,rect:Rect{x,y,w:size.w,h:size.h}}
     }
 
     pub(super) fn places(&self,start:usize)->Vec<Place> {
@@ -230,6 +273,10 @@ impl Reader {
         let first=self.first_of(start);
         let end=self.end_of(start);
         let mut indices:Vec<_>=(first..=end).collect();
+        if start == self.page && let Some((origin, visible)) = self.interaction.frame
+            && origin >= first && origin <= end && visible < self.count() {
+            indices[origin - first] = visible;
+        }
         if self.prefs.rtl {indices.reverse();}
         let sizes:Vec<_>=indices.iter().map(|&i|self.page_size(i)).collect();
         let width=sizes.iter().map(|s|s.w).sum::<f32>();
@@ -278,19 +325,36 @@ impl Reader {
         self.jump_at(index,0.,w,cx);
     }
 
+    fn cancel_page_motion(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        // Reflow and its asynchronous anchor restoration both reset the page.
+        // Keep the settings or zoom thumb captured through both steps.
+        let slider = self.drag.take().filter(|d| matches!(d, Drag::Setting(_) | Drag::Zoom(_)));
+        self.cancel_motion(w, cx);
+        self.drag = slider;
+    }
+
     pub(super) fn jump_at(&mut self,index:usize,fraction:f32,w:&mut Window,cx:&mut Context<Self>) {
+        self.jump_to(index, scroll::Destination::Fraction(fraction), w, cx);
+    }
+
+    pub(super) fn jump_to(&mut self, index: usize, target: scroll::Destination, w: &mut Window, cx: &mut Context<Self>) {
         if self.count()==0 || self.reflowing {return;}
         self.follow_hit=None;
         if self.voice.state().0 {self.stop_reading();}
         self.scroller.stop();
-        self.cancel_motion(w,cx);
+        self.cancel_page_motion(w, cx);
         let index=index.min(self.count()-1);
+        let previous = self.scroll_position();
         self.facing.deferred=(self.scrolling() && self.session.kind=="comic" && !self.facing.known.contains(&index))
-            .then_some((index,fraction.clamp(0.,1.)));
+            .then_some((index, target));
+        self.interaction.frame = None;
         self.page=self.first_of(index);
         self.facing.leading = 0.;
         self.scroll=0.;
-        self.restore_scroll(fraction);
+        match target {
+            scroll::Destination::Section => self.align_section(previous),
+            scroll::Destination::Fraction(fraction) => self.restore_scroll(fraction),
+        }
         self.pan=(0.,0.);
         self.selection=None;
         if matches!(self.panel,Panel::Selection(_)) {self.panel=Panel::None;}
@@ -330,16 +394,18 @@ impl Reader {
     pub(super) fn rebuild_layout(&mut self,toggle:Option<(usize,u64)>,w:&mut Window,cx:&mut Context<Self>) {
         self.stop_reading();
         let next=self.prefs.layout(self.viewport,self.toolbar,self.session.kind=="epub");
-        let fraction=self.restore_fraction.unwrap_or_else(||self.scroll_fraction());
+        let (origin, local) = self.scroll_checkpoint();
+        let fraction = self.restore_fraction.unwrap_or(local);
         self.scroller.stop();
         self.scroller.menu=None;
-        self.cancel_motion(w,cx);
+        self.cancel_page_motion(w, cx);
         self.pan=(0.,0.);
         self.scroll=0.;
         self.facing.menu=None;
         self.facing.deferred=None;
         self.index_pairs();
-        self.page=self.first_of(self.page);
+        self.interaction.frame = None;
+        self.page=self.first_of(origin);
         self.follow_tray();
         if self.session.reflowable() && (next!=self.layout || toggle.is_some()) {
             self.layout=next;
@@ -491,6 +557,50 @@ mod tests {
     }
 
     #[test]
+    fn text_wraps_at_the_fractional_paper_width_and_original_epub_uses_integer_pages() {
+        let view = Size { w: 1280., h: 900. };
+        let mut text = Preferences::for_kind("text");
+        text.set_mode(Flow::Spread);
+        let layout = text.layout(view, true, false);
+        let column = layout.width - 2. * layout.pad_x;
+        assert!((column - (779. * 152. / 225. - 84.)).abs() < 0.001);
+        text.zoom = 125.;
+        let scaled = text.layout(view, true, false);
+        assert!(((scaled.width - 2. * scaled.pad_x) * 1.25 - column).abs() < 0.001);
+        let original = Preferences::for_kind("epub").layout(view, true, true);
+        assert_eq!((original.width, original.height), (526., 779.));
+    }
+
+    #[test]
+    fn scrolling_text_wraps_in_the_article_and_paginates_in_the_inner_frame() {
+        let mut prefs = Preferences::for_kind("text");
+        prefs.set_mode(Flow::Scroll);
+        let view = Size { w: 820., h: 560. };
+        let text = prefs.layout(view, true, false);
+        assert_eq!((text.width, text.height, text.scroll.unwrap().width), (772., 439., 810.));
+        prefs.zoom = 125.;
+        let scaled = prefs.layout(view, true, false);
+        assert_eq!(scaled.scroll.unwrap().width, 648.);
+        prefs.set_mode(Flow::Single);
+        assert!(prefs.layout(view, true, false).scroll.is_none());
+    }
+
+    #[test]
+    fn continuous_pages_use_the_same_height_when_toggling_the_thumbnail_tray() {
+        let view = Size { w: 1280., h: 900. };
+        for kind in ["epub", "text"] {
+            let mut prefs = Preferences::for_kind(kind);
+            prefs.set_mode(Flow::Scroll);
+            prefs.tray = true;
+            let shown = prefs.paper_size(view, true, kind == "epub");
+            prefs.tray = false;
+            assert_eq!(shown.h, 821.);
+            assert_eq!(prefs.paper_size(view, true, kind == "epub"), shown);
+            assert_eq!(prefs.paper_size(view, false, kind == "epub").h, 872.);
+        }
+    }
+
+    #[test]
     fn paper_ratios_viewport_caps_and_fit_width_match_the_book_viewer() {
         let mut p=Preferences::for_kind("epub");
         let window=Size{w:1638.,h:893.};
@@ -512,7 +622,7 @@ mod tests {
         assert_eq!(p.paper_size(window,true,true).w,1600.);
         p.set_mode(Flow::Scroll);
         p.paper=0;
-        assert_eq!(p.paper_size(window,true,true).w,1600.);
+        assert_eq!(p.paper_size(window,true,true).w,1590.);
         p.fit=Fit::Full;
         assert_eq!(p.paper_size(window,true,true).w,900.);
         for zoom in [10,25,100,350,500] {

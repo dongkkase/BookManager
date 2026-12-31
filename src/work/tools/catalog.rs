@@ -43,7 +43,21 @@ fn cards() -> [Vec<Card>; 3] {
     ]
 }
 
+fn card_index(group: usize, position: usize) -> usize { group * 12 + position }
+
 impl Desk {
+    pub(super) fn remember_tool_card(&mut self) {
+        let tool = self.work.tools.current;
+        // The legacy catalog remounts at the top, focuses its trigger, then
+        // removes the shared file toolbar. Tabs that hide it keep their offset.
+        self.keys.catalog_scroll.set_offset(point(px(0.), px(0.)));
+        let toolbar = if self.queue_tool_open() { self.work.transfer.file_toolbar_height() } else { px(0.) };
+        self.keys.return_card = cards().into_iter().enumerate().find_map(|(group, items)| {
+            let position = items.iter().position(|item| matches!(item.route, Destination::Open(t) if t == tool))?;
+            Some((("tool-entry", card_index(group, position)).into(), toolbar))
+        });
+    }
+
     pub(crate) fn catalog_open(&self) -> bool {
         self.work.tab == Tab::Tools && self.work.tools.current == Tool::Home
     }
@@ -79,14 +93,17 @@ impl Desk {
                 c.heading(title, 16., 700.).whitespace_normal().flex_1()
             } else {
                 let lines = heading.normal_lines(interface::tr(title), px(available), None, w);
-                shaped_paragraph(lines, available, heading.size * 1.5)
+                col().w(px(available)).flex_none().children(lines.into_iter().map(|line| {
+                    let height = style::shaped_height(&line, w);
+                    shaped_caption(line, height)
+                }))
             };
             let mut content = style::card(c).when_else(stacked, |v| v.w_full(), |v| v.flex_1())
                 .p(px(padding))
                 .child(row().w_full().justify_between().gap(px(12.)).mb(px(12.))
                     .child(heading).child(shaped_caption(number, interface::size(13.) * 1.5)));
             for (j, card) in group.into_iter().enumerate() {
-                let index = i * 12 + j;
+                let index = card_index(i, j);
                 let hovered = self.keys.catalog_hover == Some(index);
                 let focused = self.keys.catalog_focus == Some(index);
                 let amount = highlight(index);
@@ -107,9 +124,18 @@ impl Desk {
                         .child(caption(card.hint, 13., 400., c.muted)))
                     .when(!compact, |n| n.child(icon("ChevronRight", 16., if hovered { tone } else { c.muted })));
                 content = content.child(click(node, ("tool-entry", index), cx, move |s, w, cx| match card.route {
-                    Destination::Tab(t) => s.select_tab(t, w, cx),
-                    Destination::Open(t) => s.open_tool(t, Vec::new(), w, cx),
-                }).on_hover(cx.listener(move |s, inside: &bool, _, cx| {
+                    Destination::Tab(t) => {
+                        s.select_tab(t, w, cx);
+                        if s.work.tab == t { s.work.from_catalog.focus(w, cx); }
+                    }
+                    Destination::Open(t) => {
+                        s.open_tool(t, Vec::new(), w, cx);
+                        if s.work.tools.current == t && s.menu == Menu::None && s.focus.is_focused(w) {
+                            s.work.from_catalog.focus(w, cx);
+                        }
+                    }
+                }).hover_listener_mode(gpui::HoverListenerMode::InputModalityIndependent)
+                .on_hover(cx.listener(move |s, inside: &bool, _, cx| {
                     s.track_bar_hover(key(index), *inside);
                     if *inside || s.keys.catalog_hover == Some(index) {
                         s.keys.catalog_hover = inside.then_some(index);
@@ -135,7 +161,7 @@ impl Desk {
         let padding = (self.width * 0.017).clamp(14., 26.);
         let head = if stacked { col().gap(px(13.)).items_start() } else { row().justify_between().gap(px(12.)) };
         let head = head.w_full().mb(px((self.width * 0.02).clamp(16., 28.))).flex_none()
-            .child(col().gap(px(9.)).child(title)
+            .child(col().gap(px(9.)).track_focus(&self.work.from_catalog).child(title)
                 .child(label("작업할 파일과 목적에 맞는 도구를 선택하세요.", 14., 400., c.muted).line_height(px(interface::size(14.) * 1.6)).whitespace_normal()))
             .child(self.controls(keyboard::Area::Toolbar, |_| {
                 button(outline(c).h(px(style::header_hit())).px(px(12.)).child(icon("Settings", 16., c.ink))

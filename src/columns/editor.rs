@@ -1,5 +1,4 @@
-use super::{Layouts, Preset};
-use std::collections::BTreeMap;
+use super::{Layouts, NamedLayouts, Preset};
 use crate::*;
 use unicode_normalization::UnicodeNormalization;
 
@@ -8,6 +7,11 @@ mod presets;
 
 #[path = "layout_view.rs"]
 mod layout_view;
+
+// Object.keys lists array indices first, leaving "01", "+1" and other names in insertion order.
+fn object_index(name: &str) -> Option<u32> {
+    name.parse::<u32>().ok().filter(|n| *n != u32::MAX && n.to_string() == name)
+}
 
 impl Layouts {
     fn preset(&self, b: &Browser) -> Preset {
@@ -20,12 +24,17 @@ impl Layouts {
         if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
             return Err("레이아웃 이름을 1~100자로 입력하세요.");
         }
-        if self.named.keys().any(|n| Some(n.as_str()) != previous && n.to_lowercase() == name.to_lowercase()) {
+        if previous != Some(name.as_str()) && self.named.contains_key(&name) {
             return Err("같은 이름의 레이아웃이 있습니다.");
         }
         if previous.is_none() && self.named.len() >= 128 { return Err("최대 128개까지 저장할 수 있습니다."); }
-        if let Some(old) = previous { self.named.remove(old); }
-        self.named.insert(name, preset);
+        if let Some(old) = previous.filter(|&old| old != name) { self.named.shift_remove(old); }
+        if let Some(index) = object_index(&name) && !self.named.contains_key(&name) {
+            let at = self.named.keys().take_while(|key| object_index(key).is_some_and(|n| n < index)).count();
+            self.named.shift_insert(at, name, preset);
+        } else {
+            self.named.insert(name, preset);
+        }
         Ok(())
     }
 }
@@ -42,7 +51,7 @@ pub(crate) enum LayoutField {
 pub(crate) struct Editor {
     pub current: Preset,
     original: Preset,
-    named: BTreeMap<String, Preset>,
+    named: NamedLayouts,
     target: Option<String>,
 }
 
@@ -130,11 +139,6 @@ impl Desk {
     pub fn apply_layout(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let editor = &self.table.editor;
         if self.menu != Menu::Columns || !editor.changed(&self.table.saved) { return; }
-        if std::iter::once(&editor.current).chain(editor.named.values()).any(|p| !p.columns.iter().any(|col| col.visible)) {
-            self.form_error = Some(interface::tr("표시할 열을 하나 이상 선택하세요.").to_owned());
-            cx.notify();
-            return;
-        }
         self.table.saved.named.clone_from(&editor.named);
         if editor.current != editor.original {
             let current = editor.current.clone();
@@ -200,6 +204,20 @@ impl Desk {
 mod tests {
     use super::Layouts;
     use crate::{Browser, Group, Sort};
+    #[test]
+    fn saved_layouts_keep_object_key_order_after_overwrite_and_reload() {
+        let mut saved = Layouts::default();
+        let preset = saved.preset(&Browser::default());
+        for name in ["Z", "A", "10", "01", "a", "2", "독서"] {
+            saved.named_edit(None, name, preset.clone()).unwrap();
+        }
+        saved.named_edit(Some("Z"), "Z", preset).unwrap();
+        let json = serde_json::to_vec(&saved).unwrap();
+        let loaded: Layouts = serde_json::from_slice(&json).unwrap();
+        assert_eq!(loaded.named.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["2", "10", "Z", "A", "01", "a", "독서"]);
+    }
+
     #[test]
     fn named_edits_preserve_hidden_columns_order_and_independence() {
         let mut a = Layouts::default();

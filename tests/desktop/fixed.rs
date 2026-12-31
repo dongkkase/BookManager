@@ -45,6 +45,16 @@ fn fixed_epub_uses_illustrated_link_and_keeps_marks_when_page_count_changes()->a
     assert_eq!(app.operation("highlight")["visibleHighlight"],true);
     assert_eq!(app.operation("epub-tap-link")["saved"],2);
     assert_eq!(app.operation("bookmark")["visibleBookmark"],true);
+    #[cfg(feature = "visual-checks")]
+    {
+        app.operation("bookmark-editor");
+        app.operation("viewer-focus-settings");
+        assert_eq!(app.operation("viewer-key-tab")["activeControl"], "epub-document");
+        assert_eq!(app.operation("viewer-key-tab")["activeControl"], "page-input");
+        assert_eq!(app.operation("viewer-key-shift-tab")["activeControl"], "epub-document");
+        assert_eq!(app.operation("viewer-key-shift-tab")["activeControl"], "settings");
+        assert_eq!(app.operation("viewer-key-escape")["bookmarkEditor"], false);
+    }
     let optimized=app.operation("optimized");
     assert_eq!(optimized["page"]["original"],false);
     assert_eq!(optimized["visibleBookmark"],true);

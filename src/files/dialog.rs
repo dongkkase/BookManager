@@ -40,40 +40,15 @@ impl Desk {
         cx.notify();
     }
 
-    pub(super) fn regex_toggle(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        let previous=self.files.current(cx);
-        let (old,new)=if previous.regex {
-            if let Some((old,new,converted,replace))=&self.files.original
-                && previous.old==*converted && previous.new==*replace {
-                (old.clone(),new.clone())
-            } else {
-                let mut n=0;
-                let pattern=regex::Regex::new(r"\(\.\*\??\)|\(\\d\+\)").unwrap();
-                let old=pattern.replace_all(&previous.old,|_:&regex::Captures|{
-                    n+=1;
-                    format!("%{n}")
-                }).into_owned();
-                let new=regex::Regex::new(r"\\([0-9]+)").unwrap().replace_all(&previous.new,"%$1").into_owned();
-                (old,new)
-            }
-        } else {
-            let (old,new)=previous.as_regex();
-            self.files.original=Some((previous.old,previous.new,old.clone(),new.clone()));
-            (old,new)
-        };
-        if let Some(before) = self.files.before_folder.take() {
-            self.files.before_folder = Some(if previous.regex {
-                regex::Regex::new(r"\\([0-9]+)").unwrap().replace_all(&before, "%$1").into_owned()
-            } else {
-                Rule { old: self.files.inputs[0].read(cx).content.to_string(), new: before, ..Rule::default() }.as_regex().1
-            });
-        }
-        self.files.mode.regex = !previous.regex;
-        self.files.inputs[0].update(cx,|t,cx|t.set(&old,w,cx));
-        self.files.inputs[1].update(cx,|t,cx|t.set(&new,w,cx));
+    pub(super) fn regex_toggle(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let d = &mut self.files;
+        let previous = d.current(cx);
+        let (old, new) = previous.switch_mode(&mut d.original, &mut d.before_folder);
+        d.mode.regex = !previous.regex;
+        d.inputs[0].update(cx, |t, cx| t.set(&old, w, cx));
+        d.inputs[1].update(cx, |t, cx| t.set(&new, w, cx));
         self.preview_names(cx);
     }
-
 
     pub(super) fn rename_preset(&mut self, preset: usize, w: &mut Window, cx: &mut Context<Self>) {
         let Some(inferred) = self.files.inferred.as_deref() else { return };
@@ -119,19 +94,30 @@ impl Desk {
     pub(crate) fn rename_control_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.files.multi() || self.files.inputs.iter().any(|field| field.read(cx).marked_range.is_some()) { return false; }
         if !matches!(key, "up" | "down") { return false; }
-        for (index, min, max) in [(2, 0, 99_999), (3, 1, 4), (4, 1, 10)] {
-            let input = &self.files.inputs[index];
-            if input.focus_handle(cx).is_focused(w) {
-                input.update(cx, |field,cx| {
-                    let n = field.content.parse::<i32>().unwrap_or_default();
-                    let value = n.saturating_add(if key == "up" { 1 } else { -1 }).clamp(min, max);
-                    field.set(&value.to_string(), w, cx);
-                });
-                self.preview_names(cx);
-                return true;
-            }
-        }
-        false
+        let Some(index) = self.files.inputs.iter().position(|input| input.focus_handle(cx).is_focused(w)) else {
+            return false;
+        };
+        self.step_rename_number(index, key == "up", w, cx)
+    }
+
+    pub(super) fn step_rename_number(&mut self, index: usize, up: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.menu != Menu::Rename || !self.files.multi() { return false; }
+        let (min, max) = match index {
+            2 if self.files.mode.sequence => (0., 99_999.),
+            3 if self.files.mode.pad => (1., 4.),
+            4 if self.files.mode.sequence => (1., 10.),
+            _ => return false,
+        };
+        let input = &self.files.inputs[index];
+        input.update(cx, |field, cx| {
+            if field.marked_range.is_some() { return; }
+            let current = field.content.parse::<f64>().ok().filter(|n| n.is_finite());
+            if current.is_some_and(|n| if up { n >= max } else { n <= min }) { return; }
+            let value = current.unwrap_or_default();
+            let next = if up { value.floor() + 1. } else { value.ceil() - 1. };
+            field.set_step(&next.clamp(min, max).to_string(), w, cx);
+        });
+        true
     }
 
     pub fn rename_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) {

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 mod artwork;
 mod plane;
-use artwork::{Cover, Projection};
+use artwork::{Cover, Projection, Shade};
 use plane::{Plane, Slot, Tile};
 
 const SEARCH: f32 = 2.20;
@@ -30,6 +30,9 @@ pub(super) struct Motion {
     message: Option<&'static str>,
     exit: Option<Instant>,
     shadow: Picture,
+    tile_shade: Option<Projection>,
+    book_shade: Option<Shade>,
+    projected_shade: Option<Projection>,
     fallback: Option<Projection>,
     tiles: HashMap<usize, Projection>,
     requested: HashSet<usize>,
@@ -37,6 +40,8 @@ pub(super) struct Motion {
     front: Option<(f32, Projection)>,
     #[cfg(feature = "visual-checks")]
     frozen: Option<f32>,
+    #[cfg(feature = "visual-checks")]
+    unfiltered: bool,
 }
 
 fn mix_value(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
@@ -61,14 +66,19 @@ impl Motion {
             }
             if samples.is_empty() { samples.extend(s.lib.suggestions.get(s.suggestion).copied()); }
         }
+        let plane = Plane::new(s.width, s.height);
         let fallback = s.placeholders.picture(false)
             .and_then(|p| Cover::new(&p, 216, Some(paper(s.c)))).and_then(|c| c.project(1.));
         Self {
             start: Instant::now(), prepared: None, reduced, samples, chosen: None, origin: None,
             result: None, message: None, exit: None, shadow: artwork::vignette(), fallback,
+            tile_shade: Shade::new(plane.tile, 8., 24., 0x88).and_then(|s| s.project(1.)),
+            book_shade: Shade::new(plane.center_width(), 34., 90., 0xbb), projected_shade: None,
             tiles: HashMap::new(), requested: HashSet::new(), cover: None, front: None,
             #[cfg(feature = "visual-checks")]
             frozen: None,
+            #[cfg(feature = "visual-checks")]
+            unfiltered: false,
         }
     }
 
@@ -87,7 +97,8 @@ impl Motion {
     }
 
     fn clear(self, w: &mut Window, cx: &mut Context<Desk>) {
-        for image in self.tiles.into_values().chain(self.fallback).chain(self.front.map(|p| p.1)) {
+        for image in self.tiles.into_values().chain(self.fallback).chain(self.front.map(|p| p.1))
+            .chain(self.tile_shade).chain(self.projected_shade) {
             cx.drop_image(image.image, Some(w));
         }
         cx.drop_image(self.shadow, Some(w));
@@ -113,6 +124,10 @@ impl Motion {
         let angle = if tilt < 0.004 { 0. } else { tilt };
         if changed || self.front.as_ref().is_none_or(|(value, _)| *value != angle) {
             let next = self.cover.as_ref()?.1.project(angle)?;
+            if let Some(layer) = self.book_shade.as_ref().and_then(|s| s.project(angle))
+                && let Some(old) = self.projected_shade.replace(layer) {
+                cx.drop_image(old.image, Some(w));
+            }
             if let Some((_, old)) = self.front.replace((angle, next)) {
                 cx.drop_image(old.image, Some(w));
             }
@@ -206,41 +221,87 @@ impl Motion {
 }
 
 
-fn button_close(cx: &Context<Desk>) -> Stateful<Div> {
-    click(center().absolute().top(px(22.)).right(px(24.)).size(px(42.)).rounded_full()
-        .border_1().border_color(rgba(0xffffff35)).bg(rgba(0x0b111bcc))
-        .child(icon("X", 17., 0xeee4d3)), "shuffle-close", cx, Desk::close_daily)
-        .hover(|n| n.bg(rgb(0x26303e)))
+fn button_close(s: &Desk, cx: &Context<Desk>) -> Stateful<Div> {
+    let key = shell::BarButton::Dashboard("shuffle-close", 0);
+    let t = s.bar_hover.amount(key);
+    let mut bg = rgb(mix(0x0b111b, 0x26303e, t));
+    bg.a = 0.8 + 0.2 * t;
+    let dismiss = click(center().absolute().top(px(22.)).right(px(24.)).size(px(42.)).rounded_full()
+        .border_1().border_color(rgba(0xffffff35)).bg(bg)
+        .child(icon("ToolXmark", 17. * interface::scale(), 0xeee4d3)), "shuffle-close", cx, Desk::close_daily);
+    s.bar_button(dismiss, key, cx)
 }
 
-fn message(text: Option<&'static str>, width: f32, cx: &Context<Desk>) -> Div {
+fn heading_line(line: ShapedLine, size: f32) -> Div {
+    let height = leading(size, 1.55);
+    let width = line.width;
+    let shade = css_shadow(0x00000025, 2., 30.);
+    // At this blur radius approximate the ink with each word's shaped span.
+    // Keep whitespace clear and draw the text itself at native resolution.
+    div().flex_none().w(width).h(px(height)).child(canvas(|_, _, _| (), move |bounds, _, w, cx| {
+        let mut start = 0;
+        for word in line.text.split_inclusive(char::is_whitespace) {
+            let left = line.x_for_index(start);
+            let right = line.x_for_index(start + word.trim_end().len());
+            if right > left {
+                let origin = bounds.origin + point(left, px((height - size * 0.74) * 0.5));
+                let ink = Bounds::new(origin, gpui::size(right - left, px(size * 0.74)));
+                w.paint_drop_shadows(ink, Corners::default(), &shade);
+            }
+            start += word.len();
+        }
+        let _ = line.paint(bounds.origin, px(height), TextAlign::Left, None, w, cx);
+    }).size_full())
+}
+
+fn message(text: Option<&'static str>, width: f32, w: &Window, cx: &Context<Desk>) -> Div {
     let size = (width * 0.032).clamp(25., 44.);
-    let title = text.unwrap_or("오늘의 추천 목록을 새로 고르고 있습니다");
+    let title = interface::tr(text.unwrap_or("오늘의 추천 목록을 새로 고르고 있습니다"));
+    let label_face = Lettering { size: interface::size(13.), weight: 400., spacing: 0.06, ink: 0xe2c597 };
+    let heading = Lettering { size, weight: 400., spacing: 0., ink: 0xfff5e5 };
+    let mut face = font("Georgia");
+    face.fallbacks = Some(FontFallbacks::from_fonts(vec!["AppleMyungjo".into(), "Batang".into(), "Yu Mincho".into()]));
+    // The Japanese heading is one unbroken word in the legacy keep-all layout.
+    let available = (width - 56.).max(1.);
+    let limit = if title.contains(char::is_whitespace) { available.min(680.) } else { available };
+    let lines = heading.wrap_with_font(title, px(limit), None, face, w);
     col().absolute().size_full().justify_center().items_center().gap(px(24.)).px(px(28.))
-        .child(row().gap(px(10.)).child(icon("Shuffle", 14., 0xe2c597)).child(label("오늘의 추천", 13., 400., 0xe2c597)))
-        .child(label(title, size / interface::scale(), 400., 0xfff5e5)
-            .font_family(if cfg!(target_os = "macos") { "AppleMyungjo" } else { "Batang" })
-            .line_height(px(size * 1.55)).whitespace_normal().text_center().max_w(px(680.)))
+        .child(row().gap(px(10.)).child(icon("ToolShuffle", 14. * interface::scale(), 0xe2c597))
+            .child(shaped_caption(label_face.shape(interface::tr("오늘의 추천"), w), (label_face.size * 1.44).round())))
+        .child(col().items_center().flex_none().children(lines.into_iter().map(|line| heading_line(line, size))))
         .child(div().w(px(72.)).h(px(1.)).bg(rgb(0xd9bc89)))
         .when(text.is_some(), |n| n.child(click(center().mt(px(8.)).px(px(28.)).py(px(10.))
             .rounded(px(5.)).border_1().border_color(rgb(0xc7b08b)).bg(rgb(0xd9c29d))
             .child(label("닫기", 13., 400., 0x19212b)), "shuffle-dismiss", cx, Desk::close_daily)))
 }
 
-fn caption(s: &Desk, id: usize, plane: &Plane) -> Div {
+fn caption(s: &Desk, id: usize, plane: &Plane, w: &Window) -> Div {
     let small = plane.height <= 580.;
     let book = &s.lib.books[id];
     let top = plane.height * 0.5 + plane.center_width() * 0.75 + if small { 18. } else { 28. };
     let width = (plane.width * 0.8).min(650.);
-    let size = (plane.width * 0.02).clamp(17., 25.);
-    col().absolute().items_center().text_center().gap(px(if small { 4. } else { 9. }))
+    let title = Lettering { size: (plane.width * 0.02).clamp(17., 25.), weight: 500., spacing: 0., ink: 0xfff0d9 };
+    let author = Lettering { size: interface::size(13.), weight: 400., spacing: 0., ink: 0xd6bd94 };
+    let lines = title.wrap_lines(&book.title, px(width), Some(2), w);
+    col().absolute().items_center().gap(px(if small { 4. } else { 9. }))
         .left(px((plane.width - width) / 2.)).top(px(top)).w(px(width))
         .child(label("오늘의 새로운 추천", 13., 400., 0xd6bd94))
-        .child(div().line_clamp(2).max_w_full().max_h(px(size * 3.)).text_size(px(size)).line_height(px(size * 1.5))
-            .font(interface::ui_font(500.)).text_color(rgb(0xfff0d9)).child(book.title.clone()))
-        .when(!book.author.is_empty(), |n| n.child(line(book.author.clone(), 13., 400., 0xd6bd94).max_w_full()))
+        .child(col().flex_none().items_center().children(lines.into_iter()
+            .map(|line| shaped_caption(line, leading(title.size, 1.5)))))
+        .when(!book.author.is_empty(), |n| {
+            let names = author.normal_lines(&book.author, px(width), None, w);
+            n.child(col().flex_none().items_center().children(names.into_iter()
+                .map(|line| shaped_caption(line, (author.size * 1.44).round()))))
+        })
 }
 
+impl Projection {
+    fn layer(&self, x: f32, y: f32, sx: f32, sy: f32) -> impl IntoElement + use<> {
+        let (width, height) = (self.width * sx, self.height * sy);
+        img(self.image.clone()).absolute().w(px(width)).h(px(height)).object_fit(ObjectFit::Fill)
+            .left(px(x - width * 0.5)).top(px(y - height * 0.5))
+    }
+}
 
 impl Motion {
     fn wall(&self, plane: &Plane, time: f32, phase: f32) -> Div {
@@ -257,14 +318,23 @@ impl Motion {
                 let index = (column * ROWS + row) % self.samples.len().max(1);
                 let id = if candidate { self.chosen.as_ref() } else { self.samples.get(index) };
                 if let Some(p) = id.and_then(|id| self.tiles.get(id)).or(self.fallback.as_ref()) {
-                    let (width, height) = (p.width * plane.tile, p.height * plane.tile);
-                    wall = wall.child(img(p.image.clone()).absolute().w(px(width)).h(px(height))
-                        .left(px(tile.x - width * 0.5)).top(px(tile.y - height * 0.5)));
+                    if let Some(shade) = &self.tile_shade {
+                        wall = wall.child(shade.layer(tile.x, tile.y, plane.tile, plane.tile));
+                    }
+                    wall = wall.child(p.layer(tile.x, tile.y, plane.tile, plane.tile));
                 }
             }
         }
-        div().absolute().size_full().bg(rgb(0x080e15)).child(wall)
-            .child(img(self.shadow.clone()).absolute().size_full().object_fit(ObjectFit::Fill))
+        let scene = div().absolute().size_full().bg(rgb(0x080e15)).child(wall)
+            .child(img(self.shadow.clone()).absolute().size_full().object_fit(ObjectFit::Fill));
+        #[cfg(feature = "visual-checks")]
+        if self.unfiltered { return scene; }
+        scene.when(opacity > 0., |n| n.child(canvas(|_, _, _| (), move |bounds, _, w, _| {
+            #[cfg(target_os = "macos")]
+            gpui_platform_apple::backdrop::edges(bounds, 10., w);
+            #[cfg(target_os = "windows")]
+            gpui_renderer_d3d11::backdrop::edges(bounds, 10., w);
+        }).absolute().size_full()))
     }
 
     fn draw(&mut self, s: &mut Desk, w: &mut Window, cx: &mut Context<Desk>) -> Div {
@@ -289,7 +359,7 @@ impl Motion {
         if !self.reduced || self.message.is_none() { w.request_animation_frame(); }
         let scene = self.wall(&plane, time, phase);
         if self.message.is_some() || phase < 0. || self.chosen.is_none() {
-            return root.child(scene).child(button_close(cx)).child(message(self.message, s.width, cx));
+            return root.child(scene).child(button_close(s, cx)).child(message(self.message, s.width, w, cx));
         }
         let id = self.chosen.unwrap();
         let land = if self.reduced || target.is_none() { 0. } else { bezier(landing / LAND, [0.65, 0., 0.3, 1.]) };
@@ -326,22 +396,26 @@ impl Motion {
         if let Some((image, paper)) = source && let Some(projection) = self.picture(image, paper, 1. - lift, w, cx) {
             let sw = mix_value(span * projection.width, width, land);
             let sh = mix_value(span * projection.height, height, land);
+            if let Some(shade) = &self.projected_shade {
+                overlay = overlay.child(shade.layer(cx_pos, cy_pos, sw / projection.width, sh / projection.height));
+            }
             overlay = overlay.child(div().absolute().w(px(sw)).h(px(sh)).left(px(cx_pos - sw * 0.5)).top(px(cy_pos - sh * 0.5))
                 .rounded(px(mix_value(6., 2., land)))
-                .when(lift > 0.92, |n| n.shadow(shadow(0x000000bb, 34., 90.)))
+                .when(lift >= 0.996, |n| n.shadow(vec![BoxShadow::new(px(0.), px(0.), rgba(0xffffff22).into())
+                    .spread_radius(px(1.))]))
                 .child(img(projection.image).size_full().object_fit(ObjectFit::Fill)));
         }
         if !moving && !exiting {
-            overlay = overlay.child(button_close(cx));
+            overlay = overlay.child(button_close(s, cx));
         } else if !s.exit.active() {
             // The close button disappears during landing. Escape still belongs to this dialog.
             s.keys.focus_dialog_root(w, cx);
         }
         if phase < 0.25 && !self.reduced {
-            overlay = overlay.child(message(None, s.width, cx).opacity(1. - fade(phase / 0.25)));
+            overlay = overlay.child(message(None, s.width, w, cx).opacity(1. - fade(phase / 0.25)));
         }
         let alpha = if self.reduced { 1. } else { fade((phase - LIFT) / 0.25) * (1. - fade(landing / 0.2)) };
-        if alpha > 0. { overlay = overlay.child(caption(s, id, &plane).opacity(alpha)); }
+        if alpha > 0. { overlay = overlay.child(caption(s, id, &plane, w).opacity(alpha)); }
         if let Some(elapsed) = leaving {
             overlay = overlay.opacity(1. - bezier((elapsed - 0.04) / EXIT, [0., 0., 0.58, 1.]));
         }
@@ -357,8 +431,9 @@ impl Daily {
 
     pub(super) fn capture_shuffle(&mut self, phase: &str) {
         let motion = self.motion.as_mut().unwrap();
+        motion.unfiltered = phase == "unfiltered";
         let at = match phase {
-            "wall" => 1.,
+            "wall" | "unfiltered" => 1.,
             "lift" => SEARCH + 0.19,
             "book" => SEARCH + LIFT + 0.40,
             "land" => SEARCH + LIFT + HOLD + 0.48,

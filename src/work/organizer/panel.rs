@@ -1,5 +1,5 @@
 use super::*;
-use crate::work::panel::archive_check;
+use crate::work::panel::{archive_caption, archive_check};
 use tree::Metrics;
 
 const CONFLICT: &str = "중복된 출력은 저장 시 자동으로 번호를 붙입니다. 눌러서 해당 항목으로 이동합니다.";
@@ -48,7 +48,7 @@ impl Columns {
         // Use all groups, including folded ones, so the columns stay put when scrolling.
         let mut fixed: [f32; 3] = if rows.narrow { [65., 88., 56.] } else { [74., 100., 72.] };
         for (cell, title) in fixed.iter_mut().zip(&HEADINGS[2..]) {
-            *cell = cell.max(caption_width(w, title, 13., weight(620.)) + 12.);
+            *cell = cell.max(caption_width(w, title, 12., interface::list_weight(620.)) + 12.);
         }
         fixed[0] = fixed[0].max(plain_width(w, &item_count(layout.max_count), 13., weight(500.)) + 12.);
         fixed[1] = fixed[1].max(plain_width(w, &group_size(layout.max_bytes), 13., weight(500.)) + 12.);
@@ -61,7 +61,8 @@ impl Columns {
     }
 
     fn cell(self, index: usize) -> Div {
-        let node = row().h_full().overflow_hidden().px(px(if index < 2 { self.padding } else { 5. }));
+        let node = row().h_full().when(index != 0, |n| n.overflow_hidden())
+            .px(px(if index < 2 { self.padding } else { 5. }));
         match index {
             0 => node.flex_basis(px(0.)).flex_grow(1.),
             // Include the insets in the column ratio, just like the legacy grid tracks.
@@ -143,7 +144,7 @@ impl Desk {
         let checked = group.files.iter().filter(|&&i|q.files[i].checked).count();
         let collapsed = tree.collapsed.contains(&group.id);
         let i = group.start;
-        let selected = tree.selected.contains(&i);
+        let selected = tree.is_selected(i);
         let title = if group.title.is_empty() { filename(&q.files[group.files[0]].path) } else { group.title.clone() };
         let source = row().gap(px(5.))
             .child(div().flex_none().w(px(8.)).h(px(8.)).mb(px(4.)).border_l_1().border_b_1()
@@ -154,8 +155,9 @@ impl Desk {
                 .child(line(title,14.,weight(690.),c.ink).line_height(px(interface::size(19.))))
                 .child(source));
         let check = if checked == group.files.len() {
-            center().size(px(15.)).rounded(px(2.)).flex_none().bg(rgb(c.accent)).child(icon("ToolCheck",13.,c.button))
-        } else { archive_check(checked,group.files.len(),c).size(px(15.)) };
+            center().size(px(interface::size(15.))).rounded(px(2.)).flex_none().bg(rgb(c.accent))
+                .child(icon("ToolCheck", interface::size(13.), c.button))
+        } else { archive_check(checked, group.files.len(), c) };
         let name = columns.cell(0).gap(px(5.)).cursor_pointer()
             .child(row().w(px(18.)).flex_none().child(icon(if collapsed { "ChevronRight" } else { "ChevronDown" },14.,c.muted)))
             .child(click(check
@@ -175,14 +177,14 @@ impl Desk {
                         w.prevent_default();
                         cx.stop_propagation();
                         if !e.is_held {
-                            s.work.organizer.layout.expand(Some(g), collapsed);
+                            s.organizer_expand(Some(g), false, collapsed);
                             cx.notify();
                         }
                     }
                 }))
                 .on_click(cx.listener(move|s,e:&ClickEvent,_,cx| {
                     if !e.modifiers().platform && !e.modifiers().control {
-                        s.work.organizer.layout.expand(Some(g),collapsed);
+                        s.organizer_expand(Some(g), false, collapsed);
                         cx.notify();
                     }
                 })))
@@ -197,7 +199,7 @@ impl Desk {
                 explain(self.bar_button(remove, key, cx), "삭제", c)
             }))
             .child(hairline(c.line).absolute().left_0().bottom_0())
-            .when(selected && tree.active == i, |n| n.child(div().absolute().left_0().top_0().h_full().w(px(3.)).bg(rgb(c.accent))));
+            .when(selected && tree.active() == i, |n| n.child(div().absolute().left_0().top_0().h_full().w(px(3.)).bg(rgb(c.accent))));
         self.bar_button(row.id(("org-root", g)), hover, cx)
     }
 
@@ -214,7 +216,8 @@ impl Desk {
         let proposed = format!("{}.{}",names::safe(&volume.name),volume.extension(&self.work.rename.opts.format));
         let original = if volume.root { filename(&file.path) } else { filename(Path::new(&volume.original)) };
         let last = tree.rows.get(index+1).is_none_or(|r| r.group != info.group);
-        let selected = tree.selected.contains(&index);
+        let selected = state.area.as_ref().and_then(|area| area.preview.as_ref())
+            .map_or_else(|| tree.is_selected(index), |rows| rows.contains(&index));
         let indent = div().absolute().left(px(54.)).top_0().w(px(10.)).h_full().border_l_1().border_color(rgb(c.line))
             .when(last,|n|n.h(px(m.child / 2. + 1.)).border_b_1().rounded_bl(px(4.)))
             .when(!last,|n|n.child(div().absolute().top(relative(0.5)).w_full().h(px(1.)).bg(rgb(c.line))));
@@ -223,25 +226,27 @@ impl Desk {
         let hover = shell::BarButton::Archive("volume-row", index);
         let bg = if selected { c.tint } else { mix(c.panel, c.hover, self.bar_hover.amount(hover)) };
         let row = row().relative().w_full().h(px(m.child)).flex_none().pl(px(71.)).pr(px(if m.narrow { 7. } else { 12. })).bg(rgb(bg))
-            .on_mouse_down(MouseButton::Left,cx.listener(move|s,e:&MouseDownEvent,w,cx|s.organizer_start(index,e,w,cx)))
+            .on_mouse_down(MouseButton::Left,cx.listener(move|s,e:&MouseDownEvent,w,cx|s.organizer_start(Some(index),e,w,cx)))
             .child(indent).child(icon("FileArchive",14.,c.muted))
             .child(title).child(separator).child(original_name(original, c).mr(px(8.)))
             .when(warning, |n| n.child(explain(center().size(px(14.)).flex_none().id(("org-warning",index))
                 .child(icon("AlertTriangle",14.,c.gold)),CONFLICT,c)))
             .when(volume.spinoff, |n| n.child(label("SPINOFF",9.,weight(500.),c.gold).flex_none()
                 .ml(px(8.)).px(px(5.)).py(px(1.)).rounded(px(3.)).bg(rgb(mix(c.card,c.gold,0.1)))))
-            .when(last, |n| n.child(hairline(c.line).absolute().left_0().bottom_0()));
+            .when(selected && tree.active() == index, |n| n.child(div().absolute().left_0().top_0().h_full().w(px(3.)).bg(rgb(c.accent))))
+            .when(last || selected && tree.active() == index, |n| n.child(hairline(c.line).absolute().left_0().bottom_0()));
         self.bar_button(row.id(("org-volume", index)), hover, cx)
     }
 
     fn show_organizer_conflict(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let state = &mut self.work.organizer;
         let layout = &mut state.layout;
-        let current = layout.selected.iter().min().and_then(|&i|layout.rows.get(i)).and_then(|r|r.at);
+        let current = layout.selected_volumes().next();
         let next = current.and_then(|id| state.conflicts.iter().position(|v| v.index == id))
             .map_or(0, |i| i + 1);
         let Some(&target) = state.conflicts.get(next).or_else(|| state.conflicts.first()) else { return; };
         let g = target.group;
+        state.folded_scroll = None;
         if layout.collapsed.contains(&layout.groups[g].id) { layout.expand(Some(g),true); }
         let row = layout.groups[g].start + target.offset;
         if layout.rows.get(row).is_some_and(|r| r.at == Some(target.index)) {
@@ -258,7 +263,7 @@ impl Desk {
         let tree = &state.layout;
         let q = &self.work.queues[0];
         let expand = tree.groups.is_empty() || !tree.collapsed.is_empty();
-        let selected = tree.rows.get(tree.active).is_some_and(|r| r.at.is_some()) && !tree.selected.is_empty();
+        let selected = tree.volumes_selected() && tree.selected_count() > 0;
         let compact = self.width <= 1200. || self.height <= 800.;
         let mut bar = row().w_full().flex_none().flex_wrap().px(px(14.)).py(px(if compact { 8. } else { 11. }))
             .gap(px(if self.width <= 1100. { 4. } else { 8. })).border_b_1().border_color(rgb(c.line));
@@ -276,13 +281,13 @@ impl Desk {
             let node = outline(c).h(px(interface::size(28.).max(if compact { 30. } else { 34. })))
                 .px(px(11.)).gap(px(6.)).bg(rgb(if current { c.tint } else { mix(c.card, c.hover, t) }))
                 .child(icon(symbol, 15., ink))
-                .child(label(title, 12.5, weight(600.), ink))
+                .child(archive_caption(title, ink))
                 .when(matches!(i, 1 | 2), |n| n.child(icon("ToolAngleDown", 9., ink)))
-                .when(i == 3 && selected, |n| n.child(label(number(tree.selected.len()), 11., 670., c.accent)
+                .when(i == 3 && selected, |n| n.child(label(number(tree.selected_count()), 11., 670., c.accent)
                     .bg(rgb(c.tint)).rounded(px(6.)).px(px(7.)).py(px(2.))));
             if !enabled { bar = bar.child(node.opacity(0.4)); continue; }
             let action = click(node, ("org-action", i), cx, move |s, w, cx| match i {
-                0 => s.work.organizer.layout.expand(None, expand),
+                0 => s.organizer_expand(None, false, expand),
                 1 => s.organizer_rule_menu(Menu::OrgFolders,None,w,cx),
                 2 => s.organizer_rule_menu(Menu::OrgRules,None,w,cx),
                 _ => s.organizer_names(w, cx),
@@ -311,7 +316,7 @@ impl Desk {
         } else {
             interface::translated!("총 {}개 그룹 / {}개 파일", number(tree.groups.len()), number(q.files.len()))
         };
-        self.organizer_skipped_button(bar, cx).child(line(total, 12., weight(550.), c.muted))
+        self.organizer_skipped_button(bar, cx).child(line(total, 12., 500., c.muted))
     }
 
     fn organizer_list(&self, w: &Window, cx: &Context<Self>) -> Div {
@@ -325,7 +330,7 @@ impl Desk {
         let mut head = row().w_full().h(px(m.header)).flex_none()
             .bg(rgb(c.soft)).border_b_1().border_color(rgb(c.line));
         for (i,name) in HEADINGS.into_iter().enumerate() {
-            head = head.child(columns.cell(i).child(label(name,13.,weight(620.),c.muted).min_w_0().whitespace_normal()
+            head = head.child(columns.cell(i).child(label(name,12.,interface::list_weight(620.),c.muted).min_w_0().whitespace_normal()
                 .line_height(px(interface::size(16.))).when(i >= 2, |n| n.text_center())));
         }
         let h = m.top(tree,tree.rows.len());
@@ -333,19 +338,33 @@ impl Desk {
         let offset = (-f32::from(scroll.offset().y)).clamp(0.,(h-view).max(0.));
         let first = m.at(tree,offset);
         let end = m.at(tree,offset+if view > 0. { view } else { self.height });
-        let group = tree.rows[first].group;
-        let root = tree.groups[group].start;
-        let next = tree.groups.get(group+1).map_or(h,|g|m.top(tree,g.start));
-        let pin = offset > m.top(tree,root) && !tree.collapsed.contains(&tree.groups[group].id);
         let mut rows = div().relative().w_full().flex_none().h(px(h));
         for i in first..=end {
-            if pin && i == root { continue; }
-            rows = rows.child(self.organizer_row(i,columns,cx).absolute().left_0().top(px(m.top(tree,i))));
+            if tree.rows[i].at.is_some() {
+                rows = rows.child(self.organizer_row(i,columns,cx).absolute().left_0().top(px(m.top(tree,i))));
+            }
         }
-        if pin {
-            rows = rows.child(self.organizer_group(group,columns,cx).absolute().left_0().top(px(offset.min(next-m.root))).occlude());
+        // Draw headings above the children in document order, including the
+        // Tab stops at either end of the legacy virtual window.
+        let first_group = tree.rows[first].group;
+        let last_group = tree.rows[end].group;
+        let count = tree.groups.len();
+        let (start, stop) = if count <= 64 { (0, count - 1) } else {
+            let start = tree.groups.partition_point(|g| m.top(tree, g.start) < offset - m.root * 3.).saturating_sub(1);
+            let stop = tree.groups.partition_point(|g| m.top(tree, g.start) <= offset + view + m.header + m.root * 3.).saturating_sub(1);
+            (start, stop)
+        };
+        let from = first_group.saturating_sub(1).max(start);
+        let to = (last_group + 1).min(stop);
+        let headings = (start < from).then_some(start).into_iter().chain(from..=to).chain((to < stop).then_some(stop));
+        for g in headings {
+            let top = m.top(tree, tree.groups[g].start);
+            let next = tree.groups.get(g + 1).map_or(h, |group| m.top(tree, group.start));
+            let y = top.max(offset.min(next - m.root));
+            rows = rows.child(self.organizer_group(g, columns, cx).absolute().left_0().top(px(y)).occlude());
         }
-        let list = col().size_full().pr(px(10.)).id("organizer-tree").overflow_y_scroll().child(rows);
+        let list = col().size_full().pr(px(10.)).id("organizer-tree").overflow_y_scroll().child(rows)
+            .on_mouse_down(MouseButton::Left, cx.listener(|s, e, w, cx| s.organizer_start(None, e, w, cx)));
         let view = self.scroll_region(list,&scroll,19,cx).overflow_hidden()
             .when_some(self.organizer_area(),|v,area|v.child(area));
         let table = col().absolute().inset_0().track_focus(&self.work.organizer.tree_focus)
@@ -360,13 +379,13 @@ impl Desk {
         let state = &self.work.organizer;
         let tree = &state.layout;
         let main = if tree.groups.is_empty() { self.archive_empty(cx) } else { self.organizer_list(w, cx) };
-        let count = number(tree.selected.len());
-        let selected = if tree.rows.get(tree.active).is_some_and(|r| r.at.is_some()) {
+        let count = number(tree.selected_count());
+        let selected = if tree.volumes_selected() && tree.selected_count() > 0 {
             interface::translated!("하위 항목 {}개 선택", count)
         } else { interface::translated!("{}개 그룹 선택", count) };
-        let status = row().w_full().min_h(px(34.)).flex_none().gap(px(16.)).px(px(16.)).bg(c.surface(c.soft))
-            .border_t_1().border_color(rgb(c.line)).child(line(selected, 12., weight(570.), c.muted))
-            .child(line("← → 접기·펼치기", 12., weight(500.), c.muted)).child(grow())
+        let status = row().w_full().flex_none().flex_wrap().gap(px(16.)).px(px(16.)).py(px(8.)).bg(c.surface(c.soft))
+            .border_t_1().border_color(rgb(c.line)).child(line(selected, 12., 500., c.muted))
+            .child(line("← → 접기·펼치기", 12., 500., c.muted)).child(grow())
             .when(self.work.rename.opts.format == "cbr", |bar| {
                 let selected = state.legacy_cbr;
                 let toggle = row().gap(px(4.)).child(archive_check(usize::from(selected), 1, c))
@@ -376,7 +395,7 @@ impl Desk {
                 }), interface::tr(if selected { "확장자는 .cbr, 내부 형식은 ZIP입니다." } else { "CBR은 RAR로 저장합니다." }).to_owned(), c))
             })
             .when(!m.narrow || self.work.rename.opts.format != "cbr", |bar| bar.child(row().min_w_0().gap(px(6.)).child(icon("Keyboard", 14., c.muted))
-                .child(line("Shift 범위 선택 · Shift+R 이름 변경", 12., weight(500.), c.muted))));
+                .child(line("Shift 범위 선택 · Shift+R 이름 변경", 12., 500., c.muted))));
         let body = body.child(col().flex_grow(1.).flex_shrink_0().min_h(px(196.)).w_full()
             .rounded(c.card_radius()).overflow_hidden().border_1()
             .border_color(rgb(c.line)).bg(c.surface(c.card)).child(tools).child(main).child(status));

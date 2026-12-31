@@ -86,8 +86,10 @@ impl Custom {
         let mut raw=Vec::new();
         file.take(1_048_577).read_to_end(&mut raw)?;
         ensure!(raw.len()<=1_048_576,"음성 스타일 파일은 1 MiB 이하여야 합니다.");
-        let data=Embedding::parse(&serde_json::from_slice(&raw).context("JSON 문법을 확인하세요.")?)?;
-        let name=path.file_stem().and_then(|s|s.to_str()).unwrap_or("Custom").chars().take(100).collect();
+        // File.text() consumes an optional UTF-8 byte order mark.
+        let json = raw.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&raw);
+        let data=Embedding::parse(&serde_json::from_slice(json).context("JSON 문법을 확인하세요.")?)?;
+        let name=path.file_name().and_then(|s|s.to_str()).unwrap_or("Custom").chars().take(100).collect();
         Ok(Arc::new(Custom{id:uuid::Uuid::new_v4().to_string(),name,data}))
     }
 }

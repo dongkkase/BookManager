@@ -136,8 +136,7 @@ impl Editor {
         }
     }
 
-    pub(super) fn activate(&mut self,i:usize,w:&mut Window,cx:&mut Context<Desk>) {
-        if i>=self.count() {return;}
+    pub(super) fn select_book(&mut self, i: usize, w: &mut Window, cx: &mut Context<Desk>) {
         if self.active!=Some(i) {
             self.active=Some(i);
             self.warnings = false;
@@ -146,6 +145,11 @@ impl Editor {
             self.reset_filter(w,cx);
             self.sync(w,cx);
         }
+    }
+
+    pub(super) fn activate(&mut self,i:usize,w:&mut Window,cx:&mut Context<Desk>) {
+        if i>=self.count() {return;}
+        self.select_book(i, w, cx);
         if let Some(n)=self.visible.iter().position(|&b|b==i) {
             if self.count() > 4 { self.scroll.scroll_to_item(n,ScrollStrategy::Nearest); }
             else { self.cards.scroll_to_item(n); }

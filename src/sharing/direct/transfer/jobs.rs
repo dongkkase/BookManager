@@ -18,15 +18,21 @@ fn accepted(job:&Value)->Result<()> {
     Ok(())
 }
 
-impl Session {
-    pub(super) fn cancel_job(&self,device:&Device,id:&str)->Result<()> {
-        self.db.edit(|state|{
+impl Store {
+    pub(super) fn cancel_job(&self, device: &Device, id: &str) -> Result<()> {
+        self.edit(|state| {
             device.index(state)?;
             let job=state["jobs"].as_array_mut().ok_or(MISSING)?.iter_mut()
                 .find(|j|j["id"]==id && j["deviceId"]==device.id).ok_or(MISSING)?;
             if job["state"]!="completed"{job["state"]="cancelled".into();}
             Ok(())
-        })?;
+        })
+    }
+}
+
+impl Session {
+    pub(super) fn cancel_job(&self,device:&Device,id:&str)->Result<()> {
+        self.db.cancel_job(device, id)?;
         if let Ok(mut locks)=self.transfers.connections.lock() && let Some(group)=locks.remove(id) {group.close();}
         let _=self.events.try_send("전송 취소 요청을 처리했습니다.");
         Ok(())

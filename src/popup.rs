@@ -84,10 +84,15 @@ impl Desk {
     }
 
     pub(crate) fn close_folder_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let tree = self.menu == Menu::Rename && self.files.return_to_tree && self.sidebar_open && self.sections[2];
+        let rename = self.menu == Menu::Rename;
         self.menu = Menu::None;
-        if tree { self.tree_focus.focus(w, cx); }
-        else { self.restore_control(true, w, cx); }
+        if rename && self.files.return_to_tree && self.sidebar_open && self.sections[2] {
+            self.tree_focus.focus(w, cx);
+            return;
+        }
+        // Shift+R opens the organizer editor without a toolbar trigger.
+        if rename && self.keys.anchor().is_none() && self.restore_organizer_tree(w, cx) { return; }
+        self.restore_control(true, w, cx);
     }
 
     pub(crate) fn folder_card(&self, title: &'static str, width: f32, cx: &Context<Self>) -> Div {
@@ -168,10 +173,10 @@ impl Desk {
             Menu::ArchivePattern => ("파일명 패턴", self.archive_pattern_width(window), false, 187.),
             Menu::ArchiveSource => ("원본 파일", Self::archive_source_width(window), false, 119.),
             Menu::ArchiveName => return self.archive_name_window(window, cx),
-            Menu::ArchiveConfirm=>("내부 파일명 변경",480.,true,370.),
+            Menu::ArchiveConfirm=>("내부 파일명 변경", interface::size(480.).clamp(480., self.width.max(512.) - 32.), true, interface::size(370.).max(394.)),
             Menu::MetaPick | Menu::MetaSources | Menu::MetaPictures => return self.metadata_select_window(window,cx),
             Menu::MetaSearch | Menu::MetaCover => return self.metadata_results_window(window, cx),
-            Menu::MetaFilters => return self.metadata_filter_window(cx),
+            Menu::MetaFilters => return self.metadata_filter_window(window, cx),
             // The fallback confirmation wraps at large text sizes. Let both choices fit.
             Menu::MetaRemove(_) | Menu::MetaReset => ("경고", 454., true, self.height),
             Menu::OrgFolders => ("일괄 폴더명", self.organizer_menu_width(menu, window), false, 117.),
@@ -184,7 +189,6 @@ impl Desk {
             Menu::ArtRemote=>("웹 이미지 가져오기",468.,true,275.),
             Menu::DropReport => ("열 수 없는 항목", 528., true, 474.),
             Menu::WorkReport => ("분석에서 제외한 항목", 528., true, 550.),
-            Menu::ClearWork => ("작업 목록을 비울까요?", 420., true, 212.),
             Menu::Sort | Menu::Group | Menu::Filter | Menu::Scope | Menu::Target |
             Menu::Initials | Menu::More | Menu::Layouts => {
                 let content = self.controls(keyboard::Area::Options, |s| s.options(menu, window, cx));
@@ -199,7 +203,7 @@ impl Desk {
             Menu::SaveLayout => {
                 let title = if self.keys.opened_by_layout_editor() { "레이아웃 추가" } else { "현 레이아웃 저장" };
                 return self.folder_dialog(window, |s| s.folder_input(title, "저장할 레이아웃 이름을 입력하세요:",
-                    &s.layout_name, s.form_error.as_deref(), window, cx), cx);
+                    &s.layout_name, s.table.name_error, window, cx), cx);
             }
             Menu::ReplaceLayout => ("현 레이아웃 저장", 420., true, 214.),
             Menu::RemoveLayout => ("레이아웃 삭제", 420., true, 214.),
@@ -243,7 +247,7 @@ impl Desk {
             Menu::NoteFilter(kind) => {
                 let content = self.controls(keyboard::Area::Options, |s| s.note_options(kind, window, cx));
                 let trigger = self.keys.anchor().map_or(0., |r| f32::from(r.size.width));
-                let width = kind.width().max(trigger).min((self.browse_width() - 16.).max(1.));
+                let width = kind.width(window).max(trigger).min((self.browse_width() - 16.).max(1.));
                 return self.context_popup(content, width, window, cx);
             }
             Menu::DeleteNote(_) => ("주석 삭제", 460., true, 399.),
@@ -254,7 +258,7 @@ impl Desk {
             Menu::Duplicates => ("파일명 중복 검사", 614., true, 545.),
             Menu::FileCheck => ("서재 파일 연결 검사", 628., true, 548.),
             Menu::Address if self.floating_address() => return self.controls(keyboard::Area::Options, |s| s.path_bar(window, cx)),
-            Menu::Address => return self.address_history(cx),
+            Menu::Address => return self.address_history(window, cx),
             Menu::Rename if self.files.single_name() => {
                 return self.folder_dialog(window, |s| s.filename_input(window, cx), cx);
             }
@@ -347,6 +351,10 @@ impl Desk {
 
     fn context_pane(&self, menu: Menu, content: Div, width: f32, scroll: &ScrollHandle, cx: &Context<Self>) -> Div {
         let c = self.c;
+        if matches!(menu, Menu::ToolChoice(kind) if kind.writer_calendar()) {
+            return content.w(px(width)).bg(rgb(c.card)).overflow_hidden()
+                .when(self.menu == menu, |pane| pane.occlude());
+        }
         if matches!(menu, Menu::ToolChoice(kind) if kind.writer_format()) {
             return content.w(px(width.min(self.width - 16.))).bg(rgb(c.card))
                 .when(self.menu == menu, |pane| pane.occlude())
@@ -402,10 +410,10 @@ impl Desk {
                 .when(closing, |n| n.relative().top(scroll.offset().y)));
         let mut pane = col().relative().w(px(width)).bg(rgb(c.card)).when(!closing, |n| n.occlude())
             .border_1().border_color(rgb(edge))
-            .when_else(menu.browse_dropdown() || workspace, |n| n.rounded(if menu.archive_dropdown() || select || matches!(menu, Menu::NoteFilter(_)) {
+            .when_else(menu.browse_dropdown() || workspace, |n| n.rounded(if menu.archive_dropdown() || select || matches!(menu, Menu::NoteFilter(_) | Menu::RecentOptions(_)) {
                     c.round(10.).min(px(16.))
                 } else if search { px(10.) }
-                else if menu == Menu::ArchiveSource { px(11.) }
+                else if menu == Menu::ArchiveSource { c.round(8.) }
                 else if workspace { c.round(8.).min(px(10.)) } else { c.round(10.) }).when(!toolbar && !organizer && !select, |n| n.p(px(padding))), |n|
                 n.rounded(px(if root { 12. } else { 8. })).when(!shelf && !library_options, |n| n.py(px(4.))))
             .shadow(shadows);
@@ -448,7 +456,21 @@ impl Desk {
         }
         let mut area = div().absolute().left_0().top_0().size_full();
         let mut pane = self.context_pane(menu, content, width, &self.keys.scroll, cx);
-        if menu.toolbar_dropdown() || menu.archive_dropdown() || matches!(menu, Menu::ToolChoice(_)) || menu.dismiss_on_scroll() {
+        if self.keys.pointer_context {
+            // Let the same click reach the next shelf item. A flyout and its
+            // parent occupy separate panes but count as one menu here.
+            pane = pane.on_mouse_down_out(cx.listener(move |s, event: &MouseDownEvent, _, cx| {
+                if s.menu != menu || !matches!(event.button, MouseButton::Left | MouseButton::Right)
+                    || menu.flyout() && s.keys.context_bounds.get().is_some_and(|r| r.contains(&event.position))
+                    // Keep a history row mounted from mouse down through its click.
+                    || event.button == MouseButton::Left && s.query_button_at(event.position).is_some() {
+                    return;
+                }
+                s.close_pointer_context();
+                cx.notify();
+            }));
+            area = area.child(div().absolute().size_full().on_mouse_move(cx.listener(Self::leave_flyout)));
+        } else if menu.toolbar_dropdown() || menu.archive_dropdown() || matches!(menu, Menu::ToolChoice(_)) || menu.dismiss_on_scroll() {
             let anchor = self.keys.anchor();
             pane = pane.on_mouse_down_out(cx.listener(move |s, event: &MouseDownEvent, w, cx| {
                 if s.menu != menu || anchor.is_some_and(|b| b.contains(&event.position)) { return; }
@@ -516,13 +538,28 @@ impl Desk {
             let (above, below) = self.room_around(button);
             if kind.writer_format() {
                 anchored().attach(button, Anchor::BottomLeft).offset(point(px(0.), px(5.)))
+            } else if kind.writer_calendar() {
+                // The macOS picker is offset by the title bar. Keep the whole
+                // grid reachable above the input in a shorter workspace.
+                let gap = if cfg!(target_os = "macos") { 29. } else { 4. };
+                if below < px(284. + gap) && above > below {
+                    anchored().anchor(Anchor::BottomLeft).attach(button, Anchor::TopLeft).offset(point(px(0.), px(-4.)))
+                } else {
+                    anchored().attach(button, Anchor::BottomLeft).offset(point(px(0.), px(gap)))
+                }
             } else if px(height + 12.) > below && above > below {
                 anchored().anchor(Anchor::BottomLeft).attach(button, Anchor::TopLeft).offset(point(px(0.), px(-4.)))
             } else {
                 anchored().attach(button, Anchor::BottomLeft).offset(point(px(0.), px(4.)))
             }
         } else if let Some(target) = self.keys.anchor() {
-            anchored().attach(target, Anchor::BottomLeft).offset(point(px(0.), px(menu.dropdown_gap())))
+            // GPUI only applies its snap margin once a popup overflows the window.
+            // ToolbarDropdown keeps the inset even if a few pixels would still fit.
+            let shift = if menu.toolbar_dropdown() {
+                let left = target.left().min(px(self.width - width - 8.)).max(px(self.left() + 8.));
+                left - target.left()
+            } else { px(0.) };
+            anchored().attach(target, Anchor::BottomLeft).offset(point(shift, px(menu.dropdown_gap())))
         } else {
             anchored().position(self.popup_origin)
         };
@@ -551,7 +588,7 @@ impl Desk {
             Menu::TxtConfirm=>return self.cleaner_dialog(menu,cx),
             Menu::ToolReceive|Menu::ArtRemote=>return self.tool_dialog(menu,cx),
             Menu::DropReport=>return self.drop_report(cx),
-            Menu::MetadataScope|Menu::WorkReport|Menu::ClearWork=>return self.work_dialog(menu,cx),
+            Menu::MetadataScope|Menu::WorkReport=>return self.work_dialog(menu,cx),
             Menu::More => return self.more_options(cx),
             Menu::Layouts => return self.layout_menu(cx),
             Menu::RemoveLayout | Menu::ReplaceLayout => return self.preset_prompt(cx),

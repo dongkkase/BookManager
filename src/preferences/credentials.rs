@@ -175,7 +175,8 @@ impl Desk {
                 self.focus.focus(w,cx);
                 self.preference_command(k,shift,cmd,w,cx);
             }
-            "enter" if !cmd=>self.focus.focus(w,cx),
+            "enter" if !cmd=>{},
+            "pageup"|"pagedown" if !cmd && !shift=>{self.prefs.page_scroll(k, false);}
             "escape"=>self.close_preferences(w,cx),
             "s"|"enter"|"w"|"q" if cmd=>self.preference_command(k,shift,cmd,w,cx),
             _=>return false,
@@ -232,12 +233,13 @@ impl Desk {
         let control=center().relative().w(px(interface::size(28.).max(36.))).min_h(px(interface::size(28.).max(38.)))
             .flex_none().self_stretch().rounded_r(px(5.)).bg(rgb(mix(c.card,c.tint,highlight)))
             .child(icon(symbol,15.,mix(c.muted,c.ink,highlight)))
-            .when(focused,|n|n.child(keyboard_ring(c,4.,-1.)));
+            .when(focused,|n|n.child(visible_ring(c.accent,4.,-1.)));
         let button=click(self.prefs.form.mark(control,index),("pref-secret",index),cx,move|s,w,cx|{
             s.prefs.keyboard_nav=false;
             s.preference_action(action,1,w,cx);
         });
-        div().flex_none().child(explain(self.bar_button(button,target,cx),tip,c))
+        let button = self.bar_button(button, target, cx);
+        div().flex_none().child(if tip.is_empty() { button } else { explain(button, tip, c) })
     }
 
     pub(super) fn credential_input(&self,slot:Secret,label_text:&'static str,cx:&Context<Self>)->Div {
@@ -273,7 +275,7 @@ impl Desk {
         row=row.child(value);
         let replacing=!editor.last.is_empty();
         let tip=if present && !replacing && staged.is_none() {"저장된 인증 정보는 표시하지 않습니다. 새 입력값만 확인할 수 있습니다."}
-            else if visible {"비밀번호 숨기기"}else{"비밀번호 보기"};
+            else {""};
         row=row.child(self.credential_button(PrefAction::Reveal(slot),if visible {"EyeOff"}else{"Eye"},tip,visible,cx));
         if present || staged.is_some() {
             row=row.child(self.credential_button(PrefAction::Erase(slot),if staged.is_some() {"RotateCcw"}else{"X"},

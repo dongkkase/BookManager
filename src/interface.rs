@@ -6,7 +6,7 @@ use std::{cell::{Cell,RefCell},collections::{HashMap,HashSet},sync::OnceLock};
 pub(crate) mod collation;
 
 pub const LANGUAGES:[(&str,&str);3]=[("ko","한국어"),("en","English"),("ja","日本語")];
-pub const BUNDLED:[&str;5]=["Default","Noto Sans KR","Jua","Nanum Gothic","Nanum Gothic Coding"];
+pub const BUNDLED:[&str;5]=["Default","Jua","Nanum Gothic","Nanum Gothic Coding","Noto Sans KR"];
 const TEXT:&str=include_str!("../assets/interface.tsv");
 
 thread_local!{
@@ -43,6 +43,14 @@ fn lookup(key:&str,id:usize)->&str {
     }).chain([
         ("상품 식별번호\n(GTIN / ISBN)", ["Product identifier\n(GTIN / ISBN)", "商品識別番号\n(GTIN / ISBN)"]),
         ("시리즈 그룹\n(세계관 묶기 등)", ["Series Group\n(e.g. universe)", "シリーズグループ\n（世界観など）"]),
+        ("프로필 정보와 함께 사진도 변경할까요?\n\n예: 선택한 프로필의 사진으로 변경합니다.\n아니오: 기존 사진을 유지하고 프로필 정보만 변경합니다.", [
+            "Change the photo along with the profile information?\n\nYes: Use the selected profile’s photo.\nNo: Keep the current photo and update only the profile information.",
+            "プロフィール情報と一緒に写真も変更しますか？\n\nはい：選択したプロフィールの写真に変更します。\nいいえ：現在の写真を保持し、プロフィール情報のみ変更します。",
+        ]),
+        ("선택한 프로필에는 사진이 없습니다. 기존 사진을 지우고 이니셜로 표시할까요?\n\n예: 사진 없이 새 프로필을 저장합니다.\n아니오: 기존 사진을 유지하고 프로필 정보만 변경합니다.", [
+            "The selected profile has no photo. Remove the current photo and show initials?\n\nYes: Save the new profile without a photo.\nNo: Keep the current photo and update only the profile information.",
+            "選択したプロフィールには写真がありません。現在の写真を削除し、イニシャルを表示しますか？\n\nはい：写真なしで新しいプロフィールを保存します。\nいいえ：現在の写真を保持し、プロフィール情報のみ変更します。",
+        ]),
     ]).collect()).get(key).map(|v|v[id-1]).unwrap_or(key)
 }
 
@@ -51,6 +59,11 @@ pub fn tr(key:&str)->&str {lookup(key,current())}
 // The navigation section and a single folder have the same Korean label.
 pub(crate) fn folder_section() -> &'static str {
     ["폴더", "Folders", "フォルダ"][current()]
+}
+
+// The shelf's item type also differs from the file tools in Japanese.
+pub(crate) fn folder_item() -> &'static str {
+    ["폴더", "Folder", "フォルダ"][current()]
 }
 
 // The transfer dialog uses different labels from the library and file tools.
@@ -112,7 +125,11 @@ pub(crate) fn search_scope(global: bool) -> &'static str {
 
 pub(crate) fn system_timestamp(value: &str) -> Option<String> {
     let time = chrono::DateTime::parse_from_rfc3339(value).ok()?;
-    Some(local_time_for(time.with_timezone(&chrono::Local), collation::system_language().unwrap_or_else(current)))
+    Some(system_time(time.with_timezone(&chrono::Local)))
+}
+
+pub(crate) fn system_time(local: chrono::DateTime<chrono::Local>) -> String {
+    local_time_for(local, collation::system_language().unwrap_or_else(current))
 }
 
 pub(crate) fn local_time(local: chrono::DateTime<chrono::Local>) -> String {
@@ -288,6 +305,13 @@ pub fn size(points:f32)->f32 {
     if percent==100 {points}else{(points*percent as f32/100.).round().max(8.)}
 }
 
+// CodeMirror and the HEX fields both use Chromium's generic monospace family.
+pub(crate) fn code_family() -> &'static str {
+    if cfg!(windows) { "Consolas" }
+    else if cfg!(target_os = "macos") && current() == 2 { "Hiragino Kaku Gothic ProN" }
+    else { "Menlo" }
+}
+
 fn bundled_face(weight: f32) -> (&'static str, f32) {
     match weight.round() as u16 {
         0..=599 => ("Noto Sans KR", 400.),
@@ -333,7 +357,7 @@ pub fn ui_font(weight:f32)->Font {
     FACE.with_borrow(|pair|resolved(weight,pair.1.clone()))
 }
 
-pub fn preview(family:&str,cx:&App)->Font {resolved(500.,face(family,cx))}
+pub fn preview(family:&str,cx:&App)->Font {resolved(400.,face(family,cx))}
 
 #[cfg(test)]
 mod tests {
@@ -398,11 +422,11 @@ mod tests {
         assert_eq!(super::translated!("하위 항목 {}개 선택",2),"2 entries selected");
         assert_eq!(super::translated!("   ·   실패 {}개",23),"   ·   23 failed");
         assert_eq!(super::format("선택 {} / 전체 {}",&values),"123 selected / 238 total");
-        assert_eq!(super::translated!("저장 완료 · 원본 백업 {}",path),"Saved · Original backed up to 설정/{} 저장.txt");
+        assert_eq!(super::translated!("UTF-8로 저장했습니다. 원본 백업: {}",path),"Saved as UTF-8. Original backup: 설정/{} 저장.txt");
         LANGUAGE.set(2);
         assert_eq!(super::format("선택 {} / 전체 {}",&values),"選択 123 / 全 238");
         assert_eq!(super::translated!("   ·   실패 {}개",23),"   ·   失敗23件");
-        assert_eq!(super::translated!("저장 완료 · 원본 백업 {}",path),"保存済み · 元ファイルを설정/{} 저장.txtにバックアップ");
+        assert_eq!(super::translated!("UTF-8로 저장했습니다. 원본 백업: {}",path),"UTF-8で保存しました。元ファイルのバックアップ: 설정/{} 저장.txt");
         LANGUAGE.set(0);
         assert_eq!(super::translated!("   ·   실패 {}개",23),"   ·   실패 23개");
         assert_eq!(super::page_count(12),"12쪽");
@@ -457,10 +481,15 @@ mod tests {
 
     #[test]
     fn folder_navigation_keeps_the_entry_kind_singular() {
-        for (id, section, entry) in [(0, "폴더", "폴더"), (1, "Folders", "Folder"), (2, "フォルダ", "フォルダー")] {
+        for (id, section, entry, tool) in [
+            (0, "폴더", "폴더", "폴더"),
+            (1, "Folders", "Folder", "Folder"),
+            (2, "フォルダ", "フォルダ", "フォルダー"),
+        ] {
             super::with_language(id, || {
                 assert_eq!(super::folder_section(), section);
-                assert_eq!(super::tr("폴더"), entry);
+                assert_eq!(super::folder_item(), entry);
+                assert_eq!(super::tr("폴더"), tool);
             });
         }
     }

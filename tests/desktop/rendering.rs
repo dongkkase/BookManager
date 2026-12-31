@@ -92,6 +92,51 @@ fn audiobook_dialogs_blur_the_toolbar_without_tinting_the_background() {
 
 #[test]
 #[ignore = "requires a desktop session"]
+fn recommendation_wall_blurs_the_edges_but_keeps_the_center_clear() {
+    for cpu in [false, true] {
+        let home = tempfile::tempdir().unwrap();
+        let pictures = home.path().join("pictures");
+        fs::create_dir(&pictures).unwrap();
+        let launch = sample_books_with(home.path(), |cmd| {
+            cmd.env("BM_WIDTH", "1280").env("BM_HEIGHT", "720").env("BM_GPUI_PICTURES", &pictures)
+                .env("BM_QA_CPU", if cpu { "1" } else { "0" });
+        });
+        let mut app = launch();
+        app.operation("");
+        app.operation("root");
+        app.operation("organize-daily");
+        app.operation("organize-daily-stage-wall");
+        app.operation("organize-daily-stage-unfiltered");
+        app.operation("organize-daily-stage-wall");
+        let capture = |stage: &str| image::open(pictures.join(format!("organize-daily-stage-{stage}.png"))).unwrap().into_luma8();
+        let source = capture("unfiltered");
+        let blurred = capture("wall");
+        let (width, height) = source.dimensions();
+        assert_eq!(blurred.dimensions(), (width, height));
+        let mut center = 0u64;
+        let mut edges = [0u64; 2];
+        for y in height / 4..height * 3 / 4 {
+            for x in width / 3..width * 2 / 3 {
+                center += u64::from(source.get_pixel(x, y)[0].abs_diff(blurred.get_pixel(x, y)[0]));
+            }
+        }
+        for y in height / 8..height * 7 / 8 {
+            for x in 1..width / 12 {
+                for (i, frame) in [&source, &blurred].into_iter().enumerate() {
+                    edges[i] += u64::from(frame.get_pixel(x, y)[0].abs_diff(frame.get_pixel(x - 1, y)[0]));
+                }
+            }
+        }
+        assert!(center < u64::from(width * height / 100), "cpu={cpu} center={center} edges={edges:?}");
+        assert!(edges[1] < edges[0] * 9 / 10, "cpu={cpu} edges={edges:?}");
+        app.operation("organize-keys-escape");
+        writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+        app.finished();
+    }
+}
+
+#[test]
+#[ignore = "requires a desktop session"]
 fn daily_jacket_turns_inside_a_fixed_target_for_pointer_and_keyboard() {
     let home = tempfile::tempdir().unwrap();
     let pictures = home.path().join("pictures");
@@ -548,8 +593,10 @@ fn enlarged_help_preserves_spaces_in_selections_across_soft_wraps() {
         app.operation(&format!("appearance-{language}"));
         let mut guide = |op: &str| app.operation(&format!("organize-keys-{op}"))["work"]["guide"].clone();
         let open = guide("help-click");
-        assert_eq!(open["height"], 550., "{open}");
-        assert_eq!(open["limit"], 174., "{open}");
+        // The one-line support bar reserves the same horizontal scrollbar as the desktop guide.
+        assert_eq!(open["height"], 540., "{open}");
+        assert_eq!(open["limit"], 184., "{open}");
+        assert!(open["supportWidth"].as_f64().unwrap() > 0., "{open}");
         guide("help-wrapped-start");
         let selected = guide("help-wrapped-drag");
         assert_eq!(selected["selectedChars"], text.chars().count(), "{language} {selected}");

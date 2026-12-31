@@ -4,10 +4,15 @@ use crate::reader::scroll::Field;
 const TEXT: u32 = 0xe8e8e8;
 const BLUE: u32 = 0x267daf;
 
-fn field(caption: &'static str, control: Div) -> Div {
-    col().flex_none().w_full().gap(px(4.))
-        .child(label(caption, 11., 500., 0xcecece).h(px(16.)))
-        .child(control)
+fn caption(option: Field, text: &'static str, settings: bool, cx: &Context<Reader>) -> Stateful<Div> {
+    let node = label(text, 11., 400., 0xcecece).h(px(16.5)).id(("scroll-label", option.id(settings)));
+    let node = if option == Field::Keyboard && !crate::keyboard::is_passive() {
+        node.on_click(cx.listener(move |s, _, w, cx| {
+            if s.scroller.editing != Some(settings) { s.action(Action::EditAmount(settings), w, cx); }
+            cx.stop_propagation();
+        }))
+    } else { node };
+    title_hint(node, option.title(), chrome())
 }
 
 impl Reader {
@@ -17,32 +22,25 @@ impl Reader {
 
     fn scroll_number(&self, settings: bool, cx: &Context<Self>) -> Div {
         let editing = self.scroller.editing == Some(settings);
-        let input = center().w(px(50.)).h(px(28.)).rounded(px(4.)).px(px(4.))
-            .bg(rgb(0x2b2b2b)).border_1().border_color(rgb(if editing { 0x70b9e8 } else { 0x4a4a4a }))
-            .text_color(rgb(TEXT)).text_size(px(11.)).cursor_text();
-        if editing {
-            let mut rings = shadow((chrome().accent << 8) | 0xff, 0., 0.);
-            rings[0].spread_radius = px(3.);
-            let mut inset = shadow(0x1c1c1cff, 0., 0.);
-            inset[0].spread_radius = px(1.);
-            inset.extend(rings);
-            let arrows = col().w(px(14.)).flex_none().rounded(px(2.)).bg(rgb(0x444444))
-                .children([("ReaderAngleUp", 1), ("ReaderAngleDown", -1)].map(|(name, delta)| {
-                    center().w(px(14.)).h(px(9.)).cursor_pointer().child(icon(name, 9., TEXT))
-                        .id(name).hover(|n| n.bg(rgb(0x616161)))
-                        .on_mouse_down(MouseButton::Left, cx.listener(move |s, _: &gpui::MouseDownEvent, w, cx| {
-                            w.prevent_default();
-                            s.step_amount(delta, w, cx);
-                            cx.stop_propagation();
-                        }))
-                }));
-            input.shadow(inset).border_color(rgb(0x4a4a4a))
-                .child(div().flex_1().min_w_0().child(self.scroll_input.clone())).child(arrows)
+        let id = if settings { "settings-amount" } else { "toolbar-amount" };
+        let arrows = self.number_stepper(&self.scroll_input, 16., editing, cx, move |s, up, w, cx| {
+            if s.scroller.editing != Some(settings) { s.edit_amount(settings, w, cx); }
+            s.step_amount(up, w, cx);
+            true
+        });
+        let value = center().flex_1().min_w_0().h(px(16.)).line_height(px(16.))
+            .when_else(editing, |n| n.child(self.scroll_input.clone()),
+                |n| n.child(label(self.amount().to_string(), 11., 400., 0xededed)));
+        let input = center().relative().group("number-input").w(px(50.)).h(px(28.)).rounded(px(4.)).px(px(4.))
+            .bg(rgb(0x2b2b2b)).border_1().border_color(rgb(0x4a4a4a))
+            .text_color(rgb(0xededed)).text_size(px(11.)).child(value).child(arrows);
+        let node = if editing {
+            input.id(id).child(visible_ring(chrome().accent, 7., 4.))
         } else {
-            let id = if settings { "settings-amount" } else { "toolbar-amount" };
-            div().flex_none().child(tap(cx, id, Action::EditAmount(settings),
-                input.child(label(self.amount().to_string(), 11., 500., TEXT))).cursor_text())
-        }
+            tap(cx, id, Action::EditAmount(settings), input)
+        };
+        let title = crate::interface::translated!("화면의 {}%", self.prefs.keyboard);
+        div().flex_none().child(title_hint(node.cursor_text(), title, chrome()))
     }
 
     fn scroll_select(&self, option: Field, settings: bool, width: f32, cx: &Context<Self>) -> Div {
@@ -50,14 +48,15 @@ impl Reader {
         let selected = option.selected(&self.prefs);
         let active = self.scroller.menu == Some((option, settings));
         let id = option.id(settings);
-        let choice = row().w_full().h(px(28.)).pl(px(8.)).pr(px(6.)).gap(px(3.))
+        let choice = row().w_full().h(px(28.)).pl(px(11.)).pr(px(3.)).gap(px(3.))
             .border_1().border_color(rgb(if active { 0x70b9e8 } else { 0x4a4a4a }))
             .bg(rgb(0x2b2b2b)).rounded(px(4.))
-            .child(label(options[selected].clone(), 11., 500., TEXT).truncate().flex_1())
-            .child(icon("ChevronDown", 12., TEXT));
+            .child(label(options[selected].clone(), 11., 400., TEXT).truncate().flex_1())
+            .child(icon("ReaderAngleDown", 12., TEXT));
+        let button = activate(Controls::bordered_target(choice, ("scroll-field", id), 4., cx),
+            Action::ScrollMenu(option, settings), cx);
         let mut control = div().relative().flex_none().w(px(width)).h(px(28.))
-            .child(tap(cx, ("scroll-field", id), Action::ScrollMenu(option, settings), choice)
-                .hover(|b| b.bg(rgb(0x393939))));
+            .child(title_hint(button, option.title(), chrome()));
         if active {
             let mut list = col().w(px(width.max(112.))).p(px(4.)).occlude().bg(rgb(0x272727))
                 .rounded(px(7.)).border_1().border_color(rgb(0x515151)).shadow(shadow(0x00000060, 6., 20.));
@@ -81,15 +80,20 @@ impl Reader {
     fn auto_button(&self, settings: bool, cx: &Context<Self>) -> Div {
         let running = self.scroller.auto;
         let id = if settings { "settings-auto" } else { "toolbar-auto" };
+        let title = if running { "정지" } else { "시작" };
         let toggle = center().w(px(if settings { 72. } else { 58. })).h(px(28.)).gap(px(6.))
             .bg(rgb(if running { 0x343434 } else { BLUE })).border_1()
             .border_color(rgb(if running { 0x666666 } else { 0x438fb9 })).rounded(px(4.))
-            .child(icon(if running { "Pause" } else { "Play" }, 11., WHITE))
-            .child(label(if running { "정지" } else { "시작" }, 11., 600., WHITE));
+            .child(icon(if running { "ReaderCircleStop" } else { "ReaderPlay" }, 11., WHITE))
+            .child(label(title, 11., 400., WHITE));
         if self.voice.open || self.reflowing || self.fatal || self.count() == 0 {
             return toggle.opacity(0.5);
         }
-        div().child(tap(cx, id, Action::AutoScroll, toggle).hover(|b| b.bg(rgb(if running { 0x444444 } else { 0x3095cc }))))
+        let button = activate(Controls::bordered_target(toggle, id, 4., cx), Action::AutoScroll, cx).hover(move |b| {
+            b.bg(rgb(if running { 0x3d3d3d } else { 0x2d94ce }))
+                .border_color(rgb(if running { 0x787878 } else { 0x4fa9da }))
+        });
+        div().child(title_hint(button, title, chrome()))
     }
 
     pub(super) fn scroll_preferences(&self, cx: &Context<Self>) -> Div {
@@ -97,34 +101,39 @@ impl Reader {
         for (i, text) in Field::Behavior.choices(true).into_iter().enumerate() {
             let selected = self.prefs.smooth == (i == 1);
             let option = center().flex_1().h_full().bg(rgb(if selected { BLUE } else { 0x2b2b2b }))
-                .child(label(text, 11., 500., TEXT));
-            segments = segments.child(tap(cx, ("scroll-method", i), Action::ScrollSet(Field::Behavior, i), option)
-                .hover(move |b| b.bg(rgb(if selected { 0x3095cc } else { 0x393939 }))));
+                .when(i == 1, |n| n.border_l_1().border_color(rgb(0x4a4a4a)))
+                .child(label(text, 11., 400., if selected { WHITE } else { TEXT }));
+            segments = segments.child(activate(Controls::rounded_target(option, ("scroll-method", i), 0., cx),
+                Action::ScrollSet(Field::Behavior, i), cx)
+                .hover(move |b| b.bg(rgb(if selected { 0x2d94ce } else { 0x333333 }))));
         }
-        let radius = 7.;
-        let step = (self.amount() - 10) as f32 / 90. * 161.;
-        let track = div().relative().w(px(177.)).h(px(28.)).flex_none().cursor_pointer()
-            .child(at(0., 10., 177., 8.).rounded_full().bg(rgb(0x3b3b3b)).border_1().border_color(rgb(0x858585)))
-            .child(at(1., 11., step + 7., 6.).rounded_full().bg(rgb(0x3498db)))
-            .child(at(8. + step - radius, 7., radius * 2., radius * 2.).rounded_full().bg(rgb(0x3498db)))
-            .map(|n| Controls::target(n, "scroll-amount-range", cx))
+        let mut colors = chrome();
+        colors.dark = true;
+        colors.accent = 0x3498db;
+        let ratio = (self.amount() - 10) as f32 / 90.;
+        let pressed = matches!(self.drag, Some(Drag::ScrollAmount(_)));
+        let range = native_slider(colors, ratio, pressed, "scroll-percent-thumb", |_| {}).w_full();
+        let track = center().flex_1().min_w(px(28.)).h(px(20.)).cursor_pointer().child(range)
+            .map(|n| Controls::rounded_target(n, "scroll-amount-range", 7., cx))
             .on_mouse_down(MouseButton::Left, cx.listener(|s, e: &gpui::MouseDownEvent, w, cx| {
                 s.controls.focus("scroll-amount-range", w, cx);
                 s.scroller.menu = None;
                 s.preview_amount(e.position.x.into(), cx);
                 cx.stop_propagation();
             }));
-        let keyboard = row().w_full().h(px(28.)).gap(px(4.)).child(track).child(grow())
-            .child(label("화면", 11., 500., 0xbababa))
-            .child(self.scroll_number(true, cx)).child(label("%", 11., 500., 0xbababa));
+        let percent = row().flex_none().gap(px(4.)).child(label("화면", 11., 400., 0xbababa))
+            .child(self.scroll_number(true, cx)).child(label("%", 11., 400., 0xbababa));
+        let keyboard = row().w_full().h(px(28.)).gap(px(8.)).child(track).child(percent);
         let running = self.scroller.auto;
-        col().w_full().flex_none().gap(px(10.)).p(px(10.)).bg(rgb(0x1c1c1c)).border_1().border_color(rgb(0x424242))
-            .rounded(px(6.)).child(field("스크롤 방식", segments))
-            .child(field("마우스 휠 이동량", self.scroll_select(Field::Wheel, true, 275., cx)))
-            .child(field("키보드 이동량", keyboard))
-            .child(field("자동 스크롤 속도", self.scroll_select(Field::Seconds, true, 275., cx)))
+        let field = |option: Field, control| col().flex_none().w_full().gap(px(5.))
+            .child(caption(option, option.title(), true, cx)).child(control);
+        col().w_full().flex_none().mt(px(-5.)).mb(px(2.)).gap(px(10.)).p(px(10.)).bg(rgb(0x1c1c1c)).border_1().border_color(rgb(0x424242))
+            .rounded(px(6.)).child(field(Field::Behavior, segments))
+            .child(field(Field::Wheel, self.scroll_select(Field::Wheel, true, 275., cx)))
+            .child(field(Field::Keyboard, keyboard))
+            .child(field(Field::Seconds, self.scroll_select(Field::Seconds, true, 275., cx)))
             .child(row().w_full().border_t_1().border_color(rgb(0x3b3b3b)).pt(px(8.)).justify_between()
-                .child(label(if running { "자동 스크롤 중" } else { "자동 스크롤 정지" }, 11., 500., if running { 0x8dcdf5 } else { 0xaaaaaa }))
+                .child(label(if running { "자동 스크롤 중" } else { "자동 스크롤 정지" }, 11., 400., if running { 0x8dcdf5 } else { 0xaaaaaa }))
                 .child(self.auto_button(true, cx)))
     }
 
@@ -144,30 +153,30 @@ impl Reader {
     }
 
     pub(super) fn scroll_controls(&self, root: Div, slide: f32, cx: &Context<Self>) -> Div {
-        let center_x = self.viewport.w / 2.;
-        let root = self.tray_handle(root, slide, cx);
-        if self.voice.open || !(self.toolbar || self.peek) { return root; }
+        if self.voice.open { return self.tray_handle(root, slide, cx); }
 
         let y = self.tool_layout().height + if self.panel == Panel::Zoom { 46. } else { 10. };
-        let mut bar = at(center_x - 293., y, 586., 46.).tab_group().tab_index(2).tab_stop(false)
+        let mut bar = row().flex_none().h(px(46.)).px(px(8.)).gap(px(10.))
             .bg(rgb(0x1f1f1f)).border_1().border_color(rgb(0x555555))
-            .rounded(px(6.)).shadow(shadow(0x0000007a, 12., 28.)).occlude();
-        for (option, caption, left, start, width) in [
-            (Field::Behavior, "방식", 8., 33., 108.),
-            (Field::Wheel, "휠", 151., 166., 84.),
-            (Field::Keyboard, "키보드", 260., 296., 50.),
-            (Field::Seconds, "자동", 370., 395., 106.),
+            .rounded(px(8.)).shadow(css_shadow(0x0000007a, 12., 28.)).occlude();
+        for (option, text, width) in [
+            (Field::Behavior, "방식", 108.),
+            (Field::Wheel, "휠", 84.),
+            (Field::Keyboard, "키보드", 50.),
+            (Field::Seconds, "자동", 106.),
         ] {
             let control = if option == Field::Keyboard {
-                self.scroll_number(false, cx)
+                row().flex_none().gap(px(4.)).child(self.scroll_number(false, cx))
+                    .child(label("%", 11., 400., 0xbababa))
             } else {
                 self.scroll_select(option, false, width, cx)
             };
-            bar = bar.child(at(left, 8., start - left, 28.).flex().items_center().child(label(caption, 11., 500., 0xcecece)))
-                .child(at(start, 8., width, 28.).child(control));
+            bar = bar.child(row().flex_none().gap(px(5.)).child(caption(option, text, false, cx)).child(control));
         }
-        root.child(bar.child(at(349., 8., 14., 28.).flex().items_center().child(label("%", 11., 500., 0xbababa)))
-            .child(at(511., 8., 1., 28.).bg(rgb(0x474747)))
-            .child(at(520., 8., 58., 28.).child(self.auto_button(false, cx))))
+        let action = row().flex_none().border_l_1().border_color(rgb(0x444444)).pl(px(8.))
+            .child(self.auto_button(false, cx));
+        let layer = at(0., 0., self.viewport.w, self.viewport.h).tab_group().tab_index(2).tab_stop(false)
+            .child(at(0., y, self.viewport.w, 46.).flex().justify_center().child(bar.child(action)));
+        root.child(self.tray_handle(layer, slide, cx))
     }
 }

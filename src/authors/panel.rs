@@ -15,28 +15,40 @@ fn button_line() -> f32 {
     leading(interface::size(12.), 1.42).round()
 }
 
-fn control(desk: &Desk, id: &'static str, title: &'static str, glyph: &'static str, enabled: bool,
+fn field_label(index: usize) -> &'static str {
+    match (interface::current(), index) {
+        (1, 4) => "About",
+        (2, 1) => "生年月日",
+        _ => interface::tr(editor::INPUTS[index]),
+    }
+}
+
+fn control(desk: &Desk, w: &Window, id: &'static str, (title, glyph): (&'static str, &'static str), enabled: bool,
     cx: &Context<Desk>, run: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) -> Div {
     let c = desk.c;
     let key = BarButton::Context(desk.menu, id, 0);
     let primary = id == "author-use";
     let search = matches!(id, "author-search" | "author-web");
-    let color = if primary { c.button } else { c.ink };
-    let height = (if search { 26. } else { 20. }) + button_line();
-    let node = center().flex_none().h(px(height)).px(px(13.)).gap(px(7.)).rounded(px(7.))
-        .border_1().border_color(rgb(if primary { c.accent } else { c.line }))
-        .bg(rgb(if primary { c.accent } else { c.card }))
+    // CSS applies opacity to the whole button. Blend each layer against
+    // the dialog once so the fill cannot brighten the border or the glyph.
+    let tone = |color| if enabled { color } else { mix(c.panel, color, 0.6) };
+    let color = tone(if primary { 0xffffff } else if id == "author-pick" { c.muted } else { c.ink });
+    let face = Lettering::workspace(12., 400., color);
+    let caption = face.shape(interface::tr(title), w);
+    let line = shaped_height(&caption, w);
+    let height = if search { 26. + button_line() } else { 20. + line };
+    let stretch = id == "author-edit-photo";
+    let node = center().flex_none().when(stretch, |n| n.w_full()).h(px(height)).px(px(13.)).gap(px(7.)).rounded(px(7.))
+        .border_1().border_color(rgb(tone(if primary { c.accent } else { c.line })))
+        .bg(rgb(tone(if primary { c.accent } else { c.card })))
         .when(!glyph.is_empty(), |n| n.child(icon(glyph, glyph_size(14.), color)))
-        .child(label(title, 12., 400., color));
-    if !enabled {
-        let dim = mix(c.panel, c.accent, 0.55);
-        return if primary { node.bg(rgb(dim)).border_color(rgb(dim)) } else { node.opacity(0.55) };
-    }
+        .child(shaped_caption(caption, line));
+    if !enabled { return node; }
     let hover = if primary { mix(c.accent, 0, 0.15) } else { mix(c.card, c.accent, 0.09) };
     let amount = desk.bar_hover.amount(key);
     let node = node.bg(rgb(mix(if primary { c.accent } else { c.card }, hover, amount)))
         .when(!primary, |n| n.border_color(rgb(mix(c.line, c.accent, amount))));
-    div().flex_none().child(desk.bar_button(click(node, id, cx, run), key, cx))
+    div().flex_none().when(stretch, |n| n.w_full()).child(desk.bar_button(click(node, id, cx, run), key, cx))
 }
 
 fn empty(c: Colors, glyph: &'static str, title: &'static str, width: f32, w: &Window) -> Div {
@@ -96,7 +108,7 @@ impl Editor {
                 .child(icon(key, glyph_size(14.), color))
                 .child(shaped_caption(face.shape(interface::tr(title), w), button_line()));
             if self.busy {
-                tabs = tabs.child(cell.opacity(0.55));
+                tabs = tabs.child(cell.opacity(0.6));
                 continue;
             }
             let cell = if active {
@@ -116,7 +128,7 @@ impl Editor {
 }
 
 impl Desk {
-    fn author_footer(&self, edit: &Editor, pad: f32, cx: &Context<Self>) -> Div {
+    fn author_footer(&self, edit: &Editor, pad: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let photo = matches!(edit.tab, Tab::Upload | Tab::Pictures);
         let current = !edit.original.photo.is_empty() || !edit.original.photo_url.is_empty();
@@ -128,13 +140,13 @@ impl Desk {
         };
         row().w_full().flex_none().px(px(pad)).py(px(if pad < 20. { 12. } else { 16. }))
             .border_t_1().border_color(rgb(c.line)).gap(px(8.))
-            .when(photo && current, |n| n.child(control(self, "author-current", "현재 사진 편집", "ToolPen", !edit.busy,
+            .when(photo && current, |n| n.child(control(self, w, "author-current", ("현재 사진 편집", "ToolPen"), !edit.busy,
                 cx, |s, _, cx| s.edit_current_portrait(cx))))
             .child(grow())
-            .child(control(self, "cancel-author", "닫기", "", !self.saving_catalog, cx, Self::close_author))
-            .when(edit.tab == Tab::Find, |n| n.child(control(self, "author-edit-result", "이 프로필 편집", "ToolPen",
+            .child(control(self, w, "cancel-author", ("닫기", ""), !self.saving_catalog, cx, Self::close_author))
+            .when(edit.tab == Tab::Find, |n| n.child(control(self, w, "author-edit-result", ("이 프로필 편집", "ToolPen"),
                 enabled, cx, Self::edit_selected_profile)))
-            .child(control(self, "author-use", if self.saving_catalog { "저장 중…" } else { caption }, "ToolCheck",
+            .child(control(self, w, "author-use", (if self.saving_catalog { "저장 중…" } else { caption }, "ToolCheck"),
                 enabled, cx, Self::author_save))
     }
 
@@ -178,7 +190,7 @@ impl Desk {
             Tab::Pictures | Tab::Upload => self.author_pictures(edit, width - 2., w, cx),
         };
         card = card.child(body.flex_1().w_full().min_h_0().border_t_1().border_color(rgb(c.line)))
-            .child(self.author_footer(edit, pad, cx));
+            .child(self.author_footer(edit, pad, w, cx));
         if let Some(photo) = &edit.photo_edit {
             card = card.children(edit.arrival.flying_picture(&photo.image, photo.asset.dimensions()));
         }
@@ -211,9 +223,9 @@ impl Desk {
                 .child(label("프로필 사진 변경", 16., 650., c.ink))
                 .child(label(message, 13., 450., c.ink).whitespace_normal())
                 .child(row().w_full().gap(px(8.)).child(grow())
-                    .child(control(self, "author-choice-cancel", "취소", "", true, cx, Self::cancel_author_choice))
-                    .child(control(self, "author-keep-photo", "아니오", "", true, cx, |s, w, cx| s.resolve_candidate(true, w, cx)))
-                    .child(control(self, "author-new-photo", "예", "", true, cx, |s, w, cx| s.resolve_candidate(false, w, cx))));
+                    .child(control(self, w, "author-choice-cancel", ("취소", ""), true, cx, Self::cancel_author_choice))
+                    .child(control(self, w, "author-keep-photo", ("아니오", ""), true, cx, |s, w, cx| s.resolve_candidate(true, w, cx)))
+                    .child(control(self, w, "author-new-photo", ("예", ""), true, cx, |s, w, cx| s.resolve_candidate(false, w, cx))));
             layer = layer.child(center().absolute().inset_0().occlude().bg(rgba(0x00000055))
                 .child(self.keys.wrap_dialog(ask)));
         }

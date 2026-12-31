@@ -1,10 +1,21 @@
 use super::*;
-use super::tags::{Counts, LABELS, category_label};
+use super::tags::{BookTags, Counts, LABELS, category_label};
 use crate::shell::BarButton;
 
 fn caption(text: &str, points: f32, weight: f32, ink: u32, w: &Window) -> Div {
     let face = Lettering::listing(points, weight, ink);
     shaped_caption(face.shape(text, w), leading(face.size, 1.25))
+}
+
+fn tag_label(face: Lettering, text: &str, w: &Window) -> Div {
+    // CSS nowrap collapses ordinary spaces but preserves non-breaking spaces.
+    let mut label = String::with_capacity(text.len());
+    for part in text.split_ascii_whitespace() {
+        if !label.is_empty() { label.push(' '); }
+        label.push_str(part);
+    }
+    let width = face.shape(&label, w).width;
+    face.ellipsis(label, leading(face.size, 1.25)).w(width)
 }
 
 fn tag_button(kind: &'static str, id: usize) -> BarButton {
@@ -30,15 +41,14 @@ impl Desk {
         cx.spawn(async move |desk,cx| {
             let mut counts = Counts::default();
             for start in (0..length).step_by(1536) {
-                let more = desk.update(cx, |s,_| {
-                    if s.menu != Menu::Genres || s.generation != generation || s.find.tags.ticket != ticket { return false; }
-                    for i in start..(start+1536).min(length) {
-                        counts.add(&s.lib, i);
-                    }
-                    true
-                });
-                if !matches!(more,Ok(true)) { return; }
-                cx.background_executor().timer(Duration::from_millis(1)).await;
+                let Ok(Some(batch)) = desk.update(cx, |s, _| {
+                    if s.menu != Menu::Genres || s.generation != generation || s.find.tags.ticket != ticket { return None; }
+                    Some((start..(start + 1536).min(length)).map(|i| BookTags::read(&s.lib, i)).collect::<Vec<_>>())
+                }) else { return; };
+                counts = cx.background_executor().spawn(async move {
+                    for book in batch { counts.add(book); }
+                    counts
+                }).await;
             }
             let catalog = cx.background_executor().spawn(async move { counts.finish() }).await;
             let _ = desk.update(cx, |s,cx| {
@@ -118,19 +128,34 @@ impl Desk {
     }
 
     fn remove_tag_pick(&mut self, at: Option<usize>, w: &mut Window, cx: &mut Context<Self>) {
-        let selected = &mut self.find.tags.draft.selected;
+        let panel = &mut self.find.tags;
+        let selected = &mut panel.draft.selected;
         if let Some(i) = at {
             if i >= selected.len() { return; }
             selected.remove(i);
-            if let Some(last) = selected.len().checked_sub(1) {
-                self.focus_popup_option(("unpick-tag", i.min(last)), w, cx);
-                return;
-            }
         } else {
             selected.clear();
         }
-        // The whole selection strip unmounts, including the button that handled the key.
-        self.tag_text.focus_handle(cx).focus(w, cx);
+        // Removing the focused DOM node leaves a tab position, not a new delete target.
+        panel.removed_pick = Some(at.unwrap_or(0));
+        self.keys.focus_dialog_root(w, cx);
+    }
+
+    pub(crate) fn tag_tab_target(&mut self, back: bool) -> Option<ElementId> {
+        let panel = &mut self.find.tags;
+        let Some(i) = panel.removed_pick.take() else {
+            return panel.revealed_edge(back).map(|n| ("choose-tag", n).into());
+        };
+        let id = if back && i == 0 {
+            if panel.draft.active() { "clear-picks".into() } else { ("tag-mode", 1usize).into() }
+        } else if back || i < panel.draft.selected.len() {
+            ("unpick-tag", i - usize::from(back)).into()
+        } else if let Some(category) = panel.matches.iter().position(|items| !items.is_empty()) {
+            ("tag-category", category).into()
+        } else {
+            "cancel-tags".into()
+        };
+        Some(id)
     }
 
     fn tag_selections(&self, w: &Window, cx: &Context<Self>) -> Div {
@@ -139,7 +164,7 @@ impl Desk {
         let mut list = row().flex_wrap().w_full().flex_none().gap(px(6.));
         let chip = Lettering::listing(11., 700., c.ink);
         for (i, v) in p.draft.selected.iter().enumerate() {
-            let name = chip.ellipsis(v.name.clone(), leading(chip.size, 1.25)).w(chip.shape(&v.name, w).width);
+            let name = tag_label(chip, &v.name, w);
             let node = row().flex_none().max_w_full().min_h(px(25.)).py(px(2.)).px(px(7.)).gap(px(5.))
                 .rounded(px(13.)).bg(rgb(c.tint)).border_1().border_color(rgb(c.accent))
                 .child(caption(category_label(v.category), 11., 400., c.accent, w))
@@ -245,7 +270,7 @@ impl Desk {
             let on = p.draft.selected.iter().any(|v| v.category == p.category && v.normalized == tag.normalized);
             let tone = if on { c.accent } else { c.ink };
             let face = Lettering::workspace(11., 400., tone);
-            let name = face.ellipsis(tag.name.clone(), leading(face.size, 1.25)).w(face.shape(&tag.name, w).width);
+            let name = tag_label(face, &tag.name, w);
             let key = tag_button("value", slot);
             let bg = if on { c.tint } else { mix(c.card, c.hover, self.bar_hover.amount(key)) };
             let node = row().flex_none().max_w_full().px(px(7.)).py(px(3.)).gap(px(5.)).rounded(px(4.))

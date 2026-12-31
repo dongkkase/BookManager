@@ -47,6 +47,15 @@ export async function checkViewers({run,source,folder,config,db,library}) {
             assert.equal(path.form.viewerPath,i);
             assert.equal(path.form.focus,'Body('+(2*i)+')');
             assert.ok(path.form.visible && path.viewerDraft[2]);
+            if (i === 2) {
+                assert.ok(path.form.selectedPaths[i]);
+                const end = await run('press-end');
+                assert.equal(end.scrollY, -end.scrollMax);
+                assert.ok(end.form.selectedPaths[i]);
+                assert.equal((await run('press-home')).scrollY, 0);
+                assert.equal((await run('press-down')).scrollY, -Math.min(40, end.scrollMax));
+                await run('press-up');
+            }
             const find = await run('tab');
             assert.equal(find.form.focus,'Body('+(2*i+1)+')');
             assert.equal(find.form.viewerPath,null);
@@ -54,11 +63,15 @@ export async function checkViewers({run,source,folder,config,db,library}) {
         }
         assert.equal((await run('tab')).form.focus,'Body(6)');
         assert.deepEqual((await run('enter')).viewerDraft,empty);
-        assert.equal((await run('tab')).form.viewerPath,3);
-        assert.equal((await run('backtab')).form.focus,'Body(5)');
+        assert.equal((await run('tab')).form.focus, 'Dismiss');
+        for (const focus of ['Pages', 'Panel', 'Body(0)', 'Body(1)', 'Body(2)', 'Body(3)', 'Body(4)', 'Body(5)']) {
+            assert.equal((await run('tab')).form.focus, focus);
+        }
         await run('viewer-pdf');
-        assert.deepEqual((await run('backspace')).viewerDraft,empty);
-        await run('viewer-pdf');
+        assert.deepEqual((await run('backspace')).viewerDraft, [false, false, true, false]);
+        assert.equal((await run('tab')).form.focus, 'Body(6)');
+        assert.equal((await run('tab')).form.viewerPath, 3);
+        assert.equal((await run('backtab')).form.focus, 'Body(6)');
         await run('cancel');
         assert.deepEqual(config().viewer_paths,{other:'untouched'});
         await run('open');

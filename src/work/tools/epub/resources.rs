@@ -50,7 +50,7 @@ fn plan_cell(l: Layout, manual: bool) -> Div {
 }
 
 impl Desk {
-    fn epub_resource_actions(&self, i: usize, item: &Book, data: &Analysis, l: Layout, cx: &Context<Self>) -> Div {
+    fn epub_resource_actions(&self, i: usize, item: &Book, data: &Analysis, l: Layout, toggle_height: f32, cx: &Context<Self>) -> Div {
         let c = self.c;
         let r = &data.resources[i];
         let g = item.settings.general;
@@ -80,7 +80,7 @@ impl Desk {
             else if g.manual && specific.is_some_and(|v| v.enable == Some(false)) { "자료별 설정에서 이미지·폰트 변환을 제외했습니다." }
             else { "" };
         if g.manual && matches!(r.kind, Kind::Image | Kind::Font) {
-            let option = row().group("checkbox-label").gap(px(5.)).min_h(px(23.))
+            let option = row().group("checkbox-label").flex_none().h(px(toggle_height)).gap(px(5.))
                 .child(style::native_checkbox(interface::size(15.), a.convert, c))
                 .child(label(if image { "이미지 변환" } else { "폰트 압축" }, 11., 540., c.ink));
             let enabled = !a.remove && !r.encrypted && r.reason.is_empty() && (!r.cover || !g.cover_excluded)
@@ -92,7 +92,7 @@ impl Desk {
                 interface::tr(if reason.is_empty() { "이 선택은 이미지·폰트 변환만 제어합니다. ZIP 재압축과 미사용 자료 삭제는 별도 설정입니다." } else { reason }).to_owned(), c));
         }
         if g.manual && r.removable() {
-            let option = row().group("checkbox-label").gap(px(5.)).min_h(px(23.))
+            let option = row().group("checkbox-label").flex_none().h(px(toggle_height)).gap(px(5.))
                 .child(style::native_checkbox(interface::size(15.), a.remove, c))
                 .child(label("미사용 자료 삭제", 11., 540., c.ink));
             first = first.child(explain(button(option, ("epub-item-remove", i), c, cx, move |s, _, cx| {
@@ -177,19 +177,23 @@ impl Desk {
         let c = self.c;
         let total = t.resources.len();
         let hint = if manual { "이미지·폰트 변환과 미사용 자료 삭제를 각각 선택합니다. ZIP 재압축은 공통 설정을 따릅니다." } else { "변환·재압축은 더 작아질 때 반영합니다. 폰트 변환·자료 삭제에 필요한 참조 정보는 함께 갱신됩니다." };
-        let note = row().min_w_0().flex_1().gap(px(5.)).child(icon("Info", 14., c.accent))
-            .child(line(hint, 11., 440., c.muted)).id("epub-resource-hint");
+        let note = row().min_w_0().flex_1().flex_basis(px(230.)).gap(px(8.)).child(icon("Info", 14., c.accent))
+            .child(label(hint, 11., 440., c.muted).min_w_0().flex_1().whitespace_normal()
+                .line_height(px(style::leading(interface::size(11.), 1.45))));
         let range = if total == 0 { ["0개", "0", "0件"][interface::current()].to_owned() }
             else { interface::translated!("{}–{} / {}개", number(t.page * PAGE + 1), number(((t.page + 1) * PAGE).min(total)), number(total)) };
-        let mut nav = row().gap(px(8.)).flex_none().border_t_1().border_color(rgb(c.line))
+        let mut nav = row().flex_wrap().gap_x(px(10.)).gap_y(px(6.)).flex_none().border_t_1().border_color(rgb(c.line))
             .px(px(l.inset)).py(px(if l.short { 5. } else { 9. }))
-            .child(explain(note, hint, c)).child(line(range, 11., 470., c.muted));
+            .child(note).child(line(range, 11., 470., c.muted).flex_none());
         let pages = total.div_ceil(PAGE);
         if pages > 1 {
             nav = nav.child(line(interface::translated!("{} / {} 페이지", t.page + 1, pages), 11., 460., c.muted));
             for (i, title) in ["이전", "다음"].into_iter().enumerate() {
-                let btn = control(c).child(icon(if i == 0 { "ChevronLeft" } else { "ChevronRight" }, 14., c.ink))
-                    .child(label(title, 12., 570., c.ink));
+                let leading = style::leading(interface::size(11.), 1.25);
+                let btn = control(c).flex_none().px(px(6.)).h(px((leading + 6.).max(27.)))
+                    .when(i == 0, |n| n.child(icon("ChevronLeft", 14., c.ink)))
+                    .child(label(title, 11., 570., c.ink).line_height(px(leading)))
+                    .when(i == 1, |n| n.child(icon("ChevronRight", 14., c.ink)));
                 let next = if i == 0 { t.page.saturating_sub(1) } else { (t.page + 1).min(pages - 1) };
                 nav = if next == t.page { nav.child(btn.opacity(0.48)) } else {
                     nav.child(self.epub_button(btn, "epub-res-page", Some(i), false, cx, move |s, _, _| {
@@ -216,7 +220,10 @@ impl Desk {
                 "현재 자료의 압축을 풀었을 때의 크기입니다.", c))
             .child(plan_cell(l, manual).child(line(if manual { "자료별 설정" } else { "실행 시 처리" }, 11., 560., c.muted)));
         let mut rows = col().id("epub-assets").size_full().overflow_y_scroll();
+        let mut edge = 0.;
+        let toggle = style::leading(interface::size(11.), 1.4).max(interface::size(15.));
         for &i in t.resources.iter().skip(t.page * PAGE).take(PAGE) {
+            let toggle_height = style::snapped_height(&mut edge, toggle, w.scale_factor());
             let r = &data.resources[i];
             let removing = item.settings.action(r, data.fixed).remove;
             let entry = row().w_full().pr(px(gutter)).min_h(px(54.)).flex_none().py(px(3.)).border_b_1()
@@ -224,7 +231,7 @@ impl Desk {
                 .child(name_cell(r, i, c).py(px(2.)).pl(px(l.inset)))
                 .child(size_cell(bytes(r.packed), manual, false, c))
                 .child(size_cell(bytes(r.size), manual, false, c))
-                .child(self.epub_resource_actions(i, item, data, l, cx))
+                .child(self.epub_resource_actions(i, item, data, l, toggle_height, cx))
                 .id(("epub-asset", i)).hover(move |n| n.bg(rgb(c.hover)));
             rows = rows.child(entry);
         }

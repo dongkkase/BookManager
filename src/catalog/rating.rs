@@ -109,6 +109,7 @@ pub struct Draft {
     pub score: u8,
     pub hover: u8,
     flash: Option<Instant>,
+    label_reveal: Option<Instant>,
     pressed: u8,
     stars: [stars::Motion; 5],
     pub edit_file: bool,
@@ -119,10 +120,20 @@ pub struct Draft {
 }
 
 impl Draft {
+    fn pick(&mut self, score: u8, now: Instant) {
+        self.pressed = 0;
+        self.hover = 0;
+        // The stars replay every time. The label is keyed by the score.
+        if score != self.score { self.label_reveal = Some(now); }
+        self.score = score;
+        self.flash = Some(now);
+    }
+
     #[cfg(feature = "visual-checks")]
     pub(crate) fn moving(&self) -> bool {
         self.stars.iter().any(stars::Motion::moving)
             || self.flash.is_some_and(|start| start.elapsed().as_secs_f32() < 0.56)
+            || self.label_reveal.is_some_and(|start| start.elapsed().as_secs_f32() < 0.22)
     }
 
     pub fn waiting(&self) -> bool { self.source.is_none() && self.error.is_none() }
@@ -138,6 +149,7 @@ impl Desk {
         self.rating = Draft {
             score, generation, edit_file: publication::can_rate(&path) && (self.lib.shared.is_some() || self.lib.snapshot.is_none()),
             backup: self.backup_originals(),
+            label_reveal: (score != 0).then(Instant::now),
             stars: std::array::from_fn(|i| stars::Motion::new(score as usize > i * 2)),
             ..Default::default()
         };
@@ -181,10 +193,7 @@ impl Desk {
 
     fn select_rating(&mut self, score:u8) {
         if !self.saving_catalog {
-            self.rating.pressed = 0;
-            self.rating.hover = 0;
-            self.rating.score = score;
-            self.rating.flash = Some(Instant::now());
+            self.rating.pick(score, Instant::now());
         }
     }
 

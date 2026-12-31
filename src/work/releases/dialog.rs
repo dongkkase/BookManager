@@ -12,9 +12,10 @@ pub(in crate::work) struct UpdateDialog {
 impl UpdateDialog {
     pub(in crate::work) fn header(&self, w: &Window) -> Div {
         let c = self.c;
-        let title = Lettering::listing(16., 700., c.ink);
+        let title = Lettering::listing(16., 700., c.ink).shape(interface::tr("업데이트 확인"), w);
+        let height = shaped_height(&title, w);
         row().w_full().flex_none().px(px(20.)).py(px(14.)).justify_between()
-            .border_b_1().border_color(rgb(c.line)).child(shaped_caption(title.shape(interface::tr("업데이트 확인"), w), (title.size * 1.44).round()))
+            .border_b_1().border_color(rgb(c.line)).child(shaped_caption(title, height))
     }
 
     pub(in crate::work) fn body(&self, phase: UpdatePhase, error: Option<update::Issue>, w: &Window) -> Div {
@@ -77,10 +78,13 @@ impl UpdateDialog {
         div().absolute().inset_0().occlude().child(style::backdrop(self.c.scrim(), 6.)).id("update-backdrop")
     }
 
-    pub(in crate::work) fn render(&self, backdrop: Stateful<Div>, header: Div, body: Div, footer: Option<Div>) -> Div {
+    pub(in crate::work) fn render(&self, backdrop: Stateful<Div>, header: Div, body: Div, footer: Option<Div>, show_focus: bool) -> Div {
         let c = self.c;
+        let radius = f32::from(c.card_radius());
         let dialog = card(c).bg(rgb(c.card)).shadow(c.floating_shadow()).w(px(438.)).max_w_full().max_h_full().occlude()
-            .id("update-dialog").overflow_y_scroll().child(header).child(body).children(footer);
+            .id("update-dialog").relative().when(footer.is_some(), |n| n.overflow_y_scroll())
+            .child(header).child(body).children(footer)
+            .when(show_focus, |n| n.child(visible_ring(c.accent, if radius > 0. { radius + 4. } else { 0. }, 5.)));
         center().absolute().inset_0().p(px(16.)).child(backdrop).child(dialog)
     }
 }

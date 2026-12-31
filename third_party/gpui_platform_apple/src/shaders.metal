@@ -12,18 +12,36 @@ vertex float4 backdrop_vertex(uint id [[vertex_id]]) {
 
 fragment float4 backdrop_fragment(float4 pixel [[position]],
                                   texture2d<float> source [[texture(0)]],
+                                  texture2d<float> base [[texture(1)]],
                                   constant float4 *coefficients [[buffer(0)]]) {
   constexpr sampler bilinear(coord::pixel, address::clamp_to_edge, filter::linear);
-  float4 original = source.sample(bilinear, pixel.xy);
+  float4 center = source.sample(bilinear, pixel.xy);
+  float4 original = center;
   float bottom = coefficients[1].w;
   if (bottom > 0.0 && (pixel.y < coefficients[0].z || pixel.y >= bottom)) return original;
   float fade = coefficients[0].w > 0.0 ? saturate((pixel.y - coefficients[0].z) / coefficients[0].w) : 1.0;
+  float edge = coefficients[2].w;
+  if (edge != 0.0) {
+    float y = (pixel.y - coefficients[0].z) / (bottom - coefficients[0].z);
+    float radius = length(float2(pixel.x / float(source.get_width()), y) - 0.5) * 1.41421356;
+    if (edge < 0.0 && radius <= 0.5 + edge) return original;
+    if (edge > 0.0) {
+      fade = saturate((radius - 0.5) / 0.2) * (4.0 / 15.0)
+           + saturate((radius - 0.7) / 0.22) * (11.0 / 15.0);
+      original = base.sample(bilinear, pixel.xy);
+    }
+  }
   if (fade <= 0.0) return original;
-  float4 value = original * coefficients[0].y;
+  float4 value = center * coefficients[0].y;
   for (uint i = 1; i <= uint(coefficients[0].x); ++i) {
     float4 tap = coefficients[i];
-    value += (source.sample(bilinear, pixel.xy - tap.xy)
-           +  source.sample(bilinear, pixel.xy + tap.xy)) * tap.z;
+    float2 before = pixel.xy - tap.xy;
+    float2 after = pixel.xy + tap.xy;
+    if (edge > 0.0) {
+      before.y = max(before.y, coefficients[0].z + 0.5);
+      after.y = min(after.y, bottom - 0.5);
+    }
+    value += (source.sample(bilinear, before) + source.sample(bilinear, after)) * tap.z;
   }
   return mix(original, value, fade);
 }

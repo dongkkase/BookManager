@@ -1,5 +1,4 @@
 use super::*;
-use editor::INPUTS;
 
 impl Editor {
     fn field(&self, slot: Option<usize>, c: Colors, w: &Window, cx: &Context<Desk>) -> Div {
@@ -29,16 +28,13 @@ impl Editor {
             area = area.child(crate::controls::textarea_grip(c, move |y| crate::Drag::AuthorBiography(y, height), cx));
         }
         let Some(i) = slot else { return area; };
-        let caption = match (interface::current(), i) {
-            (1, 4) => "About",
-            (2, 1) => "生年月日",
-            _ => INPUTS[i],
-        };
+        let caption = Lettering::workspace(12., 400., c.muted).shape(field_label(i), w);
+        let line = shaped_height(&caption, w);
         let bounds = self.positions[i].clone();
         let focus = field.focus_handle(cx);
         col().w_full().min_w_0().flex_1().gap(px(8.)).relative()
             .child(canvas(move |r, _, _| bounds.set(r), |_, _, _, _| {}).absolute().inset_0())
-            .child(label(caption, 12., 400., c.muted).cursor_text()
+            .child(shaped_caption(caption, line).cursor_text()
                 .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, w, cx| {
                     focus.focus(w, cx);
                     cx.notify();
@@ -77,9 +73,9 @@ impl Desk {
         let bar = if edit.busy { bar.child(select.opacity(0.55)) }
             else { bar.child(click(select, "author-source", cx, |s, w, cx| s.author_source(None, w, cx))) };
         bar.child(edit.field(None, c, w, cx).flex_1())
-            .child(control(self, "author-search", if edit.searching { "검색 중…" } else { "검색" }, "ToolMagnifyingGlass",
+            .child(control(self, w, "author-search", (if edit.searching { "검색 중…" } else { "검색" }, "ToolMagnifyingGlass"),
                 enabled, cx, |s, _, cx| s.author_search(cx)))
-            .when(web, |n| n.child(control(self, "author-web", "검색 창에서 선택", "ToolArrowUpRightFromSquare", enabled, cx,
+            .when(web, |n| n.child(control(self, w, "author-web", ("검색 창에서 선택", "ToolArrowUpRightFromSquare"), enabled, cx,
                 |s, _, cx| s.lookup_author(None, true, cx))))
     }
 

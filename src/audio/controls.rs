@@ -3,13 +3,15 @@ use super::window::{Action,Panel,Sheet};
 use crate::keyboard::{Controls, is_passive, passive};
 use crate::style::title_hint;
 mod sheets;
+mod choices;
+pub(super) use choices::Popup;
 mod buttons;
 mod scroll;
 mod navigation;
 mod stage;
 pub(super) use navigation::{Choice, range};
 pub(super) use scroll::Thumb;
-pub(super) use buttons::Buttons;
+pub(super) use crate::style::ButtonHover as Buttons;
 
 // These labels also occur in the library with different wording.
 fn audio_text(key: &'static str) -> &'static str {
@@ -47,7 +49,7 @@ fn tap(c: Colors, cx: &Context<Panel>, id: impl Into<ElementId>, action: Action,
     let target = match action {
         Action::Send(Command::Continuous) => Controls::rounded_target(node, id, 3., cx),
         Action::Send(Command::Toggle) => Controls::rounded_target(node, id, 29., cx),
-        Action::Choose(_) => Controls::bordered_target(node, id, 7., cx),
+        Action::Choose(_) => Controls::focus_target(node, id, false, cx),
         Action::Sheet(Sheet::List | Sheet::Bookmarks | Sheet::Info | Sheet::Settings)
         | Action::Full | Action::Timer(_) | Action::Send(Command::Sleep(_)) => {
             Controls::bordered_target(node, id, radius, cx)
@@ -55,13 +57,22 @@ fn tap(c: Colors, cx: &Context<Panel>, id: impl Into<ElementId>, action: Action,
         _ => Controls::rounded_target(node, id, if radius > 0. { radius + 3. } else { 0. }, cx),
     };
     target.cursor_pointer()
-        .on_click(cx.listener(move |s, _, w, cx| {
-            cx.stop_propagation();
-            if let Action::Choose(field) = action && let Some((open, i)) = s.choice && field == open {
-                s.act(Action::Apply(field, i), w, cx);
-            } else {
+        .when(matches!(action, Action::Choose(_)), |n| n.on_mouse_down(MouseButton::Left,
+            cx.listener(move |s, _, w, cx| {
+                w.prevent_default();
                 s.act(action, w, cx);
+                cx.stop_propagation();
+            })))
+        .on_click(cx.listener(move |s, e, w, cx| {
+            cx.stop_propagation();
+            if let Action::Choose(field) = action {
+                if !matches!(e, gpui::ClickEvent::Keyboard(_)) { return; }
+                if let Some((open, i)) = s.active_choice() && field == open {
+                    s.act(Action::Apply(field, i), w, cx);
+                    return;
+                }
             }
+            s.act(action, w, cx);
         }))
 }
 
@@ -94,16 +105,12 @@ impl Panel {
         (drag.map_or(s.position, |d| d.value) / s.duration.max(0.001)).clamp(0., 1.) as f32
     }
 
-    fn slider(&self,id:&'static str,volume:bool,w:&Window,cx:&Context<Self>)->Stateful<Div> {
+    fn player_slider(&self, id: &'static str, volume: bool, w: &Window) -> Div {
         let c=self.c;
         let value=self.value(volume);
         let s=&self.now.status;
-        let area=std::rc::Rc::new(std::cell::Cell::new(None));
-        let measure=area.clone();
-        let settings = id == "settings-volume";
-        let focused = !settings && !is_passive() && crate::keyboard::was_focused(id, w);
-        let thickness = if settings { 8. } else { 5. };
-        let mut rail = row().w_full().h(px(thickness)).bg(rgb(c.edge)).rounded_full().relative()
+        let focused = !is_passive() && crate::keyboard::was_focused(id, w);
+        let mut rail = row().w_full().h(px(5.)).bg(rgb(c.edge)).rounded_full().relative()
             .when(focused, |n| n.child(canvas(|_, _, _| (), move |bounds, _, w, _| {
                 w.paint_quad(gpui::outline(bounds.inset(px(-5.)), rgb(c.accent), BorderStyle::default())
                     .border_widths(px(2.)).corner_radii(px(7.5)));
@@ -139,14 +146,28 @@ impl Panel {
             }).absolute().inset_0();
             rail = rail.child(ticks);
         }
-        let thumb = if settings { 15. } else { 14. };
+        let thumb = 14.;
         let mut shadows = shadow(0x00000022, 2., 2.);
         shadows.push(crate::style::outline_ring(c.bg, 2.));
         rail = rail.child(div().absolute().left(relative(value)).ml(px(-thumb / 2.)).size(px(thumb)).rounded_full()
-            .bg(rgb(c.accent)).when(!settings, |n| n.shadow(shadows)));
-        let host = row().w_full().px(px(thumb / 2.)).min_w(px(50.)).h(px(if settings { 16. } else if volume { 24. } else { 32. })).child(rail)
-            .on_children_prepainted(move |b,_,_|measure.set(b.first().copied()));
-        Controls::focus_target(host,id,settings,cx).cursor_pointer()
+            .bg(rgb(c.accent)).shadow(shadows));
+        row().w_full().px(px(thumb / 2.)).min_w(px(50.)).h(px(if volume { 24. } else { 32. })).child(rail)
+    }
+
+    fn slider(&self, id: &'static str, volume: bool, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
+        let area = std::rc::Rc::new(std::cell::Cell::new(None));
+        let measure = area.clone();
+        let settings = id == "settings-volume";
+        let host = if settings {
+            let pressed = self.drag.is_some_and(|d| d.volume);
+            native_slider(self.c, self.value(true), pressed, "volume-thumb", move |bounds| measure.set(Some(bounds)))
+                .w_full().min_w(px(50.))
+        } else {
+            self.player_slider(id, volume, w)
+                .on_children_prepainted(move |b, _, _| measure.set(b.first().copied()))
+        };
+        Controls::focus_target(host, id, settings, cx).cursor_pointer()
+            .when(settings, |n| n.on_hover(cx.listener(|_, _, _, cx| cx.notify())))
             .on_mouse_down(MouseButton::Left,cx.listener(move|s,e:&MouseDownEvent,w,cx|{
                 s.controls.focus(id, w, cx);
                 if s.now.busy || (!volume && s.now.status.duration<=0.) {return;}
@@ -158,40 +179,19 @@ impl Panel {
             }))
     }
 
-    fn select(&self, field: Choice, cx: &Context<Self>) -> Div {
+    fn select(&self, field: Choice, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let index = field.index(self.now.status.prefs);
-        let width = if field == Choice::Speed { 76. } else { 59. };
+        let width = if field == Choice::Speed {
+            if self.sheet == Sheet::Settings { 77. } else { 76. }
+        } else { 59. };
         let field_box = row().h(px(31.)).w_full().bg(rgb(c.card)).px(px(6.)).pl(px(11.))
             .border_1().border_color(rgb(c.edge)).rounded(px(7.))
             .child(label(field.label(index), 13., if self.sheet == Sheet::Settings { 600. } else { 400. }, c.ink)).child(grow())
-            .child(icon("ReaderChevronDown", 11., c.ink));
-        let mut host = div().relative().flex_none().w(px(width))
-            .child(tap(c, cx, field.name(), Action::Choose(field), field_box).hover(move |n| n.bg(rgb(c.card))));
-        if let Some((open, cursor)) = self.choice && open == field && !is_passive() {
-            let mut list = col().w(px(width + 18.)).p(px(4.)).border_1().border_color(rgb(c.edge))
-                .rounded(px(8.)).bg(rgb(c.card)).shadow(c.floating_shadow()).occlude()
-                .on_mouse_down_out(cx.listener(move |s, e: &MouseDownEvent, _, cx| {
-                    if s.controls.bounds(field.name()).is_some_and(|r| r.contains(&e.position)) { return; }
-                    s.choice = None;
-                    cx.notify();
-                }));
-            for i in 0..field.len() {
-                let item = row().w_full().h(px(26.)).px(px(5.)).gap(px(6.)).rounded(px(5.))
-                    .when(i == cursor, |n| n.bg(rgb(c.tint)))
-                    .child(center().w(px(12.)).when(i == index, |n| n.child(icon("Check", 13., c.accent))))
-                    .child(label(field.label(i), 13., 500., c.ink)).id(("audio-option", i)).cursor_pointer()
-                    .hover(move |n| n.bg(rgb(c.hover)))
-                    .on_click(cx.listener(move |s, _, w, cx| {
-                        s.act(Action::Apply(field, i), w, cx);
-                        cx.stop_propagation();
-                    }));
-                list = list.child(item);
-            }
-            host = host.child(div().absolute().top(relative(1.)).left_0().child(gpui::deferred(
-                gpui::anchored().snap_to_window_with_margin(px(6.)).child(list))));
-        }
-        host
+            .child(icon("ReaderChevronDown", 11., c.ink))
+            .when(!is_passive() && crate::keyboard::was_focused(field.name(), w), |n| n.child(visible_ring(c.accent, 10., 4.)));
+        div().relative().flex_none().w(px(width))
+            .child(tap(c, cx, field.name(), Action::Choose(field), field_box))
     }
 }
 

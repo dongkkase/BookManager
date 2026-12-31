@@ -18,9 +18,9 @@ use preview::Target;
 
 #[derive(Clone,PartialEq)]
 enum Edit {
-    Page{file:usize,row:usize,path:PathBuf,original:Option<String>},
-    Start(usize),
-    Custom(String),
+    Page{file:usize,row:usize,path:PathBuf},
+    Start,
+    Custom,
     Source,
 }
 
@@ -29,9 +29,11 @@ pub(super) struct Editor {
     saved:Options,
     input:Entity<TextInput>,
     editing:Option<Edit>,
+    start_display: String,
+    context_source: Option<PathBuf>,
     inside:bool,
     tables: [FocusHandle; 2],
-    field: Option<Field>,
+    field: Option<(usize, Field)>,
     show_focus: bool,
     horizontal: [ScrollHandle; 2],
     conflicts: conflicts::Conflicts,
@@ -51,27 +53,43 @@ impl Editor {
             let value=value.content.to_string();
             let editor=&mut s.work.rename;
             match &editor.editing {
-                Some(Edit::Page{file,row,path,..})=>{
+                Some(Edit::Page{file,row,path})=>{
                     if let Some(f)=s.work.queues[1].files.get_mut(*file).filter(|f|f.path==*path)
                         && f.pages.rows.get(*row).is_some_and(|v|!v.deleted) {
-                        let generated=f.pages.proposed(*row,f.pages.offset(*row),&f.path,&f.members,&editor.opts);
-                        if generated != value {
-                            let member = &f.members[f.pages.rows[*row].member].name;
-                            editor.conflicts.change(*row, member, &generated, &value, editor.opts.flatten);
-                            f.pages.rows[*row].manual = Some(value);
+                        let generated = f.pages.generated(*row, f.pages.offset(*row), &f.path, &f.members, &editor.opts);
+                        let page = &mut f.pages.rows[*row];
+                        let previous = page.manual.as_deref().unwrap_or(&generated);
+                        if previous != value {
+                            let member = &f.members[page.member].name;
+                            editor.conflicts.change(*row, member, previous, &value, editor.opts.flatten);
+                            // Undo back to the automatic name must restore sequence numbering after a move.
+                            page.manual = (generated != value).then_some(value);
                         }
                     }
                 }
-                Some(Edit::Custom(_))=>editor.opts.custom=value.chars().take(256).collect(),
-                Some(Edit::Start(_))=>if let Ok(n)=value.trim().parse::<usize>() {editor.opts.start=n.min(999999);},
+                Some(Edit::Custom)=>editor.opts.custom=value.chars().take(256).collect(),
+                Some(Edit::Start) => if let Ok(n) = value.parse::<usize>() {
+                    editor.opts.start = n.min(999999);
+                    editor.start_display = value;
+                },
                 _=>return,
             }
             cx.notify();
         }).detach();
         Self{opts:Options::default(),saved:Options::default(),input,editing:None,inside:false,
-            tables: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)), field: None, show_focus: false,
+            start_display: String::new(), context_source: None,
+            tables: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            field: None, show_focus: false,
             horizontal:Default::default(),conflicts:Default::default(),
             initialized:false,saving:false,failed:false,legacy_cbr:false,result:None}
+    }
+
+    fn start_text(&self) -> String {
+        if self.start_display.parse::<usize>().ok() == Some(self.opts.start) {
+            self.start_display.clone()
+        } else {
+            self.opts.start.to_string()
+        }
     }
 
     pub(super) fn clear(&mut self) {
@@ -80,6 +98,7 @@ impl Editor {
         self.horizontal=Default::default();
         self.inside=false;
         self.field=None;
+        self.context_source=None;
         self.result=None;
     }
 }
@@ -101,6 +120,7 @@ impl Desk {
     pub(crate) fn apply_archive_preferences(&mut self,options:&Options) {
         let e=&mut self.work.rename;
         if e.saving || e.editing.is_some(){return;}
+        if e.opts.start != options.start { e.start_display.clear(); }
         e.opts=options.clone();
         e.saved=options.clone();
         e.initialized=true;
@@ -111,6 +131,7 @@ impl Desk {
         let state=&mut self.work.rename;
         if let Some(snap)=&self.lib.snapshot && (!state.initialized || state.opts==state.saved || state.failed) {
             state.saved=snap.display.browse.archive_actions.clone();
+            if state.opts.start != state.saved.start { state.start_display.clear(); }
             state.opts=state.saved.clone();
             state.initialized=true;
             state.failed=false;
@@ -170,8 +191,8 @@ impl Desk {
     fn start_edit(&mut self,edit:Edit,value:&str,w:&mut Window,cx:&mut Context<Self>) {
         let state=&mut self.work.rename;
         let select=matches!(edit,Edit::Page{..});
-        let limit = matches!(edit, Edit::Start(_)).then_some(999999);
-        let custom = matches!(edit, Edit::Custom(_));
+        let limit = matches!(edit, Edit::Start).then_some(999999);
+        let custom = matches!(edit, Edit::Custom);
         state.editing=Some(edit);
         state.input.update(cx, |f, cx| {
             f.set_integer_limit(limit);
@@ -190,7 +211,7 @@ impl Desk {
 
     fn focus_custom_pattern(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let value = self.work.rename.opts.custom.clone();
-        self.start_edit(Edit::Custom(value.clone()), &value, w, cx);
+        self.start_edit(Edit::Custom, &value, w, cx);
     }
 
     fn edit_page(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
@@ -198,13 +219,13 @@ impl Desk {
         let q=&self.work.queues[1];
         let Some(file)=q.active else {return;};
         let f=&q.files[file];
-        let Some(row)=f.pages.rows.get(i).filter(|row|!row.deleted) else {return;};
+        if f.pages.rows.get(i).is_none_or(|row| row.deleted) {return;}
         let name=f.pages.proposed(i,f.pages.offset(i),&f.path,&f.members,&self.work.rename.opts);
-        self.start_edit(Edit::Page{file,row:i,path:f.path.clone(),original:row.manual.clone()},&name,w,cx);
+        self.start_edit(Edit::Page{file,row:i,path:f.path.clone()},&name,w,cx);
     }
 
     fn focus_source(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
-        self.work.queues[1].activate(i);
+        if self.work.queues[1].select_row(i) { self.reveal_renamer_row(false, i); }
         if self.work.queues[1].active.is_none() {
             self.work.rename.clear();
             self.focus.focus(w,cx);
@@ -212,19 +233,36 @@ impl Desk {
         cx.notify();
     }
 
+    fn open_archive_source(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(file) = self.work.queues[1].files.get(i) else { return; };
+        self.work.rename.context_source = Some(file.path.clone());
+        self.focus_source(i, w, cx);
+        self.menu = Menu::ArchiveSource;
+        self.popup_origin = w.mouse_position();
+        self.keys.pointer_context = true;
+        cx.notify();
+    }
+
+    fn archive_source_index(&self) -> Option<usize> {
+        let path = self.work.rename.context_source.as_ref()?;
+        self.work.queues[1].files.iter().position(|file| &file.path == path)
+    }
+
     fn focus_page(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
         let q=&mut self.work.queues[1];
         let Some(f)=q.active.and_then(|v|q.files.get_mut(v)) else {return;};
         if i>=f.pages.rows.len() {return;}
-        f.pages.active=i;
-        q.detail.scroll_to_item(i, ScrollStrategy::Nearest);
+        if f.pages.active != i {
+            f.pages.active = i;
+            self.reveal_renamer_row(true, i);
+        }
         self.focus_renamer_table(true, w, cx);
     }
 
     fn toggle_page_checkbox(&mut self, row: usize, w: &mut Window, cx: &mut Context<Self>) {
         self.focus_page(row, w, cx);
-        self.work.rename.field = Some(Field::Delete);
-        self.activate_renamer_field(Field::Delete, w, cx);
+        self.work.rename.field = Some((row, Field::Delete));
+        self.activate_renamer_field(w, cx);
     }
 
     fn move_page(&mut self,from:usize,to:usize,w:&mut Window,cx:&mut Context<Self>) {
@@ -232,7 +270,8 @@ impl Desk {
         if let Some(f)=q.active.and_then(|v|q.files.get_mut(v)) {
             f.pages.move_to(from,to,&f.members);
             q.revision += 1;
-            self.focus_page(to,w,cx);
+            self.reveal_renamer_row(true, to);
+            self.focus_renamer_table(true, w, cx);
         }
     }
 
@@ -240,11 +279,15 @@ impl Desk {
         let q=&mut self.work.queues[1];
         if i>=q.files.len() {return;}
         let active=q.active.unwrap_or_default();
-        if q.files.remove(i).checked {q.checked-=1;}
+        let file = q.files.remove(i);
+        if file.checked {q.checked-=1;}
         q.revision += 1;
-        q.active=None;
-        let next=(active-usize::from(active>i)).min(q.files.len().saturating_sub(1));
-        self.focus_source(next,w,cx);
+        let next = (active - usize::from(active > i)).min(q.files.len().saturating_sub(1));
+        q.active = (active != i).then_some(next);
+        if self.menu == Menu::ArchiveSource && self.work.rename.context_source.as_ref() == Some(&file.path) {
+            self.close_pointer_context();
+        }
+        self.focus_source(next, w, cx);
     }
 
     pub(crate) fn archive_key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -260,11 +303,14 @@ impl Desk {
             } else if key=="escape" {self.cancel_archive_name(w,cx);}
             return true;
         }
-        if self.menu==Menu::ArchiveConfirm && key=="enter" {self.run_renamer(w,cx);return true;}
+        if self.menu == Menu::ArchiveConfirm {
+            // Only the focused action may submit. A checkbox or an invalid plan must never start work.
+            return key != "escape";
+        }
         let state=&mut self.work.rename;
-        if let Some(edit)=state.editing.clone() && state.input.focus_handle(cx).is_focused(w) {
+        if let Some(edit)=state.editing.as_ref() && state.input.focus_handle(cx).is_focused(w) {
             if state.input.read(cx).marked_range.is_some() {return true;}
-            if matches!(edit, Edit::Start(_)) && !cmd && !mods.alt && matches!(key, "up" | "down") {
+            if matches!(edit, Edit::Start) && !cmd && !mods.alt && matches!(key, "up" | "down") {
                 cx.stop_propagation();
                 w.prevent_default();
                 let value = state.opts.start;
@@ -274,50 +320,52 @@ impl Desk {
                 }
                 return true;
             }
-            if matches!(key,"escape"|"enter") {
+            // Inline inputs update the preview as the user types. Enter and Escape
+            // leave the caret in place, including when the proposed name conflicts.
+            if matches!(key, "enter" | "escape") {
                 w.prevent_default();
                 cx.stop_propagation();
-                let page_input = matches!(edit, Edit::Page { .. });
-                state.editing=None;
-                self.focus.focus(w,cx);
-                if key=="escape" {
-                    match edit {
-                        Edit::Page{file,row,path,original}=>{
-                            if let Some(f)=self.work.queues[1].files.get_mut(file).filter(|f|f.path==path)
-                                && let Some(page)=f.pages.rows.get_mut(row) {
-                                page.manual=original;
-                                self.work.queues[1].revision += 1;
-                            }
-                        }
-                        Edit::Custom(v)=>state.opts.custom=v,
-                        Edit::Start(n)=>state.opts.start=n,
-                        Edit::Source=>{}
-                    }
-                }
-                if page_input { self.focus_renamer_table(true, w, cx); }
-                cx.notify();
             }
             return true;
         }
-        if self.menu!=Menu::None || self.work.tab!=Tab::Renamer {return false;}
+        if !matches!(self.menu, Menu::None | Menu::ArchiveSource) || self.work.tab!=Tab::Renamer {return false;}
         let queue=&mut self.work.queues[1];
         let Some(index)=queue.active else {return false;};
         if cmd && key=="enter" {return true;}
         if self.keys.focused(w) { return true; }
-        if let Some(field) = state.field && matches!(key, "space" | "enter") {
-            cx.stop_propagation();
-            let checkbox = matches!(field, Field::Check | Field::Optimize | Field::Strip | Field::Delete);
-            if !event.is_held && (!checkbox || key == "space") { self.activate_renamer_field(field, w, cx); }
-            return true;
+        if let Some((_, field)) = state.field {
+            if matches!(key, "space" | "enter") {
+                cx.stop_propagation();
+                if !event.is_held && (!field.checkbox() || key == "space") { self.activate_renamer_field(w, cx); }
+                return true;
+            }
+            if field.checkbox() && matches!(key, "up" | "down" | "home" | "end" | "backspace" | "delete") {
+                // An input owns its keys. Arrows scroll the table without changing the checked row.
+                let table = if state.inside { 21 } else { 20 };
+                if Self::scroll_area_key(&self.archive_scroll(table), key) { cx.notify(); }
+                return true;
+            }
         }
         if !state.tables[usize::from(state.inside)].is_focused(w) { return false; }
-        if event.is_held && matches!(key,"backspace"|"delete"|"space") { return true; }
+        if event.is_held && matches!(key,"backspace"|"delete") { return true; }
+        if matches!(key, "pageup" | "pagedown" | "space") && !cmd && !mods.alt {
+            let inner = state.inside;
+            let viewport = self.renamer_strip(inner).bounds().size.height;
+            self.page_archive_scroll(if inner { 21 } else { 20 }, viewport, key == "pageup" || key == "space" && mods.shift, cx);
+            return true;
+        }
         if !state.inside {
             if matches!(key,"backspace"|"delete") {self.remove_source(index,w,cx);return true;}
-            if key=="f2" {self.edit_source(w,cx);return true;}
-            if matches!(key, "up" | "down" | "home" | "end" | "pageup" | "pagedown") {
-                state.field = None;
-                self.work_keys(1, key, cmd, w, cx);
+            if matches!(key, "up" | "down" | "home" | "end") {
+                let next = match key {
+                    "up" => index.saturating_sub(1),
+                    "down" => (index + 1).min(queue.files.len() - 1),
+                    "home" => 0,
+                    _ => queue.files.len() - 1,
+                };
+                let field = state.field;
+                self.focus_source(next, w, cx);
+                self.work.rename.field = field;
                 return true;
             }
             return false;
@@ -330,15 +378,14 @@ impl Desk {
             "down"=>(active+1).min(last),
             "home"=>0,
             "end"=>last,
-            "pageup"=>active.saturating_sub(7),
-            "pagedown"=>(active+7).min(last),
-            "enter"|"f2"=>{self.edit_page(active,w,cx);return true;}
-            "escape"=>{self.focus_source(index,w,cx);return true;}
             // Only the per-page checkbox marks a page for deletion. Table navigation never reorders it.
-            "space" | "delete" | "backspace" => return true,
+            "delete" | "backspace" => return true,
             _=>return false,
         };
+        // Navigation changes the preview, but a focused order button stays attached to its row.
+        let field = state.field;
         self.focus_page(next, w, cx);
+        self.work.rename.field = field;
         true
     }
 }
@@ -354,14 +401,16 @@ impl Desk {
         }).collect::<Vec<_>>();
         serde_json::json!({
             "active": q.active, "row": file.pages.active, "inside": editor.inside,
+            "pageCounts": [file.pages.count(), file.pages.deleted],
             "table": editor.tables.iter().position(|h| h.is_focused(w)),
-            "field": editor.field.map(|f| format!("{f:?}")),
+            "field": editor.field.map(|(_, f)| format!("{f:?}")), "fieldRow": editor.field.map(|(i, _)| i),
             "names": names, "editing": editor.input.focus_handle(cx).is_focused(w),
+            "source": matches!(self.menu, Menu::ArchiveSource | Menu::ArchiveName).then(|| self.archive_source_index()),
             "caret": editor.input.read(cx).cursor_offset(), "selectedAll": editor.input.read(cx).selected_all(),
             "confirmed": [file.checked, file.pages.optimize, file.pages.strip],
             "currentPage": file.pages.rows.get(file.pages.active).map(|page| &file.members[page.member].name),
             "order": file.pages.rows.iter().take(4).map(|page| &file.members[page.member].name).collect::<Vec<_>>(),
-            "conflicts": editor.conflicts.rows.len(), "start": editor.opts.start,
+            "conflicts": editor.conflicts.rows.len(), "start": editor.opts.start, "startText": editor.start_text(), "legacyCbr": editor.legacy_cbr,
             "scroll": ([20,21].map(|index| {
                 let s = self.archive_scroll(index);
                 [f32::from(s.bounds().size.width), f32::from(s.bounds().size.height), f32::from(s.max_offset().y), f32::from(-s.offset().y)]
@@ -380,6 +429,7 @@ impl Desk {
             "page-next" => (0.2, 1.5),
             "file-next" => (0.2, 1.5),
             "file-menu" => (0.104, 0.5),
+            "file-other" => (0.62, 1.5),
             "file-opt" => (0.75, 0.5),
             "file-mark" => (0.017, 0.5),
             "file-remove-over" => (0.955, 0.5),
@@ -401,7 +451,7 @@ impl Desk {
                 let q = &self.work.queues[1];
                 let f = &q.files[q.active.unwrap()];
                 let value = f.pages.proposed(1, 1, &f.path, &f.members, &self.work.rename.opts);
-                self.work.rename.input.update(cx, |field, cx| field.set(&value, w, cx));
+                self.work.rename.input.update(cx, |field, cx| field.replace_text_in_range(None, &value, w, cx));
             }
             "organize-ren-add"=>{
                 assert!(runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
@@ -409,10 +459,11 @@ impl Desk {
                 self.receive_work(Tab::Renamer,vec![path],true,w,cx);
             }
             "organize-ren-pattern"=>self.pop(Menu::ArchivePattern,w,cx),
-            "organize-ren-source"=>self.pop(Menu::ArchiveSource,w,cx),
+            "organize-ren-source" => self.open_archive_source(self.work.queues[1].active.unwrap(), w, cx),
             "organize-ren-name"=>{
                 assert!(runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
                 assert_eq!(self.menu,Menu::ArchiveSource);
+                self.close_pointer_context();
                 self.edit_source(w,cx);
             }
             "organize-ren-set"|"organize-ren-revert"=>{
@@ -429,7 +480,7 @@ impl Desk {
                 let opts=&self.work.rename.opts;
                 let proposed=active.pages.proposed(0,0,&active.path,&active.members,opts);
                 assert!(proposed.starts_with("Next_Volume_"));
-                self.reload_archive(w,cx);
+                self.reload_archive(q.active.unwrap(),w,cx);
             }
             "organize-ren-edit"=>{
                 self.work.rename.opts.pattern=1;
@@ -445,6 +496,11 @@ impl Desk {
                 let file=&mut self.work.queues[1].files[0];
                 assert_eq!(file.pages.rows[1].manual.as_deref(),Some("Second.png"));
                 self.toggle_page_checkbox(2, w, cx);
+            }
+            "organize-ren-cbr-preview" => {
+                assert!(self.automated && self.lib.shared.is_none() && self.lib.snapshot.is_none());
+                self.work.rename.opts.format = "cbr".into();
+                self.confirm_renamer(w, cx);
             }
             "organize-ren-cbr"=>{
                 assert!(runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());

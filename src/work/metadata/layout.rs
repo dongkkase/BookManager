@@ -49,8 +49,21 @@ impl Layout {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Tone { Neutral, Tonal, Primary, Danger }
 
-pub(super) fn action(layout: Layout, c: Colors, tone: Tone, symbol: &'static str, title: impl interface::Caption, key: &str) -> Div {
-    action_at(layout,c,tone,symbol,title,key,0.)
+pub(super) fn button_size() -> f32 {
+    (interface::size(12.) + interface::size(13.)) * 0.5
+}
+
+pub(super) fn dialog_caption(title: impl interface::Caption, weight: f32, ink: u32) -> Div {
+    let size = button_size();
+    label(title, 12., weight, ink).text_size(px(size)).line_height(px((size * 1.28).max(14.)))
+}
+
+pub(super) fn shortcut(key: &str, weight: f32, ink: u32, bg: u32, dialog: bool) -> Div {
+    let size = (interface::size(10.) + interface::size(11.)) * 0.5;
+    let height = if dialog { interface::size(12.) } else { size * 1.1 };
+    label(key.to_owned(), 10., weight, ink).text_size(px(size)).line_height(px(height))
+        .min_w(px(17.)).text_center().border_1().rounded(px(4.))
+        .border_color(rgb(mix(bg, ink, 0.27))).px(px(4.)).py(px(2.))
 }
 
 pub(super) fn action_at(layout: Layout, c: Colors, tone: Tone, symbol: &'static str, title: impl interface::Caption, key: &str, over: f32) -> Div {
@@ -60,14 +73,13 @@ pub(super) fn action_at(layout: Layout, c: Colors, tone: Tone, symbol: &'static 
         Tone::Tonal => (c.accent, mix(c.tint,c.hover,over), mix(c.tint,c.hover,over)),
         Tone::Primary => (c.button, mix(c.accent,c.ink,over*0.14), mix(c.accent,c.ink,over*0.14)),
     };
+    let size = button_size();
     center().h(px(layout.action())).flex_none().gap(px(6.)).rounded(px(8.)).border_1()
         .px(px(if layout.compact { 8. } else { 11. })).border_color(rgb(edge)).bg(rgb(bg))
         .shadow(shadow(0x27364408, 1., 2.))
         .when(!symbol.is_empty(), |n| n.child(icon(symbol, 15., ink)))
-        .child(label(title, 12.5, 560., ink))
-        .when(!key.is_empty(), |n| n.child(label(key.to_owned(), 10.5, 560., ink)
-            .line_height(px(interface::size(12.))).border_1().rounded(px(4.))
-            .border_color(rgb(mix(bg, ink, 0.3))).px(px(4.)).py(px(2.))))
+        .child(label(title, 12., 560., ink).text_size(px(size)).line_height(px(size * 1.25)))
+        .when(!key.is_empty(), |n| n.child(shortcut(key, 560., ink, bg, false)))
 }
 
 pub(super) fn check(checked: bool, c: Colors) -> Div {

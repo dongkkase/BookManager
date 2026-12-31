@@ -235,9 +235,12 @@ impl Desk {
         self.navigation.remember(key, &self.browser, &self.lib, offset, self.search.read(cx).content.to_string());
     }
 
+    pub(crate) fn saved_scroll(&self) -> Option<Point<Pixels>> {
+        self.navigation.current(&self.browser, &self.lib).and_then(|v| v.offsets[self.browser.view as usize])
+    }
+
     pub fn restore_scroll(&self) {
-        if let Some(offset) = self.navigation.current(&self.browser, &self.lib)
-            .and_then(|v| v.offsets[self.browser.view as usize]) {
+        if let Some(offset) = self.saved_scroll() {
             self.grid_scroll.0.borrow().base_handle.set_offset(offset);
         }
     }
@@ -373,7 +376,7 @@ impl Desk {
             self.browser.selection.choose(index, false, false, &self.browser.entries, &self.lib);
             self.grid = self.measure_grid();
             self.reveal(index, ScrollStrategy::Nearest);
-        } else if self.directories.busy(parent) {
+        } else if self.directories.busy(parent) || self.checking_directory(parent) {
             return;
         }
         self.navigation.reveal_child = None;
@@ -443,7 +446,16 @@ impl Desk {
         self.navigation.outside = None;
         self.navigation.checking += 1;
         let path = match self.browser.route {
-            Route::Folder(i) => self.lib.folders[i].path.to_string_lossy().to_string(),
+            Route::Folder(i) => self.lib.folders[i].path.to_string_lossy().into_owned(),
+            // Reading lists change the idle label, but the editable field
+            // still points at the last folder opened in this library.
+            route if route.reading_list() && self.inline_address() => self.navigation.places.iter().rev()
+                .find_map(|(place, _)| match place {
+                    Location::Folder(path) => Some(path),
+                    _ => None,
+                })
+                .filter(|path| self.lib.directory(path).is_some())
+                .map(|path| path.to_string_lossy().into_owned()).unwrap_or_default(),
             _ => String::new(),
         };
         self.menu = if self.inline_address() {

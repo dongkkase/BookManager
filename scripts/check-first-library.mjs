@@ -11,6 +11,16 @@ export async function checkFirstLibrary({ step, source, folder, db, library }) {
     assert.equal(first.folders, 0);
     assert.deepEqual(config().libraries, []);
     assert.equal(db.prepare('SELECT count(*) FROM reading_states').pluck().get(), old);
+    const page = async key => (await step('organize-keys-' + key)).controls;
+    assert.ok((await page('pagedown')).journal.scroll === 0);
+    assert.equal((await page('focus-welcome-action')).control, 'welcome-action');
+    assert.equal((await page('tab')).control, 'build-version');
+    assert.equal((await page('shift-tab')).control, 'welcome-action');
+    assert.equal((await page('shift-tab')).control, 'help');
+    assert.equal((await page('tab')).control, 'welcome-action');
+    const down = (await page('pagedown')).journal;
+    assert.equal(down.scroll > 0, down.limit > 0);
+    assert.ok((await page('pageup')).journal.scroll === 0);
     const guide = (await step('organize-keys-bar-welcome')).work;
     assert.equal(guide.menu, 'Preferences');
     assert.equal(guide.prefs.page, 2);
@@ -24,6 +34,12 @@ export async function checkFirstLibrary({ step, source, folder, db, library }) {
     assert.equal(escaped.work.menu, 'None');
     assert.ok(escaped.controls.inDashboard);
     assert.equal(escaped.controls.control, 'welcome-action');
+    for (const button of ['enter', 'space']) {
+        const reopened = (await step('organize-keys-' + button)).work;
+        assert.ok(reopened.setup.guided);
+        assert.equal(reopened.prefs.folders.focus, 'Body(0)');
+        assert.equal((await page('escape')).control, 'welcome-action');
+    }
     assert.ok((await run('guide')).guided);
     assert.ok((await run('attempt')).guided);
     assert.equal((await run('lost')).draft, 1);

@@ -221,6 +221,24 @@ fn shared_epub_text_does_not_add_spaces_on_visual_line_breaks() {
 }
 
 #[test]
+fn original_chapters_expose_only_the_outer_links_of_each_sheet() {
+    let html = r##"<body><p id="start">First</p>
+        <p style="break-before:page"><a href="#start">Top</a></p>
+        <p><a href="#end">Middle</a></p>
+        <p><a href="#start">Bottom</a></p>
+        <p id="end" style="break-before:page">End</p></body>"##;
+    let mut doc = read(html);
+    assert_eq!(doc.pages.len(), 3);
+    assert_eq!(doc.chapter_links(), vec![
+        ChapterLink { page: 1, slot: 0, target: 0 },
+        ChapterLink { page: 1, slot: 2, target: 0 },
+    ]);
+    doc.reflow(Layout { optimized: true, ..Layout::default() }).unwrap();
+    assert!(doc.chapter_links().is_empty());
+    assert!(read(r##"<p id="top"><a href="#top">Top</a></p>"##).chapter_links().is_empty());
+}
+
+#[test]
 fn reading_marks_and_inline_illustrations_keep_text_and_links() {
     let html=r##"<body style="margin:0;line-height:32px"><a href="#last">앞<img src="../Art.svg"
         style="width:24px;vertical-align:middle"/>뒤</a><p id="last" style="break-before:page">
@@ -1008,6 +1026,29 @@ fn optimized_chapter_heading_uses_the_first_navigation_title_for_the_spine_item(
 }
 
 #[test]
+fn thumbnail_title_covers_continuations_without_adding_text_or_following_inner_links() {
+    let nav = br##"<nav role="doc-toc"><a href="text/a.xhtml#top">Pier</a>
+        <a href="text/a.xhtml#end">End</a></nav>"##;
+    let html = format!(r#"<title>Different</title><p id="top">A</p>{}<p id="end">B</p>"#,
+        "<p>Across the shore.</p>".repeat(32));
+    let bytes = book(&html,
+        r#"<item id="nav" href="nav.html" media-type="application/xhtml+xml" properties="nav"/>"#,
+        &[("O/nav.html",nav)]);
+    let layout = Layout { width: 340., height: 280., ..Layout::default() };
+    let mut doc = Document::new(bytes, layout).unwrap();
+    for height in [280., 510.] {
+        doc.reflow(Layout { height, ..layout }).unwrap();
+        assert_eq!(doc.meta.toc[1].title, "End");
+        assert!(doc.meta.toc[1].page > 0);
+        assert!((0..doc.pages.len()).all(|page| doc.chapter_title(page) == Some("Pier")));
+        assert_eq!(doc.chapter_title(doc.pages.len()), None);
+        assert!(!doc.search_text(1).unwrap().value.contains("Pier"));
+    }
+    let fallback = Document::new(book(&html, "", &[]), layout).unwrap();
+    assert_eq!(fallback.chapter_title(1), Some("Different"));
+}
+
+#[test]
 fn illustration_requires_a_visible_source_and_has_an_independent_raster() {
     let doc=read(r#"<body><p>본문</p><img src="../Art.svg" alt=" 색상  " style="width:64px"/></body>"#);
     let text=doc.pages[0].text();
@@ -1206,6 +1247,49 @@ fn custom_spacing_wrap_and_running_labels_are_limited_to_reader_mode() {
 }
 
 #[test]
+fn plain_text_wraps_with_the_viewer_language_and_the_painted_space_width() {
+    let sentence = "아직 가게들이 문을 열기 전이었다. 지도를 접어 주머니에 넣고, 방파제 끝을 향해 천천히 걷기 시작했다.";
+    let layout = |language| Layout {
+        pad_x: 42., pad_y: 36., leading: 1.4, sans: true, typeface: Typeface::selected(""),
+        typography: Some(Typography { character_wrap: true, language: Some(language), ..Typography::default() }),
+        ..Layout::default()
+    };
+    let mut doc = PlainText::new(sentence.as_bytes().to_vec(), layout("ko")).unwrap();
+    for (language, first, space) in [("ko", "파제", 4.48), ("en", "제 끝", 3.584), ("ja", "제 끝", 3.584)] {
+        doc.reflow(layout(language)).unwrap();
+        let page = doc.text(0).unwrap();
+        let line = page.letters[0].rect.y;
+        let next = page.letters.iter().find(|g| g.rect.y > line + 10.).unwrap();
+        assert!(sentence[next.start..].starts_with(first), "{language} {}", &sentence[next.start..]);
+        near(page.letters[2].rect.w, space);
+        assert!(page.letters.iter().all(|l| l.rect.x + l.rect.w <= 484.1));
+    }
+}
+
+#[test]
+fn vertical_txt_keeps_paragraph_spacing_above_the_column_and_resets_it_at_page_breaks() {
+    // Compare the same first glyph so its vertical bearing is constant.
+    let input = "가1\n가2\n\n가3\n가4\n\n가5\n가6\n\n가7\n가8\n\n가9\n가10\n\n가11\n가12";
+    let layout = Layout {
+        width: 240., height: 400., pad_x: 24., pad_y: 24., leading: 1.5,
+        typography: Some(Typography { vertical: true, paragraph: 28., footer: false, ..Typography::default() }),
+        ..Layout::default()
+    };
+    let mut doc = PlainText::new(input.as_bytes().to_vec(), layout).unwrap();
+    let first = doc.text(0).unwrap();
+    let column = |i: usize| first.letters.iter()
+        .filter(|letter| first.value[letter.start..].starts_with('가')).nth(i).unwrap().rect;
+    near(column(1).x - column(2).x, 24.);
+    near(column(2).y - column(0).y, 28.);
+    near(column(3).y, column(2).y);
+    let next = doc.text(1).unwrap();
+    near(next.letters[0].rect.y, column(0).y);
+    let mut source = String::new();
+    for i in 0..doc.meta().sizes.len() { source.push_str(&doc.text(i).unwrap().value); }
+    assert_eq!(source, input);
+}
+
+#[test]
 fn text_only_separates_paragraphs_on_blank_lines_and_keeps_source_offsets() {
     let input = "\n  First  \n   Second   \n \n\n  Third\n\n";
     let layout = Layout {
@@ -1220,6 +1304,111 @@ fn text_only_separates_paragraphs_on_blank_lines_and_keeps_source_offsets() {
     near(line("Second").y - line("First").y, 24.);
     near(line("Third").y - line("Second").y, 24. + 28.);
     assert_eq!(doc.meta().locators.as_ref(), &[(0, 0)]);
+}
+
+#[test]
+fn scrolling_text_uses_one_article_with_dividers_and_preserves_selection_coordinates() {
+    let input = "Alpha 한글\n".repeat(20);
+    let layout = Layout {
+        width: 382., height: 332., pad_x: 20., pad_y: 20., font_size: 16., leading: 1.5,
+        typography: Some(Typography::default()), scroll: Some(ScrollLayout { width: 420., ..Default::default() }), ..Layout::default()
+    };
+    let mut doc = PlainText::new(input.as_bytes().to_vec(), layout).unwrap();
+    let meta = doc.meta();
+    assert_eq!(meta.sizes.as_ref(), &[
+        Size { w: 420., h: 269. }, Size { w: 420., h: 249. }, Size { w: 420., h: 229. },
+    ]);
+    let starts = doc.positions().utf16;
+    let mut content = String::new();
+    let mut first_y = 0.;
+    for (i, &size) in meta.sizes.iter().enumerate() {
+        let text = doc.text(i).unwrap();
+        assert_eq!(meta.locators[i].1, content.len());
+        assert_eq!(starts[i] as usize, content.encode_utf16().count());
+        content.push_str(&text.value);
+        let rect = text.letters[0].rect;
+        if i == 0 { first_y = rect.y; } else { near(first_y - rect.y, layout.pad_y); }
+        let paint = doc.render(i, size).unwrap();
+        let selection = doc.selection_layer(i, size, layout.paper, layout.ink).unwrap();
+        let y = if i == 2 { 124 } else { paint.height as usize - 29 };
+        let stride = paint.width as usize * 4;
+        let line = &paint.pixels[y * stride..(y + 1) * stride];
+        assert_eq!(&line[..80], &[255; 80]);
+        assert!(line[80..stride - 80].as_chunks::<4>().0.iter().all(|&c| c == [48, 48, 48, 255]));
+        assert_eq!(&paint.pixels[..y * stride], &selection.pixels[..y * stride]);
+        assert!(paint.pixels[(y + 1) * stride..].iter().all(|&v| v == 255));
+    }
+    assert_eq!(content, input);
+    doc.reflow(Layout { scroll: None, ..layout }).unwrap();
+    assert_eq!(doc.meta().sizes[0], Size { w: 382., h: 332. });
+    assert_eq!(doc.positions().utf16, starts);
+}
+
+#[test]
+fn scrolling_original_keeps_the_chapter_together_and_only_pads_the_outer_edges() {
+    let layout = Layout {
+        width: 382., height: 220., pad_x: 20., pad_y: 30., scroll: Some(ScrollLayout { width: 382., ..Default::default() }), ..Layout::default()
+    };
+    let source = |count| book(&format!(r#"<style>
+        body,p {{ padding:0; margin:0; line-height:24px; }}
+        p {{ page-break-before:always; }}
+        </style><body id="first">{}</body>"#, r##"<p><a href="#first">Line</a></p>"##.repeat(count)), "", &[]);
+    let mut doc = Document::new(source(2), layout).unwrap();
+    assert_eq!(doc.meta().sizes.as_ref(), &[Size { w: 382., h: 220. }]);
+    doc = Document::new(source(12), layout).unwrap();
+    assert_eq!(doc.meta().sizes.as_ref(), &[Size { w: 382., h: 348. }]);
+    let first = doc.text(0).unwrap().letters[0].rect;
+    let mut long = Document::new(source(212), layout).unwrap();
+    let meta = long.meta();
+    assert!(meta.sizes.len() > 1);
+    let mut offset = 0.;
+    let mut lines = 0;
+    for (i, size) in meta.sizes.iter().enumerate() {
+        let text = long.text(i).unwrap();
+        let rect = text.letters[0].rect;
+        assert!(text.links.iter().any(|(r, page)| *page == 0 && r.y <= rect.y + rect.h && r.y + r.h >= rect.y));
+        near(offset + rect.y, first.y + lines as f32 * 24.);
+        assert!(text.letters.iter().all(|c| c.rect.y + c.rect.h <= size.h + 1.));
+        lines += text.value.matches("Line").count();
+        offset += size.h;
+    }
+    assert_eq!(lines, 212);
+    near(offset, 212. * 24. + 60.);
+    doc.reflow(Layout { scroll: None, ..layout }).unwrap();
+    assert!(doc.meta().sizes.len() > 1);
+    assert!(doc.meta().sizes.iter().all(|s| s.h == layout.height));
+}
+
+#[test]
+fn optimized_scrolling_groups_text_and_pictures_before_laying_out_the_full_article() {
+    let bytes = include_bytes!("../../../examples/books/02 바다를 걷는 시간.epub");
+    let layout = Layout {
+        width: 772., height: 404., pad_x: 42., pad_y: 36., leading: 1.4,
+        optimized: true, typography: Some(Typography::default()),
+        scroll: Some(ScrollLayout { width: 810., screen_height: 560., height_fit: false }),
+        ..Layout::default()
+    };
+    let mut doc = Document::new(bytes.to_vec(), layout).unwrap();
+    assert_eq!(doc.meta().sizes.len(), 18);
+    assert!(doc.meta().sizes.iter().all(|size| size.w == 810.));
+    assert!(doc.pages.iter().all(|page| page.furniture.is_empty()));
+    let picture = doc.text(1).unwrap();
+    assert_eq!(picture.images, 1);
+    near(picture.illustrations[0].0.y, 34.515625);
+    near(picture.illustrations[0].0.w, 726.);
+    assert_eq!(doc.text(2).unwrap().links[0].1, 3);
+    let wide = Layout {
+        width: 900., height: 821.,
+        scroll: Some(ScrollLayout { width: 900., screen_height: 900., height_fit: false }),
+        ..layout
+    };
+    doc.reflow(wide).unwrap();
+    assert_eq!(doc.meta().sizes.len(), 6);
+    assert_eq!(doc.text(0).unwrap().links[0].1, 1);
+    near(doc.text(0).unwrap().illustrations[0].0.y, 151.5625);
+    doc.reflow(Layout { scroll: None, ..wide }).unwrap();
+    assert!(doc.pages.iter().all(|page| !page.furniture.is_empty()));
+    assert!(doc.meta().sizes.iter().all(|size| size.h == wide.height));
 }
 
 #[test]

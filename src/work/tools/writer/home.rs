@@ -31,14 +31,14 @@ fn project_tile(i: usize, compact: bool, horizontal: bool, amount: f32, c: Color
         .px(px(9.)).py(px(12.)).justify_between()
         .child(heading)
         .child(div().w(relative(0.8)).h(px(12.)).flex_none().border_t_1().border_b_1().border_color(rgb(mix(paper, ink, 0.5))));
-    let art = center().bg(rgb(back)).min_h(px(100.)).py(px(10.)).child(book)
+    let art = center().bg(rgb(back)).overflow_hidden().min_h(px(100.)).py(px(10.)).child(book)
         .when_else(horizontal, |n| n.w(px(72.)).flex_none().rounded_l(px(9.)), |n| n.w_full().flex_1().rounded_t(px(9.)));
     let info = col().gap(px(3.)).py(px(if compact { 9. } else { 10. })).px(px(if compact { 9. } else { 12. }))
         .when_else(horizontal, |n| n.flex_1(), |n| n.w_full().flex_none())
         .child(label(title, 13., interface::list_weight(700.), c.ink).whitespace_normal())
         .child(label(hint, 11., 400., c.muted).whitespace_normal().line_height(px(interface::size(11.) * 1.6)));
     let tile = if horizontal { row() } else { col() };
-    tile.flex_1().relative().top(px(-3. * amount)).overflow_hidden().rounded(px(10.)).border_1()
+    tile.flex_1().relative().top(px(-3. * amount)).rounded(px(10.)).border_1()
         .border_color(rgb(mix(c.line, c.accent, amount))).child(art).child(info)
 }
 
@@ -48,12 +48,12 @@ impl Desk {
             self.studio().recent_heading.focus(w, cx);
         } else {
             self.studio_mut().active_record = i;
-            self.focus_tool_control(("writer-recovery", i).into(), w, cx);
+            self.focus_tool_without_scrolling(("writer-recovery", i).into(), w, cx);
         }
         cx.notify();
     }
 
-    fn continue_writer(&self, record: &Record, cx: &Context<Self>) -> Div {
+    fn continue_writer(&self, record: &Record, w: &Window, cx: &Context<Self>) -> Div {
         let mut details = row().gap(px(12.)).flex_wrap();
         if !record.author.is_empty() {
             details = details.child(line(record.author.clone(), 12., 400., 0xd4e2f5));
@@ -62,14 +62,20 @@ impl Desk {
         if record.count > 0 {
             details = details.child(label(format!("{} · {}", interface::tr("책 구성"), number(record.count)), 12., 400., 0xd4e2f5));
         }
-        let text = col().flex_1().items_start()
+        let key = BarButton::ToolAction("writer-continue", 0);
+        let background = mix(0xffffff, 0xe6f1ff, self.bar_hover.amount(key));
+        let face = Lettering::listing(12., 650., 0x18315a);
+        let caption = shaped_caption(face.shape(interface::tr("편집 계속하기"), w), (face.size * 1.44).round());
+        let resume = center().mt(px(21.)).rounded(px(7.)).px(px(16.)).py(px(10.)).gap(px(7.)).bg(rgb(background))
+            .child(icon("ToolBookOpen", interface::size(14.), 0x18315a)).child(caption);
+        let resume = click(resume, "writer-continue", cx, |s, w, cx| s.writer_resume(0, w, cx));
+        let title = Lettering::listing(24., 700., 0xfcfbf5);
+        let text = col().flex_1().min_w_0().items_start()
             .child(row().gap(px(12.)).flex_wrap().child(label("작업 중인 책", 12., 400., 0xd4e2f5))
                 .child(label(when(&record.updated_at), 11., 400., 0xc5dbf6)))
-            .child(line(record.title.clone(), 24., interface::list_weight(700.), 0xfcfbf5).w_full())
+            .child(title.ellipsis(record.title.clone(), (title.size * 1.45).round()).w_full())
             .child(details)
-            .child(click(center().mt(px(21.)).rounded(px(7.)).px(px(16.)).py(px(10.)).gap(px(7.)).bg(rgb(0xffffff))
-                .child(icon("ToolBookOpen", 16., 0x18315a)).child(label("편집 계속하기", 12., 650., 0x18315a)),
-                "writer-continue", cx, |s, w, cx| s.writer_resume(0, w, cx)).hover(|d| d.bg(rgb(0xe6f1ff))));
+            .child(self.bar_button(resume, key, cx));
         let book = div().relative().w(px(137.)).h(px(186.)).flex_none()
             .when_some(self.studio().cover.image.clone(), |n, picture| {
                 n.child(img(picture).absolute().left(px(-32.)).top(px(-32.)).w(px(201.)).h(px(250.)))
@@ -122,17 +128,23 @@ impl Desk {
         panels.w_full().gap(px(18.)).flex_none().child(create).child(files)
     }
 
-    pub(super) fn writer_home(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn writer_home(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let t = self.studio();
-        let header = col().flex_none().w_full().child(self.welcome_header(Self::pick_project, cx))
+        let header = col().flex_none().w_full().child(self.welcome_header(Self::pick_project, w, cx))
             .children(self.writer_notice(cx));
-        let mut body = col().child(label("EPUB 에디터", 23., interface::list_weight(700.), c.ink).mb(px(6.)))
+        let heading = Lettering { spacing: -0.04, ..Lettering::listing(23., 700., c.ink) };
+        let title = shaped_caption(heading.shape(interface::tr("EPUB 에디터"), w), (heading.size * 1.44).round());
+        let mut body = col().child(title.mb(px(6.)))
             .child(label("목차를 구성하고, 글과 이미지를 배치하고, 나만의 전자책을 완성하세요.", 13., 400., c.muted)
                 .line_height(px(interface::size(13.) * 1.8)).whitespace_normal().mb(px(20.)));
-        if let Some(first) = t.records.first() { body = body.child(self.continue_writer(first, cx)); }
+        if let Some(first) = t.records.first() { body = body.child(self.continue_writer(first, w, cx)); }
         let mut recent = col().w_full().mt(px(26.)).child(label("작업 이어하기", 13., interface::list_weight(700.), c.ink)
-            .id("writer-recent-heading").track_focus(&t.recent_heading).mb(px(10.)));
+            .id("writer-recent-heading").track_focus(&t.recent_heading).mb(px(10.))
+            .when(self.keys.focus_visible(&t.recent_heading, w), |n| n.shadow(vec![
+                style::outline_ring(c.accent, 4.),
+                style::outline_ring(c.bg, 2.),
+            ])));
         if t.missing > 0 {
             recent = recent.child(muted(interface::translated!("읽을 수 없는 복구 기록 {}개를 제외했습니다.", t.missing), c));
         }
@@ -148,12 +160,15 @@ impl Desk {
             let copy = BarButton::ToolAction("writer-duplicate", i);
             let delete = BarButton::ToolAction("writer-remove", i);
             let highlight = |key| rgba((c.tint << 8) | (255. * self.bar_hover.amount(key)).round() as u32);
-            let info = col().gap(px(4.)).flex_1().min_w_0().child(line(record.title.clone(), 12., 700., c.ink).w_full())
-                .child(line(when(&record.updated_at), 10., 400., c.muted).w_full());
+            let info = col().gap(px(4.)).flex_1().min_w_0().child(line(record.title.clone(), 12., interface::list_weight(700.), c.ink).w_full())
+                .child(line(when(&record.updated_at), 10., 400., c.muted)
+                    .line_height(px((interface::size(10.) * 1.5).round())).w_full());
             let entry = row().flex_1().min_w(px(200.)).gap(px(15.)).rounded(px(5.)).p(px(12.)).bg(highlight(open))
-                .child(icon("DetailBook", 14., c.ink)).child(info).child(icon("ContextChevronRight", 12., c.ink));
-            let action = |title: &'static str, symbol, ink| center().min_h(px(32.)).px(px(11.)).gap(px(7.))
-                .border_1().border_color(rgb(c.line)).rounded(px(7.)).child(icon(symbol, 12., ink)).child(label(title, 11., 400., ink));
+                .child(icon("DetailBook", interface::size(14.), c.ink)).child(info)
+                .child(icon("ContextChevronRight", interface::size(12.), c.ink));
+            let action = |title: &'static str, symbol, ink| center().min_h(px(32.)).py(px(6.)).px(px(11.)).gap(px(7.))
+                .border_1().border_color(rgb(c.line)).rounded(px(7.)).child(icon(symbol, interface::size(12.), ink))
+                .child(label(editor_label(title), 11., 400., ink).line_height(px((interface::size(11.) * 1.47).round())));
             let remove = if record.origin == Origin::Legacy { "숨기기" } else { "삭제" };
             grid = grid.child(row().w(px(((width + 9.) / columns - 9.).floor())).flex_wrap().flex_none().gap(px(12.))
                 .px(px(14.)).py(px(7.)).rounded(px(10.)).border_1().border_color(rgb(c.line))
@@ -168,7 +183,7 @@ impl Desk {
                         }), delete, cx))));
         }
         let local = center().w_full().pt(px(30.)).pb(px(10.)).gap(px(7.))
-            .child(icon("ToolDesktop", 14., c.muted)).child(label("내 컴퓨터에 저장되는 제작 공간", 11., 400., c.muted));
+            .child(icon("ToolDesktop", interface::size(14.), c.muted)).child(label("내 컴퓨터에 저장되는 제작 공간", 11., 400., c.muted));
         self.welcome_page(header, body.child(self.writer_actions(cx)).child(recent.child(grid)).child(local), cx)
     }
 }

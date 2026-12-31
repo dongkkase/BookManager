@@ -23,7 +23,7 @@ pub(super) struct Library {
 
 impl Library {
     pub fn new(cx:&mut Context<Desk>)->Self {
-        let query=cx.new(|cx|TextInput::new("자료 이름 검색",cx));
+        let query=cx.new(|cx|TextInput::clipped_search("자료 이름 검색",cx));
         cx.observe(&query, |_, _, cx| cx.notify()).detach();
         Self{query,filter:0,preview:None,serial:0,imported:None,rejected:Vec::new(),thumbs:VecDeque::new(),pending:None}
     }

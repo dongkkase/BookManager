@@ -49,7 +49,7 @@ impl Dialog {
 
 impl Menu {
     pub(crate) fn common_dialog(self) -> bool {
-        matches!(self, Self::Redraw|Self::Recommendations|Self::TxtConfirm|Self::TxtFind|Self::TxtSymbols(_)|Self::Libraries|Self::ArchiveName|Self::MetaFilters|Self::MetaSearch|Self::MetaReset|Self::MetaRemove(_)|Self::Scan(_,_)|Self::Commands|
+        matches!(self, Self::Redraw|Self::Recommendations|Self::TxtConfirm|Self::TxtFind|Self::TxtSymbols(_)|Self::Libraries|Self::ArchiveName|Self::ArchiveConfirm|Self::WorkReport|Self::MetaFilters|Self::MetaSearch|Self::MetaReset|Self::MetaRemove(_)|Self::Scan(_,_)|Self::Commands|
             Self::Genres|Self::Index|Self::Columns|Self::SaveLayout|Self::ReplaceLayout|Self::RemoveLayout|Self::MissingVolumes|Self::Book(_)|Self::AuthorEdit(_)|Self::AuthorAuto|Self::Contributors(_)|
             Self::EditBook(_)|Self::PickCollection|Self::NewCollection|
             Self::Note(_)|
@@ -60,10 +60,14 @@ impl Menu {
 }
 
 pub(crate) fn reveal(handle:&ScrollHandle, bounds:Bounds<Pixels>)->Pixels {
+    reveal_nearest(handle, bounds, px(3.))
+}
+
+pub(crate) fn reveal_nearest(handle: &ScrollHandle, bounds: Bounds<Pixels>, inset: Pixels) -> Pixels {
     let viewport=handle.bounds();
     if viewport.size.height<=px(0.) {return px(0.);}
-    let upper=viewport.top()+px(3.)-bounds.top();
-    let lower=viewport.bottom()-px(3.)-bounds.bottom();
+    let upper=viewport.top()+inset-bounds.top();
+    let lower=viewport.bottom()-inset-bounds.bottom();
     let delta=upper.max(px(0.))+lower.min(px(0.));
     if delta==px(0.) {return px(0.);}
     let offset=handle.offset();
@@ -123,6 +127,10 @@ impl Keys {
         self.dialog.as_ref().is_some_and(|dialog| dialog.root.is_focused(w))
     }
 
+    pub(crate) fn dialog_focus_visible(&self, w: &Window) -> bool {
+        self.dialog.as_ref().is_some_and(|dialog| self.focus_visible(&dialog.root, w))
+    }
+
     pub(crate) fn focus_dialog_root(&self, w: &mut Window, cx: &mut App) {
         if let Some(dialog) = &self.dialog && !dialog.root.is_focused(w) {
             dialog.root.focus(w, cx);
@@ -147,9 +155,9 @@ impl Keys {
         }
         if button.name() == "css-pick" {
             bounds.origin.y += reveal_in_padded_view(&self.inner, bounds, px(7.));
-        } else if matches!(button.name(), "pick-list" | "rename-list" | "delete-list") {
+        } else if matches!(button.name(), "pick-list" | "rename-list" | "delete-list" | "toggle-column" | "column-move") {
             bounds.origin.y += reveal_navigation(&self.inner, bounds);
-        } else if matches!(button.name(),"toggle-column"|"column-move"|"author-command"|"preset-pick"|"voice-remove") {
+        } else if matches!(button.name(),"author-command"|"preset-pick"|"voice-remove") {
             bounds.origin.y+=reveal(&self.inner,bounds);
         }
         if matches!(button.name(), "ink-action" | "ink-picker") {

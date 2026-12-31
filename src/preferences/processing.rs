@@ -23,26 +23,6 @@ fn at_point(x:f32,left:f32,width:f32,limit:usize)->usize {
     1+(t*limit.saturating_sub(1) as f32).round() as usize
 }
 
-fn paint_slider(area: Bounds<Pixels>, fraction: f32, c: Colors, hover: bool, down: bool, w: &mut Window) {
-    let state = if down { 2 } else if hover { 1 } else { 0 };
-    let accent = control_accent(c, hover, down);
-    let (background, rim, filled_rim) = if c.dark {
-        let rim = [0x858585, 0xacacac, 0x6e6e6e][state];
-        (0x3b3b3b, rim, rim)
-    } else {
-        let bg = [0xefefef, 0xe5e5e5, 0xf5f5f5][state];
-        let edge = [0x757575, 0x4d4d4d, 0x8d8d8d][state];
-        (bg, mix(bg, edge, 0.5), mix(u32::from(accent.to_rgb()) >> 8, edge, 0.5))
-    };
-    let radius = px(7.5);
-    let center = area.center();
-    let x = radius + (area.size.width - radius * 2.).max(px(0.)) * fraction;
-    let rail = Bounds::new(point(area.left(), center.y - px(4.)), size(area.size.width, px(8.)));
-    let filled = Bounds::new(rail.origin, size(x, rail.size.height));
-    w.paint_quad(fill(rail, rgb(background)).corner_radii(px(4.)).border_widths(px(1.)).border_color(rgb(rim)));
-    w.paint_quad(fill(filled, accent).corner_radii(px(4.).min(x * 0.5)).border_widths(px(1.)).border_color(rgb(filled_rim)));
-}
-
 impl Desk {
     pub(crate) fn slide_preference(&mut self,slider:Slider,x:f32,w:&mut Window,cx:&mut Context<Self>) {
         let p=&mut self.prefs;
@@ -71,23 +51,9 @@ impl Desk {
         let fraction=(value-1) as f32/(limit-1).max(1) as f32;
         let track=p.form.tracks[slider as usize].clone();
         let pressed = matches!(self.drag, Some(Drag::PreferenceSlider(active)) if active == slider);
-        let bar = canvas(move |area, w, _| {
-            // The thumb travels between the two inset centers, but the rail
-            // fills the complete input, including both end caps.
-            let mut travel = area;
-            travel.origin.x += px(7.5);
-            travel.size.width = (travel.size.width - px(15.)).max(px(0.));
-            track.set(Some(travel));
-            w.insert_hitbox(area, HitboxBehavior::Normal)
-        }, move |area, hit, w, _| paint_slider(area, fraction, c, hit.is_hovered(w), pressed, w));
         let focused=p.keyboard_nav && matches!(p.focus,Focus::Body(i) if p.form.at(i)==Some(slider.action()));
-        // The thumb has its own hover and press states, even when the rail moves it.
-        let thumb = div().absolute().top(px(0.5)).left(relative(fraction)).ml(px(-15. * fraction))
-            .size(px(15.)).rounded_full().bg(control_accent(c, false, false))
-            .id(("prefs-slider-thumb", slider as usize))
-            .hover(move |node| node.bg(control_accent(c, true, false)))
-            .active(move |node| node.bg(control_accent(c, false, true)));
-        let hit=center().relative().flex_1().h(px(16.)).child(bar.size_full()).child(thumb)
+        let hit = native_slider(c, fraction, pressed, ("prefs-slider-thumb", slider as usize),
+            move |travel| track.set(Some(travel))).flex_1()
             .when(focused, |n| n.child(canvas(|_, _, _| (), move |area, _, w, _| {
                 paint_focus(w, area, c.accent, 2., 9.);
             }).absolute().inset(px(-5.))))
@@ -106,10 +72,11 @@ impl Desk {
         let space=self.width.min(1240.)-self.preference_sidebar()-self.preference_inset()*2.-52.;
         let stack=space<interface::size(375.);
         let control=row().gap(px(8.)).child(hit)
-            .child(label(output,12.,500.,c.ink).text_right().flex_none().min_w(px(76.)));
+            .child(row().justify_end().flex_none().min_w(px(76.)).child(form::field_label(output, c)));
         let field=if stack {col().py(px(6.)).gap(px(3.))}else{row().gap(px(18.))};
         let field=field.min_h(px((interface::size(28.) + 2.).max(40.))).pl(px(12.)).pr(px(10.))
-            .child(label(format!("{} :",interface::tr(title)),12.,500.,c.ink).whitespace_normal()
+            .child(form::field_label(format!("{} :", interface::tr(title)), c)
+                .when(!stack, |n| n.max_w(relative(0.40)).py(px(6.)))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, _, cx| {
                     let p = &mut s.prefs;
                     if let Some(i) = p.form.slot(slider.action()) && p.focus != Focus::Body(i) {

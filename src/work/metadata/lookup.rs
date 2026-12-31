@@ -61,6 +61,8 @@ pub struct Options {
     pub error: String,
     pub visible: Vec<usize>,
     pub anchor: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    pub collapsed: Option<SharedString>,
+    pub after_options: Option<(usize, FocusHandle)>,
     query: Option<SharedString>,
     appended: bool,
 }
@@ -332,7 +334,7 @@ impl Desk {
             self.work.metadata.filter.focus_handle(cx).focus(w,cx);
         } else {
             file.values_mut(bulk).insert(k,value.trim().into());
-            self.dismiss_metadata_picker(false, w, cx);
+            self.close_metadata_options(false, w, cx);
         }
         cx.notify();
     }

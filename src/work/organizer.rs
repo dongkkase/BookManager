@@ -21,6 +21,7 @@ pub(super) struct Editor {
     input:Entity<TextInput>,
     path_edit: Option<(usize, String)>,
     tree_focus: FocusHandle,
+    folded_scroll: Option<(f32, f32)>,
     group:Option<usize>,
     format:String,
     flatten:bool,
@@ -38,7 +39,7 @@ impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
         let input = cx.new(|cx| TextInput::new("",cx));
         cx.observe(&input, |_,_,cx| cx.notify()).detach();
-        Self{layout:Default::default(),input, tree_focus: cx.focus_handle().tab_stop(true),
+        Self{layout:Default::default(),input, tree_focus: cx.focus_handle().tab_stop(true), folded_scroll: None,
             path_edit: None,group:None,format:String::new(),flatten:false,legacy_cbr:false,seen:0,checking:None,outputs:HashMap::new(),
             conflicts:Vec::new(),error:None,result:None,area:None}
     }
@@ -76,6 +77,7 @@ impl Desk {
             q.totals.set(None);
             state.flatten = flatten;
             state.layout.rebuild(q,false);
+            state.folded_scroll = None;
             state.path_edit = None;
             state.area=None;
             state.invalidate();
@@ -135,13 +137,13 @@ impl Desk {
 impl Desk {
     pub(crate) fn organizer_probe(&self)->[usize;5] {
         let state=&self.work.organizer;
-        [state.layout.groups.len(),state.layout.rows.len(),state.layout.selected.len(),state.outputs.len(),state.conflicts.len()]
+        [state.layout.groups.len(),state.layout.rows.len(),state.layout.selected_count(),state.outputs.len(),state.conflicts.len()]
     }
 
     pub(crate) fn organizer_selection(&self, w: &Window, cx: &App) -> serde_json::Value {
         let state = &self.work.organizer;
         serde_json::json!({
-            "active": state.layout.active,
+            "active": state.layout.active(),
             "scroll": f32::from(-self.archive_scroll(19).offset().y),
             "extent": f32::from(self.archive_scroll(19).max_offset().y),
             "tree": state.tree_focus.is_focused(w),
@@ -175,8 +177,8 @@ impl Desk {
                 let folder=profile::root().parent().unwrap().join("books");
                 self.receive_work(Tab::Organizer,vec![folder.join("Series.zip"),folder.join("Series 02.zip")],true,w,cx);
             }
-            "organize-org-fold"=>{self.organizer_key("left",false,false,w,cx);}
-            "organize-org-expand"=>{self.organizer_key("right",false,false,w,cx);}
+            "organize-org-fold"=>{self.organizer_key("left",Default::default(),w,cx);}
+            "organize-org-expand"=>{self.organizer_key("right",Default::default(),w,cx);}
             "organize-org-path"=>self.edit_organizer_path(0,w,cx),
             "organize-org-rules"=>self.organizer_rule_menu(Menu::OrgRules,None,w,cx),
             "organize-org-drafts" | "organize-org-remaining" => {
@@ -187,7 +189,7 @@ impl Desk {
                 let select_pair = op == "organize-org-drafts";
                 if select_pair { self.organizer_highlight(start, false, false, w, cx); }
                 self.organizer_highlight(start + 1, select_pair, false, w, cx);
-                self.organizer_key("r", false, true, w, cx);
+                self.organizer_key("r", gpui::Modifiers { shift: true, ..Default::default() }, w, cx);
             }
             "organize-org-assign"=>{
                 assert_eq!(self.menu,Menu::Rename);

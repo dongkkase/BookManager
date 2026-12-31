@@ -164,7 +164,8 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                             "ctrl-alt-delete"|"ctrl-alt-m"|"ctrl-alt-p"|"ctrl-alt-shift-h"|"ctrl-alt-shift-delete"|"ctrl-alt-2"|"ctrl-alt-0"|"ctrl-alt-shift-r"|"ctrl-alt-shift-y"|
                             "ctrl-alt-shift-f"|"ctrl-alt-shift-p"|"ctrl-alt-shift-t"|"ctrl-alt-shift-c"|"ctrl-alt-shift-b"|"ctrl-alt-shift-7"|"ctrl-alt-a"|"ctrl-alt-shift-s"|"ctrl-alt-s"|"ctrl-f"|"ctrl-k"|"cmd-k"|"ctrl-enter"));
                         let service = op.strip_prefix("organize-work-service-key-").filter(|s| matches!(*s,
-                            "tab" | "shift-tab" | "up" | "down" | "home" | "end" | "enter" | "escape" | "space" | "pageup" | "pagedown"));
+                            "tab" | "shift-tab" | "up" | "down" | "home" | "end" | "enter" | "escape" | "space" | "pageup" | "pagedown"
+                            | "f4" | "alt-up" | "alt-down" | "shift-space"));
                         if author.is_some() || service.is_some() || matches!(op, "organize-enter" | "organize-tab" | "organize-backtab" |
                             "organize-key-meta-latest"|"organize-key-meta-save"|"organize-key-meta-batch"|"organize-key-meta-down"|"organize-key-meta-up"|"organize-key-meta-select"|"organize-key-meta-cover"|
                             "organize-key-left"|"organize-key-right"|"organize-key-delete"|"organize-key-backspace"|"organize-key-rename"|"organize-key-undo"|"organize-key-f1"|"organize-key-f2"|"organize-key-f3"|"organize-key-escape"|"organize-key-space") {
@@ -321,19 +322,29 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             && (!stage.starts_with("writer-busy-") || stage == "writer-busy-release");
         #[cfg(not(feature="visual-checks"))]
         let busy=s.work_busy();
-        if !s.painted || s.directories.pending() || reader::preview::waiting(cx) || s.pending || s.preview.pending() || dashboard_pending(s) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
+        // During a held press the next 50 ms tick precedes the 90 ms
+        // preview debounce. Wait for the settled preview on release.
+        let stepping_name = s.number_repeat.is_some()
+            && matches!(stage.as_str(), "organize-keys-name-step-press" | "organize-keys-name-step-back");
+        if stage == "organize-keys-refresh-folder" && s.browser.total_state == crate::columns::disk::TotalState::Pending {
+            ready(stage, w, cx, first);
+            return;
+        }
+        if !s.painted || s.directories.pending() || s.awaiting_directory() || reader::preview::waiting(cx) || s.pending || s.preview.pending() || dashboard_pending(s) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
             || s.checking_matches() || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
-            || s.history_writing() || s.preference_waiting() || s.appearance_waiting() || s.result_waiting() || s.move_waiting() || s.files.waiting() || s.inspector.loading || s.portraits.pending() || busy || s.preview_waiting()
+            || s.history_writing() || s.preference_waiting() || s.appearance_waiting() || s.result_waiting() || s.move_waiting() || (s.files.waiting() && !stepping_name) || s.inspector.loading || s.portraits.pending() || busy || s.preview_waiting()
             || (matches!(s.menu,Menu::Rating(_)) && s.rating.waiting())
             || (s.menu == Menu::Genres && s.find.tags.waiting)
             || s.file_check.checking() || s.find.index.waiting() || s.browser.needs_results(&s.lib)
             || (s.work.folder() && !home && !s.browser.entries.is_empty() && s.visible.is_empty() && s.browser.groups.is_empty()
-                && !(s.browser.route==Route::Notes && s.notebook.feed)) {
+                && !s.table_without_columns() && !(s.browser.route==Route::Notes && s.notebook.feed)) {
             ready(stage, w, cx, first);
             return;
         }
         let listed = first.unwrap_or_else(Instant::now);
-        if !s.loads.is_empty() || first.is_none() && s.menu.collection_dialog() {
+        // These dialogs focus their default control on the next frame.
+        let entering_dialog = s.menu.collection_dialog() || matches!(s.menu, Menu::ArchiveConfirm | Menu::WorkReport);
+        if !s.loads.is_empty() || first.is_none() && entering_dialog {
             ready(stage, w, cx, Some(listed));
             return;
         }
@@ -346,12 +357,17 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
                 return;
             }
             #[cfg(feature = "visual-checks")]
-            if s.menu == Menu::MissingVolumes && s.notice.entering()
+            if stage.starts_with("organize-work-service-") && s.sharing_menu_moving()
+                || s.menu == Menu::Preferences && (s.prefs.choice_moving() || s.bar_hover.running())
+                || s.menu == Menu::MissingVolumes && s.notice.entering()
                 || s.menu == Menu::Recommendations && s.daily.preferences_moving()
+                || stage.starts_with("organize-keys-") && s.author_profile_fading()
                 || stage.starts_with("organize-keys-cover-") && s.shelf_effects.fading()
-                || stage.starts_with("organize-keys-") && (s.catalog_open() || matches!(s.menu, Menu::TxtSymbols(_))) && s.bar_hover.running()
+                || stage.starts_with("organize-keys-") && (s.catalog_open() || s.query_history_open()
+                    || matches!(s.menu, Menu::TxtSymbols(_))) && s.bar_hover.running()
                 || stage.starts_with("organize-keys-context-") && s.popup_transition.running()
-                || stage.starts_with("organize-keys-bar-") && (s.bar_hover.running() || s.popup_transition.running())
+                || (stage.starts_with("organize-keys-bar-") || s.keys.pointer_context)
+                    && (s.bar_hover.running() || s.popup_transition.running())
                 || stage.starts_with("organize-keys-") && matches!(s.menu, Menu::Section | Menu::LibraryDisplay | Menu::Columns)
                     && (s.menu_switches.running() || s.popup_transition.running())
                 || (stage.starts_with("organize-keys-help-") || stage.starts_with("appearance-") || s.menu == Menu::Commands) && s.bar_hover.running()
@@ -403,7 +419,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             #[cfg(feature="visual-checks")]
             let controls = (stage.starts_with("organize-keys-") || stage.starts_with("organize-tool-writer-key-")
                 || matches!(stage.as_str(), "organize-tool-writer-remove" | "organize-tool-writer-merge" | "organize-tool-writer-remove-chapter")
-                || s.menu.collection_dialog()).then(|| s.control_probe(w, cx));
+                || entering_dialog).then(|| s.control_probe(w, cx));
             #[cfg(feature = "visual-checks")]
             let controls = controls.map(|mut state| {
                 if stage == "organize-keys-csv-table" { state["csv"] = s.csv_fixture().into(); }
@@ -444,6 +460,10 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
                 "visible": visible,
                 "rows":s.visible.len()
             });
+            if stage == "organize-keys-refresh-folder" {
+                assert_eq!(s.browser.total_state, crate::columns::disk::TotalState::Ready);
+                state["folderTotals"] = json!([s.browser.folders, s.browser.files, s.browser.total]);
+            }
             if matches!(stage.as_str(), "dashboard" | "home") && let Some(&id) = s.lib.recent.first() {
                 state["latestProgress"] = json!(s.lib.progress_label(id));
             }

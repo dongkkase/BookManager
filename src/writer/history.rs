@@ -104,6 +104,12 @@ impl History {
         self.stacks.get(scope).is_some_and(|s| if redo { !s.future.is_empty() } else { !s.past.is_empty() })
     }
 
+    pub fn order_only(&self, redo: bool) -> bool {
+        self.stacks.get(&Scope::Structure)
+            .and_then(|stack| if redo { stack.future.last() } else { stack.past.last() })
+            .is_some_and(|action| !action.content_structure)
+    }
+
     pub fn selected(&self,chapter:&str,redo:bool)->Scope {
         match &self.selected {
             Some(Scope::Css(None)) => return Scope::Css(None),

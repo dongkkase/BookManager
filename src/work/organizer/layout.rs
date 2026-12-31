@@ -19,6 +19,14 @@ pub struct Row {
     pub at:Option<(usize,usize)>,
 }
 
+// Visible indices change whenever an earlier group folds. Keep selection and
+// its range anchor relative to the group, in the order the user selected them.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+struct Position {
+    group: usize,
+    offset: usize,
+}
+
 #[derive(Default)]
 pub struct Layout {
     pub groups:Vec<Group>,
@@ -26,9 +34,10 @@ pub struct Layout {
     pub max_count: usize,
     pub max_bytes: u64,
     pub collapsed:HashSet<(String,String)>,
-    pub selected:HashSet<usize>,
-    pub active:usize,
-    pub anchor:usize,
+    selected: indexmap::IndexSet<Position>,
+    current: Position,
+    anchor: Position,
+    hidden: usize,
     pub len:usize,
     pub invalid:bool,
 }
@@ -83,7 +92,8 @@ impl Layout {
                 if !item.org.manual {item.org.target.clone_from(&automatic);}
             }
         }
-        self.build_rows(None);
+        self.clear_selection();
+        self.build_rows();
         if reset {queue.scroll=UniformListScrollHandle::new();}
     }
 
@@ -99,10 +109,8 @@ impl Layout {
         positions
     }
 
-    pub fn build_rows(&mut self,group:Option<usize>) {
-        let target=group.or_else(||self.rows.get(self.active).map(|r|r.group)).unwrap_or_default();
+    fn build_rows(&mut self) {
         self.rows.clear();
-        self.selected.clear();
         for (g,group) in self.groups.iter_mut().enumerate() {
             group.start=self.rows.len();
             self.rows.push(Row{group:g,at:None});
@@ -111,41 +119,129 @@ impl Layout {
                 for at in 0..count {self.rows.push(Row{group:g,at:Some((file,at))});}
             }
         }
-        self.active=self.groups.get(target).map_or(0,|g|g.start);
-        self.anchor=self.active;
-        if group.is_some() && !self.rows.is_empty() {self.selected.insert(self.active);}
+        self.hidden = if self.collapsed.is_empty() || !self.volumes_selected() { 0 } else {
+            self.selected.iter().filter(|&&pos| self.visible(pos).is_none()).count()
+        };
     }
 
-    pub fn expand(&mut self,group:Option<usize>,show:bool) {
-        for (i,g) in self.groups.iter().enumerate() {
-            if group.is_some_and(|v|v!=i) {continue;}
-            if show {self.collapsed.remove(&g.id);} else {self.collapsed.insert(g.id.clone());}
+    fn position(&self, index: usize) -> Position {
+        let group = self.rows[index].group;
+        Position { group, offset: index - self.groups[group].start }
+    }
+
+    fn visible(&self, pos: Position) -> Option<usize> {
+        let index = self.groups.get(pos.group)?.start + pos.offset;
+        self.rows.get(index).filter(|row| row.group == pos.group).map(|_| index)
+    }
+
+    pub fn active(&self) -> usize { self.visible(self.current).unwrap_or_default() }
+
+    pub fn is_selected(&self, index: usize) -> bool {
+        self.selected.contains(&self.position(index))
+    }
+
+    pub fn volumes_selected(&self) -> bool {
+        self.selected.first().is_some_and(|pos| pos.offset > 0)
+    }
+
+    pub fn selected_count(&self) -> usize { self.selected.len() - self.hidden }
+
+    pub fn selected_volumes(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.selected.iter().filter_map(|&pos| self.rows[self.visible(pos)?].at)
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.selected.clear();
+        self.hidden = 0;
+        self.current = Position::default();
+        self.anchor = self.current;
+    }
+
+    pub fn expand(&mut self, group: Option<usize>, show: bool) {
+        for (i, g) in self.groups.iter().enumerate() {
+            if group.is_some_and(|v| v != i) { continue; }
+            if show { self.collapsed.remove(&g.id); } else { self.collapsed.insert(g.id.clone()); }
         }
-        self.build_rows(group);
+        self.build_rows();
     }
 
-    pub fn select(&mut self,i:usize,shift:bool,add:bool) {
-        if i>=self.rows.len() {return;}
-        if !add {self.selected.clear();}
-        self.active=i;
-        if shift {
-            let a=self.anchor.min(i);
-            let b=self.anchor.max(i);
-            self.selected.extend((a..=b).filter(|&k|self.rows[k].at.is_some()==self.rows[i].at.is_some()));
+    pub fn expand_selected(&mut self, show: bool) {
+        for pos in &self.selected {
+            let id = &self.groups[pos.group].id;
+            if show { self.collapsed.remove(id); } else { self.collapsed.insert(id.clone()); }
+        }
+        self.build_rows();
+    }
+
+    pub fn select_groups(&mut self) {
+        self.clear_selection();
+        self.selected.extend((0..self.groups.len()).map(|group| Position { group, offset: 0 }));
+        self.current = self.selected.last().copied().unwrap_or_default();
+    }
+
+    pub fn select(&mut self, i: usize, shift: bool, add: bool) {
+        if i >= self.rows.len() { return; }
+        let pos = self.position(i);
+        let volume = pos.offset > 0;
+        if shift && volume && self.anchor.offset > 0 && let Some(start) = self.visible(self.anchor) {
+            self.selected.clear();
+            self.hidden = 0;
+            for index in start.min(i)..=start.max(i) {
+                if self.rows[index].at.is_some() { self.selected.insert(self.position(index)); }
+            }
+            self.current = pos;
+            return;
+        }
+        if !add || self.volumes_selected() != volume { self.clear_selection(); }
+        self.anchor = pos;
+        if self.selected.insert(pos) {
+            self.current = pos;
         } else {
-            self.anchor=i;
-            if !self.selected.insert(i) && add {self.selected.remove(&i);}
+            self.selected.shift_remove(&pos);
+            self.current = self.selected.last().copied().unwrap_or_default();
         }
     }
 
-    pub fn selected_files(&self)->HashSet<usize> {
-        let mut out=HashSet::new();
-        for &i in &self.selected {
-            let row=self.rows[i];
-            if let Some((file,_))=row.at {out.insert(file);}
-            else {out.extend(self.groups[row.group].files.iter().copied());}
+    pub fn select_area(&mut self, range: std::ops::Range<usize>, reverse: bool) {
+        self.clear_selection();
+        for index in range {
+            if self.rows.get(index).is_some_and(|row| row.at.is_some()) {
+                self.selected.insert(self.position(index));
+            }
         }
-        out
+        let active = if reverse { self.selected.first() } else { self.selected.last() };
+        self.current = active.copied().unwrap_or_default();
+        self.anchor = self.current;
+    }
+
+    pub fn selected_files(&self) -> HashSet<usize> {
+        self.selected.iter().flat_map(|pos| self.groups[pos.group].files.iter().copied()).collect()
+    }
+
+    pub fn remove(&mut self, queue: &mut Queue, targets: &HashSet<usize>) -> bool {
+        let Some(first) = self.groups.iter().position(|g| g.files.iter().any(|i| targets.contains(i))) else {
+            return false;
+        };
+        let previous = self.groups[first].id.clone();
+        let mut index = 0;
+        queue.files.retain(|_| {
+            index += 1;
+            !targets.contains(&(index - 1))
+        });
+        queue.checked = queue.files.iter().filter(|f| f.checked).count();
+        queue.revision += 1;
+        queue.totals.set(None);
+        self.rebuild(queue, false);
+        // A checked subset can leave the original group in a different position.
+        let next = self.groups.iter().find(|g| g.id == previous)
+            .or_else(|| self.groups.get(first)).or_else(|| self.groups.last());
+        queue.active = next.map(|group| group.files[0]);
+        if let Some(group) = next {
+            self.select(group.start, false, false);
+        } else {
+            queue.scroll = UniformListScrollHandle::new();
+        }
+        true
     }
 
     pub fn targets(&self,q:&Queue,group:Option<usize>)->Vec<usize> {

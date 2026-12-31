@@ -13,6 +13,19 @@ import { createSelfSignedCertificate } from '../backup/legacy2/electron/servers/
 const hash = value => createHash('sha256').update(value).digest('hex');
 const secret = () => randomBytes(32).toString('base64url');
 
+function legacyCertificate(host) {
+    // The legacy generator can leave a redundant leading zero in a random
+    // serial number. Retry only that parsing error on a fresh test fixture.
+    for (let attempt = 0; ; attempt++) {
+        const pair = createSelfSignedCertificate({ localIp: host });
+        try {
+            return { ...pair, fingerprint: hash(new X509Certificate(pair.certPem).raw) };
+        } catch (error) {
+            if (attempt >= 2 || error.code !== 'ERR_OSSL_ASN1_INVALID_INTEGER') throw error;
+        }
+    }
+}
+
 export async function checkReadive({source,port,config,run,folder,library,root}) {
     assert.ok(basename(dirname(source)).startsWith('bm-interop-') && basename(source) === 'catalog');
     const home = join(source,'readive-link');
@@ -20,8 +33,7 @@ export async function checkReadive({source,port,config,run,folder,library,root})
     const host = '127.0.0.1';
     const previous = new ReadiveStore(home);
     const state = await previous.load();
-    const {certPem,keyPem} = createSelfSignedCertificate({ localIp: host });
-    const fingerprint = hash(new X509Certificate(certPem).raw);
+    const { certPem, keyPem, fingerprint } = legacyCertificate(host);
     const privateFile = join(home,'private-key.pem');
     writeFileSync(privateFile,keyPem,{mode:0o600});
     writeFileSync(join(home,'certificate.pem'),certPem,{mode:0o600});
@@ -163,11 +175,19 @@ export async function checkReadive({source,port,config,run,folder,library,root})
     await checkReadingExchange({source,folder,original,home,txn,token,config,library});
     const { checkReadingActivity } = await import('./check-reading-activity.mjs');
     await checkReadingActivity({source,original,token,txn,library});
-    assert.ok((await control('revoke')).confirm);
-    assert.ok(!(await control('cancel')).confirm);
+    await control('unpair-last');
+    assert.ok((await key('enter')).direct.confirm);
+    assert.ok((await key('escape')).direct.confirm);
+    assert.equal((await key('tab')).control, 'unpair-cancel');
+    assert.equal((await key('tab')).control, 'unpair-ok');
+    assert.equal((await key('shift-tab')).control, 'unpair-cancel');
+    assert.ok(!(await key('enter')).direct.confirm);
+    assert.equal((await key('tab')).control, 'unpair');
     assert.deepEqual((await txn(200,'jobs',undefined,token)).jobs.map(j=>j.id),[state.jobs[1].id]);
     await control('revoke');
-    assert.equal((await control('confirm')).devices,1);
+    const revoked = await control('confirm');
+    assert.equal(revoked.devices, 1);
+    assert.deepEqual(revoked.jobStates.slice(0, 2), ['accepted', 'cancelled']);
     await txn(401,'jobs',undefined,token);
     await txn(200,'jobs',undefined,original);
     const after = await control('off');
@@ -179,6 +199,15 @@ export async function checkReadive({source,port,config,run,folder,library,root})
     assert.equal(persisted.jobs[0].state,'accepted');
     assert.deepEqual(persisted.items.temporary.deviceIds,['device-old']);
     assert.deepEqual(persisted.extra,state.extra);
+    await control('history');
+    assert.equal((await key('tab')).control, 'cancel-delivery');
+    const stopped = (await key('enter')).direct;
+    assert.ok(!stopped.running && !stopped.qr);
+    assert.equal(stopped.jobStates[0], 'cancelled');
+    assert.equal((await key('shift-tab')).control, 'send-history');
+    const cancelled = await new ReadiveStore(home).load();
+    assert.deepEqual(cancelled.jobs[0], { ...persisted.jobs[0], state: 'cancelled' });
+    assert.deepEqual(cancelled.jobs.slice(1), persisted.jobs.slice(1));
     for (const s of [original,token,ticket.secret]) assert.ok(!JSON.stringify(persisted).includes(s));
     assert.equal(statSync(privateFile).mode & 0o777,0o600);
     assert.ok(readFileSync(privateFile,'utf8')===keyPem);

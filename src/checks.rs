@@ -200,7 +200,8 @@ fn local_folder_uses_real_paths_and_does_not_modify_books() {
     let filename = nested.join("한글 책.TXT");
     fs::write(&filename, "원본 본문").unwrap();
     fs::write(root.join("readme.bin"), b"ignored").unwrap();
-    fs::write(root.join(".hidden.txt"), b"ignored").unwrap();
+    fs::create_dir(root.join(".hidden")).unwrap();
+    fs::write(root.join(".hidden/other.txt"), b"ignored").unwrap();
     fs::write(root.join("one.pdf"), b"pdf").unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink(&root, nested.join("loop")).unwrap();
@@ -216,6 +217,11 @@ fn local_folder_uses_real_paths_and_does_not_modify_books() {
     assert_eq!(lib.books[1].file.as_deref(), Some(filename.canonicalize().unwrap().as_path()));
     assert_eq!(fs::read_to_string(filename).unwrap(), "원본 본문");
     assert!(lib.reading.is_empty() && lib.notes.is_empty());
+    let dotted = nested.join(".volume.txt");
+    fs::write(&dotted, "본문").unwrap();
+    let reopened = Library::restore(lib.connections()).unwrap();
+    assert_eq!(reopened.books.len(), 3);
+    assert!(reopened.lookup(&dotted.canonicalize().unwrap()).is_some());
     assert!(Library::local(vec![]).is_err());
 }
 

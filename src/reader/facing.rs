@@ -6,7 +6,7 @@ pub(super) struct State {
     pub names:Vec<String>,
     pub tiled:HashSet<usize>,
     pub known:HashSet<usize>,
-    pub deferred:Option<(usize,f32)>,
+    pub deferred:Option<(usize,scroll::Destination)>,
     pub menu:Option<(usize,f32,f32)>,
     pub manual:bool,
     pub leading: f32,
@@ -111,11 +111,12 @@ impl Reader {
         cx.notify();
     }
 
-    pub(super) fn comic_menu(&mut self,x:f32,y:f32)->bool {
+    pub(super) fn comic_menu(&mut self, x: f32, y: f32, w: &mut Window, cx: &mut Context<Self>) -> bool {
         self.facing.menu=None;
         if self.session.kind!="comic" || !self.spread() || self.animation.is_some() {return false;}
         if let Some(p)=self.places(self.page).iter().find(|p|p.rect.contains(x,y-self.top())) {
             self.facing.menu=Some((p.index,x,y));
+            w.focus(&self.body_origin, cx);
         }
         true
     }

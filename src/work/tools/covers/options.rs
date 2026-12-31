@@ -148,7 +148,7 @@ impl Desk {
                 .max().unwrap_or_default();
             self.tool_select(kind, self.cover_choice(slot), slot + 6, enabled, cx).w(width.ceil() + px(padding))
         };
-        let scope = select(0, 2, 33., enabled);
+        let scope = select(0, 2, 39., enabled);
         let method = select(1, if t.capability.append { 2 } else { 1 }, 39., enabled && t.capability.append);
         let mode_hint = if !t.capability.append { "선택한 형식에 맞춰 표지를 교체합니다. 첫 페이지에 표지 추가는 모든 적용 대상이 지원할 때만 사용할 수 있습니다." }
             else if t.policy().prepend { "기존 표지와 모든 페이지를 유지합니다." }

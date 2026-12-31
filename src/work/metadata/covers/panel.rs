@@ -32,6 +32,7 @@ impl Desk {
         let stacked = layout.form - layout.label - 6. < interface::size(12.) * 34.;
         let mut tools = col().flex_1().min_w_0().ml(px(8.)).gap(px(if stacked { 5. } else { 8. }));
         let mut controls = row().w_full().min_w_0().gap(px(12.));
+        let reset = ["원본", if audio { "Original" } else { "Restore" }, "元に戻す"][interface::current()];
         let mut actions = row().gap(px(6.)).flex_wrap().min_w_0();
         let action = |id: &'static str, glyph: &'static str, title: &'static str, hint: &'static str, enabled: bool,
             apply: fn(&mut Desk, &mut Window, &mut Context<Desk>)| {
@@ -71,7 +72,7 @@ impl Desk {
                 else { controls = controls.child(select.flex_1().max_w(px(330.))); }
                 actions = actions.flex_none()
                     .child(action("meta-art-select", "FilePlus2", "파일", "로컬 이미지 선택", writable, Self::choose_artwork))
-                    .child(action("meta-art-cancel", "RotateCcw", "원본", "표지 변경 취소", changed || state.choosing,
+                    .child(action("meta-art-cancel", "RotateCcw", reset, "표지 변경 취소", changed || state.choosing,
                         |s,w,cx| s.change_artwork(Change::Keep,w,cx)));
             }
             Media::Text => {
@@ -90,7 +91,7 @@ impl Desk {
                 actions = actions
                     .child(action("meta-art-save", "Download", "이미지 내보내기", hint, has, Self::export_current))
                     .child(action("meta-art-select", "FilePlus2", "이미지 찾기", pick, writable, Self::choose_artwork))
-                    .child(action("meta-art-embedded", "RotateCcw", "원본", "원본 임베디드 표지로 복원",
+                    .child(action("meta-art-embedded", "RotateCcw", reset, "원본 임베디드 표지로 복원",
                         writable && !removed && (changed || draft.cover.is_some()), |s,w,cx| {
                             let external = s.metadata_active().is_some_and(|f| f.meta.as_ref().is_some_and(|d| d.cover.is_some()));
                             s.change_artwork(if external { Change::Remove } else { Change::Keep },w,cx);

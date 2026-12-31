@@ -9,6 +9,9 @@ use serde::{Deserialize,Serialize};
 pub struct Item {
     pub path:PathBuf,
     pub version:Version,
+    // Only the Favorites context menu can request recycling a registered root.
+    #[serde(default)]
+    pub(crate) favorite_root: bool,
     #[cfg(unix)]
     change:(i64,i64),
 }
@@ -24,7 +27,7 @@ impl Item {
             ensure!(m.dev()==path.parent().unwrap().metadata()?.dev(),"마운트 지점은 삭제할 수 없습니다.");
             (m.ctime(),m.ctime_nsec())
         };
-        Ok(Self {path,version,#[cfg(unix)] change})
+        Ok(Self {path,version,favorite_root:false,#[cfg(unix)] change})
     }
 
     pub fn verify(&self)->Result<()> {
@@ -164,7 +167,7 @@ impl Batch {
                 Ok(())
             }) {
                 Ok(())=>done.push(item),
-                Err(error) if !permanent && item.verify().is_ok()=>{
+                Err(error) if !permanent && !item.favorite_root && item.verify().is_ok()=>{
                     self.failures.push(error.to_string());
                     self.items.push(item);
                 }

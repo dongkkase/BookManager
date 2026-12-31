@@ -61,7 +61,10 @@ impl Desk {
                 let offer=self.work.releases.feed.current_offer().unwrap().clone();
                 self.show_update_notice(offer,w.focused(cx),w,cx);
             }
-            "pending"=>{assert!(self.work.releases.begin_refresh(Request::Manual).is_some());}
+            "pending"=>{
+                assert!(self.work.releases.can_refresh());
+                self.refresh_releases(cx);
+            }
             "offline"|"empty"|"restore"=>{
                 let feed=&mut self.work.releases.feed;
                 let token=feed.manual_fixture();

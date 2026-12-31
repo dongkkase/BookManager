@@ -7,7 +7,7 @@ use serde_json::{json,Value};
 use crate::{shared::Shared,work};
 
 fn inside(path:&Path,roots:&[PathBuf])->bool {
-    if !path.is_absolute() || path.components().any(|p|p==std::path::Component::ParentDir) {return false;}
+    if !path.is_absolute() || !shared::scan::supported(path) || path.components().any(|p|p==std::path::Component::ParentDir) {return false;}
     let path=scan::key(path);
     roots.iter().any(|r|path.starts_with(r))
 }

@@ -38,11 +38,11 @@ pub(super) async fn inspect(
         let end = view.update_in(cx, |s, _, _| {
             if s.browser.route != Route::Folder(id) || !s.work.folder() { return None; }
             let dir = s.lib.folders.get(id)?;
-            let batch = dir.direct.get(start..)?;
+            let batch = s.lib.visible_files(id).get(start..)?;
             let take = batch.len().min(1024);
             files.extend(batch[..take].iter().filter_map(|&book| input(&s.lib, book, 0)));
             start += take;
-            Some((start == dir.direct.len()).then(|| dir.name.clone()))
+            Some((take == batch.len()).then(|| dir.name.clone()))
         }).ok()??;
         if let Some(name) = end { break name; }
         cx.background_executor().timer(Duration::from_millis(1)).await;
@@ -70,7 +70,7 @@ impl Desk {
         let Route::Folder(id) = self.browser.route else { return; };
         let dir = &self.lib.folders[id];
         if !self.lib.local || !self.work.folder() || self.directories.busy(id) { return; }
-        let notify = dir.direct.len() >= 2 && !self.volumes.folder.recent(&dir.path, Instant::now());
+        let notify = self.lib.visible_files(id).len() >= 2 && !self.volumes.folder.recent(&dir.path, Instant::now());
         if !notify && !standalone { return; }
         let flag = Arc::new(AtomicBool::new(false));
         self.volumes.folder.pending = Some(flag.clone());
@@ -83,9 +83,10 @@ impl Desk {
             if notify && !gaps.is_empty() {
                 let _ = view.update_in(cx, |s, _, cx| {
                     if s.pending || !s.work.folder() || s.browser.route != Route::Folder(id)
-                        || s.menu != crate::Menu::None || s.work_busy() { return; }
+                        || !matches!(s.menu, crate::Menu::None | crate::Menu::MissingVolumes) || s.work_busy() { return; }
                     s.volumes.folder.last = Some((s.lib.folders[id].path.clone(), Instant::now()));
-                    s.message(crate::interface::translated!("현재 폴더에 누락된 권/화가 있는 시리즈가 {}건 있습니다.", gaps.len()), cx);
+                    s.notice(crate::notice::Tone::Warning,
+                        crate::interface::translated!("현재 폴더에 누락된 권/화가 있는 시리즈가 {}건 있습니다.", gaps.len()), cx);
                 });
             }
             // With no registered libraries, the sidebar represents this directory.
