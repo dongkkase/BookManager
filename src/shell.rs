@@ -514,6 +514,10 @@ impl Desk {
         let height = tree_row_height();
         let viewport = &mut self.directories.viewport;
         let mut reveal = viewport.selection(&nodes, self.browser.route);
+        if tall <= 0. && self.tree_focus.is_focused(w) && let Some(cursor) = self.tree_cursor {
+            // A renamed row may have changed sort position without opening that folder.
+            reveal = nodes.iter().position(|row| row.route() == Some(cursor)).or(reveal);
+        }
         let old_height = std::mem::replace(&mut viewport.height, height);
         let top = -f32::from(handle.offset().y);
         let keep_visible = viewport.selected_index().filter(|&i| {

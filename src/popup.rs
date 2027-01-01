@@ -707,9 +707,8 @@ impl Desk {
             Menu::Target | Menu::Scope => return self.search_choices(menu == Menu::Scope, cx),
             Menu::GoTo => {
                 body = body.p(px(6.)).gap(px(6.))
-                    .child(row().w_full().gap(px(8.)).child(row().flex_1().min_w_0().p(px(9.))
-                        .bg(rgb(c.soft)).rounded(px(7.)).border_1().border_color(rgb(c.accent))
-                        .child(self.address.clone()))
+                    .child(row().w_full().gap(px(8.)).child(TextInput::padded(&self.address, row().flex_1().min_w_0().p(px(9.))
+                        .bg(rgb(c.soft)).rounded(px(7.)).border_1().border_color(rgb(c.accent))))
                         .child(button(chip("ChevronRight", "이동", c), "submit-path", c, cx, Self::submit_path)))
                     .child(row().w_full().gap(px(5.)).flex_wrap()
                         .child(button(chip("Monitor","바탕화면",c),"goto-desktop",c,cx,|s,w,cx|s.quick_path("Desktop",w,cx)))
@@ -804,8 +803,8 @@ impl Desk {
             Menu::DeleteNote(ix) => return self.deletion_confirmation(ix,cx),
             Menu::CopyNote => {
                 body = body.child(hint("클립보드에서 확인할 수 없습니다. 아래 문장을 선택해 복사하세요.",c))
-                    .child(row().h(px(40.)).w_full().px(px(10.)).rounded(px(7.)).border_1().border_color(rgb(c.accent))
-                        .child(self.editor.clone()));
+                    .child(TextInput::padded(&self.editor, row().h(px(40.)).w_full().px(px(10.))
+                        .rounded(px(7.)).border_1().border_color(rgb(c.accent))));
             }
             Menu::NoteExport => {
                 for (i,name) in ["Markdown (.md)","스프레드시트 (.csv)","JSON (.json)"].into_iter().enumerate() {

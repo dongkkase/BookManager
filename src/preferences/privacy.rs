@@ -28,7 +28,7 @@ impl Desk {
         let page = self.form_page().child(panel
             .child(col().mt(px(6.)).child(form::copy("두 항목은 기본으로 켜져 있습니다. 원하지 않는 항목의 스위치를 끈 뒤 ‘적용’을 누르세요. 언제든지 변경할 수 있습니다.",c))
                 .child(form::copy("두 앱은 설정을 공유합니다. API 키와 오류 원문은 보내지 않습니다.",c))
-                .child(form::copy("사용 통계에는 무작위 설치 ID가 포함됩니다. 끄고 적용하면 Rust의 ID를 삭제하고 전송 대기열을 비웁니다.",c))));
+                .child(form::copy("사용 통계에는 무작위 설치 ID가 포함됩니다. 끄고 적용하면 이 앱의 설치 ID를 삭제하고 전송 대기열을 비웁니다.",c))));
         if !self.prefs.author_lookup_available { return page; }
 
         let action = PrefAction::AuthorLookup;

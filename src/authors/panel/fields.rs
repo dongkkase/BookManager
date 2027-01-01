@@ -19,8 +19,10 @@ impl Editor {
                 if let Some(e) = &mut s.portraits.editor { e.initial_focus = false; }
                 focus.focus(w, cx);
                 cx.notify();
-            }))
-            .child(div().min_w_0().flex_1().overflow_hidden().child(field.clone()));
+            }));
+        let input = row().min_w_0().flex_1().overflow_hidden();
+        area = area.child(if multiline { input.child(field.clone()) }
+            else { TextInput::padded(field, input.h_full()) });
         if focused {
             area = area.child(div().absolute().inset(px(-5.)).rounded(px(11.)).border_2().border_color(rgb(c.accent)));
         }

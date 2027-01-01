@@ -171,7 +171,7 @@ impl Desk {
             }));
         row().relative().min_w_0().h(px(height)).border_1().border_color(rgb(c.line)).rounded(px(5.))
             .bg(rgb(c.soft)).px(px(9.)).text_size(px(size))
-            .child(div().min_w_0().flex_1().child(field.clone())).child(cancel)
+            .child(TextInput::padded(field, row().min_w_0().flex_1().h_full())).child(cancel)
             .when(focused, |n| n.child(style::visible_ring(c.accent, 9., 4.)))
     }
 

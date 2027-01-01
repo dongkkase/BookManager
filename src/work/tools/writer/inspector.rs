@@ -21,10 +21,10 @@ fn property_height(i: usize) -> f32 {
 }
 
 pub(super) fn detail_input(input: &Entity<TextInput>, multiline: bool, c: Colors, w: &Window, cx: &App) -> Div {
-    row().relative().w_full().min_w_0().px(px(9.)).h(px(property_height(if multiline { 5 } else { 0 })))
+    let field = row().relative().w_full().min_w_0().px(px(9.)).h(px(property_height(if multiline { 5 } else { 0 })))
         .text_size(px(interface::size(11.))).bg(rgb(c.soft)).border_1().border_color(rgb(c.line)).rounded(px(5.))
-        .when(input.focus_handle(cx).is_focused(w), |n| n.child(style::visible_ring(c.accent, 9., 4.)))
-        .child(input.clone())
+        .when(input.focus_handle(cx).is_focused(w), |n| n.child(style::visible_ring(c.accent, 9., 4.)));
+    if multiline { field.child(input.clone()) } else { TextInput::padded(input, field) }
 }
 
 pub(super) fn action_height() -> f32 {

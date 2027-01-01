@@ -225,10 +225,11 @@ impl Desk {
             .child(self.query_button("notes-search", "Search", 28., cx, |s,w,cx| {
                 s.submit_query(s.notebook.search.read(cx).content.to_string(), w, cx);
             }))
-            .child(div().flex_1().min_w_0().overflow_hidden().px(px(3.)).font(interface::ui_font(450.))
-                .text_size(px(interface::size(13.))).text_color(rgb(c.ink)).on_mouse_down(MouseButton::Left, cx.listener(|s,_,w,cx| {
-                if s.menu == Menu::None && !s.lib.searches.is_empty() { s.start_search(w,cx); }
-            })).child(n.search.clone()));
+            .child(TextInput::padded(&n.search, row().flex_1().min_w_0().h(px(header_hit())).overflow_hidden()
+                .px(px(3.)).font(interface::ui_font(450.)).text_size(px(interface::size(13.))).text_color(rgb(c.ink))
+                .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
+                    if s.menu == Menu::None && !s.lib.searches.is_empty() { s.start_search(w, cx); }
+                }))));
         field = if n.search.read(cx).content.is_empty() {
             field.child(crate::controls::search_shortcut(c, true)
                 .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {

@@ -79,8 +79,7 @@ impl Desk {
             chips=chips.child(flow.chip(value, self.bar_button(close,hover,cx), c, w));
         }
         let field=state.fields[group+3].clone();
-        let input=flow.entry(w)
-            .cursor_text().child(field.clone())
+        let input = TextInput::padded(&field, flow.entry(w))
             .capture_action(cx.listener(|s, _: &crate::input::Backspace, w, cx| {
                 if s.service_field_key("backspace",false,false,w,cx) {
                     cx.stop_propagation();

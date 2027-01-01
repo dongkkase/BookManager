@@ -120,8 +120,8 @@ impl Desk {
             .child(col().flex_none().children(lines.into_iter().map(|line| shaped_caption(line, leading(face.size, 1.5)))))
             .child(row().w_full().h(px(line + 16.)).px(px(10.)).relative().group("number-input")
                 .rounded(px(7.)).bg(rgb(c.soft)).border_1().border_color(rgb(c.line))
-                .child(div().flex_1().min_w_0().overflow_hidden().text_size(px(interface::size(14.)))
-                    .font(interface::ui_font(400.)).line_height(px(line)).child(field.clone()))
+                .child(TextInput::padded(field, row().flex_1().min_w_0().h_full().overflow_hidden()
+                    .text_size(px(interface::size(14.))).font(interface::ui_font(400.)).line_height(px(line))))
                 .child(self.number_stepper(field, line, focused, cx, move |s, up, w, cx| {
                     if s.menu != Menu::None || !s.editing_goal || s.saving_catalog { return false; }
                     s.step_goal(index, up, w, cx);

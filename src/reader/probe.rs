@@ -8,9 +8,19 @@ pub(super) struct Check {
     stage:String,
     waiting:bool,
     since:Instant,
+    #[cfg(feature = "visual-checks")]
+    fullscreen_requests: usize,
 }
 
 impl Check {
+    // Observe the OS request without moving an automated test window to a new desktop.
+    #[cfg(feature = "visual-checks")]
+    pub(super) fn record_fullscreen(&mut self) -> bool {
+        if !self.stage.starts_with("viewer-middle-") { return false; }
+        self.fullscreen_requests += 1;
+        true
+    }
+
     pub(super) fn pointer_release(&self) -> bool {
         cfg!(feature = "visual-checks") && (self.stage.starts_with("viewer-pointer-click-")
             || self.stage.starts_with("viewer-pointer-release-"))
@@ -38,7 +48,11 @@ impl Check {
     }
 
     pub(super) fn new(stage:&str)->Self {
-        Self{stage:stage.into(),waiting:false,since:Instant::now()}
+        Self {
+            stage: stage.into(), waiting: false, since: Instant::now(),
+            #[cfg(feature = "visual-checks")]
+            fullscreen_requests: 0,
+        }
     }
 }
 
@@ -91,6 +105,7 @@ impl Reader {
                 let removed = self.focus.is_focused(w)
                     && (self.sides.removed_row.is_some() || self.lookup.dismissed_choices.is_some());
                 let allowed = ["tab", "shift-tab", "ctrl-f", "pageup", "pagedown", "right", "left", "up", "down",
+                    "shift-up", "shift-down", "shift-pageup", "shift-pagedown",
                     "2", "ctrl-2", "alt-s", "7", "8", "9", "0", "-", "=", "l", "end", "home",
                     "escape", "enter", "space"];
                 let style_keys = ["a", "f4", "alt-up", "alt-down"].into_iter()
@@ -540,6 +555,25 @@ impl Reader {
                 Some(Action::Find)
             }
             #[cfg(feature="visual-checks")]
+            _ if op.starts_with("viewer-middle-") => {
+                use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
+                let (phase, target) = op["viewer-middle-".len()..].split_once('-').unwrap();
+                let position = match target {
+                    "body" => point(px(24.), px(self.titlebar + self.stage().h * 0.5)),
+                    "link" => self.controls.bounds("epub-link").expect("visible link").center(),
+                    "picture" => self.controls.bounds("epub-illustration").expect("illustration").center(),
+                    _ => panic!("unknown viewer middle click target"),
+                };
+                let button = MouseButton::Middle;
+                let event = match phase {
+                    "press" => PlatformInput::MouseDown(MouseDownEvent { position, button, click_count: 1, ..Default::default() }),
+                    "release" => PlatformInput::MouseUp(MouseUpEvent { position, button, click_count: 1, modifiers: Default::default() }),
+                    _ => panic!("unknown button phase"),
+                };
+                w.on_next_frame(move |w, cx| { w.dispatch_event(event, cx); });
+                None
+            }
+            #[cfg(feature="visual-checks")]
             "epub-tap-link"=>{
                 let places=self.places(self.page);
                 let p=places.iter().find(|p|p.index==self.page).unwrap();
@@ -745,14 +779,15 @@ impl Reader {
                     cx.notify();
                     return;
                 }
-                if let Some(check)=s.check.take() {s.report(&check.stage,w,failed,cx);}
+                if let Some(check)=s.check.take() {s.report(&check,w,failed,cx);}
             });
             cx.notify();
         });
         w.request_animation_frame();
     }
 
-    fn report(&self,op:&str,_w:&mut Window,failed:bool,cx:&App) {
+    fn report(&self,check:&Check,_w:&mut Window,failed:bool,cx:&App) {
+        let op = check.stage.as_str();
         #[cfg(feature="visual-checks")]
         if op=="file-state" {
             notify(json!({"stage":op,"error":failed,"kind":self.session.kind,"index":self.session.index,
@@ -893,6 +928,7 @@ impl Reader {
             report["scrollDraft"] = json!(self.scroll_input.read(cx).content.parse::<usize>().ok());
             report["scrollStepping"] = json!(self.repeat().as_ref().map(|(_, up, _)| *up));
             report["wheelIndex"] = json!(self.prefs.wheel);
+            report["fullscreenRequests"] = json!(check.fullscreen_requests);
             if self.panel == Panel::Help {
                 report["helpScroll"] = json!({
                     "offset": -f32::from(self.panel_scroll.offset().y),

@@ -292,8 +292,11 @@ impl Desk {
                 items.separator();
                 items.add(2, ("ContextFolderOpen", "탐색기에서 열기", ""), local, false,
                     move |s, w, cx| s.folder_in_explorer(id, false, w, cx));
-                items.add(101_001, ("", "폴더 이름 변경", "Shift+R"), editable, false,
-                    move |s, w, cx| s.rename_target(target, false, w, cx));
+                items.add(101_001, ("", "폴더 이름 변경", "Shift+R"), editable, false, move |s, w, cx| {
+                    // Closing the context menu moves focus to the shelf before the command runs.
+                    if single { s.tree_focus.focus(w, cx); }
+                    s.rename_target(target, false, w, cx);
+                });
                 if !self.lib.roots.is_empty() && !self.lib.roots.contains(&id) {
                     items.add(101_004, ("", "라이브러리 폴더로 폴더 이동", ""), editable, false, move |s, w, cx| {
                         if single { s.move_entries(vec![target], true, false, w, cx); }

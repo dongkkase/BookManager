@@ -2,7 +2,9 @@
 //! shell user choices and associations with other applications stay intact.
 use super::*;
 
-pub(super) const APP:&str="BookManager Rust";
+const APP: &str = "BookManager";
+const ID: &str = "BookManager.Native";
+const PREVIOUS_ID: &str = "BookManager Rust";
 pub(super) const ROOT:&str=r"Software\BookManager.Native\Capabilities";
 const REGISTERED:&str=r"Software\RegisteredApplications";
 
@@ -16,12 +18,12 @@ fn value(key:&str,name:&str,text:&str)->Value {
     Value{key:key.to_owned(),name:name.to_owned(),text:text.to_owned()}
 }
 
-fn base(exe:&str)->[Value;4] {
+fn base(exe:&str, registration: &str)->[Value;4] {
     [
         value(ROOT,"ApplicationName",APP),
         value(ROOT,"ApplicationDescription","BookManager - eBooks, comics and audiobooks"),
         value(ROOT,"ApplicationIcon",&format!(r#""{exe}",0"#)),
-        value(REGISTERED,APP,ROOT),
+        value(REGISTERED,registration,ROOT),
     ]
 }
 
@@ -49,8 +51,18 @@ fn equals(reg:&impl Registry,v:&Value)->Result<bool>{
     Ok(reg.get(&v.key,&v.name)?.is_some_and(|text|text.eq_ignore_ascii_case(&v.text)))
 }
 
+// The RegisteredApplications value is also the identifier in the Settings
+// URI. Reuse an existing registration instead of adding a duplicate.
+pub(super) fn registration_id(reg: &impl Registry) -> Result<&'static str> {
+    if equals(reg, &value(REGISTERED, PREVIOUS_ID, ROOT))? { Ok(PREVIOUS_ID) } else { Ok(ID) }
+}
+
+pub(super) fn display_name(name: String) -> String {
+    if name.eq_ignore_ascii_case(PREVIOUS_ID) || name.eq_ignore_ascii_case(ID) { APP.into() } else { name }
+}
+
 pub(super) fn registered(reg:&impl Registry,ext:Extension,exe:&str)->Result<bool>{
-    let app=value(REGISTERED,APP,ROOT);
+    let app=value(REGISTERED,registration_id(reg)?,ROOT);
     let [_,_,cmd,link]=bindings(ext,exe);
     Ok(equals(reg,&app)? && equals(reg,&link)? && equals(reg,&cmd)?)
 }
@@ -84,12 +96,13 @@ fn change(reg:&mut impl Registry,exe:&str,ext:Extension,selected:bool)->Result<b
 pub(super) fn update(reg:&mut impl Registry,exe:&str,choices:&Selection)->Applied{
     let failed=||Applied{failed:choices.clone(),..Default::default()};
     if choices.is_empty() || !choices.is_subset(&policy().collect()) {return failed();}
-    match reg.get(REGISTERED,APP){
+    let Ok(registration) = registration_id(reg) else { return failed(); };
+    match reg.get(REGISTERED,registration){
         Ok(None)=>{}
         Ok(Some(root)) if root.eq_ignore_ascii_case(ROOT)=>{}
         _=>return failed(),
     }
-    if add(reg,&base(exe)).is_err(){return failed();}
+    if add(reg,&base(exe, registration)).is_err(){return failed();}
     let mut result=Applied::default();
     for ext in policy() {
         match change(reg,exe,ext,choices.contains(ext)) {
@@ -124,6 +137,32 @@ mod tests {
             Ok(())
         }
         fn is_default(&self,ext:Extension)->Result<bool>{Ok(self.current.contains(ext))}
+    }
+
+    #[test]
+    fn windows_display_name_is_independent_of_the_registration_id() -> Result<()> {
+        use super::{ID, PREVIOUS_ID, REGISTERED, ROOT, display_name, registration_id};
+        let exe = r"C:\Books\BookManager.exe";
+        for existing in [false, true] {
+            let mut reg = Fake::default();
+            let electron = r"Software\BookManager\Capabilities";
+            reg.set(REGISTERED, "BookManager", electron)?;
+            if existing {
+                reg.set(REGISTERED, PREVIOUS_ID, ROOT)?;
+                reg.set(ROOT, "ApplicationName", PREVIOUS_ID)?;
+            }
+            let name = if existing { PREVIOUS_ID } else { ID };
+            assert_eq!(registration_id(&reg)?, name);
+            assert!(update(&mut reg, exe, &Selection::from(["epub"])).failed.is_empty());
+            assert!(registered(&reg, "epub", exe)?);
+            assert_eq!(reg.get(REGISTERED, name)?.as_deref(), Some(ROOT));
+            assert!(reg.get(REGISTERED, if existing { ID } else { PREVIOUS_ID })?.is_none());
+            assert_eq!(reg.get(REGISTERED, "BookManager")?.as_deref(), Some(electron));
+            assert_eq!(reg.get(ROOT, "ApplicationName")?.as_deref(), Some("BookManager"));
+            assert_eq!(display_name(name.into()), "BookManager");
+            assert_eq!(display_name("Other reader".into()), "Other reader");
+        }
+        Ok(())
     }
 
     #[test]

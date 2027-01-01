@@ -40,12 +40,14 @@ impl Desk {
         field: &Entity<TextInput>, error: Option<&str>, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let card = self.folder_card(title, 420., cx);
-        let focused = field.focus_handle(cx).is_focused(w);
+        let target = field.focus_handle(cx);
+        let focused = target.is_focused(w);
         let input_height = (leading(interface::size(12.), 1.3) + 12.).max(32.);
         let input = row().w_full().flex_none().h(px(input_height)).px(px(10.))
             .text_size(px(interface::size(12.))).font(interface::ui_font(400.))
             .border_1().border_color(rgb(c.line))
-            .rounded(px(4.)).bg(rgb(c.panel)).child(field.clone())
+            .rounded(px(4.)).bg(rgb(c.panel));
+        let input = TextInput::padded(field, input)
             .when(self.menu == Menu::SaveLayout, |n| n.on_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
                 if e.keystroke.key == "enter" && !e.prefer_character_input && !s.exit.active() && !s.work_busy() {
                     cx.stop_propagation();
@@ -59,7 +61,8 @@ impl Desk {
         let body = col().w_full().p(px(16.)).gap(px(10.))
             .child(shaped_paragraph(
                 Lettering::listing(12., 400., c.ink).normal_lines(interface::tr(message), px(386.), None, w),
-                386., leading(interface::size(12.), 1.5)))
+                386., leading(interface::size(12.), 1.5))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, w, cx| target.focus(w, cx))))
             .child(input)
             .when_some(error, |n, value| {
                 let face = Lettering::listing(11., 400., c.danger);

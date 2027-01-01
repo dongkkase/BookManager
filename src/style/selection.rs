@@ -1,9 +1,8 @@
 //! Selectable read-only paragraphs. Use the actual shaped lines for hit testing
 //! so wrapping, font scaling, and mixed scripts share the same byte offsets.
-use crate::{Desk,Menu};
+use crate::{Desk,Menu,input::SelectionDrag};
 use gpui::*;
 use std::{cell::{Cell,RefCell},ops::Range,rc::Rc};
-use unicode_segmentation::UnicodeSegmentation;
 
 mod paragraph;
 pub(crate) use paragraph::Paragraph;
@@ -62,7 +61,7 @@ struct Span {
     menu:Menu,
     anchor:Offset,
     head:Offset,
-    dragging:bool,
+    drag: Option<SelectionDrag<Offset>>,
     lines:Rc<RefCell<Vec<Line>>>,
 }
 
@@ -76,19 +75,14 @@ fn selected(anchor:Offset,head:Offset,id:usize,text:&str)->Option<Range<usize>> 
 
 fn span_at(text:&str,offset:usize,clicks:usize)->Range<usize> {
     if clicks>=3 {return 0..text.len();}
-    if clicks==2 {
-        let index=offset.min(text.len().saturating_sub(1));
-        if let Some((a,word))=text.split_word_bound_indices().find(|(a,w)|index<a+w.len()) {
-            return a..a+word.len();
-        }
-    }
+    if clicks==2 {return crate::input::word_range(text, offset);}
     offset..offset
 }
 
-fn hit(text:&str,layout:&Layout,at:Point<Pixels>)->usize {
+fn hit(text:&str,layout:&Layout,at:Point<Pixels>,glyph:bool)->usize {
     let mut index = match layout {
         Layout::Styled(layout) => layout.index_for_position(at).unwrap_or_else(|i| i),
-        Layout::Spaced(paragraph) => paragraph.index(at),
+        Layout::Spaced(paragraph) => paragraph.index(at, glyph),
     }.min(text.len());
     while !text.is_char_boundary(index) {index-=1;}
     index
@@ -111,9 +105,13 @@ impl Span {
             let b=p.layout.bounds();
             (b.top()-at.y).max(at.y-b.bottom()).max(px(0.))
         }) else{return false;};
-        let end=(line.id,hit(&line.text,&line.layout,at));
-        if end==self.head {return false;}
-        self.head=end;
+        let Some(drag) = self.drag else { return false; };
+        let at = hit(&line.text, &line.layout, at, drag.clicks >= 2);
+        let range = span_at(&line.text, at, drag.clicks);
+        let (anchor, head) = drag.extend((line.id, range.start)..(line.id, range.end));
+        if (anchor, head) == (self.anchor, self.head) { return false; }
+        self.anchor = anchor;
+        self.head = head;
         true
     }
 }
@@ -124,13 +122,18 @@ pub(crate) struct Passages {
     mounted:Cell<bool>,
     #[cfg(feature = "visual-checks")]
     title: RefCell<Option<Rc<Paragraph>>>,
+    #[cfg(feature = "visual-checks")]
+    contact: RefCell<[Option<Rc<Paragraph>>; 2]>,
 }
 
 impl Passages {
     pub(crate) fn begin_frame(&mut self,menu:Menu) {
         self.mounted.set(false);
         #[cfg(feature = "visual-checks")]
-        self.title.take();
+        {
+            self.title.take();
+            self.contact.take();
+        }
         if let Some(span)=&self.span {
             if span.menu!=menu || span.lines.borrow().is_empty() {self.span=None;}
             else {span.lines.borrow_mut().clear();}
@@ -177,7 +180,7 @@ impl Desk {
                 let last=lines.iter().max_by_key(|v|v.id).unwrap();
                 span.anchor=(first.id,0);
                 span.head=(last.id,last.text.len());
-                span.dragging=false;
+                span.drag = None;
                 cx.notify();
             }
             "c" if span.anchor!=span.head=>{
@@ -224,13 +227,18 @@ impl Desk {
             });
         }
         node.cursor_text().on_mouse_down(MouseButton::Left,cx.listener(move|s,e:&MouseDownEvent,w,cx|{
-            let offset=hit(&text,&layout,e.position);
-            let range=span_at(&text,offset,e.click_count);
+            let clicks = if e.modifiers.shift { 1 } else { e.click_count };
+            let offset = hit(&text, &layout, e.position, clicks >= 2);
+            let range = span_at(&text, offset, clicks);
             let anchor=if e.modifiers.shift {
                 s.passages.span.as_ref().filter(|p|p.area==area && p.menu==s.menu).map(|p|p.anchor)
             }else{None};
-            s.passages.span=Some(Span{area,menu:s.menu,anchor:anchor.unwrap_or((id,range.start)),head:(id,range.end),
-                dragging:e.click_count==1,lines:Rc::new(RefCell::new(vec![Line{id,text:text.clone(),layout:layout.clone()}]))});
+            let anchor = anchor.unwrap_or((id, range.start));
+            let head = (id, range.end);
+            s.passages.span = Some(Span {
+                area, menu: s.menu, anchor, head, drag: Some(SelectionDrag::new(clicks, anchor, head)),
+                lines: Rc::new(RefCell::new(vec![Line { id, text: text.clone(), layout: layout.clone() }])),
+            });
             if matches!(area, Passage::ResultLog(_)) { s.select_result_text(w, cx); }
             else { s.focus.focus(w,cx); }
             cx.notify();
@@ -249,13 +257,13 @@ impl Desk {
         // Modal panels may stop mouse events during bubbling. Track an active
         // drag in capture phase until the pointer is released anywhere.
         let listener=cx.listener(|s,e:&MouseMoveEvent,_,cx|{
-            if let Some(span)=&mut s.passages.span && span.dragging {
-                if e.pressed_button!=Some(MouseButton::Left) {span.dragging=false;}
+            if let Some(span)=&mut s.passages.span && span.drag.is_some() {
+                if e.pressed_button!=Some(MouseButton::Left) {span.drag = None;}
                 else if span.extend(e.position) {cx.notify();}
             }
         });
         root.capture_any_mouse_up(cx.listener(|s,_,_,_|{
-            if let Some(span)=&mut s.passages.span {span.dragging=false;}
+            if let Some(span)=&mut s.passages.span {span.drag = None;}
         })).child(canvas(|_,_,_|(),move|_,_,w,_|{
             w.on_mouse_event(move|e,phase,w,cx|if phase==DispatchPhase::Capture {listener(e,w,cx);});
         }).absolute().size_0())

@@ -2,7 +2,7 @@
     "name": "bookmanager",
     "version": "0.4.0",
     "private": true,
-    "description": "BookManager desktop - Rust and GPUI",
+    "description": "BookManager desktop library and document reader",
     "license": "MIT",
     "scripts": {
         "start": "node scripts/native.mjs run",

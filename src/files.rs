@@ -241,6 +241,7 @@ impl Desk {
     pub fn undo_files(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let Some(link)=self.lib.shared.clone() else {return;};
         if self.opening_book || self.tracking_reader {return;}
+        let from_tree = self.tree_focus.is_focused(w);
         self.run_job("최근 변경 확인",w,cx,move|progress|{
             let (id,changes)=link.undo_paths(&profile::root())?;
             for change in &changes {
@@ -248,7 +249,8 @@ impl Desk {
                 if !id.starts_with("names-") { change.version.check(&change.from)?; }
             }
             Ok((id, changes))
-        }, |s, (id, changes), w, cx| {
+        }, move |s, (id, changes), w, cx| {
+            if from_tree { s.tree_focus.focus(w, cx); }
             s.apply_paths(Plan::new(changes), Some(id), w, cx);
         });
     }
@@ -331,6 +333,10 @@ impl Desk {
             if !runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap_or(false)
                 || plan.rows.iter().any(|m|!m.from.starts_with(&root) || !m.to.starts_with(&root)) {return;}
         }
+        // The input field is removed while the rename job runs. Keep the tree
+        // as its return target on both completion and cancellation.
+        if self.menu == Menu::Rename && self.files.return_to_tree { self.close_folder_dialog(w, cx); }
+        let from_tree = self.tree_focus.is_focused(w);
         let title=if undo.is_some() {"최근 변경 취소"} else {"서재 경로 변경"};
         self.run_job(title,w,cx,move|progress|{
             let root=profile::root();
@@ -345,6 +351,7 @@ impl Desk {
             Ok((map,versions,saved.len(),failed,skipped))
         },move|s,(map,versions,count,failed,skipped),w,cx|{
             let warning=map.cleanup_warning;
+            if from_tree { s.tree_focus.focus(w, cx); }
             if count>0 {s.reconnect_paths(map,&versions,w,cx);}
             let mut message=if failed+skipped>0 {
                 crate::interface::translated!("복원 {}개 · 실패 {}개 · 중단 {}개. 남은 파일의 현재 이름과 변경 여부를 확인하세요.",number(count),number(failed),number(skipped))
@@ -428,6 +435,11 @@ impl Desk {
                 self.preview_names(cx);
             }
             "organize-files-direct" => self.rename_target(Entry::Book(epub), false, w, cx),
+            "organize-files-folder-name" => {
+                assert!(self.files.single_name() && self.files.sources[0].old == "refresh-test");
+                self.files.inputs[1].update(cx, |f, cx| f.set("refresh-test.02", w, cx));
+                self.preview_names(cx);
+            }
             "organize-files-change-type" | "organize-files-no-extension" => {
                 assert!(self.files.single_name());
                 let name = if op.ends_with("type") { "바꾼 이름.zip" } else { "바꾼 이름" };

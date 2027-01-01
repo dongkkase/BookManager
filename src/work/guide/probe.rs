@@ -2,6 +2,11 @@ use super::*;
 use serde_json::{Value,json};
 
 impl Desk{
+    pub(crate) fn guide_padding_position(&self, cx: &App) -> Point<Pixels> {
+        let input = self.active_guide().search.read(cx).rendered_bounds().unwrap();
+        point(input.left() + px(1.), input.top() - px(2.))
+    }
+
     pub(crate) fn guide_clear_position(&self, cx: &App) -> Point<Pixels> {
         let search = self.active_guide().search.read(cx);
         assert!(!search.content.is_empty());
@@ -14,6 +19,7 @@ impl Desk{
         json!({
             "page":format!("{:?}",self.guide_page()),"hub":format!("{:?}",self.work.guide.page),
             "selectedChars":self.passages.count(),
+            "searchSelection":g.search.read(cx).selection_offsets(),
             "section":g.section,"mac":g.mac,"expanded":g.expanded,
             "rows":if self.guide_page()==Page::Keys{self.shortcut_count(cx)}else{0},
             "highlight":g.highlight.map(|a|format!("{a:?}")),

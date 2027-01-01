@@ -210,7 +210,7 @@ impl Batch {
             ensure!(p.finish(),"작업 중단");
             commit(&self.outputs)
         }) {
-            ensure!(self.rollback(),"원본 복구가 끝나지 않았습니다. Rust 프로필의 outputs.pending.json을 확인하세요.");
+            ensure!(self.rollback(),"원본 복구가 끝나지 않았습니다. 앱 데이터 폴더의 outputs.pending.json을 확인하세요.");
             let _=fs::remove_file(journal);
             return Err(err);
         }

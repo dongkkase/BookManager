@@ -40,7 +40,7 @@ struct Gallery {
     image:Option<Picture>,
     owned:bool,
     halo:Option<raster::Halo>,
-    tilted:Option<Picture>,
+    tilted:Option<(Picture, raster::Projection)>,
     busy:bool,
     tilt:Spring,
     zoom: Spring,
@@ -124,7 +124,7 @@ impl Gallery {
     fn clear(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
         if let Some(im)=self.image.take() && self.owned {cx.drop_image(im,Some(w));}
         if let Some(glow)=self.halo.take() {cx.drop_image(glow.image,Some(w));}
-        if let Some(im)=self.tilted.take() {cx.drop_image(im,Some(w));}
+        if let Some((im, _))=self.tilted.take() {cx.drop_image(im,Some(w));}
         self.tilt=Spring::default();
         self.zoom=Spring::default();
         self.owned=false;
@@ -162,7 +162,7 @@ impl Gallery {
         let current=self.tilt.position;
         if self.busy || current==self.frame {return;}
         if current==[0.,0.] {
-            if let Some(image)=self.tilted.take() {cx.drop_image(image,Some(w));}
+            if let Some((image, _))=self.tilted.take() {cx.drop_image(image,Some(w));}
             self.frame=current;
             return;
         }
@@ -177,7 +177,7 @@ impl Gallery {
                 if s.preview.version!=version {return;}
                 if let Some(g)=&mut s.preview.gallery {
                     g.busy=false;
-                    if let Some(old)=g.tilted.take() {cx.drop_image(old,Some(w));}
+                    if let Some((old, _))=g.tilted.take() {cx.drop_image(old,Some(w));}
                     if g.closing.is_none() {g.tilted=frame;}
                     cx.notify();
                 }

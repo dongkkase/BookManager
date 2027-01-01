@@ -49,10 +49,10 @@ impl Desk {
             focus.focus(w, cx);
             cx.notify();
         }));
-        if index < 2 { return input.child(field.clone()); }
+        if index < 2 { return TextInput::padded(field, input); }
         let line = leading(size(12.), 1.3);
         input.group("number-input")
-            .child(div().flex_1().min_w_0().overflow_hidden().line_height(px(line)).child(field.clone()))
+            .child(TextInput::padded(field, row().flex_1().min_w_0().h_full().overflow_hidden().line_height(px(line))))
             .child(self.number_stepper(field, line, focused, cx, move |s, up, w, cx| {
                 s.step_rename_number(index, up, w, cx)
             }))

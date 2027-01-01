@@ -472,6 +472,7 @@ fn roundtrip(snapshot:Option<&Path>)->Result<()> {
     let db=lib.read()?;
     let thumb:String=db.query_row("SELECT thumb_path FROM files WHERE path=?1",[&path],|r|r.get(0))?;
     assert!(Path::new(&thumb).is_file());
+    assert_eq!(Path::new(&thumb).parent(), Some(lib.0.source.join("thumbnails").as_path()));
     assert_eq!(progress.first_cover().unwrap().as_slice(),fs::read(&thumb)?);
     let get=|sql:&str|db.query_row(sql,[&root],|r|r.get::<_,i64>(0));
     assert_eq!(get("SELECT count(*) FROM library_folders WHERE library_path=?1")?,3);

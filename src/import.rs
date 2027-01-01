@@ -312,7 +312,7 @@ fn from_source(source: &Path, target: &Path, previous: Option<&Path>, automatic:
     ensure!(identity(&config)? == before && revision(&source)? == version,
         "복사하는 동안 기존 데이터가 변경됐습니다. 잠시 후 다시 시도하세요.");
     if let Some(old) = previous {
-        import_reading(old, &target).context("이전 Rust판의 독서 기록을 가져올 수 없습니다.")?;
+        import_reading(old, &target).context("이전 버전의 독서 기록을 가져올 수 없습니다.")?;
     }
     profile::publish(&target.join("current"), name.as_bytes())?;
     let published = staging.keep();

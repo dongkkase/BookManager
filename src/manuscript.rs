@@ -60,7 +60,7 @@ pub(crate) enum Signal {
 impl EventEmitter<Signal> for Manuscript {}
 
 #[derive(Clone,Copy)]
-enum Drag {Text(usize),Bar(Pixels),Column{at:usize,col:usize,start:Pixels,width:Pixels},Block(reorder::Move),Image(picture::Grip),Video(video::Hit)}
+enum Drag {Text(crate::input::SelectionDrag),Bar(Pixels),Column{at:usize,col:usize,start:Pixels,width:Pixels},Block(reorder::Move),Image(picture::Grip),Video(video::Hit)}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TextStyle {

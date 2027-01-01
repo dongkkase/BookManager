@@ -356,7 +356,7 @@ impl Reader {
         let input=if !self.can_seek() {div().into_any_element()}
             else if matches!(self.drag,Some(Drag::Slider(..))) {
                 label((page+1).to_string(),12.,600.,chrome().ink).into_any_element()
-            } else {self.page_input.clone().into_any_element()};
+            } else { TextInput::padded(&self.page_input, center().size_full()).into_any_element() };
         row().tab_group().tab_index(2).tab_stop(false).w_full().h(px(42.)).flex_none().bg(rgb(chrome().bg)).border_t_1().border_color(rgb(chrome().line))
             .pl(px(x-field-total))
             .child(center().relative().flex_none().w(px(field)).h(px(28.)).rounded(px(6.)).bg(rgb(chrome().soft)).border_1().border_color(rgb(chrome().line))
@@ -491,12 +491,32 @@ impl Reader {
             .children(next.into_iter().map(|p| self.sheet(p))))
     }
 
+    // Embedded links and controls are outside the page's middle-click action.
+    // Cancel a press that started on the page but ended on a control, too.
+    fn body_control<T: gpui::InteractiveElement>(node: T, cx: &Context<Self>) -> T {
+        node.on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
+            .on_mouse_up(MouseButton::Middle, cx.listener(|s, _, _, cx| {
+                s.wheel_buttons.release(MouseButton::Middle);
+                cx.stop_propagation();
+            }))
+    }
+
     fn book(&mut self,w:&mut Window,cx:&mut Context<Self>)->Div {
         let area=self.stage();
         let mut book=div().relative().w_full().h(px(area.h)).flex_none().overflow_hidden()
             .bg(rgb(self.prefs.backdrop()))
             .on_mouse_down(MouseButton::Left,cx.listener(Self::mouse_down))
-            .on_mouse_down(MouseButton::Middle,cx.listener(|s,_,w,cx|s.action(Action::FullScreen,w,cx)))
+            .on_mouse_down(MouseButton::Middle, cx.listener(|s, _, w, _| {
+                w.prevent_default();
+                s.wheel_buttons.press(MouseButton::Middle);
+            }))
+            .on_mouse_up_out(MouseButton::Middle, cx.listener(|s, _, _, _| { s.wheel_buttons.release(MouseButton::Middle); }))
+            .on_mouse_up(MouseButton::Middle, cx.listener(|s, _, w, cx| {
+                if s.wheel_buttons.release(MouseButton::Middle) {
+                    w.prevent_default();
+                    s.action(Action::FullScreen, w, cx);
+                }
+            }))
             .on_mouse_down(MouseButton::Right, cx.listener(|s, _, _, _| s.wheel_buttons.press(MouseButton::Right)))
             .on_mouse_up(MouseButton::Left, cx.listener(|s, _, _, _| { s.wheel_buttons.release(MouseButton::Left); }))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|s, _, _, _| { s.wheel_buttons.release(MouseButton::Left); }))
@@ -553,7 +573,7 @@ impl Reader {
             let thumb = at(area.w - 10., top, 10., height).id("reader-scroll-thumb")
                 .child(at(inset, inset, 10. - 2. * inset, height - 2. * inset)
                     .rounded_full().bg(rgb(mix(chrome().edge, chrome().disabled, t))));
-            book = book.child(button.watch(thumb, cx));
+            book = book.child(Self::body_control(button.watch(thumb, cx), cx));
         }
         book
     }

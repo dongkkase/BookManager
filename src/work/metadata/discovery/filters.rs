@@ -255,7 +255,7 @@ impl Desk {
             chips = chips.child(flow.chip(value, remove, c, w));
         }
         let chips = form.removed.insert(chips, values.len() * 3 + group)
-            .child(flow.entry(w).child(field.clone()))
+            .child(TextInput::padded(&field, flow.entry(w)))
             .capture_action(cx.listener(move |s, _: &crate::input::Backspace, _, cx| {
                 if let Some(form) = &mut s.work.metadata.explorer.form {
                     let input = form.entries[group].read(cx);

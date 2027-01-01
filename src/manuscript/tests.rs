@@ -111,6 +111,26 @@ fn word_navigation_shares_field_boundaries_across_rope_chunks() {
     assert_eq!(d.word_step(last, false, true), emoji);
     assert_eq!(d.word_step(0, false, false), 0);
     assert_eq!(d.word_step(text.len(), true, false), text.len());
+
+    let decimal = document("책 07.5권");
+    assert_eq!(decimal.word_step("책 07".len(), true, true), "책 07.5".len());
+    assert_eq!(decimal.word_step("책 07.".len(), false, true), "책 ".len());
+    assert_eq!(decimal.span("책 07.".len(), false), "책 ".len().."책 07.5".len());
+}
+
+#[test]
+fn dragging_words_and_paragraphs_preserves_the_first_end_when_reversing() {
+    use crate::input::SelectionDrag;
+    let text = "한글 시작\n다시 07.5권 끝\n다음 문장";
+    let doc = document(text);
+    for clicks in [2, 3] {
+        let span = |word: &str| doc.span(text.find(word).unwrap(), clicks == 3);
+        let origin = span("07.5");
+        let drag = SelectionDrag::new(clicks, origin.start, origin.end);
+        assert_eq!(drag.extend(span("다음")), (origin.start, span("다음").end));
+        assert_eq!(drag.extend(span("시작")), (origin.end, span("시작").start));
+        assert_eq!(drag.extend(span("07.5")), (origin.start, origin.end));
+    }
 }
 
 #[test]

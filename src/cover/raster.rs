@@ -136,7 +136,32 @@ fn blur_halo(edges: RgbaImage, sigma: f32, display_height: f32) -> Halo {
 
 pub const PAD:f32=1.14;
 
-pub fn tilt(source:Picture,point:(f32,f32),height:f32)->Option<Picture> {
+#[derive(Clone, Copy)]
+pub(super) struct Projection {
+    x: (f32, f32),
+    y: (f32, f32),
+    focal: f32,
+    source: [f32; 2],
+    extent: [f32; 2],
+}
+
+impl Projection {
+    // Invert the rotation for both rasterization and pointer hit testing.
+    // The transparent margin around the texture belongs to the backdrop.
+    fn unproject(self, u: f32, v: f32) -> (f32, f32) {
+        let (sx, cx) = self.x;
+        let (sy, cy) = self.y;
+        let inverse = 1. / (cy * cx + (v * sx - u * sy * cx) / self.focal);
+        ((u * cx - v * sy * sx) * inverse, v * cy * inverse)
+    }
+
+    pub(super) fn contains(self, [x, y]: [f32; 2]) -> bool {
+        let (a, b) = self.unproject(x * self.extent[0], y * self.extent[1]);
+        a.abs() <= self.source[0] && b.abs() <= self.source[1]
+    }
+}
+
+pub(super) fn tilt(source:Picture,point:(f32,f32),height:f32)->Option<(Picture, Projection)> {
     let (w,h)=dimensions(&source);
     if w==0 || h==0 {return None;}
     let src=source.as_bytes(0)?;
@@ -144,16 +169,19 @@ pub fn tilt(source:Picture,point:(f32,f32),height:f32)->Option<Picture> {
     let ow=(w as f32*scale*PAD).ceil() as u32;
     let oh=(h as f32*scale*PAD).ceil() as u32;
     let mut out=RgbaImage::new(ow,oh);
-    let (sx,cx)=(-point.1*6f32.to_radians()).sin_cos();
-    let (sy,cy)=(point.0*6f32.to_radians()).sin_cos();
-    let focal=1200.*h as f32/height.max(1.);
+    let projection = Projection {
+        x: (-point.1 * 6f32.to_radians()).sin_cos(),
+        y: (point.0 * 6f32.to_radians()).sin_cos(),
+        focal: 1200. * h as f32 / height.max(1.),
+        source: [w as f32 * 0.5, h as f32 * 0.5],
+        extent: [ow as f32, oh as f32].map(|n| n / (2. * scale * PAD)),
+    };
     for (x,y,pixel) in out.enumerate_pixels_mut() {
         let u=(x as f32+0.5-ow as f32*0.5)/scale;
         let v=(y as f32+0.5-oh as f32*0.5)/scale;
-        // Invert the perspective projection of the rotated page in camera space.
-        let inverse=1./(cy*cx+(v*sx-u*sy*cx)/focal);
-        let a=(u*cx-v*sy*sx)*inverse+(w as f32-1.)*0.5;
-        let b=v*cy*inverse+(h as f32-1.)*0.5;
+        let (a, b) = projection.unproject(u, v);
+        let a = a + (w as f32 - 1.) * 0.5;
+        let b = b + (h as f32 - 1.) * 0.5;
         if a<0. || a>=w as f32 || b<0. || b>=h as f32 {continue;}
         let (ix,iy)=(a as u32,b as u32);
         let left=(iy*w+ix) as usize*4;
@@ -165,7 +193,7 @@ pub fn tilt(source:Picture,point:(f32,f32),height:f32)->Option<Picture> {
             pixel.0[k]=(blend(0)*(1.-fy)+blend(next)*fy).round() as u8;
         }
     }
-    Some(texture(out))
+    Some((texture(out), projection))
 }
 
 #[cfg(test)]
@@ -203,8 +231,13 @@ mod tests {
         let picture=texture(img);
         let halo=ambient(&picture,660.).unwrap();
         assert!(halo.width>1. && halo.height>1.);
-        let result=tilt(picture,(1.,-0.5),620.).unwrap();
+        let (result, projection) = tilt(picture, (1., -0.5), 620.).unwrap();
         assert_eq!(result.as_bytes(0).unwrap()[3],0);
+        assert!(projection.contains([0., 0.]));
+        assert!(projection.contains([-1.005, 0.]));
+        assert!(!projection.contains([0.99, 0.]));
+        assert!(!projection.contains([-1.1, 0.]));
+        assert!(!projection.contains([0., 1.1]));
     }
 
     #[test]

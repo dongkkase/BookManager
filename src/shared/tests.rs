@@ -955,7 +955,10 @@ mod changes {
             v["libraries"]=json!([source,other]);
             v["library_entries"]=json!([{"path":dir,"alias":"name","group":"set"}]);
             v["folder_last_path"]=json!(dir);
-            v["favorites"]=json!([dir,{"path":other,"alias":"peer"}]);
+            v["favorites"]=json!([dir,{"path":other,"alias":"peer"},
+                {"path":dir.join("하위"),"name":"별칭","unchanged":true}]);
+            v["folder_favorites"]=json!([{"path":format!(" {} ",dir.display()),"name":"새 자료","unchanged":123},
+                {"path":dir,"name":"옮긴 자료","custom":true}]);
             Ok(())
         })?;
         f.link.write(|tx|{
@@ -988,6 +991,8 @@ mod changes {
         let cfg:Value=serde_json::from_slice(&fs::read(f.link.0.source.join("config.json"))?)?;
         assert_eq!(cfg["favorites"][1]["path"],json!(other));
         assert_eq!(cfg["favorites"][0],key(&after)?);
+        assert_eq!(cfg["favorites"][2],json!({"path":key(&after.join("하위"))?,"name":"별칭","unchanged":true}));
+        assert_eq!(cfg["folder_favorites"][0],json!({"path":key(&after)?,"name":"옮긴 자료","unchanged":123}));
         assert_eq!(cfg["library_entries"][0]["alias"],"name");
         assert_eq!(cfg["library_entries"][0]["path"],key(&after)?);
         assert_eq!(cfg["folder_last_path"],key(&after)?);
@@ -1000,8 +1005,18 @@ mod changes {
             (new.clone(),key(&after)?));
         assert_eq!(reader.query_row("SELECT book FROM storage",[],|r|r.get::<_,String>(0))?,new.nfd().collect::<String>());
         assert_eq!(catalog.query_row("SELECT revision FROM catalog_state",[],|r|r.get::<_,i64>(0))?,2);
+        // A label the user set separately must survive undo even if it happens to
+        // equal the renamed folder's basename.
+        f.link.patch(|v| {
+            v["favorites"][0] = json!({"path":key(&after)?,"name":"옮긴 자료"});
+            Ok(())
+        })?;
         let (id,rows)=f.link.undo_paths(&root)?;
         f.link.change_paths(&root,&Plan::new(rows),Some(&id),&Progress::default())?;
+        let restored: Value = serde_json::from_slice(&fs::read(f.link.0.source.join("config.json"))?)?;
+        assert_eq!(restored["folder_favorites"][0],json!({"path":source,"name":"새 자료","unchanged":123}));
+        assert_eq!(restored["folder_favorites"][1],json!({"path":source,"name":"옮긴 자료","custom":true}));
+        assert_eq!(restored["favorites"][0],json!({"path":source,"name":"옮긴 자료"}));
         assert!(book.is_file());
         assert_eq!(file_key(&db,&book)?,Some(old));
         Ok(())

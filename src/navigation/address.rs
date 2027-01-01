@@ -144,8 +144,8 @@ impl Desk {
         let entity = cx.entity_id();
         row().id("folder-address").size_full().cursor_text().text_size(px(interface::size(12.)))
             .child(center().w(px(29.)).flex_none().child(icon("FolderOpen", 16., c.muted)))
-            .child(div().flex_1().min_w_0().pl(px(10.))
-                .pr(px(if self.navigation.address.read_only { 30. } else { 10. })).child(self.address.clone()))
+            .child(TextInput::padded(&self.address, row().flex_1().min_w_0().h(px(interface::size(26.)))
+                .pl(px(10.)).pr(px(if self.navigation.address.read_only { 30. } else { 10. }))))
             .when(!self.navigation.address.read_only, |n| {
                 let key = Lettering::workspace(10., 500., c.muted);
                 n.child(center().flex_none().h(px(key.size + 6.)).px(px(5.)).mr(px(8.)).rounded(px(3.))

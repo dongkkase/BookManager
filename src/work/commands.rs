@@ -167,8 +167,8 @@ impl Desk {
             .capture_action(cx.listener(|s, _: &input::Home, w, cx| s.command_key("home", w, cx)))
             .capture_action(cx.listener(|s, _: &input::End, w, cx| s.command_key("end", w, cx)))
             .child(icon("Search", 18., c.muted))
-            .child(div().flex_1().min_w_0().text_size(px(interface::size(14.))).font(interface::ui_font(400.))
-                .text_color(rgb(c.ink)).child(self.work.command.clone()))
+            .child(TextInput::padded(&self.work.command, row().flex_1().min_w_0().h(px(interface::size(28.)))
+                .text_size(px(interface::size(14.))).font(interface::ui_font(400.)).text_color(rgb(c.ink))))
             .child(key(if cfg!(target_os = "macos") { "Cmd+K" } else { "Ctrl+K" }));
         let mut body = col().w(px(width)).max_h(px(limit))
             .bg(rgb(c.card)).rounded(c.card_radius()).border_1().border_color(rgb(c.line))

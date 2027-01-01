@@ -167,9 +167,8 @@ impl Desk {
         let field = row().flex_1().min_w_0().h(px(input_height)).px(px(10.)).text_size(px(size(12.))).font(interface::ui_font(400.))
             .rounded(px(4.)).border_1().border_color(rgb(c.line)).bg(rgb(c.panel))
             .when(focused, |n| n.child(div().absolute().inset(px(-5.)).rounded(px(8.))
-                .border_2().border_color(rgb(c.accent))))
-            .child(self.editor.clone());
-        let mut form = row().w_full().gap(px(8.)).child(field);
+                .border_2().border_color(rgb(c.accent))));
+        let mut form = row().w_full().gap(px(8.)).child(TextInput::padded(&self.editor, field));
         form = if self.editor.read(cx).content.trim().is_empty() {
             form.child(submit.opacity(0.45))
         } else { form.child(self.bar_button(click(submit, "list-save", cx, Self::save_collection_name), save, cx)) };
@@ -219,10 +218,11 @@ impl Desk {
         let body = col().w_full().pr(px(gutter)).max_h(px(room)).id("collections-form").child(form);
         let mut footer = row().w_full().flex_none().rounded_b(px(13.)).min_h(px(63.)).px(px(20.)).py(px(14.))
             .gap(px(8.)).border_t_1().border_color(rgb(c.line)).bg(rgb(c.panel)).child(grow())
-            .child(self.folder_action(("close-list", "닫기"), FolderAction::Normal, true, w, cx, Self::close_collections));
+            .child(self.folder_action(("close-list", "닫기"), FolderAction::Normal, !self.saving_catalog, w, cx, Self::close_collections));
         if adding {
-            footer = footer.child(self.folder_action(("add-members", "추가"), FolderAction::Primary,
-                self.picker.selected.is_some(), w, cx, Self::add_members));
+            let title = if self.saving_catalog { "책 목록을 불러오는 중..." } else { "추가" };
+            footer = footer.child(self.folder_action(("add-members", title), FolderAction::Primary,
+                !self.saving_catalog && self.picker.selected.is_some(), w, cx, Self::add_members));
         }
         col().relative().w(px(width)).bg(rgb(c.card)).rounded(px(14.)).occlude().overflow_hidden()
             .border_1().border_color(rgb(c.line)).shadow(c.floating_shadow()).child(heading)

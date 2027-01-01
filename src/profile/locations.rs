@@ -53,6 +53,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn windows_first_start_and_reopen_keep_the_catalog_outside_app_data() -> Result<()> {
+        for portable_at_root in [false, true] {
+            let temp = tempfile::tempdir()?;
+            let local = temp.path().join("AppData/Local");
+            let bin = local.join("Programs/BookManager");
+            fs::create_dir_all(&bin)?;
+            let dirs = Locations::resolve(Platform::Windows, &bin, &local, portable_at_root.then_some(local.as_path()))?;
+            let app_data = windows_profile(&local, Some(&dirs.active));
+            assert_eq!(app_data, local.join(if portable_at_root { "BookManagerAppData" } else { "BookManagerData" }));
+            ensure_private(&app_data)?;
+            fs::write(app_data.join("workspace.json"), b"{}")?;
+            assert_eq!(migration::install(&dirs, false)?, migration::Origin::Created);
+            assert!(dirs.active.join("library.db").is_file() && dirs.active.join("config.json").is_file());
+            let settings = crate::import::settings(&dirs.active.join("config.json"), &dirs.active)?;
+            assert_eq!(settings["thumbnail_directory"], serde_json::json!(dirs.active.join("thumbnails")));
+            assert!(!app_data.join("library.db").exists());
+            assert!(!dirs.active.join("workspace.json").exists());
+            assert_eq!(windows_profile(&local, Some(&dirs.active)), app_data);
+            assert_eq!(migration::install(&dirs, false)?, migration::Origin::Existing);
+            assert_eq!(fs::read(app_data.join("workspace.json"))?, b"{}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn bundle_portable_and_installed_paths_follow_the_existing_desktop_app()->Result<()>{
         let home=tempfile::tempdir()?;
         let support=home.path().join("Application Support");

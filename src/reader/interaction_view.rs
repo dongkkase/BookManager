@@ -139,7 +139,7 @@ impl Reader {
             // The document stores links and pictures separately. Interleave
             // their tab stops in reading order within each displayed page.
             targets.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
-            book = book.children(targets.into_iter().map(|(_, _, node)| node));
+            book = book.children(targets.into_iter().map(|(_, _, node)| Self::body_control(node, cx)));
             if frames { book = book.child(self.chapter_edges(page, &places, false, cx)); }
         }
         book

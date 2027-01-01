@@ -90,7 +90,7 @@ impl Desk {
             .overflow_hidden().cursor_text().on_mouse_down(MouseButton::Left, |_,_,cx| cx.stop_propagation());
         let mut path = columns.cell(1).gap(px(columns.path_gap));
         if edit {
-            path = path.child(field.child(state.input.clone()));
+            path = path.child(TextInput::padded(&state.input, field));
         } else {
             let dest = if mixed { interface::tr("저장 경로가 서로 다릅니다").into() } else { target.to_string_lossy().into_owned() };
             let face = Lettering::workspace_at_size(size, 490., if mixed { 0x757575 } else { c.ink });

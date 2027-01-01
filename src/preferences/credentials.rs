@@ -253,8 +253,8 @@ impl Desk {
         let inline=matches!(slot,Secret::Search(0..=5));
         let value=row().flex_1().min_w(px(42.)).min_h(px(interface::size(28.).max(38.)))
             .px(px(if inline {8.}else{10.})).when(!inline,|n|n.ml(px(8.)))
-            .text_size(px(interface::size(12.))).font(interface::ui_font(400.)).cursor_text()
-            .child(input.clone())
+            .text_size(px(interface::size(12.))).font(interface::ui_font(400.));
+        let value = TextInput::padded(&input, value)
             .on_mouse_down(MouseButton::Left,cx.listener(move|s,_,w,cx|{
                 s.prefs.keyboard_nav=false;
                 if let Some(i)=s.prefs.actions().iter().position(|v|*v==action) {s.prefs.focus=Focus::Body(i);}

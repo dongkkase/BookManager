@@ -72,7 +72,7 @@ pub(super) fn inspect()->Status {
         let default=CurrentUser.is_default(ext);
         let registered=registration::registered(&CurrentUser,ext,&exe);
         let handler=query(ext,ASSOCSTR_FRIENDLYAPPNAME).or_else(||query(ext,ASSOCSTR_PROGID)).unwrap_or_default();
-        Entry{ext,handler,supported:registered.is_ok() && default.is_ok(),
+        Entry{ext,handler:registration::display_name(handler),supported:registered.is_ok() && default.is_ok(),
             registered:registered.unwrap_or_default(),default:default.unwrap_or_default()}
     }).collect();
     Status{windows:true,entries,disabled:None}
@@ -86,7 +86,9 @@ pub(super) fn apply(choices:&Selection)->Applied{
 }
 
 pub(super) fn settings()->bool{
-    ["ms-settings:defaultapps?registeredAppUser=BookManager%20Rust","ms-settings:defaultapps"].into_iter().any(|uri|{
+    let id = registration::registration_id(&CurrentUser).ok();
+    let target = id.map(|name| format!("ms-settings:defaultapps?registeredAppUser={}", name.replace(' ', "%20")));
+    target.as_deref().into_iter().chain(["ms-settings:defaultapps"]).any(|uri|{
         let status=unsafe{ShellExecuteW(null_mut(),wide("open").as_ptr(),wide(uri).as_ptr(),null(),null(),1)};
         (status as isize)>32
     })

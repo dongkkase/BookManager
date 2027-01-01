@@ -17,6 +17,7 @@ pub(super) enum Action {
 #[derive(Default)]
 pub(super) struct WheelButtons {
     left: bool,
+    middle: bool,
     right: bool,
     suppress_context: bool,
 }
@@ -25,6 +26,7 @@ impl WheelButtons {
     pub(super) fn press(&mut self, button: MouseButton) {
         match button {
             MouseButton::Left => self.left = true,
+            MouseButton::Middle => self.middle = true,
             MouseButton::Right => {
                 self.right = true;
                 self.suppress_context = false;
@@ -40,6 +42,7 @@ impl WheelButtons {
 
     pub(super) fn release(&mut self, button: MouseButton) -> bool {
         match button {
+            MouseButton::Middle => std::mem::take(&mut self.middle),
             MouseButton::Right => std::mem::take(&mut self.right) && !self.suppress_context,
             MouseButton::Left => {
                 self.left = false;
@@ -243,7 +246,11 @@ impl Reader {
             }
             Action::Voice(cmd)=>self.voice_cmd(cmd,w,cx),
             Action::Immersive(b)=>{self.prefs.immersive=b;self.save();}
-            Action::FullScreen=>w.toggle_fullscreen(),
+            Action::FullScreen => {
+                #[cfg(feature = "visual-checks")]
+                if self.automated && self.check.as_mut().is_some_and(probe::Check::record_fullscreen) { return; }
+                w.toggle_fullscreen();
+            }
             Action::StopScroll => self.scroller.stop(),
             Action::Mode(Flow::Scroll) if self.prefs.mode == Flow::Scroll => {}
             Action::Mode(m)=>{self.prefs.set_mode(m);changed=true;}
@@ -773,8 +780,9 @@ impl Reader {
             match key {
                 "escape" if self.scroller.menu.is_some()=>self.scroller.menu=None,
                 "escape" if self.scroller.auto=>self.scroller.stop(),
-                "pageup"|"up"=>self.navigate(-1,w,cx),
-                "pagedown"|"down"|"space"=>self.page_key(if mods.shift {-1}else{1},e.is_held,w,cx),
+                "pageup" | "up" => self.page_key(-1, e.is_held, w, cx),
+                "pagedown" | "down" => self.page_key(1, e.is_held, w, cx),
+                "space" => self.page_key(if mods.shift { -1 } else { 1 }, e.is_held, w, cx),
                 _=>return,
             }
             cx.notify();
@@ -1233,6 +1241,16 @@ mod tests {
             assert_eq!(Selection::caret(&text, 0, after.0, after.1), 1);
             assert_eq!(Selection::caret(&text, 0, 40. - after.0, 64. - after.1), 0);
         }
+    }
+
+    #[test]
+    fn middle_click_requires_a_press_and_does_not_enable_wheel_zoom() {
+        let mut buttons = WheelButtons::default();
+        assert!(!buttons.release(MouseButton::Middle));
+        buttons.press(MouseButton::Middle);
+        assert!(!buttons.zooming());
+        assert!(buttons.release(MouseButton::Middle));
+        assert!(!buttons.release(MouseButton::Middle));
     }
 
     #[test]

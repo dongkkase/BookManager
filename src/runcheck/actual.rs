@@ -479,8 +479,10 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             if stage.starts_with("organize-notes") {
                 state["annotationCount"] = s.lib.annotation_count.into();
             }
-            if stage == "organize-gap-notice" {
+            if stage == "organize-enter" || stage == "organize-gap-notice" {
                 state["notice"] = json!(s.status);
+            }
+            if stage == "organize-gap-notice" {
                 state["libraryCheck"] = json!(s.lib.gaps.as_ref().map(|gaps| gaps.len()));
             }
             if stage == "organize-gap-recheck" && let Some(gaps) = &s.lib.gaps {

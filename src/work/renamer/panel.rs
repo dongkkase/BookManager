@@ -242,8 +242,9 @@ impl Desk {
         let ring = |radius| div().absolute().inset(px(-3.)).rounded(px(radius)).border_2().border_color(rgb(c.accent));
         let mut custom = field().min_w(px(94.)).w(px(if compact { 120. } else { 212. })).px(px(9.)).pb(px(2.));
         if !opts.keep && opts.pattern == 4 && matches!(editor.editing, Some(Edit::Custom)) {
-            bar = bar.child(custom.relative().child(ring(11.))
-                .font(interface::ui_font(500.)).text_size(px(interface::size(13.))).child(editor.input.clone()));
+            let input = custom.relative().child(ring(11.))
+                .font(interface::ui_font(500.)).text_size(px(interface::size(13.)));
+            bar = bar.child(TextInput::padded(&editor.input, input));
         } else {
             custom = custom.child(if opts.custom.is_empty() { line("사용자 정의", 13., 500., c.muted) }
                 else { line(opts.custom.clone(), 13., 500., c.ink) });
@@ -285,8 +286,9 @@ impl Desk {
         let digit_width = f32::from(Lettering::workspace(13., 500., c.ink).shape("0", w).width);
         let cell = center().h_full().w(px((digit_width * 6. + 8.).max(51.))).px(px(2.)).pb(px(2.));
         if !opts.keep && matches!(editor.editing, Some(Edit::Start)) {
-            control = control.child(cell.relative().child(ring(9.)).font(interface::ui_font(interface::list_weight(620.)))
-                .text_size(px(interface::size(13.))).child(editor.input.clone()));
+            let input = cell.relative().child(ring(9.)).font(interface::ui_font(interface::list_weight(620.)))
+                .text_size(px(interface::size(13.)));
+            control = control.child(TextInput::padded(&editor.input, input));
         } else {
             let cell = cell.child(label(editor.start_text(), 13., interface::list_weight(620.), c.ink));
             control = if opts.keep { control.child(cell) } else {
@@ -532,7 +534,11 @@ impl Desk {
             cell(0.31).child(field.cursor(CursorStyle::OperationNotAllowed)
                 .child(line(delete_label(), size, 510., c.muted).line_through()))
         } else if editing {
-            cell(0.31).child(field.font(interface::ui_font(510.)).text_size(px(interface::size(size))).child(editor.input.clone()))
+            let input = field.font(interface::ui_font(510.)).text_size(px(interface::size(size)));
+            // A second click or a text selection belongs to the editor, not
+            // to the row's focus and reorder handlers.
+            cell(0.31).child(TextInput::padded(&editor.input, input))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         } else {
             let hint = if invalid { interface::tr("변경 후 내부 경로가 중복됩니다").to_owned() } else { proposed.clone() };
             let input = click(field.child(inactive_name(&proposed, size, c.ink, w)), ("page-edit", i), cx,

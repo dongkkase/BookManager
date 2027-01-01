@@ -4,6 +4,8 @@
 mod history;
 mod paragraph;
 mod placeholder;
+mod selection;
+pub(crate) use selection::{SelectionDrag, word_edge, word_range};
 mod stepper;
 pub(crate) use stepper::{NumberRepeat, NumberStepper};
 use std::ops::Range;
@@ -63,13 +65,14 @@ pub struct TextInput {
     last_layout: Option<ShapedLine>,
     paragraph:Option<paragraph::Layout>,
     last_bounds: Option<Bounds<Pixels>>,
+    padded_bounds: Option<Bounds<Pixels>>,
     scroll_x: Pixels,
     centered: bool,
     number_mode: NumberMode,
     integer_limit: Option<usize>,
     pub(crate) inherit_line_height: bool,
     window_fonts: bool,
-    is_selecting: bool,
+    drag: Option<SelectionDrag>,
 }
 
 impl NumberMode {
@@ -128,22 +131,6 @@ fn limited_insertion<'a>(content: &str, range: &Range<usize>, value: &'a str, li
     value
 }
 
-// Ctrl+Right lands at the next word start. Option+Right on macOS stops at
-// the end of the word before the spaces. Keep punctuation and emoji as units.
-pub(crate) fn word_edge(text: &str, at: usize, forward: bool, to_word_end: bool) -> usize {
-    if !forward {
-        return text[..at].split_word_bound_indices().rfind(|(_, part)| !part.trim().is_empty())
-            .map_or(0, |(start, _)| start);
-    }
-    let mut parts = text[at..].split_word_bound_indices();
-    if to_word_end {
-        return parts.find(|(_, part)| !part.trim().is_empty())
-            .map_or(text.len(), |(start, part)| at + start + part.len());
-    }
-    parts.next();
-    parts.find(|(_, part)| !part.trim().is_empty()).map_or(text.len(), |(start, _)| at + start)
-}
-
 fn caret_scroll_x(previous: Pixels, caret: Pixels, width: Pixels, text: Pixels, dragging: bool) -> Pixels {
     let max = (text - width).max(px(0.));
     let left = previous.clamp(px(0.), max);
@@ -188,6 +175,22 @@ impl TextInput {
             }
             return;
         }
+        let by_word = if cfg!(target_os = "macos") { mods.alt && !mods.control } else { mods.control && !mods.alt };
+        if by_word && !mods.platform && !mods.shift && matches!(key, "backspace" | "delete") {
+            window.prevent_default();
+            cx.stop_propagation();
+            let mut range = self.selected_range.clone();
+            if range.is_empty() {
+                let direction = if key == "delete" { "right" } else { "left" };
+                if let Some(edge) = self.navigation_target(direction, mods) {
+                    range = edge.min(range.start)..edge.max(range.end);
+                }
+            }
+            if !range.is_empty() {
+                self.replace_text_in_range(Some(self.range_to_utf16(&range)), "", window, cx);
+            }
+            return;
+        }
         if let Some(dest) = self.navigation_target(key, mods) {
             if !mods.shift {
                 self.move_to(dest, window, cx);
@@ -216,7 +219,7 @@ impl TextInput {
             self.selected_range=value.selection;
             self.selection_reversed=value.reversed;
             self.last_layout=None;
-            self.is_selecting=false;
+            self.drag = None;
             window.notify_text_input_changed(&self.focus_handle);
             cx.notify();
         }
@@ -330,18 +333,41 @@ impl TextInput {
             self.highlight_all(window, cx);
             return;
         }
-        self.is_selecting = true;
         window.request_virtual_keyboard();
-
-        if event.modifiers.shift {
-            self.select_to(self.index_for_mouse_position(event.position), window, cx);
+        if event.click_count >= 2 && !event.modifiers.shift && self.marked_range.is_none() {
+            let at = self.pointer_index(event.position, true);
+            let whole_line = event.click_count >= 3 || self.masked;
+            let selected = if whole_line { selection::paragraph(&self.content, at) }
+                else { word_range(&self.content, at) };
+            self.drag = Some(SelectionDrag::new(if whole_line { 3 } else { 2 }, selected.start, selected.end));
+            self.selected_range = selected;
+            self.selection_reversed = false;
+            self.selection_changed(window, cx);
         } else {
-            self.move_to(self.index_for_mouse_position(event.position), window, cx)
+            let at = self.pointer_index(event.position, false);
+            if event.modifiers.shift {
+                self.select_to(at, window, cx);
+            } else {
+                self.move_to(at, window, cx);
+            }
+            let anchor = if self.selection_reversed { self.selected_range.end } else { self.selected_range.start };
+            self.drag = Some(SelectionDrag::new(1, anchor, at));
         }
     }
 
     fn on_mouse_up(&mut self, _: &MouseUpEvent, _window: &mut Window, _: &mut Context<Self>) {
-        self.is_selecting = false;
+        self.drag = None;
+    }
+
+    // A drag can cross the border into a sibling button or outside a dialog.
+    // GPUI's div.on_mouse_move only sees moves within the original hitbox.
+    fn track_selection(input: &Entity<Self>, window: &mut Window) {
+        let field = input.clone();
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, w, cx| {
+            if phase == gpui::DispatchPhase::Capture && event.dragging() && field.read(cx).drag.is_some() {
+                field.update(cx, |t, cx| t.on_mouse_move(event, w, cx));
+            }
+        });
     }
 
     fn on_mouse_move(
@@ -350,8 +376,20 @@ impl TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_selecting {
-            self.select_to(self.index_for_mouse_position(event.position), window, cx);
+        let Some(drag) = self.drag else { return; };
+        let at = self.pointer_index(event.position, drag.clicks >= 2);
+        let target = match drag.clicks {
+            1 => at..at,
+            2 => word_range(&self.content, at),
+            _ => selection::paragraph(&self.content, at),
+        };
+        let (anchor, head) = drag.extend(target);
+        let reversed = head < anchor;
+        let range = anchor.min(head)..anchor.max(head);
+        if range != self.selected_range || reversed != self.selection_reversed {
+            self.selected_range = range;
+            self.selection_reversed = reversed;
+            self.selection_changed(window, cx);
         }
     }
 
@@ -439,29 +477,33 @@ impl TextInput {
         self.move_to(0,w,cx);
         cx.on_next_frame(w,move|field,w,cx|{
             if field.focus_handle.is_focused(w) && field.marked_range.is_none() && field.selected_range == (0..0)
-                && !field.is_selecting && field.last_bounds.is_some() {
-                field.move_to(field.index_for_mouse_position(position),w,cx);
+                && field.drag.is_none() && field.last_bounds.is_some() {
+                field.move_to(field.pointer_index(position, false),w,cx);
             }
         });
     }
 
-    fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
+    fn pointer_index(&self, position: Point<Pixels>, glyph: bool) -> usize {
         if self.content.is_empty() {
             return 0;
         }
 
-        if let Some(layout)=&self.paragraph {return layout.hit(position,&self.content);}
+        if let Some(layout) = &self.paragraph { return layout.pointer_index(position, &self.content, glyph); }
         let (Some(bounds), Some(line)) = (self.last_bounds.as_ref(), self.last_layout.as_ref())
         else {
             return 0;
         };
-        if position.y < bounds.top() {
+        let hit = self.padded_bounds.as_ref().unwrap_or(bounds);
+        if position.y < hit.top() {
             return 0;
         }
-        if position.y > bounds.bottom() {
+        if position.y > hit.bottom() {
             return self.content.len();
         }
-        self.content_offset(line.closest_index_for_x(position.x - bounds.left() + self.scroll_x))
+        if !self.masked && line.text != self.content { return self.content.len(); }
+        let x = position.x - bounds.left() + self.scroll_x;
+        let index = if glyph { line.index_for_x(x).unwrap_or(line.text.len()) } else { line.closest_index_for_x(x) };
+        self.content_offset(index)
     }
 
     fn select_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {
@@ -538,8 +580,9 @@ impl TextInput {
         self.marked_range = None;
         self.last_layout = None;
         self.last_bounds = None;
+        self.padded_bounds = None;
         self.scroll_x = px(0.);
-        self.is_selecting = false;
+        self.drag = None;
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
     }
@@ -640,6 +683,7 @@ impl EntityInputHandler for TextInput {
             caret = bounded.len();
             text = bounded;
         }
+        self.drag = None;
         self.content = text.into();
         if self.marked_range.is_some() {
             self.history.finish_mark(&self.content);
@@ -672,6 +716,7 @@ impl EntityInputHandler for TextInput {
 
         let Some(insert) = self.number_mode.insertion(&self.content, &range, new_text) else { return; };
         let new_text = limited_insertion(&self.content, &range, &insert, self.max_length);
+        self.drag = None;
         if self.marked_range.is_none() {self.history.begin_mark(self.value());}
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
@@ -886,7 +931,7 @@ impl Element for TextElement {
         let scroll_x = if input.centered && line.width < width {
             (line.width - width) * 0.5
         } else if input.focus_handle.is_focused(window) {
-            caret_scroll_x(input.scroll_x, cursor_pos, bounds.size.width.max(px(1.)), line.width, input.is_selecting)
+            caret_scroll_x(input.scroll_x, cursor_pos, bounds.size.width.max(px(1.)), line.width, input.drag.is_some())
         } else {
             px(0.)
         };
@@ -944,6 +989,7 @@ impl Element for TextElement {
         cx: &mut App,
     ) {
         let focus_handle = self.input.read(cx).focus_handle.clone();
+        TextInput::track_selection(&self.input, window);
         window.handle_input(
             &focus_handle,
             ElementInputHandler::new(bounds, self.input.clone()),
@@ -973,6 +1019,7 @@ impl Element for TextElement {
         self.input.update(cx, |input, _cx| {
             input.last_layout = Some(line);
             input.last_bounds = Some(bounds);
+            input.padded_bounds = None;
             input.scroll_x = prepaint.scroll_x;
         });
     }
@@ -1003,7 +1050,6 @@ impl Render for TextInput {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
-            .on_mouse_move(cx.listener(Self::on_mouse_move))
             .w_full()
             .when(self.inherit_line_height, |n| n.h_full())
             .when(!self.inherit_line_height, |n| n
@@ -1073,7 +1119,7 @@ impl TextInput {
             window_fonts: crate::interface::using_window_fonts(),
             slide: None, menu_search: false, clip_hint: false, folder_input: false, placeholder: placeholder.to_string().into(), selected_range: 0..0,
             selection_reversed: false, marked_range: None, last_layout: None,
-            last_bounds: None, paragraph:None, scroll_x: px(0.), centered: false, inherit_line_height: false, is_selecting: false,
+            last_bounds: None, padded_bounds: None, paragraph:None, scroll_x: px(0.), centered: false, inherit_line_height: false, drag: None,
         }
     }
 
@@ -1090,6 +1136,24 @@ impl TextInput {
     }
 
     pub(crate) fn rendered_bounds(&self) -> Option<Bounds<Pixels>> { self.last_bounds }
+
+    // The visible border of a single-line field encloses its padding. Only
+    // forward presses outside the editor so a text click is handled once.
+    pub(crate) fn padded(field: &Entity<Self>, frame: gpui::Div) -> gpui::Div {
+        let field = field.clone();
+        // Measure the whole hit area after painting the line. A horizontal
+        // drag through the padding must keep tracking the pointer's x position.
+        let area = field.clone();
+        let padding = gpui::canvas(|_, _, _| (), move |bounds, _, _, cx| {
+            area.update(cx, |input, _| input.padded_bounds = Some(bounds));
+        }).absolute().inset_0();
+        frame.relative().cursor_text().child(field.clone()).child(padding).on_mouse_down(MouseButton::Left, move |e, w, cx| {
+            w.prevent_default();
+            let Some(bounds) = field.read(cx).last_bounds else { return };
+            if bounds.contains(&e.position) { return; }
+            field.update(cx, |input, cx| input.on_mouse_down(e, w, cx));
+        })
+    }
 
     pub fn set(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.reset(window, cx);

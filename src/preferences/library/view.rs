@@ -393,7 +393,8 @@ impl Desk {
                     }
                 }))
                 .gap(px(18.)).pl(px(12.)).pr(px(10.)).h(px(field_height)).text_size(px(interface::size(12.)))
-                .child(label(title,12.,500.,c.ink).flex_none()).child(div().flex_1().child(input.clone()))
+                .child(label(title,12.,500.,c.ink).flex_none())
+                .child(TextInput::padded(input, row().flex_1().min_w_0().h_full()))
                 .when(stack,|n|n.flex_none().w_full()).when(!stack,|n|n.flex_1());
             fields=fields.child(field);
         }

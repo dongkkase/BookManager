@@ -193,8 +193,8 @@ impl Desk {
                 else { s.txt_mut().replace = !s.txt().replace; }
             }).hover(move |n| n.bg(rgb(c.hover))), "바꾸기 펼치기/접기", c));
         } else { top = top.child(center().w(px(24.)).child(icon("Search", 11. * interface::scale(), c.muted))); }
-        top = top.child(div().flex_1().min_w_0().px(px(7.)).overflow_hidden()
-            .text_size(px(interface::size(if big { 13. } else { 11. }))).child(f.term.clone()));
+        top = top.child(TextInput::padded(&f.term, row().flex_1().min_w_0().h_full().px(px(7.)).overflow_hidden()
+            .text_size(px(interface::size(if big { 13. } else { 11. })))));
         for (j, (short, on, title)) in [("Aa", f.options.case_sensitive, r"대소문자를 구분해 찾습니다.\n‘Book’을 검색하면 ‘book’은 제외합니다."),
             ("ab", f.options.whole_word, r"단어 전체가 일치할 때만 찾습니다.\n‘책’을 검색하면 ‘책장’은 제외합니다."),
             (".*", f.options.regex, r"정규식으로 패턴을 찾습니다.\n‘제[0-9]+장’은 ‘제1장’, ‘제12장’과 일치합니다.")].into_iter().enumerate() {
@@ -231,8 +231,8 @@ impl Desk {
             if big { body = body.child(label("바꿀 내용", 13., 550., c.muted).mt(px(9.))); }
             let ab = toggle("AB", f.options.preserve_case).w(px(if big { 33. } else { 28. }))
                 .when(big, |n| n.mr(px(3.)));
-            let input = div().flex_1().min_w_0().px(px(if big { 11. } else { 7. }))
-                .text_size(px(interface::size(if big { 13. } else { 11. }))).overflow_hidden().child(f.fill.clone());
+            let input = TextInput::padded(&f.fill, row().flex_1().min_w_0().h_full().px(px(if big { 11. } else { 7. }))
+                .text_size(px(interface::size(if big { 13. } else { 11. }))).overflow_hidden());
             let input = input.id(("txt-replacement", i)).when(f.options.regex, |n| style::title_hint(n,
                 r"정규식 치환: $1, $2, $<이름>, $& · 줄바꿈: \n · 탭: \t", c));
             let mut lower = field(1).child(input)

@@ -973,12 +973,16 @@ impl Desk {
         self.change_warning = false;
         let same = !startup && !imported && lib.local && self.lib.local
             && lib.snapshot.is_some() == self.lib.snapshot.is_some();
+        let mut renamed_cursor = None;
         let trail = if same {
             self.remember_visit(cx);
             let mut trail=navigation::Trail::capture(&self.browser,&self.lib);
             if let Some(paths)=self.files.completed.take() {
                 trail.remap(&paths,&mut self.navigation);
                 self.workspace.remap(&paths);
+                if self.tree_focus.is_focused(w) && let Some(Route::Folder(id)) = self.tree_cursor {
+                    renamed_cursor = paths.find(&self.lib.folders[id].path);
+                }
             }
             Some(trail)
         } else {
@@ -1041,6 +1045,12 @@ impl Desk {
         self.tree_scroll = UniformListScrollHandle::new();
         self.tree_cursor = None;
         self.visit(to, navigation::Arrival::History, w, cx);
+        if self.sidebar_open && self.sections[2] && self.work.folder()
+            && let Some(id) = renamed_cursor.and_then(|path| self.lib.directory(&path))
+        {
+            self.tree_cursor = Some(Route::Folder(id));
+            self.tree_focus.focus(w, cx);
+        }
         if self.lib.catalog_revision < 0 {
             self.notice(notice::Tone::Error,catalog::READ_ERROR, cx);
         } else if let Some(text) = self.lib.sync.message() {
@@ -1456,9 +1466,7 @@ impl Desk {
         self.height = f32::from(viewport.height);
         if size_before != (self.width, self.height) {
             if self.menu.toolbar_dropdown() || self.menu.dismiss_on_scroll() {
-                self.menu = Menu::None;
-                self.drag = None;
-                self.focus.focus(w, cx);
+                self.close_displaced_menu(w, cx);
             }
             cx.on_next_frame(w, |_, _, cx| cx.notify());
         }
@@ -1613,7 +1621,7 @@ fn main() -> anyhow::Result<()> {
             if let Some(identity)=work::update::release_identity(){print!("{identity}");}
             return Ok(());
         }
-        println!("BookManager {} (Rust + GPUI)", env!("CARGO_PKG_VERSION"));
+        println!("BookManager {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {

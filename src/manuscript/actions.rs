@@ -36,18 +36,15 @@ impl Manuscript {
             self.drag=Some(Drag::Column{at:f.range.start,col:f.column.unwrap_or_default(),start:e.position.x,width:f.width});
             return;
         }
-        let at=self.doc.clip(self.layout.hit(e.position));
-        self.handle=None;
-        if self.start_move(e.position,at,false,w,cx) {return;}
-        let gutter=self.text_style == TextStyle::Numbered && self.sheet.is_none() && e.position.x<self.layout.left-px(5.);
-        if e.click_count>=2 || gutter {
-            let r=self.doc.span(at,e.click_count>=3 || gutter);
-            self.doc.select(r.start,r.end);
-        } else {
-            let anchor=if e.modifiers.shift {self.doc.selection().anchor} else {at};
-            self.doc.select(anchor,at);
-        }
-        self.drag=Some(Drag::Text(self.doc.selection().anchor));
+        let gutter = self.text_style == TextStyle::Numbered && self.sheet.is_none() && e.position.x < self.layout.left - px(5.);
+        let clicks = if gutter { 3 } else if e.modifiers.shift { 1 } else { e.click_count };
+        let at = self.doc.clip(self.layout.pointer_index(e.position, clicks >= 2));
+        self.handle = None;
+        if self.start_move(e.position, at, false, w, cx) { return; }
+        let range = if clicks >= 2 { self.doc.span(at, clicks >= 3) } else { at..at };
+        let anchor = if e.modifiers.shift && !gutter { self.doc.selection().anchor } else { range.start };
+        self.doc.select(anchor, range.end);
+        self.drag = Some(Drag::Text(crate::input::SelectionDrag::new(clicks, anchor, range.end)));
         self.moved(false,w,cx);
     }
     pub(super) fn motion(&mut self,e:&MouseMoveEvent,w:&mut Window,cx:&mut Context<Self>) {
@@ -71,8 +68,11 @@ impl Manuscript {
             Some(Drag::Bar(offset))=>self.slide(e.position.y,offset,cx),
             Some(Drag::Column{..}|Drag::Image(_)|Drag::Video(_))=>cx.notify(),
             Some(Drag::Block(mut drag))=>{drag.pos=e.position;self.drag=Some(Drag::Block(drag));cx.notify();}
-            Some(Drag::Text(anchor))=>{
-                self.doc.select(anchor,self.layout.hit(e.position));
+            Some(Drag::Text(drag))=>{
+                let at = self.doc.clip(self.layout.pointer_index(e.position, drag.clicks >= 2));
+                let target = if drag.clicks >= 2 { self.doc.span(at, drag.clicks >= 3) } else { at..at };
+                let (anchor, head) = drag.extend(target);
+                self.doc.select(anchor, head);
                 self.moved(false,w,cx);
             }
             None=>return,

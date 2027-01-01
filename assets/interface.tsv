@@ -280,7 +280,8 @@ AI 표지 검색	AI cover search	AI 表紙検索
 다른 소리를 선택하면 미리 들을 수 있습니다.	Select a sound to preview it.	音を選ぶと試聴できます。
 미리 듣기	Preview sound	試聴
 선택한 알림음을 한 번 재생합니다.	Play the selected sound once.	選んだ通知音を一度再生します。
-Rust 앱 데이터	Rust app data	Rust アプリのデータ
+앱 데이터	App data	アプリデータ
+서재 데이터	Library data	ライブラリデータ
 저장 폴더	Data folder	保存先
 화면 설정	Display settings	表示設定
 테마, 사이드바, 추천 도서 자동 넘김과 화면 효과를 설정합니다.	Set the theme, sidebar, automatic recommendations and motion.	テーマ、サイドバー、おすすめの自動切替、画面効果を設定します。
@@ -322,11 +323,11 @@ Rust 앱 데이터	Rust app data	Rust アプリのデータ
 설정을 읽고 있습니다.	Loading preferences…	設定を読み込んでいます。
 기존 앱과 연결된 저장 폴더를 먼저 확인하세요.	Check the data folder linked to the original app.	従来のアプリと共有している保存先を確認してください。
 압축 평탄화와 내부 파일명 변경에 사용할 설정입니다.	These settings apply to flattening and renaming files inside archives.	アーカイブの階層解除と内部ファイル名の変更に使う設定です。
-책 제목, 본문, 파일 경로와 검색어를 포함하지 않습니다. 두 앱이 설정을 공유합니다. 현재 Rust 버전에는 전송 서비스가 연결되어 있지 않습니다.	Book titles, contents, paths and searches are excluded. Both apps share these settings. The Rust app currently sends no reports.	本のタイトル、本文、パス、検索語は含みません。設定は両アプリで共有されます。現在の Rust 版は送信を行いません。
+책 제목, 본문, 파일 경로와 검색어는 포함하지 않습니다. 두 앱이 설정을 공유합니다. 이 버전에서는 통계를 전송하지 않습니다.	Book titles, contents, paths and searches are excluded. Both apps share these settings. This version sends no reports.	本のタイトル、本文、パス、検索語は含みません。設定は両アプリで共有されます。このバージョンでは統計を送信しません。
 설정을 저장하고 있습니다.	Saving preferences…	設定を保存しています。
 적용하지 않은 변경이 있습니다.	You have unapplied changes.	未適用の変更があります。
 기존 서재와 설정 공유 중	Sharing settings with the original app	従来のアプリと設定を共有中
-Rust 앱에만 저장	Save to the Rust app only	Rust アプリにのみ保存
+이 앱에만 저장	Save in this app only	このアプリにのみ保存
 저장 중	Saving	保存中
 적용	Apply	適用
 전체 메뉴	All menus	すべてのメニュー
@@ -636,7 +637,7 @@ F5로 서재를 다시 읽습니다. 기존 서재에 연결하면 두 앱에서
 컬렉션 삭제	Delete collection	コレクションを削除
 컬렉션 열기	Open collection	コレクションを開く
 이름 변경	Rename	名前を変更
-복구 사본에서 불러온 컬렉션입니다. 변경 사항은 Rust 앱에만 저장합니다.	This collection is from a recovery copy. Changes are saved in the Rust app only.	復元用コピーのコレクションです。変更は Rust アプリにのみ保存します。
+복구 사본에서 불러온 컬렉션입니다. 변경 사항은 이 앱에만 저장합니다.	This collection is from a recovery copy. Changes are saved in this app only.	復元用コピーのコレクションです。変更はこのアプリにのみ保存します。
 이 목록의 변경 사항은 기존 BookManager에서도 보입니다.	Changes are also visible in the original BookManager.	変更は従来の BookManager にも表示されます。
 이 컬렉션에서 변경한 이름과 구성만 지우고 최근에 가져온 상태로 복원합니다.	Revert this collection’s name and contents to the last import.	このコレクションの名前と構成を最後に読み込んだ状態に戻します。
 두 앱에서 컬렉션을 삭제합니다. 책과 폴더, 독서 기록은 모두 남습니다.	Delete this collection in both apps. Books, folders and reading history are kept.	両アプリでコレクションを削除します。本、フォルダー、読書履歴は残ります。
@@ -1048,7 +1049,7 @@ Supertonic 낭독 스타일	Supertonic reading styles	Supertonicの読み上げ�
 파일 작업 목록을 초기화했습니다.	File task lists cleared.	ファイル作業の一覧をクリアしました。
 하드웨어 가속은 기존 앱을 다시 시작한 뒤 반영됩니다.	Restart the legacy app to apply hardware acceleration.	従来版を再起動するとハードウェアアクセラレーションの設定が反映されます。
 기존 앱 하드웨어 가속	Hardware acceleration in the legacy app	従来版のハードウェアアクセラレーション
-기존 앱을 다시 시작하면 반영됩니다. Rust 화면은 GPUI의 그래픽 가속을 사용합니다.	Restart the legacy app to apply. The Rust interface uses GPUI graphics acceleration.	従来版を再起動すると反映されます。Rust 版の画面には GPUI のグラフィックアクセラレーションを使います。
+기존 앱을 다시 시작하면 반영됩니다. 이 앱은 그래픽 가속을 사용합니다.	Restart the previous app to apply this change. This app uses graphics acceleration.	従来版を再起動すると反映されます。このアプリではグラフィックアクセラレーションを使用します。
 공유 모드에서 설정	Available in shared mode	共有モードで設定
 변환 형식, WebP 또는 이미지 품질을 변경하면 다음 목록과 저장하지 않은 편집 내용이 사라집니다. 원본 파일은 유지됩니다.	Changing the output format, WebP or image quality clears these lists and their unsaved edits. Your original files are safe.	出力形式、WebP、画質の変更に伴い、次の一覧と未保存の編集内容が消去されます。元のファイルは残ります。
 비우고 적용	Clear and apply	クリアして適用
@@ -1106,7 +1107,7 @@ BookManager로 연결	Associate with BookManager	BookManagerに関連付け
 Windows 기본 앱 설정 열기	Open Windows Default Apps	Windowsの既定のアプリ設定を開く
 파일 연결	File Associations	ファイルの関連付け
 체크는 연결할 대상이고 배지는 현재 기본 앱입니다. 연결을 실행하면 위 뷰어 경로도 저장됩니다.	Check the formats to associate. Badges show current defaults. Applying associations also saves the viewer paths above.	チェックは関連付けの対象、バッジは現在の既定アプリです。適用時に上のビューアーのパスも保存します。
-Windows 설정에서 BookManager Rust를 기본 앱으로 선택하세요.	Select BookManager Rust as your default app in Windows Settings.	Windows の設定で BookManager Rust を既定のアプリに選択してください。
+Windows 설정에서 BookManager를 기본 앱으로 선택하세요.	Select BookManager as your default app in Windows Settings.	Windows の設定で BookManager を既定のアプリに選択してください。
 파일 연결을 확인하고 있습니다.	Checking file associations…	ファイルの関連付けを確認しています。
 파일 연결을 적용할까요?	Apply file associations?	ファイルの関連付けを適用しますか？
 선택한 형식을 기본 앱 후보로 등록합니다. 해제한 후보 중 현재 기본 앱은 유지됩니다.	Register as an option for the selected formats. Current defaults will be kept, even for unchecked formats.	選択した形式を既定アプリの候補に登録します。選択を外しても現在の既定アプリは維持されます。
@@ -1224,13 +1225,13 @@ BookManager 화면을 표시하지 못했습니다.	Unable to display BookManage
 다시 시도해도 열리지 않으면 뷰어를 닫고 서재에서 책을 다시 열어 주세요.	If that happens again, close the reader and reopen the book from your library.	再試行しても開けない場合は、ビューアーを閉じて本棚からもう一度開いてください。
 다시 시도해도 문제가 계속되면 작업을 확인한 뒤 앱을 다시 열어 주세요.	If the issue persists, check your work and reopen the app.	問題が続く場合は作業内容を確認し、アプリを開き直してください。
 뷰어 닫기	Close reader	ビューアーを閉じる
-현재 Rust 버전에는 전송 서비스가 연결되어 있지 않습니다.	No reporting service is connected in this Rust build.	このRust版には送信先が設定されていません。
+현재 버전에는 전송 서비스가 연결되어 있지 않습니다.	No reporting service is connected in this version.	このバージョンには送信先が設定されていません。
 오류 보고 서비스만 연결되어 있습니다.	Only error reporting is connected.	エラー報告のみ接続されています。
 사용 통계 서비스만 연결되어 있습니다.	Only usage statistics are connected.	利用統計のみ接続されています。
 오류 보고와 사용 통계 서비스가 연결되어 있습니다.	Error reporting and usage statistics are connected.	エラー報告と利用統計の送信先が設定されています。
 앱 버전·운영체제·기능 식별자가 포함될 수 있습니다. 책 제목·본문·파일 경로·검색어는 보내지 않습니다.	Reports may include the app version, operating system and feature identifiers. Book titles, contents, file paths and search terms are not sent.	アプリのバージョン・OS・機能識別子が含まれる場合があります。本のタイトル・本文・ファイルパス・検索語は送信しません。
 두 앱은 설정을 공유합니다. API 키와 오류 원문은 보내지 않습니다.	Both apps share these settings. API keys and raw error messages are not sent.	両アプリで設定を共有します。APIキーとエラーの原文は送信しません。
-사용 통계에는 무작위 설치 ID가 포함됩니다. 끄고 적용하면 Rust의 ID를 삭제하고 전송 대기열을 비웁니다.	Usage statistics include a random installation ID. Turning them off and applying removes the Rust ID and clears queued statistics.	利用統計にはランダムなインストールIDを含みます。オフにして適用するとRust版のIDと送信待ちの統計を削除します。
+사용 통계에는 무작위 설치 ID가 포함됩니다. 끄고 적용하면 이 앱의 설치 ID를 삭제하고 전송 대기열을 비웁니다.	Usage statistics include a random installation ID. Turning them off and applying removes this app’s installation ID and clears queued statistics.	利用統計にはランダムなインストールIDが含まれます。オフにして適用すると、このアプリのインストールIDと送信待ちの統計を削除します。
 EPUB 제작	EPUB Studio	EPUB 制作
 공유	Share	共有
 라이트 모드	Light mode	ライトモード
@@ -1296,7 +1297,7 @@ GitHub에서 보기	View on GitHub	GitHub で見る
 아직 공개된 릴리스가 없습니다.	No releases have been published yet.	公開されたリリースはまだありません。
 이 운영체제나 프로세서에서는 직접 설치를 지원하지 않습니다.	In-app updates are unavailable for this system or processor.	このOSまたはプロセッサーではアプリ内更新に対応していません。
 개발 실행 환경에서는 설치할 수 없습니다. 설치된 BookManager에서 다시 확인하세요.	Updates cannot be installed from a development build. Try the installed BookManager app.	開発環境では更新をインストールできません。インストール済みのBookManagerで再度ご確認ください。
-이 버전에 맞는 Rust 앱 패키지와 서명이 없습니다. GitHub에서 배포 내용을 확인하세요.	A signed Rust package is unavailable for this version. Check the release on GitHub.	このバージョンに適した署名付きRustパッケージがありません。GitHubで配布内容をご確認ください。
+이 버전에 맞는 앱 패키지와 서명이 없습니다. GitHub에서 배포 내용을 확인하세요.	A signed app package is unavailable for this version. Check the release on GitHub.	このバージョンに適した署名付きアプリパッケージがありません。GitHubで配布内容をご確認ください。
 공식 배포 파일의 주소와 일치하지 않아 다운로드를 중지했습니다.	Download stopped because the URL did not match the official release.	公式配布ファイルのURLと一致しないため、ダウンロードを中止しました。
 설치된 앱의 위치를 확인할 수 없습니다. 앱을 원래 이름과 위치에서 다시 실행하세요.	Cannot find the installed app. Restore its original name and location, then try again.	インストール先を確認できません。元の名前と場所でアプリを再起動してください。
 앱 폴더에 쓸 수 없습니다. 쓰기 권한과 디스크 여유 공간을 확인하세요.	Cannot write to the application folder. Check permissions and free space.	アプリフォルダーに書き込めません。権限と空き容量をご確認ください。
@@ -2318,7 +2319,7 @@ Catalog.sqlite를 읽을 수 없어 변경 전 서재를 엽니다. 저장은 �
 기존 색인의 테이블 구성이 다릅니다.	The existing index has a different table layout.	既存の索引のテーブル構成が異なります。
 색인 상태를 확인하고 있습니다.	Checking index status.	索引の状態を確認しています。
 기존 앱과 공유	Shared with previous app	従来版と共有
-Rust 전용	Rust only	Rust 版専用
+이 앱 전용	This app only	このアプリ専用
 색인 문서	Indexed documents	索引済み文書
 저장 용량	Storage	保存容量
 수록 단어	Indexed words	収録単語
@@ -2373,7 +2374,7 @@ PDF 정보	PDF details	PDF 情報
 파일의 추가 정보를 읽지 못해 서재에 기록된 값을 표시합니다.	Cannot read more file details. Showing the values saved in the library.	ファイルの追加情報を読み取れないため、書庫に記録された値を表示します。
 도서 원본에 연결할 수 없습니다. 서재에 기록된 값을 표시합니다.	Original file offline. Showing details saved in the library.	元のファイルに接続できません。書庫に記録された値を表示します。
 주석이 바뀌었습니다. 다시 불러와 주세요.	Annotations changed. Reload to continue.	注釈が変更されました。再読み込みしてください。
-Rust 뷰어와 대시보드에서 이 기록이 사라집니다. 기존 앱에 남은 원본은 유지됩니다.	Removes this entry from the Rust reader and dashboard. The original in the previous app is kept.	Rust 版ビューアとダッシュボードからこの記録を削除します。従来版の元の記録は保持します。
+이 앱의 뷰어와 대시보드에서 이 기록이 사라집니다. 기존 앱에 남은 원본은 유지됩니다.	Removes this entry from the reader and dashboard in this app. The original in the previous app is kept.	このアプリのビューアとダッシュボードからこの記録を削除します。従来版の元の記録は保持します。
 인용문	Quote	引用文
 색상	Color	色
 표시 방식	Style	表示形式
@@ -2393,7 +2394,7 @@ Rust 뷰어와 대시보드에서 이 기록이 사라집니다. 기존 앱에 �
 누락 검사를 중단했습니다. 다시 검사할 수 있습니다.	Gap check stopped. You can run it again.	欠番チェックを中止しました。再実行できます。
 누락 권수를 확인하지 못했습니다. 폴더 연결 후 다시 검사하세요.	Could not check missing volumes. Reconnect the folder and try again.	欠巻を確認できません。フォルダーを接続して再実行してください。
 일부 폴더에 접근하지 못했습니다. 다시 검사하세요.	Some folders were inaccessible. Run the check again.	一部のフォルダーにアクセスできませんでした。再実行してください。
-다른 이름은 쉼표, 작품은 | 기호로 구분합니다. 저자 정보는 Rust 프로필에 보관합니다.	Separate aliases with commas and works with |. Profiles are saved in the Rust app.	別名はカンマ、作品は | で区切ります。著者情報は Rust 版のプロファイルに保存します。
+다른 이름은 쉼표, 작품은 | 기호로 구분합니다. 저자 정보는 앱 데이터에 보관합니다.	Separate aliases with commas and works with |. Author profiles are stored in the app data.	別名はカンマ、作品は | で区切ります。著者情報はアプリデータに保存します。
 저장된 항목 설정이 다릅니다.	The saved item settings differ.	保存された項目設定が異なります。
 안전하지 않은 압축 내부 경로입니다.	Unsafe archive entry path.	圧縮ファイル内のパスが安全ではありません。
 (없음)	(None)	(なし)
@@ -2697,10 +2698,9 @@ Audible / AudNexus 지역	Audible / AudNexus region	Audible / AudNexusの地域
 서비스 안내	Service guide	サービス案内
 키 등록 페이지	Key registration	キー登録ページ
 현재 창의 조건 변경은 저장하지 않습니다. 기존 검색 설정으로 첫 쪽을 다시 조회합니다.	Discard changes in this window and reload page one with saved settings.	この画面の変更を破棄し、保存済み設定で最初のページを再検索します。
-Rust 앱이 임시로 보관 중인 검색 결과와 상세 정보만 지웁니다. 기존 서재의 파일과 저장한 설정은 유지됩니다.	Clear temporary search results and details in Rust. Library files and saved settings are kept.	Rustの一時検索結果と詳細のみ消去します。書庫のファイルと保存済み設定は残ります。
+이 앱이 임시로 보관 중인 검색 결과와 상세 정보만 지웁니다. 기존 서재의 파일과 저장한 설정은 유지됩니다.	Clear temporary search results and details in this app. Library files and saved settings are kept.	このアプリの一時検索結果と詳細のみ消去します。書庫のファイルと保存済み設定は残ります。
 검색 캐시를 비울까요?	Clear search cache?	検索キャッシュを消去しますか？
 캐시 비우기	Clear cache	キャッシュを消去
-Rust 검색 캐시를 비웠습니다.	Rust search cache cleared.	Rustの検索キャッシュを消去しました。
 기존 서재에 연결한 뒤 검색하세요.	Connect to the existing library to search.	既存の書庫に接続してから検索してください。
 검색 설정을 확인하고 있습니다.	Checking search settings.	検索設定を確認しています。
 검색할 제목을 입력하세요.	Enter a title to search for.	検索する書名を入力してください。
@@ -4221,10 +4221,10 @@ JPEG 압축과 WebP 변환에 적용할 품질입니다. 권장 범위는 80~85%
 현재 저장 경로	Current storage path	現在の保存先
 폴더를 여는 중…	Opening folder…	フォルダーを開いています…
 두 앱이 같은 서재와 설정을 저장하는 폴더입니다.	Both apps store library information and settings here.	両方のアプリがライブラリ情報と設定を保存するフォルダーです。
-Rust에서 사용하는 창 위치, 화면 배치와 문서 주석을 보관합니다.	Window positions, layouts and document annotations used by the Rust app are stored here.	Rust版のウィンドウ位置、画面配置、文書の注釈を保存します。
-이전 Rust 버전에서 고른 화면 효과입니다. 여기서 선택해 적용하면 두 앱이 같은 설정을 사용합니다.	This setting was selected in an earlier Rust version. Choose an option and apply it to share the setting between both apps.	以前のRust版の設定です。ここで選び直して適用すると、両方のアプリで共有します。
+창 위치와 화면 배치, 독서 기록과 문서 주석을 보관합니다.	Stores window positions, layouts, reading history and annotations.	ウィンドウ位置、画面配置、読書履歴、文書の注釈を保存します。
+이전 버전에서 고른 화면 효과입니다. 여기서 선택해 적용하면 두 앱이 같은 설정을 사용합니다.	This setting was selected in a previous version. Choose an option and apply it to share the setting between both apps.	以前のバージョンで選んだ設定です。ここで選び直して適用すると、両方のアプリで共有します。
 테마, 사이드바, 추천 도서 자동 넘김	Theme, sidebar and automatic rotation of recommendations	テーマ、サイドバー、おすすめ本の自動切り替え
-이전 Rust 버전의 화면 효과를 사용 중입니다.	Using animation settings from an earlier Rust version.	以前のRust版のアニメーション設定を使用中です。
+이전 버전의 화면 효과를 사용 중입니다.	Using animation settings from a previous version.	以前のバージョンのアニメーション設定を使用中です。
 리디의 도서·만화·웹소설에서 작품 소개, 저자, 출판사와 표지를 검색합니다.	Search RIDI books, comics, and web novels for descriptions, authors, publishers, and covers.	RIDIの書籍・漫画・ウェブ小説から、作品紹介、著者、出版社、表紙を検索します。
 문피아 웹소설의 줄거리, 작가, 장르와 연재 정보를 검색합니다.	Search Munpia web novels for summaries, authors, genres, and serialization details.	Munpiaのウェブ小説から、あらすじ、作者、ジャンル、連載情報を検索します。
 국내 웹툰의 줄거리, 글·그림 작가와 연재 정보를 검색합니다.	Search Korean webtoons for summaries, writers, artists, and serialization details.	韓国のウェブトゥーンから、あらすじ、原作者・作画担当、連載情報を検索します。
@@ -4514,6 +4514,7 @@ CSV 내보내기	Export CSV	CSV エクスポート
 상세 패널 열기	Open details panel	詳細パネルを開く
 파일·폴더 {}개를 추가했습니다.	Added {} files or folders.	ファイル・フォルダーを{}件追加しました。
 새 컬렉션 이름	New collection name	新しいコレクション名
+책 목록을 불러오는 중...	Loading books...	本を読み込み中...
 선택한 파일·폴더 {}개	{} files or folders selected	選択したファイル・フォルダー {}件
 선택한 파일과 폴더를 각각 항목으로 등록합니다.	Selected files and folders are added as individual items.	選択したファイルとフォルダーをそれぞれ項目として登録します。
 “{}” 컬렉션을 삭제할까요? 원본 파일과 폴더는 삭제되지 않습니다.	Delete “{}”? The original files and folders will be kept.	「{}」を削除しますか？元のファイル・フォルダーは削除されません。
@@ -4615,7 +4616,7 @@ Google Play에서 Readive 다운로드	Download Readive on Google Play	Google Pl
 현재 폴더에 누락된 권/화가 있는 시리즈가 {}건 있습니다.	There are {} series with missing volumes in the current view.	現在のフォルダに抜け巻があるシリーズが {} 件あります。
 BookManager를 통해 열 확장자를 체크한 뒤 적용하세요. 상태 배지는 현재 기본 앱 연결을 표시합니다.	Select the extensions to open through BookManager, then apply them. Status badges show the current default app.	BookManagerで開く拡張子を選択して適用してください。ステータスバッジには現在の既定アプリが表示されます。
 체크는 BookManager로 연결할 대상을 선택합니다. 적용 시 위 뷰어 경로도 함께 저장됩니다. 기존 기본 앱을 다른 앱으로 바꾸려면 운영체제 설정을 사용하세요.	Checks select the extensions to associate with BookManager in this action. Applying also saves the viewer paths above. Use the operating system settings to switch an existing default to another app.	チェックは今回BookManagerに関連付ける拡張子を選択するものです。適用すると上のビューアパスも保存されます。既存の既定アプリを別のアプリへ変更する場合はOSの設定を使用してください。
-설정, 라이브러리 정보, 썸네일과 캐시 등이 저장되는 BookManagerData 폴더입니다.	The BookManagerData folder stores settings, library information, thumbnails, caches, and other app data.	設定、ライブラリ情報、サムネイル、キャッシュなどを保存するBookManagerDataフォルダーです。
+서재 설정, 도서 정보, 썸네일과 캐시를 보관합니다. Shift 키를 누른 채 폴더를 열면 앱 데이터가 표시됩니다.	Stores library settings, book details, thumbnails and caches. Hold Shift when opening the folder to see app data.	ライブラリの設定、書籍情報、サムネイル、キャッシュを保存します。Shift キーを押しながらフォルダーを開くとアプリデータが表示されます。
 예: NAS, 로컬, 작업용	Example: NAS, Local, Work	例: NAS、ローカル、作業用
 입력 후 Enter...	Type and press Enter...	入力してEnter...
 책 유형	Book type	本の種類
@@ -5853,6 +5854,9 @@ EPUB, PDF, TXT 내용 검색	Search EPUB, PDF or TXT content	EPUB、PDF、TXT �
 상위 폴더로 이동	Go to parent folder	親フォルダーへ移動
 최근 읽은 항목이 없습니다.	No recently read items.	最近読んだ項目はありません。
 새 폴더 이름을 입력하세요:	Enter new folder name:	新しいフォルダー名を入力してください:
+폴더 이름을 변경할 수 없습니다:	Cannot rename folder:	フォルダー名を変更できません:
+동일한 이름의 파일이 이미 존재합니다.	A file with the same name already exists.	同じ名前のファイルが既に存在します。
+이름 변경 실패:	Rename failed:	名前変更の失敗:
 같은 이름의 레이아웃이 있습니다. 다른 이름을 입력하세요.	A layout with this name already exists. Enter a different name.	同じ名前のレイアウトが存在します。別の名前を入力してください。
 이동할 경로에 이미 같은 이름의 파일이 존재합니다. 작업을 선택하세요.	A file with the same name already exists. Choose an action.	移動先に同じ名前のファイルが存在します。アクションを選択してください。
 파일 확장자를 변경할 수 없습니다.	The file extension cannot be changed.	ファイル拡張子は変更できません。

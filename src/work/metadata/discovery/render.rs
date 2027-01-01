@@ -232,7 +232,8 @@ impl Desk {
             .when(input.focus_handle(cx).is_focused(w), |n| n.shadow(vec![
                 crate::style::outline_ring(c.accent,4.), crate::style::outline_ring(c.soft,2.)
             ]))
-            .child(icon("Search",16.,c.muted)).child(div().flex_1().min_w_0().child(input.clone()))
+            .child(icon("Search",16.,c.muted))
+            .child(TextInput::padded(input, row().flex_1().min_w_0().h_full()))
             .when_some(self.title_choices(cx), |field,options|field.child(gpui::deferred(options)))
             .child(explain(click(settings,"meta-preferences",cx,Self::metadata_preferences)
                 .hover(move |n|n.bg(rgb(c.tint))),"메타데이터 검색 설정",c));

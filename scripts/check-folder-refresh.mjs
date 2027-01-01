@@ -67,6 +67,37 @@ export async function checkFolderRefresh({ step, folder, db, library }) {
     assert.equal(sub.controls.selection, 1);
     assert.equal(listed(renamed), 6);
     assert.equal(saved(deep), 3);
+    await key('refresh-folder');
+    const openTreeRename = async () => {
+        assert.equal((await key('bar-tree-selected-context')).controls.menu, 'folder-context');
+        const { rename } = (await key('bar-context-name')).controls;
+        assert.equal(rename.returnToTree, true);
+        assert.equal(rename.value, 'refresh-test');
+        assert.equal(rename.selected, true);
+    };
+    const treeFocus = async () => {
+        const { sidebar, menu } = (await key('bar-leave')).controls;
+        assert.equal(menu, 'none');
+        assert.ok(Number.isInteger(sidebar.treeIndex));
+        assert.equal(sidebar.treeIndex, sidebar.treeSelected);
+    };
+    await openTreeRename();
+    await key('escape');
+    await treeFocus();
+    await openTreeRename();
+    await step('organize-enter');
+    await treeFocus();
+    await openTreeRename();
+    assert.deepEqual((await step('organize-files-folder-name')).rename, [1, 1, 0]);
+    await step('organize-enter');
+    await treeFocus();
+    const moved = join(folder, 'refresh-test.02', 'nested', 'f5-deep.txt');
+    assert.equal(saved(moved), 3);
+    assert.equal(saved(deep), undefined);
+    await step('organize-key-undo');
+    await treeFocus();
+    assert.equal(saved(deep), 3);
+    assert.equal(saved(moved), undefined);
     await key('dashboard');
     console.log('폴더 갱신 · 등록 전 목록·집계·검색, 경로 옆 새로고침과 F5, 선택 복원, 사라진 책의 복귀와 하위 경로 범위를 확인했습니다.');
 }

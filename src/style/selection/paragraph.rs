@@ -91,12 +91,27 @@ impl Paragraph {
         self.top(self.rows.len()).into()
     }
 
-    pub(super) fn index(&self, at: Point<Pixels>) -> usize {
+    pub(super) fn index(&self, at: Point<Pixels>, glyph: bool) -> usize {
         let bounds = self.bounds.get();
         if at.y < bounds.top() { return 0; }
         let row = self.row_at(at.y - bounds.top());
         let Some((start, line)) = self.rows.get(row) else { return self.text.len(); };
-        start + line.closest_index_for_x(at.x - self.left(bounds, line))
+        let x = at.x - self.left(bounds, line);
+        start + if glyph { line.index_for_x(x).unwrap_or(line.len()) } else { line.closest_index_for_x(x) }
+    }
+}
+
+#[cfg(feature = "visual-checks")]
+impl Passages {
+    pub(crate) fn contact_point(&self, id: usize, letter: usize) -> Point<Pixels> {
+        let paragraphs = self.contact.borrow();
+        let paragraph = paragraphs[id].as_ref().unwrap();
+        let bounds = paragraph.bounds.get();
+        let line = &paragraph.rows[0].1;
+        let index = line.text.char_indices().nth(letter).unwrap().0;
+        let next = index + line.text[index..].chars().next().unwrap().len_utf8();
+        let x = line.x_for_index(index) * 0.25 + line.x_for_index(next) * 0.75;
+        point(bounds.left() + x, bounds.top() + paragraph.step * 0.5)
     }
 }
 
@@ -106,6 +121,10 @@ impl Desk {
         #[cfg(feature = "visual-checks")]
         if self.automated && id == 1 && matches!(area, Passage::Detail(_)) {
             self.passages.title.replace(Some(paragraph.clone()));
+        }
+        #[cfg(feature = "visual-checks")]
+        if self.automated && area == Passage::Contact && id < 2 {
+            self.passages.contact.borrow_mut()[id] = Some(paragraph.clone());
         }
         let text = paragraph.text.clone();
         let selected = self.passage_range(area, id, &text);

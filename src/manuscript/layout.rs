@@ -416,6 +416,9 @@ impl Layout {
         Some(point(self.left,part.top)+part.position(at))
     }
     pub fn hit(&self,pos:Point<Pixels>)->usize {
+        self.pointer_index(pos, false)
+    }
+    pub(super) fn pointer_index(&self, pos: Point<Pixels>, glyph: bool) -> usize {
         let frame=self.frames.iter().find(|f|f.bounds.contains(&pos));
         let Some(part)=self.parts.iter().find(|p|p.top+p.height>pos.y &&
             frame.is_none_or(|f|f.range.contains(&p.start) || p.start==f.range.end)) else {
@@ -424,10 +427,11 @@ impl Layout {
         };
         let rel=point(pos.x-self.left-part.dx,(pos.y-part.top).max(px(0.)));
         if let Some(obj)=&part.object {return if rel.x<obj.width*0.5 {part.start} else {part.end};}
-        if let Some(rich)=&part.rich {return part.start+rich.hit(rel,part.step,part.end-part.start);}
+        if let Some(rich)=&part.rich {return part.start+rich.hit(rel,part.step,part.end-part.start,glyph);}
         if rel.y>=part.shape.size(part.step).height {return part.end;}
-        let offset=part.shape.closest_index_for_position(rel,part.step).unwrap_or_else(|i|i);
-        (part.start+offset).min(part.end)
+        let offset = if glyph { part.shape.index_for_position(rel, part.step) }
+            else { part.shape.closest_index_for_position(rel, part.step) };
+        (part.start + offset.unwrap_or_else(|i| i)).min(part.end)
     }
     pub fn bounds_for(&self,range:Range<usize>)->Option<Bounds<Pixels>> {
         let a=self.position(range.start)?;

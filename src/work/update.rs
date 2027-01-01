@@ -28,7 +28,7 @@ impl Issue {
             Self::External=>"외부 링크를 열 수 없습니다.",
             Self::Unsupported=>"이 운영체제나 프로세서에서는 직접 설치를 지원하지 않습니다.",
             Self::Development=>"개발 실행 환경에서는 설치할 수 없습니다. 설치된 BookManager에서 다시 확인하세요.",
-            Self::Missing=>"이 버전에 맞는 Rust 앱 패키지와 서명이 없습니다. GitHub에서 배포 내용을 확인하세요.",
+            Self::Missing=>"이 버전에 맞는 앱 패키지와 서명이 없습니다. GitHub에서 배포 내용을 확인하세요.",
             Self::Address=>"공식 배포 파일의 주소와 일치하지 않아 다운로드를 중지했습니다.",
             Self::Target=>"설치된 앱의 위치를 확인할 수 없습니다. 앱을 원래 이름과 위치에서 다시 실행하세요.",
             Self::Write=>"앱 폴더에 쓸 수 없습니다. 쓰기 권한과 디스크 여유 공간을 확인하세요.",

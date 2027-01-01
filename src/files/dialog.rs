@@ -26,12 +26,27 @@ impl Desk {
         let folder = self.files.sources[0].version.as_ref().is_some_and(|v| v.folder);
         if self.files.inputs[1].read(cx).content.trim().is_empty() || state == State::Same && !folder {
             self.close_folder_dialog(w, cx);
+        } else if !folder && state == State::Conflict {
+            self.close_folder_dialog(w, cx);
+            self.message(interface::tr("동일한 이름의 파일이 이미 존재합니다."), cx);
+        } else if state == State::WrongExtension || folder && matches!(state, State::Same | State::Conflict) {
+            self.close_folder_dialog(w, cx);
+            let (level, title, heading) = if folder {
+                (gpui::PromptLevel::Critical, "오류", "폴더 이름을 변경할 수 없습니다:")
+            } else {
+                (gpui::PromptLevel::Warning, "파일 이름 변경", "이름 변경 실패:")
+            };
+            let message = format!("{}\n{}", interface::tr(heading), interface::tr("동일한 이름의 파일이 이미 존재합니다."));
+            if self.automated {
+                self.notice(notice::Tone::Error, message, cx);
+            } else {
+                drop(w.prompt(level, interface::tr(title), Some(&message), &[interface::tr("확인")], cx));
+            }
         } else if state == State::Ready && self.lib.shared.is_some() {
             self.change_names(w, cx);
         } else {
             let problem = match state {
                 State::Invalid => "사용할 수 없는 파일 이름입니다.",
-                State::Same | State::Conflict => "이미 같은 이름이 있습니다.",
                 _ => "파일 위치를 확인할 수 없습니다. 저장소 연결과 파일명을 확인하세요.",
             };
             self.files.error = Some(interface::tr(problem).to_owned());

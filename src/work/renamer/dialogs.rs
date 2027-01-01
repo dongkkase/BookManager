@@ -59,8 +59,8 @@ impl Desk {
             let input = row().w_full().h(px(height)).flex_none().px(px(9.)).pb(px(2.))
                 .rounded(px(4.)).border_1().border_color(rgb(c.edge)).bg(rgb(c.card))
                 .when(focused, |n| n.relative().child(div().absolute().inset(px(-5.))
-                    .border_2().border_color(rgb(c.accent)).rounded(px(8.))))
-                .child(s.work.rename.input.clone());
+                    .border_2().border_color(rgb(c.accent)).rounded(px(8.))));
+            let input = TextInput::padded(&s.work.rename.input, input);
             col().w_full().p(px(20.))
                 .child(row().w_full().mb(px(16.)).child(line("파일 이름 변경", 14., interface::list_weight(700.), c.ink)).child(grow())
                     .child(click(close, "archive-name-close", cx, Self::cancel_archive_name)))

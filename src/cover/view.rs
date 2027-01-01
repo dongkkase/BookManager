@@ -45,7 +45,7 @@ fn keys(multiple: bool, width: f32, height: f32) -> Div {
             .child(label("닫기", 12., 400., DIM)))
 }
 
-fn caption(g: &Gallery, lib: &Library, cache: &Cache, width: f32, height: f32, w: &Window) -> Div {
+fn caption(g: &Gallery, lib: &Library, cache: &Cache, width: f32, height: f32, c: Colors, w: &Window) -> Div {
     let (title, author, file) = match (&g.source, g.item) {
         (Origin::Search { title, author }, _) => (title.clone(), author.clone(), None),
         (_, Some(Entry::Folder(i))) => (lib.folders[i].name.clone(), String::new(), None),
@@ -73,15 +73,16 @@ fn caption(g: &Gallery, lib: &Library, cache: &Cache, width: f32, height: f32, w
     let mut face = Lettering::workspace(if small { 16. } else { 18. }, 660., 0xffffff);
     face.spacing = -0.035;
     let title_width = face.shape(&title, w).width;
-    let title = face.aligned(title, leading(face.size, 1.45), TextAlign::Center).w(title_width);
+    let heading = face.aligned(title.clone(), leading(face.size, 1.45), TextAlign::Center).w(title_width);
     let parts = row().max_w(px(limit)).justify_center().gap_x(px(gap)).gap_y(px(3.))
         .when(small, |n| n.w(px(limit)).flex_wrap())
-        .child(title.when(small, |n| n.w_full()).occlude())
-        .when(with_author, |n| n.child(line(author, size, 400., DIM).flex_none()
-            .max_w(px(limit * if small { 0.49 } else { 0.32 })).opacity(0.804).occlude()))
-        .when_some(file, |n, name| n.child(row().min_w_0().gap(px(gap)).opacity(0.804).occlude()
+        .child(title_hint(heading.when(small, |n| n.w_full()).occlude().id(("poster-title", g.at)), title, c))
+        .when(with_author, |n| n.child(title_hint(line(author.clone(), size, 400., DIM).flex_none()
+            .max_w(px(limit * if small { 0.49 } else { 0.32 })).opacity(0.804).occlude()
+            .id(("poster-author", g.at)), author, c)))
+        .when_some(file, |n, name| n.child(title_hint(row().min_w_0().gap(px(gap)).opacity(0.804).occlude()
             .when(with_author, |n| n.child(label("·", size, 400., DIM)))
-            .child(line(name, size, 400., DIM))));
+            .child(line(name.clone(), size, 400., DIM)).id(("poster-file", g.at)), name, c)));
     center().absolute().left_0().bottom(px(offset)).w_full().child(parts)
 }
 
@@ -155,12 +156,19 @@ impl Desk {
         let interpolate = |a: f32, b: f32| a + (b - a) * progress;
         let x = interpolate(ox, cx0);
         let y = interpolate(oy, cy0);
-        let mouse = w.mouse_position() - point(px(0.), self.titlebar);
+        let origin = point(px(x), self.titlebar + px(y));
+        let local = move |position: Point<Pixels>, height: f32| {
+            let offset = position - origin;
+            [f32::from(offset.x) * 2. / (height * ratio), f32::from(offset.y) * 2. / height]
+        };
         let tilt = !reduced && progress >= 1. && w.is_window_active() && w.is_window_hovered()
             && g.image.is_some() && g.closing.is_none();
-        let input = [(f32::from(mouse.x) - x) * 2. / (h * ratio), (f32::from(mouse.y) - y) * 2. / h];
-        let over = tilt && input.iter().all(|p| p.abs() <= 1.);
-        g.pointer(if over { input } else { [0., 0.] }, over, h, self.preview.version, w, cx);
+        let input = local(w.mouse_position(), h);
+        let hit = local(w.mouse_position(), h * (1. + g.zoom.position[0] * 0.02));
+        let over = tilt && g.tilted.as_ref().map_or_else(
+            || hit.iter().all(|p| p.abs() <= 1.), |(_, projection)| projection.contains(hit));
+        let target = if over { input.map(|v| v.clamp(-1., 1.)) } else { [0., 0.] };
+        g.pointer(target, over, h, self.preview.version, w, cx);
         let zoom = if tilt { g.zoom.position[0] * 0.02 } else { 0. };
         let bh = interpolate(oh, h) * (1. + zoom);
         let bw = bh * ratio;
@@ -173,8 +181,13 @@ impl Desk {
             area = area.child(image_at(halo.image.clone(), x, y, bw * 1.22 * halo.width, bh * 1.22 * halo.height).opacity(0.78));
         }
         if let Some(image) = &g.image {
-            if tilt && let Some(tilted) = &g.tilted {
-                area = area.child(image_at(tilted.clone(), x, y, bw * raster::PAD, bh * raster::PAD).occlude());
+            if tilt && let Some((tilted, projection)) = &g.tilted {
+                let projection = *projection;
+                area = area.child(image_at(tilted.clone(), x, y, bw * raster::PAD, bh * raster::PAD)
+                    .occlude().id("tilted-poster")
+                    .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
+                        if !projection.contains(local(e.position(), bh)) { s.close_cover(w, cx); }
+                    })));
             } else {
                 let mut layers = css_shadow(0x03071375, 36., 52.);
                 layers[0].spread_radius = px(-12.);
@@ -198,7 +211,7 @@ impl Desk {
         }
         let controls = div().absolute().size_full().opacity(g.opacity(reduced))
             .child(status(g, width, w)).child(keys(g.count > 1, width, height))
-            .child(caption(g, &self.lib, &self.cover_cache, width, height, w));
+            .child(caption(g, &self.lib, &self.cover_cache, width, height, self.c, w));
         let buttons = self.controls(keyboard::Area::Options, |s| navigation(s, width, cy0, h * ratio, cx));
         let controls = controls.child(buttons);
         div().absolute().size_full().child(area.child(controls))

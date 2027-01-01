@@ -157,7 +157,7 @@ impl Typeset {
         point(x,step*row as f32)
     }
 
-    pub fn hit(&self,at:Point<Pixels>,step:Pixels,len:usize)->usize {
+    pub fn hit(&self,at:Point<Pixels>,step:Pixels,len:usize,glyph:bool)->usize {
         let row=(f32::from(at.y)/f32::from(step)).floor().max(0.) as usize;
         let Some(line)=self.lines.get(row) else {return len;};
         let Some(piece)=line.chunks.iter().rev().find(|p|p.x+line.x<=at.x) else {return line.start;};
@@ -169,7 +169,7 @@ impl Typeset {
         let i=piece.start+if let Some(g)=shape.index_for_x(local) {
             let (start,cluster)=shape.text.grapheme_indices(true).take_while(|(k,_)|*k<=g).last().unwrap_or((0,""));
             let end=start+cluster.len();
-            if local-shape.x_for_index(start)>shape.x_for_index(end)-local {end} else {start}
+            if !glyph && local-shape.x_for_index(start)>shape.x_for_index(end)-local {end} else {start}
         } else {shape.len()};
         if self.lines.get(row+1).is_some_and(|next|next.start<=i) {
             return piece.start+piece.shape.text.grapheme_indices(true).next_back().map_or(0,|(i,_)|i);

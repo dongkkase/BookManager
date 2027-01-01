@@ -40,7 +40,7 @@ impl Desk {
                 || self.menu == Menu::None && self.work.folder() && matches!(op,
                     "favorites" | "wishlist" | "recent" | "added" | "updated" | "bar-view-table")
                 || self.menu == Menu::None && !self.lib.roots.is_empty() && matches!(op,
-                    "bar-sidebar-root" | "bar-root-context" | "bar-sidebar-menu" | "bar-tree-context" | "bar-tree-child-context")
+                    "bar-sidebar-root" | "bar-root-context" | "bar-sidebar-menu" | "bar-tree-context" | "bar-tree-child-context" | "bar-tree-selected-context")
                 || table && matches!(op, "focus-column-sort" | "bar-column-size-over" | "bar-column-grip-over" |
                     "bar-column-handle-over" | "column-drag-hold" | "column-drag-pull" | "column-drag-release" |
                     "column-drag-back" | "column-drag-hold-resize" | "column-drag-grow")
@@ -166,6 +166,7 @@ impl Desk {
                     | "bar-detail-actions" | "bar-detail-actions-over")
                 || self.menu == Menu::None && op == "space" && self.keys.groups[Area::Details as usize].active(w)
                     .is_some_and(|b| matches!(b.name(), "side-clear" | "side-actions"))
+                || matches!(self.menu, Menu::FolderContext(..)) && matches!(op, "bar-context-name" | "bar-context-name-over")
                 || matches!(self.menu, Menu::Context(_)) && matches!(op,
                     "bar-context-location" | "bar-context-location-over" | "bar-context-name" | "bar-context-name-over"
                     | "bar-context-trash" | "bar-context-trash-over")
@@ -207,7 +208,7 @@ impl Desk {
                     && matches!(op, "bar-collection-manage" | "bar-collection-manage-over")
                 || self.menu.collection_dialog() && matches!(op, "bar-collection-rename-over" | "bar-collection-rename"
                     | "bar-collection-trash-over" | "bar-collection-trash" | "bar-undo-delete" | "bar-undo-edit"
-                    | "bar-collection-label" | "bar-collection-field")
+                    | "bar-collection-label" | "bar-collection-field" | "bar-collection-padding")
                 || self.menu == Menu::None && self.detail_entry.is_some()
                     && matches!(op, "detail-wheel" | "detail-wheel-top" | "detail-bottom")
                 || self.menu == Menu::None && matches!(op, "focus-detail-pic" | "detail-title-drag" | "detail-title-over"
@@ -299,6 +300,7 @@ impl Desk {
                 "calendar-over" => self.calendar_cells.borrow()[self.day.saturating_sub(2)].center(),
                 "commands" => self.control_center(Area::Header, "menu"),
                 "menu-dismiss" => point(px(80.), px(140.)),
+                "guide-padding" => self.guide_padding_position(cx),
                 "guide-clear" => self.guide_clear_position(cx),
                 "format-second-over" => self.control_center(Area::Options, ("writer-menu", 1usize)),
                 "menu-close" | "menu-close-over" => self.control_center(Area::Options, "command-close"),
@@ -364,10 +366,14 @@ impl Desk {
                     let main = self.control_center(Area::Sidebar, ("root", self.lib.roots[0]));
                     point(self.libs_scroll.bounds().left() + px(16.), main.y)
                 }
-                "tree-context" | "tree-child-context" => {
+                "tree-context" | "tree-child-context" | "tree-selected-context" => {
                     let scroll = &self.tree_scroll.0.borrow().base_handle;
                     let view = scroll.bounds();
-                    let index = if target == "tree-context" { 0.5 } else { 1.5 };
+                    let index = match target {
+                        "tree-context" => 0.5,
+                        "tree-child-context" => 1.5,
+                        _ => self.directories.viewport.selected_index().expect("selected folder") as f32 + 0.5,
+                    };
                     let y = view.top() + scroll.offset().y + px(crate::shell::tree_row_height() * index);
                     let position = point(view.left() + px(76.), y);
                     assert!(view.contains(&position));
@@ -463,10 +469,12 @@ impl Desk {
                 "collection-trash-over" | "collection-trash" => self.control_center(Area::Options, ("delete-list", 0usize)),
                 "undo-delete" => self.control_center(Area::Options, "cancel-delete-list"),
                 "undo-edit" => self.control_center(Area::Options, "list-cancel"),
-                "collection-label" | "collection-field" => {
+                "collection-label" | "collection-field" | "collection-padding" => {
                     let bounds = self.editor.read(cx).rendered_bounds().unwrap();
                     if target == "collection-label" {
                         point(bounds.left() + px(6.), bounds.top() - px(20.))
+                    } else if target == "collection-padding" {
+                        point(bounds.left() - px(6.), bounds.center().y)
                     } else { bounds.center() }
                 }
                 "batch-cover"=>self.control_center(Area::Details,("batch",4usize)),
@@ -487,7 +495,7 @@ impl Desk {
                 "meta-title-first" => {
                     let hit = self.keys.groups[Area::Toolbar as usize].entries.iter()
                         .find(|b|b.id == ElementId::from(("meta-edit", 0usize))).and_then(|b|b.bounds.get()).unwrap();
-                    point(hit.left()+px(13.),hit.center().y)
+                    point(hit.left() + px(13.), hit.bottom() - px(3.))
                 }
                 "meta-rights-field" => self.control_center(Area::Toolbar, ("meta-edit", 800usize)),
                 "meta-summary" => self.control_center(Area::Toolbar, ("meta-edit", 4usize)),
@@ -561,6 +569,8 @@ impl Desk {
                 "org-folders" | "org-folders-over" => self.control_center(Area::Toolbar, ("org-action", 1usize)),
                 "org-names" | "org-names-over" => self.control_center(Area::Toolbar, ("org-action", 2usize)),
                 "org-path" => self.control_center(Area::Toolbar, ("org-dir", 0usize)),
+                "org-path-padding" => self.control_center(Area::Toolbar, ("org-dir", 0usize)) - point(px(0.), px(12.)),
+                "page-name-padding" => self.archive_cell_center("page-name") - point(px(0.), px(12.)),
                 "org-title-over" => self.organizer_title_point(0),
                 "org-volume-over" => self.organizer_title_point(1),
                 "org-folder" | "org-folder-over" => self.control_center(Area::Toolbar, ("org-folder", 0usize)),
@@ -623,9 +633,9 @@ impl Desk {
                 "leave" | "batch-release" | "empty-release" => point(px(4.), px(4.)),
                 _=>panic!("unknown workspace target"),
             };
-            let click=(target.starts_with("sidebar-") || target == "toolbar-shortcuts" || target.starts_with("tool-") || target.starts_with("meta-") || target.starts_with("org-") || matches!(target,"symbol-first"|"symbol-quote"|"symbol-help"|"txt-quote-first"|"txt-quote-last"|"work-check"|"work-remove"|"work-clear"|"archive-skipped"|"archive-info"|"rename-pattern"|"rename-keep"|"archive-start"|"archive-all"|"archive-custom"|"page-name"|"page-delete"|"page-next"|"file-rename"|"file-reload"|"file-other"|"file-next"|"file-opt"|"file-mark")) && !target.ends_with("-over") || matches!(target,"log-view"|"log-clear"|"tab-click"|"home"|"active-servers"|"version"|"release-version"|"release-second"|"commands"|"menu-dismiss"|"guide-clear"|"menu-close"|"menu-fourth"|"welcome"|"panel"|"rescan"|"lang"|"filters"|"group"|"sort"|"scope"|"target"|"more"|"layouts"|"initial"|"toggle-format"|"filter-reset"|"filter-results"
+            let click=(target.starts_with("sidebar-") || target == "toolbar-shortcuts" || target.starts_with("tool-") || target.starts_with("meta-") || target.starts_with("org-") || matches!(target,"symbol-first"|"symbol-quote"|"symbol-help"|"txt-quote-first"|"txt-quote-last"|"work-check"|"work-remove"|"work-clear"|"archive-skipped"|"archive-info"|"rename-pattern"|"rename-keep"|"archive-start"|"archive-all"|"archive-custom"|"page-name"|"page-name-padding"|"page-delete"|"page-next"|"file-rename"|"file-reload"|"file-other"|"file-next"|"file-opt"|"file-mark")) && !target.ends_with("-over") || matches!(target,"log-view"|"log-clear"|"tab-click"|"home"|"active-servers"|"version"|"release-version"|"release-second"|"commands"|"menu-dismiss"|"guide-padding"|"guide-clear"|"menu-close"|"menu-fourth"|"welcome"|"panel"|"rescan"|"lang"|"filters"|"group"|"sort"|"scope"|"target"|"more"|"layouts"|"initial"|"toggle-format"|"filter-reset"|"filter-results"
                 |"path-favorite"|"context-location"|"context-name"|"context-trash"|"context-unpin"|"view-table"|"cbz-save"|"letter-first"|"toggle-side"|"select-all"|"first-item"|"last-item"|"item-scale"|"context-add"|"path"|"section-first"|"detail-toggle"|"detail-edge"|"detail-writer"|"detail-author"|"detail-second"|"detail-more"|"detail-rating"|"detail-clear"|"detail-actions"
-                |"selection-actions"|"list-open"|"list-edit"|"list-remove"|"collection-manage"|"collection-rename"|"collection-trash"|"undo-delete"|"undo-edit"|"collection-label"|"collection-field"|"batch-cover"|"batch-rename"|"batch-metadata"|"batch-move"
+                |"selection-actions"|"list-open"|"list-edit"|"list-remove"|"collection-manage"|"collection-rename"|"collection-trash"|"undo-delete"|"undo-edit"|"collection-label"|"collection-field"|"collection-padding"|"batch-cover"|"batch-rename"|"batch-metadata"|"batch-move"
                 |"clear-field"|"writer-list"|"writer-grid"|"writer-avatar"|"writer-edit"|"rec-settings"|"daily-library"|"daily-all"
                 |"link-grip"|"period"|"nav-up"|"nav-back"|"search-go"|"reset-search"|"empty-parent"|"search-clear"|"search-db"|"search-history");
             let shelf_navigation = self.shelf_tab_stop() && matches!(target, "first-item" | "last-item"
@@ -633,7 +643,7 @@ impl Desk {
             if !shelf_navigation && (!self.in_studio() || !(target.starts_with("tool-rack-") || target == "leave")) {
                 cx.set_global(if matches!(target,"tab-reduced" | "meta-tag-reduced") {settings::Motion::Reduced}else{settings::Motion::Full});
             }
-            let right = matches!(target, "file-menu" | "root-context" | "tree-context" | "tree-child-context");
+            let right = matches!(target, "file-menu" | "root-context" | "tree-context" | "tree-child-context" | "tree-selected-context");
             let press = matches!(target, "query-first-down" | "daily-library-down" | "batch-metadata-down" | "batch-move-down"
                 | "reset-search-down" | "empty-parent-down" | "work-clear-down" | "work-empty-file-down");
             let release = matches!(target, "query-first-up" | "daily-library-up" | "batch-release" | "empty-release" | "work-clear-up" | "work-clear-away" | "work-empty-away");

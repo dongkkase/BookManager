@@ -66,7 +66,11 @@ impl Database {
         db.execute_batch("CREATE TABLE IF NOT EXISTS history.operations(
             seq INTEGER PRIMARY KEY,id TEXT NOT NULL UNIQUE,source TEXT NOT NULL,changes BLOB NOT NULL);
             CREATE TABLE IF NOT EXISTS history.directories(operation_id TEXT PRIMARY KEY
-                REFERENCES operations(id) ON DELETE CASCADE,paths BLOB NOT NULL)")?;
+                REFERENCES operations(id) ON DELETE CASCADE,paths BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS history.favorite_labels(
+                operation_id TEXT REFERENCES operations(id) ON DELETE CASCADE,
+                list TEXT NOT NULL,path TEXT NOT NULL,occurrence INTEGER NOT NULL,name TEXT NOT NULL,
+                PRIMARY KEY(operation_id,list,path,occurrence))")?;
         let mut columns=Vec::new();
         for (table,field) in fields {
             if has(&db,table,field)? {columns.push((table,field));}
@@ -80,24 +84,59 @@ fn roots(config:&Value)->Result<Vec<PathBuf>> {
         .filter_map(|v|v.as_str().map(PathBuf::from)).collect())
 }
 
+fn rename_favorite_labels(raw: &mut Value, map: &Remap, tx: &Transaction, operation: &str, undo: bool) -> Result<()> {
+    use crate::files::engine::label;
+
+    for field in ["favorites", "folder_favorites"] {
+        let Some(entries) = raw.get_mut(field).and_then(Value::as_array_mut) else { continue };
+        let mut occurrences = std::collections::HashMap::new();
+        for item in entries {
+            let Some(name) = item.get("name").and_then(Value::as_str) else { continue };
+            let Some(before) = item.get("path").and_then(Value::as_str).map(|p| Path::new(p.trim())) else { continue };
+            let Some(after) = map.find(before) else { continue };
+            if before.file_name() == after.file_name() { continue; }
+            // An alias in either list, including a second entry for the same
+            // path, can already equal the destination's default label.
+            let path = key(if undo { before } else { &after })?;
+            let occurrence = occurrences.entry(path.clone()).or_insert(0usize);
+            *occurrence += 1;
+            if !name.nfc().eq(label(before).chars()) { continue; }
+            if undo {
+                if let Some(original) = tx.query_row(
+                    "SELECT name FROM history.favorite_labels WHERE operation_id=?1 AND list=?2 AND path=?3 AND occurrence=?4",
+                    params![operation, field, path, *occurrence], |row| row.get::<_, String>(0),
+                ).optional()? {
+                    item["name"] = Value::String(original);
+                }
+            } else {
+                tx.execute("INSERT INTO history.favorite_labels VALUES(?1,?2,?3,?4,?5)",
+                    params![operation, field, path, *occurrence, name])?;
+                item["name"] = Value::String(label(&after));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn remap_settings(raw:&mut Value,map:&Remap)->Result<()> {
-    let update=|item:&mut Value|->Result<()> {
+    let update=|item:&mut Value, favorite: bool|->Result<()> {
         let v=if item.is_object() {
             let Some(p)=item.get_mut("path") else {return Ok(())};
             p
         } else {item};
-        if let Some(new)=v.as_str().and_then(|s|map.find(Path::new(s))) {
+        if let Some(new)=v.as_str().and_then(|s|map.find(Path::new(if favorite { s.trim() } else { s }))) {
             *v=Value::String(key(&new)?);
         }
         Ok(())
     };
     for name in ["libraries","dup_check_folders","library_entries","favorites","folder_favorites","folder_goto_history"] {
         if let Some(list)=raw.get_mut(name).and_then(Value::as_array_mut) {
-            for entry in list {update(entry)?;}
+            let favorite = matches!(name, "favorites" | "folder_favorites");
+            for entry in list {update(entry, favorite)?;}
         }
     }
     for name in ["folder_last_path","last_folder_path","last_selected_folder_path","last_selected_library","last_library_move_target"] {
-        if let Some(v)=raw.get_mut(name) {update(v)?;}
+        if let Some(v)=raw.get_mut(name) {update(v, false)?;}
     }
     Ok(())
 }
@@ -240,7 +279,6 @@ impl Shared {
             settings.value["last_library_move_target"]=Value::String(key(target)?);
         }
         let mut map=Remap::build(&plan.rows);
-        remap_settings(&mut settings.value,&map)?;
         let tx=connection.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let source=self.0.source.to_str().context("서재 경로를 확인하세요.")?;
         let mut cleanup=Vec::new();
@@ -254,16 +292,23 @@ impl Shared {
                 [id],|r|r.get::<_,Vec<u8>>(0)).optional()? {
                 cleanup=serde_json::from_slice::<Vec<PathBuf>>(&json)?;
             }
+            if plan.rows.iter().any(|row| row.version.folder) {
+                rename_favorite_labels(&mut settings.value, &map, &tx, id, true)?;
+            }
             tx.execute("DELETE FROM history.operations WHERE id=?1",[id])?;
         } else {
             tx.execute("INSERT INTO history.operations(id,source,changes) VALUES(?1,?2,?3)",
                 params![plan.id,source,serde_json::to_vec(&prepared.destination(plan))?])?;
+            if plan.rows.iter().any(|row| row.version.folder) {
+                rename_favorite_labels(&mut settings.value, &map, &tx, &plan.id, false)?;
+            }
             if !prepared.dirs.is_empty() {
                 tx.execute("INSERT INTO history.directories VALUES(?1,?2)",params![plan.id,serde_json::to_vec(&prepared.dirs)?])?;
             }
             tx.execute("DELETE FROM history.operations WHERE source=?1 AND seq NOT IN
                 (SELECT seq FROM history.operations WHERE source=?1 ORDER BY seq DESC LIMIT 30)",[source])?;
         }
+        remap_settings(&mut settings.value, &map)?;
         let next_roots=roots(&settings.value)?;
         columns(&tx,&connection.columns,plan,&map,&next_roots,progress)?;
         let changed=plan.rows.iter().filter(|row|row.from.parent()!=row.to.parent())
@@ -292,7 +337,7 @@ impl Shared {
         directories.sort_by_key(|p|std::cmp::Reverse(p.components().count()));
         let pins=["favorites","folder_favorites"].iter()
             .flat_map(|k|cfg.value[*k].as_array().into_iter().flatten())
-            .filter_map(|v|v.as_str().or_else(||v["path"].as_str())).map(|p|snapshot::key(Path::new(p)))
+            .filter_map(|v|v.as_str().or_else(||v["path"].as_str())).map(|p|snapshot::key(Path::new(p.trim())))
             .collect::<HashSet<_>>();
         self.write(|tx|{
             let mut changed=Vec::new();

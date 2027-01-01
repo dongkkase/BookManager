@@ -193,9 +193,13 @@ impl Desk {
         let input = div().flex_1().min_w_0().overflow_hidden().pr(px(if numeric { 3. } else { 6. }))
             .font(interface::ui_font(400.)).text_size(px(interface::size(13.)));
         if open && lookup::searchable(key) {
-            field = field.child(input.child(state.filter.clone()));
+            field = field.child(TextInput::padded(&state.filter, input.flex().items_center().h_full()));
         } else if active.is_some() {
-            field = field.child(input.child(state.field.clone()));
+            field = if lines == 1 {
+                field.child(TextInput::padded(&state.field, input.flex().items_center().h_full()))
+            } else {
+                field.child(input.child(state.field.clone()))
+            };
         } else {
             let caption = if select { lookup::option_label(key, value) } else { value };
             let text = if lines == 1 { line(caption.to_owned(), 13., 450., c.ink).when(numeric, |n| n.text_center()) }

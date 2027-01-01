@@ -447,6 +447,10 @@ impl Desk {
         })
     }
 
+    pub(in crate::work) fn edited_name_bounds(&self, cx: &App) -> Bounds<Pixels> {
+        self.work.rename.input.read(cx).rendered_bounds().unwrap()
+    }
+
     pub(crate) fn archive_cell_center(&self, target: &str) -> Point<Pixels> {
         let scroll = self.archive_scroll(if target.starts_with("page-") { 21 } else { 20 });
         let frame = scroll.bounds();

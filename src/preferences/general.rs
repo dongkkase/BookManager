@@ -44,9 +44,11 @@ impl Desk {
         let c=self.c;
         let p=&self.prefs;
         let path=p.data.to_string_lossy().into_owned();
-        let mut hint=interface::tr("폴더 열기").to_owned();
-        if p.data!=profile::root() {
-            hint.push_str(&format!("\n{path}\nShift · {}\n{}",interface::tr("Rust 앱 데이터"),profile::root().display()));
+        let profile = profile::root();
+        let name = interface::tr(if self.lib.shared.is_some() { "서재 데이터" } else { "앱 데이터" });
+        let mut hint = format!("{} · {name}\n{path}", interface::tr("폴더 열기"));
+        if p.data != profile {
+            hint.push_str(&format!("\nShift · {}\n{}", interface::tr("앱 데이터"), profile.display()));
         }
         let size = interface::size(28.).max(36.);
         let width = self.preference_fieldset_width() - size - 12.;
@@ -79,15 +81,15 @@ impl Desk {
             .child(self.font_sample(cx))
             .child(self.form_select(List::Motion,"애니메이션",cx))
             .when(p.draft.local_motion.is_some(),|n|n.child(form::copy(
-                if self.lib.shared.is_some() {"이전 Rust 버전에서 고른 화면 효과입니다. 여기서 선택해 적용하면 두 앱이 같은 설정을 사용합니다."}else{"이전 Rust 버전의 화면 효과를 사용 중입니다."},c)));
+                if self.lib.shared.is_some() {"이전 버전에서 고른 화면 효과입니다. 여기서 선택해 적용하면 두 앱이 같은 설정을 사용합니다."}else{"이전 버전의 화면 효과를 사용 중입니다."},c)));
         let sound=self.form_group("작업 완료 알림")
             .child(self.form_switch(Play,a.play_sound,"작업 완료 알림음 재생","",cx))
             .child(self.form_select(List::Sound,"완료 알림 소리",cx).mt(px(6.)));
         let data=self.form_group("데이터 폴더")
             .child(form::copy(if self.lib.shared.is_some() {
-                "설정, 라이브러리 정보, 썸네일과 캐시 등이 저장되는 BookManagerData 폴더입니다."
-            }else{"Rust에서 사용하는 창 위치, 화면 배치와 문서 주석을 보관합니다."},c).mt(px(12.)))
-            .child(form::field_label("현재 저장 경로", c))
+                "서재 설정, 도서 정보, 썸네일과 캐시를 보관합니다. Shift 키를 누른 채 폴더를 열면 앱 데이터가 표시됩니다."
+            }else{"창 위치와 화면 배치, 독서 기록과 문서 주석을 보관합니다."},c).mt(px(12.)))
+            .child(form::field_label(if self.lib.shared.is_some() { "서재 데이터" } else { "앱 데이터" }, c))
             .child(self.data_location(w, cx));
         self.form_page().child(display).child(sound).child(data)
     }

@@ -28,9 +28,12 @@ impl Reader {
             s.step_amount(up, w, cx);
             true
         });
-        let value = center().flex_1().min_w_0().h(px(16.)).line_height(px(16.))
-            .when_else(editing, |n| n.child(self.scroll_input.clone()),
-                |n| n.child(label(self.amount().to_string(), 11., 400., 0xededed)));
+        let value = center().flex_1().min_w_0().line_height(px(16.));
+        let value = if editing {
+            TextInput::padded(&self.scroll_input, value.h_full().py(px(5.)))
+        } else {
+            value.h(px(16.)).child(label(self.amount().to_string(), 11., 400., 0xededed))
+        };
         let input = center().relative().group("number-input").w(px(50.)).h(px(28.)).rounded(px(4.)).px(px(4.))
             .bg(rgb(0x2b2b2b)).border_1().border_color(rgb(0x4a4a4a))
             .text_color(rgb(0xededed)).text_size(px(11.)).child(value).child(arrows);

@@ -68,7 +68,8 @@ impl Edge {
 
 impl Menu {
     pub(crate) fn dismiss_on_scroll(self) -> bool {
-        matches!(self, Self::LibraryDisplay | Self::Section | Self::DetailActions(_))
+        matches!(self, Self::LibraryDisplay | Self::Section | Self::DetailActions(_) |
+            Self::RecentOptions(_) | Self::Scope | Self::Target | Self::ArchivePattern)
     }
 
     pub(crate) fn dropdown(self) -> bool {
@@ -138,7 +139,7 @@ pub(crate) struct Keys {
     close_flyout:Option<Instant>,
     closed_trigger: Option<Bounds<Pixels>>,
     select_prefix: Option<(Instant, String)>,
-    display_offsets: Option<[Point<Pixels>; 6]>,
+    display_offsets: Option<[Point<Pixels>; 8]>,
     resume_scroll:Option<ScrollHandle>,
     pub(crate) return_card: Option<(ElementId, Pixels)>,
     pub catalog_scroll:ScrollHandle,
@@ -696,6 +697,14 @@ impl Desk {
         self.keys.keyboard_focus.as_ref().is_some_and(|saved| saved == &self.focus)
     }
 
+    pub(crate) fn close_displaced_menu(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let restore = (self.menu.toolbar_dropdown() || self.menu == Menu::ArchivePattern)
+            && self.keys.options().active(w).is_some();
+        self.menu = Menu::None;
+        self.drag = None;
+        if restore { self.restore_control(false, w, cx); } else { self.focus.focus(w, cx); }
+    }
+
     pub(crate) fn control_frame(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         // A pointer click on the already outlined edit button leaves the
         // keyboard ring on the radio button that receives focus on open.
@@ -724,24 +733,33 @@ impl Desk {
             self.clear_guide_highlight();
         }
         self.catalog_frame(w,cx);
-        // The sidebar and detail menus close when an outside viewport scrolls,
-        // but a wheel event at the edge without movement keeps the menu open.
+        // Plain toolbar selects close on outside scrolling. Titled list menus
+        // stay open when applying a filter scrolls the results underneath.
         if self.menu.dismiss_on_scroll() {
             // GPUI applies the raw wheel delta first and clamps it in prepaint.
             // Compare only the movement that will actually reach the viewport.
-            let offsets = [
-                &self.sidebar_scroll, &self.libs_scroll, &self.tree_scroll.0.borrow().base_handle,
-                &self.home_scroll, &self.grid_scroll.0.borrow().base_handle, &self.detail_scroll,
-            ].map(|scroll| {
+            let bounded = |scroll: &ScrollHandle| {
                 let offset = scroll.offset();
                 let max = scroll.max_offset();
                 point(offset.x.clamp(-max.x.max(px(0.)), px(0.)), offset.y.clamp(-max.y.max(px(0.)), px(0.)))
-            });
+            };
+            let offsets = if self.menu == Menu::ArchivePattern {
+                let mut archive = [Point::default(); 8];
+                for (slot, index) in [79, 20, 21].into_iter().enumerate() {
+                    archive[slot] = bounded(&self.archive_scroll(index));
+                }
+                archive
+            } else {
+                [
+                    bounded(&self.sidebar_scroll), bounded(&self.libs_scroll),
+                    bounded(&self.tree_scroll.0.borrow().base_handle), bounded(&self.home_scroll),
+                    bounded(&self.grid_scroll.0.borrow().base_handle), bounded(&self.detail_scroll),
+                    bounded(&self.author_directory_scroll()), point(px(self.table.offset), px(0.)),
+                ]
+            };
             let previous = self.keys.display_offsets.replace(offsets);
             if self.keys.shown == Some(self.menu) && previous.is_some_and(|last| last != offsets) {
-                self.menu = Menu::None;
-                self.drag = None;
-                self.focus.focus(w, cx);
+                self.close_displaced_menu(w, cx);
             }
         } else {
             self.keys.display_offsets = None;

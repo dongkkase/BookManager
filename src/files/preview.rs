@@ -26,6 +26,7 @@ pub enum State {
     Ready,
     Same,
     Conflict,
+    WrongExtension,
     Invalid,
     Unavailable,
 }
@@ -34,6 +35,7 @@ impl State {
     pub fn text(self)->&'static str {
         match self {
             Self::Ready=>"정상",Self::Same=>"변경 없음",Self::Conflict=>"이름 중복",
+            Self::WrongExtension=>"파일 확장자를 변경할 수 없습니다.",
             Self::Invalid=>"사용 불가",Self::Unavailable=>"접근 불가",
         }
     }
@@ -69,16 +71,18 @@ pub fn draft(files:&[Source],rule:&Rule,serial:&AtomicU64,id:u64)->Result<Previe
     Ok(data)
 }
 
-fn single_name(file: &Source, input: &str) -> Result<String> {
+fn single_name(file: &Source, input: &str) -> Result<String, State> {
     let value = input.trim();
     if value.is_empty() { return Ok(file.old.clone()); }
     if file.version.as_ref().is_some_and(|v| !v.folder)
         && let Some(ext) = Path::new(&file.old).extension().and_then(|e| e.to_str()) {
         let Some(next) = Path::new(value).extension().and_then(|e| e.to_str()) else {
-            ensure!(engine::valid(value), "사용할 수 없는 파일 이름입니다.");
-            return Ok(format!("{value}.{ext}"));
+            if !engine::valid(value) { return Err(State::Invalid); }
+            let name = format!("{value}.{ext}");
+            if name == file.old { return Err(State::Conflict); }
+            return Ok(name);
         };
-        ensure!(next.eq_ignore_ascii_case(ext), "파일 확장자를 변경할 수 없습니다.");
+        if !next.eq_ignore_ascii_case(ext) { return Err(State::WrongExtension); }
     }
     Ok(value.to_owned())
 }
@@ -87,11 +91,21 @@ pub fn make(files:&[Source],rule:&Rule,serial:&AtomicU64,id:u64,single:bool)->Re
     let mut data=Preview::default();
     let mut sources=HashMap::new();
     let mut targets=HashMap::new();
-    let pattern=rule.compile()?;
+    let pattern = (!single).then(|| rule.compile()).transpose()?;
     for (i,file) in files.iter().enumerate() {
         ensure!(serial.load(Ordering::Relaxed)==id,"취소");
         sources.insert(engine::folded(&file.path),i);
-        let next=if single {single_name(file, &rule.new)?} else {pattern.name(&file.old,i)};
+        let next = if let Some(pattern) = &pattern {
+            pattern.name(&file.old, i)
+        } else {
+            match single_name(file, &rule.new) {
+                Ok(value) => value,
+                Err(state) => {
+                    data.rows.push(Row { next: rule.new.clone(), state });
+                    continue;
+                }
+            }
+        };
         let state=if file.version.is_none() {State::Unavailable}
             else if !engine::valid(&next) || (file.version.as_ref().is_some_and(|v|!v.folder)
                 && Path::new(&file.old).extension().is_some() && Path::new(&next).extension().is_none()) {State::Invalid}
@@ -109,6 +123,7 @@ pub fn make(files:&[Source],rule:&Rule,serial:&AtomicU64,id:u64,single:bool)->Re
         if row.state==State::Ready {
             let dest=files[i].path.with_file_name(&row.next);
             match dest.try_exists() {
+                Ok(true) if single => row.state = State::Conflict,
                 Ok(true) if !dest.is_symlink()=>{
                     if let Some(&other)=sources.get(&engine::folded(&dest))
                         && files[other].version.as_ref().is_some_and(|v|v.check(&dest).is_ok()) {
@@ -146,16 +161,38 @@ mod tests {
         let path = dir.path().join("옛 이름.EPUB");
         std::fs::write(&path, b"original")?;
         let file = Source::read(path);
-        assert_eq!(single_name(&file, "  다른 이름  ")?, "다른 이름.EPUB");
-        assert_eq!(single_name(&file, "  새 파일.epub ")?, "새 파일.epub");
-        assert_eq!(single_name(&file, "")?, file.old);
-        assert!(single_name(&file, "1.zip").is_err());
-        assert!(single_name(&file, "../new").is_err());
+        assert_eq!(single_name(&file, "  다른 이름  ").unwrap(), "다른 이름.EPUB");
+        assert_eq!(single_name(&file, "  새 파일.epub ").unwrap(), "새 파일.epub");
+        assert_eq!(single_name(&file, "").unwrap(), file.old);
+        assert_eq!(single_name(&file, "옛 이름"), Err(State::Conflict));
+        assert_eq!(single_name(&file, "1.zip"), Err(State::WrongExtension));
+        assert_eq!(single_name(&file, "../new"), Err(State::Invalid));
         let folder = dir.path().join("시리즈.01");
         std::fs::create_dir(&folder)?;
         let folder = Source::read(folder);
-        assert_eq!(single_name(&folder, "시리즈.02")?, "시리즈.02");
-        assert_eq!(single_name(&folder, "시리즈")?, "시리즈");
+        assert_eq!(single_name(&folder, "시리즈.02").unwrap(), "시리즈.02");
+        assert_eq!(single_name(&folder, "시리즈").unwrap(), "시리즈");
+        Ok(())
+    }
+
+    #[test]
+    fn direct_rename_does_not_schedule_extension_changes_or_existing_targets() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let files = ["A.epub", "B.epub"].map(|name| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, name).unwrap();
+            Source::read(path)
+        });
+        for (input, expected) in [
+            (" ", State::Same), ("A.epub", State::Same), ("A", State::Conflict),
+            ("B", State::Conflict), ("B.epub", State::Conflict), ("B.zip", State::WrongExtension),
+            ("../escape", State::Invalid), ("C", State::Ready),
+        ] {
+            let rule = Rule { new: input.into(), ..Rule::default() };
+            let result = make(&files[..1], &rule, &AtomicU64::new(1), 1, true)?;
+            assert_eq!(result.rows[0].state, expected, "{input}");
+            assert_eq!(result.changes.len(), usize::from(expected == State::Ready));
+        }
         Ok(())
     }
 

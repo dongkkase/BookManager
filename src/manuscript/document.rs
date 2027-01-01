@@ -196,11 +196,11 @@ impl Document {
         // continues across its edge, e.g. a long URL or unbroken title.
         let mut take = 128;
         loop {
-            let start = if forward { here } else { here.saturating_sub(take) };
-            let end = if forward { (here + take).min(text.len_chars()) } else { here };
+            let start = here.saturating_sub(if forward { 1 } else { take });
+            let end = (here + if forward { take } else { 1 }).min(text.len_chars());
             let span = text.slice(start..end);
             let segment = std::borrow::Cow::<str>::from(span);
-            let offset = crate::input::word_edge(&segment, if forward { 0 } else { segment.len() }, forward, to_word_end);
+            let offset = crate::input::word_edge(&segment, span.char_to_byte(here - start), forward, to_word_end);
             if (forward && (offset < segment.len() || end == text.len_chars()))
                 || (!forward && (offset != 0 || start == 0)) {
                 return text.char_to_byte(start) + offset;
@@ -230,7 +230,8 @@ impl Document {
         let end=(i+2048).min(text.line_to_char(n+1));
         let base=text.char_to_byte(start);
         let content=text.slice(start..end).to_string();
-        content.split_word_bound_indices().find(|(p,w)|base+p+w.len()>at)
-            .map(|(p,w)|base+p..base+p+w.len()).unwrap_or(at..at)
+        if at == base + content.len() { return at..at; }
+        let range = crate::input::word_range(&content, at - base);
+        base + range.start..base + range.end
     }
 }

@@ -109,8 +109,8 @@ impl Desk {
             let text = row().relative().flex_1().min_w_0().h(height).rounded(px(5.)).px(px(9.))
                 .text_size(px(interface::size(11.))).bg(rgb(c.soft)).border_1()
                 .border_color(rgb(if i == 0 && !f.error.is_empty() { c.danger } else { c.line }))
-                .when(focus, |n| n.child(style::visible_ring(c.accent, 9., 4.)))
-                .child(input.clone()).id(("writer-search-field", i));
+                .when(focus, |n| n.child(style::visible_ring(c.accent, 9., 4.)));
+            let text = TextInput::padded(input, text).id(("writer-search-field", i));
             let text = if i == 4 && f.regex {
                 explain(text, [
                     "괄호로 찾은 부분은 $1, $2로 다시 씁니다.\n$&는 일치한 전체, \\n은 줄바꿈입니다.",

@@ -94,8 +94,8 @@ impl Desk {
     pub(crate) fn inline_search(&self, id: &'static str, input: &Entity<TextInput>, points: f32, w: &Window, cx: &Context<Self>) -> Div {
         let focus = input.focus_handle(cx);
         let active = focus.is_focused(w);
-        let mut field = row().group(id).flex_1().min_w_0().overflow_hidden().cursor_text()
-            .child(div().flex_1().min_w_0().overflow_hidden().child(input.clone()));
+        let mut field = row().group(id).flex_1().min_w_0().h_full().overflow_hidden().cursor_text()
+            .child(TextInput::padded(input, row().flex_1().min_w_0().h_full().overflow_hidden()));
         if !input.read(cx).content.is_empty() {
             let color = if self.c.dark { self.c.accent } else { 0x2b5eac };
             let input = input.clone();
@@ -372,10 +372,11 @@ impl Desk {
             .child(self.query_button("search-go", "Search", along, cx, |s, w, cx| {
                 s.submit_query(s.search.read(cx).content.to_string(), w, cx);
             }))
-            .child(div().flex_1().min_w_0().overflow_hidden().px(px(3.)).text_color(rgb(c.ink))
-                .font(interface::ui_font(450.)).text_size(px(interface::size(13.))).on_mouse_down(MouseButton::Left,cx.listener(|s,_,w,cx|{
-                    if s.menu==Menu::None {s.start_search(w,cx);}
-                })).child(self.search.clone()));
+            .child(TextInput::padded(&self.search, row().flex_1().min_w_0().h(px(hit)).overflow_hidden()
+                .px(px(3.)).text_color(rgb(c.ink)).font(interface::ui_font(450.)).text_size(px(interface::size(13.)))
+                .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
+                    if s.menu == Menu::None { s.start_search(w, cx); }
+                }))));
         if !self.search.read(cx).content.is_empty() {
             form = form.child(self.query_button("search-clear", "X", 28., cx, |s, w, cx| {
                 s.submit_query(String::new(), w, cx)

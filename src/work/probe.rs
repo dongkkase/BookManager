@@ -63,6 +63,7 @@ impl Desk {
             "visible":self.visible.clone().last(),
             "cursor":self.work.cursor,
         });
+        result["dragTab"] = serde_json::json!(ORDER.into_iter().find(|&tab| self.dragging_over_tab(tab)).map(Tab::id));
         result["tableScroll"] = serde_json::json!([self.table.offset, self.table.max(self.grid.width),
             -f32::from(self.grid_scroll.0.borrow().base_handle.offset().y)]);
         if let Some(frames) = cx.try_global::<crate::style::scroll::Samples>() {
@@ -209,6 +210,38 @@ impl Desk {
         });
         let movement=|position|PlatformInput::MouseMove(MouseMoveEvent {position,pressed_button:Some(MouseButton::Left),modifiers});
         let up=|position|PlatformInput::MouseUp(MouseUpEvent {position,button:MouseButton::Left,click_count:1,modifiers});
+        if let Some(action) = op.strip_prefix("organize-gesture-contact-") {
+            let (stage, which) = action.split_once('-').unwrap();
+            let (id, letter) = match which {
+                "first" => (0, 3),
+                "last" => (1, 10),
+                _ => panic!("unknown help paragraph"),
+            };
+            let position = self.passages.contact_point(id, letter);
+            return match stage {
+                "word" | "paragraph" => vec![PlatformInput::MouseDown(MouseDownEvent {
+                    position, button: MouseButton::Left, click_count: if stage == "word" { 2 } else { 3 },
+                    first_mouse: false, modifiers,
+                })],
+                "end" => vec![movement(position), up(position)],
+                _ => panic!("unknown drag stage"),
+            };
+        }
+        if let Some(action) = op.strip_prefix("organize-gesture-carry-") {
+            assert!(self.automated && self.lib.shared.is_none() && self.dragged_item());
+            let (stage, target) = action.split_once('-').unwrap();
+            let at = if target == "body" {
+                let (top, height) = self.drop_area();
+                point(px(self.width * 0.25), self.titlebar + px(top + height * 0.2))
+            } else {
+                self.work.transfer.tab_center(ORDER.into_iter().find(|tab| tab.id() == target).unwrap())
+            };
+            return match stage {
+                "over" => vec![movement(at)],
+                "drop" => vec![movement(at), up(at)],
+                _ => panic!("unknown drag stage"),
+            };
+        }
         if let Some(action) = op.strip_prefix("organize-gesture-fan-") {
             assert!(self.automated && self.lib.shared.is_none());
             let (stage, index) = action.split_once('-').unwrap();
@@ -284,6 +317,12 @@ impl Desk {
             let lift = first + point(px(8.), px(0.));
             let outside = point(first.x, self.archive_scroll(21).bounds().top() - px(17.));
             return match gesture {
+                "select" => {
+                    let bounds = self.edited_name_bounds(cx);
+                    let start = point(bounds.left() + px(1.), bounds.center().y);
+                    let end = point(bounds.right() - px(1.), bounds.center().y);
+                    vec![down(start), movement(bounds.center()), movement(end), up(end)]
+                }
                 "hold" => vec![down(first), movement(lift), movement(next)],
                 "edge" => {
                     let edge = point(first.x, self.archive_scroll(21).bounds().bottom() - px(1.));

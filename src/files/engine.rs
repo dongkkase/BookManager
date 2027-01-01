@@ -264,7 +264,7 @@ impl Plan {
         let mut work=Staged{plan:self,prepared,staged:0,placed:0,settled:false};
         let outcome=work.transfer(progress).and_then(|_|commit());
         if outcome.is_err() && !work.restore() {
-            anyhow::bail!("일부 경로를 복구하지 못했습니다. Rust 프로필의 changes.pending.json을 확인하세요.");
+            anyhow::bail!("일부 경로를 복구하지 못했습니다. 앱 데이터 폴더의 changes.pending.json을 확인하세요.");
         }
         work.settled=true;
         if outcome.is_ok() {

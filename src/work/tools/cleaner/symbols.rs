@@ -487,7 +487,8 @@ impl Desk {
             .when(focused, |node| node.child(div().absolute().inset(px(-5.)).border_2()
                 .border_color(rgb(c.accent)).rounded(px(11.))));
         let search = field(p.field.focus_handle(cx).is_focused(w)).flex_1()
-            .child(icon("Search", 15., c.muted)).child(div().flex_1().min_w_0().overflow_hidden().child(p.field.clone()));
+            .child(icon("Search", 15., c.muted))
+            .child(TextInput::padded(&p.field, row().flex_1().min_w_0().h_full().overflow_hidden()));
         let anchor = p.anchor.clone();
         let selector = if p.chapter.active { ((self.symbol_dialog_width() - self.symbol_body_gutter() - if height == 34. { 30. } else { 46. }) * 0.26).max(140.) }
             else { ((self.symbol_dialog_width() - 46.) * 0.24).max(140.) };

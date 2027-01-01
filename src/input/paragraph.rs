@@ -48,6 +48,10 @@ impl Layout {
     }
 
     pub fn hit(&self,point:Point<Pixels>,text:&str)->usize {
+        self.pointer_index(point, text, false)
+    }
+
+    pub(super) fn pointer_index(&self, point: Point<Pixels>, text: &str, glyph: bool) -> usize {
         if self.text.as_ref()!=text {return text.len();}
         let mut local=point-self.bounds.origin;
         local.y+=self.scroll;
@@ -58,7 +62,8 @@ impl Layout {
             if local.y<height {
                 let y = px((f32::from(local.y) / self.step).floor() * self.step);
                 local.x -= self.inset(line, y);
-                let index=line.closest_index_for_position(local,px(self.step)).unwrap_or_else(|i|i);
+                let index = if glyph { line.index_for_position(local, px(self.step)) }
+                    else { line.closest_index_for_position(local, px(self.step)) }.unwrap_or_else(|i| i);
                 let mut pos=(start+index).min(text.len());
                 while !text.is_char_boundary(pos) {pos-=1;}
                 return pos;
@@ -156,6 +161,7 @@ impl Element for Area {
         let selection=input.selected_range.clone();
         let marked=input.marked_range.clone();
         let cursor=layout.position(input.cursor_offset());
+        TextInput::track_selection(&self.input, window);
         window.handle_input(&input.focus_handle,ElementInputHandler::new(bounds,self.input.clone()),cx);
         if focused {
             layout.color_range(&selection,false,marked.is_some(),window);

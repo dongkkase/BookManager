@@ -77,7 +77,8 @@ impl Desk {
                 color: rgb(c.tint).into(), offset: Default::default(), blur_radius: px(0.), spread_radius: px(2.), inset: false,
             }]))
             .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| s.activate_guide(Action::Search, w, cx)))
-            .child(icon("Search", 16., c.muted)).child(div().min_w_0().flex_1().child(g.search.clone()));
+            .child(icon("Search", 16., c.muted))
+            .child(TextInput::padded(&g.search, row().min_w_0().flex_1().h_full()));
         if !query.content.is_empty() {
             // Chromium's search cancel control is inside the text field, outside the Tab order.
             let side = interface::size(12.);

@@ -89,8 +89,8 @@ impl Desk {
             .h(px(interface::size(28.).max(28.))).px(px(4.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card))
             .rounded(px(6.)).text_size(px(font)).font(interface::ui_font(550.)).text_color(rgb(c.ink))
             .when(focused, |n| n.child(div().absolute().inset(px(-5.)).rounded(px(10.))
-                .border_2().border_color(rgb(c.accent))))
-            .child(self.jump.clone());
+                .border_2().border_color(rgb(c.accent))));
+        let field = TextInput::padded(&self.jump, field);
         row().gap(px(4.)).flex_none().child(self.jump_button(false, cx))
             .when_some(caption, |n, line| n.child(shaped_caption(line, leading(font, 1.35))))
             .child(field).child(self.jump_button(true, cx))

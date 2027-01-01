@@ -168,10 +168,10 @@ fn unpack(zip:File,temp:&Path,report:&Report<'_>)->Result<()> {
 fn publish(parent:&Path,temp:&Path)->Result<()> {
     let target=parent.join("supertonic-3");
     let previous=parent.join(format!("supertonic-3.previous-{}",uuid::Uuid::new_v4()));
-    ensure!(!target.is_symlink(),"기존 Rust 모델 폴더가 링크입니다.");
+    ensure!(!target.is_symlink(),"기존 음성 모델 폴더가 링크입니다.");
     let old=target.try_exists()?;
     if old {
-        ensure!(target.is_dir(),"기존 Rust 모델 경로가 폴더가 아닙니다.");
+        ensure!(target.is_dir(),"기존 음성 모델 경로가 폴더가 아닙니다.");
         fs::rename(&target,&previous)?;
     }
     if let Err(e)=fs::rename(temp,&target) {

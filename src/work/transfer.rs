@@ -72,7 +72,7 @@ impl Transfer {
     }
 
     fn eligible(&self)->Option<Tab> {
-        self.target().filter(|t|*t==Tab::Folder || t.slot().is_some())
+        self.target().filter(|t| t.slot().is_some() || (*t == Tab::Folder && self.start.is_none()))
     }
 
     fn destination(&self,current:Tab,titlebar:Pixels)->Option<Tab> {
@@ -313,14 +313,37 @@ impl Desk {
                 self.return_folder(w,cx);
                 self.dropped_books(paths.to_vec(),w,cx);
             }
-            Some(Tab::Metadata) if y >= workspace_header_height() => {
-                self.metadata_drop(paths.to_vec(), replace(Tab::Metadata, y, top, height), w, cx);
-            }
             Some(tab) if tab.slot().is_some()=>{
-                self.receive_work(tab,paths.to_vec(),replace(tab, y, top, height),w,cx);
+                self.drop_task_paths(tab, paths.to_vec(), (y >= workspace_header_height()).then_some(y), w, cx);
             }
             _=>{}
         }
+    }
+
+    // Tab and card drops append directly. A drop inside the visible workspace
+    // also uses its replace zone and, for metadata, the file/folder prompt.
+    fn drop_task_paths(&mut self, tab: Tab, paths: Vec<PathBuf>, body_y: Option<f32>, w: &mut Window, cx: &mut Context<Self>) {
+        let replace = body_y.is_some_and(|y| {
+            let (top, height) = self.drop_area();
+            replace(tab, y, top, height)
+        });
+        if tab == Tab::Metadata && body_y.is_some() {
+            self.metadata_drop(paths, replace, w, cx);
+            return;
+        }
+        if tab == Tab::Tools {
+            let accepts = match self.work.tools.current {
+                tools::Tool::Home => false,
+                tools::Tool::Writer => body_y.is_some(),
+                tools::Tool::Cleaner => body_y.is_some() || paths.iter().any(|p| intake::ext(p) == "txt"),
+                _ => true,
+            };
+            if !accepts {
+                self.select_tab(tab, w, cx);
+                return;
+            }
+        }
+        self.receive_work(tab, paths, replace, w, cx);
     }
 
     pub(super) fn drop_boundary(&self, bar: Div) -> Div {
@@ -388,27 +411,28 @@ impl Desk {
         tr.point=e.position;
         let card = tr.card_at(self.width, self.height, self.titlebar);
         let paths = tr.selection.take().map(|selection| selection.take(card)).unwrap_or_default();
-        let tab=tr.target().or(card).or_else(||{
+        let direct = tr.target().or(card);
+        tr.reset();
+        if self.menu!=Menu::None || self.transfer_locked() || paths.is_empty() {cx.notify();return true;}
+        if let Some(tab) = direct {
+            if tab.slot().is_some() { self.drop_task_paths(tab, paths, None, w, cx); }
+        } else if self.work.tab.slot().is_some() {
             let (x,y)=(f32::from(e.position.x),f32::from(e.position.y-self.titlebar));
             let (top, height) = self.drop_area();
-            if x>=0. && x<self.width && (top..top + height).contains(&y) {Some(self.work.tab)} else {None}
-        });
-        self.work.transfer.reset();
-        if self.menu!=Menu::None || self.transfer_locked() {cx.notify();return true;}
-        if let Some(tab)=tab.filter(|t|t.slot().is_some() && !paths.is_empty()) {
-            self.receive_work(tab,paths,false,w,cx);
-        } else {self.return_folder(w,cx);}
+            if x>=0. && x<self.width && (top..top + height).contains(&y) {
+                self.drop_task_paths(self.work.tab, paths, Some(y), w, cx);
+            }
+        }
         cx.notify();
         true
     }
 
-    pub fn cancel_lift(&mut self,w:&mut Window,cx:&mut Context<Self>)->bool {
+    pub fn cancel_lift(&mut self,_w:&mut Window,cx:&mut Context<Self>)->bool {
         let tr=&mut self.work.transfer;
         let started=tr.start.is_some();
         let active=started || tr.area.is_some() || tr.external;
         if tr.area.take().is_some() { tr.moved = true; }
         tr.reset();
-        if started {self.return_folder(w,cx);}
         if active {cx.notify();}
         active
     }

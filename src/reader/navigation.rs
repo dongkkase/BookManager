@@ -60,7 +60,8 @@ impl Reader {
         let mut input = row().group("reader-search").w_full().h(px(crate::interface::row_height(30.))).flex_none().rounded(c.round(8.))
             .border_1().border_color(rgb(if focus { c.accent } else { c.line })).bg(rgb(c.bg))
             .when(focus, |n| n.shadow(vec![outline_ring(c.accent, 3.), outline_ring(c.tint, 1.)]))
-            .pl(px(9.)).pr(px(5.)).child(self.search.clone());
+            .pl(px(9.)).pr(px(5.))
+            .child(TextInput::padded(&self.search, row().h_full().flex_1().min_w_0()));
         if !self.search.read(cx).content.is_empty() {
             let clear = center().id("clear-reader-search").size(px(20.)).flex_none().cursor_pointer()
                 .when(!focus, |n| n.opacity(0.).group_hover("reader-search", |n| n.opacity(1.)))

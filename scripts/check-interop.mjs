@@ -538,9 +538,12 @@ async function verify() {
         assert.equal((await lists('membership', { id, paths: [pdf, epub] })).memberCount, 2);
         console.log('이름 변경 · 새 경로와 실행 취소 후의 컬렉션과 완독 기록을 확인했습니다.');
         await step('organize-files-direct');
-        assert.deepEqual((await step('organize-files-change-type')).rename, [1, 0, 1]);
-        await step('organize-enter');
+        assert.deepEqual((await step('organize-files-change-type')).rename, [1, 0, 0]);
+        const protectedType = await step('organize-enter');
+        assert.deepEqual(protectedType.rename, [0, 0, 0]);
+        assert.equal(protectedType.notice, '이름 변경 실패:\n동일한 이름의 파일이 이미 존재합니다.');
         assert.ok(readFileSync(epub).equals(originalEpub) && !existsSync(join(folder, '바꾼 이름.zip')));
+        await step('organize-files-direct');
         assert.deepEqual((await step('organize-files-no-extension')).rename, [1, 1, 0]);
         await step('organize-enter');
         assert.ok(readFileSync(renamed).equals(originalEpub) && !existsSync(epub));
