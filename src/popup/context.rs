@@ -157,8 +157,10 @@ impl Desk {
         let c = self.c;
         let mut items = Items::new(self, Menu::Root(id), window, cx);
         let shared = self.lib.shared.is_some();
-        items.push(line(self.lib.folders[id].name.clone(), 12., 650., c.muted)
-            .mx(px(11.)).mt(px(8.)).mb(px(5.)).line_height(px(interface::size(12.) * 1.4)));
+        let name = self.lib.folders[id].name.clone();
+        let heading = line(name.clone(), 12., 650., c.muted).id("root-heading")
+            .mx(px(11.)).mt(px(8.)).mb(px(5.)).line_height(px(interface::size(12.) * 1.4));
+        items.push(title_hint(heading, name, c));
         items.separator();
         items.add(1, ("RefreshCw", "인덱스 색인 갱신", ""), shared, false, move |s, w, cx| s.select_scan(id, false, w, cx));
         items.add(2, ("Tags", "메타데이터 최적화", ""), shared, false, move |s, w, cx| s.select_scan(id, true, w, cx));

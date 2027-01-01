@@ -6803,7 +6803,18 @@ fn folder_tree_reveals_history_smoothly_and_keeps_the_manual_position_for_the_sa
     let mut key = |op: &str| app.operation(&format!("organize-keys-{op}"));
     let y = |v: &Value| v["controls"]["sidebar"]["treeY"].as_f64().unwrap();
     key("scroll-full");
-    key("tree-root-focus");
+    let root = key("tree-root-focus");
+    let height = root["controls"]["sidebar"]["treeHeight"].as_f64().unwrap();
+    let page = (height * 0.875).max(height - 40.).floor();
+    let next = key("pagedown");
+    assert_eq!(y(&next), page);
+    assert_eq!(next["controls"]["sidebar"]["treeIndex"], 0);
+    assert_eq!(next["controls"]["sidebar"]["treeSelected"], 0);
+    assert_eq!(next["controls"]["scroll"], root["controls"]["scroll"]);
+    assert_scroll_frames(&next, 0., page);
+    assert_eq!(y(&key("pagedown")), page * 2.);
+    assert_eq!(y(&key("pageup")), page);
+    assert_eq!(y(&key("pageup")), 0.);
     let end = key("end");
     let bottom = y(&end);
     assert!(bottom > 5000.);
@@ -6930,6 +6941,16 @@ fn sidebar_follows_both_scroll_regions_at_the_minimum_size_with_large_text() {
     assert_eq!(root["control"], "root");
     assert_eq!(root["hint"], false);
     let extent = root["sidebar"]["listExtent"].as_f64().unwrap();
+    assert_eq!(key("home")["sidebar"]["listY"], 0.);
+    let at_top = key("pageup");
+    assert_eq!(at_top["sidebar"]["outerY"], 0.);
+    assert_eq!(at_top["sidebar"]["listY"], 0.);
+    let at_bottom = key("end");
+    assert_eq!(at_bottom["sidebar"]["listY"], extent);
+    assert_eq!(at_bottom["sidebar"]["outerY"], 0.);
+    let outer = key("pagedown");
+    assert_eq!(outer["sidebar"]["listY"], extent);
+    assert!(outer["sidebar"]["outerY"].as_f64().unwrap() > 0.);
     assert_eq!(key("home")["sidebar"]["listY"], 0.);
     let down = key("down");
     assert_eq!(down["control"], "root");
@@ -7549,10 +7570,24 @@ fn table_end_and_wrapped_character_index_stay_clear_of_the_scrollbars() {
     assert_eq!(count, 27);
     let total = bar["lettersMax"].as_f64().unwrap() + bar["lettersHeight"].as_f64().unwrap();
     assert_eq!(total, 27. * 21. + 17.);
+    let height = bar["lettersHeight"].as_f64().unwrap();
+    let limit = bar["lettersMax"].as_f64().unwrap();
+    let page = (height * 0.875).max(height - 40.).floor();
+    assert_eq!(key("shift-pagedown")["shelfStatus"]["lettersOffset"], 0.);
+    let paged = key("pagedown");
+    assert_eq!(paged["shelfStatus"]["lettersOffset"], page.min(limit));
+    assert_eq!(paged["shelfStatus"]["letter"], 0);
+    assert_eq!(paged["shelfStatus"]["offset"], bar["offset"]);
+    assert_eq!(paged["shelfStatus"]["target"], bar["target"]);
+    assert_eq!(key("pageup")["shelfStatus"]["lettersOffset"], 0.);
     let last = key("end");
     let bar = &last["shelfStatus"];
     assert_eq!(bar["lettersOffset"], bar["lettersMax"]);
     assert_eq!(bar["letter"], count - 1);
+    let back = key("pageup");
+    assert_eq!(back["shelfStatus"]["letter"], count - 1);
+    assert_eq!(back["shelfStatus"]["lettersOffset"], (limit - page).max(0.));
+    assert_eq!(key("down")["shelfStatus"]["lettersOffset"], limit);
     assert_eq!(key("home")["shelfStatus"]["lettersOffset"].as_f64(), Some(0.));
     writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
     app.finished();
@@ -8771,7 +8806,20 @@ fn disk_tree_expands_one_level_streams_cancels_and_keeps_registered_selection_se
     assert_eq!(key("disk-empty-branch")["sidebar"]["disk"]["emptyRows"],1);
     assert_eq!(key("disk-missing-branch")["sidebar"]["disk"]["retryRows"],1);
     assert_eq!(key("disk-empty")["sidebar"]["disk"]["error"],"none");
-    assert_eq!(key("disk-gone")["sidebar"]["disk"]["error"],"missing");
+    assert_eq!(key("disk-hold")["sidebar"]["disk"]["scanning"], true);
+    key("focus-toggle-side");
+    assert_eq!(key("shift-tab")["control"], "directory-stop");
+    assert_eq!(key("space")["sidebar"]["disk"]["error"], "stopped");
+    key("focus-toggle-side");
+    assert_eq!(key("shift-tab")["control"], "directory-retry");
+    assert_eq!(key("enter")["sidebar"]["disk"]["error"], "none");
+    let missing = key("disk-gone")["sidebar"]["disk"].clone();
+    assert_eq!(missing["error"], "missing");
+    assert_eq!(missing["issue"][0], "FolderX");
+    assert!(!missing["issue"][2].as_str().unwrap().is_empty());
+    key("focus-toggle-side");
+    assert_eq!(key("shift-tab")["control"], "directory-retry");
+    assert_eq!(key("tab")["control"], "toggle-side");
     fs::create_dir(home.join("gone")).unwrap();
     fs::write(home.join("gone/new.txt"),"복원").unwrap();
     let branch=key("disk-missing-branch")["sidebar"]["disk"].clone();
@@ -8782,9 +8830,23 @@ fn disk_tree_expands_one_level_streams_cancels_and_keeps_registered_selection_se
     assert_eq!(retried["files"],1);
     let stopped=key("disk-cancel")["sidebar"]["disk"].clone();
     assert_eq!(stopped["error"],"stopped");
-    let first=key("disk-retry")["sidebar"]["disk"].clone();
+    assert_eq!(stopped["issue"][0], "FolderSync");
+    assert_eq!(stopped["folders"], 10);
+    key("focus-toggle-side");
+    assert_eq!(key("tab")["control"], "directory-retry");
+    let first = key("enter")["sidebar"]["disk"].clone();
     assert_eq!(first["files"],104);
     assert_eq!(first["folders"],10);
+    assert_eq!(key("ctrl-a")["selection"], 114);
+    assert_eq!(key("escape")["selection"], 0);
+    let compact = key("disk-hold");
+    assert!(compact["shelfStatus"]["buttons"].as_array().unwrap().iter().any(|b| b == "directory-stop"));
+    key("focus-toggle-side");
+    assert_eq!(key("tab")["control"], "directory-stop");
+    let cancelled = key("enter");
+    assert_eq!(cancelled["sidebar"]["disk"]["error"], "stopped");
+    assert_eq!(cancelled["sidebar"]["disk"]["files"], 104);
+    assert_eq!(key("disk-retry")["sidebar"]["disk"]["error"], "none");
     assert_eq!(key("ctrl-a")["selection"],114);
     fs::remove_file(loose.join("book-0.txt")).unwrap();
     fs::write(loose.join("book-1.txt"),"본문을 변경했습니다.").unwrap();
@@ -8813,6 +8875,46 @@ fn disk_tree_expands_one_level_streams_cancels_and_keeps_registered_selection_se
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn processing_settings_skip_disabled_log_details_without_moving_the_form() {
+    let home = tempfile::tempdir().unwrap();
+    let launch = sample_books_with(home.path(), |cmd| {
+        cmd.env("BM_WIDTH", "1280").env("BM_HEIGHT", "720");
+    });
+    let mut app = launch();
+    app.operation("");
+    app.operation("appearance-english");
+    app.operation("organize-keys-preferences");
+    let mut key = |op: &str| app.operation(&format!("organize-keys-{op}"))["work"]["prefs"].take();
+    key("tab");
+    key("tab");
+    assert_eq!(key("down")["page"], 1);
+    assert_eq!(key("tab")["form"]["focus"], "Panel");
+    for i in 0..=9 {
+        let row = key("tab");
+        assert_eq!(row["form"]["focus"], format!("Body({i})"));
+        assert_eq!(row["form"]["visible"], true);
+    }
+    let skipped = key("tab");
+    assert_eq!(skipped["logging"], false);
+    assert_eq!(skipped["form"]["focus"], "Close");
+    assert_eq!(key("shift-tab")["form"]["focus"], "Body(9)");
+    let enabled = key("space");
+    assert_eq!(enabled["logging"], true);
+    assert_eq!(enabled["scrollMax"], skipped["scrollMax"]);
+    let details = key("tab");
+    assert_eq!(details["form"]["focus"], "Body(10)");
+    assert_eq!(details["form"]["visible"], true);
+    assert_eq!(key("shift-tab")["form"]["focus"], "Body(9)");
+    assert_eq!(key("space")["logging"], false);
+    assert_eq!(key("tab")["form"]["focus"], "Close");
+    key("escape");
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn preference_navigation_keeps_the_focused_page_and_api_section_visible() {
     let home = tempfile::tempdir().unwrap();
     let launch = sample_books_with(home.path(), |cmd| {
@@ -8828,6 +8930,17 @@ fn preference_navigation_keeps_the_focused_page_and_api_section_visible() {
     let initial = key("tab");
     let nav_y = |state: &Value| state["work"]["prefs"]["navY"].as_f64().unwrap();
     assert_eq!(initial["work"]["prefs"]["form"]["focus"], "Pages");
+    assert_eq!(nav_y(&key("shift-pagedown")), 0.);
+    let scrolled = key("pagedown");
+    let prefs = &scrolled["work"]["prefs"];
+    assert_eq!(prefs["page"], 0);
+    assert_eq!(prefs["form"]["focus"], "Pages");
+    assert_eq!(prefs["scrollY"], initial["work"]["prefs"]["scrollY"]);
+    assert_eq!(prefs["navY"], prefs["navMax"]);
+    assert_scroll_frames(&scrolled, 0., nav_y(&scrolled));
+    assert_eq!(nav_y(&key("home")), nav_y(&scrolled));
+    assert_eq!(nav_y(&key("space")), nav_y(&scrolled));
+    assert_eq!(nav_y(&key("pageup")), 0.);
     let last = key("end");
     assert_eq!(last["work"]["prefs"]["page"], 7);
     assert_eq!(last["work"]["prefs"]["navY"], last["work"]["prefs"]["navMax"]);
@@ -8838,12 +8951,31 @@ fn preference_navigation_keeps_the_focused_page_and_api_section_visible() {
     for _ in 0..4 { key("down"); }
     let sections = key("tab");
     assert_eq!(sections["work"]["prefs"]["form"]["focus"], "Sections");
+    let api_scroll = key("pagedown");
+    let prefs = &api_scroll["work"]["prefs"];
+    assert!(nav_y(&api_scroll) > nav_y(&sections));
+    assert_eq!(prefs["form"]["focus"], "Sections");
+    assert_eq!(prefs["scrollY"], sections["work"]["prefs"]["scrollY"]);
+    assert_eq!(prefs["section"], 0);
+    assert_eq!(nav_y(&key("home")), nav_y(&api_scroll));
+    assert_eq!(nav_y(&key("enter")), nav_y(&api_scroll));
+    assert_eq!(key("tab")["work"]["prefs"]["form"]["focus"], "Panel");
+    let back = key("shift-tab");
+    assert!(nav_y(&back) < nav_y(&api_scroll));
+    assert!(back["work"]["prefs"]["apiTabTop"].as_f64().unwrap() < -30.);
+    assert_eq!(nav_y(&key("pageup")), nav_y(&sections));
     let cache = key("end");
     assert_eq!(cache["work"]["prefs"]["section"], 5);
     assert!(cache["work"]["prefs"]["apiTabTop"].as_f64().unwrap().abs() <= 1.);
     assert_scroll_frames(&cache, nav_y(&sections), nav_y(&cache));
     let page = key("shift-tab");
     assert_eq!(page["work"]["prefs"]["form"]["focus"], "Pages");
+    // Home hides the submenu. The clamped old position must not stop the scroll.
+    assert_eq!(nav_y(&key("home")), 0.);
+    for _ in 0..4 { key("down"); }
+    key("tab");
+    key("end");
+    key("shift-tab");
     let voice = key("down");
     assert_eq!(voice["work"]["prefs"]["page"], 5);
     assert_eq!(nav_y(&voice), nav_y(&last));

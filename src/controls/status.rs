@@ -151,6 +151,11 @@ impl Desk {
 
     pub(crate) fn status_bar_height(&self) -> f32 {
         let control = if self.show_jump(self.browse_width()) { header_hit() } else { footer_hit() };
+        if !self.browser.entries.is_empty() && self.scanning_folder().is_some() {
+            let font = interface::size(11.);
+            let progress = font + 3. + (leading(font, 1.25) + 6.).max(24.);
+            return if self.browse_width() <= 640. { progress + control + 11. } else { (progress + 7.).max(46.) };
+        }
         let totals = if self.status_wrapped && !self.browser.selection.indices.is_empty() {
             (2. * leading(interface::size(11.), 1.35)).round()
         } else { 0. };
@@ -197,17 +202,29 @@ impl Desk {
         let right = if bottom { inner * 0.5 - 24. } else { available };
         let slider = slider.min((right - jump_width).max(20.));
         let room = if bottom || authors { available } else { available - jump_width };
-        let notice = if !b.entries.is_empty() { self.directory_notice(true, cx) } else { None };
+        let scanning = self.scanning_folder().is_some();
+        let split = scanning && !b.entries.is_empty() && width <= 640.;
+        let notice = if scanning && b.entries.is_empty() {
+            Some(div())
+        } else if scanning {
+            Some(self.folder_scan_feedback(true, w, cx))
+        } else if !b.entries.is_empty() && let Some(issue) = self.folder_issue() {
+            let retry = click(chip("RefreshCw", "새로고침", c), "directory-retry", cx,
+                move |s, w, cx| s.refresh_directory(issue.id, w, cx));
+            let label = line(issue.title, 12., 600., c.muted).min_w_0().id("scan-issue");
+            Some(row().gap(px(6.)).child(title_hint(label, issue.detail, c)).child(retry))
+        } else { None };
         let (info, slider_width, wrapped) = if let Some(notice) = notice {
-            let size = if bottom { slider } else { slider.min((room - 100.).max(20.)) };
+            let size = if bottom || split { slider } else { slider.min((room - 150.).max(20.)) };
             let limit = if bottom { room } else { room - size };
-            (notice.max_w(px(limit.max(1.))), size, false)
+            let info = if split { notice.w(px((inner - 30. - gap).max(1.))).flex_none() } else { notice.max_w(px(limit.max(1.))) };
+            (info, size, false)
         } else {
             let (info, size, wrapped) = self.status_totals(w, room, if bottom { 0. } else { slider });
             (info, if bottom { slider } else { size }, wrapped)
         };
         self.status_wrapped = wrapped;
-        bar = bar.h(px(self.status_bar_height())).child(info);
+        bar = bar.h(px(self.status_bar_height())).when(split, |bar| bar.flex_wrap()).child(info);
         if let Some(caption) = caption {
             let key = BarButton::Browse("select-all", 0);
             let t = self.bar_hover.amount(key);

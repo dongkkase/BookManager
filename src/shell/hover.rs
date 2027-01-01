@@ -129,7 +129,8 @@ impl BarHover {
                 *amount = effect.frame(hovered, 120., reduced, w);
                 return hovered || effect.running();
             }
-            if matches!(button, BarButton::Context(Menu::Rename, "name-cancel" | "name-apply" | "close", _)) {
+            if matches!(button, BarButton::Context(Menu::Rename, "name-cancel" | "name-apply" | "close", _)
+                | BarButton::Browse("directory-stop", _)) {
                 *amount = effect.frame(hovered, 130., reduced, w);
                 return hovered || effect.running();
             }

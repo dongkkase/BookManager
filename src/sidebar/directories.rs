@@ -9,6 +9,13 @@ const CACHE:usize=8;
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum Problem { Failed(io::ErrorKind), Stopped, Skipped(usize) }
 
+pub(crate) struct FolderIssue {
+    pub id: usize,
+    pub icon: &'static str,
+    pub title: String,
+    pub detail: String,
+}
+
 #[derive(Default)]
 pub(crate) struct Tree {
     pub roots:Vec<usize>,
@@ -235,47 +242,34 @@ impl Desk {
 }
 
 impl Desk {
-    fn directory_status(&self)->Option<(usize,String,bool)> {
-        let Route::Folder(id)=self.browser.route else {return None;};
-        if self.directories.busy(id) {
-            return Some((id,interface::tr("폴더를 읽고 있습니다.").to_owned(),true));
-        }
-        let text=match self.directories.errors.get(&id)? {
-            Problem::Failed(io::ErrorKind::NotFound)=>"폴더를 찾지 못했습니다. 경로와 연결 상태를 확인하세요.",
-            Problem::Failed(io::ErrorKind::PermissionDenied)=>"이 폴더에 접근할 권한이 없습니다.",
-            Problem::Failed(_)=>"이 폴더를 읽을 수 없습니다. 연결 상태를 확인하세요.",
-            Problem::Stopped=>"폴더 읽기를 중단했습니다.",
-            Problem::Skipped(n)=>return Some((id,interface::translated!("읽지 못한 항목 {}개",number(*n)),false)),
-        };
-        Some((id,interface::tr(text).to_owned(),false))
+    pub(crate) fn scanning_folder(&self) -> Option<usize> {
+        let Route::Folder(id) = self.browser.route else { return None; };
+        (!self.browser.full_search() && self.directories.busy(id)).then_some(id)
     }
 
-    pub(crate) fn directory_notice(&self,compact:bool,cx:&Context<Self>)->Option<Div> {
-        let (id,status,busy)=self.directory_status()?;
-        let c=self.c;
-        let (symbol,title)=if busy {("X","중단")} else {("RefreshCw","다시 시도")};
-        let action=button(chip(symbol,title,c),"directory-stop",c,cx,move|s,w,cx|{
-            if busy {s.directories.stop(id);cx.notify();}
-            else {s.refresh_directory(id,w,cx);}
-        });
-        if compact {
-            return Some(row().gap(px(6.)).min_w_0()
-                .child(line(status,12.,600.,c.muted).min_w_0()).child(action));
+    pub(crate) fn folder_issue(&self) -> Option<FolderIssue> {
+        let Route::Folder(id) = self.browser.route else { return None; };
+        if self.browser.full_search() || self.directories.busy(id) { return None; }
+        let (icon, title, detail) = match self.directories.errors.get(&id)? {
+            Problem::Failed(error) => {
+                let reason = match error {
+                    io::ErrorKind::NotFound => "폴더를 찾지 못했습니다. 경로와 연결 상태를 확인하세요.",
+                    io::ErrorKind::PermissionDenied => "이 폴더에 접근할 권한이 없습니다.",
+                    _ => "이 폴더를 읽을 수 없습니다. 연결 상태를 확인하세요.",
+                };
+                ("FolderX", interface::tr("폴더를 열 수 없습니다").to_owned(), interface::tr(reason).to_owned())
+            }
+            Problem::Stopped => ("FolderSync", interface::tr("스캔 중단됨").to_owned(), String::new()),
+            Problem::Skipped(n) => ("AlertCircle", interface::translated!("읽지 못한 항목 {}개", number(*n)), String::new()),
+        };
+        Some(FolderIssue { id, icon, title, detail })
+    }
+
+    pub(crate) fn stop_directory_scan(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.scanning_folder() {
+            self.directories.stop(id);
+            cx.notify();
         }
-        let mut notice=col().items_center().justify_center().flex_1().gap(px(12.)).px(px(16.))
-            .child(icon(if busy {"FolderOpen"} else {"AlertCircle"},28.,c.muted))
-            .child(label(status,13.5,600.,c.muted).whitespace_normal());
-        if busy {
-            let bar=div().w(px(54.)).h_full().rounded_full().bg(rgb(c.accent));
-            let fill=if self.automated || cx.global::<settings::Motion>().reduced(cx) {
-                bar.ml(px(66.)).into_any_element()
-            } else {
-                bar.with_animation("directory-progress",Animation::new(Duration::from_millis(1400)).repeat().with_max_fps(24.),
-                    |n,t|n.ml(px(240.*t-54.))).into_any_element()
-            };
-            notice=notice.child(div().w(px(186.)).h(px(4.)).rounded_full().bg(rgb(c.line)).overflow_hidden().child(fill));
-        }
-        Some(notice.child(action))
     }
 }
 
@@ -318,6 +312,11 @@ impl Desk {
                 self.go(Route::Folder(id),w,cx);
                 if op=="cancel" {self.directories.stop(id);}
             }
+            "hold" => {
+                let id = self.directories.current.expect("open test folder");
+                self.directories.errors.remove(&id);
+                self.directories.queue.hold_for_check(id);
+            }
             "retry"=>{self.rescan(w,cx);self.rescan(w,cx);}
             "history"=>self.history(false,w,cx),
             "away"=>self.go(Route::All,w,cx),
@@ -356,6 +355,8 @@ impl Desk {
             "open":first.is_some_and(|id|self.browser.expanded.contains(&id)),
             "visited":tree.recent.len(),"oldest":first.is_some_and(|id|tree.recent.contains(&id)),
             "registered":self.lib.registered().len(),"active":active,
+            "scanning": self.scanning_folder().is_some(),
+            "issue": self.folder_issue().map(|issue| (issue.icon, issue.title, issue.detail)),
             "files":self.browser.files,"folders":self.browser.folders,
             "error":match error {Some(Problem::Failed(io::ErrorKind::NotFound))=>"missing",Some(Problem::Failed(_))=>"error",
                 Some(Problem::Stopped)=>"stopped",Some(Problem::Skipped(_))=>"partial",None=>"none"},

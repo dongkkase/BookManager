@@ -1440,7 +1440,7 @@ impl Desk {
         assert!(matches!(op,"tab"|"shift-tab"|"enter"|"shift-enter"|"ctrl-enter"|"alt-enter"|"s"|"space"|"shift-space"|"down"|"up"|"ctrl-down"|"left"|"right"|
             "escape"|"home"|"end"|"pageup"|"pagedown"|"ctrl-c"|"c"|"x"|"d"|"z"|"f1"|"f2"|"f3"|"f4"|"f5"|"backspace"|"delete"|"0"|"1"|"2"|"3"|"7"|"한"|"글"|
             "shift-right"|"shift-left"|"shift-down"|"shift-up"|"shift-home"|"shift-end"|"ctrl-home"|"ctrl-end"|"alt-up"|"alt-down"|"alt-left"|"alt-right"|"shift-f10"|"ctrl-l"|"ctrl-f"|"ctrl-s"|"ctrl-shift-s"|"ctrl-i"|"ctrl-a"|"ctrl-z"|"shift-r"|
-            "secondary-f"|"secondary-s"|"secondary-shift-s"|"cmd-f"|"cmd-s"|"cmd-shift-s"|"ctrl-cmd-f"|"ctrl-cmd-s"|"ctrl-shift-z"));
+            "shift-pageup"|"shift-pagedown"|"secondary-f"|"secondary-s"|"secondary-shift-s"|"cmd-f"|"cmd-s"|"cmd-shift-s"|"ctrl-cmd-f"|"ctrl-cmd-s"|"ctrl-shift-z"));
         let op = if self.cleaning_text() && cfg!(target_os = "macos") {
             match op { "ctrl-a" => "cmd-a", "ctrl-z" => "cmd-z", "ctrl-shift-z" => "cmd-shift-z", _ => op }
         } else { op };
@@ -1583,6 +1583,7 @@ impl Desk {
             "treeY":-f32::from(self.tree_scroll.0.borrow().base_handle.offset().y),
             "treeLimit":f32::from(self.tree_scroll.0.borrow().base_handle.max_offset().y),
             "treeViewport":f32::from(self.tree_scroll.0.borrow().base_handle.bounds().size.width),
+            "treeHeight":f32::from(self.tree_scroll.0.borrow().base_handle.bounds().size.height),
             "treeExtent":f32::from(self.tree_scroll.0.borrow().base_handle.max_offset().x),
             "showingFocus":showing,
             "fullRows":full_rows,

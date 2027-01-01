@@ -229,6 +229,32 @@ pub(crate) fn reader_loading_image() -> std::sync::Arc<gpui::Image> {
     GIF.clone()
 }
 
+pub(crate) fn pending_stripes() -> impl IntoElement {
+    canvas(|_, _, _| (), |r, _, w, _| {
+        let mut stripes = PathBuilder::fill();
+        let mut x = r.left();
+        while x < r.right() + px(2.) {
+            stripes.move_to(point(x, r.top()));
+            stripes.line_to(point(x + px(8.5), r.top()));
+            stripes.line_to(point(x + px(6.7), r.bottom()));
+            stripes.line_to(point(x - px(1.8), r.bottom()));
+            stripes.close();
+            x += px(13.8);
+        }
+        if let Ok(path) = stripes.build() { w.paint_path(path, rgba(0xffffffaf)); }
+    }).size_full().bg(rgba(0xffffff26))
+}
+
+pub(crate) fn process_stop_button(text: &'static str, t: f32, c: Colors, w: &Window) -> Div {
+    let fill = rgba((mix(0x121820, 0xa32235, t) << 8) | (92. + 163. * t) as u32);
+    let border = rgba((mix(0xffffff, 0xffb6bf, t) << 8) | (84. + 171. * t) as u32);
+    center().relative().gap(px(7.)).px(px(15.)).py(px(6.)).min_h(px(34.))
+        .rounded(c.round(8.)).border_1().border_color(border).bg(fill)
+        .child(center().size(px(12.)).child(div().size(px(10.)).rounded(px(1.5)).bg(rgb(0xffffff))))
+        .child(shaped_caption(Lettering::workspace(12., 580., 0xffffff).shape(crate::interface::tr(text), w),
+            leading(crate::interface::size(12.), 1.25)))
+}
+
 // Native checkboxes and range controls brighten in opposite states in dark mode.
 pub(crate) fn control_accent(c: Colors, hover: bool, pressed: bool) -> Hsla {
     let accent = Hsla::from(rgb(c.accent));

@@ -1134,7 +1134,7 @@ impl Desk {
         if self.goal_key(event, w, cx) { return; }
         if (self.menu == Menu::None || self.keys.pointer_context) && self.letter_focus.is_focused(w)
             && !cmd && !mods.alt && key != "tab" {
-            self.letter_key(key, w, cx);
+            self.letter_key(key, mods.shift, w, cx);
             cx.stop_propagation();
             return;
         }

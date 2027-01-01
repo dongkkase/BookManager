@@ -201,6 +201,25 @@ pub fn library_summary(books: usize, libraries: usize) -> String {
     format("도서 {}권 · 라이브러리 {}개", &[&crate::library::number(books), &crate::library::number(libraries)])
 }
 
+pub(crate) fn minute_count(minutes: usize) -> String {
+    match current() {
+        1 => format!("{minutes} min"),
+        2 => format!("{minutes}分"),
+        _ => format!("{minutes}분"),
+    }
+}
+
+pub(crate) fn reading_duration(minutes: usize) -> String {
+    if minutes < 60 { return minute_count(minutes); }
+    let hours = crate::library::number(minutes / 60);
+    let rest = minute_count(minutes % 60);
+    match current() {
+        1 => format!("{hours} hr {rest}"),
+        2 => format!("{hours}時間{rest}"),
+        _ => format!("{hours}시간 {rest}"),
+    }
+}
+
 pub(crate) fn directory_totals(count: usize) -> String {
     let count = crate::library::number(count);
     match current() {

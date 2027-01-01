@@ -183,7 +183,8 @@ impl Desk {
             });
         };
         let collection = b.route == Route::Collections;
-        let busy = self.pending || self.work_busy() || self.checking_matches();
+        let scanning = self.pending || self.scanning_folder().is_some();
+        let busy = scanning || self.work_busy() || self.checking_matches();
         add(0, "Columns3", true, false, |s, w, cx| s.edit_layout(None, w, cx));
         add(1, "Download", !self.table.exporting, false, Self::export_table);
         if !collection {
@@ -192,7 +193,7 @@ impl Desk {
         add(3, "SquareCheck", !b.entries.is_empty(), false, |s, w, cx| s.select_shelf(false, w, cx));
         if !collection {
             let enabled = self.matching_enabled();
-            add(4, "Files", self.lib.local && !self.pending, enabled, Self::auto_matches);
+            add(4, "Files", self.lib.local && !scanning, enabled, Self::auto_matches);
             add(5, "ScanSearch", !busy && !self.lib.detecting_gaps, false, Self::check_missing_volumes);
             let files = !b.selection.indices.is_empty() && b.selection.indices.iter()
                 .all(|&i| matches!(b.entries.get(i), Some(Entry::Book(id)) if *id < self.lib.registered().len()));
@@ -290,13 +291,14 @@ impl Desk {
             }));
         }
         let folder = matches!(b.route, Route::Folder(_)) && !b.full_search();
+        let scanning = self.pending || self.scanning_folder().is_some() || self.checking_matches();
         let mut display = row().w_full().flex_wrap();
         for (i, (text, hint, on)) in [
             ("하위 폴더 포함", "하위 폴더의 파일도 목록에 함께 표시합니다.", folder && b.recursive),
             ("파일만 보기", "목록에서 폴더를 숨기고 파일만 표시합니다.", b.files_only),
             ("메타데이터 없음", "메타데이터가 없는 파일만 보기", b.missing_metadata),
         ].into_iter().enumerate() {
-            let enabled = i > 0 || folder && !self.pending && !self.checking_matches();
+            let enabled = i > 0 || folder && !scanning;
             let key = BarButton::Browse("filter-display", i);
             let (ink, bg) = self.option_colors(key, on);
             let entry = row().flex_grow(1.).flex_shrink_0().flex_basis(relative(0.45)).max_w_full()
@@ -325,7 +327,7 @@ impl Desk {
             .bg(self.option_colors(reset_key, false).1).child(menu_label("필터 초기화", 600., c.accent, w));
         let footer = row().w_full().mt(px(12.)).border_t_1().border_color(rgb(c.line))
             .pt(px(12.)).px(px(6.)).pb(px(4.)).gap(px(8.)).justify_between().flex_wrap();
-        let footer = if folder && b.recursive && (self.pending || self.checking_matches()) {
+        let footer = if folder && b.recursive && scanning {
             footer.child(reset.opacity(0.5))
         } else {
             let clear = click(reset, "filter-reset", cx, move |s, w, cx| {

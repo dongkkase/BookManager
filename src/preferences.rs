@@ -132,10 +132,11 @@ impl Panel {
     fn set_page(&mut self, n: usize, w: &Window, cx: &mut App) {
         if let Some(state)=&mut self.folders {state.finish_edit(cx);}
         let changed = self.page != n % PAGES.len();
+        let reveal = changed || self.focus != Focus::Pages || (self.page == 4 && self.section != 0);
         if changed { self.expanded.clear(); }
         self.page = n % PAGES.len();
         self.focus = Focus::Pages;
-        self.reveal_page(w, cx);
+        if reveal { self.reveal_page(w, cx); }
         if self.page == 4 {
             self.section = 0;
             crate::style::scroll::reveal_item(&self.subnavigation, 0, w, cx);
@@ -146,9 +147,10 @@ impl Panel {
     }
     fn set_section(&mut self, n: usize, compact: bool, w: &Window, cx: &mut App) {
         let changed = self.section != n % API.len();
+        let reveal = changed || self.focus != Focus::Sections;
         self.section=n%API.len();
         self.focus=Focus::Sections;
-        self.reveal_navigation(compact, w, cx);
+        if reveal { self.reveal_navigation(compact, changed, w, cx); }
         self.finish_navigation(changed);
     }
     fn finish_navigation(&mut self, reset: bool) {

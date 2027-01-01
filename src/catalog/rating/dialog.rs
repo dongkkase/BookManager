@@ -30,7 +30,7 @@ impl Desk {
         let title = filename.as_deref().unwrap_or(title);
         let series = caption.map(|item| item.series_or(&book.title)).filter(|s| !s.is_empty())
             .or_else(|| [Field::Series, Field::Album].into_iter().map(|field| self.lib.field(id, field)).find(|s| !s.is_empty()))
-            .unwrap_or_else(|| interface::tr("시리즈 없음"));
+            .unwrap_or_else(|| interface::tr("시리즈 정보 없음"));
         let artwork = book.cover.and_then(|i| self.art.covers.get(i)).or_else(|| {
             if self.cover_cache.rendered_page(id) { return None; }
             self.pictures.get(&id)?.as_ref()

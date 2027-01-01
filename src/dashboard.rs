@@ -1,4 +1,5 @@
 use super::*;
+use crate::interface::{minute_count, reading_duration as duration};
 use chrono::{Datelike, Local, NaiveDate};
 
 mod journal;
@@ -34,25 +35,6 @@ fn insight_card(c: Colors, pad: f32, w: &Window) -> Div {
     let top = snapped_height(&mut edge, pad, w.scale_factor());
     let bottom = snapped_height(&mut edge, pad, w.scale_factor());
     card(c).px(px(pad)).pt(px(top)).pb(px(bottom))
-}
-
-fn minute_count(minutes: usize) -> String {
-    match interface::current() {
-        1 => format!("{minutes} min"),
-        2 => format!("{minutes}分"),
-        _ => format!("{minutes}분"),
-    }
-}
-
-fn duration(minutes: usize) -> String {
-    if minutes < 60 { return minute_count(minutes); }
-    let hours = minutes / 60;
-    let rest = minute_count(minutes % 60);
-    match interface::current() {
-        1 => format!("{hours} hr {rest}"),
-        2 => format!("{hours}時間{rest}"),
-        _ => format!("{hours}시간 {rest}"),
-    }
 }
 
 fn book_count(count: usize) -> String {
@@ -741,8 +723,13 @@ impl Desk {
         let count = layout::columns(width, interface::size(13.));
         let cw = (width - gap * (count - 1) as f32) / count as f32;
         let (ids, actions) = layout::shelf(list, self.shelves[index], count);
+        let description = if index == 0 {
+            interface::tr("파일 생성일이 최신인 순서입니다. 생성일이 없으면 수정일을 사용합니다.").to_owned()
+        } else {
+            book_count(list.len())
+        };
         let mut heading = row().w_full().min_h(px(header_hit())).flex_none().flex_wrap().gap(px(10.)).justify_between()
-            .child(lettering::section(title, c, w));
+            .child(title_hint(lettering::section(title, c, w).id(("shelf-title", index)), description, c));
         let mut controls = row().gap(px(1.)).ml_auto();
         if let Some(targets) = actions {
             for (side, name) in ["ChevronLeft", "ChevronRight"].into_iter().enumerate() {

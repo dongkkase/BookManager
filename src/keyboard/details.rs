@@ -1,6 +1,24 @@
 use super::*;
 
 impl Desk {
+    // The stop button moves from the empty view to the status bar on the
+    // first batch. Either button can disappear before the next keystroke.
+    pub(crate) fn restore_folder_focus(&self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.focus.is_focused(w) { return; }
+        for (area, was_empty) in [(Area::Toolbar, true), (Area::ShelfStatus, false)] {
+            let Some(button) = self.keys.groups[area as usize].active(w) else { continue; };
+            let present = match button.name() {
+                "directory-stop" => self.scanning_folder().is_some(),
+                "directory-retry" => self.folder_issue().is_some(),
+                _ => return,
+            };
+            if !present || was_empty != self.browser.entries.is_empty() {
+                self.focus.focus(w, cx);
+            }
+            return;
+        }
+    }
+
     pub(crate) fn pointer_on_detail_actions(&self, w: &Window) -> bool {
         if !self.right_detail || !self.detail { return false; }
         let pointer = w.mouse_position();
@@ -19,10 +37,19 @@ impl Desk {
     }
 
     pub(super) fn scroll_sidebar_key(&self, key: &str, w: &Window, cx: &mut App) -> bool {
+        // Page keys scroll the tree without changing the focused folder. At
+        // either edge Chromium passes the next key to the enclosing sidebar.
+        let moved = |handle: &ScrollHandle, cx: &mut App| {
+            crate::style::scroll::vertical(handle, key, w, cx).is_some_and(|delta| delta != px(0.))
+        };
+        if self.tree_focus.is_focused(w) && matches!(key, "pageup" | "pagedown") {
+            let tree = self.tree_scroll.0.borrow().base_handle.clone();
+            return moved(&tree, cx) || Self::scroll_area_key(&self.sidebar_scroll, key, w, cx);
+        }
         let Some(button) = self.keys.groups[Area::Sidebar as usize].active(w) else { return false; };
         if matches!(button.name(), "help" | "manage") { return false; }
         if matches!(button.name(), "root" | "root-menu" | "scan-root")
-            && Self::scroll_area_key(&self.libs_scroll, key, w, cx) {
+            && moved(&self.libs_scroll, cx) {
             return true;
         }
         Self::scroll_area_key(&self.sidebar_scroll, key, w, cx)

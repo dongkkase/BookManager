@@ -24,7 +24,7 @@ impl Panel<'_, '_> {
                 notes.push(interface::tr("미확인 파일의 페이지 수와 독서 시간은 합계에서 제외됩니다. 폴더 스캔 후 다시 선택하면 갱신됩니다.").to_owned());
                 interface::translated!("{}페이지 (미확인 파일 {}개)", number(s.pages), number(s.missing_pages))
             } else { number(s.pages) };
-            time = if s.seconds > 0. { reading_time(s.seconds) } else { interface::translated!("{}분", 0) };
+            time = if s.seconds > 0. { reading_time(s.seconds) } else { interface::minute_count(0) };
             if s.missing_time > 0 { time = interface::translated!("{} (미확인 파일 {}개)", time, number(s.missing_time)); }
             if s.unreadable > 0 { notes.push(interface::translated!("읽을 수 없는 하위 폴더 {}개는 합계에서 제외되었습니다.", number(s.unreadable))); }
         } else if dir.transient {

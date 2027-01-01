@@ -2237,7 +2237,7 @@ JPG, PNG, WebP, GIF 또는 BMP 파일을 선택하세요.	Choose a JPG, PNG, Web
 새 컬렉션을 만들었습니다.	Created a collection.	新しいコレクションを作成しました。
 가져온 컬렉션을 복원했습니다.	Imported collection restored.	取り込んだコレクションを復元しました。
 컬렉션을 삭제했습니다.	Collection deleted.	コレクションを削除しました。
-시리즈 없음	No series	シリーズなし
+시리즈 정보 없음	No Series Info	シリーズ情報なし
 원본 확인 중…	Checking original…	元のファイルを確認中…
 파일에 기록할 수 없으면 DB에만 저장합니다.	If the file cannot be updated, only the database will be updated.	ファイルに書き込めない場合は DB のみに保存します。
 두 앱이 함께 쓰는 서재 DB에만 저장합니다.	Save only in the library database shared by both apps.	両アプリで共有する書庫 DB のみに保存します。
@@ -4613,6 +4613,7 @@ Ctrl/⌘+휠 또는 마우스 버튼+휠은 페이지 위의 포인터를 기준
 ⌘+마우스 휠	⌘+mouse wheel	⌘+マウスホイール
 일시정지	Pause	一時停止
 최근 읽은 50개 항목 중 아직 다 읽지 않은 책을 먼저 보여줍니다.	Unfinished books appear first, from your 50 most recently read items.	最近読んだ50件のうち、まだ読み終わっていない本を先に表示します。
+파일 생성일이 최신인 순서입니다. 생성일이 없으면 수정일을 사용합니다.	Newest file creation dates first. Modification dates are used when creation dates are unavailable.	ファイルの作成日時が新しい順です。作成日時がない場合は更新日時を使用します。
 최근 읽은 책 상세 정보	Recently read book details	最近読んだ本の詳細
 인덱싱 중	Indexing	インデックス作成中
 스캔 중단됨	Scan stopped	スキャン中断
@@ -4710,9 +4711,9 @@ Supertonic 3 모델 약 {}MB를 다운로드할까요? 모델은 Supertonic Open
 듣기	Listen	聴く
 저자에서 {} 검색	Search Authors for {}	著者から「{}」を検索
 주제/설명	Subject/Description	主題/説明
-포맷 / 망가(방향)	Format / Manga	形式 / 漫画
+포맷 / 망가(방향)	Format / Manga	フォーマット / マンガ(方向)
 연령등급	Age Rating	年齢制限
-출간일	Pub Date	発売日
+출간일	Pub Date	出版日
 비트레이트	Bitrate	ビットレート
 포맷/컨테이너	Format/Container	形式/コンテナ
 장르/키워드/카테고리	Genre/Keywords/Categories	ジャンル/キーワード/カテゴリ
@@ -5881,6 +5882,8 @@ OCR/암호 등 제외	OCR/encrypted skipped	OCR・暗号などを除外
 인덱스 삭제	Delete index	インデックスを削除
 한 번 더 눌러 삭제	Press again to delete	もう一度押して削除
 폴더 스캔 준비 중...	Preparing folder scan...	フォルダーのスキャン準備中...
+폴더 스캔 중...	Scanning folder...	フォルダーをスキャン中...
+폴더를 열 수 없습니다	Could not open the folder	フォルダーを開けません
 최근 검색어가 없습니다.	No recent searches.	最近の検索はありません。
 검색 기록 삭제	Delete search history item	検索履歴を削除
 검색 지우기	Clear search	検索をクリア

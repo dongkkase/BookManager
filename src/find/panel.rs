@@ -175,7 +175,8 @@ impl Desk {
             .line_height(px(leading(face.size, 1.5))).px(px(8.)).py(px(6.)).rounded(px(4.))
             .bg(rgb(c.bg)).border_1().border_color(rgb(c.line));
         let text = if panel.path.is_empty() { "-" } else { &panel.path };
-        path = path.child(self.selectable(location, Passage::DataPath, 0, text.to_owned(), cx));
+        let location = self.selectable(location, Passage::DataPath, 0, text.to_owned(), cx);
+        path = path.child(title_hint(location.id("index-location"), panel.path.clone(), c));
         let mut actions = row().flex_none();
         let copied = panel.copied.is_some_and(|(_, ok)| ok);
         if panel.copied.is_some() {
@@ -246,15 +247,15 @@ impl Desk {
             let done = p.done.load(Relaxed);
             let total = p.total.load(Relaxed);
             let pct = ((100. * done as f32 / total.max(1) as f32).round() as u8).min(100);
-            let current = p.current.lock().ok().filter(|v| !v.as_os_str().is_empty())
-                .map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| interface::tr("폴더 스캔 준비 중...").into());
+            let current = p.current.lock().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+            let caption = if current.is_empty() { interface::tr("폴더 스캔 준비 중...").to_owned() } else { current.clone() };
             let progress = interface::translated!("내용 인덱싱 중 ({}/{})", done, total);
             body = body.child(col().w_full().flex_none().gap(px(6.))
                 .child(row().w_full().gap(px(12.)).child(line(progress, 12., 400., c.ink)).child(grow())
                     .child(label(format!("{pct}%"), 12., 700., c.ink)))
                 .child(div().w_full().h(px(9.)).bg(rgb(c.line)).rounded_full().overflow_hidden()
                     .child(div().h_full().w(relative(pct as f32 / 100.)).bg(rgb(c.accent))))
-                .child(line(current, 11., 400., c.muted)));
+                .child(title_hint(line(caption, 11., 400., c.muted).id("index-current"), current, c)));
         } else if panel.error.is_none() && status.total == 0 {
             body = body.child(warning(interface::tr("먼저 등록 라이브러리의 파일 인덱스를 갱신한 뒤 내용 인덱스를 생성하세요.").to_owned()));
         }

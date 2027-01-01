@@ -539,19 +539,7 @@ impl Panel{
         if let Some(fraction) = fraction {
             rail = rail.child(bar.w(px(fraction * width)));
         } else if self.reduced {
-            rail = rail.child(canvas(|_, _, _| (), |r, _, w, _| {
-                let mut stripes = PathBuilder::fill();
-                let mut x = r.left();
-                while x < r.right() + px(2.) {
-                    stripes.move_to(point(x, r.top()));
-                    stripes.line_to(point(x + px(8.5), r.top()));
-                    stripes.line_to(point(x + px(6.7), r.bottom()));
-                    stripes.line_to(point(x - px(1.8), r.bottom()));
-                    stripes.close();
-                    x += px(13.8);
-                }
-                if let Ok(path) = stripes.build() { w.paint_path(path, rgba(0xffffffaf)); }
-            }).size_full().bg(rgba(0xffffff26)));
+            rail = rail.child(style::pending_stripes());
         } else {
             let t = (self.start.elapsed().as_secs_f32() / 1.8).fract();
             let left = width * (1.4 * t - 0.4);
@@ -599,14 +587,8 @@ impl Panel{
         let focus = !pending && self.focus_visible;
         let over = !pending && (self.stop_hovered || focus);
         let t = self.stop_effect.frame(over, 130., self.reduced, w);
-        let fill = rgba((style::mix(0x121820, 0xa32235, t) << 8) | (92. + 163. * t) as u32);
-        let border = rgba((style::mix(0xffffff, 0xffb6bf, t) << 8) | (84. + 171. * t) as u32);
         let text = if pending { "중단 처리 중..." } else { "작업 중단" };
-        let button = center().relative().gap(px(7.)).px(px(15.)).py(px(6.)).min_h(px(34.))
-            .rounded(self.theme.round(8.)).border_1().border_color(border).bg(fill)
-            .child(center().size(px(12.)).child(div().size(px(10.)).rounded(px(1.5)).bg(rgb(0xffffff))))
-            .child(shaped_caption(Lettering::workspace(12., 580., 0xffffff).shape(interface::tr(text), w),
-                leading(interface::size(12.), 1.25)))
+        let button = style::process_stop_button(text, t, self.theme, w)
             .when(focus, |n| n.child(div().absolute().inset(px(-5.)).border_2()
                 .rounded(self.theme.round(8.) + px(4.)).border_color(rgb(self.theme.accent))));
         self.cancel_action(button, pending, cx)

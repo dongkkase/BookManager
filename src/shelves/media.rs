@@ -35,10 +35,7 @@ fn fields_joined(values: &[&str]) -> String {
 
 fn reading_time(seconds: f64) -> String {
     if !seconds.is_finite() || seconds <= 0. { return "-".into(); }
-    let minutes = (seconds / 60.).ceil() as usize;
-    if minutes >= 60 {
-        interface::translated!("{}시간 {}분", number(minutes / 60), minutes % 60)
-    } else { interface::translated!("{}분", minutes) }
+    interface::reading_duration((seconds / 60.).ceil() as usize)
 }
 
 fn audio_rate(value: &str, sample: bool) -> String {
@@ -712,6 +709,15 @@ mod tests {
             assert_eq!(reading_time(140.), "3분");
             assert_eq!(reading_time(3599.), "1시간 0분");
             assert_eq!(reading_time(3600.1), "1시간 1분");
+        });
+        interface::with_language(1, || {
+            assert_eq!(reading_time(140.), "3 min");
+            assert_eq!(reading_time(3600.1), "1 hr 1 min");
+            assert_eq!(reading_time(3_600_000.), "1,000 hr 0 min");
+        });
+        interface::with_language(2, || {
+            assert_eq!(reading_time(140.), "3分");
+            assert_eq!(reading_time(3599.), "1時間0分");
         });
         for (size, label) in [(0, "-"), (992, "992 B"), (1024, "1.00 KB"), (1_572_864, "1.50 MB")] {
             assert_eq!(detail_size(size), label);

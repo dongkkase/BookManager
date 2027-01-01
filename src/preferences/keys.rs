@@ -58,7 +58,7 @@ impl Panel {
         }
     }
 
-    pub(super) fn reveal_navigation(&self, compact: bool, w: &Window, cx: &mut App) {
+    pub(super) fn reveal_navigation(&self, compact: bool, section_changed: bool, w: &Window, cx: &mut App) {
         match self.focus {
             Focus::Pages => self.reveal_page(w, cx),
             Focus::Sections=>{
@@ -69,9 +69,9 @@ impl Panel {
                     let list = &self.navigation;
                     let before = list.offset();
                     keyboard::reveal_navigation(list, target);
-                    // After keyboard focus, the settings page reveals both the
-                    // selected tab and its section, in that order.
-                    if let Some(mut parent) = list.bounds_for_item(self.page) {
+                    // Tab reveals the focused control. Only a section change
+                    // also scrolls its parent tab into view.
+                    if section_changed && let Some(mut parent) = list.bounds_for_item(self.page) {
                         parent.origin += list.offset();
                         keyboard::reveal_nearest(list, parent, px(0.));
                         target.origin += list.offset() - before;
@@ -242,7 +242,7 @@ impl Desk {
             else if let Focus::FolderInput(i)=p.focus && let Some(fields)=p.folder_inputs() {
                 fields[i].focus_handle(cx).focus(w,cx);
                 fields[i].update(cx, |input, cx| input.highlight_all(w, cx));
-            }else{p.reveal_navigation(compact, w, cx);}
+            }else{p.reveal_navigation(compact, false, w, cx);}
             return;
         }
         if p.focus==Focus::Panel {p.page_scroll(k,shift,w,cx);return;}
@@ -271,8 +271,10 @@ impl Desk {
                     }
                     "enter"|"space" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>return,
                     "enter"|"space"=>1,
-                    "left"|"down"|"-" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>if shift {-5}else{-1},
-                    "right"|"up"|"+" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>if shift {5}else{1},
+                    "left"|"down" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>-1,
+                    "right"|"up" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>1,
+                    "-" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>if shift {-5}else{-1},
+                    "+" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>if shift {5}else{1},
                     "home" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>-10000,
                     "end" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>10000,
                     _=>{if !cmd {p.page_scroll(k,shift,w,cx);}return;}
@@ -294,6 +296,12 @@ impl Desk {
         }
         let sub=p.focus==Focus::Sections;
         if !sub && p.focus!=Focus::Pages{return;}
+        if matches!(k, "pageup" | "pagedown") {
+            if !compact && !shift && !cmd {
+                crate::style::scroll::vertical(&p.navigation, k, w, cx);
+            }
+            return;
+        }
         let count=if sub{API.len()}else{PAGES.len()};
         let i=if sub{p.section}else{p.page};
         let next=match k{

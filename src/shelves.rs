@@ -237,6 +237,7 @@ impl Desk {
     }
     pub fn library_view(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
+        self.restore_folder_focus(w, cx);
         self.placeholders.update(c, w, cx);
         self.filters = self.measure_filters(w);
         if self.browser.route.recent().is_some() {
@@ -340,9 +341,6 @@ impl Desk {
             self.visible = 0..0;
             list = list.border_1().border_color(rgb(c.line))
                 .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| s.focus.focus(w, cx)));
-        } else if rows==0 && let Some(notice)=self.directory_notice(false,cx) {
-            self.visible=0..0;
-            list=list.child(notice);
         } else if map.grouped() {
             let items=self.grouped_list(&map,g,&scroll,w,cx);
             list = list.child(items);

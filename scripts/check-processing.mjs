@@ -26,7 +26,7 @@ export async function checkProcessingControls(pref, initial) {
     assert.equal(low.form.hints,1);
     const mid=await pref('slide-quality-mid');
     assert.equal(mid.quality,80);
-    assert.equal((await pref('shift-left')).quality,75);
+    assert.equal((await pref('shift-left')).quality,79);
     assert.equal((await pref('end')).quality,100);
     assert.equal((await pref('pagedown')).quality,90);
     assert.equal((await pref('space')).quality,90);
@@ -42,6 +42,7 @@ export async function checkProcessingControls(pref, initial) {
     const high=await pref('slide-threads-drag');
     assert.equal(high.threads,initial.form.limit);
     assert.ok(!high.form.dragging);
+    assert.equal((await pref('shift-left')).threads,Math.max(1,initial.form.limit-1));
     assert.equal((await pref('home')).threads,1);
     assert.equal((await pref('end')).threads,initial.form.limit);
     const undo=await pref('slide-threads-restore');

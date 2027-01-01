@@ -169,7 +169,11 @@ impl Movement {
                 // Wrapping a row can change its pixel offset while the same
                 // logical row and offset within it remain at the top.
                 if self.handle.anchor() != Some(anchor) { return; }
-            } else if at != self.current.get() { return; }
+            } else if at != self.current.get() && at != limited(self.current.get(), max) {
+                // Collapsing a section can clamp the previous frame to a new
+                // scroll limit. Keep moving toward the focused control.
+                return;
+            }
             let t = if reduced(cx) { 1. } else { progress(self.started.elapsed()) };
             // Measuring newly visible rows can extend a nested list while
             // End is scrolling. Keep the horizontal position independent.

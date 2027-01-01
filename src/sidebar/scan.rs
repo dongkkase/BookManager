@@ -32,6 +32,8 @@ impl Job {
 pub(super) struct Queue {
     waiting:VecDeque<(usize,bool)>,
     running:HashMap<usize,Job>,
+    #[cfg(feature = "visual-checks")]
+    held: Option<usize>,
 }
 
 impl Drop for Queue {
@@ -41,7 +43,21 @@ impl Drop for Queue {
 }
 
 impl Queue {
-    pub fn pending(&self)->bool {!self.waiting.is_empty() || !self.running.is_empty()}
+    pub fn pending(&self)->bool {
+        #[cfg(feature = "visual-checks")]
+        if let Some(held) = self.held {
+            return !self.running.is_empty() || self.waiting.iter().any(|&(id, _)| id != held);
+        }
+        !self.waiting.is_empty() || !self.running.is_empty()
+    }
+
+    // Exercise the queued scan before the first batch, independent of disk speed.
+    #[cfg(feature = "visual-checks")]
+    pub fn hold_for_check(&mut self, id: usize) {
+        assert!(!self.pending() && self.held.is_none());
+        self.request(id, true);
+        self.held = Some(id);
+    }
 
     pub fn busy(&self,id:usize)->bool {
         self.waiting.iter().any(|v|v.0==id) || self.running.get(&id).is_some_and(|v|!v.stopped())
@@ -62,12 +78,16 @@ impl Queue {
         if self.running.len()>=PARALLEL {return None;}
         let index=self.waiting.iter().position(|v|!self.running.contains_key(&v.0))?;
         let (id,files)=self.waiting.remove(index)?;
+        #[cfg(feature = "visual-checks")]
+        if self.held == Some(id) { self.held = None; }
         let job=Job{id,files,stop:Arc::new(AtomicBool::new(false))};
         self.running.insert(id,job.clone());
         Some(job)
     }
 
     pub fn cancel(&mut self,id:usize) {
+        #[cfg(feature = "visual-checks")]
+        if self.held == Some(id) { self.held = None; }
         self.waiting.retain(|v|v.0!=id);
         if let Some(job)=self.running.get(&id) {job.stop.store(true,Ordering::Release);}
     }

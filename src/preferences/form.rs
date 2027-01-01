@@ -357,12 +357,11 @@ impl Desk {
         let toggle = self.preference_toggle(action, on);
         let index = self.prefs.form.slot(action);
         // Browser keyboard navigation reveals the switch, even when its description wraps.
-        let toggle = if let Some(i) = index { self.prefs.form.mark(toggle, i) } else { toggle };
+        let toggle = if let Some(i) = index { self.prefs.form.mark(toggle, i) } else { toggle.cursor(CursorStyle::OperationNotAllowed) };
         let node = row().gap(px(10.)).min_h(px(24.)).child(words).child(toggle);
-        if index.is_none() { return node.opacity(0.55); }
-        let button = self.form_button(node, action, cx);
-        if action==PrefAction::Detail {
-            col().flex_none().ml(px(16.)).pl(px(16.)).border_l_2().border_color(rgb(c.edge)).child(button)
-        }else{button}
+        let node = node.when(action == PrefAction::Detail, |n| {
+            n.ml(px(16.)).pl(px(16.)).border_l_2().border_color(rgb(c.edge))
+        });
+        self.form_button(node, action, cx)
     }
 }

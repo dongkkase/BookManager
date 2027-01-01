@@ -285,14 +285,16 @@ impl Desk {
                     cx.notify();
                 }));
             let toggle = self.menu_switch(id, column.visible, true);
+            let name = interface::tr(columns::table::heading(id));
+            let label = Lettering::listing(12., 400., if column.visible { c.ink } else { c.muted })
+                .ellipsis(name.to_owned(), leading(interface::size(12.), 1.5)).flex_1().id(("layout-name", id));
             let last = i + 1 == columns.len();
             let height = if last { (footer_hit() + 8.).max(38.) } else { column_height() };
             let mut field = row().relative().w_full().flex_none().h(px(height)).pl(px(6.)).pr(px(10.)).gap(px(10.))
                 .when(!last, |n| n.border_b_1().border_color(rgb(c.line)))
                 .when(drag.is_some_and(|(from, _)| from == i), |n| n.opacity(0.45))
                 .child(title_hint(self.bar_button(grip, key, cx), "드래그하거나 ↑/↓ 키로 순서를 변경하세요.", c))
-                .child(Lettering::listing(12., 400., if column.visible { c.ink } else { c.muted })
-                    .ellipsis(interface::tr(columns::table::heading(id)).to_owned(), leading(interface::size(12.), 1.5)).flex_1())
+                .child(title_hint(label, name.to_owned(), c))
                 .child(click(toggle, ("toggle-column", id), cx, move |s, _, _| {
                     let col = &mut s.table.editor.active_mut().columns[i];
                     col.visible = !col.visible;

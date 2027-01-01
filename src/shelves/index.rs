@@ -57,7 +57,7 @@ impl Desk {
         cx.notify();
     }
 
-    pub(crate) fn letter_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn letter_key(&mut self, key: &str, shift: bool, w: &mut Window, cx: &mut Context<Self>) {
         let n = self.browser.letters.len();
         if n == 0 { return; }
         let current = self.letter_at.unwrap_or_default().min(n - 1);
@@ -66,6 +66,10 @@ impl Desk {
             "down" | "right" => (current + 1).min(n - 1),
             "home" => 0,
             "end" => n - 1,
+            "pageup" | "pagedown" if !shift => {
+                Self::scroll_area_key(&self.letters, key, w, cx);
+                return;
+            }
             "enter" | "space" => return self.letter_jump(current, w, cx),
             _ => return,
         };
