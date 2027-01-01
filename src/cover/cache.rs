@@ -5,6 +5,9 @@ use std::path::Path;
 use crate::publication::info::ShelfCaption;
 
 const CAPACITY:usize=160;
+// A visible folder can skip several unreadable files before finding its
+// covers. Their stamps must not evict the bitmaps or each other every frame.
+const MISS_CAPACITY: usize = CAPACITY * crate::library::COVER_CANDIDATES;
 #[derive(Clone,PartialEq,Eq,Default)]
 struct Stamp {
     saved:Option<Identity>,
@@ -20,9 +23,9 @@ pub struct Cache {
     misses:HashSet<usize>,
     stamps:HashMap<usize,Stamp>,
     order:VecDeque<usize>,
+    missing_order: VecDeque<usize>,
     checking:bool,
     follow:Option<usize>,
-    large:usize,
     previous:HashMap<PathBuf,Stamp>,
 }
 
@@ -47,12 +50,20 @@ impl Cache {
         *self=next;
     }
 
-    fn keep(&mut self,id:usize,stamp:Stamp)->Option<usize> {
-        if self.stamps.insert(id,stamp).is_some() {self.order.retain(|&i|i!=id);}
-        self.order.push_back(id);
-        if self.order.len()<=CAPACITY {return None;}
-        let slot=self.order.iter().position(|i|!self.requested.contains(i)).unwrap_or(0);
-        let stale=self.order.remove(slot)?;
+    fn keep(&mut self, id: usize, stamp: Stamp, has_picture: bool) -> Option<usize> {
+        if self.stamps.insert(id, stamp).is_some() {
+            self.order.retain(|&i| i != id);
+            self.missing_order.retain(|&i| i != id);
+        }
+        let (order, limit) = if has_picture {
+            (&mut self.order, CAPACITY)
+        } else {
+            (&mut self.missing_order, MISS_CAPACITY)
+        };
+        order.push_back(id);
+        if order.len() <= limit { return None; }
+        let slot = order.iter().position(|i| !self.requested.contains(i) && !self.misses.contains(i)).unwrap_or(0);
+        let stale = order.remove(slot)?;
         self.stamps.remove(&stale);
         Some(stale)
     }
@@ -99,18 +110,23 @@ impl Source {
         }
     }
 
-    fn large(&self)->bool {
-        self.size>leaf::preview_bytes::SMALL && self.file.as_ref().and_then(|f|f.extension())
-            .and_then(|v|v.to_str()).is_some_and(|ext|ext.eq_ignore_ascii_case("pdf") || ext.eq_ignore_ascii_case("epub"))
+    fn large(&self, stamp: &Stamp) -> bool {
+        stamp.book.as_ref().is_some_and(|book| book.size > leaf::preview_bytes::SMALL)
+            && self.file.as_ref().and_then(|f| f.extension()).and_then(|v| v.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf") || ext.eq_ignore_ascii_case("epub"))
     }
 
+    #[cfg(test)]
     fn load(&self, previous: Option<Stamp>) -> Option<(Stamp, Option<Picture>)> {
         self.load_with(previous, art::CoverUse::Shelf)
     }
 
-    fn load_with(&self, mut previous: Option<Stamp>, usage: art::CoverUse) -> Option<(Stamp, Option<Picture>)> {
+    fn load_with(&self, previous: Option<Stamp>, usage: art::CoverUse) -> Option<(Stamp, Option<Picture>)> {
+        self.load_checked(self.stamp(), previous, usage)
+    }
+
+    fn load_checked(&self, mut before: Stamp, mut previous: Option<Stamp>, usage: art::CoverUse) -> Option<(Stamp, Option<Picture>)> {
         for _ in 0..2 {
-            let mut before=self.stamp();
             // A replaced source can have the same path, length and modification
             // time. Keep using the book until its saved thumbnail also changes.
             before.prefer_book=!self.overridden && before.book.as_ref().is_some_and(|entry|
@@ -124,8 +140,10 @@ impl Source {
                 preview.picture
             };
             let image = if before.prefer_book { None } else { cached() }.or_else(native);
-            if self.unchanged(&before) {return Some((before,image));}
-            previous=Some(before);
+            let after = self.stamp();
+            if after.saved == before.saved && after.book == before.book { return Some((before, image)); }
+            previous = Some(before);
+            before = after;
         }
         None
     }
@@ -189,17 +207,14 @@ impl Desk {
     pub fn request_cover(&mut self,id:usize,window:&mut Window,cx:&mut Context<Self>) {
         if !self.lib.local {return;}
         let concurrency=if self.lib.snapshot.is_some() {10} else {3};
-        if self.cover_cache.requested.len()>=CAPACITY || !self.cover_cache.requested.insert(id)
+        if self.cover_cache.requested.len() >= CAPACITY
+            || self.cover_cache.requested.len() + self.cover_cache.misses.len() >= MISS_CAPACITY
+            || !self.cover_cache.requested.insert(id)
             || self.loads.len()>=concurrency || self.loads.contains(&id) || self.pictures.contains_key(&id) {
             return;
         }
         let source=Source::new(&self.lib,id);
         if source.saved.is_none() && source.file.is_none() {return;}
-        let large=source.large();
-        if large {
-            if self.cover_cache.large>=2 {return;}
-            self.cover_cache.large+=1;
-        }
         let previous = self.previous_cover(id, &source);
         self.loads.insert(id);
         let generation=self.generation;
@@ -208,7 +223,13 @@ impl Desk {
         let catalog_document = self.lib.snapshot.is_some() && id < self.lib.registered().len()
             && matches!(self.lib.books[id].format.as_ref(), "EPUB" | "PDF");
         let task=cx.background_spawn(async move {
-            let result = if catalog_document { source.load_with(previous, art::CoverUse::Catalog) } else { source.load(previous) };
+            // The index has no size for new files and can be out of date
+            // after a copy. Reuse the worker's stat before making a private copy.
+            static LARGE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+            let before = source.stamp();
+            let _slot = if source.large(&before) { LARGE.acquire().await.ok() } else { None };
+            let usage = if catalog_document { art::CoverUse::Catalog } else { art::CoverUse::Shelf };
+            let result = source.load_checked(before, previous, usage);
             (source,result)
         });
         cx.spawn_in(window,async move |view,cx|{
@@ -216,7 +237,6 @@ impl Desk {
             let _=view.update_in(cx,|s,w,cx|{
                 if s.generation!=generation {return;}
                 s.loads.remove(&id);
-                if large {s.cover_cache.large-=1;}
                 if let Some((mut stamp,image))=result && s.cover_cache.requested.contains(&id)
                     && source==Source::new(&s.lib,id) {
                     if let Some(book) = &stamp.book {
@@ -227,9 +247,10 @@ impl Desk {
                         stamp.caption = None;
                     }
                     if let Some(path)=source.file {s.cover_cache.previous.remove(&path);}
-                    if image.is_some() { s.shelf_effects.cover_loaded(id); }
+                    let has_picture = image.is_some();
+                    if has_picture { s.shelf_effects.cover_loaded(id); }
                     s.pictures.insert(id,image);
-                    if let Some(old)=s.cover_cache.keep(id,stamp)
+                    if let Some(old)=s.cover_cache.keep(id,stamp,has_picture)
                         && let Some(Some(image))=s.pictures.remove(&old) {cx.drop_image(image,Some(w));}
                 }
                 cx.notify();
@@ -295,17 +316,17 @@ impl Desk {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cache,Stamp,Source,CAPACITY};
+    use super::{Cache,Stamp,Source,CAPACITY,MISS_CAPACITY};
     use std::fs;
 
     #[test]
     fn evicts_an_inactive_entry_and_detects_replacement_even_at_the_same_path() {
         let mut cache=Cache::default();
-        for i in 0..CAPACITY {cache.keep(i,Stamp::default());}
+        for i in 0..CAPACITY {cache.keep(i,Stamp::default(),true);}
         cache.requested.insert(0);
-        assert_eq!(cache.keep(CAPACITY,Stamp::default()),Some(1));
+        assert_eq!(cache.keep(CAPACITY,Stamp::default(),true),Some(1));
         assert!(cache.stamps.contains_key(&0));
-        for _ in 0..10 {assert_eq!(cache.keep(0,Stamp::default()),None);}
+        for _ in 0..10 {assert_eq!(cache.keep(0,Stamp::default(),true),None);}
         assert_eq!(cache.order.len(),CAPACITY);
         let dir=tempfile::tempdir().unwrap();
         let file=dir.path().join("a.cbz");
@@ -315,6 +336,46 @@ mod tests {
         fs::write(&file,b"new example").unwrap();
         assert!(source.stamp()!=first);
         assert!(source.load(None).unwrap().1.is_none());
+    }
+
+    #[test]
+    fn private_copy_limit_uses_the_measured_size_even_before_indexing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("book.epub");
+        let file = fs::File::create(&path).unwrap();
+        let mut source = Source {
+            saved: None, file: Some(path), overridden: false, size: 0, mtime: 0,
+        };
+        assert!(!source.large(&source.stamp()));
+        file.set_len(leaf::preview_bytes::SMALL + 1).unwrap();
+        let stamp = source.stamp();
+        assert!(source.large(&stamp));
+        source.file = Some("page.PDF".into());
+        assert!(source.large(&stamp));
+        source.file = Some("book.cbz".into());
+        assert!(!source.large(&stamp));
+    }
+
+    #[test]
+    fn missed_candidates_stay_bounded_without_displacing_visible_folder_covers() {
+        let mut cache = Cache::default();
+        for id in 0..CAPACITY {
+            assert_eq!(cache.keep(id, Stamp::default(), true), None);
+        }
+        for id in CAPACITY..CAPACITY + MISS_CAPACITY {
+            assert_eq!(cache.keep(id, Stamp::default(), false), None);
+        }
+        cache.misses.insert(CAPACITY);
+        assert_eq!(cache.keep(CAPACITY + MISS_CAPACITY, Stamp::default(), false), Some(CAPACITY + 1));
+        assert_eq!(cache.order.len(), CAPACITY);
+        assert_eq!(cache.missing_order.len(), MISS_CAPACITY);
+        cache.begin();
+        cache.requested.insert(0);
+        assert_eq!(cache.keep(CAPACITY, Stamp::default(), true), Some(1));
+        assert!(!cache.missing_order.contains(&CAPACITY));
+        assert_eq!(cache.keep(CAPACITY, Stamp::default(), false), None);
+        assert!(!cache.order.contains(&CAPACITY));
+        assert_eq!(cache.stamps.len(), CAPACITY + MISS_CAPACITY - 1);
     }
 
     #[test]

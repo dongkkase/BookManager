@@ -111,8 +111,8 @@ impl Candidates {
         for path in &self.paths {
             let known = cached.get(&snapshot::key(path)).copied().or_else(|| lib.recent_file(path));
             let book = known.or_else(|| {
-                let parent = path.parent().and_then(|p| lib.directory(p));
-                lib.unregistered_book(path, parent)
+                let parent = lib.reference_folder(path.parent()?)?;
+                lib.unregistered_book(path, Some(parent))
             });
             if let Some(book) = book { sample.push(book); }
         }
@@ -268,6 +268,29 @@ mod tests {
         assert_eq!(next.stamps.len(), 1);
         assert_eq!(next.paths.len(), COVER_CANDIDATES);
         assert_eq!(next.paths[11], root.join("110.pdf"));
+    }
+
+    #[test]
+    fn nested_unindexed_covers_reuse_the_same_parent_without_registering_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let child = root.join("part");
+        fs::create_dir(&child).unwrap();
+        for name in ["1.epub", "2.epub", "3.epub"] {
+            fs::write(child.join(name), []).unwrap();
+        }
+        let mut lib = super::Library::empty();
+        let dir = lib.reference_folder(root).unwrap();
+        let inspect = || candidates(root.into(), &HashSet::new()).unwrap();
+        assert!(inspect().apply(&mut lib, dir).1);
+        assert!(!inspect().apply(&mut lib, dir).1);
+        assert_eq!(lib.folders.len(), 2);
+        let parent = lib.reference_folder(&child).unwrap();
+        assert!(lib.books.iter().all(|book| book.folder == parent));
+        assert_eq!(lib.folders[dir].sample.len(), 3);
+        assert!(lib.registered().is_empty());
+        assert!(lib.visible_children(dir).is_empty());
+        assert!(lib.visible_files(parent).is_empty());
     }
 
     #[test]
