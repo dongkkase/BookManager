@@ -6,6 +6,12 @@ pub(super) fn editor_label(media: Media, key: Key) -> Key {
     match (interface::current(), media, key) {
         (0, Media::Comic, "alternate_count") => "대체 시리즈\n전체 권수",
         (0, Media::Comic, "rating") => "커뮤니티 평점\n(0-10)",
+        _ => field_name(media, key),
+    }
+}
+
+pub(super) fn field_name(media: Media, key: Key) -> Key {
+    match (interface::current(), media, key) {
         (1, Media::Comic, "volume") => "Volume",
         (1, Media::Comic, "number") => "Chapter",
         (1, Media::Comic, "cover_artist") => "Cover Artist",
@@ -291,7 +297,7 @@ impl Desk {
         };
         row().w_full().flex_none().gap(px(6.)).when(long(key), |n| n.items_start())
             .child(title).child(column(false))
-            .child(self.metadata_copy_buttons(key, i, name, cx).when(long(key), |n| n.self_center()))
+            .child(self.metadata_copy_buttons(key, i, field_name(file.media(), key), cx).when(long(key), |n| n.self_center()))
             .child(column(true))
     }
 

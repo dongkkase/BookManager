@@ -4,10 +4,12 @@ use tree::Row;
 
 #[::core::prelude::v1::test]
 fn metadata_editor_uses_full_field_names_without_changing_list_headings() {
-    use super::fields::editor_label;
+    use super::fields::{editor_label, field_name};
     interface::with_language(0, || {
         assert_eq!(editor_label(Media::Comic, "alternate_count"), "대체 시리즈\n전체 권수");
         assert_eq!(editor_label(Media::Comic, "rating"), "커뮤니티 평점\n(0-10)");
+        assert_eq!(field_name(Media::Comic, "alternate_count"), "대체 시리즈 전체 권수");
+        assert_eq!(field_name(Media::Comic, "rating"), "커뮤니티 평점 (0–10)");
     });
     interface::with_language(1, || {
         assert_eq!(editor_label(Media::Comic, "volume"), "Volume");
