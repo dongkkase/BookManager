@@ -18,6 +18,7 @@ mod service;
 mod catalog;
 mod audio;
 mod web;
+pub(crate) use web::search_url;
 mod korea;
 mod comics;
 mod common;

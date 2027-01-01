@@ -24,16 +24,16 @@ static NOTE: LazyLock<Regex> = LazyLock::new(|| Regex::new(concat!(
     r"(한정판|(?-u:\blimited(?:\s+edition)?\b))|(단편(?:\s*만화)?|short\s+story)"
 )).unwrap());
 static SEASON: LazyLock<Regex> = LazyLock::new(|| Regex::new(
-    r"(?i)((?:시즌|season)\s*([0-9]+(?:[.,][0-9]+)?))\s*([-_])\s*([0-9]+(?:\.[0-9]+)?)"
+    r"(?i)((?:시즌|season|part|파트)\s*[0-9]+(?:[.,][0-9]+)?)\s*[-_]\s*([0-9]+(?:\.[0-9]+)?)"
 ).unwrap());
 static SEASON_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(
-    r"(?i)(?:시즌|season|part)\s*[0-9]+(?:[.,][0-9]+)?$"
+    r"(?i)(?:시즌|season|part|파트)\s*[0-9]+(?:[.,][0-9]+)?$"
 ).unwrap());
 static STRUCTURE: LazyLock<Regex> = LazyLock::new(|| Regex::new(
     r"(?:제\s*)?[0-9]+(?:\.[0-9]+)?\s*(?:부|장|편)$"
 ).unwrap());
 static PART_RANGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(
-    r"([0-9]+(?:\.[0-9]+)?)\s*([부장편])?(\s*[~～–—-]\s*)(제\s*)?[0-9]+(?:\.[0-9]+)?\s*[부장편](?:$|[\s._-])"
+    r"(?:제\s*)?[0-9]+(?:\.[0-9]+)?\s*[부장편]?\s*[~～–—-]\s*(?:제\s*)?[0-9]+(?:\.[0-9]+)?\s*[부장편](?:$|[\s._-])"
 ).unwrap());
 static PART: LazyLock<Regex> = LazyLock::new(|| Regex::new(
     r"(?:^|[\s._-])(?:제\s*)?[0-9]+(?:\.[0-9]+)?\s*부(?:$|[\s._-])"
@@ -43,9 +43,6 @@ static NUMBERED: LazyLock<Regex> = LazyLock::new(|| Regex::new(concat!(
     r"(?<number>[0-9]+(?:\.[0-9]+)?)(?:\s*(?<first_unit>[권화巻話])?\s*(?<dash>[~～–—-])\s*(?:제\s*|第)?(?<end>[0-9]+(?:\.[0-9]+)?))?",
     r"(?:\s*(?<unit>[권화巻話]))?"
 )).unwrap());
-static SERIES_SUFFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(
-    r"(?i)\s+(?:(?:v|vol\.?|volume|c|ch\.?|chapter)\s*)?[0-9]+(?:\.[0-9]+)?$"
-).unwrap());
 static BARE_PREFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(
     r"(?i)^(?:제|v|vol|ch|chapter|part|권|화|장|편|부)\.?\s*[0-9]*$"
 ).unwrap());
@@ -61,32 +58,9 @@ pub fn spinoff(name: &str) -> bool {
 #[derive(Default)]
 struct Parsed {
     core: String,
-    // The group drops unmarked trailing numbers. The original title used
-    // for the volume suggestion can still contain them.
-    display: Option<String>,
     season_volume: bool,
     number: Option<(String, char)>,
     note: &'static str,
-}
-
-impl Parsed {
-    fn title(&self) -> &str {
-        self.display.as_deref().unwrap_or(&self.core)
-    }
-
-    fn series(&self) -> &str {
-        if SEASON_END.is_match(self.title()) { return self.title(); }
-        // Only the series loses a final " v3" or " Vol. 2". Keep it
-        // for comparison with the parent and for the proposed filename.
-        let title = self.title();
-        let title = SERIES_SUFFIX.find(title).map_or(title, |m| &title[..m.start()]);
-        if let Some((number, _)) = &self.number
-            && let Some(prefix) = title.strip_suffix(number)
-            && prefix.ends_with(char::is_alphabetic) && number.starts_with('0') && number.len() > 1 {
-            return prefix;
-        }
-        title
-    }
 }
 
 fn garbage(name: &str) -> bool {
@@ -143,7 +117,7 @@ fn volume_token(plain: &str) -> Option<Captures<'_>> {
 
 fn extract_number(plain: &mut String, bracket: Option<&str>) -> Option<(String, char)> {
     let number = volume_token(plain);
-    let mut range = number.as_ref().map(|c| {
+    let range = number.as_ref().map(|c| {
         let m = c.get(0).unwrap();
         // The dot before 제1권 or Vol. 1 belongs to the title.
         let mut start = m.start() + usize::from(m.as_str().starts_with('.'));
@@ -173,33 +147,11 @@ fn extract_number(plain: &mut String, bracket: Option<&str>) -> Option<(String, 
         plain[span.end..].starts_with(|ch| ('가'..='힣').contains(&ch)));
     let mut value = c["number"].to_owned();
     if let Some(separator) = c.name("dash") {
-        // The range syntax accepts only ASCII tilde/hyphen and digits
-        // immediately after the separator. In 제5~제8권 only 제8권 matches.
-        let end = c.name("end").unwrap();
-        let joined = matches!(separator.as_str(), "~" | "-")
-            && (range.is_none() || plain[separator.end()..end.start()].trim().is_empty());
-        if !joined {
-            if c.name("unit").is_some() {
-                value = end.as_str().to_owned();
-                if let Some(span) = range.as_mut() { span.start = separator.end(); }
-            } else {
-                if c.name("prefix").is_none() { value = end.as_str().to_owned(); }
-                range = None;
-            }
+        if attached && c.name("unit").is_some() {
+            value = c["end"].to_owned();
         } else {
-            if let Some(span) = range.as_mut() { span.start = c.name("number").unwrap().start(); }
-            if c.name("prefix").is_none() && (c.name("unit").is_none() || attached) {
-                value = end.as_str().to_owned();
-            } else {
-                value.push_str(separator.as_str());
-                value.push_str(end.as_str());
-            }
-        }
-    } else if c.name("prefix").is_some() {
-        if c.name("unit").is_some() {
-            if let Some(span) = range.as_mut() { span.start = c.name("number").unwrap().start(); }
-        } else {
-            range = None;
+            value.push_str(separator.as_str());
+            value.push_str(&c["end"]);
         }
     }
     let chapter = c.name("unit").map_or_else(
@@ -236,10 +188,6 @@ fn parse(name: &str) -> Parsed {
     let mut bracket = None;
     let plain = BRACKETS.replace_all(name, |c: &Captures<'_>| {
         let value = c[1].trim();
-        if value == "한정판" {
-            result.note = "한정판";
-            return " ".to_owned();
-        }
         if NOTE.is_match(value) && value != "특별판" {
             return format!(" {value} ");
         }
@@ -267,63 +215,32 @@ fn parse(name: &str) -> Parsed {
     // can terminate the title even when the number follows it.
     let plain = NOTE.replace_all(plain, |c: &Captures<'_>| {
         let m = c.get(0).unwrap();
-        if m.as_str() == "특별" && plain[m.end()..].starts_with('판') { return ""; }
-        if m.as_str() == "단편" && plain[m.end()..].starts_with('선') { return &plain[m.range()]; }
-        if matches!(m.as_str(), "특별" | "외전" | "번외")
+        if matches!(m.as_str(), "단편" | "특별" | "외전" | "번외")
             && plain[m.end()..].starts_with(|c| ('가'..='힣').contains(&c)) {
             return &plain[m.range()];
         }
         let labels = ["프롤로그", "에필로그", "특별편", "외전", "스핀오프", "한정판", "단편"];
-        let label = labels[c.iter().skip(1).position(|v| v.is_some()).unwrap()];
-        if label != "스핀오프" { result.note = label; }
-        if m.as_str() == "한정판" { &plain[m.range()] } else { "" }
+        result.note = labels[c.iter().skip(1).position(|v| v.is_some()).unwrap()];
+        " "
     });
-    // The title keeps the season. An explicit unit after a hyphen
-    // makes the original pair a range in formatLeafName.
-    let mut season_range = None;
+    // A separate volume takes precedence over the season number.
     let plain = SEASON.replace_all(&plain, |c: &Captures<'_>| {
         result.season_volume = true;
-        let rest = plain[c.get(0).unwrap().end()..].trim_start();
-        if &c[3] == "-" && let Some(unit @ ('권' | '화')) = rest.chars().next()
-            && !rest[unit.len_utf8()..].starts_with(|c| ('가'..='힣').contains(&c)) {
-            let start = c[2].rsplit(',').next().unwrap();
-            season_range = Some((format!("{start}-{}", &c[4]), unit));
-        }
-        format!("{} {}", &c[1], &c[4])
+        format!("{} {}", &c[1], &c[2])
     });
-    // The legacy parser strips structural numbers separately from the
-    // title. In 1~3부 only 3부 is stripped, so 1 remains as a fallback.
-    let mut part_number = None;
-    let plain = PART_RANGE.replace_all(&plain, |c: &Captures<'_>| {
-        let first = c.get(2).map(|m| m.as_str());
-        let separator = &c[3];
-        if first.is_none() || !separator.starts_with(char::is_whitespace) && !separator.starts_with('-') {
-            part_number = Some((c[1].to_owned(), '권'));
-        }
-        if c.get(4).is_none() && (first.is_none() && matches!(separator.trim(), "-" | "~")
-            || first == Some("부") && separator.trim() == "~") {
-            " "
-        } else {
-            &plain[c.get(0).unwrap().range()]
-        }
-    });
+    let plain = PART_RANGE.replace_all(&plain, " ");
     let raw = plain.trim_end_matches([' ', '_', '-']).trim();
     let mut base = raw.to_owned();
-    result.number = season_range.or(extract_number(&mut base, bracket.as_deref())).or(part_number);
-    if result.number.is_none() && !STRUCTURE.is_match(raw) {
-        // An unmarked number can precede a subtitle or a trailing dot.
-        // Ignore ratios, image processing flags and digits in words.
-        if let Some(m) = super::NUMBER.find_iter(raw).filter(|m| {
-            let head = &raw[..m.start()];
-            let tail = &raw[m.end()..];
-            !after_ratio_delimiter(head) && !tail.trim_start().starts_with([':', '：'])
-                && (!head.ends_with(char::is_alphanumeric)
-                    || tail.is_empty() && head.ends_with(|c| ('가'..='힣').contains(&c))
-                    || season_label(head))
-                && !tail.starts_with(char::is_alphabetic)
-        }).last() {
-            result.number = Some((m.as_str().into(), '권'));
-        }
+    result.number = extract_number(&mut base, bracket.as_deref());
+    if result.number.is_none() && let Some(season) = SEASON_END.find(raw)
+        && let Some(number) = super::NUMBER.find_iter(season.as_str()).last() {
+        result.number = Some((number.as_str().into(), '권'));
+    }
+    // Preserve the legacy dotted suffix (모험.01 01권), without repeating
+    // ordinary bare numbers or an explicit Vol./Ch. prefix.
+    if let Some((number, _)) = &result.number
+        && raw.strip_suffix(number).is_some_and(|head| head.ends_with('.') && head == base.trim_end()) {
+        base = raw.to_owned();
     }
     // An attached numeric marker may have been skipped in favour of a
     // later unit (제1권부터 제3권). Neither marker belongs in the title.
@@ -336,12 +253,6 @@ fn parse(name: &str) -> Parsed {
     if core.chars().any(char::is_alphabetic) && !core.eq_ignore_ascii_case("root files")
         && (result.number.is_none() || !matches!(core.as_str(), "권" | "화" | "장" | "편"))
     {
-        if let Some((number, _)) = &result.number && matches!(result.note, "" | "외전") && raw.ends_with(number)
-            && !result.season_volume && !number.contains(['~', '-'])
-            && !DELIMITER.find_iter(raw).any(|m| m.as_str().starts_with(|c: char| c.is_ascii_digit()))
-            && raw.strip_suffix(number).is_some_and(|prefix| prefix.trim_end() == base.trim_end()) {
-            result.display = Some(core_words(raw));
-        }
         result.core = core;
     }
     result
@@ -350,15 +261,12 @@ fn parse(name: &str) -> Parsed {
 fn similar(a: &str, b: &str, threshold: f64) -> bool {
     if a.is_empty() || b.is_empty() { return false; }
     if a == b { return true; }
-    // Match getSimilarity, including its case-sensitive fallback when
-    // removing Latin letters leaves either title empty.
-    let compact = |s: &str| BRACKETS.replace_all(s, "").chars()
-        .filter(|c| !c.is_whitespace() && !c.is_ascii_alphabetic()).collect::<String>();
-    let (mut left, mut right) = (compact(a), compact(b));
-    if left.is_empty() || right.is_empty() {
-        left = a.split_whitespace().collect();
-        right = b.split_whitespace().collect();
-    }
+    // Ignore Latin release labels only when both titles contain other letters.
+    let non_latin = |s: &str| s.chars().any(|c| !c.is_ascii() && c.is_alphabetic());
+    let strip_latin = non_latin(a) && non_latin(b);
+    let compact = |s: &str| s.chars().filter(|c| !c.is_whitespace() && !(strip_latin && c.is_ascii_alphabetic()))
+        .collect::<String>().to_ascii_lowercase();
+    let (left, right) = (compact(a), compact(b));
     // Archive members can exceed normal file-name limits. Bound the quadratic comparison.
     if left == right { return true; }
     let (left, right) = (left.encode_utf16().collect::<Vec<_>>(), right.encode_utf16().collect::<Vec<_>>());
@@ -368,8 +276,7 @@ fn similar(a: &str, b: &str, threshold: f64) -> bool {
 }
 
 fn directory_title(path: &Path) -> Option<String> {
-    let parsed = parse(&folder(path));
-    let core = parsed.display.unwrap_or(parsed.core);
+    let core = parse(&folder(path)).core;
     (!matches!(core.to_ascii_lowercase().as_str(), "" | "temp" | "downloads" | "다운로드" |
         "새 폴더" | "새폴더" | "new folder" | "tmp" | "desktop" | "바탕 화면" | "바탕화면")).then_some(core)
 }
@@ -382,19 +289,7 @@ pub struct BookTitle {
 
 impl BookTitle {
     pub fn resolve(path: &Path, first_member: Option<&str>) -> Self {
-        let stem_name = stem(path);
-        let source = parse(&stem_name);
-        // If cleaning leaves only a unit (제1권) or an edition marker
-        // and no usable core, legacy2 compares the original stem instead.
-        static UNIT_TITLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(
-            r"^(?:제\s*)?[0-9]+(?:\.[0-9]+)?(?:(?:\s*[권화]?\s*-\s*(?:제\s*)?|\s*~\s*)[0-9]+(?:\.[0-9]+)?)?\s*[권화]$"
-        ).unwrap());
-        if source.core.is_empty() && source.number.is_some() && !garbage(&stem_name)
-            && (BRACKETS.is_match(&stem_name) || !source.note.is_empty()
-                || UNIT_TITLE.is_match(&stem_name))
-            && BRACKETS.replace_all(&stem_name, "").chars().any(char::is_alphabetic) {
-            return Self { series: String::new(), base: stem_name, source };
-        }
+        let source = parse(&stem(path));
         let mut folders = path.ancestors().skip(1).take(2).filter_map(directory_title);
         let base = if source.core.is_empty() {
             static PAGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(
@@ -408,16 +303,16 @@ impl BookTitle {
                 _ => "제목없음_수정필요".into(),
             }
         } else {
-            // A folder match is based on the complete title, before the
-            // series loses its trailing number. Try the nearest folder first.
-            let title = source.title();
-            let compare = if title.is_ascii() && NUMBERED.captures(&stem_name)
-                .is_some_and(|c| c.name("prefix").is_some()) {
-                stem_name.as_str()
-            } else { title };
-            folders.find(|folder| similar(compare, folder, 0.5)).unwrap_or_else(|| title.to_owned())
+            // A shelving folder such as "books" must not replace "book" or "Works".
+            let key = |s: &str| s.split_whitespace().collect::<String>().to_lowercase();
+            let title = key(&source.core);
+            folders.find(|folder| {
+                let parent = key(folder);
+                (parent == title || !title.is_ascii() && parent.contains(&title))
+                    && similar(&source.core, folder, 0.5)
+            }).unwrap_or_else(|| source.core.clone())
         };
-        let series = if source.core.is_empty() { base.clone() } else { source.series().to_owned() };
+        let series = if source.core.is_empty() { base.clone() } else { source.core.clone() };
         Self { series, base, source }
     }
 
@@ -429,27 +324,18 @@ impl BookTitle {
             inner = parse(leaf);
             if !parent.is_empty() && !STRUCTURE.is_match(&inner.core) {
                 let top = parse(parent.rsplit('/').next().unwrap()).core;
-                if STRUCTURE.is_match(&top) && (inner.core.is_empty() || similar(&top, &inner.core, 0.5)) {
+                if (STRUCTURE.is_match(&top) || SEASON_END.is_match(&top))
+                    && (inner.core.is_empty() || similar(&top, &inner.core, 0.5)) {
                     inner.core = top;
                 }
             }
             &inner
-        } else if count == 1 {
-            &self.source
-        } else {
-            // Top-level pages have no leaf title when there are also subfolders.
-            inner = Parsed::default();
-            &inner
-        };
-        let structure = parsed.number.as_ref().and_then(|_| STRUCTURE.find(&parsed.core));
-        // Compare the complete title first. Only a space, hyphen or underscore
-        // separates a repeated number from a different series. A dot stays
-        // with the number, as in “모험.01 01권” inside a collection.
-        let display = parsed.title();
+        } else { &self.source };
+        let display = parsed.core.as_str();
         let season = SEASON_END.find(display);
-        let part_only = BARE_PREFIX.is_match(display) || season.is_some_and(|m|
-            m.start() == 0 && display.to_ascii_lowercase().starts_with("part"));
-        let mut title = if structure.is_some_and(|m| m.start() == 0) {
+        let structure = parsed.number.as_ref().and_then(|_| STRUCTURE.find(display));
+        let mut title = if structure.is_some_and(|m| m.start() == 0)
+            || parsed.number.is_none() && season.is_some_and(|m| m.start() == 0) {
             if self.base.ends_with(&parsed.core) { self.base.clone() }
             else { format!("{} {}", self.base, parsed.core) }
         } else if parsed.number.is_some() && PART.is_match(display) && !PART.is_match(&self.base)
@@ -457,37 +343,15 @@ impl BookTitle {
             display.to_owned()
         } else if !parsed.core.is_empty()
             && (parsed.season_volume
-                || parsed.number.is_some() && !part_only && !similar(display, &self.base, 0.5))
+                || parsed.number.is_some() && !BARE_PREFIX.is_match(display) && !similar(display, &self.base, 0.5))
         {
-            if !parsed.season_volume && let Some((n, _)) = &parsed.number
+            if !parsed.season_volume && season.is_some() && let Some((n, _)) = &parsed.number
                 && let Some(prefix) = display.strip_suffix(n) && !prefix.trim().is_empty() && prefix.ends_with(char::is_whitespace) {
                 prefix.trim_end().to_owned()
-            } else if parsed.number.as_ref().is_some_and(|(n, _)| display.strip_suffix(n)
-                .is_some_and(|prefix| !prefix.ends_with(char::is_whitespace))) {
-                display.to_owned()
             } else { parsed.core.clone() }
         } else { self.base.clone() };
-        let note = parsed.note;
-        let number = &parsed.number;
-        // formatLeafName appends the special label first. applyLangFormat
-        // only moves the suffixes it recognises in the selected language.
-        let convert = number.is_some() || title.ends_with(['.', '~'])
-            || self.source.display.is_some() && title == self.base;
-        if let Some((number, unit)) = number {
-            let width = count.to_string().len().max(2);
-            // A decimal in a range is padded as a whole, not by its integer part.
-            let number = if let Some((i, sep)) = number.match_indices(['~', '-']).next() {
-                format!("{:0>width$}{sep}{:0>width$}", &number[..i], &number[i + 1..])
-            } else { pad(number, width) };
-            title.push(' ');
-            if crate::interface::current() == 1 {
-                title.push_str(if *unit == '화' { "Ch " } else { "v" });
-                title.push_str(&number);
-            } else {
-                title.push_str(&number);
-                title.push(*unit);
-            }
-        }
+        let note = if count == 1 && parsed.note.is_empty() { self.source.note } else { parsed.note };
+        let number = if count == 1 && parsed.number.is_none() { &self.source.number } else { &parsed.number };
         if !note.is_empty() && (note != "단편" || number.is_some()) {
             title.push(' ');
             title.push_str(match (crate::interface::current(), note) {
@@ -495,12 +359,20 @@ impl BookTitle {
                 (1, "에필로그") => "Epilogue",
                 (1, "특별편") => "Special",
                 (1, "외전") => "Side Story",
+                (1, "스핀오프") => "Spin-off",
                 (1, "한정판") => "Limited Edition",
                 (1, "단편") => "Short Story",
                 _ => note,
             });
         }
-        if convert { super::localized(&title, None) } else { title }
+        if let Some((number, unit)) = number {
+            title.push(' ');
+            let number = pad(number, count.to_string().len().max(2));
+            title.push_str(&super::numbered(&number, *unit == '화'));
+        } else if title.ends_with(['.', '~']) {
+            return super::localized(&title, None);
+        }
+        title
     }
 }
 
@@ -557,17 +429,42 @@ mod tests {
         for (name, expected) in [
             ("시즌2", "시즌2 02권"), ("시즌 2", "시즌 02권"), ("시즌 1 외전", "시즌 외전 01권"),
             ("모험 시즌2 03권", "모험 시즌2 03권"), ("모험 시즌2-3", "모험 시즌2 03권"),
-            ("모험 시즌3-01권", "모험 시즌3 03-01권"), ("여름1~5", "여름 05권"),
+            ("모험 시즌3-01권", "모험 시즌3 01권"), ("여름1~5", "여름 01~05권"),
             ("겨울 제1권~제3권", "겨울 ~ 01권"), ("여름1권~5권", "여름 ~ 01권"),
             ("겨울 2화-5화", "겨울 02화"), ("모험 1부", "00 모험 묶음"),
             ("모험 제2부", "00 모험 묶음"), ("겨울 1편", "00 모험 묶음"),
-            ("봄 1~3부", "봄 01권"), ("봄 1부~3부", "봄 01권"),
-            ("봄 1~3부 04권", "봄 04권"), ("봄 제1부~제3부", "봄 제1부~제3부 01권"),
+            ("봄 1~3부", "00 모험 묶음"), ("봄 1부~3부", "00 모험 묶음"),
+            ("봄 1~3부 04권", "봄 04권"), ("봄 제1부~제3부", "00 모험 묶음"),
             ("여름제1권~제5권", "여름제 ~ 01권"), ("겨울 1~3권", "겨울 01~03권"),
-            ("여름1-5 미완", "여름 미완 05권"), ("여름 1.5~2.5권", "여름 1.5~2.5권"),
+            ("여름1-5 미완", "여름 미완 01-05권"), ("여름 1.5~2.5권", "여름 01.5~02.5권"),
         ] {
             assert_eq!(bundle.suggested(Some(name), 12), expected, "{name}");
         }
+    }
+
+    #[test]
+    fn extract_the_volume_once_without_removing_numbers_in_the_title() {
+        for (file, series, proposed) in [
+            ("작품01.zip", "작품", "작품 01권"),
+            ("작품 03.zip", "작품", "작품 03권"),
+            ("북두의 권 02 (스캔본).zip", "북두의 권", "북두의 권 02권"),
+            ("옛날 2050 01권.zip", "옛날 2050", "옛날 2050 01권"),
+            ("하나뿐인 책 한정판 02권.zip", "하나뿐인 책", "하나뿐인 책 한정판 02권"),
+            ("달빛 v3.zip", "달빛", "달빛 03권"),
+            ("시리즈 Season 2 Vol.03.zip", "시리즈 Season 2", "시리즈 Season 2 03권"),
+            ("作品名 Vol. 2.5 [Group].zip", "作品名", "作品名 02.5권"),
+            ("삼국지 1~12 (완결).zip", "삼국지", "삼국지 01~12권"),
+            ("작품명 01-23 [1부].zip", "작품명", "작품명 01-23권"),
+            ("혈로행 1-2부 完.zip", "혈로행", "혈로행"),
+        ] {
+            let source = book(file);
+            assert_eq!(source.series, series, "{file}");
+            assert_eq!(source.suggested(None, 1), proposed, "{file}");
+        }
+        let title = book("작품 2권.zip");
+        assert_eq!(title.suggested(Some("제5~제8권"), 3), "작품 05~08권");
+        assert_eq!(title.suggested(Some("Part 1/Root_Files"), 3), "작품 Part 1");
+        assert_eq!(title.suggested(Some("스핀오프 02"), 3), "작품 스핀오프 02권");
     }
 
     #[test]
@@ -594,7 +491,8 @@ mod tests {
         crate::interface::with_language(1, || {
             assert_eq!(series.suggested(Some("One 외전"), 2), "Series Side Story");
             assert_eq!(series.suggested(Some("프롤로그"), 2), "Series Prologue");
-            assert_eq!(series.suggested(Some("단편 2권"), 2), "Series v02 Short Story");
+            assert_eq!(series.suggested(Some("단편 2권"), 2), "Series Short Story v02");
+            assert_eq!(series.suggested(Some("스핀오프 2화"), 2), "Series Spin-off c02");
         });
     }
 
@@ -610,7 +508,7 @@ mod tests {
             ("다른 작품 03권 waifu2x scale x0 7", "다른 작품 03권"),
             ("다른 작품 03권_scale_x0_7", "다른 작품 03권"),
             ("마린블루스 시즌2,5-1_waifu2x_noise2", "마린블루스 시즌2,5 01권"),
-            ("마린블루스 시즌2.5-2권_waifu2x_scale_x0_7", "마린블루스 시즌2.5 2.5-02권"),
+            ("마린블루스 시즌2.5-2권_waifu2x_scale_x0_7", "마린블루스 시즌2.5 02권"),
             ("Series Season 2-3_waifu2x_noise2", "Series Season 2 03권"),
             ("3", "프랑켄 프랑 번역본 03권"), ("chapter 3", "프랑켄 프랑 번역본 03화"),
             ("외전", "프랑켄 프랑 번역본 외전"), ("제1권～제3권", "프랑켄 프랑 번역본 01권"),
@@ -621,15 +519,14 @@ mod tests {
         assert_eq!(book("혈로행.zip").suggested(Some("혈로행 2부 01-14권 完/01권"), 2), "혈로행 2부 01권");
         assert_eq!(book("혈로행.zip").suggested(Some("2부/01권"), 2), "혈로행 2부 01권");
         assert_eq!(book("혈로행 2부.zip").suggested(Some("2부/01권"), 2), "혈로행 2부 01권");
-        assert_eq!(book("시리즈 1권.zip").suggested(Some("외전"), 1), "시리즈 외전");
+        assert_eq!(book("시리즈 1권.zip").suggested(Some("외전"), 1), "시리즈 외전 01권");
         assert_eq!(book("작품 01권 2부.zip").suggested(None, 1), "작품 2부 01권");
         assert_eq!(book("Series 01 (Special Edition).zip").suggested(None, 1), "Series 특별편 01권");
-        assert_eq!(book("Works Vol 1.zip").suggested(None, 1), "Works Vol 1 01권");
+        assert_eq!(book("Works Vol 1.zip").suggested(None, 1), "Works 01권");
     }
 
     #[test]
     fn keep_initial_lowercase_letters_and_a_title_ending_in_je() {
-        // Avoid a similar parent ("books") overriding "book".
         let resolve = |name: &str| BookTitle::resolve(&Path::new("/자료/보관함").join(format!("{name}.zip")), None);
         for (name, expected) in [
             ("book", "book"), ("book 1권", "book 01권"), ("flower 02권", "flower 02권"),
@@ -646,16 +543,20 @@ mod tests {
     }
 
     #[test]
-    fn parent_similarity_uses_the_complete_title_before_series_grouping() {
+    fn a_similar_ancestor_must_contain_the_complete_book_title() {
         for (path, expected) in [
-            ("/서고/보관함/서울 01권.zip", "서고 01권"),
+            ("/서고/보관함/서울 01권.zip", "서울 01권"),
             ("/서고/서울시/서울 01권.zip", "서울시 01권"),
-            ("/서고/보관함/서울 01.zip", "서울 01 01권"),
+            ("/서고/보관함/서울 01.zip", "서울 01권"),
             ("/서고/보관함/서울.01.zip", "서울.01 01권"),
-            ("/자료/모험/모험.01.zip", "모험 01권"),
-            ("/.tmpAbcd/보관함/모험..zip", ".tmpAbcd"),
+            ("/자료/모험/모험.01.zip", "모험.01 01권"),
+            ("/.tmpAbcd/보관함/모험..zip", "모험 .권"),
             ("/.tmpA123/보관함/모험..zip", "모험 .권"),
-            ("/자료/모험 02/모험 02권.zip", "모험 02 02권"),
+            ("/자료/모험 02/모험 02권.zip", "모험 02권"),
+            ("/자료/문제집/쉬운 문제1권.zip", "쉬운 문제 01권"),
+            ("/자료/books/book 1권.zip", "book 01권"),
+            ("/자료/flowers/flower 02권.zip", "flower 02권"),
+            ("/자료/숫자권 시리즈/04권.zip", "숫자권 시리즈 04권"),
         ] {
             let title = BookTitle::resolve(Path::new(path), None);
             assert_eq!(title.suggested(None, 1), expected, "{path}");
@@ -663,14 +564,11 @@ mod tests {
     }
 
     #[test]
-    fn nested_page_folder_retains_the_english_prefix_of_a_matching_ancestor() {
-        for (dir, expected) in [
-            ("bm-interop-5j2AtN", "bm interop 5j2AtN"),
-            ("bm-interop-書庫試驗用-5j2AtN", "Series 02권"),
-        ] {
+    fn a_single_unnumbered_page_folder_inherits_the_archive_number() {
+        for dir in ["bm-interop-5j2AtN", "bm-interop-書庫試驗用-5j2AtN"] {
             let path = Path::new(dir).join("books/Series 02.zip");
             let title = BookTitle::resolve(&path, Some("Three/003.png"));
-            assert_eq!(title.suggested(Some("Three"), 1), expected);
+            assert_eq!(title.suggested(Some("Three"), 1), "Series 02권");
         }
     }
 

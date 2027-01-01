@@ -499,7 +499,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             if stage.starts_with("organize-notes") {
                 state["annotationCount"] = s.lib.annotation_count.into();
             }
-            if stage == "organize-enter" || stage == "organize-gap-notice" {
+            if matches!(stage.as_str(), "organize-enter" | "organize-gap-notice" | "organize-keys-c") {
                 state["notice"] = json!(s.status);
             }
             if stage == "organize-gap-notice" {

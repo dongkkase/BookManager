@@ -36,11 +36,12 @@ fn numbered(value: &str, chapter: bool) -> String {
     }
 }
 
-// Both automatic naming and unit changes run this final legacy conversion.
-// The suffix is intentionally not restricted to digits (e.g. "모험 .권").
+// Only the final unit is changed in a two-unit range (제1권~제3권).
+// Keep the permissive fallback for punctuation such as "모험 .권".
 fn localized(name: &str, chapter: Option<bool>) -> String {
     static SUFFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(concat!(
-        r"(?i)^(?<base>.*?)\s*(?<prefix>[vc])?(?<number>[0-9.~-]+)\s*",
+        r"(?i)^(?<base>.*?)(?<prefix>(?:^|\s+)(?:vol(?:ume)?\.?|ch(?:apter)?\.?|[vc제])\s*|第\s*)?\s*",
+        r"(?<number>(?<start>[0-9]+(?:\.[0-9]+)?)\s*(?<dash>[~～–—-])\s*[제第vc]?\s*(?<end>[0-9]+(?:\.[0-9]+)?)|[0-9.~-]+)\s*",
         r"(?<unit>권|화|巻|話|vol\.?|ch\.?|volume|chapter)?",
         r"(?:\s*(?<note>외전|번외|side\s*story|spin[\s-]*off|special|특별편|한정판|limited(?:\s+edition)?))?\s*$"
     )).unwrap());
@@ -55,7 +56,10 @@ fn localized(name: &str, chapter: Option<bool>) -> String {
         matches!(m.as_str().to_ascii_lowercase().as_str(), "화" | "話" | "ch" | "ch." | "chapter")));
     let mut title = c["base"].trim().to_owned();
     if let Some(note) = c.name("note") { title.push(' '); title.push_str(note.as_str()); }
-    format!("{} {}", title.trim(), numbered(&c["number"], is_chapter)).trim_start().to_owned()
+    let number = if let Some(dash) = c.name("dash") {
+        format!("{}{}{}", &c["start"], dash.as_str(), &c["end"])
+    } else { c["number"].to_owned() };
+    format!("{} {}", title.trim(), numbered(&number, is_chapter)).trim_start().to_owned()
 }
 
 fn unit(name: &str, chapter: bool) -> String {
@@ -90,7 +94,7 @@ fn from_parent(source: &Path, member: Option<&str>, count: usize) -> String {
     let original = member.unwrap_or_default().nfc().collect::<String>();
     let leaf = original.rsplit('/').next().unwrap_or(&original);
     let value = token(leaf).or_else(|| token(&original)).or_else(|| {
-        if count == 1 || member.is_none() || leaf == "Root_Files" { token(&path) } else { None }
+        if count == 1 || member.is_none() || original.ends_with("/Root_Files") { token(&path) } else { None }
     });
     let prev=token(&parent);
     let width=count.to_string().len().max(2);
@@ -150,22 +154,23 @@ mod tests {
             assert_eq!(unit(title, true), title);
         }
         for (input, expected) in [
-            ("작품 제1권～제3권", "작품 제1권～제 3화"), ("작품 02.5—03.5권", "작품 02.5— 03.5화"),
+            ("작품 제1권～제3권", "작품 제1권～제 3화"), ("작품 02.5—03.5권", "작품 02.5—03.5화"),
             ("시즌2", "시즌 2화"), ("작품 시즌 2", "작품 시즌 2화"), ("시즌 1 외전", "시즌 외전 1화"),
             ("Season 3", "Season 3화"), ("Part 1", "Part 1화"), ("Part2", "Part 2화"),
-            ("시즌 2 01권", "시즌 2 01화"), ("작품.1권~제3권", "작품.1권~제 3화"), ("Series Vol. 02", "Series Vol. 02화"),
+            ("시즌 2 01권", "시즌 2 01화"), ("작품.1권~제3권", "작품.1권~제 3화"), ("Series Vol. 02", "Series 02화"),
+            ("Series Chapter 10.5", "Series 10.5화"), ("작품 제5~제8권", "작품 5~8화"),
             ("Classic 2 외전", "Classic 외전 2화"), ("작품 1~3권", "작품 1~3화"),
             ("모험 .01권", "모험 .01화"), ("모험.01 01권", "모험.01 01화"),
             ("The End.", "The End .화"), ("미정 -", "미정 -화"), ("모험.제1권", "모험.제 1화"),
             ("여름1권~5권", "여름1권 ~5화"), ("겨울 제1권~제3권", "겨울 제1권~제 3화"),
-            ("여름1 ~ 5", "여름1 ~ 5화"), ("모험1", "모험 1화"), ("모험1.5", "모험 1.5화"), ("모험.1~5", "모험 .1~5화"),
+            ("여름1 ~ 5", "여름 1~5화"), ("모험1", "모험 1화"), ("모험1.5", "모험 1.5화"), ("모험.1~5", "모험 .1~5화"),
             ("모험.01", "모험 .01화"), ("모험 01.권", "모험 01.화"), ("작품#2", "작품# 2화"),
         ] {
             assert_eq!(unit(input, true), expected, "{input}");
             assert_eq!(unit(expected, true), expected);
         }
         crate::interface::with_language(1, || assert_eq!(unit("작품 02권–제03권", true), "작품 02권–제 c03"));
-        crate::interface::with_language(2, || assert_eq!(unit("作品 c01～02", false), "作品 c01～ 02巻"));
+        crate::interface::with_language(2, || assert_eq!(unit("作品 c01～02", false), "作品 01～02巻"));
     }
 
     #[test]
@@ -192,7 +197,7 @@ mod tests {
         assert_eq!(from_parent(path, Some("내부/제1권～제3권"), 3), "작품 제01권～제03권");
         assert_eq!(from_parent(path, Some("작품 2.5권/스캔본"), 3), "작품 02.5권");
         assert_eq!(from_parent(path, None, 3), "작품 03권");
-        assert_eq!(from_parent(path, Some("Root_Files"), 3), "작품 03권");
+        assert_eq!(from_parent(path, Some("Root_Files"), 3), "작품");
         assert_eq!(from_parent(path, Some("Part 1/Root_Files"), 3), "작품 03권");
         assert_eq!(from_parent(Path::new("/a/작품 07권/파일.zip"), Some("내부 7권"), 2), "작품 07권");
         assert_eq!(from_parent(Path::new("/a/작품 1권 1권역/파일.zip"), Some("1권"), 2), "작품 01권 1권역");

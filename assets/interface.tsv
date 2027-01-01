@@ -4285,6 +4285,7 @@ Comic Vine에서 요청을 처리하지 못했습니다.	Comic Vine could not pr
 도서 상세 정보를 찾을 수 없습니다.	Could not find the book details.	書籍の詳細情報が見つかりません。
 첫 권 크레딧 기준	Based on first issue credits	第1巻のクレジットに基づく
 낭독자	Narrator	朗読者
+사이트에서 검색	Search on website	サイトで検索
 사용 가능한 검색 API가 없습니다. 설정에서 소스 활성화 상태와 필요한 API 키를 확인하세요.	No search APIs are available. Check enabled sources and required API keys in Settings.	利用可能な検索APIがありません。設定でソースの有効状態と必要なAPIキーを確認してください。
 API 키 없이 공개 도서 검색 페이지에서 제목, 저자, 평점 등의 정보를 가져옵니다. 페이지 변경이나 접근 제한의 영향을 받을 수 있습니다.	Reads titles, authors and ratings from public book search pages without an API key. Page changes or access restrictions may affect results.	APIキーなしで公開書籍検索ページからタイトル、著者、評価などを取得します。ページの変更やアクセス制限の影響を受ける場合があります。
 API 키 없이 Open Library의 공개 도서 검색을 사용합니다. 제목이나 ISBN으로 검색할 수 있으며 일부 도서는 표지나 상세 정보가 없을 수 있습니다.	Uses the public Open Library search without an API key. Search by title or ISBN; some books may have no cover or detailed information.	APIキーなしでOpen Libraryの公開書籍検索を利用します。タイトルやISBNで検索でき、一部の書籍には表紙や詳細情報がありません。

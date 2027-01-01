@@ -9794,6 +9794,7 @@ fn metadata_results_restore_the_source_filters_and_cover_without_losing_the_hit(
         assert_eq!(step("c").0, "MetaSearch");
         assert_eq!(step("shift-tab").1, "query-close");
         assert_eq!(step("shift-tab").1, "api-cache");
+        if name == "api-single" { assert_eq!(step("shift-tab").1, "api-open-search"); }
         if name != "api-filtered" { assert_eq!(step("shift-tab").1, "identify-local"); }
         step("escape");
     }
@@ -9925,6 +9926,7 @@ fn metadata_results_restore_the_source_filters_and_cover_without_losing_the_hit(
         assert_eq!(returned["work"]["metadata"]["queryFocused"], true);
         if exit == "c" {
             assert_eq!(returned["work"]["metadata"]["status"], "검색 결과를 일괄 편집창에 불러왔습니다.");
+            assert_eq!(returned["notice"], "검색 결과를 일괄 편집창에 불러왔습니다.");
             assert_eq!(returned["work"]["metadata"]["search"]["title"], "coast");
             assert_eq!(returned["work"]["metadata"]["search"]["batchTitle"], "해안의 풍경 1");
         }

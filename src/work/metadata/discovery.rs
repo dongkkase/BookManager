@@ -468,13 +468,12 @@ impl Desk {
         } else {None};
         state.lookup.cancel();
         d.discard(w,cx);
-        state.status = "검색 결과를 일괄 편집창에 불러왔습니다.".into();
+        let text = "검색 결과를 일괄 편집창에 불러왔습니다.";
+        state.status = text.into();
         self.return_from_results(w, cx);
         self.metadata_merge(&data);
         if let Some(input)=image {self.import_artwork(input,covers::Origin::Automatic,w,cx);}
-        // The legacy success toast uses the same message as Apply Current.
-        // The status bar describes the actual destination of the draft.
-        self.notice(crate::notice::Tone::Success, "입력된 값이 시리즈에 일괄 적용되었습니다.", cx);
+        self.notice(crate::notice::Tone::Success, text, cx);
         cx.notify();
     }
 

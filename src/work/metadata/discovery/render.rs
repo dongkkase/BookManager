@@ -334,16 +334,23 @@ impl Desk {
             }
         }
         if !status.is_empty() {
-            let failed=session.is_some_and(|v|v.results.received==0 && !v.results.errors.is_empty());
-            let error = !state.lookup.error.is_empty() || failed;
+            let failed = session.filter(|v| !pending && state.lookup.error.is_empty()
+                && v.results.received == 0 && v.results.items.is_empty() && !v.results.errors.is_empty());
+            let error = !state.lookup.error.is_empty() || failed.is_some();
             let ink = if error { c.danger } else { c.muted };
             let empty = !error && !pending && session.is_some_and(|v| v.visible.is_empty());
             let message = col().w_full().flex_1().items_center().justify_center().gap(px(13.)).p(px(16.))
                 .when(empty, |node| node.child(icon("SearchX", 33., ink)))
                 .child(Lettering::workspace(12., 400., ink).centered_lines(&status, geo.results - 51., w));
-            if let Some(v) = session.filter(|s| failed && s.source == Provider::Unified) {
+            if let Some(v) = failed.filter(|s| s.source == Provider::Unified) {
                 list = list.child(title_hint(message.id("metadata-failures"), v.failure_details(), c));
             } else { list = list.child(message); }
+            if let Some(v) = failed
+                && let Some(url) = api::search_url(v.source, &v.term, v.page, &state.explorer.policy) {
+                let site = action(c, false, "ArrowUpRight", "사이트에서 검색", "", 560.);
+                list = list.child(center().w_full().child(button(site, "api-open-search", c, cx,
+                    move |_, _, cx| cx.open_url(&url))));
+            }
         }
         let scroll = self.metadata_results_scroll(false);
         let panel = self.scroll_region(list,&scroll,17,cx);

@@ -313,7 +313,7 @@ fn subfolders_and_nested_archives_keep_their_original_title_after_unit_conversio
     let nested = zipped(&[("page.png", b"nested")])?;
     for (lang, expected, chapter) in [
         (0, ["모험. 01권", "모험. 02화"], "모험. 01화"),
-        (1, ["모험. v01", "모험. Ch v02"], "모험. c01"),
+        (1, ["모험. v01", "모험. c02"], "모험. c01"),
         (2, ["모험. 01巻", "모험. 02話"], "모험. 01話"),
     ] {
         crate::interface::with_language(lang, || -> Result<()> {
@@ -443,6 +443,9 @@ fn batch_root_images_literal_folder_and_nested_archive_publish_separately() -> R
     let mut view = layout::Layout::default();
     view.rebuild(&mut queue, true);
     assert_eq!(view.groups[0].count, 3);
+    let volumes = &queue.files[0].org.volumes;
+    assert_eq!(volumes.iter().find(|v| v.root).unwrap().extracted, "작품 09권");
+    assert!(volumes.iter().filter(|v| !v.root).all(|v| v.extracted == "작품"));
     view.action(&mut queue, None, 2);
     let mut names = queue.files[0].org.volumes.iter().map(|v| v.name.as_str()).collect::<Vec<_>>();
     names.sort();
