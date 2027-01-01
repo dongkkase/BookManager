@@ -67,7 +67,11 @@ impl Desk {
             })));
         result["toolbarCheck"] = self.keys.toolbar_field(("work-btn", 0usize)).is_some().into();
         result["allClosed"] = state.tree.all_closed().into();
-        if self.metadata_active().is_some_and(|f| f.media() == Media::Audio) {
+        result["queryBounds"] = serde_json::json!(state.query.read(cx).rendered_bounds().map(|field| {
+            let rect = self.content_bounds(field);
+            [rect.left(), rect.top(), rect.size.width, rect.size.height].map(f32::from)
+        }));
+        {
             let bounds = |(id, i): (&'static str, usize)| self.keys.toolbar_field((id, i)).map(|(_, field)| {
                 let rect = self.content_bounds(field.inset(px(-1.)));
                 [rect.left(), rect.top(), rect.size.width, rect.size.height].map(f32::from)
@@ -120,6 +124,7 @@ impl Desk {
             result["optionTop"] = serde_json::json!(-f32::from(options.base_handle.offset().y));
             result["optionListOffset"] = serde_json::json!(f32::from(list.top() - anchor.bottom()));
         }
+        result["optionSelection"] = serde_json::json!(state.filter.read(cx).selection_offsets());
         result["optionInput"] = serde_json::json!(state.picking.map(|_| state.filter.read(cx).content.as_ref()));
         result["title"] = serde_json::json!(self.metadata_active().map(|file| get(&file.fields, "title")));
         result["batchWriter"] = serde_json::json!(self.metadata_active().map(|file| get(file.values(true), "writer")));

@@ -247,9 +247,9 @@ impl Desk {
                 },|_,_,_,_|{}).absolute().inset_0().size_full());
                 return field;
             }
-            return div().w_full().child(click(field, ("meta-pick",id), cx, move |s,w,cx| {
+            return div().w_full().child(keyboard::inline_input(field, ("meta-pick", id), &state.filter, cx, move |s,w,cx| {
                 s.metadata_picker(key,bulk,w,cx);
-            }).cursor_text());
+            }));
         }
         let field = if active.is_some() { field } else {
             div().w_full().child(keyboard::inline_input(field, ("meta-edit", id), &state.field, cx, move |s,w,cx| {

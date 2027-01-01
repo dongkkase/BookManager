@@ -284,7 +284,7 @@ impl Desk {
                             .justify_end().flex_none().child(icon("ToolAngleDown", 10. * interface::scale(), c.muted)))
                     },
                     |n| n.pr(px(30.)));
-            let field = click(target, "choose-path", cx, Self::focus_folder_address).cursor_text();
+            let field = keyboard::inline_input(target, "choose-path", &self.address, cx, Self::focus_folder_address);
             let key = BarButton::Browse("choose-path", 0);
             let mut hover = self.bar_hover.amount(key);
             if favorite.is_some() { hover = hover.max(self.bar_hover.amount(BarButton::Browse("fav", 0))); }

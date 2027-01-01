@@ -11015,6 +11015,38 @@ fn series_matching_shows_the_outcome_without_opening_results_or_losing_drafts() 
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn first_drag_selects_the_address_and_an_existing_searchable_caption() {
+    let home = tempfile::tempdir().unwrap();
+    let launch = sample_books(home.path());
+    let mut app = launch();
+    app.operation("");
+    app.operation("root");
+    app.operation("organize-gesture-field-address");
+    let address = app.operation("organize-keys-bar-leave");
+    let selected = &address["controls"]["pathSelection"];
+    assert_eq!(selected[0], 0);
+    assert!((1..10).contains(&selected[1].as_u64().unwrap()), "{selected}");
+    for op in ["tab", "book", "shift-right", "bar-batch-metadata", "scroll-reduced", "bar-meta-publish", "bar-meta-publisher"] {
+        app.operation(&format!("organize-keys-{op}"));
+    }
+    app.operation("organize-meta-type-publisher");
+    app.operation("organize-keys-tab");
+    let dragged = app.operation("organize-gesture-field-publisher");
+    let metadata = &dragged["work"]["metadata"];
+    assert_eq!(metadata["optionInput"], "나래출판");
+    let selection = &metadata["optionSelection"];
+    assert_eq!(selection[0], 0);
+    assert!((1..4).contains(&selection[1].as_u64().unwrap()), "{selection}");
+    app.operation("organize-keys-tab");
+    let pressed = app.operation("organize-keys-bar-meta-publisher");
+    assert_eq!(pressed["work"]["metadata"]["optionSelection"], json!([0, 4]));
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn metadata_first_drag_handles_a_fast_reverse_selection_and_a_held_mouse() {
     let home = tempfile::tempdir().unwrap();
     let launch = sample_books(home.path());
@@ -11060,6 +11092,12 @@ fn metadata_queue_keeps_the_current_book_while_folding_and_zooming_the_cover() {
     assert_eq!(b[0][3], b[1][3]);
     assert!(b[0][0].as_f64().unwrap() + b[0][2].as_f64().unwrap() < b[1][0].as_f64().unwrap());
     assert!(b[2].is_array() && b[3].is_array(), "{b}");
+    let query = &queue["queryBounds"];
+    assert!(query[2].as_f64().unwrap() >= 100.);
+    assert!(query[0].as_f64().unwrap() + query[2].as_f64().unwrap() < b[3][0].as_f64().unwrap());
+    for button in queue["actionButtons"].as_array().unwrap().iter().filter(|b| !b.is_null()) {
+        assert!(button[0].as_f64().unwrap() + button[2].as_f64().unwrap() <= 1280.);
+    }
     let folded = key("bar-meta-fold");
     let queue = &folded["work"]["metadata"];
     assert_eq!(queue["rows"], 1);

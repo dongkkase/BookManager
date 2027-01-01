@@ -486,9 +486,14 @@ impl TextInput {
     // glyphs for both endpoints, even if the mouse was released in that frame.
     pub(crate) fn begin_selection(&mut self, down: &MouseDownEvent, released: Option<Point<Pixels>>,
         w: &mut Window, cx: &mut Context<Self>) {
-        if !self.focus_handle.is_focused(w) || self.marked_range.is_some() || self.selected_range != (0..0)
+        if !self.focus_handle.is_focused(w) || self.marked_range.is_some()
             || self.drag.is_some() || self.last_bounds.is_none() { return; }
-        self.on_mouse_down(down,w,cx);
+        if self.selected_all() && down.click_count == 1 {
+            let at = self.pointer_index(down.position, false);
+            self.drag = Some(SelectionDrag::new(1, at, at));
+        } else if self.selected_range == (0..0) || self.selected_all() {
+            self.on_mouse_down(down,w,cx);
+        } else { return; }
         let end = released.unwrap_or_else(|| w.mouse_position());
         if end != down.position { self.extend_drag(end,w,cx); }
         if released.is_some() { self.drag = None; }
@@ -1213,7 +1218,6 @@ impl TextInput {
     #[cfg(feature = "visual-checks")]
     pub(crate) fn text_scroll_x(&self) -> f32 { self.scroll_x.into() }
 
-    #[cfg(feature = "visual-checks")]
     pub(crate) fn selected_all(&self) -> bool {
         !self.content.is_empty() && self.selected_range == (0..self.content.len())
     }

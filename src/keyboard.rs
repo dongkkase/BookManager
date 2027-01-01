@@ -523,7 +523,11 @@ impl Desk {
     pub(crate) fn press_inline_input(&mut self, field: Entity<TextInput>, down: MouseDownEvent,
         w: &mut Window, cx: &mut Context<Self>) {
         if !field.focus_handle(cx).is_focused(w) { return; }
-        field.update(cx, |input,cx| input.move_to(0,w,cx));
+        // A searchable picker selects its caption for immediate replacement.
+        // Its first drag still needs the anchor under the mouse.
+        if self.menu != Menu::MetaPick {
+            field.update(cx, |input,cx| input.move_to(0,w,cx));
+        }
         self.keys.input_press = Some(InputPress { field, down, released: None });
         cx.on_next_frame(w, |s,w,cx| {
             let Some(press) = s.keys.input_press.take() else { return; };

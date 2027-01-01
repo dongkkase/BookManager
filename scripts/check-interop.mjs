@@ -4045,7 +4045,8 @@ async function verify() {
             const { checkFirstLibrary } = await import('../scripts/check-first-library.mjs');
             await checkFirstLibrary({step,source,folder,db,library});
             const { checkFolderRefresh } = await import('../scripts/check-folder-refresh.mjs');
-            await checkFolderRefresh({step,folder,db,library,epub});
+            // Earlier move and rename checks can relocate the library copy.
+            await checkFolderRefresh({step,folder,db,library,epub:join(root, 'examples/books', basename(epub))});
             const { checkLibraryPreferences } = await import('../scripts/check-library-preferences.mjs');
             const run = async op => (await step('organize-work-prefs-'+op)).work.prefs;
             await checkLibraryPreferences({run,source,folder,config,db,library});

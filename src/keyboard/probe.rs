@@ -1727,6 +1727,7 @@ impl Desk {
         }
         if self.menu == Menu::Address {
             controls["pathSelected"] = self.address.read(cx).selected_all().into();
+            controls["pathSelection"] = self.address.read(cx).selection_offsets().into();
             controls["pathHistory"] = serde_json::json!(self.navigation.address.showing);
             controls["pathIndex"] = serde_json::json!(self.navigation.cursor);
             controls["pathScroll"] = f32::from(-self.navigation.address.scroll.offset().y).into();

@@ -221,11 +221,15 @@ impl Desk {
                 let end = self.metadata_editor_corner(cx) - point(px(1.), px(5.));
                 return vec![movement(end), up(end)];
             }
-            let start = if mode == "page" {
+            let start = if mode == "address" {
+                let (_, bounds) = self.keys.toolbar_field("choose-path").expect("folder address");
+                point(bounds.left() + px(28.), bounds.center().y)
+            } else if mode == "page" {
                 self.archive_cell_center("page-field-start") + point(px(10.), px(0.))
             } else {
                 let id = match mode {
                     "meta-press" | "meta-reverse" => ("meta-edit", 0usize),
+                    "publisher" => ("meta-pick", 400),
                     "destination" => ("org-dir", 0),
                     _ => panic!("unknown input gesture"),
                 };
