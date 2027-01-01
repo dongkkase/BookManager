@@ -227,6 +227,7 @@ impl Desk {
                     s.reload_changed_directory(id, w, cx);
                 }
                 if dirty { s.check_cover_stamps(None, w, cx); }
+                else { s.retry_unfinished_covers(w, cx); }
                 if changed { cx.notify(); }
                 if missed { s.poll_folder_cards(w, cx); }
             });

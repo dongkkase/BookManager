@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export async function checkFolderRefresh({ step, folder, db, library, epub }) {
@@ -119,7 +119,10 @@ export async function checkFolderRefresh({ step, folder, db, library, epub }) {
     mkdirSync(fresh);
     await cards();
     assert.equal((await cards()).get('00-incoming'), 0);
-    copyFileSync(epub, first);
+    // A copy may create the entry before a valid cover can be read.
+    writeFileSync(first, '');
+    assert.equal((await cards()).get('00-incoming'), 0);
+    writeFileSync(first, readFileSync(epub));
     assert.equal((await cards()).get('00-incoming'), 1);
     mkdirSync(join(fresh, 'part'));
     for (const name of ['02.epub', '03.epub']) copyFileSync(epub, join(fresh, 'part', name));

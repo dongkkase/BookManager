@@ -389,6 +389,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
                 || s.menu == Menu::Preferences && (s.prefs.choice_moving() || s.bar_hover.running())
                 || s.menu == Menu::MissingVolumes && s.notice.entering()
                 || s.menu == Menu::Recommendations && s.daily.preferences_moving()
+                || stage == "organize-keys-visible-cards" && s.checking_cover_stamps()
                 || stage.starts_with("organize-keys-") && s.author_profile_fading()
                 || (stage.starts_with("organize-keys-cover-") || stage == "organize-keys-scale-release") && s.shelf_effects.fading()
                 || stage.starts_with("organize-keys-") && (s.catalog_open() || s.query_history_open()

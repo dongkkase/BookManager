@@ -237,20 +237,37 @@ impl Desk {
         }).detach();
     }
 
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn checking_cover_stamps(&self) -> bool { self.cover_cache.checking }
+
     pub fn recheck_covers(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.pending || !w.is_window_active() || self.menu!=Menu::None {return;}
         self.check_cover_stamps(None,w,cx);
     }
 
     pub(crate) fn check_cover_stamps(&mut self,folder:Option<usize>,w:&mut Window,cx:&mut Context<Self>) {
+        self.inspect_cover_stamps(folder, false, w, cx);
+    }
+
+    pub(crate) fn retry_unfinished_covers(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        // Filling a file that was opened while still copying does not change
+        // its parent's timestamp. Retry a missing preview only if its source changed.
+        self.inspect_cover_stamps(None, true, w, cx);
+    }
+
+    fn inspect_cover_stamps(&mut self, folder: Option<usize>, missing_only: bool, w: &mut Window, cx: &mut Context<Self>) {
         if self.cover_cache.checking {
             if folder.is_some() {self.cover_cache.follow=folder;}
             return;
         }
         let batch=self.cover_cache.stamps.iter().filter_map(|(&i,stamp)|{
-            if !self.pictures.contains_key(&i) {return None;}
+            let picture = self.pictures.get(&i)?;
+            if missing_only && picture.is_some() { return None; }
             let visible=folder.map_or_else(||self.cover_cache.requested.contains(&i) || self.cover_cache.misses.contains(&i),|dir|self.lib.books[i].folder==dir);
-            visible.then(||(i,Source::new(&self.lib,i),stamp.clone()))
+            if !visible { return None; }
+            let source = Source::new(&self.lib, i);
+            if missing_only && source.file.is_none() { return None; }
+            Some((i, source, stamp.clone()))
         }).collect::<Vec<_>>();
         if batch.is_empty() {return;}
         let generation=self.generation;
