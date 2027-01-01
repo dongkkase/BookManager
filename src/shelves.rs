@@ -896,8 +896,12 @@ impl Desk {
                         let badge = interface::translated!("{}개 / {}%", count, duplicates::percentage(score));
                         let tag = line(badge, 10., 600., c.danger).line_height(px(interface::size(14.)))
                             .py(px(2.)).px(px(5.)).border_1().border_color(rgba(0xff686833)).bg(rgba(0xff686814))
-                            .rounded(px(4.)).id(("duplicate-cell", id)).tooltip(move |_, cx| explanation(info(), c, cx));
+                            .rounded(px(4.));
                         field = field.child(tag);
+                        if preview.is_none() && !keyboard::is_passive() && keyboard::pointer_hints_enabled() {
+                            item = item.child(field.id(("duplicate-cell", id)).tooltip(move |_, cx| explanation(info(), c, cx)));
+                            continue;
+                        }
                     }
                 }
                 _ if let Some(note) = entry.note(&self.lib) => {

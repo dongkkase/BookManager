@@ -43,14 +43,16 @@ impl Desk {
         let c = self.c;
         let f = &self.studio().inspector;
         let height = property_height(i);
+        let color_field = matches!(i, 9 | 10 | 16..19);
         let input = row().relative().min_w_0().flex_1().gap(px(6.)).px(px(9.)).rounded(px(5.))
             .h(px(height)).bg(rgb(c.soft)).text_size(px(interface::size(11.)))
-            .when(matches!(i, 9 | 10 | 16..19), |v| v.font_family(interface::code_family()).font_weight(FontWeight::NORMAL))
-            .border_1().border_color(rgb(if f.invalid[i] { c.danger } else { c.line }))
-            .child(f.fields[i].clone()).id(("book-property", i))
+            .when(color_field, |v| v.font_family(interface::code_family()).font_weight(FontWeight::NORMAL))
+            .border_1().border_color(rgb(if f.invalid[i] { c.danger } else { c.line }));
+        let input = if i == 5 { input.child(f.fields[i].clone()) } else { TextInput::padded(&f.fields[i], input) };
+        let input = input.id(("book-property", i))
             .when(f.fields[i].focus_handle(cx).is_focused(w), |n| n.child(style::visible_ring(c.accent, 9., 4.)));
         let mut line = row().w_full().gap(px(7.)).flex_none();
-        if matches!(i, 9 | 10 | 16..19) {
+        if color_field {
             let sample = color(read(p, i), c.ink);
             let swatch = center().w(px(38.)).h(px(height)).flex_none().px(px(5.)).py(px(7.)).rounded(px(5.))
                 .bg(rgb(c.soft)).border_1().border_color(rgb(c.line))
@@ -66,7 +68,9 @@ impl Desk {
                 d.pop(Menu::ToolChoice(ToolChoice::Writer(Choice::Ink(Some(i)))), w, cx);
             }));
         }
-        col().w_full().gap(px(7.)).flex_none().child(label(editor_label(property(i).1), 11., 400., c.muted).line_height(px(inspector_step()))).child(line.child(input))
+        let title = label(editor_label(property(i).1), 11., 400., c.muted).line_height(px(inspector_step()));
+        let title = if color_field { title.id(("book-color-label", i)) } else { TextInput::label(&f.fields[i], title, cx) };
+        col().w_full().gap(px(7.)).flex_none().child(title).child(line.child(input))
     }
 
     pub(in crate::work::tools::writer) fn inspector_action(&self, title: &'static str, id: &'static str, cx: &Context<Self>,

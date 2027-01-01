@@ -166,15 +166,15 @@ impl Desk {
         });
     }
 
-    pub(super) fn writer_text_body(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn writer_text_body(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let t = self.studio();
         let data = &t.import;
         let pad = self.writer_insets().0;
         let hint = |text: &'static str| label(text, 11., 400., c.muted).w_full().whitespace_normal()
             .line_height(px(interface::size(11.) * 1.7));
-        let field = |text: &'static str| col().w_full().gap(px(7.)).flex_none()
-            .child(label(text, 12., 550., c.muted).line_height(px((interface::size(12.) * 1.44).round())));
+        let field = || col().w_full().gap(px(7.)).flex_none();
+        let caption = |text: &'static str| label(text, 12., 550., c.muted).line_height(px((interface::size(12.) * 1.44).round()));
         let error = |text: &str| label(interface::tr(text).to_owned(), 12., 400., c.danger)
             .w_full().whitespace_normal().mt(px(12.));
         let pick = center().min_h(px(32.)).rounded(px(7.)).border_1().border_color(rgb(c.line))
@@ -206,13 +206,17 @@ impl Desk {
                             .whitespace_normal().line_height(px(interface::size(11.) * 1.7)));
                     }
                     if let Some(sample) = &data.sample {
-                        fields = fields.child(field("내용 미리보기 · 처음 4,000자")
+                        fields = fields.child(field().child(TextInput::label(sample, caption("내용 미리보기 · 처음 4,000자"), cx))
                             .child(div().w_full().h(px(interface::size(13.) * 1.55 * 8. + 2.)).rounded(px(7.)).overflow_hidden()
+                                .when(sample.focus_handle(cx).is_focused(w), |n| n.shadow(style::choice_ring(c, false, true)))
                                 .border_1().border_color(rgb(c.edge)).bg(rgb(c.card)).child(sample.clone())));
                     }
                     if t.session.is_some() { fields = fields.child(self.writer_select(true, true, cx)); }
                     if !data.cursor {
-                        fields = fields.child(field(editor_label("장 제목")).child(outline(c).w_full().h(px(self.writer_insets().2)).rounded(px(7.)).border_color(rgb(c.edge)).child(t.input.clone())));
+                        let title = outline(c).w_full().h(px(self.writer_insets().2)).rounded(px(7.)).border_color(rgb(c.edge))
+                            .when(t.input.focus_handle(cx).is_focused(w), |n| n.shadow(style::choice_ring(c, false, true)));
+                        fields = fields.child(field().child(TextInput::label(&t.input, caption(editor_label("장 제목")), cx))
+                            .child(TextInput::padded(&t.input, title)));
                     }
                 }
             }

@@ -117,6 +117,12 @@ impl Desk {
         }
     }
 
+    pub(crate) fn click_pattern_label(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(button) = self.keys.groups[Area::Toolbar as usize].entries.iter()
+            .find(|b| b.name() == "rename-pattern").cloned() else { return; };
+        self.invoke_control(&button, None, &|s, w, cx| s.pop(Menu::ArchivePattern, w, cx), w, cx);
+    }
+
     pub(crate) fn focus_archive_control(&self, name: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(target) = self.keys.groups[Area::Toolbar as usize].entries.iter().find(|b| b.name() == name)
             else { return false; };
@@ -141,7 +147,7 @@ impl Desk {
             self.renamer_option_tab(button.name(), w, cx);
         }
         if self.work.tab == work::Tab::Organizer && let Some(button) = self.keys.groups[Area::Toolbar as usize].active(w).cloned() {
-            if matches!(button.name(), "org-expand" | "org-group" | "org-dir" | "org-folder" | "org-batch" | "org-dir-op" | "org-remove")
+            if matches!(button.name(), "org-expand" | "org-group" | "org-dir" | "org-open" | "org-folder" | "org-batch" | "org-dir-op" | "org-remove")
                 && let Some(rect) = button.bounds.get() {
                 self.reveal_organizer_control(rect, w, cx);
             }

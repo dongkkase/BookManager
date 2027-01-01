@@ -132,8 +132,12 @@ impl Desk {
             }
             return;
         }
+        self.open_explorer_directory(path, select, w, cx);
+    }
+
+    pub(crate) fn open_explorer_directory(&self, path: PathBuf, select: bool, w: &mut Window, cx: &mut Context<Self>) {
         let check = cx.background_spawn(async move {
-            // A stale folder entry must never launch a replacement file or an app bundle.
+            // A stale or manually edited path must never launch a file or an app bundle.
             let bundle = cfg!(target_os = "macos") && path.extension().is_some_and(|v| v.eq_ignore_ascii_case("app"));
             (path.is_absolute() && !bundle && path.symlink_metadata().is_ok_and(|m| m.is_dir())).then_some(path)
         });

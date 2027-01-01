@@ -89,6 +89,11 @@ impl Desk {
         if self.menu == Menu::Rename { "name-position" } else { "move-destination" }
     }
 
+    pub(super) fn file_select_label(&self, label: Div, enabled: bool, cx: &Context<Self>) -> Stateful<Div> {
+        label.id("file-select-label").when(enabled, |n| n
+            .on_click(cx.listener(|s, _, w, cx| s.toggle_file_select(w, cx))))
+    }
+
     pub(super) fn file_select_field(&self, field: Div, name: &'static str, cx: &Context<Self>) -> Stateful<Div> {
         keyboard::focusable(field, name, cx).cursor_pointer()
             .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {

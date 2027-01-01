@@ -192,6 +192,7 @@ enum Drag {
     DetailThumb(f32),
     HomeThumb(f32),
     DayThumb(f32),
+    PassageThumb(f32),
     TreeThumb(f32),
     Horizontal(shell::Strip, f32, f32),
     ReleaseThumb(f32),
@@ -387,6 +388,9 @@ struct Desk {
     journal_focus: FocusHandle,
     calendar_focus: FocusHandle,
     calendar_cells: std::rc::Rc<std::cell::RefCell<[Bounds<Pixels>; 31]>>,
+    calendar_highlights: Vec<style::Visibility>,
+    #[cfg(feature = "visual-checks")]
+    animated_days: u32,
     goal_focus: FocusHandle,
     day: usize,
     year: i32,
@@ -579,6 +583,9 @@ impl Desk {
             journal_focus: cx.focus_handle(),
             calendar_focus: cx.focus_handle().tab_stop(true),
             calendar_cells: Default::default(),
+            calendar_highlights: Vec::new(),
+            #[cfg(feature = "visual-checks")]
+            animated_days: 0,
             goal_focus: cx.focus_handle().tab_stop(true),
             day: 17,
             year: 2026,
@@ -1360,13 +1367,16 @@ impl Desk {
             }
             "a" if cmd => self.select_shelf(false, w, cx),
             "i" if cmd => self.select_shelf(true, w, cx),
-            "enter" | "space" if !event.is_held && !cmd && !mods.alt => {
+            "enter" if !event.is_held && (!cmd && !mods.alt || self.shelf_tab_stop() && self.focus.is_focused(w)) => {
                 if let Some(i) = self.browser.selection.active {
-                    let entry=self.browser.entries[i];
-                    if key=="enter" {self.enter_result(entry,w,cx);}
-                    else {self.show_entry(entry,w,cx);}
-                } else if key == "enter" && self.browser.selection.indices.is_empty() && self.focus.is_focused(w) {
+                    self.enter_result(self.browser.entries[i], w, cx);
+                } else if self.browser.selection.indices.is_empty() && self.focus.is_focused(w) {
                     self.reveal_current_folder(w, cx);
+                }
+            }
+            "space" if !event.is_held && !cmd && !mods.alt && !self.shelf_tab_stop() => {
+                if let Some(i) = self.browser.selection.active {
+                    self.show_entry(self.browser.entries[i], w, cx);
                 }
             }
             "delete" | "backspace" if !cmd && !mods.alt=>self.delete_key(w,cx),

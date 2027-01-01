@@ -250,7 +250,7 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     let writer_option = matches!(button.name(), "writer-option" | "writer-menu" | "writer-manage-format" | "proof-theme" | "book-day" | "book-adjacent" | "book-period"
         | "book-month" | "book-period-month" | "book-clear-date" | "book-today");
     let writer_focus = matches!(button.name(), "merge-range" | "blank-scope"
-        | "import-select" | "range-audio" | "link-select" | "css-options" | "preset-options")
+        | "import-select" | "range-audio" | "link-select" | "css-options" | "preset-options" | "image-width-unit")
         || handle.is_some() && matches!(button.name(), "write-dismiss" | "write-accept");
     let tab = matches!(button.name(), "tabs" | "meta-tab");
     let hit = matches!(button.name(), "api-hit" | "command-close");
@@ -417,7 +417,7 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         "api-tag" => Some((4., 34.)),
         "move-parent" | "move-all" | "meta-choice" | "meta-empty" | "metadata-search-errors" => Some((4., 0.)),
         "org-expand" | "org-group" => Some((4., 0.)),
-        "org-action" | "org-folder" | "org-batch" | "org-dir-op" | "org-remove" |
+        "org-action" | "org-open" | "org-folder" | "org-batch" | "org-dir-op" | "org-remove" |
         "work-add-dir" | "work-add-file" | "work-btn" | "archive-run" =>
             Some((4., f32::from(style::frame_colors().round(8.)) + 3.)),
         "org-conflicts" => Some((4., 9.)),
@@ -510,7 +510,8 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         "css-copy" | "css-apply" | "css-delete" | "css-store" | "css-no" | "css-confirm" => Some((4., 13.)),
         "css-hint" => Some((0., 0.)),
         "writer-panel" | "book-preset" => Some((4., 0.)),
-        "book-range" => Some((4., 8.)),
+        "book-range" | "image-attribute-decor" => Some((4., 8.)),
+        "image-width-unit" => Some((5., 11.)),
         "book-published" | "book-font" | "book-cover-mode" | "book-cover-image" | "inspector-color" | "image-unit"
         | "proof-rotate"
         | "writer-asset-filter" | "asset-title" | "asset-preview" => Some((4., 9.)),

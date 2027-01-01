@@ -179,7 +179,9 @@ impl Desk {
                 self.bar_hover.target = None;
             }
         }
-        let focused = if self.query_history_open() {
+        let focused = if self.menu == Menu::Address && self.navigation.address.showing {
+            self.navigation.cursor.map(|i| BarButton::Context(Menu::Address, "path-active", i))
+        } else if self.query_history_open() {
             self.query_button_focus(w)
         } else if self.keys.pointer_context {
             self.context_highlight(parent.unwrap_or(self.menu), true, w)
@@ -188,6 +190,8 @@ impl Desk {
             self.preference_pointer_button(w)
         } else if matches!(self.menu, Menu::Root(_) | Menu::Scope | Menu::Target) && w.last_input_was_keyboard() {
             self.keys.focused_option_index(w).map(|id| BarButton::Context(self.menu, "option", id))
+        } else if matches!(self.menu, Menu::RecentOptions(_)) {
+            self.keys.visible_option_index(w).map(|id| BarButton::Context(self.menu, "recent-focus", id))
         } else if matches!(self.menu, Menu::TxtSymbols(_)) {
             self.focused_character(w)
         } else if self.menu == Menu::None && self.catalog_open() {
@@ -196,7 +200,7 @@ impl Desk {
             self.keys.preview_turn_focus(w)
         } else if self.menu == Menu::None && self.work.folder() {
             self.keys.sidebar_row_focus(w).filter(|_| sidebar)
-                .or_else(|| self.keys.list_toolbar_focus(w).filter(|_| w.last_input_was_keyboard()))
+                .or_else(|| self.keys.list_toolbar_focus(w))
         } else { None };
         let trigger = match self.menu {
             Menu::None if self.work.tab == work::Tab::Renamer && w.last_input_was_keyboard() && self.keys.over_rename_pattern(w) =>
@@ -212,7 +216,8 @@ impl Desk {
             _ => None,
         };
         let history = self.keys.context_queries.is_some().then_some(Menu::Search);
-        self.bar_hover.advance(self.menu, [parent, history], self.work.tab, [focused, trigger], w, cx);
+        let menu = if self.menu == Menu::Address && !self.navigation.address.showing { Menu::None } else { self.menu };
+        self.bar_hover.advance(menu, [parent, history], self.work.tab, [focused, trigger], w, cx);
     }
 
     pub(crate) fn track_bar_hover(&mut self, button: BarButton, over: bool) {

@@ -34,13 +34,18 @@ fn commands(text: &str, lib: &Library) -> Vec<Command> {
         ordinal += 1;
         let group = interface::tr(group);
         let title = interface::tr(title);
-        let keyword = if matches!(action, Action::Tool(tools::Tool::Writer)) { interface::tr("EPUB 에디터") } else { "" };
+        let keyword = match action {
+            Action::Tool(tools::Tool::Writer) => interface::tr("EPUB 에디터"),
+            Action::Tab(Tab::Organizer) => interface::tr(Tab::Organizer.full_caption()),
+            _ => "",
+        };
         if query.is_empty() || normalized(&format!("{group}{title}{keyword}")).contains(&query) {
             result.push(Command { id, group, icon, title: title.to_owned(), action });
         }
     };
     for tab in ORDER {
-        add("작업 탭", tab.icon(), tab.full_caption(), Action::Tab(tab));
+        let title = if tab == Tab::Releases { tab.full_caption() } else { tab.caption() };
+        add("작업 탭", tab.icon(), title, Action::Tab(tab));
     }
     for (route, icon) in [
         (Route::Dashboard, "LayoutDashboard"), (Route::Favorites, "FolderHeart"), (Route::Recent, "Clock3"),
@@ -260,6 +265,7 @@ mod tests {
     fn command_names_and_groups_are_searchable_in_the_workspace_language() {
         let lib = Library::default();
         crate::interface::with_language(1, || {
+            assert_eq!(commands("archive organizer", &lib)[0].title, "Archive Organizer");
             let settings = commands("settings", &lib);
             assert_eq!(settings.len(), 8);
             assert_eq!(settings[0].id, 23);
@@ -268,6 +274,7 @@ mod tests {
             assert!(matches!(commands("updates & release", &lib)[0].action, Action::Tab(Tab::Releases)));
         });
         crate::interface::with_language(2, || {
+            assert_eq!(commands("フラット化", &lib)[0].title, "アーカイブ構成整理");
             assert!(matches!(commands("フォルダ ダッシュボード", &lib)[0].action, Action::Go(Route::Dashboard)));
             assert!(matches!(commands("アップデート &", &lib)[0].action, Action::Tab(Tab::Releases)));
         });
@@ -279,6 +286,12 @@ mod tests {
         let all = commands("", &lib);
         assert_eq!(all.len(), 34);
         assert!(matches!(all[0].action, Action::Tab(Tab::Folder)));
+        crate::interface::with_language(0, || {
+            let found = commands("평탄화", &lib);
+            assert_eq!(found[0].title, "압축 파일 구조 정리");
+            assert!(matches!(found[0].action, Action::Tab(Tab::Organizer)));
+            assert_eq!(Tab::Organizer.full_caption(), "압축 파일 구조 정리(평탄화)");
+        });
         assert!(matches!(all[7].action, Action::Go(Route::Dashboard)));
         assert!(matches!(all[24].action, Action::Preference(2)));
         assert!(matches!(all[25].action, Action::Preference(1)));

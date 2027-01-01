@@ -3,19 +3,18 @@ use super::*;
 use crate::shell::BarButton;
 
 impl Tab {
-    // The release tab has a shorter visible caption than its menu and tooltip.
-    pub(super) fn full_caption(self) -> &'static str {
-        if self == Self::Releases {
-            ["업데이트 및 릴리즈 노트", "Updates & Release Notes", "アップデート & リリースノート"][interface::current()]
-        } else {
-            self.caption()
+    pub(crate) fn full_caption(self) -> &'static str {
+        match self {
+            Self::Organizer => "압축 파일 구조 정리(평탄화)",
+            Self::Releases => ["업데이트 및 릴리즈 노트", "Updates & Release Notes", "アップデート & リリースノート"][interface::current()],
+            _ => self.caption(),
         }
     }
 
-    pub(super) fn caption(self) -> &'static str {
+    pub(crate) fn caption(self) -> &'static str {
         match self {
             Self::Folder => interface::folder_section(),
-            Self::Organizer => "압축 파일 구조 정리(평탄화)",
+            Self::Organizer => "압축 파일 구조 정리",
             Self::Metadata => "메타데이터 관리",
             _ => self.name(),
         }
@@ -27,7 +26,7 @@ fn entries() -> impl Iterator<Item = (usize, Tab)> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Strip { Full, Labels, Icons }
+enum Strip { Full, Icons }
 
 // The two workspace breakpoints hide the name, then size the brand to its
 // contents. Only wide headers reserve a column aligned with the sidebar.
@@ -49,17 +48,14 @@ fn named_brand_width(width: f32, wordmark: f32, toggle: Option<f32>) -> f32 {
 }
 
 fn strip_mode(room: f32, em: f32, japanese: bool, labels: f32, count: f32) -> (Strip, f32, f32) {
-    let (compact, text) = if japanese {
-        (165. + 49. * em, 272. + 50. * em)
-    } else {
-        (180. + 40. * em, 311. + 43. * em)
-    };
-    if room <= compact || room < labels + count * 10. + 19. {
+    // Reserve every 15px icon before distributing space to captions. At
+    // 1280px the Korean labels still fit with narrower horizontal padding.
+    let compact = if japanese { 165. + 49. * em } else { 180. + 40. * em };
+    let inset = ((room - labels) / count - 15. - 4.) * 0.5;
+    if room <= compact || inset < 4. {
         (Strip::Icons, 10., 4.)
-    } else if room <= text || room < labels + count * 29. {
-        (Strip::Labels, 5., 4.)
-    } else if room <= 340. + 52. * em {
-        (Strip::Full, 5., 4.)
+    } else if room <= 340. + 52. * em || inset < 5. {
+        (Strip::Full, inset.min(5.), 4.)
     } else {
         (Strip::Full, 0., 5.)
     }
@@ -115,7 +111,7 @@ impl Desk {
             let active = tab == self.work.tab;
             let show = mode != Strip::Icons || active;
             let item = center().relative().bg(bg).gap(px(gap)).px(px(inset)).flex_none().h_full()
-                .when(active || mode != Strip::Labels, |n| n.child(icon(tab.icon(), 15., ink)))
+                .child(icon(tab.icon(), 15., ink))
                 .when(show, |n| {
                     if mode == Strip::Icons && text.width > px(max_active) {
                         n.child(line(tab.caption(), 12., 700., ink).max_w(px(max_active)))
@@ -127,6 +123,11 @@ impl Desk {
                 .when(active, |n| n.child(div().absolute().bottom_0().left(px(9.)).right(px(9.)).h(px(2.)).bg(rgb(c.accent))));
             // A catalog link disappears on navigation. Resume Tab on either
             // side of the active tab without outlining or activating it.
+            #[cfg(feature = "visual-checks")]
+            let item = {
+                let bounds = self.work.transfer.tab_icons[i].clone();
+                item.on_children_prepainted(move |children, _, _| bounds.set(children.first().copied()))
+            };
             let node = self.tab_target(item, tab, i, cx)
                 .when(active && tab != Tab::Tools && self.work.from_catalog.is_focused(w), |n| n.track_focus(&self.work.from_catalog));
             let tip = match (tab, unread) {
@@ -157,11 +158,14 @@ mod tests {
 
     #[test]
     fn header_tracks_the_visible_strip_and_the_effective_font_size() {
-        for (room, mode) in [(1100., Strip::Full), (879., Strip::Full), (820., Strip::Labels), (680., Strip::Icons)] {
+        for (room, mode) in [(1100., Strip::Full), (879., Strip::Full), (820., Strip::Full), (680., Strip::Icons)] {
             assert_eq!(strip_mode(room, 13., false, 482., 7.).0, mode);
         }
         assert_eq!(strip_mode(780., 13., true, 480., 7.).0, Strip::Icons);
-        assert_eq!(strip_mode(900., 13., false, 720., 7.).0, Strip::Labels);
+        assert_eq!(strip_mode(900., 13., false, 720., 7.).0, Strip::Icons);
+        let (mode, inset, gap) = strip_mode(750., 13., false, 555., 7.);
+        assert_eq!(mode, Strip::Full);
+        assert!(inset >= 4. && 555. + (15. + gap + inset * 2.) * 7. <= 750.);
         assert_eq!(super::brand_width(1440., 520., 13.), Some(248.));
         assert_eq!(super::brand_width(1280., 224., 17.), None);
         assert_eq!(super::brand_width(1920., 220., 13.), Some(217.));

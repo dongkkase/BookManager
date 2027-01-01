@@ -57,11 +57,16 @@ impl Reader {
             cover = cover.child(icon("BookOpen", 36., c.accent));
         }
         let focus = self.search.focus_handle(cx).is_focused(w);
-        let input = row().w_full().h(px(crate::interface::row_height(30.).max(32.))).flex_none().rounded(c.round(8.))
-            .border_1().border_color(rgb(if focus { c.accent } else { c.line })).bg(rgb(c.bg))
-            .when(focus, |n| n.shadow(vec![outline_ring(c.accent, 3.), outline_ring(c.tint, 1.)]))
-            .px(px(9.)).text_size(px(crate::interface::size(12.)))
-            .child(crate::controls::search_entry("clear-reader-search", &self.search, 12., c, w, cx));
+        let t = self.chrome_motion.buttons.selection("nav-search", 0, focus, w);
+        let input = row().w_full().h(px(crate::interface::row_height(30.))).flex_none().rounded(c.round(8.))
+            .border_1().border_color(rgb(mix(c.line, c.accent, t))).bg(rgb(c.bg))
+            .when(focus || t > 0., |n| {
+                let glow = mix(c.card, c.tint, t);
+                if focus { n.shadow(vec![outline_ring(c.accent, 3.), outline_ring(glow, 1.)]) }
+                else { n.shadow(vec![outline_ring(glow, 2. * t)]) }
+            })
+            .text_size(px(crate::interface::size(12.)))
+            .child(crate::controls::search_entry("clear-reader-search", &self.search, 12., 9., c, w, cx));
         let author = if self.author.is_empty() { " ".to_string() } else { self.author.clone() };
         let name = self.session.name();
         let title = chrome_type(14., 700., c.ink).ellipsis(name.clone(), 18.9).w_full();

@@ -94,6 +94,12 @@ impl Progress {
         }
     }
 
+    pub(super) fn organizer_preview(&self, path: &Path) {
+        if let Some(feed) = &self.feed && !self.stopped() {
+            feed.lock().unwrap_or_else(|e| e.into_inner()).push_organizer(path);
+        }
+    }
+
     pub(crate) fn preview(&self,path:&Path,thumb:Option<Vec<u8>>){
         if let Some(feed)=&self.feed && !self.stopped(){
             feed.lock().unwrap_or_else(|e|e.into_inner()).push(path,thumb,self.elapsed());

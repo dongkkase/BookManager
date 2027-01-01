@@ -16,6 +16,7 @@ pub struct Completion {
     pub map:Remap,
     pub warning:bool,
     pub log_warning:bool,
+    pub(super) title_changes: Option<Titles>,
 }
 
 pub struct Input {
@@ -181,7 +182,8 @@ pub(super) fn build(item:&Input,opts:&Options,batch:&mut Batch,p:&Progress)->Res
 fn execute(inputs:&[Input],opts:&Options,link:&Shared,root:&Path,p:&Progress,records:&mut Vec<history::Record>)->Result<Completion> {
     ensure!(!inputs.is_empty(),"작업할 압축 파일을 체크하세요.");
     let mut batch=Batch::default();
-    let mut result=Completion{outputs:vec![],unchanged:HashSet::new(),skipped:0,preserved:0,map:Remap::default(),warning:false,log_warning:false};
+    let mut result=Completion{outputs:vec![],unchanged:HashSet::new(),skipped:0,preserved:0,map:Remap::default(),warning:false,log_warning:false,
+        title_changes: None};
     let mut paths=HashSet::new();
     for item in inputs {
         check(&item.file.path,&item.file.stamp)?;
@@ -242,7 +244,12 @@ pub fn run(inputs:Vec<Input>,opts:&Options,link:&Shared,root:&Path,p:&Progress)-
     let outcome=execute(&inputs,opts,link,root,p,&mut records);
     let failed=history::finish(records,outcome.is_ok(),p);
     match outcome {
-        Ok(mut result)=>{result.log_warning=failed;Ok(result)}
+        Ok(mut result) => {
+            result.log_warning = failed;
+            // Outputs have committed. A title history error must not trigger a retry of the archive work.
+            result.title_changes = Titles::save(root, &inputs, &result.outputs, &result.unchanged).ok();
+            Ok(result)
+        }
         Err(e) if failed=>anyhow::bail!("{e} · 작업 로그 저장 실패"),
         Err(e)=>Err(e),
     }

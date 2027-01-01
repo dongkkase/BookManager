@@ -62,6 +62,18 @@ fn localized(name: &str, chapter: Option<bool>) -> String {
     format!("{} {}", title.trim(), numbered(&number, is_chapter)).trim_start().to_owned()
 }
 
+// Only split a manually changed ending when its unit is explicit. Bare
+// numbers can be part of a title (for instance, "1984").
+pub(super) fn edited_title<'a>(name: &'a str, extracted_suffix: &str) -> Option<&'a str> {
+    static UNIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(concat!(
+        r"(?i)(?:(?:(?:^|\s)제\s*|第\s*)?[0-9]+(?:\.[0-9]+)?(?:\s*[~～–—-]\s*[0-9]+(?:\.[0-9]+)?)?\s*[권화巻話]",
+        r"|(?:^|\s)[vc][0-9]+(?:\.[0-9]+)?(?:[~～–—-][0-9]+(?:\.[0-9]+)?)?)$"
+    )).unwrap());
+    let base = name[..UNIT.find(name)?.start()].trim_end();
+    let edition = extracted_suffix.rsplit_once(' ').map_or(extracted_suffix, |(prefix, _)| prefix);
+    Some(base.strip_suffix(edition).unwrap_or(base).trim_end())
+}
+
 fn unit(name: &str, chapter: bool) -> String {
     let value = name.trim().nfc().collect::<String>();
     localized(&value, Some(chapter))
@@ -189,6 +201,7 @@ mod tests {
         let path=Path::new("/shelf/(미완)작품/이전 3권.cbz");
         let volume = super::super::plan::Volume {
             original: "Root_Files".into(), root: true, name: "시리즈 2 외전".into(), extracted: "제목 03권".into(),
+            title_end: "제목".len(), naming: super::super::plan::Naming::Extracted,
             spinoff: false, suffix: "cbz".into(), pages: 1, nested: None, slots: Vec::new(), prefix: String::new(),
         };
         let value = |id| apply(id, path, &volume, 1, (Path::new("/target/이번"), 7, 105));

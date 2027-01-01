@@ -392,9 +392,9 @@ impl Desk {
                         cx.notify();
                     }
                 }))
-                .gap(px(18.)).pl(px(12.)).pr(px(10.)).h(px(field_height)).text_size(px(interface::size(12.)))
+                .gap(px(8.)).pl(px(12.)).h(px(field_height)).text_size(px(interface::size(12.)))
                 .child(label(title,12.,500.,c.ink).flex_none())
-                .child(TextInput::padded(input, row().flex_1().min_w_0().h_full()))
+                .child(TextInput::padded(input, row().flex_1().min_w_0().h_full().px(px(10.))))
                 .when(stack,|n|n.flex_none().w_full()).when(!stack,|n|n.flex_1());
             fields=fields.child(field);
         }

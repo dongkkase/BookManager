@@ -185,6 +185,35 @@ fn launch_reader_samples_with(home: &tempfile::TempDir, name: &str, count: u32, 
 #[cfg(feature = "visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn reader_initial_loading_centers_the_indicator_and_releases_it_after_the_first_paint() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = launch_reader_samples(&home);
+    app.operation("");
+    for kind in ["epub", "sample-txt", "pdf", "sample-cbz"] {
+        let opened = app.operation(kind);
+        assert_eq!(opened["error"], false, "{kind}");
+        assert!(opened["opening"].is_array(), "{kind}");
+        assert!(app.operation("status")["opening"].is_null());
+    }
+    app.operation("full-motion");
+    assert_eq!(app.operation("viewer-opening")["opening"], json!([112., 112., 0., 0.]));
+    for reduced in [false, true] {
+        if reduced { app.operation("reduce"); }
+        let opening = &app.operation("viewer-slow-opening")["opening"];
+        let height = opening[1].as_f64().unwrap();
+        if reduced { assert!((height - 19.5).abs() < 1., "{opening}"); }
+        else { assert_eq!(height, 112.); }
+        assert!((opening[2].as_f64().unwrap() - 22.).abs() < 1., "{opening}");
+        assert!(opening[3].as_f64().unwrap().abs() < 1., "{opening}");
+        assert!(app.operation("status")["opening"].is_null());
+    }
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature = "visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn reader_pdf_selection_positions_the_palette_at_the_caret_in_single_and_spread_views() {
     let home = tempfile::tempdir().unwrap();
     let mut app = launch_reader_samples_with(&home, "comic.cbz", 12, |command| {
@@ -621,6 +650,50 @@ fn selected_media_and_folder_layers_clear_stale_info_and_cancel_rating() {
     assert_eq!(fs::read(epub).unwrap(),data);
 }
 
+#[cfg(feature = "visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
+fn rating_scrolls_long_titles_without_changing_the_score_on_buttons() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = sample_books_with(home.path(), |cmd| {
+        cmd.env("BM_WIDTH", "1280").env("BM_HEIGHT", "720");
+    })();
+    app.operation("");
+    app.operation("appearance-english");
+    app.operation("organize-keys-scroll-full");
+    app.operation("organize-rating-long");
+    let mut key = |name: &str| app.operation(&format!("organize-keys-{name}"));
+    let initial = key("scroll-full");
+    let controls = &initial["controls"];
+    let last = controls["ratingLimit"].as_f64().unwrap();
+    let page = controls["ratingPage"].as_f64().unwrap();
+    assert!(last > page && page > 400., "{controls}");
+    assert_eq!(controls["control"], "rating-value");
+    assert_eq!(controls["scroll"], last);
+    assert_eq!(key("home")["controls"]["scroll"], 0.);
+    let selected = key("down");
+    assert_eq!(selected["rating"], 2);
+    assert_eq!(selected["controls"]["scroll"], last);
+    assert_scroll_frames(&selected, 0., last);
+    assert_eq!(key("pageup")["controls"]["scroll"], last - page);
+    assert_eq!(key("left")["controls"]["scroll"], last);
+    assert_eq!(key("tab")["controls"]["control"], "rating-save");
+    assert_eq!(key("pageup")["controls"]["scroll"], last - page);
+    assert_eq!(key("up")["controls"]["scroll"], last - page - 40.);
+    assert_eq!(key("home")["controls"]["scroll"], 0.);
+    assert_eq!(key("down")["controls"]["scroll"], 40.);
+    let close = key("tab");
+    assert_eq!(close["controls"]["control"], "rating-close");
+    assert_eq!(close["controls"]["inView"], true);
+    assert_eq!(key("end")["controls"]["scroll"], last);
+    assert_eq!(key("up")["controls"]["scroll"], last - 40.);
+    assert_eq!(key("pageup")["controls"]["scroll"], last - page - 40.);
+    let bottom = key("pagedown");
+    assert_eq!(bottom["controls"]["scroll"], last - 40.);
+    assert_eq!(bottom["rating"], 1);
+    assert!(key("escape")["rating"].is_null());
+}
+
 #[test]
 #[ignore = "requires a desktop session"]
 fn content_index_keyboard_confirms_only_the_second_delete_and_preserves_books() {
@@ -742,6 +815,48 @@ fn tag_search_stages_filters_and_separates_typing_from_applying() {
     assert!(hovered["controls"]["tags"]["valueHover"].as_f64().unwrap() > 0.);
     let closed = app.operation("organize-keys-escape");
     assert_eq!(closed["controls"]["appliedTags"], 1);
+}
+
+#[cfg(feature = "visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
+fn tag_search_expands_in_place_and_keeps_tab_at_the_removed_more_button() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = sample_books_with(home.path(), |cmd| {
+        cmd.env("BM_WIDTH", "1280").env("BM_HEIGHT", "720");
+    })();
+    app.operation("");
+    app.operation("root");
+    app.operation("organize-tags-many");
+    let mut key = |op: &str| app.operation(&format!("organize-keys-{op}"))["controls"].clone();
+    assert_eq!(key("focus-tag-more")["tags"]["limit"], 120);
+    let end = key("end");
+    assert!(end["tags"]["offsets"][1].as_f64().unwrap() > 0.);
+    let expanded = key("space");
+    assert_eq!(expanded["control"], "tag-more");
+    assert_eq!(expanded["tags"]["limit"], 240);
+    assert_eq!(expanded["tags"]["offsets"][1], end["tags"]["offsets"][1]);
+    assert_eq!(key("tab")["control"], "cancel-tags");
+    let again = key("shift-tab");
+    assert_eq!(again["control"], "tag-more");
+    assert_eq!(again["tags"]["offsets"][1], again["tags"]["extents"][1]);
+    assert!(key("space")["control"].is_null());
+    assert_eq!(key("shift-tab")["row"], 239);
+    assert_eq!(key("tab")["row"], 240);
+    assert_eq!(key("space")["tags"]["choices"], 1);
+    let bottom = key("end");
+    key("focus-tag-category");
+    assert_eq!(key("space")["tags"]["offsets"][1], bottom["tags"]["offsets"][1]);
+    key("focus-tag-sort");
+    let sorted = key("space");
+    assert_eq!(sorted["tags"]["offsets"][1], 0.);
+    assert_eq!(sorted["tags"]["limit"], 120);
+    assert_eq!(sorted["tags"]["choices"], 1);
+    key("focus-tag-more");
+    key("space");
+    key("space");
+    assert_eq!(key("tab")["row"], 240);
+    assert_eq!(key("escape")["appliedTags"], 0);
 }
 
 #[test]
@@ -1023,6 +1138,8 @@ fn annotations_book_filter_paging_resets_on_typing_and_keeps_the_selected_book_r
     assert_eq!(active["annotation"]["bookInput"], true);
     let all = key("down");
     assert_eq!(all["control"], "note-book");
+    assert_eq!(key("bar-book-magnifier")["annotation"]["bookInput"], true);
+    assert_eq!(key("down")["control"], "note-book");
     let selected = key("down");
     assert_eq!(selected["controlId"], active["annotation"]["book"], "{selected}");
     assert!(selected["annotation"]["error"].is_null());
@@ -1667,13 +1784,21 @@ fn reader_navigation_keeps_focus_through_offscreen_chapters_and_tab_changes() {
 #[ignore = "requires a desktop session"]
 fn reader_search_preserves_the_list_position_until_shorter_content_clamps_it() {
     let home = tempfile::tempdir().unwrap();
-    let mut app = launch_reader_samples(&home);
+    let mut app = launch_reader_samples_with(&home, "comic.cbz", 12, |cmd| {
+        cmd.env("BM_READER_SIZE", "1280x720");
+    });
     app.operation("");
     app.operation("epub");
     app.operation("reduce");
     app.operation("viewer-key-ctrl-f");
     let results = app.operation("viewer-query");
     assert!(results["results"].as_u64().unwrap() > 20);
+    for (x, caret) in [(112, 0), (288, 1)] {
+        let edge = app.operation(&format!("viewer-pointer-click-{x}-136"));
+        assert_eq!(edge["activeControl"], "search");
+        assert_eq!(edge["searchSelection"], json!([caret, caret]));
+        assert_eq!(edge["results"], results["results"]);
+    }
     assert_eq!(app.operation("viewer-key-shift-up")["searchSelection"], json!([1, 0]));
     assert_eq!(app.operation("viewer-key-shift-down")["searchSelection"], json!([1, 1]));
     app.operation("viewer-focus-nav-entry");
@@ -3856,6 +3981,69 @@ fn only_star_and_mug_animate_on_hover_and_reduced_motion_stops_the_burst() {
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn minimum_window_keeps_all_seven_workspace_icons_and_organizer_controls_in_view() {
+    let home = tempfile::tempdir().unwrap();
+    let launch = sample_books_with(home.path(), |cmd| {
+        cmd.env("BM_WIDTH", "1280").env("BM_HEIGHT", "720");
+    });
+    comic(&home.path().join("books/00 모험 02권.cbz"));
+    let mut app = launch();
+    app.operation("");
+    let check = |state: Value, organizer: bool| {
+        let controls = &state["controls"];
+        let verify = |bounds: &Value| {
+            let mut buttons = bounds.as_array().unwrap().iter().collect::<Vec<_>>();
+            buttons.sort_by(|a, b| a[1].as_f64().unwrap().total_cmp(&b[1].as_f64().unwrap()));
+            let mut right = 0.;
+            for button in buttons {
+                let left = button[1].as_f64().unwrap();
+                let end = button[2].as_f64().unwrap();
+                assert!(left >= right - 0.5 && end <= 1280. && end - left >= 15., "{bounds}");
+                right = end;
+            }
+        };
+        verify(&controls["barBounds"]);
+        let tabs = controls["barBounds"].as_array().unwrap().iter().filter(|b| b[0] == "tabs").collect::<Vec<_>>();
+        let icons = state["work"]["tabIcons"].as_array().unwrap();
+        assert_eq!((tabs.len(), icons.len()), (7, 7));
+        for (tab, icon) in tabs.iter().zip(icons) {
+            let left = icon[0].as_f64().unwrap();
+            let right = icon[1].as_f64().unwrap();
+            assert!(left >= tab[1].as_f64().unwrap() && right <= tab[2].as_f64().unwrap(), "{tab} {icon}");
+            assert!((right - left - 15.).abs() < 1. && icon[2].as_f64() == Some(15.), "{icon}");
+        }
+        if organizer {
+            let buttons = &controls["pathBounds"];
+            assert_eq!(buttons.as_array().unwrap().len(), 7, "{buttons}");
+            verify(buttons);
+            assert_eq!(buttons[1][0], "org-open");
+            let row = &state["work"]["organizerFocus"]["firstRow"];
+            let frame = &row["frame"];
+            assert!(frame[0].as_f64().unwrap() < buttons[0][1].as_f64().unwrap(), "{frame} {buttons}");
+            assert!(buttons[1][2].as_f64().unwrap() < frame[1].as_f64().unwrap(), "{frame} {buttons}");
+            assert!(frame[1].as_f64().unwrap() < buttons[2][1].as_f64().unwrap(), "{frame} {buttons}");
+            assert!((row["tail"].as_f64().unwrap() - 10.).abs() < 1., "{row}");
+        }
+    };
+    for organizer in [false, true] {
+        if organizer {
+            app.operation("organize-work-one");
+            app.operation("organize-keys-f1");
+        }
+        for language in ["korean", "english-default", "english", "japanese", "korean"] {
+            app.operation(&format!("appearance-{language}"));
+            let state = app.operation("organize-keys-bar-leave");
+            if language == "korean" { assert_eq!(state["controls"]["barTip"], "압축 파일 구조 정리(평탄화)"); }
+            check(state, organizer);
+        }
+    }
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn workspace_bar_hints_hover_and_mouse_navigation() {
     let home = tempfile::tempdir().unwrap();
     let launch = sample_books(home.path());
@@ -4427,6 +4615,8 @@ fn author_tab_order_includes_the_profile_search_books_and_directory_without_open
         assert_eq!(selected["sidebar"]["browse"]["hasDetails"], true);
     }
     run("escape");
+    assert_eq!(run("bar-book-magnifier")["authorFocus"], "author-search");
+    assert_eq!(run("tab")["control"], "author-sort");
     run("focus-author-list");
     run("enter");
     assert_eq!(run("tab")["authorFocus"], "author-book");
@@ -4685,6 +4875,11 @@ fn reading_list_toolbars_and_filters_stay_specific_to_each_list() {
     run("added");
     run("focus-recent-filter");
     assert_eq!(run("down")["count"], 4);
+    assert_eq!(run("down")["cursor"], 1);
+    let over = run("bar-three-days-over");
+    assert_eq!(over["cursor"], 1);
+    assert_eq!(over["periodHighlights"], json!([1., 1.]));
+    assert_eq!(run("bar-leave")["periodHighlights"], json!([1., 0.]));
     assert_eq!(run("end")["cursor"], 3);
     assert_eq!(run("enter")["sidebar"]["browse"]["period"], 1);
     assert_eq!(run("bar-period")["cursor"], 3);
@@ -4755,6 +4950,12 @@ fn move_preview_scrolls_without_changing_the_target_or_moving_files() {
     assert_eq!(start["controls"]["control"], "move-destination");
     let tab = key("tab");
     assert_eq!(tab["controls"]["control"], "move-parent");
+    let label = key("bar-destination-label");
+    assert_eq!(label["controls"]["control"], "move-destination");
+    let dismissed = key("escape");
+    assert_eq!(dismissed["controls"]["menu"], "move");
+    assert_eq!(dismissed["moves"], start["moves"]);
+    assert_eq!(key("tab")["controls"]["control"], "move-parent");
     assert_eq!(key("enter")["moves"], start["moves"]);
     assert_eq!(key("tab")["controls"]["control"], "move-preview");
     let down = key("down");
@@ -4896,6 +5097,10 @@ fn rename_numbers_select_on_tab_step_by_mouse_and_keep_the_preview_defaults_when
     app.operation("organize-keys-ctrl-a");
     app.operation("organize-key-rename");
     let mut key = |op: &str| app.operation(&format!("organize-keys-{op}"))["controls"].clone();
+    let original = key("bar-old-label");
+    assert_eq!(original["rename"]["input"], 0);
+    assert_eq!(original["rename"]["selected"], false);
+    assert_eq!(key("bar-new-label")["rename"]["input"], 1);
     assert_eq!(key("shift-tab")["rename"]["selected"], true);
     assert_eq!(key("tab")["rename"]["selected"], true);
     for name in ["name-case", "name-regex", "name-parent", "name-pad"] {
@@ -4933,6 +5138,12 @@ fn rename_numbers_select_on_tab_step_by_mouse_and_keep_the_preview_defaults_when
     assert_eq!(cleared["rename"]["value"], "0");
     assert_eq!(cleared["rename"]["width"], 3);
     assert_eq!(key("shift-tab")["rename"]["selected"], true);
+    assert_eq!(key("bar-width-label")["rename"]["input"], 4);
+    assert_eq!(key("bar-start-label")["rename"]["input"], 2);
+    let position = key("bar-position-label");
+    assert_eq!(position["control"], "name-position");
+    assert_eq!(position["rename"]["place"], true);
+    assert_eq!(key("escape")["control"], "name-position");
     assert_eq!(key("escape")["selection"], 2);
 }
 
@@ -5384,6 +5595,30 @@ fn folder_gap_check_leaves_the_selected_folder_open_and_lists_missing_volumes() 
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn more_actions_return_to_the_trigger_and_duplicate_check_clears_selection() {
+    let home = tempfile::tempdir().unwrap();
+    let launch = sample_books(home.path());
+    let mut app = launch();
+    app.operation("");
+    app.operation("root");
+    let mut key = |op: &str| app.operation(&format!("organize-keys-{op}"))["controls"].clone();
+    for index in [2, 3, 4, 3, 4] {
+        key("focus-more");
+        for _ in 0..=index { key("down"); }
+        let state = key("space");
+        assert_eq!(state["menu"], "none");
+        assert_eq!(state["control"], "more");
+        if index == 3 { assert!(state["active"].is_number()); }
+        if index == 4 { assert!(state["active"].is_null()); }
+        assert_eq!(key("tab")["control"], "detail");
+    }
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature = "visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn dropdown_mouse_can_change_menus_toggle_and_reset_without_losing_the_trigger() {
     let home = tempfile::tempdir().unwrap();
     let launch = sample_books(home.path());
@@ -5610,6 +5845,13 @@ fn folder_address_reopens_at_the_top_and_keeps_the_last_folder_on_reading_lists(
     assert_eq!(back["pathSelected"], true);
     assert_eq!(back["pathScroll"], 0.);
     assert!(back["pathIndex"].is_null());
+    assert_eq!(key("bar-path-second")["pathIndex"], 1);
+    assert_eq!(key("down")["pathIndex"], 2);
+    let moved = key("bar-path-second-move");
+    assert_eq!(moved["pathIndex"], 2);
+    assert_eq!(moved["pathText"], open["pathText"]);
+    assert_eq!(key("bar-path-fourth")["pathIndex"], 3);
+    assert!(key("bar-leave")["pathIndex"].is_null());
     key("escape");
     key("tab");
     key("favorites");
@@ -5641,10 +5883,13 @@ fn dialog_keyboard_cycles_between_controls_and_fields_and_escapes_one_layer_at_a
     assert!(escaped["address"] == true && escaped["pathHistory"] == false, "{escaped}");
     assert_eq!(run("draft-path")["pathText"], "직접 입력");
     assert_eq!(run("down")["pathHistory"], true);
-    assert_eq!(run("tab")["control"], "fav");
+    assert_eq!(run("tab")["control"], "rescan");
     let returned = run("shift-tab");
     assert_eq!(returned["address"], true);
     assert_eq!(returned["pathText"], "직접 입력");
+    assert_eq!(returned["pathSelected"], true);
+    assert_eq!(run("tab")["control"], "rescan");
+    assert_eq!(run("ctrl-l")["pathText"], open["pathText"]);
     assert_eq!(run("tab")["control"], "fav");
     assert_eq!(run("tab")["control"], "rescan");
     assert_eq!(run("focus-view-options")["control"],"view-options");
@@ -5833,8 +6078,18 @@ fn keyboard_respects_catalog_commands_and_preserves_search_drafts() {
         let changed=run(op);
         assert_eq!(changed["view"],view);
         assert_eq!(changed["selection"],1);
+        for key in ["space", "shift-space"] {
+            let stayed = run(key);
+            assert_eq!(stayed["active"], changed["active"]);
+            assert_eq!(stayed["main"], true);
+            assert_eq!(stayed["requested"], false);
+        }
+        for key in ["ctrl-enter", "alt-enter", "shift-enter"] {
+            assert_eq!(run(key)["requested"], true, "{view} {key}");
+        }
     }
-    run("directory");
+    let selected = run("directory");
+    assert_eq!(run("space")["active"], selected["active"]);
     assert_eq!(run("enter")["inFolder"],true);
     for source in ["dashboard","notes","authors"] {
         let state=run(source);
@@ -5925,6 +6180,11 @@ fn keyboard_respects_catalog_commands_and_preserves_search_drafts() {
     let remove = run("tab");
     assert_eq!(remove["control"], "remove-search");
     assert_eq!(remove["scroll"], 0.);
+    let next = run("ctrl-down");
+    assert_eq!(next["control"], "option");
+    assert_eq!(next["row"], 1);
+    assert_eq!(run("alt-up")["row"], 0);
+    assert_eq!(run("tab")["control"], "remove-search");
     assert_eq!(run("shift-tab")["row"], 0);
     let page = run("pagedown");
     assert_eq!(page["row"], 0);
@@ -5978,6 +6238,14 @@ fn keyboard_respects_catalog_commands_and_preserves_search_drafts() {
     assert_eq!(removed["recents"], 19);
     assert_eq!(removed["control"], "option");
     assert_eq!(removed["row"], 0);
+    assert_eq!(run("bar-forget-down")["row"], 0);
+    let after_delete = run("bar-forget-up");
+    assert_eq!(after_delete["row"], 2);
+    assert_eq!(after_delete["recents"], 18);
+    assert_eq!(run("bar-forget-all-down")["row"], 2);
+    assert_eq!(run("bar-forget-all-away")["recents"], 18);
+    assert_eq!(run("up")["row"], 1);
+    assert_eq!(run("up")["row"], 0);
     assert_eq!(run("shift-tab")["control"],"clear-searches");
     let reset=run("enter");
     assert_eq!(reset["recents"],0);
@@ -6501,6 +6769,49 @@ fn cover_navigation_keeps_folder_and_missing_art_in_the_shelf_order() {
 #[cfg(feature = "visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn cover_navigation_scrolls_only_as_far_as_the_next_hidden_row() {
+    let home = tempfile::tempdir().unwrap();
+    let launch = sample_books_with(home.path(), |cmd| {
+        cmd.env("BM_WIDTH", "1280").env("BM_HEIGHT", "720");
+    });
+    for i in 0..72 {
+        fs::write(home.path().join(format!("books/z-{i:02}.txt")), "산책").unwrap();
+    }
+    let mut app = launch();
+    app.operation("");
+    app.operation("root");
+    app.operation("organize-keys-scroll-full");
+    let table = app.operation("organize-keys-1");
+    let open = app.operation("organize-cover-shelf");
+    let status = &table["controls"]["shelfStatus"];
+    let step = status["step"].as_f64().unwrap();
+    let height = status["drawn"][1].as_f64().unwrap();
+    let first = status["firstRow"].as_f64().unwrap();
+    let offset = |state: &Value| state["controls"]["shelfStatus"]["offset"].as_f64().unwrap();
+    let mut key = |op: &str| app.operation(&format!("organize-keys-{op}"));
+    assert_eq!(open["poster"][0], 0);
+    assert_eq!(offset(&table), 0.);
+    let mut previous = 0.;
+    for i in 1..=(height / step).ceil() as usize {
+        let next = key("right");
+        assert_eq!(next["poster"][0], i);
+        let expected = (first + (i + 1) as f64 * step - height).max(0.);
+        assert!((offset(&next) - expected).abs() < 1., "row {i}: {} vs {expected}", offset(&next));
+        if previous > 0. {
+            assert_scroll_frames(&next, previous, offset(&next));
+        }
+        previous = offset(&next);
+    }
+    assert!(previous >= step);
+    assert_eq!(offset(&key("left")), previous);
+    assert_eq!(offset(&key("escape")), previous);
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature = "visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn right_click_keeps_the_shelf_tab_order_through_context_submenus() {
     let home = tempfile::tempdir().unwrap();
     let launch = sample_books(home.path());
@@ -6592,7 +6903,9 @@ fn context_targets_keep_the_clicked_scope_skip_disabled_items_and_send_the_whole
     assert_eq!(outside["menu"],"folder-context");
     assert_eq!(outside["selection"],1);
     let frame = &outside["context"]["parent"];
-    assert!(frame[2].as_f64().unwrap() > 200.);
+    // With the short organizer label, the Korean folder menu is about 197px
+    // wide including shortcut columns. The longer tooltip must not size it.
+    assert!((190.0..=202.0).contains(&frame[2].as_f64().unwrap()), "{frame}");
     assert_eq!(key("bar-context-add-over")["menu"], "add");
     key("bar-context-child");
     let dismissed = key("escape");
@@ -7181,6 +7494,112 @@ fn seed_cleaner_recent(home: &Path, paths: &[std::path::PathBuf]) -> std::path::
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn file_tool_search_icons_focus_their_own_input() {
+    for (width, height) in [(1280, 720), (1440, 900)] {
+        let root = tempfile::Builder::new().prefix("bookmanager-search-").tempdir().unwrap();
+        let home = root.path().canonicalize().unwrap();
+        let launch = sample_books_with(&home, |cmd| {
+            cmd.env("BM_WIDTH", width.to_string()).env("BM_HEIGHT", height.to_string());
+        });
+        let books = home.join("books");
+        fs::create_dir(books.join("Optimize")).unwrap();
+        for i in 1..=5 {
+            fs::copy(books.join("walk.epub"), books.join(format!("Optimize/walk-{i}.epub"))).unwrap();
+        }
+        fs::create_dir(books.join("CBZ")).unwrap();
+        let mut writer = zip::ZipWriter::new(File::create(books.join("CBZ/test.cbz")).unwrap());
+        writer.start_file("ComicInfo.xml", zip::write::SimpleFileOptions::default()).unwrap();
+        writer.write_all(b"<ComicInfo><Genre>SF</Genre><Tags>TaG</Tags></ComicInfo>").unwrap();
+        writer.finish().unwrap();
+        let mut app = launch();
+        app.operation("");
+        app.operation("organize-keys-tool-cards");
+        let opened = app.operation("organize-sample-epub-open");
+        assert_eq!(opened["work"]["tools"]["compact"]["count"], 5);
+        let hit = app.operation("organize-keys-bar-tool-epub-books-find");
+        assert_eq!(hit["work"]["tools"]["compact"]["bookQueryFocus"], true);
+        app.operation("organize-sample-epub-slider");
+        let hit = app.operation("organize-keys-bar-tool-epub-edge-label");
+        let fields = &hit["work"]["tools"]["compact"];
+        assert_eq!(fields["dimensionFocus"], true, "{fields}");
+        assert_eq!(fields["sliderFocus"], false);
+        let hit = app.operation("organize-keys-bar-tool-epub-quality-label");
+        let fields = &hit["work"]["tools"]["compact"];
+        assert_eq!(fields["sliderFocus"], true, "{fields}");
+        assert_eq!(fields["dimensionFocus"], false);
+        assert_eq!(fields["quality"], opened["work"]["tools"]["compact"]["quality"]);
+        app.operation("organize-sample-epub-show");
+        app.operation("organize-sample-epub-bottom");
+        let hit = app.operation("organize-keys-bar-tool-epub-assets-find");
+        let compact = &hit["work"]["tools"]["compact"];
+        assert_eq!(compact["assetQueryFocus"], true, "{compact}");
+        assert_eq!(compact["bookQueryFocus"], false);
+        app.operation("organize-keys-tool-cards");
+        let scan = app.operation("organize-sample-cbz-start");
+        assert_eq!(scan["work"]["tools"]["tags"]["genres"], 1, "{}", scan["work"]["tools"]["tags"]);
+        let hit = app.operation("organize-keys-bar-tool-tag-scope-find");
+        assert_eq!(hit["work"]["tools"]["tags"]["scopeFocus"], true);
+        let hit = app.operation("organize-keys-bar-tool-tag-query-find");
+        let tags = &hit["work"]["tools"]["tags"];
+        assert_eq!(tags["queryFocus"], true, "{tags}");
+        assert_eq!(tags["scopeFocus"], false);
+        writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+        app.finished();
+    }
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
+fn cleaner_samples_tab_and_select_without_editing_and_search_labels_focus_their_fields() {
+    for (width, height) in [(1280, 720), (1440, 900)] {
+        let home = tempfile::tempdir().unwrap();
+        let launch = sample_books_with(home.path(), |cmd| {
+            cmd.env("BM_WIDTH", width.to_string()).env("BM_HEIGHT", height.to_string());
+        });
+        let file = home.path().join("books/Manuscript.txt");
+        let original = "제1화\n\n  오늘은  좋은  날이다.\n‘다시  보기’\n".repeat(80);
+        fs::write(&file, &original).unwrap();
+        let mut app = launch();
+        app.operation("");
+        app.operation("organize-keys-tool-cards");
+        let cleaner = |v: Value| v["work"]["tools"]["cleaner"].clone();
+        let opened = cleaner(app.operation("organize-sample-txt-open"));
+        let sample = &opened["sample"];
+        assert!(sample.is_object(), "{opened}");
+        assert_ne!(sample["text"][0], sample["text"][1]);
+        let mut key = |key: &str| cleaner(app.operation(&format!("organize-keys-{key}")));
+        assert_eq!(key("bar-tool-txt-before")["sample"]["focus"], 0);
+        assert_eq!(key("shift-right")["sample"]["selection"][0], json!([0, 1]));
+        assert_eq!(key("delete")["sample"]["text"], sample["text"]);
+        let second = key("tab");
+        assert_eq!(second["sample"]["focus"], 1);
+        assert_eq!(second["sample"]["visible"], json!([true, true]));
+        assert_eq!(key("ctrl-a")["sample"]["selection"][1][1], sample["text"][1].as_str().unwrap().encode_utf16().count());
+        assert_eq!(key("backspace")["sample"]["text"], sample["text"]);
+        assert!(key("tab")["sample"]["focus"].is_null());
+        assert_eq!(key("shift-tab")["sample"]["focus"], 1);
+        assert_eq!(key("shift-tab")["sample"]["focus"], 0);
+        assert_eq!(key("bar-tool-txt-after")["sample"]["focus"], 1);
+        let next = cleaner(app.operation("organize-sample-txt-next-change"));
+        assert_eq!(next["at"], 1);
+        assert!(next["sample"]["focus"].is_null());
+        let find = cleaner(app.operation("organize-sample-txt-find"));
+        assert_eq!(find["searchFocus"], json!([1, 0]));
+        for (label, expected) in [("fill", 1), ("term", 0)] {
+            let changed = cleaner(app.operation(&format!("organize-keys-bar-tool-txt-{label}")));
+            assert_eq!(changed["searchFocus"], json!([1, expected]));
+            assert_eq!(changed["manual"], false);
+        }
+        writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+        app.finished();
+        assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    }
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn cleaner_failed_recent_open_keeps_the_entry_and_tab_reaches_remove() {
     let home = tempfile::tempdir().unwrap();
     let launch = sample_books(home.path());
@@ -7246,6 +7665,149 @@ fn cleaner_removing_recent_files_keeps_the_sources_and_tabs_between_the_neighbor
     for path in paths { assert_eq!(fs::read_to_string(path).unwrap(), "원본"); }
     writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
     app.finished();
+}
+
+#[cfg(feature = "visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
+fn writer_image_attributes_stage_changes_until_apply_and_undo_one_step() {
+    let root = tempfile::Builder::new().prefix("bookmanager-figure-").tempdir().unwrap();
+    let home = root.path().canonicalize().unwrap();
+    let launch = sample_books_with(&home, |cmd| {
+        cmd.env("BM_WIDTH", "1280").env("BM_HEIGHT", "720");
+    });
+    fs::copy("assets/app.png", home.join("books/sample.png")).unwrap();
+    fs::write(home.join("books/First 3.txt"), "sample").unwrap();
+    let mut app = launch();
+    app.operation("");
+    for op in ["keys-tool-cards", "keys-bar-tool-writer", "keys-focus-writer-new", "keys-enter", "keys-bar-tool-rack-body",
+        "keys-한", "sample-writer-assets", "sample-writer-pic-first", "sample-writer-pic-select"] {
+        app.operation(&format!("organize-{op}"));
+    }
+    let mut key = |op: &str| app.operation(&format!("organize-keys-{op}"))["work"]["tools"]["writer"].clone();
+    let opened = key("bar-tool-rack-image-alt");
+    let original = &opened["picture"];
+    assert_eq!(opened["dialog"], "ImageAlt");
+    assert_eq!(original["alt"], false);
+    assert_eq!(opened["imageDraft"]["altFocus"], true);
+    key("한");
+    assert_eq!(key("enter")["imageDraft"]["altChars"], 2);
+    assert_eq!(key("tab")["imageDraft"]["checkFocus"], true);
+    let decorative = key("space");
+    assert_eq!(decorative["imageDraft"]["decorative"], true);
+    assert_eq!(decorative["picture"], *original);
+    for _ in 0..3 { key("tab"); }
+    assert_eq!(key("tab")["imageDraft"]["checkFocus"], true);
+    assert_eq!(key("escape")["picture"], *original);
+    assert_eq!(key("bar-tool-rack-image-alt")["imageDraft"]["altChars"], 0);
+    key("글");
+    key("tab");
+    key("space");
+    let applied = key("bar-tool-rack-image-apply");
+    assert_eq!(applied["picture"]["alt"], true);
+    assert_eq!(applied["picture"]["decorative"], true);
+    let reopened = key("bar-tool-rack-image-alt");
+    assert_eq!(reopened["imageDraft"]["checkFocus"], true);
+    assert_eq!(reopened["imageDraft"]["altChars"], 1);
+    key("bar-tool-rack-image-cancel");
+    assert_eq!(key("ctrl-z")["picture"], *original);
+    let size = key("bar-tool-rack-image-size");
+    assert_eq!(size["dialog"], "ImageSize");
+    assert_eq!(size["imageDraft"]["widthFocus"], true);
+    key("end");
+    assert!(key("0")["imageDraft"]["width"].is_null());
+    let invalid = key("enter");
+    assert_eq!(invalid["imageDraft"]["widthFocus"], true);
+    assert_eq!(invalid["picture"], *original);
+    key("backspace");
+    assert_eq!(key("shift-tab")["imageDraft"]["sliderFocus"], true);
+    assert_eq!(key("home")["imageDraft"]["width"], 1.0);
+    assert_eq!(key("right")["imageDraft"]["width"], 2.0);
+    assert_eq!(key("end")["imageDraft"]["width"], 100.0);
+    assert_eq!(key("tab")["imageDraft"]["widthFocus"], true);
+    key("tab");
+    key("down");
+    key("end");
+    let pixels = key("enter");
+    assert_eq!(pixels["imageDraft"]["pixels"], true);
+    assert_eq!(pixels["picture"], *original);
+    assert_eq!(key("shift-tab")["imageDraft"]["widthFocus"], true);
+    let changed = key("down");
+    let displayed = changed["imageDraft"]["width"].as_f64().unwrap();
+    assert!(displayed > 100.);
+    let saved = key("enter");
+    assert_eq!(saved["picture"]["unit"], "px");
+    assert_eq!(saved["picture"]["width"].as_f64(), Some(displayed));
+    assert_eq!(key("ctrl-z")["picture"], *original);
+    assert_eq!(key("bar-tool-rack-image-properties")["workspace"]["right"], "Properties");
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature = "visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
+fn writer_book_and_style_labels_focus_fields_without_editing_or_opening_pickers() {
+    for (width, height) in [(1280, 720), (1440, 900)] {
+        let home = tempfile::tempdir().unwrap();
+        let launch = sample_books_with(home.path(), |cmd| {
+            cmd.env("BM_WIDTH", width.to_string()).env("BM_HEIGHT", height.to_string());
+        });
+        let mut app = launch();
+        app.operation("");
+        let mut key = |op: &str| app.operation(&format!("organize-keys-{op}"));
+        for op in ["tool-cards", "bar-tool-writer", "focus-writer-new", "enter", "bar-tool-rack-book"] { key(op); }
+        let focus = |s: Value| s["work"]["tools"]["writer"]["inspectorFocus"].clone();
+        assert_eq!(focus(key("bar-tool-rack-book-author-label")), 1);
+        assert_eq!(focus(key("bar-tool-rack-book-title-label")), 0);
+        assert_eq!(focus(key("tab")), 1);
+        let date = key("bar-tool-rack-book-date-label");
+        assert_eq!(date["work"]["menu"], "None");
+        assert_eq!(focus(date), 4);
+        for index in [4, 4, 5, 6] { assert_eq!(focus(key("tab")), index); }
+        assert_eq!(focus(key("bar-tool-rack-book-description-label")), 5);
+        for index in [6, 7] { assert_eq!(focus(key("tab")), index); }
+        let cover = key("tab");
+        assert_eq!(cover["controls"]["control"], "book-cover-mode");
+        assert_eq!(focus(key("tab")), 8);
+        let cover = key("bar-tool-rack-book-cover-label");
+        assert_eq!(cover["controls"]["control"], "book-cover-mode");
+        assert_eq!(cover["work"]["menu"], "None");
+        let styles = key("bar-tool-rack-styles");
+        let prior_scroll = cover["work"]["tools"]["writer"]["rightScroll"][0].as_f64().unwrap();
+        let offsets = &styles["work"]["tools"]["writer"]["rightScroll"];
+        assert!((offsets[0].as_f64().unwrap() - prior_scroll.min(offsets[1].as_f64().unwrap())).abs() < 1.);
+        for _ in 0..6 {
+            if key("tab")["controls"]["control"] == "book-preset" { break; }
+        }
+        let font = key("bar-tool-rack-book-font-label");
+        assert_eq!(font["controls"]["control"], "book-font");
+        assert_eq!(font["work"]["menu"], "None");
+        let size = key("bar-tool-rack-book-size-label");
+        assert_eq!(size["controls"]["control"], "book-range");
+        assert_eq!(size["controls"]["row"], 0);
+        assert_eq!(size["work"]["tools"]["writer"]["book"], font["work"]["tools"]["writer"]["book"]);
+        key("bar-tool-rack-body");
+        key("ctrl-f");
+        for (target, index) in [("replace", 4), ("find", 0), ("scope", 7)] {
+            let state = key(&format!("bar-tool-rack-{target}-label"));
+            assert_eq!(state["work"]["tools"]["writer"]["searchPanel"][0], index);
+            assert_eq!(state["work"]["menu"], "None");
+        }
+        assert_eq!(key("tab")["work"]["tools"]["writer"]["searchPanel"][0], 8);
+        key("escape");
+        let table = key("bar-tool-rack-table");
+        let size = &table["work"]["tools"]["writer"]["tableSize"];
+        for (op, index) in [("bar-tool-rack-table-columns-label", 1), ("bar-tool-rack-table-rows-label", 0), ("tab", 1)] {
+            let current = key(op);
+            let writer = &current["work"]["tools"]["writer"];
+            assert_eq!(writer["tableFocus"], index, "{width} {op} {}", writer["dialog"]);
+            assert_eq!(&writer["tableSize"], size);
+        }
+        key("escape");
+        writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+        app.finished();
+    }
 }
 
 #[cfg(feature = "visual-checks")]
@@ -7428,6 +7990,11 @@ fn writer_replacement_mode_keeps_focus_and_previews_the_original_until_valid() {
     assert_eq!(typed["warning"], false);
     assert_eq!(voice(&key("tab"))["input"], "original");
     assert_eq!(voice(&key("tab"))["input"], "spoken");
+    for input in ["original", "replacement", "spoken"] {
+        let state = voice(&key(&format!("bar-tool-rack-voice-{input}-label")));
+        assert_eq!(state["input"], input, "{state}");
+        assert_eq!(state["spoken"], "글");
+    }
     key("escape");
     writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
     app.finished();
@@ -7560,6 +8127,13 @@ fn tool_cards_follow_keyboard_focus_open_each_destination_and_restore_the_trigge
     let catalog=key("tool-cards");
     assert_eq!(catalog["controls"]["sidebar"]["cards"],10);
     assert_eq!(key("bar-tool-cover")["work"]["tools"]["tool"], "Cover");
+    let scope = key("bar-tool-cover-label");
+    assert_eq!(scope["controls"]["control"], "tool-choice");
+    assert_eq!(scope["controls"]["row"], 6);
+    assert_eq!(key("tab")["controls"]["row"], 7);
+    assert_eq!(key("shift-tab")["controls"]["row"], 6);
+    assert_eq!(key("bar-tool-cover-scope")["work"]["menu"], "ToolChoice(Cover(0))");
+    key("escape");
     let returned = key("tool-cards");
     assert_eq!(returned["controls"]["control"], "tool-entry");
     assert_eq!(returned["controls"]["row"], 14);
@@ -9854,6 +10428,10 @@ fn metadata_results_restore_the_source_filters_and_cover_without_losing_the_hit(
     let selected = step("down").2;
     assert_eq!(selected["index"], 10);
     assert!(selected["resultsTop"].as_f64().unwrap() > 0.);
+    let (menu, button, retained, ..) = step("bar-meta-result-label");
+    assert_eq!(menu, "MetaSearch");
+    assert_eq!(button, "api-source");
+    assert_eq!(retained["choice"], selected["choice"]);
     assert_eq!(step("bar-meta-result-source").0, "MetaSources");
     assert_eq!(step("bar-meta-result-source").0, "MetaSearch");
     assert_eq!(step("bar-meta-result-source").0, "MetaSources");
@@ -9880,7 +10458,8 @@ fn metadata_results_restore_the_source_filters_and_cover_without_losing_the_hit(
     assert_eq!(trigger, "meta-preferences");
     assert_eq!(current["index"], selected["index"]);
     assert_eq!(current["resultsTop"], selected["resultsTop"]);
-    step("api-result-image");
+    let square = step("api-result-image").2["coverButton"].clone();
+    assert!(square[0].as_f64().unwrap() > 80. && square[0] == square[1], "{square}");
     assert_eq!(step("bar-meta-result-cover-over").0, "MetaSearch");
     assert_eq!(step("bar-meta-result-cover").0, "MetaCover");
     assert!(step("tab").1.is_null());
@@ -10094,6 +10673,10 @@ fn metadata_selects_keep_the_source_language_publisher_and_epub_image() {
         let state = app.operation(&op);
         (state["controls"]["control"].clone(), state["work"]["metadata"].clone())
     };
+    let (button, query) = step("bar-meta-source-label");
+    assert_eq!(button, "meta-sources");
+    assert!(query["sourceCursor"].is_null());
+    assert_eq!(step("tab").1["queryFocused"], true);
     let source = step("bar-meta-source").1["source"].clone();
     let (trigger, last) = step("end");
     assert_eq!(trigger, "meta-sources");
@@ -10222,6 +10805,10 @@ fn metadata_search_settings_keep_drafts_by_type_and_return_to_the_gear() {
     let (button, settings, _) = step("bar-meta-settings");
     assert_eq!(button, "close");
     assert_eq!(settings["type"], "pdf");
+    let (button, selection, _) = step("bar-meta-type-label");
+    assert_eq!(button, "meta-filter-type");
+    assert!(selection["openType"].is_null());
+    assert_eq!(step("shift-tab").0, "close");
     assert_eq!(step("shift-tab").1["dialogFocused"], true);
     assert_eq!(step("shift-tab").0, "meta-filter-apply");
     assert_eq!(step("tab").1["dialogFocused"], true);
@@ -10423,8 +11010,8 @@ fn archive_tree_separates_the_source_title_and_counts_each_output_even_when_fold
     });
     let path = home.path().join("books/00 모험 묶음.zip");
     let mut zip = ZipWriter::new(File::create(&path).unwrap());
-    for n in 1..=1001 {
-        zip.start_file(format!("모험 {n:04}권/1.png"), SimpleFileOptions::default()).unwrap();
+    for n in (1..=1001).rev() {
+        zip.start_file(format!("모험 {n}권/1.png"), SimpleFileOptions::default()).unwrap();
         zip.write_all(b"page").unwrap();
     }
     zip.finish().unwrap();
@@ -10442,6 +11029,10 @@ fn archive_tree_separates_the_source_title_and_counts_each_output_even_when_fold
         assert_eq!(row["count"], count, "{op} {row}");
         assert_eq!(row["fits"], true, "{op} {row}");
         if open {
+            let originals = &state["work"]["organizerFocus"]["originals"];
+            for n in 1..=11 {
+                assert_eq!(originals[n - 1], format!("모험 {n}권"), "{op}");
+            }
             assert_eq!(row["separator"], json!([10., 1., 10.]), "{op} {row}");
         } else {
             assert!(row["separator"].is_null(), "{op} {row}");
@@ -10571,6 +11162,42 @@ fn archive_tree_keeps_dotted_titles_distinct_when_switching_batch_units() {
 #[cfg(feature = "visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn archive_preview_keeps_the_book_artwork_for_unreadable_pages_and_limits_tall_images() {
+    use zip::{ZipWriter, write::SimpleFileOptions};
+    for (width, height) in [(1280, 720), (1920, 1170)] {
+        let home = tempfile::tempdir().unwrap();
+        let launch = sample_books_with(home.path(), |cmd| {
+            cmd.env("BM_WIDTH", width.to_string()).env("BM_HEIGHT", height.to_string());
+        });
+        let path = home.path().join("books/00 표지 확인 01권.cbz");
+        let mut zip = ZipWriter::new(File::create(path).unwrap());
+        zip.start_file("001.jpg", SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"unreadable image").unwrap();
+        zip.start_file("002.png", SimpleFileOptions::default()).unwrap();
+        zip.write_all(include_bytes!("../assets/app.png")).unwrap();
+        zip.finish().unwrap();
+        let mut app = launch();
+        app.operation("");
+        app.operation("organize-work-one");
+        let first = app.operation("organize-keys-f2")["work"].clone();
+        assert_eq!(first["images"], json!([false, false]));
+        for size in first["previewSizes"].as_array().unwrap() {
+            let w = size[0].as_f64().unwrap();
+            let h = size[1].as_f64().unwrap();
+            assert!((w - h * 0.75).abs() < 1. && h > 100. && h <= 276., "{width} {size}");
+        }
+        let next = app.operation("organize-keys-bar-page-next")["work"].clone();
+        assert_eq!(next["images"], json!([false, true]));
+        assert_eq!(next["previewSizes"][0], first["previewSizes"][0]);
+        assert_eq!(next["previewSizes"][1][1], first["previewSizes"][1][1]);
+        writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+        app.finished();
+    }
+}
+
+#[cfg(feature = "visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn archive_tree_and_renamer_keep_inline_edits_and_menu_focus() {
     use zip::{ZipWriter, write::SimpleFileOptions};
     let home = tempfile::tempdir().unwrap();
@@ -10593,6 +11220,10 @@ fn archive_tree_and_renamer_keep_inline_edits_and_menu_focus() {
     app.operation("organize-keys-shift-right");
     let group = app.operation("organize-keys-f1");
     assert_eq!(group["work"]["organizer"], json!([1,10,0,9,9]));
+    let crumbs = &group["work"]["organizerFocus"]["firstRow"]["trail"];
+    assert_eq!(crumbs[0], true);
+    assert_eq!(crumbs[1].as_array().unwrap().len(), 3);
+    assert_eq!(crumbs[1][2], "books");
     for (target, expected) in [("org-title-over", [1., 0.]), ("org-volume-over", [0., 1.]), ("leave", [0., 0.])] {
         let hover = app.operation(&format!("organize-keys-bar-{target}"));
         assert_eq!(hover["work"]["organizerFocus"]["rowHover"], json!(expected), "{target}");
@@ -10610,6 +11241,9 @@ fn archive_tree_and_renamer_keep_inline_edits_and_menu_focus() {
     assert_eq!(path["work"]["organizerFocus"]["path"], true);
     assert_eq!(path["work"]["organizerFocus"]["pathSelected"], false);
     assert!(path["work"]["organizerFocus"]["caret"].as_u64().unwrap() > 0);
+    assert_eq!(app.operation("organize-keys-tab")["controls"]["control"], "org-open");
+    let opened = app.operation("organize-keys-enter");
+    assert_eq!(opened["work"]["organizerFocus"]["opened"], path["work"]["organizerFocus"]["pathValue"]);
     assert_eq!(app.operation("organize-keys-tab")["controls"]["control"], "org-folder");
     for row in 0..3 {
         let option = app.operation("organize-keys-tab");
@@ -10620,6 +11254,7 @@ fn archive_tree_and_renamer_keep_inline_edits_and_menu_focus() {
     assert_eq!(app.operation("organize-keys-tab")["controls"]["cursor"], 0);
     assert_eq!(app.operation("organize-keys-shift-tab")["controls"]["control"], "org-batch");
     assert_eq!(app.operation("organize-keys-shift-tab")["controls"]["control"], "org-folder");
+    assert_eq!(app.operation("organize-keys-shift-tab")["controls"]["control"], "org-open");
     assert_eq!(app.operation("organize-keys-shift-tab")["work"]["organizerFocus"]["pathSelected"], true);
     let path_end = app.operation("organize-ime-ctrl-end")["work"]["organizerFocus"]["caret"].as_u64().unwrap();
     let word = app.operation("organize-ime-ctrl-left");
@@ -10639,7 +11274,7 @@ fn archive_tree_and_renamer_keep_inline_edits_and_menu_focus() {
     assert_eq!(done["work"]["organizerFocus"]["tree"], true);
     assert_eq!(done["work"]["organizerFocus"]["missingPath"], false);
     assert_eq!(app.operation("organize-keys-bar-org-fold")["work"]["organizer"][1], 1);
-    for i in [1, 4, 2, 5, 3, 6, 7, 8, 9, 1] {
+    for i in [1, 2, 3, 4, 5, 6, 7, 8, 9, 1] {
         let result = app.operation("organize-keys-bar-org-conflicts");
         assert_eq!(result["work"]["organizerFocus"]["active"], i);
         assert_eq!(result["work"]["organizer"][1], 10);
@@ -10708,6 +11343,13 @@ fn archive_tree_and_renamer_keep_inline_edits_and_menu_focus() {
     assert_eq!(name["work"]["menu"], "ArchiveName");
     assert_eq!(name["work"]["renamer"]["source"], 0);
     assert_eq!(name["work"]["renamer"]["active"], 1);
+    assert_eq!(name["work"]["renamer"]["selectedAll"], true);
+    app.operation("organize-keys-right");
+    let caret = app.operation("organize-keys-left")["work"]["renamer"]["caret"].clone();
+    assert_eq!(app.operation("organize-keys-tab")["controls"]["control"], "archive-cancel");
+    let label = app.operation("organize-keys-bar-tool-archive-name-label");
+    assert_eq!(label["work"]["renamer"]["editing"], true);
+    assert_eq!(label["work"]["renamer"]["caret"], caret);
     assert_eq!(app.operation("organize-keys-tab")["controls"]["control"], "archive-cancel");
     assert_eq!(app.operation("organize-keys-shift-tab")["work"]["renamer"]["editing"], true);
     assert_eq!(app.operation("organize-keys-escape")["work"]["renamer"]["active"], 1);
@@ -10838,6 +11480,17 @@ fn archive_tree_and_renamer_keep_inline_edits_and_menu_focus() {
     }
     assert_eq!(app.operation("organize-keys-shift-tab")["controls"]["control"], "archive-all");
     assert_eq!(app.operation("organize-keys-bar-file-next")["work"]["renamer"]["active"], 1);
+    assert_eq!(app.operation("organize-keys-bar-tool-pattern-label")["work"]["menu"], "ArchivePattern");
+    assert_eq!(app.operation("organize-keys-escape")["controls"]["control"], "rename-pattern");
+    let start = app.operation("organize-keys-bar-tool-start-label");
+    assert_eq!(start["work"]["renamer"]["editing"], true);
+    assert_eq!(start["work"]["renamer"]["selectedAll"], false);
+    assert_eq!(start["work"]["renamer"]["caret"], 1);
+    assert_eq!(app.operation("organize-keys-home")["work"]["renamer"]["caret"], 0);
+    app.operation("organize-keys-tab");
+    let back = app.operation("organize-keys-bar-tool-start-label");
+    assert_eq!(back["work"]["renamer"]["caret"], 0);
+    app.operation("organize-keys-tab");
     assert_eq!(app.operation("organize-keys-bar-archive-start")["work"]["renamer"]["editing"], true);
     for (key, expected) in [("down", 0), ("up", 1), ("up", 2), ("down", 1), ("backspace", 0), ("up", 1), ("escape", 1)] {
         let edit = app.operation(&format!("organize-keys-{key}"));
@@ -10923,7 +11576,8 @@ fn archive_tree_restores_folded_scroll_and_tabs_to_the_first_group_without_losin
     let swept = app.operation("organize-gesture-org-sweep")["work"]["organizerFocus"].clone();
     assert!(swept["scroll"].as_f64().unwrap() > 0.);
     assert!(swept["preview"].as_u64().unwrap() > 1, "{swept}");
-    assert_eq!(app.operation("organize-gesture-org-sweep-end")["work"]["organizer"][2], swept["preview"]);
+    let dropped = app.operation("organize-gesture-org-sweep-end");
+    assert_eq!(dropped["work"]["organizer"][2], swept["preview"], "{} {swept}", dropped["work"]["organizerFocus"]);
     app.operation("organize-keys-home");
     let drag = app.operation("organize-gesture-org-thumb-end")["work"]["organizerFocus"].clone();
     assert_eq!(drag["scroll"], drag["extent"]);
@@ -11053,12 +11707,12 @@ fn archive_group_menu_opens_above_lower_rows_and_scrolls_to_the_last_option() {
     let end = app.operation("organize-keys-end");
     assert_eq!(end["controls"]["scroll"], list["extent"]);
     assert_eq!(end["work"]["organizerFocus"]["scroll"].as_f64(), Some(0.));
-    for row in 1..8 {
+    for row in 1..9 {
         let next = app.operation("organize-keys-tab");
         assert_eq!(next["controls"]["cursor"], row);
         assert_eq!(next["controls"]["inView"], true);
     }
-    assert_eq!(app.operation("organize-keys-shift-tab")["controls"]["cursor"], 6);
+    assert_eq!(app.operation("organize-keys-shift-tab")["controls"]["cursor"], 7);
     assert_eq!(app.operation("organize-keys-escape")["controls"]["control"], "org-batch");
     app.operation("organize-keys-bar-org-batch-second");
     let down = app.operation("organize-keys-down");
@@ -11564,6 +12218,15 @@ fn webtoon_keeps_the_visible_rows_sharp_through_zoom_jump_and_reopen() {
     assert_eq!(app.operation("bookmark")["marks"],1);
     let enlarged=app.operation("zoom-pointer");
     assert!(enlarged["scrollY"].as_f64().unwrap()>middle["scrollY"].as_f64().unwrap());
+    #[cfg(feature = "visual-checks")]
+    {
+        let height = |view: &Value| {
+            let displayed = view["ambient"]["frames"][0]["h"].as_f64().unwrap();
+            assert_eq!(view["ambient"]["heights"][0], displayed);
+            displayed
+        };
+        assert!(height(&enlarged) > height(&middle));
+    }
     let bottom=app.operation("scroll-end");
     assert_eq!(bottom["comic"]["bands"].as_array().unwrap().last(),Some(&json!(9*2048)));
     assert_eq!(bottom["ambient"]["glows"], 1);
@@ -11983,6 +12646,41 @@ fn audiobook_dialogs_scroll_from_the_close_button_and_reveal_bookmark_actions() 
 #[test]
 #[cfg(feature="visual-checks")]
 #[ignore="requires a desktop session"]
+fn audiobook_loading_waits_for_the_track_and_dialog_dismissal_waits_for_release() {
+    let home = tempfile::tempdir().unwrap();
+    let (books, manifest) = audiobook_fixture(home.path());
+    let mut app = App::launch(home.path(), &["--folder", books.to_str().unwrap(), "--reader-check", manifest.to_str().unwrap()]);
+    app.operation("");
+    app.operation("sample-wav");
+    app.operation("audio-size-1280x720");
+    for (motion, side, top) in [("full", 106., 279.5), ("reduced", 36., 314.5)] {
+        app.operation(&format!("audio-motion-{motion}"));
+        let waiting = app.operation("audio-loading");
+        let opening = &waiting["opening"];
+        assert!(waiting["toggleRect"].is_null());
+        assert_eq!(opening[0], side);
+        assert_eq!(opening[1], side);
+        assert!((opening[2].as_f64().unwrap() - top).abs() <= 1., "{opening}");
+        assert_eq!(opening[3], 18.);
+        assert!(app.operation("audio-loaded")["toggleRect"].is_array());
+    }
+    app.operation("audio-settings");
+    let down = app.operation("audio-press-outside");
+    assert_eq!(down["sheet"], true);
+    assert_eq!(down["field"], "dialog");
+    assert_eq!(app.operation("audio-release-inside")["sheet"], true);
+    app.operation("audio-press-outside");
+    let released = app.operation("audio-release-outside");
+    assert_eq!(released["sheet"], false);
+    assert_eq!(released["field"], "settings");
+    app.operation("audio-close");
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+}
+
+#[test]
+#[cfg(feature="visual-checks")]
+#[ignore="requires a desktop session"]
 fn audiobook_slider_previews_volume_and_seeks_only_on_release() {
     let home = tempfile::tempdir().unwrap();
     let (books, manifest) = audiobook_fixture(home.path());
@@ -12328,6 +13026,58 @@ fn simultaneous_launch_holds_files_until_ready_and_reuses_the_reader() {
 #[cfg(feature = "visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn dashboard_passage_scrolls_separately_and_tab_reaches_only_enabled_actions() {
+    let home = tempfile::tempdir().unwrap();
+    let launch = sample_books_with(home.path(), |cmd| {
+        cmd.env("BM_WIDTH", "1280").env("BM_HEIGHT", "720");
+    });
+    let profile = home.path().join("app");
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700).create(&profile).unwrap();
+    #[cfg(not(unix))]
+    fs::create_dir(&profile).unwrap();
+    let db = rusqlite::Connection::open(profile.join("Reader.sqlite")).unwrap();
+    db.execute_batch("CREATE TABLE storage(book,field,json,updated,PRIMARY KEY(book,field));").unwrap();
+    let path = home.path().canonicalize().unwrap().join("books/coast.pdf");
+    for count in [1, 2] {
+        let notes = (0..count).map(|i| json!({
+            "text": format!("{i} 달빛이 비추는 투명한 모래. ").repeat(65),
+            "pageIndex": i + 1, "color": 2, "createdAt": "2026-06-11T10:04:04.000Z"
+        })).collect::<Vec<_>>();
+        db.execute("INSERT OR REPLACE INTO storage VALUES(?1,'highlights',?2,1)",
+            rusqlite::params![path.to_str().unwrap(), json!(notes).to_string()]).unwrap();
+        let mut app = launch();
+        app.operation("");
+        let mut key = |op: &str| app.operation(&format!("organize-keys-{op}"))["controls"].clone();
+        key("dashboard");
+        key("focus-quote-link");
+        assert_eq!(key("tab")["control"], "passage-expand");
+        let open = key("enter");
+        assert_eq!(open["passageScroll"][0], 0.);
+        assert!(open["passageScroll"][1].as_f64().unwrap() > 0.);
+        assert!((open["passageScroll"][2].as_f64().unwrap() - 324.).abs() <= 1.);
+        let dragged = key("drag-quote-scroll");
+        assert_eq!(dragged["passageScroll"][0], open["passageScroll"][1]);
+        assert_eq!(dragged["journal"]["scroll"], open["journal"]["scroll"]);
+        key("focus-passage-expand");
+        assert_eq!(key("shift-tab")["control"], "quote-link");
+        for name in ["passage-expand", "passage-open", "passage-copy"] {
+            assert_eq!(key("tab")["control"], name);
+        }
+        if count == 1 {
+            assert_ne!(key("tab")["control"], "passage-next");
+        } else {
+            assert_eq!(key("tab")["control"], "passage-next");
+            assert!(key("enter")["passageScroll"].is_null());
+        }
+        writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+        app.finished();
+    }
+}
+
+#[cfg(feature = "visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn journal_book_scrollbar_moves_with_the_list_without_dragging_the_dashboard() {
     let home = tempfile::tempdir().unwrap();
     let launch = sample_books_with(home.path(), |cmd| {
@@ -12529,6 +13279,17 @@ fn month_goal_is_inline_keeps_invalid_input_and_returns_to_its_trigger() {
     assert_eq!(previous["journal"]["edit"], false);
     assert_eq!(previous["journal"]["day"], 1);
     assert_eq!(previous["journal"]["goal"], json!([0, 0]));
+    assert_eq!(previous["journal"]["animatedDays"], json!([]));
+    run("scroll-full");
+    assert_eq!(run("tab")["control"], "next-month");
+    assert_eq!(run("tab")["journal"]["focused"], true);
+    let second = run("right");
+    assert_eq!(second["journal"]["day"], 2);
+    assert_eq!(second["journal"]["animatedDays"], json!([1, 2]));
+    run("scroll-reduced");
+    let ninth = run("down");
+    assert_eq!(ninth["journal"]["day"], 9);
+    assert_eq!(ninth["journal"]["animatedDays"], json!([]));
     run("focus-today");
     let restored = run("enter");
     assert_eq!(restored["journal"]["month"], month);
@@ -12567,6 +13328,57 @@ fn daily_card_skips_the_container_and_mouse_open_does_not_draw_a_keyboard_outlin
     assert_eq!(run("escape")["control"], "rec-settings");
     assert_eq!(run("tab")["control"], "shuffle");
     assert_eq!(run("tab")["control"], "read-rec");
+}
+
+#[cfg(feature = "visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
+fn daily_preferences_scroll_the_focused_list_then_the_form_and_keep_search_editable() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = sample_books_with(home.path(), |cmd| {
+        cmd.env("BM_WIDTH", "1280").env("BM_HEIGHT", "720");
+    })();
+    app.operation("");
+    app.operation("root");
+    app.operation("organize-daily");
+    let mut key = |op: &str| app.operation(&format!("organize-keys-{op}"));
+    key("scroll-full");
+    key("focus-rec-settings");
+    key("enter");
+    key("daily-many");
+    let body = |v: &Value| v["controls"]["preferences"]["bodyScroll"].as_f64().unwrap();
+    let list = |v: &Value| v["controls"]["preferences"]["scroll"].as_f64().unwrap();
+    assert_eq!(body(&key("down")), 0.);
+    assert_eq!(key("tab")["controls"]["control"], "daily-all");
+    let down = key("down");
+    assert_eq!(body(&down), 40.);
+    assert_scroll_frames(&down, 0., 40.);
+    key("home");
+    for _ in 0..3 { key("tab"); }
+    let query = key("end");
+    assert_eq!(query["controls"]["preferences"]["search"], true);
+    assert_eq!(body(&query), body(&key("down")));
+    assert!(body(&key("pagedown")) > body(&query));
+    key("pageup");
+    let first = key("tab");
+    assert_eq!(first["controls"]["control"], "daily-genre");
+    let second = key("down");
+    assert_eq!(list(&second), 40.);
+    assert_eq!(body(&second), body(&first));
+    assert_eq!(second["controls"]["controlId"], 0);
+    let end = key("end");
+    assert_eq!(list(&end), end["controls"]["preferences"]["limit"].as_f64().unwrap());
+    assert_eq!(body(&end), body(&first));
+    let outer = key("end");
+    assert_eq!(body(&outer), outer["controls"]["preferences"]["bodyLimit"].as_f64().unwrap());
+    assert!(body(&outer) > body(&end));
+    let top = key("home");
+    assert_eq!(list(&top), 0.);
+    assert_eq!(body(&top), body(&outer));
+    assert_eq!(body(&key("home")), 0.);
+    assert_eq!(key("escape")["controls"]["control"], "rec-settings");
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
 }
 
 #[cfg(feature = "visual-checks")]

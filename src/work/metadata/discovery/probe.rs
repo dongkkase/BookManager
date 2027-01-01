@@ -9,6 +9,8 @@ impl Desk {
                 self.work.metadata.lookup.pending && !v.detail_pending && !v.assist.busy, &self.work.metadata.lookup.error)),
             "noticeTop":d.session.as_ref().map(|v| -f32::from(v.notice_scroll.offset().y)),
             "focusedHit":self.result_option_index("api-hit",w),
+            "coverButton":self.keys.option_target("preview-api-image")
+                .map(|(_, r)| [r.size.width, r.size.height].map(f32::from)),
             "index":d.session.as_ref().map(|v|v.selected),
             "choice":d.session.as_ref().map(|v|v.choice.name()),
             "resultsTop":d.session.as_ref().map(|v| -f32::from(v.scroll.offset().y)),

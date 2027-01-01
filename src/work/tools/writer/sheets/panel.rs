@@ -49,7 +49,7 @@ impl Desk {
             .child(self.scroll_region(list, &self.keys.inner, 57, cx).max_h(px(325.)))
             .child(button(action(editor_label("목록 새로고침")), "css-reload", c, cx, |d, w, cx| d.request_sheet(Action::Reload, w, cx)));
         let named = |name: &'static str, input| col().flex_1().min_w_0().gap(px(7.))
-            .child(label(name, 11., 400., c.muted).line_height(px(interface::size(17.)))).child(field(input));
+            .child(TextInput::label(input, label(name, 11., 400., c.muted).line_height(px(interface::size(17.))), cx)).child(field(input));
         let mut detail = col().flex_1().min_w_0().h_full().py(px(7.)).pr(px(7.)).gap(px(10.))
             .child(row().w_full().flex_none().items_start().gap(px(10.))
                 .child(named("프리셋 이름", &v.name)).child(named("설명", &v.description)))
@@ -138,7 +138,9 @@ impl Desk {
         if v.expanded {
             apply = apply.child(hint("미리보기와 EPUB에 반영됩니다. 기존 프리셋을 수정해도 책의 CSS는 자동으로 바뀌지 않습니다.", c.muted));
         }
-        controls = controls.child(label("적용 방식", 12., 400., c.ink))
+        let focus = self.studio().selects.controls[1].clone();
+        controls = controls.child(label("적용 방식", 12., 400., c.ink).id("sheet-mode-label")
+            .on_click(move |_, w, cx| focus.focus(w, cx)))
             .child(div().w(px(185.)).flex_none().child(self.writer_select(true, true, cx))).child(grow());
         let submit = item("적용", None, true, false);
         let dirty = v.dirty(cx);

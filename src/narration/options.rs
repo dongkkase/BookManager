@@ -95,19 +95,6 @@ impl Options {
     pub fn system_voice<'a>(&'a self,lang:&str,voices:&[Voice])->&'a str {
         if voices.iter().any(|v|v.id==self.voice_uri && v.supports(lang)) {&self.voice_uri} else {""}
     }
-
-    pub fn preview(&self,voices:&[Voice])->&'static str {
-        let lang=match self.engine {
-            Engine::System=>voices.iter().find(|v|v.id==self.voice_uri).map_or("ko",|v|&v.lang),
-            Engine::Google=>&self.google_voice,
-            _=>"ko",
-        };
-        match lang.split('-').next() {
-            Some("ja")=>"こんにちは。今日はどんな一日ですか？",
-            Some("ko")=>"안녕하세요! 오늘 하루 어떠세요?",
-            _=>"Hello! How are you today?",
-        }
-    }
 }
 
 pub(crate) fn voice_name(code:&str)->&'static str {

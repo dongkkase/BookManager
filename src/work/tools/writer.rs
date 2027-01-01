@@ -123,12 +123,16 @@ enum Dialog {
     Divider,
     Link,
     Footnote,
+    ImageAlt,
+    ImageSize,
     Overwrite,
     Css(bool),
     Plain,
     Blank,
     Imported,
 }
+
+const IMAGE_SIZE_SLIDER: usize = 10;
 
 enum Exit {Transfer(Launch),Home,Quit}
 #[derive(Clone,Copy,Debug,PartialEq)]

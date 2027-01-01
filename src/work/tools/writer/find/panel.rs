@@ -118,7 +118,8 @@ impl Desk {
                     "括弧で囲んだ部分を $1、$2 で再利用します。\n$& は一致全体、\\n は改行です。",
                 ][interface::current()], c)
             } else { text };
-            row().gap(px(8.)).flex_1().min_w(px(160.)).child(caption(name, 11., c.muted)).child(text)
+            let field = row().gap(px(8.)).flex_1().min_w(px(160.)).child(caption(name, 11., c.muted)).child(text);
+            TextInput::label(input, field, cx)
         };
         let action = |i, name| {
             let node = center().h(px(((interface::size(12.) * 1.44).round() + 10.).max(32.))).px(px(7.)).border_1().border_color(rgb(c.line)).rounded(px(7.))
@@ -142,6 +143,7 @@ impl Desk {
             .child(caption(if f.whole { "책 전체" } else { "현재 장" }, 11., c.ink))
             .child(grow()).child(icon("ChevronDown", 13., c.ink));
         let scope = row().gap(px(6.)).child(caption("검색 범위", 11., c.muted)).child(self.search_control(5, select, cx));
+        let scope = self.tool_control_label(scope, ("chapter-search", 5usize), cx);
         let flag = |i, on: bool, name| {
             let check = row().gap(px(6.)).rounded(px(4.)).child(archive_check(usize::from(on), 1, c))
                 .child(caption(name, 11., c.muted));

@@ -214,16 +214,17 @@ impl Desk {
         nav
     }
 
-    pub(super) fn tag_search(&self, scope: bool, w: &Window, cx: &Context<Self>) -> Div {
+    pub(super) fn tag_search(&self, scope: bool, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
         let t = &self.work.tools.tags;
         let (id, field) = if scope { ("tag-target-query", &t.search) } else { ("tag-query", &t.query) };
         let c = self.c;
         let icon_size = interface::size(12.);
-        row().h(px(style::header_hit().max(33.))).px(px(9.)).gap(px((20. - icon_size).max(0.))).rounded(px(7.))
+        let search = row().h(px(style::header_hit().max(33.))).px(px(9.)).gap(px((20. - icon_size).max(0.))).rounded(px(7.))
             .font(interface::ui_font(400.)).text_size(px(icon_size)).bg(rgb(c.card)).border_1().border_color(rgb(c.line))
             .when(field.focus_handle(cx).is_focused(w), |n| {
                 n.shadow(vec![style::outline_ring(c.accent, 3.), style::outline_ring(c.card, 1.)])
-            }).child(icon("ToolMagnifyingGlass", icon_size, c.muted)).child(self.inline_search(id, field, 10., w, cx))
+            }).child(icon("ToolMagnifyingGlass", icon_size, c.muted)).child(self.inline_search(id, field, 10., w, cx));
+        TextInput::label(field, search, cx)
     }
 
     fn tag_targets(&self, w: &Window, cx: &Context<Self>) -> Div {

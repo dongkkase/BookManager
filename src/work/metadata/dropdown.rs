@@ -65,6 +65,19 @@ impl Trigger {
         }
     }
 
+    // A click on an HTML select's label gives it focus without pressing the
+    // select itself. Keep its menu closed and its place in the tab order.
+    pub(super) fn label(self, node: Div, id: &'static str, cx: &Context<Desk>) -> Stateful<Div> {
+        node.id(id).on_click(cx.listener(move |s, _, w, cx| {
+            if s.menu != self.parent() || s.work_busy() || s.saving_catalog { return; }
+            if let Some((handle, _)) = self.target(&s.keys) {
+                s.finish_metadata_input(w, cx);
+                handle.focus(w, cx);
+                cx.notify();
+            }
+        }))
+    }
+
     pub(super) fn control(self, node: Div, cx: &Context<Desk>) -> Stateful<Div> {
         keyboard::focusable(node, self.id(), cx).cursor_pointer()
             .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {

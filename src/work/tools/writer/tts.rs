@@ -213,6 +213,18 @@ impl Session {
 
 #[cfg(feature="visual-checks")]
 impl Desk {
+    pub(super) fn voice_caption_point(&self, name: &str, cx: &App) -> Point<Pixels> {
+        let voice = &self.studio().voice;
+        let bounds = match name {
+            "voice-original-label" => voice.original.read(cx).code_bounds(),
+            "voice-spoken-label" => voice.spoken.read(cx).code_bounds(),
+            _ => voice.replacement.read(cx).rendered_bounds().unwrap(),
+        };
+        let target = point(bounds.left() + px(10.), bounds.top() - px(16.));
+        assert!(self.keys.scroll.bounds().contains(&target), "voice field off screen: {name}");
+        target
+    }
+
     pub(super) fn voice_report(&self, w: &Window, cx: &App)->Value {
         let t=self.studio();
         let Some(s)=t.session.as_ref() else {return Value::Null;};

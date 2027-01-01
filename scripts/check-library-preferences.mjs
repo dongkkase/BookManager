@@ -68,6 +68,8 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
         await state('focus-group');
         await state('label-alias');
         await state('focus-alias');
+        assert.deepEqual((await state('alias-start')).aliasSelection, [0, 0]);
+        assert.deepEqual((await state('alias-end')).aliasSelection, [2, 2]);
         assert.equal((await state('handle')).active,null);
         assert.equal((await state('row')).active,0);
         assert.equal((await state('preview-heading')).active,null);

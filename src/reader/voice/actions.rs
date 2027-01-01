@@ -7,6 +7,38 @@ pub(super) fn role(s:&mut Settings,i:usize)->&mut Profile {
     match i {1=>&mut s.dialogue,2=>&mut s.thought,_=>&mut s.narration}
 }
 
+enum Sample {
+    Voice,
+    Role(usize),
+    All,
+}
+
+// Only modify the copy used for this preview. A selected role reads the
+// whole sample, even when its text contains no dialogue or thought quotes.
+fn preview_line(options: &mut Options, sample: Sample) -> &'static str {
+    use crate::interface::tr;
+    let greeting = tr("안녕하세요! 오늘 하루 어떠세요?");
+    if options.engine != Engine::Supertonic { return greeting; }
+    let settings = &mut options.supertonic_reading;
+    if matches!(sample, Sample::All) {
+        return tr("그는 조용히 문을 열었다. ‘아무도 없겠지.’ “여기 있었구나. 하하하! 으아아아아악!”");
+    }
+    settings.dialogue_enabled = false;
+    settings.thought_enabled = false;
+    if let Sample::Role(index) = sample {
+        settings.narration = role(settings, index).clone();
+        tr(match index {
+            1 => "여기 있었구나! 한참 찾았잖아. 준비됐으면 같이 나갈까?",
+            2 => "이상하다. 분명 여기 두었는데. 조금 더 생각해 보자.",
+            _ => "저녁 햇살이 창가에 머물렀다. 그는 읽던 책을 덮고, 천천히 고개를 들었다.",
+        })
+    } else {
+        settings.narration.voice.clear();
+        settings.narration.custom_style = None;
+        greeting
+    }
+}
+
 impl Reader {
     fn load_voice(&mut self,then:Cmd,w:&mut Window,cx:&mut Context<Self>) {
         if self.voice.loading {return;}
@@ -132,26 +164,19 @@ impl Reader {
             }
             Cmd::Listen(engine, i) => {
                 if self.voice.listening == Some((engine, i)) { self.stop_reading(); return Ok(()); }
-                select(Arc::make_mut(&mut o), &self.voice.voices, engine, i);
+                let options = Arc::make_mut(&mut o);
+                select(options, &self.voice.voices, engine, i);
                 start.mode = Mode::Preview(None);
-                start.text = Some(o.preview(&self.voice.voices).into());
+                start.text = Some(preview_line(options, Sample::Voice).into());
                 self.play_text(start, o, w, cx)?;
                 self.voice.listening = Some((engine, i));
                 return Ok(());
             }
             Cmd::Preview(idx)=>{
-                if self.voice.preview==Some(idx) {self.stop_reading();return Ok(());}
+                if self.voice.preview == Some(idx) && self.voice.listening.is_none() {self.stop_reading();return Ok(());}
                 start.mode=Mode::Preview(idx);
-                let line=if o.engine==Engine::Supertonic {
-                    let s=&mut Arc::make_mut(&mut o).supertonic_reading;
-                    match idx {
-                        Some(0)=>"조용한 오후, 창가에 앉아 책을 펼쳤습니다.",
-                        Some(1)=>{s.dialogue_enabled=true;"“오늘은 무슨 책을 읽고 있어?”"}
-                        Some(_)=>{s.thought_enabled=true;"‘내일은 어디까지 읽을 수 있을까.’"}
-                        None=>"창문을 열었다. “아아아악! 깜짝이야.” ‘바람이었구나.’",
-                    }
-                } else {o.preview(&self.voice.voices)};
-                start.text=Some(line.into());
+                let sample = idx.map_or(Sample::All, Sample::Role);
+                start.text = Some(preview_line(Arc::make_mut(&mut o), sample).into());
             }
             _=>{}
         }
@@ -297,5 +322,50 @@ impl Reader {
                 if resume && let Err(e)=self.voice_start(Cmd::Play,w,cx) {self.notify_message(Tone::Error, e.to_string(),cx);}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use leaf::neural::Quotes;
+
+    #[test]
+    fn samples_use_the_viewer_language_and_leave_book_profiles_untouched() {
+        let book = Arc::new(Options::parse(&serde_json::json!({
+            "engine": "supertonic",
+            "supertonicVoice": "F4",
+            "supertonicReading": {
+                "narration": {"voice": "M3"},
+                "dialogue": {"voice": "F5", "speed": 1.2},
+                "thought": {"voice": "M2"},
+            }
+        }), 100));
+        let saved = serde_json::to_value(&book).unwrap();
+        for (locale, greeting) in ["안녕하세요! 오늘 하루 어떠세요?", "Hello! How are you today?", "こんにちは！今日はどうですか？"].into_iter().enumerate() {
+            crate::interface::with_language(locale, || {
+                let preview = |sample| {
+                    let mut options = book.clone();
+                    let line = preview_line(Arc::make_mut(&mut options), sample);
+                    let requests = options.supertonic_reading.requests(line, &options.supertonic_voice, language(), &mut Quotes::default());
+                    assert!(!requests.is_empty());
+                    assert!(requests.iter().all(|r| r.lang == language()));
+                    (line, requests)
+                };
+                let (line, voices) = preview(Sample::Voice);
+                assert_eq!(line, greeting);
+                assert!(voices.iter().all(|r| r.part.voice == "F4"));
+                for (role, voice) in ["M3", "F5", "M2"].into_iter().enumerate() {
+                    let (_, parts) = preview(Sample::Role(role));
+                    assert!(parts.iter().all(|r| r.part.voice == voice));
+                    if role == 1 { assert_eq!(parts[0].part.speed, 1.2); }
+                }
+                let (_, all) = preview(Sample::All);
+                for voice in ["M3", "M2", "F5"] {
+                    assert!(all.iter().any(|r| r.part.voice == voice), "{}: {voice}", language());
+                }
+            });
+        }
+        assert_eq!(serde_json::to_value(&book).unwrap(), saved);
     }
 }

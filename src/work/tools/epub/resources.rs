@@ -106,16 +106,20 @@ impl Desk {
         plan = plan.child(first);
         if g.manual && image && !a.remove && r.reason.is_empty() && !r.encrypted {
             let mut fields = row().gap_x(px(10.)).gap_y(px(4.)).flex_wrap();
+            let overrides = self.work.tools.epub.overrides.get(&i).filter(|_| a.convert);
             for (index, caption) in ["JPEG 품질", "긴 변"].into_iter().enumerate() {
                 if index == 0 && r.media != "image/jpeg" { continue; }
-                let input = if let Some(pair) = self.work.tools.epub.overrides.get(&i) {
+                let input = if let Some(pair) = overrides {
                     self.epub_number(&pair[index], true, index == 0, cx)
                 } else {
                     field(c).h(px(interface::size(28.))).w(px(59.)).rounded(px(6.)).justify_center()
                         .child(label([a.quality as u32, a.dimension][index].to_string(), 11., 450., c.muted))
                 };
                 let block = row().gap(px(5.)).child(label(caption, 11., 520., c.ink)).child(input)
-                    .when(index == 1, |n| n.child(label("px", 11., 420., c.muted))).id(("epub-measure", i * 2 + index));
+                    .when(index == 1, |n| n.child(label("px", 11., 420., c.muted)));
+                let block = if let Some(pair) = overrides {
+                    TextInput::label(&pair[index], block, cx)
+                } else { block.id(("epub-measure", i * 2 + index)) };
                 fields = fields.child(explain(block, if index == 1 { "긴 변의 최대 크기: 256~8192 px. 0은 원본 크기를 유지합니다." } else { "품질을 낮추면 용량이 줄어들 수 있지만 이미지 선명도도 낮아질 수 있습니다." }, c));
             }
             plan = plan.child(fields.when(!a.convert, |n| n.opacity(0.56)));

@@ -63,10 +63,12 @@ impl Desk {
         let mut summary = row().w_full().flex_wrap().flex_none().gap_x(px(10.)).gap_y(px(4.)).child(duration_parts(sum, c));
         if let Some(trend) = weekly_change(sum, previous) {
             let ink = if trend > 0 { c.good } else { c.muted };
-            summary = summary.child(row().gap(px(2.)).rounded(px(6.)).px(px(6.)).py(px(3.))
+            let comparison = if trend > 0 { format!("+{trend}") } else { trend.to_string() };
+            let badge = row().id("weekly-change").gap(px(2.)).rounded(px(6.)).px(px(6.)).py(px(3.))
                 .bg(rgb(if trend > 0 { mix(c.card, c.good, 0.1) } else { c.soft }))
                 .when(trend != 0, |n| n.child(icon(if trend > 0 { "ArrowUp" } else { "ArrowDown" }, 12., ink)))
-                .child(label(format!("{}%", trend.abs()), 12., 520., ink)));
+                .child(label(format!("{}%", trend.abs()), 12., 520., ink));
+            summary = summary.child(title_hint(badge, interface::translated!("이전 7일 대비 {}%", comparison), c));
         }
         summary = summary.child(label(format!("{} – {}", date(7).format("%m.%d"), today.format("%m.%d")), 12.5, 450., c.muted).ml_auto());
         let mut chart = row().w_full().flex_none().relative().h(px(100.)).mt(px(12.)).gap(px(if available <= 430. { 2. } else { 8. }));

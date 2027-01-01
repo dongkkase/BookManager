@@ -112,7 +112,7 @@ impl Desk {
         }
     }
 
-    fn epub_quality(&self, item: &Book, cx: &Context<Self>) -> Div {
+    fn epub_quality(&self, item: &Book, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let t = &self.work.tools.epub;
         let value = item.settings.general.quality;
@@ -155,9 +155,12 @@ impl Desk {
                     cx.stop_propagation();
                 }))
         } else { track.id("epub-quality-off") };
-        line.child(explain(track, "품질을 낮추면 용량이 줄어들 수 있지만 이미지 선명도도 낮아질 수 있습니다.", c))
+        let focus = t.quality.clone();
+        let line = line.child(track)
             .child(label(format!("{value}%"), 12., interface::list_weight(650.), if active { c.accent } else { c.muted })
-                .w(px(interface::size(12.) * 3.5)).text_right())
+                .w(px(interface::size(12.) * 3.5)).text_right()).id("epub-quality-label")
+            .when(active, |n| n.on_click(move |_, w, cx| focus.focus(w, cx)));
+        explain(line, "품질을 낮추면 용량이 줄어들 수 있지만 이미지 선명도도 낮아질 수 있습니다.", c)
     }
 
     pub(super) fn epub_reset(&self, cx: &Context<Self>) -> Stateful<Div> {
@@ -260,9 +263,12 @@ impl Desk {
         let dimension = row().min_h(px(control_height())).flex_wrap().justify_between().gap(px(8.))
             .child(label("이미지 최대 긴 변", 12., 400., c.ink))
             .child(row().gap(px(8.)).child(label("0 = 원본", 11., 400., c.muted)).child(input).child(label("px", 12., 400., c.ink)));
+        let dimension = if g.images && !fixed {
+            TextInput::label(&self.work.tools.epub.dimension, dimension, cx)
+        } else { dimension.id("epub-long") };
         let hint = if fixed { "고정 레이아웃에서는 공통 설정이 원본 이미지 크기를 유지합니다." } else { "긴 변의 최대 크기: 256~8192 px. 0은 원본 크기를 유지합니다." };
         let image = col().gap(px(4.)).pl(px(22.)).pt(px(4.)).pb(px(2.)).child(self.epub_quality(item, cx))
-            .child(explain(dimension.id("epub-long"), hint, c)).child(self.epub_option(item, 1, cx));
+            .child(explain(dimension, hint, c)).child(self.epub_option(item, 1, cx));
         col().flex_none().child(self.epub_option(item, 0, cx)).child(image.when(!g.images, |n| n.opacity(0.52)))
     }
 

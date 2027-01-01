@@ -19,8 +19,23 @@ impl Desk {
     pub(super) fn organizer_rule(&mut self,i:usize,cx:&mut Context<Self>) {
         let state=&mut self.work.organizer;
         let q=&mut self.work.queues[0];
-        if i < 3 { state.layout.path_rule(q, state.group, i); }
-        else { state.layout.action(q, state.group, i-3); }
+        if i < 3 {
+            state.layout.path_rule(q, state.group, i);
+            state.suggest_titles(q);
+        } else if i == dialogs::PREVIOUS_TITLE {
+            let mut applied = 0;
+            if let Some(titles) = &state.titles {
+                for index in state.layout.targets(q, state.group) {
+                    applied += titles.apply(&mut q.files[index].org, true);
+                }
+            }
+            if applied == 0 {
+                self.message("이 폴더에 저장한 이전 책 제목이 없습니다.", cx);
+                return;
+            }
+        } else {
+            state.layout.action(q, state.group, i-3);
+        }
         state.invalidate();
         cx.notify();
     }
@@ -39,6 +54,19 @@ impl Desk {
         state.path_edit = Some((group,value));
         state.input.focus_handle(cx).focus(w,cx);
         cx.notify();
+    }
+
+    pub(super) fn open_organizer_folder(&mut self, group: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let files = &self.work.queues[0].files;
+        let Some(item) = self.work.organizer.layout.groups.get(group) else { return; };
+        let target = &files[item.files[0]].org.target;
+        if target.as_os_str().is_empty() || item.files.iter().any(|&i| files[i].org.target != *target) { return; }
+        if self.automated {
+            #[cfg(feature = "visual-checks")]
+            { self.work.organizer.directory_requested = Some(target.clone()); }
+            return;
+        }
+        self.open_explorer_directory(target.clone(), false, w, cx);
     }
 
     pub(super) fn organizer_clip(&mut self,group:usize,search:bool,cx:&mut Context<Self>) {
@@ -81,7 +109,10 @@ impl Desk {
             let name=if intake::archive(&intake::ext(path)) {names::stem(path)} else {text};
             if crate::files::engine::valid(name.trim_end_matches('.'))
                 && let Some(v)=q.files.get_mut(i).and_then(|f|f.org.volumes.get_mut(j)) {
-                v.name=name;
+                if v.name != name {
+                    v.name = name;
+                    v.naming = plan::Naming::Edited;
+                }
                 count+=1;
             }
         }
@@ -115,7 +146,10 @@ impl Desk {
                 crate::telemetry::Activity::start(crate::telemetry::Feature::Organizer,None)
                     .result(engine::run(items,&opts,&link,&profile::root(),&p),p.stopped())
             },
-            |s,result,w,cx|{
+            |s,mut result,w,cx|{
+                if let Some(titles) = &mut result.title_changes {
+                    s.work.organizer.titles.get_or_insert_default().merge(std::mem::take(titles));
+                }
                 let sources = s.work.queues[0].files.iter().filter(|f| f.checked)
                     .map(|f| f.path.clone()).collect::<Vec<_>>();
                 let changed = result.skipped < sources.len();

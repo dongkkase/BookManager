@@ -147,7 +147,7 @@ fn destination(caption:&Rich)->Option<Tab>{
     }
     Some(match caption.text.trim(){
         "폴더"=>Tab::Folder,
-        "압축 파일 구조 정리(평탄화)"=>Tab::Organizer,
+        "압축 파일 구조 정리" | "압축 파일 구조 정리(평탄화)"=>Tab::Organizer,
         "내부 파일명 변경"=>Tab::Renamer,
         "메타데이터 관리"=>Tab::Metadata,
         "공유 서버"=>Tab::Sharing,

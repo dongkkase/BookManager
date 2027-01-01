@@ -4,6 +4,14 @@ use anyhow::{Context,Result,ensure};
 use std::{collections::{BTreeMap,HashMap},path::{Path,PathBuf},sync::LazyLock};
 use unicode_normalization::UnicodeNormalization;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Naming {
+    Extracted,
+    Previous,
+    Edited,
+    Generated,
+}
+
 #[derive(Clone)]
 pub struct Volume {
     pub original:String,
@@ -11,6 +19,8 @@ pub struct Volume {
     pub root: bool,
     pub name:String,
     pub extracted:String,
+    pub(super) title_end: usize,
+    pub(super) naming: Naming,
     pub spinoff:bool,
     pub suffix:String,
     pub pages:usize,
@@ -107,7 +117,8 @@ fn split(path:&Path,entries:&[Member],wrapper:Option<&str>)->Vec<Volume> {
             let suffix=if item.nested {intake::ext(Path::new(part))}
                 else if root {intake::ext(path)} else {"zip".to_string()};
             let spinoff = names::spinoff(&name);
-            volumes.push(Volume{original:name,root,name:String::new(),extracted:String::new(),spinoff,suffix,pages:0,nested,slots:vec![],prefix});
+            volumes.push(Volume{original:name,root,name:String::new(),extracted:String::new(),
+                title_end: 0, naming: Naming::Extracted, spinoff,suffix,pages:0,nested,slots:vec![],prefix});
             volumes.len()-1
         });
         let volume=&mut volumes[group];
@@ -255,7 +266,7 @@ fn name_volumes(path: &Path, plan: &mut Plan) {
         // when resolving the complete set of checked outputs.
         for volume in volumes {
             let member = volume.member_name().filter(|&name| count != 1 || name != "Root_Files");
-            volume.extracted = title.suggested(member, count);
+            (volume.extracted, volume.title_end) = title.suggestion(member, count);
             volume.name.clone_from(&volume.extracted);
         }
     }

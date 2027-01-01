@@ -146,7 +146,7 @@ impl Desk {
             source: if tab == Tab::Pictures { "google" } else { "all" },
             source_picker: None, photo_history: VecDeque::new(), profile_provider: "all", photo_provider: "google", searching: false,
             arrival: arrival::Arrival::default(), anchors: arrival::Anchors::default(), previous_photo: None,
-            animate_upload: false, open_editor: false, focus_edit: false, initial_focus: true, positions: Default::default(),
+            animate_upload: false, open_editor: false, focus_edit: false, positions: Default::default(),
             scroll: ScrollHandle::new(), preview_scroll: ScrollHandle::new(), tab_scroll: ScrollHandle::new(),
             notice:self.lib.profiles.error.then(||"저장된 저자 정보를 읽을 수 없습니다. 저장 경로를 확인하세요.".into()),
             report:None,shown:6,busy:false,task:Arc::new(AtomicBool::new(false)),restore:false,hide:false,
@@ -174,7 +174,6 @@ impl Desk {
             if tab == Tab::Edit { edit.fit_biography(None, cx); }
             edit.source = if tab == Tab::Pictures { edit.photo_provider } else { edit.profile_provider };
         }
-        edit.initial_focus = false;
         self.focus_popup_option("author-tab", w, cx);
         cx.notify();
     }
@@ -284,8 +283,7 @@ impl Desk {
         edit.editing_result = true;
         edit.fill(w, cx);
         self.author_tab(Tab::Edit, w, cx);
-        let edit = self.portraits.editor.as_mut().unwrap();
-        edit.initial_focus = true;
+        let edit = self.portraits.editor.as_ref().unwrap();
         edit.inputs[0].focus_handle(cx).focus(w, cx);
     }
 

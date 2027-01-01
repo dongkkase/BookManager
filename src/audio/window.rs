@@ -299,6 +299,10 @@ impl Panel {
     fn key(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>) {
         let key=e.keystroke.key.as_str();
         let m=e.keystroke.modifiers;
+        if self.now.reading_details && key != "escape" && !((m.platform || m.control) && key == "w") {
+            cx.stop_propagation();
+            return;
+        }
         if !m.platform && !m.control && (self.choice_key(e, w, cx) || !m.alt && self.control_key(e, w, cx)) {
             cx.stop_propagation();
             cx.notify();

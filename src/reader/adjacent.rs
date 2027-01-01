@@ -70,7 +70,8 @@ impl Reader {
             let _ = weak.update_in(cx, |reader, w, cx| {
                 reader.adjacent.loading = false;
                 let Ok(Opened(session, bytes)) = result else {
-                    reader.notify_message(Tone::Error, "인접한 파일을 열 수 없습니다.", cx);
+                    let message = if n == 0 { "이 책을 다시 열 수 없습니다." } else { "인접한 파일을 열 수 없습니다." };
+                    reader.notify_message(Tone::Error, message, cx);
                     return;
                 };
                 let Some(handle) = w.window_handle().downcast::<Reader>() else { return };

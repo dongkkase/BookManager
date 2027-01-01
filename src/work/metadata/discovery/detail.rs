@@ -10,13 +10,21 @@ fn language(value: &str) -> &str {
 }
 
 impl Desk {
-    fn result_cover(&self, v: &Session, width: f32, w: &Window, cx: &Context<Self>) -> Div {
+    fn result_cover(&self, v: &Session, width: f32, compact: bool, w: &Window, cx: &Context<Self>) -> Div {
         let height = (width * 1.5).min(self.height * 0.43).min(340.);
         let local = v.current().and_then(|i|v.thumbs.images.get(&i)).and_then(Option::as_ref);
         let cover = v.image.as_ref().map(|p|&p.0).or(local);
+        let mut shadows = style::css_shadow(0x0a15231f, 8., 19.);
+        shadows.extend(style::css_shadow(0x0a152326, 1., 3.));
         if let Some(pic) = cover {
-            let image = center().w(px(width)).h(px(height)).overflow_hidden()
-                .child(img(pic.clone()).size_full().object_fit(ObjectFit::Contain));
+            let (x, y) = render::fit_cover(pic, width, height);
+            // Only the actual artwork is a zoom target. The wider layout
+            // keeps a 2:3 slot, while narrow previews flow up under the image.
+            let slot = row().w(px(width)).h(px(if compact { y } else { height }))
+                .flex_none().items_start().justify_center();
+            let image = center().w(px(x)).h(px(y)).flex_none().rounded_l(px(5.)).rounded_r(px(8.))
+                .shadow(shadows)
+                .child(img(pic.clone()).size_full().rounded_l(px(5.)).rounded_r(px(8.)).object_fit(ObjectFit::Contain));
             if v.image.is_some() && let Some(hit) = v.hit() {
                 let c = self.c;
                 let focused = w.last_input_was_keyboard() && self.result_button_focused("preview-api-image", w);
@@ -27,14 +35,14 @@ impl Desk {
                 let pic = pic.clone();
                 let title = hit.title.clone();
                 let author = get(&hit.fields,"writer").to_owned();
-                return div().w(px(width)).flex_none().child(click(image,"preview-api-image",cx,move |s,w,cx| {
+                return slot.child(click(image,"preview-api-image",cx,move |s,w,cx| {
                     s.preview_search_cover(pic.clone(), title.clone(), author.clone(), w, cx);
                 }));
             }
-            image
+            slot.child(image)
         } else {
-            self.file_art(width,height,false).flex_none().bg(rgb(self.c.soft)).border_color(rgba(0)).rounded(px(6.))
-                .shadow(shadow(0x11192826,5.,14.))
+            self.file_art(width,height,false).flex_none().bg(rgb(self.c.soft)).border_color(rgba(0))
+                .rounded_l(px(5.)).rounded_r(px(8.)).shadow(shadows)
         }
     }
 
@@ -161,7 +169,7 @@ impl Desk {
         let facts = self.result_facts(v, hit, w, if compact { width } else { width - cover_width - gap }, compact, cx);
         if !compact && facts.is_none() && v.image.is_none() { cover_width = 104.; }
         let title = self.result_title(v, hit, compact, if stacked { width } else { width - cover_width - gap }, w, cx);
-        let cover = self.result_cover(v, cover_width, w, cx);
+        let cover = self.result_cover(v, cover_width, compact, w, cx);
         if compact {
             detail = detail.child(source);
             if stacked { detail = detail.child(center().w_full().child(cover)).child(title); }

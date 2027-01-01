@@ -118,8 +118,9 @@ impl Desk {
         }
         let mut patterns = col().w_full().flex_none().gap(px(10.));
         for (i, name) in ["기존 형식","새 형식"].into_iter().enumerate() {
-            patterns = patterns.child(col().w_full().flex_none().gap(px(7.))
-                .child(caption(interface::tr(name), 12., 640., c.ink, w))
+            let title = row().w_full().pb(px(7.)).child(caption(interface::tr(name), 12., 640., c.ink, w));
+            patterns = patterns.child(col().w_full().flex_none()
+                .child(TextInput::label(&d.inputs[i], title, cx))
                 .child(self.pattern_field(i, true, w, cx)));
         }
         let hint = d.error.as_deref().unwrap_or(if d.mode.regex {
@@ -130,11 +131,16 @@ impl Desk {
             .child(self.rename_flag(0, w, cx)).child(self.rename_flag(1, w, cx)).child(self.rename_flag(2, w, cx))
             .child(row().when(!stacked, |n| n.w_full().justify_between()).gap(px(7.)).flex_none()
                 .child(self.rename_flag(3, w, cx)).child(self.pattern_field(3,d.mode.pad,w,cx)));
-        let slot = |name, field| row().flex_none().gap(px(7.)).child(caption(interface::tr(name), 12., 450., c.ink, w)).child(field);
+        let title = |name| row().pr(px(7.)).child(caption(interface::tr(name), 12., 450., c.ink, w));
+        let number = |name, index| row().flex_none()
+            .when_else(d.mode.sequence, |n| n.child(TextInput::label(&d.inputs[index], title(name), cx)),
+                |n| n.child(title(name)))
+            .child(self.pattern_field(index, d.mode.sequence, w, cx));
         let seq = options().child(row().flex_none().when(!stacked, |n| n.w_full()).child(self.rename_flag(4, w, cx)))
-            .child(slot("시작", self.pattern_field(2,d.mode.sequence,w,cx)))
-            .child(slot("자릿수", self.pattern_field(4,d.mode.sequence,w,cx)))
-            .child(slot("위치", self.sequence_position(w, cx)));
+            .child(number("시작", 2))
+            .child(number("자릿수", 4))
+            .child(row().flex_none().child(self.file_select_label(title("위치"), d.mode.sequence, cx))
+                .child(self.sequence_position(w, cx)));
         rules.child(patterns)
             .child(hint_text(interface::tr(hint), width, if d.error.is_some() { c.danger } else { c.muted }, w))
             .child(flags).child(seq)
@@ -218,13 +224,13 @@ impl Desk {
                         let face = Lettering::listing(font, weight, ink);
                         let field = div().w(px(widths[slot])).flex_none().px(px(9.))
                             .child(face.ellipsis(value.clone(), leading(face.size, 1.35))).id(("rename-cell", i * 4 + slot));
-                        explain(field, value, c)
+                        title_hint(field, value, c)
                     };
                     Some(row().w_full().h(px(row_height)).border_t_1().border_color(rgb(c.line))
                         .id(("rename-preview", i)).hover(move |n| n.bg(rgb(c.panel)))
                         .child(cell(0, source.old.clone(), 12.,480.,c.ink))
                         .child(cell(1, row_data.next.clone(), 12., if good { 600. } else { 480. }, if good { c.accent } else { c.ink }))
-                        .child(explain(status_cell, status, c))
+                        .child(title_hint(status_cell, status, c))
                         .child(cell(3, source.path.to_string_lossy().nfc().collect(), 11.,480.,c.muted)))
                 }).collect::<Vec<_>>()
             })).w_full().h(px(viewport - row_height)).smooth_scroll(&dialog.scroll);

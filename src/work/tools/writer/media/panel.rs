@@ -50,9 +50,11 @@ impl Desk {
         let input = row().w_full().h(px(self.writer_insets().2.max(interface::size(13.) * 1.4 + 2.))).px(px(11.)).text_size(px(interface::size(13.)))
             .border_1().border_color(rgb(if invalid { c.danger } else { c.edge })).rounded(px(7.)).bg(rgb(if enabled { c.card } else { c.soft }))
             .when(field.focus_handle(cx).is_focused(w), |n| n.shadow(crate::style::choice_ring(c, false, true)));
-        let input = if enabled { input.child(field.clone()) }
+        let input = if enabled { TextInput::padded(field, input) }
             else { input.child(line(field.read(cx).content.clone(), 13., 440., c.muted).w_full()) };
-        col().w_full().gap(px(7.)).child(label(name, 12., 550., c.muted)).child(input)
+        let title = label(name, 12., 550., c.muted);
+        let title = if enabled { TextInput::label(field, title, cx) } else { title.id(("disabled-media", field.entity_id())) };
+        col().w_full().gap(px(7.)).child(title).child(input)
     }
 
     pub(in crate::work::tools::writer) fn media_dialog(&self, w: &Window, cx: &Context<Self>) -> Div {

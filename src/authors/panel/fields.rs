@@ -4,7 +4,7 @@ impl Editor {
     fn field(&self, slot: Option<usize>, c: Colors, w: &Window, cx: &Context<Desk>) -> Div {
         let field = slot.map_or(&self.query, |i| &self.inputs[i]);
         let focus = field.focus_handle(cx);
-        let focused = focus.is_focused(w) && (w.last_input_was_keyboard() || self.initial_focus);
+        let focused = focus.is_focused(w);
         let height = match slot {
             Some(4) => self.biography_height,
             Some(_) => 22. + button_line(),
@@ -15,8 +15,7 @@ impl Editor {
             .text_size(px(interface::size(if multiline { 13. } else { 12. })))
             .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).rounded(px(7.))
             .text_color(rgb(if slot.is_some() && !multiline { c.muted } else { c.ink })).cursor_text()
-            .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {
-                if let Some(e) = &mut s.portraits.editor { e.initial_focus = false; }
+            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, w, cx| {
                 focus.focus(w, cx);
                 cx.notify();
             }));
@@ -24,7 +23,8 @@ impl Editor {
         area = area.child(if multiline { input.child(field.clone()) }
             else { TextInput::padded(field, input.h_full()) });
         if focused {
-            area = area.child(div().absolute().inset(px(-5.)).rounded(px(11.)).border_2().border_color(rgb(c.accent)));
+            let outset = if multiline { 4. } else { 5. };
+            area = area.child(div().absolute().inset(px(-outset)).rounded(px(7. + outset)).border_2().border_color(rgb(c.accent)));
         }
         if multiline && !self.busy {
             area = area.child(crate::controls::textarea_grip(c, move |y| crate::Drag::AuthorBiography(y, height), cx));
@@ -33,14 +33,10 @@ impl Editor {
         let caption = Lettering::workspace(12., 400., c.muted).shape(field_label(i), w);
         let line = shaped_height(&caption, w);
         let bounds = self.positions[i].clone();
-        let focus = field.focus_handle(cx);
-        col().w_full().min_w_0().flex_1().gap(px(8.)).relative()
+        let title = row().w_full().pb(px(8.)).child(shaped_caption(caption, line));
+        col().w_full().min_w_0().flex_1().relative()
             .child(canvas(move |r, _, _| bounds.set(r), |_, _, _, _| {}).absolute().inset_0())
-            .child(shaped_caption(caption, line).cursor_text()
-                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, w, cx| {
-                    focus.focus(w, cx);
-                    cx.notify();
-                })))
+            .child(TextInput::label(field, title, cx))
             .child(area)
     }
 }

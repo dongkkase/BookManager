@@ -60,7 +60,7 @@ pub struct Notebook {
     pub(super) more_books: usize,
     pub(super) catalog: Catalog,
     pub(super) quote_open: bool,
-    pub(super) quote_scroll: ScrollHandle,
+    pub(crate) quote_scroll: ScrollHandle,
     pub(super) failed: Option<String>,
     pub(super) deleting: Option<crate::reader::storage::Origin>,
     revision: u64,
@@ -168,6 +168,11 @@ impl Notebook {
 
     #[cfg(feature="visual-checks")]
     pub(crate) fn applied_query(&self)->&str {&self.filter.query}
+
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn expanded_passage(&self) -> Option<&ScrollHandle> {
+        self.quote_open.then_some(&self.quote_scroll)
+    }
 
     #[cfg(feature="visual-checks")]
     pub(crate) fn probe(&self, w: &gpui::Window, cx: &gpui::App) -> serde_json::Value {

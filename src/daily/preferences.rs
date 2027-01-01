@@ -94,6 +94,16 @@ fn preference_label(text: &'static str) -> &'static str {
 
 fn radius(c: Colors) -> Pixels { c.round(6.).min(px(14.)) }
 
+fn preference_list(name: &str) -> Option<usize> {
+    match name {
+        "daily-library" => Some(0),
+        "daily-genre" => Some(1),
+        "daily-format" => Some(2),
+        "restore-book" | "restore-series" => Some(3),
+        _ => None,
+    }
+}
+
 fn normal(size: f32) -> f32 { (interface::size(size) * 1.44).round() }
 
 fn paragraph(text: &'static str, size: f32, width: f32, c: Colors, w: &Window) -> Div {
@@ -127,6 +137,19 @@ impl Desk {
         if index == 67 { self.keys.scroll.clone() } else { self.daily.lists[index - 68].clone() }
     }
 
+    pub(crate) fn daily_scroll_key(&self, active: Option<&str>, key: &str, w: &Window, cx: &mut App) -> bool {
+        if self.daily.query.focus_handle(cx).is_focused(w) {
+            if !matches!(key, "pageup" | "pagedown") { return false; }
+        } else if let Some(index) = active.and_then(preference_list) {
+            // At a list boundary the next keystroke scrolls the surrounding form.
+            if crate::style::scroll::vertical(&self.daily.lists[index], key, w, cx)
+                .is_some_and(|change| change != px(0.)) { return true; }
+        } else if !matches!(active, Some("daily-all" | "exclude-book" | "exclude-series")) {
+            return false;
+        }
+        Self::scroll_area_key(&self.keys.scroll, key, w, cx)
+    }
+
     pub(crate) fn reveal_daily_focus(&self, active: Option<(&str, Bounds<Pixels>)>, w: &Window, cx: &mut App) {
         let [libraries, genres, formats, excluded] = &self.daily.lists;
         let animate = crate::style::scroll::capture([libraries, genres, formats, excluded, &self.keys.scroll]);
@@ -135,20 +158,14 @@ impl Desk {
                 keyboard::reveal_navigation(&self.keys.scroll, bounds.dilate(px(10.)));
             }
         } else if let Some((name, mut bounds)) = active {
-            let nested = match name {
-                "daily-library" => Some(0),
-                "daily-genre" => Some(1),
-                "daily-format" => Some(2),
-                "restore-book" | "restore-series" => Some(3),
-                "daily-all" | "exclude-book" | "exclude-series" => None,
-                _ => return,
-            };
-            if let Some(list) = nested {
+            if let Some(list) = preference_list(name) {
                 if list < 3 {
                     let side = px(interface::size(15.));
                     bounds = Bounds::new(point(bounds.left() + px(11.), bounds.center().y - side * 0.5), size(side, side));
                 }
                 bounds.origin.y += keyboard::reveal_navigation(&self.daily.lists[list], bounds);
+            } else if !matches!(name, "daily-all" | "exclude-book" | "exclude-series") {
+                return;
             }
             keyboard::reveal_navigation(&self.keys.scroll, bounds);
         }
@@ -400,6 +417,7 @@ impl Daily {
             "libraries": self.draft.libraries.len(), "formats": self.draft.formats,
             "genres": self.draft.genres, "excluded": self.draft.excluded_books.len(),
             "scroll": -f32::from(self.lists[1].offset().y),
+            "limit": f32::from(self.lists[1].max_offset().y),
         })
     }
 }

@@ -76,11 +76,11 @@ impl Desk {
         };
         let inputs = row().w_full().gap(px(12.)).mt(px(13.)).mb(px(14.))
             .child(self.writer_select(false, true, cx)).child(self.writer_select(true, true, cx));
+        let caption = label("합친 장 제목", 12., 550., c.muted).line_height(px((interface::size(12.) * 1.44).round()));
+        let field = outline(c).w_full().h(px(input_height)).rounded(px(7.)).border_color(rgb(c.edge))
+            .when(t.input.focus_handle(cx).is_focused(w), |d| d.shadow(choice_ring(c, false, true)));
         let title = col().w_full().gap(px(7.)).mb(px(1.))
-            .child(label("합친 장 제목", 12., 550., c.muted).line_height(px((interface::size(12.) * 1.44).round())))
-            .child(outline(c).w_full().h(px(input_height)).rounded(px(7.)).border_color(rgb(c.edge))
-                .when(t.input.focus_handle(cx).is_focused(w), |d| d.shadow(choice_ring(c, false, true)))
-                .child(t.input.clone()));
+            .child(TextInput::label(&t.input, caption, cx)).child(TextInput::padded(&t.input, field));
         let keep = row().group("checkbox-label").w_full().gap(px(8.)).items_start().rounded(px(4.))
             .child(style::native_checkbox(interface::size(15.).max(15.), m.headings, c).mt(px(3.)))
             .child(label("두 번째 장부터 기존 장 제목을 본문 제목으로 남기기", 12., 400., c.ink)

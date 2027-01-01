@@ -41,7 +41,8 @@ impl Desk {
         let mut bar = row().w_full().flex_none().gap(px(10.)).px(px(layout.padding))
             .py(px(if layout.compact { 7. } else { 14. })).border_b_1().border_color(rgb(c.line));
         if !layout.narrow {
-            bar = bar.child(dropdown::heading(search_heading(), 12., 680., c, w));
+            let title = dropdown::heading(search_heading(), 12., 680., c, w);
+            bar = bar.child(dropdown::Trigger::Source.label(title, "meta-source-label", cx));
         }
         let width = self.provider_width(media, w).max(if layout.narrow { 105. } else { 145. });
         let selector = row().h(px(layout.control.max(32.))).w(px(width))

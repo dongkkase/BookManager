@@ -52,6 +52,10 @@ impl Desk {
         result["form"]["choiceHeight"] = json!(f32::from(choices.bounds().size.height));
         if let Some(fields) = &p.viewer_fields {
             result["form"]["selectedPaths"] = json!(fields.each_ref().map(|f| f.read(cx).selected_all()));
+            let pdf = fields[2].read(cx);
+            let end = pdf.content.encode_utf16().count();
+            result["form"]["pdfStart"] = json!(pdf.selection_offsets() == [0, 0]);
+            result["form"]["pdfEnd"] = json!(pdf.selection_offsets() == [end, end]);
         }
         result["folders"]=self.folder_preference_report(cx);
         if let Some(fields) = p.folder_inputs() {
@@ -139,6 +143,7 @@ impl Desk {
         let (target, gesture) = op.split_once('-').expect("viewer pointer action");
         let field = match target {
             "name" => PrefAction::ViewerPath(0),
+            "start" | "end" => PrefAction::ViewerPath(2),
             "find" => PrefAction::Viewer(0),
             "zip" => PrefAction::Association(associations::Action::Toggle("zip")),
             "all" => PrefAction::Association(associations::Action::All),
@@ -153,6 +158,8 @@ impl Desk {
         let bounds = p.form.control_bounds(i).expect("visible viewer control");
         let position = match target {
             "name" => point(bounds.left() - px(18.), bounds.center().y),
+            "start" => point(bounds.left() + px(4.), bounds.center().y),
+            "end" => point(bounds.right() - px(4.), bounds.center().y),
             "zip" => bounds.center() + point(px(74.), px(0.)),
             _ => bounds.center(),
         };

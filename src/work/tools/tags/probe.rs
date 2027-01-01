@@ -1,6 +1,13 @@
 use super::*;
 
 impl Desk {
+    pub(crate) fn tag_search_icon(&self, scope: bool, cx: &App) -> Point<Pixels> {
+        let t = &self.work.tools.tags;
+        let input = if scope { &t.search } else { &t.query };
+        let bounds = input.read(cx).rendered_bounds().unwrap();
+        point(bounds.left() - px(13.), bounds.center().y)
+    }
+
     pub(in crate::work::tools) fn cbz_report(&self, w: &Window, cx: &App)->serde_json::Value {
         let t=&self.work.tools.tags;
         let scan=t.scan.as_ref();

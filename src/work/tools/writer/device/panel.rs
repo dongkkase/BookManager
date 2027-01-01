@@ -98,7 +98,7 @@ impl Desk {
         let theme = crate::keyboard::Controls::segment_outline(theme, "proof-theme", 4., 8., 0.);
         row().w_full().flex_none().flex_wrap().justify_center().gap_x(px(12.)).gap_y(px(8.))
             .py(px(8.)).px(px(12.)).bg(rgb(c.card)).border_b_1().border_color(rgb(c.line))
-            .child(row().gap(px(7.)).child(label("화면", 11., 400., c.muted))
+            .child(row().gap(px(7.)).child(self.tool_control_label(label("화면", 11., 400., c.muted), "proof-sizes", cx))
                 .child(chooser(Choice::Device, 200., "proof-sizes", "")))
             .child(row().gap(px(7.)).child(fields(0, "미리보기 너비")).child(label("×", 11., 420., c.muted))
                 .child(fields(1, "미리보기 높이")).child(label("px", 11., 400., c.muted)))

@@ -154,8 +154,10 @@ impl Desk {
             else if t.policy().prepend { "기존 표지와 모든 페이지를 유지합니다." }
             else { "기존 표지 이미지를 새 이미지로 바꿉니다." };
         let gap = if layout.compact { 6. } else { 10. };
+        let scope_label = row().gap(px(6.)).child(label("표지 설정", 12., 400., c.ink))
+            .child(title_hint(scope.id("art-scope-hint"), hint, c));
         let mut options = row().flex_1().min_w_0().gap_x(px(gap)).gap_y(px(6.)).flex_wrap().justify_end()
-            .child(title_hint(row().gap(px(6.)).child(label("표지 설정", 12., 400., c.ink)).child(scope).id("art-scope-hint"), hint, c))
+            .child(self.tool_control_label(scope_label, ("tool-choice", 6usize), cx))
             .child(title_hint(method.id("art-method-hint"), mode_hint, c));
         let mut checks = row().flex_none().gap(px(10.));
         for (i, (show, name, selected, hint)) in [

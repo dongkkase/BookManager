@@ -78,7 +78,8 @@ impl Desk {
             .when(self.menu == menu, |v| v.shadow(crate::style::choice_ring(c, false, true)))
             .child(Lettering::workspace(11., 400., c.ink).ellipsis(self.book_option(pick, current), inspector_step()).flex_1())
             .child(icon("ToolAngleDown", 12., c.ink));
-        col().w_full().flex_none().gap(px(7.)).child(label(title, 11., 400., c.muted).line_height(px(inspector_step())))
+        let title = label(title, 11., 400., c.muted).line_height(px(inspector_step()));
+        col().w_full().flex_none().gap(px(7.)).child(self.tool_control_label(title, id, cx))
             .child(click(select, id, cx, move |d, w, cx| d.pop(menu, w, cx)))
     }
 
@@ -122,6 +123,7 @@ impl Desk {
 
     pub(crate) fn slide_writer_style(&mut self, j: usize, fraction: f32, w: &mut Window, cx: &mut Context<Self>) {
         if !self.in_studio() { return; }
+        if j == IMAGE_SIZE_SLIDER { self.slide_image_width(fraction, w, cx); return; }
         if j >= 8 { self.slide_track(j, fraction, cx); return; }
         if j >= 5 { self.slide_detail(j, fraction, w, cx); return; }
         if self.studio().right != Some(Panel::Styles) { return; }
@@ -156,10 +158,12 @@ impl Desk {
         let c = self.c;
         let bounds = Rc::new(Cell::new(None));
         let target = bounds.clone();
-        let handle = if j >= 8 { self.studio().media.sliders[j - 8].clone() }
+        let handle = if j == IMAGE_SIZE_SLIDER { self.studio().illustration.attributes.slider.clone() }
+            else if j >= 8 { self.studio().media.sliders[j - 8].clone() }
             else { self.studio().inspector.sliders[j].clone() };
+        let focus = handle.clone();
         let pressed = matches!(self.drag, Some(Drag::WriterStyle(i, ..)) if i == j);
-        let padding = if j < 8 { 13. } else { 0. };
+        let padding = if j < 8 || j == IMAGE_SIZE_SLIDER { 13. } else { 0. };
         let slider = style::inset_slider(c, fraction, pressed, ("book-thumb", j), padding, move |b| target.set(Some(b)));
         let track = center().relative().flex_1().min_w_0().h(px(34.)).rounded(px(4.))
             .child(slider.w_full()).cursor_default();
@@ -182,8 +186,12 @@ impl Desk {
                 }
                 cx.stop_propagation();
             }));
-        if j == 9 { return row().flex_1().min_w_0().child(track); }
-        col().flex_none().w_full().gap(px(7.)).child(label(title, 11., 400., c.muted).line_height(px(inspector_step())))
+        if j == 9 || j == IMAGE_SIZE_SLIDER { return row().flex_1().min_w_0().child(track); }
+        let title = label(title, 11., 400., c.muted).line_height(px(inspector_step()));
+        let title = if j == 5 { title.id("image-size-heading") } else {
+            title.id(("book-range-label", j)).on_click(move |_, w, cx| focus.focus(w, cx))
+        };
+        col().flex_none().w_full().gap(px(7.)).child(title)
             .child(row().w_full().gap(px(9.)).child(track)
                 .when_some(value, |n, text| n.child(label(text, 11., 500., c.ink).w(px(if j == 6 || j == 8 { interface::size(45.) } else { 30. })).text_right())))
     }

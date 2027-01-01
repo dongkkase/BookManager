@@ -43,8 +43,9 @@ impl Stream {
         let (keep,release)=bounded::<()>(0);
         let cancel=Stop::default();
         let stop=cancel.clone();
+        let language = crate::interface::LANGUAGES[crate::interface::current()].0;
         thread::Builder::new().name("reader-voice".into()).spawn(move||{
-            let mut engine=Renderer{link,history,..Renderer::default()};
+            let mut engine=Renderer{link,history,language,..Renderer::default()};
             for page in pages {
                 if let Err(e)=engine.process(&options,silent,page,&output,&stop) {
                     let _=output.send(Err(e));
@@ -71,6 +72,7 @@ impl Stream {
 
 #[derive(Default)]
 struct Renderer {
+    language: &'static str,
     output:Option<(MixerDeviceSink,Arc<Player>)>,
     worker:Option<Session>,
     remote:Option<cloud::Remote>,
@@ -99,7 +101,7 @@ impl Renderer {
         let mut remote=vec![];
         let mut credential=String::new();
         let (key,count)=if o.engine==Engine::Supertonic {
-            local=o.supertonic_reading.requests(&p.text,&o.supertonic_voice,"ko",&mut self.quotes);
+            local=o.supertonic_reading.requests(&p.text,&o.supertonic_voice,self.language,&mut self.quotes);
             ensure!(local.len()<=1024,"한 번에 읽을 구간이 너무 많습니다.");
             let parts=local.iter().map(|r|(&r.part.text,&r.lang,&r.part.voice,r.part.speed,r.part.effect,
                 r.part.custom_style.as_ref().map(|v|&v.id),r.trailing)).collect::<Vec<_>>();

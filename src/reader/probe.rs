@@ -12,6 +12,8 @@ pub(super) struct Check {
     fullscreen_requests: usize,
     #[cfg(feature = "visual-checks")]
     pub(super) turn_clip: std::rc::Rc<Cell<[f32; 2]>>,
+    #[cfg(feature = "visual-checks")]
+    pub(super) opening: std::rc::Rc<Cell<Option<[f32; 4]>>>,
 }
 
 impl Check {
@@ -32,7 +34,11 @@ impl Check {
         cfg!(feature = "visual-checks") && self.stage.starts_with("viewer-pointer-drag-")
     }
 
-    fn pending_turn(&self, reader: &Reader) -> bool {
+    fn pending_content(&self, reader: &Reader) -> bool {
+        // Space can start loading an illustration after the first layout.
+        if reader.initial_render.is_some() || reader.interaction.photo.as_ref().is_some_and(|p| p.picture.is_none()) {
+            return true;
+        }
         let allow_hold = self.stage.starts_with("hold-") || self.stage.starts_with("snapshot-");
         !reader.pending.is_empty() || reader.animation.as_ref().is_some_and(|a| {
             !allow_hold || !a.holding || !reader.ready(a.target) || !matches!(a.effect, Effect::Page | Effect::Fade)
@@ -63,6 +69,8 @@ impl Check {
             fullscreen_requests: 0,
             #[cfg(feature = "visual-checks")]
             turn_clip: Default::default(),
+            #[cfg(feature = "visual-checks")]
+            opening: Default::default(),
         }
     }
 }
@@ -739,6 +747,13 @@ impl Reader {
                 for n in [1,1,-1,1] {self.navigate(n,w,cx);}
                 None
             }
+            #[cfg(feature = "visual-checks")]
+            "viewer-opening" | "viewer-slow-opening" => {
+                let mut initial = opening::InitialRender::default();
+                initial.refresh = op == "viewer-slow-opening";
+                self.initial_render = Some(initial);
+                None
+            }
             "reduce"=>{self.session.motion="reduced".into();None}
             "full-motion"=>{self.session.motion="full".into();None}
             "status"=>None,
@@ -761,7 +776,7 @@ impl Reader {
         if !failed && self.selection.is_some() && self.desired.iter().any(|key| {
             key.selection.is_some() && !self.cache.contains_key(key) && !self.invalid.contains(key)
         }) { return; }
-        if !failed && (self.adjacent.loading || self.typefaces.loading || !self.ready(self.page) || check.pending_turn(self)
+        if !failed && (self.adjacent.loading || self.typefaces.loading || !self.ready(self.page) || check.pending_content(self)
             || ((check.stage.starts_with("find") || check.stage=="select-find" || self.panel==Panel::Find) && self.finding)
             || ((check.stage.starts_with("position-") || check.stage.starts_with("snapshot-"))
                 && self.strip.captions.len()!=self.strip.requested.len())
@@ -770,7 +785,6 @@ impl Reader {
             // A tiled page becomes readable before its background sample is ready.
             || (self.prefs.immersive && !self.facing.tiled.is_empty() && self.light_sources(self.page).iter()
                 .any(|p| p.key.small && !self.cache.contains_key(&p.key) && !self.invalid.contains(&p.key)))
-            || self.interaction.photo.as_ref().is_some_and(|p| p.picture.is_none())
             || self.follow_hit.is_some() || matches!(self.lookup.state,lookup::State::Pending)
             || (check.stage=="turn-page" && self.neighbor(self.page,1).is_some_and(|i|!self.ready(i)))) {return;}
         self.check.as_mut().unwrap().waiting=true;
@@ -779,7 +793,7 @@ impl Reader {
                 // A keyboard activation may queue a page, start a thumbnail
                 // transition or focus a voice after the first layout.
                 let focusing_voice = s.voice.focus_selected && s.panel == Panel::Speech && s.voice.sheet == voice::Sheet::Voices;
-                let transitioning = s.check.as_ref().is_some_and(|check| check.transitioning(s, cx) || check.pending_turn(s));
+                let transitioning = s.check.as_ref().is_some_and(|check| check.transitioning(s, cx) || check.pending_content(s));
                 if !failed && (!s.ready(s.page) || s.follow_hit.is_some() || focusing_voice || transitioning)
                     && let Some(check) = s.check.as_mut() {
                     check.waiting = false;
@@ -887,6 +901,7 @@ impl Reader {
         #[cfg(feature = "visual-checks")]
         {
             use gpui::Focusable;
+            report["opening"] = json!(check.opening.get());
             report["picture"] = json!(self.interaction.photo.as_ref().map(|p| p.rect(self.viewport)));
             report["emptySearch"] = json!(self.search.read(cx).content.is_empty());
             report["searchSelection"] = json!(self.search.read(cx).selection_offsets());
@@ -987,8 +1002,11 @@ impl Reader {
                 report["turnCoverage"] = json!(coverage);
                 report["turnClip"] = json!(check.turn_clip.get());
             }
-            report["ambient"]["frames"] = json!(self.light_sources(self.page).into_iter()
-                .map(|page| self.light_frame(page)).collect::<Vec<_>>());
+            let sources = self.light_sources(self.page);
+            report["ambient"]["heights"] = json!(sources.iter().map(|page| {
+                Some(self.cache.get(&page.key)?.ambient.as_ref()?.display_height)
+            }).collect::<Vec<_>>());
+            report["ambient"]["frames"] = json!(sources.into_iter().map(|page| self.light_frame(page)).collect::<Vec<_>>());
         }
         report["savePending"]=Value::Bool(pending);
         report["saveError"]=Value::Bool(failed);

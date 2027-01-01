@@ -10,7 +10,8 @@ pub struct Group {
     pub files:Vec<usize>,
     pub count:usize,
     pub start:usize,
-    lengths:Vec<(usize,usize)>,
+    children: Vec<(usize, usize)>,
+    pub gaps_before: usize,
 }
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -33,6 +34,8 @@ pub struct Layout {
     pub rows:Vec<Row>,
     pub max_count: usize,
     pub max_bytes: u64,
+    pub gaps: usize,
+    pub positions: Arc<HashMap<(usize, usize), (usize, usize)>>,
     pub collapsed:HashSet<(String,String)>,
     selected: indexmap::IndexSet<Position>,
     current: Position,
@@ -69,12 +72,29 @@ impl Layout {
             }
             entry.bytes = entry.bytes.saturating_add(file.stamp.size);
             entry.files.push(i);
-            self.groups[group].lengths.push((i,file.org.volumes.len()));
-            self.groups[group].count+=file.org.volumes.len();
+            entry.children.extend((0..file.org.volumes.len()).map(|j| (i, j)));
+            entry.count = entry.children.len();
         }
         self.collapsed.retain(|id|lookup.contains_key(id));
         let mut used=HashSet::new();
-        for group in &self.groups {
+        // The displayed source can be a nested filename or the outer ZIP.
+        // Keep queue order for numbering, cover attachment and output reservations.
+        let order = &crate::interface::collation::folder_rail().base;
+        let mut positions = HashMap::new();
+        for (g, group) in self.groups.iter_mut().enumerate() {
+            if group.count > 1 {
+                let mut names = group.children.iter().map(|&(i, j)| {
+                    let file = &queue.files[i];
+                    (file.org.volumes[j].source_label(&file.path), (i, j))
+                }).collect::<Vec<_>>();
+                names.sort_by(|a, b| order.compare(&a.0, &b.0));
+                for (child, (_, index)) in group.children.iter_mut().zip(names) {
+                    *child = index;
+                }
+            }
+            for (offset, &index) in group.children.iter().enumerate() {
+                positions.insert(index, (g, offset + 1));
+            }
             self.max_count = self.max_count.max(group.count);
             self.max_bytes = self.max_bytes.max(group.bytes);
             let first=&queue.files[group.files[0]];
@@ -94,32 +114,22 @@ impl Layout {
                 if !item.org.manual {item.org.target.clone_from(&automatic);}
             }
         }
+        self.positions = Arc::new(positions);
         self.clear_selection();
         self.build_rows();
         if reset {queue.scroll=UniformListScrollHandle::new();}
     }
 
-    pub(super) fn file_positions(&self) -> Vec<(usize, usize)> {
-        let mut positions = vec![(0, 0); self.len];
-        for (g, group) in self.groups.iter().enumerate() {
-            let mut offset = 1;
-            for &(file, count) in &group.lengths {
-                positions[file] = (g, offset);
-                offset += count;
-            }
-        }
-        positions
-    }
-
     fn build_rows(&mut self) {
         self.rows.clear();
+        self.gaps = 0;
         for (g,group) in self.groups.iter_mut().enumerate() {
             group.start=self.rows.len();
+            group.gaps_before = self.gaps;
             self.rows.push(Row{group:g,at:None});
             if self.collapsed.contains(&group.id) {continue;}
-            for &(file,count) in &group.lengths {
-                for at in 0..count {self.rows.push(Row{group:g,at:Some((file,at))});}
-            }
+            self.rows.extend(group.children.iter().map(|&at| Row { group: g, at: Some(at) }));
+            self.gaps += usize::from(!group.children.is_empty());
         }
         self.hidden = if self.collapsed.is_empty() || !self.volumes_selected() { 0 } else {
             self.selected.iter().filter(|&&pos| self.visible(pos).is_none()).count()
@@ -314,7 +324,14 @@ impl Layout {
             for volume in &mut plan.volumes {
                 *counter+=1;
                 let name = names::apply(action, &f.path, volume, n, (&plan.target, *counter, total));
-                if !name.is_empty() {volume.name=name;}
+                if !name.is_empty() {
+                    volume.name = name;
+                    volume.naming = match action {
+                        0 | 1 if volume.naming == plan::Naming::Generated => plan::Naming::Generated,
+                        2 | 3 | 5..=7 => plan::Naming::Generated,
+                        _ => plan::Naming::Edited,
+                    };
+                }
             }
         }
         targets.len()
@@ -353,11 +370,11 @@ pub(super) struct Conflict {
 // A repeated draft introduces the original and the new row together. Existing files
 // follow those pairs. This order never participates in assigning output filenames.
 pub(super) fn conflict_order(requested: &[Desired], outputs: &HashMap<(usize, usize), Output>,
-    positions: &[(usize, usize)]) -> Vec<Conflict> {
+    positions: &HashMap<(usize, usize), (usize, usize)>) -> Vec<Conflict> {
     let mut warnings = requested.iter().filter(|item| outputs[&item.index].conflict)
         .map(|item| {
-            let (group, start) = positions[item.index.0];
-            (Conflict { group, offset: start + item.index.1, index: item.index }, &item.path)
+            let (group, offset) = positions[&item.index];
+            (Conflict { group, offset, index: item.index }, &item.path)
         }).collect::<Vec<_>>();
     warnings.sort_unstable_by_key(|(row, _)| (row.group, row.offset));
     let mut order = Vec::with_capacity(warnings.len());

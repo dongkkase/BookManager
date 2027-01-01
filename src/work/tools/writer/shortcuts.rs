@@ -32,7 +32,7 @@ impl Desk {
         }
         if self.link_navigation(e, w, cx) { return; }
         if self.menu == Menu::Writer && matches!(self.studio().dialog,
-            Dialog::Merge | Dialog::Plain | Dialog::Blank | Dialog::Css(_) | Dialog::Presets(_) | Dialog::Media)
+            Dialog::Merge | Dialog::Plain | Dialog::Blank | Dialog::Css(_) | Dialog::Presets(_) | Dialog::Media | Dialog::ImageSize)
             && self.writer_select_key(e, w, cx) {
             cx.stop_propagation();
             cx.notify();
@@ -135,23 +135,10 @@ impl Desk {
                         }
                     }
                     EditMedia => self.author_video(w, cx),
-                    ImageProperties | AudioProperties | CellProperties | ImageSize | ImageAlt => {
+                    ImageAlt | ImageSize => self.open_image_attributes(cmd == ImageAlt, w, cx),
+                    ImageProperties | AudioProperties | CellProperties => {
                         self.show_writer_panel(Panel::Properties, w, cx);
                         self.writer_panel_scroll(55).set_offset(Point::default());
-                        if matches!(cmd, ImageSize | ImageAlt) {
-                            cx.on_next_frame(w, move |d, w, cx| {
-                                let t = d.studio();
-                                if d.menu != Menu::None || t.mode() != header::View::Edit { return; }
-                                let Some(s) = &t.session else { return; };
-                                let n = &s.flow.row(t.body.read(cx).range().start).node;
-                                if n.kind != "image" || cmd == ImageAlt && n.attrs["decorative"] == true { return; }
-                                let field = &t.illustration.fields[if cmd == ImageAlt { 1 } else { 2 }];
-                                if t.right == Some(Panel::Properties) && let Some(bounds) = field.read(cx).rendered_bounds() {
-                                    field.focus_handle(cx).focus(w, cx);
-                                    keyboard::reveal(&d.writer_panel_scroll(55), bounds);
-                                }
-                            });
-                        }
                     }
                     ImageEdit => self.edit_illustration(w, cx),
                     OpenMedia => {

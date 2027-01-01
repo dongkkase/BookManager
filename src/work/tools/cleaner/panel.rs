@@ -224,17 +224,20 @@ impl Desk {
         if big {
             let title = row().w_full().child(label("찾을 내용", 13., interface::list_weight(600.), c.muted)).child(grow())
                 .when(!f.error.is_empty(), |n| n.child(line(f.error.clone(), 11., 500., c.danger)));
-            body = body.child(title);
+            body = body.child(TextInput::label(&f.term, title, cx));
         }
         body = body.child(top);
         if replace {
-            if big { body = body.child(label("바꿀 내용", 13., 550., c.muted).mt(px(9.))); }
+            if big {
+                body = body.child(TextInput::label(&f.fill,
+                    label("바꿀 내용", 13., interface::list_weight(600.), c.muted).w_full().mt(px(9.)), cx));
+            }
             let ab = toggle("AB", f.options.preserve_case).w(px(if big { 33. } else { 28. }))
                 .when(big, |n| n.mr(px(3.)));
             let input = TextInput::padded(&f.fill, row().flex_1().min_w_0().h_full().px(px(if big { 11. } else { 7. }))
                 .text_size(px(interface::size(if big { 13. } else { 11. }))).overflow_hidden());
-            let input = input.id(("txt-replacement", i)).when(f.options.regex, |n| style::title_hint(n,
-                r"정규식 치환: $1, $2, $<이름>, $& · 줄바꿈: \n · 탭: \t", c));
+            let hint = if f.options.regex { r"정규식 치환: $1, $2, $<이름>, $& · 줄바꿈: \n · 탭: \t" } else { "바꿀 문자열" };
+            let input = style::title_hint(input.id(("txt-replacement", i)), hint, c);
             let mut lower = field(1).child(input)
                 .child(explain(click(ab, "txt-ab", cx, |s, _, _| s.txt_mut().searches[1].toggle(3))
                     .hover(move |n| n.bg(rgb(c.hover))), interface::tr(
@@ -333,7 +336,7 @@ impl Desk {
             .child(self.txt_page(0, session, cx)).child(self.txt_page(1, session, cx));
         let list = col().id("txt-main").size_full().overflow_y_scroll().gap(px(12.))
             .when(scroll.max_offset().y > px(0.), |n| n.pr(px(10.)))
-            .child(self.txt_insert_bar(w, cx)).child(pages).child(self.txt_review(session, cx));
+            .child(self.txt_insert_bar(w, cx)).child(pages).child(self.txt_review(session, w, cx));
         let main = self.scroll_region(list, scroll, 26, cx);
         let mut view = col().size_full().bg(rgb(self.c.bg)).child(header);
         let alert = |text| error_message(text, self.c, w).mx(px(18.)).mt(px(8.));

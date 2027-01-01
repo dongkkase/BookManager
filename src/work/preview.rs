@@ -15,6 +15,8 @@ pub(super) struct Preview {
     shadow: Option<Picture>,
     shared_cover: bool,
     pub loading:bool,
+    #[cfg(feature = "visual-checks")]
+    pub rendered_size: std::rc::Rc<std::cell::Cell<[f32; 2]>>,
     task:Option<Task<()>>,
     signal:Progress,
     reading: Arc<std::sync::Mutex<()>>,

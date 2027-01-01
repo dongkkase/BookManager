@@ -293,10 +293,11 @@ impl Desk {
             .child(label(exclusions::type_label(api::type_name(form.media)),13.,450.,c.ink)).child(grow())
             .child(dropdown::arrow(c.ink));
         let select = dropdown::Trigger::FilterType.control(select, cx);
+        let title = label("책 유형", 13., interface::list_weight(600.), c.ink);
         let gutter = if self.keys.scroll.max_offset().y > px(0.) { 10. } else { 0. };
         col().flex_none().w_full().py(px(22.)).pl(px(22.)).pr(px(22. + gutter))
             .child(row().w_full().flex_wrap().gap_x(px(13.)).gap_y(px(8.)).mb(px(if self.height<=740. {10.} else {16.}))
-                .child(label("책 유형",13.,interface::list_weight(600.),c.ink)).child(select)
+                .child(dropdown::Trigger::FilterType.label(title, "meta-type-label", cx)).child(select)
                 .child(exclusions::hint("책 유형별로 따로 적용합니다.",c)))
             .child(self.search_exclusions(|i|self.metadata_rule(form,i,w,cx)))
     }

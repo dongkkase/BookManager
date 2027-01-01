@@ -188,6 +188,9 @@ impl Desk {
             "space" => self.select_rating(current.max(1)),
             _ => return,
         }
+        if matches!(key, "right" | "down" | "left" | "up") {
+            self.focus_popup_option("rating-value", w, cx);
+        }
         cx.notify();
     }
 

@@ -215,7 +215,8 @@ impl Desk {
                 handle.focus(w, cx);
                 cx.stop_propagation();
             }));
-        col().w_full().gap(px(7.)).flex_none().child(label(editor_label("발행일"), 11., 400., c.muted).line_height(px(inspector_step()))).child(field)
+        let title = label(editor_label("발행일"), 11., 400., c.muted).line_height(px(inspector_step()));
+        col().w_full().gap(px(7.)).flex_none().child(TextInput::label(&inspector.fields[4], title, cx)).child(field)
     }
 
     pub(super) fn publication_key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {

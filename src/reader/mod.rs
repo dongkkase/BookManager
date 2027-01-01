@@ -446,6 +446,7 @@ struct Selection {
 struct Reader {
     session:Session,
     adjacent:adjacent::State,
+    initial_render: Option<opening::InitialRender>,
     page_events:async_channel::Receiver<Event>,
     prefs:Preferences,
     writer:storage::Writer,
@@ -605,6 +606,7 @@ impl Reader {
             if slot.get().is_some_and(|(current,_)|current==id){slot.take();}
         }).detach();
         Self{session,adjacent:Default::default(),page_events,prefs,writer,families:vec![],typefaces:Default::default(),facing,voice:voice::Bar::default(),interaction:interactions::State::default(),
+            initial_render: Some(Default::default()),
             soundtrack:sound::Playlist::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,scroll_input,position_focused:false,
             body_origin: cx.focus_handle().tab_stop(false),
             editor_scroll: None,

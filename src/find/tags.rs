@@ -205,6 +205,7 @@ pub struct Panel {
     pub matches: [Vec<usize>;LABELS.len()],
     pub shown: usize,
     pub(super) removed_pick: Option<usize>,
+    pub(super) highlights: super::tag_panel::Highlights,
     pub order: usize,
     pub desc: [bool;2],
     pub query: String,
@@ -213,7 +214,8 @@ pub struct Panel {
 impl Default for Panel {
     fn default() -> Self {
         Self { ticket:0, scroll:Default::default(), waiting:false, revision:None, catalog:Catalog::default(), draft:Filter::default(),
-            category:0, matches:Default::default(),shown:PAGE_SIZE,removed_pick:None,order:0,desc:[true,false],query:String::new() }
+            category:0, matches:Default::default(),shown:PAGE_SIZE,removed_pick:None,highlights:Default::default(),
+            order:0,desc:[true,false],query:String::new() }
     }
 }
 
@@ -275,6 +277,7 @@ impl Panel {
 
     pub fn sort(&mut self) {
         self.scroll[1].set_offset(Default::default());
+        self.reset_value_highlights();
         self.removed_pick = None;
         self.shown = PAGE_SIZE;
         if self.order == 1 && !self.desc[1] {

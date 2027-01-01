@@ -314,7 +314,7 @@ impl Desk {
                 }
                 let Some(&entry) = self.browser.entries.get(at) else { return; };
                 self.browser.selection.choose(at, false, false, &self.browser.entries, &self.lib);
-                self.reveal(at, ScrollStrategy::Center);
+                self.reveal_selection(at, w, cx);
                 entry
             }
             _ => return,

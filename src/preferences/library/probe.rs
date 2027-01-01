@@ -62,6 +62,7 @@ impl Desk {
         let focus = if self.prefs.folder_cursor() {format!("{:?}", state.part)} else {format!("{:?}",self.prefs.focus)};
         json!({
             "visible":cursor_visible, "focus":focus,
+            "aliasSelection":state.fields[0].read(cx).selection_offsets(),
             "editorMatches":state.active.is_some_and(|i| {
                 let row = &state.rows[i];
                 [row.alias.as_str(), row.group.as_str()].into_iter().zip(&state.fields)
@@ -157,6 +158,7 @@ impl Desk {
             "clear"=>self.library_action(Action::Clear,w,cx),
             "remove"=>self.remove_preference_folder(last,w,cx),
             "preview"|"preview-heading"|"row"|"row-padding"|"handle"|"label-alias"|"label-group"|"grip"|"release"|"group-grip"|"group-release"
+            |"alias-start"|"alias-end"
             |"group-span"|"group-span-release"|"folder-inside"|"folder-inside-release"|"preview-first"|"row-hover"|"close-hover"|"close-drawer"=>{
                 let down=|position|PlatformInput::MouseDown(MouseDownEvent{
                     position,button:MouseButton::Left,click_count:1,..Default::default()});
@@ -169,10 +171,15 @@ impl Desk {
                         let pt=state.preview.bounds().origin+point(px(34.),px(-14.));
                         vec![down(pt),up(pt)]
                     }
-                    "label-alias" | "label-group" => {
+                    "label-alias" | "label-group" | "alias-start" | "alias-end" => {
                         let field = &state.fields[usize::from(op == "label-group")];
                         let bounds = field.read(cx).rendered_bounds().expect("library editor");
-                        let pt = point(bounds.left() - px(24.), bounds.center().y);
+                        let x = match op {
+                            "alias-start" => bounds.left() - px(5.),
+                            "alias-end" => bounds.right() + px(5.),
+                            _ => bounds.left() - px(24.),
+                        };
+                        let pt = point(x, bounds.center().y);
                         vec![down(pt), up(pt)]
                     }
                     "row-padding" | "handle" => {

@@ -31,6 +31,16 @@ impl Desk {
         }
     }
 
+    // Like the label of a native select, give the control focus without opening it.
+    pub(crate) fn tool_control_label(&self, node: Div, id: impl Into<ElementId>, cx: &Context<Self>) -> Stateful<Div> {
+        let id = id.into();
+        node.id((id.clone(), "label")).on_click(cx.listener(move |s, _, w, cx| {
+            if s.menu == Menu::None && !s.work_busy() {
+                s.focus_tool_without_scrolling(id.clone(), w, cx);
+            }
+        }))
+    }
+
     pub(crate) fn focus_tool_without_scrolling(&self, id: ElementId, w: &mut Window, cx: &mut Context<Self>) -> Option<(&str, Bounds<Pixels>)> {
         let button = self.keys.groups[Area::Toolbar as usize].entries.iter().find(|b| b.id == id)?;
         button.focus.focus(w, cx);

@@ -42,6 +42,12 @@ impl Desk {
 
     pub(crate) fn reveal_txt_input(&self, w: &Window, cx: &mut App) {
         let t = self.txt();
+        if let Some(session) = &t.session && !session.quote && !session.changes.is_empty()
+            && let Some(field) = session.samples.iter().find(|field| field.focus_handle(cx).is_focused(w))
+            && let Some(bounds) = field.read(cx).rendered_bounds() {
+            self.reveal_txt_control("txt-review", bounds.dilate(px(11.)), w, cx);
+            return;
+        }
         for (name, field) in [("txt-preset", &t.name), ("txt-find", &t.searches[0].term),
             ("txt-find", &t.searches[1].term), ("txt-find", &t.searches[1].fill)] {
             if field.focus_handle(cx).is_focused(w) && let Some(bounds) = field.read(cx).rendered_bounds() {

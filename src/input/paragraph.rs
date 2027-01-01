@@ -159,6 +159,7 @@ impl Element for Area {
         let input=self.input.read(cx);
         let focused=input.focus_handle.is_focused(window);
         let selection=input.selected_range.clone();
+        let show_caret = focused && selection.is_empty() && !input.read_only;
         let marked=input.marked_range.clone();
         let cursor=layout.position(input.cursor_offset());
         TextInput::track_selection(&self.input, window);
@@ -177,7 +178,7 @@ impl Element for Area {
             }
             top+=h;
         }
-        if focused && selection.is_empty() {
+        if show_caret {
             let color=window.text_style().color;
             window.paint_quad(fill(Bounds::new(cursor,size(px(1.),px(layout.step))),color));
         }

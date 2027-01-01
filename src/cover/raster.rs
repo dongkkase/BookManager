@@ -70,9 +70,8 @@ fn paint_edges(bytes:&[u8],sw:u32,sh:u32,limit:f32)->RgbaImage {
         if y>=h-gh {blend(x*sw/w,sh-eh+(y+gh-h)*eh/gh,1.);}
         if x<gw {blend(x*ew/gw,y*sh/h,0.9);}
         if x>=w-gw {blend(sw-ew+(x+gw-w)*ew/gw,y*sh/h,0.9);}
-        let luma=0.072*base[0]+0.715*base[1]+0.213*base[2];
-        let lit=base.map(|v|(((v-luma)*1.45+luma-128.)*1.05+128.).clamp(0.,255.) as u8);
-        Rgba([lit[0],lit[1],lit[2],255])
+        let [b, g, r] = base.map(|v| v.round() as u8);
+        Rgba([b, g, r, 255])
     })
 }
 
@@ -110,9 +109,14 @@ pub(crate) fn strip_ambient(source: &Picture, width: f32, height: f32) -> Option
 fn blurred_edges(source:&Picture,display_height:f32,limit:f32)->Option<Halo> {
     let (w,h)=dimensions(source);
     if w==0 || h==0 {return None;}
-    let edges=paint_edges(source.as_bytes(0)?,w,h,limit);
-    let scale=edges.height() as f32/display_height.max(1.);
-    let sigma=(74.*scale).clamp(2.,limit*65./360.);
+    // At low zoom reduce the sample size instead of shrinking the CSS blur.
+    // Keep the transparent border inside the same texture budget.
+    let max_sigma = limit * 65. / 360.;
+    let max_height = display_height.max(1.) * max_sigma / 74.;
+    let sample = limit.min(max_height * w.max(h) as f32 / h as f32);
+    let edges = paint_edges(source.as_bytes(0)?, w, h, sample);
+    let scale = edges.height() as f32 / display_height.max(1.);
+    let sigma = (74. * scale).clamp(0.5, max_sigma);
     Some(blur_halo(edges, sigma, display_height))
 }
 
@@ -123,11 +127,17 @@ fn blur_halo(edges: RgbaImage, sigma: f32, display_height: f32) -> Halo {
     let mut dst=RgbaImage::new(width,height);
     image::imageops::replace(&mut dst,&edges,i64::from(pad),i64::from(pad));
     let mut glow=image::imageops::fast_blur(&dst,sigma);
-    // Sampling straight alpha in GPUI requires undoing premultiplication at the margins.
+    // CSS blurs the painted canvas before saturating it. Clipping bright
+    // channels earlier loses color where two edges meet. GPUI samples BGRA
+    // with straight alpha, so undo the premultiplication at the margins.
     for p in glow.pixels_mut() {
-        let alpha=u16::from(p.0[3]);
+        let [b, g, r, alpha] = p.0.map(f32::from);
+        if alpha == 0. { continue; }
+        let scale = 255. / alpha;
+        let luma = 0.072 * b + 0.715 * g + 0.213 * r;
         for c in &mut p.0[..3] {
-            *c=(u16::from(*c)*255).checked_div(alpha).unwrap_or(0).min(255) as u8;
+            let saturated = ((f32::from(*c) - luma) * 1.45 + luma) * scale;
+            *c = ((saturated - 127.5) * 1.05 + 127.5).round() as u8;
         }
     }
     Halo {image:texture(glow),width:width as f32/edges.width() as f32,
@@ -241,10 +251,42 @@ mod tests {
     }
 
     #[test]
+    fn page_light_keeps_its_screen_radius_at_different_zoom_levels() {
+        let page = texture(RgbaImage::from_fn(480, 720, |x, _| {
+            if x < 240 { Rgba([255, 0, 0, 255]) } else { Rgba([0, 0, 255, 255]) }
+        }));
+        for display_height in [144., 360., 720., 1440.] {
+            let halo = page_ambient(&page, display_height).unwrap();
+            let radius = (halo.height - 1.) * display_height / (2. * 2.75);
+            assert!((radius - 74.).abs() < 4., "{display_height}: {radius}");
+            let (w, h) = dimensions(&halo.image);
+            assert!(w <= 288 && h <= 288);
+        }
+    }
+
+    #[test]
+    fn page_light_blurs_colors_before_saturating() {
+        // Alternating primaries mix to purple. Applying the filters in the
+        // opposite order would leave both channels near 127 instead of 170.
+        let edges = RgbaImage::from_fn(64, 64, |x, _| {
+            if x % 2 == 0 { Rgba([255, 0, 0, 255]) } else { Rgba([0, 0, 255, 255]) }
+        });
+        let halo = blur_halo(edges, 5., 950.);
+        let (w, h) = dimensions(&halo.image);
+        let center = ((h / 2 * w + w / 2) * 4) as usize;
+        let color = &halo.image.as_bytes(0).unwrap()[center..center + 4];
+        assert!(color[0].abs_diff(170) <= 6 && color[1] == 0 && color[2].abs_diff(170) <= 6, "{color:?}");
+    }
+
+    #[test]
     fn transparent_edges_keep_the_dark_canvas_behind_the_cover() {
         let blank = RgbaImage::from_pixel(16, 16, Rgba([255, 255, 255, 0]));
         let edges = paint_edges(blank.as_raw(), 16, 16, 360.);
-        assert!(edges.pixels().all(|pixel| pixel.0 == [0, 0, 0, 255]));
+        assert!(edges.pixels().all(|pixel| pixel.0 == [5, 5, 5, 255]));
+        let halo = blur_halo(edges, 1., 16.);
+        let (w, h) = dimensions(&halo.image);
+        let center = ((h / 2 * w + w / 2) * 4) as usize;
+        assert_eq!(&halo.image.as_bytes(0).unwrap()[center..center + 4], &[0, 0, 0, 255]);
         let partial = RgbaImage::from_pixel(16, 16, Rgba([255, 0, 0, 128]));
         let edges = paint_edges(partial.as_raw(), 16, 16, 360.);
         assert_eq!(edges.get_pixel(0, 0)[3], 255);

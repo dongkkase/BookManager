@@ -37,6 +37,43 @@ impl Desk {
             pos
         };
         match name {
+            "voice-original-label" | "voice-spoken-label" | "voice-replacement-label" => self.voice_caption_point(name, cx),
+            "table-rows-label" | "table-columns-label" => {
+                let index = usize::from(name == "table-columns-label");
+                let b = self.studio().matrix.fields[index].read(cx).rendered_bounds().unwrap();
+                point(b.left() - px(30.), b.center().y)
+            }
+            "image-alt" | "image-size" | "image-properties" => {
+                let index = match name { "image-alt" => 6usize, "image-size" => 7, _ => 9 };
+                self.control_center(keyboard::Area::ChapterTools, ("chapter-context", index))
+            }
+            "image-apply" => self.control_center(keyboard::Area::Options, "write-accept"),
+            "image-cancel" => self.control_center(keyboard::Area::Options, "write-dismiss"),
+            "find-label" | "replace-label" => {
+                let f = &self.studio().find;
+                let input = if name == "find-label" { &f.term } else { &f.fill };
+                let bounds = input.read(cx).rendered_bounds().unwrap();
+                point(bounds.left() - px(28.), bounds.center().y)
+            }
+            "scope-label" => {
+                let center = self.control_center(area, ("chapter-search", 5usize));
+                point(center.x - px(68.), center.y)
+            }
+            "book-title-label" | "book-author-label" | "book-description-label" => {
+                let index = match name { "book-title-label" => 0, "book-author-label" => 1, _ => 5 };
+                let bounds = self.studio().inspector.fields[index].read(cx).rendered_bounds().unwrap();
+                panel_point(55, point(bounds.left() + px(12.), bounds.top() - px(22.)))
+            }
+            "book-date-label" | "book-cover-label" | "book-font-label" | "book-size-label" => {
+                let id = match name {
+                    "book-date-label" => "book-published".into(),
+                    "book-cover-label" => "book-cover-mode".into(),
+                    "book-font-label" => "book-font".into(),
+                    _ => ElementId::from(("book-range", 0usize)),
+                };
+                let at = self.control_center(area, id);
+                panel_point(55, point(at.x, at.y - px(32.)))
+            }
             "title" => self.studio().paper_title.read(cx).rendered_bounds().unwrap().center(),
             "body" => {
                 let body = self.studio().body.read(cx);
@@ -219,6 +256,9 @@ impl Desk {
         }
         report["frameFocus"] = json!(t.device.frame.is_focused(w));
         report["pictureFocus"] = json!(t.illustration.fields.iter().position(|f| f.focus_handle(cx).is_focused(w)));
+        if self.menu == Menu::Writer && matches!(t.dialog, Dialog::ImageAlt | Dialog::ImageSize) {
+            report["imageDraft"] = t.illustration.attributes.report(w, cx);
+        }
         report["inspectorFocus"] = json!(t.inspector.fields.iter().position(|f| f.focus_handle(cx).is_focused(w)));
         report["chapterList"] = json!([f32::from(track.bounds().size.height),
             f32::from(track.bounds().size.width), f32::from(sidebar.max_offset().y), chapter_height()]);
@@ -226,6 +266,7 @@ impl Desk {
         report["videoFocus"] = json!(t.body.read(cx).focused_video(w));
         report["chapterBoundary"] = json!(t.body.read(cx).focused_boundary(w));
         report["toolAnchor"] = json!(t.body.read(cx).tool_anchor(false).map(|p| [f32::from(p.top()), f32::from(p.bottom())]));
+        report["tableFocus"] = json!(t.matrix.fields.iter().position(|f| f.focus_handle(cx).is_focused(w)));
         report["tableSize"] = json!([t.matrix.fields[0].read(cx).content.as_ref(), t.matrix.fields[1].read(cx).content.as_ref()]);
         report["dividers"] = json!(doc.map(|s| s.flow.rows.iter().filter(|r| r.node.kind == "horizontalRule")
             .map(|r| r.node.attr("dividerStyle")).collect::<Vec<_>>()));

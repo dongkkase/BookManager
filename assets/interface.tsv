@@ -825,6 +825,8 @@ BookManager 정보	About BookManager	BookManager について
 쪽을 불러오는 중	Loading page	ページを読み込み中
 이 책을 표시할 수 없습니다. 파일 손상, 암호화와 지원 형식을 확인해 주세요.	Unable to display this book. Check its format, encryption and file integrity.	本を表示できません。破損、暗号化、対応形式を確認してください。
 책을 불러오는 중…	Loading book…	本を読み込み中…
+로딩 중...	Loading...	読み込み中...
+이 책을 다시 열 수 없습니다.	Could not reopen this book.	この本を再度開けません。
 단독장 분리 해제	Clear single-page split	単独ページ分離を解除
 이 페이지를 단독장으로 분리	Split this page as a single page	このページを単独ページに分離
 독서 기록 저장 실패	Could not save reading history	読書履歴を保存できませんでした
@@ -1662,6 +1664,7 @@ UTF-8 BOM으로 저장하고 있습니다	Saving as UTF-8 with BOM	UTF-8（BOM �
 포트	Port	ポート
 IP 주소	IP address	IPアドレス
 바꿀 내용	Replace with	置換後の文字列
+바꿀 문자열	Replacement text	置換後の文字列
 텍스트와 편집	Text & editing	テキストと編集
 압축과 이미지	Archives & images	圧縮ファイルと画像
 문서 및 메타데이터	Documents & metadata	文書とメタデータ
@@ -2518,7 +2521,7 @@ PDF 정보	PDF details	PDF 情報
 권을 구분할 수 없는 부록이 든 원본 {}개는 항상 백업합니다.	Always back up the {} originals with unassigned extras.	巻を判別できない付録付きの元ファイル{}件は常にバックアップします。
 저장할 결과에 이미지가 없습니다.	There are no images to save.	保存する画像がありません。
 저장할 경로가 바뀌었습니다. 출력 이름을 다시 확인하세요.	Destination changed. Recheck the output names.	保存先が変更されました。出力名を確認してください。
-압축 파일 구조 정리	Organize archive structure	圧縮ファイルの構造を整理
+압축 파일 구조 정리	Archive Organizer	アーカイブ構成整理
 저장 경로 또는 파일명을 확인하세요.	Check the output path or filename.	保存先またはファイル名を確認してください。
 폴더명 추출	Extract folder name	フォルダー名を抽出
 제목 추출	Extract title	タイトルを抽出
@@ -4920,6 +4923,13 @@ AI 원제 찾기	Find Original Title	AIで原題を検索
 저장 경로의 폴더명 복사	Copy output folder name	保存先のフォルダ名をコピー
 Everything에서 폴더명 검색	Search folder name in Everything	Everythingでフォルダ名を検索
 항목명	Item name	項目名
+작업 대상 및 구조	Task and structure	作業対象と構成
+완료 저장 경로	Output Save Path	完了保存パス
+이전 책 제목 적용	Apply previous book title	以前の書名を適用
+이전 제목	Previous title	以前の書名
+이전 책 제목을 읽지 못했습니다.	Could not load previous book titles.	以前の書名を読み込めませんでした。
+이 폴더에 저장한 이전 책 제목이 없습니다.	No previous book title saved for this folder.	このフォルダには以前保存した書名がありません。
+정리는 끝났지만 이전 책 제목을 저장하지 못했습니다.	Organization finished, but the book title could not be saved for reuse.	整理は完了しましたが、再利用する書名を保存できませんでした。
 완료 저장 경로 (직접 수정 가능)	Output Save Path	完了保存パス (直接修正可能)
 항목 수	Items	項目数
 내부 파일 미리보기	Inner Preview	内部ファイルプレビュー
@@ -5641,6 +5651,10 @@ URL 복사	Copy URL	URL コピー
 글 오른쪽 배치	Text on the right	右側に本文を配置
 대체 텍스트 삽입	Edit alternative text	代替テキストを編集
 이미지 표시 너비	Image display width	画像の表示幅
+%는 본문 너비에 대한 비율, px는 고정 너비입니다. 높이는 비율에 맞춰 조절하며 본문보다 큰 이미지는 줄여 표시합니다.	% is relative to the text width. px sets a fixed width. Height follows the aspect ratio, and images shrink to fit the text area.	%は本文幅に対する割合、pxは固定幅です。高さは縦横比に合わせ、本文より大きい画像は縮小して表示します。
+편집할 이미지를 선택해 주세요.	Select an image to edit.	編集する画像を選択してください。
+이미지 너비를 1~100% 사이로 입력해 주세요.	Enter an image width between 1 and 100%.	画像の幅を1〜100%で入力してください。
+이미지 너비를 1~8192px 사이로 입력해 주세요.	Enter an image width between 1 and 8192px.	画像の幅を1〜8192pxで入力してください。
 링크 수정	Edit link	リンクを編集
 이미지 왼쪽 정렬	Align image left	画像を左揃え
 이미지 가운데 정렬	Center image	画像を中央揃え
@@ -6048,6 +6062,11 @@ EPUB/TXT 문단 사이 간격을 조절합니다.	Adjust spacing between EPUB/TX
 비명 최대 길이	Maximum scream length	悲鳴の最大長
 단계가 높을수록 생성 시간이 늘어납니다. 기본값은 8입니다.	More steps take longer to generate. The default is 8.	ステップを増やすと生成時間が長くなります。初期値は8です。
 일반 문장·대사·속마음·비명 미리듣기	Preview narration, dialogue, thoughts and screams	地の文・会話・心の声・悲鳴を試聴
+안녕하세요! 오늘 하루 어떠세요?	Hello! How are you today?	こんにちは！今日はどうですか？
+그는 조용히 문을 열었다. ‘아무도 없겠지.’ “여기 있었구나. 하하하! 으아아아아악!”	He quietly opened the door. ‘There should be nobody here.’ “There you are. Ha ha ha! Aaaaaah!”	彼は静かにドアを開けた。‘誰もいないはずだ。’「ここにいたんだね。ははは！あああああっ！」
+저녁 햇살이 창가에 머물렀다. 그는 읽던 책을 덮고, 천천히 고개를 들었다.	The evening sunlight lingered by the window. He closed his book and slowly looked up.	夕日が窓辺を照らしていた。彼は読んでいた本を閉じ、ゆっくりと顔を上げた。
+여기 있었구나! 한참 찾았잖아. 준비됐으면 같이 나갈까?	There you are! I was looking for you. Shall we head out when you are ready?	ここにいたんだね！ずっと探していたよ。準備ができたら、一緒に出かけようか？
+이상하다. 분명 여기 두었는데. 조금 더 생각해 보자.	That is strange. I was sure I left it here. Let me think for a moment.	おかしいな。確かここに置いたはずだ。もう少し考えてみよう。
 {}× · 쉼 {}초	{}× · Pause {}s	{}× · 間隔 {}秒
 기본 ({})	Default ({})	標準音声 ({})
 오디오북 정보를 불러오지 못했습니다.	Could not load audiobook information.	オーディオブック情報を読み込めませんでした。

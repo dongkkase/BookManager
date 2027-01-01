@@ -5,16 +5,22 @@ mod bar;
 mod format;
 
 fn field(input: &Entity<TextInput>, c: Colors, w: &Window, cx: &App) -> Div {
-    row().w_full().min_w_0().flex_none().h(px(interface::row_height(38.))).px(px(11.))
+    let frame = row().w_full().min_w_0().flex_none().h(px(interface::row_height(38.))).px(px(11.))
         .bg(rgb(c.card)).rounded(px(7.)).border_1().border_color(rgb(c.edge))
-        .when(input.focus_handle(cx).is_focused(w), |n| n.shadow(crate::style::choice_ring(c, false, true)))
-        .child(input.clone())
+        .when(input.focus_handle(cx).is_focused(w), |n| n.shadow(crate::style::choice_ring(c, false, true)));
+    TextInput::padded(input, frame)
 }
 
-fn named(name: &'static str, control: Div, c: Colors) -> Div {
-    col().flex_1().min_w_0().gap(px(7.))
-        .child(label(name, 11., 400., c.muted).line_height(px(interface::size(17.))).w_full().whitespace_normal())
-        .child(control)
+fn caption(name: &'static str, c: Colors) -> Div {
+    label(name, 11., 400., c.muted).line_height(px(interface::size(17.))).w_full().whitespace_normal()
+}
+
+fn named(title: impl IntoElement, control: Div) -> Div {
+    col().flex_1().min_w_0().gap(px(7.)).child(title).child(control)
+}
+
+fn named_field(name: &'static str, input: &Entity<TextInput>, c: Colors, w: &Window, cx: &App) -> Div {
+    named(TextInput::label(input, caption(name, c), cx), field(input, c, w, cx))
 }
 
 pub(super) fn hint(text: impl interface::Caption, color: u32) -> Div {
@@ -102,8 +108,8 @@ impl Desk {
         let m = &self.studio().presets;
         let c = self.c;
         let fields = row().w_full().items_start().gap(px(10.)).flex_none()
-            .child(named("템플릿 이름", field(&m.name, c, w, cx), c))
-            .child(named("설명", field(&m.description, c, w, cx), c));
+            .child(named_field("템플릿 이름", &m.name, c, w, cx))
+            .child(named_field("설명", &m.description, c, w, cx));
         let active = m.body.focus_handle(cx).is_focused(w);
         let pane = col().w_full().flex_1().min_h(px(160.)).overflow_hidden()
             .bg(rgb(c.card)).border_1().border_color(rgb(if active { c.accent } else { c.line })).rounded(px(5.))

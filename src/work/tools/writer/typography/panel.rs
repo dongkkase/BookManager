@@ -132,7 +132,7 @@ impl Desk {
             .child(label("Aa", 22., 470., if background { 0x282923 } else { sample }));
         let draft = row().w_full().gap(px(10.)).items_end().flex_none()
             .child(explain(swatch, "색상 선택기", c))
-            .child(col().min_w_0().flex_1().gap(px(7.)).child(line(name, 12., 460., c.muted)).child(input))
+            .child(col().min_w_0().flex_1().gap(px(7.)).child(TextInput::label(&form.field, line(name, 12., 460., c.muted), cx)).child(input))
             .child(preview);
         let save = if filled { "선택한 색상 덮어쓰기" } else { "사용자 색상에 저장" };
         let mut actions = row().w_full().flex_wrap().flex_none().gap(px(8.));

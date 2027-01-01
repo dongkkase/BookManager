@@ -9,8 +9,15 @@ pub(crate) enum Change {
     Wrap(&'static str),
     Caption(String),
     Alt(String),
+    Description { alt: String, decorative: bool },
     Decorative(bool),
     Replace(String),
+}
+
+pub(crate) fn convert_width(value: f64, from_pixels: bool, pixels: bool, paper: f64) -> f64 {
+    let converted = if from_pixels == pixels || paper <= 0. { value }
+        else if pixels { value / 100. * paper } else { value / paper * 100. };
+    ((converted * 100.).round() / 100.).clamp(1., if pixels { 8192. } else { 100. })
 }
 
 fn resize(n:&mut Node,value:f64,px:bool,paper:f64)->Result<()> {
@@ -31,9 +38,7 @@ pub(crate) fn apply(root:&mut Arc<Node>,path:&[usize],paper:f64,change:Change)->
         Change::Width(value,px)=>resize(n,value,px,paper)?,
         Change::Unit(px)=>{
             let value = n.attrs["width"].as_f64().unwrap_or(100.);
-            let converted = if px == (n.attr("widthUnit") == "px") { value }
-                else if px { value / 100. * paper } else { value / paper * 100. };
-            let width = ((converted * 100.).round() / 100.).clamp(1., if px { 8192. } else { 100. });
+            let width = convert_width(value, n.attr("widthUnit") == "px", px, paper);
             resize(n, width, px, paper)?;
         }
         Change::Align(align)=>{
@@ -50,6 +55,10 @@ pub(crate) fn apply(root:&mut Arc<Node>,path:&[usize],paper:f64,change:Change)->
         }
         Change::Caption(text)=>n.attrs["caption"]=json!(text),
         Change::Alt(text)=>n.attrs["alt"]=json!(text),
+        Change::Description { alt, decorative } => {
+            n.attrs["alt"] = json!(alt);
+            n.attrs["decorative"] = json!(decorative);
+        }
         Change::Decorative(value)=>n.attrs["decorative"]=json!(value),
         Change::Replace(id)=>n.attrs["assetId"]=json!(id),
     }
@@ -74,6 +83,8 @@ mod tests {
         assert_eq!(change(Change::Unit(false))?, 37.25);
         assert_eq!(change(Change::Width(8192., true))?, 8192.);
         assert_eq!(change(Change::Unit(false))?, 100.);
+        assert_eq!(convert_width(150., false, false, 650.), 100.);
+        assert_eq!(convert_width(0., true, true, 650.), 1.);
         Ok(())
     }
 
@@ -92,6 +103,9 @@ mod tests {
         assert!(edit(Change::Width(8193.,true)).is_err());
         assert!(edit(Change::Width(101.,false)).is_err());
         assert_eq!(edit(Change::Caption("그림".into()))?.attr("alt"),"설명");
+        let described = edit(Change::Description { alt: "새 설명".into(), decorative: true })?;
+        assert_eq!(described.attr("alt"), "새 설명");
+        assert_eq!(described.attrs["decorative"], true);
         assert_eq!(edit(Change::Replace("a_new".into()))?.attr("caption"),"그림");
         assert_eq!(root.content[0],source);
         Ok(())

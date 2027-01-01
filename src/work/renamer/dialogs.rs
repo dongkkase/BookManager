@@ -64,7 +64,8 @@ impl Desk {
             col().w_full().p(px(20.))
                 .child(row().w_full().mb(px(16.)).child(line("파일 이름 변경", 14., interface::list_weight(700.), c.ink)).child(grow())
                     .child(click(close, "archive-name-close", cx, Self::cancel_archive_name)))
-                .child(label("새로운 파일 이름을 입력하세요 (확장자 포함):", 13., 500., c.ink).mb(px(8.)).whitespace_normal())
+                .child(TextInput::label(&s.work.rename.input,
+                    label("새로운 파일 이름을 입력하세요 (확장자 포함):", 13., 500., c.ink).mb(px(8.)).whitespace_normal(), cx))
                 .child(input)
                 .child(row().w_full().mt(px(16.)).gap(px(8.)).child(grow())
                     .child(click(confirm(false), "archive-cancel", cx, Self::cancel_archive_name))

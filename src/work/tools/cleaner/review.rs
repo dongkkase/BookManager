@@ -7,6 +7,23 @@ pub(super) fn tab_text(text: String, ink: u32) -> Div {
 }
 
 impl Session {
+    pub(super) fn sync_samples(&self, w: &mut Window, cx: &mut Context<Desk>) {
+        if self.quote { return; }
+        let Some(item) = self.changes.get(self.active_index()) else { return; };
+        let after = if item.after.is_empty() {
+            interface::tr(if item.kind == txt::Kind::BlankLine { "삭제됨" } else { "(공백 없이 붙임)" })
+        } else { &item.after };
+        for (field, text) in self.samples.iter().zip([item.before.as_str(), after]) {
+            field.update(cx, |input, cx| {
+                input.textarea(interface::size(68.) - 14., interface::size(11.) * 1.4, cx);
+                if input.content.as_ref() != text {
+                    input.set(text, w, cx);
+                    input.move_to(0, w, cx);
+                }
+            });
+        }
+    }
+
     fn paired_fraction(&self,from:usize,fraction:f64,cx:&App) -> f64 {
         let mut next=fraction;
         if !self.manual && !self.changes.is_empty() && fraction>0. && fraction<1. {
@@ -155,17 +172,20 @@ impl Desk {
         else if index > 0 { self.txt_row(index - 1, w, cx); }
     }
 
-    fn change_sample(&self, side: usize, title: &'static str, text: String, index: usize, cx: &Context<Self>) -> Div {
+    fn change_sample(&self, field: &Entity<TextInput>, title: &'static str, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
+        let radius = c.round(6.).min(px(10.));
         let pane = style::text_style(11., 400., c.ink).font_family(if cfg!(windows) { "Consolas" } else { "Menlo" })
-            .line_height(px(interface::size(11.) * 1.4)).whitespace_normal().w_full().px(px(8.)).py(px(6.));
-        let scroll = div().id(("txt-change-preview", side)).w_full().h(px(interface::size(68.)))
-            .overflow_y_scroll().rounded(c.round(6.).min(px(10.))).bg(rgb(c.panel)).border_1().border_color(rgb(c.edge))
-            .child(self.selectable(pane, Passage::TextChange(index), side, text, cx));
-        col().flex_1().gap(px(3.)).child(label(title, 11., 400., c.muted)).child(crate::style::scroll::Area(scroll))
+            .line_height(px(interface::size(11.) * 1.4)).whitespace_normal().w_full().px(px(8.)).py(px(6.))
+            .rounded(radius).bg(rgb(c.panel)).border_1().border_color(rgb(c.edge));
+        let input = TextInput::padded(field, pane).when(field.focus_handle(cx).is_focused(w), |n|
+            n.child(style::visible_ring(c.accent, f32::from(radius) + 3., 3.)));
+        col().flex_1().min_w_0().gap(px(3.))
+            .child(TextInput::label(field, label(title, 11., 400., c.muted).w_full(), cx))
+            .child(input)
     }
 
-    pub(super) fn txt_review(&self, session: &Session, cx: &Context<Self>) -> Div {
+    pub(super) fn txt_review(&self, session: &Session, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let short = self.height <= 780.;
         let index = session.active_index();
@@ -238,13 +258,10 @@ impl Desk {
                 _ => interface::tr(item.kind.title()),
             };
             let kind = format!("{} · {}", title, interface::line_number(item.line));
-            let after = if item.after.is_empty() {
-                interface::tr(if item.kind == txt::Kind::BlankLine { "삭제됨" } else { "(공백 없이 붙임)" }).to_owned()
-            } else { item.after.clone() };
             content = content.child(label(kind, 11., 400., c.accent).mt(px(8.)).mb(px(5.)))
-                .child(row().w_full().gap(px(8.)).child(self.change_sample(0, "수정할 문자열", item.before.clone(), index, cx))
+                .child(row().w_full().gap(px(8.)).child(self.change_sample(&session.samples[0], "수정할 문자열", w, cx))
                     .child(center().flex_none().w(px(24.)).pt(px(17.)).child(icon("ArrowRight", 14., c.muted)))
-                    .child(self.change_sample(1, "수정될 문자열", after, index, cx)));
+                    .child(self.change_sample(&session.samples[1], "수정될 문자열", w, cx)));
         } else {
             content = content.child(hint("선택한 규칙으로 바뀔 내용이 없습니다.", c).mt(px(12.)));
         }

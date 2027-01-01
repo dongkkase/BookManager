@@ -13,6 +13,23 @@ impl Desk {
         else {self.select_tab(Tab::Tools,w,cx);}
     }
 
+    pub(crate) fn exercise_tool_sample(&mut self, op: &str, w: &mut Window, cx: &mut Context<Self>) {
+        assert!(self.automated && self.lib.shared.is_none() && self.lib.snapshot.is_none());
+        let folder = profile::root().parent().unwrap().join("books");
+        let op = op.replacen("organize-sample-", "organize-tool-", 1);
+        match op.as_str() {
+            "organize-tool-txt-open" | "organize-tool-txt-next-change" | "organize-tool-txt-find" =>
+                self.exercise_cleaner(&op, folder, w, cx),
+            "organize-tool-epub-open" | "organize-tool-epub-show" | "organize-tool-epub-bottom" | "organize-tool-epub-slider" =>
+                self.exercise_epub(&op, folder, w, cx),
+            "organize-tool-cbz-start" => self.exercise_cbz(&op, folder, w, cx),
+            "organize-tool-writer-assets" | "organize-tool-writer-pic-first" | "organize-tool-writer-pic-select" =>
+                self.exercise_writer(&op, folder, w, cx),
+            _ => panic!("unknown sample tool operation"),
+        }
+        cx.notify();
+    }
+
     pub(crate) fn exercise_tools(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
         assert!(self.automated && runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
         let folder=profile::root().parent().unwrap().join("books");

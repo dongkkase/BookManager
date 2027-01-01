@@ -172,7 +172,7 @@ impl Reader {
         places
     }
 
-    fn page_glows(&mut self, index: usize, offset: f32, opacity: f32) -> Div {
+    fn page_glows(&mut self, index: usize, offset: f32, opacity: f32, w: &mut Window, cx: &mut App) -> Div {
         let area = self.stage();
         let places = self.light_sources(index);
         let clips = self.animation.as_ref().filter(|a| a.effect == Effect::Fade).map(|a| {
@@ -187,6 +187,11 @@ impl Reader {
             let r = self.light_frame(place);
             if r.y > area.h + 224. || r.y + r.h < -224. { continue; }
             let Some(tile) = self.cache.get_mut(&place.key) else { continue };
+            // Tiled pages and pages at the raster size limit can keep the
+            // same decoded image across zoom levels. The blur is in screen pixels.
+            if let Some(old) = tile.ambient.take_if(|glow| glow.display_height != r.h) {
+                cx.drop_image(old.image, Some(w));
+            }
             if tile.ambient.is_none() {
                 tile.ambient = if place.key.small {
                     crate::cover::strip_ambient(&tile.image, r.w, r.h)
@@ -246,17 +251,17 @@ impl Reader {
             let reduced = self.reduce(cx);
             if let Some((from, amount)) = self.backdrop.spread.frame(to, Instant::now(), reduced) {
                 w.request_animation_frame();
-                return book.child(self.page_glows(from, 0., 1. - amount))
-                    .child(self.page_glows(to, 0., amount));
+                return book.child(self.page_glows(from, 0., 1. - amount, w, cx))
+                    .child(self.page_glows(to, 0., amount, w, cx));
             }
-            return book.child(self.page_glows(to, 0., 1.));
+            return book.child(self.page_glows(to, 0., 1., w, cx));
         }
         if let Some((target, t, effect, left, _)) = turning {
             let dx = if effect == Effect::Slide { self.stage().w * if left { -1. } else { 1. } } else { 0. };
-            book.child(self.page_glows(self.page, -dx * t, if dx == 0. { 1. - t } else { 1. }))
-                .child(self.page_glows(target, dx * (1. - t), if dx == 0. { t } else { 1. }))
+            book.child(self.page_glows(self.page, -dx * t, if dx == 0. { 1. - t } else { 1. }, w, cx))
+                .child(self.page_glows(target, dx * (1. - t), if dx == 0. { t } else { 1. }, w, cx))
         } else {
-            book.child(self.page_glows(self.page, 0., 1.))
+            book.child(self.page_glows(self.page, 0., 1., w, cx))
         }
     }
 }

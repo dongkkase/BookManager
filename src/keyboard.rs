@@ -234,6 +234,7 @@ impl Keys {
 
     pub(crate) fn list_toolbar_focus(&self, w: &Window) -> Option<shell::BarButton> {
         let button = self.groups[Area::Toolbar as usize].active(w)?;
+        if !self.focus_visible(&button.focus, w) { return None; }
         match &button.id {
             ElementId::NamedInteger(name, i) if name == "recent-filter" => Some(shell::BarButton::Browse("recent-filter", *i as usize)),
             ElementId::Name(name) if name == "clear-list" => Some(shell::BarButton::Browse("clear-list", 0)),
@@ -264,6 +265,12 @@ impl Keys {
             ElementId::NamedInteger(name, i) if name == "option" => Some(*i as usize),
             _ => None,
         }
+    }
+
+    pub(crate) fn visible_option_index(&self, w: &Window) -> Option<usize> {
+        let button = self.options().active(w)?;
+        if !self.focus_visible(&button.focus, w) { return None; }
+        self.focused_option_index(w)
     }
 
     pub(crate) fn focused_quote_pair(&self, w: &Window) -> Option<usize> {
@@ -954,10 +961,20 @@ impl Desk {
                 return true;
             }
         }
-        if matches!(self.menu, Menu::Rating(_)) && key != "tab" && key != "escape"
-            && (!plain || !self.keys.options().active(w).is_some_and(|b| b.name() == "rating-value")) {
-            cx.stop_propagation();
-            return true;
+        if matches!(self.menu, Menu::Rating(_)) && !matches!(key, "tab" | "escape") {
+            let stars = self.keys.options().active(w).is_some_and(|b| b.name() == "rating-value");
+            // Radio arrows change the rating. On either button they scroll the form.
+            if plain && !mods.shift && !self.saving_catalog && (!stars || !matches!(key, "up" | "down"))
+                && Self::scroll_area_key(&self.keys.scroll, key, w, cx) {
+                w.prevent_default();
+                cx.stop_propagation();
+                cx.notify();
+                return true;
+            }
+            if !plain || !stars {
+                cx.stop_propagation();
+                return true;
+            }
         }
         if self.menu == Menu::MetaSearch && plain && !mods.shift
             && matches!(key, "home" | "end" | "pageup" | "pagedown")
@@ -968,6 +985,13 @@ impl Desk {
             return true;
         }
         if self.menu.common_dialog() || self.writer_tab_dialog() {
+            if self.menu == Menu::Recommendations && plain && !mods.shift && !self.daily.loading()
+                && self.daily_scroll_key(self.keys.options().active(w).map(Button::name), key, w, cx) {
+                w.prevent_default();
+                cx.stop_propagation();
+                cx.notify();
+                return true;
+            }
             if self.menu == Menu::WorkReport && plain && Self::scroll_area_key(&self.keys.inner, key, w, cx) {
                 w.prevent_default();
                 cx.stop_propagation();

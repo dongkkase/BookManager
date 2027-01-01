@@ -51,7 +51,7 @@ pub(crate) fn waiting(cx:&mut App)->bool {
         // After switching audio sources the new request can start on the
         // next reader frame, independently of the library's refresh.
         if r.automated && r.soundtrack.enabled {r.sound_tick(w,cx);}
-        !r.fatal && r.last_active.elapsed()<Duration::from_secs(60) && (r.reflowing
+        !r.fatal && r.last_active.elapsed()<Duration::from_secs(60) && (r.initial_render.is_some() || r.reflowing
             || r.soundtrack.state==crate::audio::embedded::State::Loading
             || r.interaction.photo.as_ref().is_some_and(|p|p.picture.is_none())
             || !r.ready(r.page) || r.voice.state()==(true,false,true) || r.voice.changed.is_some())

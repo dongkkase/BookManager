@@ -2,6 +2,7 @@ use super::*;
 use crate::{publication::artwork::Candidate,writer::illustration::{self,Change}};
 
 mod panel;
+mod attributes;
 
 #[derive(Clone)]
 struct Selected {
@@ -19,6 +20,7 @@ impl Selected {
 
 pub(super) struct Form {
     pub(super) fields:[Entity<TextInput>;4],
+    pub(super) attributes: attributes::Attributes,
     current:Option<Selected>,
     last:Option<(usize,Instant)>,
     pub(super) error:String,
@@ -42,7 +44,7 @@ impl Form {
             }).detach();
             input
         });
-        Self{fields,current:None,last:None,error:String::new()}
+        Self{fields,attributes: attributes::Attributes::new(cx),current:None,last:None,error:String::new()}
     }
 
     pub(super) fn active(&self) -> bool { self.current.is_some() }

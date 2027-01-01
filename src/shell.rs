@@ -992,6 +992,7 @@ impl Desk {
                             s.drag = Some(match index {
                                 0 => Drag::HomeThumb(grab),
                                 98 => Drag::DayThumb(grab),
+                                99 => Drag::PassageThumb(grab),
                                 1 => Drag::GridThumb(grab),
                                 3 => {s.interrupt_release_scroll();Drag::ReleaseThumb(grab)}
                                 4 => Drag::GuideThumb(grab),
@@ -1097,7 +1098,7 @@ impl Desk {
             Drag::AuthorBiography(start, height) => self.resize_biography(height + y - start, cx),
             Drag::MetadataField(key, bulk, start, height) => self.resize_metadata_field(key, bulk, height + y - start, cx),
             Drag::AppearanceSlider(control, left, width) => self.appearance_slide(control, x, left, width, w, cx),
-            Drag::AuthorDirectoryThumb(grab) | Drag::HistoryThumb(grab) | Drag::DialogThumb(grab, _) | Drag::TagThumb(grab, _) | Drag::NotesThumb(grab) | Drag::DailyThumb(grab, _) | Drag::ToolThumb(grab, _) | Drag::CleanerThumb(grab, _) | Drag::WelcomeThumb(grab) | Drag::CatalogThumb(grab) | Drag::ArchiveThumb(grab, _) | Drag::SearchResultsThumb(grab, _) | Drag::LayoutThumb(grab) | Drag::SidebarThumb(grab) | Drag::CommandThumb(grab) | Drag::LibraryThumb(grab) | Drag::WriterToolbarThumb(grab) | Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::DayThumb(grab) | Drag::GridThumb(grab) | Drag::DetailThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::VersionThumb(grab) | Drag::MetadataThumb(grab, _) | Drag::GuideThumb(grab) | Drag::PreferenceThumb(grab) | Drag::PreferencePagesThumb(grab) | Drag::ResultThumb(grab) => {
+            Drag::AuthorDirectoryThumb(grab) | Drag::HistoryThumb(grab) | Drag::DialogThumb(grab, _) | Drag::TagThumb(grab, _) | Drag::NotesThumb(grab) | Drag::DailyThumb(grab, _) | Drag::ToolThumb(grab, _) | Drag::CleanerThumb(grab, _) | Drag::WelcomeThumb(grab) | Drag::CatalogThumb(grab) | Drag::ArchiveThumb(grab, _) | Drag::SearchResultsThumb(grab, _) | Drag::LayoutThumb(grab) | Drag::SidebarThumb(grab) | Drag::CommandThumb(grab) | Drag::LibraryThumb(grab) | Drag::WriterToolbarThumb(grab) | Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::DayThumb(grab) | Drag::PassageThumb(grab) | Drag::GridThumb(grab) | Drag::DetailThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::VersionThumb(grab) | Drag::MetadataThumb(grab, _) | Drag::GuideThumb(grab) | Drag::PreferenceThumb(grab) | Drag::PreferencePagesThumb(grab) | Drag::ResultThumb(grab) => {
                 let scroll = match drag {
                     Drag::DialogThumb(_, index @ 94..=96) if self.menu == Menu::MetaFilters =>
                         self.metadata_term_scroll(index - 94),
@@ -1112,6 +1113,7 @@ impl Desk {
                     Drag::DialogThumb(..) => self.keys.scroll.clone(),
                     Drag::HomeThumb(_) => self.home_scroll.clone(),
                     Drag::DayThumb(_) => self.day_scroll.clone(),
+                    Drag::PassageThumb(_) => self.notebook.quote_scroll.clone(),
                     Drag::LibraryThumb(_) => self.libs_scroll.clone(),
                     Drag::CommandThumb(_) => self.command_scroll(),
                     Drag::LayoutThumb(_) => self.keys.inner.clone(),

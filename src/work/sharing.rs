@@ -490,7 +490,7 @@ impl Desk {
     }
 
     #[cfg(feature="visual-checks")]
-    pub(super) fn sharing_probe(&self, w: &Window)->serde_json::Value {
+    pub(super) fn sharing_probe(&self, w: &Window, cx: &App)->serde_json::Value {
         let m=&self.work.share;
         let scroll = self.service_scroll(58);
         let log = m.lines.viewport_bounds();
@@ -505,6 +505,8 @@ impl Desk {
                 "row":log_row.map(|r| f32::from(r.size.height)), "offset":f32::from(-m.lines.scroll_px_offset_for_scrollbar().y),
                 "lastBottom": last_log.map(|r| f32::from(r.bottom() - log.bottom())),
                 "overflow":f32::from(m.lines.max_offset_for_scrollbar().y) },
+            "caretAtStart":self.service_input(w, cx).is_some_and(|f| f.read(cx).selection_offsets() == [0, 0]),
+            "port":m.focus.filter(|&i| i < 3).map(|i| m.draft.ports[i]),
             "focus":m.focus,"help":m.help,"omitted":m.omitted,"error":m.error.is_some(),"confirm":m.confirm.is_some(),"waiting":m.waiting(),"direct":self.direct_probe(w)})
     }
 
@@ -520,6 +522,15 @@ impl Desk {
                 let event = parts.next().unwrap();
                 let position = match parts.next().unwrap() {
                     "current" => self.toolbar_target(w).unwrap().1.center(),
+                    "padding" => {
+                        let field = self.service_input(w, cx).unwrap().read(cx).rendered_bounds().unwrap();
+                        point(field.left() - px(6.), field.center().y)
+                    }
+                    direction @ ("plus" | "minus") => {
+                        assert!(self.work.share.focus.is_some_and(|i| i < 3));
+                        let field = self.service_input(w, cx).unwrap().read(cx).rendered_bounds().unwrap();
+                        point(field.right() + px(9.), field.center().y + px(if direction == "plus" { -4. } else { 4. }))
+                    }
                     x => point(px(f32::from(x.parse::<u16>().unwrap())),
                         self.titlebar + px(f32::from(parts.next().unwrap().parse::<u16>().unwrap()))),
                 };

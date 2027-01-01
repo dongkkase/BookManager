@@ -1151,6 +1151,13 @@ impl TextInput {
 
     pub(crate) fn rendered_bounds(&self) -> Option<Bounds<Pixels>> { self.last_bounds }
 
+    // An HTML label can focus a field without registering another Tab stop
+    // or moving its caret to the pointer's position.
+    pub(crate) fn label<T: Focusable + 'static>(field: &Entity<T>, frame: gpui::Div, cx: &App) -> gpui::Stateful<gpui::Div> {
+        let focus = field.focus_handle(cx);
+        frame.id(("input-label", field.entity_id())).on_click(move |_, w, cx| focus.focus(w, cx))
+    }
+
     // The visible border of a single-line field encloses its padding. Only
     // forward presses outside the editor so a text click is handled once.
     pub(crate) fn padded(field: &Entity<Self>, frame: gpui::Div) -> gpui::Div {
@@ -1190,7 +1197,6 @@ impl TextInput {
         self.select_to(end,w,cx);
     }
 
-    #[cfg(feature = "visual-checks")]
     pub(crate) fn selection_offsets(&self) -> [usize; 2] {
         let anchor = if self.selection_reversed { self.selected_range.end } else { self.selected_range.start };
         [self.offset_to_utf16(anchor), self.offset_to_utf16(self.cursor_offset())]

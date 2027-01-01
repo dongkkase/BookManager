@@ -110,7 +110,11 @@ impl Desk {
         let m=e.keystroke.modifiers;
         if self.query_field().read(cx).marked_range.is_some() { return false; }
         let active=self.query_options().active(w);
-        if m.platform || m.control || m.alt {
+        // History buttons navigate by event.key, even with a modifier held.
+        // The input keeps its native editing shortcuts.
+        let row_arrow = matches!(key, "up" | "down") && (active.is_some()
+            || key == "down" && self.keys.active(w).is_some_and(|b| b.name() == "search-history"));
+        if (m.platform || m.control || m.alt) && !row_arrow {
             if key=="f" && !m.alt {
                 self.focus_query(None,w,cx);
                 cx.stop_propagation();
@@ -286,7 +290,9 @@ impl Desk {
             let text = Lettering::workspace(12., 400., c.danger).shape(interface::clear_searches(), w);
             let node = center().flex_none().min_h(px(hit)).px(px(7.)).rounded(px(6.)).bg(bg(clear, danger))
                 .child(shaped_caption(text, leading(title.size, 1.25)));
-            head = head.child(self.bar_button(click(node, "clear-searches".into(), cx, |s,w,cx| s.remove_query(None, w, cx)), clear, cx));
+            let clear_all = click(node, "clear-searches".into(), cx, |s,w,cx| s.remove_query(None, w, cx))
+                .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default());
+            head = head.child(self.bar_button(clear_all, clear, cx));
         }
         let body = col().w_full().flex_none().child(head);
         if count == 0 {
@@ -312,7 +318,8 @@ impl Desk {
             let delete = center().w(px(28.)).h(px(hit)).mr(px(5.)).flex_none().rounded(px(6.))
                 .bg(bg(remove, danger)).child(icon("X", 15., c.danger));
             let choice = click(option, ("option", i).into(), cx, move |s,w,cx| s.submit_query(value.clone(), w, cx));
-            let delete = click(delete, ("remove-search", i).into(), cx, move |s,w,cx| s.remove_query(Some(i), w, cx));
+            let delete = click(delete, ("remove-search", i).into(), cx, move |s,w,cx| s.remove_query(Some(i), w, cx))
+                .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default());
             list = list.child(row().w_full().flex_none().gap(px(2.))
                 .child(title_hint(self.bar_button(choice, choose, cx), query.clone(), c))
                 .child(title_hint(self.bar_button(delete, remove, cx), "검색 기록 삭제", c)));

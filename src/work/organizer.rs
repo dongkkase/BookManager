@@ -1,6 +1,8 @@
 //! Archive structure organizer. Each checked source can yield multiple volumes.
 use super::*;
 mod names;
+mod titles;
+pub(super) use titles::Titles;
 mod layout;
 mod engine;
 #[cfg(test)]
@@ -18,8 +20,11 @@ use layout::{Layout,Output};
 
 pub(super) struct Editor {
     pub layout:Layout,
+    pub(super) titles: Option<Titles>,
     #[cfg(feature = "visual-checks")]
     list_probe: std::rc::Rc<std::cell::RefCell<panel::ListProbe>>,
+    #[cfg(feature = "visual-checks")]
+    directory_requested: Option<PathBuf>,
     input:Entity<TextInput>,
     path_edit: Option<(usize, String)>,
     tree_focus: FocusHandle,
@@ -41,11 +46,19 @@ impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
         let input = cx.new(|cx| TextInput::folder_field("", cx));
         cx.observe(&input, |_,_,cx| cx.notify()).detach();
-        Self{layout:Default::default(),input, tree_focus: cx.focus_handle().tab_stop(true), folded_scroll: None,
+        Self{layout:Default::default(),titles:None,input, tree_focus: cx.focus_handle().tab_stop(true), folded_scroll: None,
             #[cfg(feature = "visual-checks")]
             list_probe: Default::default(),
+            #[cfg(feature = "visual-checks")]
+            directory_requested: None,
             path_edit: None,group:None,format:String::new(),flatten:false,legacy_cbr:false,seen:0,checking:None,outputs:HashMap::new(),
             conflicts:Vec::new(),error:None,result:None,area:None}
+    }
+
+    fn suggest_titles(&self, queue: &mut Queue) {
+        if let Some(titles) = &self.titles {
+            for file in &mut queue.files { titles.apply(&mut file.org, false); }
+        }
     }
 
     pub(super) fn invalidate(&mut self) {
@@ -81,6 +94,7 @@ impl Desk {
             q.totals.set(None);
             state.flatten = flatten;
             state.layout.rebuild(q,false);
+            state.suggest_titles(q);
             state.folded_scroll = None;
             state.path_edit = None;
             state.area=None;
@@ -94,6 +108,7 @@ impl Desk {
                     let target = &mut q.files[index].org;
                     target.target = PathBuf::from(previous.trim());
                     target.manual = true;
+                    if let Some(titles) = &state.titles { titles.apply(target, false); }
                 }
                 state.invalidate();
             }
@@ -105,7 +120,7 @@ impl Desk {
         state.seen=q.revision;
         if q.checked==0 {return;}
         let wanted=layout::desired(&q.files,format);
-        let positions = state.layout.file_positions();
+        let positions = state.layout.positions.clone();
         let flag=Arc::new(AtomicBool::new(false));
         state.checking=Some(flag.clone());
         let stop=flag.clone();
@@ -148,6 +163,14 @@ impl Desk {
         let state = &self.work.organizer;
         serde_json::json!({
             "active": state.layout.active(),
+            "previousTitles": state.layout.rows.iter().filter_map(|row| row.at).take(16)
+                .map(|(i,j)| self.work.queues[0].files[i].org.volumes[j].naming == plan::Naming::Previous)
+                .collect::<Vec<_>>(),
+            "originals": state.layout.rows.iter().filter_map(|row| row.at).take(16)
+                .map(|(i,j)| {
+                    let file = &self.work.queues[0].files[i];
+                    file.org.volumes[j].source_label(&file.path)
+                }).collect::<Vec<_>>(),
             "firstRow": (!state.layout.rows.is_empty()).then(|| state.list_probe.borrow().clone()),
             "preview": state.area.as_ref().and_then(|a| a.preview.as_ref())
                 .map(|range| state.layout.rows[range.clone()].iter().filter(|r| r.at.is_some()).count()),
@@ -160,6 +183,8 @@ impl Desk {
             "extent": f32::from(self.archive_scroll(19).max_offset().y),
             "tree": state.tree_focus.is_focused(w),
             "path": state.input.focus_handle(cx).is_focused(w),
+            "opened": state.directory_requested,
+            "pathValue": state.input.read(cx).content.as_ref(),
             "pathSelected": state.input.read(cx).selected_all(),
             "caret": state.input.read(cx).cursor_offset(),
             "rowHover": [
@@ -174,20 +199,32 @@ impl Desk {
         let layout = &self.work.organizer.layout;
         let m = tree::Metrics::new(self.width, self.height);
         let scroll = self.archive_scroll(19);
-        let center = (m.top(layout, index) + m.top(layout, index + 1)) / 2.;
-        let y = if layout.rows[index].at.is_none() { center - interface::size(9.) } else { center };
+        let y = m.top(layout, index) + if layout.rows[index].at.is_none() {
+            m.root / 2. - interface::size(9.)
+        } else { m.child / 2. };
         scroll.bounds().origin + point(px(112.), scroll.offset().y + px(y))
     }
 
     pub(crate) fn exercise_organizer(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
         match op {
-            "organize-org-add"=>{
+            "organize-org-add" | "organize-org-first" | "organize-org-second" => {
                 assert!(runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
                 self.work.rename.opts.format="cbz".into();
                 self.work.rename.opts.backup=true;
                 self.work.rename.opts.flatten=true;
                 let folder=profile::root().parent().unwrap().join("books");
-                self.receive_work(Tab::Organizer,vec![folder.join("Series.zip"),folder.join("Series 02.zip")],true,w,cx);
+                let paths = match op {
+                    "organize-org-first" => vec![folder.join("inbox/모험 01권.zip")],
+                    "organize-org-second" => vec![folder.join("모험/모험 02권.zip")],
+                    _ => vec![folder.join("Series.zip"),folder.join("Series 02.zip")],
+                };
+                self.receive_work(Tab::Organizer, paths, true, w, cx);
+            }
+            "organize-org-destination" => {
+                assert!(runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
+                let target = profile::root().parent().unwrap().join("books/(미완) 모험");
+                self.edit_organizer_path(0, w, cx);
+                self.work.organizer.input.update(cx, |t, cx| t.set(&target.to_string_lossy(), w, cx));
             }
             "organize-org-fold"=>{self.organizer_key("left",Default::default(),w,cx);}
             "organize-org-expand"=>{self.organizer_key("right",Default::default(),w,cx);}
@@ -195,17 +232,17 @@ impl Desk {
             "organize-org-rules"=>self.organizer_rule_menu(Menu::OrgRules,None,w,cx),
             "organize-org-drafts" | "organize-org-remaining" => {
                 let rows = &self.work.organizer.layout.rows;
-                let start = rows.iter().position(|row| row.at.is_some_and(|(file, volume)| {
-                    self.work.queues[0].files[file].path.ends_with("Series.zip") && volume == 0
-                })).unwrap();
+                let [first, second] = [0, 1].map(|index| rows.iter().position(|row| row.at.is_some_and(|(file, volume)| {
+                    self.work.queues[0].files[file].path.ends_with("Series.zip") && volume == index
+                })).unwrap());
                 let select_pair = op == "organize-org-drafts";
-                if select_pair { self.organizer_highlight(start, false, false, w, cx); }
-                self.organizer_highlight(start + 1, select_pair, false, w, cx);
+                if select_pair { self.organizer_highlight(first, false, false, w, cx); }
+                self.organizer_highlight(second, false, select_pair, w, cx);
                 self.organizer_key("r", gpui::Modifiers { shift: true, ..Default::default() }, w, cx);
             }
-            "organize-org-assign"=>{
+            "organize-org-assign" | "organize-org-star" => {
                 assert_eq!(self.menu,Menu::Rename);
-                self.organizer_sample_names(w,cx);
+                self.organizer_sample_names(if op == "organize-org-star" { "모험★ 01권" } else { "Saved" }, w, cx);
             }
             "organize-org-run"=>self.run_organizer(w,cx),
             "organize-org-next"=>self.result_continue(w,cx),

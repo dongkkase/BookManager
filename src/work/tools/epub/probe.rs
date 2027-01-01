@@ -1,5 +1,17 @@
 use super::*;
 impl Desk {
+    pub(crate) fn epub_label_point(&self, target: &str, cx: &App) -> Point<Pixels> {
+        let t = &self.work.tools.epub;
+        let (bounds, offset) = match target {
+            "tool-epub-books-find" => (t.filters.books.read(cx).rendered_bounds().unwrap(), 15.),
+            "tool-epub-assets-find" => (t.filters.assets.read(cx).rendered_bounds().unwrap(), 15.),
+            "tool-epub-quality-label" => (t.quality_bounds.get().unwrap(), 32.),
+            "tool-epub-edge-label" => (t.dimension.read(cx).rendered_bounds().unwrap(), 30.),
+            _ => unreachable!(),
+        };
+        point(bounds.left() - px(offset), bounds.center().y)
+    }
+
     pub(in crate::work::tools) fn epub_report(&self, w: &Window, cx: &App)->serde_json::Value {
         let t=&self.work.tools.epub;
         let mut report = serde_json::json!({"count":t.count(),"selected":t.active,"checked":t.checked,

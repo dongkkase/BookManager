@@ -169,7 +169,8 @@ impl Desk {
                 if s.txt().doc(side).as_ref()==Some(&doc) {s.txt_event(side,event,cx);}
             }).detach();
         }
-        let session=Session{file,docs,changes:analysis.changes,count:analysis.count,protected:analysis.protected,
+        let samples = std::array::from_fn(|_| cx.new(TextInput::read_only));
+        let session=Session{file,docs,samples,changes:analysis.changes,count:analysis.count,protected:analysis.protected,
             review,manual:false,cursor:[0; 2],quote:false};
         let t=self.txt_mut();
         stop(&mut t.review);

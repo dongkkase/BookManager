@@ -170,6 +170,18 @@ impl Panel {
     }
 
     pub(in crate::audio) fn body(&self, width: f32, height: f32, w: &Window, cx: &Context<Self>) -> Div {
+        if self.now.reading_details {
+            let gap = (height * 0.025).clamp(12., 28.);
+            let reduced = cx.global::<settings::Motion>().reduced(cx);
+            let loader = col().size_full().items_center().justify_center().pb(px(gap)).gap(px(gap))
+                .bg(rgb(self.c.bg))
+                .when(reduced, |n| n.child(icon("ReaderHeadphones", 36., self.c.muted)))
+                .when(!reduced, |n| n.child(img(crate::style::reader_loading_image()).size(px(106.)).id("audio-loading")))
+                .child(label("오디오북을 불러오는 중입니다.", 13., 400., self.c.muted).line_height(px(19.)));
+            #[cfg(feature = "visual-checks")]
+            let loader = loader.on_children_prepainted(probe::measure_loading);
+            return loader;
+        }
         let background = || self.player(width, height, w, cx);
         let dialog = self.sheet != Sheet::None;
         col().relative().size_full().bg(rgb(self.c.bg)).text_color(rgb(self.c.ink))

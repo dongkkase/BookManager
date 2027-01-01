@@ -2,6 +2,12 @@ use super::*;
 use crate::style::{mix, text_style, Passage};
 use super::super::layout::{dialog_caption, shortcut, Layout};
 
+pub(super) fn fit_cover(picture: &Picture, width: f32, height: f32) -> (f32, f32) {
+    let size = picture.size(0);
+    let aspect = size.width.0.max(1) as f32 / size.height.0.max(1) as f32;
+    (width.min(height * aspect), height.min(width / aspect))
+}
+
 pub(super) fn action_height() -> f32 { (2. * interface::size(14.)).max(34.) }
 
 fn action(c: Colors, primary: bool, symbol: &'static str, title: &'static str, key: &str, weight: f32) -> Div {
@@ -110,12 +116,19 @@ impl Desk {
         let c = self.c;
         let active = matches!(self.menu, Menu::MetaSearch | Menu::MetaSources);
         let geo = Geometry::new(self.width, self.height, self.work.metadata.explorer.size);
+        let reduced = cx.global::<crate::settings::Motion>().reduced(cx);
+        if let Some(session) = &mut self.work.metadata.explorer.session {
+            let selected = session.current();
+            session.highlights.resize_with(session.results.items.len(), style::SelectionHighlight::default);
+            for (i, item) in session.highlights.iter_mut().enumerate() {
+                item.update(selected == Some(i), reduced, w);
+            }
+        }
         let dialog = if active {
             let focused = self.result_option_index("api-hit", w);
             let panel = self.controls(keyboard::Area::Options, |s| s.result_search_dialog(geo,focused,w,cx));
             self.keys.wrap_dialog(panel)
         } else { keyboard::passive(|| self.result_search_dialog(geo,None,w,cx)) };
-        let reduced = cx.global::<crate::settings::Motion>().reduced(cx);
         let opacity = self.work.metadata.explorer.backdrop.ease_out(true, 240., reduced, w);
         let mut tint = c.scrim();
         tint.a *= opacity;
@@ -216,7 +229,10 @@ impl Desk {
             .child(icon("X",17.,c.muted).group_hover("meta-close", move |n| n.text_color(rgb(c.accent))));
         heading = heading.child(click(close,"query-close-top",cx,|s,w,cx| {s.close_discovery(w,cx);}).hover(move |n|n.bg(rgb(c.tint))));
         let mut bar = row().w_full().gap(px(gap));
-        if !geo.narrow { bar = bar.child(dropdown::heading(interface::tr("검색 소스"), 13., 640., c, w).mr(px(3.))); }
+        if !geo.narrow {
+            let title = dropdown::heading(interface::tr("검색 소스"), 13., 640., c, w).mr(px(3.));
+            bar = bar.child(dropdown::Trigger::ResultSource.label(title, "meta-result-label", cx));
+        }
         let width = if geo.small { ((geo.width - 26.) * 0.24).clamp(90.,130.) } else if geo.narrow { 130. } else { (interface::size(13.) * 10.).max(146.) };
         let selector = row().w(px(width)).flex_none().h(px(layout.control.max(32.))).gap(px(4.)).pl(px(14.)).pr(px(1.))
             .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).rounded(px(8.))
@@ -286,12 +302,17 @@ impl Desk {
                 let hit = &v.results.items[i];
                 let selected = j == v.selected;
                 let ink = if selected { c.accent } else { c.ink };
-                let mut image = center().w(px(57.)).h(px(86.)).rounded(px(5.)).flex_none().overflow_hidden()
-                    .bg(rgb(c.soft)).shadow(shadow(0x142a4520, 2., 7.));
                 let cover = v.image.as_ref().filter(|_|selected).map(|p|&p.0)
                     .or_else(||v.thumbs.images.get(&i).and_then(Option::as_ref));
-                image = if let Some(pic) = cover { image.child(img(pic.clone()).size_full().object_fit(ObjectFit::Contain)) }
-                    else { image.child(self.file_art(57.,86.,false).bg(rgb(c.soft)).border_color(rgba(0))) };
+                let artwork = if let Some(pic) = cover {
+                    let (width, height) = fit_cover(pic, 57., 86.);
+                    center().w(px(width)).h(px(height))
+                        .child(img(pic.clone()).size_full().rounded(px(5.)).object_fit(ObjectFit::Contain))
+                } else {
+                    self.file_art(57., 86., false).bg(rgb(c.soft)).border_color(rgba(0))
+                };
+                let image = center().w(px(57.)).h(px(86.)).flex_none()
+                    .child(artwork.rounded(px(5.)).shadow(style::css_shadow(0x0e23321a, 2., 6.)));
                 let source = line(hit.provider.display_name(),11.,interface::list_weight(630.),if selected { c.accent } else { c.muted })
                     .px(px(7.)).line_height(px(source_height())).rounded(px(6.)).bg(rgb(if selected { c.tint } else { c.soft }));
                 let score = if hit.score.is_empty() { "-" } else { &hit.score };
@@ -308,29 +329,39 @@ impl Desk {
                 };
                 let sub = [creators.as_str(),get(&hit.fields,"publisher")].into_iter()
                     .map(|value| if value.is_empty() { "-" } else { value }).collect::<Vec<_>>().join("   ·   ");
+                let title = line(hit.title.clone(), 13., interface::list_weight(700.), ink)
+                    .line_height(px(interface::size(13.) * 1.28)).id(("api-title", i));
                 let text = col().flex_1().min_w_0().child(top)
-                    .child(line(hit.title.clone(),13.,interface::list_weight(700.),ink).line_height(px(interface::size(13.) * 1.28)))
+                    .child(title_hint(title, hit.title.clone(), c))
                     .child(line(sub,11.,460.,c.muted).mt(px(4.)).line_height(px(interface::size(11.) * 1.25)));
+                let key = shell::BarButton::Context(Menu::MetaSearch, "api-hit", i);
+                let edge = mix(c.line, c.edge, self.bar_hover.amount(key));
+                let amount = v.highlights[i].amount;
                 let node = row().w_full().min_h(px(108.)).flex_none().gap(px(13.)).p(px(10.))
-                    .rounded(px(10.)).border_1().border_color(rgb(if selected { c.accent } else { c.line }))
-                    .bg(rgb(if selected { mix(c.card,c.tint,0.56) } else { c.card }))
-                    .when(!selected,|n|n.shadow(c.card_shadow())).child(image).child(text);
+                    .rounded(px(10.)).border_1().border_color(rgb(mix(edge, c.accent, amount)))
+                    .bg(rgb(mix(c.card, c.tint, 0.56 * amount)))
+                    .shadow(if selected { vec![BoxShadow {
+                        color: rgba((c.accent << 8) | 31).into(), inset: true, offset: Default::default(),
+                        blur_radius: px(0.), spread_radius: px(1.),
+                    }] } else { c.card_shadow() })
+                    .child(image).child(text);
                 let id = ("api-hit",i);
                 // Arrow keys change the active result. The original button keeps
                 // focus until Tab, Enter or a pointer click moves it elsewhere.
-                if selected || focused == Some(i) {
-                    list = list.child(click(node,id,cx,move |s,w,cx| {
+                let button = if selected || focused == Some(i) {
+                    click(node,id,cx,move |s,w,cx| {
                         if !selected { s.inspect_hit(j,w,cx); }
-                    }).when(!selected, |n| n.hover(move |v| v.border_color(rgb(c.edge)))));
+                    })
                 } else {
-                    list = list.child(node.id(id).cursor_pointer().hover(move |n| n.border_color(rgb(c.edge)))
+                    node.id(id).cursor_pointer()
                         .on_click(cx.listener(move |s,_,w,cx| {
                             s.inspect_hit(j,w,cx);
                             cx.on_next_frame(w,move|s,w,cx| {
                                 if s.menu == Menu::MetaSearch { s.focus_popup_option(id,w,cx); }
                             });
-                        })));
-                }
+                        }))
+                };
+                list = list.child(self.bar_button(button, key, cx));
             }
         }
         if !status.is_empty() {

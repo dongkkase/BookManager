@@ -76,7 +76,7 @@ impl Desk {
             .overflow_hidden().bg(rgb(c.panel)).when(overflow, |n| n.pr(px(10.)));
         if !series {
             let column = |title| div().flex_1().min_w_0().px(px(10.))
-                .child(text(interface::tr(title).to_owned(), 12., 540., c.ink));
+                .child(text(interface::tr(title).to_owned(), 12., 800., c.ink));
             list = list.child(row().w_full().h(px(header)).flex_none().border_b_1().border_color(rgb(c.line))
                 .child(column("Source (현재 경로)")).child(rule(c.line, header))
                 .child(column("Destination (이동할 경로)")));
@@ -109,25 +109,25 @@ impl Desk {
             range.filter_map(|i| {
                 let d = s.files.movement.as_ref()?;
                 let (from, to) = d.preview(i)?;
-                let source = path_text(from);
-                let dest = path_text(to);
-                let cell = |title: String, id, weight, tone| {
+                let cell = |path: &Path, destination: bool| {
+                    let title = path_text(path);
+                    let value = if series && destination { format!("→ {title}") } else { title.clone() };
+                    let weight = if series && !destination { 700. } else { 400. };
+                    let tone = if destination { c.accent } else { c.ink };
                     let node = div().flex_1().min_w_0().px(px(if series { 12. } else { 10. }))
-                        .child(text(title.clone(), 12., weight, tone)).id(("move-path", id));
-                    explain(node, title, c)
+                        .child(text(value, 12., weight, tone)).id(("move-path", i * 2 + usize::from(destination)));
+                    title_hint(node, title, c)
                 };
                 let key = BarButton::Context(Menu::MoveFiles, "move-row", i);
                 let bg = if series || i % 2 == 0 { c.panel } else { c.soft };
                 let item = div().w_full().h(px(h)).flex().border_color(rgb(c.line))
                     .when(!series || i + 1 < d.rows(), |n| n.border_b_1())
                     .bg(rgb(if series { bg } else { mix(bg, c.tint, s.bar_hover.amount(key)) }));
-                let item = if series {
-                    item.flex_col().gap(px(6.)).py(px(10.)).child(cell(source, i * 2, 700., c.ink))
-                        .child(cell(format!("→ {dest}"), i * 2 + 1, 400., c.accent))
-                } else {
-                    item.items_center().child(cell(source, i * 2, 400., c.ink)).child(rule(c.line, h))
-                        .child(cell(dest, i * 2 + 1, 400., c.accent))
-                };
+                let item = item.when(series, |n| n.flex_col().gap(px(6.)).py(px(10.)))
+                    .when(!series, |n| n.items_center())
+                    .child(cell(from, false))
+                    .when(!series, |n| n.child(rule(c.line, h)))
+                    .child(cell(to, true));
                 Some(item.id(("move-row", i)).when(!series, |n| s.bar_button(n, key, cx)))
             }).collect::<Vec<_>>()
         }))
@@ -146,23 +146,28 @@ impl Desk {
         let c = self.c;
         let stacked = self.width <= 680.;
         let (header, option_height, preview) = field_heights(height, d.folder, stacked);
-        let summary = |title, value: String, ink| {
+        let summary = |title, value: Div| {
             col().gap(px(5.)).h(px(header)).py(px(10.)).px(px(12.)).rounded(px(9.)).bg(rgb(c.panel))
                 .border_1().border_color(rgb(c.line)).min_w_0()
                 .when(stacked, |n| n.w_full()).when(!stacked, |n| n.flex_1())
                 .child(text(interface::tr(title).to_owned(), 11., 400., c.muted).flex_none())
-                .child(text(value, 14., 600., ink).flex_none())
+                .child(value.flex_none())
         };
+        let count = interface::translated!("{}개", number(d.paths.len()));
+        let mode = interface::tr(if d.folder { "폴더 이동" } else { "파일 이동" });
+        let path = path_text(&self.lib.folders[target].path);
+        let destination = text(path.clone(), 14., 600., c.ink).id("move-target-path");
         let headings = div().w_full().flex_none().flex().gap(px(8.)).when(stacked, |n| n.flex_col())
-            .child(summary("대상", interface::translated!("{}개", number(d.paths.len())), c.accent))
-            .child(summary("방식", interface::tr(if d.folder { "폴더 이동" } else { "파일 이동" }).to_owned(), c.ink))
-            .child(summary("대상 라이브러리", path_text(&self.lib.folders[target].path), c.ink));
-        let caption = |glyph, title| row().w_full().h(px(leading_small())).gap(px(7.)).flex_none()
+            .child(summary("대상", text(count, 14., 600., c.accent)))
+            .child(summary("방식", text(mode.to_owned(), 14., 600., c.ink)))
+            .child(summary("대상 라이브러리", div().child(title_hint(destination, path, c))));
+        let caption = |glyph, title| row().h(px(leading_small())).gap(px(7.)).flex_none()
             .child(icon(glyph, 12. * interface::scale(), c.gold)).child(label(title, 12., interface::list_weight(600.), c.ink));
+        let target_label = caption("ToolFolder", "이동할 라이브러리 선택:");
         let mut body = col().w_full().p(px(16.)).min_h_0().flex_1().gap(px(12.)).id("move-form")
             .smooth_scroll(&self.keys.scroll).overflow_y_scroll().child(headings)
             .child(col().w_full().flex_none().gap(px(8.))
-                .child(caption("ToolFolder", "이동할 라이브러리 선택:"))
+                .child(row().child(self.file_select_label(target_label, true, cx)))
                 .child(self.move_dropdown(target, w, cx)));
         if !d.folder {
             let option = row().group("checkbox-label").w_full().px(px(12.)).h(px(option_height)).flex_none().rounded(px(4.))
@@ -177,7 +182,7 @@ impl Desk {
             keyboard::checked(d.parent);
         }
         let excluded = d.draft.excluded.len();
-        let summary = caption("ToolList","이동 경로 미리보기:").child(grow())
+        let summary = caption("ToolList","이동 경로 미리보기:").w_full().child(grow())
             .when(excluded > 0, |n| {
                 let reason = if d.draft.excluded.iter().all(|(_,why)| why == "같은 위치 또는 자기 하위 경로") {
                     interface::translated!("동일한 경로나 하위 경로 {}개 제외",number(excluded))
@@ -185,7 +190,7 @@ impl Desk {
                 let face = Lettering::listing(11., 400., c.gold);
                 n.child(shaped_caption(face.shape(&reason, w), leading(face.size, 1.5)).mr(px(5.)))
             })
-            .child(label(interface::translated!("{}개 경로",number(d.rows())),11.,500.,c.muted));
+            .child(label(interface::translated!("{}개 경로",number(d.rows())),11.,400.,c.muted));
         body.child(col().gap(px(8.)).w_full().flex_none().child(summary).child(self.move_rows(d,preview,cx)))
     }
 

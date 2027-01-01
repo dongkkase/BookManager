@@ -280,12 +280,13 @@ impl Desk {
             .border_1().border_color(rgb(if focused { c.accent } else { c.line })).bg(rgb(c.panel))
             .child(icon("ToolMagnifyingGlass", interface::size(12.), c.muted))
             .child(self.inline_search("clear-author-book", &self.author_book_search, 12., w, cx));
+        let search = TextInput::label(&self.author_book_search, search, cx);
         let key = BarButton::Browse("author-sort", 0);
         let hover = self.bar_hover.amount(key);
         let sort = row().flex_none().h(px(interface::size(24.))).gap(px(5.)).px(px(10.)).rounded(px(3.))
             .border_1().border_color(rgb(c.edge)).bg(rgb(mix(c.soft, c.hover, hover)))
             .child(label(if self.browser.sort == Sort::Activity { "최근 추가순" } else { "제목순" },
-                11., interface::list_weight(700.), c.ink).line_height(px(interface::size(11.))))
+                11., 800., c.ink).line_height(px(interface::size(11.))))
             .child(icon("ToolCaretDown", interface::size(9.), c.ink));
         let sort = self.bar_button(click(sort, "author-sort", cx, |s, w, cx| {
             s.pop(Menu::RecentOptions(recent::Selector::Sort), w, cx);

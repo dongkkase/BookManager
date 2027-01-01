@@ -1,5 +1,6 @@
 //! The folder combobox keeps the typed path while an option is highlighted.
 use super::*;
+use crate::shell::BarButton;
 use std::{cell::Cell, rc::Rc};
 
 #[derive(Default)]
@@ -27,6 +28,15 @@ impl Desk {
 
     pub(crate) fn floating_address(&self) -> bool {
         self.browser.route == Route::Dashboard || self.browser.route == Route::Notes && self.notebook.feed
+    }
+
+    pub(crate) fn address_value(&self) -> String {
+        let state = &self.navigation.address;
+        if state.location == Some((self.generation, self.browser.route)) {
+            state.draft.to_string()
+        } else {
+            self.initial_address()
+        }
     }
 
     pub(crate) fn virtual_path(&self) -> Option<String> {
@@ -142,7 +152,7 @@ impl Desk {
         let c = self.c;
         let field = self.navigation.address.field.clone();
         let entity = cx.entity_id();
-        row().id("folder-address").size_full().cursor_text().text_size(px(interface::size(12.)))
+        let input = row().id("folder-address").size_full().cursor_text().text_size(px(interface::size(12.)))
             .child(center().w(px(29.)).flex_none().child(icon("FolderOpen", 16., c.muted)))
             .child(TextInput::padded(&self.address, row().flex_1().min_w_0().h(px(interface::size(26.)))
                 .pl(px(10.)).pr(px(if self.navigation.address.read_only { 30. } else { 10. }))))
@@ -169,7 +179,8 @@ impl Desk {
                 s.menu = Menu::None;
                 if s.address.focus_handle(cx).is_focused(w) { s.focus.focus(w, cx); }
                 cx.notify();
-            }))
+            }));
+        title_hint(input, self.address.read(cx).content.to_string(), c)
     }
 
     pub(crate) fn address_history(&self, w: &Window, cx: &Context<Self>) -> Div {
@@ -199,19 +210,30 @@ impl Desk {
         }
         let mut edge = title_height + 24.;
         for (i, path) in history.into_iter().enumerate() {
-            let active = self.navigation.cursor == Some(i);
+            let hover = BarButton::Context(Menu::Address, "path-hover", i);
+            let over = self.bar_hover.amount(hover);
+            let active = self.bar_hover.amount(BarButton::Context(Menu::Address, "path-active", i));
+            let background = mix(mix(c.card, c.tint, active), c.hover, over);
             let short = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
             let full = path.to_string_lossy().into_owned();
-            let name = popup::menu_face(13., 600., if active { c.accent } else { c.ink });
-            let path_text = popup::menu_face(11., 450., if active { c.accent } else { c.muted });
+            let name = popup::menu_face(13., 600., mix(c.ink, c.accent, active.max(over)));
+            let path_text = popup::menu_face(11., 450., mix(c.muted, c.accent, active.max(over)));
             let height = snapped_height(&mut edge, row_height, w.scale_factor());
             let item = col().id(("address-path", i)).w_full().flex_none().h(px(height)).justify_center().px(px(9.)).gap(px(2.))
-                .rounded(px(7.)).cursor_pointer().when(active, |n| n.bg(rgb(c.tint)))
+                .rounded(px(7.)).cursor_pointer().bg(rgb(background))
                 .child(name.ellipsis(short, name_height).w_full().flex_none())
                 .child(path_text.ellipsis(full.clone(), path_height).w_full().flex_none())
                 .on_mouse_down(MouseButton::Left, |_,w,cx| { w.prevent_default(); cx.stop_propagation(); })
-                .on_mouse_move(cx.listener(move |s,_,_,cx| {
-                    if s.navigation.cursor != Some(i) { s.navigation.cursor = Some(i); cx.notify(); }
+                // A key can select a different path while the pointer stays on this row.
+                .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+                .on_hover(cx.listener(move |s, over: &bool, w, cx| {
+                    if s.menu != Menu::Address || !s.navigation.address.showing { return; }
+                    s.track_bar_hover(hover, *over);
+                    if *over && s.navigation.cursor != Some(i) {
+                        s.navigation.cursor = Some(i);
+                        crate::style::scroll::reveal_item(&s.navigation.address.scroll, i + 1, w, cx);
+                    }
+                    cx.notify();
                 }))
                 .on_click(cx.listener(move |s,_,w,cx| {
                     s.navigation.cursor = None;
@@ -225,8 +247,9 @@ impl Desk {
             .child(self.scroll_region(items, &state.scroll, 77, cx).flex_initial().flex().flex_col())
             .child(canvas(move |bounds,_,_| popup.set(Some(bounds)), |_,_,_,_| {})
                 .absolute().size_full().top_0().left_0())
+            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(|s,over: &bool,_,cx| {
-                if !over && s.navigation.cursor.take().is_some() { cx.notify(); }
+                if !over && s.menu == Menu::Address && s.navigation.cursor.take().is_some() { cx.notify(); }
             })))
     }
 }

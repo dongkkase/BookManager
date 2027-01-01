@@ -371,10 +371,10 @@ impl Desk {
 
 #[cfg(feature="visual-checks")]
 impl Desk {
-    pub(crate) fn organizer_sample_names(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+    pub(crate) fn organizer_sample_names(&mut self, name: &str, w:&mut Window,cx:&mut Context<Self>) {
         assert!((1..=2).contains(&self.files.drafts.len()));
         self.files.inputs[0].update(cx,|t,cx|t.set("",w,cx));
-        self.files.inputs[1].update(cx,|t,cx|t.set("Saved",w,cx));
+        self.files.inputs[1].update(cx,|t,cx|t.set(name,w,cx));
         self.files.inputs[1].focus_handle(cx).focus(w,cx);
     }
 
@@ -453,6 +453,16 @@ impl Desk {
 }
 
 impl Dialog {
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn name_label_point(&self, index: usize, cx: &App) -> Point<Pixels> {
+        let bounds = self.inputs[index].read(cx).rendered_bounds().unwrap();
+        if index < 2 {
+            point(bounds.left(), bounds.top() - px(18.))
+        } else {
+            point(bounds.left() - px(24.), bounds.center().y)
+        }
+    }
+
     #[cfg(feature="visual-checks")]
     pub(crate) fn rename_probe(&self, w: &Window, cx: &App) -> serde_json::Value {
         let rule = self.current(cx);

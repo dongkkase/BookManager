@@ -74,11 +74,33 @@ pub(crate) fn textarea_grip(c: Colors, drag: impl Fn(f32) -> Drag + 'static, cx:
 
 const TRAIL_LENGTH: usize = 3;
 
-fn path_trail(location: &str) -> (bool, Vec<String>) {
+pub(crate) fn path_trail(location: &str) -> (bool, Vec<String>) {
     let mut names = location.rsplit(['/', '\\']).map(str::trim).filter(|s| !s.is_empty());
     let mut parts = names.by_ref().take(TRAIL_LENGTH).map(str::to_owned).collect::<Vec<_>>();
     parts.reverse();
     (names.next().is_some(), parts)
+}
+
+pub(crate) fn path_frame(c: Colors, height: f32, focused: bool) -> Div {
+    row().relative().h(px(height)).flex_1().min_w_0().rounded(px(7.)).border_1()
+        .border_color(if focused { rgb(c.accent) } else { rgba(0) })
+        .when(focused, |n| n.bg(rgb(c.card)).shadow(vec![BoxShadow {
+            color: rgb(c.accent).opacity(0.18).into(), inset: false, offset: point(px(0.), px(0.)),
+            blur_radius: px(0.), spread_radius: px(3.),
+        }]))
+}
+
+pub(crate) fn breadcrumbs(hidden: bool, parts: Vec<String>, c: Colors, w: &Window) -> Div {
+    let last = parts.len().saturating_sub(1);
+    let mut trail = row().flex_1().min_w_0().gap(px(6.)).overflow_hidden();
+    let ancestor = Lettering::workspace(12., 500., c.muted);
+    if hidden { trail = trail.child(ancestor.breadcrumb("…".into(), w)); }
+    for (i, caption) in parts.into_iter().enumerate() {
+        if i > 0 || hidden { trail = trail.child(icon("ChevronRight", 12., c.muted)); }
+        let face = if i == last { Lettering::listing(12., 680., c.ink) } else { ancestor };
+        trail = trail.child(face.breadcrumb(caption, w).flex_shrink(if i == last { 0.35 } else { 1. }));
+    }
+    trail
 }
 
 // A shelf can be the destination of Back/Up without being a component of the disk path.
@@ -100,16 +122,17 @@ pub(crate) fn cancel_point(input: &TextInput, points: f32) -> Point<Pixels> {
     point(bounds.right() + px(1. + cancel_size(points) * 0.5), bounds.center().y)
 }
 
-pub(crate) fn search_entry(id: &'static str, input: &Entity<TextInput>, points: f32, c: Colors, w: &Window, cx: &App) -> Div {
+pub(crate) fn search_entry(id: &'static str, input: &Entity<TextInput>, points: f32, padding: f32, c: Colors, w: &Window, cx: &App) -> Div {
     let side = cancel_size(points);
+    let editor = row().flex_1().min_w_0().h_full().pl(px(padding)).pr(px(padding + side + 4.)).overflow_hidden();
     let field = row().relative().group(id).flex_1().min_w_0().h_full().overflow_hidden()
-        .child(TextInput::padded(input, row().flex_1().min_w_0().h_full().pr(px(side + 4.)).overflow_hidden()));
+        .child(TextInput::padded(input, editor));
     if input.read(cx).content.is_empty() { return field; }
     let focus = input.focus_handle(cx);
     let active = focus.is_focused(w);
     let editor = input.clone();
     let color = if c.dark { c.accent } else { 0x36558a };
-    let clear = center().absolute().right(px(3.)).size(px(side)).cursor_default().id(id)
+    let clear = center().absolute().right(px(padding + 3.)).size(px(side)).cursor_default().id(id)
         .when(!active, |n| n.opacity(0.).group_hover(id, |n| n.opacity(1.)))
         .child(canvas(|_, _, _| (), move |area, _, w, _| {
             let at = area.center();
@@ -136,7 +159,7 @@ pub(crate) fn search_entry(id: &'static str, input: &Entity<TextInput>, points: 
 
 impl Desk {
     pub(crate) fn inline_search(&self, id: &'static str, input: &Entity<TextInput>, points: f32, w: &Window, cx: &Context<Self>) -> Div {
-        search_entry(id, input, points, self.c, w, cx)
+        search_entry(id, input, points, 0., self.c, w, cx)
     }
 
     fn crumbs(&self, route: Route) -> (bool, Vec<String>) {
@@ -237,31 +260,26 @@ impl Desk {
         bar = bar.child(rule(c.line, hit).ml(px(if tight_path { 3. } else { 4. }))
             .mr(px(if tight_path || floating { 4. } else { 6. })));
         let editing = self.menu == Menu::Address && (!floating || self.address.focus_handle(cx).is_focused(w));
-        let path_focused = editing || matches!(route, Route::Folder(_)) && keyboard::was_focused("fav", w);
-        let mut path = row().relative().h(px(hit.max(34.))).flex_1().min_w_0().rounded(px(7.)).border_1()
-            .border_color(if path_focused { rgb(c.accent) } else { rgba(0) })
-            .when(path_focused, |n| n.bg(rgb(c.card)).shadow(vec![BoxShadow {
-                color: rgb(c.accent).opacity(0.18).into(), inset: false, offset: point(px(0.), px(0.)),
-                blur_radius: px(0.), spread_radius: px(3.),
-            }]));
+        let read_only = virtual_path.is_some();
+        let value = virtual_path.unwrap_or_else(|| self.address_value());
+        let favorite = match route {
+            Route::Folder(i) if self.lib.folders[i].path.to_string_lossy().trim() == value.trim() => Some(i),
+            _ => None,
+        };
+        let path_focused = editing || favorite.is_some() && keyboard::was_focused("fav", w);
+        let mut path = path_frame(c, hit.max(34.), path_focused);
         if editing {
             path = path.child(self.address_field(w, cx));
         } else {
-            let (hidden, parts) = virtual_path.as_deref().map(path_trail).unwrap_or_else(|| self.crumbs(route));
-            let last = parts.len().saturating_sub(1);
-            let mut trail = row().flex_1().min_w_0().gap(px(6.)).overflow_hidden();
-            let ancestor = Lettering::workspace(12., 500., c.muted);
-            if hidden { trail = trail.child(ancestor.breadcrumb("…".into(), w)); }
-            for (i, caption) in parts.into_iter().enumerate() {
-                if i > 0 || hidden { trail = trail.child(icon("ChevronRight", 12., c.muted)); }
-                let face = if i == last { Lettering::listing(12., 680., c.ink) } else { ancestor };
-                trail = trail.child(face.breadcrumb(caption, w).flex_shrink(if i == last { 0.35 } else { 1. }));
-            }
+            let (hidden, parts) = if read_only || matches!(route, Route::Folder(_)) && favorite.is_none() {
+                path_trail(&value)
+            } else { self.crumbs(route) };
+            let trail = breadcrumbs(hidden, parts, c, w);
             let target = row().h_full().flex_1().min_w_0()
                 .child(center().w(px(29.)).flex_none().child(icon("FolderOpen", 16., c.muted)))
-                .child(trail.ml(px(3.))).when_else(virtual_path.is_none(),
+                .child(trail.ml(px(3.))).when_else(!read_only,
                     |n| {
-                        let favorite = matches!(route, Route::Folder(_));
+                        let favorite = favorite.is_some();
                         n.child(row().w(px(if favorite { 28. } else { 30. })).pr(px(if favorite { 9. } else { 10. }))
                             .justify_end().flex_none().child(icon("ToolAngleDown", 10. * interface::scale(), c.muted)))
                     },
@@ -269,11 +287,11 @@ impl Desk {
             let field = click(target, "choose-path", cx, Self::focus_folder_address).cursor_text();
             let key = BarButton::Browse("choose-path", 0);
             let mut hover = self.bar_hover.amount(key);
-            if matches!(route, Route::Folder(_)) { hover = hover.max(self.bar_hover.amount(BarButton::Browse("fav", 0))); }
+            if favorite.is_some() { hover = hover.max(self.bar_hover.amount(BarButton::Browse("fav", 0))); }
             path = path.when(!path_focused, |n| n.bg(rgba((c.hover << 8) | (255. * hover).round() as u32)))
-                .child(self.bar_button(field, key, cx));
+                .child(title_hint(self.bar_button(field, key, cx), value, c));
         }
-        if let Route::Folder(i) = route {
+        if let Some(i) = favorite {
             let fav = self.lib.favorites.contains(&i);
             let key = BarButton::Browse("fav", 0);
             let star = center().size(px(24.)).flex_none().mr(px(3.)).rounded(px(3.))

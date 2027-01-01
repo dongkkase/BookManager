@@ -57,13 +57,15 @@ impl Desk {
         let c = self.c;
         let key = BarButton::Context(self.menu, "option", id);
         let hover = self.bar_hover.amount(key);
+        let focus = self.bar_hover.amount(BarButton::Context(self.menu, "recent-focus", id));
+        let background = if active { c.tint } else { mix(mix(c.card, c.hover, hover), c.tint, focus) };
         let ink = if active { c.accent } else { mix(c.ink, c.accent, hover) };
         let caption = text.caption();
         let item = row().w_full().flex_none().h(px(header_hit().max(35.))).rounded(px(6.)).px(px(10.)).gap(px(10.))
-            .bg(if active { rgb(c.tint) } else { rgba((c.hover << 8) | (255. * hover) as u32) })
+            .bg(rgb(background))
             .child(center().size(px(14.)).flex_none().when(active, |n| n.child(icon("Check", 14., ink))))
             .child(line(caption.clone(), 13., 450., ink).flex_1());
-        let node = click(item, ("option", id), cx, action).focus_visible(move |n| n.bg(rgb(c.tint)));
+        let node = click(item, ("option", id), cx, action);
         keyboard::checked(active);
         (self.bar_button(node, key, cx), caption)
     }
@@ -237,7 +239,7 @@ impl Desk {
         let height = px(footer_hit().max(29.));
         let button = |i: usize, open, key| {
             let hover = self.bar_hover.amount(key);
-            let bg = if open { rgb(c.tint) } else { rgba((c.hover << 8) | (255. * hover) as u32) };
+            let bg = if open { rgb(mix(c.tint, c.hover, hover)) } else { rgba((c.hover << 8) | (255. * hover) as u32) };
             row().flex_none().h(height).px(px(layout.padding)).gap(px(layout.gap + 2.)).rounded(px(6.)).bg(bg)
                 .child(shaped_caption(layout.captions[i].clone(), interface::size(11.)))
         };
@@ -252,15 +254,14 @@ impl Desk {
                 .child(icon("ToolCaretDown", 9. * interface::scale(), if open { c.accent } else { c.ink }));
             row_items = row_items.child(self.bar_button(click(node, ("recent-filter", i), cx, move |s, w, cx| {
                 s.pop(Menu::RecentOptions(field), w, cx);
-            }).when(!open, |n| n.focus_visible(move |n| n.bg(rgb(c.hover)))), key, cx));
+            }), key, cx));
         }
         if layout.break_before[5] {
             bar = bar.child(row_items);
             row_items = row().gap(px(layout.gap)).flex_none();
         }
         let reset = BarButton::Browse("clear-list", 0);
-        let clear = click(button(5, false, reset), "clear-list", cx, Self::reset_list)
-            .focus_visible(move |n| n.bg(rgb(c.hover)));
+        let clear = click(button(5, false, reset), "clear-list", cx, Self::reset_list);
         row_items = row_items.child(self.bar_button(clear, reset, cx));
         let count = shaped_caption(layout.captions[6].clone(), ToolbarLayout::line_height());
         if layout.count_below {

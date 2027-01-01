@@ -5,7 +5,7 @@ const FOLDER_RULES: [(&str, &str); 3] = [
     ("BookOpenText", "책제목"),
     ("FileText", "파일명"),
 ];
-const FILE_RULES: [(&str, &str); 8] = [
+const FILE_RULES: [(&str, &str); 9] = [
     ("BookOpen", "일괄: 권"),
     ("Layers3", "일괄: 화"),
     ("History", "일괄: 기존파일명"),
@@ -14,7 +14,9 @@ const FILE_RULES: [(&str, &str); 8] = [
     ("List", "일괄: 폴더명 + 자동순번"),
     ("Rows3", "일괄: 폴더명 + 자동순번 + 화"),
     ("Library", "일괄: 폴더명 + 자동순번 + 권"),
+    ("BookOpenText", "이전 책 제목 적용"),
 ];
+pub(super) const PREVIOUS_TITLE: usize = FOLDER_RULES.len() + FILE_RULES.len() - 1;
 
 fn choices(menu: Menu) -> &'static [(&'static str, &'static str)] {
     if menu == Menu::OrgFolders { &FOLDER_RULES } else { &FILE_RULES }
@@ -42,6 +44,7 @@ impl Desk {
             report.summary=interface::format("부록이 든 원본 {}개를 추가 보관했습니다.",&[&number(r.preserved)]);
         }
         report.warn(r.log_warning,"정리는 끝났지만 작업 로그를 남기지 못했습니다.");
+        report.warn(r.title_changes.is_none(), "정리는 끝났지만 이전 책 제목을 저장하지 못했습니다.");
         report.warn(r.warning,"서재를 새로 고쳐 표지와 메타데이터를 확인하세요.");
         report.warn(r.map.cleanup_warning,"임시 파일과 outputs.pending.json을 확인하세요.");
         report.forward(Tab::Renamer,r.outputs.clone());

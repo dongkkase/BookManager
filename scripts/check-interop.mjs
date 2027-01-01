@@ -202,10 +202,11 @@ async function verify() {
             const { checkShortcutGuide } = await import('./check-shortcut-guide.mjs');
             await checkShortcutGuide();
             const commands = workspaceCommands(key => translate(key, 'ko'));
-            const rows = items => items.map(({ group, label, icon }) => [group, label, icon]);
+            const menuLabel = label => label === '압축 파일 구조 정리(평탄화)' ? '압축 파일 구조 정리' : label;
+            const rows = items => items.map(({ group, label, icon }) => [group, menuLabel(label), icon]);
             const menu = (await step('organize-work-menu')).work;
             assert.deepEqual(menu.layout.tabs, TABS.map(({ id, labelKey }) =>
-                [id, translate(id === 'releases' ? 'workspace.release' : labelKey, 'ko'), TAB_ICONS[id]]));
+                [id, menuLabel(translate(id === 'releases' ? 'workspace.release' : labelKey, 'ko')), TAB_ICONS[id]]));
             assert.deepEqual(menu.layout.sort, FOLDER_SORT_KEYS);
             assert.deepEqual(menu.layout.groups, FOLDER_GROUP_KEYS);
             assert.deepEqual(menu.layout.columns, FOLDER_COLUMNS.map(({ key, width, visible, sortable }) =>
@@ -733,11 +734,14 @@ async function verify() {
         const { analyzeOrganizerInputs } = await import('../backup/legacy2/electron/tasks/organizerTask.js');
         const { organizerOutput } = await import('../backup/legacy2/src/archiveWorkspace.js');
         const legacySeries = await analyzeOrganizerInputs([seriesInput, secondSource], { lang: 'ko' });
-        const proposals = legacySeries.items.flatMap(item =>
-            item.volumes.map(volume => organizerOutput(item, volume, 'cbz').name));
+        const proposals = legacySeries.items.flatMap(item => item.volumes.map(volume => ({
+            source: volume.original_basename,
+            name: organizerOutput(item, volume, 'cbz').name,
+        }))).sort((a, b) => a.source.localeCompare(b.source, 'ko', { numeric: true }));
         const grouped = await step('organize-org-add');
         assert.deepEqual(grouped.work.organizer, [1, 4, 0, 3, 2]);
-        assert.deepEqual(grouped.work.organizerFocus.proposed, proposals);
+        assert.deepEqual(grouped.work.organizerFocus.originals, proposals.map(v => v.source));
+        assert.deepEqual(grouped.work.organizerFocus.proposed, proposals.map(v => v.name));
         assert.equal(new Set(grouped.work.organizerFocus.titles).size, 3);
         assert.equal((await step('organize-keys-down')).work.organizer[2], 1);
         assert.equal((await step('organize-org-fold')).work.organizer[1], 1);
@@ -3707,6 +3711,26 @@ async function verify() {
             assert.equal((await run('service-pointer-over-current')).direct.pickerOutline, true);
             assert.equal((await key('tab')).control, 'https');
             assert.equal((await run('service-mask')).control, 'show-password');
+            const checkPadding = async index => {
+                const result = await run('service-pointer-click-padding');
+                assert.equal(result.focus, index);
+                assert.equal(result.caretAtStart, true);
+            };
+            assert.equal((await key('shift-tab')).focus, 4);
+            await checkPadding(4);
+            assert.equal((await key('shift-tab')).focus, 3);
+            await checkPadding(3);
+            assert.equal((await key('shift-tab')).control, 'copy-link');
+            assert.equal((await key('shift-tab')).focus, 9);
+            await checkPadding(9);
+            assert.equal((await run('service-mask')).control, 'show-password');
+            assert.ok(!(await run('service-pointer-click-current')).masked);
+            assert.ok((await run('service-pointer-click-current')).masked);
+            assert.equal((await key('tab')).focus, 2);
+            await checkPadding(2);
+            assert.equal((await run('service-pointer-click-minus')).port, port - 1);
+            assert.equal((await run('service-pointer-click-plus')).port, port);
+            assert.equal((await key('shift-tab')).control, 'show-password');
             assert.ok(!(await key('space')).masked);
             assert.equal((await key('shift-tab')).focus, 4);
             assert.equal((await key('tab')).control, 'show-password');
@@ -3940,6 +3964,58 @@ async function verify() {
         assert.deepEqual(db.pragma('foreign_key_check'), []);
         assert.deepEqual(JSON.parse(readFileSync(join(source, 'config.json'))).libraries, [folder]);
         console.log('재연결 · 기존 앱에서 바꾼 위치와 목록을 Rust가 반영했고 무결성 검사도 통과했습니다.');
+
+        {
+            // The saved title belongs to the destination folder, not the source directory.
+            // The file-management checks can rename the original reader fixtures.
+            const currentBook = ext => db.prepare('SELECT path FROM files WHERE lower(path) LIKE ?')
+                .all('%.' + ext).find(row => existsSync(row.path)).path;
+            writeFileSync(fixture, JSON.stringify({ organize: true, pdf: currentBook('pdf'), epub: currentBook('epub') }));
+            const inbox = join(folder, 'inbox');
+            const complete = join(folder, '모험');
+            mkdirSync(inbox);
+            mkdirSync(complete);
+            const previous = new Zip();
+            previous.addFile('001.png', readFileSync(join(root, 'assets/app.png')));
+            previous.writeZip(join(inbox, '모험 01권.zip'));
+            previous.writeZip(join(complete, '모험 02권.zip'));
+            launch();
+            await step();
+            await step('appearance-korean');
+            await step('organize-org-first');
+            await step('organize-org-destination');
+            await step('organize-enter');
+            await step('organize-keys-home');
+            await step('organize-keys-down');
+            assert.equal((await step('organize-keys-shift-r')).work.menu, 'Rename');
+            await step('organize-org-star');
+            const corrected = await step('organize-enter');
+            assert.deepEqual(corrected.work.organizerFocus.proposed, ['모험★ 01권.cbz']);
+            assert.equal((await step('organize-org-run')).work.menu, 'OrgDone');
+            assert.ok(existsSync(join(folder, '(미완) 모험', '모험★ 01권.cbz')));
+            await step('organize-key-escape');
+            await quit();
+            launch();
+            await step();
+            const nextBook = (await step('organize-org-second')).work.organizerFocus;
+            assert.deepEqual(nextBook.proposed, ['모험★ 02권.cbz']);
+            assert.deepEqual(nextBook.previousTitles, [true]);
+            const applyName = async index => {
+                await step('organize-keys-bar-org-batch');
+                for (let i = 0; i <= index; i++) await step('organize-keys-tab');
+                return (await step('organize-keys-enter')).work.organizerFocus;
+            };
+            const rawName = await applyName(2);
+            assert.deepEqual(rawName.proposed, ['모험 02권.cbz']);
+            assert.deepEqual(rawName.previousTitles, [false]);
+            const reused = await applyName(8);
+            assert.deepEqual(reused.proposed, nextBook.proposed);
+            assert.deepEqual(reused.previousTitles, [true]);
+            const requested = (await step('organize-keys-bar-org-open')).work.organizerFocus.opened;
+            assert.equal(requested.normalize('NFC'), complete);
+            await quit();
+            console.log('압축 정리 · 재시작 후 이전 제목, 미완 폴더, 새 권수, 원본명 복원과 재적용을 확인했습니다.');
+        }
     } finally {
         if (child && child.exitCode === null && child.signalCode === null) {
             const done = once(child, 'exit');

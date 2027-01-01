@@ -23,7 +23,7 @@ fn group_size(bytes: u64) -> String {
     format!("{:.1} MB", bytes as f64 / 1048576.)
 }
 
-const HEADINGS: [&str; 5] = ["항목명", "완료 저장 경로 (직접 수정 가능)", "항목 수", "용량", "삭제"];
+const HEADINGS: [&str; 5] = ["작업 대상 및 구조", "완료 저장 경로", "항목 수", "용량", "삭제"];
 const PATH_MENUS: [(Menu, &str, &str, &str); 2] = [
     (Menu::OrgFolders, "폴더명", "org-folder", "Folder"),
     (Menu::OrgRules, "일괄", "org-batch", "FilePenLine"),
@@ -39,6 +39,9 @@ pub(super) struct ListProbe {
     count: String,
     fits: bool,
     separator: Option<[f32; 3]>,
+    trail: Option<(bool, Vec<String>)>,
+    frame: Option<[f32; 2]>,
+    tail: Option<f32>,
 }
 
 #[derive(Clone, Copy)]
@@ -69,7 +72,7 @@ impl Columns {
         let menus = PATH_MENUS.map(|(_, title, _, _)| {
             f32::from(face.shape(interface::tr(title), w).width) + 16. + 2. + 4. + menu_arrow_size()
         });
-        let tools = menus.iter().sum::<f32>() + 2. * action_size() + 4. * path_gap;
+        let tools = menus.iter().sum::<f32>() + 3. * action_size() + 4. * path_gap + 4.;
         Self { rows, padding, ratio, fixed, path_gap, icon_menus: path - tools < interface::size(84.) }
     }
 
@@ -100,30 +103,45 @@ impl Desk {
         let target = &files[group.files[0]].org.target;
         let mixed = group.files.iter().any(|&i| files[i].org.target != *target);
         let edit = state.path_edit.as_ref().is_some_and(|(group,_)| *group == g);
-        let size = interface::size(13.);
-        let weight = row_weight(490.);
-        let field = row().flex_1().min_w_0().h(px(interface::size(28.).max(32.))).px(px(9.)).pb(px(2.))
-            .font(interface::ui_font(weight)).text_size(px(size)).text_color(rgb(c.ink))
-            .bg(rgb(c.card)).rounded(px(7.)).border_1().border_color(rgb(c.line))
-            .when(edit, |n| n.shadow(choice_ring(c, false, true)))
-            .overflow_hidden().cursor_text().on_mouse_down(MouseButton::Left, |_,_,cx| cx.stop_propagation());
-        let mut path = columns.cell(1).gap(px(columns.path_gap));
+        let mut frame = crate::controls::path_frame(c, interface::size(28.).max(32.), edit)
+            .pr(px(2.)).bg(rgb(c.card)).when(!edit, |n| n.border_color(rgb(c.edge)))
+            .on_mouse_down(MouseButton::Left, |_,_,cx| cx.stop_propagation());
+        let field = row().h_full().flex_1().min_w_0().pl(px(9.)).pr(px(4.)).overflow_hidden().cursor_text();
         if edit {
-            path = path.child(TextInput::padded(&state.input, field));
+            let field = field.pb(px(2.)).font(interface::ui_font(row_weight(490.)))
+                .text_size(px(interface::size(13.))).text_color(rgb(c.ink));
+            frame = frame.child(TextInput::padded(&state.input, field));
         } else {
             let dest = if mixed { interface::tr("저장 경로가 서로 다릅니다").into() } else { target.to_string_lossy().into_owned() };
-            let face = Lettering::workspace_at_size(size, weight, if mixed { c.muted } else { c.ink });
-            let line = face.shape_weighted(&dest, w);
-            let field = field.child(div().w_full().overflow_hidden()
-                .child(shaped_caption(line, interface::size(20.))));
-            let input = click(field, ("org-dir", g), cx, move |s, w, cx| {
+            let (hidden, parts) = crate::controls::path_trail(&dest);
+            #[cfg(feature = "visual-checks")]
+            if g == 0 { state.list_probe.borrow_mut().trail = Some((hidden, parts.clone())); }
+            let trail = if mixed || parts.is_empty() {
+                Lettering::workspace(12., 500., c.muted).breadcrumb(dest.clone(), w)
+            } else {
+                crate::controls::breadcrumbs(hidden, parts, c, w)
+            };
+            let key = shell::BarButton::Archive("org-dir", g);
+            let t = self.bar_hover.amount(key);
+            let input = click(field.child(trail), ("org-dir", g), cx, move |s, w, cx| {
                 s.edit_organizer_path(g, w, cx);
                 if !w.last_input_was_keyboard() {
                     s.work.organizer.input.update(cx, |input, cx| input.activate_at(w.mouse_position(), w, cx));
                 }
             }).cursor_text();
-            path = path.child(input);
+            frame = frame.bg(rgb(mix(c.card, c.hover, t))).child(title_hint(self.bar_button(input, key, cx), dest, c));
         }
+        let key = shell::BarButton::Archive("org-open", g);
+        let t = self.bar_hover.amount(key);
+        let open = action_icon(c, "FolderOpen", mix(c.muted, c.accent, t))
+            .bg(rgba((c.tint << 8) | (255. * t).round() as u32));
+        if mixed || target.as_os_str().is_empty() {
+            frame = frame.child(open.opacity(0.4));
+        } else {
+            let open = click(open, ("org-open", g), cx, move |s, w, cx| s.open_organizer_folder(g, w, cx));
+            frame = frame.child(title_hint(self.bar_button(open, key, cx), "폴더 열기", c));
+        }
+        let mut path = columns.cell(1).gap(px(columns.path_gap)).child(frame);
         for (menu, title, id, symbol) in PATH_MENUS {
             let active = self.menu == menu && state.group == Some(g);
             let node = outline(c).h(px(interface::size(24.).max(28.))).px(px(8.)).gap(px(4.))
@@ -152,6 +170,13 @@ impl Desk {
                 path = path.child(title_hint(self.bar_button(pick, key, cx), tip, c));
             }
         }
+        #[cfg(feature = "visual-checks")]
+        let path = path.when(g == 0, |path| {
+            let probe = state.list_probe.clone();
+            path.on_children_prepainted(move |children, _, _| {
+                probe.borrow_mut().frame = children.first().map(|r| [r.left(), r.right()].map(f32::from));
+            })
+        });
         path
     }
 
@@ -253,7 +278,9 @@ impl Desk {
         let source = original_name(original, c, w).mr(px(8.));
         let hover = shell::BarButton::Archive("volume-row", index);
         let bg = if selected { c.tint } else { mix(c.panel, c.hover, self.bar_hover.amount(hover)) };
-        let row = row().relative().w_full().h(px(m.child)).flex_none().pl(px(71.)).pr(px(if m.narrow { 7. } else { 12. })).bg(rgb(bg))
+        let padding = if last { Metrics::TAIL_PADDING } else { 0. };
+        let row = row().relative().w_full().h(px(m.child + padding)).pb(px(padding))
+            .flex_none().pl(px(71.)).pr(px(if m.narrow { 7. } else { 12. })).bg(rgb(bg))
             .on_mouse_down(MouseButton::Left,cx.listener(move|s,e:&MouseDownEvent,w,cx|s.organizer_start(Some(index),e,w,cx)))
             .child(indent).child(icon("FileArchive",14.,c.muted))
             .child(title).child(separator).child(source)
@@ -261,14 +288,19 @@ impl Desk {
                 .child(icon("AlertTriangle",14.,c.gold)),CONFLICT,c)))
             .when(volume.spinoff, |n| n.child(label("SPINOFF",9.,row_weight(500.),c.gold).flex_none()
                 .ml(px(8.)).px(px(5.)).py(px(1.)).rounded(px(3.)).bg(rgb(mix(c.card,c.gold,0.1)))))
+            .when(volume.naming == plan::Naming::Previous, |n| n.child(label("이전 제목", 9., row_weight(500.), c.accent)
+                .flex_none().ml(px(8.)).px(px(5.)).py(px(1.)).rounded(px(3.)).bg(rgb(mix(c.card, c.accent, 0.1)))))
             .when(last, |n| n.child(hairline(c.line).absolute().left_0().bottom_0()));
         #[cfg(feature = "visual-checks")]
-        let row = row.when(index == 1, |row| {
+        let row = row.when(index == 1 || (info.group == 0 && last), |row| {
             let probe = state.list_probe.clone();
             row.on_children_prepainted(move |children, _, _| {
-                if let [_, _, title, divider, source, ..] = children.as_slice() {
+                if index == 1 && let [_, _, title, divider, source, ..] = children.as_slice() {
                     probe.borrow_mut().separator = Some([divider.left() - title.right(), divider.size.width,
                         source.left() - divider.right()].map(f32::from));
+                }
+                if last && let [_, icon, .., border] = children.as_slice() {
+                    probe.borrow_mut().tail = Some(f32::from(border.bottom() - icon.center().y) - m.child / 2.);
                 }
             })
         });
@@ -383,7 +415,9 @@ impl Desk {
         for (i,name) in HEADINGS.into_iter().enumerate() {
             head = head.child(columns.cell(i).child(label(name, 13., row_weight(620.), c.muted)
                 .min_w_0().whitespace_normal().line_height(px(interface::size(16.)))
-                .when(i >= 2, |n| n.text_center())));
+                .when(i >= 2, |n| n.text_center()))
+                .when(i == 1, |n| n.gap(px(4.)).child(
+                    label(format!("({})", interface::tr("직접 수정 가능")), 12., 400., c.muted))));
         }
         let h = m.top(tree,tree.rows.len());
         let view = f32::from(scroll.bounds().size.height);
@@ -470,9 +504,9 @@ mod tests {
     #[test]
     fn organizer_table_headings_and_counts_keep_the_output_units() {
         for (lang, name, count, value) in [
-            (0, "항목명", "항목 수", "1,001개"),
-            (1, "Item name", "Items", "1,001 items"),
-            (2, "項目名", "項目数", "1,001 件"),
+            (0, "작업 대상 및 구조", "항목 수", "1,001개"),
+            (1, "Task and structure", "Items", "1,001 items"),
+            (2, "作業対象と構成", "項目数", "1,001 件"),
         ] {
             interface::with_language(lang, || {
                 assert_eq!(interface::tr(HEADINGS[0]), name);

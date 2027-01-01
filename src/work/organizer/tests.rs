@@ -181,6 +181,7 @@ fn batch_append_keeps_natural_numbers_checks_and_the_selected_source() -> Result
     view.rebuild(&mut queue, true);
     let paths = view.groups[0].files.iter().map(|&i| super::names::stem(&queue.files[i].path)).collect::<Vec<_>>();
     assert_eq!(paths, ["달빛 1권", "달빛 2권", "달빛 10권"]);
+    assert_eq!(view.rows.iter().filter_map(|row| row.at).collect::<Vec<_>>(), [(0, 0), (1, 0), (2, 0)]);
     assert_eq!(view.action(&mut queue, None, 6), 2);
     let names = |q: &Queue| view.groups[0].files.iter().map(|&i| q.files[i].org.volumes[0].name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&queue), ["달빛 01화", "달빛 02화", "달빛 10권"]);
@@ -637,6 +638,11 @@ fn seasons_independent_inner_archives_and_same_name_wrapper_keep_all_attachments
     let mut layout=layout::Layout::default();
     layout.rebuild(&mut q,true);
     assert_eq!(layout.rows.len(),4);
+    let sources = layout.rows.iter().filter_map(|r| r.at).map(|(i, j)| {
+        let file = &q.files[i];
+        file.org.volumes[j].source_label(&file.path)
+    }).collect::<Vec<_>>();
+    assert_eq!(sources, ["01", "02", "03"]);
     let max_bytes = q.files[0].stamp.size;
     assert_eq!((layout.max_count, layout.max_bytes), (3, max_bytes));
     assert_eq!(layout.selected_count(), 0);
@@ -659,6 +665,103 @@ fn seasons_independent_inner_archives_and_same_name_wrapper_keep_all_attachments
 }
 
 #[test]
+fn saved_titles_keep_the_new_number_and_only_match_the_destination_folder() -> Result<()> {
+    use super::{Titles, engine::Input, plan::Naming};
+    use unicode_normalization::UnicodeNormalization;
+
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    let root = dir.join("profile");
+    let mut file = source(&dir, "모험 01권.zip", &[("001.png", b"first")])?;
+    file.org.target = dir.join("out/(미완) 모험");
+    let volume = &mut file.org.volumes[0];
+    volume.name = "모험★ 01권".into();
+    volume.naming = Naming::Edited;
+    let output = file.org.target.join("모험★ 01권_1.cbz");
+    let inputs = [Input { file, paths: vec![output.clone()] }];
+    let mut current = Titles::load(&root)?;
+    let mut next = source(&dir, "모험 02권.zip", &[("002.png", b"second")])?.org;
+    next.target = dir.join("elsewhere").join("모험".nfd().collect::<String>());
+    assert_eq!(current.apply(&mut next, false), 0);
+    let outputs = [output.clone()];
+    Titles::save(&root, &inputs, &[], &Default::default())?;
+    Titles::save(&root, &inputs, &outputs, &[output].into())?;
+    assert!(!root.exists(), "Preview and skipped outputs must not create a database");
+    current.merge(Titles::save(&root, &inputs, &outputs, &Default::default())?);
+    for cache in [current, Titles::load(&root)?] {
+        assert_eq!(cache.apply(&mut next, false), 1);
+        assert_eq!(next.volumes[0].name, "모험★ 02권");
+        assert!(next.volumes[0].naming == Naming::Previous);
+        assert_eq!(next.volumes[0].extracted, "모험 02권");
+        for other in ["모험(미완)", "모(미완)험", "(미완)", "다른 폴더"] {
+            next.target = dir.join(other);
+            assert_eq!(cache.apply(&mut next, false), 0);
+            assert_eq!(next.volumes[0].name, "모험 02권");
+        }
+        next.volumes[0].name = "직접 지정 02화".into();
+        next.volumes[0].naming = Naming::Edited;
+        assert_eq!(cache.apply(&mut next, true), 0);
+        next.target = dir.join("(미완)모험");
+        assert_eq!(cache.apply(&mut next, false), 0);
+        assert_eq!(next.volumes[0].name, "직접 지정 02화");
+        assert_eq!(cache.apply(&mut next, true), 1);
+        assert_eq!(next.volumes[0].name, "모험★ 02권");
+        for (source_name, expected) in [
+            ("모험 스핀오프 03권.zip", "모험★ 스핀오프 03권"),
+            ("모험 외전 04화.zip", "모험★ 외전 04화"),
+            ("모험 05~06권.zip", "모험★ 05~06권"),
+            ("모험 시즌2 07권.zip", "모험★ 시즌2 07권"),
+            ("모험.08.zip", "모험★.08 08권"),
+        ] {
+            let mut plan = source(&dir, source_name, &[("p.png", b"x")])?.org;
+            plan.target = dir.join("모험");
+            assert_eq!(cache.apply(&mut plan, false), 1);
+            assert_eq!(plan.volumes[0].name, expected, "{source_name}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn several_saved_books_in_one_folder_do_not_overwrite_other_edits() -> Result<()> {
+    use super::{Titles, engine::Input, plan::Naming};
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    let root = dir.join("profile");
+    let mut inputs = Vec::new();
+    let mut outputs = Vec::new();
+    for (name, correction) in [
+        ("봄 01권.zip", Some("★봄! 01권")), ("봄 02권.zip", None), ("가을 01권.zip", Some("가을. 01화")),
+        ("쉬운 문제.zip", Some("★쉬운 문제1권")), ("가족 01권.zip", Some("가족☆ 제1화")),
+        ("일기.zip", Some("일기 1984")),
+    ] {
+        let mut file = source(&dir, name, &[("001.png", b"image")])?;
+        file.org.target = dir.join("모음");
+        let volume = &mut file.org.volumes[0];
+        if let Some(name) = correction {
+            volume.name = name.into();
+            volume.naming = Naming::Edited;
+        }
+        let path = file.org.target.join(volume.proposed("cbz"));
+        outputs.push(path.clone());
+        inputs.push(Input { file, paths: vec![path] });
+    }
+    Titles::save(&root, &inputs, &outputs, &Default::default())?;
+    let loaded = Titles::load(&root)?;
+    for (name, label, matched) in [
+        ("봄 03권.zip", "★봄! 03권", 1), ("가을 02권.zip", "가을. 02권", 1), ("겨울 02권.zip", "겨울 02권", 0),
+        ("쉬운 문제 02권.zip", "★쉬운 문제 02권", 1), ("가족 02권.zip", "가족☆ 02권", 1),
+        ("일기 02권.zip", "일기 1984 02권", 1),
+    ] {
+        let mut plan = source(&dir, name, &[("p.png", b"image")])?.org;
+        plan.target = dir.join("모음");
+        assert_eq!(loaded.apply(&mut plan, false), matched);
+        assert_eq!(plan.volumes[0].name, label);
+    }
+    Ok(())
+}
+
+#[test]
 fn folding_groups_preserves_the_selection_order_and_exclusion_follows_the_nearest_group() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let dir = tmp.path().canonicalize()?;
@@ -671,6 +774,12 @@ fn folding_groups_preserves_the_selection_order_and_exclusion_follows_the_neares
     assert_eq!(tree.groups.len(), 3);
     let second = tree.groups[1].start;
     let third = tree.groups[2].start;
+    let metrics = tree::Metrics::new(1280., 720.);
+    for i in [second, third, tree.rows.len()] {
+        let bottom = metrics.top(&tree, i);
+        assert!((bottom - metrics.top(&tree, i - 1) - metrics.child - 10.).abs() < 0.01);
+        assert_eq!(metrics.at(&tree, bottom - 4.), i - 1);
+    }
     tree.select(second, false, false);
     tree.select(0, false, true);
     tree.select(third, false, true);
@@ -689,6 +798,8 @@ fn folding_groups_preserves_the_selection_order_and_exclusion_follows_the_neares
     assert_eq!(tree.selected_volumes().collect::<Vec<_>>(), [(3, 0)]);
     tree.expand(None, false);
     assert_eq!(tree.selected_count(), 0);
+    assert_eq!(metrics.at(&tree, metrics.top(&tree, tree.rows.len()) + 1.), 2);
+    assert!((metrics.top(&tree, 1) - metrics.root).abs() < 0.01);
     tree.expand(None, true);
     assert_eq!(tree.selected_count(), 2);
     assert_eq!(tree.active(), 1);
@@ -765,7 +876,9 @@ fn duplicate_pairs_precede_existing_files_without_changing_reservation_order() -
         index: (i, 0), source: dir.join(format!("{i}.zip")), path: dir.join(format!("{name}.cbz")),
     }).collect::<Vec<_>>();
     let outputs = layout::resolve(&requests, || false)?;
-    let order = layout::conflict_order(&requests, &outputs, &[(0, 1), (0, 2), (1, 1), (0, 3), (1, 2), (0, 4)]);
+    let positions = [(0, 1), (0, 2), (1, 1), (0, 3), (1, 2), (0, 4)].into_iter()
+        .enumerate().map(|(i, at)| ((i, 0), at)).collect();
+    let order = layout::conflict_order(&requests, &outputs, &positions);
     assert_eq!(order.iter().map(|v| v.index.0).collect::<Vec<_>>(), [1, 3, 5, 2, 4, 0]);
     assert_eq!(outputs[&(5, 0)].path, dir.join("A_2.cbz"));
     assert_eq!(fs::read(dir.join("existing.cbz"))?, b"untouched");

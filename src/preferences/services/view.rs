@@ -144,8 +144,8 @@ impl Desk {
         let focused=p.keyboard_nav && p.focus==Focus::Body(0);
         let editor=col().relative().flex_none().w_full().h(px(height)).rounded(px(6.)).border_1()
             .border_color(rgb(c.edge)).bg(rgb(c.card)).px(px(10.)).py(px(8.)).text_size(px(interface::size(12.)))
-            .when(focused,|n|n.child(visible_ring(c.accent,10.,4.)))
-            .child(field.clone()).cursor_text()
+            .when(focused,|n|n.child(visible_ring(c.accent,10.,4.)));
+        let editor = TextInput::padded(&field, editor)
             .on_mouse_down(MouseButton::Left,cx.listener(move|s,_,w,cx|{
                 s.prefs.keyboard_nav=false;
                 s.prefs.focus=Focus::Body(0);

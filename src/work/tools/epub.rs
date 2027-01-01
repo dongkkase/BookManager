@@ -79,13 +79,14 @@ fn field(c: Colors) -> Div {
 }
 
 impl Desk {
-    fn epub_search(&self, id: &'static str, input: &Entity<TextInput>, w: &Window, cx: &Context<Self>) -> Div {
+    fn epub_search(&self, id: &'static str, input: &Entity<TextInput>, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
-        field(c).text_size(px(interface::size(12.)))
+        let search = field(c).text_size(px(interface::size(12.)))
             .when(input.focus_handle(cx).is_focused(w), |n| n.bg(rgb(c.card))
                 .shadow(vec![style::outline_ring(c.accent, 3.), style::outline_ring(c.card, 1.)]))
             .child(icon("Search", 15., c.muted))
-            .child(self.inline_search(id, input, 12., w, cx))
+            .child(self.inline_search(id, input, 12., w, cx));
+        TextInput::label(input, search, cx)
     }
 
     fn epub_button(&self, node: Div, name: &'static str, index: Option<usize>, selected: bool, cx: &Context<Self>,

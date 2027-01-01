@@ -73,6 +73,7 @@ impl Desk {
 
     pub fn calendar_date(&mut self, year: i32, month: usize, day: usize) {
         if self.year != year || self.month != month {
+            self.calendar_highlights.clear();
             self.day_scroll.set_offset(point(px(0.), px(0.)));
             self.editing_goal = false;
             self.goal_error = None;

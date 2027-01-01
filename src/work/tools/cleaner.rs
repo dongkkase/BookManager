@@ -35,6 +35,7 @@ enum Request {
 struct Session {
     file:txt::Source,
     docs:[Entity<Manuscript>;2],
+    samples: [Entity<TextInput>; 2],
     changes:Vec<txt::Change>,
     count:usize,
     protected:usize,
@@ -183,6 +184,7 @@ impl Desk {
             [&f.term, &f.fill].into_iter().position(|field| field.focus_handle(cx).is_focused(w)).map(|j| (i, j))
         });
         if self.txt().inspect {self.inspect_txt(cx);}
+        if let Some(session) = &self.txt().session { session.sync_samples(w, cx); }
         for i in 0..2 {self.txt_search_tick(i,w,cx);}
     }
 

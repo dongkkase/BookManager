@@ -2,6 +2,17 @@
 use super::*;
 use super::window::{Action,Panel,Sheet};
 
+#[derive(Default)]
+struct Opening(Option<[f32; 4]>);
+impl Global for Opening {}
+
+pub(super) fn measure_loading(children: Vec<Bounds<Pixels>>, w: &mut Window, cx: &mut App) {
+    if let [image, message] = children.as_slice() {
+        cx.default_global::<Opening>().0 = Some([image.size.width, image.size.height,
+            image.top() - crate::titlebar::height(w), message.top() - image.bottom()].map(f32::from));
+    }
+}
+
 impl Desk {
     pub(crate) fn audio_check(&mut self,op:&str,cx:&mut Context<Self>) {
         let Some(a)=self.audio.as_ref().filter(|_|self.automated) else {return;};
@@ -11,6 +22,26 @@ impl Desk {
             if !cmd.starts_with("still") { cx.default_global::<crate::style::scroll::Samples>().0.clear(); }
             let number=cmd.split('-').next_back().and_then(|n|n.parse::<usize>().ok()).unwrap_or(0);
             let action=match cmd {
+                "loading" | "loaded" => {
+                    cx.default_global::<Opening>().0 = None;
+                    panel.now.reading_details = cmd == "loading";
+                    None
+                }
+                "press-outside" | "release-outside" | "release-inside" => {
+                    let position = if cmd == "release-inside" {
+                        panel.controls.bounds("close-sheet").unwrap().center() - point(px(75.), px(0.))
+                    } else {
+                        point(px(10.), crate::titlebar::height(w) + px(10.))
+                    };
+                    let button = MouseButton::Left;
+                    let event = if cmd == "press-outside" {
+                        PlatformInput::MouseDown(MouseDownEvent { position, button, click_count: 1, ..Default::default() })
+                    } else {
+                        PlatformInput::MouseUp(MouseUpEvent { position, button, modifiers: Default::default(), click_count: 1 })
+                    };
+                    w.on_next_frame(move |w, cx| { w.dispatch_event(event, cx); });
+                    None
+                }
                 "motion-full" | "motion-reduced" => {
                     cx.set_global(if cmd == "motion-full" { settings::Motion::Full } else { settings::Motion::Reduced });
                     None
@@ -256,6 +287,7 @@ impl Panel {
                 f32::from(r.left()), f32::from(r.top()), f32::from(r.size.width), f32::from(r.size.height),
             ]);
             println!("BM {}",json!({"stage":op,"tracks":list.queue.len(),"index":list.index,"list":list.ready,
+                "opening":cx.default_global::<Opening>().0,
                 "motion":moving, "toggleRect":rect("toggle"), "seekRect":rect("position"), "dragging":s.drag.is_some(),
                 "field":s.controls.current(w).map(|(n,_)|n).or_else(||s.queue_focus.is_focused(w).then_some("queue"))
                     .or_else(||s.dialog_focus.is_focused(w).then_some("dialog")),

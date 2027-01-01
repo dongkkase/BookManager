@@ -99,15 +99,18 @@ impl Desk {
         let c = self.c;
         let key = shell::BarButton::Context(self.menu, "folder-close", 0);
         let hover = self.bar_hover.amount(key);
+        let library_move = self.menu == Menu::MoveFiles && self.move_destination_visible();
+        let ink = mix(c.muted, c.ink, hover);
         let close = center().size(px(28.)).rounded(px(4.)).flex_none().bg(rgb(mix(c.card, c.hover, hover)))
-            .child(label("×", 18., 400., mix(c.muted, c.ink, hover)).line_height(px(interface::size(18.))));
-        let face = Lettering::listing(17., 700., c.ink);
+            .when(library_move, |n| n.child(icon("ToolXmark", 13. * interface::scale(), ink)))
+            .when(!library_move, |n| n.child(label("×", 18., 400., ink).line_height(px(interface::size(18.)))));
+        let face = Lettering::listing(17., if library_move { 600. } else { 700. }, c.ink);
         col().w(px(width.min(self.width - 40.))).bg(rgb(c.card)).border_1().border_color(rgb(c.line))
             .rounded(px(14.)).shadow(c.floating_shadow()).occlude().overflow_hidden()
             .child(row().py(px(14.)).flex_none().w_full().gap(px(4.)).px(px(20.))
                 .border_b_1().border_color(rgb(c.line))
                 .when(self.menu == Menu::Genres, |n| n.child(label("#", 17., face.weight, c.accent)))
-                .when(self.menu == Menu::MoveFiles && self.move_destination_visible(), |n| n.gap(px(8.)).child(icon("ToolFolderOpen", 13. * interface::scale(), c.accent)))
+                .when(library_move, |n| n.gap(px(8.)).child(icon("ToolFolderOpen", 13. * interface::scale(), c.accent)))
                 .child(face.ellipsis(interface::tr(title).to_owned(), leading(face.size, 1.5)).flex_1())
                 .child(self.bar_button(click(close, "close", cx, Self::close_folder_dialog), key, cx)))
     }
@@ -181,7 +184,7 @@ impl Desk {
             // The fallback confirmation wraps at large text sizes. Let both choices fit.
             Menu::MetaRemove(_) | Menu::MetaReset => ("경고", 454., true, self.height),
             Menu::OrgFolders => ("일괄 폴더명", self.organizer_menu_width(menu, window), false, 117.),
-            Menu::OrgRules => ("일괄 파일명", self.organizer_menu_width(menu, window), false, 292.),
+            Menu::OrgRules => ("일괄 파일명", self.organizer_menu_width(menu, window), false, 327.),
             Menu::TxtConfirm=>("저장하지 않은 변경",470.,true,240.),
             Menu::TxtFind | Menu::TxtSymbols(_) => return self.cleaner_window(window, cx),
             Menu::ToolChoice(kind) => ("", self.tool_dropdown_width(kind, self.keys.anchor().map_or(220., |r| f32::from(r.size.width)), window), false, 244.),

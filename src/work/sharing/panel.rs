@@ -118,13 +118,14 @@ impl Desk {
             };
             box_.child(line(text,13.,520.,c.muted).flex_1().min_w_0())
         } else {
-            box_.child(div().flex_1().min_w_0().child(m.fields[i].clone()))
+            TextInput::padded(&m.fields[i], box_)
         };
         if i < 3 && !m.disabled(i) { field = self.port_field(field, &m.fields[i], i, cx); }
         if i == 4 {
             let disabled = m.disabled(i);
-            let eye = center().w(px(34.)).h(px(input_height(5.))).flex_none()
-                .relative().mr(px(-1.)).rounded(c.round(8.))
+            let eye = center().w(px(34.)).h(px(button_height())).flex_none()
+                .absolute().right(px(-1.)).top(px(-1.)).rounded(c.round(8.))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .when(!disabled, |n| n.child(canvas(|_, _, _| (), move |bounds, _, w, _| {
                     if w.last_input_was_keyboard() && bounds.contains(&w.mouse_position()) {
                         w.paint_quad(fill(bounds, rgb(c.soft)).corner_radii(c.round(8.))
@@ -132,7 +133,7 @@ impl Desk {
                     }
                 }).absolute().inset_0()))
                 .child(icon(if m.visible { "SolidEye" } else { "ReaderEyeSlash" }, 14., c.muted));
-            field = field.pr(px(0.)).gap(px(3.));
+            field = field.pr(px(38.));
             field = if disabled { field.child(eye.opacity(0.5)) } else {
                 let toggle = self.sharing_button(eye.border_1().border_color(rgba(0)), "show-password", Hover::Icon, cx,
                     |s, _, cx| s.work.share.mask(!s.work.share.visible, cx));
@@ -185,10 +186,9 @@ impl Desk {
                     .child(description(body, available, 1.65, c, w)))
                 .child(badge))
             .child(row().relative().h(px(input_height(10.))).w_full().rounded(c.round(8.)).pr(px(3.)).bg(rgb(c.soft))
-                .child(row().flex_1().min_w_0().h_full().px(px(13.)).font_family(if cfg!(target_os = "macos") { "Menlo" } else { "Consolas" })
+            .child(TextInput::padded(&m.urls[index], row().flex_1().min_w_0().h_full().px(px(13.)).font_family(if cfg!(target_os = "macos") { "Menlo" } else { "Consolas" })
                     .text_size(px(interface::size(13.))).text_color(rgb(c.ink)).font_weight(FontWeight(400.))
-                    .relative().when(m.focus == Some(7 + index), |n| n.child(visible_ring(c.accent, f32::from(c.round(8.)) + 4., 4.)))
-                    .child(div().flex_1().min_w_0().child(m.urls[index].clone())))
+                .relative().when(m.focus == Some(7 + index), |n| n.child(visible_ring(c.accent, f32::from(c.round(8.)) + 4., 4.)))))
                 .child(copy));
         if kind == Protocol::Dav {
             panel = panel.child(col().gap(px(8.)).pt(px(2.)).pb(px(2.)).child(label("WebDAV 계정", 13., 600., c.ink))

@@ -88,7 +88,8 @@ impl Desk {
         part = part.child(modes).child(self.voice_hint(w, message, c.muted).mt(px(12.)));
         if v.mode == "replace" {
             let height = v.heights[2].unwrap_or(interface::size(13.) * 1.55 * 3. + 2.);
-            part = part.child(col().w_full().my(px(13.)).gap(px(7.)).child(caption("대체할 낭독 문장", caption_height(interface::tr("대체할 낭독 문장"), w), c))
+            let title = caption("대체할 낭독 문장", caption_height(interface::tr("대체할 낭독 문장"), w), c);
+            part = part.child(col().w_full().my(px(13.)).gap(px(7.)).child(TextInput::label(&v.replacement, title, cx))
                 .child(input(&v.replacement, c, w, cx).relative().h(px(height))
                     .child(crate::controls::textarea_grip(c, move |y| crate::Drag::WriterVoice(2, y, height), cx))));
         } else {
@@ -113,7 +114,8 @@ impl Desk {
                     div().absolute().left(px(11.)).top(px(4.)).child(label("읽을 내용이 없습니다.", 13., 400., c.muted))))
                 .child(editor.clone())
                 .child(crate::controls::textarea_grip(c, move |y| crate::Drag::WriterVoice(index, y, height), cx));
-            col().min_w_0().flex_1().gap(px(7.)).child(caption(editor_label(text), caption_height(editor_label(text), w), c)).child(field)
+            let title = caption(editor_label(text), caption_height(editor_label(text), w), c);
+            col().min_w_0().flex_1().gap(px(7.)).child(TextInput::label(editor, title, cx)).child(field)
         };
         let fields = row().w_full().items_start().gap(px(12.))
             .child(pane("원문", &v.original, false)).child(pane("실제 낭독할 내용", &v.spoken, true));
@@ -176,7 +178,7 @@ impl Desk {
             .when(content > 250., |n| n.pr(px(17.)));
         for (i, entry) in v.entries.iter().enumerate() {
             let field = |name: &'static str, edit: &Entity<TextInput>| col().flex_1().min_w_0().gap(px(7.))
-                .child(caption(format!("{} {}", interface::tr(name), i + 1), label_height, c))
+                .child(TextInput::label(edit, caption(format!("{} {}", interface::tr(name), i + 1), label_height, c), cx))
                 .child(input(edit, c, w, cx));
             let remove = small("삭제", false, c, w).mb(px(1.));
             let remove = click(remove, ("voice-remove", i), cx, move |s, w, cx| s.remove_voice_word(i, w, cx));

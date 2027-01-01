@@ -438,6 +438,13 @@ impl Desk {
         true
     }
 
+    #[cfg(feature = "visual-checks")]
+    pub(super) fn service_input(&self, w: &Window, cx: &App) -> Option<&Entity<TextInput>> {
+        let m = &self.work.share;
+        let fields: &[Entity<TextInput>] = if m.direct.open { &m.direct.fields } else { &m.fields };
+        fields.iter().chain(&m.urls).find(|f| f.focus_handle(cx).is_focused(w))
+    }
+
     pub(super) fn service_tab(&self, reverse: bool, w: &mut Window, cx: &mut Context<Self>) {
         let m = &self.work.share;
         let fields: &[Entity<TextInput>] = if m.direct.open { &m.direct.fields } else { &m.fields };

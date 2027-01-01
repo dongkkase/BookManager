@@ -63,6 +63,20 @@ impl ButtonHover {
     }
 }
 
+// New lists should start with the current selection fully painted.
+#[derive(Default)]
+pub(crate) struct SelectionHighlight {
+    effect: Option<Visibility>,
+    pub(crate) amount: f32,
+}
+
+impl SelectionHighlight {
+    pub(crate) fn update(&mut self, selected: bool, reduced: bool, w: &gpui::Window) {
+        let effect = self.effect.get_or_insert_with(|| Visibility::new(selected));
+        self.amount = effect.ease_out(selected, 300., reduced, w);
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Visibility {
     start: Option<Instant>,
@@ -108,6 +122,7 @@ impl Visibility {
     }
 
     pub(crate) fn ease_out(&mut self, open: bool, ms: f32, reduced: bool, w: &gpui::Window) -> f32 {
+        if !self.running() && self.open == open { return u8::from(open) as f32; }
         let value = self.interpolate(open, ms, reduced, Instant::now(), |t| bezier(t, [0., 0., 0.58, 1.]));
         if self.running() { w.request_animation_frame(); }
         value

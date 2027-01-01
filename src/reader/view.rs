@@ -302,7 +302,7 @@ impl Reader {
             } else { node.opacity(0.3) }
         };
         let rtl=self.tray_rtl();
-        let cells = self.strip_cells(4).map(|(i, offset)| {
+        let cells = self.strip_cells(4).take_while(|_| self.initial_render.is_none()).map(|(i, offset)| {
             let width = self.tray_step(i) - 10.;
             let x = if rtl { self.tray_width() - offset - width } else { offset };
             // Center the strip on the inner 89px, then round half pixels
@@ -514,6 +514,9 @@ impl Reader {
 
     fn book(&mut self,w:&mut Window,cx:&mut Context<Self>)->Div {
         let area=self.stage();
+        if self.initial_render.is_some() && (self.count() == 0 || self.session.kind == "epub") {
+            return div().w_full().h(px(area.h)).flex_none().bg(rgb(self.prefs.backdrop()));
+        }
         let mut book=div().relative().w_full().h(px(area.h)).flex_none().overflow_hidden()
             .bg(rgb(self.prefs.backdrop()))
             .on_mouse_down(MouseButton::Left,cx.listener(Self::mouse_down))
@@ -677,6 +680,37 @@ impl Render for Reader {
 }
 
 impl Reader {
+    fn opening_indicator(&self, refresh: bool, reduced: bool, cx: &Context<Self>) -> Div {
+        let c = chrome();
+        let mut card = center().relative().p(px(10.)).rounded(px(14.)).bg(rgb(c.card)).shadow(c.floating_shadow());
+        if reduced {
+            card = card.child(label("로딩 중...", 13., 400., c.ink).line_height(px(crate::interface::size(13.) * 1.5)));
+        } else {
+            card = card.child(img(crate::style::reader_loading_image()).size(px(112.)).id("viewer-loading"));
+        }
+        if refresh && !self.adjacent.loading {
+            let key = Button::Panel("reader-refresh", 0);
+            let alpha = (191. + 39. * key.amount(self)).round() as u32;
+            let button = center().px(px(16.)).py(px(8.)).border_1().border_color(rgba(0xffffff4d))
+                .rounded(px(5.)).bg(rgba(alpha)).child(label("새로고침", 13., 400., WHITE));
+            let retry = tap(cx, "reader-refresh", Action::Adjacent(0), button);
+            card = card.child(div().absolute().top(gpui::relative(1.)).mt(px(12.)).flex_none().child(key.watch(retry, cx)));
+        }
+        #[cfg(feature = "visual-checks")]
+        let card = card.when_some(self.check.as_ref(), |card, check| {
+            let target = check.opening.clone();
+            card.on_children_prepainted(move |children, _, _| {
+                if let Some(content) = children.first() {
+                    let retry = children.get(1);
+                    target.set(Some([content.size.width, content.size.height,
+                        retry.map_or(px(0.), |b| b.top() - content.bottom()),
+                        retry.map_or(px(0.), |b| b.center().x - content.center().x)].map(f32::from)));
+                }
+            })
+        });
+        center().absolute().inset_0().child(card)
+    }
+
     fn handle_failure(&mut self,retry:bool,w:&mut Window,cx:&mut Context<Self>){
         if retry{self.recovery.failed=false;cx.notify();}
         else {self.finish();w.remove_window();}
@@ -697,6 +731,7 @@ impl Reader {
         self.detect_strip(w,cx);
         self.advance_scroll(w,cx);
         self.load_visible(w,cx);
+        self.advance_opening(w, cx);
         self.advance(w,cx);
         self.update_end_hint(cx);
         self.sound_tick(w,cx);
@@ -863,6 +898,9 @@ impl Reader {
                 (self.viewport.w, self.viewport.h), self.reduce(cx), w));
         }
         if self.interaction.modal() {root=root.child(self.interaction_view(cx));}
+        if let Some(initial) = &self.initial_render {
+            root = root.child(self.opening_indicator(initial.refresh, reduced, cx));
+        }
         root
     }
 }

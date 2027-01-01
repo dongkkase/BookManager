@@ -103,6 +103,7 @@ struct Now {
     id:u64,
     playlist:Playlist,
     details:Arc<track::Details>,
+    reading_details: bool,
     status:Status,
     commands:Sender<Command>,
     busy:bool,
@@ -181,7 +182,7 @@ impl Desk {
         let (commands,rx)=crossbeam_channel::bounded(64);
         let (tx,events)=async_channel::unbounded();
         let now=Now{id,playlist,details:Arc::new(track::Details::fallback(&path)),status:prepared.status.clone(),
-            commands,busy:false,error:None};
+            commands,busy:false,reading_details:true,error:None};
         let transport=Transport::new(prepared,self.automated);
         let worker=thread::Builder::new().name("audio-book".into()).spawn(move ||transport.run(rx,tx))?;
         let audio=Audio{now,next:None,pending_end:false,worker:Some(worker),window,mini};
@@ -292,8 +293,11 @@ impl Desk {
                 let details=task.await;
                 let keep=desk.update(cx,|s,cx|{
                     let Some(a)=s.audio.as_mut().filter(|a|a.now.id==id) else {return false;};
-                    if let Some(info)=details {
-                        a.now.details=Arc::new(info);
+                    // The first read releases the opening screen even if the
+                    // metadata is unavailable. Queue enumeration is independent.
+                    let first = std::mem::take(&mut a.now.reading_details);
+                    if first || details.is_some() {
+                        if let Some(info) = details { a.now.details = Arc::new(info); }
                         a.refresh(s.c,cx);
                         cx.notify();
                     }

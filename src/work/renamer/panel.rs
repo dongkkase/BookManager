@@ -179,10 +179,10 @@ impl Desk {
         let file = q.active.and_then(|n| q.files.get(n));
         let c = self.c;
         let compact = self.width <= 1200. || self.height <= 810.;
-        let mut left = shell(c).h_full().flex_none().w(relative(0.21)).min_w(px(190.)).max_w(px(340.));
+        let mut left = shell(c).h_full().flex_none().w(relative(0.21)).min_w(px(190.)).max_w(px(340.)).p(px(12.));
         for (i, (symbol, text)) in [("BookOpen", "표지 미리보기"), ("ImageOutline", "내부 파일 미리보기")].into_iter().enumerate() {
             let preview = self.archive_preview(i);
-            let mut caption = center().w_full().gap(px(5.)).mt(px(8.)).flex_none();
+            let mut caption = center().w_full().gap(px(6.)).mt(px(8.)).flex_none();
             let size = if compact { 11. } else { 12. };
             let mut target = String::new();
             if let Some(f) = file {
@@ -195,20 +195,33 @@ impl Desk {
                         .child(label(format!("· {} / {}", f.pages.active + 1, f.pages.rows.len()), size, 500., c.muted).flex_none());
                 }
             }
-            if i > 0 { left = left.child(div().w_full().h(px(1.)).flex_none().bg(rgb(c.line))); }
-            let mut frame = center().flex_1().min_h_0().w_full().overflow_hidden().bg(rgb(c.soft))
+            if i > 0 {
+                left = left.child(div().h(px(1.)).flex_none().mx(px(-12.)).mt(px(10.)).mb(px(9.)).bg(rgb(c.line)));
+            }
+            let mut frame = center().flex_1().min_h_0().max_h(px(300.)).w_full().overflow_hidden().bg(rgb(c.soft))
                 .rounded(px(9.)).p(px(if compact { 5. } else { 12. }));
             if let Some(picture) = preview.picture() {
                 frame = frame.child(picture);
             } else {
-                let hint = if preview.loading { "불러오는 중" } else if file.is_some() { "미리보기 없음" } else { "선택한 항목 없음" };
-                frame = frame.child(col().justify_center().items_center().gap(px(7.))
-                    .child(icon(symbol, 36., c.muted)).child(label(hint, 12., 550., c.muted)));
+                frame = frame.child(div().relative().h_full().aspect_ratio(0.75).max_w_full()
+                    .rounded(px(6.)).bg(shelves::placeholder::surface(c))
+                    .when_some(self.placeholders.picture(false), |n, picture| {
+                        n.child(img(picture).absolute().size_full().object_fit(ObjectFit::Contain))
+                    }));
             }
-            let title = center().flex_none().w_full().gap(px(6.)).mb(px(9.))
+            let title = center().flex_none().w_full().gap(px(6.)).mt(px(2.)).mb(px(9.))
                 .child(icon(symbol, 15., c.accent)).child(line(text, 13., interface::list_weight(640.), c.ink));
-            left = left.child(col().flex_1().w_full().p(px(12.)).child(title).child(frame)
-                .child(title_hint(caption.id(("preview-caption", i)), target, c)));
+            #[cfg(feature = "visual-checks")]
+            let frame = {
+                let size = self.work.previews[i].rendered_size.clone();
+                frame.on_children_prepainted(move |children, _, _| {
+                    if let Some(child) = children.first() {
+                        size.set([child.size.width, child.size.height].map(f32::from));
+                    }
+                })
+            };
+            left = left.child(title).child(frame)
+                .child(title_hint(caption.id(("preview-caption", i)), target, c));
         }
         left
     }
@@ -222,7 +235,10 @@ impl Desk {
         let mut bar = row().w_full().flex_wrap().py(px(if compact { 7. } else { 11. }))
             .px(px(15.)).gap(px(if compact { 6. } else { 10. })).flex_none().bg(c.surface(c.card))
             .border_1().border_color(rgb(c.line)).rounded(c.card_radius())
-            .child(label("파일명 패턴", 13., interface::list_weight(620.), c.ink).flex_none());
+            .child(label("파일명 패턴", 13., interface::list_weight(620.), c.ink).flex_none()
+                .id("rename-pattern-label").when(!opts.keep, |n| n.on_click(cx.listener(|s, _, w, cx| {
+                    s.click_pattern_label(w, cx);
+                }))));
         let field = || outline(c).h(px(interface::size(28.).max(32.))).justify_start();
         let pattern_width = if compact { (self.width * 0.26).min(280.) } else { interface::size(299.).min(self.width * 0.32).max(224.) };
         let key = shell::BarButton::Archive("rename-pattern", 0);
@@ -302,7 +318,10 @@ impl Desk {
             .child(style::native_checkbox(interface::size(15.), opts.keep, c))
             .child(label("내부 파일명 유지", 13., 500., c.ink));
         bar.child(row().flex_none().ml_auto().gap(px(8.))
-            .child(label("시작 번호", 13., interface::list_weight(620.), c.ink))
+            .child(label("시작 번호", 13., interface::list_weight(620.), c.ink)
+                .id("archive-start-label").when(!opts.keep, |n| n.on_click(cx.listener(|s, _, w, cx| {
+                    s.click_start_label(w, cx);
+                }))))
             .child(control.child(step("Plus", true)).when(opts.keep, |n| n.opacity(0.5))))
             .child(click(keep, "rename-keep", cx, |s, w, cx| {
                 s.work.rename.opts.keep = !s.work.rename.opts.keep;

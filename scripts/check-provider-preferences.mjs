@@ -101,6 +101,11 @@ export async function checkProviderPreferences({ run, source, config }) {
         await search('field-escape');
         await search('tags');
         assert.equal((await search('rules')).lines,2);
+        const firstLine = '추리, 탐정 -> 미스터리'.length;
+        const ruleEnd = firstLine + '\nSF -> 과학'.length;
+        assert.deepEqual((await search('rules-left')).ruleSelection, [0, 0]);
+        assert.deepEqual((await search('rules-right')).ruleSelection, [firstLine, firstLine]);
+        assert.deepEqual((await search('rules-bottom')).ruleSelection, [ruleEnd, ruleEnd]);
         await search('field-enter');
         assert.equal((await search('field-tab')).lines,3);
         await search('filters');

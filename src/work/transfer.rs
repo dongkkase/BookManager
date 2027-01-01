@@ -18,6 +18,8 @@ pub(super) enum DraftDrop {Registered,Insert,Register,Text,Open}
 #[derive(Default)]
 pub(super) struct Transfer {
     tabs:[Rect;7],
+    #[cfg(feature = "visual-checks")]
+    pub(super) tab_icons: [Rect; 7],
     metadata_toolbar: Rect,
     file_toolbar: Rect,
     #[cfg(feature="visual-checks")]
@@ -166,11 +168,7 @@ impl Desk {
 
     pub(crate) fn work_destinations(&self, target: Entry, single: bool, items: &mut crate::popup::ContextItems<'_, '_>) {
         for (i, tab) in TARGETS.into_iter().enumerate() {
-            let name = match tab {
-                Tab::Organizer => "압축 파일 구조 정리(평탄화)",
-                Tab::Metadata => "메타데이터 관리",
-                _ => tab.name(),
-            };
+            let name = tab.caption();
             items.command(("task-send", i), ("", name, ["F1", "F2", "F3"][i]), true, false, move |s, w, cx| {
                 let paths = s.work_target_paths(target, single);
                 s.receive_work(tab, paths, false, w, cx);
@@ -263,6 +261,8 @@ impl Desk {
     }
 
     pub(crate) fn release_outside(&mut self,e:&MouseUpEvent,w:&mut Window,cx:&mut Context<Self>){
+        // A sticky organizer heading can move under the pointer while the user scrolls a selection.
+        if self.organizer_release(cx) { return; }
         // A popup occludes the workspace hitbox. A drag inside it still needs
         // its final pointer position, even if the release lands over another control.
         if matches!(self.drag, Some(Drag::Shortcut { .. } | Drag::LayoutColumn { .. }

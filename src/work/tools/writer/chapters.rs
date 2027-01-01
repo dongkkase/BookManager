@@ -351,9 +351,12 @@ impl Desk {
                     .w_full().whitespace_normal().line_height(px(interface::size(12.) * 1.7))));
         }
         let step = px(inspector::inspector_step());
-        let field = |name: &'static str, text: &Entity<TextInput>| col().w_full().gap(px(7.)).flex_none()
-            .child(label(name, 11., 400., c.muted).line_height(step))
-            .child(inspector::detail_input(text, false, c, w, cx));
+        let field = |name: &'static str, text: &Entity<TextInput>| {
+            let frame = col().w_full().gap(px(7.)).flex_none()
+                .child(label(name, 11., 400., c.muted).line_height(step))
+                .child(inspector::detail_input(text, false, c, w, cx));
+            TextInput::label(text, frame, cx)
+        };
         let toc = row().group("checkbox-label").gap(px(7.)).w_full().rounded(px(4.)).child(style::native_checkbox(interface::size(15.).max(15.), ch.in_toc, c))
             .child(label("목차에 포함", 11., 400., c.ink).line_height(step));
         let toc = click(toc, "write-toc", cx, |s, w, cx| s.writer_chapter(Change::Toc, w, cx));

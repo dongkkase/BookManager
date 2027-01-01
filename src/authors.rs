@@ -62,7 +62,6 @@ struct Editor {
     animate_upload:bool,
     open_editor:bool,
     focus_edit:bool,
-    initial_focus:bool,
     positions:[std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>;5],
     scroll:ScrollHandle,
     preview_scroll:ScrollHandle,

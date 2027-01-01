@@ -298,42 +298,59 @@ impl Desk {
         let node = classic_title(div().w_full().text_size(size).line_height(line_height).font_weight(FontWeight(400.)))
             .when(!expanded, |node| node.line_clamp(3));
         let quote = self.selectable(node, Passage::Annotation(index), 0, text, cx);
-        let mut body = col().flex_1().min_w_0().items_start()
-            .child(col().id("quote-scroll").w_full().flex_none()
-                .when(expanded, |v| v.max_h(px(self.height * 0.45)).overflow_y_scroll().smooth_scroll(&self.notebook.quote_scroll))
-                .child(quote));
+        let passage = col().id("quote-scroll").w_full().flex_none().child(quote);
+        let mut body = col().flex_1().min_w_0().items_start();
+        body = if expanded {
+            let scroll = &self.notebook.quote_scroll;
+            let area = passage.max_h(px(self.height * 0.45)).overflow_y_scroll()
+                .when(scroll.max_offset().y > px(0.), |n| n.pr(px(10.)));
+            body.child(self.scroll_region(area, scroll, 99, cx).flex_none())
+        } else {
+            body.child(passage)
+        };
+        let link = |key| {
+            let t = self.bar_hover.amount(key);
+            (center().rounded(px(7.)).bg(rgba((c.soft << 8) | (t * 255.) as u32)), mix(c.muted, c.accent, t))
+        };
         if more {
-            let toggle = center().mt(px(2.)).min_h(px(interface::row_height(30.))).px(px(7.)).rounded(px(7.)).group("expand-quote")
-                .child(label(if expanded { "접기" } else { "펼쳐 보기" }, 12., 560., c.muted)
-                    .group_hover("expand-quote", move |n| n.text_color(rgb(c.accent))));
-            body = body.child(click(toggle, "passage-expand", cx, |s,_,_| {
+            let key = shell::BarButton::Dashboard("passage-expand", 0);
+            let (button, color) = link(key);
+            let toggle = button.mt(px(2.)).min_h(px(interface::row_height(30.))).px(px(7.))
+                .child(label(if expanded { "접기" } else { "펼쳐 보기" }, 12., 560., color));
+            let toggle = click(toggle, "passage-expand", cx, |s,_,_| {
                 s.notebook.quote_open = !s.notebook.quote_open;
                 s.notebook.quote_scroll.set_offset(Point::default());
-            }).hover(move |n| n.bg(rgb(c.soft))));
+            });
+            body = body.child(self.bar_button(toggle, key, cx));
         }
         let words = row().w_full().flex_none().items_start().gap(px(gap)).mb(px(27.))
             .child(icon("Quote", 21., c.accent).mt(px(3.)).opacity(0.78)).child(body);
-        let book = row().gap(px(if narrow { 6. } else { 10. })).rounded(px(6.)).group("passage-book")
-            .child(self.dashboard_cover(id, 32.))
-            .child(col().gap(px(3.)).child(line(b.title.clone(), 13., 605., c.ink)
+        let book = row().min_w_0().gap(px(if narrow { 6. } else { 10. })).rounded(px(6.)).group("passage-book")
+            .child(self.dashboard_cover(id, 32.).flex_none())
+            .child(col().min_w_0().gap(px(3.)).child(line(b.title.clone(), 13., 605., c.ink)
                 .group_hover("passage-book", move |v| v.text_color(rgb(c.accent))))
                 .child(line(b.author.clone(), 12., 420., c.muted)))
             .child(icon("ChevronRight", 14., c.muted));
-        let action = |glyph| center().size(px(36.)).rounded(px(7.)).group("passage-action")
-            .child(icon(glyph, 16., c.muted).group_hover("passage-action", move |n| n.text_color(rgb(c.accent))));
+        let action = |glyph, key| {
+            let (button, color) = link(key);
+            button.size(px(36.)).child(icon(glyph, 16., color))
+        };
         let copied = self.notebook.feedback() == Some(Feedback::Copied(index));
-        let copy = click(action(if copied { "Check" } else { "Copy" }), "passage-copy", cx, move |s,w,cx| s.copy_note(index,w,cx))
-            .hover(move |n| n.bg(rgb(c.soft)));
-        let mut controls = row().flex_none().gap(px(if narrow { 0. } else { 4. }))
-            .child(title_hint(copy, copy_label(copied), c));
-        if self.lib.annotation_count > 1 {
-            let shuffle = click(action("Shuffle"), "passage-next", cx, |s,_,_| {
+        let copy_key = shell::BarButton::Dashboard("passage-copy", 0);
+        let copy = click(action(if copied { "Check" } else { "Copy" }, copy_key), "passage-copy", cx,
+            move |s,w,cx| s.copy_note(index,w,cx));
+        let next_key = shell::BarButton::Dashboard("passage-next", 0);
+        let shuffle = action("Shuffle", next_key);
+        let shuffle = if self.lib.annotation_count > 1 {
+            click(shuffle, "passage-next", cx, |s,_,_| {
                 s.notebook.choose_quote(&s.lib, true);
-            }).hover(move |n| n.bg(rgb(c.soft)));
-            controls = controls.child(title_hint(shuffle, "다른 문장", c));
+            })
         } else {
-            controls = controls.child(action("Shuffle").opacity(0.4));
-        }
+            shuffle.id("passage-next-disabled").opacity(0.4)
+        };
+        let controls = row().flex_none().gap(px(if narrow { 0. } else { 4. }))
+            .child(title_hint(self.bar_button(copy, copy_key, cx), copy_label(copied), c))
+            .child(title_hint(self.bar_button(shuffle, next_key, cx), "다른 문장", c));
         let footer = row().w_full().flex_none().justify_between().gap(px(if narrow { 6. } else { 10. }))
             .child(click(book, "passage-open", cx, move |s,w,cx| s.read(id,w,cx)))
             .child(controls);

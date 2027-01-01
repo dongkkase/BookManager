@@ -65,7 +65,7 @@ impl Editor {
         if matches!(self.dialog, Dialog::Presets(_)) { return self.presets.option_count(k); }
         let second = k == 1;
         if matches!(self.dialog, Dialog::Css(_)) { return if second { 2 } else { 3 }; }
-        if self.dialog == Dialog::Blank { return 2; }
+        if matches!(self.dialog, Dialog::Blank | Dialog::ImageSize) { return 2; }
         if self.dialog == Dialog::Plain {
             return if second { 2 } else { crate::writer::plain::ENCODINGS.len() };
         }
@@ -81,6 +81,7 @@ impl Editor {
             return if second { usize::from(self.sheets.replace) } else { self.sheets.filter };
         }
         if self.dialog == Dialog::Blank { return usize::from(self.blank.as_ref().is_some_and(|p| p.all)); }
+        if self.dialog == Dialog::ImageSize { return usize::from(self.illustration.attributes.pixels); }
         if self.dialog == Dialog::Plain {
             return if second { usize::from(self.import.cursor) } else { self.import.file.as_ref().map_or(0, |f| f.encoding) };
         }
@@ -97,6 +98,7 @@ impl Editor {
         }
         if self.dialog == Dialog::Blank { return interface::tr(if i == 0 { "현재 장" } else { "책 전체" }).to_owned(); }
         if self.dialog == Dialog::Plain { return self.import.option(second, i); }
+        if self.dialog == Dialog::ImageSize { return ["%", "px"][i].to_owned(); }
         if self.dialog != Dialog::Merge { return self.media.label(second, i).to_owned(); }
         let index = if second { self.merge.first + 1 + i } else { i };
         let Some(ch) = self.session.as_ref().and_then(|s| s.project().chapters.get(index)) else { return String::new(); };
@@ -123,6 +125,10 @@ impl Desk {
                 self.keys.inner.set_offset(Point::default());
             }
             Dialog::Merge => t.set_merge_range(second, i, w, cx),
+            Dialog::ImageSize => {
+                let paper = t.body.read(cx).paper_width();
+                t.illustration.attributes.convert(i == 1, paper, w, cx);
+            }
             Dialog::Blank => {
                 if t.blank.as_ref().is_some_and(|plan| plan.all != (i == 1)) { self.inspect_blank(i == 1, w, cx); }
             }
@@ -242,15 +248,19 @@ impl Desk {
         } else { field };
         let block = if template {
             col().w(px([0., 101., 121., 47.][k])).flex_none()
-        } else if matches!(f.dialog, Dialog::Css(_) | Dialog::Presets(_)) {
+        } else if matches!(f.dialog, Dialog::Css(_) | Dialog::Presets(_) | Dialog::ImageSize) {
             col().w_full().flex_none()
         } else {
-            col().when_else(merge, |d| d.flex_1().min_w_0(), |d| d.w_full().flex_none()).gap(px(7.)).child(label(name, 12., 550., c.muted).line_height(px((interface::size(12.) * 1.44).round())))
+            let focus = f.selects.controls[k].clone();
+            let caption = label(name, 12., 550., c.muted).line_height(px((interface::size(12.) * 1.44).round()))
+                .id(("writer-select-label", k)).when(enabled, |n| n.on_click(move |_, w, cx| focus.focus(w, cx)));
+            col().when_else(merge, |d| d.flex_1().min_w_0(), |d| d.w_full().flex_none()).gap(px(7.)).child(caption)
         };
         let id = match f.dialog {
             Dialog::Merge => "merge-range",
             Dialog::Plain => "import-select",
             Dialog::Blank => "blank-scope",
+            Dialog::ImageSize => "image-width-unit",
             Dialog::Css(_) => "css-options",
             Dialog::Presets(_) => "preset-options",
             _ => "range-audio",

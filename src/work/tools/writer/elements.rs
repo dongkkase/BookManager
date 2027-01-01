@@ -73,6 +73,11 @@ impl Desk {
     }
 
     pub(crate) fn resize_writer_note(&mut self, height: f32, cx: &mut Context<Self>) {
+        if self.menu == Menu::Writer && self.studio().dialog == Dialog::ImageAlt {
+            let height = height.clamp(self.writer_insets().2, self.height);
+            self.studio_mut().illustration.attributes.resize(height, cx);
+            return;
+        }
         if self.menu != Menu::Writer || self.studio().dialog != Dialog::Footnote { return; }
         let height = height.clamp(self.writer_insets().2, self.height);
         let inline = &mut self.studio_mut().inline;

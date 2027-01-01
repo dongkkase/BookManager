@@ -144,7 +144,7 @@ impl Desk {
             .child(action_button("삭제","clear-viewer",clear_index,PrefAction::ClearViewer(index)));
         let path = row().min_w_0().flex_1().ml(px(8.)).px(px(10.)).h(px(control_height)).line_height(px(control_height)).cursor_text()
             .font(interface::ui_font(400.)).text_size(px(interface::size(12.))).text_color(rgb(c.ink))
-            .when_some(p.viewer_fields.as_ref(),|node,fields|node.child(fields[index].clone()));
+            .when_some(p.viewer_fields.as_ref(), |node, fields| TextInput::padded(&fields[index], node));
         let path = p.form.mark(path,path_index).id(("viewer-path",index))
             // Leave selection and copying to the read-only field. Plain
             // navigation keys scroll the settings pane without editing it.

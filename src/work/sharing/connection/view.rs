@@ -77,8 +77,8 @@ impl Desk {
                 .text_size(px(interface::size(13.))).font(interface::ui_font(400.)).text_color(rgb(c.ink));
             if locked { field.bg(rgb(c.panel)).child(line(d.fields[i].read(cx).content.clone(), 13., 450., c.muted)) }
             else {
-                let field = field.relative().when(self.work.share.focus == Some(5 + i), |n| n.child(visible_ring(c.accent, f32::from(c.round(8.)) + 4., 5.)))
-                    .child(div().min_w_0().flex_1().child(d.fields[i].clone()));
+                let field = TextInput::padded(&d.fields[i], field.relative()
+                    .when(self.work.share.focus == Some(5 + i), |n| n.child(visible_ring(c.accent, f32::from(c.round(8.)) + 4., 5.))));
                 if i == 1 { self.port_field(field, &d.fields[i], 6, cx) } else { field }
             }
         };

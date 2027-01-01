@@ -72,7 +72,7 @@ impl Reader {
             if navigation { buttons.navigation_frames += 1; }
         }
         buttons.selections.get_mut().retain(|&(name, _), state| {
-            let visible = if name == "nav-tab" || name == "chapter" { navigation } else { self.sides.settings };
+            let visible = if matches!(name, "nav-tab" | "nav-search" | "chapter") { navigation } else { self.sides.settings };
             visible && !reduced && std::mem::take(&mut state.mounted)
         });
         if let Some(index) = selected {
@@ -95,6 +95,7 @@ impl Reader {
             Button::Tray(..) => tray,
             Button::Panel("nav-tab", _) | Button::Panel("list-thumb", 2) => navigation,
             Button::Panel("list-thumb", 3) => self.sides.settings,
+            Button::Panel("reader-refresh", _) => self.initial_render.as_ref().is_some_and(|s| s.refresh) && !self.adjacent.loading,
             Button::Panel("epub-photo-close", _) => photo.is_some(),
             Button::Panel("epub-photo-minus" | "epub-photo-plus", _) => photo.is_some_and(|zoom| zoom > 1.),
             Button::Panel(..) | Button::HelpClose => panel == buttons.panel,

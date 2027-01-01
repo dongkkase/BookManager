@@ -55,6 +55,9 @@ export async function checkViewers({run,source,folder,config,db,library}) {
                 assert.equal((await run('press-home')).scrollY, 0);
                 assert.equal((await run('press-down')).scrollY, -Math.min(40, end.scrollMax));
                 await run('press-up');
+                await run('viewhit-start-reveal');
+                assert.ok((await run('viewhit-start-click')).form.pdfStart);
+                assert.ok((await run('viewhit-end-click')).form.pdfEnd);
             }
             const find = await run('tab');
             assert.equal(find.form.focus,'Body('+(2*i+1)+')');

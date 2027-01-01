@@ -1,6 +1,7 @@
 use super::*;
 use super::tags::{BookTags, Counts, LABELS, category_label};
 use crate::shell::BarButton;
+use crate::style::SelectionHighlight as Highlight;
 
 fn caption(text: &str, points: f32, weight: f32, ink: u32, w: &Window) -> Div {
     let face = Lettering::listing(points, weight, ink);
@@ -36,6 +37,43 @@ fn tag_heights(width: Pixels, gap: Pixels, line: f32, scale: f32) -> impl FnMut(
 
 fn tag_button(kind: &'static str, id: usize) -> BarButton {
     BarButton::Context(Menu::Genres, kind, id)
+}
+
+#[derive(Default)]
+pub(super) struct Highlights {
+    any: Highlight,
+    by_name: Highlight,
+    categories: [Highlight; LABELS.len()],
+    values: Vec<Highlight>,
+}
+
+impl tags::Panel {
+    pub(super) fn reset_value_highlights(&mut self) {
+        self.highlights.values.clear();
+    }
+
+    fn update_highlights(&mut self, reduced: bool, w: &Window) {
+        let state = &mut self.highlights;
+        state.any.update(self.draft.any, reduced, w);
+        state.by_name.update(self.order == 1, reduced, w);
+        for (i, highlight) in state.categories.iter_mut().enumerate() {
+            if self.matches[i].is_empty() {
+                *highlight = Highlight::default();
+            } else {
+                highlight.update(self.category == i, reduced, w);
+            }
+        }
+        // Only the displayed page needs transition state. A new result order
+        // starts at its actual selection, without inheriting the previous rows.
+        let hits = &self.matches[self.category];
+        let selected = self.draft.selected.iter().filter(|tag| tag.category == self.category)
+            .map(|tag| tag.normalized.as_str()).collect::<std::collections::HashSet<_>>();
+        state.values.resize_with(hits.len().min(self.shown), Highlight::default);
+        for (&id, highlight) in hits.iter().zip(&mut state.values) {
+            let tag = &self.catalog.values[self.category][id].0;
+            highlight.update(selected.contains(tag.normalized.as_str()), reduced, w);
+        }
+    }
 }
 
 impl Desk {
@@ -85,8 +123,9 @@ impl Desk {
         self.refresh(w,cx);
     }
 
-    pub(crate) fn tag_options(&self, w: &Window, cx: &Context<Self>) -> Div {
+    pub(crate) fn tag_options(&mut self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
+        self.find.tags.update_highlights(cx.global::<settings::Motion>().reduced(cx), w);
         let p = &self.find.tags;
         let note = Lettering::workspace(11., 400., c.muted);
         let mut body = self.folder_card("태그 검색", 980., cx).h(px((self.height - 40.).min(760.)))
@@ -132,9 +171,10 @@ impl Desk {
         let mut mode = row().relative().flex_none().p(px(3.))
             .child(div().absolute().inset_0().rounded(px(5.)).bg(rgb(c.bg)).border_1().border_color(rgb(c.line)));
         for (any, text) in [(false, "모두 일치"), (true, "하나 이상 일치")] {
-            let on = p.draft.any == any;
-            let node = center().h(px(26.)).rounded(px(3.)).px(px(10.)).when(on, |n| n.bg(rgb(c.tint)))
-                .child(caption(interface::tr(text), 11., 400., if on { c.accent } else { c.muted }, w));
+            let amount = p.highlights.any.amount;
+            let selected = if any { amount } else { 1. - amount };
+            let node = center().h(px(26.)).rounded(px(3.)).px(px(10.)).bg(rgb(mix(c.bg, c.tint, selected)))
+                .child(caption(interface::tr(text), 11., 400., mix(c.muted, c.accent, selected), w));
             mode = if p.waiting { mode.child(node.opacity(0.5)) } else {
                 mode.child(click(node, ("tag-mode", usize::from(any)), cx, move |s,_,_| s.find.tags.draft.any = any))
             };
@@ -215,6 +255,7 @@ impl Desk {
 
     fn tag_categories(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
+        let surface = if c.dark { c.soft } else { 0xf2f6f7 };
         let p = &self.find.tags;
         let mut list = col().id("tag-categories").size_full().px(px(12.)).pb(px(12.)).overflow_y_scroll()
             .when(p.scroll[0].max_offset().y > px(0.), |n| n.pr(px(22.)));
@@ -226,19 +267,20 @@ impl Desk {
             let on = i == p.category;
             let key = tag_button("category", i);
             let hover = self.bar_hover.amount(key);
-            let ink = if on { c.accent } else { mix(c.ink, c.accent, hover) };
+            let selected = p.highlights.categories[i].amount;
+            let ink = mix(c.ink, c.accent, hover.max(selected));
             let weight = if on { 650. } else { 500. };
             let face = Lettering::listing(13., weight, ink);
             let step = leading(face.size, 1.25);
             let node = row().w_full().flex_none().h(px(36f32.max(18. + step)))
                 .gap(px(7.)).px(px(11.)).rounded(c.round(8.))
-                .bg(if on { rgb(c.tint) } else { rgba((c.hover << 8) | (255. * hover).round() as u32) })
+                .bg(rgb(mix(mix(surface, c.hover, hover), c.tint, selected)))
                 .child(face.ellipsis(category_label(i).to_owned(), step).flex_1())
-                .child(caption(&number(p.matches[i].len()), 11., weight, if on { c.accent } else { c.muted }, w))
+                .child(caption(&number(p.matches[i].len()), 11., weight, mix(c.muted, c.accent, selected), w))
                 .when(count > 0, |n| {
                     let badge = center().min_w(px(18.)).h(px(18.)).px(px(5.)).rounded(px(9.))
                         .bg(rgb(c.accent)).child(caption(&number(count), 10., 700., c.button, w));
-                    n.child(explain(badge.id(("tag-selected-count", i)),
+                    n.child(title_hint(badge.id(("tag-selected-count", i)),
                         interface::translated!("이 카테고리에서 {}개 선택", number(count)), c))
                 });
             let category = click(node, ("tag-category", i), cx, move |s,_,_| {
@@ -247,7 +289,7 @@ impl Desk {
             list = list.child(self.bar_button(category, key, cx));
         }
         let width = (self.width - 40.).clamp(0., 700.) * 0.3;
-        col().w(px(width.round())).h_full().flex_none().bg(rgb(if c.dark { c.soft } else { 0xf2f6f7 })).border_r_1().border_color(rgb(c.line))
+        col().w(px(width.round())).h_full().flex_none().bg(rgb(surface)).border_r_1().border_color(rgb(c.line))
             .child(row().h(px(44.)).w_full().px(px(22.)).flex_none()
                 .child(caption(interface::tr("카테고리"), 12., 700., c.muted, w)).child(grow())
                 .child(caption(&number(total), 12., 400., c.muted, w)))
@@ -269,10 +311,12 @@ impl Desk {
             .child(div().absolute().inset_0().rounded(px(8.)).bg(rgb(c.card)).border_1().border_color(rgb(c.line)));
         for (i, name) in ["빈도순", "이름순"].into_iter().enumerate() {
             let on = p.order == i;
-            let tone = if on { c.accent } else { c.muted };
+            let amount = p.highlights.by_name.amount;
+            let selected = if i == 1 { amount } else { 1. - amount };
+            let tone = mix(c.muted, c.accent, selected);
             let icon_name = if p.desc[i] { "ArrowDown" } else { "ArrowUp" };
             let key = tag_button("sort", i);
-            let bg = if on { c.tint } else { mix(c.card, c.hover, self.bar_hover.amount(key)) };
+            let bg = mix(mix(c.card, c.hover, self.bar_hover.amount(key)), c.tint, selected);
             let node = center().gap(px(5.)).rounded(px(6.)).h(px(28.)).px(px(9.)).bg(rgb(bg))
                 .child(caption(interface::tr(name), 12., if on { 650. } else { 500. }, tone, w)).child(icon(icon_name, 14., tone));
             let tip = if on { interface::tr("오름차순/내림차순 전환").to_owned() } else {
@@ -296,16 +340,16 @@ impl Desk {
         let mut values = row().w_full().flex_none().flex_wrap().gap(gap).px(px(14.)).pt(px(12.)).pb(px(16.));
         for (slot, &i) in hits.iter().take(p.shown).enumerate() {
             let (tag, count) = &p.catalog.values[p.category][i];
-            let on = p.draft.selected.iter().any(|v| v.category == p.category && v.normalized == tag.normalized);
-            let tone = if on { c.accent } else { c.ink };
+            let selected = p.highlights.values[slot].amount;
+            let tone = mix(c.ink, c.accent, selected);
             let face = Lettering::workspace(11., 400., tone);
             let (name, label_width) = tag_label(face, &tag.name, w);
             let count = counter.shape(&number(*count), w);
             let item = label_width + count.width + px(21.); // padding, border and gap
             let key = tag_button("value", slot);
-            let bg = if on { c.tint } else { mix(c.card, c.hover, self.bar_hover.amount(key)) };
+            let bg = mix(mix(c.card, c.hover, self.bar_hover.amount(key)), c.tint, selected);
             let node = row().flex_none().max_w_full().px(px(7.)).py(px(3.)).gap(px(5.)).rounded(px(4.))
-                .h(height(item)).border_1().border_color(rgb(if on { c.accent } else { c.edge })).bg(rgb(bg))
+                .h(height(item)).border_1().border_color(rgb(mix(c.edge, c.accent, selected))).bg(rgb(bg))
                 .child(name)
                 .child(shaped_caption(count, leading(counter.size, 1.25)));
             let value = tag.clone();

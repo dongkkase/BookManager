@@ -25,6 +25,7 @@ impl Desk {
             "ruleBounds":if p.section==3 {p.form.bounds(0).map(|b|[f32::from(b.left()),f32::from(b.top()),f32::from(b.right()),f32::from(b.bottom())])}else{None},
             "labels":v.options.iter().enumerate().map(|(i,code)|region_caption(i,code)).collect::<Vec<_>>(),
             "ruleScroll":state.fields[2].read(cx).paragraph_scroll(),
+            "ruleSelection":state.fields[2].read(cx).selection_offsets(),
             "lines":state.fields[2].read(cx).content.split('\n').count(),
             "options":v.options,
             "sources":MEDIA.map(|m|v.preferences[m.kind()].name()),
@@ -57,11 +58,19 @@ impl Desk {
                 state.fields[2].update(cx,|field,cx|field.set(&text,w,cx));
                 return;
             }
-            "rules-taller"|"rules-shorter"|"rules-wheel"=>{
+            "rules-taller"|"rules-shorter"|"rules-wheel"|"rules-left"|"rules-right"|"rules-bottom"=>{
                 assert_eq!(self.prefs.section,3);
                 let area=self.prefs.form.bounds(0).expect("tag rules editor");
                 let button=MouseButton::Left;
-                let events=if op=="rules-wheel" {
+                let events=if matches!(op, "rules-left" | "rules-right" | "rules-bottom") {
+                    let x = if op == "rules-right" {area.right()-px(5.)} else {area.left()+px(5.)};
+                    let y = if op == "rules-bottom" {area.bottom()-px(14.)} else {area.top()+px(15.)};
+                    let position = point(x, y);
+                    vec![
+                        PlatformInput::MouseDown(MouseDownEvent{position,button,click_count:1,..Default::default()}),
+                        PlatformInput::MouseUp(MouseUpEvent{position,button,click_count:1,..Default::default()}),
+                    ]
+                } else if op=="rules-wheel" {
                     vec![PlatformInput::Scroll(ScrollEvent {
                         position:area.center(),delta:ScrollDelta::Pixels(point(px(0.),px(72.))),..Default::default()
                     })]

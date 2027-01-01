@@ -98,10 +98,12 @@ export async function checkReadive({source,port,config,run,folder,library,root})
     assert.equal((await key('up')).direct.picker, 1);
     assert.ok((await key('enter')).direct.manual);
     assert.equal((await key('tab')).focus, 5);
+    assert.equal((await run('service-pointer-click-padding')).caretAtStart, true);
     assert.equal((await key('shift-tab')).control, 'readive-address');
     assert.equal((await key('down')).direct.picker, 0);
     assert.ok(!(await key('enter')).direct.manual);
     assert.equal((await key('tab')).focus, 6);
+    assert.equal((await run('service-pointer-click-padding')).caretAtStart, true);
     assert.equal((await key('shift-tab')).control, 'readive-address');
     assert.equal((await key('shift-tab')).control, 'toggle-readive');
     assert.equal((await key('shift-tab')).control, 'sharing-switch');

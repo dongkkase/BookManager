@@ -316,7 +316,14 @@ impl BookTitle {
         Self { series, base, source }
     }
 
+    #[cfg(test)]
     pub fn suggested(&self, original: Option<&str>, count: usize) -> String {
+        self.suggestion(original, count).0
+    }
+
+    // Remember the split while the number and edition are still separate.
+    // Parsing the finished filename again would discard user punctuation.
+    pub fn suggestion(&self, original: Option<&str>, count: usize) -> (String, usize) {
         let mut inner;
         let parsed = if let Some(original) = original {
             let path = original.nfc().collect::<String>();
@@ -352,6 +359,14 @@ impl BookTitle {
         } else { self.base.clone() };
         let note = if count == 1 && parsed.note.is_empty() { self.source.note } else { parsed.note };
         let number = if count == 1 && parsed.number.is_none() { &self.source.number } else { &parsed.number };
+        let mut title_end = title.len();
+        if let Some(part) = STRUCTURE.find(&title).or_else(|| SEASON_END.find(&title)) {
+            let base = title[..part.start()].trim_end();
+            if !base.is_empty() { title_end = base.len(); }
+        } else if let Some((n, _)) = number && let Some(prefix) = title.strip_suffix(n)
+            && prefix.ends_with('.') && prefix.len() > 1 {
+            title_end = prefix.len() - 1;
+        }
         if !note.is_empty() && (note != "단편" || number.is_some()) {
             title.push(' ');
             title.push_str(match (crate::interface::current(), note) {
@@ -370,9 +385,10 @@ impl BookTitle {
             let number = pad(number, count.to_string().len().max(2));
             title.push_str(&super::numbered(&number, *unit == '화'));
         } else if title.ends_with(['.', '~']) {
-            return super::localized(&title, None);
+            title = super::localized(&title, None);
+            title_end = title.rsplit_once(' ').map_or(title.len(), |(base, _)| base.len());
         }
-        title
+        (title, title_end)
     }
 }
 

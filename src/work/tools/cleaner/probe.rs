@@ -1,6 +1,19 @@
 use super::*;
 
 impl Desk {
+    pub(crate) fn cleaner_label_center(&self, target: &str, cx: &App) -> Point<Pixels> {
+        let t = self.txt();
+        let (field, inset) = match target {
+            "tool-txt-before" => (&t.session.as_ref().unwrap().samples[0], 17.),
+            "tool-txt-after" => (&t.session.as_ref().unwrap().samples[1], 17.),
+            "tool-txt-term" => (&t.searches[1].term, 34.),
+            "tool-txt-fill" => (&t.searches[1].fill, 34.),
+            _ => unreachable!(),
+        };
+        let bounds = field.read(cx).rendered_bounds().unwrap();
+        point(bounds.left() + px(18.), bounds.top() - px(inset))
+    }
+
     pub(crate) fn cleaner_quote_center(&self, w: &Window, cx: &App, last: bool) -> gpui::Point<gpui::Pixels> {
         self.txt().doc(1).expect("result editor").read(cx).quote_center(w, if last { 5 } else { 0 })
             .expect("visible selection toolbar")
@@ -9,7 +22,20 @@ impl Desk {
     pub(in crate::work::tools) fn cleaner_report(&self,w:&Window,cx:&App)->serde_json::Value {
         let t=self.txt();
         let data=t.session.as_ref();
+        let sample = data.filter(|s| !s.quote && !s.changes.is_empty()).map(|s| {
+            let fields = &s.samples;
+            serde_json::json!({
+                "focus": fields.iter().position(|field| field.focus_handle(cx).is_focused(w)),
+                "selection": fields.each_ref().map(|field| field.read(cx).selection_offsets()),
+                "text": fields.each_ref().map(|field| field.read(cx).content.chars().take(48).collect::<String>()),
+                "visible": fields.each_ref().map(|field| field.read(cx).rendered_bounds().is_some_and(|bounds| {
+                    let view = self.cleaner_scroll(27).bounds();
+                    bounds.top() >= view.top() && bounds.bottom() <= view.bottom()
+                })),
+            })
+        });
         serde_json::json!({"dirty":t.dirty(cx),"backup":t.backup,"presets":t.prefs.presets.len(),
+            "sample": sample,
             "presetName":t.name.read(cx).content.as_ref(),"presetSelected":t.preset,
             "presetMessage":t.preset_status.as_ref().map(|s| s.text),
             "presetFocused":t.name.focus_handle(cx).is_focused(w),

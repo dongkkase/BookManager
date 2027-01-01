@@ -49,11 +49,13 @@ impl Desk {
         let alt = if decorative {
             div().w_full().h(px(property_height(5))).border_1().border_color(rgb(c.line)).bg(rgb(c.soft)).rounded(px(6.)).opacity(0.55)
         } else { detail_input(&f.fields[1], true, c, w, cx) };
+        let alt = property_line("대체 텍스트", alt, c);
+        let caption = property_line("이미지 설명", detail_input(&f.fields[3], false, c, w, cx), c);
         panel.child(col().w_full().gap(px(8.)).flex_none().child(self.detail_slider(5, cx)).child(size))
-            .child(property_line("대체 텍스트", alt, c))
+            .child(if decorative { alt.id("disabled-image-alt") } else { TextInput::label(&f.fields[1], alt, cx) })
             .child(self.element_toggle("장식 이미지", "image-decor", decorative, cx,
                 move |s, w, cx| s.image_setting(illustration::Change::Decorative(!decorative), w, cx)))
-            .child(property_line("이미지 설명", detail_input(&f.fields[3], false, c, w, cx), c))
+            .child(TextInput::label(&f.fields[3], caption, cx))
             .when(!f.error.is_empty(), |n| n.child(muted(interface::tr(&f.error).to_owned(), c)))
     }
 
@@ -62,7 +64,8 @@ impl Desk {
         let title = &self.studio().inspector.details.fields[AUDIO];
         let controls = audio.attrs["controls"] != false;
         let repeat = audio.attrs["loop"] == true;
-        panel.child(property_line("오디오 설명", detail_input(title, false, c, w, cx), c))
+        let description = property_line("오디오 설명", detail_input(title, false, c, w, cx), c);
+        panel.child(TextInput::label(title, description, cx))
             .child(self.book_dropdown(Choice::AudioKind, "element-kind", "오디오 용도", cx))
             .child(self.element_toggle("미리보기·뷰어에서 플레이어 표시", "element-controls", controls, cx,
                 move |d, _, cx| d.patch_detail("controls", json!(!controls), cx)))

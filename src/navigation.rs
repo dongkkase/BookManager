@@ -440,12 +440,8 @@ impl Desk {
         self.edit_history(crate::shared::recents::Edit::visit(value),cx);
     }
 
-    pub fn edit_path(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.form_error = None;
-        self.navigation.cursor = None;
-        self.navigation.outside = None;
-        self.navigation.checking += 1;
-        let path = match self.browser.route {
+    fn initial_address(&self) -> String {
+        match self.browser.route {
             Route::Folder(i) => self.lib.folders[i].path.to_string_lossy().into_owned(),
             // Reading lists change the idle label, but the editable field
             // still points at the last folder opened in this library.
@@ -457,7 +453,15 @@ impl Desk {
                 .filter(|path| self.lib.directory(path).is_some())
                 .map(|path| path.to_string_lossy().into_owned()).unwrap_or_default(),
             _ => String::new(),
-        };
+        }
+    }
+
+    pub fn edit_path(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.form_error = None;
+        self.navigation.cursor = None;
+        self.navigation.outside = None;
+        self.navigation.checking += 1;
+        let path = self.initial_address();
         self.menu = if self.inline_address() {
             self.navigation.address = address::Entry::new(&path, self.generation, self.browser.route);
             Menu::Address

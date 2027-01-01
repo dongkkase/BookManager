@@ -180,7 +180,7 @@ impl Desk {
         true
     }
 
-    pub(super) fn journal(&self, width: f32, gap: f32, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
+    pub(super) fn journal(&mut self, width: f32, gap: f32, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let available = self.width - self.left();
         let wide = !layout::stacked(available, interface::scale());
@@ -250,8 +250,13 @@ impl Desk {
             .when(self.journal_details, |node| node.child(self.tracking_details(&month, width, w)))
     }
 
-    fn calendar_grid(&self, month: &Month, width: f32, pad: f32, w: &Window, cx: &Context<Self>) -> Div {
+    fn calendar_grid(&mut self, month: &Month, width: f32, pad: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
+        let reduced = cx.global::<settings::Motion>().reduced(cx);
+        if self.calendar_highlights.len() != month.days.len() {
+            self.calendar_highlights.clear();
+            self.calendar_highlights.extend((1..=month.days.len()).map(|day| style::Visibility::new(day == month.selected)));
+        }
         let available = self.width - self.left();
         let compact = available <= 520.;
         let stat = if compact { interface::size(16.) } else { (available * 0.0165).clamp(18., 25.) * interface::scale() };
@@ -301,15 +306,20 @@ impl Desk {
                 let day = index + 1;
                 let item = &month.days[index];
                 let selected = month.selected == day;
-                let color = if selected { c.button } else { c.ink };
+                let highlight = self.calendar_highlights[index].ease_out(selected, 300., reduced, w);
+                #[cfg(feature = "visual-checks")]
+                if self.calendar_highlights[index].running() {
+                    self.animated_days |= 1 << index;
+                }
+                let color = mix(c.ink, c.button, highlight);
                 let current = current_month && day == today.day() as usize;
-                let tint = if selected { c.accent } else if item.active {
+                let tint = if item.active {
                     let amount = (16. * item.seconds as f32 / month.peak.max(1) as f32).round();
                     mix(c.card, c.accent, (8. + amount) / 100.)
                 } else { c.card };
                 let radius = if compact { 7. } else { 10. };
                 let mut node = col().flex_1().relative().items_center().justify_center().gap(px(3.))
-                    .min_h(px(height)).rounded(px(radius)).bg(rgb(tint))
+                    .min_h(px(height)).rounded(px(radius)).bg(rgb(mix(tint, c.accent, highlight)))
                     .child(label(day.to_string(), 13., if current { 770. } else { 585. }, color)
                         .line_height(px(leading(interface::size(13.), 1.25))))
                     .when(current, |n| n.child(dot(if compact { 4. } else { 5. }, color).absolute()
@@ -324,10 +334,13 @@ impl Desk {
                         .line_height(px(leading(interface::size(if compact { 10. } else { 11. }), 1.25))).whitespace_normal().text_center());
                 }
                 // Only the selected date is in the tab order. Arrow keys move its focus ring.
-                cells = if day > month.limit { cells.child(node.opacity(0.86)) } else {
+                let node = node.id(("day", day));
+                cells = if day > month.limit {
+                    cells.child(title_hint(node.opacity(0.86), month.label(day), c))
+                } else {
                     let key = shell::BarButton::Dashboard("day", day);
                     let amount = self.bar_hover.amount(key);
-                    let button = node.id(("day", day)).cursor_pointer()
+                    let button = node.cursor_pointer()
                         .when(amount > 0., |s| s.shadow(vec![BoxShadow {
                             color: rgba((c.accent << 8) | (amount * 255.).round() as u32).into(),
                             inset: true, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(amount),

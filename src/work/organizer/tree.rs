@@ -13,6 +13,8 @@ pub(super) struct Metrics {
 }
 
 impl Metrics {
+    pub(super) const TAIL_PADDING: f32 = 10.;
+
     pub fn new(width: f32, height: f32) -> Self {
         let compact = width <= 1200. || height <= 810.;
         let font = interface::size(13.);
@@ -27,8 +29,10 @@ impl Metrics {
     // Each root before the row replaces one child height. Use the existing
     // group offsets to avoid measuring the whole archive on every scroll.
     pub fn top(self, layout: &Layout, i: usize) -> f32 {
-        let roots = layout.rows.get(i).map_or(layout.groups.len(), |r| r.group + usize::from(r.at.is_some()));
-        i as f32 * self.child + roots as f32 * (self.root - self.child)
+        let (roots, gaps) = layout.rows.get(i).map_or((layout.groups.len(), layout.gaps), |r| {
+            (r.group + usize::from(r.at.is_some()), layout.groups[r.group].gaps_before)
+        });
+        i as f32 * self.child + roots as f32 * (self.root - self.child) + gaps as f32 * Self::TAIL_PADDING
     }
 
     pub fn at(self, layout: &Layout, y: f32) -> usize {
@@ -36,7 +40,8 @@ impl Metrics {
         let Some(g) = layout.groups.get(group) else { return 0; };
         let inner = y - self.top(layout,g.start) - self.root;
         if inner < 0. { return g.start; }
-        (g.start + 1 + (inner / self.child) as usize).min(layout.rows.len() - 1)
+        let end = layout.groups.get(group + 1).map_or(layout.rows.len(), |next| next.start);
+        (g.start + 1 + (inner / self.child) as usize).min(end - 1)
     }
 }
 
@@ -77,12 +82,12 @@ impl Desk {
         if let Some(index) = index {
             self.organizer_highlight(index, e.modifiers.shift, e.modifiers.control || e.modifiers.platform, w, cx);
         } else {
-            // The list also receives bubbled events from its rows. Only clear the
-            // selection below the last row, outside the scrollbar.
+            // The final child's padding is part of the row. Only clear a
+            // bubbled selection when the pointer is below the entire list.
             let state = &mut self.work.organizer;
             let metrics = Metrics::new(self.width, self.height);
-            if start[1] < metrics.top(&state.layout, state.layout.rows.len())
-                || start[0] >= f32::from(scroll.bounds().size.width) - 10. { return; }
+            if start[0] >= f32::from(scroll.bounds().size.width) - 10. { return; }
+            if start[1] < metrics.top(&state.layout, state.layout.rows.len()) { return; }
             state.layout.clear_selection();
             state.tree_focus.focus(w, cx);
             cx.notify();
@@ -163,6 +168,7 @@ impl Desk {
     fn organizer_exclude(&mut self, targets: &HashSet<usize>, cx: &mut Context<Self>) {
         let state = &mut self.work.organizer;
         if targets.is_empty() || !state.layout.remove(&mut self.work.queues[0], targets) { return; }
+        state.suggest_titles(&mut self.work.queues[0]);
         state.area = None;
         state.path_edit = None;
         state.folded_scroll = None;
@@ -222,7 +228,7 @@ impl Desk {
         let height = f32::from(scroll.bounds().size.height);
         let i = tree.active();
         let top = m.top(tree,i);
-        let bottom = m.top(tree,i+1);
+        let bottom = m.top(tree, i + 1);
         let inset = if tree.rows.get(i).is_some_and(|r|r.at.is_some()) { m.root } else { 0. };
         let new = if top < offset + inset { top - inset } else { (bottom - height).max(offset) };
         let end = (m.top(tree,tree.rows.len()) - height).max(0.);

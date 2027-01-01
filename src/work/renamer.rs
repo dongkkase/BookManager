@@ -30,6 +30,7 @@ pub(super) struct Editor {
     input:Entity<TextInput>,
     editing:Option<Edit>,
     start_display: String,
+    start_selection: [usize; 2],
     context_source: Option<PathBuf>,
     inside:bool,
     tables: [FocusHandle; 2],
@@ -89,13 +90,14 @@ impl Editor {
                         s.work.queues[1].regenerate_page_names();
                     }
                     editor.start_display = value;
+                    editor.start_selection = input.read(cx).selection_offsets();
                 },
                 _=>return,
             }
             cx.notify();
         }).detach();
         Self{opts:Options::default(),saved:Options::default(),input,editing:None,inside:false,
-            start_display: String::new(), context_source: None,
+            start_display: String::new(), start_selection: [0; 2], context_source: None,
             tables: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             field: None, show_focus: false,
             horizontal:Default::default(),conflicts:Default::default(),
@@ -221,6 +223,24 @@ impl Desk {
         });
         state.input.focus_handle(cx).focus(w,cx);
         cx.notify();
+    }
+
+    fn click_start_label(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let editor = &self.work.rename;
+        if editor.opts.keep { return; }
+        if matches!(editor.editing, Some(Edit::Start)) {
+            editor.input.focus_handle(cx).focus(w, cx);
+            return;
+        }
+        // The three inline editors share one input. A label click restores
+        // the number's selection, while tabbing into it selects all digits.
+        let text = editor.start_text();
+        let [a, b] = if editor.start_display == text { editor.start_selection } else { [text.len(); 2] };
+        self.start_edit(Edit::Start, &text, w, cx);
+        self.work.rename.input.update(cx, |input, cx| {
+            use gpui::EntityInputHandler;
+            input.set_selected_text_range(a.min(b)..a.max(b), w, cx);
+        });
     }
 
     fn place_renamer_caret(&self, w: &mut Window, cx: &mut Context<Self>) {
@@ -447,7 +467,7 @@ impl Desk {
         })
     }
 
-    pub(in crate::work) fn edited_name_bounds(&self, cx: &App) -> Bounds<Pixels> {
+    pub(crate) fn edited_name_bounds(&self, cx: &App) -> Bounds<Pixels> {
         self.work.rename.input.read(cx).rendered_bounds().unwrap()
     }
 

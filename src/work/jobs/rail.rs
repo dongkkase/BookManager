@@ -61,6 +61,16 @@ impl Rail {
         self.source.push_back(card);
     }
 
+    // Organizer analysis has filenames but no decoded covers. Keep the
+    // captions on the same moving cards as later batches finish.
+    pub fn push_organizer(&mut self, path: &Path) {
+        if self.source.len() >= EMPTY || self.source.iter().any(|item| item.key.as_ref() == path) {
+            return;
+        }
+        self.push(path, None, Duration::ZERO);
+        self.due = None;
+    }
+
     pub fn push(&mut self,path:&Path,image:Option<Vec<u8>>,now:Duration){
         if self.mode==Mode::Index || path.file_name().is_none(){return;}
         let image=image.filter(|data|!data.is_empty() && data.len()<=BYTE_LIMIT);
@@ -120,6 +130,23 @@ impl Rail {
 mod tests{
     use super::*;
     const ZERO:Duration=Duration::ZERO;
+
+    #[::core::prelude::v1::test]
+    fn organizer_intake_keeps_visible_captions_when_more_files_arrive() {
+        let mut rail = Rail::default();
+        for i in 0..32 {
+            let path = format!("모험 {i:02}권.cbz");
+            rail.push_organizer(Path::new(&path));
+            rail.push_organizer(Path::new("모험 00권.cbz"));
+            let (_, cards) = rail.visible(Duration::from_secs(i * 3));
+            assert_eq!(cards.len(), (i as usize + 1).min(EMPTY));
+            for (n, card) in cards.iter().enumerate() {
+                assert_eq!(card.key.as_ref(), Path::new(&format!("모험 {n:02}권.cbz")));
+                assert_eq!(card.version, n as u64 + 1);
+            }
+        }
+        assert!(rail.queue.is_empty() && rail.due.is_none());
+    }
 
     #[::core::prelude::v1::test]
     fn collection_delay_duplicate_replacement_and_cleanup(){

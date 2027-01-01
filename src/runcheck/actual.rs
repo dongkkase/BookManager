@@ -553,6 +553,8 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
         #[cfg(feature="visual-checks")]
         op if op.starts_with("organize-files-")=>s.probe_files(op,epub,w,cx),
         #[cfg(feature="visual-checks")]
+        op if op.starts_with("organize-sample-")=>s.exercise_tool_sample(op,w,cx),
+        #[cfg(feature="visual-checks")]
         op if op.starts_with("organize-tool-")=>s.exercise_tools(op,w,cx),
         #[cfg(feature="visual-checks")]
         op if op.starts_with("organize-meta-")=>s.exercise_metadata(op,w,cx),
@@ -585,7 +587,10 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
             s.right_detail=true;
             s.choose(s.browser.entries.iter().position(|e|*e==Entry::Book(pdf)).unwrap(),false,false,w,cx);
         }
-        "organize-rating" => {
+        "organize-rating" | "organize-rating-long" => {
+            if op == "organize-rating-long" {
+                s.lib.books[epub].title = "긴 제목과 시리즈 이름 ".repeat(48);
+            }
             s.rate_book(epub,w,cx);
             s.rating.edit_file = false;
         }
@@ -790,6 +795,11 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
             s.apply_search(String::new(), w, cx);
         }
         "organize-tags" => s.open_tags(w,cx),
+        #[cfg(feature = "visual-checks")]
+        "organize-tags-many" => {
+            s.lib.books[epub].genre = (0..265).map(|i| format!("태그 {i} 검색할 문자열")).collect::<Vec<_>>().join(",").into();
+            s.open_tags(w, cx);
+        }
         "organize-tag-choice" => {
             let p = &mut s.find.tags;
             assert_eq!(p.catalog.total,2);

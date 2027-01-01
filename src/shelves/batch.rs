@@ -151,7 +151,7 @@ impl Action {
     fn caption(self) -> (&'static str, &'static str, &'static str) {
         match self {
             Self::Move => ("FolderOpen", "라이브러리 폴더로 파일 이동", ""),
-            Self::Organize => ("FileArchive", "압축 파일 구조 정리(평탄화)", "F1"),
+            Self::Organize => ("FileArchive", work::Tab::Organizer.caption(), "F1"),
             Self::RenameInside => ("FilePenLine", "내부 파일명 변경", "F2"),
             Self::Metadata => ("Tags", "메타데이터 관리", "F3"),
             Self::Cover => ("BookMarked", "표지 추가 및 교체", ""),
@@ -220,7 +220,8 @@ impl Desk {
                 .child(shaped_caption(key, leading(interface::size(10.), 1.25)))));
         if !available { return node.opacity(0.5).into_any_element(); }
         let node = click(node, ("batch", action as usize), cx, move |s, w, cx| action.apply(entry, s, w, cx));
-        title_hint(self.bar_button(node, key, cx), name, c).into_any_element()
+        let tip = if action == Action::Organize { work::Tab::Organizer.full_caption() } else { name };
+        title_hint(self.bar_button(node, key, cx), tip, c).into_any_element()
     }
 
     pub(super) fn selection_information(&mut self, side: bool, w: &mut Window, cx: &mut Context<Self>) -> Div {

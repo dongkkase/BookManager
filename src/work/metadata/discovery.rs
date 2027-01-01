@@ -41,6 +41,7 @@ struct Session {
     results:api::Batch,
     visible:Vec<usize>,
     selected:usize,
+    highlights: Vec<style::SelectionHighlight>,
     detailed:HashSet<usize>,
     scroll:ScrollHandle,
     card:ScrollHandle,
@@ -55,7 +56,7 @@ struct Session {
 
 impl Session {
     fn new(media:Media,source:Provider,term:String,page:usize)->Self {
-        Self{media,source,choice:source,term,page,results:Default::default(),visible:vec![],selected:0,detailed:HashSet::new(),
+        Self{media,source,choice:source,term,page,results:Default::default(),visible:vec![],selected:0,highlights:vec![],detailed:HashSet::new(),
             scroll:Default::default(),card:Default::default(),notice_scroll:Default::default(),image:None,detail_pending:false,image_pending:false,notice:String::new(),assist:Default::default(),thumbs:Default::default()}
     }
 

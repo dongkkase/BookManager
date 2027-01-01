@@ -53,6 +53,7 @@ impl Desk {
         if self.menu!=Menu::Writer {self.pop(Menu::Writer,w,cx);}
         let t=self.studio();
         match dialog {
+            Dialog::ImageAlt | Dialog::ImageSize => t.illustration.attributes.focus(dialog, w, cx),
             Dialog::Table(_) => t.matrix.fields[0].focus_handle(cx).focus(w, cx),
             Dialog::Shortcuts => t.toolbar.query.focus_handle(cx).focus(w, cx),
             Dialog::Divider => {
@@ -113,6 +114,12 @@ impl Desk {
         }
         self.dismiss_tool_menu(w,cx);
         let t=self.studio_mut();
+        if matches!(t.dialog, Dialog::ImageAlt | Dialog::ImageSize) {
+            t.illustration.attributes.clear();
+            t.toolbar.take();
+            t.body.focus_handle(cx).focus(w, cx);
+            return;
+        }
         t.media.clear();
         t.resources.close(w,cx);
         t.target=None;
@@ -144,6 +151,7 @@ impl Desk {
             Dialog::Table(true)=>self.select_table_cells(w,cx),
             Dialog::Divider=>self.element_action(crate::writer::elements::Change::Separator(self.studio().inline.divider), w, cx),
             Dialog::Footnote=>self.save_note(false,w,cx),
+            Dialog::ImageAlt | Dialog::ImageSize => self.apply_image_attributes(w, cx),
             Dialog::Link=>self.save_link(false,w,cx),
             Dialog::Blank=>self.apply_blank(w,cx),
             Dialog::Plain=>self.apply_writer_text(w,cx),
@@ -182,6 +190,8 @@ impl Desk {
             Dialog::Divider => (if self.studio().inline.redesign { "구분선 디자인 변경" } else { "구분선" }, 620.),
             Dialog::Link => ("링크", 620.),
             Dialog::Footnote => ("각주", 620.),
+            Dialog::ImageAlt => ("대체 텍스트 삽입", 440.),
+            Dialog::ImageSize => ("이미지 크기 변경", 440.),
             Dialog::Plain => ("TXT 파일 불러오기", 620.),
             Dialog::Leave => ("프로젝트 닫기", 620.),
             Dialog::Remove(i) if self.studio().records.get(i).is_some_and(|item| item.origin == Origin::Legacy) => ("숨기기", 480.),
@@ -261,6 +271,7 @@ impl Desk {
             let footer = match s.studio().dialog {
                 Dialog::Typography(page) => Some(s.typeface_footer(page, w, cx)),
                 Dialog::Footnote | Dialog::Divider => Some(s.inline_footer(cx)),
+                Dialog::ImageAlt | Dialog::ImageSize => Some(s.writer_form_footer(w, "적용", None, s.image_attributes_valid(cx), cx)),
                 Dialog::Table(false) => Some(s.table_picker_footer(w, cx)),
                 Dialog::Table(true) => Some(s.range_footer(cx)),
                 Dialog::Media => Some(s.media_footer(cx)),
@@ -303,7 +314,7 @@ impl Desk {
             .bg(rgb(c.card)).border_1().border_color(rgb(c.line)).shadow(shadows).occlude().child(bar).child(frame).children(footer);
         center().absolute().left_0().top_0().size_full().occlude()
             .child(crate::style::backdrop(rgba(0), 3.)).child(self.keys.wrap_dialog(panel))
-            .when(matches!(self.studio().dialog, Dialog::Media | Dialog::Merge | Dialog::Plain | Dialog::Blank | Dialog::Css(_) | Dialog::Presets(_)), |n| n.children(self.writer_options_menu(w, cx)))
+            .when(matches!(self.studio().dialog, Dialog::Media | Dialog::Merge | Dialog::Plain | Dialog::Blank | Dialog::Css(_) | Dialog::Presets(_) | Dialog::ImageSize), |n| n.children(self.writer_options_menu(w, cx)))
     }
 
     fn writer_form_footer(&self, w: &Window, title: &'static str, glyph: Option<&'static str>, enabled: bool, cx: &Context<Self>) -> Div {
@@ -405,9 +416,10 @@ impl Desk {
             Dialog::Table(false) => return self.table_picker(cx),
             Dialog::Table(true) => return self.range_dialog(w, cx),
             Dialog::Link|Dialog::Divider|Dialog::Footnote=>return self.element_dialog(w, cx),
+            Dialog::ImageAlt | Dialog::ImageSize => return self.image_attributes_dialog(w, cx),
             Dialog::Imported => return self.writer_import_result(cx),
             Dialog::Blank => return self.blank_dialog(cx),
-            Dialog::Plain => return self.writer_text_body(cx),
+            Dialog::Plain => return self.writer_text_body(w, cx),
             Dialog::Leave=>{
                 form=form.child(muted("마지막 편집을 자동 복구 기록에 남기고 닫습니다. 저장된 프로젝트 파일은 그대로 유지됩니다.",c));
             }

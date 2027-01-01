@@ -163,7 +163,8 @@ impl Keys {
             return;
         }
         if matches!(button.name(), "name-preview" | "name-preset" | "name-case" | "name-regex" | "name-parent"
-            | "name-pad" | "name-sequence" | "name-position" | "gap-expand" | "gap-folder") {
+            | "name-pad" | "name-sequence" | "name-position" | "gap-expand" | "gap-folder"
+            | "rating-value" | "rating-close" | "rating-save") {
             reveal_navigation(&self.scroll, bounds);
             return;
         }

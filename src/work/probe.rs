@@ -18,7 +18,7 @@ impl Desk {
             "tab":self.work.tab.id(),
             "commands": self.command_report(cx),
             "commandIndex":self.work.cursor,"commandY":f32::from(-self.command_scroll().offset().y),
-            "sharing":self.sharing_probe(w),
+            "sharing":self.sharing_probe(w,cx),
             "releases":self.release_report(),
             "guide":self.guide_report(cx),
             "dropReport":self.work.drops.summary(),
@@ -63,6 +63,9 @@ impl Desk {
             "visible":self.visible.clone().last(),
             "cursor":self.work.cursor,
         });
+        result["tabIcons"] = serde_json::json!(self.work.transfer.tab_icons.iter().filter_map(|icon| icon.get())
+            .map(|r| [r.left(), r.right(), r.size.height].map(f32::from)).collect::<Vec<_>>());
+        result["previewSizes"] = serde_json::json!(self.work.previews.each_ref().map(|v| v.rendered_size.get()));
         if self.menu == Menu::Commands {
             result["commandSelection"] = serde_json::json!(self.work.command.read(cx).selection_offsets());
         }

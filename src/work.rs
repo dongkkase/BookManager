@@ -390,14 +390,22 @@ impl Desk {
             else {self.work.queues[slot].files.iter().map(|f|key(&f.path)).collect()};
         let threads=self.work.rename.opts.max_threads;
         let link=self.lib.shared.clone();
+        let load_titles = tab == Tab::Organizer && self.work.organizer.titles.is_none();
         self.run_job("작업할 파일을 분석하고 있습니다",w,cx,
             move |signal|{
                 let mut batch=intake::collect(tab,paths,known,signal.clone(),threads)?;
                 if tab==Tab::Metadata {metadata::prepare(&mut batch,link.as_ref(),&signal)?;}
-                Ok(batch)
+                let titles = (load_titles && !batch.items.is_empty()).then(|| organizer::Titles::load(&profile::root()));
+                Ok((batch, titles))
             },
-            move |s,mut batch,w,cx|{
+            move |s,(mut batch, titles),w,cx|{
                 if s.menu!=Menu::None || s.transfer_locked() || s.work.tab!=tab {return;}
+                if let Some(result) = titles {
+                    match result {
+                        Ok(titles) => s.work.organizer.titles = Some(titles),
+                        Err(_) => s.notice(notice::Tone::Error, "이전 책 제목을 읽지 못했습니다.", cx),
+                    }
+                }
                 if tab==Tab::Renamer {
                     for item in &mut batch.items {
                         item.pages.optimize=s.work.rename.opts.optimize;

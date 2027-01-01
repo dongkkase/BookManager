@@ -176,6 +176,9 @@ impl Desk {
                     | Menu::AddTo(..)) && op == "bar-context-add"
                 || self.menu == Menu::Rename && self.files.focused_name_input(w, cx).is_some()
                     && matches!(op, "backspace" | "name-step-press" | "name-step-back" | "name-step-release")
+                || self.menu == Menu::Rename && matches!(op, "bar-old-label" | "bar-new-label"
+                    | "bar-start-label" | "bar-width-label" | "bar-position-label")
+                || self.menu == Menu::MoveFiles && self.move_destination_visible() && op == "bar-destination-label"
                 || self.menu == Menu::Genres && (op.starts_with("tag-search-")
                     || matches!(op, "pageup" | "pagedown") && self.focused_tag_list(w).is_some()
                     || matches!(op, "focus-choose-tag" | "focus-tag-sort" | "focus-apply-tags" | "focus-unpick-tag" | "bar-clear-field" | "bar-clear-field-over")
@@ -198,10 +201,14 @@ impl Desk {
                     && matches!(op, "pageup" | "pagedown")
                 || matches!(self.browser.route, Route::Author(_)) && self.menu == Menu::None
                     && matches!(op, "bar-writer-list" | "bar-writer-grid" | "bar-writer-edit" | "bar-writer-avatar"
-                        | "bar-writer-list-over" | "bar-writer-edit-over" | "bar-writer-avatar-over")
+                        | "bar-writer-list-over" | "bar-writer-edit-over" | "bar-writer-avatar-over" | "bar-book-magnifier")
+                || self.menu == Menu::NoteFilter(notes::Kind::Book) && op == "bar-book-magnifier"
                 || self.browser.route.recent().is_some() && self.menu == Menu::None
                     && matches!(op, "focus-recent-filter" | "bar-period" | "bar-period-over" | "bar-reset-recent-over")
+                || self.menu == Menu::RecentOptions(recent::Selector::Period) && op == "bar-three-days-over"
                 || collection && matches!(op, "shift-r" | "backspace" | "delete")
+                || self.menu == Menu::None && self.work.tab == work::Tab::Organizer
+                    && matches!(op, "shift-r" | "bar-org-batch" | "bar-org-open")
                 || matches!(self.menu, Menu::Collection(_))
                     && matches!(op, "bar-list-open" | "bar-list-edit-over" | "bar-list-edit" | "bar-list-remove-over" | "bar-list-remove")
                 || self.browser.route == Route::Collections && self.menu == Menu::None
@@ -256,6 +263,7 @@ impl Desk {
                 let tree = self.menu == Menu::None && self.work.folder() && self.tree_focus.is_focused(w)
                     && matches!(self.tree_cursor, Some(Route::Folder(id)) if !self.lib.folders[id].transient);
                 assert!(jump || shelf_button || tree || star || folder || branch || query || metadata_query || library_menu || actions || letter || cancel || collection || notes || dashboard || library_dialog || detail || sorting || matches!((self.menu,id),
+                    (Menu::OrgRules,Some(ElementId::NamedInteger(_,2 | 8))) |
                     (Menu::Root(_),Some(ElementId::NamedInteger(_,7..=9))) |
                     (Menu::RootLists(_),Some(ElementId::NamedInteger(_,1))) |
                     (Menu::RootTools(_),Some(ElementId::NamedInteger(_,0..=2))) |
@@ -279,6 +287,7 @@ impl Desk {
             return Some(Keystroke::parse("enter").unwrap());
         }
         cx.default_global::<crate::style::scroll::Samples>().0.clear();
+        self.animated_days = 0;
         if matches!(op, "scroll-full" | "scroll-reduced") {
             cx.set_global(if op == "scroll-full" { settings::Motion::Full } else { settings::Motion::Reduced });
             return None;
@@ -304,6 +313,12 @@ impl Desk {
                 "guide-clear" => self.guide_clear_position(cx),
                 "format-second-over" => self.control_center(Area::Options, ("writer-menu", 1usize)),
                 "menu-close" | "menu-close-over" => self.control_center(Area::Options, "command-close"),
+                "path-second" | "path-second-move" | "path-fourth" => {
+                    let list = &self.navigation.address.scroll;
+                    let item = if target == "path-fourth" { 4 } else { 2 };
+                    let offset = if target == "path-second-move" { px(6.) } else { px(0.) };
+                    list.bounds_for_item(item).unwrap().center() + list.offset() + point(offset, px(0.))
+                }
                 "menu-first-over" | "menu-fourth-over" | "menu-fourth" => {
                     let list = self.command_scroll();
                     list.bounds_for_item(if target == "menu-first-over" { 0 } else { 3 }).unwrap().center() + list.offset()
@@ -341,6 +356,9 @@ impl Desk {
                     assert!(!self.keys.context_bounds.get().is_some_and(|r| r.contains(&position)));
                     position
                 }
+                "forget-down" | "forget-up" => self.control_center(Area::Options, ("remove-search", 2usize)),
+                "forget-all-down" => self.control_center(Area::Options, "clear-searches"),
+                "forget-all-away" => self.control_center(Area::Options, ("option", 0usize)),
                 "sort"=>self.control_center(Area::Toolbar,"sort"),
                 "filters"|"filters-over"=>self.control_center(Area::Toolbar,"filters"),
                 "sort-over"=>self.control_center(Area::Toolbar,"sort"),
@@ -354,6 +372,7 @@ impl Desk {
                 "panel"=>self.control_center(Area::Header,"panel"),
                 "rescan"=>self.control_center(Area::Toolbar,"rescan"),
                 "period" | "period-over" => self.control_center(Area::Toolbar, ("recent-filter", 0usize)),
+                "three-days-over" => self.control_center(Area::Options, ("option", 3usize)),
                 "reset-recent-over" => self.control_center(Area::Toolbar, "clear-list"),
                 "sidebar-home" | "sidebar-home-over" => self.control_center(Area::Sidebar, ("shortcut", 0usize)),
                 "sidebar-notes" => self.control_center(Area::Sidebar, ("shortcut", 8usize)),
@@ -385,6 +404,9 @@ impl Desk {
                 "toolbar-shortcuts" => self.control_center(Area::Header, ("toolbar", 3usize)),
                 name if name.starts_with("tool-rack-") => self.writer_tool_point(&name["tool-rack-".len()..], cx),
                 "tool-epub-drop-over" | "tool-epub-drop" => self.epub_remove_hint(w).expect("focused EPUB remove").1.center(),
+                "tool-epub-books-find" | "tool-epub-assets-find" | "tool-epub-edge-label" | "tool-epub-quality-label" =>
+                    self.epub_label_point(target, cx),
+                "tool-tag-scope-find" | "tool-tag-query-find" => self.tag_search_icon(target == "tool-tag-scope-find", cx),
                 "tool-tag-target-over" => self.control_center(Area::Toolbar, ("tag-path", 0usize)),
                 "tool-tag-drop" | "tool-tag-drop-over" => self.control_center(Area::Toolbar, ("tag-remove", 0usize)),
                 "tool-tag-clear" | "tool-tag-clear-over" => self.control_center(Area::Toolbar, "tag-scope-clear"),
@@ -410,6 +432,8 @@ impl Desk {
                 "tool-name-title-over" => self.control_center(Area::Toolbar, ("opt-name", 0usize)),
                 "tool-name-drop" | "tool-name-drop-over" => self.control_center(Area::Toolbar, ("opt-drop", 0usize)),
                 "tool-txt-open-over" => self.control_center(Area::Toolbar, "txt-open"),
+                "tool-txt-before" | "tool-txt-after" | "tool-txt-term" | "tool-txt-fill" =>
+                    self.cleaner_label_center(target, cx),
                 "tool-template-over" => self.control_center(Area::Toolbar, ("writer-new", 1usize)),
                 "tool-voice-add" | "tool-voice-add-over" | "tool-voice-replace" | "tool-voice-replace-over" => {
                     let target = if target.starts_with("tool-voice-replace") {
@@ -434,6 +458,13 @@ impl Desk {
                 "tool-writer" => self.control_center(Area::Catalog, ("tool-entry", 1usize)),
                 "tool-names" => self.control_center(Area::Catalog, ("tool-entry", 2usize)),
                 "tool-cover" => self.control_center(Area::Catalog, ("tool-entry", 14usize)),
+                "tool-cover-scope" | "tool-cover-label" => {
+                    let id = ElementId::from(("tool-choice", 6usize));
+                    let bounds = self.keys.groups[Area::Toolbar as usize].entries.iter().find(|b| b.id == id)
+                        .and_then(|b| b.bounds.get()).expect("visible cover scope");
+                    if target == "tool-cover-label" { point(bounds.left() - px(20.), bounds.center().y) }
+                    else { bounds.center() }
+                }
                 "tool-epub" => self.control_center(Area::Catalog, ("tool-entry", 15usize)),
                 "tool-remove" => self.control_center(Area::Catalog, ("tool-entry", 25usize)),
                 "tool-add" => self.control_center(Area::Catalog, ("tool-entry", 26usize)),
@@ -469,6 +500,18 @@ impl Desk {
                 "collection-trash-over" | "collection-trash" => self.control_center(Area::Options, ("delete-list", 0usize)),
                 "undo-delete" => self.control_center(Area::Options, "cancel-delete-list"),
                 "undo-edit" => self.control_center(Area::Options, "list-cancel"),
+                "old-label" => self.files.name_label_point(0, cx),
+                "new-label" => self.files.name_label_point(1, cx),
+                "start-label" => self.files.name_label_point(2, cx),
+                "width-label" => self.files.name_label_point(4, cx),
+                "position-label" => {
+                    let bounds = self.keys.option_target("name-position").unwrap().1;
+                    point(bounds.left() - px(14.), bounds.center().y)
+                }
+                "destination-label" => {
+                    let bounds = self.keys.option_target("move-destination").unwrap().1;
+                    point(bounds.left() + px(25.), bounds.top() - px(16.))
+                }
                 "collection-label" | "collection-field" | "collection-padding" => {
                     let bounds = self.editor.read(cx).rendered_bounds().unwrap();
                     if target == "collection-label" {
@@ -537,7 +580,7 @@ impl Desk {
                 "meta-apply-over" => self.control_center(Area::Options, "query-apply"),
                 "meta-tag-over" => self.control_center(Area::Options, ("api-tag", 0usize)),
                 "meta-candidate-over" => self.control_center(Area::Options, ("cover-candidate", 1usize)),
-                "clear-field" | "clear-field-over" => {
+                "clear-field" | "clear-field-over" | "book-magnifier" => {
                     let (field, size) = match self.menu {
                         Menu::Genres => (&self.tag_text, 12.),
                         Menu::Recommendations => (self.daily.genre_field(), 13.),
@@ -546,7 +589,10 @@ impl Desk {
                         _ => panic!("expected a search input"),
                     };
                     let bounds = field.read(cx).rendered_bounds().unwrap();
-                    point(bounds.right() + px((interface::size(size) + 3.) / 2.), bounds.center().y)
+                    let x = if target == "book-magnifier" {
+                        bounds.left() - px(if self.menu == Menu::None { 14. } else { 26. })
+                    } else { bounds.right() + px((interface::size(size) + 3.) / 2.) };
+                    point(x, bounds.center().y)
                 }
                 "tag-value-over" => self.control_center(Area::Options, ("choose-tag", 0usize)),
                 "tag-name-over" => self.control_center(Area::Options, ("tag-sort", 1usize)),
@@ -557,6 +603,14 @@ impl Desk {
                 "meta-result-settings" => self.control_center(Area::Options, "meta-preferences"),
                 "meta-result-source" => self.control_center(Area::Options, "api-source"),
                 "meta-result-query" => self.control_center(Area::Options, "meta-query"),
+                "meta-source-label" | "meta-result-label" | "meta-type-label" => {
+                    let (_, field) = match target {
+                        "meta-source-label" => self.keys.toolbar_field("meta-sources"),
+                        "meta-result-label" => self.keys.option_target("api-source"),
+                        _ => self.keys.option_target("meta-filter-type"),
+                    }.expect("metadata select");
+                    point(field.left() - px(24.), field.center().y)
+                }
                 "meta-source" => self.control_center(Area::Toolbar, "meta-sources"),
                 "work-check" => self.control_center(Area::Toolbar, ("work-btn", 0usize)),
                 "work-remove" => self.control_center(Area::Toolbar, ("work-btn", 1usize)),
@@ -569,6 +623,7 @@ impl Desk {
                 "org-folders" | "org-folders-over" => self.control_center(Area::Toolbar, ("org-action", 1usize)),
                 "org-names" | "org-names-over" => self.control_center(Area::Toolbar, ("org-action", 2usize)),
                 "org-path" => self.control_center(Area::Toolbar, ("org-dir", 0usize)),
+                "org-open" => self.control_center(Area::Toolbar, ("org-open", 0usize)),
                 "org-path-padding" => self.control_center(Area::Toolbar, ("org-dir", 0usize)) - point(px(0.), px(12.)),
                 "page-name-padding" => self.archive_cell_center("page-name") - point(px(0.), px(12.)),
                 "org-title-over" => self.organizer_title_point(0),
@@ -578,6 +633,16 @@ impl Desk {
                 "org-batch" | "org-batch-over" => self.control_center(Area::Toolbar, ("org-batch", 0usize)),
                 "page-name" | "page-delete" | "page-next" | "file-next" | "file-opt" | "file-mark" | "file-remove-over" | "file-gaps-over" => self.archive_cell_center(target),
                 "file-menu" | "file-other" => self.archive_cell_center(target),
+                "tool-archive-name-label" => {
+                    let input = self.edited_name_bounds(cx);
+                    point(input.center().x, input.top() - px(20.))
+                }
+                "tool-pattern-label" => {
+                    let button = self.keys.groups[Area::Toolbar as usize].entries.iter()
+                        .find(|b| b.name() == "rename-pattern").unwrap().bounds.get().unwrap();
+                    point(button.left() - px(24.), button.center().y)
+                }
+                "tool-start-label" => self.control_center(Area::Toolbar, "archive-start") - point(px(80.), px(0.)),
                 "file-rename" | "file-reload" => self.control_center(Area::Options, ("option", if target == "file-rename" { 1usize } else { 2 })),
                 "org-conflicts" | "archive-skipped" | "archive-info" | "rename-pattern" | "rename-keep" | "archive-start" | "archive-all" | "archive-custom" =>
                     self.control_center(Area::Toolbar, SharedString::from(target.to_owned())),
@@ -636,7 +701,8 @@ impl Desk {
             let click=(target.starts_with("sidebar-") || target == "toolbar-shortcuts" || target.starts_with("tool-") || target.starts_with("meta-") || target.starts_with("org-") || matches!(target,"symbol-first"|"symbol-quote"|"symbol-help"|"txt-quote-first"|"txt-quote-last"|"work-check"|"work-remove"|"work-clear"|"archive-skipped"|"archive-info"|"rename-pattern"|"rename-keep"|"archive-start"|"archive-all"|"archive-custom"|"page-name"|"page-name-padding"|"page-delete"|"page-next"|"file-rename"|"file-reload"|"file-other"|"file-next"|"file-opt"|"file-mark")) && !target.ends_with("-over") || matches!(target,"log-view"|"log-clear"|"tab-click"|"home"|"active-servers"|"version"|"release-version"|"release-second"|"commands"|"menu-dismiss"|"guide-padding"|"guide-clear"|"menu-close"|"menu-fourth"|"welcome"|"panel"|"rescan"|"lang"|"filters"|"group"|"sort"|"scope"|"target"|"more"|"layouts"|"initial"|"toggle-format"|"filter-reset"|"filter-results"
                 |"path-favorite"|"context-location"|"context-name"|"context-trash"|"context-unpin"|"view-table"|"cbz-save"|"letter-first"|"toggle-side"|"select-all"|"first-item"|"last-item"|"item-scale"|"context-add"|"path"|"section-first"|"detail-toggle"|"detail-edge"|"detail-writer"|"detail-author"|"detail-second"|"detail-more"|"detail-rating"|"detail-clear"|"detail-actions"
                 |"selection-actions"|"list-open"|"list-edit"|"list-remove"|"collection-manage"|"collection-rename"|"collection-trash"|"undo-delete"|"undo-edit"|"collection-label"|"collection-field"|"collection-padding"|"batch-cover"|"batch-rename"|"batch-metadata"|"batch-move"
-                |"clear-field"|"writer-list"|"writer-grid"|"writer-avatar"|"writer-edit"|"rec-settings"|"daily-library"|"daily-all"
+                |"clear-field"|"book-magnifier"|"writer-list"|"writer-grid"|"writer-avatar"|"writer-edit"|"rec-settings"|"daily-library"|"daily-all"
+                | "old-label" | "new-label" | "start-label" | "width-label" | "position-label" | "destination-label"
                 |"link-grip"|"period"|"nav-up"|"nav-back"|"search-go"|"reset-search"|"empty-parent"|"search-clear"|"search-db"|"search-history");
             let shelf_navigation = self.shelf_tab_stop() && matches!(target, "first-item" | "last-item"
                 | "select-all" | "toggle-side" | "detail-edge" | "detail-toggle" | "letter-first" | "leave");
@@ -644,9 +710,9 @@ impl Desk {
                 cx.set_global(if matches!(target,"tab-reduced" | "meta-tag-reduced") {settings::Motion::Reduced}else{settings::Motion::Full});
             }
             let right = matches!(target, "file-menu" | "root-context" | "tree-context" | "tree-child-context" | "tree-selected-context");
-            let press = matches!(target, "query-first-down" | "daily-library-down" | "batch-metadata-down" | "batch-move-down"
+            let press = matches!(target, "query-first-down" | "forget-down" | "forget-all-down" | "daily-library-down" | "batch-metadata-down" | "batch-move-down"
                 | "reset-search-down" | "empty-parent-down" | "work-clear-down" | "work-empty-file-down");
-            let release = matches!(target, "query-first-up" | "daily-library-up" | "batch-release" | "empty-release" | "work-clear-up" | "work-clear-away" | "work-empty-away");
+            let release = matches!(target, "query-first-up" | "forget-up" | "forget-all-away" | "daily-library-up" | "batch-release" | "empty-release" | "work-clear-up" | "work-clear-away" | "work-empty-away");
             w.on_next_frame(move|w,cx|{
                 w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent{position,..Default::default()}),cx);
                 let button = if right { MouseButton::Right } else { MouseButton::Left };
@@ -1251,7 +1317,7 @@ impl Desk {
             cx.notify();
             return None;
         }
-        if matches!(op, "drag-guide-x" | "drag-guide-y" | "drag-context-scroll" | "drag-day-scroll" | "drag-link-row" | "drag-link-hold" | "drag-link-outside" | "drag-link-hint") {
+        if matches!(op, "drag-guide-x" | "drag-guide-y" | "drag-context-scroll" | "drag-day-scroll" | "drag-quote-scroll" | "drag-link-row" | "drag-link-hold" | "drag-link-outside" | "drag-link-hint") {
             let (position, end) = if matches!(op, "drag-guide-x" | "drag-guide-y") {
                 assert_eq!(self.menu, Menu::About);
                 let rect = self.guide_scroll().bounds();
@@ -1262,10 +1328,13 @@ impl Desk {
                     let x = rect.right() - px(5.);
                     (point(x, rect.top() + px(6.)), point(x, rect.bottom() - px(5.)))
                 }
-            } else if matches!(op, "drag-context-scroll" | "drag-day-scroll") {
+            } else if matches!(op, "drag-context-scroll" | "drag-day-scroll" | "drag-quote-scroll") {
                 let rect = if op == "drag-day-scroll" {
                     assert_eq!(self.browser.route, Route::Dashboard);
                     self.day_scroll.bounds()
+                } else if op == "drag-quote-scroll" {
+                    assert_eq!(self.browser.route, Route::Dashboard);
+                    self.notebook.expanded_passage().unwrap().bounds()
                 } else {
                     assert!(self.menu.context_parent());
                     self.keys.scroll.bounds()
@@ -1343,7 +1412,10 @@ impl Desk {
             self.pop(Menu::Target,w,cx);
             return None;
         }
-        assert!(matches!(op,"tab"|"shift-tab"|"enter"|"shift-enter"|"s"|"space"|"shift-space"|"down"|"up"|"left"|"right"|
+        if matches!(op, "enter" | "shift-enter" | "ctrl-enter" | "alt-enter" | "space" | "shift-space") {
+            self.keys.reveal_requested = None;
+        }
+        assert!(matches!(op,"tab"|"shift-tab"|"enter"|"shift-enter"|"ctrl-enter"|"alt-enter"|"s"|"space"|"shift-space"|"down"|"up"|"ctrl-down"|"left"|"right"|
             "escape"|"home"|"end"|"pageup"|"pagedown"|"ctrl-c"|"c"|"x"|"d"|"z"|"f1"|"f2"|"f3"|"f4"|"f5"|"backspace"|"delete"|"0"|"1"|"2"|"3"|"7"|"한"|"글"|
             "shift-right"|"shift-left"|"shift-down"|"shift-up"|"shift-home"|"shift-end"|"ctrl-home"|"ctrl-end"|"alt-up"|"alt-down"|"alt-left"|"alt-right"|"shift-f10"|"ctrl-l"|"ctrl-f"|"ctrl-s"|"ctrl-shift-s"|"ctrl-i"|"ctrl-a"|"ctrl-z"|"shift-r"|
             "secondary-f"|"secondary-s"|"secondary-shift-s"|"cmd-f"|"cmd-s"|"cmd-shift-s"|"ctrl-cmd-f"|"ctrl-cmd-s"|"ctrl-shift-z"));
@@ -1555,6 +1627,12 @@ impl Desk {
             else { serde_json::Value::Null };
         if matches!(self.menu, Menu::Rating(_)) {
             controls["ratingHover"] = serde_json::json!(self.rating.hover);
+            controls["ratingLimit"] = f32::from(self.keys.scroll.max_offset().y).into();
+            controls["ratingPage"] = f32::from(page_step(self.keys.scroll.bounds().size.height)).into();
+        }
+        if self.menu == Menu::RecentOptions(recent::Selector::Period) {
+            let amount = |kind, day| self.bar_hover.amount(crate::shell::BarButton::Context(self.menu, kind, day));
+            controls["periodHighlights"] = serde_json::json!([amount("recent-focus", 7), amount("option", 3)]);
         }
         if matches!(self.menu, Menu::Rating(_) | Menu::Cover | Menu::MetaCover | Menu::Recommendations) {
             controls["keyboardFocus"] = serde_json::json!(current.is_some_and(|button| {
@@ -1632,6 +1710,9 @@ impl Desk {
             let bounds = self.home_scroll.bounds();
             let visible = |item: Bounds<Pixels>| item.size.height > px(0.) && item.top() >= bounds.top() && item.bottom() <= bounds.bottom();
             let dates = self.calendar_cells.borrow();
+            controls["passageScroll"] = serde_json::json!(self.notebook.expanded_passage().map(|s| [
+                -f32::from(s.offset().y), f32::from(s.max_offset().y), f32::from(s.bounds().size.height)
+            ]));
             let hovered = crate::shell::BarButton::Dashboard("day", self.day.saturating_sub(1).max(1));
             controls["journal"] = serde_json::json!({
                 "scroll": -f32::from(self.home_scroll.offset().y), "limit": f32::from(self.home_scroll.max_offset().y),
@@ -1641,6 +1722,7 @@ impl Desk {
                 "dayTop": f32::from(self.day_scroll.bounds().top() - bounds.top() - self.home_scroll.offset().y),
                 "journalTop": self.home_scroll.bounds_for_item(1).map(|item| f32::from(item.top() - bounds.top())),
                 "hover": self.bar_hover.amount(hovered),
+                "animatedDays": (0..31).filter(|index| self.animated_days & (1 << index) != 0).map(|index| index + 1).collect::<Vec<_>>(),
                 "focusRing": self.calendar_focus.is_focused(w)
                     && self.keys.keyboard_focus.as_ref().is_some_and(|focus| focus == &self.calendar_focus),
                 "dateVisible": self.day.checked_sub(1).and_then(|i| dates.get(i)).copied().is_some_and(visible),
@@ -1658,6 +1740,7 @@ impl Desk {
             controls["preferences"] = self.daily.preference_probe(w, cx);
             controls["preferences"]["root"] = self.keys.dialog_focused(w).into();
             controls["preferences"]["bodyScroll"] = (-f32::from(self.keys.scroll.offset().y)).into();
+            controls["preferences"]["bodyLimit"] = f32::from(self.keys.scroll.max_offset().y).into();
         }
         if self.menu == Menu::Rename {
             controls["rename"] = self.files.rename_probe(w, cx);
@@ -1688,6 +1771,12 @@ impl Desk {
         controls["sidebarOpen"]=serde_json::json!(self.sidebar_open);
         controls["barBounds"]=serde_json::json!(header.iter().filter_map(|b|b.bounds.get()
             .map(|r|(b.name(),f32::from(r.left()),f32::from(r.right())))).collect::<Vec<_>>());
+        if self.work.tab == work::Tab::Organizer {
+            controls["pathBounds"] = serde_json::json!(self.keys.groups[Area::Toolbar as usize].entries.iter()
+                .filter(|b| matches!(b.name(), "org-dir" | "org-open" | "org-folder" | "org-batch" | "org-dir-op" | "org-remove"))
+                .filter_map(|b| b.bounds.get().map(|r| (b.name(), f32::from(r.left()), f32::from(r.right()))))
+                .take(7).collect::<Vec<_>>());
+        }
         controls["browseBounds"]=serde_json::json!(self.keys.groups[Area::Toolbar as usize].entries.iter()
             .filter(|b|matches!(b.name(), "filters"|"groups"|"sort"|"initial"|"search-scope"|"search-go"|"genres"|"view-options"|"more"|"detail"|"actions")
                 || self.browser.route.recent().is_some() && matches!(b.name(), "recent-filter"|"clear-list"|"view"))

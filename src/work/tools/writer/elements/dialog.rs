@@ -61,7 +61,7 @@ impl Desk {
                 col().w_full().gap(px(13.)).p(px(self.writer_insets().0))
                     .child(label("본문 위치에 번호가 붙고 장 끝에 각주가 모입니다. 번호를 선택하면 수정할 수 있습니다.", 11., 460., c.muted)
                         .whitespace_normal().line_height(px(interface::size(18.7))))
-                    .child(col().w_full().gap(px(7.)).child(label("각주 내용", 12., 550., c.muted)).child(input))
+                .child(col().w_full().gap(px(7.)).child(TextInput::label(&f.note, label("각주 내용", 12., 550., c.muted), cx)).child(input))
             }
             Dialog::Divider => self.divider_designs(cx),
             _ => div(),

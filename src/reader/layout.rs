@@ -542,11 +542,6 @@ impl Reader {
                 let sample = self.strip_light_key(p.index);
                 if wanted.contains(&sample) { continue; }
                 wanted.push(sample);
-                let height = self.page_size(p.index).h;
-                if let Some(tile) = self.cache.get_mut(&sample)
-                    && let Some(old) = tile.ambient.take_if(|glow| glow.display_height != height) {
-                    cx.drop_image(old.image, Some(w));
-                }
             }
         }
         let mut budget=64u64*1024*1024;

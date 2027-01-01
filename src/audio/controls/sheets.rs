@@ -219,10 +219,12 @@ impl Panel {
         };
         // The native dialog's ::backdrop computes to transparent with a 4px blur.
         center().absolute().inset_0().occlude().child(crate::style::backdrop(rgba(0), 4.))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {
-                cx.stop_propagation();
-                s.act(close, w, cx);
-            }))
+            .child(div().absolute().inset_0().id("audio-backdrop")
+                .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
+                    s.dialog_focus.focus(w, cx);
+                    cx.stop_propagation();
+                }))
+                .on_click(cx.listener(move |s, _, w, cx| s.act(close, w, cx))))
             .child(sheet.occlude().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
     }
 }

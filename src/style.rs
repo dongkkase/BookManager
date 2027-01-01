@@ -15,7 +15,7 @@ pub(crate) use select::SelectPopup;
 mod selection;
 pub(crate) use selection::{Paragraph,Passage,Passages};
 mod transition;
-pub(crate) use transition::{ButtonHover, MenuFrame, MenuMotion, Visibility, bezier, ease};
+pub(crate) use transition::{ButtonHover, MenuFrame, MenuMotion, SelectionHighlight, Visibility, bezier, ease};
 
 #[derive(Clone)]
 pub(crate) struct SwitchEffect(std::rc::Rc<std::cell::RefCell<[Visibility; 2]>>);
@@ -219,6 +219,14 @@ pub fn col() -> Div {
 }
 pub fn center() -> Div {
     row().justify_center()
+}
+
+pub(crate) fn reader_loading_image() -> std::sync::Arc<gpui::Image> {
+    use std::sync::{Arc, LazyLock};
+    static GIF: LazyLock<Arc<gpui::Image>> = LazyLock::new(|| {
+        Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Gif, include_bytes!("../assets/working.gif").to_vec()))
+    });
+    GIF.clone()
 }
 
 // Native checkboxes and range controls brighten in opposite states in dark mode.
