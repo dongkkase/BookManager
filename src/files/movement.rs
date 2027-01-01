@@ -239,6 +239,9 @@ impl Draft {
         let mut plan=Plan::new(result);
         plan.target=self.target.clone();
         plan.preserved = preserved;
+        if self.target.is_some() {
+            plan.selected_folders = self.folder_plans.iter().map(|(p, _)| p.clone()).collect();
+        }
         if cleanup && self.target.is_some() {plan.cleanup=self.clean.iter().cloned().collect();}
         Ok(plan)
     }

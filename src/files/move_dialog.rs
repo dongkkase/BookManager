@@ -91,6 +91,15 @@ impl Desk {
         } else {[0,0,0]}
     }
 
+    pub(crate) fn can_move_folder(&self, id: usize) -> bool {
+        if !self.lib.local || (self.lib.snapshot.is_some() && self.lib.shared.is_none()) { return false; }
+        let Some(folder) = self.lib.folders.get(id) else { return false; };
+        if self.lib.roots.is_empty() || folder.path.file_name().is_none() { return false; }
+        let source = engine::folded(&folder.path);
+        !self.lib.roots.iter().any(|&i| engine::folded(&self.lib.folders[i].path).starts_with(&source))
+            && !self.lib.offline.iter().any(|p| engine::folded(p).starts_with(&source))
+    }
+
     pub fn move_target(&mut self,entry:Entry,series:bool,w:&mut Window,cx:&mut Context<Self>) {
         if !self.lib.local || self.pending || self.opening_book || self.tracking_reader {return;}
         let entries = catalog::Picker::selected(entry, &self.browser, &self.lib);
@@ -102,7 +111,7 @@ impl Desk {
         let mut paths=Vec::new();
         for e in entries {
             match e {
-                Entry::Folder(i) if folder && !self.lib.folders[i].transient && !self.lib.roots.contains(&i)=>paths.push(self.lib.folders[i].path.clone()),
+                Entry::Folder(i) if folder && self.can_move_folder(i)=>paths.push(self.lib.folders[i].path.clone()),
                 Entry::Book(i) if !folder && i<self.lib.registered().len()=>{
                     if let Some(path)=self.lib.path(i) {paths.push(path);}
                 }

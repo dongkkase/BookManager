@@ -5,6 +5,7 @@ use shared::scan::{Registration,Scope};
 
 mod panel;
 mod browse;
+mod previews;
 #[cfg(feature="visual-checks")]
 mod probe;
 
@@ -20,6 +21,7 @@ struct Setup {
 #[derive(Default)]
 pub struct Registry {
     history:browse::History,
+    previews: previews::Watch,
     choosing_scan:bool,
 }
 

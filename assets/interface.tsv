@@ -2072,6 +2072,9 @@ Esc   닫기	Esc   Close	Esc   閉じる
 {}개의 파일을 시리즈 폴더로 이동했습니다.	Moved {} files to series folders.	{}個のファイルをシリーズフォルダに移動しました。
 {}개의 파일 이름을 변경했습니다.	Renamed {} files.	{} 個のファイル名を変更しました。
 파일 이름이 성공적으로 변경되었습니다.	File name changed successfully.	ファイル名が正常に変更されました。
+등록된 서재와 상위 폴더를 이동할 수 없습니다.	A registered library or its parent folder cannot be moved.	登録済みのライブラリとその親フォルダーは移動できません。
+이동할 폴더를 확인하세요.	Check the folder to move.	移動するフォルダーを確認してください。
+이동은 완료했지만 목록을 갱신하지 못했습니다. 대상 폴더를 새로고침하세요.	The move finished, but the list could not be updated. Refresh the destination folder.	移動は完了しましたが、一覧を更新できませんでした。移動先フォルダーを更新してください。
 남은 임시 파일과 빈 폴더 정리를 확인하세요.	Check for leftover temporary files and empty folders.	残った一時ファイルと空フォルダーを確認してください。
 내용을 검색할 서재를 먼저 연결해 주세요.	Connect a library to search book contents.	本文を検索する書庫を先に接続してください。
 색인 상태를 확인할 수 없습니다. {}	Cannot check the index. {}	索引の状態を確認できません。{}

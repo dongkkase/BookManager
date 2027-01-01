@@ -125,6 +125,7 @@ pub struct Remap {
     files:HashMap<PathBuf,PathBuf>,
     dirs:HashMap<PathBuf,PathBuf>,
     pub cleanup_warning:bool,
+    pub refresh_warning:bool,
 }
 
 impl Remap {
@@ -218,11 +219,15 @@ pub struct Plan {
     // Existing occupants renamed out of the way are part of rollback, not the user's move count.
     #[serde(skip)]
     pub(super) preserved: Vec<usize>,
+    // Only folders explicitly picked in the library move dialog may come
+    // from outside the library. Ordinary renames never gain this scope.
+    #[serde(skip)]
+    pub(crate) selected_folders: Vec<PathBuf>,
 }
 
 impl Plan {
     pub fn new(rows:Vec<Change>)->Self {
-        Self { id:uuid::Uuid::new_v4().to_string(), rows, target:None, cleanup:vec![], preserved:vec![] }
+        Self { id:uuid::Uuid::new_v4().to_string(), rows, target:None, cleanup:vec![], preserved:vec![], selected_folders:vec![] }
     }
 
     pub fn validate(&self,roots:&[PathBuf],protected:&[&Path],progress:&Progress)->Result<()> {

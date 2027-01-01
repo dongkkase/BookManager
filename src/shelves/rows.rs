@@ -38,6 +38,11 @@ pub(super) struct ResizeAnchor {
     first: usize,
     inset: f64,
     offset: f64,
+    keep_book: bool,
+}
+
+impl ResizeAnchor {
+    pub(super) fn zoom() -> Self { Self { keep_book: true, ..Self::default() } }
 }
 
 pub(crate) struct Rows {
@@ -337,11 +342,13 @@ impl Rows {
             // Account for every column breakpoint even if a frame was skipped.
             let start = previous.for_entry(i).start;
             let mut columns = previous.columns;
-            while columns != self.columns {
+            while !anchor.keep_book && columns != self.columns {
                 if columns < self.columns { columns += 1; } else { columns -= 1; }
                 i -= (i - start) % columns;
             }
-            *anchor = ResizeAnchor { first: i, inset, offset: self.top(i) + inset };
+            anchor.first = i;
+            anchor.inset = inset;
+            anchor.offset = self.top(i) + inset;
             anchor.offset
         } else {
             self.top(i) + inset
@@ -542,6 +549,11 @@ mod tests {
         assert_eq!(grid(4, 258.).reflow_offset(&narrow, cutoff, 452., View::Grid, Some(&mut Default::default())), 2042.);
         let wide_grid = grid(7, 241.);
         let middle = grid(5, 234.);
+        let mut zoom = super::ResizeAnchor::zoom();
+        let start = wide_grid.top(42) + 19.;
+        let moved = middle.reflow_offset(&wide_grid, start, 452., View::Grid, Some(&mut zoom));
+        let end = wide_grid.reflow_offset(&middle, moved, 452., View::Grid, Some(&mut zoom));
+        assert_eq!(end, start);
         let mut anchor = Default::default();
         let offset = middle.reflow_offset(&wide_grid, 1441., 485., View::Grid, Some(&mut anchor));
         assert_eq!(offset, 1640.);

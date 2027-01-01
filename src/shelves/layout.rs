@@ -40,7 +40,65 @@ pub(super) fn cell_width(cell: f32, column: usize) -> f32 {
     ((column + 1) as f32 * cell).round() - start.round()
 }
 
+#[derive(Default)]
+pub(super) struct Zoom {
+    previous: Option<(Route, View, f32)>,
+    transition: Option<(Instant, Grid, Grid)>,
+    pub(super) anchor: rows::ResizeAnchor,
+}
+
+impl Zoom {
+    pub(super) fn running(&self) -> bool { self.transition.is_some() }
+
+    // The slider and the stored setting track the pointer immediately. Layout,
+    // hit testing and painting all use the same in-between column dimensions.
+    pub(super) fn frame(&mut self, key: (Route, View, f32), last: Grid, goal: Grid, now: Instant, reduced: bool) -> Grid {
+        let previous = self.previous.replace(key);
+        let (route, view, _) = key;
+        if reduced || last.cols == 0 || route == Route::Authors
+            || previous.is_none_or(|(r, v, _)| r != route || v != view)
+            || last.width != goal.width
+        {
+            self.transition = None;
+            return goal;
+        }
+        let mut current = last;
+        if let Some((start, from, to)) = self.transition {
+            let progress = now.saturating_duration_since(start).as_secs_f32() / 0.3;
+            if progress >= 1. {
+                self.transition = None;
+                current = to;
+            } else {
+                let t = style::bezier(progress, [0., 0., 0.58, 1.]);
+                current = to.interpolated(from, view, t);
+            }
+        }
+        if previous != Some(key) {
+            if !self.running() { self.anchor = rows::ResizeAnchor::zoom(); }
+            self.transition = (current.cover != goal.cover || current.step != goal.step || current.cols != goal.cols)
+                .then_some((now, current, goal));
+        }
+        if self.running() { Grid { height: goal.height, origin: goal.origin, ..current } } else { goal }
+    }
+}
+
 impl Grid {
+    fn interpolated(self, from: Grid, view: View, t: f32) -> Grid {
+        let blend = |a: f32, b: f32| a + (b - a) * t;
+        let mut grid = self;
+        grid.cover = blend(from.cover, self.cover);
+        grid.step = blend(from.step, self.step).round();
+        if view != View::Table {
+            let (old, _, _) = from.cell_metrics(view);
+            let (new, _, _) = self.cell_metrics(view);
+            let room = ((old + GAP) * from.cols as f32).max((new + GAP) * self.cols as f32);
+            let cell = blend(old, new);
+            grid.cols = ((room + 0.001) / (cell + GAP)).floor().max(1.) as usize;
+            if view == View::Tile { grid.tile_width = cell; }
+        }
+        grid
+    }
+
     pub(crate) fn cell_metrics(self, view: View) -> (f32, f32, f32) {
         match view {
             View::Grid => (self.cover, GAP, PADDING),
@@ -151,6 +209,34 @@ mod tests {
         assert_eq!(panel_height(430., Some(184.), Some(144.), 291.), 184.);
         assert_eq!(panel_height(300., Some(340.), None, 400.), 235.);
         assert_eq!(panel_height(148., None, None, 240.), 112.);
+    }
+
+    #[test]
+    fn resizing_tracks_reversals_and_commits_the_same_grid_used_for_hits() {
+        use super::{Instant, Route, Zoom};
+        use std::time::Duration;
+        for view in [View::Grid, View::Tile, View::Table] {
+            let small = Grid { width: 987., height: 515., ..Grid::default() }.arrange(view, 10., 36., 140, &[]);
+            let large = Grid { width: 987., height: 515., ..Grid::default() }.arrange(view, 100., 36., 140, &[]);
+            let now = Instant::now();
+            let at = |ms| now + Duration::from_millis(ms);
+            let mut zoom = Zoom::default();
+            let key = |scale| (Route::Recent, view, scale);
+            zoom.frame(key(10.), Grid::default(), small, now, false);
+            let start = zoom.frame(key(100.), small, large, now, false);
+            assert_eq!(start.cover, small.cover);
+            let middle = zoom.frame(key(100.), start, large, at(100), false);
+            assert!(small.cover < middle.cover && middle.cover < large.cover);
+            let (width, gap, padding) = middle.cell_metrics(view);
+            assert!((width + gap) * middle.cols as f32 - gap + 2. * padding <= middle.width + 0.01);
+            let turn = zoom.frame(key(10.), middle, small, at(100), false);
+            assert_eq!(turn.cover, middle.cover);
+            let end = zoom.frame(key(10.), turn, small, at(401), false);
+            assert_eq!((end.cover, end.step, end.cols), (small.cover, small.step, small.cols));
+            assert!(!zoom.running());
+            assert_eq!(zoom.frame(key(100.), end, large, at(500), true).cover, large.cover);
+            assert!(!zoom.running());
+        }
     }
 
     #[test]

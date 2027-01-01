@@ -147,7 +147,7 @@ impl Shared {
             }
             p.mark("이력 및 서재 저장","",journal.entries.len(),total);
             remap_settings(&mut settings.value,&map)?;
-            columns(&tx,&connection.columns,&final_plan,&map,&roots(&settings.value)?,&Progress::default())?;
+            columns(&tx,&connection.columns,&final_plan,&map,&roots(&settings.value)?,false,&Progress::default())?;
             for row in &journal.entries {row.version.check(&row.to)?;}
             self.verify_paths()?;
             settings.commit(||{

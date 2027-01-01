@@ -4,7 +4,7 @@ use super::*;
 use unicode_normalization::UnicodeNormalization;
 use std::{fs,io,path::Path,sync::{Arc,atomic::{AtomicBool,Ordering}}};
 
-const LIMIT:usize=8;
+pub(super) const LIMIT:usize=8;
 type FileSet = HashMap<String, (usize, u64, i64)>;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -64,6 +64,7 @@ struct Changes {
     missing_folders: HashSet<usize>,
     missing_books: HashSet<usize>,
     modified: bool,
+    stamp: Option<std::time::SystemTime>,
 }
 
 impl Changes {
@@ -144,6 +145,7 @@ fn contents(folder: &Path, mut files: FileSet, mut dirs: HashMap<String, usize>,
     if before.modified().ok() != folder.symlink_metadata()?.modified().ok() {
         return Err(io::ErrorKind::Interrupted.into());
     }
+    changes.stamp = before.modified().ok();
     changes.missing_folders.extend(dirs.into_values());
     changes.missing_books.extend(files.into_values().map(|(id, _, _)| id));
     Ok(changes)
@@ -153,12 +155,25 @@ impl Desk {
     pub fn check_location(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Route::Folder(id) = self.browser.route {
             self.check_directory(id, w, cx);
+            if self.lib.local { self.poll_folder_cards(w, cx); }
+        }
+    }
+
+    pub(super) fn reload_changed_directory(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if self.lib.folders[id].transient {
+            if !self.directories.busy(id) { self.refresh_directory(id, w, cx); }
+        } else {
+            self.registry.history.latest.retain(|row| row.0 != id);
+            self.check_directory(id, w, cx);
         }
     }
 
     pub(crate) fn check_directory(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
-        if self.lib.shared.is_none() || self.pending || self.work_busy() || self.lib.folders[id].transient { return; }
-        if self.automated && !self.safe_registry_fixture(std::iter::once(&self.lib.folders[id].path)) { return; }
+        if !self.lib.local || (self.lib.snapshot.is_some() && self.lib.shared.is_none())
+            || self.pending || self.work_busy() || self.lib.folders[id].transient { return; }
+        if self.automated && self.lib.shared.is_some()
+            && !self.safe_registry_fixture(std::iter::once(&self.lib.folders[id].path)) { return; }
+        if self.automated && self.lib.shared.is_none() { return; }
         let generation = self.generation;
         if self.registry.history.generation != generation {
             self.registry.history = History::default();
@@ -196,6 +211,9 @@ impl Desk {
                     return;
                 }
                 let state = result.as_ref().map_or(Check::Unavailable, Changes::state);
+                if let Ok(delta) = &result && let Some(stamp) = delta.stamp {
+                    s.registry.previews.remember(id, stamp);
+                }
                 let expired = s.registry.history.finish(id, state, route);
                 let refresh = visible(id);
                 let expired_visible = expired.is_some_and(visible);
@@ -217,7 +235,8 @@ impl Desk {
     }
 
     pub(crate) fn awaiting_directory(&self) -> bool {
-        self.registry.history.generation == self.generation && !self.registry.history.pending.is_empty()
+        self.checking_folder_cards()
+            || self.registry.history.generation == self.generation && !self.registry.history.pending.is_empty()
     }
 
     pub fn changed_folder(&self)->Option<(usize,&'static str)> {

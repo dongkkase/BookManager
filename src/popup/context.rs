@@ -304,7 +304,7 @@ impl Desk {
                     s.rename_target(target, false, w, cx);
                 });
                 if !self.lib.roots.is_empty() && !self.lib.roots.contains(&id) {
-                    items.add(101_004, ("", "라이브러리 폴더로 폴더 이동", ""), editable, false, move |s, w, cx| {
+                    items.add(101_004, ("", "라이브러리 폴더로 폴더 이동", ""), self.can_move_folder(id), false, move |s, w, cx| {
                         if single { s.move_entries(vec![target], true, false, w, cx); }
                         else { s.move_target(target, false, w, cx); }
                     });

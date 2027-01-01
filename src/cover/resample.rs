@@ -55,6 +55,7 @@ impl Target {
 #[derive(Default)]
 struct Frame {
     density: f32,
+    resizing: bool,
     bytes: usize,
     visible: HashSet<Target>,
     waiting: Vec<(Target, Picture)>,
@@ -74,12 +75,20 @@ impl Thumbnails {
             false
         });
         frame.density = w.scale_factor();
+        frame.resizing = false;
         frame.visible.clear();
         frame.waiting.clear();
         frame.bytes = 0;
     }
 
+    pub(crate) fn set_resizing(&mut self, resizing: bool) {
+        self.0.get_mut().resizing = resizing;
+    }
+
     pub(crate) fn fit(&self, image: Picture, width: f32, height: f32, contain: bool) -> Picture {
+        // During a zoom, let the GPU scale the in-memory cover. Only the
+        // settled size needs a new filtered texture from a worker.
+        if self.0.borrow().resizing { return image; }
         let density = self.0.borrow().density;
         let Some(key) = Target::new(&image, width, height, density, contain) else { return image; };
         self.request(key, &image).unwrap_or(image)
@@ -165,6 +174,12 @@ mod tests {
         assert_eq!(&pixel[1..], &[22, 64, 255]);
         let mut cache = Thumbnails::default();
         cache.0.get_mut().density = 1.;
+        cache.set_resizing(true);
+        for size in 30..80 {
+            assert_eq!(cache.fit(source.clone(), size as f32, 45., true).id, source.id);
+        }
+        assert!(cache.0.get_mut().waiting.is_empty());
+        cache.set_resizing(false);
         for size in 1..=80 {
             cache.fit(source.clone(), size as f32, 50., true);
         }

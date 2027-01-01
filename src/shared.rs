@@ -18,6 +18,7 @@ mod providers;
 mod sharing;
 pub(crate) mod voice;
 mod paths;
+pub(crate) use paths::{change_local_paths, undo_local_paths};
 mod tree;
 pub(crate) mod scan;
 mod watch;

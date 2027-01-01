@@ -1474,6 +1474,7 @@ impl Desk {
         if self.menu != Menu::FileCheck { self.file_check.cancel(); }
         self.preference_tick(w,cx);
         self.cover_cache.begin();
+        self.begin_folder_cards();
         self.thumbnails.begin(w, cx);
         self.placeholders.begin(w, cx);
         self.portraits.begin(self.menu);

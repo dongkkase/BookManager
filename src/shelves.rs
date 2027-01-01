@@ -246,13 +246,21 @@ impl Desk {
         let last = self.grid;
         let detail = self.detail_span();
         let settled = self.details_motion.settled_changed(detail);
-        let g = self.grid_for_detail(detail);
+        let goal = self.grid_for_detail(detail);
+        let view = self.browser.shelf_view();
+        let key = (self.browser.route, view, self.scales[view as usize]);
+        let zoom = &mut self.shelf_effects.zoom;
+        let was_zooming = zoom.running();
+        let reduced = cx.global::<settings::Motion>().reduced(cx);
+        let g = zoom.frame(key, last, goal, Instant::now(), reduced);
+        let resizing = zoom.running();
+        if resizing { w.request_animation_frame(); }
+        self.thumbnails.set_resizing(resizing);
         let rows_changed=last.cols!=g.cols || last.step!=g.step
             || self.browser.route == Route::Authors && last.cover != g.cover;
         let resized=rows_changed || last.height!=g.height;
         let keep=resized && last.cols>0 && !self.visible.is_empty() &&
             self.grid_scroll.0.borrow().base_handle.bounds().size.height>px(0.);
-        let view = self.browser.shelf_view();
         let reflow = keep && rows_changed && self.shelf_tab_stop();
         let previous = (reflow && view != View::Table).then(|| self.shelf_rows());
         self.grid = g;
@@ -266,7 +274,8 @@ impl Desk {
         }
         if let Some(previous) = previous {
             if self.grid_scroll.0.borrow().deferred_scroll_to_item.is_none() {
-                let animation = self.details_motion.resizing().then_some(&mut self.details_motion.anchor);
+                let animation = if resizing || was_zooming { Some(&mut self.shelf_effects.zoom.anchor) }
+                    else { self.details_motion.resizing().then_some(&mut self.details_motion.anchor) };
                 let y = map.reflow_offset(&previous, previous.offset(&scroll), last.height, view, animation);
                 map.set_offset(&scroll, y, g.height);
             }

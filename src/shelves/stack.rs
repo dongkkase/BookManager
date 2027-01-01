@@ -11,6 +11,7 @@ struct Stack {
     front: [f32; 2],
     inset: f32,
     radius: f32,
+    table: bool,
 }
 
 impl Stack {
@@ -20,10 +21,20 @@ impl Stack {
         let gap = if multiple { inset } else { 0. };
         let front = [(width - gap).max(1.), (height - gap * 0.75).max(1.)];
         let radius = if table { 3.84 } else { (width * 0.04).clamp(3., 8.) };
-        Self { width, height, front, inset, radius }
+        Self { width, height, front, inset, radius, table }
     }
 
-    fn layer(&self, source: &Picture, back: bool, contain: Option<u32>) -> Option<Picture> {
+    // The rotation origin is close to the lower left. The rear corners
+    // extend past the frame, which still owns the normal grid hit box.
+    fn canvas(&self) -> [f32; 2] {
+        let [w, h] = self.front;
+        let (sin, cos) = 2f32.to_radians().sin_cos();
+        let right = (0.95 * h * sin * 0.96 - 0.9 * w * (1. - 0.96 * cos)).max(0.);
+        let bottom = (0.9 * w * sin * 0.96 - 0.05 * h * (1. - 0.96 * cos)).max(0.);
+        [self.width + right + 1., self.height + bottom + 1.]
+    }
+
+    fn layer(&self, source: &Picture, back: bool, card: u32) -> Option<Picture> {
         let size = source.size(0);
         let (a, b): (u32, u32) = (size.width.into(), size.height.into());
         if a == 0 || b == 0 { return None; }
@@ -36,41 +47,47 @@ impl Stack {
         let offset = self.inset * 0.5 * step;
         let (aw, ah) = (a as f32, b as f32);
         let (sx, sy) = (aw / (w - 2.).max(1.), ah / (h - 2.).max(1.));
-        let fit = if contain.is_some() { sx.max(sy) } else { sx.min(sy) };
+        // The table's cell rule overrides the shared layer's object-fit.
+        let fit = if self.table { sx.max(sy) } else { sx.min(sy) };
+        let background = [card as u8, (card >> 8) as u8, (card >> 16) as u8];
 
         // Only a thin right and bottom edge can be seen behind the opaque
         // front card. Sampling a softer back layer also keeps it inexpensive.
-        let density = if back { 1f32 } else { 2f32 }.min(224. / self.height);
-        let sw = (self.width * density).ceil() as u32;
-        let sh = (self.height * density).ceil() as u32;
+        let [width, height] = self.canvas();
+        let density = if back { 1.5f32 } else { 2f32 }.min(512. / height);
+        let sw = (width * density).ceil() as u32;
+        let sh = (height * density).ceil() as u32;
+        let edge_density = if back { 0.85 } else { density };
         let mut pixels = RgbaImage::new(sw, sh);
         for j in 0..sh {
-            let sy = (j as f32 + 0.5) * self.height / sh as f32;
+            let sy = (j as f32 + 0.5) * height / sh as f32;
             let dy = sy - oy - offset * 0.75;
             let first = if sy > h - self.radius - 1. { 0 } else { ((w - self.radius - 1.) * density) as u32 };
             for i in first..sw {
-                let sx = (i as f32 + 0.5) * self.width / sw as f32;
+                let sx = (i as f32 + 0.5) * width / sw as f32;
                 let dx = sx - ox - offset;
                 let x = (dx * cos + dy * sin) * scale + ox;
                 let y = (dy * cos - dx * sin) * scale + oy;
                 let (rx, ry) = (x.min(w - x), y.min(h - y));
                 let r = self.radius;
                 let edge = if rx < r && ry < r { r - (r - rx).hypot(r - ry) } else { rx.min(ry) };
-                let alpha = (edge * density + 0.5).clamp(0., 1.);
+                let alpha = (edge * edge_density + 0.5).clamp(0., 1.);
                 if alpha == 0. { continue; }
                 let u = (x - w * 0.5) * fit + (aw - 1.) * 0.5;
                 let v = (y - h * 0.5) * fit + (ah - 1.) * 0.5;
-                let mut p = if let Some(bg) = contain && (u < 0. || v < 0. || u >= aw || v >= ah) {
-                    Rgba([bg as u8, (bg >> 8) as u8, (bg >> 16) as u8, 255])
+                let mut p = if self.table && (u < -0.5 || v < -0.5 || u >= aw - 0.5 || v >= ah - 0.5) {
+                    Rgba([0; 4])
                 } else {
                     imageops::interpolate_bilinear(&data, u.clamp(0., aw - 1.), v.clamp(0., ah - 1.))?
                 };
-                let border = (1.5 - edge).clamp(0., 1.) * 0.5;
+                let opacity = f32::from(p.0[3]) / 255.;
+                let border = ((0.5 - edge) * edge_density + 0.5).clamp(0., 1.) * 0.5;
                 let shade = 1. - 0.12 * (1. - edge / 3.).max(0.);
-                for (ch, tint) in p.0[..3].iter_mut().zip([193., 185., 180.]) {
-                    *ch = (f32::from(*ch) * shade * (1. - border) + tint * border).round() as u8;
+                for ((ch, bg), tint) in p.0[..3].iter_mut().zip(background).zip([193., 185., 180.]) {
+                    let color = f32::from(*ch) * opacity + f32::from(bg) * (1. - opacity);
+                    *ch = (color * shade * (1. - border) + tint * border).round() as u8;
                 }
-                p.0[3] = (f32::from(p.0[3]) * alpha).round() as u8;
+                p.0[3] = (255. * alpha).round() as u8;
                 pixels.put_pixel(i, j, p);
             }
         }
@@ -83,7 +100,8 @@ struct LayerKey {
     source: ImageId,
     bounds: [u32; 3],
     back: bool,
-    contain: Option<u32>,
+    card: u32,
+    table: bool,
 }
 
 #[derive(Default)]
@@ -98,14 +116,21 @@ impl Layers {
         });
     }
 
-    fn picture(&self, stack: Stack, source: Picture, back: bool, contain: Option<u32>) -> Option<Picture> {
-        let key = LayerKey {
-            source: source.id, bounds: [stack.width, stack.height, stack.inset].map(f32::to_bits), back, contain,
-        };
+    fn picture(&self, stack: Stack, source: Picture, back: bool, card: u32, resizing: bool) -> Option<Picture> {
         let mut layers = self.0.borrow_mut();
+        if resizing && let Some((_, (image, seen))) = layers.iter_mut().find(|(key, _)| {
+            key.source == source.id && key.back == back && key.card == card && key.table == stack.table
+        }) {
+            *seen = true;
+            return Some(image.clone());
+        }
+        let key = LayerKey {
+            source: source.id, bounds: [stack.width, stack.height, stack.inset].map(f32::to_bits),
+            back, card, table: stack.table,
+        };
         let (image, seen) = match layers.entry(key) {
             std::collections::hash_map::Entry::Occupied(slot) => slot.into_mut(),
-            std::collections::hash_map::Entry::Vacant(slot) => slot.insert((stack.layer(&source, back, contain)?, true)),
+            std::collections::hash_map::Entry::Vacant(slot) => slot.insert((stack.layer(&source, back, card)?, true)),
         };
         *seen = true;
         Some(image.clone())
@@ -145,17 +170,23 @@ impl Desk {
         let table = view == View::Table;
         let stack = Stack::new(width, height, table, ids.len() > 1);
         let [w, h] = stack.front;
+        let canvas = stack.canvas();
         let mut frame = div().relative().flex_none().w(px(stack.width)).h(px(height));
         for (i, &id) in ids.iter().enumerate().skip(1).rev() {
             let back = i == 2;
             if let Some(source) = self.picture_for(id)
-                && let Some(image) = self.placeholders.layers.picture(stack, source, back, table.then_some(c.card)) {
+                && let Some(image) = self.placeholders.layers.picture(stack, source, back, c.card, self.shelf_effects.zoom.running()) {
                 let opacity = self.shelf_effects.opacity(id) * if back { 0.75 } else { 1. };
+                let mut shadow = css_shadow(0x00000059, stack.inset * 1.8, stack.inset * 3.4);
+                shadow[0].spread_radius = px(-stack.inset * 2.2);
+                let offset = stack.inset * if back { 1. } else { 0.5 };
+                frame = frame.child(div().absolute().top(px(offset * 0.75)).left(px(offset))
+                    .w(px(w)).h(px(h)).rounded(px(stack.radius)).shadow(shadow).opacity(opacity));
                 frame = if light > 0. {
-                    let layer = self.shelf_image(image, light, [stack.width, height], 0., || ObjectFit::Fill);
+                    let layer = self.shelf_image(image, light, canvas, 0., || ObjectFit::Fill);
                     frame.child(layer.absolute().top_0().left_0().opacity(opacity))
                 } else {
-                    frame.child(img(image).absolute().top_0().left_0().size_full().opacity(opacity))
+                    frame.child(img(image).absolute().top_0().left_0().w(px(canvas[0])).h(px(canvas[1])).opacity(opacity))
                 };
             }
         }
@@ -169,20 +200,24 @@ impl Desk {
             View::Table => css_shadow(0x00000033, 2., 4.),
         };
         let front = if let Some(&id) = ids.first() {
-            let radius = if table { 4. } else { stack.radius };
-            let border = if table { 0xffffff24 } else { (c.ink << 8) | 23 };
-            let mut front = div().relative().flex_none().w(px(w)).h(px(h)).rounded(px(radius))
+            let (left, radius, border) = match view {
+                View::Grid => (3., 5., (c.ink << 8) | 23),
+                View::Tile => (5., 5., 0xb4b9c180),
+                View::Table => (4., 4., 0xffffff24),
+            };
+            let mut front = div().relative().flex_none().w(px(w)).h(px(h)).rounded(px(radius)).rounded_l(px(left))
                 .bg(rgb(c.card)).border_1().border_color(rgba(border));
             if let Some(image) = self.picture_for(id) {
                 let image = self.thumbnails.fit(image, (w - 2.).max(1.), (h - 2.).max(1.), table);
                 let size = [(w - 2.).max(1.), (h - 2.).max(1.)];
                 let opacity = self.shelf_effects.opacity(id);
+                let fit: fn() -> ObjectFit = if table { || ObjectFit::Contain } else { || ObjectFit::Cover };
                 front = if light > 0. {
-                    front.child(self.shelf_image(image, light, size, radius - 1., || ObjectFit::Cover).opacity(opacity))
+                    front.child(self.shelf_image(image, light, size, radius - 1., fit)
+                        .rounded_l(px(left - 1.)).opacity(opacity))
                 } else {
                     front.child(img(image).w(px(size[0])).h(px(size[1]))
-                        .object_fit(if table { ObjectFit::Contain } else { ObjectFit::Cover })
-                        .rounded(px(radius - 1.)).opacity(opacity))
+                        .object_fit(fit()).rounded(px(radius - 1.)).rounded_l(px(left - 1.)).opacity(opacity))
                 };
             }
             if !table {
@@ -216,9 +251,18 @@ mod tests {
         assert!((table.front[0] - 34.98).abs() < 0.01);
         assert_eq!(Stack::new(1., 53., true, true).front[0], 1.);
         let solid = art::texture(RgbaImage::from_pixel(40, 30, Rgba([90, 30, 60, 255])));
-        let middle = grid.layer(&solid, false, None).unwrap();
-        let back = grid.layer(&solid, true, None).unwrap();
+        let middle = grid.layer(&solid, false, 0xffffff).unwrap();
+        let back = grid.layer(&solid, true, 0xffffff).unwrap();
         assert_ne!(middle.id, back.id);
+        let [width, height] = grid.canvas();
+        let sw: u32 = back.size(0).width.into();
+        let sh: u32 = back.size(0).height.into();
+        let rows = back.as_bytes(0).unwrap().chunks_exact(sw as usize * 4);
+        let below = (grid.height * sh as f32 / height).ceil() as usize;
+        assert!(rows.clone().skip(below).any(|row| row.as_chunks::<4>().0.iter().any(|p| p[3] > 127)));
+        let right = (grid.width * sw as f32 / width).ceil() as usize;
+        assert!(rows.clone().any(|row| row.as_chunks::<4>().0.iter().skip(right).any(|p| p[3] > 64)));
+        assert!(rows.last().unwrap().as_chunks::<4>().0.iter().all(|p| p[3] == 0));
         for layer in [middle, back] {
             let data = layer.as_bytes(0).unwrap();
             assert_eq!(data[3], 0);

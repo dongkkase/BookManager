@@ -28,6 +28,7 @@ pub(super) struct RowPaint {
 
 #[derive(Default)]
 pub(crate) struct Effects {
+    pub(super) zoom: layout::Zoom,
     hovered: Option<(usize, Entry)>,
     items: HashMap<usize, Hover>,
     rows: HashMap<usize, Highlight>,
@@ -47,7 +48,7 @@ impl Effects {
 
     #[cfg(feature = "visual-checks")]
     pub(crate) fn fading(&self) -> bool {
-        !self.arrivals.is_empty() || self.items.values().any(|i| i.light.running() || i.lift.running())
+        self.zoom.running() || !self.arrivals.is_empty() || self.items.values().any(|i| i.light.running() || i.lift.running())
             || self.rows.values().any(|r| r.fill.running() || r.selected.running() || r.current.running())
     }
 

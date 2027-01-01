@@ -4045,7 +4045,7 @@ async function verify() {
             const { checkFirstLibrary } = await import('../scripts/check-first-library.mjs');
             await checkFirstLibrary({step,source,folder,db,library});
             const { checkFolderRefresh } = await import('../scripts/check-folder-refresh.mjs');
-            await checkFolderRefresh({step,folder,db,library});
+            await checkFolderRefresh({step,folder,db,library,epub});
             const { checkLibraryPreferences } = await import('../scripts/check-library-preferences.mjs');
             const run = async op => (await step('organize-work-prefs-'+op)).work.prefs;
             await checkLibraryPreferences({run,source,folder,config,db,library});

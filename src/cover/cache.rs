@@ -148,6 +148,7 @@ impl Desk {
             self.request_cover(id,w,cx);
             return;
         }
+        if let Entry::Folder(id) = entry { self.show_folder_card(id, w, cx); }
         let mut remaining = 3;
         for id in entry.cover_candidates(&self.lib) {
             if self.pictures.get(&id).is_some_and(Option::is_none) {
@@ -202,7 +203,10 @@ impl Desk {
         let previous = self.previous_cover(id, &source);
         self.loads.insert(id);
         let generation=self.generation;
-        let catalog_document = self.lib.snapshot.is_some() && matches!(self.lib.books[id].format.as_ref(), "EPUB" | "PDF");
+        // A browsed file can be visible before it belongs to the catalog.
+        // Use the same opening-page fallback as the directly opened folder.
+        let catalog_document = self.lib.snapshot.is_some() && id < self.lib.registered().len()
+            && matches!(self.lib.books[id].format.as_ref(), "EPUB" | "PDF");
         let task=cx.background_spawn(async move {
             let result = if catalog_document { source.load_with(previous, art::CoverUse::Catalog) } else { source.load(previous) };
             (source,result)

@@ -109,7 +109,23 @@ impl Desk {
 
     pub fn watch_library(window: &mut Window, cx: &mut ViewContext<Self>) {
         cx.observe_window_activation(window,|s,w,cx| {
-            if w.is_window_active() { s.refresh_if_changed(w,cx);s.recheck_covers(w,cx);s.check_location(w, cx);s.validate_daily(w,cx); }
+            if w.is_window_active() {
+                s.refresh_if_changed(w,cx);
+                s.recheck_covers(w,cx);
+                s.check_location(w, cx);
+                s.poll_folder_cards(w, cx);
+                s.validate_daily(w,cx);
+            }
+        }).detach();
+        cx.spawn_in(window, async move |desk, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+                if desk.update_in(cx, |s,w,cx| {
+                    if w.is_window_active() && s.drag.is_none() && s.shelf_tab_stop() {
+                        s.poll_folder_cards(w, cx);
+                    }
+                }).is_err() { break; }
+            }
         }).detach();
         cx.spawn_in(window,async move |desk,cx| {
             loop {

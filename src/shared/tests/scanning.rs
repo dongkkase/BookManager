@@ -608,3 +608,81 @@ fn publish_results(snapshot:Option<&Path>)->Result<()> {
     assert_eq!(fs::read_dir(first.parent().unwrap())?.count(),2);
     Ok(())
 }
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn moving_a_browsed_folder_indexes_its_subtree_and_undo_restores_the_original() -> Result<()> {
+    use crate::files::{engine::Plan, movement::Draft};
+    let (f, library) = setup(None)?;
+    let parent = library.parent().unwrap();
+    let profile = parent.join("profile");
+    let source = parent.join("받은 책/시리즈");
+    let destination = library.join("시리즈");
+    let book = source.join("부록/한글.epub");
+    let installed = destination.join("부록/한글.epub");
+    fs::create_dir_all(book.parent().unwrap())?;
+    fs::copy("examples/books/02 바다를 걷는 시간.epub", &book)?;
+    let bytes = fs::read(&book)?;
+    let make = || Draft::build(std::slice::from_ref(&source), Some(library.clone()), false, &Progress::default())?.plan(true);
+    let plan = make()?;
+    let mut unrelated = Plan::new(plan.rows.clone());
+    unrelated.target = Some(library.clone());
+    assert!(f.link.change_paths(&profile, &unrelated, None, &Progress::default()).is_err());
+    assert!(book.exists() && !installed.exists());
+    let result = f.link.change_paths(&profile, &plan, None, &Progress::default())?;
+    assert!(!result.refresh_warning && !result.cleanup_warning);
+    assert_eq!(fs::read(&installed)?, bytes);
+    assert!(!source.exists());
+    let loaded = f.link.load()?;
+    let id = loaded.lookup(&installed).unwrap();
+    assert!(loaded.snapshot.as_ref().unwrap().cover(id).unwrap().is_file());
+    assert!(loaded.lookup(&library.join("노트.txt")).is_none());
+    let (id, changes) = f.link.undo_paths(&profile)?;
+    let mut wrong = Plan::new(changes.clone());
+    wrong.rows[0].to = parent.join("다른 위치");
+    assert!(f.link.change_paths(&profile, &wrong, Some(&id), &Progress::default()).is_err());
+    assert!(installed.exists() && !wrong.rows[0].to.exists());
+    f.link.change_paths(&profile, &Plan::new(changes), Some(&id), &Progress::default())?;
+    assert!(!destination.exists());
+    assert_eq!(fs::read(&book)?, bytes);
+    assert!(f.link.load()?.lookup(&installed).is_none());
+    let db = f.link.read()?;
+    assert_eq!(db.query_row("SELECT count(*) FROM dup_target_index", [], |r| r.get::<_, i64>(0))?, 0);
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn moving_a_browsed_folder_into_an_existing_local_folder_preserves_conflicts_and_undo() -> Result<()> {
+    use crate::files::{engine::Plan, movement::{Choice, Draft}};
+    let dir = tempfile::tempdir()?;
+    let parent = dir.path().canonicalize()?;
+    let profile = parent.join("profile");
+    let source = parent.join("다운로드/책장");
+    let target = parent.join("서재");
+    let destination = target.join("책장");
+    fs::create_dir_all(source.join("하위"))?;
+    fs::create_dir_all(&destination)?;
+    fs::write(source.join("첫권.txt"), b"added")?;
+    fs::write(source.join("하위/둘째.txt"), b"two")?;
+    fs::write(destination.join("첫권.txt"), b"keep")?;
+    let mut draft = Draft::build(std::slice::from_ref(&source), Some(target.clone()), false, &Progress::default())?;
+    assert_eq!(draft.counts().1, 1);
+    assert!(draft.plan(true).is_err());
+    draft.choose(Choice::Rename, true);
+    let plan = draft.plan(true)?;
+    let folders = std::slice::from_ref(&target);
+    let result = change_local_paths(folders, &profile, &plan, None, &Progress::default())?;
+    assert!(!result.cleanup_warning);
+    assert!(source.parent().unwrap().is_dir() && !source.exists());
+    assert_eq!(fs::read(destination.join("첫권.txt"))?, b"keep");
+    assert_eq!(fs::read(destination.join("첫권 (2).txt"))?, b"added");
+    assert_eq!(fs::read(destination.join("하위/둘째.txt"))?, b"two");
+    let (id, changes) = undo_local_paths(folders, &profile)?;
+    change_local_paths(folders, &profile, &Plan::new(changes), Some(&id), &Progress::default())?;
+    assert_eq!(fs::read(source.join("첫권.txt"))?, b"added");
+    assert_eq!(fs::read(source.join("하위/둘째.txt"))?, b"two");
+    assert_eq!(fs::read(destination.join("첫권.txt"))?, b"keep");
+    assert_eq!(fs::read_dir(destination)?.count(), 1);
+    Ok(())
+}

@@ -257,11 +257,16 @@ impl Desk {
     }
 
     pub fn undo_files(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        let Some(link)=self.lib.shared.clone() else {return;};
+        let link = self.lib.shared.clone();
+        if link.is_none() && (!self.lib.local || self.lib.snapshot.is_some()) { return; }
+        let folders = self.lib.connections();
         if self.opening_book || self.tracking_reader {return;}
         let from_tree = self.tree_focus.is_focused(w);
         self.run_job("최근 변경 확인",w,cx,move|progress|{
-            let (id,changes)=link.undo_paths(&profile::root())?;
+            let (id, changes) = match &link {
+                Some(link) => link.undo_paths(&profile::root())?,
+                None => shared::undo_local_paths(&folders, &profile::root())?,
+            };
             for change in &changes {
                 anyhow::ensure!(!progress.stopped(), "중단");
                 if !id.starts_with("names-") { change.version.check(&change.from)?; }
@@ -344,7 +349,10 @@ impl Desk {
     }
 
     fn apply_paths(&mut self,plan:Plan,action:PathAction,w:&mut Window,cx:&mut Context<Self>) {
-        let Some(link)=self.lib.shared.clone() else {return;};
+        let link = self.lib.shared.clone();
+        if link.is_none() && (!self.lib.local || self.lib.snapshot.is_some()
+            || !matches!(action, PathAction::Library { folder: Some(_), .. } | PathAction::Undo(_))) { return; }
+        let folders = self.lib.connections();
         if self.audio.is_some() || self.opening_book || self.tracking_reader {
             self.message("열어 둔 책과 오디오 플레이어를 닫아 주세요.",cx);
             return;
@@ -386,11 +394,15 @@ impl Desk {
                 }
             }
             let root=profile::root();
-            let (map,saved,failed,skipped)=if undo.as_ref().is_some_and(|id|id.starts_with("names-")) {
+            let (map,saved,failed,skipped)=if let Some(link) = &link && undo.as_ref().is_some_and(|id|id.starts_with("names-")) {
                 let result=link.optimize_names(&root,&plan,undo.as_deref(),&progress)?;
                 (result.map,result.saved,result.errors.len(),result.stopped)
             } else {
-                (link.change_paths(&root,&plan,undo.as_deref(),&progress)?,plan.rows,0,0)
+                let map = match &link {
+                    Some(link) => link.change_paths(&root, &plan, undo.as_deref(), &progress)?,
+                    None => shared::change_local_paths(&folders, &root, &plan, undo.as_deref(), &progress)?,
+                };
+                (map, plan.rows, 0, 0)
             };
             if plan.target.is_some() { progress.mark("목록 갱신 중...", "", 0, 0); }
             let versions=saved.iter().filter(|m|!m.version.folder).filter_map(|row|
@@ -425,6 +437,10 @@ impl Desk {
                     interface::translated!("{}개의 항목을 라이브러리로 이동했습니다.", moved)
                 }
             };
+            if map.refresh_warning {
+                message.push(' ');
+                message.push_str(interface::tr("이동은 완료했지만 목록을 갱신하지 못했습니다. 대상 폴더를 새로고침하세요."));
+            }
             if warning {
                 if !message.is_empty() { message.push(' '); }
                 message.push_str(interface::tr("남은 임시 파일과 빈 폴더 정리를 확인하세요."));
@@ -440,7 +456,15 @@ impl Desk {
     pub(crate) fn reconnect_paths(&mut self,map:engine::Remap,versions:&HashMap<PathBuf,import::Identity>,w:&mut Window,cx:&mut Context<Self>) {
         self.work.remap(&map,versions);
         self.files.completed=Some(map);
-        self.rescan(w,cx);
+        // A transient source normally refreshes only its own file list. A
+        // move also changes the registered destination and navigation trail.
+        if matches!(self.browser.route, Route::Folder(id) if self.lib.folders[id].transient)
+            && self.files.path_result.is_some() {
+            let shared = self.lib.shared.is_some();
+            self.replace_catalog(if shared { Vec::new() } else { self.lib.connections() }, shared, w, cx);
+        } else {
+            self.rescan(w,cx);
+        }
     }
 
 }

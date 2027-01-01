@@ -3817,7 +3817,10 @@ fn shelf_tools_keep_the_selected_book_while_resizing_and_jumping_by_keyboard() {
     app.operation("");
     app.operation("root");
     let mut key = |key: &str| app.operation(&format!("organize-keys-{key}"))["controls"].clone();
-    key("book");
+    let original = key("book");
+    let released = key("scale-release");
+    assert_eq!(released["shelfStatus"]["scale"], 150.);
+    assert!(released["shelfStatus"]["cover"].as_f64().unwrap() > original["shelfStatus"]["cover"].as_f64().unwrap());
     let before = key("bar-item-scale");
     assert_eq!(before["control"], "item-scale");
     let start = before["shelfStatus"]["scale"].as_f64().unwrap();

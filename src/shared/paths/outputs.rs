@@ -59,7 +59,7 @@ impl Shared {
             .context("서재 DB 쓰기 준비 실패")?;
         if !plan.rows.is_empty() {
             remap_settings(&mut settings.value,&map)?;
-            columns(&tx, &connection.columns, &plan, &map, &registered, progress)
+            columns(&tx, &connection.columns, &plan, &map, &registered, false, progress)
                 .context("서재에서 원본 파일의 경로와 읽기 기록 변경 실패")?;
         }
         self.verify_paths()?;

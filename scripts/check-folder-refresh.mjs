@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export async function checkFolderRefresh({ step, folder, db, library }) {
+export async function checkFolderRefresh({ step, folder, db, library, epub }) {
     const here = join(folder, 'refresh-test');
     const retained = join(here, 'f5-keep.txt');
     const renamed = join(here, 'f5-leave.txt');
@@ -109,6 +109,37 @@ export async function checkFolderRefresh({ step, folder, db, library }) {
     assert.equal((await key('bar-nav-back')).folderName, 'refresh-test');
     await step('organize-key-undo');
     assert.equal(saved(deep), 3);
+
+    // A displayed folder gains covers without opening it or writing the index.
+    await key('refresh-folder');
+    const cards = async () => new Map((await key('visible-cards')).folderCards);
+    const fresh = join(here, '00-incoming');
+    const first = join(fresh, '01.epub');
+    await cards();
+    mkdirSync(fresh);
+    await cards();
+    assert.equal((await cards()).get('00-incoming'), 0);
+    copyFileSync(epub, first);
+    assert.equal((await cards()).get('00-incoming'), 1);
+    mkdirSync(join(fresh, 'part'));
+    for (const name of ['02.epub', '03.epub']) copyFileSync(epub, join(fresh, 'part', name));
+    assert.equal((await cards()).get('00-incoming'), 3);
+    const third = join(fresh, 'part', '03.epub');
+    renameSync(third, third + '.disabled');
+    assert.equal((await cards()).get('00-incoming'), 2);
+    renameSync(third + '.disabled', third);
+    assert.equal((await cards()).get('00-incoming'), 3);
+    assert.equal(saved(first), undefined);
+    assert.equal(listed(first), undefined);
+    await key('context-folder');
+    assert.deepEqual((await key('bar-context-move')).moves, [1, 0, 0]);
+    assert.equal((await step('organize-files-move-apply')).folderName, '00-incoming');
+    const destination = join(folder, '00-incoming', '01.epub');
+    assert.equal(saved(destination), statSync(epub).size);
+    assert.equal(listed(destination), statSync(epub).size);
+    await step('organize-key-undo');
+    assert.equal(saved(first), statSync(epub).size);
+    assert.equal(saved(destination), undefined);
     await key('dashboard');
     console.log('폴더 갱신 · 등록 전 목록·집계·검색, 경로 옆 새로고침과 F5, 선택 복원, 사라진 책의 복귀와 하위 경로 범위를 확인했습니다.');
 }
