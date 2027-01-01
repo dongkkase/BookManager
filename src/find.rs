@@ -63,10 +63,32 @@ impl Source {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SearchFailure { Metadata, Content, Both, Library }
+
+impl SearchFailure {
+    fn detail(self) -> &'static str {
+        match self {
+            Self::Metadata => "파일 정보 검색에 실패했습니다.",
+            Self::Content => "내용 검색에 실패했습니다.",
+            Self::Both => "파일 정보와 내용 검색에 실패했습니다.",
+            Self::Library => "서재 연결을 확인하고 다시 검색하세요.",
+        }
+    }
+
+    fn caption(self, target: Target) -> &'static str {
+        if target == Target::All && matches!(self, Self::Metadata | Self::Content) {
+            self.detail()
+        } else {
+            "서재를 검색할 수 없습니다."
+        }
+    }
+}
+
 #[derive(Default)]
 struct Found {
     paths: Vec<PathBuf>,
-    warning: Option<&'static str>,
+    warning: Option<SearchFailure>,
     limited: bool,
     content_empty: Option<bool>,
 }
@@ -74,9 +96,9 @@ struct Found {
 impl Found {
     fn merge(info: Result<Vec<PathBuf>>, content: Result<(Vec<PathBuf>,bool)>) -> Self {
         let warning = match (info.is_err(), content.is_err()) {
-            (true,true) => Some("파일 정보와 내용 검색에 실패했습니다."),
-            (true,false) => Some("파일 정보 검색에 실패했습니다."),
-            (false,true) => Some("내용 검색에 실패했습니다."),
+            (true,true) => Some(SearchFailure::Both),
+            (true,false) => Some(SearchFailure::Metadata),
+            (false,true) => Some(SearchFailure::Content),
             _ => None,
         };
         let content_empty = content.as_ref().ok().map(|(_, empty)| *empty);
@@ -97,12 +119,16 @@ pub struct ResultSet {
     query: String,
     target: Target,
     pub ids: Vec<usize>,
-    pub warning: Option<&'static str>,
+    warning: Option<SearchFailure>,
     pub limited: bool,
     pub hint: bool,
 }
 
 impl ResultSet {
+    pub(crate) fn warning(&self) -> Option<&'static str> {
+        self.warning.map(|failure| failure.caption(self.target))
+    }
+
     fn new(found: Found, lib: &Library, request: Request) -> Self {
         let mut ids = Vec::new();
         if lib.snapshot.is_none() && request.target == Target::All {
@@ -167,6 +193,7 @@ struct Request {
 #[derive(Default)]
 pub struct Search {
     running: Option<Request>,
+    pub(crate) retry_return: Option<FocusHandle>,
     serial: u64,
     pub restore_selection: bool,
     pub index: panel::Index,
@@ -211,7 +238,7 @@ impl Desk {
         let task = cx.background_spawn(async move {
             match source {
                 Ok(source) => source.search(&job.query, job.target),
-                Err(_) => Found { warning: Some("서재 연결을 확인하고 다시 검색하세요."), ..Default::default() },
+                Err(_) => Found { warning: Some(SearchFailure::Library), ..Default::default() },
             }
         });
         cx.spawn(async move |desk,cx| {
@@ -271,23 +298,41 @@ impl Desk {
             .offset(point(px(-7.), px(below))).snap_to_window_with_margin(self.popup_margin(12.)).child(note))
     }
 
+    pub(crate) fn search_notice_height(&self) -> f32 {
+        let Some(found) = self.search_result() else { return 0.; };
+        if found.warning.is_some() {
+            10. + footer_hit()
+        } else if found.limited {
+            10. + (interface::size(12.) * 1.44).round().max(15.)
+        } else { 0. }
+    }
+
     pub(crate) fn search_notice(&self, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
-        let mut row = row().flex_none().w_full().h(px(35.)).px(px(16.)).gap(px(8.))
-            .bg(rgb(mix(c.card, c.gold, 0.08))).child(icon("AlertCircle", 15., c.gold))
+        let mut row = row().flex_none().w_full().h(px(self.search_notice_height())).px(self.browse_padding()).gap(px(8.))
+            .bg(rgba((c.gold << 8) | 20)).child(icon("AlertCircle", 15., c.gold).flex_none())
             .id("search-notice").overflow_x_scroll();
         let Some(found) = self.search_result() else { return row; };
-        if let Some(warning) = found.warning { row = row.child(label(warning, 12., 500., c.gold)); }
+        if let Some(problem) = found.warning {
+            let text = problem.caption(found.target);
+            let caption = label(text, 12., 500., c.gold).flex_none().id("search-warning");
+            row = row.child(if text == problem.detail() { caption } else { title_hint(caption, problem.detail(), c) });
+        }
         if found.limited {
             row = row.child(label(format!("{} {} · {}", interface::tr("표시된 검색 결과"), number(found.ids.len()),
-                interface::tr("검색 결과는 최대 3,000개까지 표시합니다")), 12., 500., c.gold));
+                interface::tr("검색 결과는 최대 3,000개까지 표시합니다")), 12., 500., c.gold).flex_none());
         }
         if found.warning.is_some() {
-            row = row.child(click(center().px(px(13.)).rounded(px(7.)).bg(rgb(c.accent)).h(px(29.))
+            row = row.child(click(center().flex_none().px(px(8.)).rounded(px(7.)).bg(rgb(c.accent)).h(px(footer_hit()))
                 .child(label("새로고침", 12., 620., c.button)), "retry-search", cx, |s,w,cx| {
                     s.find.invalidate(&mut s.browser);
                     s.refresh(w, cx);
-                }).hover(|v| v.opacity(0.9)));
+                    // The button disappears while searching. Resume Tab at
+                    // this position even if the retry fails again.
+                    let position = cx.focus_handle().tab_stop(true);
+                    position.focus(w, cx);
+                    s.find.retry_return = Some(position);
+                }));
         }
         row
     }

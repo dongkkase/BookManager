@@ -97,7 +97,7 @@ impl Desk {
         if b.needs_results(&self.lib) {
             return center_box.child(message("등록 라이브러리 검색 중..."));
         }
-        let warning = self.search_result().and_then(|r| r.warning);
+        let warning = self.search_result().and_then(|r| r.warning());
         let filtered = !b.query.trim().is_empty() || b.route.browse_filters() && b.filter_on() || warning.is_some();
         if b.route.reading_list() && !filtered {
             let title = match b.route {

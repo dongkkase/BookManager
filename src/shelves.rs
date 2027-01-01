@@ -103,14 +103,11 @@ impl Desk {
             layout::panel_height(area, None, content, first)
         }
     }
-    fn extra_bar(&self) -> bool {
-        self.search_result().is_some_and(|r| r.warning.is_some() || r.limited)
-    }
     fn shelf_content_top(&self) -> f32 {
         let filters = self.filter_bar_height();
         let note = if self.browser.route.recent().is_some() {
             self.browser.recent_layout.hint_height.max(16. + (interface::size(11.) * 1.45).round())
-        } else if self.extra_bar() { 35. } else { 0. };
+        } else { self.search_notice_height() };
         workspace_header_height() + self.path_bar_height() + filters + note
     }
     fn shows_table(&self) -> bool {
@@ -301,13 +298,16 @@ impl Desk {
         let no_columns = !is_table && self.shows_table();
         let focused_control = self.keys.page_focus(w);
         let (mut body, author_detail, empty_panel, header) = self.controls(keyboard::Area::Toolbar, |s| {
-            let body = col().relative().h_full().flex_1().child(s.path_bar(w, cx));
+            let body = col().relative().h_full().flex_1().child(s.path_bar(w, cx))
+                .when_some(s.find.retry_return.as_ref().filter(|p| p.is_focused(w)), |n, position| {
+                    n.child(div().absolute().size(px(0.)).track_focus(position))
+                });
             let detail = if let Route::Author(id) = s.browser.route {
                 Some(s.author_detail(id, g, &map, &scroll, w, cx))
             } else { None };
             let body = if s.browser.route.recent().is_some() {
                 body.child(s.recent_hint())
-            } else if s.extra_bar() {
+            } else if s.search_notice_height() > 0. {
                 body.child(crate::style::scroll::Area(s.search_notice(cx)))
             } else { body };
             let empty = (s.browser.entries.is_empty() && s.browser.groups.is_empty()

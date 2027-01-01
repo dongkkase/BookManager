@@ -1,4 +1,4 @@
-use super::{Action,Source,Found,database,extract,LIMIT};
+use super::{Action,Source,Found,Target,database,extract,LIMIT};
 use crate::{Library,snapshot};
 use anyhow::{Result,Context as _};
 use rusqlite::Connection;
@@ -26,12 +26,19 @@ fn literal_normalization_limits_dedup_and_partial_results() -> Result<()> {
     assert_eq!(one.paths,list[..3]);
     let partial = Found::merge(empty("db"),Ok((list[..1].to_vec(),false)));
     assert_eq!(partial.paths,list[..1]);
-    assert!(partial.warning.is_some());
+    let failure = partial.warning.unwrap();
+    assert_eq!(failure.caption(Target::All), "파일 정보 검색에 실패했습니다.");
+    assert_eq!(failure.caption(Target::Metadata), "서재를 검색할 수 없습니다.");
     let partial = Found::merge(Ok(list[..1].to_vec()),Err(anyhow::anyhow!("index")));
     assert_eq!(partial.paths,list[..1]);
-    assert!(partial.warning.is_some());
+    let failure = partial.warning.unwrap();
+    assert_eq!(failure.caption(Target::All), "내용 검색에 실패했습니다.");
+    assert_eq!(failure.caption(Target::Content), "서재를 검색할 수 없습니다.");
     let none = Found::merge(empty("db"),Err(anyhow::anyhow!("index")));
-    assert!(none.paths.is_empty() && none.warning.unwrap().contains("정보와 내용"));
+    assert!(none.paths.is_empty());
+    let failure = none.warning.unwrap();
+    assert_eq!(failure.caption(Target::All), "서재를 검색할 수 없습니다.");
+    assert_eq!(failure.detail(), "파일 정보와 내용 검색에 실패했습니다.");
     Ok(())
 }
 

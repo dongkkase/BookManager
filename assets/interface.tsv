@@ -5885,6 +5885,11 @@ OCR/암호 등 제외	OCR/encrypted skipped	OCR・暗号などを除外
 폴더 스캔 중...	Scanning folder...	フォルダーをスキャン中...
 폴더를 열 수 없습니다	Could not open the folder	フォルダーを開けません
 최근 검색어가 없습니다.	No recent searches.	最近の検索はありません。
+검색 기록을 저장하지 못했습니다.	Could not save search history.	検索履歴を保存できませんでした。
+서재를 검색할 수 없습니다.	Could not search the library.	ライブラリを検索できません。
+서재 연결을 확인하고 다시 검색하세요.	Check the library connection and search again.	ライブラリの接続を確認してからもう一度検索してください。
+최근 이동 경로를 저장하지 못했습니다. F5로 다시 확인하세요.	Could not save recent paths. Press F5 to check again.	最近移動したパスを保存できませんでした。F5 キーで再確認してください。
+검색어나 이동 경로가 너무 길어 기록하지 못했습니다.	The search term or path is too long to save.	検索語またはパスが長すぎるため、保存できませんでした。
 검색 기록 삭제	Delete search history item	検索履歴を削除
 검색 지우기	Clear search	検索をクリア
 저장 경로 복사	Copy storage path	保存先のパスをコピー

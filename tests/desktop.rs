@@ -6323,6 +6323,53 @@ fn empty_folder_returns_to_its_item_with_the_button_or_keyboard() {
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn search_failure_keeps_retry_in_tab_order_and_recovers_with_the_original_query() {
+    let home = tempfile::tempdir().unwrap();
+    let index = home.path().join("app/content_index/content.db");
+    std::fs::create_dir_all(index.parent().unwrap()).unwrap();
+    std::fs::write(&index, b"invalid test index").unwrap();
+    let launch = sample_books_with(home.path(), |cmd| {
+        cmd.env("BM_WIDTH", "1280").env("BM_HEIGHT", "720");
+    });
+    let mut app = launch();
+    app.operation("");
+    app.operation("appearance-english");
+    app.operation("root");
+    let mut key = |op: &str| app.operation(&format!("organize-keys-{op}"))["controls"].take();
+    key("bar-target");
+    key("down");
+    assert_eq!(key("enter")["searchState"]["target"], "content");
+    key("ctrl-f");
+    key("no-matches");
+    let failed = key("enter");
+    assert_eq!(failed["searchState"]["warning"], "Could not search the library.");
+    assert_eq!(failed["searchState"]["noticeHeight"], 47.);
+    for control in ["search-clear", "search-history", "search-db", "genres", "retry-search"] {
+        assert_eq!(key("tab")["control"], control);
+    }
+    assert_eq!(key("tab")["main"], true);
+    assert_eq!(key("tab")["control"], "reset-search");
+    assert_eq!(key("shift-tab")["main"], true);
+    assert_eq!(key("shift-tab")["control"], "retry-search");
+    assert_eq!(key("space")["searchState"]["warning"], failed["searchState"]["warning"]);
+    assert_eq!(key("shift-tab")["control"], "genres");
+    assert_eq!(key("tab")["control"], "retry-search");
+    key("enter");
+    assert_eq!(key("tab")["control"], "retry-search");
+    assert_eq!(std::fs::read(&index).unwrap(), b"invalid test index");
+    std::fs::remove_file(index).unwrap();
+    let retried = key("enter");
+    assert_eq!(retried["searchState"]["noticeHeight"], 0.);
+    assert_eq!(retried["searchState"]["indexHint"], true);
+    assert_eq!(retried["details"]["query"], failed["details"]["query"]);
+    assert_eq!(key("tab")["main"], true);
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn empty_search_restores_the_table_and_keeps_reading_list_empty_states_distinct() {
     let home = tempfile::tempdir().unwrap();
     let launch = sample_books(home.path());

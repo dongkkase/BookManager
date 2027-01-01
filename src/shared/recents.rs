@@ -157,7 +157,10 @@ impl Desk {
                         saved.next
                     }
                     Err(_)=>{
-                        s.message("검색·경로 기록을 저장하지 못했습니다. F5로 다시 확인하세요.",cx);
+                        s.message(match edit.0 {
+                            List::Query => "검색 기록을 저장하지 못했습니다.",
+                            List::Path => "최근 이동 경로를 저장하지 못했습니다. F5로 다시 확인하세요.",
+                        }, cx);
                         original
                     }
                 };

@@ -1711,6 +1711,8 @@ impl Desk {
         controls["searchState"] = serde_json::json!({
             "active": !self.browser.query.is_empty(), "here":!self.browser.global_search, "target":self.browser.target,
             "indexHint": self.index_hint(w).is_some(), "indexBusy":self.find.index.busy(),
+            "warning": self.search_result().and_then(|r| r.warning()).map(interface::tr),
+            "noticeHeight": self.search_notice_height(),
             "reset": self.keys.groups[Area::Toolbar as usize].entries.iter().any(|b| b.name() == "reset-search" && b.present()),
             "columns": self.keys.groups[Area::Toolbar as usize].entries.iter().any(|b| b.name() == "column-sort" && b.present()),
         });
