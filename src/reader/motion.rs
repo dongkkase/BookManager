@@ -28,6 +28,17 @@ impl Drag {
     }
 }
 
+// A landscape page crosses the spine. Sample it once, then place the
+// matching half on each leaf without mirroring right-to-left books.
+fn split_spread(page: &image::RgbaImage, w: u32, h: u32, top: i64, paper: image::Rgba<u8>) -> [image::RgbaImage; 2] {
+    let middle = i64::from(page.width() / 2);
+    [i64::from(w) - middle, -middle].map(|x| {
+        let mut leaf = image::RgbaImage::from_pixel(w, h, paper);
+        image::imageops::replace(&mut leaf, page, x, top);
+        leaf
+    })
+}
+
 struct Sheets {
     rect:Rect,
     width:u32,
@@ -40,6 +51,7 @@ struct Sheets {
 pub(super) struct Animation {
     sheets:Option<Sheets>,
     pub target:usize,
+    selected: usize,
     pub left:bool,
     pub effect:Effect,
     pub turn:Turn,
@@ -76,7 +88,7 @@ impl Reader {
     pub(super) fn turn_area(&self, places: &[Place]) -> Rect {
         let stage = self.stage();
         if self.pdf_flipbook() {
-            return Rect{x:14., y:14., w:(stage.w-28.).max(1.), h:(stage.h-28.).max(1.)};
+            return self.flipbook_bounds();
         }
         let width = places.iter().map(|p|p.rect.w).fold(1.,f32::max)
             * if self.spread() {2.} else {1.};
@@ -111,11 +123,15 @@ impl Reader {
             return;
         }
         let Some(target)=self.neighbor(self.page,delta) else {return;};
+        // Stepping back selects the preceding page even if it is the second
+        // leaf of a spread. Dragging the sheet targets the spread itself.
+        let trailing = self.session.kind == "comic" || self.session.kind == "pdf" && self.prefs.mode == Flow::Auto;
+        let selected = if delta < 0 && !dragging && trailing && self.spread() { self.page - 1 } else { target };
         self.stop_reading();
         let effect=self.effect(cx);
         self.frames.clear();
         self.last_turn_ms=0.;
-        if effect==Effect::None && !dragging && self.ready(target) {self.jump(target,w,cx);return;}
+        if effect==Effect::None && !dragging && self.ready(target) {self.jump(selected,w,cx);return;}
         let left=(delta<0)^self.prefs.rtl;
         self.selection=None;
         if matches!(self.panel,Panel::Selection(_)) {self.panel=Panel::None;}
@@ -128,7 +144,7 @@ impl Reader {
                 turn.touch=((bounds.y+bounds.h*turn.touch-edge.rect.y)/edge.rect.h).clamp(0.,1.);
             }
         }
-        self.animation=Some(Animation{sheets:None,target,left,effect,turn,from:0.,to:1.,started:None,
+        self.animation=Some(Animation{sheets:None,target,selected,left,effect,turn,from:0.,to:1.,started:None,
             progress:0.,elapsed_fraction:0.,holding:false,duration:match effect {
                 Effect::Page=>self.prefs.speed.clamp(180,1400) as f32,
                 Effect::Fade=>curl::FADE_MS,Effect::Slide=>curl::SLIDE_MS,Effect::None=>0.,
@@ -188,9 +204,10 @@ impl Reader {
             return;
         };
         let target=a.target;
+        let selected = a.selected;
         if self.session.kind == "comic" && self.places(self.page).into_iter().chain(self.places(target))
             .any(|p| self.invalid.contains(&p.key)) {
-            self.jump(target, w, cx);
+            self.jump(selected, w, cx);
             return;
         }
         if self.places(target).iter().any(|p|self.invalid.contains(&p.key)) || self.fatal {
@@ -227,11 +244,11 @@ impl Reader {
         self.animation=None;
         if complete {
             self.interaction.frame = None;
-            self.page=target;
+            self.select_page(selected);
             self.pan=(0.,0.);
             self.scroll=0.;
             self.follow_tray();
-            self.page_input.update(cx,|el,cx|el.set(&(self.page+1).to_string(),w,cx));
+            self.reset_position_bar(w, cx);
             self.save();
         }
         w.request_animation_frame();
@@ -246,11 +263,19 @@ impl Reader {
         let spread=self.spread();
         let slots=if spread {2.}else{1.};
         let all=from.iter().chain(next.iter());
-        let width=all.clone().map(|p|p.rect.w).fold(0.,f32::max);
+        let split = |p: &Place| spread && self.full_sheet(p.index);
+        let has_split = all.clone().any(split);
+        let width = all.clone().map(|p| if split(p) { p.rect.w * 0.5 } else { p.rect.w }).fold(0., f32::max);
         let top=all.clone().map(|p|p.rect.y).fold(f32::INFINITY,f32::min);
         let bottom=all.map(|p|p.rect.y+p.rect.h).fold(0.,f32::max);
-        let rect=Rect{x:((self.stage().w-width*slots)*0.5+self.pan.0).round(),y:top,w:width*slots,h:bottom-top};
+        let center = if self.pdf_flipbook() {
+            let frame = self.flipbook_bounds();
+            frame.x + frame.w * 0.5
+        } else { self.stage().w * 0.5 + self.pan.0 };
+        let rect=Rect{x:(center-width*slots*0.5).round(),y:top,w:width*slots,h:bottom-top};
         let factor=self.scale.min((1_450_000./(rect.w*rect.h)).sqrt());
+        // Leaf::resample limits both axes of the complete image to 4096.
+        let factor = if has_split { factor.min(2048. / width) } else { factor };
         let w=(width*factor).round().clamp(2.,4096.) as u32;
         let h=(rect.h*factor).round().clamp(2.,4096.) as u32;
         let margin = if self.pdf_flipbook() {
@@ -264,12 +289,24 @@ impl Reader {
             else { Rgba([color as u8, (color >> 8) as u8, (color >> 16) as u8, 255]) };
         let mut images:Vec<Picture>=Vec::with_capacity(4);
         for pair in [from,next] {
+            if let [page] = pair.as_slice() && split(page) {
+                let image = self.turn_texture(*page)?;
+                let source = Leaf { width: page.key.w, height: page.key.h, pixels: image.as_bytes(0)? };
+                let tw = (page.rect.w * 0.5 * factor).round().clamp(1., w as f32) as u32 * 2;
+                let th = (page.rect.h * factor).round().clamp(1., h as f32) as u32;
+                let scaled = source.resample(tw, th)?;
+                let wide = RgbaImage::from_raw(tw, th, scaled.pixels)?;
+                let dy = ((page.rect.y - top) * factor).round() as i64;
+                images.extend(split_spread(&wide, w, h, dy, paper)
+                    .map(|half| Arc::new(RenderImage::new([image::Frame::new(half)]))));
+                continue;
+            }
             for side in 0..2 {
                 if !spread && side==1 {
                     images.push(images.last()?.clone());
                     continue;
                 }
-                let place=pair.iter().find(|p|!spread || (p.rect.x+p.rect.w*0.5>rect.x+width)==(side==1));
+                let place=pair.iter().find(|p|!spread || (p.rect.x+p.rect.w*0.5>center)==(side==1));
                 if let Some(p)=place {
                     let img=self.turn_texture(*p)?;
                     if p.key.w==w && p.key.h==h {
@@ -297,6 +334,16 @@ impl Reader {
             }
         }
         Some(Sheets{rect,width:w,height:h,margin,images:images.try_into().ok()?,last:None})
+    }
+
+    #[cfg(feature="visual-checks")]
+    pub(super) fn turn_coverage(&self) -> Option<[bool; 4]> {
+        let turn = self.animation.as_ref()?;
+        let sheets = turn.sheets.as_ref()?;
+        let center = (sheets.width * (sheets.height / 2) + sheets.width / 2) as usize;
+        Some(sheets.images.each_ref().map(|image| {
+            image.as_bytes(0).is_some_and(|data| data[center * 4 + 3] != 0)
+        }))
     }
 
     pub(super) fn curl_picture(&mut self,w:&mut Window,cx:&mut Context<Self>)->Option<(Picture,Rect)> {
@@ -335,5 +382,26 @@ impl Reader {
             if let Some(img)=self.old_frames.pop_front() {cx.drop_image(img,Some(w));}
         }
         Some((image,rect))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_spread;
+    use image::{Rgba, RgbaImage};
+
+    #[test]
+    fn landscape_keeps_the_two_inner_columns_in_order_and_pads_only_the_outside() {
+        let source = RgbaImage::from_fn(6, 2, |x, y| Rgba([x as u8, y as u8, 77, 255]));
+        let paper = Rgba([0; 4]);
+        let [left, right] = split_spread(&source, 4, 4, 1, paper);
+        for y in 0..4 {
+            for x in 0..8 {
+                let half = if x < 4 { &left } else { &right };
+                let expected = if x == 0 || x == 7 || y == 0 || y == 3 { &paper }
+                    else { source.get_pixel(x - 1, y - 1) };
+                assert_eq!(half.get_pixel(x % 4, y), expected);
+            }
+        }
     }
 }

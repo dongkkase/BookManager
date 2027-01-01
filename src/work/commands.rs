@@ -69,7 +69,7 @@ impl Desk {
             && m.platform == cfg!(target_os = "macos")
             && self.menu==Menu::None && self.splash.is_none() && !self.pending && !self.work_busy()
             && !self.find.index.busy() && !self.saving_catalog && !self.lifting() && self.drag.is_none()
-            && (self.keys.focused(w) || [&self.focus,&self.tree_focus,&self.calendar_focus,&self.letter_focus].into_iter().any(|h|h.is_focused(w)))
+            && (self.keys.focused(w) || [&self.focus,&self.work.command_return,&self.tree_focus,&self.calendar_focus,&self.letter_focus].into_iter().any(|h|h.is_focused(w)))
     }
 
     fn command_list(&self, cx: &App) -> Vec<Command> {
@@ -84,18 +84,28 @@ impl Desk {
 
     fn execute_command(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
         let Some(command) = self.command_list(cx).get(index).cloned() else { return };
-        self.menu = Menu::None;
-        self.focus.focus(w, cx);
+        let dialog = matches!(command.action, Action::Preference(_) | Action::Shortcuts);
+        if dialog {
+            // A new modal replaces the search input. When it closes, Tab
+            // starts at the window edge, even if the file list is focusable.
+            self.close_commands(w, cx);
+            if self.shelf_tab_stop() { self.work.command_return.focus(w, cx); }
+            else { self.focus.focus(w, cx); }
+        } else {
+            self.menu = Menu::None;
+        }
         match command.action {
             Action::Tab(t) => self.open_workspace_tab(t, w, cx),
             Action::Tool(t) => self.open_tool(t, vec![], w, cx),
             Action::Go(to) => self.go(to, w, cx),
             Action::Preference(page) => self.open_preference_page(page, w, cx),
             Action::Shortcuts => self.pop(Menu::Help, w, cx),
-            Action::Web(url) => {
-                self.close_commands(w, cx);
-                self.open_help_link(url, cx);
-            }
+            Action::Web(url) => self.open_help_link(url, cx),
+        }
+        // Unmounting the command dialog returns focus to its trigger after
+        // the destination changes. A newly opened dialog owns its own focus.
+        if !dialog && self.menu == Menu::None {
+            self.close_commands(w, cx);
         }
     }
 
@@ -164,8 +174,15 @@ impl Desk {
                 color: rgb(c.tint).into(), offset: Default::default(), blur_radius: px(0.), spread_radius: px(3.), inset: false,
             }]))
             .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| s.work.command.focus_handle(cx).focus(w,cx)))
-            .capture_action(cx.listener(|s, _: &input::Home, w, cx| s.command_key("home", w, cx)))
-            .capture_action(cx.listener(|s, _: &input::End, w, cx| s.command_key("end", w, cx)))
+            .when(!list.is_empty(), |n| n
+                .capture_action(cx.listener(|s, _: &input::Home, w, cx| s.command_key("home", w, cx)))
+                .capture_action(cx.listener(|s, _: &input::End, w, cx| s.command_key("end", w, cx)))
+                .capture_key_down(cx.listener(|s, event: &KeyDownEvent, w, cx| {
+                    let key = event.keystroke.key.as_str();
+                    if !event.prefer_character_input && matches!(key, "home" | "end" | "up" | "down") {
+                        s.command_key(key, w, cx);
+                    }
+                })))
             .child(icon("Search", 18., c.muted))
             .child(TextInput::padded(&self.work.command, row().flex_1().min_w_0().h(px(interface::size(28.)))
                 .text_size(px(interface::size(14.))).font(interface::ui_font(400.)).text_color(rgb(c.ink))))

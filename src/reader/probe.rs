@@ -10,6 +10,8 @@ pub(super) struct Check {
     since:Instant,
     #[cfg(feature = "visual-checks")]
     fullscreen_requests: usize,
+    #[cfg(feature = "visual-checks")]
+    pub(super) turn_clip: std::rc::Rc<Cell<[f32; 2]>>,
 }
 
 impl Check {
@@ -28,6 +30,13 @@ impl Check {
 
     pub(super) fn pointer_drag(&self) -> bool {
         cfg!(feature = "visual-checks") && self.stage.starts_with("viewer-pointer-drag-")
+    }
+
+    fn pending_turn(&self, reader: &Reader) -> bool {
+        let allow_hold = self.stage.starts_with("hold-") || self.stage.starts_with("snapshot-");
+        !reader.pending.is_empty() || reader.animation.as_ref().is_some_and(|a| {
+            !allow_hold || !a.holding || !reader.ready(a.target) || !matches!(a.effect, Effect::Page | Effect::Fade)
+        })
     }
 
     fn transitioning(&self, _reader: &Reader, _cx: &gpui::App) -> bool {
@@ -52,6 +61,8 @@ impl Check {
             stage: stage.into(), waiting: false, since: Instant::now(),
             #[cfg(feature = "visual-checks")]
             fullscreen_requests: 0,
+            #[cfg(feature = "visual-checks")]
+            turn_clip: Default::default(),
         }
     }
 }
@@ -750,11 +761,7 @@ impl Reader {
         if !failed && self.selection.is_some() && self.desired.iter().any(|key| {
             key.selection.is_some() && !self.cache.contains_key(key) && !self.invalid.contains(key)
         }) { return; }
-        let allow_hold = check.stage.starts_with("hold-") || check.stage.starts_with("snapshot-");
-        let pending = self.animation.as_ref().is_some_and(|a| {
-            !allow_hold || !a.holding || !self.ready(a.target) || !matches!(a.effect, Effect::Page | Effect::Fade)
-        });
-        if !failed && (self.adjacent.loading || self.typefaces.loading || !self.ready(self.page) || pending || !self.pending.is_empty()
+        if !failed && (self.adjacent.loading || self.typefaces.loading || !self.ready(self.page) || check.pending_turn(self)
             || ((check.stage.starts_with("find") || check.stage=="select-find" || self.panel==Panel::Find) && self.finding)
             || ((check.stage.starts_with("position-") || check.stage.starts_with("snapshot-"))
                 && self.strip.captions.len()!=self.strip.requested.len())
@@ -772,7 +779,7 @@ impl Reader {
                 // A keyboard activation may queue a page, start a thumbnail
                 // transition or focus a voice after the first layout.
                 let focusing_voice = s.voice.focus_selected && s.panel == Panel::Speech && s.voice.sheet == voice::Sheet::Voices;
-                let transitioning = s.check.as_ref().is_some_and(|check| check.transitioning(s, cx));
+                let transitioning = s.check.as_ref().is_some_and(|check| check.transitioning(s, cx) || check.pending_turn(s));
                 if !failed && (!s.ready(s.page) || s.follow_hit.is_some() || focusing_voice || transitioning)
                     && let Some(check) = s.check.as_mut() {
                     check.waiting = false;
@@ -882,6 +889,7 @@ impl Reader {
             use gpui::Focusable;
             report["picture"] = json!(self.interaction.photo.as_ref().map(|p| p.rect(self.viewport)));
             report["emptySearch"] = json!(self.search.read(cx).content.is_empty());
+            report["searchSelection"] = json!(self.search.read(cx).selection_offsets());
             report["activeControl"] = json!(self.controls.current(_w).map(|t| t.0).or_else(|| {
                 if self.search.focus_handle(cx).is_focused(_w) { Some("search") }
                 else if self.page_input.focus_handle(cx).is_focused(_w) { Some("page-input") }
@@ -973,6 +981,15 @@ impl Reader {
             "glows": self.light_sources(self.page).iter().filter(|p| self.cache.get(&p.key).is_some_and(|tile| tile.ambient.is_some())).count(),
             "cached": self.cache.values().filter(|tile| tile.ambient.is_some()).count(),
         });
+        #[cfg(feature="visual-checks")]
+        if self.prefs.immersive && !self.session.reflowable() {
+            if let Some(coverage) = self.turn_coverage() {
+                report["turnCoverage"] = json!(coverage);
+                report["turnClip"] = json!(check.turn_clip.get());
+            }
+            report["ambient"]["frames"] = json!(self.light_sources(self.page).into_iter()
+                .map(|page| self.light_frame(page)).collect::<Vec<_>>());
+        }
         report["savePending"]=Value::Bool(pending);
         report["saveError"]=Value::Bool(failed);
         report["lookupFailed"]=Value::Bool(matches!(self.lookup.state,lookup::State::Failed));

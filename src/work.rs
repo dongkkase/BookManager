@@ -210,6 +210,7 @@ pub struct Work {
     after_queue: FocusHandle,
     incoming:Option<Incoming>,
     command:Entity<TextInput>,
+    pub(crate) command_return: FocusHandle,
     command_query:SharedString,
     cursor:usize,
     commands:ScrollHandle,
@@ -239,6 +240,7 @@ impl Work {
             }
         }).detach();
         Self {tab:Tab::Folder,queues:Default::default(),tools:tools::Bench::new(cx),imaging:None,image_menu:None,job:None,incoming:None,command,
+            command_return: cx.focus_handle().tab_stop(false),
             command_query:SharedString::default(),cursor:0,commands:ScrollHandle::new(),transfer:Default::default(),drops:Default::default(),results:results::Results::new(cx),
             from_catalog: cx.focus_handle().tab_stop(false),
             after_queue: cx.focus_handle().tab_stop(false),

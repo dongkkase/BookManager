@@ -16,7 +16,7 @@ pub(in crate::work::tools::writer) struct Toolbar {
 
 impl Toolbar {
     pub fn new(cx:&mut Context<Desk>)->Self {
-        let query = cx.new(|cx| TextInput::new("기능 찾기", cx));
+        let query = cx.new(|cx| TextInput::single_line("기능 찾기", cx));
         let mut previous = SharedString::default();
         cx.observe(&query, move |d, input, cx| {
             let text = &input.read(cx).content;

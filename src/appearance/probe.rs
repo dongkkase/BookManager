@@ -7,6 +7,7 @@ type Target = Rc<Cell<Option<Bounds<Pixels>>>>;
 pub(super) struct Targets {
     pub(super) glow: Target,
     snow: Target,
+    last_swatch: Target,
     reset: Target,
 }
 
@@ -14,6 +15,7 @@ impl Targets {
     pub(super) fn measure(&self, node: Div, control: Control, index: usize) -> Div {
         let cell = match (control, index) {
             (Control::Accent, 0) => self.snow.clone(),
+            (Control::Accent, i) if i + 1 == PICKS.len() => self.last_swatch.clone(),
             (Control::Reset, _) => self.reset.clone(),
             _ => return node,
         };
@@ -42,6 +44,10 @@ impl Desk {
             "painted": p.wallpaper.is_some(),
             "error": p.error,
             "scroll": [f32::from(-p.scroll.offset().y), f32::from(p.scroll.max_offset().y)],
+            "swatches": p.targets.snow.get().zip(p.targets.last_swatch.get()).map(|(first, last)| [
+                // Probe bounds are inside each button's 1px border.
+                f32::from(last.right() - first.left()) + 2., f32::from(last.bottom() - first.top()) + 2.,
+            ]),
         })
     }
 
@@ -124,7 +130,9 @@ impl Desk {
             "dashboard" => self.go(Route::Dashboard, w, cx),
             key if key.starts_with("key-") => {
                 let name = ["left", "right", "up", "down", "home", "end", "tab", "shift-tab",
-                    "pageup", "pagedown", "enter", "space", "escape"].into_iter().find(|k| *k == &key[4..]).unwrap();
+                    "pageup", "pagedown", "enter", "space", "escape", "ctrl-home", "ctrl-end", "ctrl-escape",
+                    "ctrl-right", "alt-right", "alt-up", "alt-down", "ctrl-pageup", "alt-pagedown"]
+                    .into_iter().find(|k| *k == &key[4..]).unwrap();
                 let stroke = Keystroke::parse(name).unwrap();
                 return vec![PlatformInput::KeyDown(KeyDownEvent {
                     keystroke: stroke, is_held: false, prefer_character_input: false,

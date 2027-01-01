@@ -14,10 +14,10 @@ struct PaletteLayout {
     label_gap: f32,
     section_gap: f32,
     gutter: f32,
+    sliders: [f32; 5],
 }
 
 fn caption_height() -> f32 { leading(interface::size(12.), 1.4) }
-fn slider_height() -> f32 { (interface::size(12.) * 1.44).round().max(25.) }
 
 fn swatch_ink(color: u32) -> u32 {
     let [_, r, g, b] = color.to_be_bytes();
@@ -98,14 +98,14 @@ impl Desk {
             }))
     }
 
-    fn appearance_caption(&self, control: Control, title: &'static str) -> Div {
+    fn appearance_caption(&self, control: Control, title: &'static str, height: f32) -> Div {
         let c = self.c;
-        row().w_full().h(px(caption_height())).flex_none().gap(px(6.))
+        row().w_full().h(px(height)).flex_none().gap(px(6.))
             .child(label(title, 12., interface::list_weight(620.), c.ink)).child(grow())
             .child(line(self.appearance.preview_label(control), 12., 480., c.muted))
     }
 
-    fn appearance_options(&self, control: Control, w: &Window, cx: &Context<Self>) -> Div {
+    fn appearance_options(&self, control: Control, edge: &mut f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.appearance;
         let (id, caption, options): (_, _, &[_]) = match control {
@@ -159,23 +159,26 @@ impl Desk {
             }
             buttons = buttons.child(self.appearance_choice(option, id, control, i, cx));
         }
+        let height = snapped_height(edge, caption_height() * if groups { 2. } else { 1. }, w.scale_factor());
         if groups {
-            return row().flex_none().w_full().min_h(px(2. * caption_height())).gap(px(6.)).child(buttons).child(grow())
+            return row().flex_none().w_full().min_h(px(height)).gap(px(6.)).child(buttons).child(grow())
                 .child(line(p.preview_label(Control::Background), 12., 480., c.muted)
                     .whitespace_normal().line_height(px(caption_height())).text_right());
         }
         col().w_full().flex_none().gap(px(if self.height <= 960. { 5. } else { 7. }))
-            .child(self.appearance_caption(control, caption)).child(buttons)
+            .child(self.appearance_caption(control, caption, height)).child(buttons)
     }
 
-    fn swatches(&self, width: f32, cx: &Context<Self>) -> Div {
+    fn swatches(&self, width: f32, edge: &mut f32, scale: f32, cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.appearance;
         let cell = width / 16.;
+        let caption = snapped_height(edge, caption_height(), scale);
         let mut rows = col().flex_none().w(px(width)).ml(px(-2.)).gap(px(2.))
-            .child(self.appearance_caption(Control::Accent, "강조색").px(px(2.)).mb(px(if self.height <= 960. { 3. } else { 5. })));
+            .child(self.appearance_caption(Control::Accent, "강조색", caption).px(px(2.)).mb(px(if self.height <= 960. { 3. } else { 5. })));
         for y in 0..4 {
-            let mut strip = row().w_full().flex_none();
+            let height = snapped_height(edge, cell, scale);
+            let mut strip = row().w_full().h(px(height)).flex_none();
             for x in 0..16 {
                 let index = 16 * y + x;
                 let tone = &TONES[PICKS[index]];
@@ -183,10 +186,10 @@ impl Desk {
                 let focused = p.keyboard && p.focus == Control::Accent && chosen;
                 let ring = if focused { c.accent } else { c.muted };
                 let hovered = p.hover == Some((Control::Accent, index));
-                let swatch = center().size(px(cell)).border_1().rounded_full()
+                let swatch = center().flex_1().min_w_0().h_full().border_1().p(px(1.)).rounded_full()
                     .border_color(if chosen || hovered { rgb(ring) } else { rgba(0) })
                     .when(focused, |n| n.shadow(vec![outline_ring(c.accent, 2.)]))
-                    .child(center().size(px(cell - 4.)).rounded_full().bg(rgb(tone.swatch))
+                    .child(center().size_full().rounded_full().bg(rgb(tone.swatch))
                         .border_1().border_color(rgba(0x17242c14))
                         .when(chosen, |circle| circle.child(icon("Check", 13., swatch_ink(tone.swatch)))));
                 strip = strip.child(self.appearance_choice(swatch, "color", Control::Accent, index, cx));
@@ -201,7 +204,7 @@ impl Desk {
         else if self.height <= 800. { 28. } else { header_hit().max(32.) }
     }
 
-    fn background_choices(&self, w: &Window, cx: &Context<Self>) -> Div {
+    fn background_choices(&self, edge: &mut f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.appearance;
         let (count, columns) = if p.world { (5, 3) } else { (4, 5) };
@@ -209,7 +212,8 @@ impl Desk {
         let height = self.pattern_height(p.world);
         let gutter = if p.world { Self::country_width(w) } else { 0. };
         for (y, country) in COUNTRIES.into_iter().take(count).enumerate() {
-            let mut strip = row().w_full().h(px(height)).flex_none().gap(px(if p.world { 8. } else { 6. }));
+            let row_h = snapped_height(edge, height, w.scale_factor());
+            let mut strip = row().w_full().h(px(row_h)).flex_none().gap(px(if p.world { 8. } else { 6. }));
             if p.world {
                 strip = strip.child(line(country, 12., 540., c.muted).w(px(gutter)).flex_none());
             }
@@ -240,7 +244,7 @@ impl Desk {
         rows
     }
 
-    fn appearance_slider(&self, slider: Slider, cx: &Context<Self>) -> Div {
+    fn appearance_slider(&self, slider: Slider, heights: &[f32; 5], cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.appearance;
         let value = slider.value(p.current, c.dark);
@@ -269,7 +273,7 @@ impl Desk {
                 }
                 cx.stop_propagation();
             }));
-        row().w_full().flex_none().h(px(slider_height())).gap(px(10.))
+        row().w_full().flex_none().h(px(heights[slider as usize])).gap(px(10.))
             .child(line(slider.label(), 12., 520., c.ink).w(relative(0.33)).flex_none())
             .child(range)
             .child(label(format!("{value}%"), 12., 520., c.muted).text_right().w(px(interface::size(12.) * 3.4)).flex_none())
@@ -314,16 +318,16 @@ impl Desk {
         explain(node, hint, c)
     }
 
-    fn pattern_options(&self, cx: &Context<Self>) -> Div {
+    fn pattern_options(&self, heights: &[f32; 5], cx: &Context<Self>) -> Div {
         let p = &self.appearance;
         row().w_full().flex_none().gap(px(10.))
             .child(col().flex_1().gap(px(2.))
-                .when(p.current.tiled(), |n| n.child(self.appearance_slider(Slider::Scale, cx)))
-                .child(self.appearance_slider(Slider::Density, cx)))
+                .when(p.current.tiled(), |n| n.child(self.appearance_slider(Slider::Scale, heights, cx)))
+                .child(self.appearance_slider(Slider::Density, heights, cx)))
             .child(self.appearance_action(Control::ResetPattern, cx))
     }
 
-    fn palette_layout(&self) -> PaletteLayout {
+    fn palette_layout(&self, w: &Window) -> PaletteLayout {
         let p = &self.appearance;
         let width = (interface::size(13.) * 27.).max(376.).min((self.width - 24.).max(300.));
         let top = (workspace_header_height() - 1. + header_hit()) * 0.5 + 12.;
@@ -331,20 +335,25 @@ impl Desk {
         let max_h = (self.height - top - 12.).max(100.);
         let header = (interface::size(13.) * 1.1 * 1.45).round().max(28.) + 20.;
         let compact = self.height <= 960.;
-        let body_h = (max_h - header - 3. - if p.error { interface::row_height(30.) } else { 0. }).max(30.);
+        let body_h = (max_h - header - 3. - if p.error { interface::row_height(30.) } else { 0. }).round().max(30.);
         let label_gap = if compact { 5. } else { 7. };
         let section_gap = if compact { 9. } else { 15. };
         // Measure at the full width first. Reserving a scrollbar shortens the square swatches,
         // so deriving this from the previous scroll extent would oscillate near the breakpoint.
         let patterns = if p.world { 5. } else { 4. };
+        // Localized range labels can use a taller fallback face than their percentage.
+        let face = Lettering::workspace(12., 520., 0);
+        let sliders = [Slider::Scale, Slider::Density, Slider::Glow, Slider::Opacity, Slider::Brightness]
+            .map(|slider| shaped_height(&face.shape(interface::tr(slider.label()), w), w).max((face.size * 1.44).round()).max(25.));
+        let [scale, density, glow, opacity, brightness] = sliders;
         let pattern_options = if !p.pattern_controls() { 0. }
-            else if p.current.tiled() { 12. + 2. * slider_height() } else { 10. + slider_height().max(28.) };
+            else if p.current.tiled() { 12. + scale + density } else { 10. + density.max(28.) };
         let natural = if compact { 20. } else { 30. } + 5. * section_gap
             + 4. * (caption_height() + label_gap) + 2. * (8. + header_hit()) + header_hit().max(32.)
             + (width - 32.) / 4. + 6. + 2. * caption_height() + label_gap
-            + patterns * (self.pattern_height(p.world) + 6.) - 6. + pattern_options + 23. + 3. * slider_height();
-        let gutter = if natural.round() > body_h.round() { 10. } else { 0. };
-        PaletteLayout { width, top, right, header, body_h, compact, label_gap, section_gap, gutter }
+            + patterns * (self.pattern_height(p.world) + 6.) - 6. + pattern_options + 23. + glow + opacity + brightness;
+        let gutter = if natural.round() > body_h { 10. } else { 0. };
+        PaletteLayout { width, top, right, header, body_h, compact, label_gap, section_gap, gutter, sliders }
     }
 
     fn country_width(w: &Window) -> f32 {
@@ -353,7 +362,7 @@ impl Desk {
     }
 
     pub(super) fn preview_sizes(&self, w: &Window) -> [[u16; 2]; 2] {
-        let layout = self.palette_layout();
+        let layout = self.palette_layout(w);
         let inner = layout.width - 36. - layout.gutter;
         // Render the pattern inside the button's frame. The repeating tiles use logical pixels.
         let cell = |width: f32, world| [width, self.pattern_height(world)].map(|n| (n - 2.).round().max(1.) as u16);
@@ -363,26 +372,28 @@ impl Desk {
     pub(crate) fn appearance_menu(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.appearance;
-        let PaletteLayout { width, top, right, header, body_h, compact, label_gap, section_gap, gutter } = self.palette_layout();
+        let PaletteLayout { width, top, right, header, body_h, compact, label_gap, section_gap, gutter, sliders } = self.palette_layout(w);
         let title_weight = if cfg!(target_os = "macos") && interface::uses_bundled_face() && !c.classic { 400. } else { 720. };
         let header_bar = row().h(px(header)).flex_none().pl(px(18.)).pr(px(12.)).gap(px(6.))
             .child(c.heading("화면 꾸미기", 14.3, title_weight).truncate()).child(grow())
             .child(self.appearance_action(Control::Reset, cx))
             .child(self.appearance_action(Control::Close, cx));
+        // Keep fractional label and tile heights from accumulating across the scroll area.
+        let mut edge = 0.;
         let body = col().w_full().max_h(px(body_h)).pl(px(17.)).pr(px(17. + gutter))
             .pt(px(if compact { 10. } else { 14. })).pb(px(if compact { 10. } else { 16. }))
             .gap(px(section_gap)).id("appearance-scroll")
             .overflow_y_scroll()
-            .child(self.appearance_options(Control::Mode, w, cx))
-            .child(self.swatches(width - 32. - gutter, cx))
-            .child(self.appearance_options(Control::Style, w, cx))
+            .child(self.appearance_options(Control::Mode, &mut edge, w, cx))
+            .child(self.swatches(width - 32. - gutter, &mut edge, w.scale_factor(), cx))
+            .child(self.appearance_options(Control::Style, &mut edge, w, cx))
             .child(col().w_full().flex_none()
-                .child(self.appearance_options(Control::Group(0), w, cx))
-                .child(self.background_choices(w, cx).mt(px(label_gap)))
-                .when(p.pattern_controls(), |n| n.child(self.pattern_options(cx).mt(px(10.)))))
-            .child(self.appearance_options(Control::Radius, w, cx))
+                .child(self.appearance_options(Control::Group(0), &mut edge, w, cx))
+                .child(self.background_choices(&mut edge, w, cx).mt(px(label_gap)))
+                .when(p.pattern_controls(), |n| n.child(self.pattern_options(&sliders, cx).mt(px(10.)))))
+            .child(self.appearance_options(Control::Radius, &mut edge, w, cx))
             .child(col().w_full().flex_none().gap(px(5.)).pt(px(12.)).border_t_1().border_color(rgb(c.line))
-                .children([Slider::Glow, Slider::Opacity, Slider::Brightness].map(|v| self.appearance_slider(v, cx))));
+                .children([Slider::Glow, Slider::Opacity, Slider::Brightness].map(|v| self.appearance_slider(v, &sliders, cx))));
         let anchor = self.palette_anchor();
         let pane = col().absolute().w(px(width)).top(px(top)).right(px(right))
             .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).rounded(c.card_radius())

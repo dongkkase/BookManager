@@ -1,9 +1,9 @@
 //! Supplement the DB's book totals only for children of the currently open directory.
-use crate::{Browser, Desk, Entry, Library, Route, Selection};
+use crate::{Browser, Desk, Entry, Library, Route};
 use crate::library::reparse_point;
 use gpui::{AppContext, Context};
 use std::{
-    collections::HashSet, fs, io, path::{Path, PathBuf},
+    fs, io, path::{Path, PathBuf},
     sync::{Arc, atomic::{AtomicBool, Ordering}},
 };
 
@@ -162,20 +162,6 @@ impl Browser {
                 update(&mut self.selection.bytes);
                 update(&mut self.selection.file_bytes);
             }
-        }
-    }
-
-    pub(crate) fn update_stats(&mut self, lib: &Library) {
-        let at = |i| self.entries.get(i).copied();
-        let active = self.selection.active.and_then(at);
-        let anchor = self.selection.anchor.and_then(at);
-        let selected = self.selection.indices.iter().filter_map(|&i| at(i)).collect::<HashSet<_>>();
-        self.rebuild(lib);
-        if !selected.is_empty() {
-            let pos = |item| self.entries.iter().position(|&v| v == item);
-            let indices = self.entries.iter().enumerate().filter_map(|(i,v)| selected.contains(v).then_some(i)).collect();
-            self.selection = Selection::from_indices(indices, active.and_then(pos), &self.entries, lib);
-            self.selection.anchor = anchor.and_then(pos).or(self.selection.active);
         }
     }
 }

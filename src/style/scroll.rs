@@ -110,7 +110,15 @@ impl Wheel {
     }
 
     pub(crate) fn push(&mut self, event: &ScrollEvent, delta: Pixels, cx: &App) -> bool {
-        if event.delta.precise() || event.source == ScrollSource::Touch || reduced(cx) {
+        if event.delta.precise() || event.source == ScrollSource::Touch {
+            self.stop();
+            return false;
+        }
+        self.step(delta, cx)
+    }
+
+    pub(crate) fn step(&mut self, delta: Pixels, cx: &App) -> bool {
+        if reduced(cx) {
             self.stop();
             return false;
         }

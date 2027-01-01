@@ -123,18 +123,8 @@ impl Desk {
 
     fn commit_columns(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.table.wheel.stop();
-        self.table.offset = 0.;
         self.persist_layout();
-        self.menu = Menu::None;
-        let current: HashSet<_> = self.browser.selection.indices.iter()
-            .filter_map(|&i| self.browser.entries.get(i).copied()).collect();
-        let active = self.browser.selection.active.and_then(|ix| self.browser.entries.get(ix)).copied();
-        self.refresh(w,cx);
-        let cursor = active.and_then(|e| self.browser.entries.iter().position(|v| *v == e));
-        let indices = self.browser.entries.iter().enumerate()
-            .filter_map(|(i,e)| current.contains(e).then_some(i)).collect();
-        self.browser.selection = Selection::from_indices(indices, cursor, &self.browser.entries, &self.lib);
-        if let Some(ix) = cursor { self.reveal(ix, ScrollStrategy::Center); }
+        self.reorder_shelf(w, cx);
     }
 
     pub fn apply_layout(&mut self, w: &mut Window, cx: &mut Context<Self>) {

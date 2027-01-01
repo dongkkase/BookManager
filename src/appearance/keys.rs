@@ -124,10 +124,32 @@ impl Desk {
         cx.stop_propagation();
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
-        if event.prefer_character_input || mods.platform || mods.control || mods.alt { return; }
+        if event.prefer_character_input { return; }
         let p = &mut self.appearance;
-        p.keyboard = true;
+        let modified = mods.platform || mods.control || mods.alt;
+        if !modified { p.keyboard = true; }
         let focus = p.focus;
+        let in_body = !matches!(focus, Control::Anchor | Control::Reset | Control::Close);
+        let slider_key = matches!(focus, Control::Slide(_))
+            && matches!(key, "left" | "right" | "up" | "down" | "home" | "end" | "pageup" | "pagedown");
+        // The radio groups only consume unmodified navigation. A range input
+        // takes these keys itself, while a plain button scrolls its container.
+        if in_body && !slider_key {
+            let scroll = match key {
+                "home" | "end" if mods.control && !mods.alt && !mods.platform => Some(key),
+                "up" | "down" if cfg!(target_os = "macos") && mods.alt && !mods.control && !mods.platform =>
+                    Some(if key == "up" { "pageup" } else { "pagedown" }),
+                "pageup" | "pagedown" if !modified && !mods.shift => Some(key),
+                "up" | "down" | "home" | "end" if !modified && !mods.shift && p.cursor(focus).1 == 1 => Some(key),
+                _ => None,
+            };
+            if let Some(key) = scroll {
+                crate::style::scroll::vertical(&p.scroll, key, w, cx);
+                cx.notify();
+                return;
+            }
+        }
+        if modified && !slider_key && key != "escape" { return; }
         match key {
             "escape" if !event.is_held => self.close_appearance(w, cx),
             "tab" => {
@@ -151,10 +173,6 @@ impl Desk {
             "space" | "enter" if !event.is_held => {
                 let index = p.cursor(focus).0;
                 self.choose_appearance(focus, index, w, cx);
-            }
-            "pageup" | "pagedown" if !matches!(focus, Control::Slide(_)) => {
-                let step = p.scroll.bounds().size.height * if key == "pageup" { 0.85 } else { -0.85 };
-                crate::style::scroll::step(&p.scroll, step, w, cx);
             }
             _ => {
                 if let Control::Slide(slider) = focus {

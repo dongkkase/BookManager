@@ -112,6 +112,68 @@ fn bulk_selection_keeps_the_shift_anchor_and_modifier_clicks_follow_click_order(
 }
 
 #[test]
+fn resort_keeps_modifier_click_order_and_the_shift_anchor_after_deselecting_everything() -> anyhow::Result<()> {
+    let home = tempfile::tempdir()?;
+    let root = home.path().canonicalize()?;
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt"] { fs::write(root.join(name), "책")?; }
+    let lib = Library::local(vec![root])?;
+    let mut b = Browser { route: Route::All, sort: Sort::from_key("name"), descending: false, ..Default::default() };
+    b.rebuild(&lib);
+    let original = b.entries.clone();
+    assert_eq!(original.len(), 4);
+    for i in [0, 3, 1] { b.selection.choose(i, false, true, &b.entries, &lib); }
+    b.descending = true;
+    b.update_stats(&lib);
+    assert_eq!(b.entries, original.iter().rev().copied().collect::<Vec<_>>());
+    assert_eq!((b.selection.active, b.selection.anchor), (Some(2), Some(2)));
+    for (row, active) in [(2, Some(0)), (0, Some(3)), (3, None)] {
+        b.selection.choose(row, false, true, &b.entries, &lib);
+        assert_eq!(b.selection.active, active);
+    }
+    b.descending = false;
+    b.update_stats(&lib);
+    assert_eq!((b.selection.active, b.selection.anchor), (None, Some(0)));
+    b.selection.choose(2, true, false, &b.entries, &lib);
+    assert_eq!(b.selection.indices, [0, 1, 2].into_iter().collect());
+    b.selection = Default::default();
+    b.all(&lib);
+    b.descending = true;
+    b.update_stats(&lib);
+    assert_eq!((b.selection.active, b.selection.anchor), (Some(0), None));
+    b.selection.choose(0, false, true, &b.entries, &lib);
+    assert_eq!(b.selection.active, Some(1));
+    Ok(())
+}
+
+#[test]
+fn folding_the_active_group_returns_to_the_previous_click_and_starts_a_new_range() -> anyhow::Result<()> {
+    let home = tempfile::tempdir()?;
+    let root = home.path().canonicalize()?;
+    for name in ["first.epub", "a.txt", "b.txt", "c.txt", "d.txt"] {
+        fs::write(root.join(name), "책")?;
+    }
+    let lib = Library::local(vec![root])?;
+    let mut b = Browser {
+        route: Route::Folder(lib.roots[0]), sort: Sort::from_key("name"), descending: false,
+        group: Group::Format, ..Default::default()
+    };
+    b.rebuild(&lib);
+    assert_eq!(b.groups, [(0, ".epub".into(), 1), (1, ".txt".into(), 4)]);
+    for i in [4, 2, 0] { b.selection.choose(i, false, true, &b.entries, &lib); }
+    b.folded.insert(".epub".into());
+    b.project_groups(&lib);
+    assert_eq!((b.selection.active, b.selection.anchor), (Some(1), Some(1)));
+    assert_eq!(b.selection.indices, [1, 3].into_iter().collect());
+    b.selection.choose(0, true, false, &b.entries, &lib);
+    assert_eq!(b.selection.indices, [0, 1].into_iter().collect());
+    b.folded.clear();
+    b.project_groups(&lib);
+    assert_eq!((b.selection.active, b.selection.anchor), (Some(1), Some(2)));
+    assert_eq!(b.selection.indices, [1, 2].into_iter().collect());
+    Ok(())
+}
+
+#[test]
 fn mixed_selection_tracks_only_file_size_and_updates_folder_count_on_toggle_and_invert() {
     let lib = demo();
     let mut b = Browser {

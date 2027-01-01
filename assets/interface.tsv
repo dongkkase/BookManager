@@ -4918,9 +4918,9 @@ AI 원제 찾기	Find Original Title	AIで原題を検索
 중복된 출력은 저장 시 자동으로 번호를 붙입니다. 눌러서 해당 항목으로 이동합니다.	Conflicting outputs are numbered when saved. Click to go to the next match.	重複する出力は保存時に自動で連番を付けます。クリックで次の該当項目に移動します。
 저장 경로의 폴더명 복사	Copy output folder name	保存先のフォルダ名をコピー
 Everything에서 폴더명 검색	Search folder name in Everything	Everythingでフォルダ名を検索
-작업 대상 및 구조	Original Name & Structure	対象および構造
+항목명	Item name	項目名
 완료 저장 경로 (직접 수정 가능)	Output Save Path	完了保存パス (直接修正可能)
-항목수	Items	項目数
+항목 수	Items	項目数
 내부 파일 미리보기	Inner Preview	内部ファイルプレビュー
 EXIF 제거 일괄	Batch Del EXIF	EXIF削除一括
 이미지 압축 일괄	Batch Compress	画像圧縮一括

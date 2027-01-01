@@ -80,8 +80,8 @@ pub(super) struct Optimizer {
 
 impl Optimizer {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
-        let custom=cx.new(|cx|TextInput::new("txt, zip, cbz",cx));
-        let edit=cx.new(|cx|TextInput::new("새 파일명",cx));
+        let custom=cx.new(|cx|TextInput::single_line("txt, zip, cbz",cx));
+        let edit=cx.new(|cx|TextInput::single_line("새 파일명",cx));
         cx.observe(&custom,|s,field,cx|{
             let tool = &mut s.work.tools.optimizer;
             let text = &field.read(cx).content;

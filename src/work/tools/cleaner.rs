@@ -85,7 +85,7 @@ fn stop(token:&mut Option<Arc<AtomicBool>>) {
 impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
         let name = cx.new(|cx| {
-            let mut input = TextInput::new("설정 이름", cx);
+            let mut input = TextInput::single_line("설정 이름", cx);
             input.max_length = Some(40);
             input
         });

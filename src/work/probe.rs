@@ -63,6 +63,9 @@ impl Desk {
             "visible":self.visible.clone().last(),
             "cursor":self.work.cursor,
         });
+        if self.menu == Menu::Commands {
+            result["commandSelection"] = serde_json::json!(self.work.command.read(cx).selection_offsets());
+        }
         result["dragTab"] = serde_json::json!(ORDER.into_iter().find(|&tab| self.dragging_over_tab(tab)).map(Tab::id));
         result["tableScroll"] = serde_json::json!([self.table.offset, self.table.max(self.grid.width),
             -f32::from(self.grid_scroll.0.borrow().base_handle.offset().y)]);

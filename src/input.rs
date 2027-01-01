@@ -59,6 +59,7 @@ pub struct TextInput {
     menu_search: bool,
     clip_hint: bool,
     folder_input: bool,
+    line_arrows: bool,
     selected_range: Range<usize>,
     selection_reversed: bool,
     pub marked_range: Option<Range<usize>>,
@@ -242,6 +243,8 @@ impl TextInput {
                 } else { dest })
             }
             "up" | "down" if mods.platform => Some(edge),
+            "up" | "down" if self.line_arrows && !self.read_only && !mods.control && !mods.alt
+                && self.paragraph.is_none() && self.number_mode == NumberMode::Text => Some(edge),
             "up" | "down" if mods.control || option => {
                 let at = self.cursor_offset();
                 let text = self.content.as_ref();
@@ -1096,8 +1099,19 @@ impl TextInput {
         self
     }
 
+    // Plain single-line fields use Up/Down like the ends of a line. Lists,
+    // numeric steppers and history pickers handle those keys separately.
+    pub(crate) fn single_line(placeholder: &str, cx: &mut Context<Self>) -> Self {
+        Self { line_arrows: true, ..Self::new(placeholder, cx) }
+    }
+
+    pub(crate) fn with_list_arrows(mut self) -> Self {
+        self.line_arrows = false;
+        self
+    }
+
     pub(crate) fn menu_search(placeholder: &str, cx: &mut Context<Self>) -> Self {
-        Self { menu_search: true, ..Self::new(placeholder, cx) }
+        Self { menu_search: true, ..Self::single_line(placeholder, cx) }
     }
 
     pub(crate) fn clipped_search(placeholder: &str, cx: &mut Context<Self>) -> Self {
@@ -1105,11 +1119,11 @@ impl TextInput {
     }
 
     pub(crate) fn folder_field(placeholder: &str, cx: &mut Context<Self>) -> Self {
-        Self { folder_input: true, ..Self::new(placeholder, cx) }
+        Self { folder_input: true, ..Self::single_line(placeholder, cx) }
     }
 
     pub(crate) fn search(placeholder: &str, cx: &mut Context<Self>) -> Self {
-        Self { slide: Some(Box::default()), ..Self::folder_field(placeholder, cx) }
+        Self { slide: Some(Box::default()), ..Self::folder_field(placeholder, cx).with_list_arrows() }
     }
 
     pub fn new(placeholder: &str, cx: &mut Context<Self>) -> Self {
@@ -1117,7 +1131,7 @@ impl TextInput {
             focus_handle: cx.focus_handle().tab_stop(true), content: "".into(), number_mode:NumberMode::Text, integer_limit:None, masked:false, read_only:false, max_length:None,
             history: history::History::default(),
             window_fonts: crate::interface::using_window_fonts(),
-            slide: None, menu_search: false, clip_hint: false, folder_input: false, placeholder: placeholder.to_string().into(), selected_range: 0..0,
+            slide: None, menu_search: false, clip_hint: false, folder_input: false, line_arrows: false, placeholder: placeholder.to_string().into(), selected_range: 0..0,
             selection_reversed: false, marked_range: None, last_layout: None,
             last_bounds: None, padded_bounds: None, paragraph:None, scroll_x: px(0.), centered: false, inherit_line_height: false, drag: None,
         }

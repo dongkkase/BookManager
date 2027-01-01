@@ -666,8 +666,10 @@ pub(crate) fn click_with_focus(
                 | "writer-asset-filter" | "book-font" | "book-cover-mode" | "book-cover-image" | "image-unit"
                 | "proof-sizes" | "proof-zoom");
             let modifiers = e.keystroke.modifiers;
-            if modifiers.modified() && !(picker && !modifiers.control && !modifiers.platform
-                && matches!(e.keystroke.key.as_str(), "up" | "down" | "f4")) { return; }
+            let heading = matches!(keyboard.name(), "column-sort" | "section-toggle")
+                && modifiers.shift && !modifiers.alt && matches!(e.keystroke.key.as_str(), "enter" | "space");
+            if modifiers.modified() && (modifiers.control || modifiers.platform
+                || !(heading || picker && matches!(e.keystroke.key.as_str(), "up" | "down" | "f4"))) { return; }
             if desk.menu.organizer_dropdown() && matches!(keyboard.name(), "org-folder" | "org-batch" | "org-action") {
                 return;
             }

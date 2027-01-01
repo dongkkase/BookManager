@@ -413,13 +413,13 @@ impl Desk {
         focus.focus(window, cx);
         let search = cx.new(|cx| TextInput::search("제목, 파일명, 작가, 출판사 검색", cx));
         cx.observe(&search, |_,_,cx| cx.notify()).detach();
-        let address = cx.new(|cx| TextInput::folder_field("이동할 폴더 경로 입력", cx));
+        let address = cx.new(|cx| TextInput::folder_field("이동할 폴더 경로 입력", cx).with_list_arrows());
         cx.observe(&address, |s, field, cx| {
             if s.menu == Menu::Address && field.read(cx).marked_range.is_none() {
                 s.address_changed(field.read(cx).content.clone(), cx);
             }
         }).detach();
-        let layout_name = cx.new(|cx| TextInput::new("", cx));
+        let layout_name = cx.new(|cx| TextInput::single_line("", cx));
         let mut previous_name = SharedString::default();
         cx.observe(&layout_name, move |s, field, cx| {
             let value = &field.read(cx).content;
@@ -452,7 +452,7 @@ impl Desk {
             if s.menu.collection_dialog() { cx.notify(); }
         }).detach();
         let fields = ["제목", "저자", "장르", "출판사", "0~10점 · 예시 8.5"]
-            .map(|label| cx.new(|cx| TextInput::new(label, cx)));
+            .map(|label| cx.new(|cx| TextInput::single_line(label, cx)));
         workspace.apply(&mut lib);
         let (browser, thumb_size) = Browser::for_library(&lib);
         let autoplay = true;
@@ -710,7 +710,6 @@ impl Desk {
         self.letters.set_offset(Point::default());
         if to == Route::Missing { self.find_volumes(w, cx); }
         if to == Route::Notes { self.notebook.feed = true; }
-        if to == Route::Dashboard && push { self.notebook.passage = None; }
         self.grid_offset = 0;
         cx.on_next_frame(w, |_, _, cx| cx.notify());
         self.grid_scroll = UniformListScrollHandle::new();
@@ -726,8 +725,15 @@ impl Desk {
         }
         self.search.update(cx, |field, cx| field.reset(w, cx));
         self.jump.update(cx, |field, cx| field.reset(w, cx));
-        if to == Route::Dashboard {
-            self.home_scroll.set_offset(point(px(0.), px(0.)));
+        // The dashboard stays mounted across work tabs and repeated Home clicks.
+        // A different shelf unmounts it, but the daily pick belongs to the catalog.
+        if to == Route::Dashboard && previous != to {
+            self.hero = 0;
+            self.journey.clear(w, cx);
+            self.shelves = [0, 0];
+            self.autoplay = true;
+            self.notebook.passage = None;
+            self.home_scroll.set_offset(Point::default());
         }
         if matches!(to, Route::Author(_)) {
             self.search.update(cx, |field, cx| field.set(&self.browser.query, w, cx));
@@ -1163,7 +1169,7 @@ impl Desk {
             return;
         }
         if self.daily_key(key,w,cx) {return;}
-        if self.note_key(key,cmd,mods.alt,w,cx) { return; }
+        if self.note_key(key,mods,w,cx) { return; }
         if self.menu == Menu::Section && self.link_key(key, mods.shift, w, cx) { return; }
         if self.menu == Menu::Genres {
             if key == "escape" && self.tag_text.read(cx).marked_range.is_none() {
@@ -1268,8 +1274,8 @@ impl Desk {
             if field.read(cx).marked_range.is_some() {
                 return;
             }
-            if search && key=="down" && !cmd && !mods.alt {
-                self.begin_query_history(w,cx);
+            if search && matches!(key, "up" | "down") && !cmd && !mods.alt {
+                self.query_arrow(key == "down", mods.shift, w, cx);
                 return;
             }
             if key == "enter" {
@@ -1487,7 +1493,7 @@ impl Desk {
             .line_height(px(interface::size(18.)))
             .relative()
             .overflow_hidden()
-            .when(!self.shelf_tab_stop(), |n| n.track_focus(&self.focus))
+            .track_focus(if self.shelf_tab_stop() { &self.work.command_return } else { &self.focus })
             .capture_any_mouse_up(cx.listener(|s, event: &MouseUpEvent, _, cx| {
                 if event.button == MouseButton::Left { s.stop_number_repeat(cx); }
             }))

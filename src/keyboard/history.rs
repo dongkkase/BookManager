@@ -51,6 +51,16 @@ impl Desk {
         cx.notify();
     }
 
+    pub(crate) fn query_arrow(&mut self, down: bool, shift: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if down && !self.lib.searches.is_empty() {
+            self.begin_query_history(w, cx);
+        } else {
+            self.query_field().update(cx, |field, cx| field.vertical(down, shift, w, cx));
+        }
+        w.prevent_default();
+        cx.stop_propagation();
+    }
+
     pub(crate) fn begin_query_history(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.lib.searches.is_empty() {return;}
         if self.query_history_open() {

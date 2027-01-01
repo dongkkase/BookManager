@@ -95,6 +95,7 @@ impl Desk {
             "redo"=>self.txt_history(true,w,cx),
             "symbol-jamo" => self.character_query("ㅁ+한자", w, cx),
             "symbol-query" => self.character_query("말줄임표", w, cx),
+            "symbol-clear" => self.click_symbol_cancel(w, cx),
             "symbol-empty" => self.character_query("!no-such-character!", w, cx),
             "symbol-smile" => self.character_query("U+1F600", w, cx),
             "emoji" => self.show_symbols(true, w, cx),

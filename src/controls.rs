@@ -88,30 +88,55 @@ fn disk_trail(lib: &Library, route: Route) -> Option<(bool, Vec<String>)> {
     (lib.local && path.is_absolute()).then(|| path_trail(&path.to_string_lossy()))
 }
 
+// Chromium keeps the same editing width with and without a search term. The
+// cancel glyph has a 1px leading and 3px trailing margin, and no Tab stop.
+fn cancel_size(points: f32) -> f32 {
+    (interface::size(points) * 11. / 16.).round().clamp(5., 21.)
+}
+
+#[cfg(feature = "visual-checks")]
+pub(crate) fn cancel_point(input: &TextInput, points: f32) -> Point<Pixels> {
+    let bounds = input.rendered_bounds().unwrap();
+    point(bounds.right() + px(1. + cancel_size(points) * 0.5), bounds.center().y)
+}
+
+pub(crate) fn search_entry(id: &'static str, input: &Entity<TextInput>, points: f32, c: Colors, w: &Window, cx: &App) -> Div {
+    let side = cancel_size(points);
+    let field = row().relative().group(id).flex_1().min_w_0().h_full().overflow_hidden()
+        .child(TextInput::padded(input, row().flex_1().min_w_0().h_full().pr(px(side + 4.)).overflow_hidden()));
+    if input.read(cx).content.is_empty() { return field; }
+    let focus = input.focus_handle(cx);
+    let active = focus.is_focused(w);
+    let editor = input.clone();
+    let color = if c.dark { c.accent } else { 0x36558a };
+    let clear = center().absolute().right(px(3.)).size(px(side)).cursor_default().id(id)
+        .when(!active, |n| n.opacity(0.).group_hover(id, |n| n.opacity(1.)))
+        .child(canvas(|_, _, _| (), move |area, _, w, _| {
+            let at = area.center();
+            let r = px(side * 0.36);
+            let mut path = PathBuilder::stroke(px(side * 0.21));
+            for dx in [r, -r] {
+                path.move_to(point(at.x - dx, at.y - r));
+                path.line_to(point(at.x + dx, at.y + r));
+            }
+            if let Ok(path) = path.build() { w.paint_path(path, rgb(color)); }
+        }).size_full())
+        .on_mouse_down(MouseButton::Left, move |_, w, cx| {
+            w.prevent_default();
+            focus.focus(w, cx);
+        })
+        .on_click(move |_, w, cx| {
+            if editor.read(cx).marked_range.is_none() {
+                editor.update(cx, |field, cx| field.reset(w, cx));
+            }
+            cx.stop_propagation();
+        });
+    field.child(clear)
+}
+
 impl Desk {
-    // The native search cancel affordance belongs to the input. It should
-    // not become another stop between the field and the next control.
     pub(crate) fn inline_search(&self, id: &'static str, input: &Entity<TextInput>, points: f32, w: &Window, cx: &Context<Self>) -> Div {
-        let focus = input.focus_handle(cx);
-        let active = focus.is_focused(w);
-        let mut field = row().group(id).flex_1().min_w_0().h_full().overflow_hidden().cursor_text()
-            .child(TextInput::padded(input, row().flex_1().min_w_0().h_full().overflow_hidden()));
-        if !input.read(cx).content.is_empty() {
-            let color = if self.c.dark { self.c.accent } else { 0x2b5eac };
-            let input = input.clone();
-            let size = interface::size(points);
-            let clear = center().size(px(size + 3.)).flex_none().cursor_pointer().id(id)
-                .when(!active, |n| n.opacity(0.).group_hover(id, |n| n.opacity(1.)))
-                .child(icon("ToolXmark", size, color))
-                .on_mouse_down(MouseButton::Left, |_, w, cx| { w.prevent_default(); cx.stop_propagation(); })
-                .on_click(cx.listener(move |_, _, w, cx| {
-                    input.update(cx, |field, cx| field.reset(w, cx));
-                    focus.focus(w, cx);
-                    cx.stop_propagation();
-                }));
-            field = field.child(clear);
-        }
-        field
+        search_entry(id, input, points, self.c, w, cx)
     }
 
     fn crumbs(&self, route: Route) -> (bool, Vec<String>) {
@@ -730,11 +755,16 @@ impl Desk {
         } else if close {
             b.folded.extend(b.groups.iter().map(|g| g.1.clone()));
         } else { b.folded.clear(); }
+        let active = b.selection.active.and_then(|i| b.entries.get(i).copied());
         b.project_groups(&self.lib);
         self.letter_at = None;
         self.jump.update(cx, |t,cx| t.reset(w,cx));
         let rows = self.shelf_rows();
         rows.set_offset(&scroll, position, self.grid.height);
+        if let Some(i) = self.browser.selection.active
+            && self.browser.entries.get(i) != active.as_ref() {
+            self.reveal_selection(i, w, cx);
+        }
         cx.on_next_frame(w, |_,_,cx| cx.notify());
         cx.notify();
     }

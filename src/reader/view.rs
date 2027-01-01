@@ -43,10 +43,10 @@ fn reader_range_input(body: Div, rail: Div, filled: Div, thumb: Div, pressed: bo
         .child(thumb.rounded_full().bg(normal.accent).hover(|n| n.bg(hover.accent)))
 }
 
-fn page_shadow(r: Rect, pdf: bool, fading: bool) -> Div {
-    let inset = if pdf { 12. } else { 0. };
+fn page_shadow(r: Rect, width: f32, pdf: bool, fading: bool) -> Div {
+    let inset = (r.w - width) * 0.5;
     let shadow = if pdf { shadow(0x0000006b, 2., 14.) } else { shadow(0x0000008c, 1., 10.) };
-    let node = at(inset, 0., (r.w - inset * 2.).max(1.), r.h);
+    let node = at(inset, 0., width, r.h);
     if !fading { return node.shadow(shadow); }
     node.child(gpui::canvas(|_, _, _| (), move |frame, _, w, _| {
         let page = Bounds::new(frame.origin - point(px(inset), px(0.)), size(px(r.w), frame.size.height));
@@ -443,7 +443,7 @@ impl Reader {
             if !self.scrolling() && !self.pdf_flipbook() && self.first_of(p.index) == self.end_of(p.index)
                 && matches!(self.session.kind, "comic" | "pdf") {
                 let fading = self.animation.as_ref().is_some_and(|a| a.effect == Effect::Fade);
-                sheet = sheet.child(page_shadow(r, self.session.kind == "pdf", fading));
+                sheet = sheet.child(page_shadow(r, self.light_frame(p).w, self.session.kind == "pdf", fading));
             }
             let surface=div().relative().size_full().overflow_hidden()
                 .child(img(t.image.clone()).size_full().object_fit(ObjectFit::Fill));
@@ -459,9 +459,20 @@ impl Reader {
         sheet
     }
 
+    // The turning canvas and the stationary pages share the same book edges.
+    fn book_layer(&self, x: f32, y: f32, layer: Div) -> Div {
+        let layer = layer.absolute();
+        if !self.pdf_flipbook() { return layer.left(px(x)).top(px(y)); }
+        let frame = self.flipbook_bounds();
+        at(frame.x, frame.y, frame.w, frame.h).overflow_hidden()
+            .child(layer.left(px(x - frame.x)).top(px(y - frame.y)))
+    }
+
     fn spread_layer(&self,i:usize,offset:f32,alpha:f32)->Div {
-        let area=self.stage();
-        at(offset,0.,area.w,area.h).opacity(alpha).children(self.places(i).into_iter().map(|p|self.sheet(p)))
+        let area = self.stage();
+        let layer = div().w(px(area.w)).h(px(area.h)).opacity(alpha)
+            .children(self.places(i).into_iter().map(|p| self.sheet(p)));
+        self.book_layer(offset, 0., layer)
     }
 
     fn fading_spread(&self, target: usize, progress: f32) -> Div {
@@ -543,7 +554,16 @@ impl Reader {
         } else if self.count()==0 {
             book=book.child(center().size_full().child(label("책을 불러오는 중…",14.,500.,WHITE)));
         } else if let Some((image,r))=self.curl_picture(w,cx) {
-            book=book.child(at(r.x,r.y,r.w,r.h).child(img(image).size_full().object_fit(ObjectFit::Fill)));
+            let layer = div().w(px(r.w)).h(px(r.h)).child(img(image).size_full().object_fit(ObjectFit::Fill));
+            #[cfg(feature = "visual-checks")]
+            let layer = layer.when_some(self.check.as_ref(), |layer, check| {
+                let clip = check.turn_clip.clone();
+                layer.child(gpui::canvas(|_, _, _| (), move |_, _, w, _| {
+                    let area = w.content_mask().bounds.size;
+                    clip.set([f32::from(area.width), f32::from(area.height)]);
+                }).absolute().size_full())
+            });
+            book = book.child(self.book_layer(r.x, r.y, layer));
             if self.page_number_visible() {
                 for p in self.places(self.page) {
                     book=book.child(at(p.rect.x,p.rect.y+p.rect.h+6.,p.rect.w,16.).flex().justify_center()

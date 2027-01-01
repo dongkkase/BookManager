@@ -1668,6 +1668,12 @@ async function verify() {
             for (const id of [5, 4]) assert.equal((await step('organize-keys-shift-tab')).controls.controlId, id);
             assert.equal((await step('organize-keys-shift-tab')).controls.control, 'compact-all');
             assert.equal((await compactKey('keys-shift-tab')).bookQueryFocus, true);
+            assert.equal((await run('no-match')).matches, 0);
+            assert.deepEqual((await compactKey('keys-up')).bookQuerySelection, [0, 0]);
+            const unmatched = await compactKey('keys-shift-down');
+            assert.deepEqual(unmatched.bookQuerySelection, [0, 7]);
+            assert.equal(unmatched.bookQueryFocus, true);
+            assert.equal((await compactKey('keys-escape')).matches, 7);
             assert.equal((await step('organize-keys-tab')).controls.control, 'compact-all');
             await run('queue');
             assert.equal((await compactKey('keys-end')).selected, 6);
@@ -1875,6 +1881,7 @@ async function verify() {
             assert.equal((await key('enter')).picker.items, 1018);
             assert.equal((await run('symbol-jamo')).picker.items, 76);
             assert.equal((await run('symbol-empty')).picker.items, 0);
+            assert.equal((await run('symbol-clear')).picker.items, 1018);
             assert.equal((await run('symbol-query')).picker.value, '…');
             assert.equal((await escape()).picker.items, 1018);
             assert.ok((await escape()).symbolButton);

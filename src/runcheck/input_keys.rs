@@ -75,7 +75,7 @@ pub(super) fn exercise(op:&str,s:&mut Desk,w:&mut Window,cx:&mut Context<Desk>) 
         }
         "ctrl-left" | "ctrl-right" | "ctrl-shift-left" | "ctrl-shift-right" |
         "ctrl-home" | "ctrl-end" | "shift-home" | "shift-end" | "ctrl-shift-home" | "ctrl-shift-end" |
-        "shift-left" | "shift-right" | "ctrl-up" | "ctrl-down" | "ctrl-shift-up" | "ctrl-shift-down" => op,
+        "shift-left" | "shift-right" | "shift-up" | "shift-down" | "ctrl-up" | "ctrl-down" | "ctrl-shift-up" | "ctrl-shift-down" => op,
         "alt-left" | "alt-right" | "alt-shift-left" | "alt-shift-right" |
         "cmd-left" | "cmd-right" | "cmd-shift-left" | "cmd-shift-right" if mac => op,
         "undo" if mac=>"cmd-z",

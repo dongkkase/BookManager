@@ -139,7 +139,7 @@ impl Notebook {
 
     pub fn new(cx: &mut Context<Desk>) -> Self {
         let search = cx.new(|cx|TextInput::search("문장 또는 도서",cx));
-        let book_query = cx.new(|cx|TextInput::clipped_search("주석 도서 검색",cx));
+        let book_query = cx.new(|cx|TextInput::clipped_search("주석 도서 검색",cx).with_list_arrows());
         cx.observe(&search,|s,field,cx| {
             if field.read(cx).marked_range.is_some() {return;}
             let value = field.read(cx).content.clone();

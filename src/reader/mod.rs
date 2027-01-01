@@ -486,6 +486,7 @@ struct Reader {
     titlebar: f32,
     scale:f32,
     page:usize,
+    selected_leaf: Option<usize>,
     meta:Meta,
     positions:leaf::Positions,
     sender:crossbeam_channel::Sender<Task>,
@@ -537,7 +538,7 @@ impl Reader {
         if !session.proof {crate::placement::track(crate::placement::Role::Reader,w,cx);}
         crate::keyboard::Hints::watch(w, cx, |s| s.controls.hints());
         let focus=cx.focus_handle();
-        let search=cx.new(|cx|TextInput::new("책에서 찾기",cx));
+        let search=cx.new(|cx|TextInput::single_line("책에서 찾기",cx));
         let mut empty = true;
         cx.observe(&search, move |s, field, cx| {
             let next = field.read(cx).content.is_empty();
@@ -612,7 +613,7 @@ impl Reader {
             panel:Panel::None,sides:Default::default(),settings_focus:cx.focus_handle(),paper_open:false,paper_scroll:ScrollHandle::new(),panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,chrome_motion:toolbar::ChromeMotion::default(),author:String::new(),
             navigation_art: None, navigation_placeholder: Default::default(), art_requested: false, help_topic:0,lookup:Default::default(),viewport,scale:w.scale_factor(),
             titlebar: crate::titlebar::height(w).into(),
-            page:0,positions:Default::default(),meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
+            page:0,selected_leaf:None,positions:Default::default(),meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
             layout,generation:0,anchor:None,reflowing:true,cache:HashMap::new(),backdrop:Default::default(),invalid:HashSet::new(),desired:vec![],
             tick:0,fatal:false,empty_epub:false,original_only:false,recovery:Default::default(),scroll:0.,scroller:scroll::State::default(),restore_fraction:None,
             pan:(0.,0.),strip:Default::default(),drag:None,animation:None,
@@ -703,7 +704,7 @@ impl Reader {
                 } else if self.spread() && size.w>size.h {
                     let follow=self.tray_pages().contains(&self.first_of(self.page));
                     self.index_pairs();
-                    self.page=self.first_of(self.page);
+                    self.select_page(self.selected_page());
                     if follow {self.follow_tray();}else{self.move_strip(0.,0.);}
                     if !gpui::Focusable::focus_handle(&self.page_input,cx).is_focused(w) {self.reset_position_bar(w,cx);}
                     if let Some(a)=&self.animation && self.first_of(a.target)!=a.target {

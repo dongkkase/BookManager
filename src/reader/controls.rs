@@ -236,17 +236,18 @@ impl Reader {
             true if self.can_seek() => {
                 let last = self.count().saturating_sub(1);
                 let page = (last / 10).max(1);
+                let current = self.selected_page();
                 let next = match key {
                     "home" => 0,
                     "end" => last,
                     "left" | "right" => {
                         let forward = (key == "right") != self.tray_rtl();
-                        if forward { self.page + 1 } else { self.page.saturating_sub(1) }
+                        if forward { current + 1 } else { current.saturating_sub(1) }
                     }
-                    "up" => self.page + 1,
-                    "down" => self.page.saturating_sub(1),
-                    "pageup" => self.page + page,
-                    "pagedown" => self.page.saturating_sub(page),
+                    "up" => current + 1,
+                    "down" => current.saturating_sub(1),
+                    "pageup" => current + page,
+                    "pagedown" => current.saturating_sub(page),
                     _ => return,
                 };
                 self.jump(next.min(last), w, cx);

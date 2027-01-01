@@ -454,7 +454,7 @@ impl Reader {
             // Changing image fit clears the subpixel zoom translation but
             // keeps the scroll offset within the new page's bounds.
             let keep = matches!(action, Action::Fit(_)) && !self.scrolling()
-                && matches!(self.session.kind, "comic" | "pdf") && !self.pdf_flipbook();
+                && matches!(self.session.kind, "comic" | "pdf");
             let (x, y) = self.pan;
             if matches!(action, Action::Toolbar) && self.scrolling() {
                 self.resize_scroll_for_toolbar(w, cx);

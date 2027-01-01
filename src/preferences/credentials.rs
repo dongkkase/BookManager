@@ -78,7 +78,7 @@ impl Fields {
         let mut fields=vec![];
         for slot in (0..API_FIELDS.len()).map(Secret::Search).chain((0..2).map(Secret::Voice)) {
             let input=cx.new(|cx|{
-                let mut input=TextInput::new(slot.hint(),cx);
+                let mut input=TextInput::single_line(slot.hint(),cx);
                 input.mask(true,cx);
                 input
             });

@@ -70,7 +70,7 @@ impl Desk {
                 .bg(background).child(shaped_caption(face.shape(title, w), face.size * 1.45));
             self.guide_button(g, action, id, button, cx)
         };
-        let mut field = row().group("guide-filter").flex_1().min_w(px(if wide { 0. } else { width.min(214.) })).gap(px(9.))
+        let field = row().flex_1().min_w(px(if wide { 0. } else { width.min(214.) })).gap(px(9.))
             .h(px(interface::size(28.) + 2.)).text_size(px(interface::size(12.))).text_color(rgb(c.ink))
             .bg(rgb(c.card)).rounded(px(9.)).px(px(13.)).border_1().border_color(rgb(if active { c.accent } else { c.edge }))
             .when(active, |n| n.shadow(vec![BoxShadow {
@@ -78,30 +78,7 @@ impl Desk {
             }]))
             .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| s.activate_guide(Action::Search, w, cx)))
             .child(icon("Search", 16., c.muted))
-            .child(TextInput::padded(&g.search, row().min_w_0().flex_1().h_full()));
-        if !query.content.is_empty() {
-            // Chromium's search cancel control is inside the text field, outside the Tab order.
-            let side = interface::size(12.);
-            let clear = center().id("clear-guide-search").size(px(side)).flex_none().cursor_pointer()
-                .when(!active, |n| n.opacity(0.)).group_hover("guide-filter", |n| n.opacity(1.))
-                .child(canvas(|_, _, _| (), move |area, _, w, _| {
-                    let at = area.center();
-                    let r = px(side * 0.26);
-                    let mut path = PathBuilder::stroke(px(side * 0.14));
-                    for dx in [r, -r] {
-                        path.move_to(point(at.x - dx, at.y - r));
-                        path.line_to(point(at.x + dx, at.y + r));
-                    }
-                    if let Ok(path) = path.build() { w.paint_path(path, rgb(mix(c.accent, c.muted, 0.5))); }
-                }).size_full())
-                .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
-                .on_click(cx.listener(|s, _, w, cx| {
-                    s.focus_guide(Action::Search, w, cx);
-                    s.active_guide().search.update(cx, |q, cx| q.reset(w, cx));
-                    cx.stop_propagation();
-                }));
-            field = field.child(clear);
-        }
+            .child(self.inline_search("clear-guide-search", &g.search, 12., w, cx));
         let mut platforms = row().flex_none().bg(rgb(c.soft)).p(px(4.)).gap(px(2.)).rounded(px(9.));
         for (i, (mac, title)) in [(true, "macOS"), (false, "Windows")].into_iter().enumerate() {
             platforms = platforms.child(pill(Action::Platform(mac), 20 + i, title, g.mac == mac));

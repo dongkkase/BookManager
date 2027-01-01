@@ -370,7 +370,7 @@ impl Desk {
             let show = folders || files || updated;
             let count = state.map_or(dir.count, |s| if s.indexed == 0 { s.total } else { s.indexed });
             let time = state.map_or_else(|| interface::tr("인덱스 없음").to_owned(), |s| s.text(true));
-            let metadata = interface::format("폴더: {} · items: {} · {}", &[&number(dir.children.len()), &number(count), &time]);
+            let metadata = interface::format("폴더: {} · items: {} · {}", &[&dir.children.len().to_string(), &count.to_string(), &time]);
             let tooltip = format!("{}\n{}", dir.path.display(), metadata);
             let key = BarButton::Library(id);
             let face = Lettering::listing(12., if active { 670. } else { 500. }, if active { c.accent } else { c.ink });

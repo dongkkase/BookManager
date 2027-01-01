@@ -250,7 +250,10 @@ impl Desk {
         } else if t.filters.books.focus_handle(cx).is_focused(w) {
             match key {
                 "escape" => t.clear_query(w, cx),
-                "down" | "enter" => t.focus_row(0, w, cx),
+                "down" | "enter" if !t.visible.is_empty() => t.focus_row(0, w, cx),
+                "up" | "down" if !cmd && !k.modifiers.alt => {
+                    t.filters.books.update(cx, |f, cx| f.vertical(key == "down", k.modifiers.shift, w, cx));
+                }
                 _ => return true,
             }
         } else if t.filters.assets.focus_handle(cx).is_focused(w) {

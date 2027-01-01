@@ -119,7 +119,7 @@ impl Editor {
             options:Options{backup:true,..Default::default()},old:Preview::default(),new:Preview::default(),
             current:None,scope:None,gallery:Gallery::default(),gallery_job:Progress::default(),fetching:false,
             report:None,picker:cx.new(|cx| {
-                let mut input = TextInput::new("표지 검색어", cx);
+                let mut input = TextInput::single_line("표지 검색어", cx);
                 input.max_length = Some(300);
                 input
             }),search_book:None,search:Default::default(),

@@ -89,7 +89,7 @@ impl Reader {
         if focused==self.position_focused {return;}
         self.position_focused=focused;
         if focused {
-            let value=(self.page+1).to_string();
+            let value=(self.selected_page()+1).to_string();
             self.page_input.update(cx,|f,cx|f.replace_selection(&value,w,cx));
         } else {
             self.reset_position_bar(w,cx);
@@ -97,7 +97,7 @@ impl Reader {
     }
 
     pub(super) fn reset_position_bar(&self,w:&mut Window,cx:&mut Context<Self>) {
-        let value=(self.page+1).to_string();
+        let value=(self.selected_page()+1).to_string();
         if self.page_input.read(cx).content.as_ref()!=value {
             self.page_input.update(cx,|f,cx|f.set(&value,w,cx));
         }
@@ -108,6 +108,18 @@ impl Reader {
         self.count()>0 && !self.scrolling() && !self.reflowing && !self.fatal
     }
 
+    // Keep the selected page for the position bar and mode changes.
+    // Rendering, thumbnails and reading history still start at the first leaf.
+    pub(super) fn select_page(&mut self, index: usize) {
+        let index = index.min(self.count().saturating_sub(1));
+        self.page = self.first_of(index);
+        self.selected_leaf = (self.page != index).then_some(index);
+    }
+
+    pub(super) fn selected_page(&self) -> usize {
+        self.selected_leaf.unwrap_or(self.page)
+    }
+
     pub(super) fn typed_page(&self,cx:&App)->Option<usize> {
         let value=self.page_input.read(cx).content.parse::<usize>().ok()?;
         value.min(self.count()).checked_sub(1)
@@ -115,7 +127,8 @@ impl Reader {
 
     pub(super) fn indicated_page(&self,cx:&App)->usize {
         if let Some(Drag::Slider(page, _))=self.drag {return page;}
-        if self.position_focused {self.typed_page(cx).unwrap_or(self.page)}else{self.page}
+        let page = self.selected_page();
+        if self.position_focused { self.typed_page(cx).unwrap_or(page) } else { page }
     }
 
     pub(super) fn tray_rtl(&self)->bool {self.session.kind=="comic" && self.prefs.rtl}
@@ -142,9 +155,10 @@ impl Reader {
         if !self.can_seek() || self.count()<2 {return;}
         self.cancel_motion(w,cx);
         w.focus(&self.focus,cx);
-        let center = self.slider_bounds().0 + self.progress_x(self.page);
+        let page = self.selected_page();
+        let center = self.slider_bounds().0 + self.progress_x(page);
         if (x - center).abs() <= KNOB_RADIUS {
-            self.drag = Some(Drag::Slider(self.page, Some(x)));
+            self.drag = Some(Drag::Slider(page, Some(x)));
             cx.notify();
         } else {
             self.preview_seek(x, cx);
@@ -160,7 +174,7 @@ impl Reader {
         self.drag=None;
         if self.can_seek() {
             let page=self.target_at(x);
-            if self.first_of(page)!=self.page {self.jump(page,w,cx);}
+            if page != self.selected_page() { self.jump(page, w, cx); }
         }
         w.focus(&self.focus,cx);
         cx.notify();

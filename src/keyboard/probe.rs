@@ -44,7 +44,7 @@ impl Desk {
                 || table && matches!(op, "focus-column-sort" | "bar-column-size-over" | "bar-column-grip-over" |
                     "bar-column-handle-over" | "column-drag-hold" | "column-drag-pull" | "column-drag-release" |
                     "column-drag-back" | "column-drag-hold-resize" | "column-drag-grow")
-                || sorting && op == "space"
+                || sorting && matches!(op, "space" | "shift-space" | "ctrl-home" | "ctrl-end" | "alt-up" | "alt-down" | "pageup" | "pagedown")
                 || self.menu == Menu::None && op == "space" && self.keys.groups[Area::Toolbar as usize]
                     .active(w).is_some_and(|b| matches!(b.name(), "tag-auto" | "tag-backup" | "tag-existing"))
                 || self.keys.pointer_context && op == "space" && self.keys.groups[Area::ShelfStatus as usize].active(w)
@@ -852,7 +852,7 @@ impl Desk {
             }
             self.lib.activity.checking = false;
             self.lib.activity.resume = Some(self.lib.recent.clone());
-            self.lib.activity.latest = self.lib.recent.clone();
+            self.lib.activity.latest = (0..self.lib.books.len().min(12)).collect();
             self.lib.suggestions = self.lib.recent.clone();
             self.suggestion = 0;
             self.detail = false;
@@ -983,11 +983,11 @@ impl Desk {
         }
         if let Some(name)=op.strip_prefix("focus-") {
             assert!(matches!(name,"mini-seek"|"mini-play"|"mini-close"|"mini-restore"|"tag-category"|"tag-mode"|"tag-sort"|"choose-tag"|"clear-picks"|"apply-tags"|"unpick-tag"|"tag-more"|"weekly-link"|"weekday"|"quote-link"|"passage-open"|"passage-expand"|"passage-next"|"note-read"|"note-title"|"note-trash"|"note-expand"|"back-notes"|"notes-search"|"compact-notes"|"sort-notes"|"reset-notes"|"note-month"|"welcome-back"|"welcome-open"|"writer-new"|"txt-open"|"txt-home"|"txt-option"|"txt-choice"|"txt-presets"|"txt-pick"|"txt-find"|"txt-review-tab"|"txt-summary"|"txt-backup"|"txt-expand"|"txt-review-nav"|"meta-select-all"|"meta-action"|"meta-save"|"meta-empty"|"meta-all"|"meta-choice"|"filters"|"groups"|"sort"|"initial"|"recent-filter"|"clear-list"|"more"|"actions"|"view"|"column-sort"|"item-scale"|"toggle-side"|"first-item"|"last-item"|"select-all"|"detail"|"detail-handle"|"detail-more"|"detail-pic"|"detail-rating"|"detail-writer"|"detail-byline"|"side-clear"|"side-actions"|
-                "release-build"|"version"|"welcome-action"|"continue-info"|"reading"|"rec-book"|"rec-settings"|"shuffle"|"shelf-link"|"shelf"|"tracking"|"goal"|"prev-month"|"next-month"|"today"|"author-list"|"author-grid"|"author-sort"|"edit-author"|"author-avatar"|"author-result"|"brand-home"|"open-folder"|"tool-settings"|"org-folder"|"org-batch"|"org-dir"|"archive-skipped"|"archive-info"|"rename-pattern"|"search-go"|"empty-parent"|"reset-search"|"view-options"|"panel"|"menu"|"genres"|"new-list"|"choose-path"|"fav"|"help"));
+                "release-build"|"version"|"welcome-action"|"continue-info"|"reading"|"rec-book"|"rec-settings"|"shuffle"|"play"|"shelf-move"|"shelf-link"|"shelf"|"tracking"|"goal"|"prev-month"|"next-month"|"today"|"author-list"|"author-grid"|"author-sort"|"edit-author"|"author-avatar"|"author-result"|"brand-home"|"open-folder"|"tool-settings"|"org-folder"|"org-batch"|"org-dir"|"archive-skipped"|"archive-info"|"rename-pattern"|"search-go"|"empty-parent"|"reset-search"|"view-options"|"panel"|"menu"|"genres"|"new-list"|"choose-path"|"fav"|"help"));
             let button=self.keys.groups.iter().flat_map(|g|&g.entries).find(|b|b.name()==name).expect("control");
             button.focus.focus(w,cx);
             if let Some(bounds) = button.bounds.get() {
-                if self.browser.route == Route::Dashboard && matches!(name, "shelf-link" | "shelf" | "weekly-link" | "weekday" | "quote-link" | "passage-open" | "passage-expand" | "passage-next") {
+                if self.browser.route == Route::Dashboard && matches!(name, "shelf-move" | "shelf-link" | "shelf" | "weekly-link" | "weekday" | "quote-link" | "passage-open" | "passage-expand" | "passage-next") {
                     reveal_navigation(&self.home_scroll, bounds);
                 } else if self.browser.route == Route::Notes && self.notebook.feed {
                     reveal_navigation(&self.notebook.scroll, bounds);
@@ -1101,7 +1101,8 @@ impl Desk {
         }
         if op=="group-files" {
             self.browser.group=crate::browser::Group::Format;
-            self.refresh(w,cx);
+            self.browser.folded.clear();
+            self.reorder_shelf(w,cx);
             return None;
         }
         if matches!(op, "no-matches" | "no-matches-long" | "collection-query") {
@@ -1344,7 +1345,7 @@ impl Desk {
         }
         assert!(matches!(op,"tab"|"shift-tab"|"enter"|"shift-enter"|"s"|"space"|"shift-space"|"down"|"up"|"left"|"right"|
             "escape"|"home"|"end"|"pageup"|"pagedown"|"ctrl-c"|"c"|"x"|"d"|"z"|"f1"|"f2"|"f3"|"f4"|"f5"|"backspace"|"delete"|"0"|"1"|"2"|"3"|"7"|"한"|"글"|
-            "shift-right"|"shift-left"|"shift-down"|"shift-up"|"shift-home"|"shift-end"|"alt-up"|"alt-left"|"alt-right"|"shift-f10"|"ctrl-l"|"ctrl-f"|"ctrl-s"|"ctrl-shift-s"|"ctrl-i"|"ctrl-a"|"ctrl-z"|"shift-r"|
+            "shift-right"|"shift-left"|"shift-down"|"shift-up"|"shift-home"|"shift-end"|"ctrl-home"|"ctrl-end"|"alt-up"|"alt-down"|"alt-left"|"alt-right"|"shift-f10"|"ctrl-l"|"ctrl-f"|"ctrl-s"|"ctrl-shift-s"|"ctrl-i"|"ctrl-a"|"ctrl-z"|"shift-r"|
             "secondary-f"|"secondary-s"|"secondary-shift-s"|"cmd-f"|"cmd-s"|"cmd-shift-s"|"ctrl-cmd-f"|"ctrl-cmd-s"|"ctrl-shift-z"));
         let op = if self.cleaning_text() && cfg!(target_os = "macos") {
             match op { "ctrl-a" => "cmd-a", "ctrl-z" => "cmd-z", "ctrl-shift-z" => "cmd-shift-z", _ => op }
@@ -1719,6 +1720,8 @@ impl Desk {
         controls["journey"] = serde_json::json!({
             "index": self.hero,
             "pick": self.suggestion,
+            "autoplay": self.autoplay,
+            "shelves": self.shelves,
             "statLinks": self.keys.groups[Area::Toolbar as usize].entries.iter().filter(|b| b.name() == "count").count(),
             "visible": current.and_then(|b| b.bounds.get()).is_some_and(|bounds| {
                 let viewport = self.home_scroll.bounds();

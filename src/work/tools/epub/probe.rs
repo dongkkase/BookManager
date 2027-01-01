@@ -34,6 +34,7 @@ impl Desk {
         report["backup"] = t.backup.into();
         report["manual"] = t.selected().is_some_and(|b| b.settings.general.manual).into();
         report["bookQueryFocus"] = t.filters.books.focus_handle(cx).is_focused(w).into();
+        report["bookQuerySelection"] = serde_json::json!(t.filters.books.read(cx).selection_offsets());
         report["assetQueryFocus"] = t.filters.assets.focus_handle(cx).is_focused(w).into();
         report
     }
@@ -98,6 +99,7 @@ impl Desk {
             "compare"=>t.compare_books(!t.compare),
             "file-query" => t.filters.assets.update(cx, |v, cx| v.set("inside", w, cx)),
             "filter"=>t.filters.books.update(cx,|v,cx|v.set("Compare",w,cx)),
+            "no-match" => t.filters.books.update(cx, |v, cx| v.set("missing", w, cx)),
             "clear-filter"=>t.filters.books.update(cx,|v,cx|v.set("",w,cx)),
             "only"=>t.check_all(true,true,cx),
             "drop"=>t.exclude(None,w,cx),

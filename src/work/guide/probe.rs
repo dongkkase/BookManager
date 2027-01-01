@@ -10,8 +10,7 @@ impl Desk{
     pub(crate) fn guide_clear_position(&self, cx: &App) -> Point<Pixels> {
         let search = self.active_guide().search.read(cx);
         assert!(!search.content.is_empty());
-        let input = search.rendered_bounds().unwrap();
-        point(input.right() + px(9. + interface::size(12.) * 0.5), input.center().y)
+        crate::controls::cancel_point(search, 12.)
     }
 
     pub(in crate::work) fn guide_report(&self,cx:&App)->Value{

@@ -568,16 +568,25 @@ impl Reader {
         }
         let places = self.places(self.page);
         let area = if self.scrolling() && self.session.kind == "comic" { self.scroll_viewport() } else { self.stage() };
-        let (x, y) = zoom_anchor(area, current, next, pointer,
-            |x, y| places.iter().any(|p| p.rect.contains(x, y)));
+        // A flipbook zooms as one spread, even on the empty side of a cover.
+        let book = self.pdf_flipbook().then(|| self.flipbook_bounds());
+        let (x, y) = zoom_anchor(area, current, next, pointer, |x, y| {
+            book.map_or_else(|| places.iter().any(|p| p.rect.contains(x, y)), |r| r.contains(x, y))
+        });
         let row = places.into_iter().find(|p| p.rect.contains(x, y));
         let local = self.scrolling().then(|| self.scroll_anchor(y));
         apply(self, w, cx);
         if let Some(anchor) = local { self.restore_anchor(anchor, y, w, cx); }
-        if let Some(before)=row && let Some(after)=self.places(self.page).iter().find(|p|p.index==before.index) {
-            let dx=x-after.rect.x-(x-before.rect.x)*after.rect.w/before.rect.w;
-            let dy=if local.is_some() {0.}else{y-after.rect.y-(y-before.rect.y)*after.rect.h/before.rect.h};
-            self.pan_by(dx,dy);
+        let frames = if let Some(frame) = book {
+            Some((frame, self.flipbook_bounds()))
+        } else {
+            row.and_then(|before| self.places(self.page).into_iter().find(|p| p.index == before.index)
+                .map(|after| (before.rect, after.rect)))
+        };
+        if let Some((before, after)) = frames {
+            let dx = x - after.x - (x - before.x) * after.w / before.w;
+            let dy = if local.is_some() { 0. } else { y - after.y - (y - before.y) * after.h / before.h };
+            self.pan_by(dx, dy);
         }
         self.save();
         cx.notify();

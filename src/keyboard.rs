@@ -542,7 +542,7 @@ impl Desk {
             && matches!(route, Route::Collection(_) | Route::Folder(_));
         let file_action = self.queue_tool_open() && matches!(button.name(), "work-btn" | "work-add-dir" | "work-add-file");
         let navigation = editor_tab || file_action || button.writer_checkbox() || list_navigation && matches!(self.browser.route, Route::Collection(_))
-            || matches!(button.name(), "tabs" | "panel" | "section" | "shortcut" | "root" | "folders-tools" | "view" | "column-sort" | "archive-skipped"
+            || matches!(button.name(), "brand-home" | "tabs" | "panel" | "section" | "shortcut" | "root" | "folders-tools" | "view" | "column-sort" | "archive-skipped"
             | "first-item" | "last-item" | "select-all" | "toggle-side" | "detail"
             | "author-grid" | "author-list" | "rename-step" | "archive-batch" | "archive-all" | "detail-handle" | "section-toggle" | "clear-list" | "sharing-switch"
             | "network-list" | "readive-address" | "network-help" | "show-password" | "https" | "copy-link" | "direct-tip" | "send-history" | "send-devices"
@@ -1416,8 +1416,9 @@ impl Desk {
             cx.notify();
             return true;
         }
-        if plain && !mods.shift && (self.scale_key(key, w, cx) || self.scroll_sidebar_key(key, w, cx)
-            || self.scroll_detail_key(key, w, cx) || self.scroll_dashboard_key(key, w, cx)) {
+        if self.shelf_heading_key(key, mods, w, cx)
+            || plain && !mods.shift && (self.scale_key(key, w, cx) || self.scroll_sidebar_key(key, w, cx)
+                || self.scroll_detail_key(key, w, cx) || self.scroll_dashboard_key(key, w, cx)) {
             cx.stop_propagation();
             cx.notify();
             return true;

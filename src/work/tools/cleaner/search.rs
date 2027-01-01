@@ -17,8 +17,8 @@ pub(super) struct Search {
 
 impl Search {
     pub fn new(cx:&mut Context<Desk>)->Self {
-        let term=cx.new(|cx|TextInput::new("검색",cx));
-        let fill=cx.new(|cx|TextInput::new("바꾸기",cx));
+        let term=cx.new(|cx|TextInput::single_line("검색",cx));
+        let fill=cx.new(|cx|TextInput::single_line("바꾸기",cx));
         for field in [&term,&fill] {cx.observe(field,|_,_,cx|cx.notify()).detach();}
         Self{term,fill,options:Query::default(),stamp:None,running:None,hits:Vec::new(),
             current:None,total:0,error:String::new(),jump:None,reveal:Rc::default()}

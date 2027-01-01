@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use crate::library::{initial, Library};
 use crate::columns::sort::compare_names;
 use crate::columns::disk::TotalState;
@@ -260,8 +260,8 @@ pub struct Selection {
     pub indices: BTreeSet<usize>,
     pub active: Option<usize>,
     pub anchor: Option<usize>,
-    // A modifier click appends to the selection. Keep just these additions
-    // in click order, without copying a large sorted range a second time.
+    // Keep additions in click order. A re-sort may also leave a range out
+    // of row order. An ordinary contiguous range needs no second copy.
     toggled: Vec<usize>,
     pub bytes: u64,
     pub directories: usize,
@@ -555,6 +555,50 @@ impl Browser {
         self.revision = self.revision.wrapping_add(1);
     }
 
+    pub(crate) fn update_stats(&mut self, lib: &Library) {
+        self.keep_selection(lib, Self::rebuild);
+    }
+
+    // Preserve file identities, including the Shift anchor and click order.
+    fn keep_selection(&mut self, lib: &Library, update: fn(&mut Self, &Library)) {
+        let mut old = std::mem::take(&mut self.selection);
+        if old.indices.is_empty() && old.anchor.is_none() {
+            update(self, lib);
+            return;
+        }
+        let at = |i| self.entries.get(i).copied();
+        let active = old.active.and_then(at);
+        let anchor = old.anchor.and_then(at);
+        let mut ranks = HashMap::with_capacity(old.indices.len());
+        if old.toggled.len() == old.indices.len() {
+            // A reversed select-all already has its full order in the vector.
+            old.indices.clear();
+        } else {
+            for i in &old.toggled { old.indices.remove(i); }
+        }
+        for item in old.indices.into_iter().chain(old.toggled).filter_map(at) {
+            let rank = ranks.len();
+            ranks.entry(item).or_insert(rank);
+        }
+        update(self, lib);
+        let mut ordered = vec![usize::MAX; ranks.len()];
+        let mut next_active = None;
+        let mut next_anchor = None;
+        let indices = self.entries.iter().enumerate().filter_map(|(i, entry)| {
+            if Some(*entry) == anchor { next_anchor = Some(i); }
+            if Some(*entry) == active { next_active = Some(i); }
+            let &rank = ranks.get(entry)?;
+            ordered[rank] = i;
+            Some(i)
+        }).collect();
+        ordered.retain(|&i| i != usize::MAX);
+        self.selection = Selection::from_indices(indices, next_active.or_else(|| ordered.last().copied()), &self.entries, lib);
+        // FolderTab calls selectPaths when a collapsed group removes part of
+        // the selection. The remaining active file starts the next Shift range.
+        if ordered.len() == ranks.len() { self.selection.anchor = next_anchor; }
+        if !ordered.is_sorted() { self.selection.toggled = ordered; }
+    }
+
     pub fn rebuild(&mut self, lib: &Library) {
         self.revision = self.revision.wrapping_add(1);
         self.author_pending = VecDeque::new();
@@ -835,11 +879,12 @@ impl Browser {
     }
 
     pub fn project_groups(&mut self, lib: &Library) {
-        let Some(&(mut offset, _, _)) = self.groups.first() else { return; };
+        if !self.groups.is_empty() { self.keep_selection(lib, Self::visible_groups); }
+    }
+
+    fn visible_groups(&mut self, lib: &Library) {
+        let mut offset = self.groups[0].0;
         self.revision = self.revision.wrapping_add(1);
-        let selected: HashSet<_> = self.selection.indices.iter().filter_map(|&i| self.entries.get(i).copied()).collect();
-        let active = self.selection.active.and_then(|i| self.entries.get(i).copied());
-        let anchor = self.selection.anchor.and_then(|i| self.entries.get(i).copied());
         self.entries.clear();
         self.entries.extend_from_slice(&self.unfolded[..offset]);
         for (start, name, count) in &mut self.groups {
@@ -850,12 +895,6 @@ impl Browser {
             }
             offset = end;
         }
-        if !selected.is_empty() {
-            let indices = self.entries.iter().enumerate().filter_map(|(i,v)| selected.contains(v).then_some(i)).collect();
-            let index = active.and_then(|e| self.entries.iter().position(|v| *v == e));
-            self.selection = Selection::from_indices(indices, index, &self.entries, lib);
-        }
-        self.selection.anchor = anchor.and_then(|v| self.entries.iter().position(|&e| e == v));
         self.summarize(lib);
     }
 

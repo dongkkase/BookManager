@@ -18,6 +18,8 @@ use layout::{Layout,Output};
 
 pub(super) struct Editor {
     pub layout:Layout,
+    #[cfg(feature = "visual-checks")]
+    list_probe: std::rc::Rc<std::cell::RefCell<panel::ListProbe>>,
     input:Entity<TextInput>,
     path_edit: Option<(usize, String)>,
     tree_focus: FocusHandle,
@@ -40,6 +42,8 @@ impl Editor {
         let input = cx.new(|cx| TextInput::folder_field("", cx));
         cx.observe(&input, |_,_,cx| cx.notify()).detach();
         Self{layout:Default::default(),input, tree_focus: cx.focus_handle().tab_stop(true), folded_scroll: None,
+            #[cfg(feature = "visual-checks")]
+            list_probe: Default::default(),
             path_edit: None,group:None,format:String::new(),flatten:false,legacy_cbr:false,seen:0,checking:None,outputs:HashMap::new(),
             conflicts:Vec::new(),error:None,result:None,area:None}
     }
@@ -144,6 +148,7 @@ impl Desk {
         let state = &self.work.organizer;
         serde_json::json!({
             "active": state.layout.active(),
+            "firstRow": (!state.layout.rows.is_empty()).then(|| state.list_probe.borrow().clone()),
             "preview": state.area.as_ref().and_then(|a| a.preview.as_ref())
                 .map(|range| state.layout.rows[range.clone()].iter().filter(|r| r.at.is_some()).count()),
             "proposed": state.layout.rows.iter().filter_map(|row| row.at).take(16)

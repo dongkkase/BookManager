@@ -227,6 +227,12 @@ impl Desk {
         self.txt().symbols.field.update(cx, |v, cx| v.set(text, w, cx));
     }
 
+    #[cfg(feature = "visual-checks")]
+    pub(super) fn click_symbol_cancel(&self, w: &mut Window, cx: &App) {
+        let at = crate::controls::cancel_point(self.txt().symbols.field.read(cx), 13.);
+        w.on_next_frame(move |w, cx| crate::runcheck::click_at(at.x.into(), at.y.into(), 1, Default::default(), w, cx));
+    }
+
     pub(in crate::work::tools) fn show_symbols(&mut self, emoji: bool, w: &mut Window, cx: &mut Context<Self>) {
         let writer = self.work.tools.current == Tool::Writer;
         self.txt_mut().symbols.return_to = if writer || self.focus.is_focused(w) { None } else { w.focused(cx) };
@@ -488,7 +494,7 @@ impl Desk {
                 .border_color(rgb(c.accent)).rounded(px(11.))));
         let search = field(p.field.focus_handle(cx).is_focused(w)).flex_1()
             .child(icon("Search", 15., c.muted))
-            .child(TextInput::padded(&p.field, row().flex_1().min_w_0().h_full().overflow_hidden()));
+            .child(self.inline_search("clear-symbol-search", &p.field, 13., w, cx));
         let anchor = p.anchor.clone();
         let selector = if p.chapter.active { ((self.symbol_dialog_width() - self.symbol_body_gutter() - if height == 34. { 30. } else { 46. }) * 0.26).max(140.) }
             else { ((self.symbol_dialog_width() - 46.) * 0.24).max(140.) };

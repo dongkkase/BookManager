@@ -333,13 +333,21 @@ impl Desk {
         true
     }
 
-    pub fn table_wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(delta) = Table::horizontal_delta(event) else { return; };
+    pub(crate) fn pan_table(&mut self, delta: Pixels, event: Option<&ScrollEvent>, cx: &App) {
         self.table.wheel_origin = self.table.offset;
-        if !self.table.wheel.push(event, delta, cx) {
+        let smooth = match event {
+            Some(event) => self.table.wheel.push(event, delta, cx),
+            None => self.table.wheel.step(delta, cx),
+        };
+        if !smooth {
             self.table.offset -= f32::from(delta);
             self.table.clamp(self.grid.width);
         }
+    }
+
+    pub fn table_wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(delta) = Table::horizontal_delta(event) else { return; };
+        self.pan_table(delta, Some(event), cx);
         cx.stop_propagation();
         cx.notify();
     }

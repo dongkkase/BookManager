@@ -134,6 +134,25 @@ fn image_frame(area: Size, comic: bool, pair: bool, flip: bool) -> Size {
     Size { w: width, h: (area.h - 80.).max(220.) }
 }
 
+// The PDF shadow and ambient canvas belong to the wrapper, which can
+// be narrower than the page bitmap. A scrolling row fills the viewport.
+fn pdf_wrapper_width(page: f32, viewport: f32, scrolling: bool) -> f32 {
+    let container = if scrolling { viewport } else { page.min(viewport - 24.) };
+    page.min(container - 24.).max(1.)
+}
+
+// The book is laid out at 100% before the whole spread is scaled.
+// Each leaf gets a separate box, including the blank side of a cover.
+fn book_frame(stage: Size, scale: f32, pan: (f32, f32)) -> Rect {
+    let w = ((stage.w - 28.) * 0.5).floor().max(160.) * 2. * scale;
+    let h = (stage.h - 28.).floor().max(260.) * scale;
+    Rect {
+        x: (stage.w.max(w.ceil() + 24.) - w) * 0.5 + pan.0,
+        y: (stage.h.max(h.ceil() + 24.) - h) * 0.5 + pan.1,
+        w, h,
+    }
+}
+
 impl Reader {
     pub(super) fn top(&self)->f32 {if self.toolbar {self.tool_layout().height}else{0.}}
     // Mouse events and GPUI bounds are measured from the window. Page layout
@@ -182,7 +201,21 @@ impl Reader {
         Size { w: self.viewport.w - 10., h: self.viewport.h - self.top() }
     }
 
-    pub(super) fn page_size(&self,i:usize)->Size {
+    pub(super) fn flipbook_bounds(&self) -> Rect {
+        book_frame(self.stage(), (self.prefs.zoom.clamp(10., 500.) / 100.) as f32, self.pan)
+    }
+
+    pub(super) fn page_size(&self, i: usize) -> Size {
+        let frame = self.frame_size(i);
+        if self.session.kind != "comic" || !self.pdf_flipbook() || self.full_sheet(i) {
+            return frame;
+        }
+        let image = self.meta.sizes[i];
+        let scale = (frame.w / image.w.max(1.)).min(frame.h / image.h.max(1.));
+        Size { w: (image.w * scale).clamp(1., frame.w), h: (image.h * scale).clamp(1., frame.h) }
+    }
+
+    fn frame_size(&self, i: usize) -> Size {
         let area=self.stage();
         if self.session.reflowable() {
             if self.scrolling() && self.layout.scroll.is_some() {
@@ -215,11 +248,44 @@ impl Reader {
             Fit::Full => fit_width.min(fit_height),
             Fit::Actual => 1.,
         };
-        let scale = (fit * (self.prefs.zoom.clamp(10., 500.) / 100.)).clamp(0.02, 10.);
-        Size {
+        let zoom = self.prefs.zoom.clamp(10., 500.) / 100.;
+        let scale = (fit * if flip { 1. } else { zoom }).clamp(0.02, 10.);
+        let mut size = Size {
             w: (width * scale).floor().clamp(2., 12000.) as f32,
             h: (height * scale).floor().clamp(2., if self.scrolling() { 1_000_000. } else { 12000. }) as f32,
+        };
+        if flip {
+            size.w = (size.w * zoom as f32).max(1.);
+            size.h = (size.h * zoom as f32).max(1.);
+            if self.session.kind == "comic" && pair {
+                let frame = self.flipbook_bounds();
+                size.w = size.w.min(frame.w * 0.5);
+                size.h = size.h.min(frame.h);
+            }
         }
+        size
+    }
+
+    pub(super) fn light_frame(&self, place: Place) -> Rect {
+        let r = place.rect;
+        if self.pdf_flipbook() {
+            let book = self.flipbook_bounds();
+            let mut size = self.frame_size(place.index);
+            if self.session.kind == "comic" && self.full_sheet(place.index) {
+                size.w = size.w.min(book.w);
+                size.h = size.h.min(book.h);
+            }
+            let spine = book.x + book.w * 0.5;
+            let x = if self.full_sheet(place.index) { spine - size.w * 0.5 }
+                else if r.x + r.w * 0.5 < spine { spine - size.w } else { spine };
+            return Rect { x, y: book.y + (book.h - size.h) * 0.5, w: size.w, h: size.h };
+        }
+        if self.session.kind != "pdf" || !self.scrolling() && self.first_of(place.index) != self.end_of(place.index) {
+            return r;
+        }
+        let viewport = if self.scrolling() { self.scroll_viewport() } else { self.stage() };
+        let width = pdf_wrapper_width(r.w, viewport.w, self.scrolling());
+        Rect { x: r.x + (r.w - width) * 0.5, w: width, ..r }
     }
 
     pub(super) fn page_number_visible(&self) -> bool {
@@ -279,6 +345,21 @@ impl Reader {
         }
         if self.prefs.rtl {indices.reverse();}
         let sizes:Vec<_>=indices.iter().map(|&i|self.page_size(i)).collect();
+        if self.pdf_flipbook() {
+            let frame = self.flipbook_bounds();
+            let spine = frame.x + frame.w * 0.5;
+            let single = indices.len() == 1;
+            for (side, (index, size)) in indices.into_iter().zip(sizes).enumerate() {
+                let right = if single { (index == 0) ^ self.prefs.rtl } else { side == 1 };
+                let full = single && self.full_sheet(index);
+                let x = if full { spine - size.w * 0.5 }
+                    else if right { spine } else { spine - size.w };
+                let centered = (frame.h - size.h) * 0.5;
+                let y = frame.y + if full { centered } else { centered.max(0.) };
+                result.push(self.place(index, x, y, size));
+            }
+            return result;
+        }
         let width=sizes.iter().map(|s|s.w).sum::<f32>();
         let inset = self.page_inset();
         let mut x = (area.w - width) * 0.5;
@@ -348,7 +429,7 @@ impl Reader {
         self.facing.deferred=(self.scrolling() && self.session.kind=="comic" && !self.facing.known.contains(&index))
             .then_some((index, target));
         self.interaction.frame = None;
-        self.page=self.first_of(index);
+        self.select_page(index);
         self.facing.leading = 0.;
         self.scroll=0.;
         match target {
@@ -358,7 +439,7 @@ impl Reader {
         self.pan=(0.,0.);
         self.selection=None;
         if matches!(self.panel,Panel::Selection(_)) {self.panel=Panel::None;}
-        self.page_input.update(cx,|el,cx|el.set(&(self.page+1).to_string(),w,cx));
+        self.reset_position_bar(w, cx);
         self.follow_tray();
         self.save();
         cx.notify();
@@ -366,6 +447,12 @@ impl Reader {
 
     pub(super) fn pan_bounds(&self) -> Rect {
         let area = self.stage();
+        if self.pdf_flipbook() {
+            let frame = self.flipbook_bounds();
+            let w = (frame.w.ceil() + 24. - area.w).max(0.);
+            let h = (frame.h.ceil() + 24. - area.h).max(0.);
+            return Rect { x: -w, y: -h, w, h };
+        }
         let places = self.places(self.page);
         let width=if self.scrolling() {
             places.iter().map(|p|p.rect.w).fold(0f32, f32::max)
@@ -405,7 +492,7 @@ impl Reader {
         self.facing.deferred=None;
         self.index_pairs();
         self.interaction.frame = None;
-        self.page=self.first_of(origin);
+        self.select_page(self.selected_leaf.unwrap_or(origin));
         self.follow_tray();
         if self.session.reflowable() && (next!=self.layout || toggle.is_some()) {
             self.layout=next;
@@ -413,7 +500,7 @@ impl Reader {
             self.generation+=1;
             self.strip.requested.clear();
             self.strip.captions.clear();
-            self.anchor=self.anchor.or_else(||self.loc(self.page));
+            self.anchor=self.anchor.or_else(||self.loc(self.selected_page()));
             self.reflowing=true;
             self.invalid.clear();
             self.selection=None;
@@ -424,7 +511,7 @@ impl Reader {
             self.index_scroll();
             self.restore_scroll(fraction);
             self.follow_tray();
-            self.page_input.update(cx,|el,cx|el.set(&(self.page+1).to_string(),w,cx));
+            self.reset_position_bar(w, cx);
             self.save();
         }
         cx.notify();
@@ -532,6 +619,16 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pdf_light_and_shadow_follow_the_wrapper_when_zoomed_or_scrolling() {
+        assert_eq!(pdf_wrapper_width(436., 1280., false), 412.);
+        assert_eq!(pdf_wrapper_width(1824., 1280., false), 1232.);
+        assert_eq!(pdf_wrapper_width(549., 1270., true), 549.);
+        assert_eq!(pdf_wrapper_width(1809., 1270., true), 1246.);
+        assert_eq!(pdf_wrapper_width(276., 810., true), 276.);
+        assert_eq!(pdf_wrapper_width(2., 820., false), 1.);
+    }
 
     #[test]
     fn comic_and_pdf_fit_their_own_canvas_and_only_halve_paired_pages() {

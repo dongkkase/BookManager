@@ -230,7 +230,7 @@ impl Rows {
         self.height>self.physical_height() || self.runs.len()>1 || self.runs.first().is_some_and(|r|r.group.is_some())
     }
 
-    fn scale(&self,view:f64)->f64 {
+    pub(crate) fn scale(&self,view:f64)->f64 {
         if self.height==self.physical_height() {return 1.;}
         (self.height-view).max(1.)/(self.physical_height()-view).max(1.)
     }

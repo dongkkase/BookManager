@@ -203,7 +203,7 @@ impl Desk {
             let indices = lib.results(s.project(), cx);
             let menu = Menu::ToolChoice(ToolChoice::Writer(Choice::AssetFilter));
             let height = (interface::size(13.) * 1.45).round() + 16.;
-            let search = self.writer_search_box(&lib.query, 13., height, w, cx).w_full();
+            let search = self.writer_search_box("clear-asset-filter", &lib.query, 13., height, w, cx).w_full();
             let select = row().h_full().flex_1().min_w_0().border_1().border_color(rgb(c.line))
                 .when(self.menu == menu, |v| v.shadow(crate::style::choice_ring(c, false, true)))
                 .rounded(px(5.)).bg(rgb(c.soft)).pl(px(13.)).pr(px(3.)).gap(px(5.))

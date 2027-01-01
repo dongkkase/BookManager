@@ -6,9 +6,10 @@ impl Desk{
         let panel = &self.work.results;
         assert!(self.result_open());
         assert_eq!(!panel.query.is_empty(), clear);
-        let field = panel.input.read(cx).rendered_bounds().unwrap();
-        let x = if clear { (interface::size(12.) + 3.) * 0.5 } else { 39. };
-        point(field.right() + px(x), field.center().y)
+        let input = panel.input.read(cx);
+        if clear { return crate::controls::cancel_point(input, 12.); }
+        let field = input.rendered_bounds().unwrap();
+        point(field.right() + px(39.), field.center().y)
     }
 
     pub(in crate::work) fn log_probe(&self)->Value{

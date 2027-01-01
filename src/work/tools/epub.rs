@@ -189,7 +189,7 @@ pub(super) struct Editor {
 impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
         let books=cx.new(|cx|TextInput::new("파일명·폴더 검색",cx));
-        let assets=cx.new(|cx|TextInput::new("파일 이름·경로 검색",cx));
+        let assets=cx.new(|cx|TextInput::single_line("파일 이름·경로 검색",cx));
         cx.observe(&books,|s,_,cx|{s.work.tools.epub.refilter(cx);cx.notify();}).detach();
         cx.observe(&assets,|s,_,cx|{
             s.work.tools.epub.list(true,cx);

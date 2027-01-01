@@ -57,26 +57,11 @@ impl Reader {
             cover = cover.child(icon("BookOpen", 36., c.accent));
         }
         let focus = self.search.focus_handle(cx).is_focused(w);
-        let mut input = row().group("reader-search").w_full().h(px(crate::interface::row_height(30.))).flex_none().rounded(c.round(8.))
+        let input = row().w_full().h(px(crate::interface::row_height(30.).max(32.))).flex_none().rounded(c.round(8.))
             .border_1().border_color(rgb(if focus { c.accent } else { c.line })).bg(rgb(c.bg))
             .when(focus, |n| n.shadow(vec![outline_ring(c.accent, 3.), outline_ring(c.tint, 1.)]))
-            .pl(px(9.)).pr(px(5.))
-            .child(TextInput::padded(&self.search, row().h_full().flex_1().min_w_0()));
-        if !self.search.read(cx).content.is_empty() {
-            let clear = center().id("clear-reader-search").size(px(20.)).flex_none().cursor_pointer()
-                .when(!focus, |n| n.opacity(0.).group_hover("reader-search", |n| n.opacity(1.)))
-                .child(icon("ToolXmark", 11., if c.dark { c.accent } else { 0x2b5eac }))
-                .on_mouse_down(MouseButton::Left, |_, w, cx| { w.prevent_default(); cx.stop_propagation(); })
-                .on_click(cx.listener(|s, _, w, cx| {
-                    cx.stop_propagation();
-                    if s.search.read(cx).marked_range.is_some() { return; }
-                    s.search.update(cx, |field, cx| field.set("", w, cx));
-                    s.search.focus_handle(cx).focus(w, cx);
-                    // As with typing, keep the previous results until the form is submitted.
-                    cx.notify();
-                }));
-            input = input.child(title_hint(clear, "검색어 지우기", c));
-        }
+            .px(px(9.)).text_size(px(crate::interface::size(12.)))
+            .child(crate::controls::search_entry("clear-reader-search", &self.search, 12., c, w, cx));
         let author = if self.author.is_empty() { " ".to_string() } else { self.author.clone() };
         let name = self.session.name();
         let title = chrome_type(14., 700., c.ink).ellipsis(name.clone(), 18.9).w_full();
@@ -143,7 +128,7 @@ impl Reader {
                 let outlined = self.sides.focused_chapter.filter(|&i| i < count
                     && crate::keyboard::was_focus_visible(("nav-entry", i), w));
                 if count == 0 { list = list.child(empty("목차가 없습니다.")); }
-                let current = self.meta.toc.iter().enumerate().filter(|(_, c)| c.page <= self.page)
+                let current = self.meta.toc.iter().enumerate().filter(|(_, c)| c.page <= self.selected_page())
                     .max_by_key(|(_, c)| c.page).or_else(|| self.meta.toc.iter().enumerate().min_by_key(|(_, c)| c.page))
                     .map_or(0, |(i, _)| i);
                 let h = TOC_HEIGHT;

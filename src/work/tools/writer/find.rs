@@ -29,7 +29,7 @@ pub(super) struct Find {
 impl Find {
     pub fn new(cx:&mut Context<Desk>)->Self {
         let mut input=|hint:&str|{
-            let e=cx.new(|cx|TextInput::new(hint,cx));
+            let e=cx.new(|cx|TextInput::single_line(hint,cx));
             cx.observe(&e,|_,_,cx|cx.notify()).detach();
             e
         };

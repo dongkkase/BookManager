@@ -241,7 +241,9 @@ impl Desk {
         true
     }
 
-    pub fn note_key(&mut self, key: &str, cmd: bool, alt: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub fn note_key(&mut self, key: &str, mods: gpui::Modifiers, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let cmd = mods.control || mods.platform;
+        let alt = mods.alt;
         if self.browser.route!=Route::Notes || !self.notebook.feed || !matches!(self.menu,Menu::None|Menu::Search) { return false; }
         if cmd && key=="f" {
             self.notebook.scroll.set_offset(Point::default());
@@ -253,8 +255,8 @@ impl Desk {
                 cx.stop_propagation();
                 let query=self.notebook.search.read(cx).content.to_string();
                 self.submit_query(query,w,cx);
-            } else if key=="down" && !cmd && !alt {
-                self.begin_query_history(w,cx);
+            } else if matches!(key, "up" | "down") && !cmd && !alt {
+                self.query_arrow(key == "down", mods.shift, w, cx);
             }
         } else if cmd && !alt && self.menu == Menu::None && key == "e" {
             self.pop(Menu::NoteExport, w, cx);

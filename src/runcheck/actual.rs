@@ -21,6 +21,16 @@ fn notify(data: serde_json::Value) {
     let _ = io::stdout().flush();
 }
 
+#[cfg(feature = "visual-checks")]
+fn resize_request(stage: &str) -> Option<[f32; 2]> {
+    match stage {
+        "resize-main-width" => Some([862., 754.]),
+        "resize-main-height" => Some([1320., 598.]),
+        "resize-main" => Some([862., 598.]),
+        _ => None,
+    }
+}
+
 pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
     let selected: Selection = serde_json::from_slice(&std::fs::read(manifest).expect("selection")).unwrap();
     let organize = selected.organize && std::env::var_os("BM_NATIVE_PROFILE").is_some();
@@ -48,6 +58,13 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
             #[cfg(feature="visual-checks")]
             let end=end || operation=="linked-final" || operation=="closing-exit";
             let _ = win.update(cx, |s, w, cx| {
+                #[cfg(feature = "visual-checks")]
+                if let Some([width, height]) = resize_request(&operation)
+                    && cx.try_global::<crate::placement::Positions>().is_some() {
+                    crate::runcheck::resize_workspace(w, width, height);
+                    ready(operation, w, cx, None);
+                    return;
+                }
                 match operation.as_str() {
                     "quit" | "" => {
                         reader::close(cx);
@@ -70,18 +87,8 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                         s.lib.suggestions = selected.recommendations.iter()
                             .map(|path| s.lib.lookup(path).expect("recommendation")).collect();
                         s.suggestion = 0;
-                        s.autoplay = false;
                         s.go(Route::Dashboard, w, cx);
-                    }
-                    #[cfg(feature="visual-checks")]
-                    "resize-main" | "resize-main-width" | "resize-main-height"
-                        if cx.try_global::<crate::placement::Positions>().is_some() => {
-                        let (width, height) = match operation.as_str() {
-                            "resize-main-width" => (862., 754.),
-                            "resize-main-height" => (1320., 598.),
-                            _ => (862., 598.),
-                        };
-                        crate::runcheck::resize_workspace(w, width, height);
+                        s.autoplay = false;
                     }
                     "root" => s.open_library_root(root, w, cx),
                     "all" => s.go(Route::All, w, cx),
@@ -346,6 +353,19 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             return;
         }
         let listed = first.unwrap_or_else(Instant::now);
+        // AppKit queues both the requested resize and the minimum-size correction.
+        // Report the actual frame once it has painted, even on a slow desktop.
+        #[cfg(feature = "visual-checks")]
+        if let Some([width, height]) = resize_request(&stage)
+            && cx.try_global::<crate::placement::Positions>().is_some() {
+            let [min_w, min_h] = crate::placement::MAIN_MINIMUM.map(|n| n as f32);
+            let target = size(px(width.max(min_w)), px(height.max(min_h)));
+            if (crate::titlebar::viewport(w) != target || size(px(s.width), px(s.height)) != target)
+                && listed.elapsed() < Duration::from_secs(2) {
+                ready(stage, w, cx, Some(listed));
+                return;
+            }
+        }
         // These dialogs focus their default control on the next frame.
         let entering_dialog = s.menu.collection_dialog() || matches!(s.menu, Menu::ArchiveConfirm | Menu::WorkReport);
         if !s.loads.is_empty() || first.is_none() && entering_dialog {

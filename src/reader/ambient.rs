@@ -42,12 +42,6 @@ fn gradient(view: Size, page: usize) -> RgbaImage {
     })
 }
 
-// The PDF page canvas overflows its container by 12 px on either side.
-// In a paired spread or a flipbook both canvases fill the same frame.
-fn light_width(width: f32, inset: bool) -> f32 {
-    if inset { (width - 24.).max(1.) } else { width }
-}
-
 // A CSS transition blends complete spreads. Draw the fading light on the
 // background, leaving the area behind either set of pages for the image pass.
 fn exposed_regions(view: Size, pages: impl Iterator<Item = Rect>) -> Vec<Rect> {
@@ -180,8 +174,6 @@ impl Reader {
 
     fn page_glows(&mut self, index: usize, offset: f32, opacity: f32) -> Div {
         let area = self.stage();
-        let inset = self.session.kind == "pdf" && !self.pdf_flipbook()
-            && (self.scrolling() || self.first_of(index) == self.end_of(index));
         let places = self.light_sources(index);
         let clips = self.animation.as_ref().filter(|a| a.effect == Effect::Fade).map(|a| {
             let other = if index == self.page { a.target } else { self.page };
@@ -192,7 +184,7 @@ impl Reader {
         });
         let mut layer = at(offset, 0., area.w, area.h).opacity(if clips.is_some() { 0.78 } else { opacity * 0.78 });
         for place in places {
-            let r = place.rect;
+            let r = self.light_frame(place);
             if r.y > area.h + 224. || r.y + r.h < -224. { continue; }
             let Some(tile) = self.cache.get_mut(&place.key) else { continue };
             if tile.ambient.is_none() {
@@ -203,7 +195,7 @@ impl Reader {
                 };
             }
             let Some(glow) = tile.ambient.as_ref() else { continue };
-            let width = light_width(r.w, inset) * 1.22 * glow.width;
+            let width = r.w * 1.22 * glow.width;
             let height = r.h * 1.22 * glow.height;
             let x = r.x + (r.w - width) / 2.;
             let y = r.y + (r.h - height) / 2.;
@@ -307,13 +299,6 @@ mod tests {
                 assert_eq!(hits, usize::from(!paper), "{x}, {y}");
             }
         }
-    }
-
-    #[test]
-    fn a_single_pdf_has_a_narrower_light_source_than_a_spread() {
-        assert_eq!(light_width(436., true), 412.);
-        assert_eq!(light_width(436., false), 436.);
-        assert_eq!(light_width(2., true), 1.);
     }
 
     #[test]

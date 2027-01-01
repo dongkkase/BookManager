@@ -172,7 +172,7 @@ impl Desk {
         }
     }
 
-    fn reveal_selection(&self, ix: usize, w: &Window, cx: &mut App) {
+    pub(crate) fn reveal_selection(&self, ix: usize, w: &Window, cx: &mut App) {
         let handle = self.grid_scroll.0.borrow().base_handle.clone();
         let before = handle.offset();
         self.scroll_selection(ix, true);
@@ -809,8 +809,24 @@ impl Desk {
     pub fn set_sort(&mut self, sort: Sort, w: &mut Window, cx: &mut Context<Self>) {
         self.browser.descending = self.browser.sort == sort && !self.browser.descending;
         self.browser.sort = sort;
-        self.refresh(w, cx);
+        // FolderTab clears the selection only when changing recent-list options.
+        if self.browser.route.recent().is_some() {
+            self.browser.selection = Selection::default();
+        }
+        self.reorder_shelf(w, cx);
     }
+
+    // Sorting, grouping and editing columns keep the same scroll container.
+    pub(crate) fn reorder_shelf(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.browser.update_stats(&self.lib);
+        self.letter_at = None;
+        self.letters.set_offset(Point::default());
+        self.shelf_effects.clear_hover();
+        self.menu = Menu::None;
+        self.focus.focus(w, cx);
+        cx.notify();
+    }
+
     fn table_row(&self, state: ShelfItem, cell: f32, cover: f32, paint: effects::RowPaint, cx: &Context<Self>) -> Div {
         let c = self.c;
         let ShelfItem { entry, preview, .. } = state;

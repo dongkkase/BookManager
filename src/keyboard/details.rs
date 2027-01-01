@@ -28,6 +28,34 @@ impl Desk {
         Self::scroll_area_key(&self.sidebar_scroll, key, w, cx)
     }
 
+    // Sort and group buttons live inside the scroller. Keep arrows on the
+    // viewport while these buttons have focus, leaving the file selection intact.
+    pub(super) fn shelf_heading_key(&mut self, key: &str, mods: Modifiers, w: &Window, cx: &mut App) -> bool {
+        if mods.shift || mods.platform || !matches!(key, "left" | "right" | "up" | "down" | "home" | "end" | "pageup" | "pagedown")
+            || !self.keys.active(w).is_some_and(|b| matches!(b.name(), "column-sort" | "section-toggle")) {
+            return false;
+        }
+        let key = match (mods.control, mods.alt, key) {
+            (false, false, _) | (true, false, "home" | "end") => key,
+            (false, true, "up" | "down") if cfg!(target_os = "macos") => if key == "up" { "pageup" } else { "pagedown" },
+            _ => return false,
+        };
+        let table = self.browser.shelf_view() == View::Table;
+        if matches!(key, "left" | "right") {
+            if !table { return false; }
+            self.pan_table(px(if key == "left" { 40. } else { -40. }), None, cx);
+        } else {
+            let scroll = self.grid_scroll.0.borrow().base_handle.clone();
+            let height = scroll.bounds().size.height;
+            let scale = self.shelf_rows().scale(f64::from(f32::from(height))) as f32;
+            // Chromium includes the sticky heading in the page step.
+            let sticky = if table { columns::table::header_height() - 1. } else { 0. };
+            let page = page_step(height + px(sticky));
+            style::scroll::vertical_steps(&scroll, key, px(40.) / scale, page / scale, w, cx);
+        }
+        true
+    }
+
     pub(super) fn scroll_detail_key(&self, key: &str, w: &Window, cx: &mut App) -> bool {
         let Some(button) = self.keys.groups[Area::Details as usize].active(w) else { return false; };
         if !self.scrolls_with_content(button) { return false; }
@@ -105,6 +133,16 @@ impl Desk {
     }
 
     pub(super) fn workspace_tab(&mut self, back: bool, w: &mut Window, cx: &mut Context<Self>) {
+        // The workspace itself is focusable for commands but isn't a Tab stop
+        // between the last footer button and the logo. A context menu can be.
+        if self.menu == Menu::None && let Some(home) = self.header_home()
+            && let Some(last) = self.keys.groups[Area::Footer as usize].entries.iter().rev().find(|b| b.present()) {
+            let (from, to) = if back { (home, last) } else { (last, home) };
+            if from.focus.is_focused(w) {
+                to.focus.focus(w, cx);
+                return;
+            }
+        }
         if back && self.keys.favorite_return.as_ref().is_some_and(|(position, keyboard)| *keyboard && position.is_focused(w)) {
             // Shift+Tab after keyboard activation steps past the star to the path field.
             w.focus_prev(cx);

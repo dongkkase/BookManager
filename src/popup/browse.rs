@@ -210,7 +210,7 @@ impl Desk {
             body = body.child(self.option_button(i, text, g == self.browser.group, cx, move |s, w, cx| {
                 s.browser.group = g;
                 s.browser.folded.clear();
-                s.refresh(w, cx);
+                s.reorder_shelf(w, cx);
             }));
         }
         body
@@ -224,7 +224,7 @@ impl Desk {
             body = body.child(self.option_button(i, text, sort == b.sort, cx, move |s, w, cx| {
                 s.browser.sort = sort;
                 s.browser.descending = false;
-                s.refresh(w, cx);
+                s.reorder_shelf(w, cx);
             }));
         }
         let key = BarButton::Browse("toggle-sort", 0);

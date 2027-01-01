@@ -186,16 +186,8 @@ impl Desk {
         let hint = |text: &'static str| label(text, 11., 470., c.muted).w_full().flex_none().whitespace_normal()
             .line_height(px(interface::size(18.7)));
         let search = row().w_full().h(px(interface::row_height(input_height))).flex_none().px(px(11.)).rounded(px(7.))
-            .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).child(toolbar.query.clone())
-            .when(!toolbar.query.read(cx).content.is_empty(), |row| row.child(
-                center().size(px(interface::size(16.))).flex_none().cursor_pointer().child(icon("X", 13., c.accent))
-                    .id("author-clear-command").hover(|n| n.bg(rgb(c.tint)))
-                    .on_mouse_down(MouseButton::Left, cx.listener(|d, _, w, cx| {
-                        cx.stop_propagation();
-                        let query = &d.studio().toolbar.query;
-                        query.update(cx, |f, cx| f.set("", w, cx));
-                        query.focus_handle(cx).focus(w, cx);
-                    }))))
+            .border_1().border_color(rgb(c.line)).bg(rgb(c.card))
+            .child(self.inline_search("author-clear-command", &toolbar.query, 13., w, cx))
             .id("author-find-command")
             .when(toolbar.query.focus_handle(cx).is_focused(w), |n| n.border_color(rgb(c.accent))
                 .shadow(crate::style::choice_ring(c, false, true)));

@@ -151,27 +151,13 @@ impl Desk {
         self.writer_chapter(Change::Move(from, to), w, cx);
     }
 
-    // Chromium reserves the search cancel control even while the query is empty.
-    // It belongs to the input and does not take a separate Tab stop.
-    pub(super) fn writer_search_box(&self, field: &Entity<TextInput>, size: f32, height: f32,
+    pub(super) fn writer_search_box(&self, id: &'static str, field: &Entity<TextInput>, size: f32, height: f32,
         w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let focused = field.focus_handle(cx).is_focused(w);
-        let filled = !field.read(cx).content.is_empty();
-        let size = interface::size(size);
-        let reserve = size + 2.;
-        let input = field.clone();
-        let cancel = center().size(px(reserve)).flex_none().id(("writer-search-clear", input.entity_id()))
-            .when(filled, |n| n.child(label("×", 12., 780., if c.dark { c.ink } else { 0x36558a })
-                .text_size(px(size)).line_height(px(reserve))))
-            .cursor_default().on_mouse_down(MouseButton::Left, cx.listener(move |_, _, w, cx| {
-                cx.stop_propagation();
-                if filled { input.update(cx, |f, cx| f.set("", w, cx)); }
-                input.focus_handle(cx).focus(w, cx);
-            }));
         row().relative().min_w_0().h(px(height)).border_1().border_color(rgb(c.line)).rounded(px(5.))
-            .bg(rgb(c.soft)).px(px(9.)).text_size(px(size))
-            .child(TextInput::padded(field, row().min_w_0().flex_1().h_full())).child(cancel)
+            .bg(rgb(c.soft)).px(px(9.)).text_size(px(interface::size(size)))
+            .child(self.inline_search(id, field, size, w, cx))
             .when(focused, |n| n.child(style::visible_ring(c.accent, 9., 4.)))
     }
 
@@ -218,7 +204,7 @@ impl Desk {
             } else { actions.child(node.opacity(0.36)) };
         }
         let search = row().w_full().flex_none().gap(px(6.)).px(px(5.)).mt(px(4.))
-            .child(self.writer_search_box(&t.filter, 11., height, w, cx).flex_1())
+            .child(self.writer_search_box("clear-chapter-filter", &t.filter, 11., height, w, cx).flex_1())
             .child(label(format!("{} / {}", number(t.visible.len()), number(count)), 10., 400., c.muted));
         #[cfg(feature = "visual-checks")]
         t.panels.selection_moving.set(false);
