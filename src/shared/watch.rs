@@ -117,16 +117,7 @@ impl Desk {
                 s.validate_daily(w,cx);
             }
         }).detach();
-        cx.spawn_in(window, async move |desk, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_secs(2)).await;
-                if desk.update_in(cx, |s,w,cx| {
-                    if w.is_window_active() && s.drag.is_none() && s.shelf_tab_stop() {
-                        s.poll_folder_cards(w, cx);
-                    }
-                }).is_err() { break; }
-            }
-        }).detach();
+        Self::watch_folder_cards(window, cx);
         cx.spawn_in(window,async move |desk,cx| {
             loop {
                 cx.background_executor().timer(Duration::from_secs(60)).await;

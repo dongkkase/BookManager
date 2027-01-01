@@ -383,13 +383,14 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
                 ready(stage, w, cx, Some(listed));
                 return;
             }
+            let report_cards = matches!(stage.as_str(), "organize-keys-visible-cards" | "organize-keys-read-cards");
             #[cfg(feature = "visual-checks")]
             if stage.starts_with("organize-tool-writer-wheel-") && s.writer_moving(cx)
                 || stage.starts_with("organize-work-service-") && s.sharing_menu_moving()
                 || s.menu == Menu::Preferences && (s.prefs.choice_moving() || s.bar_hover.running())
                 || s.menu == Menu::MissingVolumes && s.notice.entering()
                 || s.menu == Menu::Recommendations && s.daily.preferences_moving()
-                || stage == "organize-keys-visible-cards" && s.checking_cover_stamps()
+                || report_cards && s.checking_cover_stamps()
                 || stage.starts_with("organize-keys-") && s.author_profile_fading()
                 || (stage.starts_with("organize-keys-cover-") || stage == "organize-keys-scale-release") && s.shelf_effects.fading()
                 || stage.starts_with("organize-keys-") && (s.catalog_open() || s.query_history_open()
@@ -511,7 +512,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
                 && let Route::Folder(id) = s.browser.route {
                 state["folderName"] = json!(s.lib.folders[id].path.file_name().and_then(|v| v.to_str()));
             }
-            if stage == "organize-keys-visible-cards" {
+            if report_cards {
                 state["folderCards"] = json!(s.browser.entries.iter().filter_map(|entry| match *entry {
                     Entry::Folder(id) => Some((&s.lib.folders[id].name, s.loaded_covers(*entry).len())),
                     _ => None,

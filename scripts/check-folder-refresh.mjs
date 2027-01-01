@@ -122,8 +122,17 @@ export async function checkFolderRefresh({ step, folder, db, library, epub }) {
     // A copy may create the entry before a valid cover can be read.
     writeFileSync(first, '');
     assert.equal((await cards()).get('00-incoming'), 0);
+    // Let the real two-second timer run. Reading the count must not ask
+    // the folder or the thumbnail cache to refresh.
+    await key('watch-cards');
     writeFileSync(first, readFileSync(epub));
-    assert.equal((await cards()).get('00-incoming'), 1);
+    let count;
+    for (let attempt = 0; attempt < 3; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 2200));
+        count = new Map((await key('read-cards')).folderCards).get('00-incoming');
+        if (count === 1) break;
+    }
+    assert.equal(count, 1);
     mkdirSync(join(fresh, 'part'));
     for (const name of ['02.epub', '03.epub']) copyFileSync(epub, join(fresh, 'part', name));
     assert.equal((await cards()).get('00-incoming'), 3);

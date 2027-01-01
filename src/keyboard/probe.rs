@@ -34,7 +34,7 @@ impl Desk {
                 && self.focus.is_focused(w) && self.browser.selection.active.and_then(|i| self.browser.entries.get(i))
                     .is_some_and(|e| matches!(e, Entry::Collection(_)));
             assert!(matches!(op,"1"|"2"|"3"|"home"|"end"|"down"|"up"|"shift-down"|"enter"|"escape"|"menu-back"|"dashboard"|"notes"|"all"|"empty-collections"|"csv-table"|"ctrl-a"|"ctrl-l"|"bar-path-over"|"detail-epub"|"context-epub"|"context-pdf"|"context-folder"|
-                "refresh-folder"|"refresh-search"|"visible-cards"|"f5"|"bar-rescan"|"bar-welcome"|"bar-welcome-over"|"bar-active-servers"|"server-status-enter"|
+                "refresh-folder"|"refresh-search"|"visible-cards"|"watch-cards"|"read-cards"|"f5"|"bar-rescan"|"bar-welcome"|"bar-welcome-over"|"bar-active-servers"|"server-status-enter"|
                 "tab"|"shift-tab"|"bar-leave"|"bar-sidebar-home-over"|"bar-sidebar-first-over"|"bar-sidebar-links-over"|
                 "tree-root-focus"|"bar-sidebar-heading-over"|"bar-sidebar-root-over"|"bar-sidebar-menu-over"|"bar-sidebar-help-over")
                 || self.menu == Menu::None && self.work.folder() && matches!(op,
@@ -1136,9 +1136,11 @@ impl Desk {
             });
             return None;
         }
-        if op == "visible-cards" {
-            self.poll_folder_cards(w, cx);
-            return None;
+        match op {
+            "visible-cards" => { self.poll_folder_cards(w, cx); return None; }
+            "watch-cards" => { Self::watch_folder_cards(w, cx); return None; }
+            "read-cards" => return None,
+            _ => {}
         }
         if matches!(op,"refresh-folder"|"refresh-search") {
             assert!(self.lib.shared.is_some());

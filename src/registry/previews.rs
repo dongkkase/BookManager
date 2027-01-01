@@ -164,6 +164,19 @@ impl Desk {
         self.poll_folder_cards(w, cx);
     }
 
+    pub(crate) fn watch_folder_cards(window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |desk, cx| {
+            loop {
+                cx.background_executor().timer(INTERVAL).await;
+                if desk.update_in(cx, |s,w,cx| {
+                    if (w.is_window_active() || s.automated) && s.drag.is_none() && s.shelf_tab_stop() {
+                        s.poll_folder_cards(w, cx);
+                    }
+                }).is_err() { break; }
+            }
+        }).detach();
+    }
+
     pub(crate) fn poll_folder_cards(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.registry.previews.generation != self.generation { self.begin_folder_cards(); }
         if self.registry.previews.pending || !self.work.folder() || self.pending || self.work_busy()
