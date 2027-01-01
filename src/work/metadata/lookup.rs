@@ -249,14 +249,28 @@ fn numeric(value:String)->Option<f64> {
     n.parse::<f64>().ok().filter(|v|v.is_finite())
 }
 
-fn candidates(db:&Connection,term:&str,path:&Path,media:Media,latest:bool)->Result<Vec<Candidate>> {
-    let prefix=if latest {title_key(term)} else {term.nfc().collect::<String>().trim().to_lowercase()};
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TitleMatch { Contains, Exact, Latest }
+
+fn candidates(db:&Connection,term:&str,path:&Path,media:Media,mode:TitleMatch)->Result<Vec<Candidate>> {
+    let latest = mode == TitleMatch::Latest;
+    let prefix = match mode {
+        TitleMatch::Latest => title_key(term),
+        TitleMatch::Contains => term.trim().nfc().collect::<String>().to_lowercase(),
+        TitleMatch::Exact => term.trim().nfc().collect(),
+    };
     ensure!(!prefix.is_empty(),"조회할 제목을 입력하세요.");
-    let text=prefix.replace('\\',r"\\").replace('%',r"\%").replace('_',r"\_");
-    let like=if latest {format!("{text}%")} else {format!("%{text}%")};
-    let mut stmt=db.prepare(r"SELECT path, title, COALESCE(CAST(volume AS TEXT),''), COALESCE(CAST(number AS TEXT),''),mtime
-        FROM files WHERE title LIKE ?1 ESCAPE '\' COLLATE NOCASE OR title LIKE ?2 ESCAPE '\' COLLATE NOCASE
-        ORDER BY mtime DESC,path COLLATE NOCASE LIMIT 5000")?;
+    // Match before limiting either the database candidates or the visible
+    // results. A newer volume must not push an older, exact title off the page.
+    let (condition, like) = if mode == TitleMatch::Exact {
+        ("trim(title) COLLATE BINARY IN (?1,?2)", prefix.clone())
+    } else {
+        let text=prefix.replace('\\',r"\\").replace('%',r"\%").replace('_',r"\_");
+        let pattern=if latest {format!("{text}%")} else {format!("%{text}%")};
+        (r"title LIKE ?1 ESCAPE '\' COLLATE NOCASE OR title LIKE ?2 ESCAPE '\' COLLATE NOCASE", pattern)
+    };
+    let mut stmt=db.prepare(&format!("SELECT path, title, COALESCE(CAST(volume AS TEXT),''), COALESCE(CAST(number AS TEXT),''),mtime
+        FROM files WHERE {condition} ORDER BY mtime DESC,path COLLATE NOCASE LIMIT 5000"))?;
     let mut rows=stmt.query(rusqlite::params![like,like.nfd().collect::<String>()])?;
     let mut choices=vec![];
     let mut seen=HashSet::from([key(path)]);
@@ -273,9 +287,10 @@ fn candidates(db:&Connection,term:&str,path:&Path,media:Media,latest:bool)->Resu
     Ok(choices)
 }
 
-pub(super) fn search(link:&Shared,term:&str,path:&Path,media:Media,latest:bool,cancelled:&AtomicBool)->Result<Vec<Fields>> {
+pub(super) fn search(link:&Shared,term:&str,path:&Path,media:Media,mode:TitleMatch,cancelled:&AtomicBool)->Result<Vec<Fields>> {
     let db=link.read()?;
-    let list=candidates(&db,term,path,media,latest)?;
+    let latest = mode == TitleMatch::Latest;
+    let list=candidates(&db,term,path,media,mode)?;
     let expected=title_key(term);
     let mut results=vec![];
     for item in list {
@@ -377,7 +392,7 @@ impl Desk {
         self.work.metadata.lookup.cancel();
         let guard = path.clone();
         self.run_atomic("라이브러리에서 최신권 메타데이터를 찾는 중...", w, cx, move || {
-            Ok(search(&link, &term, &path, media, true, &AtomicBool::new(false)))
+            Ok(search(&link, &term, &path, media, TitleMatch::Latest, &AtomicBool::new(false)))
         }, move |s, result, _, cx| {
             if s.metadata_active().is_none_or(|file| file.path != guard) { return; }
             match result {
@@ -498,12 +513,32 @@ mod tests {
     }
 
     #[::core::prelude::v1::test]
+    fn exact_title_is_matched_before_the_local_candidate_limit() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch("CREATE TABLE files(path TEXT,title TEXT,volume TEXT,number TEXT,mtime REAL);
+            WITH RECURSIVE books(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM books WHERE i<5010)
+            INSERT INTO files SELECT i||'.cbz', '톰 소여 '||i||'권', i, '', i FROM books;
+            INSERT INTO files VALUES ('original.cbz','톰 소여','','',0), ('other.epub','톰 소여','','',2),
+                ('variant.cbz','톰 소여의 모험','','',30), ('space.cbz','톰  소여','','',40),
+                ('exact.cbz','Sample%_','','',1), ('lower.cbz','sample%_','','',2), ('wild.cbz','Sample12','','',3);")?;
+        db.execute("INSERT INTO files VALUES ('nfd.cbz',?1,'','',1)", ["톰 소여".nfd().collect::<String>()])?;
+        let query = |title, mode| candidates(&db, title, Path::new("unused.cbz"), Media::Comic, mode)
+            .map(|list| list.into_iter().map(|v| filename(&v.path)).collect::<Vec<_>>());
+        let broad = query("톰 소여", TitleMatch::Contains)?;
+        assert_eq!(broad.len(), 5000);
+        assert_eq!(broad[0], "5010.cbz");
+        assert_eq!(query(" 톰 소여 ", TitleMatch::Exact)?, ["nfd.cbz", "original.cbz"]);
+        assert_eq!(query("Sample%_", TitleMatch::Exact)?, ["exact.cbz"]);
+        Ok(())
+    }
+
+    #[::core::prelude::v1::test]
     fn candidates_use_prefix_literal_normalization_and_sort_volume_before_mtime()->Result<()> {
         let db=Connection::open_in_memory()?;
         db.execute_batch("CREATE TABLE files(path TEXT,title TEXT,volume TEXT,number TEXT,mtime REAL);
             INSERT INTO files VALUES('a.cbz','햇빛%_ 2권','2','7',5),('b.cbz','햇빛%_ 3권','3','2',0),
             ('c.cbz','햇빛%_ 5권','5','1',5),('d.cbz','햇빛20 3권','3','9',8),('e.epub','햇빛%_ 9권','9','0',5);")?;
-        let list=candidates(&db,"햇빛%_ 1권",Path::new("c.cbz"),Media::Comic,true)?;
+        let list=candidates(&db,"햇빛%_ 1권",Path::new("c.cbz"),Media::Comic,TitleMatch::Latest)?;
         assert_eq!(list.iter().map(|v|filename(&v.path)).collect::<Vec<_>>(),["b.cbz","a.cbz"]);
         Ok(())
     }

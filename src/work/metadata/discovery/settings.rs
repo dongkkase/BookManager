@@ -91,7 +91,15 @@ impl Desk {
         let d = &mut self.work.metadata.explorer;
         if d.saving || d.session.as_ref().is_some_and(|v| v.assist.running.is_some()) { return; }
         d.exact = !d.exact;
-        // Filter the last submitted term. Editing the input is not a search.
+        // A local page only contains the first 100 matches. Repeat the
+        // submitted local query, keeping the draft and next provider untouched.
+        if let Some(current) = d.session.as_ref().filter(|s| s.source == Provider::Library)
+            && let Some(link) = self.lib.shared.clone() {
+            let mut session = Session::new(current.media, current.source, current.term.clone(), current.page);
+            session.choice = current.choice;
+            self.run_discovery(link, session, RequestKind::LocalFilter, w, cx);
+            return;
+        }
         self.refilter_results(w,cx);
         cx.notify();
     }

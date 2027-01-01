@@ -832,6 +832,39 @@ async function verify() {
         const loaded = await step('organize-meta-add');
         assert.deepEqual(loaded.work.queues[2], [5, 5, 0, 0]);
         assert.equal((await step('organize-meta-group')).work.metadata.rows, 1);
+        // The one exact local match is older than a full page of partial matches.
+        {
+            const paths = Array.from({ length: 130 }, (_, i) => library.normalizeFilePath(join(folder, 'local-search-' + i + '.cbz')));
+            const add = db.prepare('INSERT INTO files(path,mtime,size,ext,title) VALUES(?,?,1,?,?)');
+            const remove = db.prepare('DELETE FROM files WHERE path=?');
+            db.transaction(() => paths.forEach((path, i) => add.run(path, i + 1, 'cbz', i ? '톰 소여 ' + i + '권' : '톰 소여')))();
+            try {
+                await step('organize-meta-type-title');
+                assert.equal((await step('organize-meta-query')).work.metadata.results, 100);
+                await step('organize-keys-ctrl-f');
+                await step('organize-meta-type-query');
+                await step('organize-keys-tab');
+                assert.equal((await step('organize-keys-tab')).controls.control, 'meta-result-exact');
+                const exact = (await step('organize-enter')).work.metadata;
+                assert.equal(exact.results, 1);
+                assert.equal(exact.queryText, 'Sample');
+                assert.equal(exact.search.searchTerm, '톰 소여');
+                assert.equal((await step('organize-enter')).work.metadata.results, 100);
+                assert.equal((await step('organize-enter')).work.metadata.results, 1);
+                await step('organize-key-escape');
+                db.transaction(() => paths.slice(20).forEach(path => remove.run(path)))();
+                assert.equal((await step('organize-meta-query')).work.metadata.results, 1);
+                await step('organize-keys-ctrl-f');
+                await step('organize-keys-tab');
+                await step('organize-keys-tab');
+                const expanded = (await step('organize-enter')).work.metadata;
+                assert.equal(expanded.results, 20);
+                assert.equal(expanded.search.index, 19);
+                await step('organize-key-escape');
+            } finally {
+                db.transaction(() => paths.forEach(path => remove.run(path)))();
+            }
+        }
         await step('organize-meta-type-query');
         const browse = await step('organize-meta-query');
         assert.equal(browse.work.menu, 'MetaSearch');

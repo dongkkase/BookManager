@@ -15,6 +15,9 @@ mod detail;
 mod input;
 use filters::Form;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RequestKind { Search, Series, LocalFilter }
+
 #[derive(Default)]
 pub(super) struct Explorer {
     catalog:Option<Shared>,
@@ -234,7 +237,6 @@ impl Desk {
     pub(super) fn discover(&mut self,page:usize,auto:bool,w:&mut Window,cx:&mut Context<Self>) {
         self.finish_metadata_input(w, cx);
         let file = self.metadata_active();
-        let guard = file.map(|f| f.path.clone());
         let media = file.map_or(Media::Comic, Source::media);
         let Some(link)=self.lib.shared.clone() else {self.message("기존 서재에 연결한 뒤 검색하세요.",cx);return;};
         let d=&self.work.metadata.explorer;
@@ -256,16 +258,29 @@ impl Desk {
         }
         if self.menu != Menu::MetaSearch && !in_settings { self.work.metadata.explorer.size = None; }
         if auto {self.work.metadata.query.update(cx,|f,cx|f.set(&term,w,cx));}
+        let session = Session::new(media, source, term, page.max(1));
+        let kind = if auto { RequestKind::Series } else { RequestKind::Search };
+        self.run_discovery(link, session, kind, w, cx);
+    }
+
+    fn run_discovery(&mut self, link: Shared, session: Session, kind: RequestKind, w: &mut Window, cx: &mut Context<Self>) {
+        let guard = self.metadata_active().map(|f| f.path.clone());
         let state=&mut self.work.metadata;
         state.editing=None;
-        let page=page.max(1);
+        // The local query returns a new list, so the previous row number
+        // no longer identifies the selected result. Compare its original fields.
+        let selected = state.explorer.session.as_ref().filter(|_| kind == RequestKind::LocalFilter)
+            .and_then(|s| s.results.items.get(s.current()?)).map(|hit| hit.fields.clone());
         state.explorer.discard(w,cx);
         let path = guard.clone();
         let automated=self.automated;
-        let query = term.clone();
+        let auto = kind == RequestKind::Series;
+        let (media, source, page) = (session.media, session.source, session.page);
+        let term = session.term.clone();
+        let mode = if state.explorer.exact && !auto { lookup::TitleMatch::Exact } else { lookup::TitleMatch::Contains };
         let fetch = move |cancelled: &AtomicBool| {
             if source==Provider::Library {
-                let files=lookup::search(&link,&term,path.as_deref().unwrap_or(Path::new("")),media,false,cancelled)?;
+                let files=lookup::search(&link,&term,path.as_deref().unwrap_or(Path::new("")),media,mode,cancelled)?;
                 let items=files.into_iter().map(|v|{
                     let mut hit=Hit::new(Provider::Library,get(&v,"title"));
                     hit.fields=v;
@@ -282,12 +297,12 @@ impl Desk {
             Ok((Some(access.policy),batch))
         };
         if auto {
-            self.start_series_match(source, query, move || fetch(&AtomicBool::new(false)), w, cx);
+            self.start_series_match(source, session.term, move || fetch(&AtomicBool::new(false)), w, cx);
             return;
         }
         let (id,cancelled)=state.lookup.begin();
-        state.explorer.session=Some(Session::new(media,source,query,page));
-        if !in_settings {
+        state.explorer.session=Some(session);
+        if kind == RequestKind::Search && self.menu != Menu::MetaFilters {
             if self.menu != Menu::MetaSearch {
                 self.open_metadata_results(w, cx);
                 self.focus.focus(w, cx);
@@ -309,7 +324,11 @@ impl Desk {
                         if let Some(policy)=policy {d.policy=policy;}
                         session.results=results;
                         session.filter(&d.policy,d.exact);
-                        if !session.visible.is_empty() {s.inspect_hit(0,w,cx);}
+                        if !session.visible.is_empty() {
+                            let at = selected.and_then(|fields| session.visible.iter()
+                                .position(|&i| session.results.items[i].fields == fields)).unwrap_or(0);
+                            s.inspect_hit(at,w,cx);
+                        }
                     }
                     Err(e)=>state.lookup.error=e.to_string(),
                 }

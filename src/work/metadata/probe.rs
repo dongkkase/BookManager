@@ -215,8 +215,9 @@ impl Desk {
             "organize-meta-pick"=>self.metadata_picker("publisher",true,w,cx),
             "organize-meta-genre"=>self.metadata_picker("genre",true,w,cx),
             "organize-meta-choice"=>self.metadata_pick("소설",w,cx),
-            "organize-meta-type-query" => {
-                self.metadata_query().update(cx, |input,cx| input.set("Sample", w, cx));
+            "organize-meta-type-query" | "organize-meta-type-title" => {
+                let term = if op.ends_with("-title") { "톰 소여" } else { "Sample" };
+                self.metadata_query().update(cx, |input,cx| input.set(term, w, cx));
             }
             "organize-meta-query"=>self.metadata_lookup(false,w,cx),
             op if op.starts_with("organize-meta-api")=>self.exercise_discovery(op,w,cx),
