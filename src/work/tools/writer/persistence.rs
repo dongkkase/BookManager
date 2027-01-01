@@ -51,8 +51,8 @@ impl Desk {
         self.writer_sync(w,cx);
         if self.menu == Menu::Writer && self.studio().dialog == Dialog::Link { self.sync_link(w, cx); }
         if self.menu == Menu::Writer && self.studio().dialog == Dialog::Media { self.sync_media(cx); }
-        if self.studio().selects.cursor.is_some() && (self.menu != Menu::Writer || !self.studio().selects.focused(w)) {
-            self.studio_mut().selects.cursor = None;
+        if self.studio().selects.current().is_some() && (self.menu != Menu::Writer || !self.studio().selects.focused(w)) {
+            self.studio_mut().selects.reset();
         }
         self.sync_chapter_tools(w, cx);
         #[cfg(feature="visual-checks")]

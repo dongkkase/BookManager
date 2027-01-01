@@ -85,6 +85,9 @@ impl Desk {
             Ok((map,versions))
         },move |s,(map,versions),w,cx|{
             s.work.remap(&map,&versions);
+            if let Some(file) = s.work.queues[1].files.get_mut(index) {
+                file.pages.manual.clear();
+            }
             if s.work.queues[1].select_row(index) { s.reveal_renamer_row(false, index); }
             s.files.completed=Some(map);
             s.rescan(w,cx);

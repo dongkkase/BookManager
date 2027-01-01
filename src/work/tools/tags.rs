@@ -118,10 +118,11 @@ pub(super) struct Editor {
     scope: ScrollHandle,
     existing: [ScrollHandle; 2],
     existing_height: [std::rc::Rc<std::cell::Cell<f32>>; 2],
-    additions: [ScrollHandle; 2],
+    token_gap: layout::RowGap,
     selection:[HashSet<String>;2],
     scan:Option<Arc<batch::Scan>>,
     plan:Option<batch::Plan>,
+    reveal_preview: std::cell::Cell<bool>,
     saving: std::sync::Weak<batch::Preview>,
     save_anchor: Option<Pixels>,
     result:Option<Summary>,
@@ -138,10 +139,13 @@ pub(super) struct Editor {
 
 impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
-        let search=cx.new(|cx|TextInput::new("폴더명·파일명 또는 경로 검색",cx));
-        let query=cx.new(|cx|TextInput::new("항목 검색",cx));
-        let values=[INPUT_HINT; 2]
-            .map(|label|cx.new(|cx|TextInput::new(label,cx)));
+        let search = cx.new(|cx| TextInput::clipped_search("폴더명·파일명 또는 경로 검색", cx));
+        let query = cx.new(|cx| TextInput::clipped_search("항목 검색", cx));
+        let values = [INPUT_HINT; 2].map(|label| cx.new(|cx| {
+            let mut field = TextInput::folder_field(label, cx);
+            field.inherit_line_height = true;
+            field
+        }));
         cx.observe(&search,|s,field,cx|{
             let t=&mut s.work.tools.tags;
             let term=path_query(&field.read(cx).content);
@@ -161,8 +165,9 @@ impl Editor {
             removed_origin: cx.focus_handle().tab_stop(false), removed_slot: 0, page_origin: layout::RowGap::default(),
             filters: Default::default(),
             samples_focus: cx.focus_handle().tab_stop(false), samples: ScrollHandle::new(),
-            scope: ScrollHandle::new(), existing: Default::default(), existing_height: Default::default(), additions: Default::default(), selection:Default::default(),
+            scope: ScrollHandle::new(), existing: Default::default(), existing_height: Default::default(), token_gap: Default::default(), selection:Default::default(),
             saving: Default::default(), save_anchor: None,
+            reveal_preview: Default::default(),
             scan:None,plan:None,result:None,recovery:vec![],recovery_page:0,body:ScrollHandle::new(),targets:ScrollHandle::new(),
             visible:vec![],needle:String::new()}
     }
@@ -185,6 +190,7 @@ impl Editor {
         self.errors_open = false;
         self.result_page = 0;
         self.save_anchor = None;
+        self.reveal_preview.set(false);
         self.result = None;
         self.plan=None;
         self.selection=Default::default();
@@ -217,6 +223,7 @@ impl Editor {
         self.backup=true;
         self.folded=false;
         self.details=false;
+        self.token_gap = Default::default();
         self.raw = Default::default();
         self.pending_visible = false;
         self.scope.set_offset(Point::default());

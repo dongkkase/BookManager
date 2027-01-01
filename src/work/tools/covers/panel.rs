@@ -79,8 +79,9 @@ impl Desk {
         }
     }
 
-    pub(in crate::work::tools) fn reveal_art_control(&self, target: Option<(ElementId, Bounds<Pixels>)>, w: &Window, cx: &App) {
+    pub(in crate::work::tools) fn reveal_art_control(&self, target: Option<(ElementId, Bounds<Pixels>)>, w: &Window, cx: &mut App) {
         let t = &self.work.tools.covers;
+        let animate = crate::style::scroll::capture([&t.gallery_scroll, &t.drop_scroll, &t.sources, &t.body]);
         let body = &t.body;
         if let Some((id, mut bounds)) = target {
             let name = match &id {
@@ -122,6 +123,7 @@ impl Desk {
             if self.split_web() { bounds.origin.y += keyboard::reveal(&t.sources, bounds); }
             keyboard::reveal(body, bounds);
         }
+        animate(w, cx);
     }
 
     fn art_split(&self, l: Layout, cx: &Context<Self>) -> impl IntoElement {

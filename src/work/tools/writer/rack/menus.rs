@@ -29,27 +29,34 @@ pub(in crate::work::tools::writer) fn paragraph(s: &Session, at: usize) -> usize
     else { 0 }
 }
 
-fn sample(key: &str, name: &'static str, c: Colors) -> Div {
+fn sample(key: &str, name: &'static str, ink: u32, w: &Window) -> Div {
     let ink = match key {
-        "subtitle" | "muted" => c.muted, "note" => 0x203e60, "warning" => 0x6e4916,
-        "emphasis" => 0x9f1239, "keyboard" => 0x263449, _ => c.ink,
+        "subtitle" | "muted" => 0x64748b, "note" => 0x203e60, "warning" => 0x6e4916,
+        "emphasis" => 0x9f1239, "keyboard" => 0x263449, _ => ink,
     };
-    let size = match key { "lead" => 15.6, "subtitle" => 14.3, "small" => 11., _ => 13. };
-    let text = line(name, size, if key == "emphasis" { 700. } else { 440. }, ink);
-    let mut item = row().w_full().flex_1();
-    item = match key {
+    let em = interface::size(13.);
+    let scale = match key { "lead" => 1.2, "subtitle" => 1.1, "small" => 0.85, _ => 1. };
+    let weight = if key == "emphasis" { interface::list_weight(700.) } else { 400. };
+    let face = Lettering::workspace_at_size(em * scale, weight, ink);
+    let caption = interface::tr(name);
+    let text = match key {
+        "keyboard" => face.shape_with(caption, font(interface::code_family()), None, w),
+        "subtitle" | "signature" | "quotation" => face.shape_with(caption, interface::ui_font(weight).italic(), None, w),
+        _ => face.shape(caption, w),
+    };
+    let height = if key == "lead" { leading(face.size, 1.7) } else { shaped_height(&text, w) };
+    let item = row().w_full().flex_1();
+    let item = match key {
         "note" | "warning" => {
             let (bg, edge) = if key == "note" { (0xedf5ff, 0x6089bd) } else { (0xfff5df, 0xc58a2c) };
-            item.border_l(px(4.)).border_color(rgb(edge)).bg(rgb(bg)).px(px(13.)).py(px(10.))
+            item.border_l(px(4.)).border_color(rgb(edge)).bg(rgb(bg)).px(px(em)).py(px(0.8 * em))
         }
-        "keyboard" => item.font_family(if cfg!(windows) { "Consolas" } else { "Menlo" })
-            .bg(rgb(0xeef0f2)).border_1().rounded(px(3.)).border_color(rgb(0xcbd0d6)).px(px(4.)),
-        "signature" => item.justify_end().italic(),
-        "subtitle" => item.italic(),
-        "quotation" => item.italic().border_l(px(3.)).border_color(rgb(0x85998a)).pl(px(13.)),
+        "keyboard" => item.bg(rgb(0xeef0f2)).border_1().rounded(px(3.)).border_color(rgb(0xcbd0d6)).px(px(0.25 * em)),
+        "signature" => item.justify_end(),
+        "quotation" => item.border_l(px(3.)).border_color(rgb(0x85998a)).pl(px(em)),
         _ => item,
     };
-    item.child(text)
+    item.child(shaped_caption(text, height))
 }
 
 impl Desk {
@@ -74,21 +81,26 @@ impl Desk {
             .child(label(name, 11., 400., c.muted));
         let rows = PARAGRAPHS.len() + t.presets.formats.as_ref().map_or(0, |lib| lib.records.len());
         let mut footer = 0.;
+        let menu = Menu::ToolChoice(ToolChoice::Writer(pick));
+        let hover = |i| BarButton::Context(menu, "writer-format", i);
+        let amount = |i, selected| if selected { 1. } else { self.bar_hover.amount(hover(i)) };
+        let color = |i, selected| mix(c.ink, c.accent, amount(i, selected));
         let option = |i: usize, selected: bool, content: Div| {
             let pinned = pick == Choice::Paragraph && i >= rows;
             let id = if pinned { "writer-manage-format" } else { "writer-menu" };
+            let over = amount(i, selected || pinned && keyboard::was_focused((id, i), w));
             let n = content.w_full().flex_none().gap(px(10.))
                 .when_else(pinned, |n| n.min_h(px(37.)).py(px(7.)).px(px(9.)).rounded(px(4.)).border_1().border_color(rgba(0)),
                     |n| n.min_h(px(interface::size(28.).max(35.))).px(px(10.)).py(px(6.)).rounded(px(6.)))
-                .when(selected, |d| d.bg(rgb(c.tint)))
-                .when(pinned && keyboard::was_focused((id, i), w), |d| d.bg(rgb(c.tint)).border_color(rgb(c.accent)));
+                .bg(rgb(mix(c.card, c.tint, over)))
+                .when(pinned, |d| d.border_color(rgb(mix(c.card, c.accent, over))));
             let button = click(n, (id, i), cx, move |d, w, cx| {
                 d.menu = Menu::None;
                 d.restore_control(true, w, cx);
                 d.choose_style(pick, i, selected, w, cx);
-            }).hover(move |n| if pinned { n.bg(rgb(c.tint)).border_color(rgb(c.accent)) } else { n.bg(rgb(c.tint)) });
+            });
             keyboard::checked(selected);
-            button
+            self.bar_button(button, hover(i), cx)
         };
         match pick {
             Choice::Paragraph => {
@@ -96,12 +108,25 @@ impl Desk {
                 let current = paragraph(s, at);
                 for (i, (cmd, title, size)) in PARAGRAPHS.into_iter().enumerate() {
                     let selected = own.is_none() && i == current;
+                    let ink = color(i, selected);
+                    let weight = if (1..=6).contains(&i) { interface::list_weight(700.) } else { 400. };
+                    let face = Lettering::workspace(size, weight, ink);
+                    let caption = editor_label(title);
+                    let name = match i {
+                        7 => face.shape_with(caption, interface::ui_font(weight).italic(), None, w),
+                        8 => face.shape_with(caption, font(interface::code_family()), None, w),
+                        _ => face.shape(caption, w),
+                    };
+                    let height = shaped_height(&name, w);
                     let n = row()
-                        .child(line(editor_label(title), size, if (1..=6).contains(&i) { interface::list_weight(690.) } else { 470. }, if selected { c.accent } else { c.ink })
-                            .flex_1().when(i == 7, |n| n.italic().border_l(px(3.)).border_color(rgb(c.accent)).pl(px(8.)))
-                            .when(i == 8, |n| n.font_family(if cfg!(windows) { "Consolas" } else { "Menlo" })))
-                        .children(shortcuts::shortcut(cmd).map(|k| label(k, 10., 400., c.muted).flex_none()
-                            .font_family(if cfg!(windows) { "Consolas" } else { "Menlo" }).text_size(px(10.))));
+                        .child(row().flex_1().child(shaped_caption(name, height))
+                            .when(i == 7, |n| n.border_l(px(3.)).border_color(rgb(c.accent)).pl(px(8.))))
+                        .children(shortcuts::shortcut(cmd).map(|k| {
+                            let face = Lettering::workspace_at_size(10., 400., c.muted);
+                            let key = face.shape_with(&k, font(interface::code_family()), None, w);
+                            let height = shaped_height(&key, w);
+                            shaped_caption(key, height)
+                        }));
                     list = list.child(option(i, selected, n));
                 }
                 let mut next = PARAGRAPHS.len();
@@ -110,7 +135,7 @@ impl Desk {
                     for f in &lib.records {
                         let size = f.0["fontSize"].as_f64().unwrap_or(14.).min(24.) as f32;
                         let weight = if f.0["bold"] == true { 700. } else { 450. };
-                        let n = row().child(line(f.name().to_owned(), size, weight, c.ink)
+                        let n = row().child(line(f.name().to_owned(), size, weight, color(next, own == Some(f.id())))
                             .when(f.0["italic"] == true, |n| n.italic()));
                         list = list.child(option(next, own == Some(f.id()), n));
                         next += 1;
@@ -119,12 +144,15 @@ impl Desk {
                 management = management.child(hairline(c.line).my(px(6.)));
                 footer = 24.;
                 let face = Lettering::workspace(13., 400., c.ink);
-                let leading = (face.size * 1.44).round();
                 for (i, (name, glyph)) in [("현재 문단에서 형식 만들기", "ToolPlus"), ("문단 형식 관리", "ToolSliders")].into_iter().enumerate() {
                     let lines = face.normal_lines(interface::tr(name), px(288. - 20. - 16. - 10.), None, w);
-                    footer += (lines.len() as f32 * leading + 16.).max(37.);
+                    let lines = lines.into_iter().map(|line| {
+                        let height = shaped_height(&line, w);
+                        (line, height)
+                    }).collect::<Vec<_>>();
+                    footer += (lines.iter().map(|(_, h)| h).sum::<f32>() + 16.).max(37.);
                     management = management.child(option(next + i, false, row().child(icon(glyph, 16., c.ink))
-                        .child(col().flex_1().min_w_0().children(lines.into_iter().map(|line| shaped_caption(line, leading))))));
+                        .child(col().flex_1().min_w_0().children(lines.into_iter().map(|(line, height)| shaped_caption(line, height))))));
                 }
             }
             Choice::Style => {
@@ -133,16 +161,17 @@ impl Desk {
                     if i == 0 { list = list.child(heading("문단 스타일")); }
                     if i == BLOCKS.len() { list = list.child(heading("글자 스타일")); }
                     let selected = !key.is_empty() && if i < BLOCKS.len() { node.attr("blockStyle") == key } else { inline == Some(key) };
-                    list = list.child(option(i, selected, row().child(sample(key, title, c))));
+                    list = list.child(option(i, selected, row().child(sample(key, title, color(i, selected), w))));
                 }
             }
             Choice::Marker => {
                 for (i, (preset, name, bg, ink)) in MARKERS.into_iter().enumerate() {
                     let selected = marks.iter().any(|m| m.kind == "highlight" && m.attrs["preset"] == preset);
-                    let n = row().when(preset.is_empty(), |n| n.child(icon("ToolEraser", 15., c.ink)))
-                        .when(!preset.is_empty(), |n| n.child(center().w(px(30.)).h(px(22.))
-                            .when(bg != 0, |n| n.bg(rgb(bg))).child(label("Ab", 13., 500., ink))))
-                        .child(line(name, 13., 470., c.ink));
+                    let foreground = color(i, selected);
+                    let n = row().when(preset.is_empty(), |n| n.child(icon("ToolEraser", 16., foreground)))
+                        .when(!preset.is_empty(), |n| n.child(center().w(px(30.)).rounded(px(3.))
+                            .when(bg != 0, |n| n.bg(rgb(bg))).child(label("Ab", 13., 400., ink))))
+                        .child(line(name, 13., 400., foreground));
                     list = list.child(option(i, selected, n));
                 }
             }
@@ -151,6 +180,8 @@ impl Desk {
         // Only the samples scroll. The two management actions stay reachable
         // below a long set of custom formats, including at large UI sizes.
         let pinned = pick == Choice::Paragraph;
+        let list = keyboard::Controls::format_outline(list, false, w);
+        if pinned { management = keyboard::Controls::format_outline(management, true, w); }
         let height = px((self.height - 26. - footer).max(80.));
         let scroll = &self.keys.scroll;
         let content = if keyboard::is_passive() {

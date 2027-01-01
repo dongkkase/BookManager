@@ -167,12 +167,16 @@ impl Desk {
             first.focus.focus(w, cx);
         }
         let Some(button) = self.context_commands().active(w).cloned() else {
-            if self.menu.flyout() { self.keys.reveal_focus(w); }
+            if self.menu.flyout() { self.keys.reveal_focus(w, cx); }
             return;
         };
         let parent = self.parent_menu();
         let scroll = parent.as_ref().map_or(&self.keys.scroll, |p| &p.scroll);
-        if let Some(bounds) = button.bounds.get() { dialog::reveal_navigation(scroll, bounds); }
+        if let Some(bounds) = button.bounds.get() {
+            let before = scroll.offset();
+            dialog::reveal_navigation(scroll, bounds);
+            crate::style::scroll::reveal(scroll, before, w, cx);
+        }
         if let ElementId::NamedInteger(name, id) = &button.id && name == "option"
             && let Some(menu) = parent.map_or(self.menu, |p| p.menu).shelf_branch(*id as usize)
             && self.menu != menu {

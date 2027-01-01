@@ -237,8 +237,8 @@ impl Desk {
                         .child(icon(if item.version.folder {"Folder"} else {"File"},13.,c.muted))
                         .child(line(engine::label(&item.path),12.,630.,c.ink).flex_1())
                         .when_some(batch.failures.get(i),|v,why|v.child(line(why.clone(),11.5,540.,warning).max_w(px(255.)))))
-                        .child(row().id(("delete-path",i)).w_full().overflow_x_scroll()
-                            .child(label(item.path.to_string_lossy().nfc().collect::<String>(),11.,520.,c.muted).flex_none()));
+                        .child(crate::style::scroll::Area(row().id(("delete-path",i)).w_full().overflow_x_scroll()
+                            .child(label(item.path.to_string_lossy().nfc().collect::<String>(),11.,520.,c.muted).flex_none())));
                 } else {
                     row_view=row_view.child(line(batch.errors.get(i-n)?.clone(),12.,550.,warning));
                 }
@@ -258,7 +258,26 @@ impl Desk {
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, Batch, removal};
+    use super::{Action, Batch, interface, removal};
+
+    #[test]
+    fn file_deletion_uses_the_list_warning_in_each_language() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let batch = Batch {
+            items: vec![removal::Item::capture(file.path().canonicalize().unwrap()).unwrap()],
+            ..Batch::default()
+        };
+        for (lang, (title, message)) in [
+            ("경고", "선택한 1개의 파일을 정말 삭제하시겠습니까?"),
+            ("Warning", "Are you sure you want to delete 1 files?"),
+            ("警告", "選択した1個のファイルを本当に削除しますか？"),
+        ].into_iter().enumerate() {
+            interface::with_language(lang, || {
+                let (label, text) = batch.prompt_text();
+                assert_eq!((interface::tr(label), text.as_str()), (title, message));
+            });
+        }
+    }
 
     #[test]
     fn folder_deletion_names_the_tree_target_and_counts_list_entries() {
@@ -271,11 +290,11 @@ mod tests {
         };
         let (title, message) = batch.prompt_text();
         assert_eq!(title, "경고");
-        assert!(message.contains('1') && message.contains('0'));
+        assert_eq!(message, "선택한 폴더 1개와 파일 0개를 삭제하시겠습니까? 폴더 내부의 모든 항목도 삭제됩니다.");
         batch.folder_context = true;
         let (title, message) = batch.prompt_text();
         assert_eq!(title, "폴더 삭제");
-        assert!(message.contains("Series"));
+        assert_eq!(message, "'Series' 폴더와 내부의 모든 파일을 삭제하시겠습니까?");
         batch.action = Action::Permanent;
         assert_eq!(batch.prompt_text().0, "휴지통으로 이동할 수 없음");
     }

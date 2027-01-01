@@ -72,7 +72,7 @@ impl Menu {
     }
 
     pub(crate) fn dropdown(self) -> bool {
-        matches!(self,Self::Language|Self::NoteFilter(_)|Self::MetaSources|Self::ToolChoice(_)|Self::OrgFolders|Self::OrgRules|Self::ArchivePattern|Self::ArchiveSource|Self::Scope|Self::Target|Self::Filter|Self::Group|Self::Sort|Self::More|
+        matches!(self,Self::Language|Self::NoteFilter(_)|Self::ToolChoice(_)|Self::OrgFolders|Self::OrgRules|Self::ArchivePattern|Self::ArchiveSource|Self::Scope|Self::Target|Self::Filter|Self::Group|Self::Sort|Self::More|
             Self::Collection(_)|Self::Context(_)|Self::SendTo(..)|Self::AddTo(..)|Self::FolderContext(..)|Self::Initials|Self::RecentOptions(_)|Self::Layouts|Self::LayoutChoice(_)|Self::LibraryDisplay|
             Self::Root(_)|Self::RootLists(_)|Self::RootTools(_)|Self::DetailActions(_))
     }
@@ -155,12 +155,19 @@ pub(crate) struct Keys {
     pub(crate) revealed_folder: Option<usize>,
     pub scroll:ScrollHandle,
     pub inner:ScrollHandle,
+    pub select_scroll: ScrollHandle,
     dialog:Option<dialog::Dialog>,
 }
 
 impl Keys {
     fn options(&self) -> &Group {
         &self.groups[Area::Options as usize]
+    }
+
+    pub(crate) fn toolbar_field(&self, id: impl Into<ElementId>) -> Option<(FocusHandle, Bounds<Pixels>)> {
+        let id = id.into();
+        let button = self.groups[Area::Toolbar as usize].entries.iter().find(|b| b.id == id)?;
+        Some((button.focus.clone(), button.bounds.get()?))
     }
 
     pub(crate) fn option_target(&self, name: &str) -> Option<(FocusHandle, Bounds<Pixels>)> {
@@ -335,7 +342,7 @@ impl Keys {
     fn show_option(&self, edge:Edge, w:&mut Window, cx:&mut Context<Desk>) {
         let options=self.options();
         options.focus(edge,w,cx);
-        self.reveal_focus(w);
+        self.reveal_focus(w, cx);
         cx.notify();
     }
 }
@@ -535,9 +542,11 @@ impl Desk {
         let file_action = self.queue_tool_open() && matches!(button.name(), "work-btn" | "work-add-dir" | "work-add-file");
         let navigation = editor_tab || file_action || button.writer_checkbox() || list_navigation && matches!(self.browser.route, Route::Collection(_))
             || matches!(button.name(), "tabs" | "panel" | "section" | "shortcut" | "root" | "folders-tools" | "view" | "column-sort" | "archive-skipped"
+            | "first-item" | "last-item" | "select-all" | "toggle-side" | "detail"
             | "author-grid" | "author-list" | "rename-step" | "archive-batch" | "archive-all" | "detail-handle" | "section-toggle" | "clear-list" | "sharing-switch"
             | "network-list" | "readive-address" | "network-help" | "show-password" | "https" | "copy-link" | "direct-tip" | "send-history" | "send-devices"
             | "send-files" | "send-include" | "send-roots" | "send-large"
+            | "tag-scope-help" | "tag-issues" | "tag-auto" | "tag-backup" | "tag-path" | "tag-existing" | "tag-example" | "tag-remove-value"
             | "meta-select-all" | "meta-tab" | "meta-action" | "meta-number" | "meta-copy" | "meta-empty" | "meta-choice" | "meta-all" | "meta-auto"
             | "write-add" | "writer-import-assets" | "book-import-image" | "book-import-font" | "book-preset"
             | "proof-theme" | "proof-rotate" | "proof-turn");
@@ -737,6 +746,8 @@ impl Desk {
         } else {
             self.keys.display_offsets = None;
         }
+        // The provider list stays in the results dialog's focus scope.
+        if self.menu == Menu::MetaSources && self.keys.shown == Some(Menu::MetaSearch) { return; }
         if self.keys.shown==Some(self.menu) {
             // Move focus before GPUI drops a disabled or replaced index action.
             // With no rendered focus handle even Escape would miss the dialog.
@@ -862,9 +873,20 @@ impl Desk {
         let id = id.into();
         if let Some(entry) = self.keys.options().entries.iter().find(|b| b.id == id) {
             entry.focus.focus(w, cx);
-            self.keys.reveal_focus(w);
+            self.keys.reveal_focus(w, cx);
             cx.notify();
         }
+    }
+
+    fn focused_tag_list(&self, w: &Window) -> Option<(&ScrollHandle, Bounds<Pixels>)> {
+        let button = self.keys.options().active(w)?;
+        let list = match button.name() {
+            "tag-category" => 0,
+            "choose-tag" | "tag-more" => 1,
+            "unpick-tag" => 2,
+            _ => return None,
+        };
+        Some((&self.find.tags.scroll[list], button.bounds.get()?))
     }
 
     pub(crate) fn control_key(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
@@ -889,7 +911,7 @@ impl Desk {
             cx.notify();
             return true;
         }
-        if self.menu == Menu::None && plain && self.skipped_key(key, w) {
+        if self.menu == Menu::None && plain && self.skipped_key(key, w, cx) {
             cx.stop_propagation();
             cx.notify();
             return true;
@@ -922,17 +944,13 @@ impl Desk {
         if self.menu == Menu::MetaSearch && plain && !mods.shift
             && matches!(key, "home" | "end" | "pageup" | "pagedown")
             && let Some((scroll, _)) = self.focused_results(w) {
-            Self::scroll_area_key(&scroll, key);
+            Self::scroll_area_key(&scroll, key, w, cx);
             cx.stop_propagation();
             cx.notify();
             return true;
         }
-        if self.menu == Menu::MetaFilters && plain {
-            let on_type = self.keys.options().active(w).is_some_and(|b| b.name() == "meta-filter-type");
-            if self.metadata_type_input(key, on_type, w, cx) { return true; }
-        }
         if self.menu.common_dialog() || self.writer_tab_dialog() {
-            if self.menu == Menu::WorkReport && plain && Self::scroll_area_key(&self.keys.inner, key) {
+            if self.menu == Menu::WorkReport && plain && Self::scroll_area_key(&self.keys.inner, key, w, cx) {
                 w.prevent_default();
                 cx.stop_propagation();
                 cx.notify();
@@ -947,9 +965,16 @@ impl Desk {
                 cx.stop_propagation();
                 return true;
             }
+            if self.menu == Menu::Genres && plain && !mods.shift
+                && let Some((scroll, _)) = self.focused_tag_list(w)
+                && Self::scroll_area_key(scroll, key, w, cx) {
+                cx.stop_propagation();
+                cx.notify();
+                return true;
+            }
             if self.menu == Menu::MissingVolumes && plain && !mods.shift
                 && self.keys.options().active(w).is_some_and(|b| matches!(b.name(), "gap-expand" | "gap-folder"))
-                && Self::scroll_area_key(&self.keys.scroll, key) {
+                && Self::scroll_area_key(&self.keys.scroll, key, w, cx) {
                 cx.stop_propagation();
                 cx.notify();
                 return true;
@@ -966,7 +991,7 @@ impl Desk {
                 };
                 if self.move_control_key(key, e.is_held, w, cx)
                     || scroll_key.is_some_and(|key| self.move_preview_scroll()
-                        .is_some_and(|scroll| Self::scroll_area_key(&scroll, key))) {
+                        .is_some_and(|scroll| Self::scroll_area_key(&scroll, key, w, cx))) {
                     cx.stop_propagation();
                     cx.notify();
                     return true;
@@ -987,7 +1012,7 @@ impl Desk {
                     _ => None,
                 };
                 if self.rename_control_key(key, w, cx)
-                    || scroll_key.is_some_and(|key| Self::scroll_area_key(&self.files.rename_scroll(), key)) {
+                    || scroll_key.is_some_and(|key| Self::scroll_area_key(&self.files.rename_scroll(), key, w, cx)) {
                     cx.stop_propagation();
                     cx.notify();
                     return true;
@@ -1002,7 +1027,9 @@ impl Desk {
                 cx.on_next_frame(w, |s, w, cx| {
                     if s.menu == Menu::Columns && let Some(button) = s.keys.options().active(w)
                         && button.name() == "column-move" && let Some(bounds) = button.bounds.get() {
+                        let before = s.keys.inner.offset();
                         dialog::reveal_nearest(&s.keys.inner, bounds, px(0.));
+                        crate::style::scroll::reveal(&s.keys.inner, before, w, cx);
                         cx.notify();
                     }
                 });
@@ -1012,12 +1039,13 @@ impl Desk {
             }
             if plain && key=="tab" {
                 let symbols = matches!(self.menu, Menu::TxtSymbols(_));
-                if symbols && self.symbol_tab(mods.shift, false, w) {
+                if symbols && self.symbol_tab(mods.shift, false, w, cx) {
                     cx.stop_propagation();
                     cx.notify();
                     return true;
                 }
-                if self.menu == Menu::MetaSearch && self.step_title_option(mods.shift, w, cx) {
+                if self.menu == Menu::Writer && self.step_removed_voice_word(mods.shift, w, cx)
+                    || self.menu == Menu::MetaSearch && self.step_title_option(mods.shift, w, cx) {
                     cx.stop_propagation();
                     cx.notify();
                     return true;
@@ -1037,46 +1065,54 @@ impl Desk {
                     let include_root = self.menu.collection_dialog() || matches!(self.menu, Menu::Recommendations | Menu::Redraw | Menu::MetaFilters);
                     dialog.advance(mods.shift, include_root, w, cx);
                 }
-                if symbols { self.symbol_tab(mods.shift, true, w); }
+                if symbols { self.symbol_tab(mods.shift, true, w, cx); }
                 if self.menu.collection_dialog() && self.editor.focus_handle(cx).is_focused(w) {
                     self.editor.update(cx, |field, cx| field.highlight_all(w, cx));
                 }
-                if self.menu == Menu::Writer { self.reveal_writer_input(w, cx); }
+                if self.menu == Menu::Writer {
+                    let inner = self.keys.inner.clone();
+                    let scroll = self.keys.scroll.clone();
+                    let animate = crate::style::scroll::capture([&inner, &scroll]);
+                    self.reveal_writer_input(w, cx);
+                    animate(w, cx);
+                }
                 if self.menu == Menu::Rename {
                     self.files.select_tabbed_name(w, cx);
                     if let Some(bounds) = self.files.focused_name_input(w, cx) {
+                        let before = self.keys.scroll.offset();
                         dialog::reveal_navigation(&self.keys.scroll, bounds);
+                        crate::style::scroll::reveal(&self.keys.scroll, before, w, cx);
                     }
                 }
                 if self.menu == Menu::MetaSearch {
                     self.select_tabbed_query(w, cx);
-                    if let Some((scroll, bounds)) = self.focused_results(w)
-                        && dialog::reveal_navigation(&scroll, bounds) != px(0.) {
-                        self.keys.hints.dismiss(w, cx);
+                    if let Some((scroll, bounds)) = self.focused_results(w) {
+                        let before = scroll.offset();
+                        if dialog::reveal_navigation(&scroll, bounds) != px(0.) {
+                            self.keys.hints.dismiss(w, cx);
+                        }
+                        crate::style::scroll::reveal(&scroll, before, w, cx);
                     }
                 } else if self.menu == Menu::MetaFilters {
                     if let Some(button) = self.keys.options().active(w) && button.name() == "meta-filter-type"
                         && let Some(bounds) = button.bounds.get() {
+                        let before = self.keys.scroll.offset();
                         reveal(&self.keys.scroll, bounds);
+                        crate::style::scroll::reveal(&self.keys.scroll, before, w, cx);
                     }
                 } else if self.menu == Menu::Recommendations {
                     let button = self.keys.options().active(w).and_then(|b| Some((b.name(), b.bounds.get()?)));
                     self.reveal_daily_focus(button, w, cx);
                 } else if self.menu == Menu::Genres {
-                    if let Some(button) = self.keys.options().active(w) {
-                        let list = match button.name() {
-                            "tag-category" => Some(0),
-                            "choose-tag" | "tag-more" => Some(1),
-                            "unpick-tag" => Some(2),
-                            _ => None,
-                        };
-                        if let (Some(i), Some(bounds)) = (list, button.bounds.get())
-                            && dialog::reveal_navigation(&self.find.tags.scroll[i], bounds) != px(0.) {
-                            self.keys.hints.dismiss(w, cx);
-                        }
+                    if let Some((scroll, bounds)) = self.focused_tag_list(w) {
+                        let before = scroll.offset();
+                        // Consecutive categories touch at the viewport edge.
+                        let delta = dialog::reveal_navigation_in(scroll, bounds, scroll.bounds(), px(1.));
+                        crate::style::scroll::reveal(scroll, before, w, cx);
+                        if delta != px(0.) { self.keys.hints.dismiss(w, cx); }
                     }
                 } else {
-                    self.keys.reveal_focus(w);
+                    self.keys.reveal_focus(w, cx);
                 }
                 if matches!(self.menu, Menu::AuthorEdit(_)) {
                     let button = self.keys.options().active(w).and_then(|b| Some((b.name(), b.bounds.get()?)));
@@ -1151,7 +1187,7 @@ impl Desk {
                 }
                 if !plain { return true; }
                 if self.tree_focus.is_focused(w) && self.tree_key(key, w, cx) { return true; }
-                if !mods.shift && (self.scale_key(key, w, cx) || self.scroll_sidebar_key(key, w) || self.scroll_detail_key(key, w)) {
+                if !mods.shift && (self.scale_key(key, w, cx) || self.scroll_sidebar_key(key, w, cx) || self.scroll_detail_key(key, w, cx)) {
                     cx.notify();
                 } else if !e.is_held {
                     match key {
@@ -1273,10 +1309,15 @@ impl Desk {
             if let Some(target)=self.keys.groups[Area::Toolbar as usize].active(w)
                 && let Some(bounds)=target.bounds.get() {
                 if target.name()=="version" {
-                    if let ElementId::NamedInteger(_,i)=target.id {self.version_scroll().scroll_to_item(i as usize);}
+                    if let ElementId::NamedInteger(_,i)=target.id {
+                        crate::style::scroll::reveal_item(&self.version_scroll(), i as usize, w, cx);
+                    }
                 } else if target.name()!="guide" {
                     self.interrupt_release_scroll();
-                    dialog::reveal_navigation(&self.release_scroll(), bounds);
+                    let scroll = self.release_scroll();
+                    let before = scroll.offset();
+                    dialog::reveal_navigation(&scroll, bounds);
+                    crate::style::scroll::reveal(&scroll, before, w, cx);
                 }
             }
             cx.stop_propagation();
@@ -1305,7 +1346,7 @@ impl Desk {
             if mods.shift { w.focus_prev(cx); } else { w.focus_next(cx); }
             if let Some(button) = self.keys.groups[Area::Toolbar as usize].active(w)
                 && let Some(bounds) = button.bounds.get() {
-                self.reveal_txt_control(button.name(), bounds);
+                self.reveal_txt_control(button.name(), bounds, w, cx);
             } else {
                 self.reveal_txt_input(w, cx);
             }
@@ -1315,7 +1356,7 @@ impl Desk {
         }
         if self.tool_welcome_open() && plain && key != "tab"
             && self.toolbar_target(w).is_some_and(|(name, _)| name.starts_with("writer-") || name.starts_with("txt-"))
-            && Self::scroll_area_key(self.welcome_scroll(), key) {
+            && Self::scroll_area_key(self.welcome_scroll(), key, w, cx) {
             w.prevent_default();
             cx.stop_propagation();
             cx.notify();
@@ -1325,7 +1366,10 @@ impl Desk {
             if mods.shift { w.focus_prev(cx); } else { w.focus_next(cx); }
             if let Some((name, bounds)) = self.toolbar_target(w)
                 && (name.starts_with("writer-") || name.starts_with("txt-")) {
-                dialog::reveal_navigation(self.welcome_scroll(), bounds);
+                let scroll = self.welcome_scroll();
+                let before = scroll.offset();
+                dialog::reveal_navigation(scroll, bounds);
+                crate::style::scroll::reveal(scroll, before, w, cx);
             }
             cx.stop_propagation();
             cx.notify();
@@ -1354,8 +1398,8 @@ impl Desk {
             cx.notify();
             return true;
         }
-        if plain && !mods.shift && (self.scale_key(key, w, cx) || self.scroll_sidebar_key(key, w)
-            || self.scroll_detail_key(key, w) || self.scroll_dashboard_key(key, w)) {
+        if plain && !mods.shift && (self.scale_key(key, w, cx) || self.scroll_sidebar_key(key, w, cx)
+            || self.scroll_detail_key(key, w, cx) || self.scroll_dashboard_key(key, w, cx)) {
             cx.stop_propagation();
             cx.notify();
             return true;
@@ -1380,12 +1424,15 @@ impl Desk {
                 self.address.update(cx, |field, cx| field.select_from_end(w, cx));
             }
             if self.browser.route == Route::Notes && self.notebook.feed {
+                let before = self.notebook.scroll.offset();
                 if let Some((_, rect)) = self.toolbar_target(w) {
                     dialog::reveal_navigation(&self.notebook.scroll, rect);
                 } else if self.notebook.search.focus_handle(cx).is_focused(w) {
                     self.notebook.scroll.set_offset(Point::default());
                 }
+                crate::style::scroll::reveal(&self.notebook.scroll, before, w, cx);
             } else if self.browser.route == Route::Dashboard {
+                let animate = crate::style::scroll::capture([&self.day_scroll, &self.home_scroll]);
                 if let Some(button) = self.keys.groups[Area::Toolbar as usize].active(w)
                     && let Some(mut bounds) = button.bounds.get() {
                     if button.name() == "day-book" { bounds.origin.y += dialog::reveal_navigation(&self.day_scroll, bounds); }
@@ -1397,6 +1444,7 @@ impl Desk {
                 } else if self.daily.focus.is_focused(w) {
                     self.home_scroll.set_offset(point(px(0.), px(0.)));
                 }
+                animate(w, cx);
             }
         } else if plain && key == "down" && button.is_some_and(|b| b.name() == "search-history") {
             self.begin_query_history(w, cx);

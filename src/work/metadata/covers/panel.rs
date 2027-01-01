@@ -4,7 +4,7 @@ use crate::shell::BarButton::Metadata;
 use super::super::layout::{self, Layout, Tone};
 
 impl Desk {
-    pub(in crate::work::metadata) fn artwork_row(&self, file: &Source, cx: &Context<Self>) -> Div {
+    pub(in crate::work::metadata) fn artwork_row(&self, file: &Source, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let layout = Layout::new(self);
         let state = &self.work.metadata.covers;
@@ -22,13 +22,17 @@ impl Desk {
             .child(label(caption, 12., 550., c.muted).w(px(layout.label)).text_right());
         let mut shadows = shadow(0x14273922, 1., 3.);
         shadows.extend(shadow(0x122a4312, 5., 12.));
-        let mut cover = center().w(px(width)).h(px(height)).flex_none().rounded(px(6.)).shadow(shadows);
-        if let Some((_, preview)) = &state.current {
-            cover = cover.child(img(preview.clone()).size_full().rounded(px(6.)).object_fit(ObjectFit::Contain));
+        let slot = center().w(px(width)).h(px(height)).flex_none();
+        let cover = if let Some((asset, preview)) = &state.current {
+            let (x, y) = asset.dimensions();
+            let ratio = x as f32 / y.max(1) as f32;
+            let frame = center().w(px(width.min(height * ratio))).h(px(height.min(width / ratio)))
+                .rounded(px(6.)).bg(rgb(c.card)).shadow(shadows);
+            frame.child(img(preview.clone()).size_full().rounded(px(6.)).object_fit(ObjectFit::Contain))
         } else {
-            cover = cover.child(self.file_art(width, height, false).rounded(px(6.)));
-        }
-        field = field.child(cover);
+            self.file_art(width, height, false).rounded(px(6.)).shadow(shadows)
+        };
+        field = field.child(slot.child(cover));
         let stacked = layout.form - layout.label - 6. < interface::size(12.) * 34.;
         let mut tools = col().flex_1().min_w_0().ml(px(8.)).gap(px(if stacked { 5. } else { 8. }));
         let mut controls = row().w_full().min_w_0().gap(px(12.));
@@ -51,28 +55,28 @@ impl Desk {
                     _ => None,
                 };
                 let title = selected.map(EpubImage::caption).unwrap_or_else(|| {
-                    interface::tr(if state.loading && !state.choosing { "EPUB 이미지 로드 중..." } else { "EPUB 내부 이미지 선택" }).to_owned()
+                    interface::tr(if state.loading && state.origin.is_none() { "EPUB 이미지 로드 중..." } else { "EPUB 내부 이미지 선택" }).to_owned()
                 });
                 let disabled = !writable || state.images.is_empty();
                 let ink = if disabled { c.muted } else { c.ink };
-                let select = row().h(px(layout.action())).min_w_0().px(px(10.)).gap(px(5.))
-                    .border_1().border_color(rgb(if self.menu == Menu::MetaPictures { c.accent } else { c.line }))
-                    .rounded(c.round(8.)).bg(rgb(c.card))
-                    .child(line(title, 13., 400., ink).flex_1().min_w_0())
-                    .child(icon("ChevronDown", 13., c.muted));
+                let focused = !disabled && keyboard::was_focused("meta-art-images", w);
+                let select = row().relative().h(px(layout.action())).min_w_0().pl(px(14.)).pr(px(1.)).gap(px(22.))
+                    .border_1().border_color(rgb(if focused { c.accent } else { c.line }))
+                    .rounded(c.round(7.)).bg(rgb(c.card))
+                    .when(focused, |n| n.child(div().absolute().inset(px(-5.))
+                        .rounded(c.round(7.) + px(4.)).border_2().border_color(rgb(c.tint))))
+                    .child(style::Lettering::workspace(13., 400., ink).ellipsis(title, interface::size(19.)).flex_1())
+                    .child(icon("ChevronDown", 13., ink));
                 let select = if disabled {
                     select.opacity(0.7).id("meta-art-images")
                 } else {
-                    click(select, "meta-art-images", cx, |s,w,cx| {
-                        if s.menu == Menu::MetaPictures { s.close_epub_images(w,cx); }
-                        else { s.open_epub_images(w,cx); }
-                    })
+                    super::super::dropdown::Trigger::Pictures.control(select, cx)
                 };
                 if stacked { tools = tools.child(select.w_full()); }
                 else { controls = controls.child(select.flex_1().max_w(px(330.))); }
                 actions = actions.flex_none()
                     .child(action("meta-art-select", "FilePlus2", "파일", "로컬 이미지 선택", writable, Self::choose_artwork))
-                    .child(action("meta-art-cancel", "RotateCcw", reset, "표지 변경 취소", changed || state.choosing,
+                    .child(action("meta-art-cancel", "RotateCcw", reset, "표지 변경 취소", changed || state.origin.is_some(),
                         |s,w,cx| s.change_artwork(Change::Keep,w,cx)));
             }
             Media::Text => {
@@ -80,7 +84,7 @@ impl Desk {
                     .child(action("meta-art-select", "FilePlus2", "표지 이미지 선택", "", writable, Self::choose_artwork))
                     .child(action("meta-art-remove", "Trash2", "표지 삭제", "", writable && !removed && (has || draft.cover.is_some()),
                         |s,w,cx| s.change_artwork(Change::Remove,w,cx)))
-                    .child(action("meta-art-cancel", "RotateCcw", "변경 취소", "", changed || state.choosing,
+                    .child(action("meta-art-cancel", "RotateCcw", "변경 취소", "", changed || state.origin.is_some(),
                         |s,w,cx| s.change_artwork(Change::Keep,w,cx)));
             }
             Media::Audio => {
@@ -120,69 +124,19 @@ impl Desk {
             let separator = if media == Media::Text { " " } else { ": " };
             (format!("{}{separator}{}", interface::tr(status), draft.cover_label), c.muted)
         } else { (interface::tr(status).to_owned(), c.muted) };
-        let caption = line(text, 11., 460., ink).min_w_0().flex_1()
+        let status_height = interface::size(11.) * 1.5;
+        let caption = style::Lettering::workspace(11., 460., ink).ellipsis(text, status_height).flex_1()
             .when(media == Media::Book && !stacked, |n|n.max_w(px(330.)));
         let hint = if pending && state.notice.is_empty() { &draft.cover_label } else { &state.notice };
         detail = if hint.is_empty() { detail.child(caption) }
             else { detail.child(explain(caption.id("meta-art-name"), hint.clone(), c)) };
         if media == Media::Book && let Some((asset,_)) = &state.current {
             let (x,y) = asset.dimensions();
-            let size = row().gap(px(7.)).child(label("해상도", 11., 460., c.muted))
+            let size = row().h(px(status_height)).gap(px(7.)).child(label("해상도", 11., 460., c.muted))
                 .child(label(format!("{x} × {y}"), 11., 660., c.ink));
             if stacked { return field.child(tools.child(controls.child(actions)).child(detail).child(size)); }
             detail = detail.child(size);
         }
         field.child(tools.child(controls.child(actions)).child(detail))
-    }
-
-    pub(in crate::work::metadata) fn epub_picture_options(&self, height: f32, cx: &Context<Self>) -> (Div, usize) {
-        let c = self.c;
-        let state = &self.work.metadata.covers;
-        let count = state.images.len() + 1;
-        let row_height = interface::size(28.).max(35.);
-        let options = uniform_list("meta-pictures", count, cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
-            let state = &s.work.metadata.covers;
-            range.filter_map(|i| {
-                let label = if i == 0 { interface::tr("EPUB 내부 이미지 선택").to_owned() }
-                    else { state.images.get(i - 1)?.caption() };
-                let option = s.metadata_option(label, state.selected == i, state.cursor == i).h(px(row_height)).overflow_hidden();
-                Some(click(option, ("meta-picture",i), cx, move |s,w,cx| {
-                    if i == 0 { s.close_epub_images(w,cx); } else { s.choose_picture(i - 1,w,cx); }
-                }).hover(move |n|n.bg(rgb(c.hover))))
-            }).collect::<Vec<_>>()
-        })).track_scroll(&state.scroll).w_full().h(px((count as f32 * row_height).min(height)));
-        (col().w_full().child(options), count)
-    }
-
-    pub(in crate::work::metadata) fn artwork_key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.menu != Menu::MetaPictures { return false; }
-        let key = event.keystroke.key.as_str();
-        let state = &mut self.work.metadata.covers;
-        let index = state.cursor;
-        match key {
-            "escape" | "tab" => {
-                self.close_epub_images(w,cx);
-                if key == "tab" {
-                    if event.keystroke.modifiers.shift { w.focus_prev(cx); } else { w.focus_next(cx); }
-                }
-            }
-            "enter" | "space" if !event.is_held => {
-                if index == 0 { self.close_epub_images(w,cx); }
-                else { self.choose_picture(index - 1,w,cx); }
-            }
-            "up" | "down" | "pageup" | "pagedown" | "home" | "end" => {
-                let step = match key {
-                    "up" => -1, "down" => 1, "pageup" => -10, "pagedown" => 10,
-                    "home" => isize::MIN, _ => isize::MAX,
-                };
-                state.cursor = index.saturating_add_signed(step).min(state.images.len());
-                state.scroll.scroll_to_item(state.cursor, ScrollStrategy::Nearest);
-            }
-            _ => (),
-        }
-        w.prevent_default();
-        cx.stop_propagation();
-        cx.notify();
-        true
     }
 }

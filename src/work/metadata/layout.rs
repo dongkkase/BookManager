@@ -39,6 +39,8 @@ impl Layout {
         (em * font_size).max(if width <= 1120. { 85. } else { (width * 0.077).clamp(94., 146.) })
     }
 
+    pub fn bottom(self) -> f32 { if self.compact { 10. } else { 14. } }
+
     pub fn action(self) -> f32 { self.control.max(34.) }
 
     pub fn field(self) -> f32 { if self.short { self.control } else { self.control.max(36.) } }

@@ -141,13 +141,27 @@ impl Keys {
         if let Some(dialog)=&self.dialog {dialog.wrap(card)} else {card}
     }
 
-    pub(super) fn reveal_focus(&self,w:&Window) {
+    pub(super) fn reveal_focus(&self, w: &Window, cx: &mut App) {
+        let animate = crate::style::scroll::capture([&self.inner, &self.scroll]);
+        self.position_focus(w);
+        animate(w, cx);
+    }
+
+    fn position_focus(&self, w: &Window) {
         let Some(button)=self.options().active(w) else {return;};
         let Some(mut bounds)=button.bounds.get() else {return;};
         // Fixed command bars are outside the scrollable document. Focusing
         // Skip must not hide the conflict's filename or jump the comparison.
         if matches!(button.name(), "move-all" | "move-overwrite" | "move-rename" | "move-skip" | "move-now"
-            | "move-cancel" | "name-cancel" | "name-apply" | "close-list" | "add-members" | "writer-manage-format") { return; }
+            | "move-cancel" | "name-cancel" | "name-apply" | "close-list" | "add-members" | "writer-manage-format"
+            | "voice-view" | "voice-cancel" | "voice-apply") { return; }
+        if matches!(button.name(), "voice-mode" | "voice-listen" | "voice-add" | "voice-remove") {
+            if button.name() == "voice-remove" {
+                bounds.origin.y += reveal_in_padded_view(&self.inner, bounds, px(7.));
+            }
+            reveal_in_padded_view(&self.scroll, bounds, px(7.));
+            return;
+        }
         if matches!(button.name(), "name-preview" | "name-preset" | "name-case" | "name-regex" | "name-parent"
             | "name-pad" | "name-sequence" | "name-position" | "gap-expand" | "gap-folder") {
             reveal_navigation(&self.scroll, bounds);
@@ -157,7 +171,7 @@ impl Keys {
             bounds.origin.y += reveal_in_padded_view(&self.inner, bounds, px(7.));
         } else if matches!(button.name(), "pick-list" | "rename-list" | "delete-list" | "toggle-column" | "column-move") {
             bounds.origin.y += reveal_navigation(&self.inner, bounds);
-        } else if matches!(button.name(),"author-command"|"preset-pick"|"voice-remove") {
+        } else if matches!(button.name(),"author-command"|"preset-pick") {
             bounds.origin.y+=reveal(&self.inner,bounds);
         }
         if matches!(button.name(), "ink-action" | "ink-picker") {

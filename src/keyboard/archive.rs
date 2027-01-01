@@ -51,15 +51,13 @@ impl Desk {
             return false;
         }
         if self.menu.organizer_dropdown() && self.keys.options().active(w).is_some() {
-            return Self::scroll_area_key(&self.keys.scroll, key);
+            return Self::scroll_area_key(&self.keys.scroll, key, w, cx);
         }
         if self.menu != Menu::None && !self.menu.organizer_dropdown() { return false; }
         let Some(trigger) = self.keys.groups[Area::Toolbar as usize].active(w) else { return false; };
         if !matches!(trigger.name(), "org-folder" | "org-batch") { return false; }
         let tree = self.archive_scroll(19);
-        let before = tree.offset().y;
-        if !Self::scroll_area_key(&tree, key) { return false; }
-        let delta = tree.offset().y - before;
+        let Some(delta) = crate::style::scroll::vertical(&tree, key, w, cx) else { return false; };
         if self.menu.organizer_dropdown() && delta != px(0.) && trigger.bounds.get().is_some_and(|mut rect| {
             let pointer = w.mouse_position();
             let over = rect.contains(&pointer);
@@ -145,7 +143,7 @@ impl Desk {
         if self.work.tab == work::Tab::Organizer && let Some(button) = self.keys.groups[Area::Toolbar as usize].active(w).cloned() {
             if matches!(button.name(), "org-expand" | "org-group" | "org-dir" | "org-folder" | "org-batch" | "org-dir-op" | "org-remove")
                 && let Some(rect) = button.bounds.get() {
-                self.reveal_organizer_control(rect);
+                self.reveal_organizer_control(rect, w, cx);
             }
             if let ElementId::NamedInteger(name,g) = &button.id && name == "org-dir" {
                 self.edit_organizer_path(*g as usize,w,cx);

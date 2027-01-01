@@ -13,6 +13,7 @@ enum Problem { Failed(io::ErrorKind), Stopped, Skipped(usize) }
 pub(crate) struct Tree {
     pub roots:Vec<usize>,
     pub widest:Option<(usize, super::tree::Kind)>,
+    pub viewport: super::tree::Viewport,
     queue:Queue,
     indexed:HashSet<usize>,
     recent:VecDeque<usize>,
@@ -228,7 +229,6 @@ impl Desk {
         Tree::put(&mut self.lib,job.id,data,first,job.files,seen);
         if self.browser.route==Route::Folder(job.id) {
             self.rebuild_directory();
-            self.reveal_folder(job.id);
         }
         cx.notify();
     }

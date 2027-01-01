@@ -89,7 +89,7 @@ impl Reader {
                             .child(label(it.track.title.clone(),12.,500.,if selected {LIT}else{TEXT}).truncate()))
                         .hover(|n|n.bg(rgb(0x435563)))
                 }));
-            root=root.child(choices);
+            root=root.child(crate::style::scroll::Area(choices));
         }
         root
     }

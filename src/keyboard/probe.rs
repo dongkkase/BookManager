@@ -24,6 +24,10 @@ impl Desk {
         if self.lib.shared.is_some() || self.lib.snapshot.is_some() {
             assert!(crate::runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
             let table = self.menu == Menu::None && self.shelf_tab_stop() && self.browser.shelf_view() == View::Table;
+            let shelf = self.menu == Menu::None && self.shelf_tab_stop();
+            let shelf_button = shelf && self.keys.active(w).is_some_and(|b| matches!(b.name(),
+                "detail" | "detail-handle" | "toggle-side" | "select-all" | "first-item" | "last-item"));
+            let jump = shelf && self.jump.focus_handle(cx).is_focused(w);
             let sorting = table && self.keys.active(w).is_some_and(|b| b.name() == "column-sort");
             let list_return = self.keys.shelf_return.as_ref().is_some_and(|p| p.is_focused(w));
             let collection = self.menu == Menu::None && self.browser.route == Route::Collections
@@ -41,6 +45,8 @@ impl Desk {
                     "bar-column-handle-over" | "column-drag-hold" | "column-drag-pull" | "column-drag-release" |
                     "column-drag-back" | "column-drag-hold-resize" | "column-drag-grow")
                 || sorting && op == "space"
+                || self.menu == Menu::None && op == "space" && self.keys.groups[Area::Toolbar as usize]
+                    .active(w).is_some_and(|b| matches!(b.name(), "tag-auto" | "tag-backup" | "tag-existing"))
                 || self.keys.pointer_context && op == "space" && self.keys.groups[Area::ShelfStatus as usize].active(w)
                     .is_some_and(|b| matches!(b.name(), "select-all" | "toggle-side"))
                 || self.item_scale_focused(w) && (self.menu == Menu::None || self.keys.pointer_context)
@@ -67,6 +73,8 @@ impl Desk {
                     || matches!(self.menu, Menu::FolderContext(_, false)) && matches!(op, "bar-context-unpin" | "bar-context-trash"))
                 || self.menu == Menu::None && op == "bar-nav-up"
                     && matches!(self.parent_route(self.browser.route), Route::Collections | Route::Collection(_) | Route::Favorites)
+                || self.work.tab == work::Tab::Renamer && self.menu == Menu::None
+                    && matches!(op, "bar-file-gaps-over" | "bar-file-opt")
                 || self.work.tab == work::Tab::Metadata && self.menu == Menu::None && matches!(op,
                     "bar-meta-original" | "bar-meta-batch" | "bar-meta-check" | "bar-meta-toggle" | "bar-meta-save-one-over"
                     | "bar-meta-search" | "secondary-f" | "s" | "shift-enter"
@@ -75,6 +83,12 @@ impl Desk {
                 || self.result_open() && matches!(op, "ctrl-f" | "ctrl-c" | "left" | "right" | "pageup" | "pagedown" | "space" | "shift-space")
                 || self.menu == Menu::ArchiveConfirm && matches!(op, "tab" | "shift-tab" | "space")
                 || self.queue_tool_open() && self.menu == Menu::None && matches!(op, "bar-work-check" | "bar-work-remove" | "bar-work-clear")
+                || matches!(self.work.tab.slot(), Some(0..=2)) && self.menu == Menu::None && matches!(op,
+                    "bar-work-empty-folder-over" | "bar-work-empty-file-over" | "bar-work-empty-file-down" | "bar-work-empty-away")
+                || matches!(self.menu, Menu::ToolChoice(kind) if kind.writer_format())
+                    && matches!(op, "bar-format-second-over" | "pageup" | "pagedown")
+                || self.menu == Menu::Writer && matches!(op,
+                    "bar-tool-voice-add" | "bar-tool-voice-add-over" | "bar-tool-voice-replace" | "bar-tool-voice-replace-over")
                 || self.work.tab == work::Tab::Tools && self.menu == Menu::None && matches!(op,
                     "bar-tool-rack-guide-over" | "bar-tool-rack-essay-over" | "bar-tool-rack-template-over"
                     | "bar-tool-rack-template" | "bar-tool-rack-essay" | "bar-tool-rack-guide" | "bar-tool-rack-back-over"
@@ -114,6 +128,8 @@ impl Desk {
                     | "bar-tool-rack-export" | "bar-tool-rack-export-over" | "bar-cbz-save"
                     | "bar-tool-epub-drop-over" | "bar-tool-epub-drop"
                     | "bar-tool-tag-target-over" | "bar-tool-tag-drop-over" | "bar-tool-tag-drop"
+                    | "bar-tool-tag-auto" | "bar-tool-tag-auto-over"
+                    | "bar-tool-tag-help" | "bar-tool-tag-help-over" | "bar-tool-tag-token" | "bar-tool-tag-token-over"
                     | "bar-tool-tag-next" | "bar-tool-tag-prev" | "bar-tool-tag-clear-over" | "bar-tool-tag-clear"
                     | "bar-tool-name-fold-over" | "bar-tool-name-group-over" | "bar-tool-name-group"
                     | "bar-tool-name-title-over" | "bar-tool-name-drop-over" | "bar-tool-name-drop"
@@ -127,12 +143,22 @@ impl Desk {
                     | "bar-tool-rack-common-over" | "bar-tool-rack-compare-over")
                 || self.browser.route == Route::Dashboard && self.menu == Menu::None
                     && (matches!(op, "focus-rec-settings" | "focus-welcome-action" | "bar-rec-settings" | "focus-weekly-link" | "focus-weekday"
-                        | "focus-tracking" | "focus-goal" | "focus-prev-month" | "focus-today" | "bar-calendar-over" | "pageup" | "pagedown")
+                        | "focus-tracking" | "focus-goal" | "focus-prev-month" | "focus-today" | "bar-calendar-over"
+                        | "drag-day-scroll" | "day-wheel" | "day-wheel-top" | "pageup" | "pagedown")
                         || op == "space" && self.keys.active(w).is_some_and(|b| b.name() == "welcome-action")
                         || self.calendar_focus.is_focused(w) && matches!(op, "left" | "right"))
                 || self.menu == Menu::None && self.browser.selection.indices.len() > 1 && matches!(op,
                     "bar-batch-metadata-over" | "bar-batch-metadata-down" | "bar-batch-move-over"
                     | "bar-batch-move-down" | "bar-batch-release" | "focus-batch-first")
+                || self.menu == Menu::None && self.shelf_tab_stop() && self.focus.is_focused(w)
+                    && matches!(op, "shift-up" | "shift-left" | "shift-right" | "left" | "right" | "ctrl-i")
+                || shelf && self.browser.entries.len() > 1 && matches!(op, "bar-first-item" | "bar-last-item")
+                || shelf && !self.browser.entries.is_empty() && op == "bar-select-all"
+                || shelf && self.has_detail_panel() && matches!(op, "bar-toggle-side" | "bar-toggle-side-over"
+                    | "bar-detail-edge" | "bar-detail-edge-over" | "bar-detail-toggle" | "bar-detail-toggle-over")
+                || jump && op.strip_prefix("jump-text-")
+                    .is_some_and(|n| n.parse::<usize>().is_ok_and(|i| (1..=self.browser.entries.len()).contains(&i)))
+                || shelf_button && op == "space"
                 || self.menu == Menu::None && self.shelf_tab_stop() && self.browser.selection.active.is_some()
                     && matches!(op, "bar-selection-actions" | "bar-selection-actions-over")
                 || self.menu == Menu::None && self.right_detail && matches!(op,
@@ -140,6 +166,9 @@ impl Desk {
                     | "bar-detail-actions" | "bar-detail-actions-over")
                 || self.menu == Menu::None && op == "space" && self.keys.groups[Area::Details as usize].active(w)
                     .is_some_and(|b| matches!(b.name(), "side-clear" | "side-actions"))
+                || matches!(self.menu, Menu::Context(_)) && matches!(op,
+                    "bar-context-location" | "bar-context-location-over" | "bar-context-name" | "bar-context-name-over"
+                    | "bar-context-trash" | "bar-context-trash-over")
                 || self.menu.shelf_popup() && matches!(op,
                     "bar-context-add-over" | "bar-context-tools-over" | "bar-context-child")
                 || self.keys.pointer_context && matches!(self.menu, Menu::RootLists(_)
@@ -147,9 +176,10 @@ impl Desk {
                 || self.menu == Menu::Rename && self.files.focused_name_input(w, cx).is_some()
                     && matches!(op, "backspace" | "name-step-press" | "name-step-back" | "name-step-release")
                 || self.menu == Menu::Genres && (op.starts_with("tag-search-")
+                    || matches!(op, "pageup" | "pagedown") && self.focused_tag_list(w).is_some()
                     || matches!(op, "focus-choose-tag" | "focus-tag-sort" | "focus-apply-tags" | "focus-unpick-tag" | "bar-clear-field" | "bar-clear-field-over")
                     || op == "space" && self.keys.options().active(w)
-                        .is_some_and(|b| matches!(b.name(), "choose-tag" | "tag-more" | "tag-mode" | "tag-sort" | "unpick-tag" | "clear-picks" | "apply-tags")))
+                        .is_some_and(|b| matches!(b.name(), "choose-tag" | "tag-more" | "tag-category" | "tag-mode" | "tag-sort" | "unpick-tag" | "clear-picks" | "apply-tags")))
                 || self.menu == Menu::Recommendations && matches!(op,
                     "bar-daily-library-over" | "bar-daily-library-down" | "bar-daily-library-up")
                 || self.menu == Menu::Recommendations && op == "space" && self.keys.options().active(w)
@@ -188,6 +218,9 @@ impl Desk {
                 || matches!(self.menu, Menu::Rating(_)) && matches!(op,
                     "left" | "right" | "rating-reduced" | "rating-preview-5" | "rating-preview-6" | "rating-preview-10"
                     | "rating-down-5" | "rating-up-5" | "rating-down-10" | "rating-up-10")
+                || matches!(self.menu, Menu::TxtSymbols(_)) && matches!(op, "bar-symbol-first-over" | "bar-symbol-first" | "pageup" | "pagedown")
+                || self.menu == Menu::TxtSymbols(false) && self.in_studio()
+                    && matches!(op, "bar-symbol-quote-over" | "bar-symbol-quote" | "bar-symbol-help")
                 || self.menu == Menu::Cover && matches!(op, "bar-preview-next-over" | "left" | "right"));
             if op=="enter" {
                 let id=self.keys.options().active(w).map(|b|&b.id);
@@ -219,7 +252,9 @@ impl Desk {
                         .is_some_and(|e| matches!(e, Entry::Folder(_)));
                 let star = self.menu == Menu::None && matches!(self.browser.route, Route::Folder(_))
                     && self.keys.active(w).is_some_and(|b| b.name() == "fav");
-                assert!(star || folder || branch || query || metadata_query || library_menu || actions || letter || cancel || collection || notes || dashboard || library_dialog || detail || sorting || matches!((self.menu,id),
+                let tree = self.menu == Menu::None && self.work.folder() && self.tree_focus.is_focused(w)
+                    && matches!(self.tree_cursor, Some(Route::Folder(id)) if !self.lib.folders[id].transient);
+                assert!(jump || shelf_button || tree || star || folder || branch || query || metadata_query || library_menu || actions || letter || cancel || collection || notes || dashboard || library_dialog || detail || sorting || matches!((self.menu,id),
                     (Menu::Root(_),Some(ElementId::NamedInteger(_,7..=9))) |
                     (Menu::RootLists(_),Some(ElementId::NamedInteger(_,1))) |
                     (Menu::RootTools(_),Some(ElementId::NamedInteger(_,0..=2))) |
@@ -233,6 +268,7 @@ impl Desk {
             assert!(self.lib.roots.contains(&id));
             self.tree_cursor = Some(Route::Folder(id));
             self.tree_focus.focus(w, cx);
+            self.focus_visible_folder(w, cx);
             return None;
         }
         if op == "server-status-enter" {
@@ -240,6 +276,11 @@ impl Desk {
                 .find(|b| b.name() == "active-servers" && b.present()).expect("server status");
             status.focus.focus(w, cx);
             return Some(Keystroke::parse("enter").unwrap());
+        }
+        cx.default_global::<crate::style::scroll::Samples>().0.clear();
+        if matches!(op, "scroll-full" | "scroll-reduced") {
+            cx.set_global(if op == "scroll-full" { settings::Motion::Full } else { settings::Motion::Reduced });
+            return None;
         }
         if op == "menu-shortcut" {
             let shortcut = if cfg!(target_os = "macos") { "cmd-k" } else { "ctrl-k" };
@@ -259,6 +300,7 @@ impl Desk {
                 "commands" => self.control_center(Area::Header, "menu"),
                 "menu-dismiss" => point(px(80.), px(140.)),
                 "guide-clear" => self.guide_clear_position(cx),
+                "format-second-over" => self.control_center(Area::Options, ("writer-menu", 1usize)),
                 "menu-close" | "menu-close-over" => self.control_center(Area::Options, "command-close"),
                 "menu-first-over" | "menu-fourth-over" | "menu-fourth" => {
                     let list = self.command_scroll();
@@ -340,6 +382,21 @@ impl Desk {
                 "tool-tag-target-over" => self.control_center(Area::Toolbar, ("tag-path", 0usize)),
                 "tool-tag-drop" | "tool-tag-drop-over" => self.control_center(Area::Toolbar, ("tag-remove", 0usize)),
                 "tool-tag-clear" | "tool-tag-clear-over" => self.control_center(Area::Toolbar, "tag-scope-clear"),
+                "tool-tag-help" | "tool-tag-help-over" => {
+                    let pos = self.control_center(Area::Toolbar, "tag-scope-help");
+                    assert!(self.tool_scroll(35).bounds().contains(&pos));
+                    pos
+                }
+                "tool-tag-auto" | "tool-tag-auto-over" => {
+                    let pos = self.control_center(Area::Toolbar, "tag-auto");
+                    assert!(self.tool_scroll(34).bounds().contains(&pos));
+                    pos
+                }
+                "tool-tag-token" | "tool-tag-token-over" => {
+                    let pos = self.control_center(Area::Toolbar, ("tag-token", 0usize));
+                    assert!(self.tool_scroll(34).bounds().contains(&pos));
+                    pos
+                }
                 "tool-tag-next" => self.control_center(Area::Toolbar, ("tag-scope-page", 1usize)),
                 "tool-tag-prev" => self.control_center(Area::Toolbar, ("tag-scope-page", 0usize)),
                 "tool-name-fold-over" => self.control_center(Area::Toolbar, ("opt-folder", 0usize)),
@@ -348,6 +405,15 @@ impl Desk {
                 "tool-name-drop" | "tool-name-drop-over" => self.control_center(Area::Toolbar, ("opt-drop", 0usize)),
                 "tool-txt-open-over" => self.control_center(Area::Toolbar, "txt-open"),
                 "tool-template-over" => self.control_center(Area::Toolbar, ("writer-new", 1usize)),
+                "tool-voice-add" | "tool-voice-add-over" | "tool-voice-replace" | "tool-voice-replace-over" => {
+                    let target = if target.starts_with("tool-voice-replace") {
+                        self.control_center(Area::Options, ("voice-mode", 2usize))
+                    } else {
+                        self.control_center(Area::Options, "voice-add")
+                    };
+                    assert!(self.keys.scroll.bounds().contains(&target));
+                    target
+                }
                 "tool-home" => self.control_center(Area::Toolbar, "welcome-back"),
                 "tool-list" => self.control_center(Area::Toolbar, "tool-list"),
                 "tool-caption" => {
@@ -441,7 +507,11 @@ impl Desk {
                 "meta-images" => self.control_center(Area::Toolbar, "meta-art-images"),
                 "meta-publisher" => self.control_center(Area::Toolbar, ("meta-pick", 400usize)),
                 "meta-comic-publisher" => self.control_center(Area::Toolbar, ("meta-edit", 400usize)),
-                "meta-language" => self.control_center(Area::Toolbar, ("meta-pick", 410usize)),
+                "meta-language" => {
+                    let center = self.control_center(Area::Toolbar, ("meta-pick", 410usize));
+                    assert!(self.metadata_scroll().bounds().contains(&center));
+                    center
+                }
                 "meta-trapped" => self.control_center(Area::Toolbar, ("meta-pick", 604usize)),
                 "meta-settings" | "meta-settings-over" => self.control_center(Area::Toolbar, "meta-settings"),
                 "meta-search" | "meta-search-over" => self.control_center(Area::Toolbar, "meta-search"),
@@ -477,7 +547,6 @@ impl Desk {
                 "log-view" | "log-clear" => self.log_button_point(target == "log-clear", cx),
                 "meta-result-cover" => self.control_center(Area::Options, "preview-api-image"),
                 "meta-result-settings" => self.control_center(Area::Options, "meta-preferences"),
-                "meta-result-source" if self.menu == Menu::MetaSources => self.keys.anchor().expect("source").center(),
                 "meta-result-source" => self.control_center(Area::Options, "api-source"),
                 "meta-result-query" => self.control_center(Area::Options, "meta-query"),
                 "meta-source" => self.control_center(Area::Toolbar, "meta-sources"),
@@ -485,7 +554,9 @@ impl Desk {
                 "work-remove" => self.control_center(Area::Toolbar, ("work-btn", 1usize)),
                 "work-clear" | "work-clear-over" | "work-clear-down" | "work-clear-up" =>
                     self.control_center(Area::Toolbar, ("work-btn", 2usize)),
-                "work-clear-away" => point(px(3.), px(54.)),
+                "work-empty-folder-over" => self.control_center(Area::Toolbar, "work-empty-folder"),
+                "work-empty-file-over" | "work-empty-file-down" => self.control_center(Area::Toolbar, "work-empty-file"),
+                "work-clear-away" | "work-empty-away" => point(px(3.), px(54.)),
                 "org-fold" => self.control_center(Area::Toolbar, ("org-action", 0usize)),
                 "org-folders" | "org-folders-over" => self.control_center(Area::Toolbar, ("org-action", 1usize)),
                 "org-names" | "org-names-over" => self.control_center(Area::Toolbar, ("org-action", 2usize)),
@@ -495,7 +566,7 @@ impl Desk {
                 "org-folder" | "org-folder-over" => self.control_center(Area::Toolbar, ("org-folder", 0usize)),
                 "org-batch-second" => self.control_center(Area::Toolbar, ("org-batch", 1usize)),
                 "org-batch" | "org-batch-over" => self.control_center(Area::Toolbar, ("org-batch", 0usize)),
-                "page-name" | "page-delete" | "page-next" | "file-next" | "file-opt" | "file-mark" | "file-remove-over" => self.archive_cell_center(target),
+                "page-name" | "page-delete" | "page-next" | "file-next" | "file-opt" | "file-mark" | "file-remove-over" | "file-gaps-over" => self.archive_cell_center(target),
                 "file-menu" | "file-other" => self.archive_cell_center(target),
                 "file-rename" | "file-reload" => self.control_center(Area::Options, ("option", if target == "file-rename" { 1usize } else { 2 })),
                 "org-conflicts" | "archive-skipped" | "archive-info" | "rename-pattern" | "rename-keep" | "archive-start" | "archive-all" | "archive-custom" =>
@@ -507,7 +578,9 @@ impl Desk {
                 "meta-copy-over" => self.control_center(Area::Toolbar, ("meta-copy", 0usize)),
                 "meta-auto-title" => self.control_center(Area::Toolbar, ("meta-auto", 1usize)),
                 "path-favorite" | "path-favorite-over" => self.control_center(Area::Toolbar, "fav"),
-                "context-trash" => self.control_center(Area::Options, ("option", 101_003usize)),
+                "context-location" | "context-location-over" => self.control_center(Area::Options, ("option", 1usize)),
+                "context-name" | "context-name-over" => self.control_center(Area::Options, ("option", 101_001usize)),
+                "context-trash" | "context-trash-over" => self.control_center(Area::Options, ("option", 101_003usize)),
                 "context-unpin" => self.control_center(Area::Options, ("option", 1usize)),
                 "context-add-over" | "context-add" | "context-tools-over" => {
                     let area = if self.menu.flyout() { Area::Parent } else { Area::Options };
@@ -521,6 +594,8 @@ impl Desk {
                     point(bounds.center().x, bounds.top() + px(10.))
                 }
                 "item-scale" | "item-scale-over" => self.control_center(Area::ShelfStatus, "item-scale"),
+                "toggle-side-over" => self.control_center(Area::ShelfStatus, "toggle-side"),
+                "detail-toggle" | "detail-toggle-over" => self.control_center(Area::Toolbar, "detail"),
                 "toggle-side" | "select-all" | "first-item" | "last-item" =>
                     self.control_center(Area::ShelfStatus, SharedString::from(target.to_owned())),
                 "path" | "path-over" => self.control_center(Area::Toolbar, "choose-path"),
@@ -538,21 +613,30 @@ impl Desk {
                 }
                 "detail-edge" | "detail-edge-over" => self.control_center(Area::Details, "detail-handle"),
                 "context-child" => self.keys.options().entries[0].bounds.get().unwrap().center(),
+                "symbol-quote-over" | "symbol-quote" => self.control_center(Area::Options, ("character-quote", 4usize)),
+                "symbol-help" => self.control_center(Area::Options, "chapter-quote-help"),
+                "symbol-first-over" | "symbol-first" => {
+                    let grid = self.cleaner_scroll(29);
+                    assert_eq!(grid.offset().y, px(0.));
+                    grid.bounds().origin + point(px(20.), px(20.))
+                }
                 "leave" | "batch-release" | "empty-release" => point(px(4.), px(4.)),
                 _=>panic!("unknown workspace target"),
             };
-            let click=(target.starts_with("sidebar-") || target == "toolbar-shortcuts" || target.starts_with("tool-") || target.starts_with("meta-") || target.starts_with("org-") || matches!(target,"txt-quote-first"|"txt-quote-last"|"work-check"|"work-remove"|"work-clear"|"archive-skipped"|"archive-info"|"rename-pattern"|"rename-keep"|"archive-start"|"archive-all"|"archive-custom"|"page-name"|"page-delete"|"page-next"|"file-rename"|"file-reload"|"file-other"|"file-next"|"file-opt"|"file-mark")) && !target.ends_with("-over") || matches!(target,"log-view"|"log-clear"|"tab-click"|"home"|"active-servers"|"version"|"release-version"|"release-second"|"commands"|"menu-dismiss"|"guide-clear"|"menu-close"|"menu-fourth"|"welcome"|"panel"|"rescan"|"lang"|"filters"|"group"|"sort"|"scope"|"target"|"more"|"layouts"|"initial"|"toggle-format"|"filter-reset"|"filter-results"
-                |"path-favorite"|"context-trash"|"context-unpin"|"view-table"|"cbz-save"|"letter-first"|"toggle-side"|"select-all"|"first-item"|"last-item"|"item-scale"|"context-add"|"path"|"section-first"|"detail-edge"|"detail-writer"|"detail-author"|"detail-second"|"detail-more"|"detail-rating"|"detail-clear"|"detail-actions"
+            let click=(target.starts_with("sidebar-") || target == "toolbar-shortcuts" || target.starts_with("tool-") || target.starts_with("meta-") || target.starts_with("org-") || matches!(target,"symbol-first"|"symbol-quote"|"symbol-help"|"txt-quote-first"|"txt-quote-last"|"work-check"|"work-remove"|"work-clear"|"archive-skipped"|"archive-info"|"rename-pattern"|"rename-keep"|"archive-start"|"archive-all"|"archive-custom"|"page-name"|"page-delete"|"page-next"|"file-rename"|"file-reload"|"file-other"|"file-next"|"file-opt"|"file-mark")) && !target.ends_with("-over") || matches!(target,"log-view"|"log-clear"|"tab-click"|"home"|"active-servers"|"version"|"release-version"|"release-second"|"commands"|"menu-dismiss"|"guide-clear"|"menu-close"|"menu-fourth"|"welcome"|"panel"|"rescan"|"lang"|"filters"|"group"|"sort"|"scope"|"target"|"more"|"layouts"|"initial"|"toggle-format"|"filter-reset"|"filter-results"
+                |"path-favorite"|"context-location"|"context-name"|"context-trash"|"context-unpin"|"view-table"|"cbz-save"|"letter-first"|"toggle-side"|"select-all"|"first-item"|"last-item"|"item-scale"|"context-add"|"path"|"section-first"|"detail-toggle"|"detail-edge"|"detail-writer"|"detail-author"|"detail-second"|"detail-more"|"detail-rating"|"detail-clear"|"detail-actions"
                 |"selection-actions"|"list-open"|"list-edit"|"list-remove"|"collection-manage"|"collection-rename"|"collection-trash"|"undo-delete"|"undo-edit"|"collection-label"|"collection-field"|"batch-cover"|"batch-rename"|"batch-metadata"|"batch-move"
                 |"clear-field"|"writer-list"|"writer-grid"|"writer-avatar"|"writer-edit"|"rec-settings"|"daily-library"|"daily-all"
                 |"link-grip"|"period"|"nav-up"|"nav-back"|"search-go"|"reset-search"|"empty-parent"|"search-clear"|"search-db"|"search-history");
-            if !self.in_studio() || !(target.starts_with("tool-rack-") || target == "leave") {
+            let shelf_navigation = self.shelf_tab_stop() && matches!(target, "first-item" | "last-item"
+                | "select-all" | "toggle-side" | "detail-edge" | "detail-toggle" | "letter-first" | "leave");
+            if !shelf_navigation && (!self.in_studio() || !(target.starts_with("tool-rack-") || target == "leave")) {
                 cx.set_global(if matches!(target,"tab-reduced" | "meta-tag-reduced") {settings::Motion::Reduced}else{settings::Motion::Full});
             }
             let right = matches!(target, "file-menu" | "root-context" | "tree-context" | "tree-child-context");
             let press = matches!(target, "query-first-down" | "daily-library-down" | "batch-metadata-down" | "batch-move-down"
-                | "reset-search-down" | "empty-parent-down" | "work-clear-down");
-            let release = matches!(target, "query-first-up" | "daily-library-up" | "batch-release" | "empty-release" | "work-clear-up" | "work-clear-away");
+                | "reset-search-down" | "empty-parent-down" | "work-clear-down" | "work-empty-file-down");
+            let release = matches!(target, "query-first-up" | "daily-library-up" | "batch-release" | "empty-release" | "work-clear-up" | "work-clear-away" | "work-empty-away");
             w.on_next_frame(move|w,cx|{
                 w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent{position,..Default::default()}),cx);
                 let button = if right { MouseButton::Right } else { MouseButton::Left };
@@ -970,9 +1054,11 @@ impl Desk {
             self.pop(Menu::LibraryDisplay,w,cx);
             return None;
         }
-        if matches!(op, "library-wheel" | "library-wheel-top" | "detail-wheel" | "detail-wheel-top" | "form-wheel" | "form-wheel-top") {
+        if matches!(op, "library-wheel" | "library-wheel-top" | "detail-wheel" | "detail-wheel-top"
+            | "form-wheel" | "form-wheel-top" | "day-wheel" | "day-wheel-top") {
             let detail = op.starts_with("detail-");
-            let bounds = if op.starts_with("form-") { self.metadata_scroll().bounds() }
+            let bounds = if op.starts_with("day-") { self.day_scroll.bounds() }
+                else if op.starts_with("form-") { self.metadata_scroll().bounds() }
                 else if detail { self.detail_scroll.bounds() } else { self.libs_scroll.bounds() };
             // Keep the pointer clear of the sidebar's 8px splitter and the open menu.
             let position = point(bounds.left() + px(if detail { 24. } else { 2. }), bounds.center().y);
@@ -1154,7 +1240,7 @@ impl Desk {
             cx.notify();
             return None;
         }
-        if matches!(op, "drag-guide-x" | "drag-guide-y" | "drag-context-scroll" | "drag-link-row" | "drag-link-hold" | "drag-link-outside" | "drag-link-hint") {
+        if matches!(op, "drag-guide-x" | "drag-guide-y" | "drag-context-scroll" | "drag-day-scroll" | "drag-link-row" | "drag-link-hold" | "drag-link-outside" | "drag-link-hint") {
             let (position, end) = if matches!(op, "drag-guide-x" | "drag-guide-y") {
                 assert_eq!(self.menu, Menu::About);
                 let rect = self.guide_scroll().bounds();
@@ -1165,9 +1251,14 @@ impl Desk {
                     let x = rect.right() - px(5.);
                     (point(x, rect.top() + px(6.)), point(x, rect.bottom() - px(5.)))
                 }
-            } else if op == "drag-context-scroll" {
-                assert!(self.menu.context_parent());
-                let rect = self.keys.scroll.bounds();
+            } else if matches!(op, "drag-context-scroll" | "drag-day-scroll") {
+                let rect = if op == "drag-day-scroll" {
+                    assert_eq!(self.browser.route, Route::Dashboard);
+                    self.day_scroll.bounds()
+                } else {
+                    assert!(self.menu.context_parent());
+                    self.keys.scroll.bounds()
+                };
                 let position = point(rect.right() - px(5.), rect.top() + px(6.));
                 (position, point(position.x, rect.bottom() - px(5.)))
             } else {
@@ -1242,8 +1333,8 @@ impl Desk {
             return None;
         }
         assert!(matches!(op,"tab"|"shift-tab"|"enter"|"shift-enter"|"s"|"space"|"shift-space"|"down"|"up"|"left"|"right"|
-            "escape"|"home"|"end"|"pageup"|"pagedown"|"ctrl-c"|"c"|"x"|"d"|"f1"|"f2"|"f3"|"f5"|"backspace"|"delete"|"0"|"1"|"2"|"3"|"7"|"한"|"글"|
-            "shift-right"|"shift-left"|"shift-down"|"shift-up"|"alt-up"|"shift-f10"|"ctrl-l"|"ctrl-f"|"ctrl-s"|"ctrl-shift-s"|"ctrl-i"|"ctrl-a"|"ctrl-z"|"shift-r"|
+            "escape"|"home"|"end"|"pageup"|"pagedown"|"ctrl-c"|"c"|"x"|"d"|"z"|"f1"|"f2"|"f3"|"f4"|"f5"|"backspace"|"delete"|"0"|"1"|"2"|"3"|"7"|"한"|"글"|
+            "shift-right"|"shift-left"|"shift-down"|"shift-up"|"shift-home"|"shift-end"|"alt-up"|"alt-left"|"alt-right"|"shift-f10"|"ctrl-l"|"ctrl-f"|"ctrl-s"|"ctrl-shift-s"|"ctrl-i"|"ctrl-a"|"ctrl-z"|"shift-r"|
             "secondary-f"|"secondary-s"|"secondary-shift-s"|"cmd-f"|"cmd-s"|"cmd-shift-s"|"ctrl-cmd-f"|"ctrl-cmd-s"|"ctrl-shift-z"));
         let op = if self.cleaning_text() && cfg!(target_os = "macos") {
             match op { "ctrl-a" => "cmd-a", "ctrl-z" => "cmd-z", "ctrl-shift-z" => "cmd-shift-z", _ => op }
@@ -1383,6 +1474,9 @@ impl Desk {
                 .find(|b| b.name() == "root-menu").and_then(|b| b.bounds.get())
                 .map(|r| f32::from(self.libs_scroll.bounds().right() - r.right())),
             "treeIndex":tree_index,
+            "treeSelected":self.directories.viewport.selected_index(),
+            "treeY":-f32::from(self.tree_scroll.0.borrow().base_handle.offset().y),
+            "treeLimit":f32::from(self.tree_scroll.0.borrow().base_handle.max_offset().y),
             "treeViewport":f32::from(self.tree_scroll.0.borrow().base_handle.bounds().size.width),
             "treeExtent":f32::from(self.tree_scroll.0.borrow().base_handle.max_offset().x),
             "showingFocus":showing,
@@ -1513,6 +1607,8 @@ impl Desk {
             let picks = &p.scroll[2];
             let chip = current.filter(|b| b.name() == "unpick-tag").and_then(|b| b.bounds.get());
             controls["tags"] = serde_json::json!({
+                "offsets": p.scroll.each_ref().map(|s| f32::from(-s.offset().y)),
+                "extents": p.scroll.each_ref().map(|s| f32::from(s.max_offset().y)),
                 "pickScroll": f32::from(-picks.offset().y),
                 "pickVisible": chip.map(|r| r.top() >= picks.bounds().top() - px(1.) && r.bottom() <= picks.bounds().bottom() + px(1.)),
                 "total":p.catalog.total, "query":p.query, "input":self.tag_text.focus_handle(cx).is_focused(w),
@@ -1529,6 +1625,10 @@ impl Desk {
             controls["journal"] = serde_json::json!({
                 "scroll": -f32::from(self.home_scroll.offset().y), "limit": f32::from(self.home_scroll.max_offset().y),
                 "dayScroll": -f32::from(self.day_scroll.offset().y),
+                "dayLimit": f32::from(self.day_scroll.max_offset().y),
+                "dayHeight": f32::from(self.day_scroll.bounds().size.height),
+                "dayTop": f32::from(self.day_scroll.bounds().top() - bounds.top() - self.home_scroll.offset().y),
+                "journalTop": self.home_scroll.bounds_for_item(1).map(|item| f32::from(item.top() - bounds.top())),
                 "hover": self.bar_hover.amount(hovered),
                 "focusRing": self.calendar_focus.is_focused(w)
                     && self.keys.keyboard_focus.as_ref().is_some_and(|focus| focus == &self.calendar_focus),

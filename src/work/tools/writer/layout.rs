@@ -70,7 +70,7 @@ impl Desk {
         let rack=col().w_full().max_h(px(rack_height(self.height,t.find.open)))
             .child(self.writer_tools(s, w, cx))
             .when(t.find.open,|r|r.child(self.writer_find_bar(w, cx)))
-            .id("writer-tool-rack").track_scroll(scroll).overflow_y_scroll()
+            .id("writer-tool-rack").smooth_scroll(scroll).overflow_y_scroll()
             .on_scroll(cx.listener(|_,_,_,cx|cx.notify()));
         col().w_full().relative().flex_none().bg(rgb(self.c.card))
             .on_children_prepainted(move|_,w,_|{

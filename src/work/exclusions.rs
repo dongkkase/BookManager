@@ -147,7 +147,7 @@ impl Desk {
         let check = state.clone();
         let previous_width = state.viewport_bounds().size.width;
         let entity = cx.entity_id();
-        let view = div().relative().w_full().h(px(used)).flex_none()
+        let view = div().relative().w_full().h(px(used)).flex_none().smooth_scroll(state)
             .when(track, |n| n.pr(px(10.)))
             .on_children_prepainted(move |_, w, _| {
                 // GPUI discards item height hints on first layout and on width changes.
@@ -229,21 +229,12 @@ impl Desk {
         body.child(notice)
     }
 
-    pub(crate) fn skipped_key(&self, key: &str, w: &Window) -> bool {
+    pub(crate) fn skipped_key(&self, key: &str, w: &Window, cx: &mut App) -> bool {
         let slot = match self.work.tab { Tab::Organizer => 0, Tab::Renamer => 1, _ => return false };
         let Some(state) = &self.work.queues[slot].omitted_list else { return false };
         let Some(("archive-skipped" | "archive-skipped-list", _)) = self.toolbar_target(w) else { return false };
         let page = (self.height * if slot == 0 { 0.17 } else { 0.13 } - 32.).max(22.);
-        match key {
-            "down" => state.scroll_by(px(22.)),
-            "up" => state.scroll_by(px(-22.)),
-            "pageup" => state.scroll_by(px(-page)),
-            "pagedown" => state.scroll_by(px(page)),
-            "home" => state.scroll_to(ListOffset::default()),
-            "end" => state.scroll_to_end(),
-            _ => return false,
-        }
-        true
+        crate::style::scroll::list_key(state, key, px(22.), px(page), w, cx)
     }
 }
 

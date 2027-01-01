@@ -189,7 +189,7 @@ impl Desk {
         if !collection {
             add(2, if self.right_detail { "PanelBottom" } else { "PanelRight" }, true, false, |s, _, _| s.toggle_right());
         }
-        add(3, "SquareCheck", !b.entries.is_empty(), false, |s, _, _| s.select_shelf(false));
+        add(3, "SquareCheck", !b.entries.is_empty(), false, |s, w, cx| s.select_shelf(false, w, cx));
         if !collection {
             let enabled = self.matching_enabled();
             add(4, "Files", self.lib.local && !self.pending, enabled, Self::auto_matches);

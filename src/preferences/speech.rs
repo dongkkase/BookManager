@@ -9,7 +9,6 @@ mod probe;
 pub(super) enum Action {
     Install,
     Retry,
-    Stop,
     File,
 }
 
@@ -32,20 +31,38 @@ impl State {
 
     fn model_action(&self)->Option<Action> {
         let model=self.model.as_ref()?;
-        if model.busy {Some(Action::Stop)}
+        if model.busy {None}
         else if model.unknown {Some(Action::Retry)}
         else if model.valid {None}
         else {Some(Action::Install)}
     }
 
-    fn set_model(&mut self,model:installer::Status,focus:&mut Focus) {
+    fn set_model(&mut self, model: installer::Status, focus: &mut Focus, scroll: &ScrollHandle) {
         let before=self.model_action().is_some();
+        // The install notice above the credentials changes height. A user
+        // editing the last field at the bottom should stay there.
+        if self.model.as_ref().is_some_and(|old| old.valid != model.valid)
+            && matches!(*focus, Focus::Body(i) if i >= usize::from(before))
+            && scroll.max_offset().y > px(0.)
+            && (scroll.offset().y + scroll.max_offset().y).abs() < px(1.)
+        {
+            scroll.scroll_to_bottom();
+        }
         self.model=Some(model);
         let after=self.model_action().is_some();
         // A status check can finish while a credential is being edited.
         // Preserve that control when the leading model action changes.
         if before!=after && let Focus::Body(i)=*focus {
-            *focus=if after {Focus::Body(i+1)}else if i==0 {Focus::Panel}else{Focus::Body(i-1)};
+            *focus = if after {
+                Focus::Body(i + 1)
+            } else if i > 0 {
+                Focus::Body(i - 1)
+            } else if self.model.as_ref().is_some_and(|m| m.busy) {
+                // The install button disappears. Tab restarts at the dialog's close button.
+                Focus::Dialog
+            } else {
+                Focus::Panel
+            };
         }
     }
 
@@ -81,7 +98,7 @@ impl Desk {
                     p.speech.retrying=false;
                     p.speech.watching=status.busy && p.page==5;
                     if p.page==5 {
-                        p.speech.set_model(status,&mut p.focus);
+                        p.speech.set_model(status, &mut p.focus, &p.scroll);
                         cx.notify();
                     }
                     p.speech.watching
@@ -95,8 +112,11 @@ impl Desk {
     pub(super) fn run_install(&mut self,cx:&mut Context<Self>) {
         self.prefs.speech.confirm=None;
         if self.automated || installer::busy() {return;}
-        if let Err(e)=installer::start(true) {self.prefs.status=Some(e.to_string());}
-        self.prefs.speech.set_model(installer::Status{busy:true,..Default::default()},&mut self.prefs.focus);
+        if let Err(e) = installer::start(true) {
+            self.prefs.status = Some(e.to_string());
+            return;
+        }
+        self.prefs.speech.set_model(installer::Status { busy: true, ..Default::default() }, &mut self.prefs.focus, &self.prefs.scroll);
         self.preference_speech_tick(cx);
     }
 
@@ -120,7 +140,6 @@ impl Desk {
             Action::Install if !installer::busy() && p.speech.can_install()=>{
                 if !self.ask_preference(Question::Install,w,cx) {self.prefs.speech.confirm=Some(false);}
             }
-            Action::Stop if !self.automated=>installer::cancel(),
             _ if p.saving || p.speech.editor.is_none()=>return,
             Action::File if !self.automated=>{
                 let choice=cx.prompt_for_paths(PathPromptOptions{

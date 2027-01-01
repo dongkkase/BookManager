@@ -47,8 +47,10 @@ impl Desk {
         }
     }
 
-    pub(in crate::work::tools) fn reveal_epub_control(&self, target: Option<(ElementId, Bounds<Pixels>)>, w: &Window, cx: &App) {
+    pub(in crate::work::tools) fn reveal_epub_control(&self, target: Option<(ElementId, Bounds<Pixels>)>, w: &Window, cx: &mut App) {
         let t = &self.work.tools.epub;
+        let animate = crate::style::scroll::capture([&t.assets, &t.table, &t.settings, &t.summary, &t.resource_pane,
+            &t.body, &t.queue_panel, &t.compare_table]);
         let reveal = |section, mut bounds: Bounds<Pixels>| {
             if section == 44 {
                 bounds.origin.x += keyboard::reveal_column(&t.table, bounds);
@@ -111,6 +113,7 @@ impl Desk {
                 }
             }
         }
+        animate(w, cx);
     }
 
     fn epub_tabs(&self, data: &Analysis, cx: &Context<Self>) -> Div {

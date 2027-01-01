@@ -7,7 +7,7 @@ fn caption(text: &str, points: f32, weight: f32, ink: u32, w: &Window) -> Div {
     shaped_caption(face.shape(text, w), leading(face.size, 1.25))
 }
 
-fn tag_label(face: Lettering, text: &str, w: &Window) -> Div {
+fn tag_label(face: Lettering, text: &str, w: &Window) -> (Div, Pixels) {
     // CSS nowrap collapses ordinary spaces but preserves non-breaking spaces.
     let mut label = String::with_capacity(text.len());
     for part in text.split_ascii_whitespace() {
@@ -15,7 +15,23 @@ fn tag_label(face: Lettering, text: &str, w: &Window) -> Div {
         label.push_str(part);
     }
     let width = face.shape(&label, w).width;
-    face.ellipsis(label, leading(face.size, 1.25)).w(width)
+    (face.ellipsis(label, leading(face.size, 1.25)).w(width), width)
+}
+
+// At large font sizes a row can be 29.25px. Snap successive row edges
+// rather than losing the fraction separately on every wrapped line.
+fn tag_heights(width: Pixels, gap: Pixels, line: f32, scale: f32) -> impl FnMut(Pixels) -> Pixels {
+    let mut edge = 0.;
+    let mut height = px(0.);
+    let mut x = px(0.);
+    move |item| {
+        if x == px(0.) || x + item > width {
+            height = px(snapped_height(&mut edge, line, scale));
+            x = px(0.);
+        }
+        x += item + gap;
+        height
+    }
 }
 
 fn tag_button(kind: &'static str, id: usize) -> BarButton {
@@ -77,7 +93,7 @@ impl Desk {
             .child(self.tag_search_bar(w, cx))
             .child(row().w_full().flex_none().px(px(14.)).py(px(8.)).border_b_1().border_color(rgb(c.line))
                 .child(note.ellipsis(interface::tr("라이브러리 DB에 저장된 메타데이터를 기준으로 태그를 생성합니다.").to_owned(),
-                    leading(note.size, 1.5).round()).flex_1()));
+                    leading(note.size, 1.5)).flex_1()));
         if p.draft.active() {
             body = body.child(self.tag_selections(w, cx));
         }
@@ -161,14 +177,21 @@ impl Desk {
     fn tag_selections(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.find.tags;
-        let mut list = row().flex_wrap().w_full().flex_none().gap(px(6.));
+        let gap = px(6.);
+        let mut list = row().flex_wrap().w_full().flex_none().gap(gap);
         let chip = Lettering::listing(11., 700., c.ink);
+        let label = Lettering::listing(11., 400., c.accent);
+        let remove = Lettering::listing(11., 400., c.ink).shape("×", w);
+        let line_height = leading(chip.size, 1.25);
+        let mut height = tag_heights(p.scroll[2].bounds().size.width, gap, (line_height + 6.).max(25.), w.scale_factor());
         for (i, v) in p.draft.selected.iter().enumerate() {
-            let name = tag_label(chip, &v.name, w);
-            let node = row().flex_none().max_w_full().min_h(px(25.)).py(px(2.)).px(px(7.)).gap(px(5.))
+            let (name, width) = tag_label(chip, &v.name, w);
+            let category = label.shape(category_label(v.category), w);
+            let item = width + category.width + remove.width + px(26.);
+            let node = row().flex_none().max_w_full().h(height(item)).py(px(2.)).px(px(7.)).gap(px(5.))
                 .rounded(px(13.)).bg(rgb(c.tint)).border_1().border_color(rgb(c.accent))
-                .child(caption(category_label(v.category), 11., 400., c.accent, w))
-                .child(name).child(caption("×", 11., 400., c.ink, w));
+                .child(shaped_caption(category, line_height))
+                .child(name).child(shaped_caption(remove.clone(), line_height));
             list = if p.waiting { list.child(node.opacity(0.5)) } else {
                 let item = click(node, ("unpick-tag", i), cx, move |s,w,cx| s.remove_tag_pick(Some(i), w, cx));
                 list.child(title_hint(item, "조건 제거", c))
@@ -186,7 +209,7 @@ impl Desk {
             })
             .child(div().relative().w_full()
                 .child(col().id("selected-tags").w_full().max_h(px(64.)).overflow_y_scroll()
-                    .track_scroll(scroll).on_scroll(cx.listener(|_,_,_,cx| cx.notify())).child(list))
+                    .smooth_scroll(scroll).on_scroll(cx.listener(|_,_,_,cx| cx.notify())).child(list))
                 .child(self.scroll_thumb(scroll, 64., 75, cx)))
     }
 
@@ -264,19 +287,27 @@ impl Desk {
         let bar = row().w_full().flex_none().px(px(14.)).py(px(7.)).gap(px(8.)).bg(rgb(c.panel))
             .border_b_1().border_color(rgb(c.line)).child(title.ellipsis(text.to_owned(), leading(title.size, 1.5)).w(title.shape(text, w).width))
             .child(caption(&count, 11., 400., c.muted, w)).child(grow()).child(sort);
-        let mut values = row().w_full().flex_none().flex_wrap().gap(px(7.)).px(px(14.)).pt(px(12.)).pb(px(16.));
+        let gutter = if p.scroll[1].max_offset().y > px(0.) { 10. } else { 0. };
+        let width = p.scroll[1].bounds().size.width - px(28. + gutter);
+        let counter = Lettering::listing(10., 400., c.muted);
+        let gap = px(7.);
+        let line = leading(interface::size(11.), 1.25);
+        let mut height = tag_heights(width, gap, (line + 8.).max(26.), w.scale_factor());
+        let mut values = row().w_full().flex_none().flex_wrap().gap(gap).px(px(14.)).pt(px(12.)).pb(px(16.));
         for (slot, &i) in hits.iter().take(p.shown).enumerate() {
             let (tag, count) = &p.catalog.values[p.category][i];
             let on = p.draft.selected.iter().any(|v| v.category == p.category && v.normalized == tag.normalized);
             let tone = if on { c.accent } else { c.ink };
             let face = Lettering::workspace(11., 400., tone);
-            let name = tag_label(face, &tag.name, w);
+            let (name, label_width) = tag_label(face, &tag.name, w);
+            let count = counter.shape(&number(*count), w);
+            let item = label_width + count.width + px(21.); // padding, border and gap
             let key = tag_button("value", slot);
             let bg = if on { c.tint } else { mix(c.card, c.hover, self.bar_hover.amount(key)) };
             let node = row().flex_none().max_w_full().px(px(7.)).py(px(3.)).gap(px(5.)).rounded(px(4.))
-                .min_h(px(26.)).border_1().border_color(rgb(if on { c.accent } else { c.edge })).bg(rgb(bg))
+                .h(height(item)).border_1().border_color(rgb(if on { c.accent } else { c.edge })).bg(rgb(bg))
                 .child(name)
-                .child(caption(&number(*count), 10., 400., c.muted, w));
+                .child(shaped_caption(count, leading(counter.size, 1.25)));
             let value = tag.clone();
             let item = click(node, ("choose-tag", slot), cx, move |s,_,_| s.find.tags.draft.toggle(value.clone()));
             values = values.child(self.bar_button(item, key, cx));
@@ -290,7 +321,7 @@ impl Desk {
             values = values.child(self.bar_button(click(node, "tag-more", cx, Self::show_more_tags), key, cx));
         }
         let list = col().id("tag-results").size_full().overflow_y_scroll()
-            .when(p.scroll[1].max_offset().y > px(0.), |n| n.pr(px(10.))).child(values);
+            .pr(px(gutter)).child(values);
         col().h_full().flex_1().min_w_0().child(bar).child(self.scroll_region(list, &p.scroll[1], 74, cx))
     }
 }

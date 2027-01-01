@@ -151,8 +151,11 @@ impl Editor {
         if i>=self.count() {return;}
         self.select_book(i, w, cx);
         if let Some(n)=self.visible.iter().position(|&b|b==i) {
-            if self.count() > 4 { self.scroll.scroll_to_item(n,ScrollStrategy::Nearest); }
-            else { self.cards.scroll_to_item(n); }
+            if self.count() > 4 {
+                crate::style::scroll::reveal_row(&self.scroll, n, px(self.queue_row_height()), w, cx);
+            } else {
+                crate::style::scroll::reveal_item(&self.cards, n, w, cx);
+            }
         }
     }
 

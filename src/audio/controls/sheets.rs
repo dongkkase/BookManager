@@ -1,6 +1,7 @@
 use super::*;
 
 const HEADER: f32 = 59.;
+pub(super) const TRACK_HEIGHT: f32 = 44.;
 const MARK_TOP: f32 = 65.; // 12px panel margin, add button and its two margins.
 const MARK_ROW: f32 = 55.;
 
@@ -29,7 +30,7 @@ impl Panel {
                     let title = path.file_stem().unwrap_or_default().to_string_lossy().nfc().collect::<String>();
                     let value = if here && s.now.status.duration > 0. { clock(s.now.status.duration) }
                         else { crate::publication::extension(path).to_ascii_uppercase() };
-                    let node = row().w_full().h(px(44.)).gap(px(12.)).px(px(16.)).rounded(c.round(8.))
+                    let node = row().w_full().h(px(TRACK_HEIGHT)).gap(px(12.)).px(px(16.)).rounded(c.round(8.))
                         .when(here, |n| n.bg(rgb(c.tint)))
                         .child(center().min_w(px(35.)).flex_none()
                             .when(here, |n| n.child(icon("ReaderVolumeHigh", 14., fg)))
@@ -50,7 +51,7 @@ impl Panel {
                     Some(title_hint(node, track::name(path), c))
                 }).collect::<Vec<_>>()
             }
-        )).track_scroll(handle).w_full().flex_1().min_h_0();
+        )).smooth_scroll(handle).w_full().flex_1().min_h_0();
         let host = col().w_full().flex_1().min_h_0().rounded(c.round(8.)).overflow_hidden()
             .when(!is_passive(), |n| n.track_focus(&self.queue_focus))
             .when(scroll.max_offset().y > px(0.), |n| n.pr(px(10.))).child(rows);
@@ -211,7 +212,7 @@ impl Panel {
                 };
                 let content = col().w_full().min_h_0().flex_initial().pt(px(12.)).pb(px(20.)).px(px(22.))
                     .when(scrolling, |n| n.pr(px(32.)))
-                    .id("audio-scroll").overflow_y_scroll().track_scroll(&self.settings)
+                    .id("audio-scroll").overflow_y_scroll().smooth_scroll(&self.settings)
                     .on_scroll(cx.listener(|_, _, _, cx| cx.notify())).child(body);
                 self.with_pinned_bar(sheet.child(content), &self.settings, "settings-thumb", HEADER, cx)
             }

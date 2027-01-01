@@ -123,13 +123,12 @@ impl Desk {
         self.proof_reader(w, cx);
     }
 
-    pub(super) fn voice_mode(&mut self, mode: &'static str, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn voice_mode(&mut self, mode: &'static str, cx: &mut Context<Self>) {
         let v = &mut self.studio_mut().voice;
         if v.span.as_ref().is_none_or(|span| !span.allowed) || v.composing(cx) { return; }
         v.mode = mode;
         v.modified = true;
         v.recalculate();
-        if mode == "replace" { v.replacement.focus_handle(cx).focus(w, cx); }
         cx.notify();
     }
 
@@ -140,9 +139,9 @@ impl Desk {
         let entry = Entry::new(&empty, w, cx);
         entry.source.focus_handle(cx).focus(w, cx);
         v.entries.push(entry);
+        v.removed = None;
+        v.reveal_new = true;
         v.recalculate();
-        self.keys.inner.scroll_to_bottom();
-        self.keys.scroll.scroll_to_bottom();
         cx.notify();
     }
 
@@ -150,36 +149,54 @@ impl Desk {
         let v = &mut self.studio_mut().voice;
         if v.composing(cx) || index >= v.entries.len() { return; }
         v.entries.remove(index);
+        v.removed = Some(index);
+        v.reveal_new = false;
         v.recalculate();
-        let focus = v.entries.get(index).or(v.entries.last()).map_or_else(
-            || v.spoken.focus_handle(cx), |row| row.source.focus_handle(cx));
-        focus.focus(w, cx);
-        if v.entries.is_empty() {
-            cx.on_next_frame(w, |s, w, cx| s.reveal_voice_input(w, cx));
-        } else {
-            let next = index.min(v.entries.len() - 1);
-            self.keys.inner.scroll_to_item(next);
-        }
+        self.keys.focus_dialog_root(w, cx);
         cx.notify();
+    }
+
+    // Removing the focused row leaves a gap in Chromium's sequential focus order.
+    // Keep that position until the first Tab, without putting a caret in another row.
+    pub(crate) fn step_removed_voice_word(&mut self, reverse: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.studio().dialog != Dialog::Pronunciation { return false; }
+        let Some(index) = self.studio_mut().voice.removed.take() else { return false; };
+        if !self.keys.dialog_focused(w) { return false; }
+        let v = &self.studio().voice;
+        if reverse {
+            if index == 0 { self.focus_popup_option("voice-add", w, cx); }
+            else { self.focus_popup_option(("voice-remove", index - 1), w, cx); }
+        } else if let Some(row) = v.entries.get(index) {
+            row.source.focus_handle(cx).focus(w, cx);
+            self.reveal_voice_input(w, cx);
+        } else {
+            self.focus_popup_option(if v.dirty(cx) { "voice-cancel" } else { "voice-view" }, w, cx);
+        }
+        true
     }
 
     pub(in crate::work::tools::writer) fn reveal_voice_input(&self, w: &Window, cx: &mut Context<Self>) {
         if self.menu != Menu::Writer || self.studio().dialog != Dialog::Pronunciation { return; }
         let v = &self.studio().voice;
+        let animate = crate::style::scroll::capture([&self.keys.inner, &self.keys.scroll]);
         if let Some(f) = v.fields().find(|f| f.focus_handle(cx).is_focused(w)) {
-            if let Some(bounds) = f.read(cx).rendered_bounds() {
-                let mut rect = bounds.dilate(px(13.));
-                rect.origin.y += keyboard::reveal(&self.keys.inner, rect);
-                keyboard::reveal(&self.keys.scroll, rect);
-                cx.notify();
+            if let Some(mut rect) = f.read(cx).rendered_bounds() {
+                // Include the field's border and scroll margin, not just its line of text.
+                rect.origin.y = rect.center().y - px(19.);
+                rect.size.height = px(38.);
+                rect = rect.dilate(px(7.));
+                rect.origin.y += keyboard::reveal_in_padded_view(&self.keys.inner, rect, px(7.));
+                keyboard::reveal_in_padded_view(&self.keys.scroll, rect, px(7.));
             }
         } else if v.replacement.focus_handle(cx).is_focused(w) {
             if let Some(rect) = v.replacement.read(cx).rendered_bounds() {
-                keyboard::reveal(&self.keys.scroll, rect.dilate(px(10.)));
+                keyboard::reveal_in_padded_view(&self.keys.scroll, rect.dilate(px(7.)), px(7.));
             }
         } else if let Some(pane) = [&v.original, &v.spoken].into_iter().find(|f| f.focus_handle(cx).is_focused(w)) {
-            keyboard::reveal(&self.keys.scroll, pane.read(cx).viewport().dilate(px(8.)));
+            // The preview viewport already spans the textarea up to its one-pixel border.
+            keyboard::reveal_in_padded_view(&self.keys.scroll, pane.read(cx).viewport().dilate(px(1.)), px(7.));
         }
+        animate(w, cx);
     }
 
     pub(super) fn listen_voice(&mut self,cx:&mut Context<Self>) {

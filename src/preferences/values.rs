@@ -89,6 +89,7 @@ impl Values {
             ensure!(current[key]==base[key] || current[key]==*value,
                 "다른 창에서 같은 설정을 바꿨습니다. 다시 불러온 뒤 확인하세요.");
             result[key]=value.clone();
+            Options::sync_ui_key(&mut result, key, value);
             let alias=match key.as_str(){
                 "language"=>"lang","backup_on"=>"backup","flatten_folders"=>"flatten",
                 "webp_conversion"=>"convert_webp",_=>continue,

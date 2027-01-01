@@ -127,7 +127,9 @@ impl Desk {
         if index == 67 { self.keys.scroll.clone() } else { self.daily.lists[index - 68].clone() }
     }
 
-    pub(crate) fn reveal_daily_focus(&self, active: Option<(&str, Bounds<Pixels>)>, w: &Window, cx: &App) {
+    pub(crate) fn reveal_daily_focus(&self, active: Option<(&str, Bounds<Pixels>)>, w: &Window, cx: &mut App) {
+        let [libraries, genres, formats, excluded] = &self.daily.lists;
+        let animate = crate::style::scroll::capture([libraries, genres, formats, excluded, &self.keys.scroll]);
         if self.daily.query.focus_handle(cx).is_focused(w) {
             if let Some(bounds) = self.daily.query.read(cx).rendered_bounds() {
                 keyboard::reveal_navigation(&self.keys.scroll, bounds.dilate(px(10.)));
@@ -150,6 +152,7 @@ impl Desk {
             }
             keyboard::reveal_navigation(&self.keys.scroll, bounds);
         }
+        animate(w, cx);
     }
 
     fn daily_filter(&mut self, w: &mut Window, cx: &Context<Self>) -> Div {

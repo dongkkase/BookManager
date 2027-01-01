@@ -5,20 +5,6 @@ pub(super) fn title() -> &'static str {
     ["누락 권수 확인", "Missing Volumes", "抜け巻確認"][interface::current()]
 }
 
-fn marker(open: bool, line: f32, color: u32) -> impl IntoElement {
-    let side = interface::size(12.) * 0.66;
-    canvas(|_, _, _| (), move |bounds, _, w, _| {
-        let mut shape = PathBuilder::fill();
-        let vertices = if open { [(0., 0.1), (1., 0.1), (0.5, 1.)] } else { [(0., 0.), (0.87, 0.5), (0., 1.)] };
-        let [a, b, d] = vertices.map(|(x, y)| bounds.origin + point(px(side * x), px(side * y)));
-        shape.move_to(a);
-        shape.line_to(b);
-        shape.line_to(d);
-        shape.close();
-        if let Ok(path) = shape.build() { w.paint_path(path, rgb(color)); }
-    }).absolute().left_0().top(px((line - side) * 0.5)).size(px(side))
-}
-
 impl Desk {
     pub(crate) fn missing_dialog(&self, w: &Window, cx: &Context<Self>) -> Div {
         let Some(gaps) = &self.lib.gaps else { return div(); };
@@ -68,7 +54,7 @@ impl Desk {
         let check = scroll.clone();
         let entity = cx.entity_id();
         let list = col().id("volume-results").w_full().max_h(px(available.clamp(60., 390.) - 2.))
-            .track_scroll(scroll).overflow_y_scroll().on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+            .smooth_scroll(scroll).overflow_y_scroll().on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .child(rows);
         let results = div().relative().w_full().pr(px(gutter))
             .bg(rgb(c.panel)).border_1().border_color(rgb(c.line)).rounded(px(4.))
@@ -99,7 +85,7 @@ impl Desk {
         let expanded = self.volumes.expanded.contains(&id);
         let lines = face.path_lines(&text, px(width), px(face.size * 1.06), w);
         let mut height = step * lines.len() as f32;
-        let summary = shaped_paragraph(lines, width, step).relative().child(marker(expanded, step, self.c.danger));
+        let summary = shaped_paragraph(lines, width, step).relative().child(style::summary_marker(expanded, step, self.c.danger));
         values = values.child(click(summary, ("gap-expand", id), cx, move |s, _, _| {
             if !s.volumes.expanded.remove(&id) { s.volumes.expanded.insert(id); }
         }));

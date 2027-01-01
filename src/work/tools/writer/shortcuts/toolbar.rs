@@ -40,17 +40,16 @@ impl Toolbar {
         let reveal=self.reveal.clone();
         let scroll=self.rack.clone();
         let entity=cx.entity_id();
-        let item=keyboard::click_with_focus(node.on_children_prepainted(move|children,w,_|{
-            if reveal.get()!=Some(index){return;}
+        let item=keyboard::click_with_focus(node.on_children_prepainted(move |children, w, cx| {
+            if reveal.get() != Some(index) { return; }
             reveal.set(None);
-            let Some(text)=children.last() else{return;};
-            let viewport=scroll.bounds();
-            let shift=(viewport.top()+px(7.)-text.top()).max(px(0.))+
-                (viewport.bottom()-px(7.)-text.bottom()).min(px(0.));
-            if shift!=px(0.) {
-                let y=(scroll.offset().y+shift).clamp(-scroll.max_offset().y.max(px(0.)),px(0.));
-                scroll.set_offset(point(px(0.),y));
-                w.on_next_frame(move|_,cx|cx.notify(entity));
+            // The focus canvas fills the inside of the button's 1px border.
+            let Some(control) = children.last() else { return; };
+            let before = scroll.offset();
+            let moved = keyboard::reveal_navigation(&scroll, control.dilate(px(1.)));
+            crate::style::scroll::reveal(&scroll, before, w, cx);
+            if moved != px(0.) {
+                w.on_next_frame(move |_, cx| cx.notify(entity));
             }
         }), id.into(), self.controls.get(index), cx, action)
             .active(move |n| n.bg(rgb(c.tint)));
@@ -67,13 +66,7 @@ impl Toolbar {
     pub fn take(&mut self)->Option<FocusHandle> {self.return_to.take()}
 
     pub(in crate::work::tools::writer) fn focus(&self,index:usize,w:&mut Window,cx:&mut Context<Desk>) {
-        if index == 0 || index + 1 == self.count.get() {
-            let y = if index == 0 { px(0.) } else { -self.rack.max_offset().y };
-            self.rack.set_offset(point(px(0.), y));
-            self.reveal.set(None);
-        } else {
-            self.reveal.set(Some(index));
-        }
+        self.reveal.set(Some(index));
         self.controls[index].focus(w,cx);
         cx.notify();
     }

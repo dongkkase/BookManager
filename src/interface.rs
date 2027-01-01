@@ -521,6 +521,53 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn synthetic_italic_keeps_advances_and_plain_runs_separate() {
+        use gpui::{FontRun, PlatformTextSystem, RenderGlyphParams, font, point, px};
+        use std::borrow::Cow;
+
+        let system = gpui_platform_apple::AppleTextSystem::new();
+        system.add_fonts(vec![Cow::Borrowed(include_bytes!("../backup/legacy2/src/fonts/NotoSansKR-Regular.ttf"))]).unwrap();
+        let regular = system.font_id(&font("Noto Sans KR")).unwrap();
+        let italic = system.font_id(&font("Noto Sans KR").italic()).unwrap();
+        assert_ne!(regular, italic);
+        let size = px(24.);
+        let text = "한A🧭B";
+        let line = |font_id| system.layout_line(text, size, &[
+            FontRun { font_id: regular, len: "한".len() },
+            FontRun { font_id, len: "A🧭".len() },
+            FontRun { font_id: regular, len: 1 },
+        ]);
+        let normal = line(regular);
+        let tilted = line(italic);
+        assert_eq!(normal.width, tilted.width);
+        let positions = |layout: &gpui::LineLayout| layout.runs.iter()
+            .flat_map(|run| run.glyphs.iter().map(|g| (g.index, g.position))).collect::<Vec<_>>();
+        assert_eq!(positions(&normal), positions(&tilted));
+        assert_eq!(tilted.runs.first().unwrap().font_id, regular);
+        assert_eq!(tilted.runs.last().unwrap().font_id, regular);
+        assert!(tilted.runs.iter().any(|run| run.font_id == italic));
+        let emoji = |layout: &gpui::LineLayout| layout.runs.iter()
+            .find(|run| run.glyphs.iter().any(|g| g.is_emoji)).unwrap().font_id;
+        assert_eq!(emoji(&normal), emoji(&tilted));
+
+        let raster = |font_id| {
+            let params = RenderGlyphParams {
+                font_id, font_size: size, glyph_id: system.glyph_for_char(font_id, 'I').unwrap(),
+                is_emoji: false, subpixel_variant: point(0, 0), scale_factor: 2.,
+                subpixel_rendering: false, dilation: 0,
+            };
+            let bounds = system.glyph_raster_bounds(&params).unwrap();
+            system.rasterize_glyph(&params, bounds).unwrap()
+        };
+        let (plain, _) = raster(regular);
+        let (sloped, pixels) = raster(italic);
+        assert!(sloped.width > plain.width);
+        assert!(pixels.iter().any(|&v| v != 0));
+        assert_eq!(raster(italic), (sloped, pixels));
+    }
+
     #[test]
     fn windows_ui_weights_match_the_bundled_font_files() {
         for (weight, data) in [

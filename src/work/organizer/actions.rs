@@ -66,7 +66,7 @@ impl Desk {
                 let org=&q.files[i].org;
                 let volume=&org.volumes[j];
                 let suffix=volume.extension(&self.work.rename.opts.format);
-                ((i,j),org.target.join(format!("{}.{suffix}",volume.name)))
+                ((i,j),org.target.join(format!("{}.{suffix}",names::safe(&volume.name))))
             }).collect::<Vec<_>>();
         if targets.is_empty() {self.message("이름을 바꿀 하위 항목을 선택하세요.",cx);return;}
         self.rename_drafts(targets,w,cx);
@@ -79,7 +79,7 @@ impl Desk {
         for ((i,j),text) in items {
             let path=Path::new(&text);
             let name=if intake::archive(&intake::ext(path)) {names::stem(path)} else {text};
-            if crate::files::engine::valid(&name)
+            if crate::files::engine::valid(name.trim_end_matches('.'))
                 && let Some(v)=q.files.get_mut(i).and_then(|f|f.org.volumes.get_mut(j)) {
                 v.name=name;
                 count+=1;

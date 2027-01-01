@@ -161,7 +161,7 @@ impl Panel {
                 .when(list.ready && !list.queue.is_empty(), |n| n.child(label(
                     crate::interface::translated!("트랙 {}/{}", list.index+1, list.queue.len()), 13., 400., c.muted))))
             .child(self.playlist(false, w, cx));
-        let content = col().size_full().id("audio-page").overflow_y_scroll().track_scroll(&self.page)
+        let content = col().size_full().id("audio-page").overflow_y_scroll().smooth_scroll(&self.page)
             .on_scroll(cx.listener(|_,_,_,cx| cx.notify()))
             .child(self.toolbar(width, w.is_fullscreen(), cx))
             .child(col().flex_grow(1.).flex_shrink_0().w_full().py(px(outer)).px(px(inset)).gap(px(between))

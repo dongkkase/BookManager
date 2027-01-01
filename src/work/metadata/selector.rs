@@ -1,6 +1,12 @@
 use super::*;
 
 impl Editor {
+    pub(super) fn option_anchor(&self) -> Option<Bounds<Pixels>> {
+        let mut anchor = self.picks.anchor.get()?;
+        anchor.origin += self.scroll.offset();
+        Some(anchor)
+    }
+
     pub(super) fn refresh_choices(&mut self,file:Option<&Source>,cx:&App) {
         let Some((key,bulk))=self.picking else {return;};
         let input=self.filter.read(cx);
@@ -124,17 +130,18 @@ impl Desk {
         self.update_custom_choice(cx);
         let q=&self.work.queues[2];
         self.work.metadata.refresh_choices(q.active.and_then(|i|q.files.get(i)),cx);
-        let state=&self.work.metadata;
+        let state=&mut self.work.metadata;
         let mods = event.keystroke.modifiers;
         let current = state.picks.cursor;
         let editing = lookup::searchable(key);
+        let mut navigate = |index| state.picks.navigate(index, editing, w, cx);
         match event.keystroke.key.as_str() {
-            "up" => self.work.metadata.picks.focus(current.saturating_sub(1)),
-            "down" => self.work.metadata.picks.focus(current + 1),
-            "home" if !editing => self.work.metadata.picks.focus(0),
-            "end" if !editing => self.work.metadata.picks.focus(usize::MAX),
-            "pageup" if !editing => self.work.metadata.picks.focus(current.saturating_sub(10)),
-            "pagedown" if !editing => self.work.metadata.picks.focus(current + 10),
+            "up" => navigate(current.saturating_sub(1)),
+            "down" => navigate(current + 1),
+            "home" if !editing => navigate(0),
+            "end" if !editing => navigate(usize::MAX),
+            "pageup" if !editing => navigate(current.saturating_sub(10)),
+            "pagedown" if !editing => navigate(current + 10),
             "escape" => self.close_metadata_options(true,w,cx),
             "tab" => self.finish_metadata_picker(true,Some(mods.shift),w,cx),
             "space" if editing => return true,
@@ -181,47 +188,32 @@ impl Desk {
                         s.metadata_pick(&value,w,cx);
                     })))
             }).collect::<Vec<_>>()
-        })).track_scroll(&state.picks.scroll).w_full().h(px((count as f32 * height).min(max_height)));
+        })).smooth_scroll(&state.picks.scroll).w_full().h(px((count as f32 * height).min(max_height)));
         col().w_full().child(rows)
     }
 
-    pub(crate) fn metadata_select_window(&mut self, _w: &Window, cx: &Context<Self>) -> Div {
+    pub(crate) fn metadata_select_window(&mut self, w: &Window, cx: &Context<Self>) -> Div {
+        if self.menu == Menu::MetaPick && self.work.metadata.picking.is_none() {
+            return self.metadata_dropdown_view(w, cx).unwrap_or_else(div);
+        }
         let c = self.c;
         let menu = self.menu;
-        let nested = menu == Menu::MetaSources && self.discovery_present();
-        let mut layer = div().absolute().inset_0().size_full().when(nested, |n| n.occlude());
-        let max_height = 420f32.min(self.height-32.);
-        let (anchor, width, content, estimated) = if menu == Menu::MetaPick {
-            let state = &self.work.metadata;
-            let Some((key, bulk)) = state.picking else { return layer; };
-            let Some(anchor) = state.picks.anchor.get() else { return layer; };
-            let max = if lookup::searchable(key) { (self.height * 0.36).min(320.) } else { max_height };
-            let count = state.picks.visible.len().max(1);
-            let estimated = (count as f32 * interface::size(28.).max(35.) + 12.).min(max);
-            (anchor, anchor.size.width, self.metadata_candidates(key,bulk,max-12.,cx), estimated)
-        } else if menu == Menu::MetaPictures {
-            let anchor = self.keys.anchor().unwrap_or_else(|| Bounds::new(self.popup_origin, size(px(330.),px(0.))));
-            let (content, count) = self.epub_picture_options(max_height-12.,cx);
-            let estimated = (count as f32 * interface::size(28.).max(35.) + 12.).min(max_height);
-            let width = anchor.size.width.max(px(236.)).min(px(520f32.min(self.width-20.)));
-            (anchor, width, content, estimated)
-        } else {
-            let anchor = self.keys.anchor().unwrap_or_else(|| Bounds::new(self.popup_origin, size(px(145.), px(0.))));
-            let width = anchor.size.width.max(px(interface::size(151.))).min(px(self.width - 20.));
-            let content = self.controls(keyboard::Area::Options, |s| s.metadata_source_options(cx));
-            let options = col().id("metadata-selector").max_h(px(max_height-12.)).w_full().overflow_y_scroll()
-                .track_scroll(&self.keys.scroll).child(content);
-            (anchor, width, col().w_full().child(options), max_height)
-        };
+        let layer = div().absolute().inset_0().size_full();
+        let state = &self.work.metadata;
+        let Some((key, bulk)) = state.picking else { return layer; };
+        let Some(anchor) = state.option_anchor() else { return layer; };
+        let width = anchor.size.width;
+        let max = if lookup::searchable(key) { (self.height * 0.36).min(320.) } else { 420f32.min(self.height-32.) };
+        let count = state.picks.visible.len().max(1);
+        let estimated = (count as f32 * interface::size(28.).max(35.) + 12.).min(max);
+        let content = self.metadata_candidates(key,bulk,max-12.,cx);
         let pane = card(c).w(width).p(px(5.)).rounded(c.round(10.).min(px(16.)))
             .border_color(rgb(c.edge)).shadow(dropdown_shadow()).bg(rgb(c.card)).occlude().child(content)
             .on_mouse_down_out(cx.listener(move |s, e: &MouseDownEvent, w, cx| {
-                if s.menu != menu || !nested && anchor.contains(&e.position) { return; }
-                if menu == Menu::MetaPick { s.dismiss_metadata_picker(true,w,cx); }
-                else if menu == Menu::MetaPictures { s.close_epub_images(w,cx); }
-                else { s.close_discovery(w,cx); }
+                if s.menu != menu || anchor.contains(&e.position) { return; }
+                s.dismiss_metadata_picker(true,w,cx);
             }));
-        if menu == Menu::MetaPick && self.work.metadata.picking.is_some_and(|(key, _)| lookup::searchable(key)) {
+        if lookup::searchable(key) {
             // Search suggestions belong to the scrolling form. Keep the search
             // toolbar and save buttons visible when the input is near an edge.
             let view = self.work.metadata.scroll.bounds();
@@ -230,13 +222,12 @@ impl Desk {
             return layer.child(anchored().position(view.origin).child(viewport));
         }
         let (room, below) = self.room_around(anchor);
-        let above = menu != Menu::MetaSources && px(estimated + 8.) > below && room > below;
+        let above = px(estimated + 8.) > below && room > below;
         let attach = if above {
             anchored().anchor(Anchor::BottomLeft).attach(anchor, Anchor::TopLeft).offset(point(px(0.),px(-4.)))
         } else {
             anchored().attach(anchor,Anchor::BottomLeft).offset(point(px(0.),px(4.)))
         };
-        layer = layer.child(attach.snap_to_window_with_margin(self.popup_margin(8.)).child(pane));
-        layer
+        layer.child(attach.snap_to_window_with_margin(self.popup_margin(8.)).child(pane))
     }
 }

@@ -3,9 +3,9 @@ use crate::{
     files::{engine::{Remap,folded},output::Batch},
     publication::replace::check,
     shared::Shared,
-    work::{bitmap::Policy,container::{self,Archive,Kind,Recipe,Slot},history,renamer::Options},
+    work::{bitmap::Policy,container::{self,Archive,Kind,Recipe,RenderSource,Slot},history,renamer::Options},
 };
-use anyhow::{Result,ensure};
+use anyhow::{Context as _, Result, ensure};
 use std::fs::File;
 
 pub struct Completion {
@@ -23,9 +23,18 @@ pub struct Input {
     pub paths:Vec<PathBuf>,
 }
 
+impl Input {
+    // Keep existing catalog references at their original path when a later
+    // volume reuses it. Otherwise the first volume inherits the old entry.
+    pub(super) fn replacement(&self) -> &Path {
+        self.paths.iter().find(|dest| **dest == self.file.path).unwrap_or(&self.paths[0])
+    }
+}
+
 pub(super) fn flatten(slots:Vec<Slot>)->Result<Vec<Slot>> {
-    let mut seen=HashSet::new();
-    let mut output=vec![];
+    let mut seen = HashSet::with_capacity(slots.len());
+    let mut counters = HashMap::new();
+    let mut output = Vec::with_capacity(slots.len());
     for mut step in slots {
         if step.name.ends_with(['/','\\']) {continue;}
         if !leaf::comic::visible(step.name.as_bytes()) {
@@ -33,26 +42,30 @@ pub(super) fn flatten(slots:Vec<Slot>)->Result<Vec<Slot>> {
             output.push(step);
             continue;
         }
-        let base=step.name.rsplit(['/','\\']).next().unwrap();
-        let mut value=base.to_string();
-        let mut n=0usize;
-        while !seen.insert(container::check_name(&value)?) {
-            n+=1;
-            let (stem,suffix)=base.rsplit_once('.').map_or((base,"".to_string()),|(a,b)|(a,format!(".{b}")));
-            value=format!("{stem}_{n}{suffix}");
+        let base = step.name.rsplit(['/', '\\']).next().unwrap();
+        if seen.insert(container::check_name(base)?) {
+            step.name = base.to_owned();
+        } else {
+            // Each earlier suffix stays reserved, including explicit names such as 01_1.png.
+            let counter = counters.entry(base.to_owned()).or_insert(0usize);
+            let (stem, suffix) = base.split_at(base.rfind('.').unwrap_or(base.len()));
+            step.name = loop {
+                *counter += 1;
+                let name = format!("{stem}_{counter}{suffix}");
+                if seen.insert(container::check_name(&name)?) { break name; }
+            };
         }
-        step.name=value;
         output.push(step);
     }
     Ok(output)
 }
 
-fn render(input:&Path,to:&Path,format:&str,slots:Vec<Slot>,opts:&Options,p:&Progress)
+fn render(input:&mut RenderSource,to:&Path,format:&str,slots:Vec<Slot>,opts:&Options,p:&Progress)
     -> Result<Option<crate::publication::artwork::comic::Map>> {
     let policy=Policy{webp:opts.webp,quality:opts.quality,..Default::default()};
     let slots=if opts.flatten {flatten(slots)?} else {slots};
     let mut recipe=Recipe{slots,format,policy,compression:"auto"};
-    Ok(recipe.render(input,to,false,p)?.pages)
+    Ok(recipe.render_from(input,to,false,p)?.pages)
 }
 
 fn direct(input:&Path,dest:&Path,p:&Progress)->Result<()> {
@@ -65,36 +78,60 @@ fn direct(input:&Path,dest:&Path,p:&Progress)->Result<()> {
     Archive::open(dest,p)?.verify(p)
 }
 
+// A solid archive must be decoded in stream order. Keep just one extracted
+// book open, then join the staged outputs in the order shown in the tree.
+fn split_nested(archive: &mut Archive, org: &Plan, batch: &mut Batch, p: &Progress,
+    mut stage: impl FnMut(usize, &mut RenderSource, &mut Batch) -> Result<bool>) -> Result<()> {
+    let mut pending: HashMap<_, _> = org.volumes.iter().enumerate()
+        .filter_map(|(i, v)| v.nested.map(|id| (id, i))).collect();
+    ensure!(pending.len() == org.volumes.len(), "변경할 권을 확인하세요.");
+    let mut books: Vec<_> = (0..pending.len()).map(|_| Batch::default()).collect();
+    archive.visit(p, |id, stream| {
+        if let Some(i) = pending.remove(&id) {
+            let mut member = tempfile::Builder::new().prefix("bookmanager-member-").tempfile()?;
+            container::transfer(stream, &mut member, p)?;
+            let mut input = RenderSource::open(member.path(), p)?;
+            stage(i, &mut input, &mut books[i])?;
+        } else {
+            container::transfer(stream, &mut std::io::sink(), p)?;
+        }
+        Ok(())
+    })?;
+    ensure!(pending.is_empty(), "압축 스트림이 누락됐습니다.");
+    for part in books { batch.join_stages(part)?; }
+    Ok(())
+}
+
 pub(super) fn build(item:&Input,opts:&Options,batch:&mut Batch,p:&Progress)->Result<bool> {
     let file=&item.file;
     let org=&file.org;
     let path=&file.path;
     check(path,&file.stamp)?;
     ensure!(org.volumes.len()==item.paths.len() && !item.paths.is_empty(),"변경할 권을 확인하세요.");
-    let mut archive=Archive::open(path,p)?;
-    let wrapper=org.wrapper.map(|i|archive.extract(i,p)).transpose()?;
-    let source=if let Some(ref tmp)=wrapper {
-        archive=Archive::open(tmp.path(),p)?;
-        tmp.path()
-    } else {path.as_path()};
-    let source_kind=Kind::detect(source)?;
-    for (i,(v,dest)) in org.volumes.iter().zip(&item.paths).enumerate() {
+    let wrapper;
+    let mut source = RenderSource::open(path, p)?;
+    wrapper = org.wrapper.map(|i| source.archive.extract(i, p)).transpose()?;
+    if let Some(tmp) = &wrapper { source = RenderSource::open(tmp.path(), p)?; }
+    let source_kind = source.kind();
+    let mut done = 0;
+    let mut stage = |i: usize, input: &mut RenderSource, batch: &mut Batch| -> Result<bool> {
+        let v = &org.volumes[i];
+        let dest = &item.paths[i];
         ensure!(!p.stopped(),"작업 중단");
-        p.mark("권별 압축을 확인하는 중",&filename(dest),i,org.volumes.len());
-        let separate=v.nested.map(|id|archive.extract(id,p)).transpose()?;
-        let input=separate.as_ref().map_or(source,|s|s.path());
-        let kind=if separate.is_some() {Kind::detect(input)?} else {source_kind};
+        p.mark("권별 압축을 확인하는 중",&filename(dest),done,org.volumes.len());
+        done += 1;
+        let kind = input.kind();
         let format=v.extension(&opts.format);
-        let full=separate.is_some() || org.volumes.len()==1 && v.root && v.prefix.is_empty();
+        let full=v.nested.is_some() || org.volumes.len()==1 && v.root && v.prefix.is_empty();
         let target = if opts.format == "none" {
             // The enclosing archive can contain a different archive type.
             // Preserve the outer type when extracting a whole nested volume.
             source_kind
         } else { kind.target(format) };
         let can_copy=full && target==kind && !opts.webp && !opts.flatten;
-        if can_copy && separate.is_none() && source==dest {return Ok(false);}
-        let (slots,pages)=if separate.is_some() {
-            let inner=Archive::open(input,p)?;
+        if can_copy && v.nested.is_none() && input.path()==dest {return Ok(false);}
+        let (slots,pages)=if v.nested.is_some() {
+            let inner = &input.archive;
             let count=inner.entries.iter().filter(|f|!f.directory && leaf::comic::page_name(&f.name)).count();
             ensure!(count>0,"내부 압축에 바로 읽을 수 있는 이미지가 없습니다.");
             let entries=inner.entries.iter().enumerate().map(|(index,m)|Slot{index,name:m.name.clone()}).collect();
@@ -102,7 +139,7 @@ pub(super) fn build(item:&Input,opts:&Options,batch:&mut Batch,p:&Progress)->Res
         } else {(v.slots.clone(),v.pages)};
         let mut page_map = None;
         batch.stage(path,&file.stamp,dest,Some(pages),|out|{
-            if can_copy {direct(input,out,p)?;} else {
+            if can_copy {direct(input.path(),out,p)?;} else {
                 let format = if target == kind { "none" } else if opts.format != "none" { format } else {
                     match target { Kind::Seven => "7z", Kind::Zip => "zip", Kind::Rar => "rar" }
                 };
@@ -113,9 +150,30 @@ pub(super) fn build(item:&Input,opts:&Options,batch:&mut Batch,p:&Progress)->Res
                 "결과 이미지 수를 확인하세요.");
             Ok(())
         })?;
-        if org.volumes.len() == 1 && separate.is_none() {
+        if org.volumes.len() == 1 && v.nested.is_none() {
             batch.outputs.last_mut().unwrap().page_map = page_map;
         }
+        Ok(true)
+    };
+    let sequential = source_kind != Kind::Zip && org.volumes.len() > 1;
+    if sequential && org.volumes.iter().all(|v| v.nested.is_some()) {
+        split_nested(&mut source.archive, org, batch, p, stage)?;
+        return Ok(true);
+    }
+    for (i, volume) in org.volumes.iter().enumerate() {
+        ensure!(!p.stopped(), "작업 중단");
+        if let Some(id) = volume.nested {
+            let member;
+            let path = if sequential {
+                // A folder volume already needs the extracted streams for conversion.
+                source.unpack(p)?.path(id).context("내부 압축을 확인하세요.")?
+            } else {
+                member = source.archive.extract(id, p)?;
+                member.path()
+            };
+            let mut input = RenderSource::open(path, p)?;
+            stage(i, &mut input, batch)?;
+        } else if !stage(i, &mut source, batch)? { return Ok(false); }
     }
     Ok(true)
 }
@@ -127,8 +185,8 @@ fn execute(inputs:&[Input],opts:&Options,link:&Shared,root:&Path,p:&Progress,rec
     let mut paths=HashSet::new();
     for item in inputs {
         check(&item.file.path,&item.file.stamp)?;
-        for (i,path) in item.paths.iter().enumerate() {
-            ensure!(paths.insert(folded(path)) && (i==0 && path==&item.file.path || !path.try_exists()? && !path.is_symlink()),
+        for path in &item.paths {
+            ensure!(paths.insert(folded(path)) && (path==&item.file.path || !path.try_exists()? && !path.is_symlink()),
                 "저장할 경로가 바뀌었습니다. 출력 이름을 다시 확인하세요.");
         }
     }
@@ -161,7 +219,7 @@ fn execute(inputs:&[Input],opts:&Options,link:&Shared,root:&Path,p:&Progress,rec
             if changed {
                 batch.join_stages(part)?;
                 let file=&item.file;
-                batch.replace(&file.path,&file.stamp,&item.paths[0],opts.backup || file.org.extra)?;
+                batch.replace(&file.path,&file.stamp,item.replacement(),opts.backup || file.org.extra)?;
                 if file.org.extra && !opts.backup {result.preserved+=1;}
             } else {
                 result.skipped+=1;

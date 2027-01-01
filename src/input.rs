@@ -128,6 +128,35 @@ fn limited_insertion<'a>(content: &str, range: &Range<usize>, value: &'a str, li
     value
 }
 
+// Ctrl+Right lands at the next word start. Option+Right on macOS stops at
+// the end of the word before the spaces. Keep punctuation and emoji as units.
+pub(crate) fn word_edge(text: &str, at: usize, forward: bool, to_word_end: bool) -> usize {
+    if !forward {
+        return text[..at].split_word_bound_indices().rfind(|(_, part)| !part.trim().is_empty())
+            .map_or(0, |(start, _)| start);
+    }
+    let mut parts = text[at..].split_word_bound_indices();
+    if to_word_end {
+        return parts.find(|(_, part)| !part.trim().is_empty())
+            .map_or(text.len(), |(start, part)| at + start + part.len());
+    }
+    parts.next();
+    parts.find(|(_, part)| !part.trim().is_empty()).map_or(text.len(), |(start, _)| at + start)
+}
+
+fn caret_scroll_x(previous: Pixels, caret: Pixels, width: Pixels, text: Pixels, dragging: bool) -> Pixels {
+    let max = (text - width).max(px(0.));
+    let left = previous.clamp(px(0.), max);
+    // A keyboard move past the visible text reveals context on both sides.
+    // A pointer drag keeps the selected edge under the pointer.
+    let nearest = left.clamp(caret - width, caret).clamp(px(0.), max);
+    if dragging || (nearest - left).abs() <= px(1.) {
+        nearest
+    } else {
+        (caret - width * 0.5).clamp(px(0.), max)
+    }
+}
+
 pub(crate) fn ime_command(event:&gpui::KeyDownEvent) -> bool {
     let mods = event.keystroke.modifiers;
     let key = event.keystroke.key.as_str();
@@ -159,6 +188,22 @@ impl TextInput {
             }
             return;
         }
+        if let Some(dest) = self.navigation_target(key, mods) {
+            if !mods.shift {
+                self.move_to(dest, window, cx);
+            } else if cfg!(target_os = "macos") && !mods.control && !mods.platform
+                && self.paragraph.is_none() && !self.selected_range.is_empty() && matches!(key, "home" | "end")
+            {
+                // macOS single-line fields extend the range without changing its direction.
+                if key == "home" { self.selected_range.start = dest; } else { self.selected_range.end = dest; }
+                self.selection_changed(window, cx);
+            } else {
+                self.select_to(dest, window, cx);
+            }
+            window.prevent_default();
+            cx.stop_propagation();
+            return;
+        }
         if mods.alt || mods.control==mods.platform {return;}
         let redo=match key {
             "z"=>mods.shift,
@@ -174,6 +219,37 @@ impl TextInput {
             self.is_selecting=false;
             window.notify_text_input_changed(&self.focus_handle);
             cx.notify();
+        }
+    }
+
+    fn navigation_target(&self, key: &str, mods: gpui::Modifiers) -> Option<usize> {
+        let option = cfg!(target_os = "macos") && mods.alt;
+        if mods.alt && (!option || mods.control || mods.platform) { return None; }
+        let forward = matches!(key, "right" | "end" | "down");
+        let edge = if forward { self.content.len() } else { 0 };
+        match key {
+            "home" | "end" if mods.control || mods.platform => Some(edge),
+            "home" | "end" if !mods.alt => Some(self.line_edge(forward)),
+            "left" | "right" if mods.platform => Some(self.line_edge(forward)),
+            "left" | "right" if mods.control || option => {
+                let dest = if self.masked { edge } else { word_edge(&self.content, self.cursor_offset(), forward, option) };
+                // Option+Shift first collapses a selection when the next word boundary crosses its anchor.
+                Some(if option && mods.shift && !self.selected_range.is_empty() && forward == self.selection_reversed {
+                    if forward { dest.min(self.selected_range.end) } else { dest.max(self.selected_range.start) }
+                } else { dest })
+            }
+            "up" | "down" if mods.platform => Some(edge),
+            "up" | "down" if mods.control || option => {
+                let at = self.cursor_offset();
+                let text = self.content.as_ref();
+                Some(if forward {
+                    text[at..].find('\n').map_or(text.len(), |n| at + n + 1)
+                } else {
+                    let prefix = &text[..at];
+                    prefix.strip_suffix('\n').unwrap_or(prefix).rfind('\n').map_or(0, |n| n + 1)
+                })
+            }
+            _ => None,
         }
     }
 
@@ -207,11 +283,11 @@ impl TextInput {
     }
 
     fn home(&mut self, _: &Home, window: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(0, window, cx);
+        self.move_to(self.line_edge(false), window, cx);
     }
 
     fn end(&mut self, _: &End, window: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(self.content.len(), window, cx);
+        self.move_to(self.line_edge(true), window, cx);
     }
 
     fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
@@ -315,9 +391,13 @@ impl TextInput {
     }
 
     pub(crate) fn move_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {
-        self.history.break_typing();
         self.selected_range = offset..offset;
         self.selection_reversed = false;
+        self.selection_changed(window, cx);
+    }
+
+    fn selection_changed(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.history.break_typing();
         window.notify_text_selection_changed(&self.focus_handle);
         cx.notify()
     }
@@ -385,7 +465,6 @@ impl TextInput {
     }
 
     fn select_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {
-        self.history.break_typing();
         if self.selection_reversed {
             self.selected_range.start = offset
         } else {
@@ -395,8 +474,7 @@ impl TextInput {
             self.selection_reversed = !self.selection_reversed;
             self.selected_range = self.selected_range.end..self.selected_range.start;
         }
-        window.notify_text_selection_changed(&self.focus_handle);
-        cx.notify()
+        self.selection_changed(window, cx);
     }
 
     fn offset_from_utf16(&self, offset: usize) -> usize {
@@ -808,8 +886,7 @@ impl Element for TextElement {
         let scroll_x = if input.centered && line.width < width {
             (line.width - width) * 0.5
         } else if input.focus_handle.is_focused(window) {
-            input.scroll_x.min(cursor_pos).min((line.width - width).max(px(0.)))
-                .max(cursor_pos - width).max(px(0.))
+            caret_scroll_x(input.scroll_x, cursor_pos, bounds.size.width.max(px(1.)), line.width, input.is_selecting)
         } else {
             px(0.)
         };
@@ -824,7 +901,7 @@ impl Element for TextElement {
                 None,
                 Some(fill(
                     Bounds::new(
-                        point(left + cursor_pos, ink_top),
+                        point((left + cursor_pos).min(bounds.right() - px(1.)), ink_top),
                         size(px(1.), ink_height),
                     ),
                     style.color,
@@ -955,7 +1032,7 @@ impl TextInput {
     }
 
     pub(crate) fn item_number(cx: &mut Context<Self>) -> Self {
-        Self { number_mode: NumberMode::Integer, ..Self::new("1", cx).centered() }
+        Self { number_mode: NumberMode::Integer, ..Self::folder_field("1", cx).centered() }
     }
 
     pub(crate) fn set_integer_limit(&mut self, limit: Option<usize>) {
@@ -1036,6 +1113,15 @@ impl TextInput {
     }
 
     #[cfg(feature = "visual-checks")]
+    pub(crate) fn selection_offsets(&self) -> [usize; 2] {
+        let anchor = if self.selection_reversed { self.selected_range.end } else { self.selected_range.start };
+        [self.offset_to_utf16(anchor), self.offset_to_utf16(self.cursor_offset())]
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn text_scroll_x(&self) -> f32 { self.scroll_x.into() }
+
+    #[cfg(feature = "visual-checks")]
     pub(crate) fn selected_all(&self) -> bool {
         !self.content.is_empty() && self.selected_range == (0..self.content.len())
     }
@@ -1078,6 +1164,21 @@ impl TextInput {
             KeyBinding::new("ctrl-cmd-space", ShowCharacterPalette, Some("TextInput")),
         ]);
     }
+}
+
+#[test]
+fn horizontal_text_scroll_centers_only_when_the_caret_leaves_the_field() {
+    let position = |left, caret, drag| caret_scroll_x(px(left), px(caret), px(260.), px(470.), drag);
+    assert_eq!(position(0., 250., false), px(0.));
+    assert_eq!(position(0., 290., false), px(160.));
+    assert_eq!(position(160., 159.5, false), px(159.5));
+    assert_eq!(position(160., 380., false), px(160.));
+    assert_eq!(position(160., 470., false), px(210.));
+    assert_eq!(position(210., 183., false), px(53.));
+    assert_eq!(position(53., 0., false), px(0.));
+    assert_eq!(position(0., 290., true), px(30.));
+    assert_eq!(position(160., 135., true), px(135.));
+    assert_eq!(caret_scroll_x(px(160.), px(20.), px(260.), px(24.), false), px(0.));
 }
 
 #[test]

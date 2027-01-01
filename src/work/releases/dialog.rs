@@ -85,6 +85,6 @@ impl UpdateDialog {
             .id("update-dialog").relative().when(footer.is_some(), |n| n.overflow_y_scroll())
             .child(header).child(body).children(footer)
             .when(show_focus, |n| n.child(visible_ring(c.accent, if radius > 0. { radius + 4. } else { 0. }, 5.)));
-        center().absolute().inset_0().p(px(16.)).child(backdrop).child(dialog)
+        center().absolute().inset_0().p(px(16.)).child(backdrop).child(crate::style::scroll::Area(dialog))
     }
 }

@@ -20,13 +20,13 @@ impl Check {
         cfg!(feature = "visual-checks") && self.stage.starts_with("viewer-pointer-drag-")
     }
 
-    fn transitioning(&self, _reader: &Reader) -> bool {
+    fn transitioning(&self, _reader: &Reader, _cx: &gpui::App) -> bool {
         #[cfg(feature = "visual-checks")]
         {
             let motion = &_reader.chrome_motion;
             (self.stage == "viewer-setting-preview"
                 && matches!(&_reader.drag, Some(Drag::Setting(change)) if change.option.read(&_reader.prefs) != change.value))
-                || motion.lookup.running()
+                || crate::style::scroll::moving(_cx) || motion.lookup.running()
                 || _reader.voice.dropdown.as_ref().is_some_and(|p| p.motion.running())
                 || (self.stage.starts_with("snapshot-") || self.stage.starts_with("viewer-"))
                     && (motion.side.running() || motion.settings_slide.running() || motion.slide.running()
@@ -708,7 +708,7 @@ impl Reader {
         let Some(check)=self.check.as_ref() else {return;};
         if check.waiting || self.facing.pending.is_some() || self.facing.deferred.is_some() {return;}
         let failed=self.fatal || check.since.elapsed().as_secs()>32;
-        if !failed && check.transitioning(self) {
+        if !failed && check.transitioning(self, cx) {
             w.request_animation_frame();
             return;
         }
@@ -738,7 +738,7 @@ impl Reader {
                 // A keyboard activation may queue a page, start a thumbnail
                 // transition or focus a voice after the first layout.
                 let focusing_voice = s.voice.focus_selected && s.panel == Panel::Speech && s.voice.sheet == voice::Sheet::Voices;
-                let transitioning = s.check.as_ref().is_some_and(|check| check.transitioning(s));
+                let transitioning = s.check.as_ref().is_some_and(|check| check.transitioning(s, cx));
                 if !failed && (!s.ready(s.page) || s.follow_hit.is_some() || focusing_voice || transitioning)
                     && let Some(check) = s.check.as_mut() {
                     check.waiting = false;

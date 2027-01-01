@@ -6,18 +6,20 @@ use unicode_normalization::UnicodeNormalization;
 #[derive(Clone)]
 pub struct Page {
     pub member:usize,
-    pub manual:Option<String>,
     pub deleted:bool,
 }
 
 #[derive(Clone,Default)]
 pub struct Pages {
     pub rows:Vec<Page>,
+    // Overrides belong to the current numbering. Store just the edited
+    // rows so regenerating a sequence never has to walk all its pages.
+    pub(in crate::work) manual: HashMap<usize, String>,
     pub active:usize,
     pub optimize:bool,
     pub strip:bool,
     pub deleted:usize,
-    pub gaps:String,
+    pub gaps:gpui::SharedString,
     pub size:u64,
     pub cover:usize,
 }
@@ -31,7 +33,6 @@ fn clean(name:&str,default:&str)->String {
 }
 
 // Consecutive decimal digit blocks in Unicode always come in runs of ten.
-// Avoid expanding a range of a billion missing pages for a pair of bad scans.
 fn decimal(c:char)->Option<u32> {
     if c.is_ascii_digit() {return c.to_digit(10);}
     static DIGIT:LazyLock<regex::Regex>=LazyLock::new(||regex::Regex::new(r"^\p{Nd}$").unwrap());
@@ -63,21 +64,26 @@ fn gaps<'a>(names:impl Iterator<Item=&'a str>)->String {
         if let Some((_,last))=merged.last_mut() && start<=*last+1 {*last=(*last).max(end);}
         else {merged.push((start,end));}
     }
-    // Normal runs use the same comma-separated page numbers as the tooltip.
-    // An isolated date or identifier must not allocate millions of page labels.
-    const LIMIT: usize = 128;
-    let mut labels = Vec::new();
+    // Preserve the complete list for the title hint. Bound expansion of
+    // dates or IDs mistaken for page numbers, without dropping later gaps.
+    use std::fmt::Write as _;
+    let mut remaining = 8192u64;
+    let mut labels = String::new();
     for (start, end) in merged {
-        if labels.len() == LIMIT {
-            return format!("{} …", labels.join(", "));
-        }
-        if end - start < (LIMIT - labels.len()) as u64 {
-            labels.extend((start..=end).map(|n| n.to_string()));
+        if !labels.is_empty() { labels.push_str(", "); }
+        if start == end {
+            write!(labels, "{start}").unwrap();
+        } else if end - start < remaining {
+            remaining -= end - start + 1;
+            for page in start..=end {
+                if page > start { labels.push_str(", "); }
+                write!(labels, "{page}").unwrap();
+            }
         } else {
-            labels.push(format!("{start}–{end}"));
+            write!(labels, "{start}–{end}").unwrap();
         }
     }
-    labels.join(", ")
+    labels
 }
 
 impl Pages {
@@ -91,10 +97,10 @@ impl Pages {
             pages[..=i].rotate_right(1);
         }
         let cover = leaf::comic::cover_index(pages.iter().map(|(name, _)| name.as_str()));
-        let rows = pages.into_iter().map(|(_, member)| Page { member, manual: None, deleted: false }).collect::<Vec<_>>();
+        let rows = pages.into_iter().map(|(_, member)| Page { member, deleted: false }).collect::<Vec<_>>();
         Self {
             cover:rows.get(cover).map_or(0,|r|r.member),
-            gaps:gaps(rows.iter().map(|p|members[p.member].name.as_str())),
+            gaps:gaps(rows.iter().map(|p|members[p.member].name.as_str())).into(),
             size:rows.iter().map(|p|members[p.member].size).sum(),
             rows,..Self::default()
         }
@@ -103,7 +109,7 @@ impl Pages {
     pub fn toggle(&mut self,index:usize) {
         if let Some(row)=self.rows.get_mut(index) {
             row.deleted = !row.deleted;
-            row.manual=None;
+            self.manual.clear();
             if row.deleted {self.deleted+=1;} else {self.deleted-=1;}
             self.active=index;
         }
@@ -112,6 +118,7 @@ impl Pages {
     pub fn move_to(&mut self,from:usize,to:usize,members:&[Member]) {
         if from>=self.rows.len() || to>=self.rows.len() {return;}
         if from!=to {
+            self.manual.clear();
             let item=self.rows.remove(from);
             self.rows.insert(to,item);
             let name = base(&members[self.cover].name);
@@ -134,7 +141,7 @@ impl Pages {
     pub fn proposed(&self,index:usize,offset:usize,path:&Path,members:&[Member],opts:&Options)->String {
         let row=&self.rows[index];
         if row.deleted {return String::new();}
-        if let Some(name)=&row.manual {return name.clone();}
+        if let Some(name)=self.manual.get(&index) {return name.clone();}
         self.generated(index, offset, path, members, opts)
     }
 
@@ -176,6 +183,18 @@ mod tests {
     }
 
     #[test]
+    fn missing_pages_include_late_gaps_in_long_and_fragmented_runs() {
+        let long = gaps(["1.png", "256.png", "258.png", "260.png"].into_iter());
+        let numbers = (2..256).chain([257, 259]).map(|n| n.to_string()).collect::<Vec<_>>();
+        assert_eq!(long, numbers.join(", "));
+        let scans = (1..=515).step_by(2).map(|n| format!("{n}.png")).collect::<Vec<_>>();
+        let sparse = gaps(scans.iter().map(String::as_str));
+        let even = (2..=514).step_by(2).map(|n| n.to_string()).collect::<Vec<_>>();
+        assert_eq!(sparse, even.join(", "));
+        assert_eq!(gaps(["1.png", "8000000000.png", "8000000002.png"].into_iter()), "2–7999999999, 8000000001");
+    }
+
+    #[test]
     fn promoted_covers_and_mixed_scans_keep_the_reader_order() {
         let entries = ["A10.jpg", "a2.JFIF", "Cover.png", "z/!03.png"]
             .map(|name| Member { name: name.into(), index: 0, image: true, nested: false, size: 2 });
@@ -203,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn naming_uses_active_rows_and_keeps_manual_names_attached_to_their_original() {
+    fn naming_uses_active_rows_and_restarts_on_reorder_or_deletion() {
         let members=["01.JPG","03.JPG","cover.jpeg"].map(|v|Member{name:v.into(),index:0,image:true,size:2,nested:false});
         let mut pages=Pages::new(&members);
         let path=Path::new("Book 1.cbz");
@@ -222,10 +241,18 @@ mod tests {
         pages.toggle(1);
         assert_eq!(pages.proposed(1,1,path,&members,&opts),"");
         assert_eq!(pages.proposed(2,pages.offset(2),path,&members,&opts),"Book_1_Page_08.JPG");
-        pages.rows[2].manual=Some("edited.jpg".into());
+        pages.manual.insert(2, "edited.jpg".into());
+        pages.move_to(2, 2, &members);
+        assert_eq!(pages.proposed(2, 1, path, &members, &opts), "edited.jpg");
         pages.move_to(2,0,&members);
         assert_eq!(pages.cover, 2);
-        assert_eq!(pages.proposed(0,0,path,&members,&opts),"edited.jpg");
+        assert_eq!(pages.proposed(0, 0, path, &members, &opts), "Book_1_Cover.JPG");
+        pages.manual.insert(0, "first.jpg".into());
+        pages.toggle(2);
+        assert_eq!(pages.proposed(0, 0, path, &members, &opts), "Book_1_Cover.JPG");
+        pages.manual.insert(1, "other.jpeg".into());
+        pages.toggle(0);
+        assert_eq!(pages.proposed(1, 0, path, &members, &opts), "Book_1_Cover.jpeg");
         opts.keep=true;
         opts.webp=true;
         assert_eq!(pages.proposed(1,1,path,&members,&opts),"cover.webp");

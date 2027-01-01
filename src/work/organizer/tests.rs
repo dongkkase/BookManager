@@ -144,6 +144,19 @@ fn nested_root_names_and_parent_volume_numbers_have_distinct_sources() -> Result
     let name = |index: usize, path: &str| queue.files[index].org.volumes.iter()
         .find(|v| v.original == path).unwrap().name.as_str();
     assert_eq!(name(0, "Root_Files"), "Root_Files");
+    assert_eq!(name(1, "Part 1/Root_Files"), "Root_Files");
+    for file in &queue.files[..2] {
+        for volume in &file.org.volumes {
+            let label = volume.source_label(&file.path);
+            match volume.original.as_str() {
+                "Root_Files" => assert_eq!(label, "묶음.cbz"),
+                "Part 1/Root_Files" => assert_eq!(label, "장편 9권.zip"),
+                "Part 2/별책" => assert_eq!(label, "별책"),
+                "다른 책" => assert_eq!(label, "다른 책"),
+                other => panic!("unexpected member {other}"),
+            }
+        }
+    }
     assert_eq!(name(2, "Root_Files"), "공백 01권");
     view.action(&mut queue, None, 3);
     let nested = queue.files[1].org.volumes.iter().find(|v| v.original == "Part 1/Root_Files").unwrap();
@@ -178,6 +191,150 @@ fn batch_append_keeps_natural_numbers_checks_and_the_selected_source() -> Result
 }
 
 #[test]
+fn legacy_extraction_restores_punctuation_and_edition_markers_after_each_batch_action() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    // Both folder levels participate in title matching. A random .tmp name
+    // made a trailing dot look like a match whenever it had no digits.
+    let dir = tmp.path().canonicalize()?.join("자료/보관함");
+    fs::create_dir_all(&dir)?;
+    // Captured from legacy2 analyzeOrganizerInputs, including the terminal dot
+    // interpreted as a volume and an unmarked number retained in the title.
+    let cases = [
+        ("모험..zip", "모험 .권"), ("모험.제1권.zip", "모험. 01권"),
+        ("모험.01.zip", "모험.01 01권"), ("모험 01권 미완 (개선판).zip", "모험 미완 01권"),
+        ("모험 01권 (미완).zip", "모험 01권"), ("모험 01권. (완결).zip", "모험 . 01권"),
+        ("모험 01권완전판.zip", "모험 완전판 01권"), ("모험 01권 [완전판].zip", "모험 01권"),
+        ("모험 01권 완결.zip", "모험 01권"), ("모험.완전판.zip", "모험.완전판"),
+        ("모험 1.5권.zip", "모험 01.5권"), ("사랑은, 어렵다. 02권 [完].zip", "사랑은, 어렵다. 02권"),
+        ("모험... 1~5권 (미완).zip", "모험... 01~05권"),
+        ("모험 01~03권완결.zip", "모험 03권"), ("모험 01~03권미완.zip", "모험 미완 03권"),
+        ("모험 01~03권 완결.zip", "모험 01~03권"), ("꽃.바람.(한정판).02권.zip", "꽃.바람. . 한정판 02권"),
+        ("A.B.C.완결02권.zip", "A.B.C 02권"),
+    ];
+    let original = zipped(&[("001.png", b"page")])?;
+    let items = cases.iter().map(|(name, _)| {
+        let path = dir.join(name);
+        fs::write(&path, &original)?;
+        Source::inspect(path, Tab::Organizer, &Progress::default())
+    }).collect::<Result<_>>()?;
+    let mut queue = Queue::default();
+    queue.receive(Batch { items, ..Default::default() }, true);
+    let mut tree = layout::Layout::default();
+    tree.rebuild(&mut queue, true);
+    let check = |queue: &Queue| -> Result<()> {
+        assert_eq!(queue.files.len(), cases.len());
+        for (name, expected) in cases {
+            let file = queue.files.iter().find(|f| f.path == dir.join(name)).unwrap();
+            let v = &file.org.volumes[0];
+            assert_eq!(v.extracted, expected, "{name}");
+            assert_eq!(v.name, expected, "{name}");
+            assert!(crate::files::engine::valid(&super::names::folder(&file.org.target)));
+        }
+        let desired = layout::desired(&queue.files, "none");
+        assert_eq!(layout::resolve(&desired, || false)?.len(), cases.len());
+        Ok(())
+    };
+    check(&queue)?;
+    for action in [1, 2, 3, 5, 6, 7] {
+        tree.action(&mut queue, None, action);
+        if action == 1 {
+            let dotted = queue.files.iter().find(|f| f.path == dir.join("모험..zip")).unwrap();
+            assert_eq!(dotted.org.volumes[0].name, "모험 .화");
+            let initials = queue.files.iter().find(|f| f.path == dir.join("A.B.C.완결02권.zip")).unwrap();
+            assert_eq!(initials.org.volumes[0].name, "A.B.C 02화");
+        }
+        tree.action(&mut queue, None, 4);
+        check(&queue)?;
+    }
+    for (name, _) in cases {
+        let path = dir.join(name);
+        assert_eq!(fs::read(&path)?, original);
+    }
+    Ok(())
+}
+
+#[test]
+fn collection_titles_compare_the_unmarked_number_before_choosing_the_parent() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    let cases = [
+        ("모험.제1권.zip", "모험. 01권"),
+        ("모험..zip", "00 모험 묶음"),
+        ("모험.01.zip", "모험.01 01권"),
+        ("모험 02권 미완.zip", "모험 미완 02권"),
+        ("모험 03권 (미완).zip", "00 모험 묶음 03권"),
+        ("모험 04권 완결.zip", "00 모험 묶음 04권"),
+        ("모험 05권 (완전판).zip", "00 모험 묶음 05권"),
+        ("모험 06권 완전판.zip", "모험 완전판 06권"),
+        ("모험 07권 미완 (개선판).zip", "모험 미완 07권"),
+        ("[작가] 「모험!」 08권 完.zip", "「모험!」 08권"),
+        ("이름.그리고.모험 09권 (개정판).zip", "이름.그리고.모험 09권"),
+        ("도시：모험 10권.zip", "도시 모험 10권"),
+    ];
+    let inner = zipped(&[("01.png", b"page")])?;
+    let entries = cases.iter().map(|(name, _)| (*name, inner.as_slice())).collect::<Vec<_>>();
+    let file = source(&dir, "00 모험 묶음.zip", &entries)?;
+    let original = fs::read(&file.path)?;
+    let mut queue = Queue::default();
+    queue.receive(Batch { items: vec![file], ..Default::default() }, true);
+    let mut tree = layout::Layout::default();
+    tree.rebuild(&mut queue, true);
+    for action in [None, Some(1), Some(2), Some(4), Some(0)] {
+        if let Some(action) = action { tree.action(&mut queue, None, action); }
+        let volumes = &queue.files[0].org.volumes;
+        assert_eq!(volumes.len(), cases.len());
+        for (name, expected) in cases {
+            let volume = volumes.iter().find(|v| v.prefix == name).unwrap();
+            assert_eq!(volume.extracted, expected, "{name}");
+            let label = match action {
+                Some(1) => expected.replace('권', "화"),
+                Some(2) => name.strip_suffix(".zip").unwrap().to_owned(),
+                _ => expected.to_owned(),
+            };
+            assert_eq!(volume.name, label, "{name} {action:?}");
+        }
+        let desired = layout::desired(&queue.files, "none");
+        let outputs = layout::resolve(&desired, || false)?;
+        for request in &desired {
+            let output = &outputs[&request.index];
+            assert!(!output.conflict, "{:?}", request.path);
+            assert_eq!(output.path, request.path);
+        }
+    }
+    assert_eq!(fs::read(&queue.files[0].path)?, original);
+    Ok(())
+}
+
+#[test]
+fn subfolders_and_nested_archives_keep_their_original_title_after_unit_conversion() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?.join("자료/보관함");
+    fs::create_dir_all(&dir)?;
+    let nested = zipped(&[("page.png", b"nested")])?;
+    for (lang, expected, chapter) in [
+        (0, ["모험. 01권", "모험. 02화"], "모험. 01화"),
+        (1, ["모험. v01", "모험. Ch v02"], "모험. c01"),
+        (2, ["모험. 01巻", "모험. 02話"], "모험. 01話"),
+    ] {
+        crate::interface::with_language(lang, || -> Result<()> {
+            let file = source(&dir, "모험..zip", &[
+                ("모험. 01권 (미완)/001.jpg", b"first"), ("모험. 02화 [완결].cbz", &nested),
+            ])?;
+            let mut queue = Queue::default();
+            queue.receive(Batch { items: vec![file], ..Default::default() }, true);
+            let mut tree = layout::Layout::default();
+            tree.rebuild(&mut queue, true);
+            tree.action(&mut queue, None, 1);
+            assert_eq!(queue.files[0].org.volumes[0].name, chapter);
+            tree.action(&mut queue, Some(0), 4);
+            assert_eq!(queue.files[0].org.volumes.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(), expected);
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
 fn batch_filename_never_turns_a_dotted_stem_into_a_parent_path() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let dir = tmp.path().canonicalize()?.join("보관");
@@ -196,7 +353,7 @@ fn batch_filename_never_turns_a_dotted_stem_into_a_parent_path() -> Result<()> {
 }
 
 #[test]
-fn batch_extraction_distinguishes_unnumbered_books_and_restores_after_edits() -> Result<()> {
+fn batch_extraction_keeps_identical_unnumbered_proposals_and_restores_after_edits() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let dir = tmp.path().canonicalize()?;
     let books = source(&dir, "모음집.zip", &[
@@ -211,12 +368,61 @@ fn batch_extraction_distinguishes_unnumbered_books_and_restores_after_edits() ->
         names.sort();
         names
     };
-    assert_eq!(names(&queue), ["다른 권", "모음집"]);
+    assert_eq!(names(&queue), ["모음집", "모음집"]);
     view.action(&mut queue, None, 2);
-    assert_eq!(names(&queue), ["Root_Files", "다른 권"]);
+    assert_eq!(names(&queue), ["다른 권", "모음집"]);
     view.action(&mut queue, Some(0), 6);
     view.action(&mut queue, None, 4);
-    assert_eq!(names(&queue), ["다른 권", "모음집"]);
+    assert_eq!(names(&queue), ["모음집", "모음집"]);
+    Ok(())
+}
+
+#[test]
+fn unnumbered_nested_books_keep_the_same_proposal_but_publish_separately() -> Result<()> {
+    use super::engine::{Input, build};
+    use crate::{files::output::Batch as Outputs, work::renamer::Options};
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?.join("자료/모음");
+    fs::create_dir_all(&dir)?;
+    let first = zipped(&[("page.png", b"one")])?;
+    let second = zipped(&[("page.png", b"two")])?;
+    let winter = zipped(&[("page.png", b"winter")])?;
+    let file = source(&dir, "독본.zip", &[
+        ("모험 1부.zip", &first), ("모험 제2부.zip", &second), ("겨울 1편.zip", &winter),
+    ])?;
+    let original = fs::read(&file.path)?;
+    let mut queue = Queue::default();
+    queue.receive(Batch { items: vec![file], ..Default::default() }, true);
+    let mut view = layout::Layout::default();
+    view.rebuild(&mut queue, true);
+    view.action(&mut queue, None, 2);
+    view.action(&mut queue, None, 4);
+    let wanted = layout::desired(&queue.files, "none");
+    assert_eq!(wanted.len(), 3);
+    assert!(wanted.iter().all(|request| request.path == dir.join("독본.zip")));
+    let outputs = layout::resolve(&wanted, || false)?;
+    assert!(outputs.values().all(|output| output.conflict));
+    let paths = (0..3).map(|i| outputs[&(0, i)].path.clone()).collect();
+    let item = Input { file: queue.files.pop().unwrap(), paths };
+    assert_eq!(item.paths, ["독본.zip", "독본_1.zip", "독본_2.zip"].map(|name| dir.join(name)));
+    let mut batch = Outputs::default();
+    let job = Progress::default();
+    let opts = Options { flatten: false, webp: false, ..Default::default() };
+    assert!(build(&item, &opts, &mut batch, &job)?);
+    batch.replace(&item.file.path, &item.file.stamp, item.replacement(), true)?;
+    let catalog = dir.join("profile");
+    batch.check(&[&catalog])?;
+    assert!(!batch.publish(&catalog, &job, |_| Ok(()))?);
+    assert_eq!(fs::read(dir.join("bak/독본.zip"))?, original);
+    for (volume, path) in item.file.org.volumes.iter().zip(&item.paths) {
+        let expected = match volume.original.as_str() {
+            "모험 1부" => &first,
+            "모험 제2부" => &second,
+            "겨울 1편" => &winter,
+            other => panic!("unexpected member {other}"),
+        };
+        assert_eq!(&fs::read(path)?, expected);
+    }
     Ok(())
 }
 
@@ -240,7 +446,8 @@ fn batch_root_images_literal_folder_and_nested_archive_publish_separately() -> R
     view.action(&mut queue, None, 2);
     let mut names = queue.files[0].org.volumes.iter().map(|v| v.name.as_str()).collect::<Vec<_>>();
     names.sort();
-    assert_eq!(names, ["Root_Files", "Root_Files", "작품 9권"]);
+    assert_eq!(names, ["Root_Files", "작품 9권", "작품 9권"]);
+    assert!(queue.files[0].org.volumes.iter().all(|v| v.source_label(&queue.files[0].path) == "작품 9권.zip"));
     view.path_rule(&mut queue, None, 1);
     view.action(&mut queue, None, 7);
     let outputs = layout::resolve(&layout::desired(&queue.files, "none"), || false)?;
@@ -578,6 +785,61 @@ fn current_file_and_reserved_names_are_not_overwritten()->Result<()> {
 }
 
 #[test]
+fn later_volume_reuses_only_its_source_and_rolls_back_if_catalog_commit_fails() -> Result<()> {
+    use super::engine::{Input, build};
+    use crate::{files::output::Batch as Outputs, work::renamer::Options};
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    let catalog = dir.join("profile");
+    let first = zipped(&[("01.png", b"first")])?;
+    let second = zipped(&[("01.png", b"second")])?;
+    let file = source(&dir, "묶음.zip", &[("1.zip", &first), ("2.zip", &second)])?;
+    let source = file.path.clone();
+    let original = fs::read(&source)?;
+    let existing = dir.join("다른 책.zip");
+    fs::write(&existing, b"existing")?;
+    let new_book = dir.join("다른 책_1.zip");
+    let backup = dir.join("bak/묶음.zip");
+    for fail in [true, false] {
+        let job = Progress::default();
+        let mut file = Source::inspect(source.clone(), Tab::Organizer, &job)?;
+        file.org.volumes[0].name = "다른 책".into();
+        file.org.volumes[1].name = "묶음".into();
+        let wanted = layout::desired(std::slice::from_ref(&file), "none");
+        let outputs = layout::resolve(&wanted, || false)?;
+        assert!(outputs[&(0, 0)].conflict);
+        assert!(!outputs[&(0, 1)].conflict);
+        let paths = (0..2).map(|i| outputs[&(0, i)].path.clone()).collect();
+        let item = Input { file, paths };
+        assert_eq!(item.paths, [new_book.clone(), source.clone()]);
+        let mut batch = Outputs::default();
+        let opts = Options { flatten: false, webp: false, ..Default::default() };
+        assert!(build(&item, &opts, &mut batch, &job)?);
+        batch.replace(&source, &item.file.stamp, item.replacement(), true)?;
+        assert!(batch.plan().rows.is_empty());
+        batch.check(&[&catalog])?;
+        let result = batch.publish(&catalog, &job, |_| {
+            assert_eq!(fs::read(&backup)?, original);
+            assert_eq!(fs::read(&new_book)?, first);
+            assert_eq!(fs::read(&source)?, second);
+            if fail { anyhow::bail!("catalog failure"); }
+            Ok(())
+        });
+        if fail {
+            assert_eq!(result.unwrap_err().to_string(), "catalog failure");
+            assert!(!new_book.exists() && !backup.exists());
+            assert_eq!(fs::read(&source)?, original);
+        } else {
+            assert!(!result?);
+            assert_eq!(fs::read(&backup)?, original);
+        }
+        assert_eq!(fs::read(&existing)?, b"existing");
+        assert!(!catalog.join("outputs.pending.json").exists());
+    }
+    Ok(())
+}
+
+#[test]
 fn retained_queue_rechecks_a_moved_or_replaced_source_before_staging() -> Result<()> {
     use super::engine::{Input, build};
     use crate::{files::output::Batch as Outputs, work::renamer::Options};
@@ -597,6 +859,152 @@ fn retained_queue_rechecks_a_moved_or_replaced_source_before_staging() -> Result
     assert!(batch.outputs.is_empty());
     assert_eq!(fs::read(&input.paths[0])?, original);
     assert_eq!(fs::read(&input.file.path)?, replacement);
+    Ok(())
+}
+
+#[test]
+fn split_many_volumes_keeps_each_page_with_its_owner_and_the_archive_comment() -> Result<()> {
+    use super::engine::{Input, build};
+    use crate::{files::output::Batch as Outputs, work::renamer::Options};
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    let source = dir.join("series.zip");
+    let mut zip = ZipWriter::new(fs::File::create(&source)?);
+    zip.set_comment("series");
+    // Interleave folders so no reader can assume consecutive slots for a volume.
+    for page in 1..=40 {
+        for volume in (1..=24).rev() {
+            zip.start_file(format!("volume {volume:02}/{page:03}.png"), SimpleFileOptions::default())?;
+            write!(zip, "{volume}/{page}")?;
+        }
+    }
+    drop(zip.finish()?);
+    let original = fs::read(&source)?;
+    let progress = Progress::default();
+    let file = Source::inspect(source.clone(), Tab::Organizer, &progress)?;
+    let paths = (1..=24).map(|volume| dir.join(format!("book {volume:02}.cbz"))).collect();
+    let item = Input { file, paths };
+    let mut batch = Outputs::default();
+    let options = Options { flatten: true, format: "cbz".into(), ..Default::default() };
+    assert!(build(&item, &options, &mut batch, &progress)?);
+    let catalog = dir.join("profile");
+    batch.check(&[&catalog])?;
+    assert!(!batch.publish(&catalog, &progress, |_| Ok(()))?);
+    for (i, path) in item.paths.iter().enumerate() {
+        let mut book = zip::ZipArchive::new(fs::File::open(path)?)?;
+        assert_eq!(book.comment(), b"series");
+        assert_eq!(book.len(), 40);
+        for page in 1..=40 {
+            let data = std::io::read_to_string(book.by_name(&format!("{page:03}.png"))?)?;
+            assert_eq!(data, format!("{}/{page}", i + 1));
+        }
+    }
+    assert_eq!(fs::read(&source)?, original);
+    Ok(())
+}
+
+#[test]
+fn split_converted_archives_keeps_nested_books_and_folder_attachments_separate() -> Result<()> {
+    use super::engine::{Input, build};
+    use crate::{files::output::Batch as Outputs, work::{container::{Item, Kind, pack}, renamer::Options}};
+    let p = Progress::default();
+    for (kind, ext) in [(Kind::Seven, "7z"), (Kind::Rar, "rar")] {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path().canonicalize()?;
+        let original = dir.join(format!("collection.{ext}"));
+        let nested = zipped(&[("01.png", b"inner")])?;
+        let mut items = Vec::new();
+        for (index, (name, data)) in [
+            ("book 2/01.png", b"second".as_slice()), ("book 1/note.txt", b"note one"),
+            ("book 3.cbz", &nested), ("book 1/01.png", b"first"), ("book 2/note.txt", b"note two"),
+        ].into_iter().enumerate() {
+            let path = dir.join(index.to_string());
+            fs::write(&path, data)?;
+            items.push(Item { name: name.into(), file: Some(path) });
+        }
+        pack(kind, &original, &items, b"collection", false, &p)?;
+        let before = fs::read(&original)?;
+        let file = Source::inspect(original.clone(), Tab::Organizer, &p)?;
+        let paths = (1..=3).map(|i| dir.join(format!("out-{i}.cbz"))).collect();
+        let input = Input { file, paths };
+        let mut batch = Outputs::default();
+        let options = Options { flatten: true, format: "cbz".into(), ..Default::default() };
+        assert!(build(&input, &options, &mut batch, &p)?);
+        let catalog = dir.join("profile");
+        batch.check(&[&catalog])?;
+        assert!(!batch.publish(&catalog, &p, |_| Ok(()))?);
+        for (path, (page, note)) in input.paths.iter().zip([
+            ("first", Some("note one")), ("second", Some("note two")), ("inner", None),
+        ]) {
+            let mut book = zip::ZipArchive::new(fs::File::open(path)?)?;
+            assert_eq!(book.len(), 1 + usize::from(note.is_some()));
+            assert_eq!(std::io::read_to_string(book.by_name("01.png")?)?, page);
+            if let Some(note) = note {
+                assert_eq!(std::io::read_to_string(book.by_name("note.txt")?)?, note);
+                if kind == Kind::Rar { assert_eq!(book.comment(), b"collection"); }
+            }
+        }
+        assert_eq!(fs::read(&original)?, before);
+    }
+    Ok(())
+}
+
+#[test]
+fn nested_books_in_reverse_stream_order_keep_their_destinations_and_bytes() -> Result<()> {
+    use super::engine::{Input, build};
+    use crate::{files::output::Batch as Outputs, work::{container::{Item, Kind, pack}, renamer::Options}};
+    let progress = Progress::default();
+    let count = 12;
+    for (kind, ext) in [(Kind::Seven, "7z"), (Kind::Rar, "rar")] {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path().canonicalize()?;
+        let source = dir.join(format!("nested.{ext}"));
+        let mut items = vec![];
+        for i in (1..=count).rev() {
+            let file = dir.join(format!("input-{i}.cbz"));
+            let mut zip = ZipWriter::new(fs::File::create(&file)?);
+            zip.start_file("01.png", SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored))?;
+            zip.write_all(&[i as u8; 1024])?;
+            drop(zip.finish()?);
+            items.push(Item { name: format!("book {i:02}.cbz"), file: Some(file) });
+        }
+        let note = dir.join("readme");
+        fs::write(&note, b"outer attachment")?;
+        items.insert(1, Item { name: "readme.txt".into(), file: Some(note) });
+        pack(kind, &source, &items, b"", false, &progress)?;
+        let before = fs::read(&source)?;
+        let file = Source::inspect(source.clone(), Tab::Organizer, &progress)?;
+        assert!(file.org.extra);
+        let paths = (1..=count).map(|i| dir.join(format!("out-{i}.cbz"))).collect();
+        let item = Input { file, paths };
+        let options = Options { flatten: false, format: "cbz".into(), ..Default::default() };
+        let mut batch = Outputs::default();
+        assert!(build(&item, &options, &mut batch, &progress)?);
+        assert!(batch.outputs.iter().map(|o| &o.path).eq(&item.paths));
+        let catalog = dir.join("profile");
+        batch.check(&[&catalog])?;
+        assert!(!batch.publish(&catalog, &progress, |_| Ok(()))?);
+        for (index, path) in item.paths.iter().enumerate() {
+            assert_eq!(fs::read(path)?, fs::read(dir.join(format!("input-{}.cbz", index + 1)))?);
+        }
+        assert_eq!(fs::read(&source)?, before);
+    }
+    Ok(())
+}
+
+#[test]
+fn flatten_continues_after_collisions_and_preserves_the_incoming_spelling() -> Result<()> {
+    use crate::work::container::Slot;
+    let names = ["a/01.png", "b/01_1.png", "c/01.PNG", "d/01_3.png", "e/01.png",
+        "f/01_1.png", "a/표지", "b/표지", "c/01_2.png", "d/ignore/", "x/.hidden"];
+    let slots = names.iter().enumerate().map(|(index, name)| Slot { index, name: name.to_string() }).collect();
+    let output = super::engine::flatten(slots)?;
+    assert_eq!(output.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+        ["01.png", "01_1.png", "01_2.PNG", "01_3.png", "01_4.png", "01_1_1.png", "표지", "표지_1", "01_2_1.png", "x/.hidden"]);
+    let many = (0..2000).map(|index| Slot { index, name: format!("{index}/01.png") }).collect();
+    let output = super::engine::flatten(many)?;
+    assert_eq!(output.len(), 2000);
+    assert_eq!(output[1999].name, "01_1999.png");
     Ok(())
 }
 

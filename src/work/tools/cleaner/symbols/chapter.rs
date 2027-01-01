@@ -22,7 +22,7 @@ const IME: &[(&str, &str)] = &[
     ("ime:ㅃ", "ㅃ · 가타카나"),
     ("ime:ㅆ", "ㅆ · 키릴 문자"),
 ];
-const RECENT: &[(&str, &str)] = &[("", "전체"), ("recent", "최근 사용")];
+pub(super) const RECENT: &[(&str, &str)] = &[("", "전체"), ("recent", "최근 사용")];
 pub(super) const TONES: &[(&str, &str)] = &[
     ("0", "기본"),
     ("1", "밝은 피부색"),
@@ -36,13 +36,18 @@ type Groups = Vec<(&'static str, &'static str)>;
 static CHARACTERS: LazyLock<Groups> = LazyLock::new(|| [RECENT, IME, &GROUPS[1..]].concat());
 static PICTURES: LazyLock<Groups> = LazyLock::new(|| [RECENT, &EMOJI[1..]].concat());
 
+pub(super) const QUOTE_CHIPS: [(&[&str], &str); 6] = [
+    (&["“"], "여는 큰따옴표"), (&["”"], "닫는 큰따옴표"),
+    (&["‘"], "여는 작은따옴표"), (&["’"], "닫는 작은따옴표"),
+    (&["“", "”"], "큰따옴표로 감싸기"), (&["‘", "’"], "작은따옴표로 감싸기"),
+];
+
 pub(super) struct Chapter {
     pub active: bool,
     pub tone: usize,
-    pub picking_tone: bool,
     pub tone_button: FocusHandle,
     pub tone_anchor: Rc<std::cell::Cell<Bounds<Pixels>>>,
-    help: bool,
+    pub(super) help: bool,
     pub(super) recent: Vec<usize>,
     changed: bool,
 }
@@ -64,7 +69,7 @@ fn recent_indices(entries: &[Item], values: &[String]) -> Vec<usize> {
 
 impl Chapter {
     pub(super) fn new(cx: &Context<Desk>) -> Self {
-        Self { active: false, tone: 0, picking_tone: false, tone_button: cx.focus_handle().tab_stop(true),
+        Self { active: false, tone: 0, tone_button: cx.focus_handle().tab_stop(true),
             tone_anchor: Rc::default(), help: false, recent: vec![], changed: false }
     }
 
@@ -73,7 +78,6 @@ impl Chapter {
         self.tone = 0;
         self.help = false;
         self.changed = false;
-        self.picking_tone = false;
         if !active { return; }
         self.recent.clear();
         let file = path(emoji);
@@ -142,108 +146,158 @@ impl Desk {
 }
 
 impl Desk {
-    fn chapter_overhead(emoji: bool, compact: bool) -> f32 {
-        match (emoji, compact) {
-            (true, false) => 369.4, (true, true) => 325.4,
-            (false, false) => 424.4, (false, true) => 384.4,
-        }
-    }
-
-    pub(in crate::work::tools::cleaner) fn chapter_character_height(&self, emoji: bool, compact: bool) -> f32 {
-        Self::chapter_overhead(emoji, compact) + 362.
-    }
-
-    fn chapter_quotes(&self, cx: &Context<Self>) -> Div {
+    fn chapter_quotes(&self, width: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let open = self.txt().symbols.chapter.help;
-        let mut actions = row().w_full().flex_wrap().gap(px(6.)).flex_none();
-        let chips: [(&[&str], &str); 6] = [
-            (&["“"], "여는 큰따옴표"), (&["”"], "닫는 큰따옴표"),
-            (&["‘"], "여는 작은따옴표"), (&["’"], "닫는 작은따옴표"),
-            (&["“", "”"], "큰따옴표로 감싸기"), (&["‘", "’"], "작은따옴표로 감싸기"),
-        ];
-        for (i, (values, title)) in chips.into_iter().enumerate() {
+        let inner = (width - 26.).max(1.);
+        let narrow = self.width <= 630.;
+        let single = if narrow { (inner - 18.) / 4. } else { 42. };
+        let double = if narrow { (inner - 6.) / 2. } else { (inner - 4. * single - 30.) / 2. };
+        let mut actions = row().w_full().gap(px(6.)).flex_none().when(narrow, |n| n.flex_wrap());
+        let font = style::Lettering::workspace(12., 400., c.ink);
+        let symbol_size = interface::size(23.);
+        for (i, &(values, title)) in QUOTE_CHIPS.iter().enumerate() {
             let pair = values.len() > 1;
-            let face = if pair { values.join("…") } else { values[0].to_owned() };
-            let chip = center().h(px(interface::row_height(37.))).border_1().rounded(px(7.)).border_color(rgb(c.line))
-                .bg(rgb(c.card)).gap(px(7.)).px(px(6.)).when(!pair, |n| n.w(px(42.)))
-                .when(pair, |n| n.w_full()).child(label(face, 18., 500., c.ink))
-                .when(pair, |n| n.child(line(title, 12., 470., c.ink)));
-            let control = click(chip, ("character-quote", i), cx, move |s, w, cx| s.insert_chapter_character(values, w, cx))
-                .hover(move |n| n.border_color(rgb(c.accent)).bg(rgb(c.tint))).active(|n| n.opacity(0.8));
-            let tip = if pair { interface::tr(title).to_owned() } else {
-                format!("{} · U+{:04X}", interface::tr(title), values[0].chars().next().unwrap() as u32)
+            let face = values.join("…");
+            let run = gpui::TextRun {
+                len: face.len(), font: character_font(false), color: rgb(c.ink).into(),
+                background_color: None, underline: None, strikethrough: None,
             };
-            actions = actions.child(div().when(pair, |n| n.flex_1().min_w(px(interface::size(160.))))
-                .when(!pair, |n| n.flex_none()).child(explain(control, tip, c)));
+            let glyph = w.text_system().shape_line(face.into(), px(symbol_size), &[run], None);
+            let glyph = style::Lettering::space(glyph, None, px(-0.018 * interface::size(13.)));
+            let available = (double - 14. - f32::from(glyph.width)).max(1.);
+            let key = shell::BarButton::ToolAction("character-quote", i);
+            let over = self.bar_hover.amount(key);
+            let mut chip = center().w(px(if pair { double } else { single })).flex_none()
+                .py(px(6.)).px(px(3.)).border_1().rounded(px(7.)).gap(px(6.))
+                .border_color(rgb(mix(c.line, c.accent, over))).bg(rgb(mix(c.card, c.tint, over)))
+                .child(style::shaped_caption(glyph, symbol_size));
+            if pair {
+                let lines = font.normal_lines(interface::tr(title), px(available), None, w);
+                let mut title = col().items_center().flex_none();
+                for text in lines {
+                    let height = style::shaped_height(&text, w);
+                    title = title.child(style::shaped_caption(text, height));
+                }
+                chip = chip.child(title);
+            }
+            let control = click(chip, ("character-quote", i), cx, move |s, w, cx| s.insert_chapter_character(values, w, cx));
+            let control = self.bar_button(control, key, cx);
+            let tip = if pair { interface::tr(title).to_owned() } else {
+                TABLE.types[0].iter().find(|item| item.value == values[0])
+                    .map_or_else(|| interface::tr(title).to_owned(), |item| item.title(true, false))
+            };
+            actions = actions.child(explain(control, tip, c));
         }
-        let toggle = row().gap(px(4.)).h(px(19.)).rounded(px(4.)).child(icon(if open { "ChevronDown" } else { "ChevronRight" }, 10., c.muted))
-            .child(label("따옴표 사용법과 단축키", 12., 470., c.muted));
+        let summary = style::Lettering::workspace(12., 400., c.muted).shape(interface::tr("따옴표 사용법과 단축키"), w);
+        let height = style::shaped_height(&summary, w);
+        let toggle = row().gap(px(font.size * 0.28)).h(px(height))
+            .child(icon(if open { "ChevronDown" } else { "ChevronRight" }, font.size * 0.8, c.muted))
+            .child(style::shaped_caption(summary, height));
         let toggle = click(toggle, "chapter-quote-help", cx, |s, _, cx| {
             s.txt_mut().symbols.chapter.help = !s.txt().symbols.chapter.help;
             cx.notify();
-        }).hover(move |n| n.bg(rgb(c.hover)));
-        col().w_full().flex_none().rounded(px(12.)).border_1().border_color(rgb(c.line)).bg(rgb(c.panel))
-            .p(px(12.)).gap(px(8.)).child(label("따옴표 빠른 입력", 12., 600., c.ink).line_height(px(interface::size(19.))))
-            .child(actions).child(row().w_full().mt(px(1.)).child(toggle))
-            .when(open, |n| n.child(label("선택한 글은 여는 따옴표나 감싸기 버튼으로 감쌀 수 있습니다. 본문에서 일반 따옴표 키를 눌러도 선택한 글을 같은 모양의 따옴표로 감쌉니다. 감싸기 버튼은 선택한 글이 없으면 쌍을 넣고 사이에 커서를 둡니다.", 11., 460., c.muted)
-                .line_height(px(interface::size(18.7))).whitespace_normal())
-                .child(label(self.quote_shortcuts(), 11., 460., c.muted).line_height(px(interface::size(18.7))).whitespace_normal()))
+        });
+        let title = style::Lettering::workspace(12., 700., c.ink).shape(interface::tr("따옴표 빠른 입력"), w);
+        let base = style::Lettering::workspace(13., 400., c.ink).shape("Ag", w);
+        let title_height = style::shaped_height(&base, w).max(style::shaped_height(&title, w));
+        let mut quick = col().w_full().flex_none().rounded(px(10.)).border_1().border_color(rgb(c.line))
+            .bg(rgb(c.panel)).p(px(12.)).gap(px(8.)).child(style::shaped_caption(title, title_height))
+            .child(actions.items_stretch()).child(row().w_full().mt(px(2.)).child(toggle));
+        if open {
+            let font = style::Lettering::workspace(11., 400., c.muted);
+            let hint = interface::tr("선택한 글은 여는 따옴표나 감싸기 버튼으로 감쌀 수 있습니다. 본문에서 일반 따옴표 키를 눌러도 선택한 글을 같은 모양의 따옴표로 감쌉니다. 감싸기 버튼은 선택한 글이 없으면 쌍을 넣고 사이에 커서를 둡니다.");
+            for text in [hint, &self.quote_shortcuts()] {
+                quick = quick.child(style::shaped_paragraph(font.normal_lines(text, px(inner), None, w), inner, font.size * 1.7));
+            }
+        }
+        quick
     }
 
     fn skin_tones(&self, compact: bool, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.txt().symbols.chapter;
         let anchor = p.tone_anchor.clone();
-        let field = row().relative().h(px(interface::row_height(if compact { 34. } else { 38. }))).w_full().px(px(11.))
+        let field = row().relative().h(px(if compact { 34. } else { 38. })).w_full().px(px(11.))
             .rounded(px(7.)).border_1().border_color(rgb(c.edge)).bg(rgb(c.card))
             .child(line(TONES[p.tone].1, 13., 460., c.ink).flex_1()).child(icon("ChevronDown", 12., c.muted))
-            .when(p.tone_button.is_focused(w), |n| n.child(style::keyboard_ring(c, 10., 5.)))
+            .when(p.tone_button.is_focused(w), |n| n.child(style::visible_ring(c.accent, 11., 5.)))
             .child(canvas(move |r, _, _| anchor.set(r), |_, _, _, _| ()).absolute().inset_0())
             .id("emoji-tone").track_focus(&p.tone_button).cursor_pointer()
-            .hover(move |n| n.border_color(rgb(c.accent))).on_click(cx.listener(|d, _, w, cx| {
-                let p = &mut d.txt_mut().symbols.chapter;
-                p.picking_tone = true;
-                p.tone_button.focus(w, cx);
-                let index = p.tone;
-                d.move_symbol_group(index);
+            .hover(move |n| n.border_color(rgb(c.accent)))
+            .on_mouse_down(MouseButton::Left, cx.listener(|d, _, w, cx| {
+                w.prevent_default();
+                d.toggle_symbol_menu(Filter::Tone, w, cx);
                 cx.stop_propagation();
-                cx.notify();
             }));
-        col().w_full().flex_none().gap(px(7.)).child(label("피부색", 12., 470., c.muted).line_height(px(interface::size(17.)))).child(field)
+        let heading = style::Lettering::workspace(12., 550., c.muted).shape(interface::tr("피부색"), w);
+        let height = style::shaped_height(&heading, w);
+        col().w_full().flex_none().gap(px(7.)).child(style::shaped_caption(heading, height)).child(field)
     }
 
     pub(super) fn chapter_character_body(&self, pad: f32, compact: bool, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let p = &self.txt().symbols;
-        let grid_h = (self.height - 32. - Self::chapter_overhead(p.emoji, compact)).clamp(92., 362.);
-        let hint = |text| label(text, 11., 440., c.muted).w_full().line_height(px(interface::size(18.7))).whitespace_normal().flex_none();
-        let mut body = col().id("chapter-characters").w_full().min_h_0().flex_1().overflow_y_scroll()
-            .track_scroll(&self.keys.scroll).p(px(pad)).gap(px(14.))
+        let grid_h = self.symbol_height();
+        let gutter = self.symbol_body_gutter();
+        let width = (self.symbol_dialog_width() - 2. - pad * 2. - gutter).max(1.);
+        let hint = |text: String| {
+            let font = style::Lettering::workspace(11., 400., c.muted);
+            style::shaped_paragraph(font.normal_lines(&text, px(width), None, w), width, font.size * 1.7)
+        };
+        let mut body = col().id("chapter-characters").w_full().min_h_0().flex_auto().overflow_y_scroll()
+            .smooth_scroll(&self.keys.scroll).p(px(pad)).pr(px(pad + gutter)).gap(px(14.))
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .child(hint(interface::tr("문자를 누르면 커서 위치에 삽입됩니다. 창을 닫지 않고 여러 문자를 연속해서 넣을 수 있습니다.").to_owned()));
         if p.emoji {
             let count = TABLE.families.iter().flatten().count();
             body = body.child(hint(crate::interface::translated!("기본 {}개 · 피부색 조합 포함 {}개. 한국어·영어로 검색하거나 분류를 골라보세요.",
                 number(count), number(TABLE.types[1].len()))));
         } else {
-            body = body.child(self.chapter_quotes(cx)).child(hint(interface::tr("윈도우의 자음+한자 특수문자도 사용할 수 있습니다. 분류에서 자음을 고르거나 ㅁ, ㅇ처럼 검색하세요.").to_owned()));
+            body = body.child(self.chapter_quotes(width, w, cx)).child(hint(interface::tr("윈도우의 자음+한자 특수문자도 사용할 수 있습니다. 분류에서 자음을 고르거나 ㅁ, ㅇ처럼 검색하세요.").to_owned()));
         }
         body = body.child(self.symbol_filters(w, cx)).when(p.emoji, |n| n.child(self.skin_tones(compact, w, cx)))
             .child(self.symbol_grid(grid_h, w, cx));
         let mut count = crate::interface::translated!("{} 개", number(p.results.len()));
-        if !p.last.is_empty() { count.push_str(&crate::interface::translated!(" · {} 삽입됨", p.last)); }
-        let close = center().h(px(interface::row_height(36.))).px(px(13.)).rounded(px(9.)).bg(rgb(c.accent)).child(label("닫기", 13., 640., c.button));
+        if !p.last.is_empty() {
+            count.push(' ');
+            count.push_str(&crate::interface::translated!("· {} 삽입됨", p.last));
+        }
+        let text = style::Lettering::workspace(13., 650., c.button);
+        let close = center().h(px((text.size * 1.4 + 14.).max(36.))).px(px(14.)).rounded(px(9.)).bg(rgb(c.accent))
+            .child(style::shaped_caption(text.shape(interface::tr("닫기"), w), text.size * 1.4));
         let close = click(close, "symbol-done", cx, Self::close_txt_dialog)
             .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.12)))).active(|n| n.opacity(0.83));
         let footer = row().w_full().flex_none().px(px(pad)).py(px(if compact { 10. } else { 14. })).gap(px(7.))
             .border_t_1().border_color(rgb(c.line)).child(line(count, 12., 460., c.ink).flex_1()).child(close);
-        col().w_full().flex_1().min_h_0().child(body).child(footer)
+        let scroll = self.keys.scroll.clone();
+        let geometry = |s: &ScrollHandle| (s.bounds().size.height, s.max_offset().y, s.offset().y);
+        let measured = geometry(&scroll);
+        let entity = cx.entity_id();
+        let pane = col().relative().w_full().flex_auto().min_h_0().child(body)
+            .child(self.scroll_thumb(&scroll, f32::from(measured.0), 77, cx))
+            .on_children_prepainted(move |_, w, _| {
+                if geometry(&scroll) != measured { w.on_next_frame(move |_, cx| cx.notify(entity)); }
+            });
+        col().w_full().flex_auto().min_h_0().child(pane).child(footer)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{TABLE, TONES, recent_indices};
+
+    #[test]
+    fn chapter_titles_include_consonants_in_catalog_order() {
+        let full_f = TABLE.types[0].iter().find(|item| item.value == "Ｆ").unwrap();
+        assert_eq!(TABLE.ime.get(full_f.value).unwrap(), "ㄹㅍ");
+        let title = full_f.title(true, false);
+        assert!(title.contains("U+FF26 · ㄹ+") && title.contains(" · ㅍ+"));
+        assert!(!full_f.title(false, false).contains(" · ㄹ+"));
+        let quote = TABLE.types[0].iter().find(|item| item.value == "“").unwrap();
+        assert!(quote.title(true, false).contains("U+201C · ㄴ+"));
+        assert!(!quote.title(true, false).contains("left double quote"));
+    }
 
     #[test]
     fn uniform_tones_use_catalog_values_including_zwj_sequences() {

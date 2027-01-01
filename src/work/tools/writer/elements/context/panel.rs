@@ -207,6 +207,6 @@ impl Desk {
                 .children(sub.iter().enumerate().map(|(i, &item)| self.chapter_action(&state, item, 32 + i, true, cx)));
             content = content.child(menu);
         }
-        Some(layer.child(surface::shell(c, rect).child(content)))
+        Some(layer.child(surface::shell(c, rect).child(crate::style::scroll::Area(content))))
     }
 }

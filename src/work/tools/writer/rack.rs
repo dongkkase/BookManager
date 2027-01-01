@@ -140,7 +140,7 @@ impl Desk {
             let amount = if selected { 1. } else if enabled { self.bar_hover.amount(key) } else { 0. };
             let ink = mix(c.ink, c.accent, amount);
             let menu = popup.is_some();
-            let height = if show { ((interface::size(12.) * 1.44).round() + 10.).max(28.) }
+            let height = if show { 28. }
                 else if menu { ((interface::size(9.) * 1.44).round() + 14.).max(30.) } else { 30. };
             let mut node = center().flex_none().rounded(px(4.)).gap(px(6.)).h(px(height))
                 .when(show, |n| n.px(px(6.)).max_w(px(interface::size(215.))))
@@ -152,7 +152,8 @@ impl Desk {
                 let text = if cmd == ParagraphFormat { self.paragraph_name(s, at) } else { interface::tr(title).to_owned() };
                 let face = Lettering::workspace(12., 400., ink);
                 let text = if menu { face.truncate(&text, px(160.), w) } else { face.shape(&text, w) };
-                node = node.child(shaped_caption(text, (face.size * 1.44).round()));
+                let line = shaped_height(&text, w);
+                node = node.h(px((line + 10.).max(height))).child(shaped_caption(text, line));
             }
             if menu {
                 let face = Lettering::workspace(9., 400., ink);
@@ -190,10 +191,11 @@ impl Desk {
                         .child(self.writer_picker(Choice::Size(n), 1, w, cx)));
                 }
             }
+            let title = Lettering::workspace(11., 400., c.muted).shape(interface::tr(if insert { "삽입" } else { "서식" }), w);
+            let height = shaped_height(&title, w);
             row().w_full().items_start().gap(px(8.)).py(px(2.)).flex_none()
                 .when(insert, |n| n.mt(px(2.)).pt(px(5.)).border_t_1().border_color(rgb(c.line)))
-                .child(shaped_caption(Lettering::workspace(11., 400., c.muted).shape(interface::tr(if insert { "삽입" } else { "서식" }), w),
-                    (interface::size(11.) * 1.44).round()).min_w(px(30.)).mt(px(5.))).child(panel)
+                .child(shaped_caption(title, height).min_w(px(30.)).mt(px(5.))).child(panel)
         };
         col().w_full().flex_none().bg(rgb(c.card)).py(px(4.)).px(px(15.))
             .border_b_1().border_color(rgb(c.line)).child(section(false)).child(section(true))

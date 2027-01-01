@@ -191,6 +191,7 @@ enum Drag {
     GridThumb(f32),
     DetailThumb(f32),
     HomeThumb(f32),
+    DayThumb(f32),
     TreeThumb(f32),
     Horizontal(shell::Strip, f32, f32),
     ReleaseThumb(f32),
@@ -610,8 +611,7 @@ impl Desk {
         let initial = view.workspace.resume(&view.lib);
         if initial != Route::Dashboard {
             view.browser.visit(initial, &view.lib, false);
-            if let Route::Folder(id) = initial {
-                view.reveal_folder(id);
+            if let Route::Folder(_) = initial {
                 view.visit_directory(window, cx);
             }
             if initial == Route::Missing { view.find_volumes(window, cx); }
@@ -703,6 +703,7 @@ impl Desk {
         }
         self.remember_visit(cx);
         let previous = self.browser.route;
+        self.table.wheel.stop();
         self.browser.visit(to, &self.lib, push);
         self.tree_cursor = None;
         self.letter_at = None;
@@ -727,9 +728,6 @@ impl Desk {
         self.jump.update(cx, |field, cx| field.reset(w, cx));
         if to == Route::Dashboard {
             self.home_scroll.set_offset(point(px(0.), px(0.)));
-        }
-        if let Route::Folder(id) = to {
-            self.reveal_folder(id);
         }
         if matches!(to, Route::Author(_)) {
             self.search.update(cx, |field, cx| field.set(&self.browser.query, w, cx));
@@ -806,6 +804,7 @@ impl Desk {
         let anchor = self.browser.selection.active.or_else(|| previous.first_visible(y, self.grid.height, self.browser.view));
         if notes { self.notebook.feed = false; }
         self.browser.view = view;
+        self.table.wheel.stop();
         self.table.offset = 0.;
         self.grid = self.measure_grid();
         self.menu = Menu::None;
@@ -1149,7 +1148,7 @@ impl Desk {
         }
         if self.menu==Menu::None && !self.work.folder() {
             if self.work.tab==work::Tab::Sharing {self.service_key(key,mods.shift,w,cx);}
-            else if self.work.tab==work::Tab::Releases {self.release_key(event,cx);}
+            else if self.work.tab==work::Tab::Releases {self.release_key(event,w,cx);}
             else if self.focus.is_focused(w) && let Some(slot)=self.work.tab.slot() {self.work_keys(slot,key,cmd,w,cx);}
             return;
         }
@@ -1314,7 +1313,7 @@ impl Desk {
             if !cmd && !mods.alt && self.tree_key(key, w, cx) { return; }
         }
         if self.browser.route == Route::Dashboard && self.calendar_focus.is_focused(w)
-            && !cmd && !mods.alt && self.calendar_key(key,cx) { return; }
+            && !cmd && !mods.alt && self.calendar_key(key,w,cx) { return; }
         match key {
             "r" if mods.shift && !cmd && !mods.alt=>self.rename_selection(w,cx),
             "z" if cmd && !mods.shift && !mods.alt=>self.undo_files(w,cx),
@@ -1341,15 +1340,10 @@ impl Desk {
                 );
             }
             _ if self.browser.route == Route::Dashboard => {
-                if key == "home" {
-                    self.home_scroll.set_offset(point(px(0.), px(0.)));
-                }
-                if key == "end" {
-                    self.home_scroll.scroll_to_bottom();
-                }
+                if matches!(key, "home" | "end") { Self::scroll_area_key(&self.home_scroll, key, w, cx); }
             }
-            "a" if cmd => self.select_shelf(false),
-            "i" if cmd => self.select_shelf(true),
+            "a" if cmd => self.select_shelf(false, w, cx),
+            "i" if cmd => self.select_shelf(true, w, cx),
             "enter" | "space" if !event.is_held && !cmd && !mods.alt => {
                 if let Some(i) = self.browser.selection.active {
                     let entry=self.browser.entries[i];
@@ -1365,8 +1359,11 @@ impl Desk {
             "up" | "down" | "left" | "right" if !cmd && !mods.alt && self.focus.is_focused(w) => {
                 let Some(next) = self.shelf_rows().target(self.browser.selection.active, key, self.browser.shelf_view(), self.grid.height)
                     else { return; };
+                let handle = self.grid_scroll.0.borrow().base_handle.clone();
+                let before = handle.offset();
                 self.choose(next, mods.shift, false, w, cx);
                 self.reveal(next, ScrollStrategy::Nearest);
+                style::scroll::reveal(&handle, before, w, cx);
             }
             _ => return,
         }
@@ -1566,7 +1563,7 @@ impl Desk {
             root=root.child(self.controls(keyboard::Area::Options, |s| s.recommendation_preferences(w, cx)));
         } else if self.menu != Menu::None {
             root = root.child(self.popup(w, cx));
-        } else if let Some(layer) = self.closing_popup(w, cx) {
+        } else if let Some(layer) = self.closing_popup(w, cx).or_else(|| self.metadata_dropdown_view(w, cx)) {
             root = root.child(layer);
         }
         if let Some(menu) = self.file_select_view(w, cx) { root = root.child(menu); }

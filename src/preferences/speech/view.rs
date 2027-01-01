@@ -20,23 +20,17 @@ impl Desk {
                     .child(form::copy("모델 설치 상태를 확인할 수 없습니다.",c).flex_1())
                     .child(self.speech_button(Action::Retry,"다시 확인",false,cx)));
             } else if model.busy {
-                let meter=div().flex_none().w_full().h(px(7.)).rounded(px(4.)).bg(rgb(c.line))
-                    .child(div().h_full().w(relative(model.percent as f32/100.)).rounded(px(4.)).bg(rgb(c.accent)));
+                let meter=div().flex_none().w_full().h(px(7.)).rounded(px(4.)).overflow_hidden().bg(rgb(c.line))
+                    .child(div().h_full().w(relative(model.percent as f32/100.)).rounded_l(px(4.))
+                        .when(model.percent == 100, |bar| bar.rounded_r(px(4.))).bg(rgb(c.accent)));
                 let height=px((interface::size(12.)*1.42).round());
                 let phase=match model.message.as_str() {
-                    "모델 내려받기"=>"모델 다운로드",
+                    "" | "모델 내려받기"=>"모델 다운로드",
                     "모델 검증 중"=>"모델 파일 확인",
                     other=>other,
                 };
-                let action=PrefAction::Speech(Action::Stop);
-                let mut line=row().gap(px(9.))
+                let line=row().gap(px(9.))
                     .child(label(interface::tr(phase).to_owned(),12.,400.,c.ink).line_height(height).flex_1().whitespace_normal());
-                if let Some(index)=p.form.slot(action) {
-                    let stop=p.form.mark(center().relative().rounded(px(4.)).px(px(6.)).h(height)
-                        .child(label("중단",11.,500.,c.muted)),index)
-                        .when(p.keyboard_nav && p.focus==Focus::Body(index),|n|n.child(visible_ring(c.accent,8.,4.)));
-                    line=line.child(self.form_button(stop,action,cx));
-                }
                 local=local.child(col().gap(px(9.)).flex_none().child(line
                     .child(label(format!("{}%",model.percent),12.,700.,c.ink).line_height(height))).child(meter));
             } else if model.valid {
@@ -96,8 +90,8 @@ impl Desk {
         }
         let dialog=card(c).w(px((self.width-60.).clamp(270.,520.))).max_h(px((self.height-72.).max(220.)))
             .p(px(20.)).gap(px(15.)).child(label("Supertonic 3 (로컬)",16.,690.,c.ink).whitespace_normal().flex_none())
-            .child(col().id("speech-details").overflow_y_scroll()
-                .child(super::super::view::help(Question::Install.message(),c)))
+            .child(crate::style::scroll::Area(col().id("speech-details").overflow_y_scroll()
+                .child(super::super::view::help(Question::Install.message(),c))))
             .child(actions);
         center().absolute().inset_0().occlude().child(crate::style::backdrop(c.scrim(),5.)).child(dialog)
     }

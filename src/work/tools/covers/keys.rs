@@ -131,7 +131,7 @@ impl Desk {
                         t.table.set_offset(point(x, px(0.)));
                     }
                     "up" | "down" | "home" | "end" | "pageup" | "pagedown" => {
-                        Self::scroll_area_key(&q.scroll.0.borrow().base_handle, key);
+                        Self::scroll_area_key(&q.scroll.0.borrow().base_handle, key, w, cx);
                     }
                     _ => return true,
                 }

@@ -44,9 +44,18 @@ pub(super) struct Editor {
     result:Option<engine::ResultSet>,
 }
 
+impl Queue {
+    fn regenerate_page_names(&mut self) {
+        for file in &mut self.files {
+            file.pages.manual.clear();
+        }
+        self.revision += 1;
+    }
+}
+
 impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
-        let input=cx.new(|cx|TextInput::new("",cx));
+        let input=cx.new(|cx|TextInput::folder_field("",cx));
         cx.observe(&input,|s,input,cx|{
             let value=input.read(cx);
             if value.marked_range.is_some() {return;}
@@ -57,19 +66,28 @@ impl Editor {
                     if let Some(f)=s.work.queues[1].files.get_mut(*file).filter(|f|f.path==*path)
                         && f.pages.rows.get(*row).is_some_and(|v|!v.deleted) {
                         let generated = f.pages.generated(*row, f.pages.offset(*row), &f.path, &f.members, &editor.opts);
-                        let page = &mut f.pages.rows[*row];
-                        let previous = page.manual.as_deref().unwrap_or(&generated);
+                        let previous = f.pages.manual.get(row).map_or(generated.as_str(), String::as_str);
                         if previous != value {
-                            let member = &f.members[page.member].name;
+                            let member = &f.members[f.pages.rows[*row].member].name;
                             editor.conflicts.change(*row, member, previous, &value, editor.opts.flatten);
-                            // Undo back to the automatic name must restore sequence numbering after a move.
-                            page.manual = (generated != value).then_some(value);
+                            if generated == value { f.pages.manual.remove(row); }
+                            else { f.pages.manual.insert(*row, value); }
                         }
                     }
                 }
-                Some(Edit::Custom)=>editor.opts.custom=value.chars().take(256).collect(),
+                Some(Edit::Custom) => {
+                    let custom: String = value.chars().take(256).collect();
+                    if editor.opts.custom != custom {
+                        editor.opts.custom = custom;
+                        s.work.queues[1].regenerate_page_names();
+                    }
+                }
                 Some(Edit::Start) => if let Ok(n) = value.parse::<usize>() {
-                    editor.opts.start = n.min(999999);
+                    let number = n.min(999999);
+                    if editor.opts.start != number {
+                        editor.opts.start = number;
+                        s.work.queues[1].regenerate_page_names();
+                    }
                     editor.start_display = value;
                 },
                 _=>return,
@@ -120,6 +138,7 @@ impl Desk {
     pub(crate) fn apply_archive_preferences(&mut self,options:&Options) {
         let e=&mut self.work.rename;
         if e.saving || e.editing.is_some(){return;}
+        if !e.opts.same_naming(options) { self.work.queues[1].regenerate_page_names(); }
         if e.opts.start != options.start { e.start_display.clear(); }
         e.opts=options.clone();
         e.saved=options.clone();
@@ -131,6 +150,7 @@ impl Desk {
         let state=&mut self.work.rename;
         if let Some(snap)=&self.lib.snapshot && (!state.initialized || state.opts==state.saved || state.failed) {
             state.saved=snap.display.browse.archive_actions.clone();
+            if !state.opts.same_naming(&state.saved) { self.work.queues[1].regenerate_page_names(); }
             if state.opts.start != state.saved.start { state.start_display.clear(); }
             state.opts=state.saved.clone();
             state.initialized=true;
@@ -342,7 +362,7 @@ impl Desk {
             if field.checkbox() && matches!(key, "up" | "down" | "home" | "end" | "backspace" | "delete") {
                 // An input owns its keys. Arrows scroll the table without changing the checked row.
                 let table = if state.inside { 21 } else { 20 };
-                if Self::scroll_area_key(&self.archive_scroll(table), key) { cx.notify(); }
+                if Self::scroll_area_key(&self.archive_scroll(table), key, w, cx) { cx.notify(); }
                 return true;
             }
         }
@@ -351,7 +371,7 @@ impl Desk {
         if matches!(key, "pageup" | "pagedown" | "space") && !cmd && !mods.alt {
             let inner = state.inside;
             let viewport = self.renamer_strip(inner).bounds().size.height;
-            self.page_archive_scroll(if inner { 21 } else { 20 }, viewport, key == "pageup" || key == "space" && mods.shift, cx);
+            self.page_archive_scroll(if inner { 21 } else { 20 }, viewport, key == "pageup" || key == "space" && mods.shift, w, cx);
             return true;
         }
         if !state.inside {
@@ -364,7 +384,10 @@ impl Desk {
                     _ => queue.files.len() - 1,
                 };
                 let field = state.field;
+                let scroll = self.archive_scroll(20);
+                let before = scroll.offset();
                 self.focus_source(next, w, cx);
+                crate::style::scroll::reveal(&scroll, before, w, cx);
                 self.work.rename.field = field;
                 return true;
             }
@@ -384,7 +407,10 @@ impl Desk {
         };
         // Navigation changes the preview, but a focused order button stays attached to its row.
         let field = state.field;
+        let scroll = self.archive_scroll(21);
+        let before = scroll.offset();
         self.focus_page(next, w, cx);
+        crate::style::scroll::reveal(&scroll, before, w, cx);
         self.work.rename.field = field;
         true
     }
@@ -402,11 +428,13 @@ impl Desk {
         serde_json::json!({
             "active": q.active, "row": file.pages.active, "inside": editor.inside,
             "pageCounts": [file.pages.count(), file.pages.deleted],
+            "missing": file.pages.gaps.as_str(),
             "table": editor.tables.iter().position(|h| h.is_focused(w)),
             "field": editor.field.map(|(_, f)| format!("{f:?}")), "fieldRow": editor.field.map(|(i, _)| i),
             "names": names, "editing": editor.input.focus_handle(cx).is_focused(w),
             "source": matches!(self.menu, Menu::ArchiveSource | Menu::ArchiveName).then(|| self.archive_source_index()),
-            "caret": editor.input.read(cx).cursor_offset(), "selectedAll": editor.input.read(cx).selected_all(),
+            "caret": editor.input.read(cx).cursor_offset(), "selection": editor.input.read(cx).selection_offsets(),
+            "scrollX": editor.input.read(cx).text_scroll_x(), "selectedAll": editor.input.read(cx).selected_all(),
             "confirmed": [file.checked, file.pages.optimize, file.pages.strip],
             "currentPage": file.pages.rows.get(file.pages.active).map(|page| &file.members[page.member].name),
             "order": file.pages.rows.iter().take(4).map(|page| &file.members[page.member].name).collect::<Vec<_>>(),
@@ -423,7 +451,7 @@ impl Desk {
         let scroll = self.archive_scroll(if target.starts_with("page-") { 21 } else { 20 });
         let frame = scroll.bounds();
         let (column, row) = match target {
-            "page-name" => (0.50, 0.5),
+            "page-name" => (0.555, 0.5),
             "page-delete" => (0.045, 0.5),
             "page-first" => (0.2, 0.5),
             "page-next" => (0.2, 1.5),
@@ -433,6 +461,7 @@ impl Desk {
             "file-opt" => (0.75, 0.5),
             "file-mark" => (0.017, 0.5),
             "file-remove-over" => (0.955, 0.5),
+            "file-gaps-over" => (0.39, 0.5),
             _ => unreachable!(),
         };
         let height = panel::row_height(self.width <= 1200. || self.height <= 810.);
@@ -494,8 +523,14 @@ impl Desk {
             }
             "organize-ren-delete"=>{
                 let file=&mut self.work.queues[1].files[0];
-                assert_eq!(file.pages.rows[1].manual.as_deref(),Some("Second.png"));
+                assert_eq!(file.pages.manual.get(&1).map(String::as_str), Some("Second.png"));
                 self.toggle_page_checkbox(2, w, cx);
+            }
+            "organize-ren-edit-after-delete" => {
+                let file = &self.work.queues[1].files[0];
+                assert!(file.pages.rows[2].deleted && file.pages.manual.is_empty());
+                self.edit_page(1, w, cx);
+                self.work.rename.input.update(cx, |f, cx| f.set("Second.png", w, cx));
             }
             "organize-ren-cbr-preview" => {
                 assert!(self.automated && self.lib.shared.is_none() && self.lib.snapshot.is_none());

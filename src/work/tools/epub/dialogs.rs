@@ -46,7 +46,7 @@ impl Desk {
         }
         let entries = uniform_list("compact-outcomes", t.logs.len(), cx.processor(|s, range: std::ops::Range<usize>, _, cx| {
             range.filter_map(|i| s.compact_outcome(i, cx)).collect::<Vec<_>>()
-        })).track_scroll(scroll).size_full().on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
+        })).smooth_scroll(scroll).size_full().on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
         let handle = scroll.0.borrow().base_handle.clone();
         let box_ = div().w_full().relative().min_h_0().flex_1().border_b_1().border_color(rgb(c.line)).child(entries)
             .child(self.scroll_thumb(&handle, f32::from(handle.bounds().size.height), 46, cx));

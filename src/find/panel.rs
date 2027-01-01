@@ -224,7 +224,7 @@ impl Desk {
             shaped_paragraph(face.normal_lines(text, px(width), None, w), width, leading(face.size, ratio))
         };
         let width = (self.width.min(720.) - 74.).max(1.);
-        let mut body = col().id("content-index").w_full().track_scroll(&self.keys.scroll).overflow_y_scroll()
+        let mut body = col().id("content-index").w_full().smooth_scroll(&self.keys.scroll).overflow_y_scroll()
             .p(px(16.)).gap(px(12.))
             .child(paragraph(interface::tr("등록 라이브러리의 EPUB, PDF, TXT에서 단어를 추출해 파일을 찾기 위한 로컬 인덱스를 만듭니다."),
                 Lettering::workspace(12., 400., c.muted), width, 1.55))

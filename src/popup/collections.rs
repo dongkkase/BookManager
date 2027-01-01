@@ -43,7 +43,7 @@ impl Desk {
             .on_children_prepainted(move |_, w, _| {
                 if measured != metrics(&check) { w.on_next_frame(move |_, cx| cx.notify(entity)); }
             })
-            .child(body.track_scroll(scroll).overflow_y_scroll().on_scroll(cx.listener(|_, _, _, cx| cx.notify())))
+            .child(body.smooth_scroll(scroll).overflow_y_scroll().on_scroll(cx.listener(|_, _, _, cx| cx.notify())))
             .child(self.scroll_thumb(scroll, measured.0.into(), index, cx))
     }
 

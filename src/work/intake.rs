@@ -79,9 +79,8 @@ fn member(name:&str,index:usize,size:u64)->Result<Option<Member>> {
     Ok(Some(Member {name:name.to_owned(),size,index,image:leaf::comic::page_name(name),nested:archive(&e)}))
 }
 
-pub(super) fn inspect_archive(path:&Path,signal:&Progress)->Result<Vec<Member>> {
+pub(super) fn archive_members(archive: &super::container::Archive) -> Result<Vec<Member>> {
     let mut members=Vec::new();
-    let archive=super::container::Archive::open(path,signal)?;
     for (index,entry) in archive.entries.iter().enumerate() {
         if !entry.directory && let Some(m)=member(&entry.name,index,entry.size)? {members.push(m);}
     }
@@ -108,8 +107,10 @@ impl Source {
         let stamp=identity(&path)?.context("파일을 찾을 수 없음")?;
         let mut members=Vec::new();
         let mut fields=Fields::new();
+        let mut org = super::organizer::Plan::default();
         if archive(&e) {
-            members=inspect_archive(&path,signal)?;
+            let archive = super::container::Archive::open(&path, signal)?;
+            members = archive_members(&archive)?;
             let nested=members.iter().any(|m|m.nested);
             if tab == Tab::Renamer {
                 ensure!(!nested && !members.iter().any(|m| matches!(ext(Path::new(&m.name)).as_str(), "alz" | "egg")),
@@ -117,12 +118,12 @@ impl Source {
             }
             let record_only = tab == Tab::Tools && members.len() == 1 && members[0].name.eq_ignore_ascii_case("ComicInfo.xml");
             ensure!(members.iter().any(|m|m.image) || nested || tab==Tab::Metadata || record_only,"이미지 없음");
+            if tab == Tab::Organizer { org = super::organizer::analyze(&path, &members, archive, signal)?; }
         }
         if tab==Tab::Metadata {
             fields = metadata::read(&path).map_err(|e| anyhow::anyhow!("서지 정보를 읽을 수 없음 · {e}"))?;
         }
         let pages=if tab==Tab::Renamer {super::renamer::Pages::new(&members)} else {Default::default()};
-        let org=if tab==Tab::Organizer {super::organizer::analyze(&path,&members,signal)?} else {Default::default()};
         ensure!(identity(&path)?.as_ref()==Some(&stamp),"분석 중 원본이 변경됨");
         Ok(Self {path,stamp,members,fields,meta:None,checked:true,pages,org})
     }

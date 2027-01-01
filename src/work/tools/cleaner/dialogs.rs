@@ -53,7 +53,9 @@ impl Desk {
             } else {
                 s.symbol_body(padding, compact, w, cx)
             };
-            col().flex_none().w(px(width)).h(px(height.min((s.height - 32.).max(1.))))
+            let available = px((s.height - 32.).max(1.));
+            col().flex_none().w(px(width)).max_h(available)
+                .when(!writer, |n| n.h(px(height).min(available)))
                 .bg(rgb(c.card)).rounded(px(16.)).border_1().border_color(rgb(c.line))
                 .overflow_hidden().shadow(shadows).child(title).child(body)
         });
@@ -62,7 +64,7 @@ impl Desk {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::end_drag))
             .child(style::backdrop(rgba(0), 3.))
             .child(self.keys.wrap_dialog(card))
-            .when(matches!(self.menu, Menu::TxtSymbols(_)), |n| n.children(self.symbol_menu(cx)))
+            .when(matches!(self.menu, Menu::TxtSymbols(_)), |n| n.children(self.symbol_menu(w, cx)))
     }
 
     pub(super) fn select_txt_preset(&mut self, index: Option<usize>, w: &mut Window, cx: &mut Context<Self>) {

@@ -22,6 +22,9 @@ pub struct Table {
     pub name_error: Option<&'static str>,
     pub confirming: bool,
     pub offset: f32,
+    pub(crate) wheel: crate::style::scroll::Wheel,
+    wheel_origin: f32,
+    clipped_zoom: Option<(Pixels, Pixels)>,
     pub(crate) header: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     pub exporting: bool,
     vertical: bool,
@@ -40,6 +43,18 @@ impl Table {
             preset.columns = normalize(&serde_json::json!(preset.columns));
         }
         Self { saved, ..Default::default() }
+    }
+
+    // A shorter table can temporarily clip the user's scroll position. Only
+    // restore it while the same viewport is still at that clipped edge.
+    pub(crate) fn zoom_offset(&mut self, current: Pixels, limit: Pixels, resizing: bool) -> Pixels {
+        if self.clipped_zoom.is_some_and(|(edge, _)| current != edge || !resizing && limit != edge) {
+            self.clipped_zoom = None;
+        }
+        if !resizing { return current; }
+        let wanted = self.clipped_zoom.map_or(current, |(_, y)| y);
+        self.clipped_zoom = (wanted > limit).then_some((limit, wanted));
+        wanted.min(limit)
     }
 
     fn used(&self) -> f32 {
@@ -75,7 +90,22 @@ impl Table {
 
     pub fn clamp(&mut self, width: f32) { self.offset = self.offset.clamp(0., self.max(width)); }
 
+    pub(crate) fn advance_wheel(&mut self, width: f32, w: &mut Window, cx: &App) {
+        if let Some(distance) = self.wheel.displacement(w, cx) {
+            // Avoid accumulating rounding error across the intermediate frames.
+            self.offset = self.wheel_origin - f32::from(distance);
+            self.clamp(width);
+        }
+    }
+
+    pub(crate) fn horizontal_delta(event: &ScrollEvent) -> Option<Pixels> {
+        let delta = event.delta.pixel_delta(px(36.));
+        if event.modifiers.shift && delta.x == px(0.) { return Some(delta.y); }
+        (event.modifiers.shift || delta.x.abs() > delta.y.abs()).then_some(delta.x)
+    }
+
     pub(crate) fn reveal(&mut self, index: usize, width: f32) {
+        self.wheel.stop();
         if self.max(width) <= 0. { self.offset = 0.; return; }
         let available = self.viewport(width);
         let mut left = 0.;
@@ -304,16 +334,14 @@ impl Desk {
     }
 
     pub fn table_wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.browser.view != View::Table { return; }
-        let delta = event.delta.pixel_delta(px(36.));
-        let shift = event.modifiers.shift;
-        if shift || delta.x.abs() > delta.y.abs() {
-            let pixels = if shift && delta.x == px(0.) { delta.y } else { delta.x };
-            self.table.offset -= f32::from(pixels);
+        let Some(delta) = Table::horizontal_delta(event) else { return; };
+        self.table.wheel_origin = self.table.offset;
+        if !self.table.wheel.push(event, delta, cx) {
+            self.table.offset -= f32::from(delta);
             self.table.clamp(self.grid.width);
-            cx.stop_propagation();
-            cx.notify();
         }
+        cx.stop_propagation();
+        cx.notify();
     }
 
     pub fn table_track(&self, cx: &Context<Self>) -> Div {
@@ -325,6 +353,7 @@ impl Desk {
             div().id("table-x").absolute().left(px(pos + 3.)).top(px(2.)).h(px(6.)).rounded_full()
                 .bg(rgb(c.edge)).hover(move |n| n.bg(rgb(c.muted))).w(px(thumb))
                 .on_mouse_down(MouseButton::Left, cx.listener(|s,e:&MouseDownEvent,_,cx| {
+                    s.table.wheel.stop();
                     s.drag = Some(Drag::TableScroll(f32::from(e.position.x), s.table.offset));
                     cx.stop_propagation();
                 })))
@@ -513,6 +542,20 @@ mod tests {
             table.reveal(i, grid.width);
             assert_eq!(table.offset, expected, "column {i}");
         }
+    }
+
+    #[test]
+    fn row_zoom_keeps_the_pixel_offset_until_the_user_scrolls_away() {
+        let mut table = Table::default();
+        let start = px(4556.);
+        assert_eq!(table.zoom_offset(start, px(7004.), true), start);
+        assert_eq!(table.zoom_offset(start, px(3394.), true), px(3394.));
+        assert_eq!(table.zoom_offset(px(3394.), px(3394.), false), px(3394.));
+        assert_eq!(table.zoom_offset(px(3394.), px(3489.), true), px(3489.));
+        assert_eq!(table.zoom_offset(px(3489.), px(7004.), true), start);
+        table.zoom_offset(start, px(3394.), true);
+        table.zoom_offset(px(120.), px(3394.), false);
+        assert_eq!(table.zoom_offset(px(3394.), px(7004.), true), px(3394.));
     }
 
     #[test]

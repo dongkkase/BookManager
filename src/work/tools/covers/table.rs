@@ -183,7 +183,7 @@ impl Desk {
             content = content.child(rows).child(div().absolute().top(px(pinned)).w_full()
                 .children(self.art_row(heading, columns, cx)));
         }
-        let rows = col().size_full().id("art-file-list").overflow_y_scroll().track_scroll(&handle)
+        let rows = col().size_full().id("art-file-list").overflow_y_scroll().smooth_scroll(&handle)
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify())).child(content);
         let table = col().flex_none().w(px(width)).h_full().child(columns.header(c)).child(div().flex_1().min_h_0().child(rows));
         let scroll = row().id("art-wide").size_full().child(table);

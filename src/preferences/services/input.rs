@@ -73,21 +73,41 @@ impl Desk {
     }
 
     pub(in crate::preferences) fn reveal_service_layout(&mut self,section:usize,w:&mut Window,cx:&mut Context<Self>) {
-        cx.on_next_frame(w,move|s,_,cx|{
+        cx.on_next_frame(w,move|s,w,cx|{
             let p=&mut s.prefs;
             let Some(state)=&mut p.search else {return;};
             if state.reveal!=Some(section) {return;}
             state.reveal=None;
             if s.menu!=Menu::Preferences || p.page!=4 || p.section!=section {return;}
             let i=if section==3 {0}else if let Focus::Body(i)=p.focus {i}else{return};
-            let Some(mut bounds)=p.form.bounds(i) else {return;};
+            // The chip may still be moving inside its own viewport. Only
+            // reveal the field itself in the outer panel.
+            let index = match p.form.at(i) {
+                Some(PrefAction::Service(Action::Remove(group, _))) => {
+                    p.form.slot(PrefAction::Service(Action::Edit(group + 3))).unwrap_or(i)
+                }
+                Some(PrefAction::Service(Action::Edit(field))) if field >= 3 => {
+                    let group = field - 3;
+                    let scroll = &p.form.terms[group];
+                    if state.pending[group] || scroll.offset().y < px(0.) {
+                        crate::controls::exclusions::reveal_editor(scroll, w, cx);
+                    }
+                    i
+                }
+                _ => i,
+            };
+            let Some(mut bounds)=p.form.bounds(index) else {return;};
             let height=(p.scroll.bounds().size.height-px(6.)).max(px(0.));
             if height==px(0.) {return;}
             if bounds.size.height>height {
                 bounds.origin.y=bounds.bottom()-height;
                 bounds.size.height=height;
             }
-            if crate::keyboard::reveal(&p.scroll,bounds)!=px(0.) {cx.notify();}
+            let before = p.scroll.offset();
+            if crate::keyboard::reveal(&p.scroll,bounds)!=px(0.) {
+                crate::style::scroll::reveal(&p.scroll, before, w, cx);
+                cx.notify();
+            }
         });
     }
 
@@ -173,7 +193,7 @@ impl Desk {
         }
     }
 
-    pub(in crate::preferences) fn service_dialog_key(&mut self,key:&str,shift:bool,cx:&mut Context<Self>)->bool {
+    pub(in crate::preferences) fn service_dialog_key(&mut self,key:&str,shift:bool,w:&Window,cx:&mut Context<Self>)->bool {
         let Some(state)=&mut self.prefs.search else {return false;};
         let Some(dialog)=state.dialog else {return false;};
         self.prefs.keyboard_nav=true;
@@ -183,15 +203,7 @@ impl Desk {
         };
         match key {
             "up"|"down"|"pageup"|"pagedown"|"home"|"end" if matches!(dialog,Dialog::Guide(..))=>{
-                let scroll=&state.help_scroll;
-                let delta=if matches!(key,"up"|"down") {px(40.)}else{crate::keyboard::page_step(scroll.bounds().size.height)};
-                let max=scroll.max_offset().y.max(px(0.));
-                let y=match key {
-                    "home"=>px(0.),"end"=>-max,
-                    "up"|"pageup"=>scroll.offset().y+delta,
-                    _=>scroll.offset().y-delta,
-                };
-                scroll.set_offset(point(px(0.),y.clamp(-max,px(0.))));
+                crate::style::scroll::vertical(&state.help_scroll, key, w, cx);
             }
             "escape"=>state.dialog=None,
             "left"|"right" if matches!(dialog,Dialog::Guide(..))=>{}
@@ -200,7 +212,8 @@ impl Desk {
                 let next=if back {(index+size-1)%size} else {(index+1)%size};
                 if let Dialog::Guide(provider,_)=dialog && next>0 && next+1<size {
                     // The two Naver setup blocks precede the links in the scrollable body.
-                    state.help_scroll.scroll_to_item(next+if provider.is_none() {2}else{0});
+                    let row = next + if provider.is_none() { 2 } else { 0 };
+                    crate::style::scroll::reveal_item(&state.help_scroll, row, w, cx);
                 }
                 state.dialog=Some(match dialog {
                     Dialog::Clear(_)=>Dialog::Clear(next!=0),
@@ -209,11 +222,7 @@ impl Desk {
             }
             // Space on a link scrolls the guide. Only Enter opens the external address.
             "space" if matches!(dialog,Dialog::Guide(..)) && index>0 && index+1<size=>{
-                let scroll=&state.help_scroll;
-                let step = crate::keyboard::page_step(scroll.bounds().size.height);
-                let distance = if shift { step } else { -step };
-                let y=(scroll.offset().y+distance).clamp(-scroll.max_offset().y.max(px(0.)),px(0.));
-                scroll.set_offset(point(px(0.),y));
+                crate::style::scroll::vertical(&state.help_scroll, crate::style::scroll::page_key(key, shift), w, cx);
             }
             "enter"|"space"=>self.service_dialog_select(index,cx),
             _=>{}

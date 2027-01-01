@@ -54,7 +54,7 @@ impl Service {
 }
 
 impl Desk {
-    pub(super) fn log_key(&self, key: &str, shift: bool, w: &Window) -> bool {
+    pub(super) fn log_key(&self, key: &str, shift: bool, w: &Window, cx: &mut App) -> bool {
         let service = &self.work.share;
         if !service.log_focus.is_focused(w) { return false; }
         let action = match key {
@@ -72,18 +72,9 @@ impl Desk {
             else { list.bounds_for_item(list.item_count().saturating_sub(1))
                 .is_some_and(|r| r.bottom() <= bounds.bottom() + px(0.5)) };
         if service.logs.is_empty() || boundary {
-            Self::scroll_area_key(&self.service_scroll(58), action);
+            Self::scroll_area_key(&self.service_scroll(58), action, w, cx);
         } else {
-            match action {
-                "up" => list.scroll_by(px(-40.)),
-                "down" => list.scroll_by(px(40.)),
-                "pageup" => list.scroll_by(-page),
-                "pagedown" => list.scroll_by(page),
-                "home" => list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.) }),
-                // The last row may never have been measured.
-                "end" => list.scroll_to_end(),
-                _ => unreachable!(),
-            }
+            crate::style::scroll::list_key(list, action, px(40.), page, w, cx);
         }
         true
     }
@@ -128,7 +119,7 @@ impl Desk {
         let check = list_state.clone();
         let owner = cx.entity_id();
         let estimate = px(leading(interface::size(12.), 1.6) + 27.);
-        let view = div().size_full().relative()
+        let view = div().size_full().relative().smooth_scroll(list_state)
             .when(track, |n| n.pr(px(10.)))
             .on_children_prepainted(move |_, w, _| {
                 // The list invalidates its height hints on a width change.

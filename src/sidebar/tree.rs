@@ -47,6 +47,30 @@ impl Branch {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct Viewport {
+    selected: Option<(usize, usize)>,
+    pub height: f32,
+}
+
+impl Viewport {
+    // Selection and keyboard focus are independent. Reading more children or
+    // sorting a batch must not drag a manually scrolled tree back to the parent.
+    pub fn selection(&mut self, rows: &[Branch], route: Route) -> Option<usize> {
+        let previous = self.selected.take();
+        let Route::Folder(id) = route else { return None; };
+        let index = previous.map(|(_, index)| index)
+            .filter(|&i| rows.get(i).and_then(Branch::route) == Some(route))
+            .or_else(|| rows.iter().position(|row| row.route() == Some(route)))?;
+        self.selected = Some((id, index));
+        (previous.map(|(id, _)| id) != Some(id)).then_some(index)
+    }
+
+    pub fn selected_index(&self) -> Option<usize> {
+        self.selected.map(|(_, index)| index)
+    }
+}
+
 impl Tree {
     pub fn can_expand(&self, lib: &Library, id: usize) -> bool {
         let dir = &lib.folders[id];
@@ -123,6 +147,25 @@ pub(crate) fn neighbor(rows: &[Branch], index: usize, key: &str) -> Option<Route
 mod tests {
     use super::*;
     use crate::library::Folder;
+
+    #[test]
+    fn selection_follows_a_new_or_reopened_branch_but_not_a_scan_or_sort() {
+        let mut view = Viewport::default();
+        let root = Branch::folder(1, 0, false, None);
+        let child = Branch::folder(2, 1, true, Some(0));
+        let other = Branch::folder(3, 1, false, Some(0));
+        let selected = Route::Folder(2);
+        assert_eq!(view.selection(&[root], selected), None);
+        assert_eq!(view.selection(&[root, child], selected), Some(1));
+        assert_eq!(view.selection(&[root, child, other], selected), None);
+        assert_eq!(view.selection(&[root, other, child], selected), None);
+        assert_eq!(view.selected_index(), Some(2));
+        assert_eq!(view.selection(&[root], selected), None);
+        assert_eq!(view.selection(&[root, child], selected), Some(1));
+        assert_eq!(view.selection(&[root, child], Route::Folder(1)), Some(0));
+        assert_eq!(view.selection(&[root, child], Route::Dashboard), None);
+        assert_eq!(view.selection(&[root, child], Route::Folder(1)), Some(0));
+    }
 
     #[test]
     fn empty_root_has_no_expander_but_opening_it_from_the_library_shows_the_empty_row() {

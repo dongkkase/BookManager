@@ -361,7 +361,10 @@ impl Desk {
         self.drag=None;
         if self.work.tab!=tab{
             self.work.drops.cancel();
-            if self.work.folder() { self.cancel_folder_alert(); }
+            if self.work.folder() {
+                self.table.wheel.stop();
+                self.cancel_folder_alert();
+            }
             crate::telemetry::menu(tab.id());
         }
         self.work.tab=tab;

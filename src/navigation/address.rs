@@ -117,7 +117,7 @@ impl Desk {
                         _ => len - 1,
                     };
                     self.navigation.cursor = Some(index);
-                    state.scroll.scroll_to_item(index + 1);
+                    crate::style::scroll::reveal_item(&state.scroll, index + 1, w, cx);
                 }
             }
             "escape" => {

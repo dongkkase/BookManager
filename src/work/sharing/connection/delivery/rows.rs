@@ -160,7 +160,7 @@ impl Desk {
             .on_children_prepainted(move |_, w, _| {
                 if check.max_offset() != max { w.on_next_frame(move |_, cx| cx.notify(owner)); }
             })
-            .child(div().id(id).size_full().overflow_y_scroll().track_scroll(handle)
+            .child(div().id(id).size_full().overflow_y_scroll().smooth_scroll(handle)
                 .on_scroll(cx.listener(|_, _, _, cx| cx.notify())).child(list))
             .child(self.scroll_thumb(handle, height, thumb, cx))
     }

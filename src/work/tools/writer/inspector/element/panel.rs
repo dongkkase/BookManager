@@ -23,7 +23,7 @@ impl Desk {
     fn element_toggle(&self, title: &'static str, id: &'static str, on: bool, cx: &Context<Self>,
         action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) -> impl IntoElement {
         let c = self.c;
-        let node = row().gap(px(7.)).w_full().rounded(px(4.)).child(style::native_checkbox(interface::size(15.).max(15.), on, c))
+        let node = row().group("checkbox-label").gap(px(7.)).w_full().rounded(px(4.)).child(style::native_checkbox(interface::size(15.).max(15.), on, c))
             .child(label(title, 11., 400., c.ink).line_height(px(inspector_step())).flex_1().whitespace_normal());
         let control = click(node, id, cx, action);
         keyboard::checked(on);

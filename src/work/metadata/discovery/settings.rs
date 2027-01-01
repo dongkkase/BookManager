@@ -22,16 +22,20 @@ impl Desk {
         let remove = self.result_option_index("meta-unset-term", w);
         if let Some(form) = &mut self.work.metadata.explorer.form {
             form.finish_entries(false, w, cx);
-            form.reveal_term(remove, &self.keys.scroll, cx);
+            form.reveal_term(remove, &self.keys.scroll, w, cx);
         }
     }
 
-    pub(in crate::work::metadata) fn choose_source(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        let d=&mut self.work.metadata.explorer;
-        if d.loading || d.saving || d.session.as_ref().is_some_and(|v|v.assist.busy) {return;}
-        d.back=self.menu==Menu::MetaSearch;
+    pub(in crate::work::metadata) fn metadata_source_choices(&mut self) -> Option<(Vec<String>, usize)> {
+        let media = self.metadata_active().map_or(Media::Comic, Source::media);
+        let d = &self.work.metadata.explorer;
+        if d.loading || d.saving || d.session.as_ref().is_some_and(|v| v.assist.busy) { return None; }
+        let current = d.session.as_ref().map_or_else(|| self.provider_source(media), |v| v.choice);
+        let providers = d.policy.list(media);
+        let selected = providers.iter().position(|&p| p == current).unwrap_or(0);
+        let labels = providers.iter().map(|p| interface::tr(p.display_name()).to_owned()).collect();
         if d.session.is_none() { self.work.metadata.lookup.cancel(); }
-        self.pop(Menu::MetaSources,w,cx);
+        Some((labels, selected))
     }
 
     pub(super) fn search_with_source(&mut self, media: Media, source: Provider, page: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -43,29 +47,32 @@ impl Desk {
         self.save_policy(next, Default::default(), false, w, cx);
     }
 
-    fn source(&mut self,p:Provider,w:&mut Window,cx:&mut Context<Self>) {
+    pub(in crate::work::metadata) fn set_metadata_source(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let media = self.metadata_active().map_or(Media::Comic, Source::media);
         let d = &mut self.work.metadata.explorer;
-        if d.back && let Some(session) = &mut d.session {
-            session.choice = p;
-            self.discovery_back(false, w, cx);
+        let Some(&provider) = d.policy.list(media).get(index) else { return; };
+        if let Some(session) = &mut d.session {
+            // Only the next search commits a change made inside the results.
+            session.choice = provider;
             return;
         }
-        let media = self.metadata_active().map_or(Media::Comic, Source::media);
-        if self.provider_source(media) == p { self.discovery_back(false, w, cx); return; }
-        let mut next = self.work.metadata.explorer.policy.clone();
-        next.preferences.insert(media.kind(), p);
+        let mut next = d.policy.clone();
+        next.preferences.insert(media.kind(), provider);
         if self.lib.shared.is_none() {
-            self.work.metadata.explorer.policy = next;
-            self.discovery_back(true,w,cx);
+            d.policy = next;
         } else {
-            self.save_policy(next, Default::default(), true, w, cx);
+            self.save_policy(next, Default::default(), false, w, cx);
         }
     }
 
     pub(super) fn discovery_back(&mut self,changed:bool,w:&mut Window,cx:&mut Context<Self>) {
+        if self.metadata_dropdown_open(dropdown::Trigger::FilterType) {
+            self.close_metadata_dropdown(cx);
+            return;
+        }
         let d=&mut self.work.metadata.explorer;
         if d.saving {return;}
-        if let Some(f) = d.form.as_mut() && (f.choice.take().is_some() || f.confirm) {
+        if let Some(f) = d.form.as_mut() && f.confirm {
             f.confirm = false;
             cx.notify();
             return;
@@ -97,10 +104,11 @@ impl Desk {
     }
 
     pub(super) fn save_filter_form(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if self.metadata_dropdown_open(dropdown::Trigger::FilterType) { return; }
         let d=&mut self.work.metadata.explorer;
         if d.saving {return;}
         let Some(form)=&mut d.form else {return;};
-        if form.choice.is_some() || form.confirm { return; }
+        if form.confirm { return; }
         if !form.finish_entries(true, w, cx) { return; }
         let next = form.policy.clone();
         self.save_policy(next, Default::default(), true, w, cx);
@@ -152,19 +160,4 @@ impl Desk {
         cx.notify();
     }
 
-    pub(crate) fn metadata_source_options(&self, cx: &Context<Self>) -> Div {
-        let d = &self.work.metadata.explorer;
-        let media = self.metadata_active().map_or(Media::Comic, Source::media);
-        let current = d.session.as_ref().map_or_else(|| self.provider_source(media), |v| v.choice);
-        let mut list = col().w_full().flex_none();
-        for (i, provider) in d.policy.list(media).into_iter().enumerate() {
-            let selected = current == provider;
-            let node = self.metadata_option(provider.display_name(), selected, false);
-            let option = click(node, ("meta-provider",i), cx, move |s,w,cx| s.source(provider,w,cx));
-            keyboard::checked(selected);
-            let c = self.c;
-            list = list.child(option.when(!selected, |n| n.hover(move |v| v.bg(rgb(c.hover)))));
-        }
-        list
-    }
 }

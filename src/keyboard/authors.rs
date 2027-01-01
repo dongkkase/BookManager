@@ -43,7 +43,7 @@ impl Desk {
             | "photo-reference" | "author-sort" | "author-grid" | "author-list" | "author-more"))
     }
 
-    fn scroll_author_profile(&self, key: &str, w: &Window, cx: &App) -> bool {
+    fn scroll_author_profile(&self, key: &str, w: &Window, cx: &mut App) -> bool {
         if !self.work.folder() || self.menu != Menu::None || !matches!(self.browser.route, Route::Author(_))
             || !matches!(key, "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown") {
             return false;
@@ -59,7 +59,7 @@ impl Desk {
         }
         // The heading also receives focus when opening a profile. At either
         // edge keep its navigation keys from selecting a book underneath.
-        Self::scroll_area_key(&self.grid_scroll.0.borrow().base_handle, key);
+        Self::scroll_area_key(&self.grid_scroll.0.borrow().base_handle, key, w, cx);
         true
     }
 
@@ -87,9 +87,9 @@ impl Desk {
         // Author cards and books are individual buttons. Navigation keys
         // scroll their own pane, even when the focused row leaves the viewport.
         if directory {
-            Self::scroll_area_key(&self.author_directory_scroll(), key);
+            Self::scroll_area_key(&self.author_directory_scroll(), key, w, cx);
         } else {
-            Self::scroll_area_key(&self.grid_scroll.0.borrow().base_handle, key);
+            Self::scroll_area_key(&self.grid_scroll.0.borrow().base_handle, key, w, cx);
         }
         true
     }

@@ -520,6 +520,7 @@ impl Desk {
         let native_approval = d.approval.is_some();
         serde_json::json!({"open":d.open,"error":d.error.is_some(),"devices":d.devices.len(),"running":d.running(),
             "pickerOutline":self.keys.focus_visible(&d.picker.focus, w),
+            "deliveryOutline":d.shipment.is_some() && self.keys.focus_visible(self.work.share.gate.root(), w),
             "picker":d.picker.cursor,"manual":d.manual,"delivery":self.delivery_probe(),"jobs":d.jobs.len(), "jobDevices":d.jobs.iter().map(|job| &job.device).collect::<Vec<_>>(),
             "jobStates":d.jobs.iter().map(|job| &job.state).collect::<Vec<_>>(), "historyOpen":d.history_open,"libraries":self.lib.registrations.len(),"qr":d.qr.is_some(),"confirm":d.confirm.is_some(),"nativeApproval":native_approval,"prompt":d.prompt.as_ref().map(|p|p.code.clone())})
     }

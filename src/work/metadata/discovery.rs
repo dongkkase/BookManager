@@ -141,8 +141,9 @@ pub(super) fn apply_series(q:&mut Queue,tree:&tree::Tree,values:&Fields)->usize 
 
 impl Desk {
     pub(super) fn provider_width(&self, media: Media, w: &Window) -> f32 {
+        let face = Lettering::workspace(13., 400., self.c.ink);
         self.work.metadata.explorer.policy.list(media).into_iter()
-            .map(|provider| caption_width(w, provider.display_name(), 13., 400.) + 42.)
+            .map(|provider| f32::from(face.shape(interface::tr(provider.display_name()), w).width) + 42.)
             .fold(0., f32::max)
     }
 
@@ -367,7 +368,7 @@ impl Desk {
         session.assist=Default::default();
         session.notice.clear();
         session.selected=position;
-        session.scroll.scroll_to_item(position);
+        crate::style::scroll::reveal_item(&session.scroll, position, w, cx);
         session.card=ScrollHandle::new();
         session.detail_pending=!self.automated && hit.needs_detail() && !session.detailed.contains(&index);
         session.image_pending = !self.automated && !hit.covers.is_empty();
@@ -446,7 +447,7 @@ impl Desk {
         let Some((_,data))=d.session.as_ref().and_then(|v|v.image.as_ref()) else {return;};
         let input=images::Input::Bytes(data.clone());
         d.discard(w,cx);
-        self.import_artwork(input,w,cx);
+        self.import_artwork(input,covers::Origin::Search,w,cx);
     }
 
     fn select_hit(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -470,7 +471,7 @@ impl Desk {
         state.status = "검색 결과를 일괄 편집창에 불러왔습니다.".into();
         self.return_from_results(w, cx);
         self.metadata_merge(&data);
-        if let Some(input)=image {self.import_artwork(input,w,cx);}
+        if let Some(input)=image {self.import_artwork(input,covers::Origin::Automatic,w,cx);}
         // The legacy success toast uses the same message as Apply Current.
         // The status bar describes the actual destination of the draft.
         self.notice(crate::notice::Tone::Success, "입력된 값이 시리즈에 일괄 적용되었습니다.", cx);
@@ -486,6 +487,21 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn unified_search_reports_failure_even_if_only_one_provider_was_enabled() {
+        let mut v = Session::new(Media::Comic, Provider::Unified, "책".into(), 1);
+        v.results.errors.push((Provider::Ridi, "HTTP 503".into()));
+        interface::with_language(1, || {
+            assert_eq!(render::result_status(Some(&v), false, ""), "All API searches failed.");
+            v.source = Provider::Ridi;
+            assert_eq!(render::result_status(Some(&v), false, ""), "HTTP 503");
+            assert_eq!(render::result_status(Some(&v), true, ""), "Searching...");
+            let policy = Policy::read(&serde_json::json!({}));
+            let key = policy.targets(Media::Comic, Provider::Yes24).unwrap_err().to_string();
+            assert_eq!(render::result_status(Some(&v), false, &key), "API key is required. Please set it in Settings.");
+        });
+    }
 
     #[::core::prelude::v1::test]
     fn provider_errors_keep_the_http_status_and_key_name_in_the_window_language() {

@@ -39,7 +39,7 @@ impl Manuscript {
 
     #[cfg(feature = "visual-checks")]
     pub(crate) fn boundary_moving(&self) -> bool {
-        self.navigation.as_ref().is_some_and(|nav| nav.fades.iter().any(|fade| fade.borrow().running()))
+        self.wheel_motion.moving() || self.navigation.as_ref().is_some_and(|nav| nav.fades.iter().any(|fade| fade.borrow().running()))
     }
 
     pub(crate) fn focused_boundary(&self, w: &Window) -> Option<bool> {
@@ -98,6 +98,7 @@ impl Manuscript {
     }
 
     pub fn restore_position(&mut self,position:ChapterPosition,cx:&mut Context<Self>) {
+        self.wheel_motion.stop();
         self.jump=Jump::Bookmark(layout::Anchor{at:position.anchor.at,dy:position.anchor.dy*(self.chapter_zoom()/position.scale)});
         self.delta=px(0.);
         cx.notify();
@@ -116,6 +117,7 @@ impl Manuscript {
     }
 
     pub fn set_zoom(&mut self,zoom:f32,at:Option<Point<Pixels>>,cx:&mut Context<Self>) {
+        self.wheel_motion.stop();
         if self.composing() || self.drag.is_some() {return;}
         let Some(n)=self.navigation.as_mut() else {return;};
         let zoom=zoom.round().clamp(50.,200.);

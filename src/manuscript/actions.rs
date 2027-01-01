@@ -14,6 +14,7 @@ impl Manuscript {
         cx.notify();
     }
     pub(super) fn press(&mut self,e:&MouseDownEvent,w:&mut Window,cx:&mut Context<Self>) {
+        self.wheel_motion.stop();
         cx.stop_propagation();
         self.focus.focus(w,cx);
         self.escape_tab=false;
@@ -99,7 +100,11 @@ impl Manuscript {
         }
     }
     pub(super) fn wheel(&mut self,e:&ScrollEvent,_:&mut Window,cx:&mut Context<Self>) {
-        if self.navigation.is_some() && self.chapter_wheel(e,cx) {cx.stop_propagation();return;}
+        if self.navigation.is_some() && self.chapter_wheel(e,cx) {
+            self.wheel_motion.stop();
+            cx.stop_propagation();
+            return;
+        }
         self.over_video=None;
         let dy = e.delta.pixel_delta(px(48.)).y;
         if self.code.is_some() {
@@ -109,21 +114,26 @@ impl Manuscript {
                 return;
             }
         }
-        self.delta-=dy;
-        self.sync=true;
+        if dy == px(0.) { return; }
+        if !self.wheel_motion.push(e, -dy, cx) {
+            self.delta -= dy;
+            self.sync = true;
+        }
         self.jump=Jump::None;
         cx.stop_propagation();
         cx.notify();
     }
 
-    fn destination(&mut self,key:&str,shift:bool,cmd:bool,alt:bool)->usize {
+    fn destination(&mut self, key: &str, mods: gpui::Modifiers) -> usize {
+        let cmd = mods.control || mods.platform;
         let pos=self.head();
         let text=self.text();
         let down=matches!(key,"right"|"down"|"end"|"pagedown");
         let span=self.range();
         if matches!(key,"left"|"right") {
-            if !shift && !span.is_empty() && !cmd && !alt {return if down {span.end} else {span.start};}
-            if !cmd || !cfg!(target_os="macos") {return self.doc.step(pos,down,alt||cmd);}
+            if !mods.shift && !span.is_empty() && !cmd && !mods.alt {return if down {span.end} else {span.start};}
+            if mods.control { return self.doc.word_step(pos, down, false); }
+            if !mods.platform || !cfg!(target_os="macos") {return self.doc.step(pos,down,mods.alt||cmd);}
         }
         if cmd && !matches!(key,"left"|"right") {return if down {text.len_bytes()} else {0};}
         let r=self.doc.span(pos,true);
@@ -202,7 +212,7 @@ impl Manuscript {
             }
             (_,"up"|"down") if self.author && m.alt=>return,
             (_,"up"|"down"|"left"|"right"|"home"|"end"|"pageup"|"pagedown")=>{
-                let index=self.destination(key,m.shift,cmd,m.alt);
+                let index=self.destination(key, m);
                 let goal=self.column;
                 let anchor=if m.shift {self.doc.selection().anchor} else {index};
                 self.doc.select(anchor,index);

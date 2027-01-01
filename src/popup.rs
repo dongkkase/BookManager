@@ -174,7 +174,8 @@ impl Desk {
             Menu::ArchiveSource => ("원본 파일", Self::archive_source_width(window), false, 119.),
             Menu::ArchiveName => return self.archive_name_window(window, cx),
             Menu::ArchiveConfirm=>("내부 파일명 변경", interface::size(480.).clamp(480., self.width.max(512.) - 32.), true, interface::size(370.).max(394.)),
-            Menu::MetaPick | Menu::MetaSources | Menu::MetaPictures => return self.metadata_select_window(window,cx),
+            Menu::MetaPick => return self.metadata_select_window(window,cx),
+            Menu::MetaSources | Menu::MetaPictures => return self.metadata_dropdown_view(window, cx).unwrap_or_else(div),
             Menu::MetaSearch | Menu::MetaCover => return self.metadata_results_window(window, cx),
             Menu::MetaFilters => return self.metadata_filter_window(window, cx),
             // The fallback confirmation wraps at large text sizes. Let both choices fit.
@@ -312,7 +313,7 @@ impl Desk {
             .child(
                 col()
                     .id(("menu-list", title.len()))
-                    .when(menu.dropdown() || menu.common_dialog(),|n|n.track_scroll(&self.keys.scroll))
+                    .when(menu.dropdown() || menu.common_dialog(),|n|n.smooth_scroll(&self.keys.scroll))
                     .w_full()
                     .max_h(px(max_height - 64.))
                     .overflow_y_scroll()
@@ -422,7 +423,7 @@ impl Desk {
             pane.child(self.scroll_region(list.overflow_y_scroll(), scroll, index, cx).flex().flex_col().flex_initial())
                 .on_mouse_move(cx.listener(Self::drag_in_panel))
         } else {
-            pane.child(list.when_else(closing, |n| n.overflow_hidden(), |n| n.overflow_y_scroll().track_scroll(scroll)))
+            pane.child(list.when_else(closing, |n| n.overflow_hidden(), |n| n.overflow_y_scroll().smooth_scroll(scroll)))
         };
         if !closing && menu == Menu::Section {
             pane = pane.on_mouse_move(cx.listener(Self::drag_in_panel));

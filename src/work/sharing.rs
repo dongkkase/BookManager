@@ -431,7 +431,7 @@ impl Desk {
     }
 
     pub(crate) fn service_key(&mut self,key:&str,shift:bool,w:&mut Window,cx:&mut Context<Self>) {
-        if self.log_key(key, shift, w) { cx.stop_propagation(); cx.notify(); return; }
+        if self.log_key(key, shift, w, cx) { cx.stop_propagation(); cx.notify(); return; }
         if key == "tab" {
             self.service_tab(shift, w, cx);
             cx.stop_propagation();

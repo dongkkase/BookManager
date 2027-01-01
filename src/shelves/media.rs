@@ -569,7 +569,7 @@ impl Desk {
         };
         let mut content = col().id("item-details").w_full().h_full().pl(px(pad))
             .pr(px(pad + if side { 0. } else { gutter })).when_else(keyboard::is_passive(), |n| n.overflow_hidden().relative().top(scroll.offset().y),
-                |n| n.overflow_y_scroll().track_scroll(scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify())))
+                |n| n.overflow_y_scroll().smooth_scroll(scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify())))
             .child(sections.flex_none());
         if !side && let Some(duplicates) = panel.duplicate_details(inner) {
             content = content.child(duplicates);

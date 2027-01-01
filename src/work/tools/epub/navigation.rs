@@ -57,28 +57,24 @@ impl Editor {
         self.queue_button = None;
         self.queue_focus.focus(w, cx);
         self.activate(index, w, cx);
+        let animate = crate::style::scroll::capture([&self.queue_panel, &self.body]);
         if self.count() > 4 {
             keyboard::reveal(&self.queue_panel, self.scroll.0.borrow().base_handle.bounds());
         } else {
             self.body.set_offset(Point::default());
         }
+        animate(w, cx);
     }
 
-    fn scroll_resources(&self, key: &str) -> bool {
+    fn scroll_resources(&self, key: &str, w: &Window, cx: &mut App) -> bool {
         match key {
-            "left" | "right" => {
-                let offset = self.table.offset();
-                let dx = if key == "left" { px(40.) } else { px(-40.) };
-                self.table.set_offset(point((offset.x + dx).clamp(-self.table.max_offset().x, px(0.)), offset.y));
-            }
+            "left" | "right" => crate::style::scroll::horizontal(&self.table, key, w, cx),
             "pageup" | "pagedown" => {
                 // The sticky table header has 36px of scroll-padding-top.
                 let page = keyboard::page_step(self.table.bounds().size.height - px(36.));
-                let offset = self.assets.offset();
-                let next = if key == "pageup" { offset.y + page } else { offset.y - page };
-                self.assets.set_offset(point(offset.x, next.clamp(-self.assets.max_offset().y, px(0.))));
+                crate::style::scroll::step(&self.assets, if key == "pageup" { page } else { -page }, w, cx);
             }
-            _ => return Desk::scroll_area_key(&self.assets, key),
+            _ => return Desk::scroll_area_key(&self.assets, key, w, cx),
         }
         true
     }
@@ -93,7 +89,7 @@ impl Editor {
             let Some((id, remove)) = self.mounted_button() else { return; };
             if self.count() > 4 && !event.keystroke.modifiers.alt {
                 let scroll = self.scroll.0.borrow().base_handle.clone();
-                if Desk::scroll_area_key(&scroll, key) { return; }
+                if Desk::scroll_area_key(&scroll, key, w, cx) { return; }
             }
             if !event.is_held && (key == "space" || remove && key == "enter") {
                 if remove {
@@ -212,9 +208,11 @@ impl Desk {
                 let mut control = scroll.bounds();
                 control.origin.y += scroll.offset().y + px(unit * i as f32) + (px(unit) - side) * 0.5;
                 control.size.height = side;
+                let before = scroll.offset();
                 keyboard::reveal_navigation_in(&scroll, control, viewport, px(0.));
+                crate::style::scroll::reveal(&scroll, before, w, cx);
             } else {
-                t.cards.scroll_to_item(i);
+                crate::style::scroll::reveal_item(&t.cards, i, w, cx);
             }
             Some((t.visible[i], next % 2 == 0))
         };
@@ -274,9 +272,9 @@ impl Desk {
             let scroll = if !resource && key == "space" {
                 if k.modifiers.shift { "pageup" } else { "pagedown" }
             } else { key };
-            if !t.scroll_resources(scroll) { return true; }
+            if !t.scroll_resources(scroll, w, cx) { return true; }
         } else if settings && !cmd && !k.modifiers.alt && matches!(key, "home" | "end" | "pageup" | "pagedown" | "up" | "down") {
-            Self::scroll_area_key(&t.settings, key);
+            Self::scroll_area_key(&t.settings, key, w, cx);
         } else if t.queue_focus.is_focused(w) && !cmd {
             t.queue_key(event, w, cx);
         } else if !event.is_held {

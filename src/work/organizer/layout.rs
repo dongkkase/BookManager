@@ -56,7 +56,9 @@ impl Layout {
             let id=plan::group_key(&file.path,&file.org);
             let group=*lookup.entry(id.clone()).or_insert_with(||{
                 *counts.entry(id.0.clone()).or_insert(0)+=1;
-                let title=if file.org.series.is_empty() {names::folder(Path::new(&id.0))} else {file.org.series.clone()};
+                let title = if file.org.series.is_empty() {
+                    file.path.parent().map(names::folder).unwrap_or_default()
+                } else { file.org.series.clone() };
                 self.groups.push(Group{id,title,..Group::default()});
                 self.groups.len()-1
             });
@@ -78,7 +80,7 @@ impl Layout {
             let first=&queue.files[group.files[0]];
             let dir=first.path.parent().unwrap();
             let automatic=if counts[&group.id.0]>1 && !first.org.series.is_empty() {
-                let base=names::safe(&group.title);
+                let base=names::output_folder(&group.title);
                 let mut name=base.clone();
                 let mut n=1;
                 while !used.insert((group.id.0.clone(),name.to_lowercase())) {
@@ -134,7 +136,23 @@ impl Layout {
         self.rows.get(index).filter(|row| row.group == pos.group).map(|_| index)
     }
 
-    pub fn active(&self) -> usize { self.visible(self.current).unwrap_or_default() }
+    pub fn active(&self) -> usize {
+        self.visible(self.current).unwrap_or_else(|| self.groups.get(self.current.group).map_or(0, |g| g.start))
+    }
+
+    pub(super) fn adjacent(&self, down: bool, extend: bool) -> usize {
+        if self.selected.is_empty() { return 0; }
+        let index = self.active();
+        if extend && self.rows[index].at.is_some() {
+            // A volume range can span groups, but it never includes their headings.
+            return if down {
+                (index + 1..self.rows.len()).find(|&i| self.rows[i].at.is_some())
+            } else {
+                (0..index).rev().find(|&i| self.rows[i].at.is_some())
+            }.unwrap_or(index);
+        }
+        if down { (index + 1).min(self.rows.len() - 1) } else { index.saturating_sub(1) }
+    }
 
     pub fn is_selected(&self, index: usize) -> bool {
         self.selected.contains(&self.position(index))
@@ -254,7 +272,7 @@ impl Layout {
         for (index, item) in self.groups.iter().enumerate() {
             if group.is_some_and(|g| g != index) { continue; }
             // Files grouped across spacing/case variants share the first series spelling.
-            let title = names::safe(&q.files[item.files[0]].org.series);
+            let title = names::output_folder(&q.files[item.files[0]].org.series);
             for &i in &item.files {
                 let f = &mut q.files[i];
                 if group.is_none() && !f.checked { continue; }
@@ -264,7 +282,7 @@ impl Layout {
                     1 => parent.join(&title),
                     2 => {
                         let name = names::stem(&f.path);
-                        parent.join(match name.trim() {
+                        parent.join(match name.trim().trim_end_matches(['.', ' ']) {
                             "" | "." | ".." => "파일명_수정필요",
                             stem => stem,
                         })
@@ -319,9 +337,7 @@ pub struct Output {
 pub fn desired(files:&[Source],format:&str)->Vec<Desired> {
     files.iter().enumerate().filter(|(_,file)|file.checked).flat_map(|(i,f)|{
         f.org.volumes.iter().enumerate().map(move|(j,v)|{
-            let suffix=v.extension(format);
-            let name=names::safe(&v.name);
-            Desired{index:(i,j),source:f.path.clone(),path:f.org.target.join(format!("{name}.{suffix}"))}
+            Desired{index:(i,j),source:f.path.clone(),path:f.org.target.join(v.proposed(format))}
         })
     }).collect()
 }
@@ -372,7 +388,7 @@ pub fn resolve(requested:&[Desired],cancel:impl Fn()->bool)->anyhow::Result<Hash
         let base=&request.path;
         let stem=names::stem(base);
         let suffix=intake::ext(base);
-        ensure!(intake::archive(&suffix) && valid(&stem) && base.is_absolute() &&
+        ensure!(intake::archive(&suffix) && valid(stem.trim_end_matches('.')) && base.is_absolute() &&
             !base.components().any(|v|v==std::path::Component::ParentDir),"저장 경로 또는 파일명을 확인하세요.");
         let folder=base.parent().context("출력 폴더가 없습니다.")?;
         let mut path=base.clone();
@@ -391,7 +407,8 @@ pub fn resolve(requested:&[Desired],cancel:impl Fn()->bool)->anyhow::Result<Hash
             ensure!(valid(&filename(&path)),"출력 파일명이 너무 깁니다.");
             let id=folded(&path);
             if !reserved.contains(&id) {
-                if request.index.1==0 && snapshot::key(&path)==snapshot::key(&request.source) {
+                // Any volume may reuse its own source, never a generated suffix.
+                if path == *base && snapshot::key(&path) == snapshot::key(&request.source) {
                     path=request.source.clone();
                     reserved.insert(id);
                     break;

@@ -61,7 +61,7 @@ pub(super) struct Editor {
     presets: bool,
     preset: Option<usize>,
     preset_status: Option<PresetMessage>,
-    scroll: [ScrollHandle; 7],
+    scroll: [ScrollHandle; 6],
     search_focus: Option<(usize, usize)>,
     search_button: Option<(usize, usize)>,
     focused: Option<usize>,

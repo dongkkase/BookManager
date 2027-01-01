@@ -148,6 +148,10 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                         }
                         #[cfg(feature="visual-checks")]
                         if op.starts_with("organize-gesture-") {
+                            if op.starts_with("organize-gesture-org-wheel-") {
+                                cx.default_global::<crate::style::scroll::Samples>().0.clear();
+                                cx.set_global(if op.ends_with("-reduced") { settings::Motion::Reduced } else { settings::Motion::Full });
+                            }
                             let events=s.task_gesture(op,epub,cx);
                             let desk=cx.entity();
                             w.on_next_frame(move |w,cx|{
@@ -310,7 +314,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         #[cfg(feature="visual-checks")]
         if stage == "organize-tool-image" { s.capture_art_arrival(w); }
         #[cfg(feature="visual-checks")]
-        if crate::narration::manage::waiting(cx) || s.preference_layout_pending() {ready(stage,w,cx,first);return;}
+        if crate::style::scroll::moving(cx) || s.table.wheel.moving() || crate::narration::manage::waiting(cx) || s.preference_layout_pending() {ready(stage,w,cx,first);return;}
         #[cfg(feature="visual-checks")]
         if stage=="fault-viewer" && reader::failed_surface(cx).is_some_and(|s|!s.0){
             ready(stage,w,cx,first);
@@ -357,7 +361,8 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
                 return;
             }
             #[cfg(feature = "visual-checks")]
-            if stage.starts_with("organize-work-service-") && s.sharing_menu_moving()
+            if stage.starts_with("organize-tool-writer-wheel-") && s.writer_moving(cx)
+                || stage.starts_with("organize-work-service-") && s.sharing_menu_moving()
                 || s.menu == Menu::Preferences && (s.prefs.choice_moving() || s.bar_hover.running())
                 || s.menu == Menu::MissingVolumes && s.notice.entering()
                 || s.menu == Menu::Recommendations && s.daily.preferences_moving()
@@ -594,15 +599,24 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
         "organize-cover-close"=>s.close_cover(w,cx),
         op if op.starts_with("organize-daily") => s.probe_daily(op,w,cx),
         op if op.starts_with("organize-notes") => s.probe_notes(op,w,cx),
+        #[cfg(feature="visual-checks")]
+        "organize-journal-books" => {
+            s.go(Route::Dashboard, w, cx);
+            s.today();
+            assert!(s.lib.books.len() >= 4);
+            let date = format!("{:04}-{:02}-{:02}", s.year, s.month, s.day);
+            let books = (0..4).map(|i| (i, (4 - i) as f64 * 60.)).collect();
+            s.lib.activity.local_daily.insert(date, books);
+        }
         "organize-journal" | "organize-month" => {
             s.go(Route::Dashboard,w,cx);
             s.today();
             s.journal_details = op=="organize-month";
             s.calendar_focus.focus(w,cx);
             let last = s.day;
-            assert!(s.calendar_key("right",cx));
+            assert!(s.calendar_key("right",w,cx));
             assert_eq!(s.day,last);
-            assert!(s.calendar_key("up",cx));
+            assert!(s.calendar_key("up",w,cx));
             assert_eq!(s.day,last.saturating_sub(7).max(1));
             s.today();
             if s.journal_details { s.home_scroll.scroll_to_bottom(); }

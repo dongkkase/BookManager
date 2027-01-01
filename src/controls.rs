@@ -592,7 +592,7 @@ impl Desk {
                         s.refresh(w, cx);
                     }), "선택 해제", c));
             }
-            tools = tools.child(quick);
+            tools = tools.child(crate::style::scroll::Area(quick));
         }
         tools
     }

@@ -95,6 +95,25 @@ fn reversed_multiline_selection_utf16_and_one_undo_for_composition() {
 }
 
 #[test]
+fn word_navigation_shares_field_boundaries_across_rope_chunks() {
+    let long = "한".repeat(5000);
+    let text = format!("a\u{301}   {long}   👨‍👩‍👧‍👦  다음");
+    let d = document(&text);
+    let first = text.find('한').unwrap();
+    let emoji = text.find('👨').unwrap();
+    let last = text.find('다').unwrap();
+    assert_eq!(d.word_step(0, true, false), first);
+    assert_eq!(d.word_step(0, true, true), "a\u{301}".len());
+    assert_eq!(d.word_step(first, true, false), emoji);
+    assert_eq!(d.word_step(first, true, true), first + long.len());
+    assert_eq!(d.word_step(emoji, false, false), first);
+    assert_eq!(d.word_step(emoji, true, false), last);
+    assert_eq!(d.word_step(last, false, true), emoji);
+    assert_eq!(d.word_step(0, false, false), 0);
+    assert_eq!(d.word_step(text.len(), true, false), text.len());
+}
+
+#[test]
 fn navigation_does_not_split_user_visible_graphemes() {
     let mut d=document("하👨‍👩‍👧‍👦한");
     let end=d.text().len_bytes()-3;

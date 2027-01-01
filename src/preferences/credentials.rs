@@ -176,7 +176,7 @@ impl Desk {
                 self.preference_command(k,shift,cmd,w,cx);
             }
             "enter" if !cmd=>{},
-            "pageup"|"pagedown" if !cmd && !shift=>{self.prefs.page_scroll(k, false);}
+            "pageup"|"pagedown" if !cmd && !shift=>{self.prefs.page_scroll(k, false, w, cx);}
             "escape"=>self.close_preferences(w,cx),
             "s"|"enter"|"w"|"q" if cmd=>self.preference_command(k,shift,cmd,w,cx),
             _=>return false,

@@ -77,6 +77,7 @@ pub(crate) struct Manuscript {
     staged_sheet: std::cell::RefCell<std::rc::Weak<Layout>>,
     jump:Jump,
     delta:Pixels,
+    wheel_motion:crate::style::scroll::Wheel,
     sync:bool,
     drag:Option<Drag>,
     handle:Option<usize>,
@@ -110,7 +111,7 @@ impl Focusable for Manuscript {
 impl Manuscript {
     pub fn new(text:Rope,locked:bool,dirty:bool,cx:&mut Context<Self>)->Self {
         Self{focus:cx.focus_handle(),doc:Document::new(text,dirty),locked,layout:Rc::default(),staged_sheet:Default::default(),
-            jump:Jump::None,delta:px(0.),sync:false,drag:None,handle:None,hovered_block:None,grip_focus:cx.focus_handle().tab_stop(true),column:None,floating:false,automated:false,selection_visible:true,whole_chapter:false,
+            jump:Jump::None,delta:px(0.),wheel_motion:Default::default(),sync:false,drag:None,handle:None,hovered_block:None,grip_focus:cx.focus_handle().tab_stop(true),column:None,floating:false,automated:false,selection_visible:true,whole_chapter:false,
             matches:Rc::default(),issues:Rc::default(),dark:false,navigation:None,code:None,author:false,text_style:TextStyle::Numbered,over_scrollbar:false,escape_tab:false,at_divider:false,over_video:None,page:None,sheet:None,paired:None}
     }
     fn line_step(&self) -> Pixels {
@@ -183,6 +184,7 @@ impl Manuscript {
     pub fn composing(&self)->bool {self.doc.marked.is_some()}
     pub fn scroll_to(&mut self,fraction:f64,cx:&mut Context<Self>) {
         if matches!(self.jump,Jump::Center) {return;}
+        self.wheel_motion.stop();
         self.jump=Jump::Fraction(fraction);
         self.sync=false;
         cx.notify();
@@ -201,6 +203,7 @@ impl Manuscript {
         if self.selection_visible { self.range() } else { 0..0 }
     }
     pub(crate) fn center_text(&mut self, at: usize, cx: &mut Context<Self>) {
+        self.wheel_motion.stop();
         self.jump = Jump::Position(at, (self.layout.bounds.size.height - self.line_step()).max(px(0.)) * 0.5);
         self.sync = false;
         cx.notify();
@@ -218,6 +221,7 @@ impl Manuscript {
     }
 
     fn moved(&mut self,popup:bool,w:&mut Window,cx:&mut Context<Self>) {
+        self.wheel_motion.stop();
         self.whole_chapter = false;
         self.column=None;
         self.floating=popup && !self.locked && !self.range().is_empty() && !self.composing();
@@ -319,6 +323,11 @@ impl Manuscript {
 
 impl Render for Manuscript {
     fn render(&mut self,w:&mut Window,cx:&mut Context<Self>)->impl IntoElement {
+        if self.drag.is_some() || !matches!(self.jump, Jump::None) { self.wheel_motion.stop(); }
+        if let Some(delta) = self.wheel_motion.advance(w, cx) {
+            self.delta += delta;
+            self.sync = true;
+        }
         if !self.focus.is_focused(w) { self.escape_tab = false; }
         div().relative().size_full().overflow_hidden().cursor(if self.over_scrollbar {CursorStyle::Arrow}
             else if self.over_video.is_some() {CursorStyle::PointingHand}

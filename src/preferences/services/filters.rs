@@ -54,7 +54,7 @@ impl Desk {
         self.prefs.form.terms[group].clone()
     }
 
-    fn preference_terms(&self,state:&State,group:usize,cx:&Context<Self>)->Div {
+    fn preference_terms(&self,state:&State,group:usize,w:&Window,cx:&Context<Self>)->Div {
         let c=self.c;
         let p=&self.prefs;
         let edit=PrefAction::Service(Action::Edit(group+3));
@@ -62,6 +62,8 @@ impl Desk {
         let focused=p.focus==Focus::Body(slot) || matches!(p.focus,Focus::Body(i)
             if matches!(p.form.at(i),Some(PrefAction::Service(Action::Remove(g,_))) if g==group));
         let scroll=&p.form.terms[group];
+        let width = self.preference_fieldset_width();
+        let mut flow = exclusions::ChipFlow::new(width, scroll);
         let mut chips=exclusions::field(focused,scroll,c).id(("preference-terms",group));
         for (i,value) in state.terms()[group].iter().enumerate() {
             let action=PrefAction::Service(Action::Remove(group,i));
@@ -74,10 +76,10 @@ impl Desk {
                 s.prefs.keyboard_nav=false;
                 s.preference_action(action,-1,w,cx);
             }).on_mouse_down(MouseButton::Left, |_, w, cx| { w.prevent_default(); cx.stop_propagation(); });
-            chips=chips.child(exclusions::chip(value,self.bar_button(close,hover,cx),c));
+            chips=chips.child(flow.chip(value, self.bar_button(close,hover,cx), c, w));
         }
         let field=state.fields[group+3].clone();
-        let input=exclusions::entry()
+        let input=flow.entry(w)
             .cursor_text().child(field.clone())
             .capture_action(cx.listener(|s, _: &crate::input::Backspace, w, cx| {
                 if s.service_field_key("backspace",false,false,w,cx) {
@@ -92,16 +94,15 @@ impl Desk {
             cx.stop_propagation();
             cx.notify();
         }));
-        let width = self.preference_fieldset_width();
         exclusions::rule(group,width,p.form.mark(self.exclusion_list(chips,scroll,group,cx),slot),c)
     }
 
-    pub(super) fn service_filters(&self,state:&State,cx:&Context<Self>)->Div {
+    pub(super) fn service_filters(&self,state:&State,w:&Window,cx:&Context<Self>)->Div {
         let c=self.c;
         let fields=col().w_full().flex_none().mt(px(2.))
             .child(self.form_select(List::Search(Choice::Media),"책 유형",cx))
             .child(exclusions::hint("책 유형별로 따로 적용합니다.",c))
-            .child(self.search_exclusions(|i|self.preference_terms(state,i,cx)));
+            .child(self.search_exclusions(|i|self.preference_terms(state,i,w,cx)));
         self.form_group("검색 결과 및 태그 제외")
             .child(form::copy("메타데이터 검색 창과 같은 설정입니다. 변경한 내용은 아래 적용 버튼을 누르면 저장됩니다.",c))
             .child(fields)

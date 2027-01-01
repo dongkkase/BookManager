@@ -11,6 +11,36 @@ pub struct Recipe<'a> {
     pub policy:Policy,
 }
 
+// All volumes of a single input share the validated directory or unpacked
+// streams. Dropping that input also releases its temporary files.
+pub struct RenderSource {
+    path: PathBuf,
+    pub archive: Archive,
+    directory: Option<rewrite::Directory>,
+    parts: Option<Parts>,
+}
+
+impl RenderSource {
+    pub fn open(path: &Path, p: &Progress) -> Result<Self> {
+        Ok(Self { path: path.to_owned(), archive: Archive::open(path, p)?, directory: None, parts: None })
+    }
+
+    pub fn path(&self) -> &Path { &self.path }
+
+    pub fn unpack(&mut self, p: &Progress) -> Result<&Parts> {
+        if self.parts.is_none() { self.parts = Some(self.archive.unpack(p)?); }
+        Ok(self.parts.as_ref().unwrap())
+    }
+
+    pub fn kind(&self) -> Kind {
+        match self.archive.reader {
+            Reader::Zip(_) => Kind::Zip,
+            Reader::Seven(..) => Kind::Seven,
+            Reader::Rar(_) => Kind::Rar,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Stats {
     pub changed:usize,
@@ -75,11 +105,17 @@ fn metadata_pages(archive: &Archive, slots: &[Slot], before: &[usize], after: &[
     Ok(records)
 }
 
-fn remap_pages(archive: &mut Archive, slots: &[Slot], ids: &HashSet<usize>, deleted: bool,
+fn remap_pages(archive: &mut Archive, slots: &[Slot], deleted: bool,
     parts: Option<&Parts>, cache: &Path, edited: &mut HashMap<usize, PathBuf>) -> Result<Option<comic::Map>> {
-    let before = page_order(archive.entries.iter().enumerate()
-        .filter(|(i, entry)| !entry.directory && (deleted || ids.contains(i)))
-        .map(|(i, entry)| (i, entry.name.as_str())));
+    let original = |index: usize| {
+        let entry = &archive.entries[index];
+        (!entry.directory).then_some((index, entry.name.as_str()))
+    };
+    let before = if deleted {
+        page_order((0..archive.entries.len()).filter_map(original))
+    } else {
+        page_order(slots.iter().filter_map(|slot| original(slot.index)))
+    };
     let after = page_order(slots.iter().map(|s| (s.index, s.name.as_str())));
     if before == after { return Ok(None); }
     ensure!(!after.is_empty(), "저장할 이미지가 없습니다.");
@@ -112,14 +148,20 @@ fn remap_pages(archive: &mut Archive, slots: &[Slot], ids: &HashSet<usize>, dele
 
 impl Recipe<'_> {
     pub fn render(&mut self,source:&Path,dest:&Path,deleted:bool,p:&Progress)->Result<Stats> {
-        let kind=Kind::detect(source)?;
-        let target=kind.target(self.format);
-        let mut archive=Archive::open(source,p)?;
-        let raw=kind==Kind::Zip && target==Kind::Zip;
+        self.render_from(&mut RenderSource::open(source, p)?, dest, deleted, p)
+    }
+
+    pub fn render_from(&mut self, input: &mut RenderSource, dest: &Path, deleted: bool, p: &Progress) -> Result<Stats> {
+        let kind = input.kind();
+        let target = kind.target(self.format);
+        let raw = kind == Kind::Zip && target == Kind::Zip;
+        if !raw { input.unpack(p)?; }
+        let source = input.path.as_path();
+        let archive = &mut input.archive;
         let mut stats=Stats::default();
         let cache=tempfile::Builder::new().prefix("bookmanager-page-").tempdir()?;
         let mut edited=HashMap::<usize,PathBuf>::new();
-        let parts=if raw {None} else {Some(archive.unpack(p)?)};
+        let parts = input.parts.as_ref();
         let mut names=HashSet::new();
         let mut ids=HashSet::new();
         let total=self.slots.len();
@@ -132,7 +174,7 @@ impl Recipe<'_> {
             if !item.directory && leaf::comic::page_name(&original) && self.policy.enabled() {
                 p.mark("이미지 최적화",&original,n,total);
                 ensure!(item.size<=bitmap::MAX_BYTES,"변환할 이미지의 크기 한도를 넘었습니다.");
-                let data=if let Some(path)=parts.as_ref().and_then(|v|v.path(id)) {
+                let data=if let Some(path)=parts.and_then(|v|v.path(id)) {
                     fs::read(path)?
                 } else {archive.read(id,bitmap::MAX_BYTES)?};
                 let mut converted=false;
@@ -153,9 +195,12 @@ impl Recipe<'_> {
             }
             ensure!(names.insert(check_name(&slot.name)?),"저장할 내부 파일명이 중복됩니다.");
         }
-        stats.pages = remap_pages(&mut archive, &self.slots, &ids, deleted, parts.as_ref(), cache.path(), &mut edited)?;
+        stats.pages = remap_pages(archive, &self.slots, deleted, parts, cache.path(), &mut edited)?;
         if raw {
-            let write=|mode:&str,to:&Path|rewrite::reorder(source,to,&self.slots,mode,||p.stopped(),|i,z|{
+            let Reader::Zip(zip) = &mut archive.reader else { unreachable!() };
+            if input.directory.is_none() { input.directory = Some(rewrite::Directory::open(source, zip)?); }
+            let directory = input.directory.as_mut().unwrap();
+            let write=|mode:&str,to:&Path|directory.write(zip,to,&self.slots,mode,||p.stopped(),|i,z|{
                 if let Some(path)=edited.get(&i) {return Ok(Some(fs::read(path)?));}
                 if mode!="auto" {
                     let item=z.by_index(i)?;
@@ -171,7 +216,7 @@ impl Recipe<'_> {
             });
             retry_smaller(source,dest,self.compression,self.policy.enabled(),p,write)?;
         } else {
-            let parts=parts.as_ref().unwrap();
+            let parts=parts.unwrap();
             let items=self.slots.iter().map(|step|{
                 let name:Cow<'_,str>=if step.name.contains('\\') {Cow::Owned(step.name.replace('\\',"/"))}
                     else {Cow::Borrowed(&step.name)};
@@ -186,7 +231,7 @@ impl Recipe<'_> {
 }
 
 fn retry_smaller(source:&Path,dest:&Path,mode:&str,optimize:bool,p:&Progress,
-    write:impl Fn(&str,&Path)->Result<()>)->Result<()> {
+    mut write:impl FnMut(&str,&Path)->Result<()>)->Result<()> {
     write(mode,dest)?;
     if mode=="auto" && optimize && dest.metadata()?.len()>source.metadata()?.len() {
         ensure!(!p.stopped(),"작업 중단");

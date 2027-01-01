@@ -35,14 +35,24 @@ export async function checkSpeechPreferences({ run, source, config }) {
             assert.equal((await run('enter')).speech.confirm,false);
             assert.equal((await run('enter')).speech.confirm,null);
         }
-        assert.equal((await run('tts-progress')).speech.busy,true);
+        const progress = await run('tts-progress');
+        assert.equal(progress.speech.busy, true);
+        assert.equal(progress.speech.count, 4);
+        if (!first.valid) {
+            assert.equal(progress.form.focus, 'Dialog');
+            assert.equal((await run('press-tab')).form.focus, 'Dismiss');
+            assert.equal((await run('press-tab')).form.focus, 'Pages');
+            assert.equal((await run('press-tab')).form.focus, 'Panel');
+            assert.ok((await run('press-tab')).credentialFocused);
+            assert.equal((await run('press-shift-tab')).form.focus, 'Panel');
+        }
         assert.equal((await run('tts-corrupt')).speech.installable,true);
         const installed=await run('tts-ready');
         assert.equal(installed.speech.valid,true);
         assert.equal(installed.speech.count,4);
         assert.equal(installed.form.focus,'Panel');
         assert.equal((await run('tab')).form.focus,'Body(0)');
-        assert.equal((await run('tts-progress')).form.focus,'Body(1)');
+        assert.equal((await run('tts-progress')).form.focus,'Body(0)');
         assert.equal((await run('tts-ready')).form.focus,'Body(0)');
         assert.ok((await run('press-enter')).credentialFocused);
         assert.ok((await run('press-pagedown')).credentialFocused);

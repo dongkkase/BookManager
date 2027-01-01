@@ -119,7 +119,7 @@ impl Desk {
             "enter" if focused.is_some() => return true,
             _ if focused.is_some() => return false,
             "up" | "down" if cfg!(target_os = "macos") && alt && browse => {
-                p.page_scroll(if key == "down" { "pagedown" } else { "pageup" }, shift);
+                p.page_scroll(if key == "down" { "pagedown" } else { "pageup" }, shift, w, cx);
             }
             _=>return false,
         }

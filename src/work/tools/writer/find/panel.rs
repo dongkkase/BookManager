@@ -39,11 +39,14 @@ impl Desk {
             4 => f.fill.focus_handle(cx).focus(w, cx),
             i => f.buttons[if i < 4 { i - 1 } else { i - 2 }].focus(w, cx),
         }
-        if next >= 7 { t.toolbar.rack.scroll_to_bottom(); }
-        else {
+        let before = t.toolbar.rack.offset();
+        if next >= 7 {
+            t.toolbar.rack.set_offset(point(before.x, -t.toolbar.rack.max_offset().y));
+        } else {
             let input = if next < 4 { &f.term } else { &f.fill };
             if let Some(rect) = input.read(cx).rendered_bounds() { keyboard::reveal(&t.toolbar.rack, rect.dilate(px(9.))); }
         }
+        crate::style::scroll::reveal(&t.toolbar.rack, before, w, cx);
         cx.notify();
     }
 

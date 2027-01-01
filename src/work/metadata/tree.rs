@@ -148,18 +148,9 @@ impl Tree {
         self.scroll.set_offset(point(px(0.), px(-Metrics::new().offset(self))));
     }
 
-    pub fn page(&self, key: &str) {
-        let m = Metrics::new();
-        let view = f32::from(self.scroll.bounds().size.height);
-        let page = (view * 0.875).max(1.);
-        let max = (m.height(self) - view).max(0.);
-        let y = match key {
-            "home" => 0.,
-            "end" => max,
-            "pageup" => (m.offset(self) - page).max(0.),
-            _ => (m.offset(self) + page).min(max),
-        };
-        self.scroll.set_offset(point(px(0.), px(-y)));
+    pub fn page(&self, key: &str, w: &Window, cx: &mut App) {
+        let page = (self.scroll.bounds().size.height * 0.875).max(px(1.));
+        crate::style::scroll::vertical_steps(&self.scroll, key, px(40.), page, w, cx);
     }
 
     pub fn show(&mut self,i:usize) {
@@ -176,10 +167,12 @@ impl Tree {
         }
     }
 
-    pub fn focus(&mut self, index: usize) {
+    pub fn focus(&mut self, index: usize, w: &Window, cx: &mut App) {
         if index >= self.rows.len() { return; }
         self.cursor = index;
+        let before = self.scroll.offset();
         Metrics::new().reveal(self, index);
+        crate::style::scroll::reveal(&self.scroll, before, w, cx);
     }
 
     fn reveal(&mut self, target: Row) {
@@ -277,7 +270,10 @@ impl Desk {
     pub(super) fn metadata_select(&mut self,row:Row,toggle:bool,w:&mut Window,cx:&mut Context<Self>) {
         self.finish_metadata_input(w, cx);
         self.work.metadata.editing=None;
-        self.work.metadata.tree.select(&mut self.work.queues[2],row,toggle);
+        let tree = &mut self.work.metadata.tree;
+        let before = tree.scroll.offset();
+        tree.select(&mut self.work.queues[2],row,toggle);
+        crate::style::scroll::reveal(&tree.scroll, before, w, cx);
         self.focus.focus(w,cx);
         cx.notify();
     }

@@ -186,9 +186,13 @@ export async function checkProviderPreferences({ run, source, config }) {
         await run('press-tab');
         await run('press-tab');
         await run('press-tab');
-        assert.deepEqual((await search('many-terms')).filters[0],[42,0,0]);
+        const many=await search('many-terms');
+        assert.deepEqual(many.filters[0],[42,0,0]);
+        assert.ok(many.termMax[0]>0 && many.termY[0]===0);
         const last=await run('press-shift-tab');
         assert.equal(last.form.focus,'Body(42)');
+        assert.equal(last.search.termY[0],last.search.termMax[0]);
+        assert.equal(last.search.viewport[2],many.viewport[2]);
         assert.equal(last.form.visible,true);
         assert.equal((await run('press-tab')).form.focus,'Body(43)');
         const draft=await search('terms');

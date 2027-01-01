@@ -117,7 +117,7 @@ impl Desk {
 
     fn layout_columns(&self, height: f32, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let mut list = col().w_full().id("layout-fields").track_scroll(&self.keys.inner)
+        let mut list = col().w_full().id("layout-fields").smooth_scroll(&self.keys.inner)
             .h_full().pr(px(10.)).overflow_y_scroll();
         let columns = &self.table.editor.active().columns;
         let drag = match self.drag {

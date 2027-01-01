@@ -86,7 +86,7 @@ impl Reader {
             .children((0..3).map(|i| self.role_card(i, column - 30., w, cx).when(!stack, |n| n.flex_1()).when(stack, |n| n.w_full())));
         let body = col().w_full().min_h_0().gap(px(12.)).p(px(pad))
             .pr(px(pad + gutter))
-            .max_h(px(height - 132.)).id("tts-list").overflow_y_scroll().track_scroll(&self.panel_scroll)
+            .max_h(px(height - 132.)).id("tts-list").overflow_y_scroll().smooth_scroll(&self.panel_scroll)
             .child(roles)
             .child(row().items_start().gap(px(7.)).flex_none().mx(px(2.)).mb(px(6.))
                 .child(icon("Info", 14., c.muted).mt(px(2.)))

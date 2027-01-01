@@ -93,13 +93,15 @@ impl Desk {
             panel = panel.child(text(interface::translated!("번호 또는 전체 권수를 확정하지 못한 {}개 파일은 해당 값을 유지합니다.", number(plan.skipped)), c));
         }
         if plan.len() == 0 { return panel.child(text("바뀌는 값이 없습니다.", c)); }
-        panel = panel.child(label("변경 예시 (최대 20개)", 12., interface::list_weight(700.), c.ink).mb(px(4.)));
+        let examples = Lettering::listing(12., 700., c.ink).shape(interface::tr("변경 예시 (최대 20개)"), w);
+        let height = style::shaped_height(&examples, w);
+        panel = panel.child(style::shaped_caption(examples, height).mb(px(4.)));
         let narrow = self.width <= 900.;
         let t = &self.work.tools.tags;
         // The CSS height includes the frame. Keep the values out of the scrollbar gutter.
         let gutter = if t.samples.max_offset().y > px(0.) { 10. } else { 0. };
         let mut samples = col().id("tag-samples").w_full().max_h(px(378.)).pl(px(12.)).pr(px(12. + gutter))
-            .track_scroll(&t.samples).overflow_y_scroll()
+            .smooth_scroll(&t.samples).overflow_y_scroll()
             .when(t.samples.max_offset().y > px(0.), |n| n.track_focus(&t.samples_focus)
                 .focus(move |n| n.bg(rgb(mix(c.soft, c.tint, 0.4)))));
         for (i, (path, before, edits)) in plan.samples().enumerate() {

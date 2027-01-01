@@ -79,7 +79,7 @@ impl Editor {
 
     pub(super) fn focused_cell(&self, node: Div, field: Field, row: usize, c: Colors) -> Div {
         if !self.show_focus || self.field != Some((row, field)) { return node; }
-        let radius = if MOVES.contains(&field) { 10. } else { 6. };
+        let radius = if field.checkbox() { 0. } else if MOVES.contains(&field) { 10. } else { 8. };
         node.relative().child(div().absolute().inset(px(-4.)).rounded(px(radius)).border_2().border_color(rgb(c.accent)))
     }
 }
@@ -136,7 +136,8 @@ impl Desk {
         if w.last_input_was_keyboard() { self.reveal_renamer_field(inner, row, field); }
         if field == Field::Name {
             self.edit_page(row, w, cx);
-            self.work.rename.input.update(cx, |input, cx| input.highlight_all(w, cx));
+            // On Tab the whole filename is selected with its beginning visible.
+            self.work.rename.input.update(cx, |input, cx| input.select_from_end(w, cx));
             return;
         }
         // Only input fields select their row. Tabbing onto an action must not switch previews.
@@ -226,7 +227,7 @@ mod tests {
     #[test]
     fn tab_visits_only_enabled_controls_in_both_directions() {
         let pages = Pages {
-            rows: (0..3).map(|member| Page { member, manual: None, deleted: member == 1 }).collect(),
+            rows: (0..3).map(|member| Page { member, deleted: member == 1 }).collect(),
             deleted: 1, ..Pages::default()
         };
         let next = |from, back| adjacent(3, Some(&pages), from, back);

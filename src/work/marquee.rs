@@ -148,20 +148,37 @@ impl Desk {
                 });
             }
         }
+        self.update_area_preview(p, rect, offset, &rows);
+        self.mark_area_move();
+        cx.notify();
+    }
+
+    // The wheel can move the document for several frames with no new
+    // pointer event. Keep the preview at the same position as mouseup.
+    pub(crate) fn sync_area_scroll(&mut self, scroll: &ScrollHandle, rows: &Rows) {
+        if !self.marquee_active() { return; }
+        let rect = scroll.bounds();
+        let p = self.area_point();
+        let offset = rows.offset(scroll);
+        if self.work.transfer.area.as_ref().is_some_and(|a| a.position != project(p, rect, offset)) {
+            self.update_area_preview(p, rect, offset, rows);
+        }
+    }
+
+    fn update_area_preview(&mut self, p: Point<Pixels>, rect: Bounds<Pixels>, offset: f64, rows: &Rows) {
+        let Some(area) = self.work.transfer.area.as_mut() else { return; };
         area.position = project(p, rect, offset);
         let view = self.browser.shelf_view();
-        area.preview = Some(span(self.grid, view, area.start, area.position, &rows));
+        area.preview = Some(span(self.grid, view, area.start, area.position, rows));
         // GPUI suppresses the normal hover listener while a click is held.
         // Recompute the item under the pointer after edge or wheel scrolling.
-        let point = span(self.grid, view, area.position, area.position, &rows);
+        let point = span(self.grid, view, area.position, area.position, rows);
         let hovered = if rect.contains(&p) && point.row0 < point.row1 && point.columns.0 < point.columns.1 {
             let row = rows.range(point.row0);
             let ix = row.start + point.columns.0;
             (ix < row.end).then(|| (ix, self.browser.entries[ix]))
         } else { None };
         self.shelf_effects.drag_hover(hovered, view);
-        self.mark_area_move();
-        cx.notify();
     }
 
     pub(super) fn end_area(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {

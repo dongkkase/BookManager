@@ -1,13 +1,14 @@
 use super::*;
 use tree::Row;
 
-fn reveal_horizontal(scroll: &ScrollHandle, target: Bounds<Pixels>) {
+fn reveal_horizontal(scroll: &ScrollHandle, target: Bounds<Pixels>, w: &Window, cx: &mut App) {
     let viewport = scroll.bounds();
     if viewport.size.width <= px(0.) { return; }
     let offset = scroll.offset();
     let delta = (viewport.left() - target.left()).max(px(0.)) + (viewport.right() - target.right()).min(px(0.));
     let x = (offset.x + delta).clamp(-scroll.max_offset().x, px(0.));
-    if x != offset.x { scroll.set_offset(point(x, offset.y)); }
+    scroll.set_offset(point(x, offset.y));
+    crate::style::scroll::reveal(scroll, offset, w, cx);
 }
 
 impl Desk {
@@ -36,19 +37,19 @@ impl Desk {
         let tree = &mut state.tree;
         if (state.volume_anchor.is_focused(w) || state.remove_anchor.is_focused(w) && state.resume_file)
             && let Some(i) = self.work.queues[2].active.filter(|&i| i < tree.len) {
-            tree.focus(tree.position(Row::File(i)) - usize::from(reverse));
+            tree.focus(tree.position(Row::File(i)) - usize::from(reverse), w, cx);
             state.tree_focus.focus(w, cx);
             return;
         }
         if state.tree_focus.is_focused(w)
             && let Some(next) = tree.cursor.checked_add_signed(if reverse { -1 } else { 1 })
             && next < tree.rows.len() {
-            tree.focus(next);
+            tree.focus(next, w, cx);
             return;
         }
         if reverse { w.focus_prev(cx); } else { w.focus_next(cx); }
         if state.tree_focus.is_focused(w) {
-            tree.focus(if reverse { tree.rows.len().saturating_sub(1) } else { 0 });
+            tree.focus(if reverse { tree.rows.len().saturating_sub(1) } else { 0 }, w, cx);
         }
     }
 
@@ -72,10 +73,11 @@ impl Desk {
         };
         let state = &mut self.work.metadata;
         if let Some(bounds) = bounds {
+            let before = state.scroll.offset();
             match name {
-                "meta-action" => reveal_horizontal(&state.action_scroll, bounds),
-                "meta-tab" => reveal_horizontal(&state.tab_scroll, bounds),
-                "meta-save" | "meta-auto" => reveal_horizontal(&state.bottom_scroll, bounds),
+                "meta-action" => reveal_horizontal(&state.action_scroll, bounds, w, cx),
+                "meta-tab" => reveal_horizontal(&state.tab_scroll, bounds, w, cx),
+                "meta-save" | "meta-auto" => reveal_horizontal(&state.bottom_scroll, bounds, w, cx),
                 "meta-edit" | "meta-copy" | "meta-choice" | "meta-chip" | "meta-number" | "meta-pick" | "meta-all" => {
                     state.travel = None;
                     // A textarea reveals the caret once its wrapped lines are laid out.
@@ -95,6 +97,9 @@ impl Desk {
                 }
                 _ => {}
             }
+            if before != state.scroll.offset() {
+                crate::style::scroll::reveal(&state.scroll, before, w, cx);
+            }
         }
         if let Some(key) = field {
             let bulk = !index.is_multiple_of(2);
@@ -111,7 +116,7 @@ impl Desk {
     }
 
     pub(crate) fn metadata_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
-        if self.discovery_key(event,w,cx) || self.artwork_key(event,w,cx) {return true;}
+        if self.discovery_key(event,w,cx) {return true;}
         if self.work.tab!=Tab::Metadata {return false;}
         let key=event.keystroke.key.as_str();
         let mods=event.keystroke.modifiers;
@@ -161,10 +166,10 @@ impl Desk {
             match key {
                 "down" => {
                     state.picks.collapsed = None;
-                    state.picks.focus(state.picks.cursor + 1);
+                    state.picks.navigate(state.picks.cursor + 1, true, w, cx);
                     self.menu = Menu::MetaPick;
                 }
-                "up" => state.picks.focus(state.picks.cursor.saturating_sub(1)),
+                "up" => state.picks.navigate(state.picks.cursor.saturating_sub(1), true, w, cx),
                 "escape" | "enter" => (),
                 _ => return true,
             }
@@ -229,7 +234,7 @@ impl Desk {
                 return true;
             }
             if file_check && matches!(key, "up" | "down" | "left" | "right") {
-                if Self::scroll_area_key(&state.tree.scroll, key) { cx.notify(); }
+                if Self::scroll_area_key(&state.tree.scroll, key, w, cx) { cx.notify(); }
                 cx.stop_propagation();
                 return true;
             }
@@ -266,9 +271,10 @@ impl Desk {
         if event.is_held { return true; }
         let state=&mut self.work.metadata;
         let q=&mut self.work.queues[2];
+        let before = state.tree.scroll.offset();
         match key {
             "up" | "down" => state.tree.step(q, if key == "up" { -1 } else { 1 }),
-            "home" | "end" | "pageup" | "pagedown" => state.tree.page(key),
+            "home" | "end" | "pageup" | "pagedown" => state.tree.page(key, w, cx),
             "left" => {
                 if let Some(g) = state.tree.selected.or_else(|| q.active.map(|i| state.tree.parent(i))) {
                     let expanded = !state.tree.closed(g);
@@ -280,7 +286,7 @@ impl Desk {
                     state.tree.select(q, Row::Group(g), true);
                 }
             }
-            "space" if container => state.tree.page("pagedown"),
+            "space" if container => state.tree.page("pagedown", w, cx),
             "enter" if container => (),
             "enter" | "space" => match target {
                 Some(row @ Row::Group(_)) => {
@@ -291,6 +297,9 @@ impl Desk {
                 _ => (),
             },
             _=>return false,
+        }
+        if matches!(key, "up" | "down" | "left" | "right") || matches!(key, "enter" | "space") && !container {
+            crate::style::scroll::reveal(&state.tree.scroll, before, w, cx);
         }
         // Collapsing a different group can shift the focused button's row.
         if let Some(Row::Group(g)) = target && matches!(key, "left" | "right") {

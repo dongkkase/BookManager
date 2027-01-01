@@ -70,7 +70,7 @@ impl Desk {
         } else if field.is_focused(w) && !back { 0 }
         else { return false; };
         self.focus_popup_option(("cover-candidate", index), w, cx);
-        titles.scroll.scroll_to_item(index);
+        crate::style::scroll::reveal_item(&titles.scroll, index, w, cx);
         true
     }
 
@@ -99,7 +99,7 @@ impl Desk {
             "up" | "down" => {
                 let len = titles.items.len();
                 titles.selected = (titles.selected + if key == "up" { len-1 } else { 1 }) % len;
-                titles.scroll.scroll_to_item(titles.selected);
+                crate::style::scroll::reveal_item(&titles.scroll, titles.selected, w, cx);
             }
             "enter" => {
                 let i = titles.selected;
@@ -118,7 +118,7 @@ impl Desk {
         let mut menu = col().absolute().top(relative(1.)).mt(px(5.)).left(px(-1.)).right(px(-1.))
             .max_h(px((self.height * 0.36).min(320.))).p(px(5.)).border_1().border_color(rgb(c.edge))
             .rounded(c.card_radius().min(px(16.))).bg(rgb(c.card)).shadow(dropdown_shadow())
-            .id("cover-title-options").occlude().overflow_y_scroll().track_scroll(&titles.scroll);
+            .id("cover-title-options").occlude().overflow_y_scroll().smooth_scroll(&titles.scroll);
         for (i, candidate) in titles.items.iter().enumerate() {
             let active = titles.selected == i;
             let option = row().w_full().flex_none().min_h(px(interface::row_height(35.))).rounded(px(6.))

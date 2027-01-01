@@ -162,7 +162,7 @@ impl Desk {
         let measured = geometry(&scroll);
         let entity = cx.entity_id();
         let content = div().id("ink-bottom").w_full().max_h(px(self.height * 0.48 - 1.)).overflow_y_scroll()
-            .track_scroll(&scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+            .smooth_scroll(&scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .child(body.when(measured.1 > px(0.), |n| n.pr(px(padding + 8.))));
         col().relative().w_full().max_h(px(self.height * 0.48)).border_t_1().border_color(rgb(c.line)).flex_none()
             .child(content)

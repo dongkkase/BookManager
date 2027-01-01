@@ -66,7 +66,7 @@ impl State {
                     && state.fields[i]==input && state.sync(i,cx)
                 {
                     if i>=3 && state.pending[i-3] {
-                        p.form.terms[i-3].scroll_to_item(state.terms()[i-3].len());
+                        state.reveal = Some(4);
                     }
                     p.changed();
                     cx.notify();

@@ -139,6 +139,6 @@ impl Desk {
         col().w(px(width)).bg(rgb(c.card)).shadow(c.floating_shadow()).rounded(px(18.))
             .border_1().border_color(rgb(c.line)).occlude().overflow_hidden()
             .child(col().id("rating-scroll").max_h(px(self.height - 50.)).w_full().overflow_y_scroll()
-                .track_scroll(&self.keys.scroll).child(panel))
+                .smooth_scroll(&self.keys.scroll).child(panel))
     }
 }

@@ -110,7 +110,7 @@ impl Desk {
         let measured = (scroll.bounds(), scroll.max_offset());
         let gutter = if measured.1.y > px(0.) { 10. } else { 0. };
         let mut jobs = col().w_full().max_h(px(300.)).min_h_0().id("readive-jobs").overflow_y_scroll()
-            .track_scroll(scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
+            .smooth_scroll(scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
         for (i, job) in d.jobs.iter().enumerate() {
             jobs = jobs.child(self.transfer_status(job, i, width - gutter, w, cx));
         }
@@ -313,7 +313,7 @@ impl Desk {
         let content = if let Some(id) = &t.job { self.transfer_result(t, id, width - 20. - right, w, cx) }
             else { self.transfer_form(t, w, cx) };
         let body = col().w_full().min_h_0().py(px(16.)).pl(px(18.)).pr(px(right))
-            .id("delivery-body").overflow_y_scroll().track_scroll(scroll)
+            .id("delivery-body").overflow_y_scroll().smooth_scroll(scroll)
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify())).child(content)
             .when_some(t.error.as_ref(), |n, msg| n.child(transfer_hint(msg, c).py(px(12.)).flex_none().text_color(rgb(c.danger))));
         let measured = (scroll.bounds(), scroll.max_offset());
@@ -328,7 +328,10 @@ impl Desk {
             .border_1().border_color(rgb(c.line)).child(top).child(viewport).child(self.transfer_footer(t, cx));
         Some(center().absolute().inset_0().size_full().occlude().child(style::backdrop(c.scrim(), 6.))
             .child(col().relative().max_h_full().min_h_0().child(self.work.share.gate.wrap(card))
-                .when(self.work.share.gate.root().is_focused(w), |n| n.child(keyboard_ring(c, f32::from(c.card_radius()) + 2., 2.))))
+                .when(self.keys.focus_visible(self.work.share.gate.root(), w), |n| {
+                    let radius = f32::from(c.card_radius());
+                    n.child(visible_ring(c.accent, if radius > 0. { radius + 4. } else { 0. }, 4.))
+                }))
             .children(self.peer_options(t, w, cx)))
     }
 }

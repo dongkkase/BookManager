@@ -104,7 +104,7 @@ impl Desk {
         } else { heading.child(search.opacity(0.42)) };
         let (_, height) = self.txt_find_heights(compact);
         let body = col().id("txt-find-body").w_full().min_h_0().flex_1().overflow_y_scroll()
-            .track_scroll(&self.keys.scroll).p(px(padding)).gap(px(if compact { 12. } else { 16. }))
+            .smooth_scroll(&self.keys.scroll).p(px(padding)).gap(px(if compact { 12. } else { 16. }))
             .child(self.txt_search_bar(1, true, cx))
             .child(col().w_full().flex_none().gap(px(12.)).child(heading).child(self.txt_preview(height, cx)));
         let action = |text, primary, available| {

@@ -37,7 +37,7 @@ pub(super) struct Editor {
 
 impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
-        let input = cx.new(|cx| TextInput::new("",cx));
+        let input = cx.new(|cx| TextInput::folder_field("", cx));
         cx.observe(&input, |_,_,cx| cx.notify()).detach();
         Self{layout:Default::default(),input, tree_focus: cx.focus_handle().tab_stop(true), folded_scroll: None,
             path_edit: None,group:None,format:String::new(),flatten:false,legacy_cbr:false,seen:0,checking:None,outputs:HashMap::new(),
@@ -144,6 +144,13 @@ impl Desk {
         let state = &self.work.organizer;
         serde_json::json!({
             "active": state.layout.active(),
+            "preview": state.area.as_ref().and_then(|a| a.preview.as_ref())
+                .map(|range| state.layout.rows[range.clone()].iter().filter(|r| r.at.is_some()).count()),
+            "proposed": state.layout.rows.iter().filter_map(|row| row.at).take(16)
+                .map(|(i,j)| self.work.queues[0].files[i].org.volumes[j].proposed(&self.work.rename.opts.format))
+                .collect::<Vec<_>>(),
+            "titles": state.layout.rows.iter().filter_map(|row| state.outputs.get(&row.at?))
+                .take(16).map(|out| filename(&out.path)).collect::<Vec<_>>(),
             "scroll": f32::from(-self.archive_scroll(19).offset().y),
             "extent": f32::from(self.archive_scroll(19).max_offset().y),
             "tree": state.tree_focus.is_focused(w),

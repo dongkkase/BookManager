@@ -155,6 +155,8 @@ pub(super) struct Panel{
     changed:Instant,
     reduced:bool,
     theme: Colors,
+    #[cfg(feature = "visual-checks")]
+    pub(super) stop_center: std::rc::Rc<std::cell::Cell<Option<Point<Pixels>>>>,
     stop_hovered: bool,
     stop_effect: style::Visibility,
     mode:Mode,
@@ -175,7 +177,7 @@ impl Panel{
         serde_json::json!({"mode":format!("{:?}",self.mode),"update":matches!(self.kind,Kind::Update(_)),"reduced":self.reduced,
             "frames":self.animation.as_ref().map_or(0,|a|a.frames.len()),"count":self.cards.len(),
             "images":self.cards.iter().filter(|tile|tile.texture.is_some()).count(),
-            "focused":self.focused, "visibleFocus":self.focus_visible, "current":self.current_name(),"cancelled":n.stopped,"finishing":n.finishing,
+            "focused":self.focused, "visibleFocus":self.focus_visible, "over":self.stop_hovered, "current":self.current_name(),"cancelled":n.stopped,"finishing":n.finishing,
             "fraction":n.fraction(),"footer":self.footer(),"uptime":self.start.elapsed().as_millis()})
     }
 
@@ -222,6 +224,8 @@ impl Panel{
         let focused = files && kind.has_stop_button() && !status.finishing && !status.stopped;
         let focus_visible = (focused || matches!(kind, Kind::Update(_))) && w.last_input_was_keyboard();
         Self{kind,signal,start,changed:start,reduced,mode:Mode::Files,status,footer,cards:vec![],
+            #[cfg(feature = "visual-checks")]
+            stop_center: Default::default(),
             theme, placeholder, stop_hovered: false, stop_effect: style::Visibility::new(focus_visible),
             animation,index:0,decoding:false,closed:false,focused,focus_visible}
     }
@@ -594,8 +598,18 @@ impl Panel{
 
     fn cancel_action(&self, button: Div, pending: bool, cx: &Context<Self>) -> Div {
         if pending { return button.opacity(0.5); }
-        div().child(button.id("stop-work").cursor_pointer()
+        let wrapper = div();
+        #[cfg(feature = "visual-checks")]
+        let wrapper = {
+            let center = self.stop_center.clone();
+            wrapper.on_children_prepainted(move |items, _, _| center.set(items.first().map(|b| b.center())))
+        };
+        wrapper.child(button.id("stop-work").cursor_pointer()
             .on_hover(cx.listener(|s, &over, _, cx| { s.stop_hovered = over; cx.notify(); }))
+            .on_mouse_down(MouseButton::Left, cx.listener(|s, _, _, cx| {
+                s.focused = true;
+                cx.stop_propagation();
+            }))
             .on_click(cx.listener(|s, _, _, cx| s.cancel(cx))))
     }
 
@@ -666,6 +680,14 @@ impl Render for Panel {
             body = body.child(self.stop_button(w, cx).mt(px(14.)));
         }
         center().absolute().top_0().left_0().size_full().occlude()
+            .on_mouse_down(MouseButton::Left, cx.listener(|s, _, _, cx| {
+                // Clicking the dialog surface moves focus off the stop button.
+                if s.focused {
+                    s.focused = false;
+                    s.focus_visible = false;
+                    cx.notify();
+                }
+            }))
             .child(style::backdrop(rgba(0x060b10ca), 12.)).child(body)
     }
 }

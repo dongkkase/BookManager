@@ -62,9 +62,15 @@ impl Options {
         }
     }
 
-    fn highlight(&mut self, i: usize) {
+    fn row_height() -> f32 { 34_f32.max(interface::size(13.) * 1.4 + 2.) }
+
+    fn highlight(&mut self, i: usize, w: &Window, cx: &mut App) {
+        if self.cursor.is_some() {
+            crate::style::scroll::reveal_row(&self.scroll, i, px(Self::row_height()), w, cx);
+        } else {
+            self.scroll.scroll_to_item(i, ScrollStrategy::Nearest);
+        }
         self.cursor = Some(i);
-        self.scroll.scroll_to_item(i, ScrollStrategy::Nearest);
     }
 }
 
@@ -197,13 +203,13 @@ impl Desk {
             match key {
                 "enter" | "space" if !e.is_held => {
                     if options.cursor.is_some() { self.choose_destination(i, w, cx); }
-                    else { options.highlight(i); }
+                    else { options.highlight(i, w, cx); }
                 }
                 "escape" if options.cursor.is_some() => options.cursor = None,
-                "down" => options.highlight((i + 1).min(end)),
-                "up" => options.highlight(i.saturating_sub(1)),
-                "home" => options.highlight(0),
-                "end" => options.highlight(end),
+                "down" => options.highlight((i + 1).min(end), w, cx),
+                "up" => options.highlight(i.saturating_sub(1), w, cx),
+                "home" => options.highlight(0, w, cx),
+                "end" => options.highlight(end, w, cx),
                 _ => return false,
             }
         } else if input.address.focus_handle(cx).is_focused(w) && key == "enter" && !e.is_held {
@@ -244,7 +250,7 @@ impl Desk {
                         cx.stop_propagation();
                     }))
             }).collect::<Vec<_>>()
-        })).size_full().track_scroll(&options.scroll);
+        })).size_full().smooth_scroll(&options.scroll);
         col().absolute().left(rect.left() + px(16.)).top(top).w(width).h(h).p(px(5.)).rounded(px(9.))
             .bg(rgb(c.card)).border_1().border_color(rgb(c.line)).shadow(c.floating_shadow()).occlude().child(rows)
     }
@@ -260,7 +266,7 @@ impl Desk {
         let block = t.session.as_ref().is_some_and(|s| s.flow.marked(at, "link").is_none()
             && s.flow.marked(at, "audioRange").is_none());
         let anchor = body.link_anchor(block).map(|r| self.content_bounds(r)).unwrap_or(stage);
-        let h = 34_f32.max(interface::size(13.) * 1.4 + 2.);
+        let h = Options::row_height();
         let action_h = 32_f32.max(interface::size(12.) * 1.4 + 14.);
         let close = 29_f32.max(interface::size(10.) + 14.);
         let compact = stage.size.width.min(px(492.)) < px(interface::size(172.) + 148.);
@@ -284,7 +290,7 @@ impl Desk {
         let pick = keyboard::click_with_focus(pick, "link-select".into(), Some(&options.focus), cx, |s, w, cx| {
             let f = &mut s.studio_mut().inline.links;
             f.focus.focus(w, cx);
-            if let Some(i) = f.cursor { s.choose_destination(i, w, cx); } else { f.highlight(f.selected); }
+            if let Some(i) = f.cursor { s.choose_destination(i, w, cx); } else { f.highlight(f.selected, w, cx); }
         }).hover(move |n| n.border_color(rgb(c.muted)));
         let action = |text| center().flex_none().h(px(action_h)).px(px(11.)).rounded(px(7.)).border_1().border_color(rgb(c.line))
             .child(label(text, 12., 470., c.ink));

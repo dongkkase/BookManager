@@ -158,8 +158,8 @@ impl Panel {
         if self.now.id!=now.id || !Arc::ptr_eq(&self.now.playlist.queue,&now.playlist.queue) {
             self.cursor=now.playlist.index;
             self.player_cursor = None;
-            self.queue.scroll_to_item(now.playlist.index,ScrollStrategy::Nearest);
-            self.list.scroll_to_item(now.playlist.index,ScrollStrategy::Nearest);
+            self.reveal_track(&self.queue, w, cx);
+            if self.sheet == Sheet::List { self.reveal_track(&self.list, w, cx); }
         }
         if self.now.id!=now.id || self.now.details.title!=now.details.title {
             w.set_window_title(&crate::interface::translated!("{} · 오디오북",now.details.title));

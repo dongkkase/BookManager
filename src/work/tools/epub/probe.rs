@@ -25,6 +25,8 @@ impl Desk {
         report["stepping"] = self.number_repeat.as_ref().map(|(_, up, _)| *up).into();
         report["queueOffset"] = f32::from(-t.scroll.0.borrow().base_handle.offset().y).into();
         report["queueUnit"] = t.queue_row_height().into();
+        report["bodyLimit"] = f32::from(t.body.max_offset().y).into();
+        report["resourceFilter"] = t.filters.kind.into();
         report["assetsOffset"] = f32::from(-t.assets.offset().y).into();
         report["assetsLimit"] = f32::from(t.assets.max_offset().y).into();
         report["assetsLeft"] = f32::from(-t.table.offset().x).into();
@@ -64,6 +66,7 @@ impl Desk {
                 t.dimension.update(cx, |v, cx| v.set("75", w, cx));
                 self.reveal_epub_control(None, w, cx);
             }
+            "composition" => self.focus_tool_control(("epub-info-group", 0usize).into(), w, cx),
             "warning" => self.focus_tool_control("epub-info-warnings".into(), w, cx),
             "mode-focus" => self.focus_tool_control(("epub-set-mode", 0usize).into(), w, cx),
             "resource-mode" => self.focus_tool_control("epub-res-mode".into(), w, cx),

@@ -162,7 +162,7 @@ impl Desk {
         let scroll = div().id(("txt-change-preview", side)).w_full().h(px(interface::size(68.)))
             .overflow_y_scroll().rounded(c.round(6.).min(px(10.))).bg(rgb(c.panel)).border_1().border_color(rgb(c.edge))
             .child(self.selectable(pane, Passage::TextChange(index), side, text, cx));
-        col().flex_1().gap(px(3.)).child(label(title, 11., 400., c.muted)).child(scroll)
+        col().flex_1().gap(px(3.)).child(label(title, 11., 400., c.muted)).child(crate::style::scroll::Area(scroll))
     }
 
     pub(super) fn txt_review(&self, session: &Session, cx: &Context<Self>) -> Div {
@@ -218,12 +218,12 @@ impl Desk {
                 let target = format!("{} · {} · {}", interface::line_number(item.line), text, interface::tr("위치로 이동"));
                 content = content.child(row().mt(px(6.)).child(click(row().min_h(px(interface::size(24.))).child(tab_text(target, c.gold)),
                     "txt-review-go", cx, move |s, w, cx| s.txt_row(index, w, cx))))
-                    .child(div().id("txt-quote-preview").max_h(px(48.)).overflow_y_scroll().mt(px(6.))
+                    .child(crate::style::scroll::Area(div().id("txt-quote-preview").max_h(px(48.)).overflow_y_scroll().mt(px(6.))
                         .border_1().border_color(rgb(c.line)).bg(rgb(c.panel)).rounded(px(6.))
                         .child(self.selectable(style::text_style(11., 400., c.ink)
                             .font_family(if cfg!(windows) { "Consolas" } else { "Menlo" })
                             .line_height(px((interface::size(11.) * 1.2).round())).whitespace_normal().px(px(8.)).py(px(6.)),
-                            Passage::TextChange(index), 2, item.preview.clone(), cx)));
+                            Passage::TextChange(index), 2, item.preview.clone(), cx))));
                 if session.review.total > count {
                     content = content.child(label(interface::translated!("앞의 {}건 표시", number(count)), 11., 400., c.muted));
                 }

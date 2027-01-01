@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { ReadiveStore } from '../backup/legacy2/electron/readive/store.js';
 
-export async function checkDesktopTransfer({source, folder, original, home, txn, token, control, check, press}) {
+export async function checkDesktopTransfer({source, folder, original, home, txn, token, control, check, press, run}) {
     assert.ok(basename(dirname(source)).startsWith('bm-interop-') && folder===join(dirname(source),'books'));
     const dir=join(folder,'Outgoing');
     mkdirSync(dir);
@@ -151,7 +151,13 @@ export async function checkDesktopTransfer({source, folder, original, home, txn,
 
     await send('launch');
     await root();
-    const second=await send('send');
+    assert.equal((await press('shift-tab')).modal, 'send-start');
+    await press('enter');
+    const second = await wait(t => t.job && t.state === 'queued');
+    assert.ok((await run('service-pointer-over-24-212')).direct.deliveryOutline);
+    const firstButton = await press('tab');
+    assert.equal(firstButton.modal, 'send-close');
+    assert.equal(firstButton.direct.deliveryOutline, false);
     const key='jobs/'+second.job;
     const details=await api(key);
     await api(key+'/accept',{manifestId:details.manifest.id});

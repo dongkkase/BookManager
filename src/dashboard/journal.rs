@@ -167,13 +167,15 @@ impl Desk {
         }
     }
 
-    pub fn calendar_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+    pub fn calendar_key(&mut self, key: &str, w: &Window, cx: &mut Context<Self>) -> bool {
         let delta = match key {
             "left" => -1, "right" => 1, "up" => -7, "down" => 7, _ => return false,
         };
         let month = self.month_data();
         self.select_day(month.selected.saturating_add_signed(delta).clamp(1, month.limit));
+        let before = self.home_scroll.offset();
         self.reveal_calendar_focus();
+        crate::style::scroll::reveal(&self.home_scroll, before, w, cx);
         cx.notify();
         true
     }
@@ -215,7 +217,7 @@ impl Desk {
                 s.calendar_date(previous.year(), previous.month() as usize, 1);
             }), prev_key, cx))
         } else { controls.child(prev_button) };
-        let face = Lettering::workspace(15., 615., c.ink);
+        let face = lettering::control(15., 615., c.ink);
         controls = controls.child(center().min_w(px(95.))
             .child(shaped_caption(face.shape(&month_caption(first), w), leading(face.size, 1.5))));
         let next_button = nav(next_key, "ChevronRight", next <= today);
@@ -282,7 +284,7 @@ impl Desk {
             let color = match day { 0 => c.danger, 6 => c.accent, _ => c.muted };
             weekdays = weekdays.child(center().flex_1().child(label(interface::weekday(day), 12., 450., color)));
         }
-        let mut grid = card(c).p(px(pad)).when(available <= 400., |n| n.px(px(10.))).child(summary).child(weekdays);
+        let mut grid = insight_card(c, pad, w).when(available <= 400., |n| n.px(px(10.))).child(summary).child(weekdays);
         let mut dates = col().id("journal-grid").track_focus(&self.calendar_focus).w_full().flex_none();
         let height = (available * 0.047).clamp(49., 66.);
         let today = self.local_date();
@@ -350,14 +352,15 @@ impl Desk {
                 }
             }));
         }
-        let mut key = row().justify_end().w_full().mt(px(14.)).gap(px(4.))
-            .child(label("짧게", 11., 450., c.muted).line_height(px(interface::size(16.5))));
+        let legend = |title: &'static str| label(title, 11., 450., c.muted)
+            .line_height(px(leading(interface::size(11.), 1.5)));
+        let mut key = row().justify_end().w_full().mt(px(14.)).gap(px(4.)).child(legend("짧게"));
         for (i, ratio) in [0.08, 0.13, 0.18, 0.24].into_iter().enumerate() {
             key = key.child(dot(10., mix(c.card, c.accent, ratio)).w(px(16.)).rounded(px(3.))
                 .when(i == 0, |n| n.ml(px(4.))).when(i == 3, |n| n.mr(px(4.))));
         }
         grid = grid.child(dates).child(grow());
-        grid.child(key.child(label("길게", 11., 450., c.muted)))
+        grid.child(key.child(legend("길게")))
     }
 
     fn day_panel(&self, month: &Month, pad: f32, wide: bool, w: &Window, cx: &Context<Self>) -> Div {
@@ -370,7 +373,7 @@ impl Desk {
         let mut weekday_face = lettering::control(13., 425., c.muted);
         weekday_face.spacing = title.spacing * title.size / weekday_face.size;
         let duration = lettering::control(15., 595., c.accent);
-        let mut panel = card(c).p(px(pad)).w_full().when(wide, |n| n.flex_grow(1.))
+        let mut panel = insight_card(c, pad, w).w_full().when(wide, |n| n.flex_grow(1.))
             .child(row().w_full().gap(px(8.)).mb(px(15.)).flex_wrap().justify_between()
                 .child(row().gap(px(6.))
                     .child(shaped_caption(title.shape(&date_caption(date), w), leading(title.size, 1.3)))
@@ -399,7 +402,11 @@ impl Desk {
         }
         let max = if wide { (available * 0.155).clamp(174., 254.) } else { 240. };
         let mut list = col().id(SharedString::from(format!("daily-{}", day.date))).max_h(px(max))
-            .w_full().flex_none().overflow_y_scroll().track_scroll(&self.day_scroll);
+            .w_full().flex_none().overflow_y_scroll()
+            .when(self.day_scroll.max_offset().y > px(0.), |n| n.pr(px(10.)));
+        let title_height = leading(interface::size(14.), 1.5);
+        let credit_height = leading(interface::size(12.), 1.5);
+        let mut edge = 0.;
         for (i, item) in entries.iter().take(20).enumerate() {
             let (cover, title, subtitle) = if let Some(id) = item.book {
                 let book = &self.lib.books[id];
@@ -409,13 +416,18 @@ impl Desk {
                     interface::tr("현재 라이브러리에 없는 책").to_owned(), String::new())
             };
             let color = if item.book.is_some() { c.ink } else { c.muted };
-            let entry = row().py(px(9.)).flex_none().w_full().gap(px(if available <= 520. { 6. } else { 12. }))
+            let text_height = title_height + if subtitle.is_empty() { 0. } else { 4. + credit_height };
+            let height = snapped_height(&mut edge, text_height.max(57.) + 2. * 9. + 1., w.scale_factor());
+            let entry = row().h(px(height)).py(px(9.)).flex_none().w_full().gap(px(if available <= 520. { 6. } else { 12. }))
                 .border_b_1().border_color(rgb(mix(c.card, c.line, 0.7))).child(cover)
-                .child(col().flex_1().gap(px(4.)).child(line(title.clone(), 14., 590., color)
+                .child(col().flex_1().min_w_0().gap(px(4.)).child(line(title.clone(), 14., 590., color)
+                    .line_height(px(title_height))
                     .when(item.book.is_some(), |n| n.group_hover("journal-entry", move |n| n.text_color(rgb(c.accent)))))
-                    .when(!subtitle.is_empty(), |n| n.child(line(subtitle, 12., 425., c.muted))))
+                    .when(!subtitle.is_empty(), |n| n.child(line(subtitle, 12., 425., c.muted)
+                        .line_height(px(credit_height)))))
                 .when(item.completed, |n| n.child(title_hint(center().id(("day-done", i)).child(icon("BookCheck", 15., c.good)), "완독", c)))
-                .child(label(elapsed(item.seconds), 13., 630., color)).child(icon("ChevronRight", 14., c.muted));
+                .child(label(elapsed(item.seconds), 13., interface::list_weight(630.), color))
+                .child(icon("ChevronRight", 14., c.muted));
             list = if let Some(id) = item.book {
                 list.child(title_hint(click(entry.group("journal-entry"), ("day-book", i), cx, move |s, w, cx| s.read(id, w, cx)), title, c))
             } else { list.child(entry) };
@@ -423,7 +435,9 @@ impl Desk {
         if entries.len() > 20 {
             list = list.child(label(translated!("외 {}권", entries.len() - 20), 12., 450., c.muted).my(px(4.)));
         }
-        panel = panel.child(list);
+        // The day list owns wheel gestures even at its first and last row.
+        panel = panel.child(self.scroll_region(list, &self.day_scroll, 98, cx).flex_none()
+            .on_scroll(|_, _, cx| cx.stop_propagation()));
         if let Some((seconds, books, _)) = sync {
             let title = translated!("리디브 동기화 기록 · {} · {}권", elapsed(seconds), books);
             panel = panel.child(grow()).child(title_hint(row().id("journal-sync").w_full().pt(px(13.)).pl(px(3.)).pb(px(1.))

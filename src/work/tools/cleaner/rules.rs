@@ -19,9 +19,10 @@ impl Desk {
             || t.session.as_ref().is_some_and(|s| s.docs[1].read(cx).composing())
     }
 
-    pub(crate) fn reveal_txt_control(&self, name: &str, mut bounds: Bounds<Pixels>) {
+    pub(crate) fn reveal_txt_control(&self, name: &str, mut bounds: Bounds<Pixels>, w: &Window, cx: &mut App) {
         if matches!(name, "txt-home" | "txt-open-more" | "txt-again" | "txt-backup" | "txt-save") { return; }
         let settings = matches!(name, "txt-option" | "txt-choice" | "txt-presets" | "txt-preset" | "txt-summary");
+        let animate = crate::style::scroll::capture([27, 25, 26, 24].map(|i| self.cleaner_scroll(i)));
         if name.starts_with("txt-review") {
             bounds.origin.y += keyboard::reveal(self.cleaner_scroll(27), bounds);
         }
@@ -36,14 +37,15 @@ impl Desk {
             keyboard::reveal_in_padded_view(scroll, control, px(5.))
         } else { keyboard::reveal_navigation(scroll, bounds) };
         if self.width <= 910. { keyboard::reveal(self.cleaner_scroll(24), bounds); }
+        animate(w, cx);
     }
 
-    pub(crate) fn reveal_txt_input(&self, w: &Window, cx: &App) {
+    pub(crate) fn reveal_txt_input(&self, w: &Window, cx: &mut App) {
         let t = self.txt();
         for (name, field) in [("txt-preset", &t.name), ("txt-find", &t.searches[0].term),
             ("txt-find", &t.searches[1].term), ("txt-find", &t.searches[1].fill)] {
             if field.focus_handle(cx).is_focused(w) && let Some(bounds) = field.read(cx).rendered_bounds() {
-                self.reveal_txt_control(name, bounds);
+                self.reveal_txt_control(name, bounds, w, cx);
                 return;
             }
         }

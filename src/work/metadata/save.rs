@@ -74,7 +74,7 @@ impl Desk {
         self.finish_metadata_input(w, cx);
         let queue=&self.work.queues[2];
         if self.menu != Menu::None || self.pending || self.work_busy() {return;}
-        if self.work.metadata.covers.choosing {self.message("표지를 확인한 뒤 저장하세요.",cx);return;}
+        if self.work.metadata.covers.origin.is_some() {self.message("표지를 확인한 뒤 저장하세요.",cx);return;}
         if !all && let Some(file) = queue.active.and_then(|i| queue.files.get(i))
             && let Some(reason) = tags::supported(&file.path,file.stamp.size) {
             self.work.metadata.status = reason.to_string();

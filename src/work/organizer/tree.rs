@@ -43,7 +43,23 @@ impl Metrics {
 pub(super) struct Area {
     start:[f32;2],
     end:[f32;2],
+    offset: f32,
     pub(super) preview: Option<std::ops::Range<usize>>,
+}
+
+impl Area {
+    fn update(&mut self, tree: &Layout, metrics: Metrics, offset: f32, end: [f32; 2]) {
+        self.end = end;
+        self.offset = offset;
+        // Commit the selected rows only on release.
+        let low = self.start[1].min(self.end[1]);
+        let high = self.start[1].max(self.end[1]);
+        self.preview = Some(if tree.rows.is_empty() || low >= metrics.top(tree, tree.rows.len()) {
+            0..0
+        } else {
+            metrics.at(tree, low)..metrics.at(tree, high) + 1
+        });
+    }
 }
 
 impl Desk {
@@ -71,7 +87,7 @@ impl Desk {
             state.tree_focus.focus(w, cx);
             cx.notify();
         }
-        self.work.organizer.area = Some(Area { start, end: start, preview: None });
+        self.work.organizer.area = Some(Area { start, end: start, offset: -f32::from(scroll.offset().y), preview: None });
     }
 
     pub(crate) fn organizer_motion(&mut self,e:&MouseMoveEvent,cx:&mut Context<Self>)->bool {
@@ -92,23 +108,23 @@ impl Desk {
         let y=y.clamp(0.,end)+offset;
         if area.preview.is_none() && (x-area.start[0]).abs().max((y-area.start[1]).abs()) <= 3. {return true;}
         if speed!=0. {handle.set_offset(point(px(0.),px(-offset)));}
-        area.end=[x,y];
-        // Preview only the visible rows. The toolbar and selection count are
-        // committed on release, without rebuilding a set on every pointer move.
-        let tree = &state.layout;
-        let metrics = Metrics::new(self.width, self.height);
-        let low = area.start[1].min(y);
-        let high = area.start[1].max(y);
-        area.preview = Some(if low >= metrics.top(tree, tree.rows.len()) {
-            0..0
-        } else {
-            metrics.at(tree, low)..metrics.at(tree, high) + 1
-        });
+        area.update(&state.layout, Metrics::new(self.width, self.height), offset, [x, y]);
         cx.notify();
         true
     }
 
+    pub(super) fn sync_organizer_area(&mut self) {
+        let state = &mut self.work.organizer;
+        let Some(area) = &mut state.area else { return; };
+        let offset = -f32::from(self.work.queues[0].scroll.0.borrow().base_handle.offset().y);
+        if area.preview.is_some() && area.offset != offset {
+            let [x, y] = area.end;
+            area.update(&state.layout, Metrics::new(self.width, self.height), offset, [x, y + (offset - area.offset)]);
+        }
+    }
+
     pub(crate) fn organizer_release(&mut self, cx: &mut Context<Self>) -> bool {
+        self.sync_organizer_area();
         let state = &mut self.work.organizer;
         let Some(area) = state.area.take() else { return false; };
         let Some(range) = area.preview else { return false; };
@@ -182,21 +198,27 @@ impl Desk {
         scroll.set_offset(point(scroll.offset().x, px(-top)));
     }
 
-    pub(crate) fn reveal_organizer_control(&self, bounds: Bounds<Pixels>) {
+    pub(crate) fn reveal_organizer_control(&self, bounds: Bounds<Pixels>, w: &Window, cx: &mut App) {
         let scroll = self.archive_scroll(19);
+        let before = scroll.offset();
         let mut viewport = scroll.bounds();
         let header = px(Metrics::new(self.width, self.height).header);
         viewport.origin.y -= header;
         viewport.size.height += header;
         keyboard::reveal_navigation_in(&scroll, bounds, viewport, px(0.));
+        crate::style::scroll::reveal(&scroll, before, w, cx);
     }
 
-    pub(super) fn organizer_scroll(&self) {
-        keyboard::reveal(&self.work.queues[0].viewport, self.archive_scroll(19).bounds());
+    pub(super) fn organizer_scroll(&self, w: &Window, cx: &mut App) {
+        let scroll = self.archive_scroll(19);
+        let outer = &self.work.queues[0].viewport;
+        let outside = outer.offset();
+        keyboard::reveal(outer, scroll.bounds());
+        crate::style::scroll::reveal(outer, outside, w, cx);
         let tree = &self.work.organizer.layout;
-        let scroll = &self.work.queues[0].scroll.0.borrow().base_handle;
+        let before = scroll.offset();
         let m = Metrics::new(self.width,self.height);
-        let offset = -f32::from(scroll.offset().y);
+        let offset = -f32::from(before.y);
         let height = f32::from(scroll.bounds().size.height);
         let i = tree.active();
         let top = m.top(tree,i);
@@ -205,6 +227,7 @@ impl Desk {
         let new = if top < offset + inset { top - inset } else { (bottom - height).max(offset) };
         let end = (m.top(tree,tree.rows.len()) - height).max(0.);
         scroll.set_offset(point(px(0.),px(-new.clamp(0.,end))));
+        crate::style::scroll::reveal(&scroll, before, w, cx);
     }
 
     pub(crate) fn restore_organizer_tree(&self, w: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -234,7 +257,7 @@ impl Desk {
         if cmd && key=="enter" {return true;}
         if matches!(key, "pageup" | "pagedown" | "space") && self.work.organizer.tree_focused(w) && !cmd {
             let viewport = self.archive_scroll(19).bounds().size.height + px(Metrics::new(self.width, self.height).header);
-            self.page_archive_scroll(19, viewport, key == "pageup" || key == "space" && shift, cx);
+            self.page_archive_scroll(19, viewport, key == "pageup" || key == "space" && shift, w, cx);
             return true;
         }
         let tree=&mut self.work.organizer.layout;
@@ -249,23 +272,30 @@ impl Desk {
                 self.work.organizer.tree_focus.focus(w, cx);
                 None
             }
+            "left" if row.at.is_some() => {
+                let heading = tree.groups[g].start;
+                self.organizer_expand(Some(g), false, false);
+                Some(heading)
+            }
             "left" | "right" if tree.selected_count() == 0 || inside => return true,
+            "right" if tree.selected_count() == 1 && tree.rows.get(index + 1).is_some_and(|r| r.group == g) => {
+                Some(index + 1)
+            }
             "left" | "right" => {
                 self.organizer_expand(None, true, key == "right");
                 None
             }
             "home"=>Some(0),
             "end"=>Some(tree.groups[last].start),
-            "up" | "down" if tree.selected_count() == 0 || inside => Some(0),
-            "up"=>Some(tree.groups[g.saturating_sub(1)].start),
-            "down"=>Some(tree.groups[(g+1).min(last)].start),
+            "up" | "down" => Some(tree.adjacent(key == "down", shift)),
             "r" if shift && inside && tree.selected_count() > 0=>{self.organizer_names(w,cx);return true;}
             "delete"|"backspace"=>{self.organizer_remove(None,cx);return true;}
             _=>return false,
         };
         if let Some(next) = next {
-            self.organizer_highlight(next, false, false, w, cx);
-            self.organizer_scroll();
+            let extend = shift && row.at.is_some() && matches!(key, "up" | "down");
+            self.organizer_highlight(next, extend, false, w, cx);
+            self.organizer_scroll(w, cx);
         }
         cx.notify();
         true

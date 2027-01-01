@@ -10,7 +10,7 @@ pub(crate) fn type_label(name: &str) -> &str {
     }
 }
 
-pub(crate) fn reveal_remove(scroll: &ScrollHandle, index: usize) {
+pub(crate) fn reveal_remove(scroll: &ScrollHandle, index: usize, w: &Window, cx: &mut App) {
     let Some(mut button) = scroll.bounds_for_item(index) else {
         scroll.scroll_to_item(index);
         return;
@@ -20,24 +20,77 @@ pub(crate) fn reveal_remove(scroll: &ScrollHandle, index: usize) {
     button.origin += scroll.offset();
     button.origin.y += (button.size.height - height) * 0.5;
     button.size.height = height;
+    let before = scroll.offset();
     keyboard::reveal_in_padded_view(scroll, button, px(1.));
+    crate::style::scroll::reveal(scroll, before, w, cx);
 }
 
-pub(crate) fn entry() -> Div {
-    row().min_h(px((interface::size(12.) * 1.5).max(24.))).flex_grow_1().flex_shrink_0()
-        .flex_basis(px(120.)).min_w(px(90.)).px(px(4.)).line_height(px(interface::size(12.) * 1.3))
+pub(crate) fn reveal_editor(scroll: &ScrollHandle, w: &Window, cx: &mut App) {
+    if scroll.bounds().size.height <= px(0.) {
+        scroll.scroll_to_bottom();
+    } else {
+        crate::style::scroll::vertical(scroll, "end", w, cx);
+    }
 }
 
-pub(crate) fn chip(text: &str, remove: Stateful<Div>, c: Colors) -> Div {
-    row().max_w_full().min_h(px((interface::size(12.) * 1.5).max(24.))).px(px(8.)).py(px(3.)).gap(px(4.))
-        .rounded(px(6.)).bg(rgb(c.tint))
-        .child(line(text.to_owned(), 12., 550., c.accent).line_height(px(interface::size(12.) * 1.1))).child(remove)
+// The same flow is used by preferences and by the metadata search dialog.
+// Account for the label column, the scrollbar and each chip's remove button.
+pub(crate) struct ChipFlow {
+    width: f32,
+    used: f32,
+    bottom: f32,
+    row: f32,
+    dialog_size: Option<f32>,
+}
+
+impl ChipFlow {
+    pub(crate) fn new(width: f32, scroll: &ScrollHandle) -> Self {
+        let column = if width <= 465. { 0. } else { (width * 0.25).max(148.) };
+        let gutter = if scroll.max_offset().y > px(0.) { 10. } else { 0. };
+        Self { width: (width - column - 16. - gutter).max(1.), used: 0., bottom: 0., row: 0., dialog_size: None }
+    }
+
+    pub(crate) fn dialog(mut self, size: f32) -> Self {
+        self.dialog_size = Some(size);
+        self
+    }
+
+    fn height(&mut self, width: f32, size: f32, w: &Window) -> Pixels {
+        if self.used == 0. || self.used + width > self.width {
+            self.used = 0.;
+            self.row = snapped_height(&mut self.bottom, (size * 1.5).max(24.), w.scale_factor());
+        }
+        self.used += width + 6.;
+        px(self.row)
+    }
+
+    pub(crate) fn entry(&mut self, w: &Window) -> Div {
+        row().h(self.height(120., interface::size(12.), w)).flex_grow_1().flex_shrink_0()
+            .flex_basis(px(120.)).min_w(px(90.)).px(px(4.)).line_height(px(interface::size(12.) * 1.3))
+    }
+
+    pub(crate) fn chip(&mut self, text: &str, remove: Stateful<Div>, c: Colors, w: &Window) -> Div {
+        let (face, leading) = if let Some(size) = self.dialog_size {
+            // Search settings in the metadata dialog use the button font,
+            // without the workspace's inherited letter spacing.
+            (Lettering { size, weight: 550., ink: c.accent, spacing: 0. }, (size * 1.28).max(14.))
+        } else {
+            (Lettering::workspace(12., 550., c.accent), interface::size(12.) * 1.1)
+        };
+        let extra = 20. + interface::size(11.).max(16.);
+        let caption = face.truncate(text, px((self.width - extra).max(1.)), w);
+        let height = self.height(f32::from(caption.width) + extra, face.size, w);
+        row().max_w_full().h(height).flex_none().px(px(8.)).gap(px(4.))
+            .rounded(px(6.)).bg(rgb(c.tint))
+            .child(shaped_caption(caption, leading)).child(remove)
+    }
 }
 
 pub(crate) fn field(focused: bool, scroll: &ScrollHandle, c: Colors) -> Div {
     let gutter = if scroll.max_offset().y > px(0.) { 10. } else { 0. };
     row().relative().w_full().min_w_0().flex_wrap().gap(px(6.)).min_h(px(39.)).max_h(px(130.))
-        .pl(px(7.)).pr(px(7. + gutter)).py(px(6.)).border_1().rounded(px(8.)).cursor_text().bg(rgb(c.card))
+        // The scroll handle includes the border in its viewport.
+        .pl(px(7.)).pr(px(7. + gutter)).pt(px(6.)).pb(px(if gutter > 0. { 8. } else { 6. })).border_1().rounded(px(8.)).cursor_text().bg(rgb(c.card))
         .border_color(rgb(if focused { c.accent } else { c.edge }))
         .when(focused, |n| n.shadow(vec![outline_ring(c.tint, 2.)]))
         .font(interface::ui_font(450.)).text_size(px(interface::size(12.)))

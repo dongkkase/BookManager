@@ -170,7 +170,7 @@ export async function checkReadive({source,port,config,run,folder,library,root})
     const { checkMobileTransfer } = await import('./check-mobile-transfer.mjs');
     await checkMobileTransfer({source,folder,root,library,original,home,txn,token});
     const { checkDesktopTransfer } = await import('./check-desktop-transfer.mjs');
-    await checkDesktopTransfer({source,folder,original,home,txn,token,control,check,press:key});
+    await checkDesktopTransfer({source,folder,original,home,txn,token,control,check,press:key,run});
     const { checkReadingExchange } = await import('./check-reading-exchange.mjs');
     await checkReadingExchange({source,folder,original,home,txn,token,config,library});
     const { checkReadingActivity } = await import('./check-reading-activity.mjs');

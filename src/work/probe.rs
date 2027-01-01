@@ -63,6 +63,11 @@ impl Desk {
             "visible":self.visible.clone().last(),
             "cursor":self.work.cursor,
         });
+        result["tableScroll"] = serde_json::json!([self.table.offset, self.table.max(self.grid.width),
+            -f32::from(self.grid_scroll.0.borrow().base_handle.offset().y)]);
+        if let Some(frames) = cx.try_global::<crate::style::scroll::Samples>() {
+            result["scrollFrames"] = serde_json::json!(frames.0);
+        }
         result["archiveStatus"] = self.archive_analysis_status().into();
         if self.menu == Menu::WorkReport {
             let list = &self.keys.inner;
@@ -96,7 +101,7 @@ impl Desk {
             "organize-work-log-hover"=>{}
             "organize-work-log-change"=>{
                 let q=&mut self.work.queues[1];
-                q.files[1].pages.rows[0].manual=Some("Changed.png".into());
+                q.files[1].pages.manual.insert(0, "Changed.png".into());
             }
             "organize-work-log-fields"=>{
                 for (i,f) in self.work.queues[2].files.iter_mut().enumerate() {
@@ -218,9 +223,50 @@ impl Desk {
         }
         if let Some(gesture) = op.strip_prefix("organize-gesture-org-") {
             let bounds = self.archive_scroll(19).bounds();
+            if matches!(gesture, "end-home" | "home-end") {
+                let keys = if gesture == "end-home" { ["end", "home"] } else { ["home", "end"] };
+                return keys.into_iter().map(|key| PlatformInput::KeyDown(KeyDownEvent {
+                    keystroke: Keystroke::parse(key).unwrap(), is_held: false, prefer_character_input: false,
+                })).collect();
+            }
+            if gesture == "thumb-end" {
+                let x = bounds.right() - px(5.);
+                let from = point(x, bounds.top() - px(self.organizer_header_height()) + px(6.));
+                let to = point(x, bounds.bottom() - px(1.));
+                return vec![down(from), movement(to), up(to)];
+            }
+            if gesture.starts_with("wheel-") {
+                let position = match gesture {
+                    "wheel-columns" => bounds.origin + point(px(112.), px(-14.)),
+                    "wheel-volume" => self.organizer_title_point(1),
+                    "wheel-path" => point(bounds.center().x, bounds.top() + px(14.)),
+                    _ => bounds.origin + point(px(112.), px(14.)),
+                };
+                let deltas: &[f32] = match gesture {
+                    "wheel-step" | "wheel-reduced" => &[-2.],
+                    "wheel-repeat" => &[-2., -2., -2.],
+                    "wheel-reverse" => &[-2., -2., 2.],
+                    "wheel-volume" | "wheel-heading" | "wheel-path" | "wheel-columns" => &[0.],
+                    _ => panic!("unknown organizer wheel input"),
+                };
+                let mut events = vec![PlatformInput::MouseMove(MouseMoveEvent { position, ..Default::default() })];
+                events.extend(deltas.iter().map(|&lines| {
+                    let delta = if lines == 0. { ScrollDelta::Pixels(point(px(0.), px(-48.))) }
+                        else { ScrollDelta::Lines(point(0., lines)) };
+                    PlatformInput::Scroll(ScrollEvent { position, delta, ..Default::default() })
+                }));
+                return events;
+            }
             let blank = point(bounds.left() + px(92.), bounds.bottom() - px(7.));
             let last = self.organizer_title_point(7) + point(px(235.), px(0.));
             let first = self.organizer_title_point(1);
+            if matches!(gesture, "sweep" | "sweep-end") {
+                let position = first + point(px(160.), -self.archive_scroll(19).offset().y);
+                if gesture == "sweep-end" { return vec![up(position)]; }
+                let delta = ScrollDelta::Lines(point(0., -12.));
+                return vec![down(first), movement(position),
+                    PlatformInput::Scroll(ScrollEvent { position, delta, ..Default::default() })];
+            }
             return match gesture {
                 "item" => vec![down(first), up(first)],
                 "double" => vec![PlatformInput::MouseDown(MouseDownEvent {
@@ -330,6 +376,28 @@ impl Desk {
                 let from=p(3.,43.);
                 let to=p(f32::from(area.size.width)-48.,self.grid.step+38.);
                 events.extend([down(from),movement(to),up(to)]);
+            }
+            "organize-gesture-table-shift" | "organize-gesture-table-side" | "organize-gesture-table-trackpad"
+            | "organize-gesture-table-home" => {
+                let position = area.center();
+                let home = op.ends_with("-home");
+                let shift = op.ends_with("-shift") || home;
+                let delta = if shift { ScrollDelta::Lines(point(0., -2.)) }
+                    else if op.ends_with("-side") { ScrollDelta::Lines(point(-2., 0.)) }
+                    else { ScrollDelta::Pixels(point(px(32.), px(0.))) };
+                events.push(PlatformInput::MouseMove(MouseMoveEvent { position, ..Default::default() }));
+                events.push(PlatformInput::Scroll(ScrollEvent {
+                    position, delta, modifiers: Modifiers { shift, ..Default::default() }, ..Default::default()
+                }));
+                if home {
+                    let logo = self.control_center(keyboard::Area::Header, "brand-home");
+                    events.extend([down(logo), up(logo)]);
+                }
+            }
+            "organize-gesture-sweep-wheel" => {
+                let position = p(322., self.grid.step * 2.5);
+                let delta = ScrollDelta::Lines(point(0., -24.));
+                events.push(PlatformInput::Scroll(ScrollEvent { position, delta, ..Default::default() }));
             }
             "organize-gesture-sweep-start" | "organize-gesture-sweep-finish" | "organize-gesture-sweep-selected"
             | "organize-gesture-sweep-add" | "organize-gesture-sweep-shift" | "organize-gesture-sweep-cover"

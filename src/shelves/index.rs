@@ -50,7 +50,7 @@ impl Desk {
         let Some(&key) = self.browser.letters.get(slot) else { return; };
         let Some(ix) = self.browser.reveal_letter(key, &self.lib) else { return; };
         self.letter_at = Some(slot);
-        self.reveal(ix, ScrollStrategy::Top);
+        self.align_shelf_item(ix, w, cx);
         self.grid_offset = ix;
         self.reveal_initial(slot, w);
         self.letter_focus.focus(w, cx);
@@ -70,7 +70,9 @@ impl Desk {
             _ => return,
         };
         self.letter_at = Some(next);
+        let before = self.letters.offset();
         self.reveal_initial(next, w);
+        crate::style::scroll::reveal(&self.letters, before, w, cx);
         cx.notify();
     }
 
@@ -125,13 +127,13 @@ impl Desk {
                 .when(current && focused, |n| n.border_1().border_color(rgb(c.accent)))
                 .cursor_pointer().children(labels.into_iter().map(|text| shaped_caption(face.shape(text, w), LINE)))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {
-                    s.drag = Some(Drag::Letters);
                     s.letter_jump(i, w, cx);
+                    s.drag = Some(Drag::Letters);
                     cx.stop_propagation();
                 }));
             title_hint(self.bar_button(node, button, cx), hint, c)
         });
-        let rail = col().id("letters").size_full().overflow_y_scroll().track_scroll(&self.letters)
+        let rail = col().id("letters").size_full().overflow_y_scroll().smooth_scroll(&self.letters)
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .child(div().relative().w_full().flex_none().h(px(rows.top(n))).children(buttons));
         let scrollbar = if !self.table_without_columns() && self.shelf_rows().limit(g.height) > 0. { 10. } else { 0. };

@@ -65,6 +65,8 @@ pub(super) struct Voice {
     replacement: Entity<TextInput>,
     initial: Vec<Word>,
     entries: Vec<Entry>,
+    removed: Option<usize>,
+    reveal_new: bool,
     heights: [Option<f32>; 3],
     original: Entity<Manuscript>,
     spoken: Entity<Manuscript>,
@@ -93,7 +95,7 @@ impl Voice {
         observe(&replacement, cx);
         Self {
             span: None, revision: 0, mode: "auto", modified: false, replacement,
-            initial: vec![], entries: vec![],
+            initial: vec![], entries: vec![], removed: None, reveal_new: false,
             heights: [None; 3],
             original: cx.new(|cx| Manuscript::text_preview(Default::default(), cx)),
             spoken: cx.new(|cx| Manuscript::text_preview(Default::default(), cx)),
@@ -124,6 +126,8 @@ impl Voice {
         self.initial.clear();
         self.spoken_text.clear();
         self.entries.clear();
+        self.removed = None;
+        self.reveal_new = false;
         self.warning.clear();
     }
 
@@ -135,7 +139,7 @@ impl Voice {
         self.version += 1;
     }
 
-    pub fn busy(&self) -> bool { self.pending || self.waiting.is_some() }
+    pub fn busy(&self) -> bool { self.pending || self.waiting.is_some() || self.reveal_new }
     fn fields(&self) -> impl Iterator<Item=&Entity<TextInput>> {
         self.entries.iter().flat_map(|row| [&row.source, &row.reading])
     }
@@ -172,7 +176,8 @@ impl Voice {
         }
         let mut root = s.current().content.clone();
         if self.modified {
-            let mode = if replace && tts::draft_error(&[], Some(text)).is_some() { "skip" } else { self.mode };
+            // Preview ignores an invalid replacement mark. Saving still requires a valid draft.
+            let mode = if replace && tts::draft_error(&[], Some(text)).is_some() { "auto" } else { self.mode };
             span.change(&s.flow, &mut root, mode, text)?;
         }
         let settings = if preview { Value::Null } else if words == self.initial { s.project().tts.clone() }
@@ -208,7 +213,7 @@ impl Session {
 
 #[cfg(feature="visual-checks")]
 impl Desk {
-    pub(super) fn voice_report(&self,cx:&App)->Value {
+    pub(super) fn voice_report(&self, w: &Window, cx: &App)->Value {
         let t=self.studio();
         let Some(s)=t.session.as_ref() else {return Value::Null;};
         let v=&t.voice;
@@ -219,6 +224,13 @@ impl Desk {
             [&self.keys.inner, &self.keys.scroll].iter().all(|s| s.bounds().top() <= bounds.top() && s.bounds().bottom() >= bounds.bottom())
         });
         json!({"words":tts::words(s.project()).unwrap_or_default().len(),"parts":count,
+            "field":v.fields().position(|f| f.focus_handle(cx).is_focused(w)),
+            "input":if v.replacement.focus_handle(cx).is_focused(w) { Some("replacement") }
+                else if v.original.focus_handle(cx).is_focused(w) { Some("original") }
+                else if v.spoken.focus_handle(cx).is_focused(w) { Some("spoken") } else { None },
+            "windowScroll":-f32::from(self.keys.scroll.offset().y),"windowLimit":f32::from(self.keys.scroll.max_offset().y),
+            "listScroll":-f32::from(self.keys.inner.offset().y),"listLimit":f32::from(self.keys.inner.max_offset().y),
+            "replaceHover":self.bar_hover.amount(shell::BarButton::Context(Menu::Writer, "voice-mode", 2)),
             "lastVisible":last_visible,"dirty":v.dirty(cx),"rows":v.entries.len(),"warning":v.invalid.is_some() || !v.warning.is_empty(),"mode":v.mode,
             "original":visible.then(||v.original.read(cx).text().to_string()),
             "spoken":visible.then(||v.spoken.read(cx).text().to_string())})
@@ -229,7 +241,7 @@ impl Desk {
             "voice-panel"=>{
                 self.studio().body.update(cx,|m,cx|m.show(0.."하늘을".len(),false,w,cx));
                 self.writer_voice(w,cx);
-                self.voice_mode("replace",w,cx);
+                self.voice_mode("replace",cx);
                 self.add_voice_word(w, cx);
                 let v=&mut self.studio_mut().voice;
                 let entry = &v.entries[0];

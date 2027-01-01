@@ -160,7 +160,7 @@ impl Reader {
                 // GPUI activates the focused field once on key-up.
                 "enter" | "space" => {}
                 _ => if let Some(menu) = &mut self.voice.dropdown {
-                    menu.navigate(key);
+                    menu.navigate(key, w, cx);
                     cx.notify();
                 },
             }

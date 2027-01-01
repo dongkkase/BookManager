@@ -72,6 +72,38 @@ impl Desk{
                 self.external_drop(&[profile::root().join("sample.cbz")],w,cx);
                 assert!(self.menu==Menu::None && self.work.tab==tab && self.transfer_locked());
             }
+            "over" | "away" | "blank" | "down" | "outside" | "click" => {
+                let job = self.work.job.as_ref().unwrap();
+                let panel = job.panel.read(cx);
+                assert!(!panel.preparing_install() && !job.signal.snapshot().stopped);
+                let mut position = panel.stop_center.get().unwrap();
+                if matches!(action, "away" | "blank" | "outside") { position.y -= px(44.); }
+                let press = matches!(action, "blank" | "down" | "click");
+                let release = matches!(action, "blank" | "outside" | "click");
+                w.on_next_frame(move |w, cx| {
+                    w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent {
+                        position, pressed_button: (release && !press).then_some(MouseButton::Left), ..Default::default()
+                    }), cx);
+                    if press {
+                        w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
+                            position, button: MouseButton::Left, click_count: 1, ..Default::default()
+                        }), cx);
+                    }
+                    if release {
+                        w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent {
+                            position, button: MouseButton::Left, click_count: 1, ..Default::default()
+                        }), cx);
+                    }
+                });
+            }
+            "long" | "short" => {
+                let job = self.work.job.as_ref().unwrap();
+                let name = if action == "long" {
+                    "겨울. 숲에서 만난 여우와 여름 바다 산책 · The journey across the ocean (완전판) 아주오래전부터계속이어지는아무띄어쓰기도없는여러줄짜리긴파일명새벽길따라서다시마을로돌아가는여우의마지막이야기와부록 001.cbz"
+                } else { "00 씨앗 여행 01권.cbz" };
+                job.signal.archive_file(name, 38, 100, false);
+                job.panel.update(cx, |panel, cx| panel.sync_probe(w, cx));
+            }
             "index"|"indexed"|"metadata"|"placeholder"|"card"|"broken"|"wait"|"empty"|"download"=>{
                 let job=self.work.job.as_ref().unwrap();
                 let p=job.signal.clone();

@@ -140,7 +140,7 @@ impl Reader {
         let x = (left + 170. + picker - width).max(5.);
         let active = v.voice_index();
         let mut list = col().w_full().h_full().px(px(5.)).py(px(5.)).when(total > height, |n| n.pr(px(15.)))
-            .id("voice-list").overflow_y_scroll().track_scroll(&self.panel_scroll);
+            .id("voice-list").overflow_y_scroll().smooth_scroll(&self.panel_scroll);
         for (id, option) in choices.into_iter().enumerate() {
             let cell = row().w_full().h(px(option.height())).flex_none().rounded(px(6.));
             list = match option {

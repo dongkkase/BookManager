@@ -5,6 +5,8 @@ impl Desk {
         let d=&self.work.metadata.explorer;
         serde_json::json!({
             "dialogFocused":self.keys.dialog_focused(w),
+            "status":d.session.as_ref().map(|v| render::result_status(Some(v),
+                self.work.metadata.lookup.pending && !v.detail_pending && !v.assist.busy, &self.work.metadata.lookup.error)),
             "noticeTop":d.session.as_ref().map(|v| -f32::from(v.notice_scroll.offset().y)),
             "focusedHit":self.result_option_index("api-hit",w),
             "index":d.session.as_ref().map(|v|v.selected),
@@ -16,7 +18,8 @@ impl Desk {
             "next":d.session.as_ref().is_some_and(|v|v.results.next),
             "assist":d.session.as_ref().map(|v|v.assist_status(&d.titles)),
             "draft":d.form.is_some(),"type":d.form.as_ref().map(|f| api::type_key(f.media)),"omitted":d.policy.filter(Media::Comic).0[2].len(),
-            "openType":d.form.as_ref().and_then(|form| form.choice),
+            "openType":self.work.metadata.dropdown.as_ref().filter(|m| m.popup.field == dropdown::Trigger::FilterType
+                && !m.popup.motion.closing).map(|m| m.popup.cursor),
             "termFocus":d.form.as_ref().map(|form|form.term_status(&self.keys.scroll)),
             "terms":d.form.as_ref().map(|form| form.policy.filter(form.media).0.each_ref().map(Vec::len)),
             "title":self.metadata_active().map(|f|get(&f.fields,"title")),
@@ -61,11 +64,25 @@ impl Desk {
         }
         if self.automated && matches!(op, "organize-meta-api-results" | "organize-meta-api-empty"
             | "organize-meta-api-partial" | "organize-meta-api-filtered" | "organize-meta-api-failure"
+            | "organize-meta-api-single" | "organize-meta-api-missing-key"
             | "organize-meta-api-series" | "organize-meta-api-series-empty" | "organize-meta-api-series-failed") {
             let media = self.metadata_active().map_or(Media::Comic, Source::media);
             let series = op.starts_with("organize-meta-api-series");
             let term = if series { self.metadata_active().map(query_for).unwrap_or_default() } else { "01 Coast".into() };
-            let mut session = Session::new(media, Provider::Ridi, term, 1);
+            let source = match op {
+                "organize-meta-api-failure" => Provider::Unified,
+                "organize-meta-api-missing-key" => Provider::Yes24,
+                _ => Provider::Ridi,
+            };
+            let mut session = Session::new(media, source, term, 1);
+            self.work.metadata.lookup.error.clear();
+            if op.ends_with("single") {
+                session.results.errors.push((source, "요청을 처리할 수 없습니다.".into()));
+            }
+            if op.ends_with("missing-key") {
+                let policy = Policy::read(&serde_json::json!({}));
+                self.work.metadata.lookup.error = policy.targets(media, source).unwrap_err().to_string();
+            }
             if op.ends_with("partial") || op.ends_with("failure") {
                 for source in [Provider::Google, Provider::Goodreads, Provider::Anilist, Provider::Vine, Provider::OpenLibrary] {
                     session.results.errors.push((source, "검색 응답을 받지 못했습니다.".into()));
@@ -163,7 +180,7 @@ impl Desk {
                 f.entries[1].update(cx,|input,cx|input.set("연재 중",w,cx));
             }
             "organize-meta-api-save"=>self.save_filter_form(w,cx),
-            "organize-meta-api-sources"=>self.choose_source(w,cx),
+            "organize-meta-api-sources"=>self.open_metadata_dropdown(dropdown::Trigger::Source,w,cx),
             _=>panic!("unknown provider check"),
         }
         cx.notify();

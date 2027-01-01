@@ -238,7 +238,7 @@ impl Desk {
     }
 
     pub(crate) fn index_hint(&self, w: &Window) -> Option<Anchored> {
-        if !self.work.folder() || self.menu != Menu::None || !self.search_result()?.hint { return None; }
+        if !self.work.folder() || !self.search_result()?.hint { return None; }
         let bounds = self.find.query_bounds.get()?;
         let c = self.c;
         let arrow = canvas(|_,_,_| (), move |bubble,_,w,_| {

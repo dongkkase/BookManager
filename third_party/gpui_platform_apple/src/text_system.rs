@@ -10,7 +10,7 @@ use core_graphics::{
     base::{CGFloat, CGGlyph, kCGImageAlphaPremultipliedLast},
     color_space::CGColorSpace,
     context::{CGContext, CGTextDrawingMode},
-    geometry::CGPoint,
+    geometry::{CGAffineTransform, CGPoint},
 };
 use core_text::{
     font::CTFont,
@@ -84,6 +84,10 @@ struct AppleTextSystemState {
     font_ids_by_postscript_name: FxHashMap<String, FontId>,
     font_ids_by_font_key: FxHashMap<FontKey, SmallVec<[FontId; 4]>>,
     has_color_glyphs: Vec<bool>,
+    // The atlas key includes FontId. Keep slanted and upright rasters distinct
+    // even though CoreText shapes both with the same font and advances.
+    oblique_ids: FxHashMap<FontId, FontId>,
+    synthetic: FxHashSet<FontId>,
     tab_paragraph_styles: FxHashMap<(FontId, Pixels), TabParagraphStyle>,
     /// CoreText rebuilds its glyph advance cache for every new `CTFont`, so `layout_line`
     /// keeps the fonts it sets instead of making a fresh one for each run of each line.
@@ -92,6 +96,7 @@ struct AppleTextSystemState {
 
 /// Font sizes can animate, so the cache is cleared rather than left to grow.
 const MAX_SIZED_FONTS: usize = 256;
+const OBLIQUE_SLOPE: f32 = 0.25;
 
 impl AppleTextSystem {
     /// Create a new AppleTextSystem.
@@ -102,6 +107,8 @@ impl AppleTextSystem {
             fonts: Vec::new(),
             font_selections: FxHashMap::default(),
             font_ids_by_postscript_name: FxHashMap::default(),
+            oblique_ids: FxHashMap::default(),
+            synthetic: FxHashSet::default(),
             font_ids_by_font_key: FxHashMap::default(),
             has_color_glyphs: Vec::new(),
             tab_paragraph_styles: FxHashMap::default(),
@@ -189,7 +196,12 @@ impl PlatformTextSystem for AppleTextSystem {
                 },
             )?;
 
-            let font_id = candidates[ix];
+            let mut font_id = candidates[ix];
+            if matches!(font.style, FontStyle::Italic | FontStyle::Oblique)
+                && candidate_properties[ix].style == FontkitStyle::Normal
+            {
+                font_id = lock.oblique_id(font_id);
+            }
             lock.font_selections.insert(font.clone(), font_id);
             Ok(font_id)
         }
@@ -438,9 +450,31 @@ impl AppleTextSystemState {
             .unwrap_or(false)
     }
 
+    fn oblique_id(&mut self, original: FontId) -> FontId {
+        if let Some(id) = self.oblique_ids.get(&original) {
+            return *id;
+        }
+        if self.is_emoji(original) || self.fonts[original.0].properties().style != FontkitStyle::Normal {
+            return original;
+        }
+        let id = FontId(self.fonts.len());
+        self.fonts.push(self.fonts[original.0].clone());
+        self.has_color_glyphs.push(false);
+        self.oblique_ids.insert(original, id);
+        self.synthetic.insert(id);
+        id
+    }
+
     fn raster_bounds(&self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>> {
         let font = &self.fonts[params.font_id.0];
-        let scale = Transform2F::from_scale(params.scale_factor);
+        let factor = params.scale_factor;
+        // Font-kit computes raster bounds from the top left, while Quartz
+        // draws the glyph from its baseline with the positive Y axis up.
+        let scale = if self.synthetic.contains(&params.font_id) {
+            Transform2F::row_major(factor, -factor * OBLIQUE_SLOPE, 0., factor, 0., 0.)
+        } else {
+            Transform2F::from_scale(factor)
+        };
         let bounds: Bounds<DevicePixels> = bounds_from_rect_i(font.raster_bounds(
             params.glyph_id.0,
             params.font_size.into(),
@@ -508,6 +542,10 @@ impl AppleTextSystemState {
                 params.scale_factor as CGFloat,
             );
 
+            if self.synthetic.contains(&params.font_id) {
+                cx.concat_ctm(CGAffineTransform::new(1., 0., OBLIQUE_SLOPE as CGFloat, 1., 0., 0.));
+            }
+
             let subpixel_shift = params
                 .subpixel_variant
                 .map(|v| v as f32 / SUBPIXEL_VARIANTS_X as f32);
@@ -569,6 +607,7 @@ impl AppleTextSystemState {
         let mut string = CFMutableAttributedString::new();
         let mut max_ascent = 0.0f32;
         let mut max_descent = 0.0f32;
+        let mut oblique_ranges = SmallVec::<[_; 4]>::new();
 
         {
             let mut text = text;
@@ -589,6 +628,9 @@ impl AppleTextSystemState {
 
                 let length = utf16_end - utf16_start;
                 let cf_range = CFRange::init(utf16_start, length);
+                if length > 0 && self.synthetic.contains(&run.font_id) {
+                    oblique_ranges.push(utf16_start..utf16_end);
+                }
                 let font = &self.fonts[run.font_id.0];
 
                 let font_metrics = font.metrics();
@@ -673,7 +715,15 @@ impl AppleTextSystemState {
                     .downcast::<CTFont>()
                     .unwrap()
             };
-            let font_id = self.id_for_native_font(font);
+            let mut font_id = self.id_for_native_font(font);
+            // A styled run may split into several fonts. Apply its slant to
+            // each fallback that lacks italics, keeping color glyphs upright.
+            if !oblique_ranges.is_empty() && let Some(&index) = run.string_indices().first() {
+                let slot = oblique_ranges.partition_point(|range| range.end <= index);
+                if oblique_ranges.get(slot).is_some_and(|range| range.contains(&index)) {
+                    font_id = self.oblique_id(font_id);
+                }
+            }
 
             let glyphs = match runs.last_mut() {
                 Some(run) if run.font_id == font_id => &mut run.glyphs,

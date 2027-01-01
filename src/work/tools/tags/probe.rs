@@ -29,6 +29,12 @@ impl Desk {
             "sampleScrollable":t.samples.max_offset().y > px(0.), "sampleFocused":t.samples_focus.is_focused(w),
             "sampleEnd":t.samples.max_offset().y > px(0.) && -t.samples.offset().y == t.samples.max_offset().y,
             "pendingVisible":t.pending_visible, "pending":t.recovery.len()});
+        report["scopeOffset"] = f32::from(-t.scope.offset().y).into();
+        report["scopeLimit"] = f32::from(t.scope.max_offset().y).into();
+        report["details"] = t.details.into();
+        report["editorCount"] = t.raw[0].split(", ").filter(|v| !v.is_empty()).count().into();
+        report["bodyLimit"] = f32::from(t.body.max_offset().y).into();
+        report["tagInputFocus"] = t.values[1].focus_handle(cx).is_focused(w).into();
         report["sampleOffset"] = f32::from(-t.samples.offset().y).into();
         report["sampleLimit"] = f32::from(t.samples.max_offset().y).into();
         report["sampleHeight"] = f32::from(t.samples.bounds().size.height).into();
@@ -58,6 +64,12 @@ impl Desk {
                 self.reveal_tag_control(None, w, cx);
             }
             "organize-tool-cbz-draft" => t.values[0].update(cx, |v, cx| v.set("판타지, 액션, 판타지", w, cx)),
+            "organize-tool-cbz-mixed-draft" => t.values[0].update(cx, |v, cx| v.set("Book, book, Ｂｏｏｋ, Book, 겨울, 봄", w, cx)),
+            "organize-tool-cbz-long-draft" => {
+                let values = (1..=30).map(|i| format!("도시의 장르 {i:02}")).collect::<Vec<_>>().join(", ");
+                t.values[0].update(cx, |v, cx| v.set(&values, w, cx));
+            }
+            "organize-tool-cbz-help" => self.focus_tool_control("tag-scope-help".into(), w, cx),
             "organize-tool-cbz-kind" => self.focus_tool_control(("tool-choice", 1usize).into(), w, cx),
             "organize-tool-cbz-filter"=>t.query.update(cx,|v,cx|v.set("태그",w,cx)),
             "organize-tool-cbz-backup"=>{t.backup= !t.backup;t.plan=None;}

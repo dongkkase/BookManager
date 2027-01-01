@@ -177,7 +177,8 @@ fn last_visible(visible: &std::ops::Range<usize>, count: usize, gap: Pixels) -> 
 
 #[cfg(feature = "visual-checks")]
 fn capture_moving(s: &Desk, cx: &App) -> bool {
-    s.writer_moving(cx) || s.drag_cards_moving() || s.files.selector_moving() || s.popup_transition.running() || s.shelf_effects.fading() || s.details_motion.running() || s.sidebar_motion.running()
+    crate::style::scroll::moving(cx) || s.table.wheel.moving() || s.writer_moving(cx) || s.drag_cards_moving() || s.files.selector_moving() || s.metadata_dropdown_moving()
+        || s.popup_transition.running() || s.shelf_effects.fading() || s.details_motion.running() || s.sidebar_motion.running()
         || (s.in_studio() || matches!(s.menu, Menu::Search | Menu::Scope | Menu::Target
             | Menu::PickCollection | Menu::NewCollection | Menu::MoveFiles)) && s.bar_hover.running()
         || matches!(s.menu, Menu::Rating(_)) && s.rating.moving()
@@ -321,7 +322,11 @@ impl Probe {
                     visible.contains(&369) && f32::from(s.grid_scroll.0.borrow().base_handle.offset().y) == -9360.
                 }
                 "last" => last_visible(&visible, n, bottom_gap(s)),
-                "first" => visible.contains(&0) && s.grid_scroll.0.borrow().base_handle.offset().y.abs() <= px(1.),
+                "first" => {
+                    // A numbered jump aligns the first card, past the grid's top padding.
+                    let rows = s.shelf_rows();
+                    visible.contains(&0) && (rows.offset(&s.grid_scroll.0.borrow().base_handle) - rows.top(0)).abs() <= 1.
+                }
                 "table" => s.browser.view == View::Table && visible.contains(&0),
                 "tile" => s.browser.view == View::Tile && visible.contains(&0),
                 "grid" => s.browser.view == View::Grid && visible.contains(&0),
@@ -391,6 +396,16 @@ pub(crate) fn click_at(x: f32, y: f32, count: usize, modifiers: Modifiers, w: &m
         PlatformInput::MouseUp(MouseUpEvent { position, button: MouseButton::Left, modifiers, click_count: count }),
         cx,
     );
+}
+
+// A scroll finishes in an on_next_frame callback. Wait for the resulting
+// layout to publish its visible range before dispatching the next input.
+fn after_scroll(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
+    if crate::style::scroll::moving(cx) {
+        w.on_next_frame(move |w, cx| after_scroll(i, desk, w, cx));
+    } else {
+        w.on_next_frame(move |w, cx| interact(i, desk, w, cx));
+    }
 }
 
 fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
@@ -471,10 +486,12 @@ fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
             assert_eq!(b.entries.len(), library::COUNT);
             assert!(s.search.focus_handle(cx).is_focused(w));
             key("escape", w, cx);
-            w.on_next_frame(move |w, cx| click(1409., top + 717., w, cx));
+            let p = desk.read(cx).control_center(keyboard::Area::ShelfStatus, "last-item");
+            w.on_next_frame(move |w, cx| click(f32::from(p.x), f32::from(p.y), w, cx));
         }
         12 => {
-            assert!(last_visible(&s.visible, b.entries.len(), bottom_gap(s)));
+            assert!(last_visible(&s.visible, b.entries.len(), bottom_gap(s)),
+                "range {:?}, bottom gap {:?}, target {}", s.visible, bottom_gap(s), s.grid_offset);
             key("cmd-f", w, cx);
         }
         13 => {
@@ -683,7 +700,7 @@ fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
         }
         _ => unreachable!(),
     }
-    w.on_next_frame(move |w, _| w.on_next_frame(move |w, cx| interact(i + 1, desk, w, cx)));
+    w.on_next_frame(move |w, cx| after_scroll(i + 1, desk, w, cx));
 }
 
 #[cfg(test)]

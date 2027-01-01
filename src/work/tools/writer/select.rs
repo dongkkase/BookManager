@@ -5,7 +5,10 @@ use std::{cell::Cell, rc::Rc};
 pub(super) struct Selects {
     pub(super) controls: [FocusHandle; 6],
     bounds: [Rc<Cell<Option<Bounds<Pixels>>>>; 6],
-    pub(super) cursor: Option<(usize, usize)>,
+    // The template's formatting buttons use command menus. The remaining
+    // fields are native selects in the legacy editor.
+    format: Option<(usize, usize)>,
+    popup: Option<style::SelectPopup<usize>>,
     scroll: UniformListScrollHandle,
 }
 
@@ -14,7 +17,7 @@ impl Selects {
         Self {
             controls: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             bounds: Default::default(),
-            cursor: None,
+            format: None, popup: None,
             scroll: UniformListScrollHandle::new(),
         }
     }
@@ -23,13 +26,41 @@ impl Selects {
         self.controls.iter().any(|h| h.is_focused(w))
     }
 
-    fn highlight(&mut self, k: usize, i: usize) {
-        self.cursor = Some((k, i));
-        self.scroll.scroll_to_item(i, ScrollStrategy::Nearest);
+    pub(super) fn current(&self) -> Option<(usize, usize)> {
+        self.format.or_else(|| self.popup.as_ref().filter(|p| !p.motion.closing).map(|p| (p.field, p.cursor)))
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(super) fn position(&self, w: &Window) -> Option<[f32; 5]> {
+        self.popup.as_ref().filter(|p| !p.motion.closing).map(|p| p.position(w))
+    }
+
+    pub(super) fn reset(&mut self) {
+        self.format = None;
+        self.popup = None;
+    }
+
+    pub(super) fn close(&mut self) {
+        self.format = None;
+        if let Some(p) = &mut self.popup { p.motion.advance(false, std::time::Instant::now()); }
+    }
+
+    fn highlight(&mut self, k: usize, i: usize, w: &Window, cx: &mut App) {
+        self.popup = None;
+        if self.format.is_some_and(|(field, _)| field == k) {
+            crate::style::scroll::reveal_row(&self.scroll, i, px(interface::row_height(32.)), w, cx);
+        } else {
+            self.scroll.scroll_to_item(i, ScrollStrategy::Nearest);
+        }
+        self.format = Some((k, i));
     }
 }
 
 impl Editor {
+    fn format_menu(&self, k: usize) -> bool {
+        self.dialog == Dialog::Presets(presets::Page::Templates) && k > 0
+    }
+
     fn option_count(&self, k: usize) -> usize {
         if matches!(self.dialog, Dialog::Presets(_)) { return self.presets.option_count(k); }
         let second = k == 1;
@@ -78,8 +109,12 @@ impl Desk {
     fn choose_writer_option(&mut self, k: usize, i: usize, w: &mut Window, cx: &mut Context<Self>) {
         let second = k == 1;
         let t = self.studio_mut();
-        t.selects.cursor = None;
+        t.selects.close();
         t.selects.controls[k].focus(w, cx);
+        if i >= t.option_count(k) || !t.format_menu(k) && t.option_index(k, cx) == i {
+            cx.notify();
+            return;
+        }
         match t.dialog {
             Dialog::Presets(_) => self.preset_option(k, i, w, cx),
             Dialog::Css(_) if second => t.sheets.replace = i == 1,
@@ -102,16 +137,55 @@ impl Desk {
         cx.notify();
     }
 
-    pub(super) fn writer_select_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn toggle_writer_select(&mut self, k: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let form = self.studio_mut();
+        form.selects.controls[k].focus(w, cx);
+        if form.selects.current().is_some_and(|(id, _)| id == k) {
+            form.selects.close();
+        } else if let Some(anchor) = form.selects.bounds[k].get() {
+            let count = form.option_count(k);
+            if count == 0 { return; }
+            let selected = form.option_index(k, cx);
+            let labels = (0..count).map(|i| form.option_text(k, i)).collect();
+            let mut popup = style::SelectPopup::workspace(k, anchor, labels, selected, vec![], w, cx);
+            if k == 1 && form.dialog == Dialog::Plain && form.import.multiple() {
+                popup.disable_after(0);
+            }
+            form.selects.format = None;
+            form.selects.popup = Some(popup);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn writer_select_key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let mods = e.keystroke.modifiers;
+        if e.prefer_character_input || mods.control || mods.platform { return false; }
+        let key = e.keystroke.key.as_str();
         let form = self.studio_mut();
         let Some(k) = form.selects.controls.iter().position(|h| h.is_focused(w)) else { return false; };
-        let second = k == 1;
-        let current = form.selects.cursor.map_or_else(|| form.option_index(k, cx), |(_, i)| i);
-        let Some(mut last) = form.option_count(k).checked_sub(1) else { return false; };
-        if second && form.dialog == Dialog::Plain && form.import.multiple() { last = 0; }
+        if !form.format_menu(k) {
+            if let Some((field, index)) = form.selects.current() {
+                if key == "tab" || field != k {
+                    form.selects.close();
+                    return false;
+                }
+                match key {
+                    "escape" | "f4" => form.selects.close(),
+                    "up" if mods.alt => form.selects.close(),
+                    "enter" | "space" => self.choose_writer_option(k, index, w, cx),
+                    _ => if let Some(menu) = &mut form.selects.popup { menu.navigate(key, w, cx); },
+                }
+            } else if matches!(key, "enter" | "space" | "up" | "down" | "f4") {
+                if !e.is_held { self.toggle_writer_select(k, w, cx); }
+            } else { return false; }
+            return true;
+        }
+        if mods.modified() { return false; }
+        let current = form.selects.format.map_or_else(|| form.option_index(k, cx), |(_, i)| i);
+        let Some(last) = form.option_count(k).checked_sub(1) else { return false; };
         match key {
-            "escape" if form.selects.cursor.is_some() => form.selects.cursor = None,
-            "space" | "enter" if form.selects.cursor.is_some() => self.choose_writer_option(k, current, w, cx),
+            "escape" if form.selects.format.is_some() => form.selects.format = None,
+            "space" | "enter" if form.selects.format.is_some() => self.choose_writer_option(k, current, w, cx),
             _ => {
                 let next = match key {
                     "enter" | "space" => current,
@@ -123,7 +197,7 @@ impl Desk {
                     "end" => last,
                     _ => return false,
                 };
-                form.selects.highlight(k, next);
+                form.selects.highlight(k, next, w, cx);
             }
         }
         true
@@ -150,12 +224,12 @@ impl Desk {
             (false, true) => "오디오 용도",
         };
         let label_text = f.option_text(k, f.option_index(k, cx));
-        let template = f.dialog == Dialog::Presets(presets::Page::Templates) && k != 0;
+        let template = f.format_menu(k);
         let field = row().w_full().relative().h(px(self.writer_insets().2.max(interface::size(13.) * 1.4 + 2.)))
             .bg(rgb(if enabled { c.card } else { c.soft }))
             .border_1().border_color(rgb(c.edge)).rounded(px(7.)).px(px(11.)).gap(px(6.))
-            .child(line(label_text, 13., 460., if enabled { c.ink } else { c.disabled }).flex_1().min_w_0()).child(icon("ChevronDown", 13., c.muted))
-            .child(canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {}).absolute().size_full());
+            .child(line(label_text, 13., 400., if enabled { c.ink } else { c.disabled }).flex_1().min_w_0()).child(icon("ChevronDown", 14., c.muted))
+            .child(canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {}).absolute().inset_0());
         let field = if template {
             let text = if k == 2 { interface::tr("텍스트 스타일").to_owned() } else { f.option_text(k, f.option_index(k, cx)) };
             let glyph = ["", "ToolParagraph", "ToolPalette", "ToolHighlighter"][k];
@@ -182,20 +256,49 @@ impl Desk {
             _ => "range-audio",
         };
         if !enabled { return block.child(field); }
+        if !template {
+            let control = keyboard::focusable_with_handle(field, (id, k), &f.selects.controls[k], cx)
+                .cursor_pointer().on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {
+                    w.prevent_default();
+                    s.toggle_writer_select(k, w, cx);
+                    cx.stop_propagation();
+                }));
+            return block.child(control);
+        }
         block.child(keyboard::click_with_focus(field, (id, k).into(), Some(&f.selects.controls[k]), cx, move |d, w, cx| {
             let form = d.studio_mut();
             form.selects.controls[k].focus(w, cx);
-            form.selects.highlight(k, form.option_index(k, cx));
-        }).hover(move |n| if template { n.bg(rgb(c.hover)) } else { n.border_color(rgb(c.accent)) })
+            form.selects.highlight(k, form.option_index(k, cx), w, cx);
+        }).hover(move |n| n.bg(rgb(c.hover)))
             .active(move |n| n.bg(rgb(c.tint))))
     }
 }
 
 impl Desk {
-    pub(super) fn writer_options_menu(&self, cx: &Context<Self>) -> Option<Div> {
+    pub(super) fn writer_options_menu(&mut self, w: &Window, cx: &Context<Self>) -> Option<Div> {
+        if self.studio().selects.format.is_some() { return self.writer_format_menu(cx); }
+        let mut popup = self.studio_mut().selects.popup.take()?;
+        let k = popup.field;
         let f = self.studio();
-        let (k, _) = f.selects.cursor?;
-        let second = k == 1;
+        if !popup.anchored(f.selects.bounds[k].get(), w)
+            || !popup.motion.closing && !f.selects.controls[k].is_focused(w) { return None; }
+        let selected = f.option_index(k, cx);
+        let anchor = popup.anchor;
+        let closing = popup.motion.closing;
+        let list = popup.workspace_view(selected, self, w, cx, move |s, i, w, cx| s.choose_writer_option(k, i, w, cx))?;
+        self.studio_mut().selects.popup = Some(popup);
+        if closing { return Some(list); }
+        Some(list.on_mouse_down_out(cx.listener(move |s, e: &MouseDownEvent, _, cx| {
+            if !anchor.inset(px(-1.)).contains(&e.position) {
+                s.studio_mut().selects.close();
+                cx.notify();
+            }
+        })))
+    }
+
+    fn writer_format_menu(&self, cx: &Context<Self>) -> Option<Div> {
+        let f = self.studio();
+        let (k, _) = f.selects.format?;
         let rect = self.content_bounds(f.selects.bounds[k].get()?);
         let count = f.option_count(k);
         let selected = f.option_index(k, cx);
@@ -208,25 +311,24 @@ impl Desk {
         let rows = uniform_list("writer-options", count, cx.processor(move |d, range: Range<usize>, _, cx| {
             let form = d.studio();
             range.map(|i| {
-                let disabled = form.dialog == Dialog::Plain && second && i == 1 && form.import.multiple();
                 row().id(("writer-option", i)).w_full().h(line_h).rounded(px(6.)).gap(px(6.)).px(px(8.))
-                    .when_else(disabled, |n| n.opacity(0.45), |n| n.cursor_pointer()).when(form.selects.cursor == Some((k, i)), |n| n.bg(rgb(c.tint)))
+                    .cursor_pointer().when(form.selects.format == Some((k, i)), |n| n.bg(rgb(c.tint)))
                     .hover(move |n| n.bg(rgb(c.hover))).active(move |n| n.bg(rgb(c.tint)))
                     .child(line(form.option_text(k, i), 12., 480., if selected == i { c.accent } else { c.ink }).flex_1().min_w_0())
                     .when(selected == i, |n| n.child(icon("Check", 13., c.accent)))
                     .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {
-                        if !disabled { s.choose_writer_option(k, i, w, cx); }
+                        s.choose_writer_option(k, i, w, cx);
                         cx.stop_propagation();
                     }))
             }).collect::<Vec<_>>()
-        })).size_full().track_scroll(&f.selects.scroll);
-        let width = if f.dialog == Dialog::Presets(presets::Page::Templates) && k > 0 { px(242.) } else { rect.size.width };
+        })).size_full().smooth_scroll(&f.selects.scroll);
+        let width = px(242.);
         let surface = col().absolute().left(rect.left().min(px(self.width - 10.) - width)).top(y).w(width).h(height).p(px(4.)).occlude()
             .border_1().border_color(rgb(c.line)).rounded(px(8.)).shadow(c.floating_shadow()).bg(rgb(c.card))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(rows);
         Some(div().absolute().left_0().top_0().size_full().occlude()
             .on_mouse_down(MouseButton::Left, cx.listener(|s, _, _, cx| {
-                s.studio_mut().selects.cursor = None;
+                s.studio_mut().selects.close();
                 cx.stop_propagation();
                 cx.notify();
             })).child(surface))

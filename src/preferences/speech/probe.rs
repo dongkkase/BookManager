@@ -27,7 +27,7 @@ impl Desk {
             "invalid-json"=>{self.stage_speech(1,"{}");return;}
             "clear"=>PrefAction::Erase(Secret::Voice(0)),
             "undo-json"=>PrefAction::Erase(Secret::Voice(1)),
-            "unknown"|"corrupt"|"ready"|"progress"=>{
+            "unknown"|"missing"|"corrupt"|"ready"|"progress"=>{
                 let state=&mut self.prefs.speech;
                 assert!(!state.watching && state.confirm.is_none());
                 state.set_model(installer::Status {
@@ -35,7 +35,7 @@ impl Desk {
                     directory:(op=="ready").then(||PathBuf::from("models/supertonic-3")),
                     percent:if op=="progress" {68}else{0},
                     message:if op=="progress" {"모델 내려받기".into()}else{String::new()},
-                },&mut self.prefs.focus);
+                }, &mut self.prefs.focus, &self.prefs.scroll);
                 cx.notify();
                 return;
             }

@@ -13,6 +13,7 @@ BookManager는 GPUI 0.3.0을 사용한다. 앱 시작 시 사용자가 저장한
 
 - macOS에서는 단일 창, 기존 글꼴과 입력 처리를 공유한다. 가속을 끄면 GPUI 장면을 CPU에서 그려 Core Animation 레이어에 넘긴다. 운영체제의 최종 화면 합성은 별개다. Metal 장치 준비에 실패하면 같은 경로로 전환한다.
 - Apple 패키지의 Cargo.toml에는 이미 쓰던 라이브러리와 레이어 설정 기능을 연결했다. build.rs는 앱 잠금 파일에서 대상 플랫폼의 GPUI 소스를 찾는다. gpui_platform_apple.rs와 metal_renderer.rs는 창 생성 전에 받은 옵션을 반영한다. software.rs와 software 디렉터리가 CPU 전용 구현이다. 그림자·경로 계산은 원본 shaders.metal의 알고리즘을 따른다.
+- Apple의 `text_system.rs`는 기울임꼴 요청에 일반 글꼴만 있으면 같은 글자 폭을 유지하면서 비트맵과 그리기 영역에 동일한 기울기를 적용한다. 일반 글꼴과 캐시는 분리하고 원래 기울임꼴과 컬러 이모지는 그대로 사용한다.
 - Windows의 `directx_devices.rs`는 소프트웨어 모드에서 DXGI의 WARP 어댑터를 명시적으로 사용한다. gpui_renderer_d3d11.rs가 시작 설정과 선택된 장치의 상태를 전달한다. 장치 복구에도 같은 설정을 쓴다.
 - Windows 호스트에서는 기존과 같이 Windows SDK의 `fxc.exe`로 컴파일한다. 다른 호스트에서 Windows 앱을 만들 때는 `build.rs`가 18개의 진입점을 확인하고 `directx_renderer.rs`가 같은 `shaders.hlsl`을 앱에 포함한다. 첫 사용 시 Windows의 [D3DCompile](https://learn.microsoft.com/en-us/windows/win32/api/d3dcompiler/nf-d3dcompiler-d3dcompile)로 `vs_4_1`과 `ps_4_1`을 준비해 모든 창에서 재사용한다. 외부 셰이더 소스를 읽지 않는다. 기존 `GPUI_SHADERS_DIR` 지정 시에는 미리 만든 DXBC 파일을 사용한다.
 - [gpui_backdrop.rs](gpui_backdrop.rs)는 전체 창이나 창 너비를 채우는 패널 뒤에 흐림 효과를 그린다. 편집 영역에만 적용할 때는 첫 번째 샘플 쌍의 네 번째 성분에 아래쪽 경계를 기록하고 위아래 경계 밖의 픽셀은 그대로 둔다. 보이지 않는 0px 점선 테두리의 투명 색상에 반경을 담아 별도 장면 형식 없이 전달한다. Metal과 D3D11은 표시된 배경을 두 방향으로 흐리게 한 뒤 모달을 그린다. 모달이 없는 프레임에는 중간 텍스처를 해제한다. macOS의 CPU 모드는 같은 위치에서 이미지 필터를 실행한다.

@@ -65,7 +65,7 @@ impl Desk {
                 &row_info.change.to, d.faces.as_ref().map(|v| &v[1]), false, card, w));
         let message = interface::tr("이동할 경로에 이미 같은 이름의 파일이 존재합니다. 작업을 선택하세요.");
         let body = col().w_full().min_h_0().p(px(16.)).gap(px(18.)).id("move-comparison")
-            .track_scroll(scroll).overflow_y_scroll().on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+            .smooth_scroll(scroll).overflow_y_scroll().on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .child(col().w_full().gap(px(8.)).flex_none()
                 .child(paragraph(&engine::label(&row_info.change.to), Lettering::listing(16., 700., c.ink), inner - gutter, w))
                 .child(paragraph(message, Lettering::listing(12., 400., c.muted), inner - gutter, w)))

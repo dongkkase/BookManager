@@ -515,39 +515,26 @@ impl Reader {
         cx.notify();
     }
 
-    fn scroll_panel_key(&self, key: &str, shift: bool, cx: &mut Context<Self>) -> bool {
+    fn scroll_panel_key(&self, key: &str, shift: bool, w: &Window, cx: &mut Context<Self>) -> bool {
         let scroll = self.scroll_for(self.panel);
         // Settings scroll as one element in the browser, including the sticky header.
         let height = if self.panel == Panel::Settings {
             scroll.bounds().bottom() - px(self.page_top_in_window())
         } else { scroll.bounds().size.height };
         let browser_step = self.panel.navigation() || matches!(self.panel, Panel::Settings | Panel::BookmarkMenu | Panel::BookmarkEditor);
-        Self::scroll_list_key(scroll, height, browser_step, key, shift, cx)
+        Self::scroll_list_key(scroll, height, browser_step, crate::style::scroll::page_key(key, shift), w, cx).is_some()
     }
 
-    fn scroll_list_key(scroll: &ScrollHandle, height: gpui::Pixels, browser_step: bool, key: &str, shift: bool, cx: &mut Context<Self>) -> bool {
-        let mut offset = scroll.offset();
-        let extent = scroll.max_offset().y;
+    fn scroll_list_key(scroll: &ScrollHandle, height: gpui::Pixels, browser_step: bool, key: &str, w: &Window,
+        cx: &mut Context<Self>) -> Option<gpui::Pixels> {
         let (line, page) = if browser_step {
             (px(40.), crate::keyboard::page_step(height))
         } else {
             (px(58.), (height * 0.9).max(px(58.)))
         };
-        let delta = match key {
-            "home" => -offset.y,
-            "end" => -extent - offset.y,
-            "up" => line,
-            "down" => -line,
-            "pageup" => page,
-            "pagedown" => -page,
-            "space" if shift => page,
-            "space" => -page,
-            _ => return false,
-        };
-        offset.y = (offset.y + delta).clamp(-extent, px(0.));
-        scroll.set_offset(offset);
+        let moved = crate::style::scroll::vertical_steps(scroll, key, line, page, w, cx)?;
         cx.notify();
-        true
+        Some(moved)
     }
 
     pub(super) fn key(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>) {
@@ -614,7 +601,7 @@ impl Reader {
                     Some("remove-bookmark") => true,
                     _ => false,
                 };
-                if on_row { self.scroll_panel_key(key, mods.shift, cx); }
+                if on_row { self.scroll_panel_key(key, mods.shift, w, cx); }
             }
             return;
         }
@@ -643,7 +630,7 @@ impl Reader {
                     self.action(Action::Help(next), w, cx);
                     if in_tabs { self.controls.focus_index("help-tab", next, w, cx); }
                 }
-                _ => { self.scroll_panel_key(key, mods.shift, cx); }
+                _ => { self.scroll_panel_key(key, mods.shift, w, cx); }
             }
             return;
         }
@@ -666,7 +653,7 @@ impl Reader {
                 }
                 return;
             }
-            if matches!(level, Lookup::Preview(_)) && !cmd && !mods.alt && self.scroll_panel_key(key, mods.shift, cx) {
+            if matches!(level, Lookup::Preview(_)) && !cmd && !mods.alt && self.scroll_panel_key(key, mods.shift, w, cx) {
                 cx.stop_propagation();
                 return;
             }
@@ -677,7 +664,7 @@ impl Reader {
         }
         if self.voice.sheet == voice::Sheet::Style && self.panel == Panel::Speech
             && self.focus.is_focused(w) && !cmd && !mods.alt && !matches!(key, "enter" | "space")
-            && Self::scroll_list_key(&self.panel_scroll, self.panel_scroll.bounds().size.height, true, key, mods.shift, cx) {
+            && Self::scroll_list_key(&self.panel_scroll, self.panel_scroll.bounds().size.height, true, key, w, cx).is_some() {
             cx.stop_propagation();
             return;
         }
@@ -695,25 +682,14 @@ impl Reader {
                     if self.voice.sheet == voice::Sheet::Voices => Some(&self.panel_scroll),
                 _ => None,
             };
-            if let Some(scroll) = list {
-                let before = scroll.offset().y;
-                if self.panel == Panel::Speech && self.voice.sheet == voice::Sheet::Style
-                    && matches!(key, "pageup" | "pagedown") {
-                    let step = crate::keyboard::page_step(scroll.bounds().size.height);
-                    let delta = if key == "pageup" { step } else { -step };
-                    let y = (before + delta).clamp(-scroll.max_offset().y, px(0.));
-                    scroll.set_offset(point(px(0.), y));
-                    cx.notify();
-                    cx.stop_propagation();
-                    return;
+            if let Some(scroll) = list
+                && let Some(moved) = Self::scroll_list_key(scroll, scroll.bounds().size.height, true,
+                    crate::style::scroll::page_key(key, mods.shift), w, cx) {
+                if self.panel == Panel::Settings && moved == px(0.) {
+                    self.scroll_panel_key(key, mods.shift, w, cx);
                 }
-                if Self::scroll_list_key(scroll, scroll.bounds().size.height, true, key, mods.shift, cx) {
-                    if self.panel == Panel::Settings && scroll.offset().y == before {
-                        self.scroll_panel_key(key, mods.shift, cx);
-                    }
-                    cx.stop_propagation();
-                    return;
-                }
+                cx.stop_propagation();
+                return;
             }
         }
         if self.soundtrack.menu && key=="escape" {
@@ -758,7 +734,7 @@ impl Reader {
             || self.scroller.menu.is_some() || self.soundtrack.menu) {
             if (self.panel.navigation() || self.panel == Panel::Settings)
                 && !mods.alt && !cmd {
-                self.scroll_panel_key(key, mods.shift, cx);
+                self.scroll_panel_key(key, mods.shift, w, cx);
             }
             if cmd && key == "c" && matches!(self.panel, Panel::Selection(_)) {
                 self.action(Action::Copy, w, cx);

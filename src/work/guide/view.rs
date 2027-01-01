@@ -116,7 +116,7 @@ impl Desk {
             .child(if c.classic { c.heading(title, 20., 740.) } else {
                 let face = Lettering { size: interface::size(20.), spacing: -0.04, weight: 740., ink: c.ink };
                 shaped_caption(face.shape(interface::tr(title), w), (face.size * 1.44).round())
-            }).child(nav)
+            }).child(crate::style::scroll::Area(nav))
     }
 
     pub(in crate::work) fn guide_workspace(&self, width: f32, w: &Window, cx: &Context<Self>) -> Div {

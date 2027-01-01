@@ -45,7 +45,9 @@ impl Desk {
             self.goal_inputs[index].update(cx, |input, cx| input.highlight_all(w, cx));
         }
         if let Some(bounds) = self.goal_inputs[index].read(cx).rendered_bounds() {
+            let before = self.home_scroll.offset();
             keyboard::reveal_navigation(&self.home_scroll, bounds.dilate(px(14.)));
+            crate::style::scroll::reveal(&self.home_scroll, before, w, cx);
         }
         true
     }
@@ -166,14 +168,14 @@ impl Desk {
         let title = Lettering { spacing: -0.035, ..lettering::control(16., 630., c.ink) };
         let mut heading = row().w_full().mb(px(15.))
             .child(shaped_caption(title.shape(interface::tr("월간 목표"), w), leading(title.size, 1.3)));
-        let mut panel = card(c).p(px(pad)).w_full();
+        let mut panel = insight_card(c, pad, w).w_full();
         if self.editing_goal {
             return panel.child(heading).child(self.goal_form(width - 2. * (pad + 1.), w, cx));
         }
         let action = if self.goals == [0, 0] { "목표 설정" } else { "목표 수정" };
         let key = shell::BarButton::Dashboard("goal", 0);
         let t = self.bar_hover.amount(key);
-        let edit = row().min_h(px(26.)).gap(px(5.)).px(px(7.)).py(px(4.)).mr(px(-6.))
+        let edit = row().min_h(px(26.)).gap(px(5.)).px(px(7.)).py(px(4.)).my(px(-3.)).mr(px(-6.))
             .rounded(c.round(7.)).bg(rgba((c.soft << 8) | (t * 255.) as u32))
             .child(icon("Pencil", 14., c.accent)).child(shaped_caption(Lettering::workspace(12., 560., c.accent)
                 .shape(interface::tr(action), w), leading(interface::size(12.), 1.5)));

@@ -341,23 +341,13 @@ impl Desk {
                     Page::News => false,
                 };
                 if !inside { return true; }
-                let scroll=self.guide_scroll();
-                let mut offset = scroll.offset();
-                let max = scroll.max_offset();
-                let step = crate::keyboard::page_step(scroll.bounds().size.height);
-                match key {
-                    "left" | "right" if page != Page::Support || max.x == px(0.) => return true,
-                    "left" => offset.x += px(40.),
-                    "right" => offset.x -= px(40.),
-                    "home" => offset.y = px(0.),
-                    "end" => offset.y = -max.y,
-                    "up" => offset.y += px(40.),
-                    "down" => offset.y -= px(40.),
-                    "pageup" => offset.y += step,
-                    "space" if mods.shift => offset.y += step,
-                    _ => offset.y -= step,
+                let scroll = self.guide_scroll();
+                if matches!(key, "left" | "right") {
+                    if page != Page::Support || scroll.max_offset().x == px(0.) { return true; }
+                    crate::style::scroll::horizontal(&scroll, key, w, cx);
+                } else {
+                    crate::style::scroll::vertical(&scroll, crate::style::scroll::page_key(key, mods.shift), w, cx);
                 }
-                scroll.set_offset(point(offset.x.clamp(-max.x, px(0.)), offset.y.clamp(-max.y, px(0.))));
             }
             _=>return true,
         }

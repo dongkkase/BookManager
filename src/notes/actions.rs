@@ -260,7 +260,7 @@ impl Desk {
             self.pop(Menu::NoteExport, w, cx);
         } else if !cmd && !alt && !self.tree_focus.is_focused(w) {
             if matches!(key, "left" | "right" | "enter" | "space") { return true; }
-            if !Self::scroll_area_key(&self.notebook.scroll, key) { return false; }
+            if !Self::scroll_area_key(&self.notebook.scroll, key, w, cx) { return false; }
             self.more_notes(cx);
         } else { return false; }
         cx.notify();
@@ -276,7 +276,7 @@ impl Desk {
                 .child(button(label("다시 읽기", 12., 560., c.accent), "retry-quotes", c, cx, Self::rescan)));
         }
         let Some(index) = self.notebook.choose_quote(&self.lib, false) else {
-            return content.child(crate::dashboard::empty_section("Quote", 20.,
+            return content.child(crate::dashboard::empty_section("Quote", 21.,
                 "기억하고 싶은 문장을 남겨보세요.", "텍스트·EPUB 뷰어에서 하이라이트를 남기면 이곳에 표시됩니다.", c).flex_grow(1.));
         };
         let id = self.lib.notes[index].0;
@@ -298,7 +298,7 @@ impl Desk {
         let quote = self.selectable(node, Passage::Annotation(index), 0, text, cx);
         let mut body = col().flex_1().min_w_0().items_start()
             .child(col().id("quote-scroll").w_full().flex_none()
-                .when(expanded, |v| v.max_h(px(self.height * 0.45)).overflow_y_scroll().track_scroll(&self.notebook.quote_scroll))
+                .when(expanded, |v| v.max_h(px(self.height * 0.45)).overflow_y_scroll().smooth_scroll(&self.notebook.quote_scroll))
                 .child(quote));
         if more {
             let toggle = center().mt(px(2.)).min_h(px(interface::row_height(30.))).px(px(7.)).rounded(px(7.)).group("expand-quote")

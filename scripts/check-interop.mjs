@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
-import { extname, join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
@@ -19,7 +19,10 @@ async function verify() {
     const { LibraryDB } = await import('../backup/legacy2/electron/database/library_db.js');
     const { ContentIndexDB } = await import('../backup/legacy2/electron/database/content_index_db.js');
     const { readingListsRequest } = await import('../backup/legacy2/electron/readingLists.js');
-    const temp = mkdtempSync(join(realpathSync(tmpdir()), 'bm-interop-'));
+    // The organizer compares both ancestor names with "Series 02", ignoring
+    // Latin letters. Keep random digits in the temp suffix from choosing a
+    // parent title (legacy drops the lowercase "bm" prefix in that case).
+    const temp = mkdtempSync(join(realpathSync(tmpdir()), 'bm-interop-書庫試驗用-'));
     const source = join(temp, 'catalog');
     const folder = join(temp, 'books');
     const fixture = join(temp, 'selection.json');
@@ -84,9 +87,9 @@ async function verify() {
         for (const key of ['BM_READER_PICTURES', 'BM_GPUI_PICTURES', 'ELECTRON_RUN_AS_NODE']) delete env[key];
         if (process.env.BM_INTEROP_PICTURES) env.BM_GPUI_PICTURES = process.env.BM_INTEROP_PICTURES;
         let lines;
-        const launch = () => {
+        const launch = (options = {}) => {
             child = spawn(executable, ['--linked-fixture', '--reader-check', fixture], {
-                cwd: temp, env, stdio: ['pipe', 'pipe', 'inherit'],
+                cwd: temp, env: { ...env, ...options }, stdio: ['pipe', 'pipe', 'inherit'],
             });
             lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
         };
@@ -107,6 +110,48 @@ async function verify() {
                 clearTimeout(deadline);
             }
         }
+        const quit = async () => {
+            const exit = once(child, 'exit');
+            const deadline = setTimeout(() => child.kill(), 25000);
+            try {
+                child.stdin.end('quit\n');
+                assert.equal((await exit)[0], 0);
+            } finally {
+                clearTimeout(deadline);
+            }
+        };
+        const { default: Zip } = await import('../backup/legacy2/node_modules/adm-zip/adm-zip.js');
+        // In the compact layout the scan button overlaps the target footer.
+        // Click the clear button's coordinates to check which control receives it.
+        const compact = join(folder, 'CBZ');
+        mkdirSync(compact);
+        const book = new Zip();
+        book.addFile('01.png', readFileSync(join(root, 'assets/books.png')));
+        book.addFile('ComicInfo.xml', Buffer.from('<ComicInfo><Genre>여행</Genre></ComicInfo>'));
+        book.writeZip(join(compact, 'test.cbz'));
+        launch({ BM_WIDTH: '1280', BM_HEIGHT: '720' });
+        await step();
+        await step('appearance-korean');
+        await step('organize-tool-home');
+        await step('organize-tool-cbz-start');
+        await step('organize-tool-cbz-help');
+        const toggleHelp = async () => (await step('organize-keys-bar-tool-tag-help')).work.tools.tags.details;
+        const clickClear = async () => {
+            await step('organize-keys-bar-tool-tag-clear-over');
+            const clicked = await step('organize-keys-bar-tool-tag-clear');
+            return [clicked.work.tools.tags.provided, clicked.controls.control];
+        };
+        assert.equal(await toggleHelp(), true);
+        assert.deepEqual(await clickClear(), [1, 'tag-scope-scan']);
+        assert.equal(await toggleHelp(), false);
+        await step('appearance-english');
+        assert.deepEqual(await clickClear(), [1, 'tag-scope-scan']);
+        await step('appearance-korean');
+        assert.equal((await clickClear())[0], 0);
+        await quit();
+        rmSync(compact, { recursive: true });
+        console.log('CBZ · 검사 버튼에 가려진 곳과 노출된 곳에서 추가 목록 비우기를 구분했습니다.');
+
         // Verify the saved preference on a new process, before the main scenario.
         // Each launch uses the same private profile, never a desktop user's settings.
         if (!env.BM_QA_CPU) {
@@ -127,14 +172,7 @@ async function verify() {
                     assert.deepEqual(saved.rendering, {cpu, restart:true, unsaved:false});
                     assert.equal(JSON.parse(readFileSync(settingsPath, 'utf8')).hardware_acceleration, cpu);
                 }
-                const exit = once(child, 'exit');
-                const deadline = setTimeout(() => child.kill(), 25000);
-                try {
-                    child.stdin.end('quit\n');
-                    assert.equal((await exit)[0], 0);
-                } finally {
-                    clearTimeout(deadline);
-                }
+                await quit();
             }
             writeFileSync(settingsPath, originalSettings);
             console.log('화면 표시 · 하드웨어 가속 변경을 저장한 뒤 다음 실행에서 CPU로 전환하고 다시 복원했습니다.');
@@ -466,6 +504,27 @@ async function verify() {
         console.log('이동 · 새 폴더 생성과 인덱스·컬렉션, 실행 취소 뒤 원본 경로 복원을 확인했습니다.');
         const originalEpub = readFileSync(epub);
         await step('organize-files-single');
+        await step('organize-keys-context-epub');
+        const revealResult = await step('organize-keys-bar-context-location');
+        assert.equal(revealResult.controls.requested, true);
+        assert.equal(revealResult.controls.menu, 'none');
+        assert.equal(revealResult.shelfFocus, true);
+        await step('organize-keys-context-epub');
+        const nameDialog = await step('organize-keys-bar-context-name');
+        assert.deepEqual(nameDialog.rename, [1, 0, 0]);
+        assert.equal(nameDialog.controls.rename.value, basename(epub).normalize('NFC'));
+        assert.equal(nameDialog.controls.rename.selected, true);
+        assert.equal((await step('organize-keys-tab')).controls.control, 'name-case');
+        assert.equal((await step('organize-keys-shift-tab')).controls.rename.input, 1);
+        assert.equal((await step('organize-keys-escape')).shelfFocus, true);
+        await step('organize-keys-context-epub');
+        assert.deepEqual((await step('organize-keys-bar-context-trash')).deletion, [1, 0, 0, 0]);
+        const keptFile = await step('organize-keys-escape');
+        assert.equal(keptFile.deletion, null);
+        assert.equal(keptFile.shelfFocus, true);
+        assert.equal(keptFile.controls.selection, 1);
+        assert.ok(readFileSync(epub).equals(originalEpub));
+        console.log('파일 메뉴 · 탐색기 위치, 이름 편집과 초점 복귀, 삭제 취소 뒤 선택과 파일 보존을 확인했습니다.');
         assert.deepEqual((await step('organize-key-rename')).rename, [1, 0, 0]);
         assert.deepEqual((await step('organize-files-set')).rename, [1, 1, 0]);
         await step('organize-enter');
@@ -550,7 +609,6 @@ async function verify() {
         assert.equal(db.prepare('SELECT path FROM files').get().path, pdf);
         assert.equal(db.prepare('SELECT count(*) AS n FROM reading_completions WHERE path=?').get(epub).n, 1);
         console.log('삭제 · 출처에 따른 키, 휴지통 일부 실패, 영구 삭제 취소와 성공분 반영을 확인했습니다.');
-        const { default: Zip } = await import('../backup/legacy2/node_modules/adm-zip/adm-zip.js');
         const original = join(folder, 'Pages.cbz');
         const sample = new Zip();
         const cover = readFileSync(join(root, 'assets/app.png'));
@@ -601,7 +659,11 @@ async function verify() {
         assert.deepEqual(readFileSync(original), archiveBefore);
         await step('organize-ren-edit');
         await step('organize-enter');
-        assert.deepEqual((await step('organize-ren-delete')).work.pages, [3, 1, 2]);
+        const afterDelete = (await step('organize-ren-delete')).work;
+        assert.deepEqual(afterDelete.pages, [3, 1, 2]);
+        assert.deepEqual(afterDelete.renamer.names, ['Cover.png', 'Page_02.png', '', 'Page_03.png']);
+        assert.equal((await step('organize-ren-edit-after-delete')).work.renamer.names[1], 'Second.png');
+        await step('organize-enter');
         const complete = await step('organize-ren-run');
         assert.equal(complete.work.menu, 'ArchiveDone');
         assert.deepEqual(complete.work.pages, [3, 0, 0]);
@@ -665,8 +727,15 @@ async function verify() {
         const stored = readFileSync(seriesInput);
         const reserved = join(folder, 'Saved.cbz');
         writeFileSync(reserved, archiveBefore);
+        const { analyzeOrganizerInputs } = await import('../backup/legacy2/electron/tasks/organizerTask.js');
+        const { organizerOutput } = await import('../backup/legacy2/src/archiveWorkspace.js');
+        const legacySeries = await analyzeOrganizerInputs([seriesInput, secondSource], { lang: 'ko' });
+        const proposals = legacySeries.items.flatMap(item =>
+            item.volumes.map(volume => organizerOutput(item, volume, 'cbz').name));
         const grouped = await step('organize-org-add');
-        assert.deepEqual(grouped.work.organizer.slice(0, 4), [1, 4, 0, 3]);
+        assert.deepEqual(grouped.work.organizer, [1, 4, 0, 3, 2]);
+        assert.deepEqual(grouped.work.organizerFocus.proposed, proposals);
+        assert.equal(new Set(grouped.work.organizerFocus.titles).size, 3);
         assert.equal((await step('organize-keys-down')).work.organizer[2], 1);
         assert.equal((await step('organize-org-fold')).work.organizer[1], 1);
         assert.equal((await step('organize-org-expand')).work.organizer[1], 4);
@@ -1280,6 +1349,14 @@ async function verify() {
             assert.equal((await tags('given')).checked, 1);
             t = await tags('scan');
             assert.deepEqual([t.scanned, t.pendingVisible, t.pending], [2, true, 0]);
+            const summary = await tags('help');
+            const expanded = await tags('organize-keys-bar-tool-tag-help');
+            assert.deepEqual([summary.details, expanded.details, expanded.scopeOffset], [false, true, summary.scopeOffset]);
+            assert.equal((await step('organize-keys-tab')).controls.control, 'tag-backup');
+            assert.equal((await step('organize-keys-shift-tab')).controls.control, 'tag-scope-help');
+            const helpEnd = await tags('organize-keys-end');
+            assert.equal(Math.abs(helpEnd.scopeOffset), helpEnd.scopeLimit);
+            assert.equal((await tags('organize-key-space')).details, false);
             await tags('kind');
             assert.equal((await tags('organize-keys-shift-tab')).queryFocus, true);
             assert.equal((await tags('filter')).query, '태그');
@@ -1435,7 +1512,44 @@ async function verify() {
             assert.equal((await step('organize-keys-tab')).controls.control, 'tag-scope-recover');
             await step('organize-key-escape');
             await step('organize-tool-back');
-            console.log('장르·태그 · 선택과 미리보기 무효화, 추가·제거와 자동 번호, 원본·백업·XML·서재 보존을 확인했습니다.');
+            await tags('start');
+            await tags('switch');
+            const beforeNumber = await tags('focus');
+            for (let i = beforeNumber.genres; i > 0; --i) {
+                const existing = (await step('organize-keys-shift-tab')).controls;
+                assert.deepEqual([existing.control, existing.controlId], ['tag-existing', (i - 1) * 2]);
+            }
+            const numbering = await step('organize-keys-shift-tab');
+            assert.equal(numbering.controls.control, 'tag-auto');
+            const toggled = await tags('organize-keys-space');
+            assert.equal(toggled.auto, !beforeNumber.auto);
+            assert.equal(toggled.bodyOffset, numbering.work.tools.tags.bodyOffset);
+            assert.equal((await tags('organize-keys-bar-tool-tag-auto')).auto, beforeNumber.auto);
+            await tags('focus');
+            await tags('mixed-draft');
+            const mixed = await tags('organize-enter');
+            assert.equal(mixed.committed, 'Book, 겨울, 봄');
+            assert.ok(mixed.inputFocus);
+            await tags('long-draft');
+            const manyGenres = await tags('organize-enter');
+            assert.equal(manyGenres.editorCount, 33);
+            assert.ok(manyGenres.inputFocus && manyGenres.inputOffset > mixed.inputOffset);
+            const toGenre = async (key, index) => {
+                const control = (await step('organize-keys-' + key)).controls;
+                assert.deepEqual([control.control, control.controlId], ['tag-token', index * 2]);
+            };
+            await toGenre('shift-tab', 32);
+            await toGenre('shift-tab', 31);
+            const deletedGenre = await tags('organize-enter');
+            assert.equal(deletedGenre.editorCount, 32);
+            assert.ok(!deletedGenre.inputFocus && deletedGenre.committed.endsWith('장르 28, 도시의 장르 30'));
+            await toGenre('tab', 31);
+            await toGenre('shift-tab', 30);
+            await toGenre('tab', 31);
+            await tags('organize-enter');
+            assert.ok((await tags('organize-keys-tab')).inputFocus);
+            await step('organize-tool-back');
+            console.log('장르·태그 · 검사 안내, 입력 및 삭제 후 포커스, 미리보기, 자동 번호와 원본·백업·XML·서재 보존을 확인했습니다.');
         }
         {
             const dir = join(folder, 'Optimize');
@@ -1463,6 +1577,11 @@ async function verify() {
             let s = await run('open');
             assert.deepEqual([s.count,s.checked,s.ready,s.backup,s.rows], [2,2,2,true,7]);
             const compactKey = async op => (await step('organize-' + op)).work.tools.compact;
+            const composition = await run('composition');
+            const images = await compactKey('enter');
+            assert.deepEqual([images.resourceFilter, images.rows, images.bodyOffset], [4, 3, composition.bodyOffset]);
+            const clearFilter = await compactKey('key-space');
+            assert.deepEqual([clearFilter.resourceFilter, clearFilter.rows, clearFilter.bodyOffset], [0, 7, composition.bodyOffset]);
             await run('sort');
             await compactKey('keys-shift-tab');
             assert.equal((await compactKey('keys-shift-tab')).assetQueryFocus, true);
@@ -1759,10 +1878,21 @@ async function verify() {
             assert.equal((await run('focus-result')).docFocus, 1);
             assert.equal((await run('symbols')).picker.items, 1018);
             assert.equal((await key('tab')).picker.category, true);
-            await key('enter');
+            assert.equal((await key('keys-down')).picker.dropdown, 0);
+            const categoryEnd = (await key('keys-end')).picker;
+            assert.equal(categoryEnd.dropdown, 20);
+            assert.equal(categoryEnd.group, '');
+            assert.ok(categoryEnd.box[4] > 0);
+            assert.equal((await key('keys-pageup')).picker.dropdown, 12);
+            const tabOut = (await key('tab')).picker;
+            assert.equal(tabOut.dropdown, null);
+            assert.ok(tabOut.grid && !tabOut.group);
+            assert.equal((await key('keys-shift-tab')).picker.category, true);
+            assert.equal((await key('enter')).picker.dropdown, 0);
             assert.equal((await key('keys-down')).picker.dropdown, 1);
             assert.equal((await key('enter')).picker.group, 'punctuation');
             assert.equal((await key('tab')).picker.grid, true);
+            assert.equal((await key('keys-bar-leave')).picker.gridOutline, true);
             const lastSymbol = (await key('keys-end')).picker;
             assert.equal(lastSymbol.at, lastSymbol.items - 1);
             assert.equal((await key('keys-home')).picker.at, 0);
@@ -1770,7 +1900,15 @@ async function verify() {
             assert.equal((await run('emoji')).picker.items, 3944);
             await key('tab');
             await key('tab');
+            const page = (await key('keys-pagedown')).picker;
+            assert.equal(page.at, 0);
+            assert.ok(page.y > 0);
+            const nextCharacter = (await key('key-right')).picker;
+            assert.equal(nextCharacter.at, 1);
+            assert.equal(Math.abs(nextCharacter.y), 0);
             assert.equal((await key('keys-end')).picker.at, 3943);
+            assert.equal((await key('keys-pageup')).picker.at, 3943);
+            await key('keys-end');
             assert.equal((await key('enter')).picker.inserted, true);
             await escape();
             await run('undo');
@@ -1995,10 +2133,17 @@ async function verify() {
             assert.equal((await run('merge-empty')).merge[5], false);
             assert.equal((await run('yes')).menu, 'Writer');
             await run('merge-title');
+            const startRange = await run('key-down');
+            assert.deepEqual(startRange.select, [0, 2]);
+            assert.deepEqual((await run('key-home')).select, [0, 0]);
+            const cancelled = await run('key-escape');
+            assert.equal(cancelled.select, null);
+            assert.deepEqual(cancelled.merge.slice(0, 2), [2, 3]);
             await run('key-space');
             await run('key-home');
             assert.deepEqual((await run('key-enter')).merge.slice(0, 4), [0, 3, false, '여행 기록']);
             await run('key-tab');
+            assert.deepEqual((await run('key-up')).select, [1, 2]);
             await run('key-home');
             assert.deepEqual((await run('key-enter')).merge.slice(0, 2), [0, 1]);
             await run('key-tab');
@@ -2066,8 +2211,8 @@ async function verify() {
             assert.equal((await run('undo')).found, 3999);
             await step('organize-key-escape');
             assert.equal((await run('blank-current')).whole, false);
-            await run('key-space');
-            await run('key-end');
+            assert.deepEqual((await run('key-space')).select, [0, 0]);
+            assert.deepEqual((await run('key-end')).select, [0, 1]);
             const whole = await run('key-enter');
             assert.equal(whole.whole, true);
             assert.ok(whole.blanks >= 2);
@@ -2090,13 +2235,22 @@ async function verify() {
             assert.equal((await picker('symbol-search')).value, '👍');
             await picker('key-tab');
             assert.equal((await picker('key-tab')).skin, true);
+            assert.equal((await step('organize-keys-bar-leave')).work.tools.cleaner.picker.skin, true);
+            assert.equal((await picker('key-down')).dropdown, 0);
+            const toneEnd = await picker('key-end');
+            assert.equal(toneEnd.dropdown, 6);
+            assert.equal(toneEnd.tone, 0);
+            assert.equal((await picker('key-escape')).dropdown, null);
+            assert.equal((await picker('key-up')).dropdown, 0);
             for (let i = 1; i <= 3; i++) assert.equal((await picker('key-down')).dropdown, i);
             assert.equal((await picker('key-enter')).value, '👍🏽');
             assert.equal((await picker('key-tab')).grid, true);
+            assert.equal((await step('organize-keys-bar-leave')).work.tools.cleaner.picker.gridOutline, true);
             assert.ok((await picker('key-space')).inserted);
             await run('key-escape');
             assert.ok((await picker('emoji')).recent > 0);
             await picker('key-tab');
+            assert.equal((await picker('key-down')).dropdown, 0);
             await picker('key-down');
             const recent = await picker('key-enter');
             assert.equal(recent.group, 'recent');
@@ -2987,6 +3141,15 @@ async function verify() {
             const base = await run('long-body');
             assert.equal(base.zoom,100);
             const middle = await run('middle');
+            const scrolledDown = await run('wheel-down');
+            const scrolledBack = await run('wheel-up');
+            assert.ok(scrolledDown.top > middle.top && scrolledBack.top === middle.top,
+                JSON.stringify([middle, scrolledDown, scrolledBack].map(({ top, sample }) => ({ top, sample }))));
+            for (const state of [scrolledDown, scrolledBack]) {
+                for (const key of ['index', 'head', 'rev', 'chars', 'zoom']) assert.equal(state[key], middle[key]);
+            }
+            assert.equal(scrolledBack.sample[0], middle.sample[0]);
+            assert.ok(Math.abs(scrolledBack.sample[1] - middle.sample[1]) < 1);
             const wheel = await run('zoom-in');
             assert.equal(wheel.zoom,120);
             assert.ok(wheel.sample[2] && wheel.sample[0] === middle.sample[0] && Math.abs(wheel.sample[1]-middle.sample[1]) < 1,

@@ -216,7 +216,7 @@ impl Reader {
         // Reader reset is outside the last section. Comics keep the reset
         // inside it, and PDF ends with a field that also has a bottom margin.
         let bottom = if epub { 16. } else if comic { 46. } else { 60. };
-        let mut list=col().id("settings-list").flex_1().w_full().overflow_y_scroll().track_scroll(&self.sides.right)
+        let mut list=col().id("settings-list").flex_1().w_full().overflow_y_scroll().smooth_scroll(&self.sides.right)
             .pl(px(17.)).pr(px(self.settings_end())).pt(px(16.)).pb(px(bottom)).gap(px(10.))
             .child(title("기본 보기").mt_0());
         if self.has_fit_choices() {
@@ -435,7 +435,7 @@ impl Reader {
         let selected=self.selected().map(|s|lookup::query(&s.3)).unwrap_or_default();
         let host=if provider==Provider::Translate {"translate.googleapis.com"} else {provider.host()};
         let mut body=col().id("lookup-result").flex_1().min_h_0().w_full().gap(px(14.)).p(px(18.))
-            .overflow_y_scroll().track_scroll(&self.panel_scroll)
+            .overflow_y_scroll().smooth_scroll(&self.panel_scroll)
             .child(hint(crate::interface::translated!("선택한 글 · {}",host)))
             .child(div().rounded(px(9.)).p(px(14.)).w_full().flex_none().bg(rgb(chrome().soft))
                 .text_size(px(14.)).line_height(px(23.)).text_color(rgb(chrome().ink)).child(selected));
@@ -534,7 +534,7 @@ impl Reader {
             .when(self.panel_scroll.max_offset().y > px(0.), |n| n.pr(px(10.)))
             .when(!self.session.marks.is_empty(), |n| n.pb(px(4.)))
             .max_h(px(available.clamp(28., 240.) - 1.)).id("bookmark-list")
-            .when_else(open, |n| n.overflow_y_scroll().track_scroll(&self.panel_scroll), |n| n.overflow_hidden());
+            .when_else(open, |n| n.overflow_y_scroll().smooth_scroll(&self.panel_scroll), |n| n.overflow_hidden());
         for (i, mark) in self.session.marks.iter().enumerate() {
             list = list.child(button(mark.text.clone(), i + 3, Action::SelectMark(false, i)));
         }
@@ -549,7 +549,7 @@ impl Reader {
         let header = 36. + crate::interface::size(26.);
         let mut list = col().w_full().min_h(px(180.)).max_h(px((self.viewport.h * 0.78 - header - 2.).max(180.)))
             .px(px(16.)).pb(px(16.)).when(scroll.max_offset().y > px(0.), |n| n.pr(px(26.)))
-            .id("bookmark-editor").overflow_y_scroll().track_scroll(scroll);
+            .id("bookmark-editor").overflow_y_scroll().smooth_scroll(scroll);
         if self.session.marks.is_empty() {
             list = list.child(center().w_full().child(label("저장된 책갈피가 없습니다.", 14., 400., 0xbdbdbd)));
         }

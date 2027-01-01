@@ -92,13 +92,14 @@ impl Desk {
     pub(super) fn click_preference_page(&mut self, page: usize, w: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(w, cx);
         self.prefs.keyboard_nav &= self.prefs.focus == Focus::Pages && self.prefs.page == page;
-        self.prefs.set_page(page, cx);
+        self.prefs.set_page(page, w, cx);
     }
 
-    fn preference_nav(&self,compact:bool,cx:&Context<Self>)->Div {
+    fn preference_nav(&self, compact: bool, scale: f32, cx: &Context<Self>) -> Div {
         let p=&self.prefs;
         let c=self.c;
         let mut list=if compact {row()}else{col()};
+        let mut edge = 16.;
         for (i,&(name,text)) in PAGES.iter().enumerate(){
             let on=p.page==i;
             let ink=if on {c.accent}else{c.ink};
@@ -107,9 +108,16 @@ impl Desk {
                 col().flex_none().child(line(text,12.,600.,ink).line_height(px(interface::size(12.) * 1.4)))
             } else {
                 let shade=if on {mix(ink,c.muted,0.2)}else{c.muted};
+                // Snap the two lines at their cumulative positions, including
+                // the one-pixel border, padding and the gaps between lines and rows.
+                edge += 11.;
+                let title = snapped_height(&mut edge, leading(interface::size(12.), 1.4), scale);
+                edge += 4.;
+                let summary = snapped_height(&mut edge, leading(interface::size(11.), 1.35), scale);
+                edge += 15.;
                 col().flex_1().gap(px(4.))
-                    .child(caption_line(interface::tr(text).into(),12.,600.,ink,(interface::size(12.)*1.4).ceil()))
-                    .child(caption_line(interface::tr(PAGE_COPY[i].0).into(),11.,500.,shade,(interface::size(11.)*1.35).ceil()))
+                    .child(caption_line(interface::tr(text).into(),12.,600.,ink,title))
+                    .child(caption_line(interface::tr(PAGE_COPY[i].0).into(),11.,500.,shade,summary))
             };
             let n=row().flex_none().px(px(if compact {11.}else{12.})).py(px(if compact {7.}else{10.}))
                 .gap(px(if compact {8.}else{11.})).rounded(px(9.)).border_1().border_color(rgba(0))
@@ -120,13 +128,13 @@ impl Desk {
             let item=click(n,("pref-page",i),cx,move |s,w,cx|s.click_preference_page(i, w, cx));
             list=list.child(self.bar_button(item,hover,cx));
             if i==4 && on && !compact {
-                list=list.child(self.preference_subnav(false,cx));
+                list=list.child(self.preference_subnav(false, scale, &mut edge, cx));
             }
         }
         if compact{
             let mut nav=col().w_full().flex_none().px(px(16.)).py(px(8.)).border_b_1().border_color(rgb(c.line))
                 .child(self.horizontal_strip(shell::Strip::Pages,list.w_full().gap(px(4.)).id("pref-nav-sm"),cx));
-            if p.page==4 {nav=nav.child(self.preference_subnav(true,cx));}
+            if p.page==4 {nav=nav.child(self.preference_subnav(true, scale, &mut edge, cx));}
             nav
         }else{
             let nav=list.gap(px(4.)).w_full().h_full().pl(px(self.preference_inset())).pr(px(16.)).py(px(16.))
@@ -135,7 +143,7 @@ impl Desk {
         }
     }
 
-    fn preference_subnav(&self,compact:bool,cx:&Context<Self>)->Div {
+    fn preference_subnav(&self, compact: bool, scale: f32, edge: &mut f32, cx: &Context<Self>) -> Div {
         let c=self.c;
         let p=&self.prefs;
         let mut tabs=if compact {row().gap(px(4.))}else{
@@ -146,14 +154,18 @@ impl Desk {
             let hover=BarButton::Preference("section",i);
             let (ink,bg)=self.bar_colors(hover,false);
             let focused=on && p.keyboard_nav && p.focus==Focus::Sections;
-            let height=(interface::size(11.)*1.5+16.).max(interface::size(28.));
+            let mut height = (interface::size(11.) * 1.5 + 16.).max(interface::size(28.));
+            if !compact {
+                height = snapped_height(edge, height, scale);
+                *edge += 4.;
+            }
             let node=row().min_h(px(height)).flex_none().rounded(px(6.)).px(px(9.))
                 .border_1().border_color(rgba(0)).shadow(form::focus_ring(c,focused))
                 .bg(if on {rgb(c.tint)}else{bg}).child(line(title,11.,500.,if on {c.accent}else{ink}));
             let item=click(node,("pref-section",i),cx,move|s,w,cx|{
                 s.focus.focus(w,cx);
                 s.prefs.keyboard_nav &= s.prefs.focus == Focus::Sections && s.prefs.section == i;
-                s.prefs.set_section(i,compact);
+                s.prefs.set_section(i, compact, w, cx);
             });
             tabs=tabs.child(self.bar_button(item,hover,cx));
         }
@@ -161,9 +173,10 @@ impl Desk {
             return col().flex_none().mt(px(8.)).pt(px(8.)).border_t_1().border_color(rgb(c.line))
                 .child(self.horizontal_strip(shell::Strip::Sections,tabs.id("pref-section-sm"),cx));
         }
+        *edge += 6.;
         // Keep the painted positions so an arrow key can reveal the next
         // section before laying out its page, including a fully hidden row.
-        col().flex_none().child(tabs.flex_none().id("pref-section-list").track_scroll(&p.subnavigation))
+        col().flex_none().child(tabs.flex_none().id("pref-section-list").smooth_scroll(&p.subnavigation))
     }
 
     pub(crate) fn preference_sections(&self)->ScrollHandle {self.prefs.subnavigation.clone()}
@@ -227,7 +240,7 @@ impl Desk {
                 0=>self.preference_general(w, cx),
                 1=>self.preference_processing(cx),
                 2=>self.local_library(cx),
-                4=>self.preference_services(cx),
+                4=>self.preference_services(w,cx),
                 5=>self.preference_speech(cx),
                 6=>self.preference_privacy(cx),
                 _=>self.preference_licenses(w,cx),
@@ -314,7 +327,7 @@ impl Desk {
             .child(grow())
             .child(self.bar_button(click(dismiss,"pref-dismiss",cx,Self::close_preferences),x_button,cx));
         let main=if narrow {col()}else{row().items_start()};
-        let side=self.preference_nav(narrow,cx);
+        let side=self.preference_nav(narrow, w.scale_factor(), cx);
         let main=main.w_full().flex_1().min_h_0().overflow_hidden().child(side).child(self.preference_body(w,cx));
         let mut bottom=row().flex_none().py(px(if short {5.}else{13.})).px(px(inset)).gap(px(8.));
         if !p.secrets.valid() {
@@ -323,7 +336,7 @@ impl Desk {
             bottom=bottom.child(help(e.clone(),c).text_color(rgb(0xd05045)).flex_1().max_h(px(48.)).overflow_hidden())
                 .child(button(chip("RefreshCw","다시 불러오기",c),"prefs-refresh",c,cx,|s,_,cx|s.read_preferences(cx)));
         }else{
-            bottom=bottom.child(self.preference_message());
+            bottom=bottom.child(crate::style::scroll::Area(self.preference_message()));
         }
         let cancel_target = BarButton::Preference("cancel", 0);
         let apply_target = BarButton::Preference("apply", 0);

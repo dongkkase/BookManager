@@ -33,6 +33,13 @@ struct Run {
     group:Option<usize>,
 }
 
+#[derive(Default)]
+pub(super) struct ResizeAnchor {
+    first: usize,
+    inset: f64,
+    offset: f64,
+}
+
 pub(crate) struct Rows {
     runs:Vec<Run>,
     count:usize,
@@ -291,6 +298,10 @@ impl Rows {
     // The table's sticky header overlaps the first mounted file. Grid and
     // tile gutters never count as a visible file, even between groups.
     pub(crate) fn first_visible(&self, offset: f64, height: f32, view: View) -> Option<usize> {
+        self.first_card(offset, height, view, false)
+    }
+
+    fn first_card(&self, offset: f64, height: f32, view: View, reflow: bool) -> Option<usize> {
         if height <= 0. { return None; }
         let start = if view == View::Table {
             offset - f64::from(columns::table::header_height() - 1.)
@@ -300,8 +311,41 @@ impl Rows {
         self.overlap(start, end, 0.).find_map(|row| {
             let index = self.range(row).next()?;
             let top = self.top(index);
-            (top < end && top + self.for_entry(index).step - gap > start).then_some(index)
+            let bottom = top + self.for_entry(index).step - gap;
+            // Grid reflow includes cards touching the viewport edge. Switching
+            // views uses the strictly visible rectangles instead.
+            (if reflow { top <= end && bottom >= start } else { top < end && bottom > start }).then_some(index)
         })
+    }
+
+    // The virtual list may mount a row above the viewport. Anchor a resize
+    // to the first actual card and retain its distance from the upper edge.
+    pub(super) fn reflow_offset(&self, previous: &Rows, y: f64, height: f32, view: View, animation: Option<&mut ResizeAnchor>) -> f64 {
+        if y <= 0. || self.len != previous.len { return y; }
+        // As a column narrows, the card's bottom may briefly pass above the
+        // viewport. Keep its inset across frames until the user scrolls or
+        // the scroll limit clips it. The gap is never a new anchor.
+        let (mut i, inset) = if let Some(anchor) = animation.as_ref()
+            && anchor.offset > 0. && (anchor.offset - y).abs() < 0.5 && anchor.first < self.len
+        {
+            (anchor.first, anchor.inset)
+        } else {
+            let Some(i) = previous.first_card(y, height, view, true) else { return y; };
+            (i, y - previous.top(i))
+        };
+        if let Some(anchor) = animation {
+            // Account for every column breakpoint even if a frame was skipped.
+            let start = previous.for_entry(i).start;
+            let mut columns = previous.columns;
+            while columns != self.columns {
+                if columns < self.columns { columns += 1; } else { columns -= 1; }
+                i -= (i - start) % columns;
+            }
+            *anchor = ResizeAnchor { first: i, inset, offset: self.top(i) + inset };
+            anchor.offset
+        } else {
+            self.top(i) + inset
+        }
     }
 
     pub(crate) fn initial_offset(&self, i: usize, height: f32, view: View, current: f64) -> f64 {
@@ -441,7 +485,9 @@ impl Desk {
             }
         }
         self.visible=visible.unwrap_or(0..0);
-        col().size_full().id("shelf-groups").track_scroll(scroll).overflow_y_scroll()
+        let table = self.has_table_header();
+        col().size_full().id("shelf-groups").overflow_y_scroll()
+            .smooth_scroll_if(scroll, move |e| !table || crate::columns::Table::horizontal_delta(e).is_none())
             .on_scroll(cx.listener(Self::shelf_scrolled)).child(block)
     }
 }
@@ -480,6 +526,46 @@ mod tests {
         assert_eq!(rows.target(Some(2), "down", View::Grid, 160.), Some(4));
         assert_eq!(rows.target(Some(6), "down", View::Grid, 160.), Some(7));
         assert_eq!(rows.range(4), 7..9);
+    }
+
+    #[test]
+    fn reflow_follows_the_first_card_without_reapplying_padding_on_every_frame() {
+        let grid = |cols, step| {
+            let mut rows = Rows::new(95, &[], cols, step, 36.);
+            rows.runs[0].top = 18.;
+            rows.height += 36.;
+            rows
+        };
+        let narrow = grid(5, 238.);
+        let cutoff = narrow.top(30) + 218.;
+        assert_eq!(narrow.first_visible(cutoff, 452., View::Grid), Some(35));
+        assert_eq!(grid(4, 258.).reflow_offset(&narrow, cutoff, 452., View::Grid, Some(&mut Default::default())), 2042.);
+        let wide_grid = grid(7, 241.);
+        let middle = grid(5, 234.);
+        let mut anchor = Default::default();
+        let offset = middle.reflow_offset(&wide_grid, 1441., 485., View::Grid, Some(&mut anchor));
+        assert_eq!(offset, 1640.);
+        assert_eq!(grid(4, 258.).reflow_offset(&middle, offset, 452., View::Grid, Some(&mut anchor)), 2042.);
+        assert_eq!(grid(4, 258.).reflow_offset(&middle, 18., 452., View::Grid, Some(&mut anchor)), 18.);
+        let mut previous = grid(4, 258.);
+        let mut y = previous.top(67);
+        assert_eq!(y, 4146.);
+        // An immediate width change skips the intermediate column counts.
+        assert_eq!(grid(7, 241.).reflow_offset(&previous, y, 452., View::Grid, None), 2187.);
+        for (cols, step) in [(4, 260.), (5, 240.), (6, 248.), (7, 241.)] {
+            let next = grid(cols, step);
+            y = next.reflow_offset(&previous, y, 452., View::Grid, Some(&mut Default::default()));
+            previous = next;
+        }
+        assert_eq!(y, 1946.);
+        assert_eq!(grid(4, 258.).reflow_offset(&previous, y, 485., View::Grid, Some(&mut Default::default())), 3114.);
+        assert_eq!(grid(4, 258.).reflow_offset(&previous, y, 485., View::Grid, None), 3630.);
+        let tiles = grid(1, 174.);
+        let wide = grid(2, 174.);
+        assert_eq!(wide.reflow_offset(&tiles, 11676., 288., View::Tile, None), 5760.);
+        assert_eq!(tiles.reflow_offset(&wide, 5760., 288., View::Tile, None), 11502.);
+        assert_eq!(tiles.reflow_offset(&wide, 5800., 288., View::Tile, None), 11542.);
+        assert_eq!(tiles.reflow_offset(&wide, 0., 288., View::Tile, None), 0.);
     }
 
     #[test]

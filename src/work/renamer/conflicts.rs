@@ -32,7 +32,7 @@ impl Conflicts {
         let pages = &file.pages;
         // A generated sequence is unique by construction. Index it only
         // after a manual edit or when preserving names across directories.
-        if !opts.keep && pages.rows.iter().all(|r| r.manual.is_none()) { return; }
+        if !opts.keep && pages.manual.is_empty() { return; }
         let mut offset = 0;
         for (i, row) in pages.rows.iter().enumerate() {
             if row.deleted { continue; }

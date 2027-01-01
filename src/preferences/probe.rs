@@ -58,6 +58,11 @@ impl Desk {
             result["folders"]["selectedText"] = json!(fields.each_ref().map(|f| f.read(cx).selected_all()));
         }
         result["search"]=self.service_report(cx);
+        result["navY"] = json!(-f32::from(p.navigation.offset().y));
+        result["navMax"] = json!(f32::from(p.navigation.max_offset().y));
+        if p.page == 4 && let Some(parent) = p.navigation.bounds_for_item(p.page) {
+            result["apiTabTop"] = json!(f32::from(parent.top() + p.navigation.offset().y - p.navigation.bounds().top()));
+        }
         result["speech"]=self.speech_report();
         result["rendering"]=json!({"cpu":startup::graphics::using_cpu(),
             "restart":startup::graphics::restart(p.saved.hardware_acceleration),

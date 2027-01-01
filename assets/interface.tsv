@@ -1495,8 +1495,7 @@ UTF-8 BOM으로 저장하고 있습니다	Saving as UTF-8 with BOM	UTF-8（BOM �
 검색 중…	Searching…	検索中…
 표시할 기록이 없습니다.	No entries to display.	表示する記録がありません。
 일치하는 기록이 없습니다.	No matching entries.	一致する記録がありません。
-이어갈 파일을 확인하고 있습니다.	Checking output files…	出力ファイルを確認中です。
-이어갈 파일이 없습니다. 저장 위치를 확인하세요.	No output files found. Check the save location.	出力ファイルがありません。保存先を確認してください。
+이어갈 수 있는 파일이 남아 있지 않습니다.	No output files remain available.	引き継げる出力ファイルがありません。
 이름 변경 이어서 하기 ({})	Continue to rename ({})	名前の変更に進む ({})
 저장 {}권 · 실패 {}권 · 건너뜀 {}권 · 취소 {}권	{} saved · {} failed · {} skipped · {} cancelled	保存 {} 冊 · 失敗 {} 冊 · スキップ {} 冊 · 中断 {} 冊
 저장 {}권 · 실패 {}권 · 취소 {}권	{} saved · {} failed · {} cancelled	保存 {} 冊 · 失敗 {} 冊 · 中断 {} 冊
@@ -4286,7 +4285,7 @@ Comic Vine에서 요청을 처리하지 못했습니다.	Comic Vine could not pr
 도서 상세 정보를 찾을 수 없습니다.	Could not find the book details.	書籍の詳細情報が見つかりません。
 첫 권 크레딧 기준	Based on first issue credits	第1巻のクレジットに基づく
 낭독자	Narrator	朗読者
-사이트에서 검색	Search on website	サイトで検索
+사용 가능한 검색 API가 없습니다. 설정에서 소스 활성화 상태와 필요한 API 키를 확인하세요.	No search APIs are available. Check enabled sources and required API keys in Settings.	利用可能な検索APIがありません。設定でソースの有効状態と必要なAPIキーを確認してください。
 API 키 없이 공개 도서 검색 페이지에서 제목, 저자, 평점 등의 정보를 가져옵니다. 페이지 변경이나 접근 제한의 영향을 받을 수 있습니다.	Reads titles, authors and ratings from public book search pages without an API key. Page changes or access restrictions may affect results.	APIキーなしで公開書籍検索ページからタイトル、著者、評価などを取得します。ページの変更やアクセス制限の影響を受ける場合があります。
 API 키 없이 Open Library의 공개 도서 검색을 사용합니다. 제목이나 ISBN으로 검색할 수 있으며 일부 도서는 표지나 상세 정보가 없을 수 있습니다.	Uses the public Open Library search without an API key. Search by title or ISBN; some books may have no cover or detailed information.	APIキーなしでOpen Libraryの公開書籍検索を利用します。タイトルやISBNで検索でき、一部の書籍には表紙や詳細情報がありません。
 API 키가 필요하지 않습니다. 검색할 스토어 국가와 표지 해상도를 선택하세요. 오디오북에서는 해당 국가의 오디오북 카탈로그를 검색합니다.	No API key is required. Choose the store country and cover resolution. Audiobook searches use that country’s audiobook catalog.	APIキーは不要です。ストアの国と表紙解像度を選択してください。オーディオブック検索では、その国のカタログを使用します。
@@ -4392,13 +4391,13 @@ Shift 범위 선택 · Shift+R 이름 변경	Shift to select a range · Shift+R 
 체크 삭제	Remove checked	チェック項目を除外
 체크한 파일을 목록에서 제거합니다	Remove checked files from the list	チェックしたファイルをリストから外します
 만화 · 도서 · 오디오북	Comics · Books · Audiobooks	コミック · 書籍 · オーディオブック
-폴더 및 파일을 이 화면으로 드래그 앤 드롭하세요	Drag and drop folders or files to this screen	ここにフォルダ/ファイルをドラッグ＆ドロップ
+폴더 및 파일을 이 화면으로 드래그 앤 드롭하세요	Drag and drop folders or files to this screen	フォルダやファイルをこの画面にドラッグ＆ドロップしてください
 {}개 항목	{} items	{} 件
 지원하는 항목 없음	No supported items	対応する項目がありません
 {}개 여기에 놓기	Drop {} here	{} 件をドロップ
 {}개 중 {}개	{} of {} items	{} 件中 {} 件
-실행 시 내부 파일명 변경·메타데이터 목록 초기화	Running clears the renamer and metadata queues	実行時に内部ファイル名変更・メタデータの一覧をリセット
-실행 시 구조 정리·메타데이터 목록 초기화	Running clears the organizer and metadata queues	実行時に構造整理・メタデータの一覧をリセット
+실행 시 내부 파일명 변경·메타데이터 목록 초기화	Running clears the renamer and metadata queues	実行時に内部ファイル名変更とメタデータのリストをクリア
+실행 시 구조 정리·메타데이터 목록 초기화	Running clears the organizer and metadata queues	実行時に構造整理とメタデータのリストをクリア
 원본 백업 켜짐	Backup on	バックアップあり
 원본 백업 꺼짐	Backup off	バックアップなし
 {}개 파일 체크	{} files checked	{}ファイルをチェック
@@ -4820,6 +4819,15 @@ DB 메타데이터	DB Metadata	DBメタデータ
 PDF 생성일	PDF Created	PDF作成日
 PDF 수정일	PDF Modified	PDF更新日
 시리즈 전체 일괄 덮어쓰기	Apply to Series	シリーズ全体に適用
+EPUB 표지를 불러오는 중...	Loading the EPUB cover...	EPUB の表紙を読み込んでいます...
+EPUB 내부 이미지를 새 표지로 선택했습니다.	Selected an image from the EPUB as the new cover.	EPUB 内の画像を新しい表紙に選択しました。
+로컬 이미지 파일을 새 표지로 선택했습니다.	Selected a local image as the new cover.	ローカル画像を新しい表紙に選択しました。
+검색 API 표지를 저장하는 중...	Saving the cover from the search results...	検索結果の表紙を保存しています...
+검색 API 표지를 새 EPUB 표지로 선택했습니다.	Selected the search result as the new EPUB cover.	検索結果の画像を EPUB の新しい表紙に選択しました。
+EPUB 표지 변경을 취소했습니다.	Canceled the EPUB cover change.	EPUB の表紙の変更を取り消しました。
+TXT 표지 변경을 취소했습니다.	Canceled the TXT cover change.	TXT の表紙の変更を取り消しました。
+저장하면 오디오북 썸네일이 교체됩니다.	Save metadata to replace the audiobook thumbnail.	保存するとオーディオブックのサムネイルが置き換わります。
+오디오북 썸네일 변경을 취소했습니다.	Canceled the audiobook thumbnail change.	オーディオブックのサムネイルの変更を取り消しました。
 EPUB 내부 이미지 선택	Choose an image from the EPUB	EPUB 内の画像を選択
 로컬 이미지 선택	Choose a local image	ローカル画像を選択
 표지 변경 취소	Undo cover change	表紙の変更を取り消す
@@ -4909,9 +4917,9 @@ AI 원제 찾기	Find Original Title	AIで原題を検索
 중복된 출력은 저장 시 자동으로 번호를 붙입니다. 눌러서 해당 항목으로 이동합니다.	Conflicting outputs are numbered when saved. Click to go to the next match.	重複する出力は保存時に自動で連番を付けます。クリックで次の該当項目に移動します。
 저장 경로의 폴더명 복사	Copy output folder name	保存先のフォルダ名をコピー
 Everything에서 폴더명 검색	Search folder name in Everything	Everythingでフォルダ名を検索
-항목명	Item name	項目名
+작업 대상 및 구조	Original Name & Structure	対象および構造
 완료 저장 경로 (직접 수정 가능)	Output Save Path	完了保存パス (直接修正可能)
-항목 수	Items	項目数
+항목수	Items	項目数
 내부 파일 미리보기	Inner Preview	内部ファイルプレビュー
 EXIF 제거 일괄	Batch Del EXIF	EXIF削除一括
 이미지 압축 일괄	Batch Compress	画像圧縮一括
@@ -5757,6 +5765,11 @@ YouTube·Vimeo 주소를 입력하세요. 본문에 주소만 붙여넣어도 �
 선택한 글은 여는 따옴표나 감싸기 버튼으로 감쌀 수 있습니다. 본문에서 일반 따옴표 키를 눌러도 선택한 글을 같은 모양의 따옴표로 감쌉니다. 감싸기 버튼은 선택한 글이 없으면 쌍을 넣고 사이에 커서를 둡니다.	Use an opening quotation mark or a wrap button to surround selected text. Typing a straight quote in the editor also wraps the selection in matching straight quotes. With no selection, a wrap button inserts a pair and places the cursor between them.	選択した文字は開始引用符や囲むボタンで囲めます。本文で通常の引用符キーを押しても、選択した文字を同じ形の引用符で囲みます。選択がない場合、囲むボタンはペアを挿入し、その間にカーソルを置きます。
 윈도우의 자음+한자 특수문자도 사용할 수 있습니다. 분류에서 자음을 고르거나 ㅁ, ㅇ처럼 검색하세요.	Includes Windows consonant + Hanja symbols. Choose a consonant category or search for ㅁ, ㅇ, and more.	Windowsの子音+漢字キーの特殊文字も使えます。分類から子音を選ぶか、ㅁ・ㅇなどで検索してください。
 최근 사용	Recently used	最近使用
+자음 + 한자	Korean consonant + Hanja	ハングル子音 + 漢字
+수학 기호	Math symbols	数学記号
+문자 분류	Category	分類
+{} 개	{} items	{} 件
+· {} 삽입됨	· {} Inserted	· {} 挿入済み
 기본 {}개 · 피부색 조합 포함 {}개. 한국어·영어로 검색하거나 분류를 골라보세요.	{} base emoji · {} including skin tones. Search in Korean or English, or choose a category.	基本{}件・肌の色の組み合わせを含めて{}件。韓国語・英語で検索するか、分類を選んでください。
 모든 피부색 (혼합 포함)	All skin tones (including mixed)	すべての肌の色（組み合わせを含む）
 피부색	Skin tone	肌の色

@@ -7,6 +7,8 @@ const DURATION: f32 = 0.22;
 pub(crate) struct Disclosure {
     source: Option<(usize, Route, bool)>,
     open: bool,
+    settled: Option<(bool, f32)>,
+    pub(super) anchor: rows::ResizeAnchor,
     tween: Option<(Instant, f32)>,
     pub(super) amount: f32,
     pub(super) outgoing: Option<Outgoing>,
@@ -22,12 +24,16 @@ pub(super) struct Outgoing {
 impl Disclosure {
     fn update(&mut self, source: (usize, Route, bool), open: bool, reduced: bool, now: Instant) {
         let value = u8::from(open) as f32;
+        if self.source.is_none_or(|(generation, route, _)| (generation, route) != (source.0, source.1)) {
+            self.settled = None;
+        }
         if self.source != Some(source) || reduced {
             self.source = Some(source);
             self.tween = None;
             self.outgoing = None;
             self.amount = value;
         } else if self.open != open {
+            self.anchor = Default::default();
             self.tween = Some((now, self.amount));
             self.outgoing = None;
         }
@@ -48,7 +54,17 @@ impl Disclosure {
         }
     }
 
-    pub(crate) fn running(&self) -> bool { self.tween.is_some() || self.outgoing.is_some() }
+    // The last frame can have the same rounded grid dimensions as its
+    // predecessor. Recheck the selection once when the panel has settled.
+    pub(super) fn settled_changed(&mut self, span: f32) -> bool {
+        let Some((_, _, side)) = self.source else { return false; };
+        if self.resizing() { return false; }
+        let current = (side, span);
+        self.settled.replace(current).is_some_and(|old| old != current)
+    }
+
+    pub(super) fn resizing(&self) -> bool { self.tween.is_some() }
+    pub(crate) fn running(&self) -> bool { self.resizing() || self.outgoing.is_some() }
 
     pub(super) fn visible(&self, open: bool, side: bool) -> f32 {
         if self.source.is_some_and(|(_, _, right)| side == right) && open == self.open {
@@ -105,19 +121,28 @@ mod tests {
         let source = (3, Route::All, false);
         d.update(source, true, false, now);
         assert_eq!(d.amount, 1.);
+        assert!(!d.settled_changed(320.));
         d.update(source, false, false, now);
         let mid = now + Duration::from_millis(70);
         d.update(source, false, false, mid);
         let partial = d.amount;
         assert!(partial > 0. && partial < 0.5);
+        assert!(!d.settled_changed(320. * partial));
         d.update(source, true, false, mid);
         assert_eq!(partial, d.amount);
         d.update(source, true, false, mid + Duration::from_millis(221));
         assert_eq!(d.amount, 1.);
         assert!(!d.running());
+        assert!(!d.settled_changed(320.));
+        assert!(d.settled_changed(380.));
         d.update(source, false, true, mid);
         assert_eq!(d.amount, 0.);
+        assert!(d.settled_changed(0.));
+        assert!(!d.settled_changed(0.));
         d.update((3, Route::All, true), true, false, mid);
+        assert!(d.settled_changed(320.));
+        d.update((4, Route::All, true), true, false, mid);
+        assert!(!d.settled_changed(400.));
         assert_eq!(d.amount, 1.);
         assert!(!d.running());
     }

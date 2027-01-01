@@ -122,6 +122,7 @@ impl Desk {
     }
 
     fn commit_columns(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.table.wheel.stop();
         self.table.offset = 0.;
         self.persist_layout();
         self.menu = Menu::None;

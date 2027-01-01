@@ -151,13 +151,13 @@ impl Desk {
         if self.menu != Menu::None { return false; }
         let table = tool.table_focus.is_focused(w);
         let scroll_key = if table && key == "space" { if mods.shift { "pageup" } else { "pagedown" } } else { key };
-        if !cmd && !mods.alt && (table || in_table) && Self::scroll_area_key(&tool.scroll, scroll_key) {
+        if !cmd && !mods.alt && (table || in_table) && Self::scroll_area_key(&tool.scroll, scroll_key, w, cx) {
             cx.stop_propagation();
             cx.notify();
             return true;
         }
         if !cmd && !mods.alt && options
-            && Self::scroll_area_key(&tool.options, key) {
+            && Self::scroll_area_key(&tool.options, key, w, cx) {
             cx.stop_propagation();
             cx.notify();
             return true;

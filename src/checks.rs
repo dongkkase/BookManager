@@ -132,6 +132,35 @@ fn mixed_selection_tracks_only_file_size_and_updates_folder_count_on_toggle_and_
 }
 
 #[test]
+fn shift_selection_grows_shrinks_and_crosses_the_anchor_with_mixed_entries() {
+    let lib = demo();
+    let entries = (0..240).map(|i| match i % 8 {
+        0 => Entry::Folder(i % lib.folders.len()),
+        1 => Entry::Note(i % lib.notes.len()),
+        2 => Entry::Author(i),
+        _ => Entry::Book(i),
+    }).collect::<Vec<_>>();
+    let mut selection = crate::browser::Selection::default();
+    selection.choose(125, false, false, &entries, lib);
+    for i in [126, 220, 219, 227, 141, 125, 124, 21, 24, 25, 23, 192, 195, 195] {
+        selection.choose(i, true, false, &entries, lib);
+        let expected = crate::browser::Selection::from_indices((125.min(i)..=125.max(i)).collect(), Some(i), &entries, lib);
+        assert_eq!((selection.active, selection.anchor), (Some(i), Some(125)));
+        assert_eq!(selection.indices, expected.indices);
+        assert_eq!((selection.bytes, selection.file_bytes, selection.directories, selection.unknown_sizes, selection.unsupported_covers),
+            (expected.bytes, expected.file_bytes, expected.directories, expected.unknown_sizes, expected.unsupported_covers));
+    }
+    // A toggle may leave a hole, or append the first item of the range last.
+    selection.choose(130, false, true, &entries, lib);
+    selection.choose(133, true, false, &entries, lib);
+    assert_eq!(selection.indices, (130..=133).collect());
+    selection.choose(129, false, true, &entries, lib);
+    selection.choose(134, true, false, &entries, lib);
+    selection.choose(134, false, true, &entries, lib);
+    assert_eq!(selection.active, Some(133));
+}
+
+#[test]
 fn filtering_grouping_and_title_search_work_together() {
     let lib = demo();
     assert_eq!(initial("…깊은 숲"), '#');

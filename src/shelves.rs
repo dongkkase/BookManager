@@ -126,7 +126,10 @@ impl Desk {
     }
 
     pub fn measure_grid(&mut self) -> Grid {
-        let detail = self.detail_span();
+        self.grid_for_detail(self.detail_span())
+    }
+
+    fn grid_for_detail(&mut self, detail: f32) -> Grid {
         let width = self.width - self.left() - if self.right_detail { detail } else { 0. };
         let origin = self.shelf_content_top() + if self.has_table_header() { columns::table::header_height() } else { 0. };
         let height = self.height - origin - self.footer_height() - self.status_bar_height()
@@ -169,10 +172,17 @@ impl Desk {
         }
     }
 
-    pub(crate) fn select_shelf(&mut self, invert: bool) {
+    fn reveal_selection(&self, ix: usize, w: &Window, cx: &mut App) {
+        let handle = self.grid_scroll.0.borrow().base_handle.clone();
+        let before = handle.offset();
+        self.scroll_selection(ix, true);
+        style::scroll::reveal(&handle, before, w, cx);
+    }
+
+    pub(crate) fn select_shelf(&mut self, invert: bool, w: &Window, cx: &mut App) {
         if invert { self.browser.invert(&self.lib); } else { self.browser.all(&self.lib); }
         if let Some(ix) = self.browser.selection.active && !matches!(self.browser.route, Route::Authors | Route::Author(_)) {
-            self.scroll_selection(ix, true);
+            self.reveal_selection(ix, w, cx);
         }
     }
 
@@ -192,12 +202,33 @@ impl Desk {
         let last = self.browser.entries.len().saturating_sub(1);
         self.grid_scroll.scroll_to_item(ix.min(last) / cols, strategy);
     }
+
+    // Explicit navigation aligns the file itself with the top edge, even
+    // when the file is already visible or follows a group heading.
+    fn align_shelf_item(&self, ix: usize, w: &Window, cx: &mut App) {
+        let handle = self.grid_scroll.0.borrow().base_handle.clone();
+        let height = f32::from(handle.bounds().size.height);
+        if height <= 0. || !self.shelf_tab_stop() {
+            self.reveal(ix, ScrollStrategy::Top);
+            return;
+        }
+        self.grid_scroll.0.borrow_mut().deferred_scroll_to_item = None;
+        let rows = self.shelf_rows();
+        let before = handle.offset();
+        rows.set_offset(&handle, rows.top(ix), height);
+        // A drag follows the pointer directly. Opening a folded group can
+        // also put the destination beyond the previous frame's scroll range.
+        if !matches!(self.drag, Some(Drag::Letters)) && -handle.offset().y <= handle.max_offset().y {
+            style::scroll::reveal(&handle, before, w, cx);
+        }
+    }
+
     pub fn jump_to(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
         if self.browser.entries.is_empty() {
             return;
         }
         let ix = ix.min(self.browser.entries.len() - 1);
-        self.reveal(ix, ScrollStrategy::Top);
+        self.align_shelf_item(ix, w, cx);
         self.jump.update(cx, |t, cx| t.set(&(ix + 1).to_string(), w, cx));
         self.grid_offset = ix;
         self.menu = Menu::None;
@@ -215,15 +246,33 @@ impl Desk {
         // Resolve the wrap before measuring the grid and the bottom panel.
         let status = self.controls(keyboard::Area::ShelfStatus, |s| s.status_bar(w, cx));
         let last = self.grid;
-        let g = self.measure_grid();
+        let detail = self.detail_span();
+        let settled = self.details_motion.settled_changed(detail);
+        let g = self.grid_for_detail(detail);
         let rows_changed=last.cols!=g.cols || last.step!=g.step
             || self.browser.route == Route::Authors && last.cover != g.cover;
         let resized=rows_changed || last.height!=g.height;
         let keep=resized && last.cols>0 && !self.visible.is_empty() &&
             self.grid_scroll.0.borrow().base_handle.bounds().size.height>px(0.);
+        let view = self.browser.shelf_view();
+        let reflow = keep && rows_changed && self.shelf_tab_stop();
+        let previous = (reflow && view != View::Table).then(|| self.shelf_rows());
         self.grid = g;
         let map = self.layout_rows(Some(w));
-        if keep {
+        let scroll = self.grid_scroll.0.borrow().base_handle.clone();
+        if view == View::Table && self.shelf_tab_stop() {
+            let current = scroll.offset();
+            let limit = px((map.physical_height() as f32 - g.height).max(0.));
+            let y = self.table.zoom_offset(-current.y, limit, reflow);
+            if y != -current.y { scroll.set_offset(point(current.x, -y)); }
+        }
+        if let Some(previous) = previous {
+            if self.grid_scroll.0.borrow().deferred_scroll_to_item.is_none() {
+                let animation = self.details_motion.resizing().then_some(&mut self.details_motion.anchor);
+                let y = map.reflow_offset(&previous, previous.offset(&scroll), last.height, view, animation);
+                map.set_offset(&scroll, y, g.height);
+            }
+        } else if keep && !reflow && !self.shelf_tab_stop() {
             if let Some(i)=self.browser.selection.active.filter(|i|self.visible.contains(i)) {
                 self.reveal(i,ScrollStrategy::Nearest);
             } else if rows_changed {
@@ -232,12 +281,22 @@ impl Desk {
                 self.reveal(self.visible.start,ScrollStrategy::Top);
             }
         }
+        if settled && self.shelf_tab_stop() && self.grid_scroll.0.borrow().deferred_scroll_to_item.is_none()
+            && let Some(i) = self.browser.selection.active
+        {
+            self.scroll_selection(i, true);
+        }
         if last.cols != g.cols || last.height != g.height || last.step != g.step || last.origin != g.origin {
             cx.on_next_frame(w, |_, _, cx| cx.notify());
         }
-        let scroll = self.grid_scroll.0.borrow().base_handle.clone();
+        self.sync_area_scroll(&scroll, &map);
         self.set_profile_focus(self.keys.profile_focused(w));
         let is_table = self.has_table_header();
+        if !is_table {
+            self.table.wheel.stop();
+        } else {
+            self.table.advance_wheel(g.width, w, cx);
+        }
         let no_columns = !is_table && self.shows_table();
         let focused_control = self.keys.page_focus(w);
         let (mut body, author_detail, empty_panel, header) = self.controls(keyboard::Area::Toolbar, |s| {
@@ -248,7 +307,7 @@ impl Desk {
             let body = if s.browser.route.recent().is_some() {
                 body.child(s.recent_hint())
             } else if s.extra_bar() {
-                body.child(s.search_notice(cx))
+                body.child(crate::style::scroll::Area(s.search_notice(cx)))
             } else { body };
             let empty = (s.browser.entries.is_empty() && s.browser.groups.is_empty()
                 && !matches!(s.browser.route, Route::Authors | Route::Author(_) | Route::Notes | Route::Missing | Route::Checked(_)))
@@ -354,7 +413,7 @@ impl Desk {
             )
             .size_full()
             .when(!is_table, |items| items.py(px(layout::PADDING)))
-            .track_scroll(&self.grid_scroll)
+            .smooth_scroll_if(&self.grid_scroll, move |e| !is_table || columns::Table::horizontal_delta(e).is_none())
             .on_scroll(cx.listener(Self::shelf_scrolled));
             list = list.child(items);
             if !is_table { list = list.child(self.scroll_thumb(&scroll, g.height, 1, cx)); }
@@ -480,7 +539,7 @@ impl Desk {
                         s.show_entry(entry, w, cx);
                     } else {
                         s.choose(ix, m.shift, m.platform || m.control, w, cx);
-                        if let Some(active) = s.browser.selection.active { s.scroll_selection(active, true); }
+                        if let Some(active) = s.browser.selection.active { s.reveal_selection(active, w, cx); }
                     }
                 }));
             out = out.child(item);
@@ -920,7 +979,7 @@ impl Desk {
                     .opacity(old.opacity).id("outgoing-details").child(contents));
             }
         } else {
-            layer = layer.child(self.empty_detail(side, size, w));
+            layer = layer.child(crate::style::scroll::Area(self.empty_detail(side, size, w)));
         }
         pane.child(layer)
     }

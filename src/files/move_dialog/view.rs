@@ -87,10 +87,10 @@ impl Desk {
         let content = if d.rows() == 0 {
             let msg = if d.loading { "라이브러리 이동 준비 중..." } else { "이동할 수 있는 항목이 없습니다. 다른 위치를 선택하세요." };
             let message = Lettering::listing(12., 400., c.muted).aligned(interface::tr(msg).to_owned(), line, TextAlign::Center);
-            div().id("move-empty").w_full().h(px(viewport)).overflow_y_scroll().track_scroll(&scroll)
+            div().id("move-empty").w_full().h(px(viewport)).overflow_y_scroll().smooth_scroll(&scroll)
                 .child(div().h(px(empty_height)).p(px(20.)).child(message)).into_any_element()
         } else {
-            self.move_preview_rows(d, series, h, cx).w_full().h(px(viewport)).track_scroll(&d.scroll).into_any_element()
+            self.move_preview_rows(d, series, h, cx).w_full().h(px(viewport)).smooth_scroll(&d.scroll).into_any_element()
         };
         let extent = scroll.max_offset().y;
         let check = scroll.clone();
@@ -160,7 +160,7 @@ impl Desk {
         let caption = |glyph, title| row().w_full().h(px(leading_small())).gap(px(7.)).flex_none()
             .child(icon(glyph, 12. * interface::scale(), c.gold)).child(label(title, 12., interface::list_weight(600.), c.ink));
         let mut body = col().w_full().p(px(16.)).min_h_0().flex_1().gap(px(12.)).id("move-form")
-            .track_scroll(&self.keys.scroll).overflow_y_scroll().child(headings)
+            .smooth_scroll(&self.keys.scroll).overflow_y_scroll().child(headings)
             .child(col().w_full().flex_none().gap(px(8.))
                 .child(caption("ToolFolder", "이동할 라이브러리 선택:"))
                 .child(self.move_dropdown(target, w, cx)));
@@ -212,7 +212,7 @@ impl Desk {
             let label_text = interface::translated!("총 {}개의 파일을 다음 폴더로 이동합니다. 진행하시겠습니까?",number(d.rows()));
             self.folder_card("책 제목 기반 시리즈 분류", 760., cx).max_h(px(max_height))
                 .child(col().p(px(16.)).w_full().min_h_0().gap(px(10.)).id("series-summary")
-                    .track_scroll(&self.keys.scroll).overflow_y_scroll()
+                    .smooth_scroll(&self.keys.scroll).overflow_y_scroll()
                     .child(text(label_text, 12., 400., c.ink)).child(self.move_rows(d, h, cx)))
                 .child(footer)
         }

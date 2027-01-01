@@ -75,7 +75,7 @@ impl Desk {
                     n.relative().child(div().absolute().inset(px(-4.)).border_2().border_color(rgb(c.accent)))
                 });
                 let checkbox = row_action(box_node, ("meta-check", j), cx, move |s, w, cx| {
-                    s.work.metadata.tree.focus(i);
+                    s.work.metadata.tree.focus(i, w, cx);
                     s.work.queues[2].toggle(j);
                     s.work.metadata.tree_focus.focus(w, cx);
                 });

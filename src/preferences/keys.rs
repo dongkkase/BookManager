@@ -37,32 +37,47 @@ impl Panel {
         found
     }
 
-    pub(super) fn page_scroll(&self,k:&str,shift:bool)->bool {
-        let mut pos=self.scroll.offset();
-        let range=self.scroll.max_offset().y.max(px(0.));
-        let page=crate::keyboard::page_step(self.scroll.bounds().size.height);
-        pos.y=match k {
-            "home"=>px(0.),
-            "end"=>-range,
-            "up"=>pos.y+px(40.),
-            "down"=>pos.y-px(40.),
-            "pageup"=>pos.y+page,
-            "space" if shift=>pos.y+page,
-            "pagedown"|"space"=>pos.y-page,
-            _=>return false,
-        }.clamp(-range,px(0.));
-        self.scroll.set_offset(pos);
-        true
+    pub(super) fn page_scroll(&self, key: &str, shift: bool, w: &Window, cx: &mut App) {
+        crate::style::scroll::vertical(&self.scroll, crate::style::scroll::page_key(key, shift), w, cx);
     }
 
-    pub(super) fn reveal_navigation(&self,compact:bool) {
+    pub(super) fn reveal_page(&self, w: &Window, cx: &mut App) {
+        let list = &self.navigation;
+        // Focus moves while the old list is still mounted. The expanded API
+        // section is one extra child, before the speech and privacy pages.
+        let expanded = list.bounds_for_item(PAGES.len()).is_some();
+        let index = self.page + usize::from(self.page > 4 && expanded);
+        if let Some(mut row) = list.bounds_for_item(index)
+            && list.bounds().size.height > px(0.) && list.max_offset().x == px(0.) {
+            let before = list.offset();
+            row.origin += before;
+            keyboard::reveal_navigation(list, row);
+            crate::style::scroll::reveal(list, before, w, cx);
+        } else {
+            crate::style::scroll::reveal_item(list, self.page, w, cx);
+        }
+    }
+
+    pub(super) fn reveal_navigation(&self, compact: bool, w: &Window, cx: &mut App) {
         match self.focus {
-            Focus::Pages=>self.navigation.scroll_to_item(self.page),
+            Focus::Pages => self.reveal_page(w, cx),
             Focus::Sections=>{
                 // The compact layout uses a second horizontal scroll region.
-                if compact {self.subnavigation.scroll_to_item(self.section);}
-                else if let Some(target)=self.subnavigation.bounds_for_item(self.section) {
-                    crate::keyboard::reveal_navigation(&self.navigation,target);
+                if compact {
+                    crate::style::scroll::reveal_item(&self.subnavigation, self.section, w, cx);
+                } else if let Some(mut target) = self.subnavigation.bounds_for_item(self.section) {
+                    let list = &self.navigation;
+                    let before = list.offset();
+                    keyboard::reveal_navigation(list, target);
+                    // After keyboard focus, the settings page reveals both the
+                    // selected tab and its section, in that order.
+                    if let Some(mut parent) = list.bounds_for_item(self.page) {
+                        parent.origin += list.offset();
+                        keyboard::reveal_nearest(list, parent, px(0.));
+                        target.origin += list.offset() - before;
+                        keyboard::reveal_nearest(list, target, px(0.));
+                    }
+                    crate::style::scroll::reveal(list, before, w, cx);
                 }
             }
             _=>{}
@@ -77,14 +92,18 @@ impl Desk {
         let action=actions.get(index).copied();
         match action {
             Some(PrefAction::Service(services::Action::Remove(group,item)))=>{
-                crate::controls::exclusions::reveal_remove(&self.prefs.form.terms[group], item);
+                crate::controls::exclusions::reveal_remove(&self.prefs.form.terms[group], item, w, cx);
                 let edit=PrefAction::Service(services::Action::Edit(group+3));
                 outer=actions.iter().position(|v|*v==edit).unwrap_or(index);
             }
-            Some(PrefAction::Service(services::Action::Edit(i))) if i>=3=>self.prefs.form.terms[i-3].scroll_to_bottom(),
+            Some(PrefAction::Service(services::Action::Edit(i))) if i>=3=>{
+                crate::controls::exclusions::reveal_editor(&self.prefs.form.terms[i-3], w, cx);
+            }
             _=>{}
         }
+        let before = self.prefs.scroll.offset();
         self.scroll_preference(outer);
+        crate::style::scroll::reveal(&self.prefs.scroll, before, w, cx);
         match action {
             Some(PrefAction::Service(action @ services::Action::Edit(_)))=>self.service_action(action,w,cx),
             Some(PrefAction::ViewerPath(i))=>if let Some(fields)=&self.prefs.viewer_fields {
@@ -110,7 +129,7 @@ impl Desk {
         if self.prefs.active_viewer_path(w,cx).is_some() &&
             !matches!(k,"tab"|"escape"|"f5") && !((mods.control || mods.platform) && matches!(k,"w"|"q"|"s"|"enter")) {
             if !mods.modified() && matches!(k, "up" | "down" | "pageup" | "pagedown" | "home" | "end") {
-                self.prefs.page_scroll(k, false);
+                self.prefs.page_scroll(k, false, w, cx);
                 cx.stop_propagation();
                 cx.notify();
             }
@@ -141,7 +160,7 @@ impl Desk {
 
     pub(super) fn preference_command(&mut self,k:&str,shift:bool,cmd:bool,w:&mut Window,cx:&mut Context<Self>){
         if self.prefs.question.is_some() || self.prefs.guiding_library() && self.prefs.saving {return;}
-        if self.service_dialog_key(k,shift,cx) {return;}
+        if self.service_dialog_key(k,shift,w,cx) {return;}
         if let Some(yes)=self.prefs.speech.confirm {
             match k {
                 "escape"=>self.speech_confirm(false,cx),
@@ -223,10 +242,10 @@ impl Desk {
             else if let Focus::FolderInput(i)=p.focus && let Some(fields)=p.folder_inputs() {
                 fields[i].focus_handle(cx).focus(w,cx);
                 fields[i].update(cx, |input, cx| input.highlight_all(w, cx));
-            }else{p.reveal_navigation(compact);}
+            }else{p.reveal_navigation(compact, w, cx);}
             return;
         }
-        if p.focus==Focus::Panel {p.page_scroll(k,shift);return;}
+        if p.focus==Focus::Panel {p.page_scroll(k,shift,w,cx);return;}
         if let Focus::Body(i)=p.focus {
             if let Some(&action)=actions.get(i){
                 if let PrefAction::Show(list) = action && !cmd {
@@ -256,7 +275,7 @@ impl Desk {
                     "right"|"up"|"+" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>if shift {5}else{1},
                     "home" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>-10000,
                     "end" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>10000,
-                    _=>{if !cmd {p.page_scroll(k,shift);}return;}
+                    _=>{if !cmd {p.page_scroll(k,shift,w,cx);}return;}
                 };
                 self.preference_action(action,step,w,cx);
             }
@@ -267,8 +286,8 @@ impl Desk {
                 Focus::FolderClose=>self.dismiss_folder_editor(w,cx),
                 Focus::Apply=>self.save_preferences(w,cx),
                 Focus::Close|Focus::Dismiss=>self.close_preferences(w,cx),
-                Focus::Sections=>p.set_section(p.section,compact),
-                Focus::Pages=>p.set_page(p.page,cx),
+                Focus::Sections=>p.set_section(p.section, compact, w, cx),
+                Focus::Pages=>p.set_page(p.page, w, cx),
                 _=>{}
             }
             return;
@@ -283,6 +302,6 @@ impl Desk {
             "down"|"right"=>(i+1)%count,
             _=>return,
         };
-        if sub {p.set_section(next,compact);}else{p.set_page(next,cx);}
+        if sub {p.set_section(next, compact, w, cx);}else{p.set_page(next, w, cx);}
     }
 }

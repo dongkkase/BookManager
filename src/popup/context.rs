@@ -364,8 +364,8 @@ impl Desk {
                 if !single {
                     items.separator();
                     items.add(101_018, ("", "전체 선택", if cfg!(target_os = "macos") { "Cmd+A" } else { "Ctrl+A" }),
-                        true, false, |s, _, _| s.select_shelf(false));
-                    items.add(101_019, ("", "선택 반전", ""), true, false, |s, _, _| s.select_shelf(true));
+                        true, false, |s, w, cx| s.select_shelf(false, w, cx));
+                    items.add(101_019, ("", "선택 반전", ""), true, false, |s, w, cx| s.select_shelf(true, w, cx));
                 }
             }
             _ => {}

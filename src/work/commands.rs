@@ -123,7 +123,7 @@ impl Desk {
                     self.bar_hover.select_command(old.id, list[next].id);
                 }
                 self.work.cursor = next;
-                self.work.commands.scroll_to_item(next);
+                crate::style::scroll::reveal_item(&self.work.commands, next, w, cx);
             }
             _=>return,
         }

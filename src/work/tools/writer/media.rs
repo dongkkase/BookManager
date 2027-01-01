@@ -257,7 +257,7 @@ impl Desk {
             }
         });
         json!({"audio":audio,"video":videos,"playing":t.body.read(cx).video_playing(),"groups":ids.len(),"parts":pieces,"warning":!t.media.warning.is_empty(),
-            "form": (self.menu == Menu::Writer && t.dialog == Dialog::Media).then(|| json!([t.media.heading(), t.media.enabled(cx), t.selects.cursor.map(|(k, i)| (k == 1, i)), t.media.source, t.media.volume, t.media.repeat, t.media.controls, t.media.background, t.media.title.read(cx).content.as_ref()])),
+            "form": (self.menu == Menu::Writer && t.dialog == Dialog::Media).then(|| json!([t.media.heading(), t.media.enabled(cx), t.selects.current().map(|(k, i)| (k == 1, i)), t.media.source, t.media.volume, t.media.repeat, t.media.controls, t.media.background, t.media.title.read(cx).content.as_ref()])),
             "editing":matches!(t.dialog,Dialog::Media) && matches!(t.media.mode,Mode::Video(true))})
     }
 

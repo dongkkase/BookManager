@@ -232,7 +232,7 @@ impl Desk {
                         cx.stop_propagation();
                     })))
             }).collect::<Vec<_>>()
-        })).size_full().track_scroll(&d.picker.scroll);
+        })).size_full().smooth_scroll(&d.picker.scroll);
         let surface = col().absolute().left(left).top(y - viewport.top() + px(frame.y)).w(width).h(height)
             .p(px(8.)).opacity(frame.alpha).overflow_hidden().when(open, |n| n.occlude())
             .border_1().border_color(rgb(c.line)).rounded(px(10.)).shadow(dropdown_shadow()).bg(rgb(c.card))

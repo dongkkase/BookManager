@@ -73,7 +73,18 @@ impl Lettering {
     }
 
     pub(crate) fn space_input(line: ShapedLine) -> ShapedLine {
-        Self::space(line, None, px(-0.018 * interface::size(13.)))
+        let line = Self::space(line, None, px(-0.018 * interface::size(13.)));
+        Self::localize_field(line)
+    }
+
+    // Both the inactive caption and the editable line need the same Korean
+    // space advances for horizontal scrolling and mouse hit testing.
+    pub(crate) fn localize_field(mut line: ShapedLine) -> ShapedLine {
+        if interface::current() == 0 && interface::uses_bundled_face() && line.text.contains([' ', '·']) {
+            let metrics = paragraph_metrics(&line.text, "ko");
+            apply_metrics(&mut line, metrics, px(-0.018 * interface::size(13.)));
+        }
+        line
     }
 
     pub(crate) fn shape(self, text: &str, w: &Window) -> ShapedLine {
@@ -104,7 +115,7 @@ impl Lettering {
         self.shape_with(text, face, None, w)
     }
 
-    fn shape_with(self, text: &str, face: Font, regular: Option<Font>, w: &Window) -> ShapedLine {
+    pub(crate) fn shape_with(self, text: &str, face: Font, regular: Option<Font>, w: &Window) -> ShapedLine {
         let spaced = |face| if self.spacing != 0. { Self::spaced_font(face) } else { face };
         let run = TextRun {
             len: text.len(), font: spaced(face), color: rgb(self.ink).into(),
@@ -289,6 +300,11 @@ impl Lettering {
     pub(crate) fn keep_all_lines(self, text: &str, width: Pixels, w: &Window) -> Vec<ShapedLine> {
         let korean = interface::uses_bundled_face() && interface::current() == 0;
         Self::measured_lines(text, width, px(0.), None, wrap, |s| self.paragraph_row(s, korean.then_some("ko"), w))
+    }
+
+    pub(crate) fn localized(self, text: &str, w: &Window) -> ShapedLine {
+        let korean = interface::uses_bundled_face() && interface::current() == 0;
+        self.paragraph_row(text, korean.then_some("ko"), w)
     }
 
     fn paragraph_row(self, text: &str, locale: Option<&str>, w: &Window) -> ShapedLine {

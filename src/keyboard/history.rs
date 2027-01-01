@@ -24,12 +24,19 @@ impl Desk {
         } else { self.keys.options() }
     }
 
-    fn reveal_query(&self, w: &Window) {
-        if let Some(scroll) = &self.keys.context_queries {
-            if let Some(rect) = self.query_options().active(w).and_then(|b| b.bounds.get()) {
-                dialog::reveal(scroll, rect);
-            }
-        } else { self.keys.reveal_focus(w); }
+    fn query_scroll(&self) -> &ScrollHandle {
+        self.keys.context_queries.as_ref().unwrap_or(&self.keys.scroll)
+    }
+
+    fn reveal_query(&self, w: &Window, cx: &mut App) {
+        let Some(active) = self.query_options().active(w) else { return; };
+        if active.name() == "clear-searches" { return; }
+        if let Some(rect) = active.bounds.get() {
+            let scroll = self.query_scroll();
+            let before = scroll.offset();
+            dialog::reveal_navigation(scroll, rect);
+            crate::style::scroll::reveal(scroll, before, w, cx);
+        }
     }
 
     fn focus_query(&mut self,index:Option<usize>,w:&mut Window,cx:&mut Context<Self>) {
@@ -37,7 +44,7 @@ impl Desk {
             .find(|b|b.id==ElementId::named_usize("option",i)));
         if let Some(button)=button {
             button.focus.focus(w,cx);
-            self.reveal_query(w);
+            self.reveal_query(w, cx);
         } else {
             self.query_field().focus_handle(cx).focus(w,cx);
         }
@@ -80,7 +87,7 @@ impl Desk {
             if field.is_focused(w) {
                 self.query_field().update(cx, |field, cx| field.highlight_all(w, cx));
             }
-            if to >= before_list { self.reveal_query(w); }
+            if to >= before_list { self.reveal_query(w, cx); }
         } else {
             self.close_query_history();
             if !back && before_list > 0 { order[before_list - 1].focus(w, cx); }
@@ -118,6 +125,9 @@ impl Desk {
                     (key=="down").then_some(0)
                 };
                 self.focus_query(target,w,cx);
+            }
+            "home" | "end" | "pageup" | "pagedown" if at.is_some() && !m.shift => {
+                Self::scroll_area_key(self.query_scroll(), key, w, cx);
             }
             "tab" => self.query_tab(m.shift, w, cx),
             "down" if self.keys.active(w).is_some_and(|b| b.name()=="search-history") => {
@@ -222,7 +232,7 @@ impl Desk {
 
     pub(crate) fn query_button_at(&self, position: Point<Pixels>) -> Option<shell::BarButton> {
         if !self.query_history_open() { return None; }
-        let scroll = self.keys.context_queries.as_ref().unwrap_or(&self.keys.scroll);
+        let scroll = self.query_scroll();
         let in_list = scroll.bounds().contains(&position);
         let button = self.query_options().entries.iter().find(|button| {
             (in_list || button.name() == "clear-searches")
@@ -277,9 +287,9 @@ impl Desk {
         let row_h = (leading(text.size, 1.25) + 18.).max(hit);
         let overflow = row_h * count as f32 > limit;
         let mut edge = 0.;
-        let scroll = self.keys.context_queries.as_ref().unwrap_or(&self.keys.scroll);
+        let scroll = self.query_scroll();
         let mut list = col().id("recent-queries").w_full().max_h(px(limit)).overflow_y_scroll()
-            .when(overflow, |n| n.pr(px(10.))).track_scroll(scroll)
+            .when(overflow, |n| n.pr(px(10.))).smooth_scroll(scroll)
             .on_scroll(cx.listener(|_,_,_,cx| cx.notify()));
         for (i, query) in self.lib.searches.iter().enumerate() {
             let choose = key("option", i);

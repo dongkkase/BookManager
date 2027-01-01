@@ -22,7 +22,7 @@ impl Desk {
             "recent":t.prefs.recent.len(),"count":data.map(|d|d.count),"quotes":data.map(|d|d.review.total),
             "hits":t.searches.each_ref().map(|f|f.total),"failed":t.searches[1].error,
             "quote":data.map(|s|s.quote),"at":data.map(|s|s.active_index()),"changes":data.map(|s|s.items()),
-            "picker":matches!(self.menu, Menu::TxtSymbols(_)).then(|| t.symbols.report(w)),
+            "picker":matches!(self.menu, Menu::TxtSymbols(_)).then(|| t.symbols.report(self, w)),
             "expanded":if self.menu == Menu::TxtFind { t.dialog_replace } else { t.replace },
             "searchFocus":t.search_focus,"searchButton":t.search_button,"searchIndex":t.searches[1].current,
             "marked":t.searches[1].term.read(cx).marked_range.is_some(),

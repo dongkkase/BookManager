@@ -123,7 +123,7 @@ impl Editor {
         }
         div().flex_none().w_full().h(px(29. + button_line())).border_b_1().border_color(rgb(c.line))
             .child(tabs.h(px(36. + button_line())).mt(px(-4.)).flex_none().id("author-tabs")
-                .overflow_x_scroll().track_scroll(&self.tab_scroll))
+                .overflow_x_scroll().smooth_scroll(&self.tab_scroll))
     }
 }
 

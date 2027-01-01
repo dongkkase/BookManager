@@ -41,13 +41,13 @@ impl Desk {
         let mut bar = row().w_full().flex_none().gap(px(10.)).px(px(layout.padding))
             .py(px(if layout.compact { 7. } else { 14. })).border_b_1().border_color(rgb(c.line));
         if !layout.narrow {
-            bar = bar.child(label(search_heading().to_owned(), 12., interface::list_weight(680.), c.ink));
+            bar = bar.child(dropdown::heading(search_heading(), 12., 680., c, w));
         }
         let width = self.provider_width(media, w).max(if layout.narrow { 105. } else { 145. });
         let selector = row().h(px(layout.control.max(32.))).w(px(width))
-            .flex_none().px(px(10.)).border_1().border_color(rgb(c.line)).rounded(px(8.))
-            .child(line(source.display_name(), 13., 430., c.ink).flex_1()).child(icon("ChevronDown", 14., c.ink));
-        bar = bar.child(button(selector, "meta-sources", c, cx, Self::choose_source));
+            .flex_none().pl(px(14.)).pr(px(1.)).border_1().border_color(rgb(c.line)).rounded(px(8.)).bg(rgb(c.card))
+            .child(line(source.display_name(), 13., 430., c.ink).flex_1()).child(dropdown::arrow(c.ink));
+        bar = bar.child(dropdown::Trigger::Source.control(selector, cx));
         let mut query = row().h(px(height)).pl(px(10.)).pr(px(2.)).gap(px(7.)).flex_1().min_w_0()
             .border_1().border_color(rgb(c.line)).rounded(c.round(8.)).bg(rgb(c.card))
             .when(state.search_focus,|n| n.border_color(rgb(c.accent)).shadow(vec![outline_ring(c.tint, 2.)]))
@@ -260,6 +260,11 @@ impl Desk {
         }
     }
 
+    pub(in crate::work) fn metadata_insets(&self) -> (f32, f32) {
+        let layout = Layout::new(self);
+        (layout.outer, layout.bottom())
+    }
+
     pub(crate) fn metadata_screen(&self, body: Div, w: &Window, cx: &Context<Self>) -> Div {
         let layout = Layout::new(self);
         let file = self.metadata_active();
@@ -274,7 +279,7 @@ impl Desk {
         };
         let panel = panel.child(fields).child(self.metadata_status(layout, file, w));
         let view = col().min_h_0().w_full().flex_1().gap(px(layout.gap)).px(px(layout.outer))
-            .pb(px(if layout.compact { 10. } else { 14. }))
+            .pb(px(layout.bottom()))
             .child(row().w_full().min_h_0().flex_1().gap(px(layout.gap)).child(tree).child(panel))
             .child(self.metadata_footer(layout, file, cx));
         body.child(view).when_some(self.work.metadata.picks.after_options.as_ref(), |n, (_, position)| {

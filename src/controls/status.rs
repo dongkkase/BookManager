@@ -11,15 +11,11 @@ impl Desk {
         let view = self.browser.view;
         let scale = value.round().clamp(10., scale_limit(view));
         if self.scales[view as usize] == scale { return; }
-        let top = self.visible.start;
-        let selected = self.browser.selection.active.filter(|i| self.visible.contains(i));
         self.scales[view as usize] = scale;
         if view == View::Grid {
             self.thumb_size = (72. + scale * 0.52 + (scale - 75.).max(0.)).round();
         }
-        self.grid = self.measure_grid();
-        if let Some(i) = selected { self.reveal(i, ScrollStrategy::Nearest); }
-        else { self.reveal(top, ScrollStrategy::Top); }
+        // Keep the previous row geometry until library_view has measured the new scale.
         cx.notify();
     }
 
@@ -77,7 +73,7 @@ impl Desk {
         let key = BarButton::Browse(name, 0);
         let t = self.bar_hover.amount(key);
         let node = center().w(px(25.)).h(px(23.)).flex_none().rounded(px(4.))
-            .bg(rgb(mix(c.card, c.hover, t))).child(icon(symbol, 15., c.muted));
+            .bg(rgba((c.hover << 8) | (255. * t).round() as u32)).child(icon(symbol, 15., c.muted));
         let button = click(node, name, cx, move |s, w, cx| {
             s.jump_to(if last { s.browser.entries.len().saturating_sub(1) } else { 0 }, w, cx);
         });
@@ -126,17 +122,23 @@ impl Desk {
         // Like the two shrinkable flex children, split the deficit in proportion
         // to their unwrapped widths before wrapping the selected byte count.
         // The separator occupies the one-em column gap, and vanishes on wrap.
-        let total_width = f32::from(face.shape(&totals, w).width);
-        let natural = total_width + chosen.as_ref().map_or(0., |s| face.size + f32::from(face.shape(s, w).width));
+        let totals = face.localized(&totals, w);
+        let chosen = chosen.map(|s| face.localized(&s, w));
+        let natural = f32::from(totals.width) + chosen.as_ref().map_or(0., |line| face.size + f32::from(line.width));
         let scale = (available / (natural + slider).max(1.)).clamp(0., 1.);
         let slider = if slider > 0. { (slider * scale).max(20.) } else { 0. };
         let room = (available - slider).max(1.);
-        let part = |s: &str| shaped_caption(face.truncate(s, px(room), w), height);
+        let part = |line: ShapedLine| {
+            let text = if line.width < px(room + 1.) { line } else { face.truncate(&line.text, px(room), w) };
+            shaped_caption(text, height)
+        };
         let wrapped = chosen.is_some() && natural > room;
         let node = match chosen {
-            Some(s) if wrapped => col().w(px(room)).child(part(&totals)).child(part(&s)),
-            Some(s) => row().child(part(&totals)).child(center().w(px(face.size)).child(part("·"))).child(part(&s)),
-            None => part(&totals),
+            Some(s) if wrapped => col().w(px(room)).child(part(totals)).child(part(s)),
+            Some(s) => row().child(part(totals))
+                .child(center().w(px(face.size)).child(shaped_caption(face.localized("·", w), height)))
+                .child(part(s)),
+            None => part(totals),
         };
         let info = title_hint(node.relative().id("shelf-totals"), joined, c);
         (div().min_w_0().max_w(px(room)).child(info), slider, wrapped)
@@ -171,13 +173,13 @@ impl Desk {
         let text = if selected == 0 { select_all.to_owned() } else { interface::translated!("{}개 선택", number(selected)) };
         let weight = if selected > 0 { 660. } else { 540. };
         let choice = Lettering::workspace(11., weight, if selected > 0 { c.accent } else { c.muted });
-        let caption = select.then(|| choice.shape(&text, w));
+        let caption = select.then(|| choice.localized(&text, w));
         let selection_width = caption.as_ref().map_or(0., |line| f32::from(line.width) + if selected > 0 { 27. } else { 10. });
         let hint = if self.right_detail { "상세 패널을 하단에 표시" } else { "상세 패널을 우측에 표시" };
         let position = self.detail_button("toggle-side", if self.right_detail { "PanelBottom" } else { "PanelRight" },
             false, cx, |s, _, _| s.toggle_right());
         let mut bar = row().w_full().flex_none().gap(px(gap)).px(px(pad))
-            .bg(c.surface(c.card)).border_t_1().border_color(rgb(c.line))
+            .bg(c.surface(c.bg)).border_t_1().border_color(rgb(c.line))
             .child(explain(position, hint, c));
         // The center of the bottom layout must remain free for the edge button.
         let left = if bottom { inner * 0.5 - 24. } else { inner };
@@ -185,7 +187,7 @@ impl Desk {
         let jump = self.show_jump(width);
         let slider = if compact { 72. } else { (self.width * 0.09).clamp(72., 120.) };
         let jump_caption = (jump && width > 850.).then(|| {
-            Lettering::workspace(11., 500., c.muted).shape(interface::tr("항목 이동"), w)
+            Lettering::workspace(11., 500., c.muted).localized(interface::tr("항목 이동"), w)
         });
         let jump_width = if !jump { 0. } else {
             58. + interface::size(11.) * if compact { 5. } else { 6. } + gap
@@ -211,12 +213,12 @@ impl Desk {
             let t = self.bar_hover.amount(key);
             let height = leading(choice.size, 1.2);
             let button = center().flex_none().gap(px(4.)).h(px((height + 4.).max(23.))).px(px(5.)).rounded(px(4.))
-                .bg(rgb(if selected > 0 { c.tint } else { mix(c.card, c.hover, t) }))
+                .bg(if selected > 0 { rgb(c.tint) } else { rgba((c.hover << 8) | (255. * t).round() as u32) })
                 .child(shaped_caption(caption, height))
                 .when(selected > 0, |n| n.child(icon("X", 13., c.accent)));
-            let button = click(button, "select-all", cx, move |s, _, _| {
+            let button = click(button, "select-all", cx, move |s, w, cx| {
                 if selected > 0 { s.browser.selection = Selection::default(); }
-                else { s.select_shelf(false); }
+                else { s.select_shelf(false, w, cx); }
             });
             let hint = if selected > 0 { "선택 해제" } else { select_all };
             bar = bar.child(title_hint(self.bar_button(button, key, cx), hint, c));

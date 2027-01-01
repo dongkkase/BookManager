@@ -124,7 +124,7 @@ impl Desk {
                 list_box.children((0..t.paths.len()).map(|i| self.transfer_source(i, width, w, cx)))
             } else {
                 self.passages.mount_list();
-                list_box.child(list(t.source_list.clone(), cx.processor(move |s, i: usize, w, cx| {
+                list_box.smooth_scroll(&t.source_list).child(list(t.source_list.clone(), cx.processor(move |s, i: usize, w, cx| {
                     s.transfer_source(i, width, w, cx).into_any_element()
                 })).w_full().h(px(190.)))
             });

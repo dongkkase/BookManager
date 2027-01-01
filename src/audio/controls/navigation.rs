@@ -62,6 +62,10 @@ pub(in crate::audio) fn range(key: &str, current: f64, last: f64, delta: f64) ->
 }
 
 impl Panel {
+    pub(in crate::audio) fn reveal_track(&self, list: &UniformListScrollHandle, w: &Window, cx: &mut App) {
+        crate::style::scroll::reveal_row(list, self.cursor, px(sheets::TRACK_HEIGHT), w, cx);
+    }
+
     fn move_tab(&mut self, reverse: bool, w: &mut Window, cx: &mut Context<Self>) {
         if self.sheet == Sheet::None {
             // At both breakpoints the audio element precedes the transport controls in tab order.
@@ -85,7 +89,7 @@ impl Panel {
             };
             if names[next] == "queue" {
                 self.queue_focus.focus(w, cx);
-                self.queue.scroll_to_item(self.cursor, ScrollStrategy::Nearest);
+                self.reveal_track(&self.queue, w, cx);
                 crate::keyboard::reveal(&self.page, self.queue.0.borrow().base_handle.bounds());
             } else {
                 self.controls.focus(names[next], w, cx);
@@ -131,8 +135,7 @@ impl Panel {
                     self.mark_focus = Some(next);
                     self.reveal_mark(next / 2);
                 }
-                Sheet::List => self.list.scroll_to_item(self.cursor, ScrollStrategy::Nearest),
-                _ => self.queue.scroll_to_item(self.cursor, ScrollStrategy::Nearest),
+                _ => self.reveal_track(self.active_list(), w, cx),
             }
         } else if let Some((name, rect)) = self.controls.current(w) && name != "close-sheet" {
             if name == "add-mark" { self.settings.set_offset(Point::default()); }
@@ -145,7 +148,10 @@ impl Panel {
         let reverse = e.keystroke.modifiers.shift;
         if key == "escape" { return false; }
         if key == "tab" {
+            let handle = if self.sheet == Sheet::None { &self.page } else { &self.settings }.clone();
+            let before = handle.offset();
             self.move_tab(reverse, w, cx);
+            if handle.offset() != before { crate::style::scroll::reveal(&handle, before, w, cx); }
             return true;
         }
         // Native dialog scrolling still works with its sticky close button,
@@ -155,7 +161,7 @@ impl Panel {
             let active = self.controls.current(w).map(|(id, _)| id);
             let dialog = self.dialog_focus.is_focused(w);
             let can_scroll = matches!(active, None | Some("close-sheet" | "add-mark" | "timer" | "continuous"));
-            if can_scroll && self.scroll_dialog(key, dialog, reverse) { return true; }
+            if can_scroll && self.scroll_dialog(key, dialog, reverse, w, cx) { return true; }
         }
         if self.queue_focus.is_focused(w) {
             if self.sheet == Sheet::Bookmarks {
@@ -172,14 +178,13 @@ impl Panel {
                 let scroll = &self.active_list().0.borrow().base_handle;
                 let step = crate::keyboard::page_step(scroll.bounds().size.height);
                 let delta = if key == "pageup" { step } else { -step };
-                let y = (scroll.offset().y + delta).clamp(-scroll.max_offset().y, px(0.));
-                scroll.set_offset(point(px(0.), y));
+                crate::style::scroll::step(scroll, delta, w, cx);
                 return true;
             }
             if matches!(key, "up" | "down" | "home" | "end") {
                 let last = list.queue.len().saturating_sub(1);
                 self.cursor = step(key, self.cursor, last).unwrap_or(self.cursor);
-                self.active_list().scroll_to_item(self.cursor, ScrollStrategy::Nearest);
+                self.reveal_track(self.active_list(), w, cx);
                 return true;
             }
             if matches!(key, "space" | "enter") {
@@ -212,22 +217,10 @@ impl Panel {
         self.sheet != Sheet::None
     }
 
-    fn scroll_dialog(&self, key: &str, dialog: bool, reverse: bool) -> bool {
-        let visible = self.settings.bounds().size.height;
-        let max = self.settings.max_offset().y;
-        if max <= px(0.) { return false; }
-        let start = -self.settings.offset().y;
-        let y = match key {
-            "up" => start - px(40.),
-            "down" => start + px(40.),
-            "home" => px(0.),
-            "end" => max,
-            "pageup" => start - visible,
-            "pagedown" => start + visible,
-            "space" if dialog => start + if reverse { -visible } else { visible },
-            _ => return false,
-        };
-        self.settings.set_offset(point(px(0.), -y.clamp(px(0.), max)));
-        true
+    fn scroll_dialog(&self, key: &str, dialog: bool, reverse: bool, w: &Window, cx: &mut App) -> bool {
+        if self.settings.max_offset().y <= px(0.) { return false; }
+        let key = if dialog { crate::style::scroll::page_key(key, reverse) } else { key };
+        let page = self.settings.bounds().size.height;
+        crate::style::scroll::vertical_steps(&self.settings, key, px(40.), page, w, cx).is_some()
     }
 }

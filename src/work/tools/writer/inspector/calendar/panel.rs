@@ -145,7 +145,7 @@ impl Desk {
             }
             months = months.child(line);
         }
-        let body = col().size_full().id("book-calendar-years").overflow_y_scroll().track_scroll(scroll)
+        let body = col().size_full().id("book-calendar-years").overflow_y_scroll().smooth_scroll(scroll)
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify())).child(years.child(months));
         col().w_full().h(px(YEARS_VIEW)).flex_none().child(self.scroll_layer(body, scroll, 90, cx))
     }

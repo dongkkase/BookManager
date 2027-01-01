@@ -80,7 +80,9 @@ impl Options {
             (query.is_empty() || v.to_lowercase().contains(&query) ||
                 option_label(key,v).to_lowercase().contains(&query)).then_some(i)
         }).collect();
-        let cursor = if searchable(key) && selected.is_empty() { 0 }
+        // Free-form fields include the exact typed value in the choices.
+        // Filtering the fixed format list starts at its first match.
+        let cursor = if searchable(key) && (!custom(key) || selected.is_empty()) { 0 }
             else { self.visible.iter().position(|&i| self.choices[i] == selected).unwrap_or(0) };
         self.focus(cursor);
     }
@@ -88,6 +90,15 @@ impl Options {
     pub fn focus(&mut self, index: usize) {
         self.cursor = index.min(self.visible.len().saturating_sub(1));
         if !self.visible.is_empty() { self.scroll.scroll_to_item(self.cursor, ScrollStrategy::Nearest); }
+    }
+
+    pub fn navigate(&mut self, index: usize, editing: bool, w: &Window, cx: &mut App) {
+        self.cursor = index.min(self.visible.len().saturating_sub(1));
+        // SearchableSelect keeps focus in the input. Its active option
+        // changes independently of the user's scroll position.
+        if !editing && !self.visible.is_empty() {
+            crate::style::scroll::reveal_row(&self.scroll, self.cursor, px(interface::size(28.).max(35.)), w, cx);
+        }
     }
 }
 
@@ -176,13 +187,25 @@ pub(super) fn chips(file:&Source,k:Key,bulk:bool)->Vec<String> {
     if pairs(file,k) {rules::tags(&format!("{}, {}",get(fields,"genre"),get(fields,"tags")))} else {rules::tags(get(fields,k))}
 }
 
+// Match the select's exact string comparison. Preserve an unlisted value
+// (including differently cased language codes) until a new value is chosen.
+pub(super) fn fixed_choices(key: Key, current: &str) -> (Vec<String>, usize) {
+    let presets: &[&str] = match key {
+        "language" => &["", "ko", "en", "ja", "zh", "zh-CN", "zh-TW", "fr", "de", "es"],
+        "manga" => &["", "Unknown", "No", "Yes", "YesAndRightToLeft", "Webtoon"],
+        "black_white" => &["", "Unknown", "Yes", "No"],
+        "trapped" => &["", "True", "False", "Unknown"],
+        _ => &[""],
+    };
+    let selected = presets.iter().position(|&value| value == current).unwrap_or(presets.len());
+    let mut values: Vec<_> = presets.iter().map(|value| (*value).to_owned()).collect();
+    if selected == values.len() { values.push(current.to_owned()); }
+    (values, selected)
+}
+
 fn suggestions(db:Result<Option<Connection>>,k:Key,pair:bool,existing:Vec<String>)->(Vec<String>,String) {
     let presets:&[&str]=match k {
         "rating"=>&["1","2","3","4","5","6","7","8","9","10"],
-        "language"=>&["ko","en","ja","zh","zh-CN","zh-TW","fr","de","es"],
-        "manga"=>&["Unknown","No","Yes","YesAndRightToLeft","Webtoon"],
-        "black_white"=>&["Unknown","Yes","No"],
-        "trapped"=>&["True","False","Unknown"],
         "age_rating"=>&tags::AGES,
         "format"=>&["Tankobon","Bunkoban","Kanzenban","Aizoban","Shinsoban","Omnibus","Deluxe","SpecialEdition",
             "LimitedEdition","CollectorEdition","Hardcover","TradePaperback","GraphicNovel","Webtoon","WebComic","Digital"],
@@ -428,6 +451,32 @@ mod tests {
         let (choices,err)=suggestions(Err(anyhow::anyhow!("offline")),"series_group",false,vec!["일괄".into()]);
         assert!(!err.is_empty() && choices.iter().any(|v|v=="일괄"));
         Ok(())
+    }
+
+    #[::core::prelude::v1::test]
+    fn fixed_options_keep_the_files_original_value_and_order() {
+        let (languages, selected) = fixed_choices("language", "en");
+        assert_eq!(languages, ["", "ko", "en", "ja", "zh", "zh-CN", "zh-TW", "fr", "de", "es"]);
+        assert_eq!(selected, 2);
+        let (languages, selected) = fixed_choices("language", "EN");
+        assert_eq!(selected, 10);
+        assert_eq!(languages.last().unwrap(), "EN");
+        for (field, value, index) in [("manga", "YesAndRightToLeft", 4), ("trapped", "True", 1),
+            ("black_white", "No", 3), ("language", "", 0)] {
+            let (values, selected) = fixed_choices(field, value);
+            assert_eq!(selected, index);
+            assert_eq!(values[selected], value);
+        }
+    }
+
+    #[::core::prelude::v1::test]
+    fn filtering_a_fixed_format_starts_at_the_first_visible_option() {
+        let mut options = Options { choices: vec!["".into(), "Hardcover".into(), "Manga".into()], ..Default::default() };
+        options.update("format", &"Manga".into(), "Manga");
+        assert_eq!(options.visible, [2]);
+        options.update("format", &"".into(), "Manga");
+        assert_eq!(options.visible, [0, 1, 2]);
+        assert_eq!(options.cursor, 0);
     }
 
     #[::core::prelude::v1::test]

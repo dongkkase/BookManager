@@ -9,13 +9,15 @@ mod view;
 mod probe;
 
 const VIRTUAL_LIMIT: usize = 250;
+const MISSING_OUTPUT: &str = "이어갈 수 있는 파일이 남아 있지 않습니다.";
 
-#[derive(Clone,Copy,Default,Debug,PartialEq,Eq)]
+#[derive(Clone,Copy,Default,Debug,PartialEq,Eq,Hash)]
 enum Control{
     Dismiss,Search,Format,Copy,Rows,
     #[default]
     Close,
     Continue,
+    Dialog,
 }
 
 pub(super) struct Results{
@@ -29,17 +31,20 @@ pub(super) struct Results{
     keyboard: bool,
     all_selected: bool,
     overview: UniformListScrollHandle,
-    notice:Option<&'static str>,
+    copied: bool,
+    missing_output: bool,
     checking:Option<Arc<AtomicBool>>,
     pending:bool,
     serial:u64,
     #[cfg(feature="visual-checks")]
     copies:Vec<usize>,
+    #[cfg(feature="visual-checks")]
+    targets: std::rc::Rc<std::cell::RefCell<HashMap<Control, Point<Pixels>>>>,
 }
 
 impl Results{
     pub fn new(cx:&mut Context<Desk>)->Self{
-        let input=cx.new(|cx|TextInput::new("작업 내역 검색",cx));
+        let input=cx.new(|cx|TextInput::menu_search("작업 내역 검색",cx));
         cx.observe(&input,|s,field,cx|{
             if !s.result_open(){return;}
             let input=field.read(cx);
@@ -51,9 +56,11 @@ impl Results{
         }).detach();
         Self{input,report:None,query:String::new(),plain:false,filtered:Selection::default(),focus:Control::Close,
             scroll:UniformListScrollHandle::new(), keyboard: false, all_selected: false,
-            overview: UniformListScrollHandle::new(), notice:None,checking:None,pending:false,serial:0,
+            overview: UniformListScrollHandle::new(), copied:false,missing_output:false,checking:None,pending:false,serial:0,
             #[cfg(feature="visual-checks")]
-            copies:vec![]}
+            copies:vec![],
+            #[cfg(feature="visual-checks")]
+            targets:Default::default()}
     }
 
     fn retire(&mut self){
@@ -69,9 +76,13 @@ impl Results{
         self.keyboard = false;
         self.all_selected = false;
         self.plain=false;
-        self.notice=None;
+        self.copied=false;
+        self.missing_output=false;
         #[cfg(feature="visual-checks")]
-        self.copies.clear();
+        {
+            self.copies.clear();
+            self.targets.borrow_mut().clear();
+        }
     }
 
     fn textarea(&self) -> bool {
@@ -82,7 +93,7 @@ impl Results{
         self.report.as_ref().is_some_and(|r|!r.cancelled && r.next.is_some())
     }
 
-    fn controls(&self)->Vec<Control>{
+    fn controls(&self, transfer_locked: bool)->Vec<Control>{
         use Control::*;
         let mut controls=vec![Dismiss,Search];
         if self.report.as_ref().is_some_and(|r|!r.entries.is_empty()){
@@ -90,7 +101,7 @@ impl Results{
             if !self.filtered.rows.is_empty() { controls.push(Rows); }
         }
         controls.push(Close);
-        if self.has_next() && self.checking.is_none(){controls.push(Continue);}
+        if self.has_next() && self.checking.is_none() && !transfer_locked {controls.push(Continue);}
         controls
     }
 }
@@ -130,6 +141,7 @@ impl Desk{
         panel.input.update(cx,|input,cx|input.reset(w,cx));
         panel.filtered=Selection::new(&report.entries,"",false);
         panel.report=Some(report);
+        panel.keyboard = w.last_input_was_keyboard();
         self.focus.focus(w,cx);
         cx.notify();
     }
@@ -153,7 +165,6 @@ impl Desk{
         let serial=panel.serial;
         panel.pending=true;
         panel.all_selected = false;
-        panel.notice=None;
         let delay=!query.is_empty() && items.len()>2000;
         cx.spawn(async move|weak,cx|{
             if delay{
@@ -220,14 +231,14 @@ impl Desk{
             Control::Close|Control::Dismiss=>self.close_result(w,cx),
             Control::Copy=>if let Some(report)=&self.work.results.report{
                 self.copy_log(full_text(report.entries.iter()),cx);
-                self.work.results.notice = Some("복사됨");
+                self.work.results.copied = true;
             }
             Control::Format=>{
                 self.work.results.plain = !self.work.results.plain;
                 self.filter_results(cx);
             }
             Control::Continue=>self.result_continue(w,cx),
-            Control::Rows|Control::Search=>{}
+            Control::Rows|Control::Search|Control::Dialog=>{}
         }
     }
 
@@ -239,8 +250,8 @@ impl Desk{
         let Some((target,paths))=panel.report.as_ref().and_then(|r|r.next.clone()) else{return;};
         let check=Arc::new(AtomicBool::new(false));
         panel.checking=Some(check.clone());
-        panel.notice=None;
-        self.focus_result(Control::Close,w,cx);
+        panel.missing_output=false;
+        self.focus_result(Control::Dialog,w,cx);
         let flag=check.clone();
         let worker=cx.background_spawn(async move{existing(paths,&flag)});
         cx.spawn_in(w,async move|weak,cx|{
@@ -249,7 +260,7 @@ impl Desk{
                 let panel=&mut s.work.results;
                 if s.menu!=origin || panel.checking.take_if(|v|Arc::ptr_eq(v,&check)).is_none(){return;}
                 if files.is_empty(){
-                    panel.notice=Some("이어갈 파일이 없습니다. 저장 위치를 확인하세요.");
+                    panel.missing_output=true;
                     cx.notify();
                     return;
                 }
@@ -292,33 +303,27 @@ impl Desk{
             match key{
                 "escape" if !event.is_held=>self.close_result(w,cx),
                 "tab"=>{
-                    let controls=p.controls();
-                    let i=controls.iter().position(|&item|item==focus).unwrap_or(0);
-                    let shift=if mods.shift{controls.len()-1}else{1};
-                    self.focus_result(controls[(i+shift)%controls.len()],w,cx);
+                    let controls=p.controls(self.transfer_locked());
+                    let index = controls.iter().position(|&item| item == focus);
+                    let next = if mods.shift {
+                        index.unwrap_or(0).checked_sub(1).unwrap_or(controls.len() - 1)
+                    } else {
+                        index.map_or(0, |i| (i + 1) % controls.len())
+                    };
+                    self.focus_result(controls[next], w, cx);
                 }
                 "enter" if input => {}
-                "enter"|"space" if !input && focus!=Rows=>{
+                "enter"|"space" if !input && !matches!(focus, Rows | Dialog)=>{
                     if !event.is_held{self.activate_result(focus,w,cx);}
                 }
                 "home" | "end" | "up" | "down" | "pageup" | "pagedown" | "space" | "left" | "right"
                     if focus == Rows && !input && !p.filtered.rows.is_empty() => {
                     let handle = self.result_scroll();
-                    let max = handle.max_offset();
-                    let step = keyboard::page_step(handle.bounds().size.height);
-                    let mut offset = handle.offset();
-                    match key {
-                        "home" => offset.y = px(0.),
-                        "end" => offset.y = -max.y,
-                        "up" => offset.y += px(40.),
-                        "down" => offset.y -= px(40.),
-                        "left" => offset.x += px(40.),
-                        "right" => offset.x -= px(40.),
-                        "pageup" => offset.y += step,
-                        "space" if mods.shift => offset.y += step,
-                        _ => offset.y -= step,
+                    if matches!(key, "left" | "right") {
+                        crate::style::scroll::horizontal(&handle, key, w, cx);
+                    } else {
+                        crate::style::scroll::vertical(&handle, crate::style::scroll::page_key(key, mods.shift), w, cx);
                     }
-                    handle.set_offset(point(offset.x.clamp(-max.x, px(0.)), offset.y.clamp(-max.y, px(0.))));
                 }
                 _=>return,
             }

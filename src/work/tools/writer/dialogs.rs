@@ -1,9 +1,30 @@
 use super::*;
 
+pub(super) enum DialogButton {
+    Plain,
+    Selected,
+    Primary,
+    Danger,
+}
+
 impl Desk {
+    pub(super) fn writer_dialog_button(&self, node: Stateful<Div>, name: &'static str, index: usize,
+        kind: DialogButton, cx: &Context<Self>) -> Stateful<Div> {
+        let key = shell::BarButton::Context(Menu::Writer, name, index);
+        let over = self.bar_hover.amount(key);
+        let c = self.c;
+        let bg = match kind {
+            DialogButton::Plain => mix(c.card, c.tint, over),
+            DialogButton::Selected => c.tint,
+            DialogButton::Primary => mix(c.accent, c.ink, 0.14 * over),
+            DialogButton::Danger => mix(c.card, c.danger, 0.1 * over),
+        };
+        self.bar_button(node.bg(rgb(bg)), key, cx)
+    }
+
     pub(super) fn writer_prompt(&mut self,dialog:Dialog,w:&mut Window,cx:&mut Context<Self>) {
         let t=self.studio_mut();
-        t.selects.cursor = None;
+        t.selects.reset();
         if dialog == Dialog::Imported { t.expanded_warnings.clear(); }
         if let Some(s)=&t.session {
             match dialog {
@@ -145,7 +166,7 @@ impl Desk {
         }
     }
 
-    fn writer_modal(&self) -> (&'static str, f32) {
+    pub(super) fn writer_modal(&self) -> (&'static str, f32) {
         match self.studio().dialog {
             Dialog::Imported => ("EPUB 가져오기 결과", 620.),
             Dialog::Blank => ("빈 줄 삭제", 620.),
@@ -173,6 +194,10 @@ impl Desk {
         }
     }
 
+    pub(super) fn writer_body_gutter(&self) -> f32 {
+        if matches!(self.studio().dialog, Dialog::Merge | Dialog::Blank | Dialog::Pronunciation) && self.keys.scroll.max_offset().y > px(0.) { 10. } else { 0. }
+    }
+
     pub(super) fn writer_insets(&self) -> (f32, f32, f32) {
         let title = (interface::size(18.) * 1.4).max(32.);
         if self.width <= 700. || self.height <= 650. { (14., title + 21., 34.) } else { (22., title + 33., 38.) }
@@ -181,16 +206,10 @@ impl Desk {
     pub(crate) fn reveal_writer_input(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.studio().dialog == Dialog::Pronunciation { self.reveal_voice_input(w, cx); }
         if self.studio().dialog == Dialog::Table(false) { self.focus_table_grid(w, cx); }
+        self.studio_mut().selects.close();
         if self.studio().dialog == Dialog::Media { self.reveal_media_input(w, cx); }
-        if matches!(self.studio().dialog, Dialog::Presets(_)) {
-            self.studio_mut().selects.cursor = None;
-            self.reveal_preset_input(w, cx);
-        }
-        if matches!(self.studio().dialog, Dialog::Css(_)) {
-            self.studio_mut().selects.cursor = None;
-        }
+        if matches!(self.studio().dialog, Dialog::Presets(_)) { self.reveal_preset_input(w, cx); }
         if matches!(self.studio().dialog, Dialog::Merge | Dialog::Plain | Dialog::Blank) {
-            self.studio_mut().selects.cursor = None;
             if let Some(sample) = &self.studio().import.sample && sample.focus_handle(cx).is_focused(w) {
                 keyboard::reveal(&self.keys.scroll, sample.read(cx).viewport().dilate(px(8.)));
             }
@@ -225,9 +244,12 @@ impl Desk {
         let header = if recent { title_height + if padding == 22. { 43. } else { 31. } } else { header };
         let c = self.c;
         let (bar, body, footer) = self.controls(keyboard::Area::Options, |s| {
+            let key = shell::BarButton::Context(Menu::Writer, "close", 0);
+            let over = s.bar_hover.amount(key);
             let close = center().w(px(32.)).h(px(interface::size(24.).max(32.))).flex_none()
-                .rounded(px(7.)).child(label("×", 20., 400., c.muted).line_height(px(interface::size(20.))));
-            let close = button(close, "close", c, cx, Self::close_writer_prompt);
+                .rounded(px(7.)).bg(rgb(mix(c.card, c.hover, over)))
+                .child(label("×", 20., 400., mix(c.muted, c.ink, over)).line_height(px(interface::size(20.))));
+            let close = s.bar_button(click(close, "close", cx, Self::close_writer_prompt), key, cx);
             let heading = Lettering { spacing: -0.02, ..Lettering::listing(18., 680., c.ink) };
             let available = width.min(s.width - 32.) - 2. * padding - 49.;
             let bar = row().w_full().h(px(header)).flex_none().px(px(padding)).gap(px(15.))
@@ -244,7 +266,7 @@ impl Desk {
                 Dialog::Media => Some(s.media_footer(cx)),
                 Dialog::Css(local) => Some(s.sheet_footer(local, cx)),
                 Dialog::Presets(_) => Some(s.preset_footer(cx)),
-                Dialog::Pronunciation => Some(s.voice_footer(cx)),
+                Dialog::Pronunciation => Some(s.voice_footer(w, cx)),
                 Dialog::Remove(_) | Dialog::Delete => Some(s.writer_remove_footer(cx)),
                 Dialog::Asset => {
                     let font = s.preview_is_font();
@@ -267,7 +289,8 @@ impl Desk {
         let entity = cx.entity_id();
         let management = matches!(self.studio().dialog, Dialog::Css(_) | Dialog::Presets(_));
         let content = col().id("author-dialog-content").w_full().max_h(px((self.height - 34. - header).max(40.)))
-            .overflow_y_scroll().track_scroll(&scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+            .overflow_y_scroll().smooth_scroll(&scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+            .pr(px(self.writer_body_gutter()))
             .when(management, |n| n.h_full()).child(body.flex_none().when(management, |n| n.h_full()));
         let frame = col().relative().w_full().min_h_0().when(management, |n| n.flex_1()).child(content)
             .child(self.scroll_thumb(&scroll, f32::from(measured.0), 56, cx))
@@ -280,7 +303,7 @@ impl Desk {
             .bg(rgb(c.card)).border_1().border_color(rgb(c.line)).shadow(shadows).occlude().child(bar).child(frame).children(footer);
         center().absolute().left_0().top_0().size_full().occlude()
             .child(crate::style::backdrop(rgba(0), 3.)).child(self.keys.wrap_dialog(panel))
-            .when(matches!(self.studio().dialog, Dialog::Media | Dialog::Merge | Dialog::Plain | Dialog::Blank | Dialog::Css(_) | Dialog::Presets(_)), |n| n.children(self.writer_options_menu(cx)))
+            .when(matches!(self.studio().dialog, Dialog::Media | Dialog::Merge | Dialog::Plain | Dialog::Blank | Dialog::Css(_) | Dialog::Presets(_)), |n| n.children(self.writer_options_menu(w, cx)))
     }
 
     fn writer_form_footer(&self, w: &Window, title: &'static str, glyph: Option<&'static str>, enabled: bool, cx: &Context<Self>) -> Div {
@@ -298,16 +321,17 @@ impl Desk {
         if !matches!(t.dialog, Dialog::Blank | Dialog::Imported) {
             let focus = matches!(t.dialog, Dialog::Leave | Dialog::Overwrite | Dialog::OverwriteEpub | Dialog::Asset).then_some(&t.dialog_action);
             let cancel = action().child(caption(if t.dialog == Dialog::Asset { "닫기" } else { "취소" }, 400., c.ink));
-            buttons = buttons.child(keyboard::click_with_focus(cancel, "write-dismiss".into(), focus, cx, Self::close_writer_prompt)
-                .hover(move |d| d.bg(rgb(c.tint))));
+            let cancel = keyboard::click_with_focus(cancel, "write-dismiss".into(), focus, cx, Self::close_writer_prompt);
+            buttons = buttons.child(self.writer_dialog_button(cancel, "write-dismiss", 0, DialogButton::Plain, cx));
         }
-        let submit = action().bg(rgb(c.accent)).border_color(rgb(c.accent))
-            .children(glyph.map(|name| icon(name, interface::size(14.), c.button))).child(caption(title, 650., c.button));
-        if !enabled { return buttons.child(submit.opacity(0.42)); }
+        let color = |value| if enabled { value } else { mix(c.card, value, 0.38) };
+        let submit = action().bg(rgb(color(c.accent))).border_color(rgb(color(c.accent)))
+            .children(glyph.map(|name| icon(name, interface::size(14.), color(c.button)))).child(caption(title, 650., color(c.button)));
+        if !enabled { return buttons.child(submit); }
         let focus = (t.dialog == Dialog::Imported && t.report.as_ref().is_none_or(|r| r.issues.is_empty()))
             .then_some(&t.dialog_action);
-        buttons.child(keyboard::click_with_focus(submit, "write-accept".into(), focus, cx, Self::apply_writer_prompt)
-            .hover(move |d| d.bg(rgb(mix(c.accent, c.ink, 0.12)))))
+        let submit = keyboard::click_with_focus(submit, "write-accept".into(), focus, cx, Self::apply_writer_prompt);
+        buttons.child(self.writer_dialog_button(submit, "write-accept", 0, DialogButton::Primary, cx))
     }
 
     fn writer_remove_footer(&self, cx: &Context<Self>) -> Div {
@@ -318,13 +342,14 @@ impl Desk {
         let item = |text: &'static str, ink, border| center().min_h(px(36.)).px(px(13.)).py(px(6.))
             .rounded(px(9.)).border_1().border_color(rgb(border))
             .child(label(editor_label(text), 13., 400., ink).line_height(px(leading(interface::size(13.), 1.4))));
+        let cancel = keyboard::click_with_focus(item("취소", c.ink, c.line), "write-dismiss".into(),
+            Some(&t.dialog_action), cx, Self::close_writer_prompt);
+        let remove = click(item(if legacy { "숨기기" } else { "삭제" }, c.danger, mix(c.card, c.danger, 0.3)),
+            "write-accept", cx, Self::apply_writer_prompt);
         row().w_full().flex_none().border_t_1().border_color(rgb(c.line)).gap(px(8.))
             .px(px(pad)).py(px(if pad == 22. { 14. } else { 10. })).child(grow())
-            .child(keyboard::click_with_focus(item("취소", c.ink, c.line), "write-dismiss".into(),
-                Some(&t.dialog_action), cx, Self::close_writer_prompt).hover(move |d| d.bg(rgb(c.tint))))
-            .child(click(item(if legacy { "숨기기" } else { "삭제" }, c.danger, mix(c.card, c.danger, 0.3)),
-                "write-accept", cx, Self::apply_writer_prompt)
-                .hover(move |d| d.bg(rgb(mix(c.card, c.danger, 0.1)))))
+            .child(self.writer_dialog_button(cancel, "write-dismiss", 0, DialogButton::Plain, cx))
+            .child(self.writer_dialog_button(remove, "write-accept", 0, DialogButton::Danger, cx))
     }
 
     fn writer_import_result(&self, cx: &Context<Self>) -> Div {
@@ -409,7 +434,7 @@ impl Desk {
                     .when_some(date, |n, text| n.child(label(text, 11., 400., c.muted).line_height(px(leading(interface::size(11.), 1.7)))))
                     .child(paragraph(interface::tr(hint), Lettering::workspace(13., 400., c.ink)));
             }
-            Dialog::Merge => return self.merge_options(cx),
+            Dialog::Merge => return self.merge_options(self.writer_modal().1.min(self.width - 32.) - 2. - self.writer_body_gutter(), w, cx),
             Dialog::Overwrite=>{
                 if let Some(target)=&t.target {form=form.child(line(crate::files::engine::label(&target.path),14.,650.,c.ink).w_full());}
                 form=form.child(muted("이 위치의 기존 프로젝트를 현재 원고로 교체합니다.",c));

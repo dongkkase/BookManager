@@ -15,7 +15,7 @@ mod pack;
 mod render;
 mod rewrite;
 pub use rewrite::write as rewrite;
-pub use render::Recipe;
+pub use render::{Recipe, RenderSource};
 pub use pack::{Item,pack};
 pub(crate) use crate::publication::packed::rewrite::Slot;
 
@@ -154,7 +154,9 @@ impl Archive {
         })
     }
 
-    fn visit(&mut self,p:&Progress,mut f:impl FnMut(usize,&mut dyn Read)->Result<()>)->Result<()> {
+    // Consume each file stream completely. The outer reader checks size and integrity
+    // before advancing to the next member, including any unselected attachments.
+    pub(super) fn visit(&mut self,p:&Progress,mut f:impl FnMut(usize,&mut dyn Read)->Result<()>)->Result<()> {
         let entries=&self.entries;
         let mut seen=HashSet::new();
         let mut next=|i:usize,stream:&mut dyn Read|->Result<()>{

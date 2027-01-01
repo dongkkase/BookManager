@@ -255,7 +255,7 @@ impl Desk {
                     }));
                 Some(s.bar_button(item, key, cx))
             }).collect::<Vec<_>>()
-        })).size_full().track_scroll(&list.scroll);
+        })).size_full().smooth_scroll(&list.scroll);
         let scroll = self.author_directory_scroll();
         let body = div().size_full().when(scroll.max_offset().y > px(0.), |n| n.pr(px(10.))).child(rows);
         col().w(px(width)).flex_none().my(px(20.)).ml(px(20.)).mr(px(19.)).pt(px(12.)).pb(px(9.)).px(px(7.))
@@ -569,7 +569,7 @@ impl Desk {
             .when(!self.browser.author_pending.is_empty(), |n| n.child(self.author_more(cx)));
         let block = col().w(px(m.width)).flex_none().py(px(m.edge)).gap(px(20.)).child(profile).child(books);
         let viewport = col().relative().flex_1().overflow_hidden().when(m.directory > 0., |n| n.my(px(20.)).mr(px(20.)))
-            .child(col().id("author-shelf").size_full().track_scroll(scroll).overflow_y_scroll()
+            .child(col().id("author-shelf").size_full().smooth_scroll(scroll).overflow_y_scroll()
                 .on_scroll(cx.listener(|_, _, _, cx| cx.notify())).child(block))
             .child(self.scroll_thumb(scroll, g.height, 1, cx));
         panel.child(viewport)

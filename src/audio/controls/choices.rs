@@ -45,7 +45,7 @@ impl Panel {
                 // GPUI sends one keyboard click on key-up.
                 "enter" | "space" => {}
                 _ => {
-                    if let Some(popup) = &mut self.choice { popup.navigate(key); }
+                    if let Some(popup) = &mut self.choice { popup.navigate(key, w, cx); }
                 }
             }
             return true;

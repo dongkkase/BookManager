@@ -136,7 +136,7 @@ impl Desk {
         self.work.releases.scroll.cancel();
     }
 
-    pub(crate) fn release_key(&mut self,event:&KeyDownEvent,cx:&mut Context<Self>){
+    pub(crate) fn release_key(&mut self,event:&KeyDownEvent,w:&Window,cx:&mut Context<Self>){
         let m=event.keystroke.modifiers;
         let key=event.keystroke.key.as_str();
         if !self.release_news_visible() || m.alt || m.shift {return;}
@@ -144,22 +144,10 @@ impl Desk {
             if !event.is_held {self.refresh_releases(cx);}
         }else{
             if m.platform || m.control {return;}
-            let releases=&mut self.work.releases;
-            let scroll=&mut releases.scroll;
-            let pos=-f32::from(scroll.body.offset().y);
-            let height = f32::from(scroll.body.bounds().size.height);
-            let page = (height - 40.).max(height * 0.875);
-            let next = match key {
-                "home" => 0.,
-                "end" => f32::from(scroll.body.max_offset().y),
-                "up" => pos - 40.,
-                "down" => pos + 40.,
-                "pageup" => pos - page,
-                "pagedown" | "space" => pos + page,
-                _ => return,
-            };
+            let scroll = &mut self.work.releases.scroll;
+            let key = crate::style::scroll::page_key(key, false);
+            if crate::style::scroll::vertical(&scroll.body, key, w, cx).is_none() { return; }
             scroll.cancel();
-            scroll.put(next);
         }
         cx.stop_propagation();
         cx.notify();

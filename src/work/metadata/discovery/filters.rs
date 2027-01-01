@@ -8,9 +8,7 @@ pub(super) struct Form {
     pub policy: Policy,
     pub media: Media,
     pub entries: [Entity<TextInput>; 3],
-    pub choice: Option<usize>,
     pub confirm: bool,
-    anchor: Rc<Cell<Option<Bounds<Pixels>>>>,
     fields: [Rc<Cell<Option<Bounds<Pixels>>>>; 3],
     focused: Option<usize>,
     within: Option<(usize, Option<usize>)>,
@@ -27,8 +25,8 @@ impl Form {
                 let hint = if policy.filter(media).0[i].is_empty() { "입력 후 Enter..." } else { "추가" };
                 cx.new(|cx| TextInput::new(hint, cx))
             }),
-            policy, media, choice: None, confirm: false, removed: Default::default(),
-            anchor: Rc::default(), fields: Default::default(), focused: None, within: None, reveal: false, draft: SharedString::default(), term_scroll: Default::default(),
+            policy, media, confirm: false, removed: Default::default(),
+            fields: Default::default(), focused: None, within: None, reveal: false, draft: SharedString::default(), term_scroll: Default::default(),
         }
     }
 
@@ -43,6 +41,16 @@ impl Form {
         if !input.content.is_empty() {
             let terms = self.terms(group);
             api::append_exclusions(terms, &input.content);
+            // When the editor is already at the bottom, keep it visible if
+            // committing a draft wraps the chips onto another line.
+            let scroll = &self.term_scroll[group];
+            let before = scroll.offset().y;
+            if before < px(0.) && scroll.max_offset().y + before <= px(1.) {
+                let scroll = scroll.clone();
+                cx.on_next_frame(w, move |_, w, cx| {
+                    if scroll.offset().y == before { exclusions::reveal_editor(&scroll, w, cx); }
+                });
+            }
             field.update(cx, |input,cx| input.reset(w,cx));
             cx.notify();
         }
@@ -57,13 +65,15 @@ impl Form {
             "group":focused,
             "remove":self.within.and_then(|(_,i)|i),
             "top":focused.map(|i|-f32::from(self.term_scroll[i].offset().y)),
+            "tops":self.term_scroll.each_ref().map(|s| -f32::from(s.offset().y)),
+            "limits":self.term_scroll.each_ref().map(|s| f32::from(s.max_offset().y)),
             "outer":-f32::from(outer.offset().y),
             "max":f32::from(outer.max_offset().y),
             "visible":bounds.is_some_and(|r|r.top() >= outer.bounds().top() && r.bottom()<=outer.bounds().bottom())
         })
     }
 
-    pub(super) fn reveal_term(&mut self, remove: Option<usize>, outer: &ScrollHandle, cx: &mut Context<Desk>) {
+    pub(super) fn reveal_term(&mut self, remove: Option<usize>, outer: &ScrollHandle, w: &Window, cx: &mut Context<Desk>) {
         let next = self.focused.map(|group| (group, None)).or_else(||remove.map(|index|(index%3, Some(index/3))));
         let changed = self.within != next;
         // Committing a batch leaves the chip list in place. Reveal the
@@ -75,11 +85,19 @@ impl Form {
         self.within = next;
         self.reveal = changed;
         let Some((group,item)) = next else { return; };
-        if let Some(i) = item { exclusions::reveal_remove(&self.term_scroll[group], i); }
-        else if typing { self.term_scroll[group].scroll_to_item(self.policy.filter(self.media).0[group].len()); }
-        else { self.term_scroll[group].scroll_to_bottom(); }
+        let scroll = &self.term_scroll[group];
+        if let Some(i) = item {
+            exclusions::reveal_remove(scroll, i, w, cx);
+        } else if typing {
+            crate::style::scroll::reveal_item(scroll, self.policy.filter(self.media).0[group].len(), w, cx);
+        } else {
+            exclusions::reveal_editor(scroll, w, cx);
+        }
         if let Some(bounds) = self.fields[group].get() {
-            keyboard::reveal(outer, bounds);
+            let before = outer.offset();
+            if keyboard::reveal(outer, bounds) != px(0.) {
+                crate::style::scroll::reveal(outer, before, w, cx);
+            }
         }
         cx.notify();
     }
@@ -108,39 +126,22 @@ impl Desk {
         self.work.metadata.explorer.form.as_ref().map(|form| form.term_scroll[group].clone()).unwrap_or_default()
     }
 
-    pub(super) fn select_filter_type(&mut self, media: Media, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::work::metadata) fn metadata_type_choices(&self) -> Option<(Vec<String>, usize)> {
+        let form = self.work.metadata.explorer.form.as_ref()?;
+        let selected = api::TYPES.iter().position(|&m| m == form.media)?;
+        let labels = api::TYPES.map(|media| exclusions::type_label(api::type_name(media)).to_owned());
+        Some((labels.into(), selected))
+    }
+
+    pub(in crate::work::metadata) fn select_filter_type(&mut self, media: Media, w: &mut Window, cx: &mut Context<Self>) {
         let Some(form) = &mut self.work.metadata.explorer.form else { return; };
         if !form.finish_entries(true, w, cx) { return; }
         if form.media != media { form.term_scroll = Default::default(); }
         form.media = media;
-        form.choice = None;
         // Each type has its own draft. An undo in a new type must not bring
         // back a title term from the previous type.
         for entry in &form.entries { entry.update(cx, |f,cx| f.reset(w,cx)); }
         cx.notify();
-    }
-
-    pub(crate) fn metadata_type_input(&mut self, key: &str, on_type: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(form) = &mut self.work.metadata.explorer.form else { return false; };
-        let types = api::TYPES;
-        if let Some(index) = form.choice {
-            match key {
-                "up" => form.choice = Some(index.saturating_sub(1)),
-                "down" => form.choice = Some((index + 1).min(types.len() - 1)),
-                "home" | "pageup" => form.choice = Some(0),
-                "end" | "pagedown" => form.choice = Some(types.len() - 1),
-                "enter" | "space" => self.select_filter_type(types[index],w,cx),
-                "tab" => { self.select_filter_type(types[index],w,cx); return false; }
-                "escape" => form.choice = None,
-                _ => return true,
-            }
-        } else if on_type && matches!(key, "up" | "down") {
-            form.choice = types.iter().position(|&m| m == form.media);
-        } else { return false; }
-        w.prevent_default();
-        cx.stop_propagation();
-        cx.notify();
-        true
     }
 
     pub(super) fn metadata_filter_input(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -224,19 +225,24 @@ impl Desk {
         }
     }
 
-    fn metadata_rule(&self, form: &Form, group: usize, cx: &Context<Self>) -> Div {
+    fn metadata_rule(&self, form: &Form, group: usize, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let field = form.entries[group].clone();
         let focused = form.within.is_some_and(|(g,_)| g == group);
         let bounds = form.fields[group].clone();
         let scroll = &form.term_scroll[group];
+        let gutter = if self.keys.scroll.max_offset().y > px(0.) { 10. } else { 0. };
+        let width = (self.width-32.).clamp(288.,680.)-46. - gutter;
+        let mut flow = exclusions::ChipFlow::new(width, scroll).dialog(layout::button_size());
         let mut chips = exclusions::field(focused,scroll,c).id(("meta-rule",group));
         let values = &form.policy.filter(form.media).0[group];
         for (i, value) in values.iter().enumerate() {
             chips = form.removed.insert(chips, i * 3 + group);
             let hover = shell::BarButton::Context(Menu::MetaFilters, "remove-term", i*3+group);
-            let ink = mix(c.accent,c.danger,self.bar_hover.amount(hover));
-            let remove = center().size(px(interface::size(11.).max(16.))).flex_none().rounded_full().child(icon("X",12.,ink));
+            let amount = self.bar_hover.amount(hover);
+            let ink = mix(c.accent, c.danger, amount);
+            let remove = center().size(px(interface::size(11.).max(16.))).flex_none().rounded_full()
+                .bg(rgb(mix(c.tint, c.hover, amount))).child(icon("X",12.,ink));
             let remove = click(remove, ("meta-unset-term", i*3+group), cx,move |s,w,cx| {
                 let focused = s.result_option_index("meta-unset-term", w) == Some(i * 3 + group);
                 if let Some(form) = &mut s.work.metadata.explorer.form
@@ -246,10 +252,10 @@ impl Desk {
                 }
             }).on_mouse_down(MouseButton::Left, |_, w, cx| { w.prevent_default(); cx.stop_propagation(); });
             let remove = self.bar_button(remove,hover,cx);
-            chips = chips.child(exclusions::chip(value,remove,c));
+            chips = chips.child(flow.chip(value, remove, c, w));
         }
         let chips = form.removed.insert(chips, values.len() * 3 + group)
-            .child(exclusions::entry().child(field.clone()))
+            .child(flow.entry(w).child(field.clone()))
             .capture_action(cx.listener(move |s, _: &crate::input::Backspace, _, cx| {
                 if let Some(form) = &mut s.work.metadata.explorer.form {
                     let input = form.entries[group].read(cx);
@@ -265,7 +271,6 @@ impl Desk {
                 cx.stop_propagation();
                 cx.notify();
             }));
-        let width = (self.width-32.).clamp(288.,680.)-46.;
         let input = self.exclusion_list(chips,scroll,group,cx)
             .child(canvas(move |r,_,_|bounds.set(Some(r)), |_,_,_,_|{}).absolute().inset_0());
         exclusions::rule(group,width,input,c)
@@ -273,7 +278,6 @@ impl Desk {
 
     fn filter_body(&self, form: &Form, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let anchor = form.anchor.clone();
         // The native select reserves space for its widest localized option.
         let mut face = Lettering::workspace(13., 450., c.ink);
         face.spacing = 0.;
@@ -281,23 +285,20 @@ impl Desk {
             let label = exclusions::type_label(api::type_name(media));
             f32::from(face.shape_weighted(label, w).width).ceil() + 42.
         }).fold(122., f32::max);
-        let mut select = row().relative().flex_none().w(px(width)).pl(px(10.)).pr(px(2.)).h(px(interface::size(28.).max(32.)))
+        let select = row().relative().flex_none().w(px(width)).pl(px(14.)).pr(px(1.)).h(px(interface::size(28.).max(32.)))
             .border_1().border_color(rgb(c.edge)).rounded(px(8.)).gap(px(10.))
+            .when(keyboard::was_focused("meta-filter-type", w), |n| n.shadow(vec![
+                crate::style::outline_ring(c.accent, 4.), crate::style::outline_ring(c.card, 2.),
+            ]))
             .child(label(exclusions::type_label(api::type_name(form.media)),13.,450.,c.ink)).child(grow())
-            .child(icon("ChevronDown",14.,c.ink));
-        select = select.child(canvas(move |r,_,_|anchor.set(Some(r)), |_,_,_,_|{}).absolute().inset_0());
-        let select = button(select, "meta-filter-type",c,cx,|s,w,cx| {
-            if let Some(f) = &mut s.work.metadata.explorer.form {
-                if let Some(i) = f.choice { s.select_filter_type(api::TYPES[i], w, cx); }
-                else { f.choice = api::TYPES.iter().position(|&media| media == f.media); }
-            }
-        });
+            .child(dropdown::arrow(c.ink));
+        let select = dropdown::Trigger::FilterType.control(select, cx);
         let gutter = if self.keys.scroll.max_offset().y > px(0.) { 10. } else { 0. };
         col().flex_none().w_full().py(px(22.)).pl(px(22.)).pr(px(22. + gutter))
             .child(row().w_full().flex_wrap().gap_x(px(13.)).gap_y(px(8.)).mb(px(if self.height<=740. {10.} else {16.}))
                 .child(label("책 유형",13.,interface::list_weight(600.),c.ink)).child(select)
                 .child(exclusions::hint("책 유형별로 따로 적용합니다.",c)))
-            .child(self.search_exclusions(|i|self.metadata_rule(form,i,cx)))
+            .child(self.search_exclusions(|i|self.metadata_rule(form,i,w,cx)))
     }
 
     fn filter_dialog(&self, w: &Window, cx: &Context<Self>) -> Div {
@@ -362,34 +363,11 @@ impl Desk {
     pub(crate) fn metadata_filter_window(&mut self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let panel = self.controls(keyboard::Area::Options, |s| s.filter_dialog(w, cx));
-        let mut window = center().absolute().inset_0().size_full().occlude()
+        let window = center().absolute().inset_0().size_full().occlude()
             .on_mouse_move(cx.listener(Self::drag_in_panel))
             .on_mouse_up(MouseButton::Left,cx.listener(Self::end_drag))
             .child(div().absolute().inset_0().size_full().child(crate::style::backdrop(rgba(0),6.)))
             .child(self.keys.wrap_dialog(panel).focus_visible(move |n| n.border_color(rgba((c.danger << 8) | 0xa6))));
-        let Some(form) = &self.work.metadata.explorer.form else { return window; };
-        if let Some(index) = form.choice && let Some(anchor) = form.anchor.get() {
-            let mut menu = card(c).w(anchor.size.width.max(px(146.))).bg(rgb(c.card)).rounded(c.round(8.).min(px(16.)))
-                .p(px(5.)).shadow(c.floating_shadow()).occlude();
-            for (i, media) in api::TYPES.into_iter().enumerate() {
-                let selected = media == form.media;
-                let title = exclusions::type_label(api::type_name(media));
-                let ink = if selected { c.accent } else { c.ink };
-                let node = row().h(px(interface::row_height(35.))).gap(px(8.)).w_full().rounded(px(6.)).px(px(10.))
-                    .when(i == index, |n| n.bg(rgb(c.tint)))
-                    .child(center().size(px(16.)).when(selected, |n| n.child(icon("Check",14.,c.accent))))
-                    .child(label(title,13.,450.,ink));
-                menu = menu.child(button(node,("meta-filter-option",i),c,cx,move |s,w,cx|s.select_filter_type(media,w,cx)));
-            }
-            window = window.child(div().absolute().inset_0().size_full().occlude()
-                .on_mouse_down(MouseButton::Left,cx.listener(|s,_,_,cx| {
-                    if let Some(form) = &mut s.work.metadata.explorer.form { form.choice = None; }
-                    cx.stop_propagation();
-                    cx.notify();
-                })))
-                .child(anchored().attach(anchor,Anchor::BottomLeft).offset(point(px(0.),px(4.)))
-                    .snap_to_window_with_margin(self.popup_margin(9.)).child(menu));
-        }
-        window
+        window.children(self.metadata_dropdown_view(w, cx))
     }
 }

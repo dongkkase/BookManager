@@ -113,7 +113,7 @@ impl Desk {
                         .font_family(if cfg!(target_os="macos"){"Monaco"}else{"Consolas"}).text_size(px(face.size))
                         .line_height(px(height)),Passage::Release(i),j,text.clone(),cx);
                     div().w_full().bg(rgb(c.card)).mb(px(12.)).border_1().border_color(rgb(c.line))
-                        .rounded(px(6.)).child(code.id(("release-code",i*1024+j)).overflow_x_scroll())
+                        .rounded(px(6.)).child(crate::style::scroll::Area(code.id(("release-code",i*1024+j)).overflow_x_scroll()))
                 }
                 Block::Image(photo)=>row().w_full().mb(px(12.)).child(self.release_photo(i*1024+j,photo,max,cx)),
             };

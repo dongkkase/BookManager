@@ -18,23 +18,23 @@ impl Desk {
             && !(self.right_detail && matches!(button.name(), "detail-open" | "detail-more"))
     }
 
-    pub(super) fn scroll_sidebar_key(&self, key: &str, w: &Window) -> bool {
+    pub(super) fn scroll_sidebar_key(&self, key: &str, w: &Window, cx: &mut App) -> bool {
         let Some(button) = self.keys.groups[Area::Sidebar as usize].active(w) else { return false; };
         if matches!(button.name(), "help" | "manage") { return false; }
         if matches!(button.name(), "root" | "root-menu" | "scan-root")
-            && Self::scroll_area_key(&self.libs_scroll, key) {
+            && Self::scroll_area_key(&self.libs_scroll, key, w, cx) {
             return true;
         }
-        Self::scroll_area_key(&self.sidebar_scroll, key)
+        Self::scroll_area_key(&self.sidebar_scroll, key, w, cx)
     }
 
-    pub(super) fn scroll_detail_key(&self, key: &str, w: &Window) -> bool {
+    pub(super) fn scroll_detail_key(&self, key: &str, w: &Window, cx: &mut App) -> bool {
         let Some(button) = self.keys.groups[Area::Details as usize].active(w) else { return false; };
         if !self.scrolls_with_content(button) { return false; }
-        Self::scroll_area_key(&self.detail_scroll, key)
+        Self::scroll_area_key(&self.detail_scroll, key, w, cx)
     }
 
-    pub(super) fn scroll_dashboard_key(&self, key: &str, w: &Window) -> bool {
+    pub(super) fn scroll_dashboard_key(&self, key: &str, w: &Window, cx: &mut App) -> bool {
         if self.browser.route != Route::Dashboard || self.menu != Menu::None { return false; }
         let calendar = self.calendar_focus.is_focused(w);
         if calendar && matches!(key, "up" | "down") { return false; }
@@ -45,28 +45,14 @@ impl Desk {
         if button.is_none() && !calendar && !self.journal_focus.is_focused(w) && !in_dashboard {
             return false;
         }
-        if button.is_some_and(|b| b.name() == "day-book") && Self::scroll_area_key(&self.day_scroll, key) {
+        if button.is_some_and(|b| b.name() == "day-book") && Self::scroll_area_key(&self.day_scroll, key, w, cx) {
             return true;
         }
-        Self::scroll_area_key(&self.home_scroll, key)
+        Self::scroll_area_key(&self.home_scroll, key, w, cx)
     }
 
-    pub(crate) fn scroll_area_key(scroll: &ScrollHandle, key: &str) -> bool {
-        let limit = scroll.max_offset().y;
-        if limit <= px(0.) { return false; }
-        let y = scroll.offset().y;
-        let page = page_step(scroll.bounds().size.height);
-        let next = match key {
-            "home" => px(0.),
-            "end" => -limit,
-            "up" => y + px(40.),
-            "down" => y - px(40.),
-            "pageup" => y + page,
-            "pagedown" => y - page,
-            _ => return false,
-        };
-        scroll.set_offset(point(px(0.), next.clamp(-limit, px(0.))));
-        true
+    pub(crate) fn scroll_area_key(scroll: &ScrollHandle, key: &str, w: &Window, cx: &mut App) -> bool {
+        crate::style::scroll::vertical(scroll, key, w, cx).is_some()
     }
 
     // The splitter is painted above the content but precedes it in the Tab order.
@@ -150,29 +136,37 @@ impl Desk {
             let handle = &self.grid_scroll.0.borrow().base_handle;
             let sticky = if self.browser.shelf_view() == View::Table { columns::table::header_height() - 1. } else { 0. };
             if let Some(next) = rows.focus_group(*index as usize, rows.offset(handle), self.grid.height, sticky) {
+                let before = handle.offset();
                 rows.set_offset(handle, next, self.grid.height);
+                crate::style::scroll::reveal(handle, before, w, cx);
             }
         }
         if let Some(target) = self.keys.groups[Area::Details as usize].active(w)
             && self.scrolls_with_content(target) && let Some(bounds) = target.bounds.get() {
             // The tracking canvas is inside the rating button's 1px border.
             let rect = if target.name() == "detail-rating" { bounds.inset(px(-1.)) } else { bounds };
+            let before = self.detail_scroll.offset();
             dialog::reveal_navigation(&self.detail_scroll, rect);
+            crate::style::scroll::reveal(&self.detail_scroll, before, w, cx);
         }
         if self.tree_focus.is_focused(w) {
-            self.focus_visible_folder();
+            self.focus_visible_folder(w, cx);
         }
         if let Some(target) = self.keys.groups[Area::Sidebar as usize].active(w)
             && !matches!(target.name(), "help" | "manage") && let Some(mut bounds) = target.bounds.get() {
             let mut scrolled = false;
             if matches!(target.name(), "root" | "root-menu" | "scan-root") {
+                let before = self.libs_scroll.offset();
                 let dy = dialog::reveal_navigation(&self.libs_scroll, bounds);
+                crate::style::scroll::reveal(&self.libs_scroll, before, w, cx);
                 bounds.origin.y += dy;
                 scrolled = dy != px(0.);
             }
+            let before = self.sidebar_scroll.offset();
             if dialog::reveal_navigation(&self.sidebar_scroll, bounds) != px(0.) || scrolled {
                 self.keys.hints.dismiss(w, cx);
             }
+            crate::style::scroll::reveal(&self.sidebar_scroll, before, w, cx);
         }
     }
 }

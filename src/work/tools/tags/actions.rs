@@ -77,9 +77,8 @@ impl Desk {
             let t=&mut s.work.tools.tags;
             t.plan=Some(plan);
             t.samples = ScrollHandle::new();
-            let index = 1 + usize::from(t.pending_visible);
-            s.focus_tool_control("tag-preview".into(), w, cx);
-            s.work.tools.tags.body.scroll_to_top_of_item(index);
+            t.reveal_preview.set(true);
+            s.focus_tool_without_scrolling("tag-preview".into(), w, cx);
         });
     }
 
@@ -195,7 +194,6 @@ impl Desk {
         if t.add {
             t.commit_labels(w, cx);
             t.raw[i] = batch::merge(&t.raw[i], value);
-            t.additions[i].scroll_to_bottom();
         } else if !t.selection[i].remove(value) {t.selection[i].insert(value.into());}
         cx.notify();
     }
@@ -217,15 +215,15 @@ impl Desk {
         }
     }
 
-    fn scroll_tags(&self, key: &str, shift: bool, w: &Window) -> bool {
+    fn scroll_tags(&self, key: &str, shift: bool, w: &Window, cx: &mut App) -> bool {
         let t = &self.work.tools.tags;
         let targets = t.targets_focus.is_focused(w);
         let samples = t.plan.is_some() && t.samples_focus.is_focused(w);
         let key = if key == "space" && (targets || samples) {
             if shift { "pageup" } else { "pagedown" }
         } else { key };
-        if targets { return Self::scroll_area_key(&t.targets, key); }
-        if samples { return Self::scroll_area_key(&t.samples, key); }
+        if targets { return Self::scroll_area_key(&t.targets, key, w, cx); }
+        if samples { return Self::scroll_area_key(&t.samples, key, w, cx); }
         let id = self.keys.page_focus(w);
         let (name, field) = match &id {
             Some(ElementId::NamedInteger(name, i)) => (name.as_ref(), *i as usize % 2),
@@ -237,13 +235,12 @@ impl Desk {
         let area = match name {
             "tag-path" | "tag-remove" => &t.targets,
             "tag-existing" if nested(&t.existing[field]) => &t.existing[field],
-            "tag-token" if nested(&t.additions[field]) => &t.additions[field],
             "tag-apply" => return false,
             _ if name.starts_with("tag-scope") => &t.scope,
             _ if name.starts_with("tag-") => &t.body,
             _ => return false,
         };
-        Self::scroll_area_key(area, key)
+        Self::scroll_area_key(area, key, w, cx)
     }
 
     pub(in crate::work::tools) fn cbz_key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -253,7 +250,7 @@ impl Desk {
         let t = &self.work.tools.tags;
         let focus = [&t.search, &t.query, &t.values[0], &t.values[1]].iter().position(|f| f.focus_handle(cx).is_focused(w));
         if self.tag_composing(cx) { return true; }
-        if focus.is_none() && !cmd && !e.keystroke.modifiers.alt && self.scroll_tags(key, e.keystroke.modifiers.shift, w) {
+        if focus.is_none() && !cmd && !e.keystroke.modifiers.alt && self.scroll_tags(key, e.keystroke.modifiers.shift, w, cx) {
             cx.stop_propagation();
             cx.notify();
             return true;
@@ -304,7 +301,6 @@ impl Editor {
         if draft.content.is_empty() || draft.marked_range.is_some() { return; }
         self.raw[i] = batch::merge(&self.raw[i], &draft.content);
         self.values[i].update(cx, |field, cx| field.set("", w, cx));
-        self.additions[i].scroll_to_bottom();
         self.plan = None;
         cx.notify();
     }

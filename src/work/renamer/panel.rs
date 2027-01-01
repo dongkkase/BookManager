@@ -1,5 +1,5 @@
 use super::*;
-use crate::{shell::Strip, style::mix, work::panel::archive_check};
+use crate::{shell::Strip, style::mix};
 
 pub(super) const PATTERNS: [&str; 5] = [
     "기본 숫자 패딩 (000, 001...)", "영문 도서 스타일 (Cover, Page_001...)", "압축파일명 동기화 (파일명_000...)",
@@ -43,7 +43,7 @@ impl Render for DragPage {
         if !self.current(desk) { return div(); }
         let scroll = desk.archive_scroll(21);
         let width = scroll.bounds().size.width;
-        let row = desk.page_drag_preview(self).w(width).opacity(0.65);
+        let row = desk.page_drag_preview(self, w).w(width).opacity(0.65);
         // Keep scrolling while the pointer stays at the edge, even without mouse moves.
         // The callback belongs to the drag view so releasing the button ends it.
         if Self::scroll_step(&scroll, w.mouse_position(), 0.016).is_some() {
@@ -74,12 +74,14 @@ fn badge(text: String, warning: bool, c: Colors) -> Div {
         .child(label(text, 11., interface::list_weight(650.), ink))
 }
 
-fn format_badge(text: String, webp: bool, c: Colors) -> Div {
+fn format_badge(text: String, webp: bool, c: Colors, w: &Window) -> Div {
     let ink = if webp { c.accent } else { c.gold };
     let fill = if webp { c.tint } else { mix(c.card, c.gold, 0.1) };
+    let weight = if cfg!(target_os = "macos") && interface::uses_bundled_face() { 600. } else { 900. };
+    let face = Lettering::workspace(10., weight, ink);
     center().flex_none().min_w(px(34.)).h(px(16.))
         .px(px(6.)).border_1().border_color(rgb(c.edge)).rounded(px(3.)).bg(rgb(fill))
-        .child(label(text, 10., 900., ink).line_height(px(interface::size(10.))))
+        .child(shaped_caption(face.shape(&text, w), face.size))
 }
 
 fn heading(c: Colors) -> Div {
@@ -116,6 +118,22 @@ fn page_field(compact: bool, deleted: bool, invalid: bool, editing: bool, c: Col
     row().w_full().h(px(height)).px(px(9.)).pb(px(2.)).rounded(px(7.)).border_1()
         .when(!deleted, |n| n.bg(rgb(c.bg)))
         .border_color(rgb(if invalid { c.danger } else if editing { c.accent } else { c.line }))
+}
+
+fn original_name(text: String, size: f32, ink: u32, deleted: bool, w: &Window) -> Div {
+    let face = Lettering::workspace(size, 510., ink);
+    face.breadcrumb(text, w).relative().when(deleted, |n| {
+        n.child(div().absolute().left_0().w_full().top(relative(0.5))
+            .h(px((face.size / 16.).max(1.))).bg(rgb(ink)))
+    })
+}
+
+// A text box clips the value at the padding edge, including partial glyphs.
+// Only the static original filename in the preceding cell uses an ellipsis.
+fn inactive_name(name: &str, size: f32, ink: u32, w: &Window) -> Div {
+    let face = Lettering::workspace(size, 510., ink);
+    div().w_full().min_w_0().overflow_hidden()
+        .child(shaped_caption(Lettering::localize_field(face.shape(name, w)), leading(face.size, 1.32)))
 }
 
 fn page_moves(i: usize, last: usize) -> [(&'static str, usize); 4] {
@@ -258,6 +276,7 @@ impl Desk {
                 s.work.rename.start_display.clear();
                 let n = &mut s.work.rename.opts.start;
                 *n = if up { (*n + 1).min(999999) } else { n.saturating_sub(1) };
+                s.work.queues[1].regenerate_page_names();
                 s.work.rename.editing = None;
             });
             div().child(self.bar_button(step, key, cx))
@@ -285,6 +304,7 @@ impl Desk {
             .child(control.child(step("Plus", true)).when(opts.keep, |n| n.opacity(0.5))))
             .child(click(keep, "rename-keep", cx, |s, w, cx| {
                 s.work.rename.opts.keep = !s.work.rename.opts.keep;
+                s.work.queues[1].regenerate_page_names();
                 s.work.rename.editing = None;
                 if !s.work.rename.opts.keep && s.work.rename.opts.pattern == 4 {
                     s.focus_custom_pattern(w, cx);
@@ -335,7 +355,7 @@ impl Desk {
             })
     }
 
-    fn archive_row(&self, i: usize, cx: &Context<Self>) -> Div {
+    fn archive_row(&self, i: usize, w: &Window, cx: &Context<Self>) -> Div {
         let q = &self.work.queues[1];
         let f = &q.files[i];
         let selected = q.active == Some(i);
@@ -350,7 +370,7 @@ impl Desk {
             s.select_renamer_field(false, i, Field::Check, w, cx);
             s.activate_renamer_field(w, cx);
         }).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        let title = line(filename(&f.path), size, 510., ink).id(("archive-filename", i));
+        let title = Lettering::workspace(size, 510., ink).breadcrumb(filename(&f.path), w).id(("archive-filename", i));
         let title = if self.menu == Menu::None { title_hint(title, filename(&f.path), c) } else { title };
         let mut name = cell(0.32).justify_start().gap(px(if compact { 5. } else { 8. }))
             .child(checkbox).child(icon("FileArchive", 15., if selected { c.accent } else { c.muted }))
@@ -362,12 +382,12 @@ impl Desk {
             if format {
                 let target = opts.format.to_ascii_uppercase();
                 let text = format!("{} → {target}", intake::ext(&f.path).to_ascii_uppercase());
-                badges = badges.child(format_badge(text, false, c));
+                badges = badges.child(format_badge(text, false, c, w));
                 hint.push(target);
             }
             if opts.webp {
                 hint.push("WEBP".to_owned());
-                badges = badges.child(format_badge("WEBP".to_owned(), true, c));
+                badges = badges.child(format_badge("WEBP".to_owned(), true, c, w));
             }
             name = name.child(title_hint(badges.id(("archive-formats", i)), hint.join("+"), c));
         }
@@ -388,11 +408,18 @@ impl Desk {
             .child(icon("Trash2", 15., c.danger));
         let remove = click(focus(remove, Field::Remove), ("archive-remove", i), cx, move |s, w, cx| s.remove_source(i, w, cx))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        let gaps = cell(0.14).when(!pages.gaps.is_empty(), |n| {
+        let gaps = cell(0.14).id(("archive-missing", i)).when(!pages.gaps.is_empty(), |n| {
             let color = if selected { c.accent } else { c.gold };
-            let warning = row().gap(px(3.)).child(icon("AlertTriangle", 15., color))
-                .child(line(pages.gaps.clone(), size, 510., color));
-            n.child(title_hint(warning.id(("archive-missing", i)), pages.gaps.clone(), c))
+            let face = Lettering::workspace(size, 510., color);
+            // Shape only a cell's worth of digits during scrolling. The title
+            // belongs to the whole cell and keeps the original, uncut list.
+            let limit = (self.width.max(714.) * 0.14).ceil() as usize;
+            let text = pages.gaps[..pages.gaps.floor_char_boundary(limit)].to_owned();
+            let width = face.shape(&text, w).width;
+            let warning = n.gap(face.shape(" ", w).width)
+                .child(center().flex_none().pt(px(face.size * 0.18)).child(icon("AlertTriangle", 15., color)))
+                .child(face.ellipsis(text, face.size * 1.35).w(width));
+            title_hint(warning, pages.gaps.clone(), c)
         });
         let hover = shell::BarButton::Archive("file-row", i);
         let content = record(selected, compact, self.bar_hover.amount(hover), c).child(name).child(gaps)
@@ -447,8 +474,7 @@ impl Desk {
             .child(row().ml_auto().min_w_0().gap(px(8.)).flex_wrap().child(batch(false)).child(batch(true)));
         let name = if interface::current() == 1 { "Name" } else { "파일명" };
         let mut head = header(c, w).child(heading_cell(0.32).pl(px(8.)).justify_start().child(click(row().group("checkbox-label").gap(px(8.)).w_full()
-            .when(q.checked > 0 && !all, |n| n.child(archive_check(q.checked, q.files.len(), c)))
-            .when(q.checked == 0 || all, |n| n.child(style::native_checkbox(interface::size(15.), all, c)))
+            .child(style::group_checkbox(interface::size(15.), q.checked, q.files.len(), c))
             .child(line(name, 12., interface::list_weight(620.), c.muted)),
             "archive-all", cx, move |s, _, _| s.work.queues[1].check_all(!all))));
         for (name, width) in [("누락페이지", 0.14), ("페이지수", 0.1), ("용량", 0.12), ("이미지 압축", 0.14),
@@ -456,13 +482,13 @@ impl Desk {
             head = head.child(heading_cell(width).child(label(name, 12., interface::list_weight(620.), c.muted)
                 .min_w_0().whitespace_normal().text_center().line_height(px(interface::size(12.) * 1.18))));
         }
-        let rows = uniform_list("renamer-files", q.files.len(), cx.processor(|s, r: std::ops::Range<usize>, _, cx| {
-            r.map(|i| s.archive_row(i, cx)).collect::<Vec<_>>()
-        })).track_scroll(&q.scroll).size_full();
+        let rows = uniform_list("renamer-files", q.files.len(), cx.processor(|s, r: std::ops::Range<usize>, w, cx| {
+            r.map(|i| s.archive_row(i, w, cx)).collect::<Vec<_>>()
+        })).smooth_scroll(&q.scroll).size_full();
         shell(c).flex_1().child(title).child(self.table_view(false, head, rows, cx))
     }
 
-    fn page_drag_preview(&self, drag: &DragPage) -> Div {
+    fn page_drag_preview(&self, drag: &DragPage, w: &Window) -> Div {
         let f = &self.work.queues[1].files[drag.file];
         let member = &f.members[drag.member];
         let deleted = f.pages.rows[drag.row].deleted;
@@ -474,20 +500,20 @@ impl Desk {
         let name = if deleted { delete_label().to_owned() }
             else { f.pages.proposed(drag.row, drag.offset, &f.path, &f.members, &editor.opts) };
         let field = page_field(compact, deleted, invalid, false, c)
-            .child(line(name, size, 510., if deleted { c.muted } else { c.ink }).when(deleted, |n| n.line_through()));
+            .child(if deleted { line(name, size, 510., c.muted).line_through() }
+                else { inactive_name(&name, size, c.ink, w) });
         let moves = page_moves(drag.row, f.pages.rows.len() - 1).into_iter().map(|(symbol, to)|
             page_move_icon(symbol, 0., c).when(to == drag.row, |n| n.opacity(0.35)));
         record(true, compact, 0., c)
             .child(inline_check(0.09).child(check(deleted, c)))
             .child(cell(0.31).justify_start().gap(px(7.)).child(icon("GripVerticalOutline", 14., c.accent))
-                .child(line(pages::base(&member.name).to_owned(), size, 510., if deleted { c.danger } else { c.accent })
-                    .when(deleted, |n| n.line_through())))
+                .child(original_name(pages::base(&member.name).to_owned(), size, if deleted { c.danger } else { c.accent }, deleted, w)))
             .child(cell(0.31).child(field))
             .child(cell(0.13).px(px(4.)).child(line(format!("{:.1} KB", member.size as f64 / 1024.), 12., 510., c.accent)))
             .child(cell(0.16).gap(px(1.)).children(moves))
     }
 
-    fn page_row(&self, file: usize, i: usize, offset: usize, cx: &Context<Self>) -> Div {
+    fn page_row(&self, file: usize, i: usize, offset: usize, w: &Window, cx: &Context<Self>) -> Div {
         let f = &self.work.queues[1].files[file];
         let pages = &f.pages;
         let item = &pages.rows[i];
@@ -509,7 +535,7 @@ impl Desk {
             cell(0.31).child(field.font(interface::ui_font(510.)).text_size(px(interface::size(size))).child(editor.input.clone()))
         } else {
             let hint = if invalid { interface::tr("변경 후 내부 경로가 중복됩니다").to_owned() } else { proposed.clone() };
-            let input = click(field.child(line(proposed, size, 510., c.ink)), ("page-edit", i), cx,
+            let input = click(field.child(inactive_name(&proposed, size, c.ink, w)), ("page-edit", i), cx,
                 move |s, w, cx| {
                     s.edit_page(i, w, cx);
                     s.place_renamer_caret(w, cx);
@@ -548,7 +574,7 @@ impl Desk {
             .child(title_hint(center().flex_none().id(("page-grip-handle", i))
                 .child(icon("GripVerticalOutline", 14., if selected { c.accent } else { mix(c.card, c.muted, 0.65 + t * 0.35) })),
                 "행을 끌어 순서 변경", c))
-            .child(line(old, size, 510., if item.deleted { c.danger } else { ink }).when(item.deleted, |n| n.line_through()));
+            .child(original_name(old, size, if item.deleted { c.danger } else { ink }, item.deleted, w));
         let content = record(selected, compact, if item.deleted { 0. } else { t }, c).child(inline_check(0.09).child(mark))
             .child(title_hint(original, member.name.clone(), c)).child(name)
             .child(cell(0.13).px(px(4.)).child(line(format!("{:.1} KB", member.size as f64 / 1024.), 12., 510.,
@@ -604,15 +630,15 @@ impl Desk {
                 .child(label(text, 12., interface::list_weight(620.), c.muted).min_w_0().whitespace_normal()
                     .line_height(px(interface::size(12.) * 1.18)).when(!left, |n| n.text_center())));
         }
-        let rows = uniform_list(("rename-pages", file), pages.rows.len(), cx.processor(move |s, r: std::ops::Range<usize>, _, cx| {
+        let rows = uniform_list(("rename-pages", file), pages.rows.len(), cx.processor(move |s, r: std::ops::Range<usize>, w, cx| {
             let Some(f) = s.work.queues[1].files.get(file) else { return vec![]; };
             let mut offset = f.pages.offset(r.start);
             r.map(|i| {
-                let node = s.page_row(file, i, offset, cx);
+                let node = s.page_row(file, i, offset, w, cx);
                 offset += usize::from(!f.pages.rows[i].deleted);
                 node
             }).collect::<Vec<_>>()
-        })).size_full().track_scroll(&q.detail);
+        })).size_full().smooth_scroll(&q.detail);
         shell(c).flex_1().child(title).child(self.table_view(true, head, rows, cx))
     }
 
@@ -622,7 +648,7 @@ impl Desk {
         let q = &self.work.queues[1];
         let main = if q.files.is_empty() {
             col().flex_1().flex_basis(px(0.)).min_h(px(136.)).w_full().rounded(c.card_radius()).border_1().border_color(rgb(c.line))
-                .bg(c.surface(c.card)).child(self.archive_empty(cx))
+                .bg(c.surface(c.card)).child(self.archive_empty(w, cx))
         } else {
             if let Some(file) = q.active.and_then(|i| q.files.get(i)) {
                 let editor = &mut self.work.rename;
@@ -638,6 +664,6 @@ impl Desk {
             div().relative().w_full().flex_grow(1.).min_h(px(min_height)).child(split)
         };
         let body = body.child(options).child(main.mt(px(if self.width <= 1200. || self.height <= 810. { 9. } else { 12. })));
-        (body, self.archive_run_bar(q.checked > 0, cx, Self::confirm_renamer))
+        (body, self.archive_run_bar(q.checked > 0, w, cx, Self::confirm_renamer))
     }
 }

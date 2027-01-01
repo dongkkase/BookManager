@@ -31,14 +31,15 @@ impl Desk {
             return;
         }
         if self.link_navigation(e, w, cx) { return; }
-        if self.menu == Menu::Writer && self.studio().dialog == Dialog::Media {
-            self.media_key(e, w, cx);
-            return;
-        }
-        if self.menu == Menu::Writer && matches!(self.studio().dialog, Dialog::Merge | Dialog::Plain | Dialog::Blank | Dialog::Css(_) | Dialog::Presets(_)) && !e.keystroke.modifiers.modified()
-            && self.writer_select_key(&e.keystroke.key, w, cx) {
+        if self.menu == Menu::Writer && matches!(self.studio().dialog,
+            Dialog::Merge | Dialog::Plain | Dialog::Blank | Dialog::Css(_) | Dialog::Presets(_) | Dialog::Media)
+            && self.writer_select_key(e, w, cx) {
             cx.stop_propagation();
             cx.notify();
+            return;
+        }
+        if self.menu == Menu::Writer && self.studio().dialog == Dialog::Media {
+            self.media_key(e, w, cx);
             return;
         }
         if self.menu != Menu::None || self.saving_catalog || self.find.index.busy() { return; }
@@ -47,12 +48,21 @@ impl Desk {
         if self.writer_issue_key(e, w, cx) || self.chapter_tools_key(e, w, cx) { return; }
         let t = self.studio();
         let toolbar = t.toolbar.active(w).is_some();
-        let picker = toolbar && matches!(self.keys.page_focus(w),
-            Some(ElementId::NamedInteger(name, _)) if name == "write-picker");
+        let focused = if toolbar { self.keys.page_focus(w) } else { None };
+        let picker = matches!(&focused, Some(ElementId::NamedInteger(name, _)) if name == "write-picker");
         if !e.keystroke.modifiers.modified() && toolbar {
-            if e.keystroke.key == "escape" {
+            let key = e.keystroke.key.as_str();
+            if key == "escape" {
                 if t.find.open { self.writer_find_close(w, cx); }
                 else { self.restore_writer_focus(w, cx); }
+            } else if key == "down" && let Some(ElementId::NamedInteger(name, id)) = &focused
+                && name == "write-command" && let Some(&(command, ..)) = map::LIST.get(*id as usize)
+                && command.dropdown().is_some() {
+                if !e.is_held { self.author_command(command, w, cx); }
+            } else if matches!(key, "pageup" | "pagedown")
+                || picker && matches!(key, "home" | "end")
+                || !picker && matches!(key, "up" | "down") {
+                if !Self::scroll_area_key(&t.toolbar.rack, key, w, cx) { return; }
             } else if picker || !t.toolbar.navigation(e,w,cx) {return;}
             cx.stop_propagation();
             return;

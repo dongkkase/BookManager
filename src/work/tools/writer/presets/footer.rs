@@ -43,7 +43,7 @@ impl Desk {
         let ready = m.confirm.is_none();
         let mut footer = col().w_full().flex_none().gap(px(8.)).px(px(pad)).py(px(if pad == 22. { 14. } else { 10. }))
             .border_t_1().border_color(rgb(c.line));
-        if !template { footer = footer.child(m.sample(self.height, cx).mb(px(2.))); }
+        if !template { footer = footer.child(crate::style::scroll::Area(m.sample(self.height, cx).mb(px(2.)))); }
         let mut actions = row().w_full().gap(px(8.)).flex_wrap().flex_none();
         let save = if template { "템플릿 저장" } else { "프리셋 저장" };
         let delete = if template { "템플릿 삭제" } else { "프리셋 삭제" };

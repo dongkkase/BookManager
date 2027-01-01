@@ -219,6 +219,7 @@ impl Desk {
             match key{
                 "tab" => panel.tab(cx),
                 "space"|"enter" if panel.focused=>panel.cancel(cx),
+                _ if panel.focused => panel.show_dialog_focus(cx),
                 _=>{}
             }
         });

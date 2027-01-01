@@ -53,7 +53,7 @@ fn guide(provider:Provider)->Key {
 }
 
 impl Desk {
-    pub(in crate::preferences) fn preference_services(&self,cx:&Context<Self>)->Div {
+    pub(in crate::preferences) fn preference_services(&self,w:&Window,cx:&Context<Self>)->Div {
         let p=&self.prefs;
         let c=self.c;
         let form=self.form_page();
@@ -111,7 +111,7 @@ impl Desk {
             3=>form.child(self.form_group("태그 표준화 규칙").mt(px(4.))
                 .child(form::copy("치환할 태그를 '기존태그 -> 새태그' 형식으로 줄바꿈하여 입력하세요. (예: Shounen, 소년만화 -> 소년)",c))
                 .child(self.service_rules(state,cx).mt(px(-2.)))),
-            4=>form.child(self.service_filters(state,cx)),
+            4=>form.child(self.service_filters(state,w,cx)),
             _=>{
                 let action=PrefAction::Service(Action::Clear);
                 let focused=p.keyboard_nav && p.focus==Focus::Body(0);
@@ -260,7 +260,7 @@ impl Desk {
             .child(click(focus(close,last),"pref-help-end",cx,|s,_,cx|s.service_dialog_select(0,cx)));
         let dialog=card(c).rounded(px(10.)).w(px(640.)).max_w_full().max_h_full().overflow_hidden().occlude()
             .shadow(shadow(0x000000a6,18.,27.5)).child(header).child(hairline(c.line))
-            .child(body.id("pref-help-body").track_scroll(scroll).overflow_y_scroll())
+            .child(body.id("pref-help-body").smooth_scroll(scroll).overflow_y_scroll())
             .child(hairline(c.line)).child(footer);
         center().absolute().inset_0().top(px(workspace_header_height())).occlude().p(px(16.)).bg(rgb(c.bg))
             .child(div().absolute().inset_0().on_mouse_down(MouseButton::Left,cx.listener(|s,_,_,cx|{
@@ -287,7 +287,7 @@ impl Desk {
         let body=card(c).w(px((self.width-60.).clamp(270.,535.))).max_h(px((self.height-72.).max(220.)))
             .p(px(20.)).gap(px(14.))
             .child(label(title,16.,670.,c.ink).whitespace_normal().flex_none())
-            .child(col().id("service-details").overflow_y_scroll().child(super::super::view::help(copy,c)))
+            .child(crate::style::scroll::Area(col().id("service-details").overflow_y_scroll().child(super::super::view::help(copy,c))))
             .child(buttons);
         Some(center().absolute().inset_0().occlude().child(crate::style::backdrop(c.scrim(),5.)).child(body))
     }

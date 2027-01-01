@@ -242,7 +242,7 @@ impl Desk {
         // Keep the row bounds for drag targets and keyboard navigation. The page owns scrolling.
         let mut list=col().w_full().flex_none().min_h(px(if guided {112.}else{240.}))
             .border_1().border_color(rgb(c.line)).rounded(px(4.)).id("prefs-folders")
-            .track_scroll(&state.list).overflow_hidden();
+            .smooth_scroll(&state.list).overflow_hidden();
         let lifted = state.dragging(cx);
         let drag = lifted.as_ref().map(|entity| entity.read(cx)).filter(|drag| drag.revision == p.revision);
         let ungrouped = drag.is_some_and(|drag| !drag.whole) && !groups.iter().any(|g| g.name.is_empty());
@@ -322,7 +322,7 @@ impl Desk {
         let header=row().w_full().flex_none().justify_between().px(px(6.)).pb(px(8.))
             .child(line("라이브러리",13.,700.,c.ink)).child(icon("ChevronDown",14.,c.ink));
         let mut list=col().flex_none().p(px(5.)).m(px(-5.))
-            .id("prefs-folder-preview").track_scroll(&state.preview).overflow_hidden();
+            .id("prefs-folder-preview").smooth_scroll(&state.preview).overflow_hidden();
         for group in groups {
             if !group.name.is_empty() {
                 let height = (interface::size(10.) * 1.45).round();

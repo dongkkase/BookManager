@@ -413,7 +413,7 @@ impl Desk {
                 assert!((1..=2).contains(&self.files.drafts.len()));
                 assert!(self.files.preview.changes.is_empty());
                 let names=self.files.preview.rows.iter().map(|r|r.next.as_str()).collect::<Vec<_>>();
-                assert_eq!(names,["테스트 One_001.cbz","테스트 Two_002.cbz"]);
+                assert_eq!(names,["테스트 Series_001.cbz","테스트 Series_002.cbz"]);
             }
             "organize-files-invalid"=>{
                 self.files.mode.regex=true;

@@ -18,7 +18,7 @@ impl Desk{
         json!({
             "plain":p.plain,"allSelected":p.all_selected && p.focus == Control::Rows,"counts":report.counts(),"entries":report.entries.len(),
             "rows":p.filtered.rows.len(),"lines":p.filtered.lines.len(),"copies":p.copies,
-            "next":report.next.as_ref().map(|(_,items)|items.len()),"error":p.notice==Some("이어갈 파일이 없습니다. 저장 위치를 확인하세요."),
+            "next":report.next.as_ref().map(|(_,items)|items.len()),"error":p.missing_output,"copied":p.copied,"keyboard":p.keyboard,
             "focus":format!("{:?}",p.focus),"bottom":scroll.max_offset().y>px(0.) && scroll.offset().y+scroll.max_offset().y<=px(1.),
             "scroll": [-scroll.offset().x, -scroll.offset().y], "height": scroll.bounds().size.height,
             "pending":self.result_waiting(),
@@ -40,6 +40,38 @@ impl Desk{
                 }
                 self.menu=if op=="large"{Menu::MetaDone}else{Menu::OrgDone};
                 self.install_result(report,w,cx);
+            }
+            target if target.starts_with("pointer-") => {
+                let (phase, button) = target["pointer-".len()..].split_once('-').unwrap();
+                let results = &self.work.results;
+                assert!(self.result_open());
+                let point = |kind| results.targets.borrow()[&kind];
+                let position = match button {
+                    "view" => point(Control::Format),
+                    "copy" => point(Control::Copy),
+                    "close" => point(Control::Close),
+                    "next" => point(Control::Continue),
+                    "dismiss" => point(Control::Dismiss),
+                    "search" => results.input.read(cx).rendered_bounds().unwrap().center(),
+                    "summary" => point(Control::Format) - gpui::point(px(0.), px(60.)),
+                    "header" => point(Control::Dismiss) - gpui::point(px(450.), px(0.)),
+                    _ => panic!("invalid result target"),
+                };
+                let press = matches!(phase, "down" | "click");
+                let release = matches!(phase, "up" | "click");
+                w.on_next_frame(move |w, cx| {
+                    w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, ..Default::default() }), cx);
+                    if press {
+                        w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
+                            position, button: MouseButton::Left, click_count: 1, ..Default::default()
+                        }), cx);
+                    }
+                    if release {
+                        w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent {
+                            position, button: MouseButton::Left, click_count: 1, ..Default::default()
+                        }), cx);
+                    }
+                });
             }
             "plain"=>self.activate_result(Control::Format,w,cx),
             "copy"=>self.activate_result(Control::Copy,w,cx),

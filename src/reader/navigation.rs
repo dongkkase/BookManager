@@ -135,7 +135,7 @@ impl Reader {
         };
         let mut list = col().id("nav-list").w_full().flex_1().min_h_0().pl(px(14.))
             .pr(px(right)).pb(px(if rows { 20. } else { 14. })).when(rows, |n| n.gap(px(6.)))
-            .overflow_y_scroll().when(!loading, |n| n.track_scroll(&self.sides.left));
+            .overflow_y_scroll().when(!loading, |n| n.smooth_scroll(&self.sides.left));
         match panel {
             Panel::Contents => {
                 let count = self.meta.toc.len();

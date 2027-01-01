@@ -167,9 +167,10 @@ impl Desk {
             "rack":[f32::from(t.toolbar.rack.bounds().size.height),f32::from(-t.toolbar.rack.offset().y),f32::from(t.toolbar.rack.max_offset().y)],
             "strike":doc.is_some_and(|s|s.on(format::Style::Mark("strike"),t.body.read(cx).range().start)),
             "press":self.press_report(w, cx),
-            "voice":self.voice_report(cx),"sheets":self.sheet_report(cx),
+            "voice":self.voice_report(w,cx),"sheets":self.sheet_report(cx),
             "cells":cells,
             "css":doc.map(|s|s.project().common_css.len()),"chars":t.body.read(cx).text().len_chars()});
+        report["formatHover"] = self.bar_hover.amount(crate::shell::BarButton::Context(self.menu, "writer-format", 1)).into();
         report["status"] = json!(t.status);
         report["chapterDrag"] = json!(matches!(self.drag, Some(Drag::Chapter { active: true, .. })));
         report["displayedCharacters"] = json!(doc.map(|s| t.panels.count(s.current())));
@@ -188,14 +189,16 @@ impl Desk {
         report["chapterQuery"] = json!(t.filter.read(cx).content.as_ref());
         report["firstChapters"] = json!(doc.map(|s| s.project().chapters.iter().take(4).map(|ch| &ch.title).collect::<Vec<_>>()));
         report["expanded"] = json!(t.expanded_warnings.len());
+        report["select"] = json!(t.selects.current());
+        report["selectBox"] = json!(t.selects.position(w));
         report["whole"] = json!(t.blank.as_ref().map(|p| p.all));
         if self.menu == Menu::Writer && t.dialog == Dialog::Plain {
             report["plainOptions"] = json!([t.import.file.as_ref().map(|f| f.encoding), t.import.cursor,
-                t.input.read(cx).content.as_ref(), t.selects.cursor, t.can_import_text(cx)]);
+                t.input.read(cx).content.as_ref(), t.selects.current(), t.can_import_text(cx)]);
         }
         if self.menu == Menu::Writer && t.dialog == Dialog::Merge {
             report["merge"] = json!([t.merge.first, t.merge.last, t.merge.headings, t.input.read(cx).content.as_ref(),
-                t.selects.cursor, t.can_merge(cx)]);
+                t.selects.current(), t.can_merge(cx)]);
         }
         report["resources"]=self.resource_report(cx);
         report["details"] = self.detail_report(cx);
@@ -275,8 +278,20 @@ impl Desk {
             "mode-edit" => self.writer_mode(header::View::Edit, w, cx),
             "mode-focus" => self.author_command(shortcuts::Command::FocusMode, w, cx),
             "paper-title" => self.studio().paper_title.update(cx, |v, cx| v.set("수평선 너머", w, cx)),
+            "long-title" => self.studio().paper_title.update(cx, |v, cx| {
+                v.set("수평선 너머에서 발견한 이야기와 기록을 따라 걷는 봄날의 여행 ".repeat(6).trim(), w, cx);
+            }),
             "side-title" => self.studio().title.update(cx, |v, cx| v.set("두 번째 장", w, cx)),
             "middle"=>self.studio().body.update(cx,|m,cx|m.scroll_to(0.5,cx)),
+            "wheel-down" | "wheel-up" => {
+                let position = self.studio().body.read(cx).viewport().center();
+                let delta = ScrollDelta::Lines(point(0., if op.ends_with("-down") { -3. } else { 3. }));
+                w.on_next_frame(move |w, cx| {
+                    w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, ..Default::default() }), cx);
+                    w.dispatch_event(PlatformInput::Scroll(ScrollEvent { position, delta, ..Default::default() }), cx);
+                });
+                cx.notify();
+            }
             "help-strike" => {
                 let query = &self.studio().toolbar.query;
                 assert!(self.writer_help_open() && query.focus_handle(cx).is_focused(w));

@@ -3,7 +3,8 @@ use super::*;
 impl Desk {
     pub(crate) fn close_discovery(&mut self,w:&mut Window,cx:&mut Context<Self>)->bool {
         match self.menu {
-            Menu::MetaFilters|Menu::MetaSources=>self.discovery_back(false,w,cx),
+            Menu::MetaFilters=>self.discovery_back(false,w,cx),
+            Menu::MetaSources=>self.close_metadata_dropdown(cx),
             Menu::MetaCover=>self.close_cover(w,cx),
             Menu::MetaSearch=>{
                 if self.end_assist(w,cx) {return true;}
@@ -56,14 +57,14 @@ impl Desk {
             state.dialog_query.focus_handle(cx).focus(w,cx);
         } else if !cmd && !mods.alt && self.result_button_focused("metadata-search-errors", w)
             && let Some(session) = &d.session
-            && (Self::scroll_area_key(&session.notice_scroll, key) || matches!(key, "up" | "down")) {
+            && (Self::scroll_area_key(&session.notice_scroll, key, w, cx) || matches!(key, "up" | "down")) {
             cx.notify();
         } else if matches!(key,"up"|"down") && query {
             state.dialog_query.update(cx,|input,cx|input.vertical(key=="down",mods.shift,w,cx));
         } else if !event.is_held && matches!(key,"up"|"down") {
             if self.result_button_focused("metadata-search-errors", w) { return true; }
             if self.result_button_focused("api-source",w) {
-                if !cmd { self.choose_source(w,cx); }
+                if !cmd { self.open_metadata_dropdown(dropdown::Trigger::ResultSource, w, cx); }
             } else if !state.lookup.pending && let Some(session)=d.session.as_ref() {
                 let at=session.selected.saturating_add_signed(if key=="down" {1} else {-1});
                 if at != session.selected && at < session.visible.len() {

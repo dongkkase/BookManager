@@ -81,7 +81,7 @@ impl Reader {
         let mut list = col().size_full().px(px(5.)).py(px(5.)).when(max > 0., |n| n.pr(px(15.)))
             .id(if paper { "paper-options" } else { "font-options" });
         list = if live {
-            list.overflow_y_scroll().track_scroll(handle).on_scroll(cx.listener(|_, _, _, cx| {
+            list.overflow_y_scroll().smooth_scroll(handle).on_scroll(cx.listener(|_, _, _, cx| {
                 cx.notify();
                 cx.stop_propagation();
             }))

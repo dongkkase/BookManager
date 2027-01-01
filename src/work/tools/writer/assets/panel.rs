@@ -114,7 +114,7 @@ impl Desk {
             }
         }
         Some(div().w_full().flex_none().max_h(px(150.)).bg(rgb(c.tint)).border_b_1().border_color(rgb(c.line))
-            .child(div().id("asset-import-result").w_full().max_h(px(149.)).overflow_y_scroll().child(body)))
+            .child(crate::style::scroll::Area(div().id("asset-import-result").w_full().max_h(px(149.)).overflow_y_scroll().child(body))))
     }
 
     fn writer_file(&self, i: usize, a: &Asset, cx: &Context<Self>) -> Div {

@@ -68,73 +68,95 @@ pub(crate) fn copy_exact(input:&mut impl Read,output:&mut impl Write,len:u64,
 }
 
 pub(crate) fn reorder(source:&Path,path:&Path,plan:&[Slot],compression:&str,cancel:impl Fn()->bool,
-    mut replacement:impl FnMut(usize,&mut ZipArchive<File>)->Result<Option<Vec<u8>>>)->Result<()> {
-    ensure!(source!=path && !plan.is_empty(),"내보낼 항목을 확인하세요.");
-    let mut input=File::open(source)?;
-    let mut zip=ZipArchive::new(File::open(source)?)?;
-    let (entries,mut tail)=directory(&mut input,&mut zip)?;
-    let mut seen=HashSet::new();
-    let mut ids=HashSet::new();
-    let mut headers=Vec::with_capacity(plan.len());
-    let mut output=File::create(path)?;
-    let mut expanded=0u64;
-    for step in plan {
-        ensure!(!cancel(),"작업을 중단했습니다.");
-        let name=&step.name;
-        let i=step.index;
-        ensure!(ids.insert(i) && seen.insert(check_name(name)?),"내부 파일 이름이 중복됩니다.");
-        let Some(item)=entries.get(i) else {
-            let data=replacement(i,&mut zip)?.context("추가할 파일의 내용이 없습니다.")?;
-            headers.push(write_data(&mut output,name,&data,None)?);
-            continue;
-        };
-        {
-            let entry=zip.by_index_raw(i)?;
-            ensure!(!entry.is_symlink() && entry.is_dir()==name.ends_with(['/','\\']),"압축 내부 링크와 폴더를 확인하세요.");
-            expanded=expanded.checked_add(entry.size()).context("압축 크기를 확인하세요.")?;
-            ensure!(expanded<=32<<30 && entry.size()<=4<<30,"압축을 푼 크기가 안전 한도를 초과합니다.");
-        }
-        if let Some(data)=replacement(i,&mut zip)? {
-            let level=match compression {"maximum"=>Some(Compression::best()),"fast"=>None,_=>Some(Compression::fast())};
-            headers.push(encode_data(&mut output,name,&data,Some(&item.header),level)?);
-            continue;
-        }
-        let mut header=item.header.clone();
-        put(&mut header,42,output.stream_position()?)?;
-        input.seek(SeekFrom::Start(item.local))?;
-        if *name!=item.name {
-            let mut local=vec![0;30];
-            input.read_exact(&mut local)?;
-            let len=30+word(&local,26)+word(&local,28);
-            local.resize(len,0);
-            input.read_exact(&mut local[30..])?;
-            output.write_all(&rename(local,false,name.as_bytes())?)?;
-            header=rename(header,true,name.as_bytes())?;
-        }
-        let length=item.end.checked_sub(input.stream_position()?).context("압축 범위를 확인하세요.")?;
-        copy_exact(&mut input,&mut output,length,&cancel)?;
-        headers.push(header);
+    replacement:impl FnMut(usize,&mut ZipArchive<File>)->Result<Option<Vec<u8>>>)->Result<()> {
+    let mut zip = ZipArchive::new(File::open(source)?)?;
+    Directory::open(source, &mut zip)?.write(&mut zip, path, plan, compression, cancel, replacement)
+}
+
+// The reader stays with one input throughout a split. Only original offsets
+// and headers are shared. Each output still gets its own headers and CRC check.
+pub(crate) struct Directory {
+    source: std::path::PathBuf,
+    input: File,
+    entries: Vec<Record>,
+    tail: Vec<u8>,
+}
+
+impl Directory {
+    pub(crate) fn open(source: &Path, zip: &mut ZipArchive<File>) -> Result<Self> {
+        let mut input = File::open(source)?;
+        let (entries, tail) = directory(&mut input, zip)?;
+        Ok(Self { source: source.to_owned(), input, entries, tail })
     }
-    let cd=output.stream_position()?;
-    for header in &headers {output.write_all(header)?;}
-    set16(&mut tail,8,headers.len())?;
-    set16(&mut tail,10,headers.len())?;
-    put(&mut tail,12,output.stream_position()?-cd)?;
-    put(&mut tail,16,cd)?;
-    output.write_all(&tail)?;
-    output.sync_all()?;
-    drop(output);
-    let mut result=ZipArchive::new(File::open(path)?)?;
-    let (records,footer)=directory(&mut File::open(path)?,&mut result)?;
-    ensure!(records.len()==plan.len() && footer==tail,"ZIP 주석 또는 항목이 변경되었습니다.");
-    for (i,item) in records.into_iter().enumerate() {
-        ensure!(plan[i].name==item.name && item.header==headers[i],"압축 항목을 확인하지 못했습니다.");
-        let mut reader=result.by_index(i)?;
-        let size=reader.size();
-        copy_exact(&mut reader,&mut io::sink(),size,&cancel)?;
-        ensure!(reader.read(&mut [0])?==0,"저장된 항목의 크기가 다릅니다.");
+
+    pub(crate) fn write(&mut self, zip: &mut ZipArchive<File>, path: &Path, plan: &[Slot], compression: &str,
+        cancel: impl Fn() -> bool, mut replacement: impl FnMut(usize, &mut ZipArchive<File>) -> Result<Option<Vec<u8>>>) -> Result<()> {
+        ensure!(self.source != path && !plan.is_empty(), "내보낼 항목을 확인하세요.");
+        let input = &mut self.input;
+        let mut tail = self.tail.clone();
+        let mut seen=HashSet::new();
+        let mut ids=HashSet::new();
+        let mut headers=Vec::with_capacity(plan.len());
+        let mut output=File::create(path)?;
+        let mut expanded=0u64;
+        for step in plan {
+            ensure!(!cancel(),"작업을 중단했습니다.");
+            let name=&step.name;
+            let i=step.index;
+            ensure!(ids.insert(i) && seen.insert(check_name(name)?),"내부 파일 이름이 중복됩니다.");
+            let Some(item)=self.entries.get(i) else {
+                let data=replacement(i,zip)?.context("추가할 파일의 내용이 없습니다.")?;
+                headers.push(write_data(&mut output,name,&data,None)?);
+                continue;
+            };
+            {
+                let entry=zip.by_index_raw(i)?;
+                ensure!(!entry.is_symlink() && entry.is_dir()==name.ends_with(['/','\\']),"압축 내부 링크와 폴더를 확인하세요.");
+                expanded=expanded.checked_add(entry.size()).context("압축 크기를 확인하세요.")?;
+                ensure!(expanded<=32<<30 && entry.size()<=4<<30,"압축을 푼 크기가 안전 한도를 초과합니다.");
+            }
+            if let Some(data)=replacement(i,zip)? {
+                let level=match compression {"maximum"=>Some(Compression::best()),"fast"=>None,_=>Some(Compression::fast())};
+                headers.push(encode_data(&mut output,name,&data,Some(&item.header),level)?);
+                continue;
+            }
+            let mut header=item.header.clone();
+            put(&mut header,42,output.stream_position()?)?;
+            input.seek(SeekFrom::Start(item.local))?;
+            if *name!=item.name {
+                let mut local=vec![0;30];
+                input.read_exact(&mut local)?;
+                let len=30+word(&local,26)+word(&local,28);
+                local.resize(len,0);
+                input.read_exact(&mut local[30..])?;
+                output.write_all(&rename(local,false,name.as_bytes())?)?;
+                header=rename(header,true,name.as_bytes())?;
+            }
+            let length=item.end.checked_sub(input.stream_position()?).context("압축 범위를 확인하세요.")?;
+            copy_exact(input,&mut output,length,&cancel)?;
+            headers.push(header);
+        }
+        let cd=output.stream_position()?;
+        for header in &headers {output.write_all(header)?;}
+        set16(&mut tail,8,headers.len())?;
+        set16(&mut tail,10,headers.len())?;
+        put(&mut tail,12,output.stream_position()?-cd)?;
+        put(&mut tail,16,cd)?;
+        output.write_all(&tail)?;
+        output.sync_all()?;
+        drop(output);
+        let mut result=ZipArchive::new(File::open(path)?)?;
+        let (records,footer)=directory(&mut File::open(path)?,&mut result)?;
+        ensure!(records.len()==plan.len() && footer==tail,"ZIP 주석 또는 항목이 변경되었습니다.");
+        for (i,item) in records.into_iter().enumerate() {
+            ensure!(plan[i].name==item.name && item.header==headers[i],"압축 항목을 확인하지 못했습니다.");
+            let mut reader=result.by_index(i)?;
+            let size=reader.size();
+            copy_exact(&mut reader,&mut io::sink(),size,&cancel)?;
+            ensure!(reader.read(&mut [0])?==0,"저장된 항목의 크기가 다릅니다.");
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 #[cfg(test)]

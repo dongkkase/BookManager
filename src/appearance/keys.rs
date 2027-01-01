@@ -154,8 +154,7 @@ impl Desk {
             }
             "pageup" | "pagedown" if !matches!(focus, Control::Slide(_)) => {
                 let step = p.scroll.bounds().size.height * if key == "pageup" { 0.85 } else { -0.85 };
-                let y = (p.scroll.offset().y + step).clamp(-p.scroll.max_offset().y, px(0.));
-                p.scroll.set_offset(point(px(0.), y));
+                crate::style::scroll::step(&p.scroll, step, w, cx);
             }
             _ => {
                 if let Control::Slide(slider) = focus {

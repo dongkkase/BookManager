@@ -237,7 +237,7 @@ impl Desk {
                     div().w_full().h(px(chapter_height())).when(!scrolling, |n| n.pr(px(10.)))
                         .children(s.chapter_item(n, i, cursor == Some(n), w, cx))
                 })).collect::<Vec<_>>()
-            })).size_full().track_scroll(&t.scroll);
+            })).size_full().smooth_scroll(&t.scroll);
             // Use the final grid cell bounds even when the surrounding sidebar
             // grows to fit wrapped actions and needs its own scrollbar.
             chapters = chapters.track_focus(&t.chapter_focus).child(div().absolute().inset_0().when(scrolling, |n| n.pr(px(10.))).child(list)).child(self.scroll_thumb(&measured, f32::from(measured.bounds().size.height), 54, cx));
@@ -368,7 +368,7 @@ impl Desk {
         let field = |name: &'static str, text: &Entity<TextInput>| col().w_full().gap(px(7.)).flex_none()
             .child(label(name, 11., 400., c.muted).line_height(step))
             .child(inspector::detail_input(text, false, c, w, cx));
-        let toc = row().gap(px(7.)).w_full().rounded(px(4.)).child(style::native_checkbox(interface::size(15.).max(15.), ch.in_toc, c))
+        let toc = row().group("checkbox-label").gap(px(7.)).w_full().rounded(px(4.)).child(style::native_checkbox(interface::size(15.).max(15.), ch.in_toc, c))
             .child(label("목차에 포함", 11., 400., c.ink).line_height(step));
         let toc = click(toc, "write-toc", cx, |s, w, cx| s.writer_chapter(Change::Toc, w, cx));
         keyboard::checked(ch.in_toc);

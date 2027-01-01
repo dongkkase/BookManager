@@ -13,6 +13,17 @@ pub(super) struct Anchor {
     pub dy:Pixels,
 }
 
+impl Anchor {
+    fn at_top(parts: &VecDeque<Band>, top: Pixels) -> Self {
+        // Adding fractional frame deltas can leave a sliver of the previous
+        // band after a round trip. Keep the same document anchor at that edge.
+        let epsilon = px(1. / 1024.);
+        let band = parts.iter().rfind(|p| p.top <= top + epsilon).unwrap_or(&parts[0]);
+        let dy = top - band.top;
+        Self { at: band.start, dy: if dy.abs() <= epsilon { px(0.) } else { dy } }
+    }
+}
+
 #[derive(Default,Clone,Copy)]
 pub(super) enum Jump {
     #[default] None,
@@ -355,8 +366,7 @@ impl Layout {
             before.top=parts[0].top-before.height;
             parts.push_front(before);
         }
-        let top=parts.iter().find(|p|p.top+p.height>bounds.top()).unwrap_or(&parts[0]);
-        anchor=Anchor{at:top.start,dy:bounds.top()-top.top};
+        anchor = Anchor::at_top(&parts, bounds.top());
         let fraction_at=|y:Pixels|{
             let Some(p)=parts.iter().find(|p|p.top+p.height>y) else {return 1.;};
             let start=text.byte_to_char(p.start);
@@ -424,6 +434,20 @@ impl Layout {
         let end=self.position(range.end).filter(|p|p.y==a.y).map_or(self.bounds.right(),|p|p.x);
         Some(Bounds::from_corners(a,point(end.max(a.x+px(1.)),a.y+self.step_at(range.start))))
     }
+}
+
+#[test]
+fn subpixel_roundoff_after_scrolling_back_does_not_change_the_first_paragraph() {
+    let band = |start, top| Band {
+        start, top: px(top), height: px(48.4), next: None, parts: vec![], frames: vec![],
+    };
+    let parts = VecDeque::from([band(4230, 193.6), band(4275, 242.)]);
+    for top in [241.99994, 242., 242.00006] {
+        let anchor = Anchor::at_top(&parts, px(top));
+        assert_eq!((anchor.at, anchor.dy), (4275, px(0.)));
+    }
+    assert_eq!(Anchor::at_top(&parts, px(241.99)).at, 4230);
+    assert_eq!(Anchor::at_top(&parts, px(242.5)).dy, px(0.5));
 }
 
 #[cfg(test)]

@@ -250,8 +250,8 @@ impl Render for Manager {
                 if e.keystroke.key=="escape" {s.act(if s.confirm {Command::Back}else{Command::Close},w,cx);}
             }))
             .child(row().flex_none().gap(px(10.)).child(icon("Headphones",19.,c.accent)).child(label("음성 읽기",20.,700.,c.ink)))
-            .child(col().id("tts-settings-list").overflow_y_scroll().min_h_0().flex_1().w_full().gap(px(14.)).p(px(2.))
-                .child(self.model(cx)).child(self.cloud(cx)))
+            .child(crate::style::scroll::Area(col().id("tts-settings-list").overflow_y_scroll().min_h_0().flex_1().w_full().gap(px(14.)).p(px(2.))
+                .child(self.model(cx)).child(self.cloud(cx))))
             .child(row().gap(px(8.)).flex_none().w_full()
                 .child(line(crate::interface::tr(if self.pending {"설정 확인 중"}else{&self.info}).to_owned(),12.,550.,c.ink).flex_1())
                 .when(self.link.is_some() && !self.pending,|n|n.child(self.button("tts-refresh","다시 불러오기",Command::Reload,false,cx)))

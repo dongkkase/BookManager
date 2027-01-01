@@ -20,6 +20,8 @@ impl Desk {
             "ruleHeight":state.rule_height,
             "viewport":[f32::from(p.scroll.bounds().top()),f32::from(p.scroll.bounds().bottom()),f32::from(p.scroll.offset().y),f32::from(p.scroll.max_offset().y)],
             "termDraft":state.fields[3].read(cx).content.chars().count(),
+            "termY":p.form.terms.each_ref().map(|s| -f32::from(s.offset().y)),
+            "termMax":p.form.terms.each_ref().map(|s| f32::from(s.max_offset().y)),
             "ruleBounds":if p.section==3 {p.form.bounds(0).map(|b|[f32::from(b.left()),f32::from(b.top()),f32::from(b.right()),f32::from(b.bottom())])}else{None},
             "labels":v.options.iter().enumerate().map(|(i,code)|region_caption(i,code)).collect::<Vec<_>>(),
             "ruleScroll":state.fields[2].read(cx).paragraph_scroll(),
@@ -37,7 +39,7 @@ impl Desk {
             "defaults"|"catalog"|"cover"|"tags"|"filters"|"cache"=>{
                 let i=["defaults","catalog","cover","tags","filters","cache"].iter().position(|&v|v==op).unwrap();
                 self.focus.focus(w,cx);
-                self.prefs.set_section(i,self.preference_compact());
+                self.prefs.set_section(i, self.preference_compact(), w, cx);
                 return;
             }
             "many-terms"=>{

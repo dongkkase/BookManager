@@ -190,8 +190,8 @@ impl Notice {
                 .pl(px(13.)).pr(px(17.)).py(px(11.)).gap(px(10.)).bg(rgb(c.ink)).rounded(c.round(8.) + px(4.))
                 .border_1().border_color(rgb(mix(c.ink, c.card, 0.1))).shadow(layers)
                 .child(center().size(px(24.)).flex_none().rounded_full().bg(rgb(mix(c.card, ink, 0.1))).child(icon(name,17.,ink)))
-                .child(col().min_w_0().w(px(width)).max_h(px((height-bottom-64.).max(80.)))
-                    .id(("notice",self.revision)).overflow_y_scroll().child(message)))
+                .child(crate::style::scroll::Area(col().min_w_0().w(px(width)).max_h(px((height-bottom-64.).max(80.)))
+                    .id(("notice",self.revision)).overflow_y_scroll().child(message))))
     }
 }
 

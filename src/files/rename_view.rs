@@ -227,7 +227,7 @@ impl Desk {
                         .child(explain(status_cell, status, c))
                         .child(cell(3, source.path.to_string_lossy().nfc().collect(), 11.,480.,c.muted)))
                 }).collect::<Vec<_>>()
-            })).w_full().h(px(viewport - row_height)).track_scroll(&dialog.scroll);
+            })).w_full().h(px(viewport - row_height)).smooth_scroll(&dialog.scroll);
         let table = div().w_full().flex_none().id("rename-horizontal")
             .child(col().w(px(width)).flex_none().child(header).child(body));
         let scroll = dialog.rename_scroll();
@@ -297,7 +297,7 @@ impl Desk {
         // The scroll handle needs its full height to reveal the final controls.
         let body = div().flex().flex_row().items_start().when(stacked, |n| n.flex_col()).min_h_0().w_full()
             .gap(px(if stacked { 16. } else { 19. })).px(px(18.)).py(px(17.))
-            .id("rename-body").track_scroll(scroll).overflow_y_scroll()
+            .id("rename-body").smooth_scroll(scroll).overflow_y_scroll()
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .child(self.rename_rules(stacked, rules, w, cx)).child(self.rename_results(results, w, cx));
         let content = col().relative().w_full().min_h_0().pr(px(gutter))

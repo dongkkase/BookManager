@@ -83,6 +83,6 @@ impl Desk {
         } else if matches!(b.route, Route::Folder(_)) && self.can_go_up() {
             panel = panel.child(click(action("상위 폴더로 이동"), "empty-parent", cx, Desk::go_up));
         }
-        div().size_full().child(div().size_full().id("empty-browse").overflow_y_scroll().child(panel))
+        div().size_full().child(crate::style::scroll::Area(div().size_full().id("empty-browse").overflow_y_scroll().child(panel)))
     }
 }

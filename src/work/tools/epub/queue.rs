@@ -152,11 +152,7 @@ impl Desk {
         let pane = layout::surface(c).overflow_hidden().flex_none();
         let toggle = |cards| {
             let side = interface::size(15.);
-            let all = checked > 0 && checked == t.visible.len();
-            let check = style::native_checkbox(side, all, c).when(checked > 0 && !all, |n| {
-                let color = if c.dark { 0x858585 } else { 0x767676 };
-                n.child(div().w(px(side * 0.6)).h(px(side * 0.16)).rounded(px(1.)).bg(rgb(color)))
-            });
+            let check = style::group_checkbox(side, checked, t.visible.len(), c);
             let n = row().group("checkbox-label").min_h(px(21.)).gap(px(8.)).rounded(px(4.))
                 .child(check)
                 .when(cards, |n| n.child(label(count.clone(), 12., interface::list_weight(600.), c.ink)));
@@ -178,7 +174,7 @@ impl Desk {
             let min = if layout.width <= 932. { 310. } else { 224. };
             let columns = (((layout.width - 10.) / (min + 6.)) as usize).max(1).min(t.count());
             let card = (layout.width - 10.) / columns as f32 - 6.;
-            let cards = row().w_full().gap(px(6.)).p(px(7.)).flex_wrap().id("epub-cards").track_scroll(&t.cards)
+            let cards = row().w_full().gap(px(6.)).p(px(7.)).flex_wrap().id("epub-cards").smooth_scroll(&t.cards)
                 .children((0..t.count()).map(|i| self.epub_book_row(i, true, card, cx).w(px(card))));
             return pane.w_full().child(title).child(focus(div().w_full().child(cards)));
         }
@@ -225,7 +221,7 @@ impl Desk {
         let rows = uniform_list("compact-queue", t.visible.len(), cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
             let t = &s.work.tools.epub;
             range.filter_map(|n| t.visible.get(n).map(|&i| s.epub_book_row(i, false, width, cx))).collect::<Vec<_>>()
-        })).track_scroll(&t.scroll).size_full();
+        })).smooth_scroll(&t.scroll).size_full();
         let body = div().relative().flex_1().min_h_0().pr(px(gutter)).overflow_hidden().on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
         let mut body = if t.visible.is_empty() {
             body.flex().flex_col().items_center().justify_center().gap(px(8.)).child(label("조건에 맞는 책이 없습니다.", 12., 500., c.muted))

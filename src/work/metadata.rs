@@ -11,6 +11,7 @@ mod rules;
 mod tree;
 mod lookup;
 mod selector;
+mod dropdown;
 mod discovery;
 mod covers;
 use crate::publication::artwork::{Candidate,Change};
@@ -84,6 +85,7 @@ pub(super) struct Editor {
     status: String,
     explorer:discovery::Explorer,
     covers:covers::Covers,
+    dropdown: Option<dropdown::Dropdown>,
     picking:Option<(Key,bool)>,
     editing:Option<Edit>,
     apply_empty:bool,
@@ -112,13 +114,13 @@ impl Editor {
         let filter=cx.new(|cx|TextInput::new("검색 또는 직접 입력",cx));
         cx.observe(&field,|s,_,cx|{s.flush_metadata(cx);}).detach();
         cx.observe(&filter,|s,_,cx|{
-            if s.menu==Menu::MetaPick {
+            if s.menu==Menu::MetaPick && s.work.metadata.picking.is_some() {
                 s.update_custom_choice(cx);
                 s.work.metadata.picks.focus(0);
                 cx.notify();
             }
         }).detach();
-        Self{tree:Default::default(),bound:None,field,query,query_series:String::new(),query_title:String::new(),dialog_query,search_focus:false,summary:Default::default(),field_heights:HashMap::new(),filter,picks:Default::default(),lookup:Default::default(),status:String::new(),explorer:Default::default(),covers:Default::default(),
+        Self{tree:Default::default(),bound:None,field,query,query_series:String::new(),query_title:String::new(),dialog_query,search_focus:false,summary:Default::default(),field_heights:HashMap::new(),filter,picks:Default::default(),lookup:Default::default(),status:String::new(),explorer:Default::default(),covers:Default::default(),dropdown:None,
             history:Default::default(),picking:None,editing:None,apply_empty:false,
             section: "title", section_offset: px(0.), align_summary: false, scroll:Default::default(), result:None,
             remove_anchor: cx.focus_handle(), volume_anchor: cx.focus_handle(), removed_chip: Default::default(), resume_file: false,
@@ -127,7 +129,7 @@ impl Editor {
     }
 
     pub(super) fn changed(&mut self) {
-        self.status = "분석 완료".into();
+        self.status = "완료".into();
         self.tree.invalid=true;
         self.bound=None;
         self.editing=None;
@@ -151,7 +153,7 @@ impl Source {
 
 impl Desk {
     pub(crate) fn metadata_operation_status(&self) -> &str {
-        &self.work.metadata.status
+        self.work.metadata.covers.progress().unwrap_or(&self.work.metadata.status)
     }
 
     fn metadata_active(&self)->Option<&Source> {
@@ -184,6 +186,9 @@ impl Desk {
         let switched = state.bound.as_ref() != current.map(|v| &v.path);
         state.removed_chip.clear_unfocused(w);
         if switched {
+            if let Some(menu) = state.dropdown.take() && self.menu == menu.popup.field.menu() {
+                self.menu = menu.popup.field.parent();
+            }
             state.removed_chip = Default::default();
             state.editing=None;
             state.lookup.cancel();
@@ -201,7 +206,13 @@ impl Desk {
             state.travel = None;
             state.field_heights.clear();
             state.bound=current.map(|f|f.path.clone());
-            if let Some(i) = q.active { state.tree.show(i); }
+            if let Some(i) = q.active {
+                let before = state.tree.scroll.offset();
+                state.tree.show(i);
+                if before != state.tree.scroll.offset() {
+                    crate::style::scroll::reveal(&state.tree.scroll, before, w, cx);
+                }
+            }
         }
         if let Some(file) = current {
             // Follow the active book's own Series and Title. A batch draft

@@ -318,7 +318,7 @@ impl Desk {
         let entity = cx.entity_id();
         let mut list = col().id("libraries").w_full().flex_none().h(px(max_h)).overflow_y_scroll()
             .when(visible < roots.len(), |n| n.pr(px(10.)))
-            .on_scroll(cx.listener(|_, _, _, cx| cx.notify())).track_scroll(&self.libs_scroll);
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify())).smooth_scroll(&self.libs_scroll);
         if roots.is_empty() {
             list = list.child(row().h(px(max_h)).px(px(8.)).child(
                 line("라이브러리가 없습니다", 12., 500., c.muted).italic()));
@@ -428,7 +428,7 @@ impl Desk {
             else {self.edit_path(w,cx);self.goto(path,w,cx);}
         } else {self.message("이 폴더의 시스템 경로를 확인하지 못했습니다.",cx);}
     }
-    pub(crate) fn focus_visible_folder(&mut self) {
+    pub(crate) fn focus_visible_folder(&mut self, w: &Window, cx: &mut App) {
         let rows = self.tree_nodes();
         let scroll = self.tree_scroll.0.borrow().base_handle.clone();
         let top = -f32::from(scroll.offset().y);
@@ -437,8 +437,10 @@ impl Desk {
         let visible = (top / height).floor() as usize..(bottom / height).ceil() as usize;
         if let Some(ix) = sidebar::tree::tab_stop(&rows, self.tree_cursor, self.browser.route, visible) {
             self.tree_cursor = rows[ix].route();
-            self.tree_scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
+            style::scroll::reveal_row(&self.tree_scroll, ix, px(height), w, cx);
+            let before = self.sidebar_scroll.offset();
             keyboard::reveal_navigation(&self.sidebar_scroll, scroll.bounds());
+            style::scroll::reveal(&self.sidebar_scroll, before, w, cx);
         }
     }
 
@@ -478,7 +480,7 @@ impl Desk {
         };
         self.tree_cursor = Some(target.unwrap_or(Route::Folder(id)));
         if let Some(route) = target && let Some(row) = rows.iter().position(|r| r.route() == Some(route)) {
-            self.tree_scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+            style::scroll::reveal_row(&self.tree_scroll, row, px(tree_row_height()), w, cx);
         }
         cx.notify();
         true
@@ -498,11 +500,6 @@ impl Desk {
         cx.notify();
     }
 
-    pub fn reveal_folder(&mut self, id: usize) {
-        if let Some(ix) = self.tree_nodes().iter().position(|row| row.route() == Some(Route::Folder(id))) {
-            self.tree_scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
-        }
-    }
     fn tree(&mut self, openness: f32, w: &Window, cx: &Context<Self>) -> Div {
         let block = col().w_full().flex_1().overflow_hidden().pb(px(6.)).child(self.section_title(2, openness, w, cx));
         if !self.sections[2] {
@@ -515,6 +512,24 @@ impl Desk {
         // font changes and forget it as soon as its branch is collapsed.
         let tall = f32::from(handle.bounds().size.height);
         let height = tree_row_height();
+        let viewport = &mut self.directories.viewport;
+        let mut reveal = viewport.selection(&nodes, self.browser.route);
+        let old_height = std::mem::replace(&mut viewport.height, height);
+        let top = -f32::from(handle.offset().y);
+        let keep_visible = viewport.selected_index().filter(|&i| {
+            old_height == height && i as f32 * height >= top && (i + 1) as f32 * height <= top + tall
+        });
+        if tall > 0. && old_height > 0. && height != old_height {
+            // Keep the same partial row at the top when the UI scale changes.
+            let offset = handle.offset();
+            handle.set_offset(point(offset.x, offset.y * (height / old_height)));
+            reveal = reveal.or_else(|| viewport.selected_index().filter(|&i| {
+                i as f32 * old_height < top + tall && (i + 1) as f32 * old_height > top
+            }));
+        }
+        if (tall <= 0. || height != old_height) && let Some(i) = reveal.take() {
+            self.tree_scroll.scroll_to_item(i, ScrollStrategy::Nearest);
+        }
         // FolderTree uses the full width until 200 rows, then measures
         // eight extra rows on either side of the viewport.
         let view = if tall > 0. { tall.max(height) } else { 280. };
@@ -531,7 +546,7 @@ impl Desk {
         });
         let mut width = 0.;
         self.directories.widest = None;
-        let target = self.tree_scroll.0.borrow().deferred_scroll_to_item.map(|t| t.item_index);
+        let target = reveal.or_else(|| self.tree_scroll.0.borrow().deferred_scroll_to_item.map(|t| t.item_index));
         let around = target.map(|i| i.saturating_sub(page)..i.saturating_add(page).min(nodes.len()));
         let extra = around.into_iter().flatten().chain(last).filter(|i| !visible.contains(i));
         for idx in visible.clone().chain(extra) {
@@ -553,13 +568,27 @@ impl Desk {
             range.map(|idx| {
                 s.tree_row(nodes[idx], &nodes, focus == Some(idx), w, cx).min_w(px(width))
             }).collect::<Vec<_>>()
-        })).size_full().track_scroll(&self.tree_scroll)
+        })).size_full().smooth_scroll(&self.tree_scroll)
             .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
         let tree = col().size_full().id("folder-tree")
             .when(focusable, |n| n.track_focus(&self.tree_focus)).child(items);
         // The scrollbar gutter stays outside the scrolling rows, even without overflow.
         let mut area = col().relative().flex_1().overflow_hidden().pr(px(10.)).child(tree);
+        if let Some(index) = reveal.or(keep_visible) {
+            // Visiting a folder may expand its ancestors in this frame. Wait
+            // for their full extent before calculating the nearest edge.
+            let scroll = self.tree_scroll.clone();
+            area = area.on_children_prepainted(move |_, w, cx| {
+                let handle = scroll.0.borrow().base_handle.clone();
+                // Wrapping library labels can shrink the tree a second time.
+                // Preserve a visible selection only while the viewport shrinks.
+                if reveal.is_none() && handle.bounds().size.height >= px(tall) { return; }
+                let before = handle.offset();
+                style::scroll::reveal_row(&scroll, index, px(height), w, cx);
+                if handle.offset() != before { w.request_animation_frame(); }
+            });
+        }
         if need { area = area.child(self.scroll_thumb(&handle, tall, 2, cx)); }
         if viewport > 16. && width > viewport {
             area = area.pb(px(10.)).child(self.horizontal_bar(Strip::Tree, &handle, viewport, width - viewport, cx));
@@ -577,7 +606,7 @@ impl Desk {
             .on_children_prepainted(move |_, w, _| {
                 if geometry(&check) != measured { w.on_next_frame(move |_, cx| cx.notify(entity)); }
             })
-            .child(body.overflow_x_scroll().track_scroll(&scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify())));
+            .child(body.overflow_x_scroll().smooth_scroll(&scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify())));
         if measured.0 > px(16.) && measured.1 > px(0.) {
             region = region.pb(px(10.)).child(self.horizontal_bar(strip, &scroll, measured.0.into(), measured.1.into(), cx));
         }
@@ -622,7 +651,7 @@ impl Desk {
     }
 
     fn tree_text(&self, active: bool) -> Lettering {
-        Lettering { size: 12.5 * interface::scale(), weight: if active { 650. } else { 510. },
+        Lettering { size: 12.5 * interface::scale(), weight: if active { interface::list_weight(650.) } else { 510. },
             spacing: -0.02, ink: if active { self.c.accent } else { self.c.ink } }
     }
 
@@ -726,8 +755,8 @@ impl Desk {
         } else {
             item = item.child(div().w(px(button_width)).flex_none());
         }
-        let name = if dir.transient && node.depth == 0 { "Monitor" }
-            else if open { "FolderOpen" } else { "Folder" };
+        let name = if dir.transient && node.depth == 0 { "TreeMonitor" }
+            else if open { "TreeFolderOpen" } else { "TreeFolder" };
         let path = dir.path.to_string_lossy();
         let hint = if dir.name == path { path.into_owned() } else { format!("{}\n{}", dir.name, path) };
         let face = self.tree_text(active);
@@ -796,7 +825,7 @@ impl Desk {
             .child(col().relative().w_full().min_h_0().flex_1()
                 .child(col().id("sidebar-contents").w_full().min_h_0().flex_1().overflow_y_scroll()
                     .when(previous.y > px(0.), |n| n.pr(px(10.)))
-                    .track_scroll(&self.sidebar_scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+                    .smooth_scroll(&self.sidebar_scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
                     .child(sections)
                     .child(self.tree(folders.0, w, cx).min_h(px(if self.sections[2] { 120. } else { interface::size(28.).max(27.) + 12. }))))
                 .child(self.scroll_thumb(&self.sidebar_scroll, f32::from(self.sidebar_scroll.bounds().size.height), 11, cx)
@@ -889,7 +918,7 @@ pub(crate) fn thumb_metrics(y: Pixels, height: f32, max: f32) -> (f32, f32) {
 
 impl Desk {
     pub(crate) fn scroll_region(&self, body:Stateful<Div>, scroll:&ScrollHandle, index:usize, cx:&Context<Self>)->Div {
-        let body = body.track_scroll(scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
+        let body = body.smooth_scroll(scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
         self.scroll_layer(body, scroll, index, cx)
     }
 
@@ -903,7 +932,8 @@ impl Desk {
         // A tab switch can reuse a handle still measured for the previous
         // panel. Build both the thumb and its drag target after the new body.
         let track = canvas(move |bounds, w, cx| {
-            let height = f32::from(handle.bounds().size.height);
+            // The organizer's sticky header shares the list's scrollbar.
+            let height = f32::from(if index == 19 { bounds.size.height } else { handle.bounds().size.height });
             if height <= 12. || handle.max_offset().y <= px(0.) { return None; }
             let mut node = owner.update(cx, |desk, cx| {
                 desk.scroll_thumb(&handle, height, index, cx).relative().into_any_element()
@@ -957,6 +987,7 @@ impl Desk {
                             }
                             s.drag = Some(match index {
                                 0 => Drag::HomeThumb(grab),
+                                98 => Drag::DayThumb(grab),
                                 1 => Drag::GridThumb(grab),
                                 3 => {s.interrupt_release_scroll();Drag::ReleaseThumb(grab)}
                                 4 => Drag::GuideThumb(grab),
@@ -976,13 +1007,13 @@ impl Desk {
                                 19..=21 | 78 | 79 => Drag::ArchiveThumb(grab, index),
                                 22 => Drag::CatalogThumb(grab),
                                 23 => Drag::WelcomeThumb(grab),
-                                24..=30 => Drag::CleanerThumb(grab, index),
+                                24..=29 => Drag::CleanerThumb(grab, index),
                                 31..=66 | 80..=81 | 85..=86 | 88 | 91..=93 => Drag::ToolThumb(grab, index),
                                 67..=71 => Drag::DailyThumb(grab, index),
                                 72 => Drag::NotesThumb(grab),
                                 73..=75 => Drag::TagThumb(grab, index - 73),
                                 76 => Drag::HistoryThumb(grab),
-                                77 | 87 | 90 | 94..=97 => Drag::DialogThumb(grab, index),
+                                30 | 77 | 87 | 90 | 94..=97 => Drag::DialogThumb(grab, index),
                                 89 => Drag::AuthorDirectoryThumb(grab),
                                 _ => Drag::TreeThumb(grab),
                             });
@@ -1062,10 +1093,11 @@ impl Desk {
             Drag::AuthorBiography(start, height) => self.resize_biography(height + y - start, cx),
             Drag::MetadataField(key, bulk, start, height) => self.resize_metadata_field(key, bulk, height + y - start, cx),
             Drag::AppearanceSlider(control, left, width) => self.appearance_slide(control, x, left, width, w, cx),
-            Drag::AuthorDirectoryThumb(grab) | Drag::HistoryThumb(grab) | Drag::DialogThumb(grab, _) | Drag::TagThumb(grab, _) | Drag::NotesThumb(grab) | Drag::DailyThumb(grab, _) | Drag::ToolThumb(grab, _) | Drag::CleanerThumb(grab, _) | Drag::WelcomeThumb(grab) | Drag::CatalogThumb(grab) | Drag::ArchiveThumb(grab, _) | Drag::SearchResultsThumb(grab, _) | Drag::LayoutThumb(grab) | Drag::SidebarThumb(grab) | Drag::CommandThumb(grab) | Drag::LibraryThumb(grab) | Drag::WriterToolbarThumb(grab) | Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::DetailThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::VersionThumb(grab) | Drag::MetadataThumb(grab, _) | Drag::GuideThumb(grab) | Drag::PreferenceThumb(grab) | Drag::PreferencePagesThumb(grab) | Drag::ResultThumb(grab) => {
+            Drag::AuthorDirectoryThumb(grab) | Drag::HistoryThumb(grab) | Drag::DialogThumb(grab, _) | Drag::TagThumb(grab, _) | Drag::NotesThumb(grab) | Drag::DailyThumb(grab, _) | Drag::ToolThumb(grab, _) | Drag::CleanerThumb(grab, _) | Drag::WelcomeThumb(grab) | Drag::CatalogThumb(grab) | Drag::ArchiveThumb(grab, _) | Drag::SearchResultsThumb(grab, _) | Drag::LayoutThumb(grab) | Drag::SidebarThumb(grab) | Drag::CommandThumb(grab) | Drag::LibraryThumb(grab) | Drag::WriterToolbarThumb(grab) | Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::DayThumb(grab) | Drag::GridThumb(grab) | Drag::DetailThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::VersionThumb(grab) | Drag::MetadataThumb(grab, _) | Drag::GuideThumb(grab) | Drag::PreferenceThumb(grab) | Drag::PreferencePagesThumb(grab) | Drag::ResultThumb(grab) => {
                 let scroll = match drag {
                     Drag::DialogThumb(_, index @ 94..=96) if self.menu == Menu::MetaFilters =>
                         self.metadata_term_scroll(index - 94),
+                    Drag::DialogThumb(_, 30) => self.keys.select_scroll.clone(),
                     Drag::DialogThumb(_, 97) => self.preference_choice_scroll(),
                     Drag::DialogThumb(_, index @ 94..=96) => self.preference_term_scroll(index - 94),
                     Drag::DialogThumb(_, 90) => self.keys.inner.clone(),
@@ -1075,6 +1107,7 @@ impl Desk {
                         self.move_preview_scroll().unwrap_or_else(|| self.keys.scroll.clone()),
                     Drag::DialogThumb(..) => self.keys.scroll.clone(),
                     Drag::HomeThumb(_) => self.home_scroll.clone(),
+                    Drag::DayThumb(_) => self.day_scroll.clone(),
                     Drag::LibraryThumb(_) => self.libs_scroll.clone(),
                     Drag::CommandThumb(_) => self.command_scroll(),
                     Drag::LayoutThumb(_) => self.keys.inner.clone(),
@@ -1111,6 +1144,8 @@ impl Desk {
                     height += self.move_preview_header();
                 } else if matches!(drag, Drag::DialogThumb(_, 77)) && self.menu == Menu::Rename {
                     height += self.rename_preview_header();
+                } else if matches!(drag, Drag::ArchiveThumb(_, 19)) {
+                    height += self.organizer_header_height();
                 } else if let Drag::ArchiveThumb(_, index @ 20..=21) = drag {
                     height = height.max(f32::from(self.renamer_strip(index == 21).bounds().size.height));
                 }

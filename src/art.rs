@@ -20,6 +20,11 @@ impl Icons {
             let icon = icons[key].replace("fill=\"none\"", "fill=\"black\"");
             icons.insert(format!("{key}Fill"), icon);
         }
+        // FolderTree tints the interior while keeping the outline opaque.
+        for key in ["Folder", "FolderOpen", "Monitor"] {
+            let icon = icons[key].replace(r#"fill="none""#, r#"fill="black" fill-opacity="0.17""#);
+            icons.insert(format!("Tree{key}"), icon);
+        }
         Self(icons)
     }
 }

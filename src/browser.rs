@@ -300,32 +300,56 @@ impl Selection {
         next
     }
 
+    // Shift+arrow normally changes only one edge of a contiguous selection.
+    // Rebuild for sparse selections and large jumps where less than half
+    // the old range survives, or when a saturated size cannot be subtracted.
+    fn resize_range(&mut self, range: std::ops::Range<usize>, entries: &[Entry], lib: &Library) {
+        let overlap = self.indices.first().zip(self.indices.last()).and_then(|(&first, &last)| {
+            let end = last + 1;
+            if end > entries.len() || end - first != self.indices.len() || self.bytes == u64::MAX {
+                return None;
+            }
+            let keep = first.max(range.start)..end.min(range.end);
+            (keep.len() >= self.indices.len().div_ceil(2)).then_some((first..end, keep))
+        });
+        if let Some((old, keep)) = overlap {
+            self.toggled.clear();
+            for i in (old.start..keep.start).chain(keep.end..old.end) {
+                self.indices.remove(&i);
+                self.count(entries[i], lib, false);
+            }
+            for i in (range.start..keep.start).chain(keep.end..range.end) {
+                self.indices.insert(i);
+                self.count(entries[i], lib, true);
+            }
+        } else {
+            *self = Self::from_indices(range.collect(), None, entries, lib);
+        }
+    }
+
     pub fn choose(&mut self, index: usize, extend: bool, toggle: bool, entries: &[Entry], lib: &Library) {
         if index >= entries.len() {
             return;
         }
-        let anchor = self.anchor.unwrap_or(index).min(entries.len() - 1);
-        if !toggle || extend {
+        if extend {
+            let anchor = self.anchor.unwrap_or(index).min(entries.len() - 1);
+            self.resize_range(anchor.min(index)..anchor.max(index) + 1, entries, lib);
+            self.anchor = Some(anchor);
+            self.active = Some(index);
+            return;
+        }
+        if !toggle {
             *self = Self::default();
         }
-        if extend {
-            self.anchor=Some(anchor);
-            for (ix, entry) in entries.iter().enumerate().take(anchor.max(index) + 1).skip(anchor.min(index)) {
-                if self.indices.insert(ix) {
-                    self.count(*entry, lib, true);
-                }
-            }
+        if !self.indices.insert(index) {
+            self.indices.remove(&index);
+            self.toggled.retain(|&i| i != index);
+            self.count(entries[index], lib, false);
         } else {
-            if !self.indices.insert(index) {
-                self.indices.remove(&index);
-                self.toggled.retain(|&i| i != index);
-                self.count(entries[index], lib, false);
-            } else {
-                if toggle { self.toggled.push(index); }
-                self.count(entries[index], lib, true);
-            }
-            self.anchor = Some(index);
+            if toggle { self.toggled.push(index); }
+            self.count(entries[index], lib, true);
         }
+        self.anchor = Some(index);
         self.active = if self.indices.contains(&index) { Some(index) }
             else { self.toggled.last().or_else(|| self.indices.last()).copied() };
     }

@@ -22,7 +22,7 @@ impl Desk {
     }
 
     pub(in crate::work::tools::writer) fn reveal_media_input(&mut self, w: &Window, cx: &App) {
-        self.studio_mut().selects.cursor = None;
+        self.studio_mut().selects.close();
         let m = &self.studio().media;
         for field in [&m.title, &m.url] {
             if field.focus_handle(cx).is_focused(w) && let Some(rect) = field.read(cx).rendered_bounds() {
@@ -39,7 +39,7 @@ impl Desk {
         if e.keystroke.modifiers.modified() { return false; }
         if key == "enter" && [&form.title, &form.url].iter().any(|f| f.focus_handle(cx).is_focused(w)) {
             if !e.is_held { self.save_media(false, w, cx); }
-        } else if !self.writer_select_key(key, w, cx) && !self.track_slider_key(key, w, cx) { return false; }
+        } else if !self.track_slider_key(key, w, cx) { return false; }
         cx.stop_propagation();
         cx.notify();
         true

@@ -24,6 +24,19 @@ impl Volume {
         (!self.root).then_some(self.original.as_str())
     }
 
+    // The muted source label uses the outer filename for any Root_Files
+    // basename. Extraction and restoring a member still use its actual path.
+    pub(super) fn source_label(&self, source: &Path) -> String {
+        match Path::new(&self.original).file_name().and_then(|name| name.to_str()) {
+            Some(name) if name != "Root_Files" && !self.root => name.to_owned(),
+            _ => intake::filename(source),
+        }
+    }
+
+    pub(super) fn proposed(&self, format: &str) -> String {
+        format!("{}.{}", names::safe(&self.name), self.extension(format))
+    }
+
     pub fn extension<'a>(&'a self,format:&'a str)->&'a str {
         if format=="none" {&self.suffix} else {format}
     }
@@ -238,41 +251,34 @@ fn name_volumes(path: &Path, plan: &mut Plan) {
     let title = names::BookTitle::resolve(path, inner);
     for volumes in std::iter::once(&mut plan.volumes).chain(&mut plan.alternate) {
         let count = volumes.len();
-        for volume in volumes.iter_mut() {
-            volume.extracted = title.suggested(volume.member_name(), count);
-        }
-        // Keep the series fallback for single books. Distinct unnumbered titles
-        // in a collection would otherwise all be proposed under that same name.
-        let repeated = volumes.iter().filter(|v| v.extracted == title.base).nth(1).is_some();
+        // Identical proposals stay visible. Reserve unique paths only
+        // when resolving the complete set of checked outputs.
         for volume in volumes {
-            if repeated && !volume.root && volume.extracted == title.base
-                && let Some(name) = title.distinct_leaf(&volume.original)
-                && crate::files::engine::valid(&names::safe(&name)) {
-                volume.extracted = name;
-            }
+            let member = volume.member_name().filter(|&name| count != 1 || name != "Root_Files");
+            volume.extracted = title.suggested(member, count);
             volume.name.clone_from(&volume.extracted);
         }
     }
     plan.series = title.series;
 }
 
-pub fn analyze(path:&Path,members:&[Member],p:&Progress)->Result<Plan> {
+pub fn analyze(path: &Path, members: &[Member], mut archive: Archive, p: &Progress) -> Result<Plan> {
     let mut plan = volumes(path, members);
     ensure!(!plan.volumes.is_empty(),"이미지나 내부 압축 파일이 없습니다.");
     plan.target = path.parent().context("원본 폴더를 확인하세요.")?.to_owned();
-    let mut archive=Archive::open(path,p)?;
     if plan.volumes.len()==1 && let Some(i)=plan.volumes[0].nested
         && matches!(intake::ext(path).as_str(),"zip"|"cbz") && matches!(plan.volumes[0].suffix.as_str(),"zip"|"cbz")
         && comparable(&names::stem(Path::new(&plan.volumes[0].prefix)))==comparable(&names::stem(path)) {
         let tmp=archive.extract(i,p)?;
-        let children=intake::inspect_archive(tmp.path(),p)?;
+        let child = Archive::open(tmp.path(), p)?;
+        let children = intake::archive_members(&child)?;
         let inner = volumes(Path::new(&plan.volumes[0].prefix), &children);
         if inner.volumes.len()>1 || inner.alternate.is_some() {
             plan.volumes=inner.volumes;
             plan.alternate=inner.alternate;
             plan.wrapper=Some(i);
             plan.extra=archive.entries.iter().enumerate().any(|(j,e)|j!=i && !e.directory);
-            archive=Archive::open(tmp.path(),p)?;
+            archive = child;
         } else {
             plan.volumes[0].pages=children.iter().filter(|m|m.image).count().max(1);
         }

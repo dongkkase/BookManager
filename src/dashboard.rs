@@ -27,6 +27,15 @@ const JACKET_COLORS: [(u32, u32); 6] = [
 ];
 
 const MINUTES: [usize; 17] = [28, 0, 66, 85, 0, 91, 80, 0, 83, 0, 34, 56, 27, 70, 46, 85, 62];
+// Round the two vertical insets together. Rounding each side independently
+// shifts the journal when several cards are stacked in a narrow window.
+fn insight_card(c: Colors, pad: f32, w: &Window) -> Div {
+    let mut edge = 0.;
+    let top = snapped_height(&mut edge, pad, w.scale_factor());
+    let bottom = snapped_height(&mut edge, pad, w.scale_factor());
+    card(c).px(px(pad)).pt(px(top)).pb(px(bottom))
+}
+
 fn minute_count(minutes: usize) -> String {
     match interface::current() {
         1 => format!("{minutes} min"),
@@ -366,7 +375,8 @@ impl Desk {
         let journal = self.journal(width, gap, w, cx).w(px(width)).mt(px(row_gap - 20.)).pt(px(20.)).pb(px(32.))
             .child(row().w_full().items_start().gap(px(8.)).mt(px(26.)).pt(px(16.)).border_t_1().border_color(rgb(c.line))
                 .child(icon("FolderOpen", 16., c.muted))
-                .child(label("소장 도서와 최신 도서는 현재 등록된 라이브러리를 기준으로 표시합니다.", 12., 500., c.muted)));
+                .child(label("소장 도서와 최신 도서는 현재 등록된 라이브러리를 기준으로 표시합니다.", 11., 450., c.muted)
+                    .whitespace_normal().line_height(px(interface::size(11.) * 1.65))));
         let page = col().id("dashboard").size_full().items_center().pr(px(10.)).overflow_y_scroll()
             .child(body).child(journal);
         self.scroll_region(page, &self.home_scroll, 0, cx).h_full()
@@ -737,7 +747,7 @@ impl Desk {
             }
         }
         let key = shell::BarButton::Dashboard("shelf-link", index);
-        let link = self.section_link(key, "전체 보기").pr_0().when(actions.is_some(), |n|
+        let link = self.section_link(key, "전체 보기").pr_0().gap(px(2.)).when(actions.is_some(), |n|
             n.relative().ml(px(10.)).pl(px(14.)).child(rule(c.line, header_hit() - 16.).absolute().left_0().top(px(8.))));
         heading = heading.child(controls.child(self.bar_button(click(link,
             ("shelf-link", index), cx, move |s, w, cx| s.go(route, w, cx)), key, cx)));

@@ -21,13 +21,23 @@ fn cloud_tag(name: &str, count: usize, selected: bool, c: Colors, w: &Window) ->
 }
 
 impl Desk {
-    fn tag_toggle(&self, auto: bool, cx: &Context<Self>) -> Div {
+    fn tag_toggle(&self, auto: bool, w: &Window, cx: &Context<Self>) -> Div {
         let t = &self.work.tools.tags;
         let c = self.c;
         let title = if auto { "권/화/전체 권수 자동 수정" } else { "원본 백업 보관" };
         let checked = if auto { t.auto } else { t.backup };
-        let node = row().group("checkbox-label").gap(px(8.)).min_h(px(interface::row_height(19.)))
-            .child(style::native_checkbox(interface::size(15.).max(15.), checked, c)).child(label(tag_label(title), 13., 400., c.ink).whitespace_normal());
+        let title = tag_label(title);
+        let face = style::Lettering::workspace(13., 400., c.ink);
+        let line = face.shape(title, w);
+        let side = interface::size(15.).max(15.);
+        let caption = if line.width + px(side + 8.) <= px(self.tag_copy_width()) {
+            let height = style::shaped_height(&line, w);
+            style::shaped_caption(line, height)
+        } else {
+            label(title, 13., 400., c.ink).whitespace_normal().min_w_0()
+        };
+        let node = row().group("checkbox-label").gap(px(8.)).min_h(px(side))
+            .child(style::native_checkbox(side, checked, c)).child(caption);
         row().child(click(node, if auto { "tag-auto" } else { "tag-backup" }, cx, move |s, _, _| {
             let t = &mut s.work.tools.tags;
             if auto { t.auto = !t.auto; } else { t.backup = !t.backup; }
@@ -57,8 +67,10 @@ impl Desk {
                 }))
             };
         }
-        let preview = action(c, true).flex_none().child(icon("ToolEye", interface::size(13.), c.button))
-            .child(label("변경 내용 미리보기", 13., interface::list_weight(630.), c.button));
+        let title = style::Lettering::listing(13., 630., c.button).shape(interface::tr("변경 내용 미리보기"), w);
+        let line = style::shaped_height(&title, w);
+        let preview = action(c, true).flex_none().h(px(line + 16.)).child(icon("ToolEye", interface::size(13.), c.button))
+            .child(style::shaped_caption(title, line));
         if !t.can_preview(cx) {
             let bg = rgb(mix(c.card, c.accent, 0.5));
             filters.child(preview.bg(bg).border_color(bg))
@@ -110,29 +122,41 @@ impl Desk {
     fn tag_input(&self, i: usize, w: &Window, cx: &Context<Self>) -> Div {
         let t = &self.work.tools.tags;
         let c = self.c;
-        let mut tokens = row().flex_wrap().items_start().gap(px(6.)).w_full();
+        let side = interface::size(13.).max(16.);
+        let width = if self.width <= 800. { self.tag_copy_width() } else { (self.tag_copy_width() - 16.) / 2. };
+        let available = px((width - 22. - 16. - 6. - side).max(1.));
+        let face = style::Lettering::listing(11., 700., c.ink);
+        let mut tokens = row().flex_wrap().items_start().gap(px(6.)).w_full().flex_none();
+        let mut next = i;
         for (j, name) in t.raw[i].split(", ").filter(|s| !s.is_empty()).enumerate() {
-            let hint = interface::translated!("{} 제거", name);
-            let close = center().size(px(interface::size(13.).max(16.))).flex_none().rounded_full().child(icon("X", 12., c.ink));
-            let remove = click(close, ("tag-token", j * 2 + i), cx, move |s, w, cx| {
+            let index = j * 2 + i;
+            let close = center().size(px(side)).flex_none().rounded_full().child(icon("X", 12., c.ink));
+            let remove = click(close, ("tag-token", index), cx, move |s, w, cx| {
+                let focused = s.keys.page_focus(w) == Some(("tag-token", index).into());
                 let t = &mut s.work.tools.tags;
                 t.raw[i] = t.raw[i].split(", ").enumerate().filter_map(|(n, v)| (n != j).then_some(v)).collect::<Vec<_>>().join(", ");
                 t.plan = None;
-                t.values[i].focus_handle(cx).focus(w, cx);
-            }).on_mouse_down(MouseButton::Left, |_, w, cx| { w.prevent_default(); cx.stop_propagation(); })
-                .hover(move |n| n.bg(rgb(c.hover)));
-            tokens = tokens.child(row().gap(px(6.)).max_w_full().min_w_0().min_h(px(24.)).px(px(8.)).py(px(4.))
+                if focused { t.token_gap.leave_at(index, w, cx); }
+            }).on_mouse_down(MouseButton::Left, |_, w, cx| { w.prevent_default(); cx.stop_propagation(); });
+            let key = shell::BarButton::ToolAction("tag-token", index);
+            let remove = self.bar_button(remove.bg(rgb(mix(c.tint, c.hover, self.bar_hover.amount(key)))), key, cx);
+            tokens = tokens.children(t.token_gap.before(index)).child(row().gap(px(6.)).flex_none().px(px(8.)).py(px(4.))
                 .bg(rgb(c.tint)).rounded(px(5.))
-                .child(line(name.to_owned(), 11., interface::list_weight(900.), c.ink).line_height(px(interface::size(12.1))))
-                .child(explain(remove, hint, c)));
+                .child(style::shaped_caption(face.truncate(name, available, w), face.size * 1.1))
+                .child(remove));
+            next = index + 2;
         }
-        tokens = tokens.child(row().flex_1().flex_basis(px(120.)).min_w(px(90.)).h(px(interface::size(28.).max(24.)))
-            .text_size(px(interface::size(12.))).font_weight(FontWeight(800.)).child(t.values[i].clone())
+        let height = px(interface::size(28.).max(24.));
+        tokens = tokens.children(t.token_gap.before(next)).child(row().flex_1().flex_basis(px(120.)).min_w(px(90.)).h(height)
+            .text_size(px(interface::size(12.))).line_height(height).font(interface::ui_font(interface::list_weight(700.)))
+            .child(t.values[i].clone())
             .rounded(px(5.)).when(t.values[i].focus_handle(cx).is_focused(w), |n| {
                 n.shadow(vec![style::outline_ring(c.accent, 3.), style::outline_ring(c.panel, 1.)])
             }));
         let field = t.values[i].clone();
-        let list = col().id(("tag-editor", i)).size_full().overflow_y_scroll().p(px(10.)).cursor_text().child(tokens)
+        // The input grows with its chips. Tab and the wheel scroll the whole editor.
+        col().w_full().min_h(px(100.)).flex_none().p(px(10.)).cursor_text()
+            .border_1().border_color(rgb(c.edge)).rounded(px(5.)).bg(rgb(c.panel)).child(tokens)
             .capture_action(cx.listener(move |s, _: &crate::input::Backspace, _, cx| {
                 let t = &mut s.work.tools.tags;
                 let draft = t.values[i].read(cx);
@@ -142,9 +166,7 @@ impl Desk {
                     cx.notify();
                 }
             }))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, w, cx| field.focus_handle(cx).focus(w, cx)));
-        col().w_full().h(px(100.)).border_1().border_color(rgb(c.edge)).rounded(px(5.)).bg(rgb(c.panel))
-            .child(self.scroll_region(list, &t.additions[i], 38 + i, cx).size_full())
+            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, w, cx| field.focus_handle(cx).focus(w, cx)))
     }
 
     fn tag_add_columns(&self, i: usize, scan: &batch::Scan, w: &Window, cx: &Context<Self>) -> Div {
@@ -171,11 +193,18 @@ impl Desk {
             .child(columns.gap(px(16.)).child(column("현재 목록의 항목", existing)).child(column("일괄 추가할 항목", self.tag_input(i, w, cx))))
     }
 
-    fn tag_copy(&self, message: impl interface::Caption, w: &Window) -> Div {
+    fn tag_copy_width(&self) -> f32 {
         let inset = (self.width * 0.016).clamp(12., 22.);
-        let width = (self.tag_panel_width() - 2. * (inset + 1.)).max(1.);
-        let face = style::Lettering::workspace(13., 400., self.c.muted);
-        let lines = face.normal_lines(&message.caption(), px(width), None, w);
+        (self.tag_panel_width() - 2. * (inset + 1.)).max(1.)
+    }
+
+    fn tag_copy(&self, message: impl interface::Caption, w: &Window) -> Div {
+        self.tag_paragraph(message, self.tag_copy_width(), self.c.muted, w)
+    }
+
+    fn tag_paragraph(&self, message: impl interface::Caption, width: f32, color: u32, w: &Window) -> Div {
+        let face = style::Lettering::workspace(13., 400., color);
+        let lines = face.settings_lines(&message.caption(), px(width), px(0.), w);
         style::shaped_paragraph(lines, width, style::leading(face.size, 1.6))
     }
 
@@ -183,10 +212,11 @@ impl Desk {
         let t = &self.work.tools.tags;
         let c = self.c;
         let numbering = col().gap(px(8.)).mb(px(8.)).child(label("권·화 정보", 13., interface::list_weight(670.), c.ink).mb(px(4.)))
-            .child(self.tag_toggle(true, cx))
+            .child(self.tag_toggle(true, w, cx))
             .child(self.tag_copy("파일명에서 권·화를 읽고, 선택한 대상 중 같은 시리즈의 가장 큰 번호를 전체 권수로 사용합니다. 번호가 모호하거나 권·화가 섞인 그룹의 전체 권수는 유지합니다.", w))
-            .when(t.auto, |n| n.child(text("선택한 파일 기준입니다. Kavita는 전체 권수가 있으면 출판 종료로 판단할 수 있으므로 미리보기에서 확인하세요.", c)
-                .p(px(10.)).rounded(px(8.)).bg(rgb(mix(c.card, c.gold, 0.12))).text_color(rgb(c.gold))));
+            .when(t.auto, |n| n.child(col().p(px(10.)).rounded(px(8.)).bg(rgb(mix(c.card, c.gold, 0.1)))
+                .child(self.tag_paragraph("선택한 파일 기준입니다. Kavita는 전체 권수가 있으면 출판 종료로 판단할 수 있으므로 미리보기에서 확인하세요.",
+                    (self.tag_copy_width() - 20.).max(1.), c.gold, w))));
         let mut examples = col().gap(px(10.)).mb(px(8.)).child(label(tag_label("Kavita · Komga 예시"), 13., interface::list_weight(670.), c.ink).mb(px(2.)))
             .child(self.tag_copy("누르면 입력란에 추가됩니다. 두 서비스의 장르·태그에는 전용 예약값이 없으며, 아래는 검색·필터용 예시입니다.", w));
         for (i, values) in ["액션, 판타지, 로맨스, SF", "완결, 연재 중, 웹툰, 전권 보유"].iter().enumerate() {
@@ -218,12 +248,12 @@ impl Desk {
             else { "장르와 태그를 따로 선택합니다. 쉼표·줄바꿈으로 구분한 항목 전체가 일치할 때만 삭제하며 영문 대소문자를 구분합니다." };
         let mut intro = col().gap(px(8.)).child(label(if t.add { "일괄 추가 설정" } else { "삭제할 항목 선택" }, 14., interface::list_weight(670.), c.ink)
             .when(!t.add, |n| n.line_height(px(panel::heading_step()))).mb(px(2.)))
-            .child(self.tag_copy(summary, w)).child(self.tag_copy(hint, w)).child(self.tag_toggle(false, cx).mt(px(4.)))
+            .child(self.tag_copy(summary, w)).child(self.tag_copy(hint, w)).child(self.tag_toggle(false, w, cx).mt(px(4.)))
             .when(!t.backup, |intro| intro.child(panel::backup_warning(c)));
         if !scan.errors.is_empty() {
             let toggle = row().gap(px(5.)).child(icon(if t.errors_open { "ChevronDown" } else { "ChevronRight" }, 13., c.muted))
                 .child(label("제외·오류 내역 (최대 100개)", 12., 500., c.muted));
-            intro = intro.child(button(toggle, "tag-issues", c, cx, |s, _, _| {
+            intro = intro.child(click(toggle, "tag-issues", cx, |s, _, _| {
                 let t = &mut s.work.tools.tags;
                 t.errors_open = !t.errors_open;
             }));
@@ -264,7 +294,17 @@ impl Desk {
         let status = self.active_tag_progress(cx);
         let saving = t.saving.upgrade();
         let preview = t.plan.as_deref().or(saving.as_deref());
-        let mut list = col().id("tag-data").size_full().pl(px(2.)).overflow_y_scroll()
+        let mut list = col()
+            .when(t.plan.is_some() && status.is_none() && t.reveal_preview.replace(false), |list| {
+                // Wait for the preview and its footer to determine the new scroll range.
+                let body = t.body.clone();
+                let index = 1 + usize::from(t.pending_visible);
+                list.on_children_prepainted(move |_, w, cx| {
+                    crate::style::scroll::align_top(&body, index, w, cx);
+                    w.refresh();
+                })
+            })
+            .id("tag-data").size_full().pl(px(2.)).overflow_y_scroll()
             .pr(px(if t.body.max_offset().y > px(0.) { 12. } else { 2. }));
         if t.pending_visible { list = list.child(self.tag_recovery(w, cx).mb(px(7.))); }
         if let Some(status) = &status {

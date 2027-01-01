@@ -187,7 +187,7 @@ impl Reader {
         };
         let mut body = col().id("help-rows").w_full().min_h_0().max_h(px((height - 117.).max(32.))).p(px(16.)).gap(px(10.))
             .when(scrollable, |n| n.pr(px(26.)))
-            .overflow_y_scroll().track_scroll(&self.panel_scroll);
+            .overflow_y_scroll().smooth_scroll(&self.panel_scroll);
         if self.help_topic == 0 {
             body = body.child(self.shortcut_guide(content, self.viewport.w <= 600., w));
         } else {

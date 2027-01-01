@@ -127,23 +127,26 @@ impl Panel {
     fn can_apply(&self)->bool {
         self.interactive() && (!self.guiding_library() || self.has_folders()) && self.dirty() && self.secrets.valid()
     }
-    fn set_page(&mut self,n:usize,cx:&App){
+    fn set_page(&mut self, n: usize, w: &Window, cx: &mut App) {
         if let Some(state)=&mut self.folders {state.finish_edit(cx);}
         let changed = self.page != n % PAGES.len();
         if changed { self.expanded.clear(); }
         self.page = n % PAGES.len();
-        self.navigation.scroll_to_item(self.page);
-        if self.page==4 {self.section=0;self.subnavigation.scroll_to_item(0);}
-        self.focus=Focus::Pages;
+        self.focus = Focus::Pages;
+        self.reveal_page(w, cx);
+        if self.page == 4 {
+            self.section = 0;
+            crate::style::scroll::reveal_item(&self.subnavigation, 0, w, cx);
+        }
         // Selecting the API tab always returns to its first section. Other
         // selected tabs and sections retain their current scroll position.
         self.finish_navigation(changed || self.page == 4);
     }
-    fn set_section(&mut self,n:usize,compact:bool){
+    fn set_section(&mut self, n: usize, compact: bool, w: &Window, cx: &mut App) {
         let changed = self.section != n % API.len();
         self.section=n%API.len();
         self.focus=Focus::Sections;
-        self.reveal_navigation(compact);
+        self.reveal_navigation(compact, w, cx);
         self.finish_navigation(changed);
     }
     fn finish_navigation(&mut self, reset: bool) {
@@ -297,7 +300,7 @@ impl Desk {
                     || p.secrets.composing(cx) || p.folders.as_ref().is_some_and(|s|s.composing(cx))
                     || p.search.as_ref().is_some_and(|s|s.composing(cx)) {return;}
                 self.focus.focus(w,cx);
-                p.set_page(SPEECH,cx);
+                p.set_page(SPEECH, w, cx);
             }
             _=>return,
         }
@@ -309,7 +312,7 @@ impl Desk {
 
     pub(crate) fn open_preference_page(&mut self, page: usize, w: &mut Window, cx: &mut Context<Self>) {
         self.pop(Menu::Preferences, w, cx);
-        if self.menu == Menu::Preferences { self.prefs.set_page(page,cx); }
+        if self.menu == Menu::Preferences { self.prefs.set_page(page, w, cx); }
     }
 
     pub(crate) fn begin_preferences(&mut self,w:&mut Window,cx:&mut Context<Self>){

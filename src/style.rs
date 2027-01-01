@@ -8,6 +8,8 @@ mod chooser;
 pub(crate) use chooser::ColorChooser;
 mod lettering;
 pub(crate) use lettering::{Lettering, leading, shaped_caption, shaped_height, shaped_paragraph, snapped_height};
+pub(crate) mod scroll;
+pub(crate) use scroll::SmoothScroll;
 mod select;
 pub(crate) use select::SelectPopup;
 mod selection;
@@ -298,6 +300,13 @@ pub(crate) fn inset_slider(
     center().relative().h(px(16.)).child(bar.size_full()).child(thumb)
 }
 
+pub(crate) fn group_checkbox(side: f32, checked: usize, total: usize, c: Colors) -> Stateful<Div> {
+    native_checkbox(side, checked > 0 && checked == total, c).when(checked > 0 && checked < total, |n| {
+        let color = if c.dark { 0x858585 } else { 0x767676 };
+        n.child(div().w(px(side * 0.6)).h(px(side * 0.16)).rounded(px(1.)).bg(rgb(color)))
+    })
+}
+
 pub(crate) fn native_checkbox(side: f32, selected: bool, c: Colors) -> Stateful<Div> {
     let paper = if c.dark { 0x3b3b3b } else { 0xffffff };
     let check = center().size(px(side)).flex_none().border_1().rounded(px(3.)).id("checkbox");
@@ -406,6 +415,20 @@ pub(crate) fn document_selection() -> Option<(u32, u32)> {
 #[cfg(not(any(target_os = "macos", windows)))]
 pub(crate) fn document_selection() -> Option<(u32, u32)> { None }
 
+pub(crate) fn summary_marker(open: bool, line: f32, color: u32) -> impl IntoElement {
+    let side = crate::interface::size(12.) * 0.66;
+    canvas(|_, _, _| (), move |bounds, _, w, _| {
+        let mut shape = PathBuilder::fill();
+        let vertices = if open { [(0., 0.1), (1., 0.1), (0.5, 1.)] } else { [(0., 0.), (0.87, 0.5), (0., 1.)] };
+        let [a, b, d] = vertices.map(|(x, y)| bounds.origin + point(px(side * x), px(side * y)));
+        shape.move_to(a);
+        shape.line_to(b);
+        shape.line_to(d);
+        shape.close();
+        if let Ok(path) = shape.build() { w.paint_path(path, rgb(color)); }
+    }).absolute().left_0().top(px((line - side) * 0.5)).size(px(side))
+}
+
 pub(crate) fn disclosure_ring(c: Colors) -> impl IntoElement {
     visible_ring(workspace_focus_color(c), 3., 1.)
 }
@@ -450,18 +473,10 @@ pub(crate) fn paint_focus(w: &mut Window, frame: Bounds<Pixels>, color: u32, bor
         .border_widths(px(border)).corner_radii(radius));
 }
 
-pub(crate) fn keyboard_ring(c: Colors, radius: f32, outset: f32) -> impl IntoElement {
-    focus_outline(c.accent, radius, outset, Window::last_input_was_keyboard)
-}
-
-// Use this after the control has already checked its saved keyboard focus.
+// The control decides whether its keyboard focus is still visible.
 pub(crate) fn visible_ring(color: u32, radius: f32, outset: f32) -> impl IntoElement {
-    focus_outline(color, radius, outset, |_| true)
-}
-
-fn focus_outline(color: u32, radius: f32, outset: f32, visible: fn(&Window) -> bool) -> impl IntoElement {
     canvas(|_, _, _| (), move |bounds, _, w, _| {
-        if visible(w) { paint_focus(w, bounds, color, 2., radius); }
+        paint_focus(w, bounds, color, 2., radius);
     }).absolute().inset(px(-outset))
 }
 

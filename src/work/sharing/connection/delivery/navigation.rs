@@ -128,10 +128,9 @@ impl Desk {
             // dialog. It never changes the focused file or destination.
             if let Some(dest) = list {
                 let inner = t.visible_scroll(if dest { 62 } else { 61 });
-                let previous = inner.offset();
-                if Self::scroll_area_key(&inner, key) && previous != inner.offset() { return true; }
+                if crate::style::scroll::vertical(&inner, key, w, cx).is_some_and(|dy| dy != px(0.)) { return true; }
             }
-            return (in_body || list.is_some()) && Self::scroll_area_key(&t.body, key);
+            return (in_body || list.is_some()) && Self::scroll_area_key(&t.body, key, w, cx);
         }
         let Some(dest) = list else { return false; };
         let row = t.row(dest);
@@ -258,7 +257,7 @@ impl Desk {
                             cx.notify();
                         })))
             }).collect::<Vec<_>>()
-        })).size_full().track_scroll(&t.picker.scroll);
+        })).size_full().smooth_scroll(&t.picker.scroll);
         let panel = col().absolute().left(rect.left()).top(top + px(frame.y))
             .w(rect.size.width * frame.scale).h(height).p(px(5.)).opacity(frame.alpha)
             .overflow_hidden().border_1().border_color(rgb(c.edge)).rounded(c.card_radius_or(10.).min(px(16.)))

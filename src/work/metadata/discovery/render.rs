@@ -23,6 +23,28 @@ fn result_count(count: usize) -> String {
     }
 }
 
+pub(super) fn result_status(session: Option<&Session>, pending: bool, error: &str) -> String {
+    if pending { return interface::tr("검색 중...").to_owned(); }
+    if !error.is_empty() {
+        return if error.ends_with("에 필요한 API 키를 설정하세요.") {
+            interface::tr("환경설정에서 API 키를 입력해주세요.").to_owned()
+        } else if error == "사용 가능한 검색원이 없습니다. 설정에서 검색원과 인증 정보를 확인하세요." {
+            interface::tr("사용 가능한 검색 API가 없습니다. 설정에서 소스 활성화 상태와 필요한 API 키를 확인하세요.").to_owned()
+        } else { search_error(error) };
+    }
+    let Some(v) = session else { return interface::tr("검색어를 입력하세요.").to_owned(); };
+    if !v.visible.is_empty() { return String::new(); }
+    if !v.results.items.is_empty() {
+        return interface::tr("설정한 조건으로 이 페이지의 결과가 모두 숨겨졌습니다.").to_owned();
+    }
+    if v.results.received == 0 && let Some((_, reason)) = v.results.errors.first() {
+        // Unified search can have just one enabled provider.
+        if v.source == Provider::Unified { return interface::tr("모든 API 검색에 실패했습니다.").to_owned(); }
+        return search_error(reason);
+    }
+    ["검색 결과가 없습니다.", "No search results.", "検索結果がありません。"][interface::current()].to_owned()
+}
+
 impl Session {
     fn failure_details(&self) -> String {
         self.results.errors.iter().map(|(source, error)| {
@@ -86,7 +108,7 @@ impl Desk {
 
     pub(crate) fn metadata_results_window(&mut self, w: &mut Window, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let active = self.menu == Menu::MetaSearch;
+        let active = matches!(self.menu, Menu::MetaSearch | Menu::MetaSources);
         let geo = Geometry::new(self.width, self.height, self.work.metadata.explorer.size);
         let dialog = if active {
             let focused = self.result_option_index("api-hit", w);
@@ -108,7 +130,7 @@ impl Desk {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::end_drag))
             .child(background).child(dialog);
         match self.menu {
-            Menu::MetaSources => layer.child(self.metadata_select_window(w,cx)),
+            Menu::MetaSources | Menu::MetaSearch => layer.children(self.metadata_dropdown_view(w, cx)),
             Menu::MetaFilters => layer.child(self.metadata_filter_window(w, cx)),
             _ => layer,
         }
@@ -120,18 +142,7 @@ impl Desk {
         let d = &state.explorer;
         let session = d.session.as_ref();
         let pending = state.lookup.pending && session.is_none_or(|v| !v.detail_pending && !v.assist.busy);
-        let status = if pending { interface::tr("검색 중...").to_owned() }
-            else if !state.lookup.error.is_empty() { search_error(&state.lookup.error) }
-            else if let Some(v) = session {
-                if v.results.items.is_empty() && v.results.received == 0 && !v.results.errors.is_empty() {
-                    if let [(source,error)] = v.results.errors.as_slice() {
-                        format!("{} · {}",interface::tr(source.display_name()),search_error(error))
-                    } else { interface::tr("모든 API 검색에 실패했습니다.").to_owned() }
-                } else if v.results.items.is_empty() {
-                    ["검색 결과가 없습니다.", "No search results.", "検索結果がありません。"][interface::current()].to_owned()
-                } else if v.visible.is_empty() { interface::tr("설정한 조건으로 이 페이지의 결과가 모두 숨겨졌습니다.").to_owned() }
-                else { String::new() }
-            } else { interface::tr("검색어를 입력하세요.").to_owned() };
+        let status = result_status(session, pending, &state.lookup.error);
         let mut shadows = c.floating_shadow();
         if self.menu == Menu::MetaSearch && self.keys.dialog_focused(w) && w.last_input_was_keyboard() {
             shadows.push(crate::style::outline_ring(c.accent, 2.));
@@ -143,14 +154,18 @@ impl Desk {
         if let Some(v) = session {
             let (node, extra) = self.assistance(v,cx);
             if extra > 0. {
-                dialog = dialog.child(col().w_full().flex_none().px(px(18.)).py(px(8.)).max_h(px(geo.height * 0.32))
-                    .border_b_1().border_color(rgb(c.line)).id("api-assistance").overflow_y_scroll().child(node));
+                dialog = dialog.child(crate::style::scroll::Area(col().w_full().flex_none().px(px(18.)).py(px(8.)).max_h(px(geo.height * 0.32))
+                    .border_b_1().border_color(rgb(c.line)).id("api-assistance").overflow_y_scroll().child(node)));
             }
         }
-        let list = self.search_result_list(geo,focused,pending,status,cx);
+        let list = self.search_result_list(geo,focused,pending,status,w,cx);
         let preview = if let Some(v) = session && let Some(hit) = v.hit() {
             self.hit_card(geo,v,hit,w,cx)
-        } else { center().size_full().child(label("결과를 선택하세요.",13.,500.,c.muted)) };
+        } else {
+            let caption = Lettering::workspace(12., 400., c.muted)
+                .centered_lines(interface::tr("결과를 선택하세요."), geo.width - geo.results - 80., w);
+            center().size_full().child(caption)
+        };
         let content = row().w_full().flex_1().min_h_0().overflow_hidden().items_start()
             .child(list).child(col().flex_1().h_full().child(preview));
         let grip = center().absolute().right_0().bottom_0().size(px(15.)).cursor(CursorStyle::ResizeUpLeftDownRight)
@@ -190,7 +205,7 @@ impl Desk {
                 let note = div().min_w_0().max_h(px((interface::size(12.) * 2.7).max(34.)))
                     .child(self.selectable(body, Passage::SearchNotice, 0, message, cx));
                 let content = keyboard::focusable(note, "metadata-search-errors", cx)
-                    .overflow_y_scroll().track_scroll(&v.notice_scroll);
+                    .overflow_y_scroll().smooth_scroll(&v.notice_scroll);
                 let alert = row().min_w_0().min_h(px(30.)).px(px(10.)).gap(px(7.)).rounded(px(8.))
                     .bg(rgb(mix(c.card, c.danger, 0.11))).child(icon("AlertCircle", 15., c.danger))
                     .child(content).id("metadata-search-failure-note");
@@ -201,11 +216,14 @@ impl Desk {
             .child(icon("X",17.,c.muted).group_hover("meta-close", move |n| n.text_color(rgb(c.accent))));
         heading = heading.child(click(close,"query-close-top",cx,|s,w,cx| {s.close_discovery(w,cx);}).hover(move |n|n.bg(rgb(c.tint))));
         let mut bar = row().w_full().gap(px(gap));
-        if !geo.narrow { bar = bar.child(label("검색 소스",13.,interface::list_weight(640.),c.ink).flex_none().mr(px(3.))); }
+        if !geo.narrow { bar = bar.child(dropdown::heading(interface::tr("검색 소스"), 13., 640., c, w).mr(px(3.))); }
         let width = if geo.small { ((geo.width - 26.) * 0.24).clamp(90.,130.) } else if geo.narrow { 130. } else { (interface::size(13.) * 10.).max(146.) };
-        let selector = row().w(px(width)).flex_none().h(px(layout.control.max(32.))).gap(px(4.)).pl(px(11.)).pr(px(4.))
+        let selector = row().w(px(width)).flex_none().h(px(layout.control.max(32.))).gap(px(4.)).pl(px(14.)).pr(px(1.))
             .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).rounded(px(8.))
-            .child(line(source.display_name(),13.,460.,c.ink).min_w_0().flex_1()).child(icon("ChevronDown",14.,c.ink));
+            .when(keyboard::was_focused("api-source", w), |n| n.shadow(vec![
+                crate::style::outline_ring(c.accent, 4.), crate::style::outline_ring(c.soft, 2.),
+            ]))
+            .child(line(source.display_name(),13.,450.,c.ink).min_w_0().flex_1()).child(dropdown::arrow(c.ink));
         let input = &state.dialog_query;
         let settings = center().size(px(action_height() - 10.)).flex_none().rounded(px(6.)).group("result-settings")
             .child(icon("Settings",15.,c.muted).group_hover("result-settings",move |n|n.text_color(rgb(c.accent))));
@@ -220,7 +238,7 @@ impl Desk {
                 .hover(move |n|n.bg(rgb(c.tint))),"메타데이터 검색 설정",c));
         let search = action(c,true,"","검색","S",560.).px(px(10.));
         let enabled = !pending && !input.read(cx).content.trim().is_empty();
-        bar = bar.child(button(selector,"api-source",c,cx,Self::choose_source)).child(field)
+        bar = bar.child(dropdown::Trigger::ResultSource.control(selector, cx)).child(field)
             .child(if enabled { click(search,"meta-query",cx,|s,w,cx|s.discover(1,false,w,cx))
                 .hover(move|n|n.bg(rgb(mix(c.accent,c.ink,0.14)))) }
                 else { search.opacity(0.45).id("meta-query") });
@@ -238,25 +256,29 @@ impl Desk {
         col().w_full().flex_none().child(heading).child(controls)
     }
 
-    fn search_result_list(&self, geo: Geometry, focused: Option<usize>, pending: bool, status: String, cx: &Context<Self>) -> Div {
+    fn search_result_list(&self, geo: Geometry, focused: Option<usize>, pending: bool, status: String, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let state = &self.work.metadata;
         let session = state.explorer.session.as_ref();
         let count = session.map_or(0, |v| v.visible.len());
         let mut summary = row().w_full().flex_none().px(px(18.)).py(px(11.))
             .bg(rgb(c.panel)).border_b_1().border_color(rgb(c.line)).gap(px(8.))
-            .child(label("검색 결과",13.,interface::list_weight(670.),c.ink))
-            .child(label(result_count(count),11.,interface::list_weight(630.),c.accent)
-                .rounded(px(6.)).bg(rgb(c.tint)).px(px(7.)).line_height(px(source_height())));
+            .child(dropdown::heading(interface::tr("검색 결과"), 13., 670., c, w))
+            .child(center().h(px(source_height())).rounded(px(6.)).bg(rgb(c.tint)).px(px(7.))
+                .child(style::shaped_caption(Lettering::listing(11., 630., c.accent).shape(&result_count(count), w), source_height())));
         if let Some(v) = session {
             let hidden = v.results.items.len() - count;
             if hidden > 0 {
                 summary = summary.child(line(interface::translated!("숨김 {}건", number(hidden)),11.5,520.,c.muted));
             }
-            if !geo.small { summary = summary.child(grow()).child(line(v.source.display_name(),11.,460.,c.muted).min_w_0()); }
+            if !geo.small {
+                let label = interface::tr(v.source.display_name()).to_owned();
+                summary = summary.child(Lettering::workspace(11., 400., c.muted)
+                    .aligned(label, source_height(), TextAlign::Right).flex_1());
+            }
         }
         let mut list = col().id("meta-results").size_full().overflow_y_scroll()
-            .pl(px(9.)).pr(px(19.)).pt(px(9.)).pb(px(17.)).gap(px(8.)).bg(rgb(c.panel))
+            .p(px(9.)).when(count > 0, |n| n.pr(px(19.)).pb(px(17.))).gap(px(8.)).bg(rgb(c.panel))
             .on_scroll(cx.listener(|s,_,w,cx|s.discover_images(w,cx)));
         if let Some(v) = session {
             for (j,&i) in v.visible.iter().enumerate() {
@@ -317,15 +339,10 @@ impl Desk {
             let empty = !error && !pending && session.is_some_and(|v| v.visible.is_empty());
             let message = col().w_full().flex_1().items_center().justify_center().gap(px(13.)).p(px(16.))
                 .when(empty, |node| node.child(icon("SearchX", 33., ink)))
-                .child(label(status,12.,500.,ink).w_full().whitespace_normal().text_center());
-            if let Some(v) = session.filter(|_| failed) {
+                .child(Lettering::workspace(12., 400., ink).centered_lines(&status, geo.results - 51., w));
+            if let Some(v) = session.filter(|s| failed && s.source == Provider::Unified) {
                 list = list.child(title_hint(message.id("metadata-failures"), v.failure_details(), c));
             } else { list = list.child(message); }
-            if failed && let Some(v)=session
-                && let Some(url)=api::search_url(v.source,&v.term,v.page,&state.explorer.policy) {
-                let site=action(c,false,"ArrowUpRight","사이트에서 검색","",560.);
-                list=list.child(center().w_full().child(button(site,"api-open-search",c,cx,move |_,_,cx|cx.open_url(&url))));
-            }
         }
         let scroll = self.metadata_results_scroll(false);
         let panel = self.scroll_region(list,&scroll,17,cx);
@@ -335,7 +352,7 @@ impl Desk {
         let page = session.map_or(1,|v|v.page);
         for (index, next) in [false,true].into_iter().enumerate() {
             if next {
-                pages = pages.child(grow()).child(line(interface::translated!("{} 페이지",number(page)),11.,700.,c.ink).min_w_0()).child(grow());
+                pages = pages.child(grow()).child(line(interface::translated!("{} 페이지",number(page)),11.,400.,c.ink).min_w_0()).child(grow());
             }
             let node = center().h(px(page_height)).flex_none().px(px(if geo.narrow { 6. } else { 12. }))
                 .gap(px(6.)).rounded(px(8.)).border_1().border_color(rgb(c.line))

@@ -183,6 +183,20 @@ impl Element for Area {
 }
 
 impl TextInput {
+    pub(super) fn line_edge(&self, end: bool) -> usize {
+        let text = self.content.as_ref();
+        let Some(layout) = &self.paragraph else { return if end { text.len() } else { 0 }; };
+        let at = self.cursor_offset();
+        if layout.text == self.content && !layout.lines.is_empty() {
+            let cursor = layout.position(at);
+            let x = if end { layout.bounds.right() } else { layout.bounds.left() };
+            return layout.hit(point(x, cursor.y + px(layout.step * 0.5)), text);
+        }
+        // A replacement can arrive before the new paragraph has been shaped.
+        if end { text[at..].find('\n').map_or(text.len(), |n| at + n) }
+        else { text[..at].rfind('\n').map_or(0, |n| n + 1) }
+    }
+
     pub fn lines(&mut self,rows:usize,cx:&mut Context<Self>) {
         self.paragraph=if rows<2 {None} else {Some(Layout{height:px(STEP*rows as f32),step:STEP,..Default::default()})};
         cx.notify();

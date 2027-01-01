@@ -4,12 +4,14 @@ use super::*;
 use crate::shell::BarButton;
 
 pub(crate) fn empty_section(glyph: &'static str, size: f32, title: &'static str, message: &'static str, c: Colors) -> Div {
+    let line_height = leading(interface::size(12.), 1.6);
     let text = |value: &'static str, weight, ink| label(value, 12., weight, ink)
-        .whitespace_normal().line_height(px(interface::size(19.2)));
-    center().w_full().flex_col().min_h(px(135.)).gap(px(9.)).py(px(22.)).px(px(16.))
+        .whitespace_normal().line_height(px(line_height));
+    let height = 2. * (22. + 1.) + size + 2. * (9. + line_height);
+    center().w_full().flex_col().min_h(px(height.max(135.))).gap(px(9.)).py(px(22.)).px(px(16.))
         .border_1().border_color(rgb(c.line)).bg(rgb(c.soft)).rounded(c.card_radius()).text_center()
         .child(icon(glyph, size, c.muted))
-        .child(text(title, 650., c.ink))
+        .child(text(title, interface::list_weight(650.), c.ink))
         .child(text(message, 450., c.muted))
 }
 

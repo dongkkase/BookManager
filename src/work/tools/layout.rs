@@ -1,4 +1,5 @@
 use super::*;
+use crate::work::panel::QueuePlacement;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum ToolChoice {
@@ -97,7 +98,7 @@ impl Desk {
 
     pub(crate) fn tool_scroll(&self, index: usize) -> ScrollHandle {
         match index {
-            33..=39 | 80 => self.tag_scroll(index),
+            33..=37 | 80 => self.tag_scroll(index),
             40..=45 | 81..=83 => self.epub_scroll(index),
             46 => self.optimization_results_scroll(),
             47..=51 | 84 | 88 | 91 => self.art_scroll(index),
@@ -121,7 +122,7 @@ impl Desk {
         }
     }
 
-    pub(crate) fn reveal_tool_control(&self, target: Option<(ElementId, Bounds<Pixels>)>, w: &Window, cx: &App) {
+    pub(crate) fn reveal_tool_control(&self, target: Option<(ElementId, Bounds<Pixels>)>, w: &Window, cx: &mut App) {
         match self.work.tools.current {
             Tool::Epub => self.reveal_epub_control(target, w, cx),
             Tool::Cover => self.reveal_art_control(target, w, cx),
@@ -286,10 +287,10 @@ impl Desk {
             .children(extra).child(grow());
         if state.busy {
             for (name, title) in [("FolderPlus", "폴더 추가"), ("FilePlus2", "파일 추가")] {
-                bar = bar.child(self.queue_button(name, title, false, Some(w), None).opacity(0.4));
+                bar = bar.child(self.queue_button(name, title, false, QueuePlacement::Toolbar(w), None).opacity(0.4));
             }
         } else {
-            bar = bar.child(self.add_work_buttons(Some(w), cx));
+            bar = bar.child(self.add_work_buttons(QueuePlacement::Toolbar(w), cx));
         }
         let all = state.has_files && state.checked == state.eligible;
         let check = if all { "SquareCheck" } else if state.checked > 0 { "SquareMinus" } else { "Square" };
@@ -299,7 +300,7 @@ impl Desk {
             ("X", "전체 비우기", state.has_files),
         ].into_iter().enumerate() {
             let enabled = !state.busy && enabled;
-            let child = self.queue_button(name, title, false, Some(w), enabled.then_some(i + 2));
+            let child = self.queue_button(name, title, false, QueuePlacement::Toolbar(w), enabled.then_some(i + 2));
             // A command can disable itself. Keep its position for the next
             // Tab without registering a disabled command or a new tab stop.
             let focus = self.work.tools.file_actions[i].clone().tab_stop(enabled);
@@ -326,14 +327,14 @@ impl Desk {
             .child(label(title, 16., interface::list_weight(690.), c.ink).whitespace_normal().text_center())
             .child(label(prompt, 13., 520., c.muted).whitespace_normal().text_center().mt(px(6.)));
         if actions && self.work.tools.current == Tool::Epub {
-            let add = |name, title, primary| self.queue_button(name, title, primary, None, None).h(px(interface::row_height(30.)));
+            let add = |name, title, primary| self.queue_button(name, title, primary, QueuePlacement::ToolEmpty, None).h(px(interface::row_height(30.)));
             content = content.child(row().gap(px(8.)).mt(px(14.))
                 .child(click(add("FilePlus2", "파일 추가", true), "compact-add", cx, |s, w, cx| s.choose_work_files(false, w, cx))
                     .hover(move |v| v.bg(rgb(mix(c.accent, c.ink, 0.13)))))
                 .child(button(add("FolderPlus", "폴더 추가", false), "compact-folder", c, cx, |s, w, cx| s.choose_work_files(true, w, cx))));
-        } else if actions { content = content.child(self.add_work_buttons(None, cx).mt(px(14.))); }
+        } else if actions { content = content.child(self.add_work_buttons(QueuePlacement::ToolEmpty, cx).mt(px(14.))); }
         if !note.is_empty() { content = content.child(label(note, 11., 520., c.muted).mt(px(12.)).whitespace_normal().text_center()); }
         center().min_h_0().w_full().flex_1().when(top, |n| n.items_start())
-            .child(div().id("file-tool-empty").max_h_full().overflow_y_scroll().child(content))
+            .child(crate::style::scroll::Area(div().id("file-tool-empty").max_h_full().overflow_y_scroll().child(content)))
     }
 }

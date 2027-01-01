@@ -148,13 +148,13 @@ impl Desk {
         let path = p.form.mark(path,path_index).id(("viewer-path",index))
             // Leave selection and copying to the read-only field. Plain
             // navigation keys scroll the settings pane without editing it.
-            .capture_action(cx.listener(|s, _: &crate::input::Home, _, cx| {
-                s.prefs.page_scroll("home", false);
+            .capture_action(cx.listener(|s, _: &crate::input::Home, w, cx| {
+                s.prefs.page_scroll("home", false, w, cx);
                 cx.stop_propagation();
                 cx.notify();
             }))
-            .capture_action(cx.listener(|s, _: &crate::input::End, _, cx| {
-                s.prefs.page_scroll("end", false);
+            .capture_action(cx.listener(|s, _: &crate::input::End, w, cx| {
+                s.prefs.page_scroll("end", false, w, cx);
                 cx.stop_propagation();
                 cx.notify();
             }))

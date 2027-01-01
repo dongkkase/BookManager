@@ -25,9 +25,11 @@ impl Results {
         self.panel.set_offset(Point::default());
     }
 
-    fn move_to(&mut self, index: usize) {
+    fn row_height() -> f32 { interface::size(34.).max(42.) }
+
+    fn move_to(&mut self, index: usize, w: &Window, cx: &mut App) {
         self.current = index;
-        self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+        crate::style::scroll::reveal_row(&self.scroll, index, px(Self::row_height()), w, cx);
     }
 }
 
@@ -94,7 +96,7 @@ impl Desk {
         let key = e.keystroke.key.as_str();
         let i = results.current;
         if let Some(next) = issue_index(i, t.press.report.issues.len(), key, mods.shift) {
-            self.studio_mut().press.results.move_to(next);
+            self.studio_mut().press.results.move_to(next, w, cx);
         } else if matches!(key, "enter" | "space") {
             if !e.is_held { self.visit_issue(i, w, cx); }
         } else {
@@ -151,7 +153,7 @@ impl Desk {
         let mut panel = col().w_full().flex_none().px(px(18.)).py(px(6.)).bg(rgb(c.card))
             .border_t_1().border_color(rgb(c.line)).child(heading.when(self.width <= 920., |n| n.child(grow())).child(close));
         if count == 0 { return panel; }
-        let height = interface::size(34.).max(42.);
+        let height = Results::row_height();
         let limit = (self.height * 0.21 - 49.).clamp(height, height.max(106.));
         let area = (height * count as f32).min(limit);
         let list = uniform_list("writer-issues", count, cx.processor(move |d, range: Range<usize>, w, cx| {
@@ -188,7 +190,7 @@ impl Desk {
                     .on_click(cx.listener(move |d, _, w, cx| d.visit_issue(i, w, cx))));
                 style::title_hint(entry.id(("writer-issue", i)), format!("{title} · {message}"), c)
             })).collect::<Vec<_>>()
-        })).size_full().track_scroll(&p.results.scroll);
+        })).size_full().smooth_scroll(&p.results.scroll);
         let scroll = p.issue_scroll();
         let list = div().relative().h(px(area)).w_full().flex_none().track_focus(&p.results.focus.clone().tab_stop(true))
             .child(list).child(self.scroll_thumb(&scroll, area, 85, cx));
@@ -197,7 +199,7 @@ impl Desk {
         if 13. + close_h.max(30.) + area <= max_height { return panel; }
         let outer = p.check_scroll();
         div().w_full().h(px(max_height)).relative().flex_none().bg(rgb(c.card))
-            .child(div().size_full().id("checks-viewport").overflow_y_scroll().track_scroll(&outer)
+            .child(div().size_full().id("checks-viewport").overflow_y_scroll().smooth_scroll(&outer)
                 .child(panel.pr(px(28.))))
             .child(self.scroll_thumb(&outer, max_height, 93, cx))
     }

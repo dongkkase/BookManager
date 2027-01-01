@@ -25,8 +25,9 @@ impl Desk {
             else { e.preview_scroll.clone() }).unwrap_or_default()
     }
 
-    pub(crate) fn reveal_author_focus(&self, active: Option<(&str, Bounds<Pixels>)>, w: &Window, cx: &App) {
+    pub(crate) fn reveal_author_focus(&self, active: Option<(&str, Bounds<Pixels>)>, w: &Window, cx: &mut App) {
         let Some(edit) = self.portraits.editor.as_ref() else { return; };
+        let animate = crate::style::scroll::capture([&edit.tab_scroll, &edit.scroll, &edit.preview_scroll]);
         if let Some((name, bounds)) = active {
             match name {
                 "author-tab" => { reveal_column(&edit.tab_scroll, bounds); }
@@ -47,6 +48,7 @@ impl Desk {
             }
             crate::keyboard::reveal_navigation(&edit.scroll, bounds);
         }
+        animate(w, cx);
     }
 
     pub(super) fn author_source(&mut self, pick: Option<usize>, w: &mut Window, cx: &mut Context<Self>) {

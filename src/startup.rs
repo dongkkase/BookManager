@@ -99,8 +99,8 @@ impl Splash {
             return card(c).w(px(565.)).p(px(26.)).gap(px(15.))
                 .child(row().gap(px(10.)).child(desk.art.logo(24., c.dark)).child(label("BookManager",17.,670.,c.ink)))
                 .child(label("서재를 열지 못했습니다.",19.,690.,c.ink))
-                .child(div().id("startup-details").max_h(px(155.)).overflow_y_scroll()
-                    .child(label(interface::tr(problem).to_owned(),13.,520.,c.muted).whitespace_normal()))
+                .child(crate::style::scroll::Area(div().id("startup-details").max_h(px(155.)).overflow_y_scroll()
+                    .child(label(interface::tr(problem).to_owned(),13.,520.,c.muted).whitespace_normal())))
                 .child(label("저장 폴더와 쓰기 권한을 확인한 뒤 다시 시작하세요. 기존 DB 위에 빈 서재를 만들지 않습니다.",13.,550.,c.ink).whitespace_normal())
                 .child(row().child(grow()).child(click(outline(c).bg(rgb(c.accent)).h(px(36.)).px(px(20.))
                     .child(label("종료",13.,660.,0xffffff)),"startup-exit",cx,|_,_,cx|cx.quit())));

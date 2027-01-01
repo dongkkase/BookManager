@@ -189,18 +189,35 @@ impl Document {
         Some(edit)
     }
 
+    pub fn word_step(&self, at: usize, forward: bool, to_word_end: bool) -> usize {
+        let text = self.text();
+        let here = text.byte_to_char(self.clip(at));
+        // Read a local window from the rope. Extend it only if the word
+        // continues across its edge, e.g. a long URL or unbroken title.
+        let mut take = 128;
+        loop {
+            let start = if forward { here } else { here.saturating_sub(take) };
+            let end = if forward { (here + take).min(text.len_chars()) } else { here };
+            let span = text.slice(start..end);
+            let segment = std::borrow::Cow::<str>::from(span);
+            let offset = crate::input::word_edge(&segment, if forward { 0 } else { segment.len() }, forward, to_word_end);
+            if (forward && (offset < segment.len() || end == text.len_chars()))
+                || (!forward && (offset != 0 || start == 0)) {
+                return text.char_to_byte(start) + offset;
+            }
+            take *= 2;
+        }
+    }
+
     pub fn step(&self,at:usize,forward:bool,word:bool)->usize {
+        if word { return self.word_step(at, forward, true); }
         let text=self.text();
         let here=text.byte_to_char(self.clip(at));
-        let take=if word {2048} else {96};
+        let take=96;
         let start=if forward {here} else {here.saturating_sub(take)};
         let end=if forward {(here+take).min(text.len_chars())} else {here};
         let segment=text.slice(start..end).to_string();
-        let byte=if word {
-            let mut words=segment.split_word_bound_indices().filter(|(_,s)|!s.trim().is_empty());
-            if forward {words.next().map_or(segment.len(),|(i,s)|i+s.len())}
-            else {words.next_back().map_or(0,|(i,_)|i)}
-        } else if forward {segment.graphemes(true).next().map_or(0,str::len)}
+        let byte=if forward {segment.graphemes(true).next().map_or(0,str::len)}
         else {segment.grapheme_indices(true).next_back().map_or(0,|(i,_)|i)};
         text.char_to_byte(start)+byte
     }

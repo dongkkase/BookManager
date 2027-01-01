@@ -1,6 +1,11 @@
 use super::*;
 
 impl Desk {
+    pub(crate) fn metadata_dropdown_moving(&self) -> bool {
+        self.work.metadata.dropdown.as_ref().is_some_and(|menu|
+            (self.menu == Menu::None || self.menu == menu.popup.field.menu()) && menu.popup.motion.running())
+    }
+
     pub(crate) fn metadata_query_focused(&self, w: &Window, cx: &App) -> bool {
         self.metadata_query().focus_handle(cx).is_focused(w)
     }
@@ -54,12 +59,44 @@ impl Desk {
                 state.tree.groups[state.tree.parent(i)].targets(q.files[i].media())),
             "applyEmpty":state.apply_empty,
         });
+        if let Some((_, field)) = self.keys.toolbar_field("meta-art-images") {
+            let rect = self.content_bounds(field.inset(px(-1.)));
+            result["pictureField"] = serde_json::json!([rect.left(), rect.top(), rect.size.width, rect.size.height].map(f32::from));
+        }
+        result["selectFocus"] = self.keys.page_focus(w).is_some_and(|id|
+            matches!(id, ElementId::NamedInteger(name, _) if name == "meta-pick")).into();
+        if let Some(menu) = state.dropdown.as_ref().filter(|m| !m.popup.motion.closing) {
+            let popup = &menu.popup;
+            match popup.field {
+                dropdown::Trigger::Source | dropdown::Trigger::ResultSource => {
+                    result["sourceCursor"] = popup.cursor.into();
+                    result["sourceSelected"] = menu.selected.into();
+                    result["optionPosition"] = serde_json::json!(popup.position(w));
+                }
+                dropdown::Trigger::FilterType => {
+                    result["optionPosition"] = serde_json::json!(popup.position(w));
+                }
+                dropdown::Trigger::Pictures => {
+                    result["pictureCursor"] = popup.cursor.into();
+                    result["pictureSelected"] = menu.selected.into();
+                    result["picturePosition"] = serde_json::json!(popup.position(w));
+                }
+                dropdown::Trigger::Field { key, .. } => {
+                    result["option"] = key.into();
+                    result["optionCount"] = menu.values.len().into();
+                    result["optionCursor"] = popup.cursor.into();
+                    result["optionPosition"] = serde_json::json!(popup.position(w));
+                }
+            }
+        }
         result["queryText"] = serde_json::json!(self.metadata_query().read(cx).content.as_ref());
         result["editorQuery"] = serde_json::json!(state.query.read(cx).content.as_ref());
         result["optionFocus"] = self.metadata_option_input_focused(w, cx).into();
         result["afterOptions"] = state.picks.after_options.as_ref().is_some_and(|(_, h)| h.is_focused(w)).into();
-        if self.menu == Menu::MetaPick && let Some(anchor) = state.picks.anchor.get() {
-            let list = state.picks.scroll.0.borrow().base_handle.bounds();
+        if self.menu == Menu::MetaPick && let Some(anchor) = state.option_anchor() {
+            let options = state.picks.scroll.0.borrow();
+            let list = options.base_handle.bounds();
+            result["optionTop"] = serde_json::json!(-f32::from(options.base_handle.offset().y));
             result["optionListOffset"] = serde_json::json!(f32::from(list.top() - anchor.bottom()));
         }
         result["optionInput"] = serde_json::json!(state.picking.map(|_| state.filter.read(cx).content.as_ref()));
@@ -125,9 +162,14 @@ impl Desk {
             }
             "organize-meta-art-local" => {
                 let image = profile::root().join("qa-cover.png");
-                self.import_artwork(super::super::images::Input::Path(image),w,cx);
+                self.import_artwork(super::super::images::Input::Path(image),covers::Origin::Local,w,cx);
             }
-            "organize-meta-art-gallery"=>self.open_epub_images(w,cx),
+            "organize-meta-art-gallery"=>self.open_metadata_dropdown(dropdown::Trigger::Pictures,w,cx),
+            "organize-meta-show-language" => {
+                let (_, bounds) = self.keys.toolbar_field(("meta-pick", 410usize)).expect("language field");
+                keyboard::reveal_nearest(&self.work.metadata.scroll, bounds.inset(px(-1.)), px(0.));
+                cx.notify();
+            }
             "organize-meta-art-choose"=>self.choose_picture(0,w,cx),
             "organize-meta-art-reset"=>self.change_artwork(Change::Keep,w,cx),
             "organize-meta-filter-compose" | "organize-meta-filter-type" | "organize-meta-filter-many" => self.exercise_filter_input(op,w,cx),

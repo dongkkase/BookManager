@@ -1,5 +1,12 @@
 use super::*;
 
+#[derive(Clone, Copy)]
+pub(super) enum QueuePlacement<'a> {
+    Toolbar(&'a Window),
+    Empty(&'a Window),
+    ToolEmpty,
+}
+
 pub(super) fn queue_label(text: &'static str) -> &'static str {
     match text {
         "전체 해제" => ["전체 해제", "Uncheck all", "全て解除"][interface::current()],
@@ -90,11 +97,10 @@ impl Desk {
         handle.0.borrow().base_handle.clone()
     }
 
-    pub(super) fn page_archive_scroll(&self, index: usize, viewport: Pixels, up: bool, cx: &mut Context<Self>) {
+    pub(super) fn page_archive_scroll(&self, index: usize, viewport: Pixels, up: bool, w: &Window, cx: &mut Context<Self>) {
         let scroll = self.archive_scroll(index);
         let step = keyboard::page_step(viewport);
-        let y = scroll.offset().y + if up { step } else { -step };
-        scroll.set_offset(point(scroll.offset().x, y.clamp(-scroll.max_offset().y, px(0.))));
+        crate::style::scroll::step(&scroll, if up { step } else { -step }, w, cx);
         cx.notify();
     }
 
@@ -125,52 +131,54 @@ impl Desk {
     }
 
     pub(super) fn queue_button(&self, name: &'static str, text: &'static str, primary: bool,
-        toolbar: Option<&Window>, index: Option<usize>) -> Div {
-        let empty = toolbar.is_none();
+        placement: QueuePlacement<'_>, index: Option<usize>) -> Div {
+        let empty = !matches!(placement, QueuePlacement::Toolbar(_));
         let c = self.c;
         let t = index.map_or(0., |i| self.bar_hover.amount(shell::BarButton::Queue(i)));
         let danger = matches!(index, Some(3 | 4));
         let ink = if primary { c.button } else if danger { mix(c.ink, c.danger, t) } else { c.ink };
-        let bg = if primary { mix(c.accent, c.ink, t * 0.13) }
+        let bg = if primary { mix(c.accent, c.ink, t * 0.14) }
             else if danger { mix(c.card, c.danger, t * 0.1) } else { mix(c.card, c.hover, t) };
         let archive = matches!(self.work.tab, Tab::Organizer | Tab::Renamer);
+        let meta_empty = empty && self.work.tab == Tab::Metadata;
         let small = !empty && self.queue_compact();
         let padding = if small { 8. } else if archive { 11. } else { 12. };
-        let caption = if let Some(w) = toolbar {
-            let size = if self.work.tab == Tab::Metadata || archive && !small {
+        let caption = if let QueuePlacement::Toolbar(w) | QueuePlacement::Empty(w) = placement {
+            let size = if meta_empty {
+                interface::size(12.)
+            } else if self.work.tab == Tab::Metadata || archive && !small {
                 (interface::size(12.) + interface::size(13.)) * 0.5
             } else {
                 interface::size(if small { 12. } else { 13. })
             };
             let weight = if archive { interface::list_weight(600.) } else { 580. };
             let face = Lettering::workspace_at_size(size, weight, ink);
-            shaped_caption(face.shape(queue_label(text), w), leading(size, if archive { 1.4 } else { 1.25 }))
-        } else if archive {
-            archive_caption(text, ink)
+            shaped_caption(face.shape(queue_label(text), w), leading(size, if archive && !empty { 1.4 } else { 1.25 }))
         } else {
             label(queue_label(text), 13., 580., ink)
         };
-        let height = if small && archive { 30. } else { 34. };
-        outline(c).gap(px(6.)).px(px(padding)).h(px(interface::size(28.).max(height)))
-            .bg(rgb(bg)).when(primary, |n| n.border_color(rgb(bg)))
+        let height = if small && archive || meta_empty { 30. } else { 34. };
+        outline(c).gap(px(if meta_empty { 7. } else { 6. })).px(px(padding)).h(px(interface::size(28.).max(height)))
+            .bg(rgb(bg)).when(primary, |n| n.border_color(rgb(c.accent)))
             .when(empty || self.width > 920., |n| n.child(icon(name, 16., ink)))
             .child(caption)
     }
 
-    pub(super) fn add_work_buttons(&self, toolbar: Option<&Window>, cx: &Context<Self>) -> Div {
-        let empty = toolbar.is_none();
+    pub(super) fn add_work_buttons(&self, placement: QueuePlacement<'_>, cx: &Context<Self>) -> Div {
+        let empty = !matches!(placement, QueuePlacement::Toolbar(_));
         let c = self.c;
         let gap = if empty { 8. } else if self.queue_compact() { 5. } else { 7. };
         let folder = if empty { 5 } else { 0 };
-        let dir = click(self.queue_button("FolderPlus", "폴더 추가", empty, toolbar, Some(folder)),
+        let dir = click(self.queue_button("FolderPlus", "폴더 추가", empty, placement, Some(folder)),
             if empty { "work-empty-folder" } else { "work-add-dir" }, cx, |s, w, cx| s.choose_work_files(true, w, cx));
-        let file = click(self.queue_button("FilePlus2", "파일 추가", false, toolbar, Some(folder + 1)),
+        let file = click(self.queue_button("FilePlus2", "파일 추가", false, placement, Some(folder + 1)),
             if empty { "work-empty-file" } else { "work-add-file" }, cx, |s, w, cx| s.choose_work_files(false, w, cx));
         row().gap(px(gap)).flex_none()
             .child(self.bar_button(dir, shell::BarButton::Queue(folder), cx)
                 .when(!empty, |n| n.active(move |v| v.bg(rgb(c.tint)).border_color(rgb(c.tint)))))
             .child(self.bar_button(file, shell::BarButton::Queue(folder + 1), cx)
-                .active(move |v| v.bg(rgb(c.tint)).border_color(rgb(c.tint))))
+                .active(move |v| if empty { v.bg(rgb(c.hover)).border_color(rgba(0)) }
+                    else { v.bg(rgb(c.tint)).border_color(rgb(c.tint)) }))
     }
 
     pub(super) fn queue_action(&self, action: Stateful<Div>, index: usize, cx: &Context<Self>) -> Stateful<Div> {
@@ -214,14 +222,14 @@ impl Desk {
             bar = bar.child(button(chip("AlertCircle", &interface::translated!("제외 {}", number(q.omitted.len() + q.duplicates)), c),
                 "work-excluded", c, cx, |s, w, cx| s.pop(Menu::WorkReport, w, cx)));
         }
-        bar = bar.child(self.add_work_buttons(Some(w), cx));
+        bar = bar.child(self.add_work_buttons(QueuePlacement::Toolbar(w), cx));
         let check_icon = if all { "SquareCheck" } else if q.checked > 0 { "SquareMinus" } else { "Square" };
         for (i, (name, title, enabled)) in [
             (check_icon, if all { "전체 해제" } else { "전체 체크" }, !q.files.is_empty()),
             ("Trash2", "체크 삭제", q.checked > 0),
             ("X", "전체 비우기", !q.files.is_empty()),
         ].into_iter().enumerate() {
-            let child = self.queue_button(name, title, false, Some(w), enabled.then_some(i + 2));
+            let child = self.queue_button(name, title, false, QueuePlacement::Toolbar(w), enabled.then_some(i + 2));
             if !enabled {
                 bar = bar.child(child.opacity(0.4).when(tab == Tab::Metadata && i == 1, |n| {
                     n.track_focus(&self.work.metadata.remove_anchor)
@@ -247,27 +255,69 @@ impl Desk {
         self.drop_boundary(bar)
     }
 
-    pub(super) fn archive_empty(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn archive_empty(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let tab = self.work.tab;
         let size = (self.height * 0.11).clamp(78., 105.);
-        let mut content = col().items_center().flex_none().p(px(14.));
+        let mut content = col().items_center().flex_none().w_full().p(px(14.));
         if tab == Tab::Renamer {
-            content = content.child(center().size(px(72.)).rounded(px(18.)).bg(rgb(c.tint)).mb(px(16.))
-                .child(icon("FolderInput", 34., c.accent)));
+            content = content.child(center().size(px(73.)).rounded(px(18.)).bg(rgb(c.tint)).mb(px(16.))
+                .child(icon("FolderInput", 35., c.accent)));
         } else {
             content = content.child(img(self.art.drop_illustration.clone()).size(px(size)).mb(px(12.)));
         }
         let detail = if tab == Tab::Metadata { "만화 · 도서 · 오디오북" } else { "ZIP · CBZ · CBR · 7Z · RAR" };
-        content = content.child(label(tab.caption(), 16., 690., c.ink))
-            .child(label("폴더 및 파일을 이 화면으로 드래그 앤 드롭하세요", 13., 520., c.muted)
-                .whitespace_normal().text_center().mt(px(6.)).mb(px(14.)))
-            .child(self.add_work_buttons(None, cx))
-            .child(label(detail, 11., 520., c.muted).mt(px(12.)));
-        center().min_h_0().w_full().flex_1().child(div().id("archive-empty").max_h_full().overflow_y_scroll().child(content))
+        let (inset, bottom) = if tab == Tab::Metadata {
+            self.metadata_insets()
+        } else {
+            (if self.archive_compact() { 13. } else { 21. }, 0.)
+        };
+        let width = self.width - 2. * (14. + inset);
+        let title = Lettering::listing(16., 700., c.ink);
+        let hint = Lettering::workspace(13., 520., c.muted);
+        let note = Lettering { spacing: 0.04, ..Lettering::workspace(11., 520., c.muted) };
+        content = content.child(title.centered_lines(interface::tr(tab.caption()), width, w))
+            .child(hint.centered_lines(interface::tr("폴더 및 파일을 이 화면으로 드래그 앤 드롭하세요"), width, w)
+                .mt(px(6.)).mb(px(14.)))
+            .child(self.add_work_buttons(QueuePlacement::Empty(w), cx))
+            .child(note.centered_lines(interface::tr(detail), width, w).mt(px(12.)));
+        center().min_h_0().w_full().flex_1().pb(px(bottom)).child(crate::style::scroll::Area(
+            div().id("archive-empty").w_full().max_h_full().overflow_y_scroll().child(content)))
     }
 
-    pub(super) fn archive_run_bar(&self, ready: bool, cx: &Context<Self>,
+    fn archive_note(&self, backup: &'static str, note: &'static str, w: &Window) -> Div {
+        let c = self.c;
+        let narrow = self.width <= 920.;
+        let padding = if self.archive_compact() { 12. + 11. } else { 20. + 16. };
+        let inner = self.width - 2. * (padding + 1.);
+        let fraction = if narrow { 0.36 } else if self.width <= 1150. || self.height <= 760. { 0.44 } else { 1. };
+        let face = style::Lettering::workspace(11., 500., c.muted);
+        let height = leading(face.size, 1.45);
+        let backup = interface::tr(backup);
+        let note = interface::tr(note);
+        let backup_line = face.shape(backup, w);
+        let note_line = face.shape(note, w);
+        let first = f32::from(backup_line.width);
+        let second = f32::from(note_line.width);
+        // The icon, two gaps and the divider do not shrink. Round each
+        // paragraph as a whole so a fractional leading survives wrapping.
+        let available = (inner * fraction - 14. - 2. * 6. - 11.).max(1.);
+        let total = (first + second).min(available);
+        let width = if narrow || total >= first + second { first } else { total * first / (first + second) };
+        let paragraph = |text: &str, line: ShapedLine, width: f32| {
+            // Use the measured line when it fits. Korean paragraph spacing
+            // differs slightly from the single-line caption on macOS.
+            let lines = if line.width <= px(width + 0.01) { vec![line] }
+                else { face.normal_lines(text, px(width + 0.01), None, w) };
+            style::shaped_paragraph(lines, width, height)
+        };
+        row().flex_none().gap(px(6.)).child(icon("Info", 14., c.muted))
+            .child(div().flex_none().w(px(width + 11.)).pr(px(10.)).border_r_1().border_color(rgb(c.line))
+                .child(paragraph(backup, backup_line, width)))
+            .child(div().flex_none().w(px(total - width)).child(paragraph(note, note_line, total - width)))
+    }
+
+    pub(super) fn archive_run_bar(&self, ready: bool, w: &Window, cx: &Context<Self>,
         run: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static) -> Div {
         let c = self.c;
         let organizer = self.work.tab == Tab::Organizer;
@@ -279,21 +329,25 @@ impl Desk {
         let note = if organizer { "실행 시 내부 파일명 변경·메타데이터 목록 초기화" } else { "실행 시 구조 정리·메타데이터 목록 초기화" };
         let backup = if self.work.rename.opts.backup { "원본 백업 켜짐" } else { "원본 백업 꺼짐" };
         let compact = self.archive_compact();
-        let tight = self.width < interface::size(13.) * 69.;
-        let gap = if tight { 5. } else { 10. };
-        let action = center().min_w(px(114.)).h(px(interface::size(28.).max(37.))).px(px(if tight { 14. } else { 17. })).gap(px(6.))
+        let gap = 10.;
+        let action_size = (interface::size(12.) + interface::size(13.)) * 0.5;
+        let caption = Lettering::workspace_at_size(action_size, interface::list_weight(650.), c.button);
+        let action = center().min_w(px(114.)).h(px(interface::size(28.).max(37.))).px(px(17.)).gap(px(6.))
             .rounded(c.round(8.)).flex_none().bg(rgb(c.accent))
-            .child(icon("Play", 16., c.button)).child(archive_caption("최적화 실행", c.button));
+            .child(icon("Play", 16., c.button))
+            .child(shaped_caption(caption.shape(queue_label("최적화 실행"), w), leading(action_size, 1.44)));
+        // Include inherited letter spacing in the flex measurements. A few
+        // extra pixels here wrap the action and shrink both tables.
+        let count = |text: String, weight: f32, ink: u32| {
+            let face = Lettering::listing(13., weight, ink);
+            shaped_caption(face.shape(&text, w), leading(face.size, 1.45))
+        };
         let counts = row().flex_wrap().gap(px(gap)).min_w_0()
-            .child(label(interface::translated!("{}개 파일 체크", number(q.checked)), 13., interface::list_weight(700.), c.accent))
-            .child(rule(c.line, interface::size(19.))).child(label(units, 13., 500., c.muted)).child(label(size, 13., 500., c.muted))
-            .when(totals.deleted > 0, |v| v.child(label(interface::translated!("삭제 예정 {}개", number(totals.deleted)), 13., interface::list_weight(700.), c.danger)));
-        let narrow = self.width <= 920.;
-        let info = row().gap(px(6.)).min_w_0()
-            .when(narrow || self.width <= 1150. || self.height <= 760., |v| v.max_w(relative(if narrow { 0.36 } else { 0.44 })))
-            .child(icon("Info", 14., c.muted))
-            .child(label(backup, 11., 500., c.muted).flex_none().pr(px(gap)).border_r_1().border_color(rgb(c.line)))
-            .child(label(note, 11., 500., c.muted).whitespace_normal().min_w_0());
+            .child(row().flex_none().pr(px(10.)).border_r_1().border_color(rgb(c.line))
+                .child(count(interface::translated!("{}개 파일 체크", number(q.checked)), 700., c.accent)))
+            .child(count(units, 400., c.muted)).child(count(size, 400., c.muted))
+            .when(totals.deleted > 0, |v| v.child(count(interface::translated!("삭제 예정 {}개", number(totals.deleted)), 700., c.danger)));
+        let info = self.archive_note(backup, note, w);
         let mut bar = row().flex_none().w_full().flex_wrap().gap(px(gap))
             .px(px(if compact { 11. } else { 16. })).py(px(if compact { 8. } else { 12. }))
             .bg(c.surface(c.card)).border_1().border_color(rgb(c.line)).rounded(c.round(14.)).shadow(c.card_shadow())
@@ -324,7 +378,7 @@ impl Desk {
             // archive run bar or, for metadata, the application footer.
             let anchor = div().absolute().size_0().track_focus(&s.work.after_queue);
             if tab == Tab::Metadata {
-                if s.work.queues[slot].files.is_empty() { return body.child(s.archive_empty(cx)); }
+                if s.work.queues[slot].files.is_empty() { return body.child(s.archive_empty(w, cx)); }
                 return s.metadata_screen(body, w, cx).child(anchor);
             }
             let compact = s.archive_compact();
@@ -376,7 +430,7 @@ impl Desk {
                         .child(line(reason.to_owned(), 11., 500., c.muted));
                     title_hint(item.id(("work-report-item", i)), format!("{}\n{reason}", path.display()), c)
                 }).collect::<Vec<_>>()
-            })).size_full().track_scroll(&handle);
+            })).size_full().smooth_scroll(&handle);
             body = body.child(self.scroll_layer(rows, &self.keys.inner, 90, cx)
                 .flex_none().h(px(height)).on_scroll(cx.listener(|_, _, _, cx| cx.notify())));
         }

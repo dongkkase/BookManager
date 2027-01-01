@@ -73,7 +73,7 @@ impl Desk {
         let card = col().relative().w(px(480f32.min(self.width-32.))).border_1().border_color(rgb(c.line))
             .bg(rgb(c.card)).rounded(px(14.)).shadow(shadow(0x00000066, 12., 32.)).occlude()
             .child(div().id("archive-name-content").max_h(px(self.height-34.)).overflow_y_scroll()
-                .track_scroll(&self.keys.scroll).child(form));
+                .smooth_scroll(&self.keys.scroll).child(form));
         center().absolute().inset_0().size_full()
             .child(div().absolute().inset_0().size_full().bg(rgba(0x00000099)).occlude()
                 .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
@@ -106,7 +106,10 @@ impl Desk {
                         .child(line(title, 13., 450., ink));
                     let option = click(option, ("option", i), cx, move |s, w, cx| {
                         let custom = i == 4 && s.work.rename.opts.pattern != i;
-                        s.work.rename.opts.pattern = i;
+                        if s.work.rename.opts.pattern != i {
+                            s.work.rename.opts.pattern = i;
+                            s.work.queues[1].regenerate_page_names();
+                        }
                         s.menu = Menu::None;
                         if custom { s.focus_custom_pattern(w, cx); }
                         else { s.focus.focus(w,cx); }

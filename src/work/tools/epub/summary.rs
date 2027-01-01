@@ -108,7 +108,6 @@ impl Desk {
                 let t = &mut s.work.tools.epub;
                 t.show_resources = true;
                 t.set_choice(0, if selected { 0 } else { index }, cx);
-                if l.stacked { t.body.scroll_to_bottom(); }
             }), hint, c));
         }
         info = info.child(composition);

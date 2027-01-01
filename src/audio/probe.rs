@@ -8,6 +8,7 @@ impl Desk {
         let Some(handle)=a.window else {return;};
         let _=handle.update(cx,|panel,w,cx|{
             let cmd=op.trim_start_matches("audio-");
+            if !cmd.starts_with("still") { cx.default_global::<crate::style::scroll::Samples>().0.clear(); }
             let number=cmd.split('-').next_back().and_then(|n|n.parse::<usize>().ok()).unwrap_or(0);
             let action=match cmd {
                 "motion-full" | "motion-reduced" => {
@@ -236,7 +237,8 @@ impl Panel {
             let list=&s.now.playlist;
             let details=&s.now.details;
             let moving = s.buttons.running() || s.choice.as_ref().is_some_and(|p| p.motion.running());
-            if ((!list.ready || details.version.is_none() || op.starts_with("audio-still") && moving)
+            if ((!list.ready || details.version.is_none() || crate::style::scroll::moving(cx)
+                || op.starts_with("audio-still") && moving)
                 && start.elapsed()<Duration::from_secs(4)) || start.elapsed()<Duration::from_millis(70) {
                 s.after_frame(op,start,w,cx);
                 return;
@@ -259,6 +261,7 @@ impl Panel {
                     .or_else(||s.dialog_focus.is_focused(w).then_some("dialog")),
                 "scroll":f32::from(-s.settings.offset().y), "maxScroll":f32::from(s.settings.max_offset().y), "markFocus":s.mark_focus,
                 "slot":s.active_choice().map(|(_,i)|i),"cursor":s.cursor,"timer":s.controls.index(w),
+                "scrollFrames":cx.default_global::<crate::style::scroll::Samples>().0,
                 "playerQueueOffset": f32::from(s.queue.0.borrow().base_handle.offset().y),
                 "playerQueueBounds": {
                     "top": f32::from(s.queue.0.borrow().base_handle.bounds().top()) - f32::from(crate::titlebar::height(w)),

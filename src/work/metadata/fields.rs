@@ -167,7 +167,7 @@ impl Desk {
         cx.notify();
     }
 
-    fn metadata_input(&self, file: &Source, key: Key, id: usize, bulk: bool, cx: &Context<Self>) -> Div {
+    fn metadata_input(&self, file: &Source, key: Key, id: usize, bulk: bool, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let layout = layout::Layout::new(self);
         let state = &self.work.metadata;
@@ -178,15 +178,17 @@ impl Desk {
         let select = lookup::options(file.media(), key);
         let open = select && state.picking == Some((key,bulk))
             && (self.menu == Menu::MetaPick || state.picks.collapsed.is_some());
+        let fixed = select && !lookup::searchable(key);
+        let focused = active.is_some() || open || fixed && keyboard::was_focused(("meta-pick", id), w);
         let numeric = rules::numeric(file.media(), key);
         let left = if numeric {
             let width = layout.input_width();
             (width - 62. - 8. * interface::size(13.) * 0.56).clamp(10., 62.)
-        } else { 10. };
-        let mut field = row().relative().w_full().min_w_0().pl(px(left)).pr(px(3.)).h(px(height))
+        } else if fixed { 14. } else { 10. };
+        let mut field = row().relative().w_full().min_w_0().pl(px(left)).pr(px(if fixed { 1. } else { 3. })).h(px(height))
             .rounded(c.round(7.)).border_1().bg(rgb(if bulk { mix(c.card, c.accent, 0.035) } else { c.card }))
-            .border_color(rgb(if active.is_some() || open { c.accent } else { c.line }))
-            .when(active.is_some() || open, |n| n.child(div().absolute().inset(px(-5.))
+            .border_color(rgb(if focused { c.accent } else { c.line }))
+            .when(focused, |n| n.child(div().absolute().inset(px(-5.))
                 .rounded(c.round(7.) + px(4.)).border_2().border_color(rgb(c.tint))));
         let input = div().flex_1().min_w_0().overflow_hidden().pr(px(if numeric { 3. } else { 6. }))
             .font(interface::ui_font(400.)).text_size(px(interface::size(13.)));
@@ -220,22 +222,27 @@ impl Desk {
                 }
             }
         } else if select {
-            let searchable = lookup::searchable(key);
-            let arrow = center().w(px(if searchable { 23. } else { 13. })).h(px(height - 6.)).flex_none()
-                .child(icon("ChevronDown", 13., if searchable { c.muted } else { c.ink }));
+            if fixed {
+                let trigger = dropdown::Trigger::Field { id, key, bulk };
+                return div().w_full().child(trigger.control(field.child(dropdown::arrow(c.ink)), cx));
+            }
+            let arrow = center().w(px(23.)).h(px(height - 6.)).flex_none().child(icon("ChevronDown", 13., c.muted));
             field = field.child(arrow);
             if open {
                 let bounds = state.picks.anchor.clone();
+                let scroll = state.scroll.clone();
                 let id = cx.entity_id();
-                field = field.child(canvas(move |r,w,_| {
+                field = field.child(canvas(move |mut r,w,_| {
+                    // Store the field in form coordinates. The popup renders
+                    // before this frame's layout has measured the field.
+                    r.origin -= scroll.offset();
                     if bounds.replace(Some(r)) != Some(r) { w.on_next_frame(move |_,cx| cx.notify(id)); }
                 },|_,_,_,_|{}).absolute().inset_0().size_full());
-                if searchable { return field; }
+                return field;
             }
             return div().w_full().child(click(field, ("meta-pick",id), cx, move |s,w,cx| {
-                if open { s.dismiss_metadata_picker(false,w,cx); }
-                else { s.metadata_picker(key,bulk,w,cx); }
-            }).when(searchable, |n| n.cursor_text()));
+                s.metadata_picker(key,bulk,w,cx);
+            }).cursor_text());
         }
         let field = if active.is_some() { field } else {
             div().w_full().child(click(field, ("meta-edit", id), cx, move |s,w,cx| {
@@ -265,7 +272,7 @@ impl Desk {
         controls
     }
 
-    fn metadata_field(&self, file: &Source, key: Key, i: usize, cx: &Context<Self>) -> Div {
+    fn metadata_field(&self, file: &Source, key: Key, i: usize, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let name = editor_label(file.media(), key);
         let layout = layout::Layout::new(self);
@@ -276,7 +283,7 @@ impl Desk {
             // An inline textarea leaves space below its baseline. The copy
             // buttons are centered on the full grid row, including this space.
             col().flex_1().min_w_0().when(long(key), |n| n.self_center().pb(px((interface::size(12.) * 0.25).round())))
-                .child(self.metadata_input(file, key, id, bulk, cx))
+                .child(self.metadata_input(file, key, id, bulk, w, cx))
         };
         row().w_full().flex_none().gap(px(6.)).when(long(key), |n| n.items_start())
             .child(title).child(column(false))
@@ -304,7 +311,7 @@ impl Desk {
                     let note = "메타데이터는 앱 DB에, 표지는 TXT 전용 폴더에 저장됩니다. 내용이 같은 파일은 이름이나 경로가 바뀌어도 다시 추가하거나 스캔하면 연결됩니다.";
                     group = group.child(label(note, 11., 470., c.muted).whitespace_normal().line_height(px(interface::size(16.))));
                 }
-                group = group.child(self.artwork_row(file, cx));
+                group = group.child(self.artwork_row(file, w, cx));
             }
             for (i, &key) in keys.iter().enumerate() {
                 if key == "tags" && lookup::pairs(file, key) { continue; }
@@ -313,7 +320,7 @@ impl Desk {
                 group = group.child(if after_tags {
                     self.keyword_fields(file, key, index, w, cx)
                 } else {
-                    self.metadata_field(file, key, index, cx)
+                    self.metadata_field(file, key, index, w, cx)
                 });
             }
             scroll = scroll.child(group);

@@ -40,8 +40,9 @@ impl Desk {
         t.edit.read(cx).marked_range.is_some() || t.custom.read(cx).marked_range.is_some()
     }
 
-    pub(in crate::work::tools) fn reveal_name_control(&self, target: Option<(ElementId, Bounds<Pixels>)>, w: &Window, cx: &App) {
+    pub(in crate::work::tools) fn reveal_name_control(&self, target: Option<(ElementId, Bounds<Pixels>)>, w: &Window, cx: &mut App) {
         let t = &self.work.tools.optimizer;
+        let animate = crate::style::scroll::capture([&t.scroll, &t.options]);
         let stacked = self.width <= STACK_AT;
         let reveal = |mut bounds: Bounds<Pixels>, inset: Pixels| {
             let mut viewport = t.scroll.bounds();
@@ -71,6 +72,7 @@ impl Desk {
         } else if t.edit.focus_handle(cx).is_focused(w) && let Some(bounds) = t.edit.read(cx).rendered_bounds() {
             reveal(bounds, table::heading_height());
         }
+        animate(w, cx);
     }
 
     fn name_rule(&self, i: usize, available: f32, w: &Window, cx: &Context<Self>) -> Div {
