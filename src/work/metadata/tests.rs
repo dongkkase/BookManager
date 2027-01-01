@@ -5,6 +5,10 @@ use tree::Row;
 #[::core::prelude::v1::test]
 fn metadata_editor_uses_full_field_names_without_changing_list_headings() {
     use super::fields::editor_label;
+    interface::with_language(0, || {
+        assert_eq!(editor_label(Media::Comic, "alternate_count"), "대체 시리즈\n전체 권수");
+        assert_eq!(editor_label(Media::Comic, "rating"), "커뮤니티 평점\n(0-10)");
+    });
     interface::with_language(1, || {
         assert_eq!(editor_label(Media::Comic, "volume"), "Volume");
         assert_eq!(editor_label(Media::Comic, "number"), "Chapter");
@@ -171,6 +175,36 @@ fn removing_checked_books_keeps_the_original_list_position_and_drafts() -> Resul
     assert_eq!(q.active, Some(0));
     assert_eq!(q.files[0].path, paths[3]);
     assert!(paths.iter().all(|p| p.exists()));
+    Ok(())
+}
+
+#[::core::prelude::v1::test]
+fn folding_the_queue_keeps_the_draft_and_navigates_from_the_visible_parent() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut q, mut tree) = setup(dir.path())?;
+    tree.select(&mut q, Row::File(3), false);
+    q.toggle(0);
+    q.files[3].fields.insert("publisher", "draft".into());
+    let checked = q.checked;
+    let m = tree::Metrics::new();
+    tree.toggle_groups(q.active);
+    assert_eq!(tree.rows.len(), 2);
+    assert!(tree.all_closed());
+    assert_eq!(m.top(&tree, 1), m.header + 1.);
+    assert_eq!(m.at(&tree, m.header + 0.5), 0);
+    assert_eq!(tree.position(Row::File(3)), 0);
+    assert_eq!(q.active, Some(3));
+    tree.toggle_groups(q.active);
+    assert_eq!(tree.rows.len(), 6);
+    assert_eq!(tree.cursor, 3);
+    assert_eq!(m.top(&tree, 4), m.header + 3. * m.file + 1.);
+    assert_eq!(m.at(&tree, m.top(&tree, 4) - 0.5), 3);
+    assert_eq!(q.checked, checked);
+    assert_eq!(get(&q.files[3].fields, "publisher"), "draft");
+    tree.toggle_groups(q.active);
+    tree.step(&mut q, 1);
+    assert_eq!(tree.selected, Some(1));
+    assert_eq!(q.active, None);
     Ok(())
 }
 

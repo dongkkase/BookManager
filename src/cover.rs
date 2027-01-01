@@ -22,7 +22,7 @@ pub struct Preview {
 #[derive(PartialEq)]
 enum Origin {
     Library(Source),
-    Search { title: String, author: String },
+    Metadata { title: String, author: String },
 }
 
 struct Gallery {
@@ -95,6 +95,13 @@ impl Preview {
 fn max_height(width: f32, height: f32) -> f32 {
     let margin = if width <= 600. { 168. } else if width <= 900. { 146. } else { 136. };
     (height * 0.82).min(height - margin).max(1.)
+}
+
+pub(crate) fn magnifier(c: Colors, over: f32) -> (Div, u32) {
+    let alpha = (153. + over * 102.).round() as u32;
+    let shade = rgba((style::mix(0x101627, c.accent, over) << 8) | alpha);
+    let ink = style::mix(0xffffff, c.button, over);
+    (center().absolute().rounded(px(6.)).bg(shade), ink)
 }
 
 fn arrow_size(width: f32) -> f32 { if width <= 600. { 40. } else { 54. } }
@@ -226,26 +233,41 @@ impl Desk {
         self.load_poster(w,cx);
     }
 
-    pub(crate) fn preview_search_cover(&mut self, image: Picture, title: String, author: String, w: &mut Window, cx: &mut Context<Self>) {
-        if self.menu != Menu::MetaSearch || self.preview.gallery.is_some() { return; }
+    pub(crate) fn preview_metadata_cover(&mut self, image: Picture, original: Option<crate::publication::artwork::Candidate>,
+        title: String, author: String, w: &mut Window, cx: &mut Context<Self>) {
+        if self.preview.gallery.is_some() { return; }
+        let menu = match self.menu {
+            Menu::MetaSearch => Menu::MetaCover,
+            Menu::None => Menu::Cover,
+            _ => return,
+        };
         self.preview.version += 1;
         let version = self.preview.version;
         let now = Instant::now();
         self.preview.gallery = Some(Gallery {
-            source: Origin::Search { title, author },
+            source: Origin::Metadata { title, author },
             item: None, picture: None, dialog: cx.focus_handle(), controls: Gallery::controls(w, cx), count: 1, at: 0, opened: Some(now), closing: None, last: now, loading: true,
             image: Some(image.clone()), owned: false, halo: None, tilted: None, busy: false,
             tilt: Spring::default(), zoom: Spring::default(), frame: [0.,0.],
         });
-        self.menu = Menu::MetaCover;
+        self.menu = menu;
         let (a,b) = raster::dimensions(&image);
         let h = display_height(self.width,self.height,a as f32/b.max(1) as f32);
-        let task = cx.background_spawn(async move { raster::ambient(&image,h) });
+        let task = cx.background_spawn(async move {
+            // Use the same artwork as the editor, including an unsaved replacement.
+            let full = original.and_then(|asset| art::decode_cover(asset.bytes().ok()?, true));
+            let halo = raster::ambient(full.as_ref().unwrap_or(&image), h);
+            (full, halo)
+        });
         cx.spawn(async move |desk,cx| {
-            let halo = task.await;
+            let (full, halo) = task.await;
             let _ = desk.update(cx, |s,cx| {
                 if s.preview.version == version && let Some(g) = &mut s.preview.gallery {
                     g.loading = false;
+                    if let Some(picture) = full {
+                        g.image = Some(picture);
+                        g.owned = true;
+                    }
                     g.halo = halo;
                     cx.notify();
                 }

@@ -2653,7 +2653,9 @@ CBR은 RAR로 저장합니다. 7Z 변환 시 압축 파일 주석은 제외됩�
 표지를 읽을 수 없습니다.	Cannot read the cover.	表紙を読み込めません。
 {} 응답을 기다리고 있습니다…	Waiting for {}…	{}の応答を待っています…
 웹 검색 대조 · 자료 {}건	Web cross-check · {} sources	ウェブ検索で照合 · 資料{}件
-선택한 결과의 제목, 저자, 태그, 줄거리 등 서지 정보를 번역합니다.	Translate the selected title, author, tags, synopsis and other details.	選択した結果の書名、著者、タグ、あらすじなどを翻訳します。
+정확하게 일치	Exact match	完全一致
+제목 전체가 검색어와 같은 결과만 표시합니다.	Only show results whose entire title matches the search term.	タイトル全体が検索語と一致する結果だけを表示します。
+선택한 결과를 {}에 전송해 {}로 번역합니다.	Send the selected result to {} for translation into {}.	選択した結果を{}に送信して{}に翻訳します。
 이 표지를 축소해 전송하고 읽은 글자를 웹 검색으로 대조합니다.	Send a reduced cover and cross-check recognized text on the web.	表紙を縮小して送信し、読み取った文字をウェブ検索で照合します。
 {}에 전송 · 요금이 발생할 수 있습니다	Send to {} · Charges may apply	{}に送信 · 料金が発生する場合があります
 전송	Send	送信
@@ -4806,8 +4808,10 @@ SF	Sci-Fi	SF
 다음 권	Next Vol	次の巻
 시리즈 리셋	Reset series	シリーズをリセット
 최신권 정보	Latest volume	最新巻の情報
+로컬에서 정보 불러오기	Load local metadata	ローカルから情報を読み込む
 현재 제목에서 권·화 번호를 빼고 서재 인덱스를 검색해 최신권의 공통 정보를 일괄 편집 칸에 채웁니다.	Searches your library index by title, ignoring volume and chapter numbers, and loads shared details from the latest volume into Batch Edit.	現在のタイトルから巻数・話数を除いてライブラリのインデックスを検索し、最新巻の共通情報を一括編集欄に読み込みます。
 원본 복사	Copy original	元の値をコピー
+편집창에 원본 복사	Copy original to editor	元の情報を編集欄にコピー
 현재 책의 정보를 일괄 편집 칸에 복사합니다. 아직 저장하지 않은 수정 내용도 포함됩니다.	Copies the current book’s details into Batch Edit, including unsaved changes.	未保存の変更も含めて、現在の本の情報を一括編集欄にコピーします。
 일괄 편집 내용을 현재 책에만 적용합니다. ‘빈 값도 덮어쓰기’를 켜면 빈칸도 반영합니다.	Applies Batch Edit to this book only. Empty fields also replace existing values if “Overwrite with empty values” is on.	一括編集の内容を現在の本だけに反映します。「空の値も上書きする」がオンの場合は空欄も反映します。
 시리즈 일괄 적용	Apply to series	シリーズに適用

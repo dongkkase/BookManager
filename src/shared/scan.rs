@@ -51,6 +51,23 @@ fn live(checked: Option<i64>, now: i64) -> bool {
 }
 
 impl Stage<'_> {
+    // Sample cached covers while walking and comparing the index. Opening
+    // books for this animation would double the work on a first scan.
+    fn sample(&self, index: usize, entry: &Entry) {
+        if (index >= 6 && !index.is_multiple_of(128)) || !self.progress.needs_library_sample() {
+            return;
+        }
+        let cached = self.db.query_row(
+            "SELECT coalesce(nullif(cover_override_path,''),thumb_path) FROM files
+             WHERE path IN (?1,?2) ORDER BY path=?1 DESC LIMIT 1",
+            params![entry.path, entry.path.nfc().collect::<String>()], |r| r.get::<_, String>(0),
+        ).ok();
+        let folder = self.link.0.source.join("thumbnails");
+        let path = cached.as_deref().map(Path::new)
+            .filter(|path| path.parent() == Some(&folder) && !folder.is_symlink());
+        self.progress.cached_preview(Path::new(&entry.path), path);
+    }
+
     fn check_idle(&self,path:&str)->Result<()> {
         let mut q=self.db.prepare("SELECT status,last_checked_at FROM library_scan_state WHERE library_path IN (?1,?2)")?;
         let mut rows=q.query(params![path,path.nfc().collect::<String>()])?;
@@ -136,7 +153,10 @@ fn previous(roots:&[PathBuf],targets:Vec<PathBuf>,report:&mut Report,stage:&mut 
         }
         if seen.insert(path.clone()) {
             match Entry::read(&path) {
-                Ok(entry)=>files.push(entry),
+                Ok(entry) => {
+                    if !strict { stage.sample(i, &entry); }
+                    files.push(entry);
+                }
                 Err(e) if strict=>return Err(e),
                 Err(_)=>report.failed+=1,
             }

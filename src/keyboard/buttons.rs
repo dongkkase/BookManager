@@ -254,7 +254,7 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         || handle.is_some() && matches!(button.name(), "write-dismiss" | "write-accept");
     let tab = matches!(button.name(), "tabs" | "meta-tab");
     let hit = matches!(button.name(), "api-hit" | "command-close");
-    let metadata = button.name().starts_with("meta-art-") || matches!(button.name(), "meta-action" | "meta-settings" | "meta-query" | "meta-search" | "meta-prev"
+    let metadata = button.name().starts_with("meta-art-") || matches!(button.name(), "meta-action" | "meta-select-all" | "meta-fold-all" | "meta-summary-cover" | "meta-settings" | "meta-exact" | "meta-result-exact" | "meta-query" | "meta-search" | "meta-prev"
         | "meta-copy" | "meta-save" | "meta-number" | "meta-auto" | "meta-all" | "meta-sources" | "api-source"
         | "query-close-top" | "query-image" | "identify-local" | "query-close" | "query-apply" | "meta-preferences"
         | "translate-selection" | "api-view" | "api-page" | "cover-candidate" | "meta-filter-apply"
@@ -670,10 +670,41 @@ pub(crate) fn click_with_focus(
     cx: &Context<Desk>,
     action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static,
 ) -> Stateful<Div> {
+    bind_control(node, id, handle, None, cx, action)
+}
+
+pub(crate) fn inline_input(
+    node: Div,
+    id: impl Into<ElementId>,
+    input: &Entity<TextInput>,
+    cx: &Context<Desk>,
+    action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static,
+) -> Stateful<Div> {
+    bind_control(node, id.into(), None, Some(input.clone()), cx, action).cursor_text()
+}
+
+fn bind_control(
+    node: Div,
+    id: ElementId,
+    handle: Option<&FocusHandle>,
+    input: Option<Entity<TextInput>>,
+    cx: &Context<Desk>,
+    action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static,
+) -> Stateful<Div> {
     if is_passive() { return node.id(id); }
     let (node, button) = focus_target(node, id, handle, cx);
     let node = node.cursor_pointer();
     let Some(button) = button else {
+        // Virtual rows handle their own Tab order and have no toolbar button.
+        if let Some(input) = input {
+            return node.on_mouse_down(MouseButton::Left, cx.listener(move |desk, event: &MouseDownEvent, w, cx| {
+                w.prevent_default();
+                cx.stop_propagation();
+                action(desk,w,cx);
+                desk.press_inline_input(input.clone(),event.clone(),w,cx);
+                cx.notify();
+            }));
+        }
         return node.on_click(cx.listener(move |desk,_,w,cx| {
             cx.stop_propagation();
             action(desk,w,cx);
@@ -725,11 +756,14 @@ pub(crate) fn click_with_focus(
             cx.stop_propagation();
             if !e.is_held {desk.invoke_control(&keyboard,Some(edge),&*invoke,w,cx);}
         }));
-    if picker {
-        return node.on_mouse_down(MouseButton::Left, cx.listener(move |desk, _, w, cx| {
+    if picker || input.is_some() {
+        return node.on_mouse_down(MouseButton::Left, cx.listener(move |desk, event: &MouseDownEvent, w, cx| {
             w.prevent_default();
             cx.stop_propagation();
             desk.invoke_control(&button, None, &*action, w, cx);
+            if let Some(field) = &input {
+                desk.press_inline_input(field.clone(),event.clone(),w,cx);
+            }
         }));
     }
     node.on_click(cx.listener(move |desk,e:&ClickEvent,w,cx| {

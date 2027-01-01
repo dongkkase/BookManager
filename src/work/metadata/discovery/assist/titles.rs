@@ -33,8 +33,10 @@ impl Titles {
         }
     }
 
-    pub(in crate::work::metadata::discovery) fn tip(&self) -> String {
-        let mut tip = interface::tr("선택한 책의 표지를 AI로 분석해 원제·영문명·한글명을 찾습니다.").to_owned();
+    pub(in crate::work::metadata::discovery) fn tip(&self, recipient: Key) -> String {
+        let mut tip = format!("{}\n{}",
+            interface::tr("이 표지를 축소해 전송하고 읽은 글자를 웹 검색으로 대조합니다."),
+            interface::translated!("{}에 전송 · 요금이 발생할 수 있습니다", recipient));
         if self.references > 0 {
             tip.push('\n');
             tip.push_str(&interface::translated!("웹 검색 대조 · 자료 {}건", self.references));
@@ -101,7 +103,7 @@ impl Desk {
     pub(in crate::work::metadata::discovery) fn assist_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let state = &mut self.work.metadata;
         let Some(v) = &state.explorer.session else { return false; };
-        if v.assist.confirm.is_some() || v.assist.running.is_some() { return matches!(key,"up"|"down"|"enter"|"s"|"c"|"x"); }
+        if v.assist.running.is_some() { return matches!(key,"up"|"down"|"enter"|"s"|"c"|"x"); }
         let titles = &mut state.explorer.titles;
         if titles.query.is_none() || titles.is_empty() { return false; }
         // Once Tab reaches a button, arrows navigate the search results.

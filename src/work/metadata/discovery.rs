@@ -22,6 +22,7 @@ pub(super) struct Explorer {
     pub(super) saving:bool,
     cache_error: String,
     policy:Policy,
+    pub(super) exact:bool,
     back:bool,
     form:Option<Form>,
     backdrop: crate::style::Visibility,
@@ -62,14 +63,19 @@ impl Session {
             scroll:Default::default(),card:Default::default(),notice_scroll:Default::default(),image:None,detail_pending:false,image_pending:false,notice:String::new(),assist:Default::default(),thumbs:Default::default()}
     }
 
-    fn filter(&mut self,policy:&Policy) {
+    fn filter(&mut self,policy:&Policy,exact:bool) {
         let selected=self.visible.get(self.selected).copied();
-        self.visible=self.results.items.iter().enumerate()
-            .filter_map(|(i,h)|(self.source==Provider::Library || policy.filter(self.media).visible(h)).then_some(i)).collect();
+        let filter=policy.filter(self.media);
+        self.visible=self.results.items.iter().enumerate().filter_map(|(i,h)| {
+            // Compare the displayed provider title, never a normalized series,
+            // alias or title with the volume suffix stripped for ranking.
+            let matches=!exact || h.title.trim().nfc().eq(self.term.trim().nfc());
+            (matches && (self.source==Provider::Library || filter.visible(h))).then_some(i)
+        }).collect();
         self.selected=selected.and_then(|id|self.visible.iter().position(|&i|i==id)).unwrap_or(0);
         if self.current()!=selected {
-            self.assist.translated=false;
-            self.assist.result=None;
+            self.assist=Assist::default();
+            self.notice.clear();
         }
     }
 
@@ -302,7 +308,7 @@ impl Desk {
                     Ok((policy,results))=>{
                         if let Some(policy)=policy {d.policy=policy;}
                         session.results=results;
-                        session.filter(&d.policy);
+                        session.filter(&d.policy,d.exact);
                         if !session.visible.is_empty() {s.inspect_hit(0,w,cx);}
                     }
                     Err(e)=>state.lookup.error=e.to_string(),
@@ -373,7 +379,6 @@ impl Desk {
         let hit=session.results.items[index].clone();
         let media=session.media;
         if let Some((img,_))=session.image.take() {cx.drop_image(img,Some(w));}
-        if let Some(pic)=session.assist.preview.take() {cx.drop_image(pic,Some(w));}
         session.assist=Default::default();
         session.notice.clear();
         session.selected=position;
@@ -412,7 +417,7 @@ impl Desk {
                     match result {
                         Ok(new) if new.id==code && new.provider==provider=>{
                             current.results.items[index]=new;
-                            current.filter(&d.policy);
+                            current.filter(&d.policy,d.exact);
                         }
                         _=>{
                             message=Some("상세 조회에 실패했습니다. 기본 검색 결과를 확인하세요.");
@@ -547,21 +552,53 @@ mod tests {
     }
 
     #[::core::prelude::v1::test]
+    fn exact_search_only_accepts_the_complete_original_title_and_preserves_pages() {
+        let mut v = Session::new(Media::Comic, Provider::Unified, "톰 소여".into(), 2);
+        let titles = ["톰 소여의 모험", "톰 소여", "톰 소여 1권", "톰소여", "톰 소여!", "톰  소여", " 톰 소여 "];
+        v.results.items = titles.into_iter().map(|name| Hit::new(Provider::Ridi, name)).collect();
+        v.results.items.push(Hit::new(Provider::Vine, &v.term.nfd().collect::<String>()));
+        v.results.items[0].fields.insert("series", v.term.clone());
+        v.results.next = true;
+        let policy = Policy::default();
+        v.filter(&policy, false);
+        v.selected = 2;
+        v.assist.result = Some(Hit::new(Provider::Ridi, "톰 소여"));
+        v.assist.translated = true;
+        v.filter(&policy, true);
+        assert_eq!(v.visible, [1, 6, 7]);
+        assert_eq!(v.current(), Some(1));
+        assert!(v.assist.result.is_none());
+        v.selected = 2;
+        v.filter(&policy, false);
+        assert_eq!(v.visible.len(), 8);
+        assert_eq!(v.current(), Some(7));
+        v.results.items[7].title = "톰 소여 (개정판)".into();
+        v.filter(&policy, true);
+        assert_eq!(v.visible, [1, 6]);
+        assert!(v.results.next);
+        assert_eq!(v.page, 2);
+        v.term = "소여".into();
+        v.filter(&policy, true);
+        assert!(v.hit().is_none());
+        assert!(v.results.next);
+    }
+
+    #[::core::prelude::v1::test]
     fn excluded_page_keeps_next_and_selected_book_is_removed_if_details_change() {
         let policy=Policy::read(&serde_json::json!({"metadata_search_settings":{"comic":{"excludedResultTags":["종료"]}}}));
         let mut v=Session::new(Media::Comic,Provider::Unified,"작품".to_owned(),1);
         let mut hit=Hit::new(Provider::Ridi,"작품 1");
         hit.fields.insert("tags","종료".into());
         v.results=api::Batch{items:vec![hit,Hit::new(Provider::Vine,"작품 2")],next:true,received:2,..Default::default()};
-        v.filter(&policy);
+        v.filter(&policy,false);
         assert_eq!(v.current(),Some(1));
         v.assist.translated=true;
         v.assist.result=Some(Hit::new(Provider::Vine,"translated"));
         v.results.items[1].fields.insert("genre","종료".into());
-        v.filter(&policy);
+        v.filter(&policy,false);
         assert!(v.visible.is_empty() && v.current().is_none() && v.results.next);
         assert!(v.hit().is_none() && v.assist.result.is_none());
-        v.filter(&Policy::default());
+        v.filter(&Policy::default(),false);
         assert_eq!(v.visible,[0,1]);
         assert_eq!(v.hit().unwrap().title,"작품 1");
     }

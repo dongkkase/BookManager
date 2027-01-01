@@ -59,6 +59,14 @@ impl Desk {
                 state.tree.groups[state.tree.parent(i)].targets(q.files[i].media())),
             "applyEmpty":state.apply_empty,
         });
+        result["selection"] = serde_json::json!(state.field.read(cx).selection_offsets());
+        result["queueButtons"] = serde_json::json!(["meta-select-all", "meta-fold-all", "meta-summary-cover", "meta-exact"]
+            .map(|id| self.keys.toolbar_field(id).map(|(_, field)| {
+                let rect = self.content_bounds(field.inset(px(-1.)));
+                [rect.left(), rect.top(), rect.size.width, rect.size.height].map(f32::from)
+            })));
+        result["toolbarCheck"] = self.keys.toolbar_field(("work-btn", 0usize)).is_some().into();
+        result["allClosed"] = state.tree.all_closed().into();
         if self.metadata_active().is_some_and(|f| f.media() == Media::Audio) {
             let bounds = |(id, i): (&'static str, usize)| self.keys.toolbar_field((id, i)).map(|(_, field)| {
                 let rect = self.content_bounds(field.inset(px(-1.)));
@@ -144,7 +152,7 @@ impl Desk {
 
     pub(crate) fn metadata_checkbox_center(&self, index: usize) -> Point<Pixels> {
         let mut center = self.metadata_row_center(index);
-        let indent = ((layout::Layout::new(self).sidebar - 2.) * 0.09).clamp(18., 24.);
+        let indent = tasks::FILE_INDENT;
         center.x = self.metadata_tree_scroll().bounds().left() + px(7. + indent + interface::size(15.) / 2.);
         center
     }

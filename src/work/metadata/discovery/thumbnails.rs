@@ -18,7 +18,6 @@ impl Explorer {
             for picture in v.thumbs.images.drain().filter_map(|(_,image)|image) {
                 cx.drop_image(picture,Some(w));
             }
-            if let Some(image)=v.assist.preview.take() {cx.drop_image(image,Some(w));}
         }
     }
 }

@@ -2,6 +2,8 @@ use super::*;
 use super::{layout::{check, Layout}, tree::Row};
 use crate::style::{mix, title_hint};
 
+pub(super) const FILE_INDENT: f32 = 29.;
+
 fn queue_title() -> String {
     ["작업 목록", "Work queue", "作業リスト"][interface::current()].to_owned()
 }
@@ -79,14 +81,14 @@ impl Desk {
                     s.work.queues[2].toggle(j);
                     s.work.metadata.tree_focus.focus(w, cx);
                 });
-                let indent = ((layout.sidebar - 2.) * 0.09).clamp(18., 24.);
+                let last = !matches!(tree.rows.get(i+1), Some(Row::File(_)));
                 row().relative().w_full().h(px(height)).gap(px(if slim { 6. } else { 10. }))
-                    .pl(px(indent)).pr(px(if slim { 6. } else { ((layout.sidebar - 2.) * 0.06).min(18.) }))
+                    .pl(px(FILE_INDENT)).pr(px(if slim { 6. } else { ((layout.sidebar - 2.) * 0.06).min(18.) }))
                     .rounded(c.round(7.)).overflow_hidden()
-                    .when_else(selected, |n| n.bg(rgb(c.tint))
+                    .when(selected, |n| n.bg(rgb(c.tint))
                         .child(div().absolute().inset_0().rounded(c.round(7.)).border_1().border_color(rgb(mix(c.tint, c.accent, 0.22))))
-                        .child(div().absolute().inset_0().rounded(c.round(7.)).border_l(px(3.)).border_color(rgb(c.accent))),
-                        |n| n.child(div().absolute().left(px(12.)).top(px(1.)).bottom(px(1.)).w(px(1.)).bg(rgb(c.line))))
+                        .child(div().absolute().inset_0().rounded(c.round(7.)).border_l(px(3.)).border_color(rgb(c.accent))))
+                    .child(crate::work::panel::tree_branch(13., height, last, c))
                     .child(checkbox).child(name).child(badge)
             }
         };
@@ -99,22 +101,43 @@ impl Desk {
         div().w_full().child(title_hint(row, hint, c))
     }
 
-    fn metadata_summary(&self, layout: Layout) -> Div {
+    fn enlarge_metadata_cover(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(file) = self.metadata_active() else { return; };
+        let covers = &self.work.metadata.covers;
+        let Some(image) = covers.summary() else { return; };
+        let original = covers.current.as_ref().map(|v| v.0.clone());
+        let name = get(&file.fields, "title");
+        let title = if name.trim().is_empty() { filename(&file.path) } else { name.to_owned() };
+        let author = get(&file.fields, "writer").to_owned();
+        self.preview_metadata_cover(image.clone(), original, title, author, w, cx);
+    }
+
+    fn metadata_summary(&self, layout: Layout, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let queue = &self.work.queues[2];
         let state = &self.work.metadata;
         let slim = layout.sidebar < 267.;
         let size = if layout.short { 46. } else { (self.height * 0.08).clamp(56., 74.) };
         let file = self.metadata_active();
-        let cover = if let Some((_, preview)) = state.covers.current.as_ref().filter(|_| file.is_some()) {
+        let cover = if let Some(preview) = state.covers.summary().filter(|_| file.is_some()) {
             let natural = preview.size(0);
             let ratio = u32::from(natural.width) as f32 / u32::from(natural.height).max(1) as f32;
             let width = size.min(size * 1.5 * ratio);
             let height = (size * 1.5).min(size / ratio.max(0.001));
             let mut shadows = shadow(0x14273922, 1., 3.);
             shadows.extend(shadow(0x122a4312, 5., 12.));
-            center().w(px(size)).h(px(size * 1.5)).child(div().w(px(width)).h(px(height)).rounded(px(6.)).bg(rgb(c.card)).shadow(shadows)
-                .child(img(preview.clone()).size_full().rounded(px(6.)).object_fit(ObjectFit::Contain)))
+            let key = shell::BarButton::Metadata("summary-cover", 0);
+            let focused = keyboard::was_focused("meta-summary-cover", w);
+            let over = if focused { 1. } else { self.bar_hover.amount(key) };
+            let (zoom, ink) = crate::cover::magnifier(c, over);
+            let zoom = zoom.bottom(px(4.)).right(px(4.)).size(px(20.)).child(icon("ZoomIn", 14., ink));
+            let image = self.thumbnails.fit(preview.clone(), width, height, true);
+            let button = div().relative().w(px(width)).h(px(height)).rounded(px(6.)).bg(rgb(c.card)).shadow(shadows)
+                .child(img(image).size_full().rounded(px(6.)).object_fit(ObjectFit::Contain))
+                .when(width.min(height) >= 26., |n| n.child(zoom))
+                .when(!keyboard::is_passive(), |n| n.child(self.preview.anchor()));
+            let button = click(button, "meta-summary-cover", cx, Self::enlarge_metadata_cover);
+            center().w(px(size)).h(px(size * 1.5)).child(title_hint(self.bar_button(button, key, cx), "표지 크게 보기", c))
         } else { self.file_art(size, size * 1.5, file.is_none()) };
         let title_height = 1.42 * interface::size(13.);
         let detail_height = 1.4 * interface::size(11.);
@@ -158,20 +181,57 @@ impl Desk {
         self.work.metadata.tree.scroll.clone()
     }
 
-    pub(super) fn metadata_tree(&self, layout: Layout, w: &Window, cx: &Context<Self>) -> Div {
+    fn metadata_queue_buttons(&self, layout: Layout, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let q = &self.work.queues[2];
-        let state = &self.work.metadata;
-        let slim = layout.sidebar < 267.;
-        let toggle = row().h(px(48.)).flex_none().px(px(if slim { 9. } else { 14. })).gap(px(if slim { 5. } else { 9. }))
-            .border_b_1().border_color(rgb(c.line)).child(icon("ListTree", 17., c.ink))
-            .child(line(queue_title(), if slim { 12. } else { 13. }, interface::list_weight(680.), c.ink))
-            .child(label(number(q.files.len()), 10.5, interface::list_weight(680.), c.muted).rounded(px(6.)).bg(rgb(c.soft)).px(px(6.)).py(px(2.)))
-            .child(grow()).child(line(interface::translated!("{}개 체크", number(q.checked)), 11., 500., c.muted));
-        let toggle = click(toggle, "meta-select-all", cx, |s, _, _| {
+        let all = q.checked == q.files.len() && !q.files.is_empty();
+        let closed = self.work.metadata.tree.all_closed();
+        let select = if all { "전체 해제" } else { "전체 선택" };
+        let fold = if closed { "전체 펼치기" } else { "전체 접기" };
+        let count = format!("{}/{}", number(q.checked), number(q.files.len()));
+        let width = (layout.sidebar - 2. - 16. - 6.) * 0.5;
+        let face = style::Lettering::workspace(12., 600., c.ink);
+        let small = style::Lettering::workspace(11., 600., c.accent);
+        let count_width = f32::from(small.shape(&count, w).width);
+        let room = width - 12.;
+        let stack = f32::from(face.shape(interface::tr(select), w).width) + count_width + 6. > room;
+        let height = if stack { (face.size + small.size) * 1.32 + 10. } else { layout.action() };
+        let frame = |key| {
+            let hover = self.bar_hover.amount(key);
+            let ink = mix(c.ink, c.accent, hover);
+            let button = center().w(px(width)).h(px(height)).flex_none().rounded(px(8.)).gap(px(5.))
+                .border_1().border_color(rgb(mix(c.line, c.accent, hover * 0.5))).bg(rgb(mix(c.card, c.hover, hover)));
+            (button, ink)
+        };
+        let select_key = shell::BarButton::Metadata("select-all", 0);
+        let (button, ink) = frame(select_key);
+        let counter = label(count, 11., 600., c.accent)
+            .text_size(px(small.size * (room / count_width.max(1.)).min(1.)));
+        let button = button.when(stack, |n| n.flex_col().gap_0())
+            .child(label(select, 12., 600., ink)).child(counter);
+        let toggle = click(button, "meta-select-all", cx, |s, _, _| {
             let q = &mut s.work.queues[2];
             q.check_all(q.checked != q.files.len());
-        }).hover(move |n| n.bg(rgb(c.soft)));
+        });
+        let fold_key = shell::BarButton::Metadata("fold-all", 0);
+        let (button, ink) = frame(fold_key);
+        let show_icon = f32::from(face.shape(interface::tr(fold), w).width) + 20. <= room;
+        let button = button.when(show_icon, |n| n.child(icon(if closed { "ListTree" } else { "ListCollapse" }, 15., ink)))
+            .child(label(fold, 12., 600., ink).whitespace_normal().text_center());
+        let groups = click(button, "meta-fold-all", cx, |s, w, cx| {
+            let tree = &mut s.work.metadata.tree;
+            let before = tree.scroll.offset();
+            tree.toggle_groups(s.work.queues[2].active);
+            crate::style::scroll::reveal(&tree.scroll, before, w, cx);
+        });
+        row().w_full().flex_none().gap(px(6.)).p(px(8.)).border_b_1().border_color(rgb(c.line))
+            .child(title_hint(self.bar_button(toggle, select_key, cx), select, c))
+            .child(title_hint(self.bar_button(groups, fold_key, cx), fold, c))
+    }
+
+    pub(super) fn metadata_tree(&self, layout: Layout, w: &Window, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let state = &self.work.metadata;
         let tree = &state.tree;
         let m = tree::Metrics::new();
         let height = m.height(tree);
@@ -193,7 +253,7 @@ impl Desk {
             }
             if pin {
                 let next = tree.groups.get(group + 1).map_or(height - 20., |g| m.top(tree, g.row));
-                let top = 10. + offset.min(next - m.header);
+                let top = 10. + offset.min(next - m.header - tree::Metrics::GROUP_GAP);
                 rows = rows.child(self.metadata_row(root, w, cx).absolute().left_0().top(px(top)).occlude());
             }
         }
@@ -201,7 +261,7 @@ impl Desk {
             .id("meta-tasks").track_focus(&state.tree_focus).overflow_y_scroll().child(rows);
         let body = self.scroll_region(list, &tree.scroll, 82, cx).overflow_hidden();
         card(c).w(px(layout.sidebar)).h_full().min_h_0().overflow_hidden()
-            .child(title_hint(toggle, "전체 선택/해제", c)).child(self.metadata_summary(layout))
+            .child(self.metadata_queue_buttons(layout, w, cx)).child(self.metadata_summary(layout, w, cx))
             .child(col().relative().flex_1().min_h_0().track_focus(&state.tree_panel).child(body)
                 .when(state.tree_panel.is_focused(w) && w.last_input_was_keyboard(), |n| {
                     n.child(div().absolute().inset(px(-4.)).border_2().border_color(rgb(c.accent)))

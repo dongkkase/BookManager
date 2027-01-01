@@ -1,5 +1,5 @@
-//! Translation and two-step identification are opt-in for the specific
-//! service displayed in the confirmation. Never switch recipients on failure.
+//! Each translation or title lookup starts on explicit user action.
+//! Keep the provider selected at that point, including on failure.
 use super::*;
 use super::http::{Remote,Target};
 use base64::{Engine as _,engine::general_purpose::STANDARD};

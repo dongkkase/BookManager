@@ -1,5 +1,11 @@
 use super::*;
 
+pub(super) fn tree_branch(left: f32, height: f32, last: bool, c: Colors) -> Div {
+    div().absolute().left(px(left)).top_0().w(px(10.)).h_full().border_l_1().border_color(rgb(c.line))
+        .when(last, |n| n.h(px(height / 2. + 1.)).border_b_1().rounded_bl(px(4.)))
+        .when(!last, |n| n.child(div().absolute().top(relative(0.5)).w_full().h(px(1.)).bg(rgb(c.line))))
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum QueuePlacement<'a> {
     Toolbar(&'a Window),
@@ -229,6 +235,7 @@ impl Desk {
             ("Trash2", "체크 삭제", q.checked > 0),
             ("X", "전체 비우기", !q.files.is_empty()),
         ].into_iter().enumerate() {
+            if tab == Tab::Metadata && i == 0 { continue; }
             let child = self.queue_button(name, title, false, QueuePlacement::Toolbar(w), enabled.then_some(i + 2));
             if !enabled {
                 bar = bar.child(child.opacity(0.4).when(tab == Tab::Metadata && i == 1, |n| {

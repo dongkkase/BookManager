@@ -243,10 +243,7 @@ impl Desk {
         let focused = !passive && self.keys.focus_visible(handle, w);
         let over = if focused { 1. } else { self.bar_hover.amount(key) };
         let c = self.c;
-        let alpha = (153. + over * 102.).round() as u32;
-        let shade = rgba((mix(0x101627, c.accent, over) << 8) | alpha);
-        let ink = mix(0xffffff, c.button, over);
-        let zoom = center().absolute().rounded(px(6.)).bg(shade);
+        let (zoom, ink) = cover::magnifier(c, over);
         let zoom = if let Some(width) = stack_width {
             super::batch::magnifier(zoom, width, ink)
         } else {

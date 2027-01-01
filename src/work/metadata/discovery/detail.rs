@@ -36,7 +36,7 @@ impl Desk {
                 let title = hit.title.clone();
                 let author = get(&hit.fields,"writer").to_owned();
                 return slot.child(click(image,"preview-api-image",cx,move |s,w,cx| {
-                    s.preview_search_cover(pic.clone(), title.clone(), author.clone(), w, cx);
+                    s.preview_metadata_cover(pic.clone(), None, title.clone(), author.clone(), w, cx);
                 }));
             }
             slot.child(image)
@@ -62,7 +62,7 @@ impl Desk {
         if !language.is_empty() { origin = origin.child(line(language.to_owned(),12.,480.,c.muted)); }
         let key = shell::BarButton::Context(Menu::MetaSearch, "translate-selection", 0);
         let translating = matches!(v.assist.running, Some(api::ai::Task::Translate(_)));
-        let enabled = !translating && !v.detail_pending;
+        let enabled = v.assist.running.is_none() && !v.detail_pending && !v.image_pending;
         let over = if v.assist.translated { 1. } else if enabled { self.bar_hover.amount(key) } else { 0. };
         let color = mix(c.ink, c.accent, over);
         let caption = if v.assist.translated { "원문" } else { "번역" };
@@ -75,7 +75,14 @@ impl Desk {
             .bg(rgb(mix(c.card, c.tint, over))).rounded(px(8.)).border_1().border_color(rgb(c.line))
             .child(icon("Languages", 15., color)).child(style::shaped_caption(label, button_size() * 1.28));
         origin.child(grow()).child(if enabled {
-            self.bar_button(click(translate, "translate-selection", cx, Self::translate_selected), key, cx)
+            let button = self.bar_button(click(translate, "translate-selection", cx, Self::translate_selected), key, cx);
+            if v.assist.result.is_some() { button } else {
+                let policy = &self.work.metadata.explorer.policy;
+                let (code, name) = interface::LANGUAGES[interface::current()];
+                let recipient = policy.recipient(api::ai::Task::Translate(code));
+                let tip = interface::translated!("선택한 결과를 {}에 전송해 {}로 번역합니다.", interface::tr(recipient), name);
+                explain(button, tip, c)
+            }
         } else { translate.opacity(0.65).id("translate-selection") })
     }
 

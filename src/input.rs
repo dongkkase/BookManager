@@ -333,7 +333,11 @@ impl TextInput {
         let entering_number = self.number_mode == NumberMode::Integer && !self.focus_handle.is_focused(window);
         self.focus_handle.focus(window, cx);
         if entering_number {
+            // A click still selects the whole number. Dragging starts at
+            // the pressed digit, just as in an already focused field.
+            let at = self.pointer_index(event.position, false);
             self.highlight_all(window, cx);
+            self.drag = Some(SelectionDrag::new(1, at, at));
             return;
         }
         window.request_virtual_keyboard();
@@ -379,8 +383,12 @@ impl TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.extend_drag(event.position, window, cx);
+    }
+
+    fn extend_drag(&mut self, position: Point<Pixels>, window: &Window, cx: &mut Context<Self>) {
         let Some(drag) = self.drag else { return; };
-        let at = self.pointer_index(event.position, drag.clicks >= 2);
+        let at = self.pointer_index(position, drag.clicks >= 2);
         let target = match drag.clicks {
             1 => at..at,
             2 => word_range(&self.content, at),
@@ -474,16 +482,16 @@ impl TextInput {
         } else {index}
     }
 
-    // A display cell mounts its editor only after the click. The old cell's
-    // layout cannot be used to place a caret in newly bound text.
-    pub(crate) fn activate_at(&mut self, position: Point<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(0,w,cx);
-        cx.on_next_frame(w,move|field,w,cx|{
-            if field.focus_handle.is_focused(w) && field.marked_range.is_none() && field.selected_range == (0..0)
-                && field.drag.is_none() && field.last_bounds.is_some() {
-                field.move_to(field.pointer_index(position, false),w,cx);
-            }
-        });
+    // A virtual row mounts the real editor on press. Use its own measured
+    // glyphs for both endpoints, even if the mouse was released in that frame.
+    pub(crate) fn begin_selection(&mut self, down: &MouseDownEvent, released: Option<Point<Pixels>>,
+        w: &mut Window, cx: &mut Context<Self>) {
+        if !self.focus_handle.is_focused(w) || self.marked_range.is_some() || self.selected_range != (0..0)
+            || self.drag.is_some() || self.last_bounds.is_none() { return; }
+        self.on_mouse_down(down,w,cx);
+        let end = released.unwrap_or_else(|| w.mouse_position());
+        if end != down.position { self.extend_drag(end,w,cx); }
+        if released.is_some() { self.drag = None; }
     }
 
     fn pointer_index(&self, position: Point<Pixels>, glyph: bool) -> usize {

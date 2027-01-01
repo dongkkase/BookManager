@@ -42,21 +42,25 @@ impl Metrics {
         }
     }
 
+    pub(super) const GROUP_GAP: f32 = 1.;
+
     pub fn top(self, tree: &Tree, i: usize) -> f32 {
         let headers = match tree.rows.get(i) {
             Some(Row::Group(group)) => *group,
             Some(Row::File(file)) => tree.parent(*file) + 1,
             None => tree.groups.len(),
         };
-        headers as f32 * self.header + (i - headers) as f32 * self.file
+        // Leave a gap after the last row of each group, including folded headers.
+        let completed = headers - usize::from(matches!(tree.rows.get(i), Some(Row::File(_))));
+        headers as f32 * self.header + (i - headers) as f32 * self.file + completed as f32 * Self::GROUP_GAP
     }
 
     pub fn at(self, tree: &Tree, y: f32) -> usize {
         let group = tree.groups.partition_point(|g| self.top(tree, g.row) <= y).saturating_sub(1);
         let Some(g) = tree.groups.get(group) else { return 0; };
         let inner = y - self.top(tree, g.row) - self.header;
-        if inner < 0. { return g.row; }
-        (g.row + 1 + (inner / self.file) as usize).min(tree.rows.len() - 1)
+        if inner < 0. || tree.closed(group) { return g.row; }
+        (g.row + 1 + (inner / self.file) as usize).min(g.row + g.files.len())
     }
 
     pub fn height(self, tree: &Tree) -> f32 {
@@ -137,6 +141,25 @@ impl Tree {
 
     pub fn closed(&self,g:usize)->bool {self.collapsed.contains(&self.groups[g].name)}
 
+    pub(super) fn all_closed(&self) -> bool {
+        !self.groups.is_empty() && self.collapsed.len() == self.groups.len()
+    }
+
+    pub(super) fn toggle_groups(&mut self, active: Option<usize>) {
+        let target = active.map(Row::File).or_else(|| self.selected.map(Row::Group))
+            .or_else(|| self.rows.get(self.cursor).copied());
+        let close = !self.all_closed();
+        self.collapsed.clear();
+        if close { self.collapsed.extend(self.groups.iter().map(|g| g.name.clone())); }
+        self.flatten();
+        // Folding changes visibility only. Keep the current book, its draft
+        // and all checked files, and navigate from its visible parent.
+        if let Some(row) = target {
+            self.cursor = self.position(row);
+            self.reveal(row);
+        }
+    }
+
     fn flatten(&mut self) {
         self.rows.clear();
         for (g,group) in self.groups.iter_mut().enumerate() {
@@ -163,7 +186,10 @@ impl Tree {
     pub(super) fn position(&self, row: Row) -> usize {
         match row {
             Row::Group(g) => self.groups[g].row,
-            Row::File(i) => self.groups[self.parent(i)].row + 1 + self.in_group[i],
+            Row::File(i) => {
+                let parent = self.parent(i);
+                self.groups[parent].row + if self.closed(parent) { 0 } else { 1 + self.in_group[i] }
+            }
         }
     }
 

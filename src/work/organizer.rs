@@ -196,6 +196,7 @@ impl Desk {
             "opened": state.directory_requested,
             "pathValue": state.input.read(cx).content.as_ref(),
             "pathSelected": state.input.read(cx).selected_all(),
+            "selection": state.input.read(cx).selection_offsets(),
             "caret": state.input.read(cx).cursor_offset(),
             "rowHover": [
                 self.bar_hover.amount(shell::BarButton::Archive("root-row", 0)),

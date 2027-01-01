@@ -382,7 +382,7 @@ impl Desk {
             if let Some((name, count, previews)) = movement {
                 progress.library_move(name, count);
                 for (i, thumb) in previews {
-                    progress.move_preview(&plan.rows[i].from, thumb.as_deref());
+                    progress.cached_preview(&plan.rows[i].from, thumb.as_deref());
                 }
             }
             let root=profile::root();

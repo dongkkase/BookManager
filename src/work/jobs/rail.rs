@@ -61,18 +61,14 @@ impl Rail {
         self.source.push_back(card);
     }
 
-    // Organizer analysis has filenames but no decoded covers. Keep the
-    // captions on the same moving cards as later batches finish.
-    pub fn push_organizer(&mut self, path: &Path) {
-        if self.source.len() >= EMPTY || self.source.iter().any(|item| item.key.as_ref() == path) {
-            return;
-        }
-        self.push(path, None, Duration::ZERO);
-        self.due = None;
+    // Cached previews only need a few cards in reserve. Do not read a
+    // thumbnail from disk for every file in an unchanged library.
+    pub fn needs_sample(&self) -> bool {
+        self.mode != Mode::Files && self.queue.len() < 5
     }
 
     pub fn push(&mut self,path:&Path,image:Option<Vec<u8>>,now:Duration){
-        if self.mode==Mode::Index || path.file_name().is_none(){return;}
+        if path.file_name().is_none(){return;}
         let image=image.filter(|data|!data.is_empty() && data.len()<=BYTE_LIMIT);
         if image.is_none() && !shared::scan::supported(path){return;}
         let same=|item:&Card|item.key.as_ref()==path;
@@ -100,7 +96,7 @@ impl Rail {
     pub fn visible(&mut self,now:Duration)->(Mode,Vec<Card>){
         if self.due.is_some_and(|t|t<=now) {
             self.due=None;
-            if self.mode==Mode::Metadata{
+            if self.mode!=Mode::Files{
                 if let Some(next)=self.queue.pop_front(){self.publish(next);}
                 if !self.queue.is_empty(){self.due=Some(now+INTERVAL);}
             }else if self.source.len()>1{
@@ -109,7 +105,7 @@ impl Rail {
             }
         }
         let n=self.source.len();
-        let list=if self.mode==Mode::Metadata {
+        let list=if self.mode!=Mode::Files {
             self.source.iter().skip(n.saturating_sub(5)).cloned().collect()
         }else{
             self.source.iter().cycle().skip(self.rotation).take(n.min(8)).cloned().collect()
@@ -132,20 +128,25 @@ mod tests{
     const ZERO:Duration=Duration::ZERO;
 
     #[::core::prelude::v1::test]
-    fn organizer_intake_keeps_visible_captions_when_more_files_arrive() {
+    fn indexing_shows_a_bounded_slide_and_metadata_starts_its_own_queue() {
         let mut rail = Rail::default();
-        for i in 0..32 {
-            let path = format!("모험 {i:02}권.cbz");
-            rail.push_organizer(Path::new(&path));
-            rail.push_organizer(Path::new("모험 00권.cbz"));
-            let (_, cards) = rail.visible(Duration::from_secs(i * 3));
-            assert_eq!(cards.len(), (i as usize + 1).min(EMPTY));
-            for (n, card) in cards.iter().enumerate() {
-                assert_eq!(card.key.as_ref(), Path::new(&format!("모험 {n:02}권.cbz")));
-                assert_eq!(card.version, n as u64 + 1);
-            }
+        assert!(!rail.needs_sample());
+        rail.begin(Mode::Index);
+        for i in 0..6 {
+            assert!(rail.needs_sample());
+            rail.push(Path::new(&format!("모험 {i:02}권.cbz")), Some(vec![i]), ZERO);
         }
-        assert!(rail.queue.is_empty() && rail.due.is_none());
+        assert!(!rail.needs_sample());
+        assert_eq!(rail.visible(ZERO).1.len(), 1);
+        assert_eq!(rail.visible(INTERVAL).1.len(), 2);
+        assert!(rail.needs_sample());
+        for n in 2..=5 { rail.visible(INTERVAL * n); }
+        let (mode, visible) = rail.visible(INTERVAL * 6);
+        assert_eq!(mode, Mode::Index);
+        assert_eq!(visible.len(), 5);
+        assert_eq!(visible[0].key.as_ref(), Path::new("모험 01권.cbz"));
+        rail.begin(Mode::Metadata);
+        assert!(rail.visible(INTERVAL * 7).1.is_empty());
     }
 
     #[::core::prelude::v1::test]
@@ -153,9 +154,6 @@ mod tests{
         let mut rail=Rail::default();
         let a=Path::new("/one/first.PDF");
         let b=Path::new("/two/first.PDF");
-        rail.begin(Mode::Index);
-        rail.push(a,Some(vec![2]),ZERO);
-        assert!(rail.visible(ZERO).1.is_empty());
         rail.begin(Mode::Metadata);
         rail.push(Path::new("image.png"),None,ZERO);
         assert!(rail.visible(ZERO).1.is_empty());

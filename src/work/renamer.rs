@@ -243,12 +243,6 @@ impl Desk {
         });
     }
 
-    fn place_renamer_caret(&self, w: &mut Window, cx: &mut Context<Self>) {
-        if !w.last_input_was_keyboard() && self.work.rename.input.focus_handle(cx).is_focused(w) {
-            self.work.rename.input.update(cx, |input, cx| input.activate_at(w.mouse_position(), w, cx));
-        }
-    }
-
     fn focus_custom_pattern(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let value = self.work.rename.opts.custom.clone();
         self.start_edit(Edit::Custom, &value, w, cx);
@@ -476,6 +470,7 @@ impl Desk {
         let frame = scroll.bounds();
         let (column, row) = match target {
             "page-name" => (0.555, 0.5),
+            "page-field-start" => (0.40, 0.5),
             "page-delete" => (0.045, 0.5),
             "page-first" => (0.2, 0.5),
             "page-next" => (0.2, 1.5),

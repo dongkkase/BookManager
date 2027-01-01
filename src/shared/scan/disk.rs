@@ -99,6 +99,7 @@ impl Walk {
                     if tree.files.is_empty() {
                         stage.progress.searching(&path, searched, 1);
                     }
+                    stage.sample(tree.files.len(), &entry);
                     tree.files.push(entry);
                     data.direct+=1;
                 }

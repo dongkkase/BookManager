@@ -93,6 +93,7 @@ pub(super) fn prepare(db:&Connection,files:&[Entry],force:bool,optimize:bool,sta
                     || (optimize && !Path::new(&target.previous).is_file()));
                 if !force && !changed && (!optimize || (r.get::<_,bool>(5)? || r.get::<_,bool>(6)?)
                     && (!target.want_cover || !art::native_cover_format(&extension(Path::new(&target.path)).to_ascii_uppercase()))) {
+                    stage.sample(target.index, entry);
                     continue;
                 }
             }

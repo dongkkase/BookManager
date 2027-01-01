@@ -17,6 +17,7 @@ impl Desk {
             "confirmCache":d.form.as_ref().is_some_and(|f|f.confirm),
             "clearingCache":self.prefs.clearing_search_cache,
             "filterError":!d.cache_error.is_empty() || d.form.as_ref().is_some_and(|f| !f.save_error.is_empty()),
+            "exact":d.exact,
             "searchPage":d.session.as_ref().map(|v| v.page),
             "dialogFocused":self.keys.dialog_focused(w),
             "status":d.session.as_ref().map(|v| render::result_status(Some(v),
@@ -82,7 +83,7 @@ impl Desk {
             cx.notify();
             return;
         }
-        if self.automated && matches!(op, "organize-meta-api-results" | "organize-meta-api-empty"
+        if self.automated && matches!(op, "organize-meta-api-exact" | "organize-meta-api-results" | "organize-meta-api-empty"
             | "organize-meta-api-partial" | "organize-meta-api-filtered" | "organize-meta-api-failure"
             | "organize-meta-api-single" | "organize-meta-api-missing-key"
             | "organize-meta-api-series" | "organize-meta-api-series-empty" | "organize-meta-api-series-failed") {
@@ -107,6 +108,13 @@ impl Desk {
                 for source in [Provider::Google, Provider::Goodreads, Provider::Anilist, Provider::Vine, Provider::OpenLibrary] {
                     session.results.errors.push((source, "검색 응답을 받지 못했습니다.".into()));
                 }
+            }
+            if op.ends_with("-exact") {
+                session.term = "톰 소여".into();
+                session.results.received = 1;
+                session.results.next = true;
+                session.results.items = ["톰 소여의 모험","톰 소여","톰 소여 1권","톰소여"].into_iter()
+                    .map(|title| Hit::new(source,title)).collect();
             }
             if op.ends_with("results") || op.ends_with("-series") || op.ends_with("partial") || op.ends_with("filtered") {
                 session.results.received = 1;
@@ -135,8 +143,8 @@ impl Desk {
             if op.ends_with("filtered") {
                 let mut policy = state.explorer.policy.clone();
                 policy.filters.get_mut(api::type_key(media)).unwrap().toggle(0, "해안의 풍경");
-                session.filter(&policy);
-            } else { session.filter(&state.explorer.policy); }
+                session.filter(&policy, state.explorer.exact);
+            } else { session.filter(&state.explorer.policy, state.explorer.exact); }
             state.explorer.session = Some(session);
             self.open_metadata_results(w, cx);
             self.inspect_hit(0,w,cx);
@@ -154,7 +162,7 @@ impl Desk {
                 v.results.items.push(hit);
                 let state=&mut self.work.metadata;
                 state.query.update(cx,|f,cx|f.set("밤바다",w,cx));
-                v.filter(&state.explorer.policy);
+                v.filter(&state.explorer.policy, state.explorer.exact);
                 state.explorer.session=Some(v);
                 self.open_metadata_results(w, cx);
                 self.inspect_hit(0,w,cx);
@@ -185,7 +193,7 @@ impl Desk {
                 }
                 let state=&mut self.work.metadata;
                 state.query.update(cx,|f,cx|f.set("바다",w,cx));
-                v.filter(&state.explorer.policy);
+                v.filter(&state.explorer.policy, state.explorer.exact);
                 state.explorer.session=Some(v);
                 self.open_metadata_results(w, cx);
                 self.inspect_hit(0,w,cx);

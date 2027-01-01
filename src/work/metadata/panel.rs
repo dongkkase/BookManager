@@ -33,6 +33,22 @@ impl Desk {
         }
     }
 
+    pub(super) fn exact_title_control(&self, dialog: bool, enabled: bool, cx: &Context<Self>) -> Stateful<Div> {
+        let c = self.c;
+        let checked = self.work.metadata.explorer.exact;
+        let (id, target) = if dialog {
+            ("meta-result-exact", shell::BarButton::Context(Menu::MetaSearch, "meta-result-exact", 0))
+        } else { ("meta-exact", Metadata("exact", 0)) };
+        let over = if enabled { self.bar_hover.amount(target) } else { 0. };
+        let color = if checked { c.accent } else { mix(c.muted, c.ink, over) };
+        let face = row().flex_none().h(px(layout::Layout::new(self).action())).rounded(px(8.))
+            .px(px(5.)).gap(px(6.)).bg(rgb(mix(c.card, c.hover, over)))
+            .child(check(checked, c)).child(label("정확하게 일치", 12., 560., color));
+        if !enabled { return face.opacity(0.5).id(id); }
+        let node = self.bar_button(click(face, id, cx, Self::toggle_exact_title), target, cx);
+        explain(node, "제목 전체가 검색어와 같은 결과만 표시합니다.", c)
+    }
+
     fn metadata_bar(&self, layout: Layout, media: Media, w: &Window, cx: &Context<Self>) -> Div {
         let state = &self.work.metadata;
         let c = self.c;
@@ -65,6 +81,7 @@ impl Desk {
             .bg(rgb(mix(c.card, c.hover, over))).child(icon("Settings", 16., mix(c.muted, c.accent, over)));
         let settings = self.bar_button(click(settings, "meta-settings", cx, Self::metadata_preferences), target, cx);
         bar = bar.child(query.child(if self.menu == Menu::None { explain(settings, "메타데이터 검색 설정", c) } else { settings }));
+        bar = bar.child(self.exact_title_control(false, !state.explorer.saving, cx));
         let target = Metadata("search", 0);
         let title = if state.lookup.pending { "검색 중" } else { "검색" };
         let search = action_at(layout, c, Tone::Primary, ("", title, "S"), self.bar_hover.amount(target), w);
@@ -128,9 +145,9 @@ impl Desk {
         for (j, (name, title, shortcut, tone, command, hint)) in [
             ("RotateCcw", "시리즈 리셋", "", Neutral, None,
                 "편집한 메타데이터를 원래 값으로 되돌립니다."),
-            ("CloudDownload", "최신권 정보", "D", Neutral, None,
+            ("CloudDownload", "로컬에서 정보 불러오기", "D", Neutral, None,
                 "현재 제목에서 권·화 번호를 빼고 서재 인덱스를 검색해 최신권의 공통 정보를 일괄 편집 칸에 채웁니다."),
-            ("CopyOutline", "원본 복사", "", Neutral, Some(Action::CopyToBatch),
+            ("CopyOutline", "편집창에 원본 복사", "", Neutral, Some(Action::CopyToBatch),
                 "현재 책의 정보를 일괄 편집 칸에 복사합니다. 아직 저장하지 않은 수정 내용도 포함됩니다."),
             ("ArrowLeft", "현재 책 적용", "X", Tonal, Some(Action::ApplyCurrent),
                 "일괄 편집 내용을 현재 책에만 적용합니다. ‘빈 값도 덮어쓰기’를 켜면 빈칸도 반영합니다."),

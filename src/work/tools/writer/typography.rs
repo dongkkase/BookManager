@@ -54,9 +54,10 @@ impl Desk {
             Quick::Caption(at, pos) => {
                 let t = self.studio();
                 if !t.illustration.active() || t.body.read(cx).range().start != at { return; }
-                let field = &t.illustration.fields[0];
+                let field = t.illustration.fields[0].clone();
                 field.focus_handle(cx).focus(w, cx);
-                field.update(cx, |input, cx| input.activate_at(pos, w, cx));
+                let down = MouseDownEvent { position: pos, button: MouseButton::Left, click_count: 1, ..Default::default() };
+                self.press_inline_input(field, down, w, cx);
             }
             Quick::Video{at,open}=>{
                 let t=self.studio();

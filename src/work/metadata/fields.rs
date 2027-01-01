@@ -4,6 +4,8 @@ use crate::style::mix;
 // The editor spells out field names that the file list abbreviates.
 pub(super) fn editor_label(media: Media, key: Key) -> Key {
     match (interface::current(), media, key) {
+        (0, Media::Comic, "alternate_count") => "대체 시리즈\n전체 권수",
+        (0, Media::Comic, "rating") => "커뮤니티 평점\n(0-10)",
         (1, Media::Comic, "volume") => "Volume",
         (1, Media::Comic, "number") => "Chapter",
         (1, Media::Comic, "cover_artist") => "Cover Artist",
@@ -216,6 +218,7 @@ impl Desk {
                 let node = center().h(px((height - 6.).max(interface::size(24.)))).w(px(28.)).flex_none().rounded(px(6.))
                     .bg(rgba((c.hover << 8) | (255. * amount).round() as u32))
                     .child(icon(if up { "Plus" } else { "Minus" }, 15., mix(c.muted, c.accent, amount)));
+                let node = node.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
                 if enabled {
                     let step = click(node, ("meta-number", index), cx, move |s,w,cx| {
                         s.metadata_step(key, bulk, up, w, cx);
@@ -249,12 +252,9 @@ impl Desk {
             }).cursor_text());
         }
         let field = if active.is_some() { field } else {
-            div().w_full().child(click(field, ("meta-edit", id), cx, move |s,w,cx| {
+            div().w_full().child(keyboard::inline_input(field, ("meta-edit", id), &state.field, cx, move |s,w,cx| {
                 s.edit_metadata(key,bulk,lines,w,cx);
-                if !w.last_input_was_keyboard() {
-                    s.work.metadata.field.update(cx,|input,cx|input.activate_at(w.mouse_position(),w,cx));
-                }
-            }).cursor_text())
+            }))
         };
         if lines == 1 || key == "summary" { return field; }
         let grip = crate::controls::textarea_grip(c, move |y| Drag::MetadataField(key, bulk, y, height), cx);

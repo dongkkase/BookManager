@@ -266,10 +266,7 @@ impl Desk {
                 else { line(opts.custom.clone(), 13., 500., c.ink) });
             if opts.keep || opts.pattern != 4 { bar = bar.child(custom.opacity(0.5)); }
             else {
-                bar = bar.child(click(custom, "archive-custom", cx, |s, w, cx| {
-                    s.focus_custom_pattern(w, cx);
-                    s.place_renamer_caret(w, cx);
-                }).cursor_text());
+                bar = bar.child(keyboard::inline_input(custom, "archive-custom", &editor.input, cx, Self::focus_custom_pattern));
             }
         }
         let focus_steps = keyboard::was_focused(("rename-step", 0usize), w)
@@ -308,10 +305,9 @@ impl Desk {
         } else {
             let cell = cell.child(label(editor.start_text(), 13., interface::list_weight(620.), c.ink));
             control = if opts.keep { control.child(cell) } else {
-                control.child(click(cell, "archive-start", cx, |s, w, cx| {
+                control.child(keyboard::inline_input(cell, "archive-start", &editor.input, cx, |s, w, cx| {
                     s.start_edit(Edit::Start, &s.work.rename.start_text(), w, cx);
-                    s.place_renamer_caret(w, cx);
-                }).cursor_text())
+                }))
             };
         }
         let keep = row().group("checkbox-label").gap(px(6.)).flex_none().ml(px(12.))
@@ -560,12 +556,8 @@ impl Desk {
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         } else {
             let hint = if invalid { interface::tr("변경 후 내부 경로가 중복됩니다").to_owned() } else { proposed.clone() };
-            let input = click(field.child(inactive_name(&proposed, size, c.ink, w)), ("page-edit", i), cx,
-                move |s, w, cx| {
-                    s.edit_page(i, w, cx);
-                    s.place_renamer_caret(w, cx);
-                }).cursor_text()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+            let input = keyboard::inline_input(field.child(inactive_name(&proposed, size, c.ink, w)), ("page-edit", i),
+                &editor.input, cx, move |s, w, cx| s.edit_page(i, w, cx));
             cell(0.31).child(title_hint(input, hint, c))
         };
         let last = pages.rows.len()-1;

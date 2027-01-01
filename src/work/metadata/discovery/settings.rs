@@ -80,26 +80,42 @@ impl Desk {
         d.form=None;
         self.focus.focus(w,cx);
         self.menu=if back {Menu::MetaSearch} else {Menu::None};
-        if back && let Some(session)=d.session.as_mut() {
-            let previous = session.current();
-            if changed {
-                session.filter(&d.policy);
-            }
-            // Only replace the in-flight detail/cover when filtering actually
-            // changes the selected hit. Opening a menu cannot cancel a search.
-            if session.current() != previous {
-                self.work.metadata.lookup.cancel();
-                session.detail_pending = false;
-                session.image_pending = false;
-                if let Some((image,_)) = session.image.take() { cx.drop_image(image,Some(w)); }
-                if session.current().is_some() {
-                    let index = session.selected;
-                    self.inspect_hit(index,w,cx);
-                }
-            }
+        if back && d.session.is_some() {
+            if changed { self.refilter_results(w,cx); }
             self.restore_result_focus(w,cx);
         } else { self.restore_control(true, w, cx); }
         cx.notify();
+    }
+
+    pub(in crate::work::metadata) fn toggle_exact_title(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let d = &mut self.work.metadata.explorer;
+        if d.saving || d.session.as_ref().is_some_and(|v| v.assist.running.is_some()) { return; }
+        d.exact = !d.exact;
+        // Filter the last submitted term. Editing the input is not a search.
+        self.refilter_results(w,cx);
+        cx.notify();
+    }
+
+    fn refilter_results(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let state = &mut self.work.metadata;
+        let d = &mut state.explorer;
+        let Some(session) = d.session.as_mut() else { return; };
+        let previous = session.current();
+        session.filter(&d.policy, d.exact);
+        if session.current() == previous {
+            if previous.is_some() {
+                crate::style::scroll::reveal_item(&session.scroll, session.selected, w, cx);
+            }
+            return;
+        }
+        state.lookup.cancel();
+        session.detail_pending = false;
+        session.image_pending = false;
+        if let Some((image,_)) = session.image.take() { cx.drop_image(image,Some(w)); }
+        if session.current().is_some() {
+            let index = session.selected;
+            self.inspect_hit(index,w,cx);
+        }
     }
 
     pub(super) fn save_filter_form(&mut self,w:&mut Window,cx:&mut Context<Self>) {

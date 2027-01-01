@@ -241,8 +241,8 @@ pub fn collect(tab:Tab,roots:Vec<PathBuf>,known:HashSet<String>,signal:Progress,
         for (path,result) in pair.iter().zip(results) {
             match result {
                 Some(Ok(item))=>{
-                    if tab == Tab::Organizer { signal.organizer_preview(path); }
-                    else { signal.preview(path,None); }
+                    // Adding files stays on the working animation. Cover cards
+                    // are published by the actual scan or save operation.
                     members+=item.members.len();
                     ensure!(members<=MAX_MEMBERS,"내부 항목이 너무 많습니다. 폴더를 나누어 추가하세요.");
                     batch.items.push(item);

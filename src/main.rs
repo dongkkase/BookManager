@@ -1516,7 +1516,10 @@ impl Desk {
             .overflow_hidden()
             .track_focus(if self.shelf_tab_stop() { &self.work.command_return } else { &self.focus })
             .capture_any_mouse_up(cx.listener(|s, event: &MouseUpEvent, _, cx| {
-                if event.button == MouseButton::Left { s.stop_number_repeat(cx); }
+                if event.button == MouseButton::Left {
+                    s.release_inline_input(event.position);
+                    s.stop_number_repeat(cx);
+                }
             }))
             .capture_any_mouse_down(cx.listener(|s, _, _, cx| {
                 s.stop_number_repeat(cx);

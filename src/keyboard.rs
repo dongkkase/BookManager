@@ -12,7 +12,7 @@ mod history;
 mod flyout;
 #[cfg(feature="visual-checks")]
 mod probe;
-pub(crate) use buttons::{Controls, checked, click, click_with_focus, describe, focusable, focusable_with_handle, inline_link, is_passive, passive, pointer_hints_enabled, was_focus_visible, was_focused};
+pub(crate) use buttons::{Controls, checked, click, click_with_focus, describe, focusable, focusable_with_handle, inline_input, inline_link, is_passive, passive, pointer_hints_enabled, was_focus_visible, was_focused};
 pub(crate) use dialog::{Dialog as FocusLoop, reveal, reveal_column, reveal_in_padded_view, reveal_nearest, reveal_navigation, reveal_navigation_above, reveal_navigation_in};
 
 use super::*;
@@ -123,8 +123,15 @@ impl Hints {
     }
 }
 
+struct InputPress {
+    field: Entity<TextInput>,
+    down: MouseDownEvent,
+    released: Option<Point<Pixels>>,
+}
+
 #[derive(Default)]
 pub(crate) struct Keys {
+    input_press: Option<InputPress>,
     pub(crate) hints: Hints,
     pub(crate) keyboard_focus: Option<WeakFocusHandle>,
     pub(crate) cleared_detail: bool,
@@ -324,7 +331,7 @@ impl Keys {
     }
 
     pub(crate) fn metadata_header_focused(&self, w: &Window) -> bool {
-        self.active(w).is_some_and(|button| button.name() == "meta-select-all")
+        self.active(w).is_some_and(|button| matches!(button.name(), "meta-select-all" | "meta-fold-all"))
     }
 
     pub(crate) fn metadata_input_focused(&self, w: &Window) -> bool {
@@ -513,6 +520,23 @@ impl Desk {
         Some(placed_tooltip(bounds,hint,self.c,w))
     }
 
+    pub(crate) fn press_inline_input(&mut self, field: Entity<TextInput>, down: MouseDownEvent,
+        w: &mut Window, cx: &mut Context<Self>) {
+        if !field.focus_handle(cx).is_focused(w) { return; }
+        field.update(cx, |input,cx| input.move_to(0,w,cx));
+        self.keys.input_press = Some(InputPress { field, down, released: None });
+        cx.on_next_frame(w, |s,w,cx| {
+            let Some(press) = s.keys.input_press.take() else { return; };
+            press.field.update(cx, |input,cx| input.begin_selection(&press.down,press.released,w,cx));
+        });
+    }
+
+    pub(crate) fn release_inline_input(&mut self, position: Point<Pixels>) {
+        if let Some(press) = &mut self.keys.input_press {
+            press.released = Some(position);
+        }
+    }
+
     fn invoke_control(&mut self,button:&Button,edge:Option<Edge>,action:&buttons::Action,w:&mut Window,cx:&mut Context<Self>) {
         if self.exit.active() || self.work_busy() || self.saving_catalog {return;}
         if (edge.is_none() || self.keys.pointer_context && matches!(edge, Some(Edge::Selected)))
@@ -557,7 +581,7 @@ impl Desk {
             | "network-list" | "readive-address" | "network-help" | "show-password" | "https" | "copy-link" | "direct-tip" | "send-history" | "send-devices"
             | "send-files" | "send-include" | "send-roots" | "send-large"
             | "tag-scope-help" | "tag-issues" | "tag-auto" | "tag-backup" | "tag-path" | "tag-existing" | "tag-example" | "tag-remove-value"
-            | "meta-select-all" | "meta-tab" | "meta-action" | "meta-number" | "meta-copy" | "meta-empty" | "meta-choice" | "meta-all" | "meta-auto"
+            | "meta-select-all" | "meta-fold-all" | "meta-exact" | "meta-tab" | "meta-action" | "meta-number" | "meta-copy" | "meta-empty" | "meta-choice" | "meta-all" | "meta-auto"
             | "meta-art-select" | "meta-art-save"
             | "write-add" | "writer-import-assets" | "book-import-image" | "book-import-font" | "book-preset"
             | "proof-theme" | "proof-rotate" | "proof-turn");

@@ -14,9 +14,10 @@ export async function checkMetadataAssist({ step }) {
     const key = async name => (await inspect('organize-key-meta-' + name)).assist;
     const dismiss = async () => (await inspect('organize-key-escape')).assist;
 
-    assert.equal((await send('translate')).confirm, 'ko');
-    assert.equal((await key('down')).confirm, 'ko');
-    assert.equal((await dismiss()).confirm, null);
+    assert.equal((await send('translate')).sent, 'ko');
+    assert.equal((await key('down')).sent, 'ko');
+    assert.equal((await send('translate')).sent, 'ko');
+    assert.equal((await dismiss()).sent, null);
     await send('translate');
     const late = await inspect('organize-meta-api-assist-late');
     assert.equal(late.index, 1);
@@ -27,25 +28,25 @@ export async function checkMetadataAssist({ step }) {
     assert.equal((await send('replace')).cached, false);
     await send('translate');
     assert.equal((await send('cancel')).cached, false);
-    await send('language');
-    assert.equal((await send('translate')).confirm, 'en');
+    assert.equal((await send('english')).sent, 'en');
     const reply = await send('reply');
     assert.ok(reply.translation && reply.translated && reply.cached && reply.source);
-    const original = await send('translate');
+    const original = await send('english');
     assert.ok(!original.translation && !original.translated && original.cached && original.source);
-    assert.equal((await send('translate')).translation, true);
-    assert.equal((await send('language')).cached, false);
-    assert.equal((await send('translate')).confirm, 'ja');
+    assert.equal(original.sent, null);
+    const cached = await send('english');
+    assert.equal(cached.translation, true);
+    assert.equal(cached.sent, null);
+    assert.equal((await send('japanese')).sent, 'ja');
     assert.equal((await send('error')).error, true);
 
     const missing = await send('empty');
-    assert.ok(missing.error && !missing.preview && !missing.confirm);
-    const preview = await send('identify');
-    assert.ok(preview.confirm === 'cover' && preview.preview);
-    assert.equal((await dismiss()).preview, false);
+    assert.ok(missing.error && !missing.sent);
+    assert.equal((await send('identify')).sent, 'cover');
+    assert.equal((await dismiss()).sent, null);
     await send('identify');
     const failed = await send('error');
-    assert.ok(failed.error && !failed.preview && !failed.candidates);
+    assert.ok(failed.error && !failed.sent && !failed.candidates);
     await send('identify');
     assert.equal((await send('reply')).candidates, 3);
     assert.equal((await key('down')).selected, 1);
@@ -98,5 +99,5 @@ export async function checkMetadataAssist({ step }) {
     assert.equal(back.work.metadata.search.searchTerm, 'Sample');
     assert.ok(back.work.metadata.results > 0);
     assert.equal((await step('organize-key-escape')).work.menu, 'None');
-    console.log('메타데이터 · 모의 번역·원문, 늦은 응답 폐기, 표지 미리보기와 후보 키보드 조작을 확인했습니다.');
+    console.log('메타데이터 · 표시 언어에 따른 즉시 번역·원문 전환, 표지 원제 요청과 취소, 늦은 응답 폐기와 후보 키보드 조작을 확인했습니다.');
 }

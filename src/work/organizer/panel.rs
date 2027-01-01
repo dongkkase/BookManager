@@ -123,12 +123,8 @@ impl Desk {
             };
             let key = shell::BarButton::Archive("org-dir", g);
             let t = self.bar_hover.amount(key);
-            let input = click(field.child(trail), ("org-dir", g), cx, move |s, w, cx| {
-                s.edit_organizer_path(g, w, cx);
-                if !w.last_input_was_keyboard() {
-                    s.work.organizer.input.update(cx, |input, cx| input.activate_at(w.mouse_position(), w, cx));
-                }
-            }).cursor_text();
+            let input = keyboard::inline_input(field.child(trail), ("org-dir", g), &state.input, cx,
+                move |s, w, cx| s.edit_organizer_path(g, w, cx));
             frame = frame.bg(rgb(mix(c.card, c.hover, t))).child(title_hint(self.bar_button(input, key, cx), dest, c));
         }
         let key = shell::BarButton::Archive("org-open", g);
@@ -270,9 +266,7 @@ impl Desk {
         let last = tree.rows.get(index+1).is_none_or(|r| r.group != info.group);
         let selected = state.area.as_ref().and_then(|area| area.preview.as_ref())
             .map_or_else(|| tree.is_selected(index), |rows| rows.contains(&index));
-        let indent = div().absolute().left(px(54.)).top_0().w(px(10.)).h_full().border_l_1().border_color(rgb(c.line))
-            .when(last,|n|n.h(px(m.child / 2. + 1.)).border_b_1().rounded_bl(px(4.)))
-            .when(!last,|n|n.child(div().absolute().top(relative(0.5)).w_full().h(px(1.)).bg(rgb(c.line))));
+        let indent = crate::work::panel::tree_branch(54., m.child, last, c);
         let title = style::Lettering::workspace(13., row_weight(500.), c.ink).breadcrumb(proposed, w)
             .max_w(relative(0.7)).ml(px(6.));
         let separator = rule(c.edge, interface::size(13.)).mx(px(10.));

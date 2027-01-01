@@ -47,7 +47,7 @@ fn keys(multiple: bool, width: f32, height: f32) -> Div {
 
 fn caption(g: &Gallery, lib: &Library, cache: &Cache, width: f32, height: f32, c: Colors, w: &Window) -> Div {
     let (title, author, file) = match (&g.source, g.item) {
-        (Origin::Search { title, author }, _) => (title.clone(), author.clone(), None),
+        (Origin::Metadata { title, author }, _) => (title.clone(), author.clone(), None),
         (_, Some(Entry::Folder(i))) => (lib.folders[i].name.clone(), String::new(), None),
         (_, Some(entry)) => {
             let Some(id) = entry.book(lib) else { return div(); };

@@ -29,6 +29,8 @@ pub(super) struct Covers {
     pub(super) origin: Option<Origin>,
     generation:u64,
     pub(super) current:Option<(Candidate,Picture)>,
+    // A rendered opening page can be viewed but is not a replaceable image.
+    document:Option<Picture>,
     notice:String,
     preview_job:Progress,
     pub(super) images:Vec<EpubImage>,
@@ -36,6 +38,10 @@ pub(super) struct Covers {
 
 impl Covers {
     pub fn busy(&self)->bool {self.loading}
+
+    pub(super) fn summary(&self) -> Option<&Picture> {
+        self.current.as_ref().map(|v| &v.1).or(self.document.as_ref())
+    }
 
     pub(super) fn progress(&self) -> Option<&'static str> {
         match self.origin {
@@ -47,6 +53,7 @@ impl Covers {
 
     pub(super) fn release(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
         if let Some((_,image))=self.current.take() {cx.drop_image(image,Some(w));}
+        if let Some(image)=self.document.take() {cx.drop_image(image,Some(w));}
         self.preview_job.cancel();
         self.images.clear();
         self.generation=self.generation.wrapping_add(1);
@@ -103,7 +110,7 @@ pub(super) fn spread(q:&mut Queue,tree:&tree::Tree,chosen:Option<Candidate>)->us
 impl Desk {
     pub(super) fn metadata_artwork_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let next=if self.work.tab==Tab::Metadata {
-            self.metadata_active().filter(|v| v.media() != Media::Pdf).map(Book::new)
+            self.metadata_active().map(Book::new)
         } else {None};
         let state=&mut self.work.metadata.covers;
         if state.bound==next {return;}
@@ -135,27 +142,41 @@ impl Desk {
         state.notice.clear();
         let book=guard.clone();
         let index_images = state.images.is_empty() && Media::of(&book.path) == Media::Book;
+        let opening_page = !edit && Media::of(&book.path) == Media::Book
+            && self.metadata_active().and_then(|f| f.meta.as_ref()).is_some_and(|draft| matches!(draft.change, Change::Keep));
         let executor=cx.background_executor().clone();
         let worker=cx.background_spawn(async move {
             if !edit {executor.timer(Duration::from_millis(75)).await;}
             let mut images = None;
+            let mut document = None;
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<Option<(Candidate,Picture)>>{
                 if job.stopped() {return Ok(None);}
                 book.check()?;
+                if !edit && Media::of(&book.path) == Media::Pdf {
+                    document = art::full_cover(&book.path);
+                    book.check()?;
+                    return Ok(None);
+                }
                 if index_images {
                     images = Some(book.epub_images(&job)?);
                     if job.stopped() { return Ok(None); }
                 }
-                let Some(data)=operation(images.as_deref().unwrap_or_default())? else {return Ok(None);};
+                let Some(data)=operation(images.as_deref().unwrap_or_default())? else {
+                    if opening_page && !job.stopped() {
+                        document = art::full_cover(&book.path);
+                        book.check()?;
+                    }
+                    return Ok(None);
+                };
                 if job.stopped() {return Ok(None);}
                 let preview=data.preview()?;
                 book.check()?;
                 Ok(Some((data,preview)))
             })).unwrap_or_else(|_|Err(anyhow::anyhow!("이미지를 처리하지 못했습니다.")));
-            (images, result)
+            (images, document, result)
         });
         cx.spawn_in(w,async move |view,cx|{
-            let (images, result)=worker.await;
+            let (images, document, result)=worker.await;
             let _=view.update_in(cx,|s,w,cx|{
                 let state=&mut s.work.metadata.covers;
                 if state.generation!=request || state.bound.as_ref()!=Some(&guard) {return;}
@@ -176,6 +197,8 @@ impl Desk {
                         }
                         if let Some((_,old))=state.current.take() {cx.drop_image(old,Some(w));}
                         state.current=value;
+                        if let Some(old)=state.document.take() {cx.drop_image(old,Some(w));}
+                        state.document=document;
                     }
                     Err(e) => {
                         state.notice = e.to_string();

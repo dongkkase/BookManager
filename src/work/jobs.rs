@@ -140,10 +140,9 @@ impl Progress {
         }
     }
 
-    pub(super) fn organizer_preview(&self, path: &Path) {
-        if let Some(feed) = &self.feed && !self.stopped() {
-            feed.lock().unwrap_or_else(|e| e.into_inner()).push_organizer(path);
-        }
+    pub(crate) fn needs_library_sample(&self) -> bool {
+        self.feed.as_ref().is_some_and(|feed| !self.stopped()
+            && feed.lock().unwrap_or_else(|e| e.into_inner()).needs_sample())
     }
 
     pub(crate) fn preview(&self,path:&Path,thumb:Option<Vec<u8>>){
@@ -174,7 +173,7 @@ impl Progress {
         state.movement = Some(LibraryMove { name: name.into(), count, copied: 0 });
     }
 
-    pub(crate) fn move_preview(&self, book: &Path, cached: Option<&Path>) {
+    pub(crate) fn cached_preview(&self, book: &Path, cached: Option<&Path>) {
         if self.feed.is_none() || self.stopped() { return; }
         let image = cached.and_then(|path| {
             use std::io::Read;
@@ -467,6 +466,26 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::Progress;
+
+    #[test]
+    fn adding_files_keeps_the_working_animation_in_all_queues() -> anyhow::Result<()> {
+        use crate::work::{Tab, intake};
+        use std::io::Write;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().canonicalize()?.join("모험.cbz");
+        let mut archive = zip::ZipWriter::new(std::fs::File::create(&path)?);
+        archive.start_file("Page/01.png", zip::write::SimpleFileOptions::default())?;
+        archive.write_all(include_bytes!("../../assets/app.png"))?;
+        archive.finish()?;
+        for tab in [Tab::Organizer, Tab::Renamer, Tab::Metadata, Tab::Tools] {
+            let signal = Progress::for_window(false);
+            let batch = intake::collect(tab, vec![path.clone()], Default::default(), signal.clone(), 1)?;
+            assert_eq!(batch.items.len(), 1);
+            let mut rail = signal.feed.as_ref().unwrap().lock().unwrap();
+            assert!(rail.visible(std::time::Duration::from_secs(5)).1.is_empty());
+        }
+        Ok(())
+    }
 
     #[test]
     fn cancellation_cannot_cross_the_commit_boundary() {

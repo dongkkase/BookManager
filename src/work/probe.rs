@@ -216,6 +216,29 @@ impl Desk {
         });
         let movement=|position|PlatformInput::MouseMove(MouseMoveEvent {position,pressed_button:Some(MouseButton::Left),modifiers});
         let up=|position|PlatformInput::MouseUp(MouseUpEvent {position,button:MouseButton::Left,click_count:1,modifiers});
+        if let Some(mode) = op.strip_prefix("organize-gesture-field-") {
+            if mode == "meta-release" {
+                let end = self.metadata_editor_corner(cx) - point(px(1.), px(5.));
+                return vec![movement(end), up(end)];
+            }
+            let start = if mode == "page" {
+                self.archive_cell_center("page-field-start") + point(px(10.), px(0.))
+            } else {
+                let id = match mode {
+                    "meta-press" | "meta-reverse" => ("meta-edit", 0usize),
+                    "destination" => ("org-dir", 0),
+                    _ => panic!("unknown input gesture"),
+                };
+                let (_, bounds) = self.keys.toolbar_field(id).expect("visible inline field");
+                point(bounds.left() + px(6.), bounds.center().y)
+            };
+            let end = start + point(px(24.), px(0.));
+            return match mode {
+                "meta-press" => vec![down(start)],
+                "meta-reverse" => vec![down(end), movement(start), up(start)],
+                _ => vec![down(start), movement(end), up(end)],
+            };
+        }
         let drop_position = |mode: &str| {
             let (top, height) = self.drop_area();
             let (x, y) = match mode {

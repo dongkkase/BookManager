@@ -449,7 +449,7 @@ impl Panel{
             }
             return col().items_center().justify_end().flex_none().h(px(306f32.min(height * 0.43))).child(box_);
         }
-        let scan=self.mode==Mode::Metadata;
+        let scan = self.mode != Mode::Files;
         let stage=if scan{810f32.min(width*0.9)}else{720f32.min(width-64.)};
         let h = if scan { 297f32.min(height * 0.42) } else { 220. };
         let stage_height = if scan { 306f32.min(height * 0.43) } else { 236. };

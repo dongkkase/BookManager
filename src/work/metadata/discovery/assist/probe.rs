@@ -4,8 +4,8 @@ impl Session {
     pub(in crate::work::metadata::discovery) fn assist_status(&self,titles:&Titles)->serde_json::Value {
         let a=&self.assist;
         serde_json::json!({
-            "confirm":a.confirm.as_ref().map(|v|match v.task {Request::Identify=>"cover",Request::Translate(lang)=>lang}),
-            "preview":a.preview.is_some(),"translated":a.translated,"cached":a.result.is_some(),
+            "sent":a.held.as_ref().map(|v|match v.task {Request::Identify=>"cover",Request::Translate(lang)=>lang}),
+            "translated":a.translated,"cached":a.result.is_some(),
             "source":self.hit().is_some_and(|h|h.link=="https://ridibooks.com/books/123"),
             "translation":self.hit().is_some_and(|h|h.title=="Wave" && get(&h.fields,"writer")=="Pencil"),
             "error":!a.status.is_empty() && a.running.is_none(),
@@ -23,10 +23,10 @@ impl Desk {
     pub(in crate::work::metadata::discovery) fn exercise_assist(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
         assert!(self.automated && self.menu==Menu::MetaSearch);
         match op.trim_start_matches("organize-meta-api-assist-") {
-            "language"=>self.next_assist_language(w,cx),
-            "translate"=>{
-                let i=self.work.metadata.explorer.session.as_ref().unwrap().assist.language;
-                self.prompt_assist(Request::Translate(LANGUAGES[i].0),w,cx);
+            "translate"=>self.translate_selected(w,cx),
+            "english"|"japanese"=>{
+                let lang=if op.ends_with("-english") {"en"} else {"ja"};
+                interface::with_language(interface::language(lang),||self.translate_selected(w,cx));
             }
             "identify"|"empty"=>{
                 let q=&mut self.work.queues[2];
@@ -37,7 +37,7 @@ impl Desk {
                 });
                 let policy=&mut self.work.metadata.explorer.policy;
                 let ready=std::mem::replace(&mut policy.ai_ready,true);
-                self.prompt_assist(Request::Identify,w,cx);
+                self.find_cover_title(w,cx);
                 self.work.metadata.explorer.policy.ai_ready=ready;
                 if let Some(previous)=saved {
                     self.work.queues[2].files[i].meta.as_mut().unwrap().change=previous;
@@ -54,9 +54,10 @@ impl Desk {
                 assert_eq!(v.results.received, 1);
             }
             action=>{
-                let pending=self.begin_assist(w,cx).expect("confirmed request");
+                let pending=self.work.metadata.explorer.session.as_mut().unwrap().assist.held.take()
+                    .expect("the button should have dispatched the request");
                 let mut answer=ai::Answer{fields:Fields::new(),candidates:vec![],references:0};
-                if pending.approval.task==Request::Identify {
+                if pending.task==Request::Identify {
                     let data=ai::thumbnail_data(pending.picture.as_ref().unwrap()).unwrap();
                     assert!(!data.is_empty());
                     answer.candidates=Self::fixture_titles();

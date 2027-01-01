@@ -37,7 +37,7 @@ impl Desk {
         let tree = &mut state.tree;
         if (state.volume_anchor.is_focused(w) || state.remove_anchor.is_focused(w) && state.resume_file)
             && let Some(i) = self.work.queues[2].active.filter(|&i| i < tree.len) {
-            tree.focus(tree.position(Row::File(i)) - usize::from(reverse), w, cx);
+            tree.focus(tree.position(Row::File(i)).saturating_sub(usize::from(reverse)), w, cx);
             state.tree_focus.focus(w, cx);
             return;
         }
@@ -284,6 +284,8 @@ impl Desk {
             "right" => {
                 if let Some(g) = state.tree.selected && state.tree.closed(g) {
                     state.tree.select(q, Row::Group(g), true);
+                } else if let Some(i) = q.active && state.tree.closed(state.tree.parent(i)) {
+                    state.tree.show(i);
                 }
             }
             "space" if container => state.tree.page("pagedown", w, cx),

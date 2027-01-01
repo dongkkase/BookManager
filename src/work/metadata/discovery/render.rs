@@ -171,12 +171,9 @@ impl Desk {
             .bg(rgb(c.card)).border_1().border_color(rgb(c.line)).rounded(px(17.))
             .shadow(shadows).overflow_hidden().occlude()
             .child(self.result_search_header(geo, pending, w, cx));
-        if let Some(v) = session {
-            let (node, extra) = self.assistance(v,cx);
-            if extra > 0. {
-                dialog = dialog.child(crate::style::scroll::Area(col().w_full().flex_none().px(px(18.)).py(px(8.)).max_h(px(geo.height * 0.32))
-                    .border_b_1().border_color(rgb(c.line)).id("api-assistance").overflow_y_scroll().child(node)));
-            }
+        if let Some(v) = session && v.assist.running.is_some() {
+            dialog = dialog.child(col().w_full().flex_none().px(px(18.)).py(px(8.))
+                .border_b_1().border_color(rgb(c.line)).child(self.assistance(v,cx)));
         }
         let list = self.search_result_list(geo,focused,pending,status,w,cx);
         let preview = if let Some(v) = session && let Some(hit) = v.hit() {
@@ -211,7 +208,7 @@ impl Desk {
                 .line_height(px((interface::size(12.) * 2.7).max(34.))).flex_none());
         heading = heading.child(grow());
         if let Some(v) = session {
-            let mut message = v.assist.status.clone();
+            let mut message = if v.assist.running.is_none() { v.assist.status.clone() } else { String::new() };
             if !state.explorer.cache_error.is_empty() {
                 if !message.is_empty() { message.push('\n'); }
                 message.push_str(&state.explorer.cache_error);
@@ -275,13 +272,16 @@ impl Desk {
         let over = if enabled { self.bar_hover.amount(search_key) } else { 0. };
         let search = action(c, true, "", "검색", "S", 560., w).px(px(10.))
             .bg(rgb(mix(c.accent, c.ink, 0.14 * over)));
+        let exact = || self.exact_title_control(true, !state.explorer.saving && session.is_none_or(|v| v.assist.running.is_none()), cx);
         bar = bar.child(dropdown::Trigger::ResultSource.control(selector, cx)).child(field)
+            .when(!geo.small, |node| node.child(exact()))
             .child(if enabled {
                 self.bar_button(click(search, "meta-query", cx, |s, w, cx| s.discover(1, false, w, cx)), search_key, cx)
             } else { search.opacity(0.45).id("meta-query") });
         let target = shell::BarButton::Context(Menu::MetaSearch, "identify", 0);
         let task = session.and_then(|v| v.assist.running);
-        let enabled = !pending && self.metadata_active().is_some() && task.is_none();
+        let enabled = !state.lookup.pending && self.metadata_active().is_some() && task.is_none()
+            && session.is_some_and(|v| !v.image_pending);
         let over = if enabled { self.bar_hover.amount(target) } else { 0. };
         let ink = mix(c.ink, c.accent, over);
         let size = super::super::layout::button_size();
@@ -293,11 +293,11 @@ impl Desk {
             .px(px(10.)).border_color(rgb(c.line)).bg(rgb(mix(c.card, c.tint, over)))
             .child(icon("Sparkles", 15., ink)).child(center().min_w(width).child(style::shaped_caption(label, size * 1.28)));
         let identify = if enabled {
-            explain(self.bar_button(click(identify, "identify-local", cx, Self::find_cover_title), target, cx), state.explorer.titles.tip(), c)
+            explain(self.bar_button(click(identify, "identify-local", cx, Self::find_cover_title), target, cx), state.explorer.titles.tip(state.explorer.policy.ai), c)
         } else { identify.opacity(0.45).id("identify-local") };
         let mut controls = col().w_full().bg(rgb(c.soft)).px(px(margin)).gap(px(gap))
             .py(px(if geo.narrow { 9. } else { 14. })).border_b_1().border_color(rgb(c.line));
-        controls = if geo.small { controls.child(bar).child(identify.w_full()) } else { controls.child(bar.child(identify)) };
+        controls = if geo.small { controls.child(bar).child(row().w_full().gap(px(gap)).child(exact()).child(identify.flex_1())) } else { controls.child(bar.child(identify)) };
         col().w_full().flex_none().child(heading).child(controls)
     }
 

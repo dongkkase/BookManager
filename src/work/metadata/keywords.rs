@@ -230,7 +230,7 @@ impl Desk {
             grid = grid.child(row);
         }
         let title_box = label(title, 12., 550., c.muted).whitespace_normal().line_height(px(interface::size(12.) * 1.42))
-            .w(px(layout.label)).flex_none();
+            .w(px(layout.label)).flex_none().text_right();
         let columns = row().gap(px(6.)).w_full().flex_none().items_stretch()
             .child(self.keyword_box(file, key, index * 2, false, cx))
             .child(self.metadata_copy_buttons(key, index, title, cx).self_center())
